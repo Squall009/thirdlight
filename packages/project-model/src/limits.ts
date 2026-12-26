@@ -40,7 +40,10 @@ export { CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, VIRTUAL_CAMERA_DEFAUL
 export { MODE_LIMITS } from './modes';
 export { MATCH_BLEND, MAX_ANIMATOR_LAYERS, MAX_MATCH_CLIPS } from './animator';
 export { MATERIAL_DATA_MAX } from './material-graph-kinds';
-export { PROJECT_SAVE_FORMAT, SAVE_LIMITS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS } from './save-schema';
+export { PROJECT_SAVE_FORMAT, SAVE_LIMITS, SAVE_SECTIONS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS } from './save-schema';
+// Loose objects and what pushes them (the MCP docs name the defaults).
+export { DEFAULT_CONTROLLER_PUSH } from './controller-push';
+export { PHYSICS_BODY_DEFAULTS, PHYSICS_BODY_TURNS } from './physics-body';
 // The frame-rate caps (the Saves panel's settings field and the UI action's choices).
 export { FRAME_RATE_CAP_CHOICES } from './frame-rate-cap';
 export { AMBIENT_OCCLUSION_DEFAULT, AMBIENT_OCCLUSION_KINDS, AMBIENT_OCCLUSION_NEW_PROJECT, OCCLUSION_CULLING_DEFAULT, OCCLUSION_CULLING_MODES, OCCLUSION_CULLING_SETTING_VALUES, RENDER_SCALE_MAX, RENDER_SCALE_MIN, renderSettingsOf, type RenderSettings } from './render-settings';

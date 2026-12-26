@@ -594,7 +594,7 @@ export class EffectInstance {
   private update(sys: SystemState, dt: number): void {
     const chain = sys.program.chains.update;
     // Every particle reads its neighbours as they were when the step began, whatever order they are stepped in.
-    if (sys.program.flock !== null) (sys.flock ??= new FlockCells(sys.program.flock)).fill(sys.position, sys.velocity, sys.count);
+    if (sys.program.flock !== null) (sys.flock ??= new FlockCells(sys.program.flock)).fill(sys.position, sys.velocity, sys.count, this.stepIndex);
     const held = sys.program.held && this.spawning();
     let i = 0;
     while (i < sys.count) {

@@ -1,8 +1,119 @@
-# Script API types (from `NetPathBatch`)
+# Script API types (from `VoxelRingChange`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-voxel-ring-change"></a>
+## `VoxelRingChange`
+
+```ts
+/** A change to a world's distances in metres (each group and field optional; what is left out stays). */
+export interface VoxelRingChange {
+  /** Where chunks load (`loadRadius`, `loadHeight`) and how far past it they stay (`unloadRadius`, `unloadHeight`). */
+  readonly ring?: { readonly loadRadius?: number; readonly unloadRadius?: number; readonly loadHeight?: number; readonly unloadHeight?: number };
+  /** Where loaded chunks have colliders round a focus. */
+  readonly collision?: { readonly radius?: number; readonly height?: number };
+  /** Where level 0 (full detail, with the kit pieces) and level 1 are drawn, past level 1 level 2; within `relief` (0: none) surfaces are drawn with relief. */
+  readonly levels?: { readonly level0?: number; readonly level1?: number; readonly relief?: number };
+}
+```
+
+<a id="script-type-voxel-rings-result"></a>
+## `VoxelRingsResult`
+
+```ts
+/** A ring change's answer: the distances now in use, or why nothing changed. */
+export type VoxelRingsResult = { readonly ok: true; readonly rings: VoxelRings } | VoxelRefused;
+```
+
+<a id="script-type-voxel-mismatch-choice"></a>
+## `VoxelMismatchChoice`
+
+```ts
+/**
+ * What wins where a save was made on other world files than the running
+ * game's (a re-exported world changed the chunk): the player's changed
+ * cells over the new files (`save`), or the new files alone (`base`).
+ */
+export type VoxelMismatchChoice = 'save' | 'base';
+```
+
+<a id="script-type-voxel-restore-result"></a>
+## `VoxelRestoreResult`
+
+```ts
+/** A restore's answer: its id (named again in `changes` once the loaded pieces it changed are swapped in) and the save's changed pieces. */
+export type VoxelRestoreResult = { readonly ok: true; readonly edit: number; readonly chunks: number } | VoxelRefused;
+```
+
+<a id="script-type-voxel-change-kind"></a>
+## `VoxelChangeKind`
+
+```ts
+/**
+ * What a change is: a change of the game's swapped in (`edit`), or pieces of the world arriving round the focus
+ * (`loaded`: their cells read and take changes, `isResident` is true there) or leaving it (`unloaded`) as the rings move.
+ */
+export type VoxelChangeKind = 'edit' | 'loaded' | 'unloaded';
+```
+
+<a id="script-type-voxel-box"></a>
+## `VoxelBox`
+
+```ts
+/** A box in world metres. */
+export interface VoxelBox {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+```
+
+<a id="script-type-voxel-path-status"></a>
+## `VoxelPathStatus`
+
+```ts
+/**
+ * How a path query ended: `found` (the cheapest way, or within a few per cent of it on a long path), `partial` (its
+ * `maxNodes` was spent: the way to where it got closest), `unreachable` (every way out of the start is known and none
+ * reaches the end), `unknown` (it ran into chunks not loaded yet: the way to where the known world ends nearest the
+ * end, or no world loaded).
+ */
+export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
+```
+
+<a id="script-type-net-connection-state"></a>
+## `NetConnectionState`
+
+```ts
+/** A connection's state as a script reads it. */
+export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
+```
+
+<a id="script-type-net-snapshot-batch"></a>
+## `NetSnapshotBatch`
+
+```ts
+/**
+ * Snapshots for `ctx.net.objects.snapshots`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids (e.g. a `Uint32Array`);
+ * - `times` — n server times (ms on the server's clock; a `Float64Array`);
+ * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`; with the transform's
+ *   `ground`, y only seeds where the surface is looked for);
+ * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
+ * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
+ *
+ * Without either, the object keeps its rotation.
+ */
+export interface NetSnapshotBatch {
+  readonly ids: ArrayLike<number>;
+  readonly times: ArrayLike<number>;
+  readonly positions: ArrayLike<number>;
+  readonly rotations?: ArrayLike<number>;
+  readonly yaws?: ArrayLike<number>;
+}
+```
 
 <a id="script-type-net-path-batch"></a>
 ## `NetPathBatch`

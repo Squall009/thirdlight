@@ -16,7 +16,7 @@
  * is staged on the port, the port steps once, and each result is checked and
  * committed to its controller's transform.
  */
-import { controllerActionsOf, controllerMovementOf, CONTROLLER_STANCES, controllerStancesOf, planeLockOf, type ControllerStance } from '@thirdlight/project-model';
+import { character3DSettingsOf, controllerActionsOf, controllerMovementOf, controllerPushOf, CONTROLLER_STANCES, controllerStancesOf, planeLockOf, pushForceOf, type ControllerStance } from '@thirdlight/project-model';
 
 import { actionPhase, type ActionFrame } from './actions';
 import type { Steering } from './character-moves';
@@ -31,6 +31,7 @@ import {
   type PhysicsVec3,
   type Vec2,
 } from './ports';
+import type { BodyMeeting3D, CharacterPush3D } from './ports-bodies';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { capsuleAtHeight, character3DOf, character3DPhysicsOf, playerCapsuleOf } from './scene-set';
 import type { CapsuleControl, GameplaySettings, PlayerCapsule, SimulationPhase, TransformState } from './types';
@@ -76,6 +77,19 @@ interface ControllerState {
   plane: PhysicsPlane | null;
   /** The port holds its character still (outside the loaded collision). */
   suspended: boolean;
+  /** What it brings to the loose bodies it meets. */
+  readonly push: CharacterPush3D;
+  /** The speed (m/s) a body that ran into it leaves it with, on its way to the next controller phase (null: none). */
+  shove: Readonly<PhysicsVec3> | null;
+}
+
+/** A character's legs give out at this many times its running speed: at that speed it pushes on nothing any more. */
+const PUSH_SPEED_REACH = 2;
+
+/** What a controller's character brings to the loose bodies it meets: its weight, and the strength of its legs. */
+function pushOf(controller: unknown, settings: GameplaySettings): CharacterPush3D {
+  const { weight, pushStrength } = controllerPushOf(controller);
+  return Object.freeze({ weight, force: pushForceOf(pushStrength, settings.gravity_y), speed: Math.max(0.1, PUSH_SPEED_REACH * character3DSettingsOf(controller, settings).runSpeed) });
 }
 
 /** What the controllers read from and ask of the runtime. */
@@ -101,6 +115,10 @@ export interface PlayerControllersHost {
   placed(id: string): void;
   /** Whether a controller's character is outside the loaded collision this step (it stands still, its state kept). */
   suspended?(id: string): boolean;
+  /** A character is about to make a move among the loose bodies: they are pushed, and this is what they do to it (null: the game has none). */
+  meet?(move: Readonly<PhysicsVec3>, push: CharacterPush3D, portId: string | undefined): BodyMeeting3D | null;
+  /** The physics world stepped and the characters are where it left them. */
+  stepped?(): void;
 }
 
 export class PlayerControllers {
@@ -150,6 +168,8 @@ export class PlayerControllers {
       impulse: null,
       plane: planeLockOf(controller),
       suspended: false,
+      push: pushOf(controller, this.host.settings),
+      shove: null,
     });
     this.list = Object.freeze([...this.list, id]);
     this.names = Object.freeze([...new Set([...this.names, ...held])]);
@@ -242,6 +262,11 @@ export class PlayerControllers {
     this.list = Object.freeze(this.list.filter((x) => x !== id));
     this.names = Object.freeze([...new Set([...this.byId.values()].flatMap((x) => x.held))]);
     return true;
+  }
+
+  /** What a controller's character weighs (kg; undefined: no such controller). */
+  weightOf(id: string): number | undefined {
+    return this.byId.get(id)?.push.weight;
   }
 
   /** The first controller (what a call that names none means), or undefined without one. */
@@ -364,8 +389,20 @@ export class PlayerControllers {
     // movers after the sweep, so a grounded character's small fall would end inside the risen platform.
     const ownY = c3[1] > 0 && delta.y < 0 ? 0 : delta.y;
     const moved3 = { x: delta.x + c3[0], y: ownY + c3[1], z: (typeof z === 'number' && Number.isFinite(z) ? z : 0) + c3[2] };
+    if (c !== undefined && this.host.suspended?.(entityId) !== true) c.shove = this.meet(c, moved3);
     this.staged3d.set(entityId, moved3);
     this.host.physics3d?.stageCharacterMove(moved3, c?.portId);
+  }
+
+  /** A character among the loose bodies: `move` takes what they do to it in this step; the speed they leave it with is answered (null: none). */
+  private meet(c: ControllerState, move: PhysicsVec3): Readonly<PhysicsVec3> | null {
+    const met = this.host.meet?.(move, c.push, c.portId) ?? null;
+    if (met === null) return null;
+    move.x += met.move.x;
+    // Lifted by the body it stands on, its own fall is cancelled (as on a mover).
+    move.y = (met.move.y > 0 && move.y < 0 ? 0 : move.y) + met.move.y;
+    move.z += met.move.z;
+    return met.shove.x === 0 && met.shove.y === 0 && met.shove.z === 0 ? null : met.shove;
   }
 
   /** A character controller makes its character's capsule lower, or as tall again where it fits (`StepContext.capsule`). */
@@ -430,6 +467,7 @@ export class PlayerControllers {
         // Plus the platform it stands on (a mover's or script-driven collider's motion) and a mover's push.
         const c3 = this.host.carry3D(id);
         requested = { x: c3[0], y: c.fallSpeed3d * dt + c3[1], z: c3[2] };
+        this.meet(c, requested);
         port.stageCharacterMove(requested, c.portId);
       }
       return { c, t, previous, requested };
@@ -456,8 +494,12 @@ export class PlayerControllers {
         t.position[1] = check.result.position.y;
         t.position[2] = check.result.position.z;
       }
+      // What ran into it goes on moving it: its controller takes that speed in the next step, as an impulse, and brings it to rest.
+      if (c.shove !== null) this.addImpulse(c.id, [c.shove.x, c.shove.y, c.shove.z]);
+      c.shove = null;
     });
     this.clearStaged();
+    this.host.stepped?.();
   }
 
   /**
@@ -527,6 +569,7 @@ export class PlayerControllers {
       const c = this.byId.get(id)!;
       c.last3D = undefined;
       c.fallSpeed3d = 0;
+      c.shove = null;
       // It starts standing (the rebuilt world makes its capsule so).
       this.host.resized(id, c.capsule);
       const t = curr.get(id);

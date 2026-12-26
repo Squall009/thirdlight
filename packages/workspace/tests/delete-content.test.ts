@@ -75,6 +75,13 @@ describe('deleteAsset / deletePrefab (phase 25.7c)', () => {
     expect(other.message).toContain('scene scene-b');
 
     ok(svc, 'deleteEntity', { entityId: src.createdId! });
+
+    // The sound of a crate's knocks; a crate cannot name one the project does not have.
+    const collider = { shape: { type: 'box', hx: 0.5, hy: 0.5, hz: 0.5 } };
+    expect(refused(svc, 'createEntity', { sceneId: 'scene-b', kind: 'group', name: 'crate', components: { collider, physicsBody: { impactSound: 'no-such-sound' } } }).code).toBe('asset_reference_missing');
+    const crate = ok(svc, 'createEntity', { sceneId: 'scene-b', kind: 'group', name: 'crate', components: { collider, physicsBody: { impactSound: AUDIO } } });
+    expect(refused(svc, 'deleteAsset', { assetId: AUDIO }).details?.map((d) => d.path)).toEqual([expect.stringMatching(/physicsBody\/impactSound$/)]);
+    ok(svc, 'deleteEntity', { entityId: crate.createdId! });
     const before = revision(svc);
     const del = ok(svc, 'deleteAsset', { assetId: AUDIO });
     expect(del.revision).toBe(before + 1);

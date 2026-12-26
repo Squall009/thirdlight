@@ -168,6 +168,14 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-engine-timing-defaults"></a>`ENGINE_TIMING_DEFAULTS` | `{"dropThroughTime":0.125,"settleTime":0.1}` | Engine timing every project played with before it became data (recorded replays stay valid). Generic reasons: falling through a one-way platform ignores it for 0.125 s (enough to clear a thin platform at any normal fall speed); the world settles for 0.1 s before the first frame so resting bodies start at rest. |
 
+<a id="limits-project-model--controller-push"></a>
+## `controller-push.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-controller-push-limits"></a>`CONTROLLER_PUSH_LIMITS` | `{"weight":{"min":0.1,"max":100000},"pushStrength":{"min":0,"max":100000}}` | The fields' ranges (kg; a strength of 0 only bumps things, it never shoves them). |
+| <a id="limit-default-controller-push"></a>`DEFAULT_CONTROLLER_PUSH` | `{"weight":80,"pushStrength":100}` |  |
+
 <a id="limits-project-model--cover-points"></a>
 ## `cover-points.ts`
 
@@ -303,11 +311,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-instance-brush-defaults"></a>`INSTANCE_BRUSH_DEFAULTS` | `{"radius":2,"density":1,"spacing":0.5,"scale":[0.8,1.2],"yaw":360,"align":0,"seed":1}` | A new brush's settings (the editor's starting point). |
 | <a id="limit-instance-brush-limits"></a>`INSTANCE_BRUSH_LIMITS` | `{"dabs":256,"samples":1536,"radius":{"min":0.05,"max":50},"density":{"min":0.001,"max":100},"spacing":{"min":0,"max":50},"scale":{"min":0.01,"max":100},"yaw":{"min":0,"max":360},"align":{"min":0,"max":1},"extent":100000}` | What one stroke may carry. `dabs` and `samples` keep a stroke (with its surface, three numbers per candidate) inside one command request; the rest are the fields' sane ranges. |
-
-<a id="limits-project-model--interactor"></a>
-## `interactor.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-interactor-defaults"></a>`INTERACTOR_DEFAULTS` | `{"margin":0.3,"strength":1,"recovery":1,"ruleBend":1}` |  |
-| <a id="limit-interactor-limits"></a>`INTERACTOR_LIMITS` | `{"radius":{"min":0.05,"max":50},"strength":{"min":0,"max":4},"recovery":{"min":0,"max":30},"ruleBend":{"min":0,"max":4}}` |  |

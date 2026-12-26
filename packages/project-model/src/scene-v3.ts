@@ -21,6 +21,7 @@ import { INSTANCE_DENSITY_SIZE_MIN } from './model-lod';
 import { canonicalProbeVolume, validateProbeVolumeComponent, type ProbeVolumeComponent } from './probe-grids';
 import { canonicalDecal, validateDecalComponent, type DecalComponent } from './decals';
 import { canonicalInteractor, validateInteractorComponent, type InteractorComponent } from './interactor';
+import { canonicalPhysicsBody, PHYSICS_BODY_CONFLICTS, validatePhysicsBodyComponent, type PhysicsBodyComponent } from './physics-body';
 import { canonicalVoxelPortal, validateVoxelPortalComponent, type VoxelPortalComponent } from './voxel-portal';
 import { canonicalWaterBody, validateWaterBodyComponent, type WaterBodyComponent } from './water-body';
 import { canonicalFogBody, validateFogBodyComponent, type FogBodyComponent } from './fog-body';
@@ -168,8 +169,9 @@ const KNOWN_ENTITY_FIELDS = new Set(['id', 'name', 'parentId', 'parentPart', ...
 // `materialParams` (per-object overrides of graph-material parameters) is appended last.
 // `effect` (plays a visual effect from the entity) is appended after it.
 // No `camera`: the engine owns the view and scenes hold shots (`virtualCamera`); an older project's scene camera is upgraded on open.
-export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite'];
-// `sprite` (a flat figure from a sprite sheet) last.
+export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite', 'physicsBody'];
+// `physicsBody` (its collider falls, rolls and is pushed) last.
+// `sprite` (a flat figure from a sprite sheet) before it.
 // `parts` (the parts a model wears, by slot) before it.
 // `fogBody` (a box of fog whose gas voxels the backend writes) after it.
 // `waterBody` (a lake whose liquid voxels the backend writes from its seed and level) before it.
@@ -911,6 +913,13 @@ export function validateEntityComponentsV3(
     const patrol = comps['patrol'];
     if (isPlainObject(patrol) && patrol['mode'] === 'waypoints') errors.push(collisionConflict(path, 'a waypoint patrol sets its own height: only an edge-to-edge patrol falls with gravity', ['gravity', 'patrol']));
   }
+  // A physics body is its collider set loose: physics alone moves and turns it.
+  if (comps['physicsBody'] !== undefined) {
+    validatePhysicsBodyComponent(comps['physicsBody'], `${path}/physicsBody`, errors);
+    if (comps['collider'] === undefined) errors.push(componentMissing(`${path}/physicsBody`, 'collider', "a physics body moves the object's collision shape: the object needs its collider component"));
+    const clash = PHYSICS_BODY_CONFLICTS.filter((c) => comps[c] !== undefined);
+    if (clash.length > 0) errors.push(collisionConflict(path, `physics moves a physics body: it cannot also carry ${clash.join(', ')}`, ['physicsBody', ...clash]));
+  }
   if (comps['climbVolume'] !== undefined && comps['controller'] !== undefined) errors.push(collisionConflict(path, 'the character climbs in a climb volume; it is not one', ['climbVolume', 'controller']));
   // A networked transform moves the object from its network identity's server: nothing else moves it.
   if (comps['netTransform'] !== undefined) {
@@ -1536,6 +1545,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   if (comps['fogBody'] !== undefined) components.fogBody = canonicalFogBody(comps['fogBody'] as FogBodyComponent);
   if (comps['parts'] !== undefined) components.parts = canonicalParts(comps['parts'] as PartsComponent);
   if (comps['sprite'] !== undefined) components.sprite = canonicalSprite(comps['sprite'] as SpriteComponent);
+  if (comps['physicsBody'] !== undefined) components.physicsBody = canonicalPhysicsBody(comps['physicsBody'] as PhysicsBodyComponent);
   if (comps['instances'] !== undefined) {
     const i = comps['instances'] as { asset: { assetId: string; piece?: string }; buffer: string; count: number; castShadow?: boolean; receiveShadow?: boolean; chunkSize?: number; lightLayers?: number; densityStart?: number; densityEnd?: number; densityMin?: number; lodPerCopy?: boolean; localLights?: LocalLightMode; decalLayers?: number; paint?: InstancePaint; seeThrough?: boolean; bounds?: InstanceBounds; impostorSize?: number };
     components.instances = {

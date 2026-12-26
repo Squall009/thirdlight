@@ -124,7 +124,6 @@ describe('parts over MCP', () => {
       loader: createGltfLoaderPort(),
       modelEntities: new Map(Object.keys(slots).map((id) => [id, 'body'])),
       modelAnimationEntities: new Map(),
-      modelShared: new Set(Object.keys(slots)),
       modelParts: new Map(Object.entries(slots)),
       resources: createResourceManager(),
       holderFor: (id) => {

@@ -277,9 +277,10 @@ function skinnedPosition(mats: [Nd, Nd, Nd, Nd], position: unknown, weights: Nd)
  * A skinned batch's vertex stage: each member skinned from its character's palette in the pool, at the base its
  * instance carries. three's arithmetic: the bind matrix, then the four joints' matrices weighted and summed; three
  * then applies the bind matrix inverse and the mesh's world, which cancel for an attached bind (the pool holds
- * three's own world-space bone matrices), so neither is applied here and the columns are not applied either: the
- * position, normal and tangent come out in world space, the batch's own world being the identity. The previous
- * position (motion vectors) reads last frame's half of the pool.
+ * three's own world-space bone matrices), so neither is applied here: the position, normal and tangent come out in
+ * world space, the batch's own world being the identity. Only for a normal do they not cancel (the world turns it by
+ * its inverse transpose), so it takes both from the columns, the member's world: a character scaled by one axis is lit
+ * as three lights it. The previous position (motion vectors) reads last frame's half of the pool.
  */
 const applyPoolSkinning = Fn((builder: NodeBuilder) => {
   const base = uint((instanceColumn(1) as unknown as { w: unknown }).w as never) as unknown as U;
@@ -294,13 +295,14 @@ const applyPoolSkinning = Fn((builder: NodeBuilder) => {
   const w = weights as unknown as { x: { mul(v: unknown): unknown }; y: { mul(v: unknown): unknown }; z: { mul(v: unknown): unknown }; w: { mul(v: unknown): unknown } };
   const skinMatrix = (add(w.x.mul(now[0]) as never, w.y.mul(now[1]) as never, w.z.mul(now[2]) as never, w.w.mul(now[3]) as never) as unknown as { mul(v: unknown): unknown }).mul(skinDrawBind);
   const turn = mat3(skinMatrix as never) as unknown as { mul(v: unknown): unknown };
-  (normalLocal as unknown as { assign(v: unknown): void }).assign(turn.mul(normalLocal));
+  const worldInverse = (mat3(instanceMatrixFromColumns() as never) as unknown as { inverse(): { toVar(): { mul(v: unknown): unknown; transpose(): { mul(v: unknown): unknown } } } }).inverse().toVar();
+  (normalLocal as unknown as { assign(v: unknown): void }).assign(worldInverse.transpose().mul(worldInverse.mul(turn.mul(normalLocal))));
   if (b.hasGeometryAttribute?.('tangent') === true) (tangentLocal as unknown as { assign(v: unknown): void }).assign(turn.mul(tangentLocal));
 }, 'void');
 
 /** What a skinned batch's draw last bound, per render object: the pool's buffer identity. */
 const paletteSeen = new WeakMap<object, { attribute: THREE.BufferAttribute | null }>();
-/** Last uploaded version of each palette buffer per renderer, so one draw per version triggers the upload. */
+/** Last uploaded version of each buffer the skinned draws of a renderer share, so one draw per version triggers the upload. */
 const poolUploaded = new WeakMap<object, WeakMap<object, number>>();
 const DEFAULT_RENDERER = {};
 
@@ -313,34 +315,35 @@ function uploadedVersionsFor(renderer: object): WeakMap<object, number> {
   return map;
 }
 
+/** The buffer a render object's instances are read from. */
+function instancesOf(renderObject: { readonly geometry?: THREE.BufferGeometry }): THREE.InterleavedBuffer | null {
+  return (renderObject.geometry?.getAttribute(COLUMNS[0]!) as THREE.InterleavedBufferAttribute | undefined)?.data ?? null;
+}
+
 /**
  * A full refresh when a render object first binds a pool buffer or when the pool's buffer changes identity,
  * plus one full refresh per (renderer, buffer version) so the shared storage buffer's update range uploads once.
+ * The draw's instances likewise: the shadow passes' lists are written again between two passes of a frame
+ * (pass-casters.ts), which the compare of static draws, made once a frame, does not see.
  */
 function refreshOnPaletteChange(base: NeedsRefresh): NeedsRefresh {
   return (renderObject, frame) => {
     const d = renderObject.object.userData[SKIN_DRAW_KEY] as SkinDraw | undefined;
-    const attributeNow = d?.pool.attribute ?? null;
+    const pool = d?.pool.attribute ?? null;
+    const instances = instancesOf(renderObject as unknown as { geometry?: THREE.BufferGeometry });
     if (d !== undefined) setActiveSkinFrame(d.pool.frameValue);
-    const refresh = base(renderObject, frame);
-    const rendererKey = (frame as { renderer?: object } | null)?.renderer ?? DEFAULT_RENDERER;
-    const byAttr = attributeNow === null ? null : uploadedVersionsFor(rendererKey);
+    let refresh = base(renderObject, frame);
+    const uploaded = uploadedVersionsFor((frame as { renderer?: object } | null)?.renderer ?? DEFAULT_RENDERER);
     const was = paletteSeen.get(renderObject);
-    if (was === undefined || was.attribute !== attributeNow) {
-      if (was === undefined) paletteSeen.set(renderObject, { attribute: attributeNow });
-      else was.attribute = attributeNow;
-      if (attributeNow !== null && byAttr !== null) byAttr.set(attributeNow, attributeNow.version);
-      return RenderObjectRefreshType.FULL;
-    }
-    if (attributeNow !== null && byAttr !== null) {
-      if (refresh === RenderObjectRefreshType.FULL) {
-        byAttr.set(attributeNow, attributeNow.version);
-        return refresh;
-      }
-      if (byAttr.get(attributeNow) !== attributeNow.version) {
-        byAttr.set(attributeNow, attributeNow.version);
-        return RenderObjectRefreshType.FULL;
-      }
+    if (was === undefined || was.attribute !== pool) {
+      if (was === undefined) paletteSeen.set(renderObject, { attribute: pool });
+      else was.attribute = pool;
+      refresh = RenderObjectRefreshType.FULL;
+    } else if (pool !== null && uploaded.get(pool) !== pool.version) refresh = RenderObjectRefreshType.FULL;
+    else if (instances !== null && uploaded.get(instances) !== instances.version) refresh = RenderObjectRefreshType.FULL;
+    if (refresh === RenderObjectRefreshType.FULL) {
+      if (pool !== null) uploaded.set(pool, pool.version);
+      if (instances !== null) uploaded.set(instances, instances.version);
     }
     return refresh;
   };
@@ -581,6 +584,10 @@ export interface AttributeInstancedMesh extends ViewCullable, CullableCopies {
   readonly lastPlaces: Float32Array | null;
   /** Instance `i`'s matrix (mesh space). */
   getMatrixAt(i: number, out: THREE.Matrix4): THREE.Matrix4;
+  /** Each slot's world sphere now (centre xyz, radius; the first `count`): what a pass picks its instances by. */
+  slotSpheres(): Float32Array;
+  /** Bumped whenever a slot's matrix, rider or sphere changes. */
+  readonly slotsVersion: number;
   /** What the view's draw holds, as culled for the current view (null: not culled for it; every pass draws all). */
   viewDraw(): InstanceViewDraw | null;
   /** The culler drawing this group's view draw on the GPU (null: none). */
@@ -644,11 +651,6 @@ const sphereSource = new Float64Array(4);
 const sphereOut = new Float64Array(4);
 
 /**
- * A mesh drawing `capacity` instances of `source` with `material` through
- * instance-matrix columns. The source geometry's attributes, index, groups
- * and draw range are shared, not copied.
- */
-/**
  * A group's instances as see-through members (the source's bounds at each instance's matrix, in world space), so
  * see-through fades the instances in front of a subject, not the whole group.
  */
@@ -701,7 +703,7 @@ export interface AttributeInstancingOptions {
 }
 
 /** What rides in each copy's spare floats, as the draw's options ask (paint and surface-cache slots, palette bases, row numbers, last places). */
-type Riders = Pick<AttributeInstancedMesh, 'paintSlots' | 'surfaceSlots' | 'paletteBases' | 'rowNumbers' | 'lastPlaces'>;
+export type Riders = Pick<AttributeInstancedMesh, 'paintSlots' | 'surfaceSlots' | 'paletteBases' | 'rowNumbers' | 'lastPlaces'>;
 
 function makeRiders(capacity: number, o: AttributeInstancingOptions): Riders {
   const slots = (on: boolean | undefined): Float32Array | null => (on === true ? new Float32Array(capacity) : null);
@@ -709,7 +711,7 @@ function makeRiders(capacity: number, o: AttributeInstancingOptions): Riders {
 }
 
 /** The riders in their copies' spare floats, copied with them (`order`: the slot each place draws). */
-function writeRiders(target: Float32Array, at: number, n: number, riders: Riders, order?: Uint32Array): void {
+export function writeRiders(target: Float32Array, at: number, n: number, riders: Riders, order?: Uint32Array): void {
   for (const [slots, float] of [[riders.paintSlots, PAINT_SLOT_FLOAT], [riders.surfaceSlots, SURFACE_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_FLOAT], [riders.rowNumbers, ROW_NUMBER_FLOAT], [riders.lastPlaces, LAST_PLACE_FLOAT]] as const) {
     if (slots === null) continue;
     for (let i = 0; i < n; i += 1) target[(at + i) * INSTANCE_MATRIX_FLOATS + float] = slots[order === undefined ? i : order[i]!]!;
@@ -726,7 +728,41 @@ function addRiderMarkers(geometry: THREE.BufferGeometry, buffer: THREE.Interleav
   }
 }
 
-function makeInstancedMesh(geometry: THREE.InstancedBufferGeometry, material: THREE.Material, paletteBases: boolean): THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material> {
+/** A geometry drawing instances of a source through instance-matrix columns, and the buffer its columns view. */
+export interface ColumnsGeometry {
+  readonly geometry: THREE.InstancedBufferGeometry;
+  /** What the GPU reads: an instance's 16 floats after another. */
+  readonly drawn: Float32Array;
+  readonly buffer: THREE.InstancedInterleavedBuffer;
+  /** The attributes that are the draw's own (the others are the source's). */
+  readonly columns: THREE.InterleavedBufferAttribute[];
+}
+
+/** `capacity` instances of `source`, none drawn yet: the source's attributes, index, groups and draw range are shared, not copied. */
+export function columnsGeometry(source: THREE.BufferGeometry, capacity: number, riders: Riders): ColumnsGeometry {
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.name = source.name;
+  for (const [name, a] of Object.entries(source.attributes)) geometry.setAttribute(name, a);
+  if (source.index !== null) geometry.setIndex(source.index);
+  for (const g of source.groups) geometry.addGroup(g.start, g.count, g.materialIndex);
+  geometry.setDrawRange(source.drawRange.start, source.drawRange.count);
+  const drawn = new Float32Array(capacity * INSTANCE_MATRIX_FLOATS);
+  // Static usage: three's WebGPURenderer uploads a dynamic-usage buffer on every draw whatever its version
+  // (a scene of many instance sets: a hundred buffers a frame); this one is uploaded when its version is bumped.
+  const buffer = new THREE.InstancedInterleavedBuffer(drawn, INSTANCE_MATRIX_FLOATS, 1);
+  const columns = COLUMNS.map((name, i) => {
+    const column = new THREE.InterleavedBufferAttribute(buffer, 4, i * 4);
+    geometry.setAttribute(name, column);
+    return column;
+  });
+  addRiderMarkers(geometry, buffer, riders, columns);
+  geometry.instanceCount = 0;
+  geometry.boundingSphere = new THREE.Sphere();
+  geometry.boundingBox = new THREE.Box3();
+  return { geometry, drawn, buffer, columns };
+}
+
+export function makeInstancedMesh(geometry: THREE.InstancedBufferGeometry, material: THREE.Material, paletteBases: boolean): THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material> {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.matrixAutoUpdate = false;
   if (paletteBases) {
@@ -737,33 +773,56 @@ function makeInstancedMesh(geometry: THREE.InstancedBufferGeometry, material: TH
   return mesh;
 }
 
+/**
+ * Each of the first `n` instances' world sphere (centre xyz, radius) into `spheres`: `src` at its matrix and the mesh's
+ * world `w`; then the sphere round each block of {@link CULL_BLOCK} of them into `blocks` (round its instances'
+ * centres, grown by the largest of their radii).
+ */
+function placeSpheres(array: Float32Array, n: number, src: THREE.Sphere, w: ArrayLike<number>, spheres: Float32Array, blocks: Float32Array): void {
+  const { x: sx, y: sy, z: sz } = src.center;
+  const ws = maxScaleOf(w);
+  for (let i = 0; i < n; i += 1) {
+    const o = i * INSTANCE_MATRIX_FLOATS;
+    const lx = array[o]! * sx + array[o + 4]! * sy + array[o + 8]! * sz + array[o + 12]!;
+    const ly = array[o + 1]! * sx + array[o + 5]! * sy + array[o + 9]! * sz + array[o + 13]!;
+    const lz = array[o + 2]! * sx + array[o + 6]! * sy + array[o + 10]! * sz + array[o + 14]!;
+    spheres[i * 4] = w[0]! * lx + w[4]! * ly + w[8]! * lz + w[12]!;
+    spheres[i * 4 + 1] = w[1]! * lx + w[5]! * ly + w[9]! * lz + w[13]!;
+    spheres[i * 4 + 2] = w[2]! * lx + w[6]! * ly + w[10]! * lz + w[14]!;
+    spheres[i * 4 + 3] = src.radius * maxScaleOf(array, o) * ws;
+  }
+  for (let b = 0; b * CULL_BLOCK < n; b += 1) {
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, r = 0;
+    for (let i = b * CULL_BLOCK; i < Math.min(n, (b + 1) * CULL_BLOCK); i += 1) {
+      const x = spheres[i * 4]!, y = spheres[i * 4 + 1]!, z = spheres[i * 4 + 2]!;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+      if (spheres[i * 4 + 3]! > r) r = spheres[i * 4 + 3]!;
+    }
+    blocks[b * 4] = (x0 + x1) / 2;
+    blocks[b * 4 + 1] = (y0 + y1) / 2;
+    blocks[b * 4 + 2] = (z0 + z1) / 2;
+    blocks[b * 4 + 3] = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + r;
+  }
+}
+
+/**
+ * A mesh drawing `capacity` instances of `source` with `material` through
+ * instance-matrix columns ({@link columnsGeometry}).
+ */
 export function createAttributeInstancedMesh(source: THREE.BufferGeometry, material: THREE.Material, capacity: number, options: AttributeInstancingOptions = {}): AttributeInstancedMesh {
   const filter = options.filter;
   installAttributeInstancing();
-  const geometry = new THREE.InstancedBufferGeometry();
-  geometry.name = source.name;
-  for (const [name, a] of Object.entries(source.attributes)) geometry.setAttribute(name, a);
-  if (source.index !== null) geometry.setIndex(source.index);
-  for (const g of source.groups) geometry.addGroup(g.start, g.count, g.materialIndex);
-  geometry.setDrawRange(source.drawRange.start, source.drawRange.count);
-  const array = options.matrices !== undefined && options.matrices.length >= capacity * INSTANCE_MATRIX_FLOATS ? options.matrices : new Float32Array(capacity * INSTANCE_MATRIX_FLOATS);
-  // What the GPU reads: the same matrices, those the view sees first (`array` keeps its slots for writers).
-  const drawn = new Float32Array(capacity * INSTANCE_MATRIX_FLOATS);
-  // Static usage: three's WebGPURenderer uploads a dynamic-usage buffer on every draw whatever its version
-  // (a scene of many instance sets: a hundred buffers a frame); this one is uploaded when `markChanged` bumps it.
-  const buffer = new THREE.InstancedInterleavedBuffer(drawn, INSTANCE_MATRIX_FLOATS, 1);
-  const columns = COLUMNS.map((name, i) => {
-    const column = new THREE.InterleavedBufferAttribute(buffer, 4, i * 4);
-    geometry.setAttribute(name, column);
-    return column;
-  });
   const riders = makeRiders(capacity, options);
-  addRiderMarkers(geometry, buffer, riders, columns);
-  geometry.instanceCount = 0;
+  // `array` keeps its slots for writers; the drawn buffer holds the same matrices, those the view sees first.
+  const array = options.matrices !== undefined && options.matrices.length >= capacity * INSTANCE_MATRIX_FLOATS ? options.matrices : new Float32Array(capacity * INSTANCE_MATRIX_FLOATS);
+  const { geometry, drawn, buffer, columns } = columnsGeometry(source, capacity, riders);
   if (source.boundingSphere === null) source.computeBoundingSphere();
   const instanceSphere = (): THREE.Sphere => options.sphere ?? source.boundingSphere!;
-  geometry.boundingSphere = new THREE.Sphere();
-  geometry.boundingBox = new THREE.Box3();
   const mesh = makeInstancedMesh(geometry, material, options.paletteBases === true);
   let disposed = false;
   /** Instances in the drawn buffer, those of them drawn at all (the leading ones) and those the view sees (leading those). */
@@ -792,6 +851,12 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   let version = 0;
   /** Bumped whenever a slot's matrix, paint slot or sphere changes (a culler on the GPU copies the slots again). */
   let slotsVersion = 0;
+  /** Every slot's world sphere, and its block's, brought up to date. */
+  const spheresNow = (): void => {
+    placeSpheres(array, drawnCount, instanceSphere(), mesh.matrixWorld.elements, spheres, blocks);
+    slotsVersion += 1;
+    spheresStale = false;
+  };
   /** Drawn at least once (its render objects exist: a new program needs the material's version bumped). */
   let drawnOnce = false;
   /**
@@ -954,42 +1019,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       }
       // Each instance's sphere (the source's, at its matrix and the mesh's), worked out once per change (the
       // depths sort them even when all are in view).
-      if (spheresStale && side !== SphereSide.Outside) {
-        const src = instanceSphere();
-        const sx = src.center.x;
-        const sy = src.center.y;
-        const sz = src.center.z;
-        for (let i = 0; i < n; i += 1) {
-          const o = i * INSTANCE_MATRIX_FLOATS;
-          const lx = array[o]! * sx + array[o + 4]! * sy + array[o + 8]! * sz + array[o + 12]!;
-          const ly = array[o + 1]! * sx + array[o + 5]! * sy + array[o + 9]! * sz + array[o + 13]!;
-          const lz = array[o + 2]! * sx + array[o + 6]! * sy + array[o + 10]! * sz + array[o + 14]!;
-          spheres[i * 4] = w[0]! * lx + w[4]! * ly + w[8]! * lz + w[12]!;
-          spheres[i * 4 + 1] = w[1]! * lx + w[5]! * ly + w[9]! * lz + w[13]!;
-          spheres[i * 4 + 2] = w[2]! * lx + w[6]! * ly + w[10]! * lz + w[14]!;
-          spheres[i * 4 + 3] = src.radius * maxScaleOf(array, o) * ws;
-        }
-        slotsVersion += 1;
-        // Each block of slots' sphere: around its instances' centres, grown by the largest of their radii.
-        for (let b = 0; b * CULL_BLOCK < n; b += 1) {
-          let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, r = 0;
-          for (let i = b * CULL_BLOCK; i < Math.min(n, (b + 1) * CULL_BLOCK); i += 1) {
-            const x = spheres[i * 4]!, y = spheres[i * 4 + 1]!, z = spheres[i * 4 + 2]!;
-            if (x < x0) x0 = x;
-            if (x > x1) x1 = x;
-            if (y < y0) y0 = y;
-            if (y > y1) y1 = y;
-            if (z < z0) z0 = z;
-            if (z > z1) z1 = z;
-            if (spheres[i * 4 + 3]! > r) r = spheres[i * 4 + 3]!;
-          }
-          blocks[b * 4] = (x0 + x1) / 2;
-          blocks[b * 4 + 1] = (y0 + y1) / 2;
-          blocks[b * 4 + 2] = (z0 + z1) / 2;
-          blocks[b * 4 + 3] = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + r;
-        }
-        spheresStale = false;
-      }
+      if (spheresStale && side !== SphereSide.Outside) spheresNow();
       // A block wholly in or out of view decides its instances without a test each (worked out when first needed).
       blockSides.fill(-1);
       // Not culled since the matrices changed: the order is the slots', whatever was seen before.
@@ -1071,6 +1101,13 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     },
     getMatrixAt(i, out) {
       return out.fromArray(array, i * INSTANCE_MATRIX_FLOATS);
+    },
+    slotSpheres() {
+      if (spheresStale) spheresNow();
+      return spheres;
+    },
+    get slotsVersion() {
+      return slotsVersion;
     },
     viewDraw() {
       if (culledFor === null || culledStamp !== culledFor.stamp) return null;

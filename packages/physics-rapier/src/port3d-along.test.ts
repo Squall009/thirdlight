@@ -128,7 +128,7 @@ describe('a character on the ground pushing into a wall at an angle', () => {
       const label = `corner of ${a}° and ${b}°, ramp ${tilt}°, ${hz} Hz, pressed ${pressed}`;
       const [late, last] = [at.slice(-Math.round(hz / 2)), at.at(-1)!];
       for (const n of [heading(a), heading(b)]) expect(Math.min(...late.map((p) => p.x * n.x + p.z * n.z)), label).toBeGreaterThan(RADIUS);
-      expect(Math.min(...at.map((p) => (p.y - p.x * Math.tan(rad(tilt)) - HALF_HEIGHT) * Math.cos(rad(tilt)))), label).toBeGreaterThan(RADIUS + SKIN - 0.0011);
+      expect(Math.min(...at.map((p) => (p.y - p.x * Math.tan(rad(tilt)) - HALF_HEIGHT) * Math.cos(rad(tilt)))), label).toBeGreaterThan(RADIUS);
       expect(Math.max(...late.map((p) => Math.hypot(p.x - last.x, p.z - last.z))), label).toBeLessThan(0.02);
     }
   });
@@ -136,13 +136,14 @@ describe('a character on the ground pushing into a wall at an angle', () => {
 
 describe('a character walking over open level ground', () => {
   for (const [name, ground] of [['a box', SLAB], ['a mesh', ramp(0)], ['a heightfield', FIELD]] as const) {
-    it(`never takes it for a wall, and stays on it (${name})`, async () => {
+    it(`never takes it for a wall, and never sinks into it (${name})`, async () => {
       const wrong: string[] = [];
       for (const hz of RATES) for (const pressed of [true, false]) for (const speed of [1.5, 4, 7]) for (const deg of [45, 90, 135, 200, 315]) {
         const u = heading(deg);
         const at = walk(await standing([ground], { x: -u.x * speed, z: -u.z * speed }, 0, hz), { x: u.x * speed, z: u.z * speed }, hz, 2, pressed);
         const [walls, lowest] = [at.filter((p) => p.wall).length, Math.min(...at.map((p) => p.y))];
-        if (walls > 0 || lowest < REST - 0.0011) wrong.push(`${hz} Hz, pressed ${pressed}, ${speed} m/s, ${deg}°: ${walls} steps told of a wall, ${(1000 * (REST - lowest)).toFixed(1)} mm down`);
+        // (Its skin is the gap the physics keeps under it: within that it stands on the ground.)
+        if (walls > 0 || lowest <= REST - SKIN) wrong.push(`${hz} Hz, pressed ${pressed}, ${speed} m/s, ${deg}°: ${walls} steps told of a wall, ${(1000 * (REST - SKIN - lowest)).toFixed(1)} mm into the ground`);
       }
       expect(wrong).toEqual([]);
     });

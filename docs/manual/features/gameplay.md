@@ -194,7 +194,7 @@ These work on a plane and in free 3D alike.
   new run (`ctx.look.get(id)` reads it; saved in the `components` section).
 - **Event sounds** (Project Settings → Audio): rows that play a sound when a **signal** is
   sent (by name) or an **event** happens (`enter`, `exit`, `collected`,
-  `damaged`, `died`, `contact`, … or an animator clip event's name;
+  `damaged`, `died`, `contact`, `impact`, … or an animator clip event's name;
   optionally only one object's), at a volume on a bus. The export carries
   their sounds. MCP: `setEventCues {cues}`.
 

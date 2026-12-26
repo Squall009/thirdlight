@@ -17,7 +17,7 @@
 import * as RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsVec3 } from '@thirdlight/runtime';
 
-import { ALONG_WALL_MARGIN, ALONG_WALL_SHARE, LEVEL_GROUND, REST_SETTLE_TOLERANCE, SKIN_LIFT_MARGIN } from './constants';
+import { ALONG_WALL_MARGIN, ALONG_WALL_SHARE, LEVEL_GROUND, REST_SETTLE_TOLERANCE, SKIN_LIFT_MARGIN, SUNK_SHARE } from './constants';
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -44,9 +44,10 @@ export function settleDrop(w: SettleWorld, capsule: RAPIER.Capsule, centre: Phys
 }
 
 /**
- * How far up a grounded capsule centred at `centre` moves to stand at its
- * skin on the ground again (0: it does, or stands higher). `floor`: the
- * walkable ground straight under it, `below` its lowest point.
+ * How far up a grounded capsule centred at `centre` that sank into the ground
+ * moves to stand at its skin again (0: it stands on it, `SUNK_SHARE` of its
+ * skin at least between them). `floor`: the walkable ground straight under
+ * it, `below` its lowest point.
  *
  * Now and then a cast of Rapier's sweep misses a surface that it starts
  * within a tenth of a millimetre of, and the move goes into it: the few
@@ -56,13 +57,15 @@ export function settleDrop(w: SettleWorld, capsule: RAPIER.Capsule, centre: Phys
  * (measured: 18 cm, walking diagonally over a level box of 30 m).
  */
 export function sunkBy(w: SettleWorld, capsule: RAPIER.Capsule, centre: PhysicsVec3, floor: { normal: PhysicsVec3; below: number }, skin: number): number {
-  const lack = (skin + capsule.radius) / floor.normal.y - capsule.radius - floor.below;
-  if (lack <= REST_SETTLE_TOLERANCE || floor.normal.y > LEVEL_GROUND) return lack > REST_SETTLE_TOLERANCE ? lack + SKIN_LIFT_MARGIN : 0;
+  const gap = (capsule.radius + floor.below) * floor.normal.y - capsule.radius;
+  if (gap >= skin * SUNK_SHARE) return 0;
+  if (floor.normal.y > LEVEL_GROUND) return skin + SKIN_LIFT_MARGIN - gap;
   // A slope can end before the place where the capsule would touch it (a ridge): set down on the ground from above.
-  const reach = lack + skin;
+  const reach = (skin - gap) / floor.normal.y + skin;
   const hit = w.world.castShape({ x: centre.x, y: centre.y + reach, z: centre.z }, IDENTITY, DOWN, capsule, 0, reach + skin, false, undefined, undefined, undefined, undefined, w.sees);
-  const up = hit === null || hit.normal1.y < FACING ? 0 : reach - hit.time_of_impact + skin / hit.normal1.y;
-  return up > REST_SETTLE_TOLERANCE ? up + SKIN_LIFT_MARGIN : 0;
+  if (hit === null || hit.normal1.y < FACING) return 0;
+  const over = (hit.time_of_impact - reach) * hit.normal1.y;
+  return over < skin * SUNK_SHARE ? (skin + SKIN_LIFT_MARGIN - over) / hit.normal1.y : 0;
 }
 
 /**
@@ -103,11 +106,11 @@ export function skinClear(w: SettleWorld, capsule: RAPIER.Capsule, centre: Physi
  * just off a mover, 0.28 mm inside its skin, never got anywhere). It goes on
  * from past the skin, and its ground snap takes the lift back.
  *
- * On a body that moves (`ride`: a mover, a collider a script drives) the
- * sweep sometimes reads that body's normal numerically tilted within the skin
- * and takes it for a block (measured on a sliding lift: no motion at all in
- * one step of three): it goes on without that body, at the height the first
- * sweep gave.
+ * On a body that moves (`ride`: a mover, a loose body, a collider a script
+ * drives) the sweep sometimes reads that body's normal numerically tilted
+ * within the skin and takes it for a block (measured on a sliding lift: no
+ * motion at all in one step of three): it goes on without that body, at the
+ * height the first sweep gave.
  */
 export function offFloorSweep(w: SettleWorld, controller: RAPIER.KinematicCharacterController, collider: RAPIER.Collider, capsule: RAPIER.Capsule, before: PhysicsVec3, place: (centre: PhysicsVec3) => PhysicsVec3, commanded: PhysicsVec3, swept: PhysicsVec3, skin: number, filter: ((c: RAPIER.Collider) => boolean) | undefined, ride: RAPIER.Collider | null): PhysicsVec3 {
   const end = { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z };

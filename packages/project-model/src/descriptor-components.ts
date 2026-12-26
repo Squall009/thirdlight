@@ -36,6 +36,7 @@ import { SOCKET_ATTACH_CONFLICTS, SOCKET_ATTACH_LIMITS } from './sockets';
 import { MODEL_SKELETON_MODES } from './parts';
 import { MODE_BLENDS, MODE_DEFAULTS, MODE_LIMITS, MODE_PHYSICS, MODE_UNGROUPED } from './modes';
 import { CAMERA_BLENDS, CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, CAMERA_PATH_LIMITS, CAMERA_RAIL_MODES, CAMERA_REGION_DEFAULTS, CAMERA_REGION_LIMITS, VIRTUAL_CAMERA_DEFAULTS as VCD, VIRTUAL_CAMERA_LIMITS as VCL, VIRTUAL_CAMERA_RIGS } from './cameras';
+import { CONTROLLER_PUSH_LIMITS, DEFAULT_CONTROLLER_PUSH } from './controller-push';
 import { MAX_LEN } from './validate';
 import { LOCAL_LIGHT_MODES } from './local-lights';
 import { SCATTER_LIMITS } from './scatter';
@@ -98,7 +99,7 @@ export const model: ComponentDescriptor = {
       list('screenSizes', 'Switch sizes', `Below each screen size (the share of the view's height the piece covers) the next level takes over; decreasing, each in (0, 1], 1-${LOD_SCREEN_SIZES_MAX}.`, num('*', 'Size', 'A screen size.', { min: 0, minExclusive: true, max: 1, step: 0.001 }), { minItems: 1, maxItems: LOD_SCREEN_SIZES_MAX }),
       num('cullSize', 'Cull size', 'Below this screen size the object is not drawn (absent: always drawn; less than 1).', { min: 0, minExclusive: true, max: 1, maxExclusive: true, step: 0.001 }),
     ]),
-    enm('skeleton', 'Skeleton', 'Shared: its skinned meshes draw from one bone palette (one skeleton for the whole model) instead of a copy each. A model wearing parts always shares one.', MODEL_SKELETON_MODES, { labels: { shared: 'Shared' } }),
+    enm('skeleton', 'Skeleton', 'Retired: every model draws all its skinned meshes from one skeleton. Kept on an object that has it, read by nothing.', MODEL_SKELETON_MODES, { labels: { shared: 'Shared' }, retired: true }),
     obj('springs', 'Swinging parts', "How much the model's spring joints swing here, when its file has any (a character's hair, cloak, skirt): 0 is off, 1 is as the file says. They need an animator on the object.", [
       num('hair', 'Hair', 'How much hair swings (0: only as the clips move it).', { min: 0, max: 1, step: 0.05, default: 1 }),
       num('cloth', 'Cloth', 'How much cloaks and skirts swing (0: only as the clips move them).', { min: 0, max: 1, step: 0.05, default: 1 }),
@@ -368,6 +369,9 @@ export const controller: ComponentDescriptor = {
     bool('proneToggle', 'Lying down switches', 'A press of the prone input switches lying down on and off (off: it lasts while the input is held).', { group: 'Stances', when: when('prone', true), default: CTD.proneToggle }),
     str('proneAction', 'Prone action', 'The input action (a button) that lays it down.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Stances', when: when('prone', true), default: CTD.proneAction }),
     num('stanceTime', 'Stance time', 'How long it takes from one stance to another (0: at once).', { group: 'Stances', ...CTL.stanceTime, step: 0.05, unit: 's', default: CTD.stanceTime }),
+    // What it does to the physics bodies it walks into, either profile.
+    num('weight', 'Weight', 'What it hits things with, what a rolling boulder has to move, and what presses on the raft it stands on.', { group: 'Pushing', ...CONTROLLER_PUSH_LIMITS.weight, step: 1, unit: 'kg', default: DEFAULT_CONTROLLER_PUSH.weight }),
+    num('pushStrength', 'Push strength', 'The heaviest physics body it shoves along flat ground (one of half this goes along at speed; 0: it only bumps them).', { group: 'Pushing', ...CONTROLLER_PUSH_LIMITS.pushStrength, step: 5, unit: 'kg', default: DEFAULT_CONTROLLER_PUSH.pushStrength }),
   ], { rules: ['The steepest walkable slope is the project setting max_slope_climb_deg; run speed, jump speed and gravity are project settings too (a 3D character may override them).'] }),
   add: { kind: 'menu', value: {} },
   handles: [
@@ -972,7 +976,7 @@ export const mover: ComponentDescriptor = {
   ],
   icon: 'mover',
   handles: [{ kind: 'path', label: 'Waypoints', bind: { points: 'waypoints' }, space: 'local', loop: when('mode', 'loop') }],
-  excludes: [{ component: 'controller', reason: 'the player moves by input, not along waypoints' }, { component: 'socketAttach', reason: 'a socket poses the object every step; a mover follows its waypoints' }, { component: 'patrol', reason: 'a mover and a patrol would both move it' }, { component: 'gravity', reason: 'a mover sets its position itself' }, { component: 'netTransform', reason: 'a mover and its server would both move it' }],
+  excludes: [{ component: 'controller', reason: 'the player moves by input, not along waypoints' }, { component: 'socketAttach', reason: 'a socket poses the object every step; a mover follows its waypoints' }, { component: 'patrol', reason: 'a mover and a patrol would both move it' }, { component: 'gravity', reason: 'a mover sets its position itself' }, { component: 'netTransform', reason: 'a mover and its server would both move it' }, { component: 'physicsBody', reason: 'a mover follows its waypoints, whatever is in its way' }],
   prefab: true,
 };
 
@@ -1253,7 +1257,7 @@ export const faceMovement: ComponentDescriptor = {
     { label: 'Face velocity', value: { mode: 'velocity', turnSeconds: 0.12 } },
   ],
   handles: [],
-  excludes: [],
+  excludes: [{ component: 'physicsBody', reason: 'physics turns it' }],
   prefab: true,
 };
 
@@ -1304,6 +1308,7 @@ export const netTransform: ComponentDescriptor = {
     { component: 'mover', reason: 'a mover and its server would both move it' },
     { component: 'patrol', reason: 'a patrol and its server would both move it' },
     { component: 'gravity', reason: 'its server sets its height' },
+    { component: 'physicsBody', reason: 'its server moves it, not physics' },
   ],
   prefab: true,
 };
