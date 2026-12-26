@@ -7,13 +7,7 @@
  * needs no files (its decoder is inside the bundle). Pure: bytes in, list out.
  */
 
-import { isKtx2, readGlb } from '@thirdlight/shared';
-
-/**
- * Where an export ships three's Basis transcoder. A desktop build lets scripts build functions at run time only when
- * this file is in it (the transcoder needs that), so the packager looks for it by this path.
- */
-export const BASIS_TRANSCODER_PATH = 'decoders/basis/basis_transcoder.js';
+import { BASIS_TRANSCODER_PATH, isKtx2, readGlb } from '@thirdlight/shared';
 
 /** Export path → path inside the pinned `three` package. */
 const DECODERS: Readonly<Record<'draco' | 'basis', readonly (readonly [string, string])[]>> = {

@@ -40,7 +40,7 @@ import { finiteVec, xyz, xyzw, type V3 } from './geometry3';
 import type { NearPlayers } from './near-players';
 import { ParentFrame, through } from './parent-frame';
 import type { PhysicsPort3D, PhysicsQuat, PhysicsVec3 } from './ports';
-import type { BodyMeeting3D, Bystander3D, BystanderShove3D, CharacterPush3D, FluidAt3D, LooseBodies3D, LooseBodyState3D } from './ports-bodies';
+import type { BodyMeeting3D, Bystander3D, BystanderShove3D, CharacterPush3D, FluidAt3D, LedCharacter3D, LooseBodies3D, LooseBodyState3D } from './ports-bodies';
 import type { ImpactEventRecord } from './types-behavior';
 import type { TransformState } from './types-simulation';
 import { worldTransformOf } from './world-transform';
@@ -65,14 +65,17 @@ export interface LooseBodyHost {
   readonly ground: LoadedGround;
   /** A body waits for its ground from now on, or no longer does. */
   waits(id: string, waits: boolean): void;
-  /** The live transforms (the runtime may swap the map). */
+  /** The live transforms (the runtime may swap the map), and those the step began with. */
   curr(): ReadonlyMap<string, TransformState>;
+  prev(): ReadonlyMap<string, TransformState>;
   parentOf(id: string): string | null | undefined;
   /** The bodies nothing but physics moves now, by id. */
   loose(): readonly string[];
+  /** The bodies another machine moves. */
+  led(): readonly string[];
   /** How far a body reaches from its position (m), and the box round it lying as `rotation` says. */
   reachOf(id: string): number;
-  boxOf(id: string, rotation: readonly number[]): { readonly min: readonly number[] } | null;
+  boxOf(id: string, rotation: readonly number[]): { readonly min: readonly number[]; readonly max: readonly number[] } | null;
   /** Whether a body lies as it was placed until something touches it. */
   startsAsleep(id: string): boolean;
   /** The first player's object: the port's character without a name. */
@@ -179,7 +182,10 @@ export class LooseBodySystem {
   forget(ids: Iterable<string>): void {
     const those = [...ids];
     this.gone(those);
-    for (const id of those) this.starts.delete(id);
+    for (const id of those) {
+      this.starts.delete(id);
+      this.host.dropped(id);
+    }
   }
 
   /** The bodies of these objects left the world: one that comes back is another, at rest where its object is then. */
@@ -336,27 +342,47 @@ export class LooseBodySystem {
     if (top !== null) this.restore(one.id, { ...s, position: { x: s.position.x, y: top - low, z: s.position.z }, asleep: false });
   }
 
-  /** A character is about to make `move`: what the bodies round it do to it (null: the game has none). */
-  meet(move: Readonly<PhysicsVec3>, push: CharacterPush3D, portId: string | undefined): BodyMeeting3D | null {
+  /** A character is about to make `move`: what the bodies round it do to it (null: the game has none; `led`: how it went, where another machine moves it). */
+  meet(move: Readonly<PhysicsVec3>, push: CharacterPush3D, portId: string | undefined, led?: LedCharacter3D): BodyMeeting3D | null {
     const bodies = this.bodies;
-    return bodies === undefined || bodies.count === 0 ? null : bodies.meet(move, push, portId);
+    return bodies === undefined || bodies.count === 0 ? null : bodies.meet(move, push, portId, led);
   }
 
   /** The physics world is about to step: who is among the bodies, and what they float in. */
   beforePhysics(): void {
     const bodies = this.bodies;
-    if (bodies === undefined || bodies.count === 0) return;
+    const led = this.host.led();
+    const none = bodies === undefined || bodies.count === 0;
+    if (none && led.length === 0) return;
+    const fluids = this.host.fluids(this.climbs);
+    if (fluids !== null) for (const id of led) if (this.went(id).some((m) => m !== 0)) this.wades(id, fluids);
+    if (none) return;
     bodies.among(this.host.bystanders());
     // Of those that lie still a few in each step.
     const { still, turn } = this;
     const turns = Math.max(1, Math.round(this.host.hz / DIPS));
     turn.length = 0;
     for (let i = this.steps % turns; i < still.length; i += turns) turn.push(still[i]!);
-    bodies.afloat(this.host.fluids(this.climbs), turn);
+    bodies.afloat(fluids, turn);
+  }
+
+  /** A body another machine moves is in a fluid or not: it floats there, here it splashes and leaves its wake. */
+  private wades(id: string, fluids: FluidAt3D): void {
+    const w = worldTransformOf(id, this.host.curr(), this.parentOf);
+    const box = w === undefined ? null : this.host.boxOf(id, w.rotation);
+    if (w === undefined || box === null) return;
+    const [x, y, z] = [0, 1, 2].map((k) => w.position[k]! + (box.min[k]! + box.max[k]!) / 2) as [number, number, number];
+    fluids(id, { x, y, z }, w.position[1]! + box.min[1]!, this.host.reachOf(id));
+  }
+
+  /** m a body another machine moves came along in the step. */
+  private went(id: string): readonly number[] {
+    const was = this.host.prev().get(id)?.position;
+    return this.host.curr().get(id)?.position.map((v, k) => v - (was?.[k] ?? v)) ?? [0, 0, 0];
   }
 
   /** m/s a body goes up (below 0: down). */
-  private readonly climbs = (id: string): number => this.state(id)?.velocity.y ?? 0;
+  private readonly climbs = (id: string): number => this.state(id)?.velocity.y ?? this.went(id)[1]! * this.host.hz;
 
   /** The physics world stepped: the bodies that moved are written to their objects, what they did to people is passed on, their knocks are told. */
   afterPhysics(): void {

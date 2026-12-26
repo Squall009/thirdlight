@@ -136,6 +136,8 @@ export type UiEngineAction =
   // The game shell — open one of its screens (`screen`); move on to the next listed scene (deprecated: the game loads its levels).
   | 'open'
   | 'nextScene'
+  // The engine's own screens for playing online: joining and hosting, who plays, leaving (a game with `content.online`).
+  | 'online'
   // A scene's objects as authored again (`scene`; absent: the active scene) — `ctx.scenes.reload`.
   | 'reloadScene'
   // Load or unload the scene named by `scene` — `ctx.scenes.load` / `ctx.scenes.unload` for a button.
@@ -392,7 +394,7 @@ export const UI_INPUT_MAX_KEYS = 8;
 
 export const UI_WIDGET_TYPES: readonly UiWidgetType[] = ['panel', 'stack', 'grid', 'text', 'image', 'bar', 'button', 'list', 'input'];
 /** The engine actions, in the order the editor offers them (the scene actions before the deprecated flow actions they replace). */
-export const UI_ENGINE_ACTIONS: readonly UiEngineAction[] = Object.freeze(['resume', 'pause', 'reloadScene', 'loadScene', 'unloadScene', 'restartLevel', 'newGame', 'continue', 'quitToTitle', 'settings', 'load', 'save', 'back', 'setSetting', 'mute', 'unmute', 'rebind', 'cancelRebind', 'resetBindings', 'open', 'nextScene', 'quit'] as const);
+export const UI_ENGINE_ACTIONS: readonly UiEngineAction[] = Object.freeze(['resume', 'pause', 'reloadScene', 'loadScene', 'unloadScene', 'restartLevel', 'newGame', 'continue', 'quitToTitle', 'settings', 'load', 'save', 'back', 'setSetting', 'mute', 'unmute', 'rebind', 'cancelRebind', 'resetBindings', 'open', 'online', 'nextScene', 'quit'] as const);
 /**
  * Engine actions that decide a game's flow — the engine does not know what a
  * level restart, a new game or the next level is. They keep working (a run

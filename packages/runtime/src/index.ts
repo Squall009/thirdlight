@@ -71,7 +71,14 @@ export { localJoin, localPlayerId, playerNameProblem, validateRoster, validateRo
 export { controllersAtStart, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
 export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
 export type { PlayersControl, PlayerView } from './runtime-players';
+// Online play: what a host gives the runtime (sockets, a server's rules) and asks of it.
+export { ONLINE_ALONE, type HostingPort, type JoinOptions, type OnlineControl, type OnlineSetup, type OnlineState, type OnlineView } from './online/setup';
+export { onlineApi } from './online/api';
+export { nobodyAnswers, SESSION_CONNECT_MS, SESSION_NOT_TRIED, type OnlineSeat, type ServerRules, type SessionPort } from './online/session';
+export { ONLINE_PATH, type Refusal, type RefusalCode } from './online/messages';
+export { ONLINE_ADDRESS_MAX } from './online/entries';
 export type { BehaviorPlayer, BehaviorPlayers, PlayerJoinOptions } from './types-players';
+export type { BehaviorOnline, OnlineGameFound, OnlineHosted, OnlineHostOptions, OnlineJoinOptions, OnlineOptionValue } from './types-online';
 // The player's bindings, the device in use and rebinding (the frame's input entry, scripts' requests).
 export {
   checkRebindOptions,
@@ -142,6 +149,7 @@ export {
   type FluidAt3D,
   type FluidRound3D,
   type CharacterPush3D,
+  type LedCharacter3D,
   type LooseBodies3D,
   type LooseBodyMoved,
   type LooseBodySpec3D,

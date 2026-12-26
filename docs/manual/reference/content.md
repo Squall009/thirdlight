@@ -37,12 +37,13 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`lightLayers`](content-blocks-behavior-groups.md#content-lightLayers) | Light layers | `setLightLayers` |
 | [`netEndpoints`](content-blocks-behavior-groups.md#content-netEndpoints) | Network endpoints | `setNetEndpoints` |
 | [`players`](content-blocks-behavior-groups.md#content-players) | Players | `setPlayers` |
+| [`online`](content-blocks-behavior-groups.md#content-online) | Online play | `setOnline` |
 | [`saveSchema`](content-blocks-behavior-groups.md#content-saveSchema) | Project saves | `setSaveSchema` |
 | [`settings`](content-blocks-behavior-groups.md#content-settings) | Gameplay settings | `setSettings` |
 | [`scenes`](content-blocks-behavior-groups.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |
 | [`startScenes`](content-blocks-behavior-groups.md#content-startScenes) | Start scenes | `setStartScenes` |
 | [`assets`](content-blocks-behavior-groups.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `deleteResources`, `importAssets`, `updateAssets`, `setLabels`, `setAddress` |
 | [`prefabs`](content-blocks-behavior-groups.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
-| [`behaviors`](content-blocks-behavior-groups.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
-| [`behaviorTrust`](content-blocks-behavior-groups.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
-| [`lighting`](content-blocks-behavior-groups.md#content-lighting) | Baked lighting | `setLighting` |
+| [`behaviors`](content-blocks-behaviors.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
+| [`behaviorTrust`](content-blocks-behaviors.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
+| [`lighting`](content-blocks-behaviors.md#content-lighting) | Baked lighting | `setLighting` |

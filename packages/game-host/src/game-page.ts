@@ -31,9 +31,9 @@
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
 import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/shared';
-import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, spriteTimings, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PlayersConfig, type ModelColliderTable, type SaveSchema, type SpriteSheet, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
-import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
-import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
+import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
+import { assetVersionKey, createResourceManager, fixedStepHzOf, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
+import { attachBrowserInput, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, SPRINGS_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
@@ -45,29 +45,13 @@ import { voxelMeter } from './voxel-meter';
 import { createRelayPageInput } from './relay-page';
 import { withNearLight } from './frame-stats';
 import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
-import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, RendererInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
+import type { FrameDrawnInfo, RendererInfo, TextureStreamer, SceneAdapter, SceneAdapterModels, SceneAdapterOptions } from '@thirdlight/three-adapter';
 import {
-  modesForRuntime,
-  audioDurationsFromAssetRows,
-  uiDocumentsForRuntime,
-  withDialogueUiDocument,
-  materialCatalogOf,
-  effectParametersOf,
   modelBoundsFromAssetRows,
-  physics3DConfigOf,
-  resolveSnapshotHierarchy,
-  type GameMode,
   type ModelBounds,
-  type GameplaySettings,
   type PhysicsPort3D,
-  type RuntimeDialogueData,
-  type RuntimeEventCue,
   type RuntimeSnapshot,
   type SimulationModuleSpec,
-  type TimelineAsset,
-  type UiDocument,
-  type UiTheme,
-  type PhysicsInitConfig3D,
   type FramePacingStats,
   type VoxelMaterialSources,
   type VoxelWorldPorts,
@@ -111,15 +95,10 @@ import {
   type GameStartOptions,
   type HostDomNode,
   type ManifestBehaviorRow,
-  type ManifestBufferRow,
-  type ManifestContentFileRowLike,
-  type ManifestSceneRow,
   type RemoteSimulation,
   type SimPipelineStats,
   type RuntimeCatalog,
   type RuntimeContent,
-  partRigsOf,
-  type ShellConfigLike,
   type SimAccess,
   type SimWorkerHandle,
   type StartTimings,
@@ -133,81 +112,16 @@ import { createRunNotice, type RunNotice } from './run-notice';
 import { statsOverlayModeOf } from './stats-overlay';
 import { pageProfile } from './page-profile';
 import { PageSplineBlobs } from './spline-blobs';
+import { defaultInputOf, loadableNamesOf, moduleIdsOf, physicsConfigOf, runtimeSnapshotOf, sceneWindOf, startPlaneOf, voxelCoverOf, voxelKitsOf, voxelMaterialsOf, voxelStampedModelsOf, type GamePageManifest } from './game-content';
 import { NetHost, type NetHostConfig } from './net-host';
 import { linkTransport } from './net-link';
 import { socketTransport } from './net-socket';
+import { pageOnline, type PageOnlineOptions } from './online-page';
 
-/** The runtime-content manifest as a game page reads it (the catalog's blocks already folded in by `openRuntimeContent`). */
 // An exported game's start checks WebGPU before it loads anything (the bundle reaches three-adapter only through here).
 export { exportWebGpuCheck } from '@thirdlight/three-adapter';
 export { showStartFailed } from './run-notice';
-
-export interface GamePageManifest {
-  manifestVersion: number;
-  type: string;
-  projectId: string;
-  revision: number;
-  snapshotId: string;
-  capturedAt: string;
-  sceneDigest: string;
-  contentDigest: string;
-  settingsDigest: string;
-  mediaDigest: string;
-  settings: GameplaySettings;
-  tags?: { bit: number; name: string }[];
-  /** Project materials and the environment (bound by the buildId). */
-  materials?: MaterialDefLike[];
-  /** The material functions graph materials call. */
-  materialFunctions?: MaterialFunctionLike[];
-  /** The visual effects (particle system graphs). */
-  effects?: EffectDefLike[];
-  /** The project UI documents and themes (the game host draws them). */
-  uiDocuments?: UiDocument[];
-  uiThemes?: UiTheme[];
-  /** The dialogue runner's data (conversations, speakers, settings). */
-  dialogue?: RuntimeDialogueData;
-  /** The game modes (the runtime switches them; the first is the start mode). */
-  modes?: GameMode[];
-  /** The players the game is for (absent: one, on every device). */
-  players?: PlayersConfig;
-  environment?: EnvironmentLike & { wind?: WindLike };
-  /** The scenes' bakes. */
-  lighting?: Record<string, LightingBakeLike>;
-  /** The animator controllers. */
-  animators?: unknown[];
-  /** The sprite sheets the game's sprites show. */
-  spriteSheets?: SpriteSheet[];
-  /** Model rigs (sockets are resolved on them). */
-  rigs?: Record<string, unknown>;
-  /** The models' `_COL` parts (colliders `{type: 'model'}` are made of them). */
-  modelColliders?: ModelColliderTable;
-  /** The prefab definitions scripts spawn. */
-  prefabs?: unknown[];
-  /** The block types and cell fields block layers use. */
-  blockTypes?: unknown[];
-  cellFields?: unknown[];
-  /** The input actions. */
-  input?: InputConfigLike;
-  /** The named collision layers. */
-  collisionLayers?: readonly string[];
-  saveSchema?: SaveSchema;
-  /** The timelines. */
-  timelines?: TimelineAsset[];
-  /** The event → cue table. */
-  eventCues?: RuntimeEventCue[];
-  /** The game shell (menus and HUD documents, the scene list). */
-  shell?: ShellConfigLike;
-  /** Every scene of a v4 project and the instance-set buffers. */
-  scenes?: ManifestSceneRow[];
-  buffers?: ManifestBufferRow[];
-  /** The content files the document lists (materials, UI documents, dialogue and buffers above come from them). */
-  contentFiles?: ManifestContentFileRowLike[];
-  /** The asset rows the start needs (a v5 catalog; a v4 build lists them all). */
-  assets: Array<{ assetId: string; version: number; path: string; kind: string; sourceDigest: string; sourceByteLength: number }>;
-  /** The resolved media identity: cue slots and one `modelAnimation` row per entity. */
-  media: { cues: Record<string, unknown>; animation: Array<{ entityId: string; assetId: string; version: number; profileDigest: string; roles: Record<string, unknown> }> };
-  buildId: string;
-}
+export type { GamePageManifest } from './game-content';
 
 /** A failed start: the load phase it failed in and the accepted code. */
 export class GamePageError extends Error {
@@ -281,6 +195,8 @@ export interface GamePageOptions {
   readonly system?: SystemFamilies;
   /** Whether this build can quit itself (`ctx.app.canQuit`, the `quit` UI action). True only on the desktop shell's origin outside Play. */
   readonly canQuit?: boolean;
+  /** Playing a game with others over a network (absent: this page plays it on its own machine only). */
+  readonly online?: PageOnlineOptions;
   /** A test or debug start: host options, script variables, the thread mode. */
   readonly start?: { readonly options?: GameStartOptions; readonly variables?: Record<string, unknown>; readonly threads?: 'worker' | 'single' };
   /** Resolve only after the models settle, and fail the start on a hard failure; else watched in the background. */
@@ -445,18 +361,9 @@ function buildModelsBlock(manifest: GamePageManifest, snapshot: RuntimeSnapshot,
   };
 }
 
-/** What a script may load by name: an entry of the build's loadable index. */
-interface LoadableEntryLike {
-  readonly kind: string;
-  readonly id: string;
-  readonly address?: string;
-  readonly labels?: readonly string[];
-}
-
 /**
- * The page's side of `ctx.assets.load(key)`: the key resolved (an address
- * first, then an asset or resource id, then a label: every entry carrying
- * it), what those name found (a resource's models, materials and textures by
+ * The page's side of `ctx.assets.load(key)`: the key resolved
+ * (`loadableNamesOf`), what those name found (a resource's models, materials and textures by
  * the same scan as the build's dependency lists), models parsed and textures
  * decoded by the adapter, any other file's verified bytes read, and all of it
  * held for `holder` in the page's resource manager until the handle is
@@ -470,31 +377,15 @@ function pageAssetLoader(o: {
   readonly resources: ResourceManager;
   readonly adapter: () => SceneAdapter | null;
 }): (key: string, holder: string) => Promise<readonly string[]> {
-  const m = o.manifest as GamePageManifest & { loadable?: readonly LoadableEntryLike[]; animators?: readonly { controllerId: string }[]; prefabs?: readonly { prefabId: string }[] };
-  const resourcesById = new Map<string, unknown>();
-  for (const p of m.prefabs ?? []) resourcesById.set(p.prefabId, p);
-  for (const x of m.materials ?? []) resourcesById.set(x.materialId, x);
-  for (const x of m.materialFunctions ?? []) resourcesById.set((x as { graphId: string }).graphId, x);
-  for (const x of m.effects ?? []) resourcesById.set((x as { effectId: string }).effectId, x);
-  for (const x of m.animators ?? []) resourcesById.set(x.controllerId, x);
-  for (const x of m.spriteSheets ?? []) resourcesById.set(x.sheetId, x);
-  const loadable = async (): Promise<readonly LoadableEntryLike[]> => (o.catalog.version === 4 ? (m.loadable ?? []) : o.catalog.loadable());
-  /** The ids a key names (sorted): its address, else an asset or a resource with that id, else every entry with that label. */
-  const resolve = async (key: string): Promise<string[]> => {
-    const entries = await loadable();
-    const addressed = entries.find((e) => e.address === key);
-    if (addressed !== undefined) return [addressed.id];
-    if ((await o.catalog.lookup(key)) !== undefined || resourcesById.has(key)) return [key];
-    return [...new Set(entries.filter((e) => e.labels?.includes(key) === true).map((e) => e.id))].sort();
-  };
+  const m = o.manifest;
+  const names = loadableNamesOf(m, o.catalog);
   return async (key, holder) => {
-    const ids = await resolve(key);
-    if (ids.length === 0) throw new Error(`nothing in this build is named "${key.slice(0, 64)}" (an asset id, an address or a label)`);
+    const ids = await names.ids(key);
     // Every asset the named assets and resources need: the rows read so far know every asset a
     // project-wide resource names (the build's shared dependency list); a named asset is looked up.
     const named = await Promise.all(ids.map((id) => o.catalog.lookup(id)));
     const tables = dependencyTables({ assets: o.catalog.known(), ...(m.spriteSheets !== undefined ? { spriteSheets: m.spriteSheets } : {}), ...(m.materials !== undefined ? { materials: m.materials as { materialId: string }[] } : {}), ...(m.materialFunctions !== undefined ? { functions: m.materialFunctions as { graphId: string }[] } : {}), ...(m.effects !== undefined ? { effects: m.effects as { effectId: string }[] } : {}), ...(m.animators !== undefined ? { animators: m.animators } : {}), ...(m.prefabs !== undefined ? { prefabs: m.prefabs } : {}) });
-    const roots = ids.map((id, i) => (named[i] !== undefined ? id : resourcesById.get(id)));
+    const roots = ids.map((id, i) => (named[i] !== undefined ? id : names.resource(id)));
     const needed = scanDependencies(tables, roots);
     const rows = (await Promise.all(needed.map((id) => o.catalog.lookup(id)))).filter((r): r is NonNullable<typeof r> => r !== undefined);
     const adapter = o.adapter();
@@ -605,12 +496,6 @@ function pageCoverTintHost(manifest: GamePageManifest, reader: VerifiedAssetRead
   };
 }
 
-/** The build's voxel kits (none: every world draws plain voxel edges). */
-/** The build's voxel materials (those with a voxel part): what the worlds' tables and `ctx.voxels.materialOf` read. */
-function voxelMaterialsOf(manifest: GamePageManifest): VoxelMaterialSources {
-  return ((manifest.materials ?? []) as unknown as VoxelMaterialSources).filter((m) => m.voxel !== undefined);
-}
-
 /** The stamped objects' models the page's adapter drew and cut at its last frame (null: none, or no adapter). */
 function stampedModelsOf(a: SceneAdapter | null): { readonly drawn: number; readonly cut: number; readonly levels?: Readonly<Record<string, number>> } | null {
   const d = a?.diagnostics();
@@ -621,11 +506,6 @@ function stampedModelsOf(a: SceneAdapter | null): { readonly drawn: number; read
 function mergingOf(a: SceneAdapter | null): unknown {
   const d = a?.diagnostics();
   return d?.ok === true ? (d.diagnostics.batching?.merging ?? null) : null;
-}
-
-/** The build's models whose static objects its voxel worlds hold as prop cells: their asset facts name stamp materials. */
-function voxelStampedModelsOf(facts: readonly Readonly<Record<string, unknown>>[]): string[] {
-  return facts.filter((f) => isStampedModelRow(f) && typeof f['assetId'] === 'string').map((f) => f['assetId'] as string);
 }
 
 /**
@@ -645,18 +525,6 @@ function pageEffectsOption(manifest: GamePageManifest, wind: Parameters<typeof e
       ...(onProblem !== undefined ? { onProblem } : {}),
     }),
   };
-}
-
-/**
- * What grows on the build's voxel ground: its dressings (the catalog's `dressings` block) and the voxel materials that
- * name them; with the catalog's model facts (`facts`: their stamp materials), where the large species stand in the cells.
- */
-function voxelCoverOf(manifest: GamePageManifest, facts: readonly Readonly<Record<string, unknown>>[] = []): VoxelCoverTable {
-  return voxelCoverTable({ ...(manifest as unknown as Parameters<typeof voxelCoverTable>[0]), assets: facts });
-}
-
-function voxelKitsOf(manifest: GamePageManifest): VoxelKitRecordLike[] {
-  return (manifest as { voxelKits?: VoxelKitRecordLike[] }).voxelKits ?? [];
 }
 
 /**
@@ -746,70 +614,6 @@ function materialsOptionOf(manifest: GamePageManifest, env: GamePageManifest['en
     ...(manifest.lighting !== undefined ? { lighting: { bakes: manifest.lighting, loadTexture: loadWhole, loadBytes, ...(onProblem !== undefined ? { onProblem } : {}) } } : {}),
     materials: { defs: manifest.materials ?? [], functions: manifest.materialFunctions ?? [], wind: env?.wind ?? null, loadTexture, textureRefs: materialTexturesOf(manifest) },
   };
-}
-
-/** A scene's own wind as the page draws it (its look's, else the project's): what the simulation's waves read while it is active. */
-function sceneWindOf(looks: ReadonlyMap<string, SceneLookLike | null>, manifest: GamePageManifest, sceneId: string): unknown {
-  return looks.get(sceneId)?.wind ?? manifest.environment?.wind ?? null;
-}
-
-/** The default plane of the first scene the game starts in (null: none, or a build without scene rows). */
-const startPlaneOf = (rows: readonly { start: boolean; plane?: unknown }[] | undefined): unknown => rows?.find((r) => r.start)?.plane ?? null;
-
-/** The actions a game without its own input gets: the side-view set (a 1D move) when it starts on a scene's plane, else the 3D set. */
-const defaultInputOf = (startPlane: unknown): InputConfigLike => (startPlane !== null ? DEFAULT_INPUT_CONFIG : DEFAULT_INPUT_CONFIG_3D);
-
-/** The runtime snapshot: the authored start with what the verified manifest and the catalog's facts carry. */
-function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<GamePageManifest>, sceneRows: RuntimeSnapshot['scenes'] | null): { snapshot: RuntimeSnapshot; modeRows: ReturnType<typeof modesForRuntime>; uiDocs: ReturnType<typeof withDialogueUiDocument> } {
-  const manifest = content.manifest;
-  const facts = content.facts;
-  const modelBounds = modelBoundsFromAssetRows(facts as readonly { assetId: string; kind?: string; bounds?: unknown }[]);
-  const audioDurations = audioDurationsFromAssetRows(facts as readonly { assetId: string; kind?: string; durationMs?: unknown }[]);
-  const materialCatalog = materialCatalogOf(manifest.materials as Parameters<typeof materialCatalogOf>[0], facts as Parameters<typeof materialCatalogOf>[1]);
-  // The engine's dialogue document joins the project's when the game has conversations.
-  const uiDocs = withDialogueUiDocument(manifest.uiDocuments, manifest.dialogue ?? null);
-  const uiRows = uiDocumentsForRuntime(uiDocs);
-  const modeRows = modesForRuntime(manifest.modes, manifest.input ?? defaultInputOf(startPlaneOf(manifest.scenes)));
-  const presetIds = (manifest.environment?.presets ?? []).map((p) => p.presetId);
-  const snapshot = resolveSnapshotHierarchy({
-    ...authored,
-    ...(manifest.animators !== undefined ? { animators: manifest.animators } : {}),
-    // How long each picture of the sprite sheets shows (where a picture is cut from its image is the renderer's).
-    ...(manifest.spriteSheets !== undefined ? { sprites: spriteTimings(manifest.spriteSheets) } : {}),
-    // The prefabs scripts spawn.
-    ...(manifest.prefabs !== undefined ? { prefabs: manifest.prefabs } : {}),
-    ...(manifest.blockTypes !== undefined ? { blockTypes: manifest.blockTypes } : {}),
-    ...(manifest.cellFields !== undefined ? { cellFields: manifest.cellFields } : {}),
-    // A pickup without a size collects over its model's recorded bounds.
-    ...(modelBounds !== undefined ? { modelBounds } : {}),
-    // The model rigs sockets are resolved on.
-    ...(manifest.rigs !== undefined ? { rigs: manifest.rigs } : {}),
-    // The models' collision parts colliders `{type: 'model'}` are made of.
-    ...(manifest.modelColliders !== undefined ? { modelColliders: manifest.modelColliders } : {}),
-    // The graph materials' parameters scripts set per object (ctx.materials).
-    ...(materialCatalog !== undefined ? { materialCatalog } : {}),
-    // The effects' public parameters scripts change on a running play (ctx.effects.setParams).
-    ...(manifest.effects !== undefined && manifest.effects.length > 0 ? { effectParameters: effectParametersOf(manifest.effects as Parameters<typeof effectParametersOf>[0]) } : {}),
-    // The materials a swap may name (every material the game ships).
-    ...(manifest.materials !== undefined ? { materialIds: manifest.materials.map((m) => m.materialId) } : {}),
-    // The parts a script may put on a character, with the rig each is made for.
-    ...((partRigs) => (partRigs !== undefined ? { partRigs } : {}))(partRigsOf(content)),
-    ...(manifest.saveSchema !== undefined ? { saveSchema: manifest.saveSchema } : {}),
-    ...(uiRows !== undefined ? { uiDocuments: uiRows } : {}),
-    ...(manifest.dialogue !== undefined ? { dialogue: manifest.dialogue } : {}),
-    ...(manifest.timelines !== undefined && manifest.timelines.length > 0 ? { timelines: manifest.timelines } : {}),
-    ...(manifest.eventCues !== undefined && manifest.eventCues.length > 0 ? { eventCues: manifest.eventCues } : {}),
-    // The shell's scene list (the `scene` UI event walks it).
-    ...(manifest.shell?.scenes !== undefined ? { sceneList: manifest.shell.scenes } : {}),
-    // Script sounds' finished events are computed from the recorded durations.
-    ...(audioDurations !== undefined ? { audioDurations } : {}),
-    ...(modeRows !== undefined ? { modes: modeRows } : {}),
-    ...(manifest.players !== undefined ? { players: manifest.players } : {}),
-    // The environment preset ids scripts switch and blend to (ctx.environment).
-    ...(presetIds.length > 0 ? { environmentPresets: presetIds } : {}),
-    ...(sceneRows !== null ? { scenes: sceneRows } : {}),
-  } as unknown as RuntimeSnapshot);
-  return { snapshot, modeRows, uiDocs };
 }
 
 /**
@@ -1151,6 +955,12 @@ function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | nul
   return notice;
 }
 
+/** What plays here: the snapshot, the build it is of and the step it is at now. */
+function identityOf(snapshot: { readonly snapshotId?: unknown; readonly revision?: unknown }, manifest: GamePageManifest, host: GameHost): GamePageHandle['identity'] {
+  const now = host.observe();
+  return { snapshotId: String(snapshot.snapshotId ?? ''), revision: Number(snapshot.revision ?? 0), buildId: manifest.buildId, contentDigest: manifest.contentDigest, stepIndex: now.ok ? now.observation.stepIndex : 0 };
+}
+
 /**
  * Start a game from opened runtime content. A failed read, verification,
  * mount or (with `waitForModels`) model prepare throws a `GamePageError`
@@ -1207,11 +1017,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     },
     onResize: (id, texture, bytes) => resources.resize('texture', id, texture, bytes),
   });
-  // The manifest's modules come from every scene of the project, not only the start scene.
-  const moduleIds = (manifest as unknown as { modules?: Array<{ id: string }> }).modules?.map((m) => m.id) ?? [];
-  // A plain scene (no player controller) plays without physics unless another scene, a prefab or a
-  // script needs the backend (the world then starts without a player).
-  const physicsConfig: PhysicsInitConfig3D | null = physics3DConfigOf(snapshot.scene.entities as never, settings, { layers: manifest.collisionLayers ?? [], required: moduleIds.includes(PHYSICS_3D_MODULE_ID), ...(snapshot.modelColliders !== undefined ? { modelColliders: snapshot.modelColliders } : {}), ...(snapshot.players !== undefined ? { players: snapshot.players } : {}), ...(o.start?.options?.roster !== undefined ? { roster: o.start.options.roster } : {}) });
+  const moduleIds = moduleIdsOf(manifest);
+  const physicsConfig = physicsConfigOf(manifest, snapshot, o.start?.options?.roster);
   // The bindings in effect (a player's rebinding changes them): the project's actions, else the defaults.
   let inputConfigNow: InputConfigLike = manifest.input ?? defaultInputOf(startPlaneOf(manifest.scenes));
   const browserInput = attachBrowserInput(o.canvas, { inputConfig: inputConfigNow });
@@ -1239,6 +1046,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     let threadMode = threading.mode;
     let threadReason = threading.reason;
     const isolated = (globalThis as { crossOriginIsolated?: unknown }).crossOriginIsolated === true;
+    const online = await pageOnline(o.online, manifest, { storage: browserSaveStorage(), namespace: o.saveNamespace, ...(o.net?.link !== undefined ? { link: o.net.link } : {}) });
+    if (online !== null) releases.push(() => online.dispose());
     // The adapter the factory creates in `mount()`; declared before the voxel worlds, whose first batches ask for it.
     const adapterRef: { current: SceneAdapter | null } = { current: null };
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
@@ -1256,13 +1065,13 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           behaviors: { rows: behaviorRows, enginePins, urls: Object.fromEntries(behaviorRows.map((r) => [r.path, o.scriptUrl(r.path)])) },
           shared: resolveTransport(globalThis as never) === 'shared',
           // Injected script variables (ctx.save from step 0), the game mode the run starts in, the player's browser and system families (an export's own; Play passes none: `other`).
-          ...(startVariables !== undefined ? { variables: startVariables } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
+          ...(startVariables !== undefined ? { variables: startVariables } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}), ...(online !== null ? { online: online.init } : {}),
           ...(o.start?.options?.mode !== undefined && modeRows !== undefined ? { startMode: o.start.options.mode } : {}), ...(o.start?.options?.roster !== undefined ? { roster: o.start.options.roster } : {}),
           // The stored project settings document (the runtime starts with it).
           ...(snapshot.saveSchema !== undefined ? { projectSettings: readProjectSettings(snapshot.saveSchema, browserSaveStorage() ?? undefined, o.saveNamespace) } : {}), ...(o.net !== undefined ? { net: o.net } : {}),
           ...(o.voxels !== undefined ? { voxels: { root: o.voxels.root, ...(o.voxels.worlds !== undefined ? { worlds: o.voxels.worlds } : {}), kits: voxelKitsOf(manifest), pieceSeed: voxelPieceSeedOf(manifest.settings), qualityLevels, materials: voxelMaterialsOf(manifest), cover: voxelCoverOf(manifest, content.facts), stampedModels: voxelStampedModelsOf(content.facts), winds: { project: manifest.environment?.wind ?? null, scenes: Object.fromEntries([...sceneLooks.keys()].map((id) => [id, sceneWindOf(sceneLooks, manifest, id)])) }, ...(fineBricksFromUrl(pageSearch()) ? { fineBricks: true } : {}), ...(voxelDetailHeldFromUrl(pageSearch()) ? { detailHeld: true } : {}), ...((c) => (c !== null ? { propCellsLevel: c } : {}))(propCellsFromUrl(pageSearch())), ...(voxels !== null && voxels.draws.walkFeed > 0 ? { walkFeed: voxels.draws.walkFeed } : {}), ...((g) => (g.size > 0 ? { grids: [...g].map(([world, places]) => ({ world, places })) } : {}))(gridPlacementsFromUrl(pageSearch())), ...((r) => (r !== undefined ? { gridStamp: r } : {}))(gridStampFromUrl(pageSearch())) } } : {}),
         },
-        input: { sample: (stepIndex) => browserInput.sample(stepIndex), reset: (reason) => browserInput.reset?.(reason) },
+        input: { sample: (stepIndex) => browserInput.sample(stepIndex), reset: (reason) => browserInput.reset?.(reason) }, ...(online !== null && online.hosting !== null ? { hosting: online.hosting } : {}),
         ...(catalog !== null ? { loadScene: catalog.loadScene, sceneWind: (id: string) => sceneWindOf(sceneLooks, manifest, id) } : {}),
         driver: 'raf',
         // A slowed simulation for debugging and tests (editor Play only).
@@ -1365,7 +1174,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       modules: moduleIds,
       moduleSpecs: o.moduleSpecs,
       ...(physics !== undefined ? { physics } : {}),
-      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
+      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}), ...(online !== null ? { online: online.host(remote === null) } : {}),
       adapter: (runtime) => {
         const a = createSceneAdapter(o.canvas, {
           runtime,
@@ -1523,14 +1332,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // The start's bytes are let go once the renderer draws and the models settled: what the
     // start scenes use has taken its own holds by then (a decoder that did not is read again).
     releaseStartWhenDrawn(adapterNow, models !== null, assetReader);
-    const obs = host.observe();
-    const identity = {
-      snapshotId: String((snapshot as unknown as { snapshotId?: string }).snapshotId ?? ''),
-      revision: Number((snapshot as unknown as { revision?: number }).revision ?? 0),
-      buildId: manifest.buildId,
-      contentDigest: manifest.contentDigest,
-      stepIndex: obs.ok ? obs.observation.stepIndex : 0,
-    };
+    const identity = identityOf(snapshot, manifest, host);
     const stepHz = fixedStepHzOf(settings);
     let access: SimAccess | null = null;
     if (relay !== null && relayPage !== null) {

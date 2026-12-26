@@ -1,18 +1,19 @@
-# Online games
+# Online games with a server of their own
 
-A game that plays against its own server: a connection scripts open by an
+A game that brings its own server program: a connection scripts open by an
 endpoint's id, messages that arrive as input to the fixed step, objects the
 engine moves from what the server says, and tools to test all of it without
 the server. The server, its protocol, its login and what every message means
 are the game's: the engine carries bytes and keeps time. The script calls:
 [`ctx.net`](../reference/script-types-behavior-nav.md#script-type-behavior-net),
-[`ctx.net.time`](../reference/script-types-behavior-random-stream.md#script-type-behavior-net-time) and
+[`ctx.net.time`](../reference/script-types-collect-event-record.md#script-type-behavior-net-time) and
 [`ctx.net.objects`](../reference/script-types-behavior-net-objects.md#script-type-behavior-net-objects)
 (generated from the build).
 
-The engine does not host games: there is no engine server, no replication of
-its own and no lobby. Every networked object's state comes from the game's
-server through its script.
+For friends in one game with nothing to program, with the engine's server or
+one of them hosting, see [Playing together online](playing-online.md). On this
+page the engine hosts nothing: every networked object's state comes from the
+game's own server through its script.
 
 ## The connection
 
@@ -222,6 +223,4 @@ for the networked objects (how many, corrections a second, the spawn queue).
 ## What is not built
 
 A Play cannot yet start from a recording as its whole input (UI events and
-debug commands included, step for step); worlds and content loaded on demand are the next phase's;
-engine-hosted multiplayer (local co-op, replication, a headless server) is
-later work.
+debug commands included, step for step); worlds and content loaded on demand are the next phase's.

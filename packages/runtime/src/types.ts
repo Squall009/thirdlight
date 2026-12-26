@@ -67,6 +67,8 @@ export interface Runtime {
   behaviorDebug?(filter?: { behaviorId?: string; entityId?: string }): { behaviorId: string; entityId: string; debug: unknown }[];
   /** Who plays: everybody in the game with the object each drives, and the entries that let players join, leave and drive something. */
   readonly players?: import('./runtime-players').PlayersControl;
+  /** This machine's part in an online game: where it stands, joining and leaving a server, a server's kicks (null: the host gave it no sockets). */
+  readonly online?: import('./online/setup').OnlineControl | null;
   /** Entities hidden (collected collectibles, `ctx.game.setVisible`; the renderer hides them). */
   hiddenEntities?(): ReadonlySet<string>;
   /** The per-object look overrides scripts set (ctx.look; the renderer applies them). */
@@ -418,4 +420,7 @@ export interface RuntimeDiagnostics {
 }
 
 /** The diagnostics fields a frame reads every time (`Runtime.diagnosticsHead`). */
-export type RuntimeDiagnosticsHead = Pick<RuntimeDiagnostics, 'state' | 'stepIndex' | 'simTime' | 'frameCount' | 'errorCount'>;
+export type RuntimeDiagnosticsHead = Pick<RuntimeDiagnostics, 'state' | 'stepIndex' | 'simTime' | 'frameCount' | 'errorCount'> & {
+  /** s: how far the clock a draw goes by (`Runtime.drawnSeconds`) is ahead of the steps run: in a server's game it is the server's (absent: not at all). */
+  readonly clockAhead?: number | undefined;
+};

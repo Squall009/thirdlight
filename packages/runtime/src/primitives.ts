@@ -153,9 +153,14 @@ export interface PrimitivesHost {
   parentOf(id: string): string | undefined;
   setHidden(id: string, hidden: boolean): void;
   addCounter(name: string, delta: number): void;
-  emit(signal: string): void;
+  /** An object (`from`) sends a signal. */
+  emit(signal: string, from: string): void;
   /** Every event as it happens (the event → cue table listens; absent: nobody). */
   note?(e: PrimitiveEventRecord): void;
+  /** The switched-off objects (`off`) with those another machine of an online game decides (absent: nobody does). */
+  idleWith?(off: ReadonlySet<string>): ReadonlySet<string>;
+  /** A hitbox hit an object with health. True: that is another machine's to count (absent: it never is). */
+  hitElsewhere?(id: string, amount: number, source: string): boolean;
   /** Whether a body is outside the loaded collision this step: it neither walks, falls nor touches (absent: none is). */
   suspended?(id: string): boolean;
   /** Those who can be bumped into (absent: nobody is). */
@@ -422,16 +427,21 @@ export class Primitives {
     return this.eventsPrev;
   }
 
-  /** After physics: patrols walk, collectibles and contacts are tested (`playing`: the character takes part). */
   /** The objects switched off (see `GameplayBlocks.setInactive`). */
   setInactive(ids: ReadonlySet<string>): void {
     this.inactive = ids;
   }
 
+  /** What neither walks, falls nor is collected by itself here: switched off, or another machine's. */
+  private get idle(): ReadonlySet<string> {
+    return this.host.idleWith?.(this.inactive) ?? this.inactive;
+  }
+
+  /** After physics: patrols walk, collectibles and contacts are tested (`playing`: the character takes part). */
   afterPhysics(playing: boolean): void {
     if (!this.active) return;
     const dt = 1 / this.host.hz;
-    const off = this.inactive;
+    const off = this.idle;
     // A suspended body keeps its place, fall speed, direction and wait for when its ground arrives.
     const held = this.host.suspended;
     const pushed = this.host.pushed;
@@ -473,7 +483,7 @@ export class Primitives {
     k.timer = k.respawnSteps > 0 ? k.respawnSteps : -1;
     this.host.setHidden(k.id, true);
     this.host.addCounter(k.counter, k.amount);
-    if (k.signal !== null) this.host.emit(k.signal);
+    if (k.signal !== null) this.host.emit(k.signal, k.id);
     this.push({ type: 'collected', entity: k.id, counter: k.counter, amount: k.amount, by: character.id, stepIndex: this.step - 1 });
   }
 
@@ -492,8 +502,9 @@ export class Primitives {
    */
   suspensionPoints(test: (id: string, x: number, z: number) => void): void {
     if (this.patrols.size === 0 && this.falls.size === 0) return;
+    const { idle } = this;
     for (const p of this.patrols.values()) {
-      if (!p.active || this.inactive.has(p.id)) continue;
+      if (!p.active || idle.has(p.id)) continue;
       const c = this.host.worldOf(p.id);
       if (c === null) continue;
       test(p.id, c[0], c[2]);
@@ -504,7 +515,7 @@ export class Primitives {
       }
     }
     for (const f of this.falls.values()) {
-      if (this.inactive.has(f.id)) continue;
+      if (idle.has(f.id)) continue;
       const c = this.host.worldOf(f.id);
       if (c !== null) test(f.id, c[0], c[2]);
     }
@@ -719,7 +730,7 @@ export class Primitives {
     let cur: string | undefined = id;
     for (let guard = 0; cur !== undefined && guard < 64; guard++) {
       if (this.healths.has(cur)) {
-        this.damage(cur, amount, source);
+        if (this.host.hitElsewhere?.(cur, amount, source) !== true) this.damage(cur, amount, source);
         return;
       }
       cur = this.host.parentOf(cur);
@@ -805,6 +816,36 @@ export class Primitives {
     if (b === undefined) return false;
     b.active = active;
     return true;
+  }
+
+  /** Whether a hitbox is on (null: the object has none). */
+  hitboxActive(id: string): boolean | null {
+    return this.hitboxes.get(id)?.active ?? null;
+  }
+
+  /** Whether an object's health is what it started with (undefined: it has none). */
+  isHealthy(id: string): boolean | undefined {
+    const h = this.healths.get(id);
+    return h === undefined ? undefined : h.current === h.start;
+  }
+
+  /** An object's health becomes what the machine that decides it says; what happened to it is told apart. */
+  followHealth(id: string, current: number): void {
+    const h = this.healths.get(id);
+    if (h !== undefined) h.current = Math.min(h.max, Math.max(0, current));
+  }
+
+  /** Whether a collectible is there or collected, as the machine that decides it says (null: the object is none). */
+  followCollected(id: string, collected: boolean): void {
+    const k = this.collectibles.get(id);
+    if (k === undefined) return;
+    k.collected = collected;
+    k.timer = -1;
+  }
+
+  /** Whether an object can be collected at all. */
+  isCollectible(id: string): boolean {
+    return this.collectibles.has(id);
   }
 
   /** The objects a hitbox (or the character) touched in the last contact pass, sorted. */

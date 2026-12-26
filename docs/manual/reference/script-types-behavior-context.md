@@ -187,6 +187,8 @@ export interface BehaviorContext {
    * step; let players join, leave and drive something else (Project Settings → Players).
    */
   readonly players?: BehaviorPlayers;
+  /** Playing with others over a network: join, host and leave a game, its options, and whose screen a call is for. */
+  readonly online?: BehaviorOnline;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**
@@ -462,6 +464,18 @@ export interface ActionFrame {
    * @graphNode skip a script reads it with ctx.net.time.now
    */
   netTime?: number;
+  /**
+   * Optional: what an online game's connections brought in this step (the
+   * other machines' news), as `net` carries the scripts' own. Absent: nothing.
+   * @graphNode skip the engine's own: scripts see its effect
+   */
+  session?: readonly NetEventRecord[];
+  /**
+   * Optional: servers joined and left from this step on — part of the input
+   * so a recording enters and leaves at the same steps. Absent: none.
+   * @graphNode skip the engine's own: a script joins with ctx.online
+   */
+  online?: readonly OnlineEntry[];
 }
 ```
 

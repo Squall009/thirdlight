@@ -28,7 +28,8 @@ panel, with **Resume** only.
 Buttons in the shell's documents use **engine actions**: resume (from the
 title it starts play), continue (the newest save), back, open a screen,
 save or load a slot, change a setting, rebind, load, unload or reload a
-scene (and the deprecated next scene). Anything else is a UI event your scripts answer.
+scene, open the screens for [playing online](../features/playing-online.md)
+(and the deprecated next scene). Anything else is a UI event your scripts answer.
 
 ## Where to edit it
 

@@ -1,8 +1,68 @@
-# Script API types (from `BehaviorDialogue`)
+# Script API types (from `BehaviorApp`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-app"></a>
+## `BehaviorApp`
+
+```ts
+/**
+ * `ctx.app`: whether this build can close itself, and the request to do so.
+ * `canQuit` is true only on a desktop build outside Play; a browser export and
+ * Play read false.
+ */
+export interface BehaviorApp {
+  /**
+   * True only on a desktop build outside Play.
+   * @graphNode Can quit
+   */
+  readonly canQuit: boolean;
+  /**
+   * Request that the application quit after this step finishes and pending
+   * saves settle. Calling it again in the same run returns `{ ok: true }` and
+   * adds no second request. Outside a desktop build it records nothing and
+   * returns `{ ok: false, code: 'cannot_quit' }`.
+   * @graphNode skip returns an ok/code union that has no graph type yet
+   */
+  quit(): AppQuitResult;
+}
+```
+
+<a id="script-type-behavior-lighting"></a>
+## `BehaviorLighting`
+
+```ts
+/**
+ * `ctx.lighting`: the lighting the page draws on this device — the quality
+ * level's lighting tier and whether the light has settled after a load or a
+ * change (a lamp switched, a block dug, time of day). Presentation, as
+ * `ctx.stats`: measured by the page, not in the digest or a save.
+ */
+export interface BehaviorLighting {
+  /**
+   * The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+   * @graphNode Lighting tier
+   */
+  readonly tier: 'low' | 'medium' | 'high';
+  /**
+   * The static surfaces' light is computed live on this device.
+   * @graphNode Lighting live
+   */
+  readonly live: boolean;
+  /**
+   * The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+   * @graphNode Lighting settled
+   */
+  readonly settled: boolean;
+  /**
+   * True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+   * @graphNode Lighting just settled
+   */
+  readonly justSettled: boolean;
+}
+```
 
 <a id="script-type-behavior-dialogue"></a>
 ## `BehaviorDialogue`
@@ -821,6 +881,13 @@ export interface NetSentRecord {
 }
 ```
 
+<a id="script-type-online-entry"></a>
+## `OnlineEntry`
+
+```ts
+export type OnlineEntry = OnlineJoinEntry | OnlineLeaveEntry | OnlineHostedEntry | OnlineGamesEntry;
+```
+
 <a id="script-type-jump-phase"></a>
 ## `JumpPhase`
 
@@ -1253,47 +1320,6 @@ export interface PatrolEventRecord {
   readonly reason: 'wall' | 'ledge' | 'end' | 'script';
   /** The direction it walks in now (a unit vector). */
   readonly direction: readonly [number, number, number];
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-collect-event-record"></a>
-## `CollectEventRecord`
-
-```ts
-/** A collectible was collected (by the character) or came back. */
-export interface CollectEventRecord {
-  readonly type: 'collected' | 'restored';
-  readonly entity: string;
-  readonly counter: string;
-  /** collected: what it added (restored: 0). */
-  readonly amount: number;
-  /** collected: the object that collected it ('' on restored). */
-  readonly by: string;
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-fluid-event-record"></a>
-## `FluidEventRecord`
-
-```ts
-/**
- * A body or character went into a fluid or came out of it (seen in the step after it happened, in `ctx.events` of
- * the scripts owning the object and in `ctx.water.events()`). Its lowest point is what crosses: a character's feet,
- * a gravity body's underside, the origin of another object with an `interactor` (what scripts move); it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
- * body bobbing at the surface does not go in and out.
- */
-export interface FluidEventRecord {
-  readonly type: 'fluidEnter' | 'fluidLeave';
-  /** The object. */
-  readonly entity: string;
-  /** The fluid's voxel material id. */
-  readonly material: number;
-  /** Where it crossed: its lowest point's x and z, the surface's height with the waves (world metres). */
-  readonly point: readonly [number, number, number];
-  /** Its speed along Y as it crossed (m/s; negative: falling in). */
-  readonly speed: number;
   readonly stepIndex: number;
 }
 ```

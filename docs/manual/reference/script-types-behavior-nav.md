@@ -814,6 +814,98 @@ export interface BehaviorPlayers {
 }
 ```
 
+<a id="script-type-behavior-online"></a>
+## `BehaviorOnline`
+
+```ts
+/**
+ * `ctx.online` — playing with others over a network. One machine is the
+ * server: a program of its own, or the one a player's game starts beside
+ * itself when they host. Everybody else joins it, the player who hosts too.
+ *
+ * Every machine runs the game. What an object with the Sharing component (or
+ * one that has it by itself: a character, a mover, something with health) is
+ * and does is decided on one machine and shown on all of them; its script
+ * runs there. A script on any other object runs on every machine.
+ */
+export interface BehaviorOnline {
+  /**
+   * How this machine plays: `alone` (no server), `server` (it runs the game and nobody plays at it), `connecting`,
+   * `loading`, `in` (it plays on a server) or `lost` (the connection is gone and tried again).
+   * @graphNode Online state
+   */
+  readonly state: OnlineState;
+  /**
+   * The server's name and its words to whoever joins (null while on none).
+   * @graphNode Server
+   */
+  readonly server: { readonly name: string; readonly message: string } | null;
+  /**
+   * The way to the server and back, in milliseconds (null while not on one).
+   * @graphNode Ping
+   */
+  readonly ping: number | null;
+  /**
+   * Why the last game online ended, or could not be joined (null: it did not, or the player left): a short word and a
+   * sentence for the player.
+   * @graphNode Why online ended
+   */
+  readonly ended: { readonly code: string; readonly message: string } | null;
+  /**
+   * The value of one of the game's options, as whoever runs the server set it (alone: its default; null: there is no such option).
+   * @graphPure
+   * @graphNode Game option
+   * @graphLabel id option
+   */
+  option(id: string): OnlineOptionValue | null;
+  /**
+   * Join a server by its address (`192.168.1.20`, `play.example.com:27750`): this machine's game starts over as the server's. False: it cannot be tried.
+   * @graphNode Join server
+   */
+  join(address: string, options?: OnlineJoinOptions): boolean;
+  /**
+   * Leave the server: the game is this machine's own again, from its start. Whoever hosts closes the game for everybody.
+   * @graphNode Leave server
+   */
+  leave(): void;
+  /**
+   * This game can host others (a desktop build; a page in a browser cannot).
+   * @graphNode Can host
+   */
+  readonly canHost: boolean;
+  /**
+   * Host this game on the network and join it. False: this machine cannot.
+   * @graphNode Host game
+   */
+  host(options?: OnlineHostOptions): boolean;
+  /**
+   * The game this machine hosts (null: none).
+   * @graphNode Hosted game
+   */
+  readonly hosted: OnlineHosted | null;
+  /**
+   * Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
+   * @graphNode Look for games
+   * @graphDefault on true
+   */
+  find(on: boolean): boolean;
+  /**
+   * The games found on the local network, by name.
+   * @graphNode skip a list; a script lists them
+   */
+  readonly games: readonly OnlineGameFound[];
+  /**
+   * What this script puts on the screen or plays from here on, until its next step, is for this player's machine only
+   * (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number,
+   * and it is for nobody. In a game on one machine it changes nothing.
+   * @graphNode Show to player
+   * @graphLabel slot player
+   * @graphDefault slot 1
+   */
+  showTo(slot: number): boolean;
+}
+```
+
 <a id="script-type-behavior-ui"></a>
 ## `BehaviorUi`
 
@@ -1002,65 +1094,5 @@ export interface SystemFamilies {
    * @graphNode Operating system
    */
   readonly os: SystemOs;
-}
-```
-
-<a id="script-type-behavior-app"></a>
-## `BehaviorApp`
-
-```ts
-/**
- * `ctx.app`: whether this build can close itself, and the request to do so.
- * `canQuit` is true only on a desktop build outside Play; a browser export and
- * Play read false.
- */
-export interface BehaviorApp {
-  /**
-   * True only on a desktop build outside Play.
-   * @graphNode Can quit
-   */
-  readonly canQuit: boolean;
-  /**
-   * Request that the application quit after this step finishes and pending
-   * saves settle. Calling it again in the same run returns `{ ok: true }` and
-   * adds no second request. Outside a desktop build it records nothing and
-   * returns `{ ok: false, code: 'cannot_quit' }`.
-   * @graphNode skip returns an ok/code union that has no graph type yet
-   */
-  quit(): AppQuitResult;
-}
-```
-
-<a id="script-type-behavior-lighting"></a>
-## `BehaviorLighting`
-
-```ts
-/**
- * `ctx.lighting`: the lighting the page draws on this device — the quality
- * level's lighting tier and whether the light has settled after a load or a
- * change (a lamp switched, a block dug, time of day). Presentation, as
- * `ctx.stats`: measured by the page, not in the digest or a save.
- */
-export interface BehaviorLighting {
-  /**
-   * The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
-   * @graphNode Lighting tier
-   */
-  readonly tier: 'low' | 'medium' | 'high';
-  /**
-   * The static surfaces' light is computed live on this device.
-   * @graphNode Lighting live
-   */
-  readonly live: boolean;
-  /**
-   * The lighting has caught up (live: nothing left to light again; saved: the saved light read).
-   * @graphNode Lighting settled
-   */
-  readonly settled: boolean;
-  /**
-   * True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
-   * @graphNode Lighting just settled
-   */
-  readonly justSettled: boolean;
 }
 ```

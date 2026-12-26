@@ -617,6 +617,7 @@ export interface PrefabComponentsV4Extra {
   characterBody?: EntityComponentsV3['characterBody'];
   walker?: EntityComponentsV3['walker'];
   senses?: EntityComponentsV3['senses'];
+  sharing?: EntityComponentsV3['sharing'];
   socketAttach?: EntityComponentsV3['socketAttach'];
   viewAttach?: EntityComponentsV3['viewAttach'];
   parts?: EntityComponentsV3['parts'];

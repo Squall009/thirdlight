@@ -21,7 +21,7 @@ import { BodySuspension } from './body-suspension';
 import { CharacterDirector } from './character-director';
 import type { Character3DStatus } from './character-moves';
 import { CharacterBodySystem } from './character-bodies';
-import { CHARACTER_IMPULSE_MAX, CharacterPlacement, ControllerPlacements } from './character-placement';
+import { CHARACTER_IMPULSE_MAX, CharacterPlacement, ControllerPlacements, type PlacementElsewhere } from './character-placement';
 import { ColliderSystem } from './collider-system';
 import type { EntityAccess } from './entity-access';
 import { clipMessage } from './errors';
@@ -55,6 +55,8 @@ import { Sight } from './sight';
 import { STEP_SPAN } from './step-spans';
 import { WalkerSystem } from './walkers';
 
+const NOBODY: ReadonlySet<string> = new Set();
+
 /** The parts the physics bridge reaches (read when used: some are made after it). */
 export interface CharacterHost {
   readonly blocks: GameplayBlocks | null;
@@ -74,6 +76,8 @@ export interface CharacterHost {
   yawSource(): (() => number | undefined) | null;
   /** Who plays and what each drives: several players sent to one place stand beside each other, and which characters are copies made for them. */
   readonly players: Pick<RuntimePlayers, 'view' | 'spread' | 'isCopy'>;
+  /** Who puts the characters that another machine of an online game decides (null: all are this machine's). */
+  readonly online: PlacementElsewhere | null;
   /** The scenes' voxel worlds (their collision streams like the terrains'). */
   readonly voxels: Pick<RuntimeVoxels, 'ground' | 'api' | 'floating'>;
 }
@@ -146,6 +150,7 @@ export class RuntimeCharacters {
       componentsOf: (id) => host.scenes.entityDocument(id)?.components as unknown as Readonly<Record<string, unknown>> | undefined,
       warn: (message) => faults.log('thirdlight.runtime:colliders', 'warn', message),
       planeOf: (id) => this.planes.scriptPlane(id),
+      away: () => host.online?.away ?? NOBODY,
     }, a.modelColliders);
     const placeOf = (id: string, add: (x: number, z: number) => void): void => {
       const p = sim.curr.get(id)?.position;
@@ -171,8 +176,10 @@ export class RuntimeCharacters {
       },
       waits: (id, waits) => this.suspension.waits(id, waits),
       curr: () => sim.curr,
+      prev: () => sim.prev,
       parentOf: (id) => sim.parentOf(id),
       loose: () => this.colliders.loose(),
+      led: () => this.colliders.led(),
       reachOf: (id) => this.colliders.reachOf(id),
       boxOf: (id, rotation) => this.colliders.boxOf(id, rotation),
       startsAsleep: (id) => this.colliders.startsAsleep(id),
@@ -203,7 +210,7 @@ export class RuntimeCharacters {
       fallSpeed: (id) => host.blocks?.primitives.fallSpeed(id) ?? null,
       facing: (id) => host.blocks?.facers.facingOf(id) ?? null,
       planeOf: (id) => this.planes.planeOf(id),
-      followsServer: (id) => host.netObjects.follows(id),
+      followsServer: (id) => host.netObjects.follows(id) || host.online?.away.has(id) === true,
       players,
       player: (id) => this.controllers.bodyOf(id),
       throwPlayer,
@@ -236,19 +243,25 @@ export class RuntimeCharacters {
       placed: (id) => host.blocks?.placed(id),
       resized: (id, capsule) => host.blocks?.setCapsule(id, capsule),
       suspended: (id) => this.suspension.has(id),
-      meet: (move, push, portId) => this.bodies.meet(move, push, portId),
+      meet: (move, push, portId, led) => this.bodies.meet(move, push, portId, led),
+      bodyAhead: (id, x, z, standsOn) => {
+        const p = sim.curr.get(id)?.position;
+        const b = host.online === null || p === undefined ? null : this.controllers.bodyOf(id);
+        return b === null ? null : this.colliders.ledBodyAt(b.radius, Math.max(0, (b.top - b.bottom) / 2 - b.radius), { x: p![0] + b.x + x, y: p![1] + (b.bottom + b.top) / 2, z: p![2] + b.z + z }, standsOn);
+      },
+      thrown: (id, v) => host.online?.thrownElsewhere(id, v),
       bump: (id, move) => this.people.meet(id, move),
       steps: () => this.bodies.beforePhysics(),
       stepped: () => this.bodies.afterPhysics(),
     }, a.controllerEntityIds, a.initialEntities, a.allFurther);
-    this.placement = new ControllerPlacements(this.controllers.ids, (id) => this.buildPlacement(id), (sceneId) => host.scenes.isLoading(sceneId), { first: () => this.controllers.first, isCopy: (id) => host.players.isCopy(id) });
+    this.placement = new ControllerPlacements(this.controllers.ids, (id) => this.buildPlacement(id), (sceneId) => host.scenes.isLoading(sceneId), { first: () => this.controllers.first, isCopy: (id) => host.players.isCopy(id), elsewhere: () => host.online });
     const controllers = this.controllers;
     this.director = new CharacterDirector({
       hz: () => sim.hz, settings: () => sim.settings, resolve: (id) => controllers.resolve(id), transform: (id) => sim.curr.get(id), entityDocument: (id) => host.scenes.entityDocument(id),
       channels: (id) => host.phases.channelsOf(id), placeFacing: (id, degrees) => this.placement.of(id)?.placeFacing(degrees), turn: (id, yaw) => this.placement.of(id)?.turn(yaw),
       canPlace: () => sim.physics3d !== undefined, addImpulse: (id, v) => controllers.addImpulse(id, v), letGo: (id) => controllers.askLetGo(id),
       intentsChanged: () => host.phases.changed(), warn: (message) => faults.log('thirdlight.runtime:character', 'warn', message), loading: () => host.scenes.anyLoading(), moveAction: (id) => controllers.actionsOf(id)?.move,
-      setPlane: (id, plane) => this.planes.request(id, plane), hasStance: (id, stance) => controllers.hasStance(id, stance),
+      setPlane: (id, plane) => this.planes.request(id, plane), hasStance: (id, stance) => controllers.hasStance(id, stance), elsewhere: (id) => host.online?.away.has(id) === true,
     });
     const colliders = this.colliders;
     this.planes = new PlaneLocks({
@@ -304,9 +317,14 @@ export class RuntimeCharacters {
       parentOf: (id) => sim.parentOf(id),
       inactive: () => host.entityAccess.inactive(),
       suspended: (id) => this.suspension.has(id),
+      elsewhere: (id) => host.online?.away.has(id) === true,
       stepIndex: () => sim.stepIndex,
       facers: () => host.blocks?.facers ?? null,
       fallSpeed: (id) => host.blocks?.primitives.fallSpeed(id) ?? null,
+      speedOf: (id) => {
+        const [now, last] = [sim.curr.get(id)?.position, sim.prev.get(id)?.position];
+        return now === undefined || last === undefined ? 0 : Math.hypot(now[0] - last[0], now[2] - last[2]) * sim.hz;
+      },
       endPatrol: (id) => void host.blocks?.primitives.setPatrolActive(id, false),
       tell: (e) => host.blocks?.primitives.tell(e),
     });
@@ -321,6 +339,7 @@ export class RuntimeCharacters {
       parentOf: (id) => sim.parentOf(id),
       inactive: () => host.entityAccess.inactive(),
       suspended: (id) => this.suspension.has(id),
+      elsewhere: (id) => host.online?.away.has(id) === true,
       stepIndex: () => sim.stepIndex,
       facers: () => host.blocks?.facers ?? null,
       boxOf: (id, rotation) => colliders.boxOf(id, rotation),

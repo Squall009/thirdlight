@@ -119,6 +119,8 @@ export type ExportResult =
       contentDigest?: string;
       /** The emitted-closure digest recorded in `meta.json`. */
       outputDigest?: string;
+      /** A game that is played online: the port its servers listen at unless told otherwise, and the settings file a dedicated server of this build comes with. */
+      online?: { readonly port: number; readonly settings: string };
       /** The start's warnings (scene rules checked before a start; one Problems line each). */
       warnings?: readonly { code: string; message: string }[];
     }

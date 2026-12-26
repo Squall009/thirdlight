@@ -63,6 +63,8 @@ export const WHOLE_DOCUMENT_OPS: ReadonlySet<string> = new Set([
   'setShell',
   // The players the game is for (the whole block).
   'setPlayers',
+  // How the game is played online (the whole block).
+  'setOnline',
   'setSaveSchema',
   'setStartScenes',
   'setGraph',

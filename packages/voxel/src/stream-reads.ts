@@ -17,7 +17,7 @@
  */
 import { chunkKeyOrNone, type ChunkGrid } from './coords';
 import type { ChunkBox } from './grid-place';
-import { chunkDistance2, inLoadRing, inNearRing, pastUnloadRing, speedRing, STREAM_DETAIL_SPEED, type Focus, type StreamRing } from './stream-ring';
+import { chunkDistance2, DEFAULT_STREAM_RING, inLoadRing, inNearRing, pastUnloadRing, speedRing, STREAM_DETAIL_SPEED, type Focus, type StreamRing } from './stream-ring';
 
 /** How far ahead of the focus's motion chunks are read (seconds of travel). */
 export const STREAM_PREFETCH_SECONDS = 1;
@@ -198,9 +198,10 @@ export function loadRows(grid: ChunkGrid, ring: StreamRing, y: number): [number,
  * column's rows follow the height between the focus and the lead point.
  * Built column by column (a few hundred columns sorted, not the ring's
  * thousands of chunks), since it is rebuilt each time the focus or the lead
- * point crosses a chunk.
+ * point crosses a chunk. What lies round `others` comes in between, by its
+ * distance to the nearest of them.
  */
-export function readOrder(grid: ChunkGrid, ring: StreamRing, focus: Focus, lead: Focus, leadRadius = ring.loadRadius, extent: ChunkBox | null = null): WantedChunk[] {
+export function readOrder(grid: ChunkGrid, ring: StreamRing, focus: Focus, lead: Focus, leadRadius = ring.loadRadius, extent: ChunkBox | null = null, others: OtherFoci = NO_OTHERS): WantedChunk[] {
   // At speed (the way read narrower than the ring) columns go by the pool's key instead (under the focus, then
   // along the way, the sides after): the way ahead was read as the lead point passed, so what is left unread is what
   // the focus has come to, and read last it held up the ground under the focus.
@@ -213,8 +214,8 @@ export function readOrder(grid: ChunkGrid, ring: StreamRing, focus: Focus, lead:
   // A grid that holds only some chunks (a structure's: `extent`) reads no chunk outside them.
   const yLo = Math.max(grid.chunkMinY, extent?.min[1] ?? -Infinity);
   const yHi = Math.min(grid.chunkMinY + grid.chunkSpanY - 1, extent?.max[1] ?? Infinity);
-  const rows = (y: number): [number, number] => {
-    const [lo, hi] = loadRows(grid, ring, y);
+  const rows = (y: number, of = ring): [number, number] => {
+    const [lo, hi] = loadRows(grid, of, y);
     return [Math.max(yLo, lo), Math.min(yHi, hi)];
   };
   const [fy0, fy1] = rows(focus.y);
@@ -223,7 +224,7 @@ export function readOrder(grid: ChunkGrid, ring: StreamRing, focus: Focus, lead:
   const x1 = Math.min(grid.chunkMinXZ + grid.chunkSpanXZ - 1, extent?.max[0] ?? Infinity, Math.floor((Math.max(focus.x, lead.x) + reach) / e));
   const z0 = Math.max(grid.chunkMinXZ, extent?.min[2] ?? -Infinity, Math.floor((Math.min(focus.z, lead.z) - reach) / e));
   const z1 = Math.min(grid.chunkMinXZ + grid.chunkSpanXZ - 1, extent?.max[2] ?? Infinity, Math.floor((Math.max(focus.z, lead.z) + reach) / e));
-  const cols: Array<{ cx: number; cz: number; h2: number; inFocus: boolean; lead: [number, number] | null }> = [];
+  const cols: Array<{ cx: number; cz: number; h2: number; inFocus: boolean; lead: [number, number] | null; others?: [number, number][] }> = [];
   for (let cx = x0; cx <= x1; cx++) {
     const px = (cx << grid.shift) + h;
     for (let cz = z0; cz <= z1; cz++) {
@@ -238,16 +239,57 @@ export function readOrder(grid: ChunkGrid, ring: StreamRing, focus: Focus, lead:
       if (inFocus || leadRows !== null) cols.push({ cx, cz, h2: lh2, inFocus, lead: leadRows });
     }
   }
+  const known = others.points.length === 0 ? null : new Map(cols.map((c) => [chunkKeyOrNone(grid, c.cx, grid.chunkMinY, c.cz), c]));
+  for (const o of known === null ? [] : others.points) {
+    const span = rows(o.y, others.ring);
+    const r = others.ring.loadRadius;
+    const first = (v: number, a: 0 | 2): number => Math.max(grid.chunkMinXZ, extent?.min[a] ?? -Infinity, Math.floor((v - r) / e));
+    const last = (v: number, a: 0 | 2): number => Math.min(grid.chunkMinXZ + grid.chunkSpanXZ - 1, extent?.max[a] ?? Infinity, Math.floor((v + r) / e));
+    for (let cx = first(o.x, 0); cx <= last(o.x, 0); cx++) for (let cz = first(o.z, 2); cz <= last(o.z, 2); cz++) {
+      const h2 = ((cx << grid.shift) + h - o.x) ** 2 + ((cz << grid.shift) + h - o.z) ** 2;
+      if (h2 > r * r) continue;
+      const key = chunkKeyOrNone(grid, cx, grid.chunkMinY, cz);
+      let col = known!.get(key);
+      if (col === undefined) {
+        col = { cx, cz, h2, inFocus: false, lead: null };
+        known!.set(key, col);
+        cols.push(col);
+      }
+      col.h2 = Math.min(col.h2, h2);
+      (col.others ??= []).push(span);
+    }
+  }
   cols.sort((a, b) => a.h2 - b.h2);
   const out: WantedChunk[] = [];
   const cys: number[] = [];
   cols.forEach((col, column) => {
     cys.length = 0;
-    const lo = Math.min(fy0, col.lead?.[0] ?? fy0), hi = Math.max(fy1, col.lead?.[1] ?? fy1);
-    for (let cy = lo; cy <= hi; cy++) if ((col.inFocus && cy >= fy0 && cy <= fy1) || (col.lead !== null && cy >= col.lead[0] && cy <= col.lead[1])) cys.push(cy);
+    const lo = Math.min(fy0, col.lead?.[0] ?? fy0, ...(col.others ?? []).map((s) => s[0])), hi = Math.max(fy1, col.lead?.[1] ?? fy1, ...(col.others ?? []).map((s) => s[1]));
+    for (let cy = lo; cy <= hi; cy++) if ((col.inFocus && cy >= fy0 && cy <= fy1) || (col.lead !== null && cy >= col.lead[0] && cy <= col.lead[1]) || col.others?.some((s) => cy >= s[0] && cy <= s[1]) === true) cys.push(cy);
     cys.sort((a, b) => Math.abs((a << grid.shift) + h - lead.y) - Math.abs((b << grid.shift) + h - lead.y));
-    for (const cy of cys) out.push({ cx: col.cx, cy, cz: col.cz, d2: chunkDistance2(grid, focus, col.cx, cy, col.cz), column });
+    for (const cy of cys) out.push({ cx: col.cx, cy, cz: col.cz, d2: nearestDistance2(grid, chunkDistance2(grid, focus, col.cx, cy, col.cz), others, col.cx, cy, col.cz), column });
   });
+  return out;
+}
+
+/** Points (cells) whose surroundings stay loaded wherever the focus is (players far from where the camera looks): what lies within `radius` and `height` cells of each. */
+export interface KeptRound {
+  readonly points: readonly Focus[];
+  readonly radius: number;
+  readonly height: number;
+}
+
+/** Those of them the ring round the focus does not hold anyway, and the ring round each. */
+export interface OtherFoci {
+  readonly points: readonly Focus[];
+  readonly ring: StreamRing;
+}
+const NO_OTHERS: OtherFoci = Object.freeze({ points: Object.freeze([]), ring: DEFAULT_STREAM_RING });
+
+/** The squared distance (cells²) from a chunk's centre to the nearest of `others`, or `d2` when that is less. */
+function nearestDistance2(grid: ChunkGrid, d2: number, others: OtherFoci, cx: number, cy: number, cz: number): number {
+  let out = d2;
+  for (const o of others.points) out = Math.min(out, chunkDistance2(grid, o, cx, cy, cz));
   return out;
 }
 
@@ -284,9 +326,11 @@ export class StreamReadPlan<Held> {
    */
   detailPinned = false;
   private motion: FocusMotion;
+  /** Beside the focus ({@link keep}): the read list, the unload bounds and the order of the work hold round them too. */
+  others: OtherFoci = NO_OTHERS;
   private focusChunk = Number.NaN;
   private leadChunk = Number.NaN;
-  /** The rows the read list was built for (round the focus and the lead point). */
+  /** The rows the read list was built for (round the focus and the lead point), and where the other points were. */
   private rowsKey = '';
   /** The ring as set; {@link current} is it at the focus's speed ({@link speedRing}). */
   private base: StreamRing;
@@ -335,12 +379,22 @@ export class StreamReadPlan<Held> {
 
   /** Whether a chunk is wanted: inside the load bounds of the focus or of the way to the lead point. */
   wants(focus: Focus, cx: number, cy: number, cz: number): boolean {
-    return inLoadRing(this.grid, this.ring, focus, cx, cy, cz) || this.onWay(focus, cx, cy, cz, this.leadRadius, this.ring.loadHeight);
+    return inLoadRing(this.grid, this.ring, focus, cx, cy, cz) || this.onWay(focus, cx, cy, cz, this.leadRadius, this.ring.loadHeight) || this.others.points.some((o) => inLoadRing(this.grid, this.others.ring, o, cx, cy, cz));
   }
 
-  /** Whether a chunk column's work goes in the near lane: within the near radius of the focus, or on the way read ahead of it at speed. */
+  /** Squared distance (cells²) from a chunk's centre to the focus, or to the nearest of the other points: what the budget drops by. */
+  distance2(focus: Focus, cx: number, cy: number, cz: number): number {
+    return nearestDistance2(this.grid, chunkDistance2(this.grid, focus, cx, cy, cz), this.others, cx, cy, cz);
+  }
+
+  /** A chunk's place in the pool's queue ({@link motionDistance2}), by the nearest of the points. */
+  order2(focus: Focus, cx: number, cy: number, cz: number): number {
+    return nearestDistance2(this.grid, motionDistance2(this.grid, focus, this.lead, cx, cy, cz), this.others, cx, cy, cz);
+  }
+
+  /** Whether a chunk column's work goes in the near lane: within the near radius of the focus or of another point, or on the way read ahead of it at speed. */
   near(focus: Focus, cx: number, cz: number): boolean {
-    if (inNearRing(this.grid, this.ring, focus, cx, cz)) return true;
+    if (inNearRing(this.grid, this.ring, focus, cx, cz) || this.others.points.some((o) => inNearRing(this.grid, this.others.ring, o, cx, cz))) return true;
     if (this.lead === focus || !(this.current.loadRadius < this.base.loadRadius)) return false;
     return alongWay(this.grid, focus, this.lead, cx, cz).d2 <= this.leadRadius * this.leadRadius;
   }
@@ -374,7 +428,23 @@ export class StreamReadPlan<Held> {
     this.motion.move(focus, now);
   }
 
-  /** Sets the lead point for this update; true when the focus or the lead point entered another chunk. */
+  /**
+   * What stays loaded besides, wherever the focus is (undefined: nothing): never more round a point than round the
+   * focus, and with the same slack before it goes. A point in the inner half of the focus's ring has it already.
+   */
+  keep(focus: Focus, round: KeptRound | undefined): void {
+    const r = this.base;
+    const points = round?.points.filter((p) => Math.hypot(p.x - focus.x, p.z - focus.z) > r.loadRadius / 2 || Math.abs(p.y - focus.y) > r.loadHeight / 2) ?? [];
+    if (round === undefined || points.length === 0) {
+      this.others = NO_OTHERS;
+      return;
+    }
+    const loadRadius = Math.min(r.loadRadius, round.radius);
+    const loadHeight = Math.min(r.loadHeight, round.height);
+    this.others = { points, ring: { loadRadius, unloadRadius: loadRadius + (r.unloadRadius - r.loadRadius), loadHeight, unloadHeight: loadHeight + (r.unloadHeight - r.loadHeight), nearRadius: Math.min(r.nearRadius, loadRadius) } };
+  }
+
+  /** Sets the lead point for this update; true when the focus, the lead point or one of the others entered another chunk. */
   update(focus: Focus, now: number): boolean {
     const g = this.grid;
     const chunkOf = (p: Focus): number => chunkKeyOrNone(g, Math.floor(p.x) >> g.shift, Math.floor(p.y) >> g.shift, Math.floor(p.z) >> g.shift);
@@ -402,7 +472,7 @@ export class StreamReadPlan<Held> {
     // the ring unread (and the sections reaching it without their ground).
     const rows = loadRows(g, this.current, focus.y);
     const lr = loadRows(g, this.current, this.lead.y);
-    const rk = `${rows[0]},${rows[1]},${lr[0]},${lr[1]}`;
+    const rk = `${rows[0]},${rows[1]},${lr[0]},${lr[1]}${this.others.points.map((o) => `|${chunkOf(o)},${loadRows(g, this.others.ring, o.y).join()}`).join('')}`;
     if (fk === this.focusChunk && lk === this.leadChunk && rk === this.rowsKey && !this.ringChanged) return false;
     this.focusChunk = fk;
     this.leadChunk = lk;
@@ -438,7 +508,7 @@ export class StreamReadPlan<Held> {
    */
   pastUnload(focus: Focus, cx: number, cy: number, cz: number): boolean {
     const r = this.ring;
-    return pastUnloadRing(this.grid, r, focus, cx, cy, cz) && !this.onWay(focus, cx, cy, cz, this.leadRadius + (r.unloadRadius - r.loadRadius), r.unloadHeight);
+    return pastUnloadRing(this.grid, r, focus, cx, cy, cz) && !this.onWay(focus, cx, cy, cz, this.leadRadius + (r.unloadRadius - r.loadRadius), r.unloadHeight) && this.others.points.every((o) => pastUnloadRing(this.grid, this.others.ring, o, cx, cy, cz));
   }
 
   /**

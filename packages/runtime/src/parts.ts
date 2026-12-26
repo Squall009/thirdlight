@@ -82,6 +82,8 @@ export interface RuntimePartsHost {
   partRigs(): ReadonlyMap<string, string> | null;
   /** A refused write, for the play log. */
   warn(message: string): void;
+  /** What an object wears changed. */
+  wrote(id: string): void;
 }
 
 const NO_SLOTS: Readonly<Record<string, string | null>> = Object.freeze({});
@@ -186,6 +188,7 @@ export class RuntimeParts implements PartWrites {
     if (Object.keys(next).length === 0) this.written.delete(id);
     else this.written.set(id, Object.freeze(next));
     this.revision += 1;
+    this.host.wrote(id);
   }
 
   /** The written slots of one object for a save or the digest (slots in name order), or undefined. */

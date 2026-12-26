@@ -48,6 +48,7 @@ import { validateInput } from './input';
 import { validateModes } from './modes';
 import { validateEventCues } from './event-cues';
 import { validateShell } from './shell';
+import { ONLINE_LIMITS, validateOnline } from './online';
 import { validatePlayers } from './players';
 import { MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, validateEnvironment, validateMaterials, validateSceneEnvironment } from './materials';
 import { validateEffects } from './effects';
@@ -188,6 +189,13 @@ const ADJUST: Record<string, (o: Obj, v: number) => void> = {
   },
 };
 
+/** The same for a text field: what a choice starts as is one of its choices. */
+const ADJUST_TEXT: Record<string, (o: Obj, v: string) => void> = {
+  'online:options.*.default': (o, v) => {
+    if (Array.isArray(o['choices']) && v.length >= 1 && v.length <= ONLINE_LIMITS.choice) o['choices'] = [...o['choices'], v];
+  },
+};
+
 /** List count probes that cannot run in a minimal base (their items must resolve against other data). */
 // LOD switch sizes must strictly decrease, so a list of copies of one item is refused whatever its length.
 const SKIP_COUNT = new Set(['startScenes:', 'model:lod.screenSizes']);
@@ -223,6 +231,7 @@ function withValue(root: J, objPtr: string, key: string, value: J, dpath: string
   const adj = ADJUST[dpath];
   // A vector's cross-field rule too (the track rig's bounds).
   if (adj !== undefined && (typeof value === 'number' || Array.isArray(value))) adj(o, value as number);
+  if (typeof value === 'string') ADJUST_TEXT[dpath]?.(o, value);
   return setAt(root, objPtr, o);
 }
 
@@ -625,6 +634,8 @@ const COMPONENT_BASES: Record<string, J[]> = {
   climbable: [{ ledges: false, walls: true, vault: false }, {}],
   ledge: [{ length: 2 }],
   // A network identity and a networked transform.
+  // Who decides an object online.
+  sharing: [{ by: 'player' }, {}],
   netObject: [{ space: 'game', netId: 1 }, { space: 'doors-2', netId: 4294967295 }],
   netTransform: [{ delay: 0.2, extrapolate: 0.5, snap: 3, ground: false, speedParam: 'walkSpeed', movingParam: 'walking', predict: true, correctDistance: 1.5, correctTime: 0.3 }, {}],
   audioSource: [{ assetId: 'cue-a', volume: 0.8, range: 12 }, { assetId: 'cue-a', volume: 0.8, range: 12, distanceModel: 'inverse', refDistance: 2, rolloff: 1.5 }],
@@ -1023,6 +1034,10 @@ function runAllProbes(): void {
   probe('netEndpoints', contentErrors, contentDoc({ netEndpoints: [{ id: 'game', url: 'wss://game.example.com/socket', playUrl: 'ws://localhost:9001/game', address: 'player' }] }), '/netEndpoints', block('netEndpoints'), 'netEndpoints:');
   // The players (the shape validator; the prefab it names is the project's check). A higher count needs the count over it raised first.
   probe('players', (v) => errorsOf((e) => validatePlayers(v, '', e)), { max: 8, local: 4, start: 1, join: 'script', joinAction: 'join', character: 'pre-a', arrive: 'spawn', unplayed: 'stay' }, '', block('players'), 'players:');
+  // Online play (the shape validator; that the game is for several players, and which scenes and modes it has, is the project's check): an option of each kind.
+  for (const o of [{ id: 'friendly_fire', type: 'switch', default: false, label: 'Friendly fire', help: 'Players can hurt each other.' }, { id: 'rounds', type: 'number', default: 3, min: 1, max: 9, whole: true }, { id: 'motd', type: 'text', default: 'hi' }, { id: 'level', type: 'choice', default: 'hard', choices: ['easy', 'hard'] }]) {
+    probe(`online (${o.type})`, (v) => errorsOf((e) => validateOnline(v, '', e)), { port: 27800, rate: 20, menu: false, scene: 'main', mode: 'play', options: [o] }, '', block('online'), 'online:');
+  }
   probe('collisionLayers', contentErrors, contentDoc({ collisionLayers: ['props', 'units'] }), '/collisionLayers', block('collisionLayers'), 'collisionLayers:');
   // The project save schema.
   probe('saveSchema', contentErrors, contentDoc({ saveSchema: { version: 3, slots: 5, migrations: [{ from: 1, name: 'v1to2' }], sections: ['grid', 'storage'], legacyWorld: false, thumbnail: { width: 160, height: 90, format: 'webp', quality: 0.8 }, settings: [{ key: 'hints', type: 'bool', default: true }] } }), '/saveSchema', block('saveSchema'), 'saveSchema:');
@@ -1164,10 +1179,11 @@ describe('descriptor registry', () => {
     // motion — its clips, travel bone, feet and fade — about 2 KB; an object held in the view — its camera, place and own
     // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB; a
     // character body with its ready-made people and animals, about 6.7 KB; what a follow camera does at a collider, about
-      // 0.4 KB; how far from a player anybody is bumped into, about 0.6 KB; the players a game is for and the player who
-      // drives a character, about 2.9 KB; a walker with its paces, about 3.8 KB; senses — eyes, ears, memory, whom they look
-      // out for — and a collider one sees through, about 4.8 KB; how water lifts and holds a physics body, about 0.8 KB)
-      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(442_000);
+    // 0.4 KB; how far from a player anybody is bumped into, about 0.6 KB; the players a game is for and the player who
+    // drives a character, about 2.9 KB; a walker with its paces, about 3.8 KB; senses — eyes, ears, memory, whom they look
+    // out for — and a collider one sees through, about 4.8 KB; how water lifts and holds a physics body, about 0.8 KB;
+    // online play with a server's options and where it starts, and who decides an object, about 5.7 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(447_000);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

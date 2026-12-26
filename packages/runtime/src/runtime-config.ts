@@ -14,6 +14,7 @@ import { SAVE_KEY_RE, SAVE_MAX_KEYS, SAVE_MAX_VALUE_CHARS, saveValueText } from 
 import type { SimulationRegistry } from './types';
 import type { VoxelWorldPorts } from './voxel-world-host';
 import type { NetPort } from './net';
+import type { OnlineSetup } from './online/setup';
 import { isPlainObject, isSystemFamilies, SYSTEM_UNKNOWN, type SystemFamilies } from '@thirdlight/shared';
 
 const MIN_FIXED_STEP_HZ = 1;
@@ -54,6 +55,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     'system',
     'canQuit',
     'roster',
+    'online',
   ]);
   for (const key of Object.keys(config)) {
     if (!allowed.has(key)) {
@@ -220,6 +222,15 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     if (!checked.ok) return { error: fail('config_invalid', `config field "roster": ${checked.message}`, { reason: 'shape', path: `/${checked.field}` }) };
     roster = checked.entries;
   }
+  let online: OnlineSetup | undefined;
+  if (config['online'] !== undefined) {
+    const o = config['online'];
+    const isPort = (p: unknown): boolean => isPlainObject(p) && ['bind', 'open', 'send', 'close', 'buffered', 'now'].every((k) => typeof p[k] === 'function');
+    if (!isPlainObject(o) || typeof o['build'] !== 'string' || !isPort(o['port'])) {
+      return { error: fail('config_invalid', 'config field "online" must be { build, port, server?, playerId?, log? } with a session port', { reason: 'shape', path: '/online' }) };
+    }
+    online = o as unknown as OnlineSetup;
+  }
   return {
     cfg: {
       snapshot: config.snapshot,
@@ -241,6 +252,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
       system,
       canQuit,
       ...(roster !== undefined ? { roster } : {}),
+      ...(online !== undefined ? { online } : {}),
     },
   };
 }
@@ -269,4 +281,6 @@ export interface ParsedConfig {
   canQuit: boolean;
   /** Who is in the game when it starts (`config.roster`). */
   roster?: readonly RosterEntry[];
+  /** What a game that can be played online gets from its host (`config.online`). */
+  online?: OnlineSetup;
 }

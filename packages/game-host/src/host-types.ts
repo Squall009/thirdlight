@@ -279,7 +279,7 @@ export interface GameHostObservation {
   readonly mode?: ModeView;
   readonly paused?: boolean;
   /** The engine's pause panel (a paused game with modes and no pause screen of its own). */
-  readonly pausePanel?: { readonly focus: 'resume' };
+  readonly pausePanel?: { readonly focus: 'resume' | 'online' };
   /** The project saves (slot metadata, settings document). */
   readonly saves?: ProjectSavesObservation;
   /** The timelines (screen fade/letterbox, plays, the last step's events) once one played. */
@@ -351,6 +351,8 @@ export interface GameHostConfig {
   readonly voxels?: import('@thirdlight/runtime').VoxelWorldPorts;
   /** The network port of `ctx.net` when the simulation runs on this page (a worker opens its own). */
   readonly net?: import('@thirdlight/runtime').NetPort;
+  /** Playing the game online (absent: it is played on one machine). */
+  readonly online?: import('./host-online').HostOnline;
   /** The project's compiled behaviors (see `linkBehaviorModules`), run with the scene. */
   readonly behaviorModules?: readonly SimulationModuleSpec[];
   /**

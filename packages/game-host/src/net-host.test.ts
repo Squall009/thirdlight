@@ -16,7 +16,7 @@ function fakeTransport(sendResult: 'sent' | 'full' | 'closed' = 'sent') {
     connect(url, events) {
       const l = { url, events, sent: [] as Uint8Array[], closed: [] as (number | undefined)[] };
       links.push(l);
-      return { send: (d) => (l.sent.push(d), sendResult), close: (code) => void l.closed.push(code) };
+      return { send: (d) => (l.sent.push(d), sendResult), buffered: () => 0, close: (code) => void l.closed.push(code) };
     },
   };
   return { transport, links };

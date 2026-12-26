@@ -26,11 +26,14 @@ import type { KeptObjects } from './kept';
 import type { RuntimeMaterials } from './material-params';
 import type { PlayerControllers } from './player-controllers';
 import type { RuntimeFaults } from './runtime-faults';
+import type { CopyOrigin } from './online/game';
+import type { RuntimeOnline } from './runtime-online';
 import type { RuntimePlayers } from './runtime-players';
 import { cloneTransform, messageOf, type ModuleEntry, type RuntimeSim } from './runtime-sim';
 import type { LiveTagIndex } from './scene-set';
 import type { SocketSystem } from './sockets';
 import { NetSpawns } from './net-spawns';
+import type { SpawnPlacement } from './spawn';
 import { SpawnRequests } from './spawn-requests';
 import { SpawnScenes } from './spawn-scenes';
 import { deepFreeze } from './snapshot';
@@ -71,6 +74,8 @@ export interface EntityHost {
   readonly players: Pick<RuntimePlayers, 'arriving' | 'removed'>;
   /** The step's transform-intent bits per entity (an object that leaves takes its entry along). */
   intentAxes(): Map<string, number>;
+  /** What an online game is told of the objects that come and go (null: a game that is played on one machine only). */
+  readonly online: Pick<RuntimeOnline, 'copyArrived' | 'gone'> | null;
   /** The loaded scene holding an object (undefined: none). */
   sceneOf(entityId: string): string | undefined;
   /** The scene set's view is stale (copies came or went). */
@@ -133,7 +138,7 @@ export class RuntimeEntities {
       liveSpawned: () => this.spawned.size,
       find: (space, netId) => host.netObjects.api.find(space, netId),
       expand: (def, placement) => this.spawnRequests.netCopy(def, placement),
-      add: (entities) => this.addSpawned(entities, true),
+      add: (entities) => this.addSpawned(entities, null, true),
       destroy: (rootId) => this.removeSpawned(rootId),
       copyOf: (rootId) => this.copyOf(rootId),
       alive: (id) => this.spawned.has(id),
@@ -366,6 +371,7 @@ export class RuntimeEntities {
     // Their written fields go with them.
     host.entityAccess.removed(ids);
     host.players.removed(ids);
+    host.online?.gone(ids);
     // So do the sounds they own.
     host.audio.entitiesGone(ids);
   }
@@ -404,7 +410,7 @@ export class RuntimeEntities {
         continue;
       }
       this.spawnRequests.spawnApplied(op);
-      if (!this.addSpawned(op.entities)) return false;
+      if (!this.addSpawned(op.entities, op)) return false;
       if (!this.spawned.has(op.entities[0]!.id)) continue;
       this.spawnRequests.copyArrived(op);
       // Spawned in the spawner's scene (a kept or scene-less spawner: none).
@@ -425,14 +431,25 @@ export class RuntimeEntities {
     const def = this.prefabs.get(prefabId);
     if (def === undefined) return null;
     const entities = this.spawnRequests.playerCopy(def, { position: [position[0], position[1], position[2]], rotation: [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], scale: [...def.entities[0]!.components.transform.scale], keepLoaded: true });
-    const root = entities[0]!;
-    const components = root.components as { controller?: Record<string, unknown> };
-    components.controller = { ...components.controller, player: slot };
-    return this.addSpawned(entities, true) && this.spawned.has(root.id) ? root.id : null;
+    return this.addCopyOf(entities, slot);
   }
 
-  /** Add one spawned copy (colliders, state, blocks, scripts; `owned`: made for this call, not copied again). Returns false after a fail-stop. */
-  private addSpawned(entities: readonly EntityV3[], owned = false): boolean {
+  /** A copy another machine of an online game made, with the ids it has there (`slot`: it is that player's character); its root's id, or null: it was refused. */
+  addToldCopy(def: PrefabDefinition, ids: readonly string[], placement: SpawnPlacement, slot: number | null): string | null {
+    return this.addCopyOf(this.spawnRequests.toldCopy(def, ids, placement), slot);
+  }
+
+  private addCopyOf(entities: readonly EntityV3[], slot: number | null): string | null {
+    const root = entities[0]!;
+    if (slot !== null) {
+      const components = root.components as { controller?: Record<string, unknown> };
+      components.controller = { ...components.controller, player: slot };
+    }
+    return this.addSpawned(entities, slot === null ? {} : { slot }, true) && this.spawned.has(root.id) ? root.id : null;
+  }
+
+  /** Add one spawned copy (colliders, state, blocks, scripts; `from`: where it comes from, null: a server of the game's own; `owned`: made for this call, not copied again). Returns false after a fail-stop. */
+  private addSpawned(entities: readonly EntityV3[], from: CopyOrigin | null, owned = false): boolean {
     const root = entities[0]!;
     const clash = entities.find((e) => this.sim.entities.has(e.id));
     if (clash !== undefined) {
@@ -459,6 +476,7 @@ export class RuntimeEntities {
     this.attach(frozen);
     for (const e of frozen) this.spawned.set(e.id, e);
     this.host.sceneSetChanged();
+    if (from !== null) this.host.online?.copyArrived(frozen, from);
     return this.playersArrive(frozen, false) && this.notifyLoaded(frozen);
   }
 

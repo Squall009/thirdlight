@@ -311,7 +311,7 @@ export class UiState {
   private pendingShown = false;
   private pendingReset = false;
   private pendingCommands: UiCommand[] = [];
-  private stepEvents: readonly UiEventRecord[] = Object.freeze([]);
+  private stepEvents: readonly (UiEventRecord & { readonly player: number })[] = Object.freeze([]);
   private shownCache: readonly UiShownDocument[] | null = null;
   private viewCache: UiStateView | null = null;
   private drawnOver: UiView = UI_DEFAULT_VIEW;
@@ -500,9 +500,10 @@ export class UiState {
 
   /**
    * A sampled frame's UI entries: show/hide/toggle apply to the stack now
-   * (before scripts run); every entry is this step's events for scripts.
+   * (before scripts run); every entry is this step's events for scripts, as
+   * those of `player`, the first one here.
    */
-  deliver(events: readonly UiEventRecord[] | undefined): void {
+  deliver(events: readonly UiEventRecord[] | undefined, player = 1): void {
     if (events === undefined || events.length === 0) {
       if (this.stepEvents.length > 0) this.stepEvents = Object.freeze([]);
       return;
@@ -515,11 +516,16 @@ export class UiState {
         else this.show(e.doc);
       }
     }
-    this.stepEvents = events;
+    this.stepEvents = Object.freeze(events.map((e) => Object.freeze({ ...e, player })));
+  }
+
+  /** A player at another machine of an online game did something in this step: this server's scripts read it too. */
+  hear(event: UiEventRecord, player: number): void {
+    this.stepEvents = Object.freeze([...this.stepEvents, Object.freeze({ ...event, player })]);
   }
 
   /** This step's UI events (from its input frame). */
-  events(): readonly UiEventRecord[] {
+  events(): readonly (UiEventRecord & { readonly player: number })[] {
     return this.stepEvents;
   }
 

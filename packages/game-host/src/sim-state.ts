@@ -19,8 +19,8 @@
  * Float64 throughout: the page reads exactly the values the simulation has
  * (the MCP observation, bots and the determinism tests compare them).
  */
-import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
-import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
+import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
+import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { PosesSent } from './poses-sent';
 import { CAMERA_POSE_FLOATS, STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
@@ -89,6 +89,8 @@ export class FrameEncoder {
   private modeSent: ModeView | null | undefined = undefined;
   /** The players last sent (the runtime hands out the same list until something about them changed). */
   private playersSent: readonly PlayerView[] | undefined = undefined;
+  /** Where the game stood online when that was last sent (the same object until something changed). */
+  private onlineSent: OnlineView | undefined = undefined;
   private pointerSent: unknown = null;
   private sceneSetRef: SceneSetView | null = null;
   private readonly sentBatches = new Map<string, SceneEntities>();
@@ -196,6 +198,7 @@ export class FrameEncoder {
     const n = this.count;
     if (n !== this.ids.length) this.idsDirty = true;
     out.alpha = rt.interpolationAlpha ?? alphaOf(rt);
+    if (head?.clockAhead) out.ahead = head.clockAhead;
     out.rate = rt.forEachStepPair !== undefined ? (rt.interpolationRate ?? 0) : 0;
     if (this.idsDirty) {
       this.ids = this.scratchIds.slice(0, n);
@@ -429,6 +432,8 @@ export class FrameEncoder {
     }
     const players = rt.players?.view();
     if (players !== undefined && players !== this.playersSent) out.players = this.playersSent = players;
+    const online = rt.online?.view();
+    if (online !== undefined && online !== this.onlineSent) out.online = this.onlineSent = online;
     // The cursor a script asked for, and the pointer state (each when it changed).
     const cursor = rt.cursorRequest?.() ?? null;
     if (cursor !== this.cursorSent) {
@@ -566,10 +571,8 @@ export class FrameMirror {
   alpha = 0;
   /** The fixed step's length (seconds): how far a wall second moves the alpha. */
   stepSeconds = 1 / DEFAULT_FIXED_STEP_HZ;
-  /** The applied frame's tick alpha and rate, and the page time (seconds) it stands at. */
-  private tickAlpha = 0;
-  private rate = 0;
-  private appliedAt = 0;
+  /** The applied frame's tick alpha and rate, the page time (seconds) it stands at, and how far the clock a draw goes by is ahead of the steps (seconds). */
+  private clock = { alpha: 0, rate: 0, at: 0, ahead: 0 };
   frameCount = 0;
   state: RuntimeDiagnostics['state'] = 'running';
   paused = false;
@@ -628,9 +631,8 @@ export class FrameMirror {
   assetReq: import('@thirdlight/runtime').AssetHandleRequest[] = [];
   /** Problems the simulation raised, not relayed yet. */
   problems: { code: string; message: string }[] = [];
-  /** Binding requests not taken by the host yet (at most 32 wait). */
-  bindingRequests: import('@thirdlight/runtime').InputBindingRequest[] = [];
-  bindingDropped = 0;
+  /** Binding requests not taken by the host yet (at most 32 wait), and how many were dropped. */
+  bindings: { requests: import('@thirdlight/runtime').InputBindingRequest[]; dropped: number } = { requests: [], dropped: 0 };
   /** The project UI's changes the page host has not taken yet, and the mirrored view model and shown documents. */
   ui: UiOutput | null = null;
   uiModel: Record<string, unknown> = {};
@@ -645,6 +647,8 @@ export class FrameMirror {
   mode: ModeView | null = null;
   /** Who plays and what each drives. */
   players: readonly PlayerView[] = Object.freeze([]);
+  /** Where the game stands online (null: it was not said yet). */
+  online: OnlineView | null = null;
   /** The objects riding on sockets. */
   sockets: readonly { readonly entityId: string; readonly target: string; readonly node: string }[] = Object.freeze([]);
   /** The timelines' view. */
@@ -677,8 +681,14 @@ export class FrameMirror {
    * frame's own time it is the worker's alpha exactly.
    */
   present(now: number): void {
-    const moved = this.rate > 0 ? ((now - this.appliedAt) * this.rate) / this.stepSeconds : 0;
-    this.alpha = clampAlpha(this.tickAlpha + moved);
+    const { alpha, rate, at } = this.clock;
+    const moved = rate > 0 ? ((now - at) * rate) / this.stepSeconds : 0;
+    this.alpha = clampAlpha(alpha + moved);
+  }
+
+  /** `Runtime.drawnSeconds` of this draw. */
+  get drawnSeconds(): number {
+    return drawnSecondsAt(this.stepIndex, this.alpha, this.stepSeconds) + this.clock.ahead;
   }
 
   /** The page paused or resumed the game; `lastTickSeq` is the newest tick sent before the command. */
@@ -790,9 +800,7 @@ export class FrameMirror {
     this.seq = s.seq;
     this.stepIndex = s.stepIndex;
     this.simTime = s.simTime;
-    this.tickAlpha = s.alpha;
-    this.rate = s.rate;
-    this.appliedAt = now;
+    this.clock = { alpha: s.alpha, rate: s.rate, at: now, ahead: s.ahead ?? 0 };
     this.alpha = s.alpha;
     this.frameCount = s.frameCount;
     this.state = s.state;
@@ -896,6 +904,7 @@ export class FrameMirror {
     }
     if (s.cam !== undefined) this.cam = s.cam;
     if (s.players !== undefined) this.players = s.players;
+    if (s.online !== undefined) this.online = s.online;
     if (s.env !== undefined) this.env = s.env;
     if (s.saveReq !== undefined) for (const r of s.saveReq) this.saveReq.push(r);
     if (s.quitReq === true) this.quitReq = true;
@@ -911,10 +920,10 @@ export class FrameMirror {
     }
     if (s.rb !== undefined) {
       for (const r of s.rb.requests) {
-        if (this.bindingRequests.length < 32) this.bindingRequests.push(r);
-        else this.bindingDropped += 1;
+        if (this.bindings.requests.length < 32) this.bindings.requests.push(r);
+        else this.bindings.dropped += 1;
       }
-      this.bindingDropped += s.rb.dropped;
+      this.bindings.dropped += s.rb.dropped;
     }
     if (s.ui !== undefined) {
       this.ui = mergeUiOutput(this.ui, s.ui);

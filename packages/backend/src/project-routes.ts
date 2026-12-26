@@ -15,7 +15,7 @@ import type { Backups } from './backups';
 import type { BackendConfig } from './config';
 import { comparePin, engineIdentity } from './engine';
 import type { SkillRefresh } from './skill-refresh';
-import { DESKTOP_BUILD_DIR, listDesktopBuilds, parseDesktopBuildName } from './desktop/prune';
+import { buildListing, DESKTOP_BUILD_DIR, parseBuildName } from './desktop/prune';
 import { isExportDirOf, listExports, zipDirectory } from './exports';
 import { methodNotAllowed, readBody, sendError, sendJson } from './http';
 import { listPacks, type createPackInstaller } from './packs';
@@ -259,9 +259,9 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
   };
 
   /**
-   * GET /api/v1/projects/:projectId/exports — this project's export directories and desktop builds;
+   * GET /api/v1/projects/:projectId/exports — this project's export directories, desktop builds and dedicated servers;
    * GET /api/v1/projects/:projectId/exports/:dir/zip — one export as a stored zip;
-   * GET /api/v1/projects/:projectId/exports/desktop/:file — one desktop build, streamed from disk.
+   * GET /api/v1/projects/:projectId/exports/desktop/:file — one build of either kind, streamed from disk.
    */
   const exportsRoute = async (req: IncomingMessage, res: ServerResponse, projectId: string, parts: readonly string[]): Promise<void> => {
     if (!projectCall(req, res, projectId, 'GET')) return;
@@ -270,7 +270,7 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
       return;
     }
     if (parts.length === 5) {
-      sendJson(res, 200, { ok: true, projectId, exports: listExports(config.exportRoot, projectId), desktop: await listDesktopBuilds(config.exportRoot, projectId) });
+      sendJson(res, 200, { ok: true, projectId, exports: listExports(config.exportRoot, projectId), ...(await buildListing(config.exportRoot, projectId)) });
       return;
     }
     let dir = parts[5]!;
@@ -302,7 +302,7 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
     res.end(zip);
   };
 
-  /** One desktop build of the project, streamed from its file with its length (never read whole into memory). */
+  /** One build of the project, streamed from its file with its length (never read whole into memory). */
   const sendDesktopBuild = async (res: ServerResponse, exportRoot: string, projectId: string, segment: string): Promise<void> => {
     let file = segment;
     try {
@@ -310,8 +310,8 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
     } catch {
       // the name check below refuses it
     }
-    if (parseDesktopBuildName(file)?.projectId !== projectId) {
-      sendError(res, sessionError('invalid_request', 'not_found', 'no such desktop build'), 404);
+    if (parseBuildName(file)?.projectId !== projectId) {
+      sendError(res, sessionError('invalid_request', 'not_found', 'no such build'), 404);
       return;
     }
     let handle: FileHandle;
@@ -320,7 +320,7 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
       handle = await open(join(exportRoot, DESKTOP_BUILD_DIR, file), 'r');
       size = (await handle.stat()).size;
     } catch {
-      sendError(res, sessionError('invalid_request', 'not_found', 'no such desktop build'), 404);
+      sendError(res, sessionError('invalid_request', 'not_found', 'no such build'), 404);
       return;
     }
     res.statusCode = 200;

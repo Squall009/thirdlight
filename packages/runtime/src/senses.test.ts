@@ -85,6 +85,7 @@ function game(player: V3 | null, objects: Record<string, Some>, boxes: Record<st
     parentOf: (id: string) => parents.get(id) ?? (curr.has(id) ? null : undefined),
     inactive: () => inactive,
     suspended: (id: string) => suspended.has(id),
+    elsewhere: () => false,
     stepIndex: () => step,
   };
   const nearby = new NearPlayers(range, HZ, (add) => void (player !== null && add(at('player').position[0]!, at('player').position[2]!)));

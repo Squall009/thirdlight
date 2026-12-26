@@ -112,6 +112,8 @@ export const UNITS = [
   'nav',
   // The desktop build's Electron main-process program (read as a built file by the packager; nothing imports it).
   'desktop-shell',
+  // The game server's Node program (a built file a dedicated server and a player-hosted game run; nothing imports it).
+  'game-server',
 ];
 
 /**
@@ -134,8 +136,23 @@ export const NODE_SIDE_ALLOWED = {
   // The desktop shell runs inside Electron with nothing of the engine: it imports only electron, Node built-ins, its
   // own files and the leaf (side-effect free: the bundle keeps only what it calls; the machine-memory query fields it
   // shares with the page), so the packager can copy one small bundle. fs and path serve the game's folder; stream
-  // turns a file into a response body; os reads the system's memory.
-  'desktop-shell': { packages: [], external: ['electron'], node: ['fs', 'fs/promises', 'os', 'path', 'stream'] },
+  // turns a file into a response body; os reads the system's memory and its networks; dgram and crypto find games on the
+  // local network. Two parts are Electron-free and exported, for a game's server: `./serve` hands out the web version
+  // with the same headers and path rules, `./lan` is the other end of the search.
+  'desktop-shell': { packages: [], external: ['electron'], node: ['crypto', 'dgram', 'fs', 'fs/promises', 'os', 'path', 'stream'] },
+  // The game server: a Node program that runs an exported game's simulation with no page and lets players join it. It
+  // composes the game from the packages a page's simulation worker does (the runtime, the host's headless game,
+  // physics, the voxel workers' jobs) and adds Node's side: files, sockets, threads. + desktop-shell — the file server
+  // of a desktop build hands out the web version here too, and both find games on the local network with one protocol
+  // (its exported subpaths only, neither of which touches Electron). The backend is not among them: a game server
+  // never needs the editor.
+  'game-server': {
+    packages: ['runtime', 'game-host', 'physics-rapier', 'project-model', 'voxel', 'desktop-shell'],
+    // ws: the listener players connect to. fzstd: the voxel workers decode the region files' chunk frames.
+    external: ['ws', 'fzstd'],
+    // stream and stream/promises: a file on its way out is packed and sent as it is read.
+    node: ['crypto', 'fs', 'fs/promises', 'http', 'https', 'os', 'path', 'readline', 'stream', 'stream/promises', 'url', 'worker_threads'],
+  },
   // + voxel — a scene's voxel world component and its defaults (ring, section
   // edge, saved-fields mask, world names) are the voxel format's own
   // constants; voxel is pure and imports only the leaf, so no cycle.
@@ -548,6 +565,22 @@ const BUNDLE_ENTRY_EDGES = {
     packages: ['runtime', 'three-adapter', 'project-model', 'input', 'physics-rapier'],
     external: [],
     node: [],
+    computedDynamicImport: 'locator',
+  },
+  // What a build's simulation is made of, shared by the game page and the headless game: it reads the shapes of the
+  // manifest's materials, effects and looks where three-adapter defines them, and never its code.
+  'packages/game-host/src/game-content.ts': {
+    packages: ['runtime', 'three-adapter', 'project-model', 'input'],
+    external: [],
+    node: [],
+    typesOnly: { 'three-adapter': true, input: true },
+  },
+  // The game server's folder reader: it imports a build's compiled scripts from their files in the game's folder
+  // (manifest-declared `behaviors/<digest>.js` paths), as a page and its worker do from their locators.
+  'packages/game-server/src/game-folder.ts': {
+    packages: ['game-host'],
+    external: [],
+    node: ['crypto', 'fs/promises', 'path', 'url'],
     computedDynamicImport: 'locator',
   },
   // The exported game's simulation worker entry (`js/sim-worker.js`):

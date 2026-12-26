@@ -1,8 +1,50 @@
-# Types (SurfaceBake to WindOctave)
+# Types (StructureOpening to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-structure-opening"></a>
+### StructureOpening
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+interface StructureOpening {
+  readonly id: string;
+  /** The polygon whose edge it is on. */
+  readonly polygon: string;
+  /** Edge k of that polygon: point k to point k + 1. */
+  readonly edge: number;
+  readonly storey: number;
+  /** Cells from the edge's start to the opening's first cell. */
+  readonly at: number;
+  readonly width: number;
+  readonly height: number;
+  /** Cells between the storey's floor and the opening's bottom (0: a door). */
+  readonly sill: number;
+  /** The id of the child object of the structure that fills it (a door leaf, a window pane, with a `voxelPortal`), never a model id; one naming no such child is dropped with an `opening_prop_dropped` warning. */
+  readonly prop?: string;
+}
+```
+
+<a id="type-structure-stair"></a>
+### StructureStair
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+interface StructureStair {
+  readonly id: string;
+  /** The polygon it stands in. */
+  readonly polygon: string;
+  /** The storey it climbs from (to the next). */
+  readonly from: number;
+  /** The first step's cell, [x, z]. */
+  readonly at: readonly [number, number];
+  readonly facing: StairFacing;
+}
+```
 
 <a id="type-surface-bake"></a>
 ### SurfaceBake
@@ -510,6 +552,8 @@ type UiEngineAction =
   // The game shell — open one of its screens (`screen`); move on to the next listed scene (deprecated: the game loads its levels).
   | 'open'
   | 'nextScene'
+  // The engine's own screens for playing online: joining and hosting, who plays, leaving (a game with `content.online`).
+  | 'online'
   // A scene's objects as authored again (`scene`; absent: the active scene) — `ctx.scenes.reload`.
   | 'reloadScene'
   // Load or unload the scene named by `scene` — `ctx.scenes.load` / `ctx.scenes.unload` for a button.
@@ -1008,7 +1052,9 @@ type V3OwnedComponent =
   /** v4 scenes only: it walks to places by itself. */
   | 'walker'
   /** v4 scenes only: it sees and hears others. */
-  | 'senses';
+  | 'senses'
+  /** v4 scenes only: who decides the object in an online game. */
+  | 'sharing';
 ```
 
 <a id="type-vec3"></a>

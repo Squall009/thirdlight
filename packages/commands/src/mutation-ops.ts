@@ -117,6 +117,8 @@ export const V3_MUTATION_OPS = [
   'setShell',
   // The players the game is for
   'setPlayers',
+  // How the game is played online
+  'setOnline',
   // timelines
   'setTimeline',
   'deleteTimeline',

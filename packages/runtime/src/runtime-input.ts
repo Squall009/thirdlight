@@ -17,6 +17,7 @@ import {
 } from './actions';
 import { MAX_FRAME_ASSET_ANSWERS, validateAssetAnswers, type AssetHandleAnswer, type RuntimeAssetHandles } from './asset-handles';
 import { MAX_FRAME_NET_EVENTS, type NetSentRecord, type RuntimeNet } from './net';
+import { MAX_FRAME_ONLINE_ENTRIES } from './online/entries';
 import type { GameplayBlocks } from './blocks';
 import { DebugCommands } from './debug-commands';
 import { validateDialogueInput, type DialogueInputRecord, type DialogueRunner } from './dialogue';
@@ -29,6 +30,7 @@ import { MAX_ROSTER_ENTRIES } from '@thirdlight/project-model';
 import { MAX_FRAME_SAVE_EVENTS, validateSaveEvents, type RuntimeSaves, type SaveEvent } from './project-saves';
 import { fail } from './runtime-config';
 import type { RuntimeFaults } from './runtime-faults';
+import type { RuntimeOnline } from './runtime-online';
 import type { RuntimePlayers } from './runtime-players';
 import { messageOf, type RuntimeSim } from './runtime-sim';
 import type { RuntimeScenes } from './runtime-scenes';
@@ -64,7 +66,9 @@ export interface InputHost {
   readonly scenes: RuntimeScenes;
   readonly blocks: GameplayBlocks | null;
   /** Who is in the game: roster entries wait there for a frame, and a frame's are delivered to it. */
-  readonly players: Pick<RuntimePlayers, 'queuedCount' | 'takeQueued' | 'deliver'>;
+  readonly players: Pick<RuntimePlayers, 'queuedCount' | 'takeQueued' | 'deliver' | 'firstHere'>;
+  /** The online game (null: it cannot be played online): what its connections brought waits there for a frame. */
+  readonly online: Pick<RuntimeOnline, 'inbox' | 'stamp'> | null;
   /** A run restart at the next step boundary (a restart UI event). */
   requestRestart(): void;
 }
@@ -157,25 +161,30 @@ export class RuntimeInput {
 
   /** Whether anything the host queued waits for a frame. */
   private get waiting(): boolean {
-    const { players, net } = this.host;
-    return this.saveQueue.length > 0 || this.debugCommands.pending || this.uiQueue.length > 0 || this.dialogueQueue.length > 0 || this.assetAnswerQueue.length > 0 || players.queuedCount > 0 || net.pending > 0;
+    const { players, net, online } = this.host;
+    return online?.inbox.waiting === true || this.saveQueue.length > 0 || this.debugCommands.pending || this.uiQueue.length > 0 || this.dialogueQueue.length > 0 || this.assetAnswerQueue.length > 0 || players.queuedCount > 0 || net.pending > 0;
   }
 
   /**
    * The frame with what the host queued (so a recording keeps it): storage's
    * answers, debug commands, UI events, dialogue inputs, the answers to asset
-   * loads, players who come and go, and the network's events in arrival
-   * order. (Apart from `sample`: the functions it hands on would be made at
+   * loads, players who come and go, what is asked of an online game, and the
+   * network's events in arrival order. (Apart from `sample`: the functions it hands on would be made at
    * every step, with nothing waiting too.)
    */
   private withQueued(raw: unknown): unknown {
-    const { players, net } = this.host;
+    const { players, net, online } = this.host;
     raw = rideOnFrame(raw, 'saves', this.saveQueue.length, (n) => this.saveQueue.splice(0, n), MAX_FRAME_SAVE_EVENTS);
     raw = rideOnFrame(raw, 'commands', this.debugCommands.pending ? 1 : 0, (n) => this.debugCommands.take(n), MAX_FRAME_COMMANDS);
     raw = rideOnFrame(raw, 'ui', this.uiQueue.length, (n) => this.uiQueue.splice(0, n), MAX_FRAME_UI_EVENTS);
     raw = rideOnFrame(raw, 'dialogue', this.dialogueQueue.length, (n) => this.dialogueQueue.splice(0, n), DIALOGUE_FRAME_INPUTS);
     raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
     raw = rideOnFrame(raw, 'roster', players.queuedCount, (n) => players.takeQueued(n), MAX_ROSTER_ENTRIES);
+    const inbox = online?.inbox;
+    if (inbox !== undefined) {
+      raw = rideOnFrame(raw, 'online', inbox.waitingEntries, (n) => inbox.takeEntries(n), MAX_FRAME_ONLINE_ENTRIES);
+      raw = rideOnFrame(raw, 'session', inbox.waitingEvents, (n) => inbox.takeEvents(n), MAX_FRAME_NET_EVENTS);
+    }
     return rideOnFrame(raw, 'net', net.pending, (n) => net.take(n), MAX_FRAME_NET_EVENTS);
   }
 
@@ -188,9 +197,9 @@ export class RuntimeInput {
       throw new InputSourceError(messageOf(e));
     }
     const host = this.host;
+    // The step's local time on the network clock (a replayed frame carries its own); while what is asked of the session still waits, which needs it.
+    const netTime = host.net.stamp() ?? host.online?.stamp();
     if (this.waiting) raw = this.withQueued(raw);
-    // The step's local time on the network clock (a replayed frame carries its own).
-    const netTime = host.net.stamp();
     if (netTime !== undefined && typeof raw === 'object' && raw !== null && (raw as ActionFrame).netTime === undefined) raw = { ...(raw as ActionFrame), netTime };
     // The page was hidden or shown (the frame's input status says so at this step).
     if (this.hiddenChange !== null && typeof raw === 'object' && raw !== null) {
@@ -257,7 +266,7 @@ export class RuntimeInput {
    */
   private deliverUiEvents(events: readonly UiEventRecord[] | undefined, stepIndex: number): void {
     const host = this.host;
-    host.ui.deliver(events?.some((e) => typeof e.secret === 'number') === true ? events.map((e) => this.withSecret(e)) : events);
+    host.ui.deliver(events?.some((e) => typeof e.secret === 'number') === true ? events.map((e) => this.withSecret(e)) : events, host.players.firstHere);
     if (events === undefined) return;
     host.modes.deliver(events, stepIndex + 1);
     for (const e of events) {

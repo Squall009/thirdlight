@@ -137,6 +137,8 @@ export const CHANGE_TYPES = [
   'setShell',
   // The players the game is for.
   'setPlayers',
+  // How the game is played online.
+  'setOnline',
   'setTimeline',
   // A deleted asset; a deleted prefab (also the undo of a capture).
   'removeAsset',

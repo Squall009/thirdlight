@@ -11,6 +11,7 @@ import type { NavAvoid } from './nav-api';
  * again now and then.
  */
 export type WalkStatus = 'idle' | 'walking' | 'arrived' | 'blocked';
+export const WALK_STATUSES: readonly WalkStatus[] = ['idle', 'walking', 'arrived', 'blocked'];
 
 /** What a walker does (`ctx.walker.get`). */
 export interface WalkerState {

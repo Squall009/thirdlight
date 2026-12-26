@@ -1,14 +1,14 @@
 /**
  * Entries the host queues between steps (storage answers, debug commands,
- * UI events, dialogue inputs, asset answers, network events, players who come and go) ride on the next sampled step's
- * input frame, after what the frame already carries, up to a per-frame
+ * UI events, dialogue inputs, asset answers, network events, players who come and go, an online game's joins) ride on
+ * the next sampled step's input frame, after what the frame already carries, up to a per-frame
  * number; the rest wait for the following frame. Riding on the frame is what
  * makes a recording replay them and the simulation worker apply them at the
  * same step as the page.
  */
 import type { ActionFrame } from './actions';
 
-type QueuedKey = 'saves' | 'commands' | 'ui' | 'dialogue' | 'assets' | 'net' | 'roster';
+type QueuedKey = 'saves' | 'commands' | 'ui' | 'dialogue' | 'assets' | 'net' | 'roster' | 'session' | 'online';
 
 /**
  * The frame with up to `max − (entries it has)` entries taken from `take`

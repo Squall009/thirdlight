@@ -30,7 +30,7 @@
  */
 import { DrawClock } from './draw-clock';
 import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
-import { cameraBlendOf, drawnSecondsAt, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type DrawnLens, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
+import { cameraBlendOf, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type DrawnLens, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
 import type {
   UiEventRecord,
   UiOutput,
@@ -41,6 +41,7 @@ import type {
   CameraInfo,
   DebugCommandCall,
   DebugCommandState,
+  HostingPort,
   InterpolatedState,
   InterpolatedTransform,
   InterpolatedVisitor,
@@ -52,6 +53,7 @@ import type {
 } from '@thirdlight/runtime';
 import type { GameControlError } from './host';
 import { remotePlayers } from './host-players';
+import { answerHosting, remoteOnline } from './online-wire';
 import { FrameMirror } from './sim-state';
 import { CAMERA_POSE_FLOATS, type FrameState, type MainToWorker, type SceneEntities, type SimCommand, type SimInitMessage, type SimQuery, type SimWorkerHandle, type WorkerToMain } from './sim-protocol';
 import type { RelayPage, SimAccess } from './sim-access';
@@ -68,6 +70,8 @@ export interface RemoteSimulationOptions {
   readonly input: { sample(stepIndex: number): ActionFrame; reset?(reason?: string): void } | null;
   /** Fetch one scene the game asked for (the page's scene catalog). */
   readonly loadScene?: (sceneId: string) => Promise<SceneEntities>;
+  /** What this machine does for a game that hosts others (absent: it cannot, and `init.online` says so). */
+  readonly hosting?: HostingPort;
   /** A loaded scene's own wind as the page draws it (its look's, else the project's), sent with its entities. */
   readonly sceneWind?: (sceneId: string) => unknown;
   readonly driver: 'raf' | 'manual';
@@ -160,6 +164,62 @@ interface CameraPoseScratch {
   near: number;
   far: number;
   letterbox: number;
+}
+
+/** The objects of the last frame as the runtime's readers give them: at the draw alpha, and the last finished step. */
+function drawnRows(mirror: FrameMirror, gone: () => boolean): Pick<Runtime, 'getInterpolatedState' | 'forEachInterpolated' | 'forEachCommitted' | 'forEachMoved' | 'readInterpolated'> {
+  const position: number[] = [0, 0, 0];
+  const rotation: number[] = [0, 0, 0, 1];
+  const scale: number[] = [1, 1, 1];
+  const readAt = (i: number): void => mirror.readRow(i, position, rotation, scale);
+  return {
+    getInterpolatedState: (): { ok: true; state: InterpolatedState } | { ok: false; error: RuntimeError } => {
+      if (gone()) return { ok: false, error: rtError('runtime_disposed', 'runtime is disposed') };
+      const transforms: InterpolatedTransform[] = [];
+      for (let i = 0; i < mirror.rowCount(); i += 1) {
+        readAt(i);
+        transforms.push({ id: mirror.ids[i]!, position: [position[0]!, position[1]!, position[2]!], rotation: [rotation[0]!, rotation[1]!, rotation[2]!, rotation[3]!], scale: [scale[0]!, scale[1]!, scale[2]!] });
+      }
+      return { ok: true, state: { stepIndex: mirror.stepIndex, simTime: mirror.simTime, alpha: mirror.alpha, transforms } };
+    },
+    forEachInterpolated: (visit: InterpolatedVisitor): boolean => {
+      if (gone()) return false;
+      const n = mirror.rowCount();
+      for (let i = 0; i < n; i += 1) {
+        readAt(i);
+        visit(mirror.ids[i]!, position, rotation, scale);
+      }
+      return true;
+    },
+    // The last finished step, not blended (what digests and observers compare).
+    forEachCommitted: (visit: InterpolatedVisitor): boolean => {
+      if (gone()) return false;
+      const n = mirror.rowCount();
+      for (let i = 0; i < n; i += 1) {
+        mirror.readCommittedRow(i, position, rotation, scale);
+        visit(mirror.ids[i]!, position, rotation, scale);
+      }
+      return true;
+    },
+    forEachMoved: (visit: InterpolatedVisitor): boolean => {
+      if (gone()) return false;
+      mirror.takeMoved((i) => {
+        readAt(i);
+        visit(mirror.ids[i]!, position, rotation, scale);
+      }, mirror.rowCount());
+      return true;
+    },
+    readInterpolated: (id: string, p: number[], r: number[], s: number[]): boolean => {
+      if (gone()) return false;
+      const i = mirror.index.get(id);
+      if (i === undefined || i >= mirror.rowCount()) return false;
+      readAt(i);
+      for (let k = 0; k < 3; k += 1) p[k] = position[k]!;
+      for (let k = 0; k < 4; k += 1) r[k] = rotation[k]!;
+      for (let k = 0; k < 3; k += 1) s[k] = scale[k]!;
+      return true;
+    },
+  };
 }
 
 /** A drawn answer: how long after its tick it reached the screen. */
@@ -408,6 +468,9 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
         );
         return;
       }
+      case 'online.hosting':
+        answerHosting(opts.hosting, m.what);
+        return;
       case 'relay.done': {
         if (m.from < 0) {
           relayActive = false;
@@ -485,11 +548,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
 
   // ---- the mirror runtime ------------------------------------------------------
 
-  const position: number[] = [0, 0, 0];
   const camLens: DrawnLens = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
-  const rotation: number[] = [0, 0, 0, 1];
-  const scale: number[] = [1, 1, 1];
-  const readAt = (i: number): void => mirror.readRow(i, position, rotation, scale);
   /** The camera's two step poses (scratch, filled from the frame's pose array). */
   const camA: CameraPoseScratch = { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0 };
   const camB: CameraPoseScratch = { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0 };
@@ -527,7 +586,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     },
     get isPaused() { return mirror.paused; },
     get interpolationAlpha() { return mirror.alpha; },
-    get drawnSeconds() { return drawnSecondsAt(mirror.stepIndex, mirror.alpha, mirror.stepSeconds); },
+    get drawnSeconds() { return mirror.drawnSeconds; },
     setDebugHold: (hold: boolean) => {
       mirror.setDebugHeld(hold === true, seq);
       void ask({ op: 'debug.control', command: hold ? 'debugPause' : 'debugResume' });
@@ -644,13 +703,13 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     // The game modes and the players as the worker's last frame had them.
     modeView: () => (gone() ? null : mirror.mode),
     players: remotePlayers(() => mirror.players, command, gone),
+    online: opts.init.online === undefined ? null : remoteOnline(() => mirror.online, (what) => command({ op: 'online', what }), gone),
     // The worker's cursor request and pointer (the host applies the cursor; observers read the pointer).
     cursorRequest: () => (gone() ? null : mirror.cursor),
     // The scripts' binding requests the worker sent (taken by the page's host).
     takeBindingRequests: () => {
-      const out = { requests: mirror.bindingRequests, dropped: mirror.bindingDropped };
-      mirror.bindingRequests = [];
-      mirror.bindingDropped = 0;
+      const out = mirror.bindings;
+      mirror.bindings = { requests: [], dropped: 0 };
       return out;
     },
     readPointer: () => (gone() ? null : mirror.pointer),
@@ -689,52 +748,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     },
     tick: () => ({ ok: false, error: rtError('tick_not_allowed', 'the simulation runs in a worker: drive it with the remote simulation (tick is asynchronous there)') }),
     getDiagnostics: () => ({ ok: true, diagnostics: diagnostics() }),
-    getInterpolatedState: (): { ok: true; state: InterpolatedState } | { ok: false; error: RuntimeError } => {
-      if (gone()) return { ok: false, error: rtError('runtime_disposed', 'runtime is disposed') };
-      const transforms: InterpolatedTransform[] = [];
-      for (let i = 0; i < mirror.rowCount(); i += 1) {
-        readAt(i);
-        transforms.push({ id: mirror.ids[i]!, position: [position[0]!, position[1]!, position[2]!], rotation: [rotation[0]!, rotation[1]!, rotation[2]!, rotation[3]!], scale: [scale[0]!, scale[1]!, scale[2]!] });
-      }
-      return { ok: true, state: { stepIndex: mirror.stepIndex, simTime: mirror.simTime, alpha: mirror.alpha, transforms } };
-    },
-    forEachInterpolated: (visit: InterpolatedVisitor): boolean => {
-      if (gone()) return false;
-      const n = mirror.rowCount();
-      for (let i = 0; i < n; i += 1) {
-        readAt(i);
-        visit(mirror.ids[i]!, position, rotation, scale);
-      }
-      return true;
-    },
-    // The last finished step, not blended (what digests and observers compare).
-    forEachCommitted: (visit: InterpolatedVisitor): boolean => {
-      if (gone()) return false;
-      const n = mirror.rowCount();
-      for (let i = 0; i < n; i += 1) {
-        mirror.readCommittedRow(i, position, rotation, scale);
-        visit(mirror.ids[i]!, position, rotation, scale);
-      }
-      return true;
-    },
-    forEachMoved: (visit: InterpolatedVisitor): boolean => {
-      if (gone()) return false;
-      mirror.takeMoved((i) => {
-        readAt(i);
-        visit(mirror.ids[i]!, position, rotation, scale);
-      }, mirror.rowCount());
-      return true;
-    },
-    readInterpolated: (id: string, p: number[], r: number[], s: number[]): boolean => {
-      if (gone()) return false;
-      const i = mirror.index.get(id);
-      if (i === undefined || i >= mirror.rowCount()) return false;
-      readAt(i);
-      for (let k = 0; k < 3; k += 1) p[k] = position[k]!;
-      for (let k = 0; k < 4; k += 1) r[k] = rotation[k]!;
-      for (let k = 0; k < 3; k += 1) s[k] = scale[k]!;
-      return true;
-    },
+    ...drawnRows(mirror, gone),
     getCamera: () => (gone() ? { ok: false, error: rtError('runtime_disposed', 'runtime is disposed') } : camera !== null ? { ok: true, camera: { ...camera } } : { ok: false, error: rtError('camera_unavailable', 'no camera') }),
     dispose: () => {
       if (disposed) return { ok: true, alreadyDisposed: true };

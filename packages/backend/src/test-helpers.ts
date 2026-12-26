@@ -55,6 +55,7 @@ export interface BackendTestOptions {
   /** Desktop builds: the Electron cache folder and the pin its zips are checked against. */
   desktopCacheRoot?: string;
   desktopElectronPin?: { version: string; files: Record<string, string> };
+  serverNodePin?: { version: string; files: Record<string, string> };
   /** What converts an FBX in place of Blender. */
   blenderPath?: string;
   /** The server's own backups: their folder and the time between two rounds. */
@@ -88,6 +89,7 @@ export async function startBackend(opts: BackendTestOptions = {}): Promise<TestB
     ...(opts.engineRoot !== undefined ? { engineRoot: opts.engineRoot } : {}),
     ...(opts.desktopCacheRoot !== undefined ? { desktopCacheRoot: opts.desktopCacheRoot } : {}),
     ...(opts.desktopElectronPin !== undefined ? { desktopElectronPin: opts.desktopElectronPin } : {}),
+    ...(opts.serverNodePin !== undefined ? { serverNodePin: opts.serverNodePin } : {}),
     ...(opts.blenderPath !== undefined ? { blenderPath: opts.blenderPath } : {}),
     ...(opts.fileWatch !== undefined ? { fileWatch: opts.fileWatch } : {}),
     ...(opts.backups !== undefined ? { backups: opts.backups } : {}),

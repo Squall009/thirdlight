@@ -366,6 +366,8 @@ project scripts (in its own repository when it has one).
   `runAction`; defaults `move`, `jump`, `run`).
 - **Local co-op**: up to four players at one machine, each on their own device, joining with a press (see
   [Several players](players.md)); any number of player controllers share the view.
+- **Online co-op**: a dedicated server or a player's own, joined from other machines (see
+  [Playing together online](playing-online.md)).
 - **Removed game data**: a game block, a level flow, enemies, game zones,
   the session camera follow and pickups are refused where a document still
   holds them: the project does not open; the open error names each problem

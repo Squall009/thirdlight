@@ -265,6 +265,14 @@ export interface CameraViewInfo {
   readonly autoExposureLoaded?: true;
 }
 
+/** Whose a view is, in a game whose players each have a character of their own. */
+export interface ViewOwner {
+  /** What a camera's target stands for in this view: in place of another player's character, what this view's own player drives. */
+  follows(target: string): string;
+  /** Whether a camera may go live in this view (one on another player's character does so only where no other can). */
+  shows(cameraId: string): boolean;
+}
+
 interface CamState {
   readonly id: string;
   readonly order: number;
@@ -274,6 +282,11 @@ interface CamState {
   priority: number;
   serial: number;
   target: string | null;
+  /** What it follows in this view (its target, or what stands for that here), and the target that was worked out from (undefined: not yet). */
+  follows: string | null;
+  followed: string | null | undefined;
+  /** The view's own player's script named the target: it stands for itself. */
+  literal: boolean;
   targetOffset: V3;
   point: V3 | null;
   distance: number;
@@ -381,6 +394,80 @@ export function interpolateCameraPose(
   return lens;
 }
 
+/** A camera as its data has it, nothing done to it yet; `seeThrough`: what the project's see-through setting says. */
+function freshCamera(id: string, d: VirtualCameraData, order: number, seeThrough: boolean): CamState {
+  const yaw = num(d.yaw, D.yaw);
+  const pitchMin = num(d.pitchMin, D.pitchMin);
+  const pitchMax = num(d.pitchMax, D.pitchMax);
+  const orbit = d.rig === 'follow' || d.rig === 'orbitPoint';
+  const pitch = d.rig === 'firstPerson' ? firstPersonPitch(d).start : orbit ? clampNum(num(d.pitch, D.pitch), pitchMin, Math.max(pitchMin, pitchMax)) : num(d.pitch, D.pitch);
+  const off = d.targetOffset;
+  return {
+    id,
+    order,
+    data: d,
+    seed: seedOf(id),
+    enabled: d.enabled !== false,
+    priority: num(d.priority, D.priority),
+    serial: 0,
+    target: typeof d.target === 'string' && d.target !== '' ? d.target : null,
+    follows: typeof d.target === 'string' && d.target !== '' ? d.target : null,
+    followed: undefined,
+    literal: false,
+    targetOffset: [num(off?.[0], 0), num(off?.[1], 0), num(off?.[2], 0)],
+    point: Array.isArray(d.point) && d.point.length === 3 ? [num(d.point[0], 0), num(d.point[1], 0), num(d.point[2], 0)] : null,
+    distance: num(d.distance, D.distance),
+    speeds: lookSpeedsOf(d),
+    yaw,
+    pitch,
+    first: d.rig === 'firstPerson' ? newFirstPerson(d) : null,
+    turnFrom: yaw,
+    turnTo: yaw,
+    turnElapsed: 0,
+    progress: clampNum(num(d.progress, 0), 0, 1),
+    railSpeed: num(d.railSpeed, D.railSpeed),
+    railDir: 1,
+    fovY: typeof d.fovY === 'number' ? d.fovY : null,
+    letterbox: num(d.letterbox, 0),
+    pivot: null,
+    trackOffset: Array.isArray(d.trackOffset) && d.trackOffset.length === 3 ? [num(d.trackOffset[0], 0), num(d.trackOffset[1], 0), num(d.trackOffset[2], 0)] : null,
+    region: null,
+    regionEntered: new Map(),
+    regionParams: null,
+    ownParams: null,
+    regionBlend: null,
+    lookLast: null,
+    lookVel: [0, 0, 0],
+    occlusion: virtualCameraOcclusion(d, seeThrough),
+    pull: newPullIn(),
+    exposure: cameraExposureLook(d),
+    pose: newPose(),
+  };
+}
+
+/**
+ * What a camera follows in this view from this step on. True: something else stands for its target now (its player
+ * drives another object), so it frames that afresh.
+ */
+function followIn(s: CamState, owner: ViewOwner | null): boolean {
+  const now = s.target === null || owner === null || s.literal ? s.target : owner.follows(s.target);
+  const other = now !== s.follows && s.followed === s.target;
+  s.followed = s.target;
+  s.follows = now;
+  if (!other) return false;
+  s.pivot = null;
+  s.lookLast = null;
+  if (s.first !== null) {
+    s.first.headed = false;
+    s.first.feet = null;
+  }
+  return true;
+}
+
+/** Whether a camera goes live before another: the higher priority, then the one activated last, then the one loaded first. */
+const comesBefore = (s: CamState, other: CamState | null): boolean =>
+  other === null || s.priority > other.priority || (s.priority === other.priority && (s.serial > other.serial || (s.serial === other.serial && s.order < other.order)));
+
 export class CameraBrain {
   private readonly dt: number;
   private readonly hz: number;
@@ -463,7 +550,7 @@ export class CameraBrain {
       if (c.cameraPath !== undefined && Array.isArray(c.cameraPath.points) && c.cameraPath.points.length >= 2) {
         this.paths.set(e.id, { data: c.cameraPath, sampled: samplePath(c.cameraPath.points, c.cameraPath.closed === true, c.cameraPath.smooth !== false) });
       }
-      if (c.virtualCamera !== undefined && !this.cams.has(e.id)) this.cams.set(e.id, this.fresh(e.id, c.virtualCamera, this.order++));
+      if (c.virtualCamera !== undefined && !this.cams.has(e.id)) this.cams.set(e.id, freshCamera(e.id, c.virtualCamera, this.order++, this.projectSeeThrough));
     }
   }
 
@@ -478,7 +565,7 @@ export class CameraBrain {
 
   /** A new run: every camera back to its data, the view back to the start. */
   reset(): void {
-    for (const [id, s] of this.cams) this.cams.set(id, this.fresh(id, s.data, s.order));
+    for (const [id, s] of this.cams) this.cams.set(id, freshCamera(id, s.data, s.order, this.projectSeeThrough));
     this.liveId = null;
     this.blend = null;
     this.pendingBlend = null;
@@ -511,53 +598,6 @@ export class CameraBrain {
   /** The game mode's camera (null: none). */
   get override(): string | null {
     return this.overrideId;
-  }
-
-  private fresh(id: string, d: VirtualCameraData, order: number): CamState {
-    const yaw = num(d.yaw, D.yaw);
-    const pitchMin = num(d.pitchMin, D.pitchMin);
-    const pitchMax = num(d.pitchMax, D.pitchMax);
-    const orbit = d.rig === 'follow' || d.rig === 'orbitPoint';
-    const pitch = d.rig === 'firstPerson' ? firstPersonPitch(d).start : orbit ? clampNum(num(d.pitch, D.pitch), pitchMin, Math.max(pitchMin, pitchMax)) : num(d.pitch, D.pitch);
-    const off = d.targetOffset;
-    return {
-      id,
-      order,
-      data: d,
-      seed: seedOf(id),
-      enabled: d.enabled !== false,
-      priority: num(d.priority, D.priority),
-      serial: 0,
-      target: typeof d.target === 'string' && d.target !== '' ? d.target : null,
-      targetOffset: [num(off?.[0], 0), num(off?.[1], 0), num(off?.[2], 0)],
-      point: Array.isArray(d.point) && d.point.length === 3 ? [num(d.point[0], 0), num(d.point[1], 0), num(d.point[2], 0)] : null,
-      distance: num(d.distance, D.distance),
-      speeds: lookSpeedsOf(d),
-      yaw,
-      pitch,
-      first: d.rig === 'firstPerson' ? newFirstPerson(d) : null,
-      turnFrom: yaw,
-      turnTo: yaw,
-      turnElapsed: 0,
-      progress: clampNum(num(d.progress, 0), 0, 1),
-      railSpeed: num(d.railSpeed, D.railSpeed),
-      railDir: 1,
-      fovY: typeof d.fovY === 'number' ? d.fovY : null,
-      letterbox: num(d.letterbox, 0),
-      pivot: null,
-      trackOffset: Array.isArray(d.trackOffset) && d.trackOffset.length === 3 ? [num(d.trackOffset[0], 0), num(d.trackOffset[1], 0), num(d.trackOffset[2], 0)] : null,
-      region: null,
-      regionEntered: new Map(),
-      regionParams: null,
-      ownParams: null,
-      regionBlend: null,
-      lookLast: null,
-      lookVel: [0, 0, 0],
-      occlusion: virtualCameraOcclusion(d, this.projectSeeThrough),
-      pull: newPullIn(),
-      exposure: cameraExposureLook(d),
-      pose: newPose(),
-    };
   }
 
   // ---- the script surface (ctx.camera) -------------------------------------------
@@ -595,13 +635,15 @@ export class CameraBrain {
     return true;
   }
 
-  setTarget(id: string, entityId: string | null | undefined): boolean {
+  /** `literal`: the view's own player's script names it, and means just that object. */
+  setTarget(id: string, entityId: string | null | undefined, literal = false): boolean {
     const s = this.cams.get(String(id));
     if (s === undefined) return false;
     if (entityId === null || entityId === undefined || entityId === '') s.target = null;
     else if (typeof entityId === 'string' && entityId.length <= 64) s.target = entityId;
     else return false;
     s.pivot = null;
+    s.literal = literal;
     this.warned.delete(`target:${s.id}`);
     return true;
   }
@@ -720,7 +762,8 @@ export class CameraBrain {
     return this.timelineOverrideId;
   }
 
-  private best(): CamState | null {
+  /** The camera that is live by the timelines, the mode and the priorities, among those the view's owner lets (every one where they let none). */
+  private best(owner: ViewOwner | null): CamState | null {
     // A timeline's camera wins while the timeline shows one.
     if (this.timelineOverrideId !== null) {
       const t = this.cams.get(this.timelineOverrideId);
@@ -732,19 +775,26 @@ export class CameraBrain {
       if (o !== undefined) return o;
     }
     let best: CamState | null = null;
+    let any: CamState | null = null;
     for (const s of this.cams.values()) {
       if (!s.enabled) continue;
-      if (best === null || s.priority > best.priority || (s.priority === best.priority && (s.serial > best.serial || (s.serial === best.serial && s.order < best.order)))) best = s;
+      if (comesBefore(s, any)) any = s;
+      if (owner !== null && comesBefore(s, best) && owner.shows(s.id)) best = s;
     }
-    return best;
+    return best ?? any;
+  }
+
+  /** The next change of what is on screen is a cut. */
+  cuts(): void {
+    this.pendingBlend = { style: 'cut', seconds: 0 };
   }
 
   /**
    * One fixed step: the base view (the pose while no camera is live), the
-   * step's input, then resolve, advance and blend. `stepIndex` is the step
-   * just executed (shake time).
+   * step's input, then resolve, advance and blend. `owner`: whose view it is
+   * (null: a game of one player, whose view it is anyway).
    */
-  step(base: { position: readonly number[]; rotation: readonly number[] }, action: ActionFrame | null, world: CameraWorld): void {
+  step(base: { position: readonly number[]; rotation: readonly number[] }, action: ActionFrame | null, world: CameraWorld, owner: ViewOwner | null = null): void {
     const dt = this.dt;
     this.stepCount += 1;
     this.time = this.stepCount / this.hz;
@@ -761,22 +811,24 @@ export class CameraBrain {
     bp.far = this.baseLens.far;
     bp.letterbox = 0;
 
-    const next = this.best();
+    const next = this.best(owner);
     const nextId = next?.id ?? null;
+    let turned = false;
+    for (const s of this.cams.values()) if (followIn(s, owner) && s === next) turned = true;
     let cut = !this.started;
-    if (this.started && nextId !== this.liveId) {
-      // The camera changes: blend from what is on screen now.
+    if (this.started && (nextId !== this.liveId || turned)) {
+      // The camera changes, or what it follows: blend from what is on screen now.
       const leaving = this.liveId !== null ? this.cams.get(this.liveId) : undefined;
       const style: CameraBlendStyle = this.pendingBlend?.style ?? (next !== null ? (next.data.blend ?? 'eased') : (leaving?.data.blend ?? 'eased'));
       const seconds = this.pendingBlend?.seconds ?? num(next !== null ? next.data.blendTime : leaving?.data.blendTime, D.blendTime);
       if (style === 'cut' || !(seconds > 0)) {
         this.blend = null;
         cut = true;
-      } else if (this.blend === null && (leaving !== undefined || this.liveId === null)) {
+      } else if (this.blend === null && nextId !== this.liveId && (leaving !== undefined || this.liveId === null)) {
         // From the camera that was live, still moving (or the base pose).
         this.blend = { from: newPose(), fromId: this.liveId, fromLive: true, steps: 0, total: Math.max(1, Math.round(seconds * this.hz)), style, fromOcclusion: this.occl.view, fromExposure: this.occl.exposure, fromFocus: this.occl.focus };
       } else {
-        // Interrupted blend (or a camera that left): from the blended view, frozen.
+        // Interrupted blend (or a camera that left, or follows something else): from the blended view, frozen.
         this.blend = { from: copyPose(this.unshaken, newPose()), fromId: null, fromLive: false, steps: 0, total: Math.max(1, Math.round(seconds * this.hz)), style, fromOcclusion: this.occl.view, fromExposure: this.occl.exposure, fromFocus: this.occl.focus };
       }
       // A camera going live starts from where its rig is now (no damping lag from a previous pivot, no old pull-in).
@@ -942,9 +994,9 @@ export class CameraBrain {
 
   /** The target's world position plus the offset into `out` (false: none or not loaded). */
   private targetPoint(s: CamState, world: CameraWorld, out: V3): boolean {
-    if (s.target === null) return false;
-    if (!world.worldOf(s.target, this.tmpPos, this.tmpRot)) {
-      this.warnOnce(`target:${s.id}`, `virtual camera "${s.id}": its target "${s.target}" is not loaded; it centres on itself`);
+    if (s.follows === null) return false;
+    if (!world.worldOf(s.follows, this.tmpPos, this.tmpRot)) {
+      this.warnOnce(`target:${s.id}`, `virtual camera "${s.id}": its target "${s.follows}" is not loaded; it centres on itself`);
       return false;
     }
     out[0] = this.tmpPos[0]! + s.targetOffset[0];
@@ -971,7 +1023,7 @@ export class CameraBrain {
     const selfRot = this.selfRot;
     const haveSelf = this.selfPose(s, world, selfPos, selfRot);
     if (s.first !== null) {
-      if (!placeFirstPerson(s, s.first, world, dt, selfPos, this.tmpRot) && s.target !== null) this.warnOnce(`target:${s.id}`, `virtual camera "${s.id}": its target "${s.target}" is not loaded; it looks from where it is placed`);
+      if (!placeFirstPerson(s, s.first, world, dt, selfPos, this.tmpRot) && s.follows !== null) this.warnOnce(`target:${s.id}`, `virtual camera "${s.id}": its target "${s.follows}" is not loaded; it looks from where it is placed`);
       return;
     }
     const target = this.targetAt;
@@ -1044,7 +1096,7 @@ export class CameraBrain {
     const off = orbitOffset(s.yaw, pitch, 1, this.offAt);
     if (d.rig === 'follow' && s.occlusion === 'pullIn' && dist > 0) {
       // The target's own colliders do not count: the casts start inside them (a target that is not the character).
-      dist = pullInDistance(s.pull, d, world, pv, off, dist, this.hz, haveTarget ? s.target : null);
+      dist = pullInDistance(s.pull, d, world, pv, off, dist, this.hz, haveTarget ? s.follows : null);
       if (s.pull.cut) this.occl.cut = true;
     }
     pose.position[0] = pv[0] + off[0] * dist;
@@ -1285,6 +1337,7 @@ export class CameraBrain {
     const s = this.cams.get(String(id));
     if (s === undefined) return null;
     s.pivot = null;
+    s.follows = s.target;
     resetPullIn(s.pull);
     if (s.first !== null) headFirstPerson(s, s.first, world, this.tmpPos, this.tmpRot);
     this.evaluate(s, world, this.dt);
@@ -1308,7 +1361,7 @@ export class CameraBrain {
 
   /** The object the live camera follows (null: none). */
   get follows(): string | null {
-    return (this.liveId === null ? undefined : this.cams.get(this.liveId))?.target ?? null;
+    return (this.liveId === null ? undefined : this.cams.get(this.liveId))?.follows ?? null;
   }
 
   /** Where a first person view looks along the ground, without what shakes it (degrees; null: another view, or one that is still being changed to). */

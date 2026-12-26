@@ -1055,6 +1055,212 @@ Fields:
 | `slot` | player | number | `1` | -1000000000 – 1000000000 |
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 
+<a id="graph-behavior--online"></a>
+## Online
+
+- Online state (`api.online.state`): How this machine plays: `alone` (no server), `server` (it runs the game and nobody plays at it), `connecting`, `loading`, `in` (it plays on a server) or `lost` (the connection is gone and tried again).
+- Server (`api.online.server`): The server's name and its words to whoever joins (null while on none).
+- Ping (`api.online.ping`): The way to the server and back, in milliseconds (null while not on one).
+- Why online ended (`api.online.ended`): Why the last game online ended, or could not be joined (null: it did not, or the player left): a short word and a sentence for the player.
+- Game option (`api.online.option`): The value of one of the game's options, as whoever runs the server set it (alone: its default; null: there is no such option).
+- Join server (`api.online.join`): Join a server by its address (`192.168.1.20`, `play.example.com:27750`): this machine's game starts over as the server's. False: it cannot be tried.
+- Leave server (`api.online.leave`): Leave the server: the game is this machine's own again, from its start. Whoever hosts closes the game for everybody.
+- Can host (`api.online.canHost`): This game can host others (a desktop build; a page in a browser cannot).
+- Host game (`api.online.host`): Host this game on the network and join it. False: this machine cannot.
+- Hosted game (`api.online.hosted`): The game this machine hosts (null: none).
+- Look for games (`api.online.find`): Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
+- Show to player (`api.online.showTo`): What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it is for nobody. In a game on one machine it changes nothing.
+
+<a id="node-behavior--api-online-state"></a>
+### Online state (`api.online.state`)
+
+How this machine plays: `alone` (no server), `server` (it runs the game and nobody plays at it), `connecting`, `loading`, `in` (it plays on a server) or `lost` (the connection is gone and tried again).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-online-server"></a>
+### Server (`api.online.server`)
+
+The server's name and its words to whoever joins (null while on none).
+
+Outputs:
+
+- `name` (string)
+- `message` (string)
+- `found` (boolean)
+
+<a id="node-behavior--api-online-ping"></a>
+### Ping (`api.online.ping`)
+
+The way to the server and back, in milliseconds (null while not on one).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-online-ended"></a>
+### Why online ended (`api.online.ended`)
+
+Why the last game online ended, or could not be joined (null: it did not, or the player left): a short word and a sentence for the player.
+
+Outputs:
+
+- `code` (string)
+- `message` (string)
+- `found` (boolean)
+
+<a id="node-behavior--api-online-option"></a>
+### Game option (`api.online.option`)
+
+The value of one of the game's options, as whoever runs the server set it (alone: its default; null: there is no such option).
+
+Inputs:
+
+- `id` "option" (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `id` | option | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="node-behavior--api-online-join"></a>
+### Join server (`api.online.join`)
+
+Join a server by its address (`192.168.1.20`, `play.example.com:27750`): this machine's game starts over as the server's. False: it cannot be tried.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `address` (string)
+- `password` (string)
+- `name` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `address` | address | string | `""` | ≤ 256 chars |
+| `password` | password | string | `""` | ≤ 256 chars |
+| `name` | name | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-online-leave"></a>
+### Leave server (`api.online.leave`)
+
+Leave the server: the game is this machine's own again, from its start. Whoever hosts closes the game for everybody.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+<a id="node-behavior--api-online-can-host"></a>
+### Can host (`api.online.canHost`)
+
+This game can host others (a desktop build; a page in a browser cannot).
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-online-host"></a>
+### Host game (`api.online.host`)
+
+Host this game on the network and join it. False: this machine cannot.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` (string)
+- `password` (string)
+- `maxPlayers` "max players" (number)
+- `port` (number)
+- `continue` (boolean)
+- `options` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `password` | password | string | `""` | ≤ 256 chars |
+| `continue` | continue | boolean | `false` |  |
+
+<a id="node-behavior--api-online-hosted"></a>
+### Hosted game (`api.online.hosted`)
+
+The game this machine hosts (null: none).
+
+Outputs:
+
+- `state` (string)
+- `port` (number)
+- `message` (string)
+- `found` (boolean)
+
+<a id="node-behavior--api-online-find"></a>
+### Look for games (`api.online.find`)
+
+Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `on` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `on` | on | boolean | `true` |  |
+
+<a id="node-behavior--api-online-show-to"></a>
+### Show to player (`api.online.showTo`)
+
+What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it is for nobody. In a game on one machine it changes nothing.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` "player" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | player | number | `1` | -1000000000 – 1000000000 |
+
 <a id="graph-behavior--ui"></a>
 ## UI
 
@@ -1274,199 +1480,3 @@ Fields:
 | `docId` | document | string | `""` | ≤ 256 chars |
 | `widgetId` | widget | string | `""` | ≤ 256 chars |
 | `text` | text | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-view"></a>
-### UI view (`api.ui.view`)
-
-The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
-
-Outputs:
-
-- `width` (number)
-- `height` (number)
-- `aspect` (number)
-- `pixelRatio` "pixel ratio" (number)
-
-<a id="node-behavior--api-ui-events"></a>
-### UI events (`api.ui.events`)
-
-The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-ui-event"></a>
-### UI event (`api.ui.event`)
-
-The first UI event of this step with this name (a button's or an input's event), or null.
-
-Inputs:
-
-- `name` (string)
-
-Outputs:
-
-- `secret` (boolean)
-- `name` (string)
-- `length` (number)
-- `kind` (string)
-- `doc` (string)
-- `widget` (string)
-- `value` (number): type from field `value_type`
-- `index` (number)
-- `from_widget` "from widget" (string)
-- `from_index` "from index" (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | name | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-
-<a id="graph-behavior--stats"></a>
-## Stats
-
-- Stats fps (`api.stats.fps`): Frames drawn per second over the window.
-- Stats frame ms (`api.stats.frameMs`): The time from one frame to the next (ms).
-- Stats cpu ms (`api.stats.cpuMs`): The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
-- Stats gpu ms (`api.stats.gpuMs`): The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
-- Stats draw calls (`api.stats.drawCalls`): Draw calls of the last frame.
-- Stats triangles (`api.stats.triangles`): Triangles of the last frame.
-- Stats texture bytes (`api.stats.textureBytes`): Texture bytes resident on the GPU (streamed and fixed, images inside models included).
-- Stats texture budget bytes (`api.stats.textureBudgetBytes`): The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
-- Stats geometry bytes (`api.stats.geometryBytes`): Geometry bytes of the loaded models.
-- Stats entities (`api.stats.entities`): Objects in the simulation.
-- Stats quality (`api.stats.quality`): The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
-- Stats frame rate cap (`api.stats.frameRateCap`): The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
-- Stats occlusion (`api.stats.occlusion`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
-- Stats lighting (`api.stats.lighting`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
-- Stats prepared (`api.stats.prepared`): How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a late frame.
-- Stats window ms (`api.stats.windowMs`): The window the times are measured over (ms).
-- Stats audio (`api.stats.audio`): Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
-
-<a id="node-behavior--api-stats-fps"></a>
-### Stats fps (`api.stats.fps`)
-
-Frames drawn per second over the window.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-frame-ms"></a>
-### Stats frame ms (`api.stats.frameMs`)
-
-The time from one frame to the next (ms).
-
-Outputs:
-
-- `avg` (number)
-- `worst` (number)
-
-<a id="node-behavior--api-stats-cpu-ms"></a>
-### Stats cpu ms (`api.stats.cpuMs`)
-
-The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
-
-Outputs:
-
-- `avg` (number)
-- `worst` (number)
-
-<a id="node-behavior--api-stats-gpu-ms"></a>
-### Stats gpu ms (`api.stats.gpuMs`)
-
-The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
-
-Outputs:
-
-- `avg` (number)
-- `worst` (number)
-- `found` (boolean)
-
-<a id="node-behavior--api-stats-draw-calls"></a>
-### Stats draw calls (`api.stats.drawCalls`)
-
-Draw calls of the last frame.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-triangles"></a>
-### Stats triangles (`api.stats.triangles`)
-
-Triangles of the last frame.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-texture-bytes"></a>
-### Stats texture bytes (`api.stats.textureBytes`)
-
-Texture bytes resident on the GPU (streamed and fixed, images inside models included).
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-texture-budget-bytes"></a>
-### Stats texture budget bytes (`api.stats.textureBudgetBytes`)
-
-The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-geometry-bytes"></a>
-### Stats geometry bytes (`api.stats.geometryBytes`)
-
-Geometry bytes of the loaded models.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-entities"></a>
-### Stats entities (`api.stats.entities`)
-
-Objects in the simulation.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-quality"></a>
-### Stats quality (`api.stats.quality`)
-
-The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
-
-Outputs:
-
-- `value` (string)
-
-<a id="node-behavior--api-stats-frame-rate-cap"></a>
-### Stats frame rate cap (`api.stats.frameRateCap`)
-
-The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
-
-Outputs:
-
-- `value` (number)
-- `found` (boolean)
-
-<a id="node-behavior--api-stats-occlusion"></a>
-### Stats occlusion (`api.stats.occlusion`)
-
-Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
-
-Outputs:
-
-- `path` (string)
-- `tested` (number)
-- `culled` (number)

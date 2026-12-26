@@ -103,6 +103,85 @@ export interface PlayerJoinOptions {
 }
 ```
 
+<a id="script-type-online-state"></a>
+## `OnlineState`
+
+```ts
+/** Where a game stands: 'alone': played on this machine only; 'server': it runs the game for others; otherwise a player's machine, on its way in or playing. */
+export type OnlineState = 'alone' | 'server' | Exclude<JoinState, 'over'>;
+```
+
+<a id="script-type-online-option-value"></a>
+## `OnlineOptionValue`
+
+```ts
+/** A value of one of the game's options (the project's Online play settings). */
+export type OnlineOptionValue = boolean | number | string;
+```
+
+<a id="script-type-online-join-options"></a>
+## `OnlineJoinOptions`
+
+```ts
+/** What `ctx.online.join` takes. */
+export interface OnlineJoinOptions {
+  readonly password?: string;
+  /** The name of the first player at this machine (up to 32 characters; absent: as they are called now). */
+  readonly name?: string;
+}
+```
+
+<a id="script-type-online-host-options"></a>
+## `OnlineHostOptions`
+
+```ts
+/** What `ctx.online.host` takes; what is absent is as the project has it. */
+export interface OnlineHostOptions {
+  /** The game's name in the lists of others (absent: the game's own). */
+  readonly name?: string;
+  /** Who joins has to know it ('' or absent: anybody can). */
+  readonly password?: string;
+  readonly maxPlayers?: number;
+  /** Where others connect (absent: the project's port, or any free one when that is taken). */
+  readonly port?: number;
+  /** Go on from the last game hosted here, when the game keeps saves (absent: yes). */
+  readonly continue?: boolean;
+  /** Values of the game's options, by name. */
+  readonly options?: Readonly<Record<string, OnlineOptionValue>>;
+}
+```
+
+<a id="script-type-online-hosted"></a>
+## `OnlineHosted`
+
+```ts
+/** The game this machine hosts. */
+export interface OnlineHosted {
+  /** `starting`, `open` (others can join), `failed` (`message` says why). */
+  readonly state: 'starting' | 'open' | 'failed';
+  readonly port: number;
+  readonly message: string;
+}
+```
+
+<a id="script-type-online-game-found"></a>
+## `OnlineGameFound`
+
+```ts
+/** A game somebody hosts on the local network. */
+export interface OnlineGameFound {
+  readonly name: string;
+  /** What `ctx.online.join` takes. */
+  readonly address: string;
+  readonly players: number;
+  readonly maxPlayers: number;
+  /** It asks for a password. */
+  readonly locked: boolean;
+  /** It runs the same build of the game: only then can it be joined. */
+  readonly fits: boolean;
+}
+```
+
 <a id="script-type-behavior-ui-view"></a>
 ## `BehaviorUiView`
 
@@ -130,6 +209,8 @@ export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
    * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
    */
   readonly secret?: true;
+  /** Whose it is, by number: the first player at the machine it happened at (1 in a game of one player). A server of an online game hears everybody's. */
+  readonly player: number;
 }
 ```
 
@@ -308,6 +389,8 @@ export interface BehaviorDialogueEvent {
   readonly value: string;
   /** chosen: the option's index among those shown; else -1. */
   readonly index: number;
+  /** The player it was held with, by number: the first one at the machine it was read at (1 in a game of one player; on an online game's server, where everybody's are heard, 0 when nobody is left of it). */
+  readonly player: number;
 }
 ```
 
@@ -591,6 +674,52 @@ export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlo
 ```ts
 /** What happened to a connection. */
 export type NetEventKind = 'open' | 'message' | 'close' | 'error';
+```
+
+<a id="script-type-online-join-entry"></a>
+## `OnlineJoinEntry`
+
+```ts
+/** Join a server. */
+export interface OnlineJoinEntry {
+  readonly op: 'join';
+  readonly address: string;
+  readonly names?: readonly string[];
+}
+```
+
+<a id="script-type-online-leave-entry"></a>
+## `OnlineLeaveEntry`
+
+```ts
+/** Leave it. */
+export interface OnlineLeaveEntry {
+  readonly op: 'leave';
+}
+```
+
+<a id="script-type-online-hosted-entry"></a>
+## `OnlineHostedEntry`
+
+```ts
+/** How the server this machine started beside its game is (`hosted` null: there is none any more); once it is open the game joins it at `address`, its players called `names`. */
+export interface OnlineHostedEntry {
+  readonly op: 'hosted';
+  readonly hosted: OnlineHosted | null;
+  readonly address?: string;
+  readonly names?: readonly string[];
+}
+```
+
+<a id="script-type-online-games-entry"></a>
+## `OnlineGamesEntry`
+
+```ts
+/** The games found on the local network now. */
+export interface OnlineGamesEntry {
+  readonly op: 'games';
+  readonly games: readonly OnlineGameFound[];
+}
 ```
 
 <a id="script-type-controller-stances"></a>
@@ -1200,156 +1329,4 @@ export interface NetSnapshotBatch {
   readonly rotations?: ArrayLike<number>;
   readonly yaws?: ArrayLike<number>;
 }
-```
-
-<a id="script-type-net-path-batch"></a>
-## `NetPathBatch`
-
-```ts
-/**
- * Paths for `ctx.net.objects.paths`, as typed arrays (any array of numbers is taken): `n` objects.
- *
- * - `ids` — n network ids;
- * - `starts` — n server times (ms) at which each leaves its first point;
- * - `speeds` — n speeds (m/s);
- * - `counts` — n point counts (1–64 each);
- * - `points` — 3 × (the counts' sum) numbers, x, y, z per point, each path's points in turn (world metres; with the
- *   transform's `ground`, y only seeds where the surface is looked for);
- * - `facings` — optional, n yaws (radians about +Y, 0 facing +Z); NaN (or absent): it faces along its travel.
- */
-export interface NetPathBatch {
-  readonly ids: ArrayLike<number>;
-  readonly starts: ArrayLike<number>;
-  readonly speeds: ArrayLike<number>;
-  readonly counts: ArrayLike<number>;
-  readonly points: ArrayLike<number>;
-  readonly facings?: ArrayLike<number>;
-}
-```
-
-<a id="script-type-net-predict-move"></a>
-## `NetPredictMove`
-
-```ts
-/** A predicted move: a velocity, or points to walk through at a speed. */
-export interface NetPredictMove {
-  /** Metres a second, x y z (with the transform's `ground`, y is the surface's). `[0, 0, 0]` stops it. */
-  readonly velocity?: ArrayLike<number>;
-  /** Points to walk through from where it stands, x y z in turn (1–64 points). */
-  readonly points?: ArrayLike<number>;
-  /** The walk's speed (m/s), with `points`. */
-  readonly speed?: number;
-  /** A set yaw (radians about +Y, 0 facing +Z); absent: it faces its travel. */
-  readonly facing?: number;
-}
-```
-
-<a id="script-type-net-spawn-batch"></a>
-## `NetSpawnBatch`
-
-```ts
-/**
- * Copies for `ctx.net.objects.spawn`, as arrays (typed or not): `n` copies of one prefab.
- *
- * - `prefab` — the prefab's id (its root has a `netObject`; the copies take its space and these ids);
- * - `ids` — n network ids;
- * - `positions` — 3n numbers, each copy's root position x, y, z (world metres);
- * - `yaws` — optional, n yaws (radians about +Y, 0 facing +Z), or `rotations` — optional, 4n quaternion numbers;
- *   neither: the prefab root's rotation;
- * - `properties` — optional, n objects (or null): each copy's root script's property values over the prefab's.
- */
-export interface NetSpawnBatch {
-  readonly prefab: string;
-  readonly ids: ArrayLike<number>;
-  readonly positions: ArrayLike<number>;
-  readonly yaws?: ArrayLike<number>;
-  readonly rotations?: ArrayLike<number>;
-  readonly properties?: readonly (Readonly<Record<string, unknown>> | null | undefined)[];
-}
-```
-
-<a id="script-type-net-object-event"></a>
-## `NetObjectEvent`
-
-```ts
-/**
- * A waypoint reached or a path's end arrived at, in the step the server's time reached it; or a predicted object
- * corrected by its server.
- */
-export interface NetObjectEvent {
-  readonly space: string;
-  readonly netId: number;
-  /** The object. */
-  readonly entity: string;
-  /**
-   * 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point; 'corrected': its
-   * server put a predicted object elsewhere (`error` metres; `snapped`: at once, past its correction distance).
-   */
-  readonly kind: 'waypoint' | 'arrived' | 'corrected';
-  /** The point's index in the path (the last one's for an arrival; -1 for a correction). */
-  readonly index: number;
-  /** A correction's distance (m). */
-  readonly error?: number;
-  /** A correction put it there at once. */
-  readonly snapped?: boolean;
-}
-```
-
-<a id="script-type-net-message-direction"></a>
-## `NetMessageDirection`
-
-```ts
-export type NetMessageDirection = 'in' | 'out';
-```
-
-<a id="script-type-entity-write-code"></a>
-## `EntityWriteCode`
-
-```ts
-/** Why a write was refused: the descriptor check's codes and the runtime's. */
-export type EntityWriteCode =
-  | ScriptWriteCode
-  | 'entity_unknown'
-  | 'component_missing'
-  | 'entity_physics'
-  | 'entity_camera'
-  | 'entity_character'
-  | 'entity_static'
-  | 'entity_driven'
-  | 'material_parameter'
-  | 'material_unknown'
-  | 'write_limit'
-  | PartWriteCode;
-```
-
-<a id="script-type-property-type"></a>
-## `PropertyType`
-
-```ts
-export type PropertyType =
-  | 'number'
-  | 'boolean'
-  | 'string'
-  | 'enum'
-  | 'vec3'
-  | 'entityRef'
-  | 'assetRef';
-```
-
-<a id="script-type-property-bounds"></a>
-## `PropertyBounds`
-
-```ts
-export interface PropertyBounds {
-  min: Vec3;
-  max: Vec3;
-}
-```
-
-<a id="script-type-property-visibility"></a>
-## `PropertyVisibility`
-
-```ts
-/** Declared-property visibility (Unity-like public/private). */
-export type PropertyVisibility = 'public' | 'private';
 ```

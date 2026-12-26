@@ -41,6 +41,7 @@ import type { BehaviorSaves } from './project-saves';
 import type { BehaviorAssets } from './asset-handles';
 import type { BehaviorNet } from './net';
 import type { BehaviorPlayers } from './types-players';
+import type { BehaviorOnline } from './types-online';
 import type {
   DeclaredProperty,
   PropertyDeclaration,
@@ -343,6 +344,8 @@ export interface BehaviorContext {
    * step; let players join, leave and drive something else (Project Settings → Players).
    */
   readonly players?: BehaviorPlayers;
+  /** Playing with others over a network: join, host and leave a game, its options, and whose screen a call is for. */
+  readonly online?: BehaviorOnline;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**
@@ -1083,8 +1086,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         if (src.sockets !== undefined) fields['sockets'] = { value: src.sockets, enumerable: true };
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
-        // The splines, the voxel worlds, the ways, the network, the parts characters wear and who plays.
-        for (const k of ['splines', 'voxels', 'nav', 'walker', 'senses', 'water', 'net', 'parts', 'players'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        // The splines, the voxel worlds, the ways, the network, the parts characters wear, who plays and with whom.
+        for (const k of ['splines', 'voxels', 'nav', 'walker', 'senses', 'water', 'net', 'parts', 'players', 'online'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.
@@ -1199,7 +1202,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
                 instance.enabled = false;
                 callback(instance, 'onDisable', ctx);
               }
-              callback(instance, 'onDestroy', ctx);
+              if (ctx.leftElsewhere?.(instance.entityId) !== true) callback(instance, 'onDestroy', ctx);
               leaving.shift();
               disposeInstance(instance);
             }
@@ -1681,14 +1684,19 @@ function createInputViews(): (src: StepContext) => BehaviorInputView {
   };
 }
 
-export function inputView(frame: ActionFrame, setCursor: (mode: 'free' | 'locked' | 'auto') => void = NO_CURSOR_CONTROL, status: InputStatusView = NO_INPUT_STATUS): BehaviorInputView {
+/** (`used`: told which action a script found in use, '' for any key.) */
+export function inputView(frame: ActionFrame, setCursor: (mode: 'free' | 'locked' | 'auto') => void = NO_CURSOR_CONTROL, status: InputStatusView = NO_INPUT_STATUS, used?: (action: string) => void): BehaviorInputView {
   const deviceKind = (d: unknown): InputDeviceKind => {
     if (d === undefined) return status.device().kind;
     if (d !== 'keyboardMouse' && d !== 'gamepad') throw new Error(`a device is 'keyboardMouse' or 'gamepad' (got ${JSON.stringify(String(d)).slice(0, 40)})`);
     return d;
   };
   // Every action is a named action of the frame (version 2 has no move/jump channels).
-  const get = (name: string): { v: number; x?: number; y?: number; p: string } | undefined => frame.actions?.[name];
+  const get = (name: string): { v: number; x?: number; y?: number; p: string } | undefined => {
+    const a = frame.actions?.[name];
+    if (used !== undefined && a !== undefined && (a.v !== 0 || a.p !== 'none' || (a.x ?? 0) !== 0 || (a.y ?? 0) !== 0)) used(name);
+    return a;
+  };
   return Object.freeze({
     value: (name: string) => get(String(name))?.v ?? 0,
     vector: (name: string): [number, number] => {
@@ -1705,7 +1713,10 @@ export function inputView(frame: ActionFrame, setCursor: (mode: 'free' | 'locked
     pointerPressed: (button?: string) => ((frame.pointer?.pressed ?? 0) & bitOf(button)) !== 0,
     pointerReleased: (button?: string) => ((frame.pointer?.released ?? 0) & bitOf(button)) !== 0,
     pointerHeld: (button?: string) => ((frame.pointer?.buttons ?? 0) & bitOf(button)) !== 0,
-    anyPressed: (): InputPress | null => frame.press ?? mousePressOf(frame.pointer?.pressed ?? 0),
+    anyPressed: (): InputPress | null => {
+      if (frame.press !== undefined) used?.('');
+      return frame.press ?? mousePressOf(frame.pointer?.pressed ?? 0);
+    },
     setCursor: (mode: 'free' | 'locked' | 'auto'): void => {
       if (mode !== 'free' && mode !== 'locked' && mode !== 'auto') throw new Error(`setCursor takes 'free', 'locked' or 'auto' (got ${JSON.stringify(String(mode)).slice(0, 40)})`);
       setCursor(mode);

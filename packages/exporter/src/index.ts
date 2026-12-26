@@ -53,7 +53,7 @@ export { readRuntimeContentSync, type ExpandedRuntimeContent } from '@thirdlight
 export { checkBundleGraphM3 } from './graph';
 // The frozen engine exports bundle from (`npm run build` writes it; the backend points exports at it).
 export { EXPORT_BOOTSTRAP, EXPORT_ENGINE_DIR, exportEnginePackages } from './export-engine';
-export { BASIS_TRANSCODER_PATH, decodersNeeded } from './decoders';
+export { decodersNeeded } from './decoders';
 export {
   assertRelativeClosure,
   scanAssetContainer,

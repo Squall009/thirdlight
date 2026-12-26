@@ -114,6 +114,20 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | undefined",
       "optional": true,
       "doc": "Optional: the local time (ms, the clock network events are stamped with) the step was sampled at, once a connection was opened — part of the input so a replay reads the same `ctx.net.time.now()` and server time. Absent: no connection yet."
+    },
+    {
+      "name": "session",
+      "kind": "property",
+      "detail": "readonly NetEventRecord[] | undefined",
+      "optional": true,
+      "doc": "Optional: what an online game's connections brought in this step (the other machines' news), as `net` carries the scripts' own. Absent: nothing."
+    },
+    {
+      "name": "online",
+      "kind": "property",
+      "detail": "readonly OnlineEntry[] | undefined",
+      "optional": true,
+      "doc": "Optional: servers joined and left from this step on — part of the input so a recording enters and leaves at the same steps. Absent: none."
     }
   ],
   "AnimatorEventRecord": [
@@ -1098,6 +1112,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Who plays: everybody in the game, the character each drives and their input, who joined and left since the last step; let players join, leave and drive something else (Project Settings → Players)."
     },
     {
+      "name": "online",
+      "kind": "property",
+      "detail": "BehaviorOnline | undefined",
+      "type": "BehaviorOnline",
+      "optional": true,
+      "doc": "Playing with others over a network: join, host and leave a game, its options, and whose screen a call is for."
+    },
+    {
       "name": "ui",
       "kind": "property",
       "detail": "BehaviorUi | undefined",
@@ -1381,6 +1403,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "chosen: the option's index among those shown; else -1."
+    },
+    {
+      "name": "player",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The player it was held with, by number: the first one at the machine it was read at (1 in a game of one player; on an online game's server, where everybody's are heard, 0 when nobody is left of it)."
     }
   ],
   "BehaviorDialogueState": [
@@ -2171,6 +2199,113 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(endpoint: string, sent: number, server: number, received?: number | undefined): boolean",
       "doc": "One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False (said in the play log) "
+    }
+  ],
+  "BehaviorOnline": [
+    {
+      "name": "state",
+      "kind": "property",
+      "detail": "OnlineState",
+      "doc": "How this machine plays: `alone` (no server), `server` (it runs the game and nobody plays at it), `connecting`, `loading`, `in` (it plays on a server) or `lost` (the connection is gone and tried again)."
+    },
+    {
+      "name": "server",
+      "kind": "property",
+      "detail": "{ readonly name: string; readonly message: string; } | null",
+      "type": "BehaviorOnline.server",
+      "doc": "The server's name and its words to whoever joins (null while on none)."
+    },
+    {
+      "name": "ping",
+      "kind": "property",
+      "detail": "number | null",
+      "doc": "The way to the server and back, in milliseconds (null while not on one)."
+    },
+    {
+      "name": "ended",
+      "kind": "property",
+      "detail": "{ readonly code: string; readonly message: string; } | null",
+      "type": "BehaviorOnline.ended",
+      "doc": "Why the last game online ended, or could not be joined (null: it did not, or the player left): a short word and a sentence for the player."
+    },
+    {
+      "name": "option",
+      "kind": "method",
+      "detail": "(id: string): OnlineOptionValue | null",
+      "doc": "The value of one of the game's options, as whoever runs the server set it (alone: its default; null: there is no such option)."
+    },
+    {
+      "name": "join",
+      "kind": "method",
+      "detail": "(address: string, options?: OnlineJoinOptions | undefined): boolean",
+      "doc": "Join a server by its address (`192.168.1.20`, `play.example.com:27750`): this machine's game starts over as the server's. False: it cannot be tried."
+    },
+    {
+      "name": "leave",
+      "kind": "method",
+      "detail": "(): void",
+      "doc": "Leave the server: the game is this machine's own again, from its start. Whoever hosts closes the game for everybody."
+    },
+    {
+      "name": "canHost",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "This game can host others (a desktop build; a page in a browser cannot)."
+    },
+    {
+      "name": "host",
+      "kind": "method",
+      "detail": "(options?: OnlineHostOptions | undefined): boolean",
+      "doc": "Host this game on the network and join it. False: this machine cannot."
+    },
+    {
+      "name": "hosted",
+      "kind": "property",
+      "detail": "OnlineHosted | null",
+      "type": "OnlineHosted",
+      "doc": "The game this machine hosts (null: none)."
+    },
+    {
+      "name": "find",
+      "kind": "method",
+      "detail": "(on: boolean): boolean",
+      "doc": "Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot."
+    },
+    {
+      "name": "games",
+      "kind": "property",
+      "detail": "readonly OnlineGameFound[]",
+      "doc": "The games found on the local network, by name."
+    },
+    {
+      "name": "showTo",
+      "kind": "method",
+      "detail": "(slot: number): boolean",
+      "doc": "What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it i"
+    }
+  ],
+  "BehaviorOnline.ended": [
+    {
+      "name": "code",
+      "kind": "property",
+      "detail": "string"
+    },
+    {
+      "name": "message",
+      "kind": "property",
+      "detail": "string"
+    }
+  ],
+  "BehaviorOnline.server": [
+    {
+      "name": "name",
+      "kind": "property",
+      "detail": "string"
+    },
+    {
+      "name": "message",
+      "kind": "property",
+      "detail": "string"
     }
   ],
   "BehaviorParts": [
@@ -3478,6 +3613,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings, observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`."
     },
     {
+      "name": "player",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Whose it is, by number: the first player at the machine it happened at (1 in a game of one player). A server of an online game hears everybody's."
+    },
+    {
       "name": "name",
       "kind": "property",
       "detail": "string",
@@ -4664,7 +4805,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "type",
       "kind": "property",
-      "detail": "'noticed' | 'lost' | 'forgotten'"
+      "detail": "'lost' | 'noticed' | 'forgotten'"
     },
     {
       "name": "entity",
@@ -4688,6 +4829,24 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "stepIndex",
       "kind": "property",
       "detail": "number"
+    }
+  ],
+  "OnlineHosted": [
+    {
+      "name": "state",
+      "kind": "property",
+      "detail": "'failed' | 'open' | 'starting'",
+      "doc": "`starting`, `open` (others can join), `failed` (`message` says why)."
+    },
+    {
+      "name": "port",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "message",
+      "kind": "property",
+      "detail": "string"
     }
   ],
   "PhysicsHit": [

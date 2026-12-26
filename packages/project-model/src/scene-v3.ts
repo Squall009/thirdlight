@@ -21,6 +21,7 @@ import { INSTANCE_DENSITY_SIZE_MIN } from './model-lod';
 import { canonicalProbeVolume, validateProbeVolumeComponent, type ProbeVolumeComponent } from './probe-grids';
 import { canonicalDecal, validateDecalComponent, type DecalComponent } from './decals';
 import { canonicalInteractor, validateInteractorComponent, type InteractorComponent } from './interactor';
+import { canonicalSharing, validateSharingComponent, type SharingComponent } from './sharing';
 import { canonicalCharacterBody, CHARACTER_BODY_CONFLICTS, validateCharacterBodyComponent, type CharacterBodyComponent } from './character-body';
 import { canonicalWalker, validateWalkerComponent, WALKER_CONFLICTS, type WalkerComponent } from './walker';
 import { canonicalSenses, validateSensesComponent, type SensesComponent } from './senses';
@@ -174,8 +175,9 @@ const KNOWN_ENTITY_FIELDS = new Set(['id', 'name', 'parentId', 'parentPart', ...
 // `materialParams` (per-object overrides of graph-material parameters) is appended last.
 // `effect` (plays a visual effect from the entity) is appended after it.
 // No `camera`: the engine owns the view and scenes hold shots (`virtualCamera`); an older project's scene camera is upgraded on open.
-export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite', 'physicsBody', 'viewAttach', 'characterBody', 'walker', 'senses'];
-// `senses` (somebody who sees and hears others) last.
+export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite', 'physicsBody', 'viewAttach', 'characterBody', 'walker', 'senses', 'sharing'];
+// `sharing` (who decides the object in an online game) last.
+// `senses` (somebody who sees and hears others) before it.
 // `walker` (somebody who walks to places by themselves) before it.
 // `characterBody` (a person or an animal that is pushed aside) before it.
 // `viewAttach` (held in a camera's view) before it.
@@ -950,6 +952,7 @@ export function validateEntityComponentsV3(
   for (const [name, why] of [['climbVolume', 'the character climbs in a climb volume; it is not one'], ['climbable', 'the character climbs; it is not climbed'], ['ledge', 'the character holds a ledge; it is not one']] as const) {
     if (comps[name] !== undefined && comps['controller'] !== undefined) errors.push(collisionConflict(path, why, [name, 'controller']));
   }
+  if (comps['sharing'] !== undefined) validateSharingComponent(comps['sharing'], `${path}/sharing`, errors);
   // A networked transform moves the object from its network identity's server: nothing else moves it.
   if (comps['netTransform'] !== undefined) {
     if (comps['netObject'] === undefined) errors.push(componentMissing(`${path}/netTransform`, 'netObject', 'a networked transform moves an object with a network identity (netObject)'));
@@ -1597,6 +1600,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   if (comps['characterBody'] !== undefined) components.characterBody = canonicalCharacterBody(comps['characterBody'] as CharacterBodyComponent);
   if (comps['walker'] !== undefined) components.walker = canonicalWalker(comps['walker'] as WalkerComponent);
   if (comps['senses'] !== undefined) components.senses = canonicalSenses(comps['senses'] as SensesComponent);
+  if (comps['sharing'] !== undefined) components.sharing = canonicalSharing(comps['sharing'] as SharingComponent);
   if (comps['instances'] !== undefined) {
     const i = comps['instances'] as { asset: { assetId: string; piece?: string }; buffer: string; count: number; castShadow?: boolean; receiveShadow?: boolean; chunkSize?: number; lightLayers?: number; densityStart?: number; densityEnd?: number; densityMin?: number; lodPerCopy?: boolean; localLights?: LocalLightMode; decalLayers?: number; paint?: InstancePaint; seeThrough?: boolean; bounds?: InstanceBounds; impostorSize?: number };
     components.instances = {

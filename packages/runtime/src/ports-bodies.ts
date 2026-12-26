@@ -13,7 +13,7 @@
  * Pure types: no physics library, no I/O.
  */
 import type { PlanShape } from './plan-shapes';
-import type { PhysicsQuat, PhysicsVec3 } from './ports';
+import type { CharacterMoveResult3D, PhysicsQuat, PhysicsVec3 } from './ports';
 
 /** How a loose body turns: any way, only about its upright axis (it never falls over), or not at all. */
 export type LooseBodyTurn = 'free' | 'upright' | 'fixed';
@@ -76,6 +76,17 @@ export interface CharacterPush3D {
   readonly force: number;
   /** m/s: how fast a thing goes when its legs can add nothing any more (half as fast, it pushes half as hard). */
   readonly speed: number;
+}
+
+/** How a character went in the last step that the port does not move itself (`leadCharacter`); `applied` in m. */
+export interface LedCharacter3D extends Pick<CharacterMoveResult3D, 'applied' | 'grounded' | 'groundEntityId'> {
+  /**
+   * m: it leans on what is as close ahead of it, and pushes that as if it
+   * touched it, a little slower the wider the gap (0: it leans on nothing).
+   * It sees late how a body went on that it pushes: pushed only where it
+   * touches the body, that would stop and go.
+   */
+  readonly leans: number;
 }
 
 /** What loose bodies do to a character that is about to move. */
@@ -156,9 +167,10 @@ export interface LooseBodies3D {
    * A character (absent id: the first) is about to sweep `move` (m): push
    * the loose bodies in its way, let the one it stands on carry its weight,
    * and answer what they do to it. Call it before `stageCharacterMove`, once
-   * a step; the answer's `move` is added to the staged move.
+   * a step; the answer's `move` is added to the staged move. One that is not
+   * moved by the port says how it went (`led`) and where it wants to go.
    */
-  meet(move: Readonly<PhysicsVec3>, push: CharacterPush3D, characterId?: string): BodyMeeting3D;
+  meet(move: Readonly<PhysicsVec3>, push: CharacterPush3D, characterId?: string, led?: LedCharacter3D): BodyMeeting3D;
   /**
    * Who else is among the bodies in the coming step: the bodies meet them
    * with their weight, and roll, bounce off or are shoved along by them.

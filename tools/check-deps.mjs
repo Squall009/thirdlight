@@ -85,13 +85,14 @@ export const PINS = {
   'eslint-plugin-react-hooks': '7.1.1',
   // The voxel chunk codec's zstd frames in the browser (no native zstd there):
   // a pure-JS decoder, in the editor bundle (the voxel workers), in an
-  // export's js/voxel-worker.js, and measured by tools/voxel-bench.
+  // export's js/voxel-worker.js, in the game server's voxel worker, and
+  // measured by tools/voxel-bench.
   fzstd: '0.1.1',
 };
 
 /** Scope/consumer notes for the pending-pin report. */
 const PIN_CONSUMERS = {
-  ws: 'backend (packet 09)',
+  ws: 'backend (packet 09), game-server (the port players connect to)',
   three: 'three-adapter (packet 08)',
   '@types/three': 'three-adapter, dev (packet 08)',
   '@modelcontextprotocol/sdk': 'mcp-adapter (packet 11)',
@@ -103,7 +104,7 @@ const PIN_CONSUMERS = {
   esbuild: 'workspace build script (root dev) + exporter (packet 12)',
   vitest: 'workspace (root dev)',
   '@types/node': 'Node-side packages (backend, workspace, exporter, mcp-adapter), dev — replaces the hand-written ambient stubs (D21)',
-  '@types/ws': 'backend, dev',
+  '@types/ws': 'backend, game-server, dev',
   '@codemirror/state': 'editor (phase 16.3 script editor; never in the runtime/export bundle)',
   '@codemirror/view': 'editor (phase 16.3 script editor; never in the runtime/export bundle)',
   '@codemirror/language': 'editor (phase 16.3 script editor; never in the runtime/export bundle)',
@@ -125,7 +126,7 @@ const PIN_CONSUMERS = {
   eslint: 'workspace lint (root dev; never in a bundle)',
   'typescript-eslint': 'workspace lint (root dev; never in a bundle)',
   'eslint-plugin-react-hooks': 'workspace lint (root dev; never in a bundle)',
-  fzstd: 'tools/voxel-bench (root dev), editor (the voxel world page\'s, Play\'s and the Scene view\'s voxel workers) and the export\'s js/voxel-worker.js: decode the region files\' zstd chunk frames',
+  fzstd: 'tools/voxel-bench (root dev), editor (the voxel world page\'s, Play\'s and the Scene view\'s voxel workers) the export\'s js/voxel-worker.js and the game server\'s voxel worker: decode the region files\' zstd chunk frames',
   '@dimforge/rapier3d-compat':
     'physics-rapier — the exact 0.20.0 pin (decisions 0005, 0007); only in the separate physics-3d.js bundle a game with physics loads',
 };

@@ -99,6 +99,9 @@ export { INPUT_PAD_SLOTS, PAD_BINDING_KINDS, UNIT_BINDING_KINDS } from './input'
 // The players of a game (the Players panel and the MCP docs name the bounds).
 export { completeRosterEntry, localJoin, MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, startingRoster, type RosterEntry, type RosterJoinEntry } from './roster';
 export { isPlayerSlot, MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS, resolvePlayers } from './players';
+// Online play (the Online play panel and the MCP docs name the bounds).
+export { GAME_OPTION_TYPES, ONLINE_DEFAULTS, ONLINE_LIMITS } from './online';
+export { SHARING_WAYS } from './sharing';
 export { GRAPH_CURVE_LIMITS } from './graph';
 export { INSTANCE_BRUSH_LIMITS, INSTANCE_BRUSH_REACH } from './instance-brush';
 // The deprecated UI engine actions and what replaces them (the editor marks them).

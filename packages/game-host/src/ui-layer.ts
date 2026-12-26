@@ -90,6 +90,11 @@ export interface UiLayerDeps {
   /** The view size in CSS px (default: the window's). */
   readonly viewport?: () => { width: number; height: number };
   /**
+   * What a scaled document is drawn to fit, where that is more than its own reference size: told that, how high its
+   * first widget is (px of the document; 0 before it is laid out) and the view.
+   */
+  readonly reference?: (own: readonly [number, number], height: number, view: { readonly width: number; readonly height: number }) => readonly [number, number];
+  /**
    * A save slot's picture for an image widget's `saveSlot`: a stamp that
    * changes when the slot is saved again and the picture (a data URL); null
    * while the slot has none (absent: the game has no saves).
@@ -661,7 +666,8 @@ class DocView {
       const visible = isBinding(w.visible) ? truthy(this.resolve(w.visible, s)) : w.visible === true;
       if (visible !== rec.visible) {
         rec.visible = visible;
-        setProp(rec.el, 'display', visible ? null : 'none');
+        // Shown again it lays its children out as before.
+        setProp(rec.el, 'display', visible ? (containerProps(w).find(([k]) => k === 'display')?.[1] ?? null) : 'none');
         if (visible) this.sliceTracker.mark(rec);
       }
     }
@@ -1051,13 +1057,15 @@ class DocView {
   /** The document's view box (scale mode: a reference size fitted to, covering or expanded to the view). */
   layout(vw: number, vh: number): void {
     const sc = this.doc.scale;
-    const key = `${vw}x${vh}`;
+    const { reference } = this.layer.deps;
+    const high = reference === undefined ? 0 : ((this.top?.kids[0]?.el as { offsetHeight?: number } | undefined)?.offsetHeight ?? 0);
+    const key = `${vw}x${vh}x${high}`;
     if (this.scale.key === key) return;
     if (sc === undefined) {
       this.scale = { s: 1, ox: 0, oy: 0, key };
       return;
     }
-    const box = scaleBox(sc.mode, sc.reference, vw, vh);
+    const box = scaleBox(sc.mode, reference?.(sc.reference, high, { width: vw, height: vh }) ?? sc.reference, vw, vh);
     this.scale = { s: box.s, ox: box.ox, oy: box.oy, key };
     setProps(this.content, [['width', `${box.width}px`], ['height', `${box.height}px`], ['transform', `translate(${box.ox}px, ${box.oy}px) scale(${box.s})`]]);
   }
@@ -1610,10 +1618,8 @@ class LayerImpl implements UiLayer {
     this.refreshStale();
     const out = { ...edges };
     const dir: NavDirection | null = edges.up ? 'up' : edges.down ? 'down' : edges.left ? 'left' : edges.right ? 'right' : null;
-    if (dir !== null) {
-      out.up = out.down = out.left = out.right = false;
-      this.move(v, dir);
-    }
+    // A direction that leads nowhere in it is left (to the engine's button in a corner of the view).
+    if (dir !== null && this.move(v, dir)) out.up = out.down = out.left = out.right = false;
     // A document with nothing to focus leaves the confirm to the shell (a title without a button starts on it).
     if (edges.submit && v.focusables().length > 0) {
       out.submit = false;
@@ -1626,19 +1632,20 @@ class LayerImpl implements UiLayer {
     return out;
   }
 
-  private move(v: DocView, dir: NavDirection): void {
+  /** Move the focus; false when nothing lies that way. */
+  private move(v: DocView, dir: NavDirection): boolean {
     const list = v.focusables();
-    if (list.length === 0) return;
+    if (list.length === 0) return false;
     const cur = v.focus !== null ? list.indexOf(v.focus) : -1;
     if (cur < 0) {
       this.setFocus(v, list[0]!, true, true);
-      return;
+      return true;
     }
     const explicit = v.focus!.w.nav?.[dir];
     if (explicit !== undefined) {
       const target = v.findById(explicit, v.focus!.scope.index) ?? v.findById(explicit);
       if (target !== null && list.includes(target)) this.setFocus(v, target, true, true);
-      return;
+      return true;
     }
     const rects = list.map((r) => {
       const b = r.el.getBoundingClientRect?.();
@@ -1647,6 +1654,7 @@ class LayerImpl implements UiLayer {
     const here = rects[cur];
     const pick = here !== null && here !== undefined ? spatialPick(here, rects, dir, cur) : orderPick(list.length, cur, dir);
     if (pick >= 0) this.setFocus(v, list[pick]!, true, true);
+    return pick >= 0;
   }
 
   /** The focused document's action map becomes the input's active map. */

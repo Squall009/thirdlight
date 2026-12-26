@@ -12,6 +12,7 @@ import type { RuntimeCharacters } from './runtime-characters';
 import type { RuntimeEntities } from './runtime-entities';
 import type { RuntimeFaults } from './runtime-faults';
 import type { RuntimeInput } from './runtime-input';
+import type { RuntimeOnline } from './runtime-online';
 import type { PlayersHost } from './runtime-players';
 import type { RuntimeScenes } from './runtime-scenes';
 import type { RuntimeSim } from './runtime-sim';
@@ -26,6 +27,8 @@ export interface PlayersParts {
   readonly entityAccess: EntityAccess;
   readonly blocks: GameplayBlocks | null;
   readonly input: RuntimeInput;
+  /** This machine's part in an online game (null: none). */
+  readonly online: Pick<RuntimeOnline, 'placedElsewhere' | 'readElsewhere'> | null;
 }
 
 export function playersHostOf(rt: PlayersParts): PlayersHost {
@@ -60,6 +63,7 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     enter: (entity) => physical(() => void enterPlayer(entity, parts())),
     exit: (id) => void physical(() => leavePlayer(id, parts())),
     place: (id, position, yaw) => {
+      if (rt.online?.placedElsewhere(id, position, yaw) === true) return;
       // At once (who comes beside them looks for a free place in this very boundary), and as a respawn, which starts its controller from rest.
       if (sim.physics3d !== undefined && !physical(() => controllers.place3D(id, position[0], position[1], position[2]))) return;
       placement.of(id)?.requestRespawn([position[0], position[1], position[2]], yaw);
@@ -74,6 +78,7 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     spawnPlace: () => chars.spawnPlace(),
     loading: () => rt.scenes.anyLoading(),
     viewYaw: () => chars.cameraYaw3D(),
+    readElsewhere: (slots) => rt.online?.readElsewhere(slots),
     warn: (message) => faults.log('thirdlight.runtime:players', 'warn', message),
   };
 }

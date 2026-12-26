@@ -1,4 +1,4 @@
-# Types (FLUID_FIELDS to PasteEntitiesArgs)
+# Types (FLUID_FIELDS to PartialTransformArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -111,6 +111,15 @@ Declared in `packages/project-model/src/sprite-sheet.ts`.
 type FrameTrim = [trimX: number, trimY: number, fullW: number, fullH: number];
 ```
 
+<a id="type-game-option-types"></a>
+### GAME_OPTION_TYPES
+
+Declared in `packages/project-model/src/online.ts`.
+
+```ts
+const GAME_OPTION_TYPES: readonly ["switch", "number", "text", "choice"];
+```
+
 <a id="type-game-data-json"></a>
 ### GameDataJson
 
@@ -152,6 +161,49 @@ interface GameMode {
   /** How entering this mode looks (a script's switch may pass its own). */
   enter?: ModeTransition;
 }
+```
+
+<a id="type-game-option"></a>
+### GameOption
+
+Declared in `packages/project-model/src/online.ts`.
+
+```ts
+/** Something about the game whoever runs a server may choose. */
+interface GameOption {
+  /** The name scripts and the settings file use. */
+  id: string;
+  type: GameOptionType;
+  default: GameOptionValue;
+  /** Shown on the host's screen (absent: the id). */
+  label?: string;
+  /** What it does, in a sentence: beside the field and above the line in the settings file. */
+  help?: string;
+  /** number: its bounds, and whether it is a whole number. */
+  min?: number;
+  max?: number;
+  whole?: boolean;
+  /** choice: what can be chosen. */
+  choices?: string[];
+}
+```
+
+<a id="type-game-option-type"></a>
+### GameOptionType
+
+Declared in `packages/project-model/src/online.ts`.
+
+```ts
+type GameOptionType = (typeof GAME_OPTION_TYPES)[number];
+```
+
+<a id="type-game-option-value"></a>
+### GameOptionValue
+
+Declared in `packages/project-model/src/online.ts`.
+
+```ts
+type GameOptionValue = boolean | number | string;
 ```
 
 <a id="type-game-shell"></a>
@@ -1368,6 +1420,22 @@ Declared in `packages/project-model/src/render-settings.ts`.
 type OcclusionCulling = (typeof OCCLUSION_CULLING_MODES)[number];
 ```
 
+<a id="type-online-config"></a>
+### OnlineConfig
+
+Declared in `packages/project-model/src/online.ts`.
+
+```ts
+interface OnlineConfig {
+  port?: number;
+  rate?: number;
+  menu?: boolean;
+  scene?: string;
+  mode?: string;
+  options?: GameOption[];
+}
+```
+
 <a id="type-owned-component"></a>
 ### OwnedComponent
 
@@ -1479,48 +1547,5 @@ interface PartialTransformArgs {
   position?: readonly number[];
   rotation?: readonly number[];
   scale?: readonly number[];
-}
-```
-
-<a id="type-pasted-object"></a>
-### PastedObject
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** An object's value as a paste takes it: what it is stored as, or read as (`queryEntities {copyOf}`). */
-interface PastedObject {
-  id: string;
-  parentId?: string;
-  components: Record<string, unknown>;
-  [field: string]: unknown;
-}
-```
-
-<a id="type-paste-entities-args"></a>
-### PasteEntitiesArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/**
- * `pasteEntities`: create copies of objects in one transaction (Duplicate,
- * Copy/Paste — also across scenes). The objects are named (`entityIds`) or
- * their values given (`entities`): one of the two. See `paste-ops.ts`.
- */
-interface PasteEntitiesArgs {
-  /** Copies of these values, each with a new id. A root without a place of its own in the scene stands where its transform says. */
-  entities?: PastedObject[];
-  /**
-   * Copies of these objects and everything under them, in document order,
-   * each under its original's parent, at its original's place, and named a copy
-   * of it ("Crate copy"). In another scene (`sceneId`) they stand at the same
-   * place in the world.
-   */
-  entityIds?: string[];
-  /** The parent of the pasted roots (null = scene root), where they stay where they are in the world; absent = each root's own parentId. */
-  parentId?: string | null;
-  /** Moves the copies by this much in the world. */
-  offset?: [number, number, number];
 }
 ```

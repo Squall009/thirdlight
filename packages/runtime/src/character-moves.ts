@@ -24,6 +24,8 @@ export interface Steering {
   /** The velocity it is after (none of it into a wall it pushes against). */
   readonly toX: number;
   readonly toZ: number;
+  /** The same whatever is in its way (absent: not known). */
+  readonly wish?: readonly [number, number];
   readonly acceleration: number;
   readonly deceleration: number;
   /** How far it still turns (signed), and how fast; null: the controller does not turn it. */

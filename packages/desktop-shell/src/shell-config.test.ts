@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { parseShellConfig, SHELL_VERSION, shellUserDataDir } from './shell-config';
 
-const good = { projectId: 'my-game_2', name: 'My Game 2', revision: 14, buildId: 'b-1', debug: false, allowEval: false, shellVersion: SHELL_VERSION };
+const good = { projectId: 'my-game_2', name: 'My Game 2', revision: 14, buildId: 'b-1', debug: false, allowEval: false, online: null, shellVersion: SHELL_VERSION };
 
 describe('shell-config: a build\'s app.json', () => {
   it('reads a good file', () => {

@@ -3,14 +3,17 @@
  * requests, queued input entries, …), applied as they arrive.
  */
 import type { Runtime } from '@thirdlight/runtime';
+import { applyOnlineAsk } from './online-wire';
 import type { SimCommand } from './sim-protocol';
 
 type CommandResult = { ok: true } | { ok: false; error: { code: string; message: string } };
 
-/** What became of a player's coming or going (`problem`: why it was refused; undefined: a runtime without players). */
-function playersAnswer(problem: string | null | undefined): CommandResult {
-  return problem === null ? { ok: true } : { ok: false, error: { code: 'game_command_invalid', message: problem ?? 'this runtime has no players' } };
+/** What became of something asked for (`problem`: why it was refused). */
+function answer(problem: string | null): CommandResult {
+  return problem === null ? { ok: true } : { ok: false, error: { code: 'game_command_invalid', message: problem } };
 }
+
+const NO_PLAYERS = 'this runtime has no players';
 
 /** Apply one command; a refusal says why (the worker reports it to the page). */
 export function applySimCommand(rt: Runtime, c: SimCommand): CommandResult {
@@ -59,10 +62,13 @@ export function applySimCommand(rt: Runtime, c: SimCommand): CommandResult {
       r = rt.queueDialogueInput?.(c.input) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no conversations' } };
       break;
     case 'playerEntry':
-      r = playersAnswer(rt.players?.queue(c.entry));
+      r = answer(rt.players === undefined ? NO_PLAYERS : rt.players.queue(c.entry));
       break;
     case 'playerJoin':
-      r = playersAnswer(rt.players?.join(c.name));
+      r = answer(rt.players === undefined ? NO_PLAYERS : rt.players.join(c.name));
+      break;
+    case 'online':
+      r = answer(applyOnlineAsk(rt, c.what));
       break;
     case 'stop':
       rt.stop();

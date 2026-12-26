@@ -14,6 +14,7 @@ import type { MoveResourcesChange, MoveResourcesInverse } from './move-ops';
 import type { DeleteResourcesChange, DeleteResourcesInverse } from './delete-resources';
 import type { SetCollisionLayersChange, SetCollisionLayersInverse, SetLightLayersChange, SetLightLayersInverse } from './layer-types';
 import type { SetNetEndpointsChange, SetNetEndpointsInverse } from './net-endpoint-ops';
+import type { SetOnlineChange, SetOnlineInverse } from './online-ops';
 import type { SetPlayersChange, SetPlayersInverse } from './players-ops';
 import type { ModelAnimationComponentValue } from './types';
 
@@ -114,7 +115,9 @@ export type V3OwnedComponent =
   /** v4 scenes only: it walks to places by itself. */
   | 'walker'
   /** v4 scenes only: it sees and hears others. */
-  | 'senses';
+  | 'senses'
+  /** v4 scenes only: who decides the object in an online game. */
+  | 'sharing';
 
 /** Every `setComponent`-owned component (the base five plus the six v3 ones). */
 export type OwnedComponent =
@@ -867,6 +870,7 @@ export type ChangeData =
   | SetLightLayersChange
   | SetNetEndpointsChange
   | SetPlayersChange
+  | SetOnlineChange
   | SetSaveSchemaChange
   | SetSceneIndexChange
   | GraphEditChange
@@ -933,6 +937,7 @@ export type ForwardChange =
   | SetLightLayersChange
   | SetNetEndpointsChange
   | SetPlayersChange
+  | SetOnlineChange
   | SetSaveSchemaChange
   | SetSceneIndexChange
   | GraphEditChange
@@ -1194,6 +1199,7 @@ export type InverseSpec =
   | SetLightLayersInverse
   | SetNetEndpointsInverse
   | SetPlayersInverse
+  | SetOnlineInverse
   | SetSaveSchemaInverse
   | RemoveEntitiesInverse
   | SetAssetOptionsInverse

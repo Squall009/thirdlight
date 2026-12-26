@@ -86,6 +86,22 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Remove player](graph-behavior-6.md#node-behavior--api-players-leave) (`api.players.leave`, as in `behavior`): A player leaves, at the start of the next step (false: nobody has that number).
 - [Drive object](graph-behavior-6.md#node-behavior--api-players-drive) (`api.players.drive`, as in `behavior`): A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input. An empty entity means this object.
 
+<a id="graph-behavior-function--online"></a>
+## Online
+
+- [Online state](graph-behavior-6.md#node-behavior--api-online-state) (`api.online.state`, as in `behavior`): How this machine plays: `alone` (no server), `server` (it runs the game and nobody plays at it), `connecting`, `loading`, `in` (it plays on a server) or `lost` (the connection is gone and tried again).
+- [Server](graph-behavior-6.md#node-behavior--api-online-server) (`api.online.server`, as in `behavior`): The server's name and its words to whoever joins (null while on none).
+- [Ping](graph-behavior-6.md#node-behavior--api-online-ping) (`api.online.ping`, as in `behavior`): The way to the server and back, in milliseconds (null while not on one).
+- [Why online ended](graph-behavior-6.md#node-behavior--api-online-ended) (`api.online.ended`, as in `behavior`): Why the last game online ended, or could not be joined (null: it did not, or the player left): a short word and a sentence for the player.
+- [Game option](graph-behavior-6.md#node-behavior--api-online-option) (`api.online.option`, as in `behavior`): The value of one of the game's options, as whoever runs the server set it (alone: its default; null: there is no such option).
+- [Join server](graph-behavior-6.md#node-behavior--api-online-join) (`api.online.join`, as in `behavior`): Join a server by its address (`192.168.1.20`, `play.example.com:27750`): this machine's game starts over as the server's. False: it cannot be tried.
+- [Leave server](graph-behavior-6.md#node-behavior--api-online-leave) (`api.online.leave`, as in `behavior`): Leave the server: the game is this machine's own again, from its start. Whoever hosts closes the game for everybody.
+- [Can host](graph-behavior-6.md#node-behavior--api-online-can-host) (`api.online.canHost`, as in `behavior`): This game can host others (a desktop build; a page in a browser cannot).
+- [Host game](graph-behavior-6.md#node-behavior--api-online-host) (`api.online.host`, as in `behavior`): Host this game on the network and join it. False: this machine cannot.
+- [Hosted game](graph-behavior-6.md#node-behavior--api-online-hosted) (`api.online.hosted`, as in `behavior`): The game this machine hosts (null: none).
+- [Look for games](graph-behavior-6.md#node-behavior--api-online-find) (`api.online.find`, as in `behavior`): Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
+- [Show to player](graph-behavior-6.md#node-behavior--api-online-show-to) (`api.online.showTo`, as in `behavior`): What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it is for nobody. In a game on one machine it changes nothing.
+
 <a id="graph-behavior-function--ui"></a>
 ## UI
 
@@ -98,26 +114,26 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Play UI tween](graph-behavior-6.md#node-behavior--api-ui-play) (`api.ui.play`, as in `behavior`): Play a tween of a document (on a widget, or the whole document). Presentation only.
 - [Focus UI widget](graph-behavior-6.md#node-behavior--api-ui-focus) (`api.ui.focus`, as in `behavior`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
 - [Set UI input text](graph-behavior-6.md#node-behavior--api-ui-set-text) (`api.ui.setText`, as in `behavior`): Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
-- [UI view](graph-behavior-6.md#node-behavior--api-ui-view) (`api.ui.view`, as in `behavior`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
-- [UI events](graph-behavior-6.md#node-behavior--api-ui-events) (`api.ui.events`, as in `behavior`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
-- [UI event](graph-behavior-6.md#node-behavior--api-ui-event) (`api.ui.event`, as in `behavior`): The first UI event of this step with this name (a button's or an input's event), or null.
+- [UI view](graph-behavior-7.md#node-behavior--api-ui-view) (`api.ui.view`, as in `behavior`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+- [UI events](graph-behavior-7.md#node-behavior--api-ui-events) (`api.ui.events`, as in `behavior`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+- [UI event](graph-behavior-7.md#node-behavior--api-ui-event) (`api.ui.event`, as in `behavior`): The first UI event of this step with this name (a button's or an input's event), or null.
 
 <a id="graph-behavior-function--stats"></a>
 ## Stats
 
-- [Stats fps](graph-behavior-6.md#node-behavior--api-stats-fps) (`api.stats.fps`, as in `behavior`): Frames drawn per second over the window.
-- [Stats frame ms](graph-behavior-6.md#node-behavior--api-stats-frame-ms) (`api.stats.frameMs`, as in `behavior`): The time from one frame to the next (ms).
-- [Stats cpu ms](graph-behavior-6.md#node-behavior--api-stats-cpu-ms) (`api.stats.cpuMs`, as in `behavior`): The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
-- [Stats gpu ms](graph-behavior-6.md#node-behavior--api-stats-gpu-ms) (`api.stats.gpuMs`, as in `behavior`): The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
-- [Stats draw calls](graph-behavior-6.md#node-behavior--api-stats-draw-calls) (`api.stats.drawCalls`, as in `behavior`): Draw calls of the last frame.
-- [Stats triangles](graph-behavior-6.md#node-behavior--api-stats-triangles) (`api.stats.triangles`, as in `behavior`): Triangles of the last frame.
-- [Stats texture bytes](graph-behavior-6.md#node-behavior--api-stats-texture-bytes) (`api.stats.textureBytes`, as in `behavior`): Texture bytes resident on the GPU (streamed and fixed, images inside models included).
-- [Stats texture budget bytes](graph-behavior-6.md#node-behavior--api-stats-texture-budget-bytes) (`api.stats.textureBudgetBytes`, as in `behavior`): The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
-- [Stats geometry bytes](graph-behavior-6.md#node-behavior--api-stats-geometry-bytes) (`api.stats.geometryBytes`, as in `behavior`): Geometry bytes of the loaded models.
-- [Stats entities](graph-behavior-6.md#node-behavior--api-stats-entities) (`api.stats.entities`, as in `behavior`): Objects in the simulation.
-- [Stats quality](graph-behavior-6.md#node-behavior--api-stats-quality) (`api.stats.quality`, as in `behavior`): The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
-- [Stats frame rate cap](graph-behavior-6.md#node-behavior--api-stats-frame-rate-cap) (`api.stats.frameRateCap`, as in `behavior`): The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
-- [Stats occlusion](graph-behavior-6.md#node-behavior--api-stats-occlusion) (`api.stats.occlusion`, as in `behavior`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
+- [Stats fps](graph-behavior-7.md#node-behavior--api-stats-fps) (`api.stats.fps`, as in `behavior`): Frames drawn per second over the window.
+- [Stats frame ms](graph-behavior-7.md#node-behavior--api-stats-frame-ms) (`api.stats.frameMs`, as in `behavior`): The time from one frame to the next (ms).
+- [Stats cpu ms](graph-behavior-7.md#node-behavior--api-stats-cpu-ms) (`api.stats.cpuMs`, as in `behavior`): The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
+- [Stats gpu ms](graph-behavior-7.md#node-behavior--api-stats-gpu-ms) (`api.stats.gpuMs`, as in `behavior`): The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
+- [Stats draw calls](graph-behavior-7.md#node-behavior--api-stats-draw-calls) (`api.stats.drawCalls`, as in `behavior`): Draw calls of the last frame.
+- [Stats triangles](graph-behavior-7.md#node-behavior--api-stats-triangles) (`api.stats.triangles`, as in `behavior`): Triangles of the last frame.
+- [Stats texture bytes](graph-behavior-7.md#node-behavior--api-stats-texture-bytes) (`api.stats.textureBytes`, as in `behavior`): Texture bytes resident on the GPU (streamed and fixed, images inside models included).
+- [Stats texture budget bytes](graph-behavior-7.md#node-behavior--api-stats-texture-budget-bytes) (`api.stats.textureBudgetBytes`, as in `behavior`): The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
+- [Stats geometry bytes](graph-behavior-7.md#node-behavior--api-stats-geometry-bytes) (`api.stats.geometryBytes`, as in `behavior`): Geometry bytes of the loaded models.
+- [Stats entities](graph-behavior-7.md#node-behavior--api-stats-entities) (`api.stats.entities`, as in `behavior`): Objects in the simulation.
+- [Stats quality](graph-behavior-7.md#node-behavior--api-stats-quality) (`api.stats.quality`, as in `behavior`): The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
+- [Stats frame rate cap](graph-behavior-7.md#node-behavior--api-stats-frame-rate-cap) (`api.stats.frameRateCap`, as in `behavior`): The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
+- [Stats occlusion](graph-behavior-7.md#node-behavior--api-stats-occlusion) (`api.stats.occlusion`, as in `behavior`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
 - [Stats lighting](graph-behavior-7.md#node-behavior--api-stats-lighting) (`api.stats.lighting`, as in `behavior`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
 - [Stats prepared](graph-behavior-7.md#node-behavior--api-stats-prepared) (`api.stats.prepared`, as in `behavior`): How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a late frame.
 - [Stats window ms](graph-behavior-7.md#node-behavior--api-stats-window-ms) (`api.stats.windowMs`, as in `behavior`): The window the times are measured over (ms).

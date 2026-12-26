@@ -28,6 +28,7 @@ import type {
   UiEventRecord,
   UiOutput,
   ModeView,
+  OnlineView,
   PlayerView,
   RosterEntry,
 } from '@thirdlight/runtime';
@@ -35,6 +36,7 @@ import type { PadStyle } from '@thirdlight/project-model';
 import type { PackedProfile, ResidentReading } from '@thirdlight/shared';
 import type { FarSeenWire, PoolQueues } from '@thirdlight/voxel';
 import type { ManifestBehaviorRow } from './host';
+import type { HostingAsk, OnlineAsk, OnlineInit } from './online-wire';
 import type { RelayEffect, RelayTestFrame } from './relay-input';
 import type { UiHitTarget } from './ui-hit';
 
@@ -102,6 +104,8 @@ export interface SimInitMessage {
   readonly canQuit?: boolean;
   /** The network endpoints' addresses where the game runs, by id, and the player-chosen ones: the worker opens `ctx.net`'s sockets itself. */
   readonly net?: import('./net-host').NetHostConfig & { readonly link?: import('@thirdlight/runtime').NetLinkConditions };
+  /** The game can be played online (absent: on one machine only): the worker opens the sockets of its sessions. */
+  readonly online?: OnlineInit;
   /**
    * Where the play's voxel worlds are read from (the worker entry's voxel
    * ports open them there) and, in an export, the worlds its build ships;
@@ -172,6 +176,8 @@ export type SimCommand =
   | { readonly op: 'playerEntry'; readonly entry: RosterEntry }
   /** Somebody sits down at this machine (the worker's runtime gives them a number). */
   | { readonly op: 'playerJoin'; readonly name?: string }
+  /** Joining, leaving and hosting an online game. */
+  | { readonly op: 'online'; readonly what: OnlineAsk }
   | { readonly op: 'stop' };
 
 export type SimQuery =
@@ -243,6 +249,8 @@ export interface FrameState {
   readonly seq: number;
   readonly stepIndex: number;
   readonly simTime: number;
+  /** `RuntimeDiagnosticsHead.clockAhead` (absent: 0). */
+  readonly ahead?: number;
   /** Where the tick's clock fell between the last two steps (the runtime's interpolation alpha). */
   readonly alpha: number;
   /** Sim seconds per wall second from that tick on (0 while paused, held or stopped): a later draw's alpha. */
@@ -317,6 +325,8 @@ export interface FrameState {
   readonly mode?: ModeView | null;
   /** Who plays and what each drives (when that changed). */
   readonly players?: readonly PlayerView[];
+  /** Where the game stands online (when that changed). */
+  readonly online?: OnlineView;
   /** The cursor a script asked for (when it changed; null: the input map decides). */
   readonly cursor?: 'free' | 'locked' | null;
   /** The pointer as of the last step (when it changed; observers). */
@@ -356,6 +366,8 @@ export type WorkerToMain =
    */
   | { readonly t: 'frame'; readonly state: FrameState; readonly profile?: PackedProfile; readonly queues?: PoolQueues; readonly resident?: ResidentReading }
   | { readonly t: 'scene.request'; readonly sceneId: string }
+  /** What the game asks of the page's machine as a host of others. */
+  | { readonly t: 'online.hosting'; readonly what: HostingAsk }
   | { readonly t: 'relay.done'; readonly from: number; readonly to: number }
   /** A relay step's UI edges or click for the page. */
   | { readonly t: 'relay.effect'; readonly effect: RelayEffect }

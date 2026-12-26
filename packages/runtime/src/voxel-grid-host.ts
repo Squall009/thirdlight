@@ -65,12 +65,14 @@ import {
   type ChunkBox,
   type ChunkGrid,
   type ChunkSource,
+  type CollisionRingBounds,
   type CollisionRingFeed,
   type DirtyTracker,
   type Focus,
   type GridPlacement,
   type PlacedGrid,
   type GridWalk,
+  type KeptRound,
   type LitStamp,
   type PieceTable,
   type SectionCollision,
@@ -83,6 +85,7 @@ import { residentBytes } from '@thirdlight/shared';
 
 import type { PhysicsPort3D } from './ports';
 import { bodiesFollow, gridBodyId, SectionBodies, type VoxelBodyStats } from './voxel-bodies';
+import type { VoxelFoci } from './voxel-world-host';
 
 /** A structure grid as the host opens it with its world: where it stands (with its structure's box), its chunk source and the chunks it holds. */
 export interface VoxelGridConnection {
@@ -130,6 +133,11 @@ export function gridStats(list: readonly ReturnType<VoxelGridHost['stats']>[]): 
     // The grid nearest the stream focus, as its streamer sees it (diagnostics: its frame, level choice, held detail).
     nearest: [...list].sort((a, b) => Math.hypot(...a.focusM) - Math.hypot(...b.focusM))[0] ?? null,
   };
+}
+
+/** What stays loaded round those of `bodies` that `keep` names, however far the camera is: what they touch, with the chunks that is built from. */
+export function keptRound(bodies: readonly Focus[], keep: readonly boolean[] | undefined, b: CollisionRingBounds, edge: number): KeptRound | undefined {
+  return keep?.includes(true) === true ? { points: bodies.filter((_, i) => keep[i] === true), radius: b.keepRadius + 2 * edge, height: b.keepHeight + 2 * edge } : undefined;
 }
 
 const toCells = (p: readonly number[]): Focus => ({ x: p[0]! / VOXEL_SIZE_M, y: p[1]! / VOXEL_SIZE_M, z: p[2]! / VOXEL_SIZE_M });
@@ -321,7 +329,7 @@ export class VoxelGridHost {
    * nothing landed, the stream focus may move {@link skipM} from {@link skipAt} before the grid looks again, and a
    * body is looked at only once it comes within the grid's sphere and its collision's keep bounds.
    */
-  step(stream: readonly [number, number, number], collide: readonly (readonly [number, number, number])[], velocity: readonly (readonly [number, number, number])[] | undefined, settings: ResolvedVoxelWorld): void {
+  step({ stream, collide, collideVelocity: velocity, collideKeep }: VoxelFoci, settings: ResolvedVoxelWorld): void {
     if (this.disposed || this.box === null) return;
     const s = this.streamer;
     if (this.boundsOf !== settings) {
@@ -379,7 +387,7 @@ export class VoxelGridHost {
       this.skipped++;
       return;
     }
-    s.setFocus(f.x, f.y, f.z);
+    s.setFocus(f.x, f.y, f.z, keptRound(bodies, collideKeep === undefined ? undefined : nearIndex.map((i) => collideKeep[i] === true), cb, s.grid.edge));
     s.mips?.lod.setFoci(bodies);
     const ahead = bodies.flatMap((b, k) => {
       const vel = velocity?.[nearIndex[k]!];

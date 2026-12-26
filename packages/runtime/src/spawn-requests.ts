@@ -34,6 +34,12 @@ export interface SpawnRequestHost {
   refused(message: string): void;
 }
 
+type SpawnAsk = Parameters<BehaviorSpawnControl['spawn']>[1];
+
+const refuse = (reason: string, message: string): never => {
+  throw new BehaviorHostError('module_error', reason, message);
+};
+
 export class SpawnRequests {
   /** Spawns and destroys waiting for the next step boundary. */
   private ops: SpawnOp[] = [];
@@ -41,8 +47,9 @@ export class SpawnRequests {
   private readonly reserved = new Set<string>();
   /** Destroys queued (so a second destroy of the same id reports false). */
   private readonly pendingDestroys = new Set<string>();
-  /** The last `spawn-<n>` number handed out (never reset while the game runs). */
+  /** The last `spawn-<n>` number handed out (never reset while the game runs), and how far the next one is from it. */
   private spawnSerial = 0;
+  private stride = 1;
   private spawnsThisStep = 0;
   private refusalLogged = false;
   /** The property values each live copy was spawned with (by root id), kept by a save. */
@@ -59,40 +66,78 @@ export class SpawnRequests {
     return this.spawnSerial;
   }
 
+  /** The next number is `from`, then every `stride`th: the machines of an online game number their copies apart. */
+  numberFrom(from: number, stride: number): void {
+    this.stride = stride;
+    this.spawnSerial = from - stride;
+  }
+
   /** An id handed out and not live yet. */
   isReserved(entityId: string): boolean {
     return this.reserved.has(entityId);
   }
 
+  /** A copy a script asks for, checked: a wrong one throws, one too many is refused (null). */
+  private checked(prefabId: string, options: SpawnAsk): { readonly def: PrefabDefinition; readonly placement: SpawnPlacement } | null {
+    const def = typeof prefabId === 'string' ? this.host.prefabs.get(prefabId) : undefined;
+    if (def === undefined) {
+      const known = [...this.host.prefabs.keys()].slice(0, 8).join(', ') || 'none in this game';
+      return refuse('behavior_spawn_invalid', `ctx.spawn: unknown prefab ${JSON.stringify(String(prefabId))} (known: ${known})`);
+    }
+    const parsed = parseSpawnOptions(def, options);
+    if (!parsed.ok) return refuse('behavior_spawn_invalid', `ctx.spawn("${def.prefabId}"): ${parsed.message}`);
+    const properties = parsed.placement.properties;
+    if (properties !== undefined) {
+      const problem = this.host.valuesProblem(def.entities[0]!.components.behavior!.behaviorId, properties);
+      if (problem !== null) return refuse('behavior_spawn_invalid', `ctx.spawn("${def.prefabId}"): properties: ${problem}`);
+    }
+    const live = this.host.spawned().size + this.reserved.size;
+    if (this.spawnsThisStep >= MAX_SPAWNS_PER_STEP || live + def.entities.length > MAX_LIVE_SPAWNED) {
+      this.logRefusal(this.spawnsThisStep >= MAX_SPAWNS_PER_STEP
+        ? `ctx.spawn("${def.prefabId}") refused: at most ${MAX_SPAWNS_PER_STEP} spawns per step`
+        : `ctx.spawn("${def.prefabId}") refused: at most ${MAX_LIVE_SPAWNED} spawned entities alive (destroy some)`);
+      return null;
+    }
+    this.spawnsThisStep += 1;
+    return { def, placement: parsed.placement };
+  }
+
+  private queue(def: PrefabDefinition, placement: SpawnPlacement, ids: readonly string[], origin: string | undefined): void {
+    const { properties } = placement;
+    this.ops.push({ op: 'spawn', entities: expandPrefab(def, ids, placement, (b) => this.host.entityRefKeysOf(b)), ...(origin !== undefined ? { origin } : {}), ...(properties !== undefined ? { properties } : {}) });
+  }
+
+  /** A script here asked for a copy another machine makes: the ids it will have (null: refused). */
+  promised(prefabId: string, options: SpawnAsk): readonly string[] | null {
+    const asked = this.checked(prefabId, options);
+    if (asked === null) return null;
+    const ids = asked.def.entities.map(() => this.allocate());
+    for (const id of ids) this.reserved.delete(id);
+    return ids;
+  }
+
+  /** Whether an id was handed out here for a copy that is not in the game. */
+  isPromised(entityId: string): boolean {
+    const n = entityId.startsWith(SPAWN_ID_PREFIX) ? Number(entityId.slice(SPAWN_ID_PREFIX.length)) : Number.NaN;
+    return n <= this.spawnSerial && n % this.stride === this.spawnSerial % this.stride && !this.reserved.has(entityId) && !this.host.inGame(entityId);
+  }
+
+  /** A script of another machine asked for a copy, and was given these ids for it. */
+  keep(prefabId: string, options: SpawnAsk, ids: readonly string[], origin: string | undefined): void {
+    const asked = this.checked(prefabId, options);
+    if (asked === null || ids.length !== asked.def.entities.length || new Set(ids).size !== ids.length || ids.some((id) => this.reserved.has(id) || this.host.inGame(id))) return;
+    for (const id of ids) this.reserved.add(id);
+    this.queue(asked.def, asked.placement, ids, origin);
+  }
+
   /** `ctx.spawn` / `ctx.destroy` for one script object (`origin`) or none. */
   control(origin?: string): BehaviorSpawnControl {
-    const refuse = (reason: string, message: string): never => {
-      throw new BehaviorHostError('module_error', reason, message);
-    };
     return Object.freeze({
-      spawn: (prefabId: string, options: Parameters<BehaviorSpawnControl['spawn']>[1]): string | null => {
-        const def = typeof prefabId === 'string' ? this.host.prefabs.get(prefabId) : undefined;
-        if (def === undefined) {
-          const known = [...this.host.prefabs.keys()].slice(0, 8).join(', ') || 'none in this game';
-          return refuse('behavior_spawn_invalid', `ctx.spawn: unknown prefab ${JSON.stringify(String(prefabId))} (known: ${known})`);
-        }
-        const parsed = parseSpawnOptions(def, options);
-        if (!parsed.ok) return refuse('behavior_spawn_invalid', `ctx.spawn("${def.prefabId}"): ${parsed.message}`);
-        const properties = parsed.placement.properties;
-        if (properties !== undefined) {
-          const problem = this.host.valuesProblem(def.entities[0]!.components.behavior!.behaviorId, properties);
-          if (problem !== null) return refuse('behavior_spawn_invalid', `ctx.spawn("${def.prefabId}"): properties: ${problem}`);
-        }
-        const live = this.host.spawned().size + this.reserved.size;
-        if (this.spawnsThisStep >= MAX_SPAWNS_PER_STEP || live + def.entities.length > MAX_LIVE_SPAWNED) {
-          this.logRefusal(this.spawnsThisStep >= MAX_SPAWNS_PER_STEP
-            ? `ctx.spawn("${def.prefabId}") refused: at most ${MAX_SPAWNS_PER_STEP} spawns per step`
-            : `ctx.spawn("${def.prefabId}") refused: at most ${MAX_LIVE_SPAWNED} spawned entities alive (destroy some)`);
-          return null;
-        }
-        this.spawnsThisStep += 1;
-        const ids = def.entities.map(() => this.allocate());
-        this.ops.push({ op: 'spawn', entities: expandPrefab(def, ids, parsed.placement, (b) => this.host.entityRefKeysOf(b)), ...(origin !== undefined ? { origin } : {}), ...(properties !== undefined ? { properties } : {}) });
+      spawn: (prefabId: string, options: SpawnAsk): string | null => {
+        const asked = this.checked(prefabId, options);
+        if (asked === null) return null;
+        const ids = asked.def.entities.map(() => this.allocate());
+        this.queue(asked.def, asked.placement, ids, origin);
         return ids[0]!;
       },
       destroy: (entityId: string): boolean => {
@@ -141,6 +186,11 @@ export class SpawnRequests {
   netCopy(def: PrefabDefinition, placement: SpawnPlacement): EntityV3[] {
     const ids = def.entities.map(() => this.allocate());
     for (const id of ids) this.reserved.delete(id);
+    return this.toldCopy(def, ids, placement);
+  }
+
+  /** A copy with the ids it has on the machine that made it. */
+  toldCopy(def: PrefabDefinition, ids: readonly string[], placement: SpawnPlacement): EntityV3[] {
     this.netCopies.add(ids[0]!);
     return expandPrefab(def, ids, placement, (b) => this.host.entityRefKeysOf(b));
   }
@@ -251,7 +301,7 @@ export class SpawnRequests {
       for (const id of c.ids) {
         this.reserved.add(id);
         const n = Number(id.slice(SPAWN_ID_PREFIX.length));
-        if (n > this.spawnSerial) this.spawnSerial = n;
+        while (n > this.spawnSerial) this.spawnSerial += this.stride * Math.max(1, Math.floor((n - this.spawnSerial) / this.stride));
       }
       const properties = parsed.placement.properties;
       this.ops.push({ op: 'spawn', entities: expandPrefab(def, c.ids, parsed.placement, (b) => this.host.entityRefKeysOf(b)), ...(properties !== undefined ? { properties } : {}) });
@@ -261,7 +311,7 @@ export class SpawnRequests {
   /** The next free `spawn-<n>` id of this game (skipping any id already in it). */
   private allocate(): string {
     for (;;) {
-      this.spawnSerial += 1;
+      this.spawnSerial += this.stride;
       const id = `${SPAWN_ID_PREFIX}${this.spawnSerial}`;
       if (!this.host.inGame(id) && !this.reserved.has(id)) {
         this.reserved.add(id);

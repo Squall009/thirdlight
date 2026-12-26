@@ -25,6 +25,8 @@ export interface FrameHost {
   frameDone(): void;
   /** True once a quit request has latched: the step that asked finishes and no later step runs. */
   latched?(): boolean;
+  /** True while others play in this game: it does not stand still for a pause at this machine. */
+  goesOn?(): boolean;
 }
 
 export class FrameDriver {
@@ -75,7 +77,12 @@ export class FrameDriver {
 
   /** Sim seconds the drawn state advances per wall second from the last frame on (0 while paused, held, stopped or failed). */
   interpolationRate(): number {
-    return this.sim.stateName === 'running' && !this.paused && !this.debugHold && this.clock.anchored ? this.clock.scale : 0;
+    return this.sim.stateName === 'running' && !this.stands && !this.debugHold && this.clock.anchored ? this.clock.scale : 0;
+  }
+
+  /** No steps run because the game is paused (one that others play in goes on). */
+  private get stands(): boolean {
+    return this.paused && this.host.goesOn?.() !== true;
   }
 
   /** One frame update + onFrame (frame ordering: step → onFrame); `catchUpSeconds`: the frame's catch-up bound. */
@@ -123,7 +130,7 @@ export class FrameDriver {
       host.frameDone();
       return;
     }
-    if (this.paused) {
+    if (this.stands) {
       // No steps while paused; the clock resumes from here.
       // Scene loads/unloads still apply (a paused game's menu may
       // show another scene — the title background); this is the same step

@@ -189,6 +189,8 @@ export const CATALOG_BLOCK_KEYS = [
   'spriteSheets',
   // The players the game is for: add-only.
   'players',
+  // How the game is played online: add-only.
+  'online',
 ] as const;
 export type CatalogBlockKey = (typeof CATALOG_BLOCK_KEYS)[number];
 

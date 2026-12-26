@@ -923,6 +923,10 @@ export { ENGINE_EVENT_TYPES, EVENT_CUE_BUSES, EVENT_CUE_FIELDS, EVENT_CUE_LIMITS
 // The players of a game.
 export { completeRosterEntry, localJoin, localPlayerId, MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, playerNameProblem, PLAYER_ID_RE, startingRoster, validateRoster, validateRosterEntry, type RosterDriveEntry, type RosterEntry, type RosterJoinEntry, type RosterLeaveEntry } from './roster';
 export { MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYERS_FIELDS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS, canonicalPlayers, controllerPlayerOf, isPlayerSlot, resolvePlayers, validatePlayers, validatePlayersReferences, type PlayerArrivePlace, type PlayerJoinWay, type PlayerUnplayed, type PlayersConfig, type ResolvedPlayers } from './players';
+// Online play: how a game is hosted and what whoever runs a server may choose; what is the same for everybody.
+export { SERVER_SETTINGS_FILE, defaultServerSettings, hostedServerSettings, readServerSettings, serverGameOf, serverSettingsText, type HostedSettings, type ServerGame, type ServerManifest, type ServerSettings, type ServerSettingsResult } from './server-settings';
+export { GAME_OPTION_FIELDS, GAME_OPTION_TYPES, ONLINE_DEFAULTS, ONLINE_FIELDS, ONLINE_LIMITS, canonicalOnline, gameOptionProblem, gameOptionValues, resolveOnline, validateOnline, validateOnlineReferences, type GameOption, type GameOptionType, type GameOptionValue, type OnlineConfig, type ResolvedOnline } from './online';
+export { SHARED_KINDS, SHARING_FIELDS, SHARING_WAYS, canonicalSharing, sharedObjects, sharingOf, validateSharingComponent, type SharedObject, type SharingComponent, type SharingObject, type SharingWay } from './sharing';
 export { SHELL_FIELDS, SHELL_SCREENS, SHELL_SIMULATE, canonicalShell, validateShell, validateShellReferences, type GameShell, type ShellScene, type ShellScreen, type ShellSimulate } from './shell';
 export { CHARACTER_FEEDS, type AnimatorFed, type AnimatorFeed } from './animator-feeds';
 // The old modelAnimation profile becomes an animator controller on open.
