@@ -14,6 +14,7 @@ export const properties = {
   heal_rate: property.number(28, { min: 0, group: 'Health', tooltip: 'Health a second.' }),
   stride: property.number(1.45, { min: 0.2, group: 'Steps', tooltip: 'Metres from one step to the next while walking.' }),
   step_volume: property.number(0.35, { min: 0, max: 1, group: 'Steps' }),
+  step_heard: property.number(6, { min: 0, group: 'Steps', label: 'Steps heard from', tooltip: 'Metres a step carries to the ears of guards: three times as far running, a quarter crouched.' }),
   hurt_sound: property.assetRef('hurt', { group: 'Sounds' }),
   step_1: property.assetRef('step-1', { group: 'Sounds' }),
   step_2: property.assetRef('step-2', { group: 'Sounds' }),
@@ -50,13 +51,19 @@ export default {
     follow(ctx, p.eyes, me.stance === 'prone');
     const speed = Math.hypot(me.velocity.x, me.velocity.z);
     if (me.grounded) {
-      if (s.air > 0.25) step(ctx, Math.min(1, 0.5 + s.air * 0.5), 0.8);
+      if (s.air > 0.25) {
+        step(ctx, Math.min(1, 0.5 + s.air * 0.5), 0.8);
+        ctx.senses.noise([me.position.x, me.position.y, me.position.z], p.step_heard * 2, 'step', ctx.entityId);
+      }
       s.air = 0;
       s.walked += speed * dt;
       // Longer steps running, and none to be heard on hands and knees.
       if (s.walked > p.stride * (speed > 4 ? 1.35 : 1)) {
         s.walked = 0;
-        if (me.stance !== 'prone') step(ctx, p.step_volume * (me.stance === 'crouch' ? 0.35 : speed > 4 ? 1.5 : 1), 1);
+        if (me.stance !== 'prone') {
+          step(ctx, p.step_volume * (me.stance === 'crouch' ? 0.35 : speed > 4 ? 1.5 : 1), 1);
+          ctx.senses.noise([me.position.x, me.position.y, me.position.z], p.step_heard * (me.stance === 'crouch' ? 0.25 : speed > 4 ? 3 : 1), 'step', ctx.entityId);
+        }
       }
     } else s.air += dt;
     ctx.ui.set('player.stance', STANCES[me.stance]);

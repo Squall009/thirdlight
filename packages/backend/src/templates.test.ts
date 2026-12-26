@@ -454,9 +454,10 @@ describe('the 3D starters', () => {
     const published = new Map((content['behaviors'] as Record<string, any>[]).map((b) => [b['behaviorId'] as string, b['source'] as { sourceDigest: string } | null]));
     expect([...published.keys()].sort()).toEqual(there);
     for (const behaviorId of there) {
-      const text = readFileSync(join(setup, 'scripts', behaviorId, 'src', 'index.ts'), 'utf8');
+      const source = join(setup, 'scripts', behaviorId, 'src');
+      const files = readdirSync(source).sort().map((name) => ({ path: `src/${name}`, text: readFileSync(join(source, name), 'utf8') }));
       const ownedTransforms = listed.find((l) => l.behaviorId === behaviorId)?.ownedTransforms;
-      const check = await fetch(`${base}/api/v1/projects/${projectId}/content/behaviors/source`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN }, body: JSON.stringify({ check: true, behaviorId, container: { files: [{ path: 'src/index.ts', text }], ...(ownedTransforms !== undefined ? { ownedTransforms } : {}) } }) });
+      const check = await fetch(`${base}/api/v1/projects/${projectId}/content/behaviors/source`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN }, body: JSON.stringify({ check: true, behaviorId, container: { files, ...(ownedTransforms !== undefined ? { ownedTransforms } : {}) } }) });
       const checked = (await check.json()) as Record<string, any>;
       expect(checked, `${behaviorId}: ${JSON.stringify(checked).slice(0, 900)}`).toMatchObject({ compiled: true, typeChecked: true });
       expect(published.get(behaviorId)?.sourceDigest, behaviorId).toBe(checked['sourceDigest']);
@@ -546,7 +547,7 @@ describe('the 3D starters', () => {
     await expectReady('starter-climb', 'cl');
   }, 120000);
 
-  it('the shooter starter: its setup brings weapons held in the view with every movement their scripts ask for, its rules as scripts, and targets and guns as copies of prefabs', async () => {
+  it('the shooter starter: its setup brings weapons held in the view with every movement their scripts ask for, its rules as scripts, and targets, guns and guards as copies of prefabs', async () => {
     const { listed, content, entities, named } = await madeFrom('starter-shooter', 'sh');
     expect(listed).toMatchObject({ name: 'Shooter starter', packs: [] });
     expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
@@ -569,12 +570,13 @@ describe('the 3D starters', () => {
       expect([...new Set(hands.events.map((e) => e.name))].sort(), name).toEqual(name === 'Knife' ? ['lands'] : [...new Set(asked)].sort());
       for (const e of hands.events) expect(e.time, `${name} ${e.clip} ${e.name}`).toBeLessThan(drawn.find((c) => c.clip === e.clip)!.duration);
     }
-    // What is put down is copies of two prefabs, named and counted for their part of the course.
+    // What is put down is copies of three prefabs, named and counted for their part of the course.
     const groups = (behaviorId: string): string[] => entities.filter((e) => e.components['behavior']?.behaviorId === behaviorId).map((e) => String(e.components['behavior'].values.group)).sort();
     expect(groups('target')).toEqual([...Array<string>(5).fill('range'), ...Array<string>(7).fill('yard')]);
     expect(groups('sentry')).toEqual(['sentries', 'sentries', 'yard', 'yard', 'yard']);
-    expect((content['prefabs'] as { prefabId: string }[]).map((p) => p.prefabId).sort()).toEqual(['board-left', 'board-right', 'bullet-hole', 'target', 'training-gun']);
-    for (const name of ['Target 1', 'Target 5, moving', 'Pop-up 7', 'Training gun 5']) expect(named(name), name).toBeDefined();
+    expect(groups('guard')).toEqual(Array<string>(4).fill('guards'));
+    expect((content['prefabs'] as { prefabId: string }[]).map((p) => p.prefabId).sort()).toEqual(['board-left', 'board-right', 'bullet-hole', 'guard', 'target', 'training-gun']);
+    for (const name of ['Target 1', 'Target 5, moving', 'Pop-up 7', 'Training gun 5', 'Guard 4']) expect(named(name), name).toBeDefined();
     expect((content['libraries'] ?? content['scriptLibraries']).map((l: Record<string, any>) => l['libraryId'])).toEqual(['combat']);
     await expectScripts('starter-shooter', 'sh', content);
     await expectReady('starter-shooter', 'sh');

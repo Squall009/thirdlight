@@ -483,6 +483,7 @@ export const NODE_SIDE_ALLOWED = {
         'limits', // the editor checks the same bounds before it sends a command
         'net-endpoints', // the endpoint panel marks a player-chosen endpoint by the model's own value
         'texture-slots', // the views draw a material's slots as Play does
+        'model-drop', // a dropped model is placed as the one the server places for somebody (an asset added from Thirdlight Studio)
         'trim-sheet', // the trim table editor checks and splits rows as the model does
         'material-reads', // painting editors warn of a material that would draw nothing
         'layered-surface', // the editor makes the very material the renderer draws trim materials as

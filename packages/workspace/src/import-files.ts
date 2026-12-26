@@ -10,11 +10,12 @@
  * them (`rememberHashedFiles`), so the command that follows checks the files'
  * stamps instead of reading them again.
  */
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { join } from 'node:path';
 
 import type { CommandError } from '@thirdlight/commands';
 
-import { headerKey, holdBytes, importCacheSegments, importedArtifactFile, isHeld, locateImportedByKey, readGameFile, readHeader, readHeld, replaceGameFile, writeHeader, writeImported, type ImportHeader, type ImportKey } from './asset-files';
+import { assetRoot, headerKey, holdBytes, importCacheSegments, importedArtifactFile, isHeld, locateImportedByKey, readGameFile, readHeader, readHeld, replaceGameFile, writeHeader, writeImported, type ImportHeader, type ImportKey } from './asset-files';
 import { defaultFreeSpace, resolveProjectFile, type ContentConfig, type ContentContext } from './content-store';
 import { sha256HexNative } from './digest';
 import { stageLimitError } from './content-stage';
@@ -22,6 +23,7 @@ import { pathRejected } from './errors';
 import { FileStamps, sameStamp, stampOf, STAMP_RACY_MS, type HashedFile } from './file-stamps';
 import { writeUploadedFile } from './folder-import';
 import { placeFiles, type PlacedFile } from './placed-files';
+import { resourceKindOfName, SIDECAR_SUFFIX } from './resource-files';
 import { findReceipts, type FoundReceipt } from './studio-receipts';
 import { defaultOps, type WriteOps } from './write';
 
@@ -32,7 +34,7 @@ export { graphInstanceId, graphMaterialOf, readGlbImportSettings } from './glb-i
 export { propStampBlob, type StampImageDecode } from './prop-stamps';
 export { modelBricksBlob, modelBricksKey, propStampKey } from '@thirdlight/project-model';
 export { modelNamesOf, type ModelNames } from './model-names';
-export { joinShapes, shapeFloors, type RoughShape } from './model-shapes';
+export { joinShapes, modelPieces, type ModelPiece, type RoughShape } from './model-shapes';
 export type { PlacedFile } from './placed-files';
 export type { FoundReceipt } from './studio-receipts';
 
@@ -212,6 +214,33 @@ export function placeGameFiles(place: ImportPlace, files: readonly PlacedFile[])
     return r?.ok === true ? writtenFile(r.real, want!) : null;
   });
   return { ok: true, files: now.filter((f) => f !== null) };
+}
+
+/**
+ * The files in a folder of the game folder, at any depth, and what each holds now. Left out is what a record of the
+ * project writes and removes by itself: the sidecars, and the files of materials, prefabs and the like.
+ */
+export function filesOfFolder(place: ImportPlace, folder: string): { path: string; digest: string }[] {
+  const ctx = contextOf(place);
+  const out: { path: string; digest: string }[] = [];
+  const walk = (rel: string): void => {
+    let entries;
+    try {
+      entries = readdirSync(join(assetRoot(ctx), ...rel.split('/')), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const path = `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(path);
+      if (!e.isFile() || e.name.endsWith(SIDECAR_SUFFIX) || resourceKindOfName(e.name) !== null) continue;
+      const r = resolveProjectFile(ctx, path);
+      const read = r.ok ? readWholeFile(r.real) : null;
+      if (read !== null) out.push({ path, digest: read.digest });
+    }
+  };
+  walk(folder);
+  return out;
 }
 
 /** The receipts of the game folder (`studio-receipts.ts`). */

@@ -19,7 +19,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chunkGrid, chunkNearFoci, collisionGeometry, collisionLeadPoints, collisionRingBounds, createWorldStore, DERIVED_PART, jobRadius, levelNodeDistance, motionDistance2, speedRing, STREAM_DERIVE_RESERVE_SHARE, STREAM_FULL_RING_SPEED, STREAM_MIN_SPEED_RADIUS, VoxelStreamer, WorkerPool, WORLD_RULES, type Focus, type LevelNode, type PaletteStore, type PoolJob, type PoolWorker, type StreamRing } from '@thirdlight/voxel';
+import { chunkGrid, chunkNearFoci, collisionLeadPoints, collisionRingBounds, collisionStamp, createWorldStore, DERIVED_PART, jobRadius, levelNodeDistance, motionDistance2, speedRing, STREAM_DERIVE_RESERVE_SHARE, STREAM_FULL_RING_SPEED, STREAM_MIN_SPEED_RADIUS, VoxelStreamer, WorkerPool, WORLD_RULES, type Focus, type LevelNode, type PaletteStore, type PoolJob, type PoolWorker, type SectionCollision, type StreamRing } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pickStore, surfaceY } from './regions';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, writeWorldRegions } from './stream-node';
@@ -53,6 +53,14 @@ afterAll(async () => {
 });
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** What the bodies of a chunk's 16³ sections are made of, section by section (a section nothing was derived for collides with nothing, as one whose result holds nothing). */
+function bodiesOf(sections: SectionCollision | null): string {
+  return Array.from({ length: 8 }, (_, id) => {
+    const s = sections?.[id] ?? null;
+    return s === null || s.ground.indices.length + s.collision.boxes.length + s.collision.ramps.indices.length === 0 ? 'none' : collisionStamp(s);
+  }).join();
+}
 
 describe('streaming at racing speed', () => {
   it('narrows the load ring with speed (whole chunks, never under the collision radius) and orders work along the way ahead', () => {
@@ -257,9 +265,7 @@ describe('streaming at racing speed', () => {
     s.on((e) => {
       if (e.type === 'chunk' && s.collision!.fullCurrent(e.cx, e.cy, e.cz) && s.collision!.fresh(e.cx, e.cy, e.cz)) {
         handovers++;
-        // A full join of nothing (air round air) collides with nothing, as the collision-only answer for it.
-        const full = s.joinedChunk(e.cx, e.cy, e.cz) ?? { edge: 32, ground: { vertexCount: 0, vertices: new Uint8Array(0), indices: new Uint16Array(0) }, collision: { boxes: new Uint16Array(0), fullBoxes: 0, ramps: { vertexCount: 0, vertices: new Uint8Array(0), indices: new Uint16Array(0) } } };
-        if (JSON.stringify(collisionGeometry(s.collision!.source(e.cx, e.cy, e.cz)!)) !== JSON.stringify(collisionGeometry(full))) differ++;
+        if (bodiesOf(s.collision!.source(e.cx, e.cy, e.cz)) !== bodiesOf(s.collisionSections(e.cx, e.cy, e.cz))) differ++;
       }
       if (e.type !== 'levels' || e.reason !== 'swap') return;
       const held = s.detail.held && heldSwaps++ > 0;

@@ -436,7 +436,7 @@ export class BumpBody implements Nearby {
     this.fly(w, t);
     this.wentX = this.movedX / w.dt;
     this.wentZ = this.movedZ / w.dt;
-    this.told.goes(Math.hypot(this.ownX + this.wentX, this.ownZ + this.wentZ));
+    this.told.goes(this.ownX + this.wentX, this.ownZ + this.wentZ, this.shape.ax, this.shape.az);
     if (this.pushed || this.aside) this.back.disturbed();
     else if (this.round) {
       // Whose own way leads on turns back once they are past; who is on their way back walks on.

@@ -2,8 +2,8 @@
  * A structure grid of a voxel world while the world is open: its own
  * streamer (its cells read from its own region files, derived and meshed in
  * the world's pool, under the world's job ids), where it stands (a
- * {@link GridFrame}: a place and a yaw), and one static body for the whole
- * grid in the physics port.
+ * {@link GridFrame}: a place and a yaw), and its static bodies in the
+ * physics port.
  *
  * Everything the grid streams and derives is in its own frame: the foci the
  * world's host is given (world metres) are moved into the grid's frame
@@ -22,13 +22,13 @@
  * is given are only those whose keep bounds reach its box. What it holds counts against its world's one budget (the
  * world's host sets each grid's share every step).
  *
- * Collision is one compound body a grid: each storage chunk the collision
- * ring keeps gives its parts (placed at the chunk's corner, in the grid's
- * metres), and the body is built again from every kept chunk's parts at the
- * end of the task a chunk's body changed in (so it changes between the same
- * two steps as the chunk's draw), placed at the grid's position and turned
- * by its yaw. A body standing in the grid's chunk columns waits for the
- * grid's collision there as for its world's ({@link collisionReadyAt}).
+ * Collision is one thing to a game, whatever part of the grid is met, and a
+ * body a derive section in the port (voxel-bodies.ts), each at the grid's
+ * position and turned by its yaw: a hole in a wall makes that piece of the
+ * wall again, not the house. The collision ring keeps them chunk by chunk
+ * and they change with the chunks' draws. A body standing in the grid's
+ * chunk columns waits for the grid's collision there as for its world's
+ * ({@link collisionReadyAt}).
  *
  * Light, sun heights and rooms: the grid is stamped into its world grid
  * (structure-stamp.ts) from its resident cells where it stands, read again
@@ -46,12 +46,10 @@
  * Not done in a structure grid (the world grid's alone): its own open
  * regions, the props' lighting channel, the coarse floor and the far field.
  */
-import { COLLIDER_3D_LIMITS, type ResolvedVoxelWorld } from '@thirdlight/project-model';
+import type { ResolvedVoxelWorld } from '@thirdlight/project-model';
 import {
   applyWorldRings,
   chunkKey,
-  collisionBodyParts,
-  collisionGeometry,
   collisionLeadPoints,
   CollisionRing,
   collisionRingBounds,
@@ -67,11 +65,8 @@ import {
   type ChunkBox,
   type ChunkGrid,
   type ChunkSource,
-  type CollisionBodies,
-  type CollisionBodyPart,
   type CollisionRingBounds,
   type CollisionRingFeed,
-  type CollisionSource,
   type DirtyTracker,
   type Focus,
   type GridPlacement,
@@ -80,6 +75,7 @@ import {
   type KeptRound,
   type LitStamp,
   type PieceTable,
+  type SectionCollision,
   type StreamEvent,
   type StructureStampRule,
   type VoxelStreamer,
@@ -87,7 +83,8 @@ import {
 } from '@thirdlight/voxel';
 import { residentBytes } from '@thirdlight/shared';
 
-import type { ColliderShape3D, PhysicsPort3D } from './ports';
+import type { PhysicsPort3D } from './ports';
+import { bodiesFollow, gridBodyId, SectionBodies, type VoxelBodyStats } from './voxel-bodies';
 import type { VoxelFoci } from './voxel-world-host';
 
 /** A structure grid as the host opens it with its world: where it stands (with its structure's box), its chunk source and the chunks it holds. */
@@ -98,123 +95,19 @@ export interface VoxelGridConnection {
   readonly extent: ChunkBox | null;
 }
 
-/** A grid's body in the port and what it took to build (diagnostics). */
-export interface VoxelGridBodyStats {
-  /** 1 while the grid has a body. */
-  readonly bodies: number;
-  /** Collider parts of the body (every kept chunk's). */
-  readonly shapes: number;
-  /** Chunks whose parts the body holds. */
-  readonly chunks: number;
-  /** Times the body was built, and the ms they took in all (the port's add and remove included). */
-  readonly builds: number;
-  readonly buildMs: number;
-}
-
-/** The physics collider id of a structure's cells: its grid's one body in a world. */
-export const gridBodyId = (world: string, gridId: number): string => `voxel:${world}:grid-${gridId}`;
-
-/** One compound body for a whole grid, kept by the grid's collision ring chunk by chunk (see the file's note). */
-export class GridBody implements CollisionBodies {
-  private readonly parts = new Map<number, CollisionBodyPart[]>();
-  private placed: string | null = null;
-  /** The chunks whose parts the body in the port was built with. */
-  private placedKeys: ReadonlySet<number> = new Set();
-  private dirty = false;
-  private queued = false;
-  private closed = false;
-  builds = 0;
-  buildMs = 0;
-
-  constructor(
-    private readonly port: PhysicsPort3D,
-    private readonly grid: ChunkGrid,
-    private readonly frame: GridFrame,
-    private readonly entityId: string,
-  ) {}
-
-  set(key: number, cx: number, cy: number, cz: number, source: CollisionSource): number {
-    const geo = collisionGeometry(source, { maxVertices: COLLIDER_3D_LIMITS.meshVertices, maxTriangles: COLLIDER_3D_LIMITS.meshTriangles });
-    const m = this.grid.edge * VOXEL_SIZE_M;
-    // A chunk's parts are placed from its corner; on the grid's one body they are placed from the grid's cell 0.
-    const parts = collisionBodyParts(geo).map((p) => ({ ...p, position: { x: p.position.x + cx * m, y: p.position.y + cy * m, z: p.position.z + cz * m } }));
-    if (parts.length === 0) {
-      this.remove(key);
-      return 0;
-    }
-    this.parts.set(key, parts);
-    this.changed();
-    return geo.bytes + (this.port.staticBodyBytes?.({ type: 'compound', parts } as unknown as ColliderShape3D) ?? 0);
-  }
-
-  remove(key: number): void {
-    if (this.parts.delete(key)) this.changed();
-  }
-
-  /** Built again at the end of this task, once, whatever number of chunks changed in it. */
-  private changed(): void {
-    this.dirty = true;
-    if (this.queued || this.closed) return;
-    this.queued = true;
-    queueMicrotask(() => this.build());
-  }
-
-  private build(): void {
-    this.queued = false;
-    if (!this.dirty || this.closed) return;
-    this.dirty = false;
-    const t0 = performance.now();
-    if (this.placed !== null) this.port.removeStaticColliders!([this.placed]);
-    this.placed = null;
-    this.placedKeys = new Set(this.parts.keys());
-    const parts = [...this.parts.values()].flat();
-    if (parts.length > 0) {
-      // The port reads the typed arrays element by element; the runtime's shape lists them as plain lists.
-      const shape = { type: 'compound', parts } as unknown as ColliderShape3D;
-      const p = this.frame.position;
-      this.port.addStaticColliders!([{ entityId: this.entityId, shape, position: { x: p[0], y: p[1], z: p[2] }, rotation: this.frame.quaternion() }]);
-      this.placed = this.entityId;
-    }
-    this.builds++;
-    this.buildMs += performance.now() - t0;
-  }
-
-  /**
-   * Whether a chunk's parts are in the body in the port: its parts go in at the end of the task they were set in, so
-   * a body standing on them waits that long (a chunk with no parts has nothing to wait for).
-   */
-  built(key: number): boolean {
-    return !this.parts.has(key) || this.placedKeys.has(key);
-  }
-
-  /** The body out of the port (the world unloads). */
-  clear(): void {
-    this.closed = true;
-    if (this.placed !== null) this.port.removeStaticColliders!([this.placed]);
-    this.placed = null;
-    this.parts.clear();
-  }
-
-  stats(): VoxelGridBodyStats {
-    let shapes = 0;
-    for (const p of this.parts.values()) shapes += p.length;
-    return { bodies: this.placed === null ? 0 : 1, shapes, chunks: this.parts.size, builds: this.builds, buildMs: this.buildMs };
-  }
-}
-
 /**
- * What a chunk's body is made of: its collision-only join while that is of the chunk as it is now (stream-collision.ts:
- * the same surface the full join gives), else its full sections joined once all have results, else the
- * collision-only join it has, else the full sections it has.
+ * What a chunk's bodies are made of: its collision-only result while that is of the chunk as it is now
+ * (stream-collision.ts: the same surfaces its full sections have), else its full sections once all have results, else
+ * the collision-only result it has, else the full sections it has.
  */
-export function streamerCollisionFeed(streamer: VoxelStreamer): CollisionRingFeed {
+export function streamerCollisionFeed(streamer: VoxelStreamer): CollisionRingFeed<SectionCollision> {
   return {
     isResident: (cx, cy, cz) => streamer.isResident(cx, cy, cz),
     setPart: (cx, cy, cz, part, bytes) => streamer.setPart(cx, cy, cz, part, bytes),
-    joinedChunk: (cx, cy, cz) => {
+    collisionOf: (cx, cy, cz) => {
       const alone = streamer.collision?.source(cx, cy, cz) ?? null;
       if (alone !== null && (streamer.collision!.fresh(cx, cy, cz) || !streamer.chunkReady(cx, cy, cz))) return alone;
-      return streamer.joinedChunk(cx, cy, cz);
+      return streamer.collisionSections(cx, cy, cz);
     },
   };
 }
@@ -261,8 +154,8 @@ export class VoxelGridHost {
   readonly streamer: VoxelStreamer;
   /** Its walk graph, in its own frame (cells of its own grid). */
   readonly walk: WalkGraph;
-  private readonly ring: CollisionRing | null = null;
-  private readonly body: GridBody | null = null;
+  private readonly ring: CollisionRing<SectionCollision> | null = null;
+  private readonly bodies: SectionBodies | null = null;
   private readonly unresident: () => void;
   private disposed = false;
   /** The stream focus as last moved into the grid's frame (metres). */
@@ -329,8 +222,8 @@ export class VoxelGridHost {
     const streamer = this.streamer;
     this.unresident = residentBytes.register('voxelStream', () => streamer.held.total);
     if (physics !== undefined && typeof physics.addStaticColliders === 'function' && typeof physics.removeStaticColliders === 'function') {
-      this.body = new GridBody(physics, grid, this.frame, gridBodyId(world, g.place.gridId));
-      this.ring = new CollisionRing({ grid, bodies: this.body, feed: streamerCollisionFeed(streamer), bounds: this.collisionBounds(settings) });
+      this.bodies = SectionBodies.ofStructure(physics, grid, this.frame, gridBodyId(world, g.place.gridId));
+      this.ring = new CollisionRing({ grid, bodies: this.bodies, feed: streamerCollisionFeed(streamer), bounds: this.collisionBounds(settings) });
     }
     if (streamer.collision !== null) streamer.collision.bounds = this.collisionBounds(settings);
     this.walk = new WalkGraph(streamer, VOXEL_SIZE_M);
@@ -353,6 +246,7 @@ export class VoxelGridHost {
       this.ring?.changed(e.cx, e.cy, e.cz);
       if (e.type === 'chunk') this.walk.touch(e.cx, e.cy, e.cz);
     }
+    if (bodiesFollow(e)) this.ring?.flush();
   }
 
   private holds(cx: number, cy: number, cz: number): boolean {
@@ -394,14 +288,13 @@ export class VoxelGridHost {
    * Whether the grid's collision under a world point (metres; `y`: a body's height, when known) is in place for a
    * body there: true where the grid's files hold nothing in the point's chunk column (or, at a height, nothing within
    * its collision ring's height of it) and without a physics port; else each of its chunks in that column within the
-   * ring's add bounds is in the ring, has had its whole ground since it loaded ({@link grounded}) and is built into the
-   * grid's body. So a body spawned in a house waits for the house's floor, not only for the world's ground under it.
+   * ring's add bounds is in the ring and has had its whole ground since it loaded ({@link grounded}). So a body spawned
+   * in a house waits for the house's floor, not only for the world's ground under it.
    */
   collisionReadyAt(x: number, z: number, y?: number): boolean {
     const ring = this.ring;
-    const body = this.body;
     const e = this.extent;
-    if (this.disposed || ring === null || body === null || e === null) return true;
+    if (this.disposed || ring === null || e === null) return true;
     const s = this.streamer;
     const sh = s.grid.shift;
     const p = this.frame.toGrid(x, y ?? 0, z);
@@ -415,11 +308,10 @@ export class VoxelGridHost {
     }
     const ready = (x0: number, y0: number, z0: number): boolean => {
       const key = chunkKey(s.grid, x0, y0, z0);
-      if (!this.grounded.has(key)) {
-        if (!s.chunkReady(x0, y0, z0) && s.collision?.source(x0, y0, z0) == null) return false;
-        this.grounded.add(key);
-      }
-      return body.built(key);
+      if (this.grounded.has(key)) return true;
+      if (!s.chunkReady(x0, y0, z0) && s.collision?.source(x0, y0, z0) == null) return false;
+      this.grounded.add(key);
+      return true;
     };
     return ring.columnSettled(cx, cz, ready, (_x, y0) => y0 >= e.min[1] && y0 <= e.max[1]);
   }
@@ -541,11 +433,11 @@ export class VoxelGridHost {
     this.skipAt = null;
   }
 
-  /** The world unloads: the body out of the port (the pool is the world's, closed with it). */
+  /** The world unloads: the bodies out of the port (the pool is the world's, closed with it). */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.body?.clear();
+    this.bodies?.clear();
     this.walk.clear();
     this.unresident();
   }
@@ -561,8 +453,8 @@ export class VoxelGridHost {
     return s.idle() ? 'time' : 'wanted';
   }
 
-  /** What the grid holds (diagnostics): its id, resident chunks and bytes, its body. */
-  stats(): { readonly grid: number; readonly resident: number; readonly reading: number; readonly decoding: number; readonly deriving: number; readonly bytes: number; readonly body: VoxelGridBodyStats | null; readonly focusM: readonly number[]; readonly detailHeld: boolean; readonly lod: Readonly<Record<string, number>> | null; readonly drawnAt: readonly number[]; readonly updates: number; readonly skipped: number; readonly waits: string } {
+  /** What the grid holds (diagnostics): its id, resident chunks and bytes, its bodies. */
+  stats(): { readonly grid: number; readonly resident: number; readonly reading: number; readonly decoding: number; readonly deriving: number; readonly bytes: number; readonly body: VoxelBodyStats | null; readonly focusM: readonly number[]; readonly detailHeld: boolean; readonly lod: Readonly<Record<string, number>> | null; readonly drawnAt: readonly number[]; readonly updates: number; readonly skipped: number; readonly waits: string } {
     const m = this.streamer.metrics();
     // Of the chunks the grid holds, those drawn at level 0, and the level-1 nodes over them drawn.
     const drawnAt = [0, 0];
@@ -572,6 +464,6 @@ export class VoxelGridHost {
       if (lod.drawn(0, x, y, z)) drawnAt[0]!++;
       if (lod.drawn(1, x >> 1, y >> 1, z >> 1)) drawnAt[1]!++;
     }
-    return { grid: this.frame.gridId, resident: m.resident, reading: m.reading, decoding: m.decoding, deriving: m.deriving, bytes: m.bytes.total, body: this.body?.stats() ?? null, focusM: this.focusM.map((v) => Math.round(v * 100) / 100), detailHeld: this.streamer.detail.held, lod: this.streamer.mips?.lod.counters ?? null, drawnAt, updates: this.updates, skipped: this.skipped, waits: this.waits(m) };
+    return { grid: this.frame.gridId, resident: m.resident, reading: m.reading, decoding: m.decoding, deriving: m.deriving, bytes: m.bytes.total, body: this.bodies?.stats() ?? null, focusM: this.focusM.map((v) => Math.round(v * 100) / 100), detailHeld: this.streamer.detail.held, lod: this.streamer.mips?.lod.counters ?? null, drawnAt, updates: this.updates, skipped: this.skipped, waits: this.waits(m) };
   }
 }

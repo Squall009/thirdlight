@@ -2,7 +2,7 @@
 import { glbBytes, readGlb } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
-import { joinShapes, shapeFloors } from './model-shapes';
+import { joinShapes, modelPieces } from './model-shapes';
 
 type Json = Record<string, unknown>;
 type Lists = Record<string, Record<string, unknown>[]>;
@@ -52,12 +52,32 @@ describe('rough shapes joined into one file', () => {
   it('puts back where its own file has it what was stood on the ground, nothing else', () => {
     const lows = (floors: Record<string, number>, low: number): unknown => (readGlb(joinShapes([{ name: 'blade', glb: shape(1, low) }], floors)!) as { json: Lists }).json['nodes']![0]!['translation'];
     expect([lows({ blade: -0.4 }, 0), lows({ blade: 0 }, 0), lows({ other: -0.4 }, 0), lows({ blade: -0.4 }, 0.2)]).toEqual([[0, -0.4, 0], undefined, undefined, undefined]);
-    expect(shapeFloors(joinShapes([{ name: 'blade', glb: shape(1, 0) }, { name: 'grip', glb: shape(1, 0.25) }], { blade: -0.4 })!)).toEqual({ blade: -0.4, grip: 0.25 });
   });
 
   it('is refused for what is no shape', () => {
     expect(joinShapes([{ name: 'a', glb: new Uint8Array([1, 2, 3]) }], {})).toBeNull();
     expect(joinShapes([{ name: 'a', glb: glbBytes(JSON.stringify({ asset: { version: '2.0' }, images: [{ uri: 'bark.png' }] }), new Uint8Array(4)) }], {})).toBeNull();
-    expect(shapeFloors(new Uint8Array([1, 2, 3]))).toEqual({});
+  });
+});
+
+describe('the pieces of a model\'s file', () => {
+  it('are as large as they are seen close up, each where the file has it', () => {
+    const two = joinShapes([{ name: 'blade', glb: shape(1, 0) }, { name: 'grip', glb: shape(2, 0.25) }], { blade: -0.4 })!;
+    expect(modelPieces(two)).toEqual([
+      { name: 'blade', min: [0, -0.4, 0], max: [1, 0.6, 0], solid: false },
+      { name: 'grip', min: [0, 0.25, 0], max: [2, 2.25, 0], solid: false },
+    ]);
+    expect(modelPieces(new Uint8Array([1, 2, 3]))).toEqual([]);
+  });
+
+  it('are solid when the file has a collision part for them, which is no piece itself; coarser levels are none either', () => {
+    const { json, bin } = readGlb(shape(2, 0)) as { json: Json & Lists; bin: Uint8Array };
+    const at = (name: string, more: object = {}): Record<string, unknown> => ({ name, mesh: 0, ...more });
+    json['nodes'] = [at('crate_LOD0', { translation: [1, 0, 0], scale: [2, 1, 1] }), at('crate_LOD1', { scale: [9, 9, 9] }), at('crate_COL'), at('lid_LOD0'), { name: 'empty' }];
+    json['scenes'] = [{ nodes: [0, 1, 2, 3, 4] }];
+    expect(modelPieces(glbBytes(JSON.stringify(json), bin))).toEqual([
+      { name: 'crate', min: [1, 0, 0], max: [5, 2, 0], solid: true },
+      { name: 'lid', min: [0, 0, 0], max: [2, 2, 0], solid: false },
+    ]);
   });
 });

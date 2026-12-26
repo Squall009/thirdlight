@@ -64,7 +64,7 @@ import type { ChunkBox } from './grid-place';
 import type { PieceTable } from './piece-table';
 import type { DirtyTracker } from './dirty-tracker';
 import { createWorldStore, type PaletteStore } from './palette-store';
-import type { CellBox } from './stroke';
+import { chunkCells, type CellBox } from './stroke';
 import type { DeriveInput, DeriveOutput, MipInput, MipOutput } from './stream-job';
 import type { SeamSurface } from './lod-seam';
 import { DrawnLevels, type LevelRings } from './lod-select';
@@ -332,7 +332,7 @@ export class StreamMips {
 
   /** A chunk's content landed (first load, or a reload): its ancestors are rebuilt, and results reading it derived again. */
   chunkLanded(cx: number, cy: number, cz: number): void {
-    this.changed([{ cx, cy, cz }], this.chunkBox(cx, cy, cz));
+    this.changed([{ cx, cy, cz }], chunkCells(this.host.grid, cx, cy, cz));
   }
 
   /** A chunk left: its ancestors lose their results at once (they are no longer complete) and are rebuilt without it. */
@@ -365,11 +365,7 @@ export class StreamMips {
         const n = nodes.get(chunkKey(g, c.cx >> l, c.cy >> l, c.cz >> l));
         if (n !== undefined) n.cellStamp = ++this.stampSeq;
       }
-      if (!this.rings.has(l)) continue;
-      const scaled = { minX: box.minX >> l, minY: box.minY >> l, minZ: box.minZ >> l, maxX: box.maxX >> l, maxY: box.maxY >> l, maxZ: box.maxZ >> l };
-      for (const d of dependentChunks(g, scaled, this.host.radius)) {
-        const n = nodes.get(chunkKey(g, d.cx, d.cy, d.cz));
-        if (n === undefined) continue;
+      for (const n of this.reached(l, box)) {
         n.deriveStamp = ++this.stampSeq;
         n.fresh = false;
         this.release(n);
@@ -379,6 +375,24 @@ export class StreamMips {
         else n.edited = true;
       }
     }
+  }
+
+  /** The nodes of level `l` whose derive reads a level-0 cell of `box`. */
+  private *reached(l: number, box: CellBox): IterableIterator<Node> {
+    if (!this.rings.has(l)) return;
+    const g = this.host.grid;
+    const scaled = { minX: box.minX >> l, minY: box.minY >> l, minZ: box.minZ >> l, maxX: box.maxX >> l, maxY: box.maxY >> l, maxZ: box.maxZ >> l };
+    for (const d of dependentChunks(g, scaled, this.host.radius)) {
+      const n = this.levels[l]!.get(chunkKey(g, d.cx, d.cy, d.cz));
+      if (n !== undefined) yield n;
+    }
+  }
+
+  /** Whether an open group (an earlier edit's or refresh's) still waits for a shown node a change in `box` would have derived again in its own ({@link changed}). */
+  awaits(box: CellBox): boolean {
+    if (this.dormant || this.groups.size === 0) return false;
+    for (let l = 1; l <= this.maxLevel; l++) for (const n of this.reached(l, box)) if (n.group !== null && n.group.open && this.shown(n)) return true;
+    return false;
   }
 
   /**
@@ -752,11 +766,6 @@ export class StreamMips {
   private laneOf(n: Node): { lane: 'edit' | 'mip'; distance: number } {
     if (!this.urgent(n)) return { lane: 'mip', distance: this.distance(n) ** 2 };
     return { lane: 'edit', distance: this.shown(n) ? DRAWN_EDIT_DISTANCE : this.distance(n) ** 2 };
-  }
-
-  private chunkBox(cx: number, cy: number, cz: number): CellBox {
-    const s = this.host.grid.shift;
-    return { minX: cx << s, minY: cy << s, minZ: cz << s, maxX: ((cx + 1) << s) - 1, maxY: ((cy + 1) << s) - 1, maxZ: ((cz + 1) << s) - 1 };
   }
 
   /** Whether a node lies inside the world (its first chunk does; the world's bounds are whole nodes). */

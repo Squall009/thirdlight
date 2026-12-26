@@ -53,6 +53,7 @@ import {
   payloadHolds,
   type PieceTable,
   type ChunkCoord,
+  type CollisionSource,
   type JobOutcome,
   type LoadOutput,
   type PaletteStore,
@@ -293,38 +294,38 @@ describe('streamer (workers, region files on disk)', () => {
   });
 
   it('rebuilds every derived result within R of an edit at a chunk corner, across chunk and region boundaries; refuses stale results', async () => {
-    // No time cap on aprons: every rebuild is sent in the one update, so the second edit finds them all in flight.
+    // No time cap on aprons: every rebuild is sent in the one update, so what comes after it finds them all in flight.
     const s = streamer(pool(2), { derive: true, deriveMs: 10_000 });
     const truth = copyOracle();
     s.setFocus(0, 40, 0);
     await s.settle();
     const before = new Map([...s.derivedChunks()].map((d) => [chunkKey(grid, d.cx, d.cy, d.cz), d.result.hash]));
     // A 3-cell box at the corner where 8 chunks meet (and four regions, and two stacks): R = 2 reaches all 8.
-    const corner = fill([-1, -1, -1], [1, 1, 1], 40);
-    s.edit(corner);
-    applyEdit({ store: () => truth }, corner);
+    s.edit(fill([-1, -1, -1], [1, 1, 1], 40));
+    // Start the rebuilds, then drop the edit before they answer: every section in flight is one the clear reaches, so
+    // each answer comes back stale whichever ones the pool sent first.
+    s.update();
+    expect(s.metrics().deriving).toBeGreaterThan(0);
+    s.clearOverlay();
+    for (let i = 0; i < 500 && s.metrics().deriving > 0; i++) await sleep(10);
+    await s.settle();
+    expect(s.counters.staleRefused).toBeGreaterThan(0);
+    expect(expectDerivedEqual(s, oracle)).toBeGreaterThan(30);
     const rebuilt = new Set<string>();
     s.on((e) => {
       if (e.type === 'derived') rebuilt.add(`${e.cx},${e.cy},${e.cz}`);
     });
-    // Start the rebuilds, then edit the same corner again before they answer: every section in flight is one the
-    // second edit reaches, so each answer comes back stale whichever ones the pool sent first. (An edit beside the
-    // corner reached only some of them, and the ones sent first were not always among those.)
-    s.update();
-    expect(s.metrics().deriving).toBeGreaterThan(0);
     const again = fill([-1, -1, -1], [0, 0, 0], 41);
     s.edit(again);
     applyEdit({ store: () => truth }, again);
-    for (let i = 0; i < 500 && s.metrics().deriving > 0; i++) await sleep(10);
     await s.settle();
-    expect(s.counters.staleRefused).toBeGreaterThan(0);
     for (const dx of [-1, 0]) for (const dy of [-1, 0]) for (const dz of [-1, 0]) expect(rebuilt.has(`${dx},${dy},${dz}`)).toBe(true);
     expect(expectChunksEqual(s, truth)).toBeGreaterThan(30);
     expect(expectDerivedEqual(s, truth)).toBeGreaterThan(30);
     // Chunks far from the edits kept their results.
     const after = new Map([...s.derivedChunks()].map((d) => [chunkKey(grid, d.cx, d.cy, d.cz), d.result.hash]));
     expect(after.get(chunkKey(grid, 2, 1, 2))).toBe(before.get(chunkKey(grid, 2, 1, 2)));
-    // The edits are in the overlay: the base still holds the files' content, so no chunk is dirty.
+    // The edit is in the overlay: the base still holds the files' content, so no chunk is dirty.
     expect(expectStoreEqual(s, s.store, oracle)).toBeGreaterThan(30);
     expect(s.tracker.isDirty({ grid: 0, key: chunkKey(grid, -1, -1, -1) })).toBe(false);
   });
@@ -504,7 +505,7 @@ describe('streamer (workers, region files on disk)', () => {
       // Fewer cells than the 4 whole chunks a whole-chunk derive rebuilds (4 · (32 / edge)³ sections).
       expect(want.length).toBeLessThan(4 * (32 / edge) ** 3);
 
-      // Two blasts in a row, the second before the first is shown: they merge and swap as one.
+      // Two blasts of one task that share sections: asked for together, they swap as one.
       const b1 = canonicalEditCommand({ v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [20, 40, 20], mode: 'place', voxel: { material: 41, role: 5, wetness: 0 }, smooth: false });
       const b2 = canonicalEditCommand({ v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [22, 40, 20], mode: 'place', voxel: { material: 42, role: 5, wetness: 0 }, smooth: false });
       swaps.length = 0;
@@ -1073,16 +1074,24 @@ describe('streamer (workers, region files on disk)', () => {
     const s = new VoxelStreamer({ store: createWorldStore(grid), source: disk.source(grid, 'stacked', 512), pool: pool(4), ring: RING, budgetBytes: 256 * 1024 * 1024, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES });
     const physics = await VoxelCollision.create(grid, new FloatingOrigin({ grid, origin: { x: 0, y: 0, z: 0 } }));
     // 24 m around, 16 m up and down, 8 m kept: half the stream ring's radius.
-    const ring = new CollisionRing({ grid, bodies: physics, feed: s, bounds: collisionRingBounds({ radius: 48, height: 32 }, 16) });
+    const feed = { isResident: s.isResident.bind(s), setPart: s.setPart.bind(s), collisionOf: (cx: number, cy: number, cz: number) => s.joinedChunk(cx, cy, cz) };
+    const ring = new CollisionRing<CollisionSource>({ grid, bodies: physics, feed, bounds: collisionRingBounds({ radius: 48, height: 32 }, 16) });
     /** Chunks whose body was replaced in the task of their `chunk` event, since the last swap. */
     let replaced: string[] = [];
-    const swaps: Array<{ chunks: string[]; replaced: string[] }> = [];
+    const swaps: Array<{ chunks: string[]; replaced: string[]; together: string[] }> = [];
+    /** The chunks told of together, up to the one marked the last of them. */
+    let together: string[] = [];
+    let ended = true;
     s.on((e) => {
+      if (e.type === 'chunk') {
+        together = [...(ended ? [] : together), `${e.cx},${e.cy},${e.cz}`];
+        ended = e.last === true;
+      }
       if (e.type === 'chunk' && !e.shaderOnly) {
         if (ring.changed(e.cx, e.cy, e.cz)) replaced.push(`${e.cx},${e.cy},${e.cz}`);
       } else if (e.type === 'unloaded') ring.unloaded(e.cx, e.cy, e.cz);
       else if (e.type === 'swap') {
-        swaps.push({ chunks: e.report.chunks.map((c) => c.join(',')), replaced });
+        swaps.push({ chunks: e.report.chunks.map((c) => c.join(',')), replaced, together: ended ? together : [] });
         replaced = [];
       }
     });
@@ -1171,6 +1180,9 @@ describe('streamer (workers, region files on disk)', () => {
     });
     expect(inRing.length).toBeGreaterThan(0);
     expect(swaps[0]!.replaced.filter((k) => inRing.includes(k)).sort()).toEqual(inRing.sort());
+    // The swap's chunks are told of together, only the last marked so: what goes with all of them knows when they are in.
+    expect(swaps[0]!.chunks.length).toBeGreaterThan(1);
+    expect(swaps[0]!.together.sort()).toEqual(swaps[0]!.chunks.sort());
     check();
 
     // Over budget: the farthest chunks go first, far beyond the ring; the bodies' chunks near the focus stay, and a

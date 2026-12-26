@@ -126,6 +126,10 @@ export interface FilesAtWork {
   readonly ran: readonly string[];
   /** Run one command, told on the change feed. */
   readonly run: RunOp;
+  /** The same for one that makes objects: it answers their ids, in the order they were asked for. */
+  readonly make: (op: string, args: Record<string, unknown>) => { ok: true; ids: readonly string[] } | { ok: false; code: string; message: string };
+  /** Take in the resource files that are new or changed (a sprite sheet, a graph); answers what is wrong with any, in words. */
+  readonly takeResources: () => readonly string[];
   /** Import these assets' changed files, all in one command; the assets of one `together` come in together or not at all. */
   readonly update: (assetIds: readonly string[], together: readonly (readonly string[])[]) => Promise<UpdateOutcome>;
 }
@@ -154,6 +158,25 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     const r = command(projectId, op, args, ran);
     return r.ok ? { ok: true, revision: r.result.revision } : r;
   };
+
+  /** The ids of the objects a command made (a prefab's copy: its top object). */
+  const madeBy = ({ change, createdId }: Extract<CommandRun, { ok: true }>['result']): readonly string[] => (change.type === 'pasteEntities' ? change.entities.map((e) => e.id) : change.type === 'instantiatePrefab' ? [change.rootId] : createdId !== undefined ? [createdId] : []);
+
+  /** Take in the resource files found new, changed or gone (null: the project cannot be read). */
+  function takeResources(projectId: string, ran?: string[]): AssetFileCheckReport['resources'] {
+    const r = service.checkResourceFiles(projectId);
+    if (!r.ok) return null;
+    if (!r.prepared) return r.report;
+    const applied = command(projectId, 'importResources', {}, ran);
+    if (!applied.ok) {
+      // Nothing came in: the files stay as they are and say why; the next check tries again.
+      r.report.problems.push({ path: '', message: `the resource files found could not come in together: ${applied.message}` });
+      r.report.adopted = [];
+      r.report.reloaded = [];
+      r.report.removed = [];
+    }
+    return r.report;
+  }
 
   /** Look at assets' files: the ones the folder watch saw change, or these. What must be read to know is read on the import threads. */
   const look = (projectId: string, options: { changedOnly: true } | { assetIds: readonly string[] }): Promise<AssetFilesResult> =>
@@ -230,22 +253,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
   async function runCheck(projectId: string, options: { relocate: boolean; assetIds?: readonly string[] }): Promise<Checked> {
     const report: AssetFileCheckReport = { relocated: [], reimported: [], rebuilt: [], failed: [], sidecarProblems: [], resources: null, checked: null };
     // Resource and scene files first (a material a new file brings may name an asset the check re-imports next).
-    if (options.relocate) {
-      const r = service.checkResourceFiles(projectId);
-      if (r.ok) {
-        report.resources = r.report;
-        if (r.prepared) {
-          const applied = command(projectId, 'importResources', {});
-          if (!applied.ok) {
-            // Nothing came in: the files stay as they are and say why; the next check tries again.
-            r.report.problems.push({ path: '', message: `the resource files found could not come in together: ${applied.message}` });
-            r.report.adopted = [];
-            r.report.reloaded = [];
-            r.report.removed = [];
-          }
-        }
-      }
-    }
+    if (options.relocate) report.resources = takeResources(projectId);
     // The walk gives the event loop back between slices, so a Play asked for meanwhile joins this check.
     // Only the files the folder watch saw change are looked at, as Unity's refresh with directory monitoring
     // (every file when the watch cannot be relied on: the first check after an open, a lost event, no watch).
@@ -330,7 +338,16 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     withFiles: <T>(projectId: string, work: (files: FilesAtWork) => Promise<T>): Promise<T> =>
       queued(projectId, async () => {
         const ran: string[] = [];
-        const answer = await work({ ran, run: after(projectId, ran), update: (assetIds, together) => updateNamed(projectId, assetIds, together, ran) });
+        const answer = await work({
+          ran,
+          run: after(projectId, ran),
+          make: (op, args) => {
+            const r = command(projectId, op, args, ran);
+            return r.ok ? { ok: true, ids: madeBy(r.result) } : r;
+          },
+          takeResources: () => (takeResources(projectId, ran)?.problems ?? []).map((p) => (p.message.startsWith(p.path) ? p.message : `${p.path}: ${p.message}`)),
+          update: (assetIds, together) => updateNamed(projectId, assetIds, together, ran),
+        });
         if (ran.length > 1) service.groupRequests(projectId, ran, FILES_ORIGIN);
         return answer;
       }),

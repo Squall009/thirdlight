@@ -39,7 +39,7 @@ import { chunkInWorld, chunkKeyOrNone, chunkOfKey, localIndex, type CellGrid, ty
 import { OCCUPANCY } from './derived-data';
 import { DEFAULT_WALK_AGENT_THROUGH_SHUT, NO_WALK_PIECE, buildWalkChunk, sameWalkChunk, walkChunkBytes, WalkStepper, type ChunkNavReader, type WalkChunk, type WalkChunkLookup } from './walk-graph-cells';
 import type { DeriveOutput } from './stream-job';
-import { stampedNav, type WalkStampsUse } from './walk-graph-stamp';
+import { StampedSections, type WalkStamps } from './walk-graph-stamp';
 
 /** What the walk graph reads of a streamer (the open regions' view). */
 export interface WalkGraphView {
@@ -172,6 +172,8 @@ export class WalkGraph {
   private pairMs = 0;
   private turn = 0;
   private readonly per: number;
+  /** Structure grids stamped into the world grid: their stops block the world's walker (null: none are). */
+  private readonly stamped: StampedSections | null;
   /** Bumped by every change of a part or an exit. */
   private changes = 0;
   /** Chunk-key reads as the stepper asks (known part, null: nothing stands / outside the world, undefined: not known). */
@@ -181,10 +183,11 @@ export class WalkGraph {
     private readonly view: WalkGraphView,
     /** Metres a cell. */
     readonly cellM: number,
-    /** Structure grids stamped into the world grid (prop-channel.ts `rooms`): their stops block the world's walker (walk-graph-stamp.ts). */
-    private readonly stamps: WalkStampsUse | null = null,
+    /** The classes of the structure grids stamped into the world grid (prop-channel.ts `rooms`), with every change of them told ({@link touchStamp}). */
+    stamps: WalkStamps | null = null,
   ) {
     this.per = view.grid.edge / view.sections.edge;
+    this.stamped = stamps === null ? null : new StampedSections(stamps, view.grid, view.sections.edge);
     this.stepper = new WalkStepper(cellM);
     const g = view.grid;
     this.lookup = (cx, cy, cz) => {
@@ -204,12 +207,12 @@ export class WalkGraph {
   }
 
   /**
-   * A chunk's structure classes changed: it is made again, and the chunk over it (a floor stamped in this one's top
-   * layer supports the cells over it there). The chunk under it follows when its clearance read into this one.
+   * A chunk's structure classes changed: it is made again, and those that read into it follow when what they read
+   * changed.
    */
   touchStamp(cx: number, cy: number, cz: number): void {
+    this.stamped?.forget(cx, cy, cz);
     this.touch(cx, cy, cz);
-    if (this.chunks.has(chunkKeyOrNone(this.view.grid, cx, cy + 1, cz))) this.touch(cx, cy + 1, cz);
   }
 
   /** Shut doors' cells (graph cells) by door, and by chunk key the local cells of every shut door in it. */
@@ -364,8 +367,10 @@ export class WalkGraph {
     // The chunks whose footprints or clearance read this one's navigation: made again when what they read changed.
     const was = this.sigs.get(key) ?? NO_SIGS;
     const now: readonly [number, number] = next === null ? NO_SIGS : [next.bandSig, next.bottomSig];
-    if (now === NO_SIGS) this.sigs.delete(key);
-    else this.sigs.set(key, now);
+    if (now === NO_SIGS) {
+      this.sigs.delete(key);
+      this.stamped?.forget(cx, cy, cz);
+    } else this.sigs.set(key, now);
     if (was[0] !== now[0]) {
       for (let dy = -1; dy <= 0; dy++) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
         if (dx === 0 && dz === 0) continue;
@@ -454,7 +459,6 @@ export class WalkGraph {
     const g = this.view.grid;
     if (!chunkInWorld(g, cx, cy, cz)) return null;
     const per = this.per;
-    const se = this.view.sections.edge;
     let any = false;
     for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < per; sy++) {
       const [x, y, z] = [cx * per + sx, cy * per + sy, cz * per + sz];
@@ -462,26 +466,17 @@ export class WalkGraph {
       else if (this.view.sectionStranded?.(x, y, z) !== true) return null;
     }
     if (!any) return null;
-    const use = this.stamps;
-    const stamps = use?.stamps ?? null;
-    const supports = use?.supports === true;
     // Sections by offset from the chunk's first: its own, the chunk above's lowest, and those beside it (−1, per).
     const nav: ChunkNavReader = (sx, sy, sz) => {
-      const qx = cx + Math.floor(sx / per);
-      const qy = cy + Math.floor(sy / per);
-      const qz = cz + Math.floor(sz / per);
-      const r = this.view.derivedOf(cx * per + sx, cy * per + sy, cz * per + sz, true);
-      if (r === null) return chunkInWorld(g, qx, qy, qz) ? undefined : null;
+      const [x, y, z] = [cx * per + sx, cy * per + sy, cz * per + sz];
+      const r = this.view.derivedOf(x, y, z, true);
+      if (r === null) return chunkInWorld(g, Math.floor(x / per), Math.floor(y / per), Math.floor(z / per)) ? undefined : null;
       const own = r.assembly === null ? null : r.assembly.nav;
-      if (stamps === null) return own;
-      const lx = sx - (qx - cx) * per;
-      const ly = sy - (qy - cy) * per;
-      const lz = sz - (qz - cz) * per;
-      return stampedNav(own, stamps.rooms(qx, qy, qz), supports && ly === 0 ? stamps.rooms(qx, qy - 1, qz) : null, lx * se, ly * se, lz * se, g.shift, se, supports);
+      return this.stamped === null ? own : this.stamped.nav(own, x, y, z);
     };
     const t = performance.now();
     const shut = this.shutByChunk.get(key);
-    const part = buildWalkChunk(cx, cy, cz, key, g.edge, se, nav, shut === undefined ? null : (x, y, z) => shut.has(localIndex(g, x, y, z)));
+    const part = buildWalkChunk(cx, cy, cz, key, g.edge, this.view.sections.edge, nav, shut === undefined ? null : (x, y, z) => shut.has(localIndex(g, x, y, z)));
     this.lastBuildMs = performance.now() - t;
     return part;
   }
@@ -774,11 +769,11 @@ export class WalkGraph {
     return { chunks: this.chunks.size, cells: this.cellCount, pieces: this.pieceCount, exits: this.exitCount, frontierPieces, built: this.built, kept: this.kept, paired: this.paired, buildMs: this.buildMs, pairMs: this.pairMs };
   }
 
-  /** Bytes held: the parts' arrays, the exits (about 120 bytes each with their worked-out costs) and the links. */
+  /** Bytes held: the parts' arrays, the exits (about 120 bytes each with their worked-out costs), the links and the sections kept with stamps over them. */
   get bytes(): number {
     let dists = 0;
     for (const x of this.exitById) if (x !== null && x.dists !== null) dists += x.dists.byteLength;
-    return this.partBytes + this.exitCount * 120 + dists + this.links.size * (WALK_GRAPH_NEIGHBOURS.length * 2 * 16 + 64) + this.exitById.length * 8;
+    return this.partBytes + this.exitCount * 120 + dists + this.links.size * (WALK_GRAPH_NEIGHBOURS.length * 2 * 16 + 64) + this.exitById.length * 8 + (this.stamped?.bytes ?? 0);
   }
 
   clear(): void {
@@ -789,6 +784,7 @@ export class WalkGraph {
     this.chunks.clear();
     this.links.clear();
     this.sigs.clear();
+    this.stamped?.clear();
     this.editing.clear();
     this.editCount.clear();
     this.coming.clear();

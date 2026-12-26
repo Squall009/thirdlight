@@ -258,7 +258,7 @@ export function createFolderImport(deps: FolderImportDeps) {
    * Import just these files (what came with a delivery), folder by folder, with the materials their models' files ask
    * for, by commands of the caller's. Answers what could not come in, in words.
    */
-  async function importFiles(projectId: string, paths: readonly string[], settings: { extractTextures?: boolean }, run: RunOp): Promise<string[]> {
+  async function importFiles(projectId: string, paths: readonly string[], settings: { extractTextures?: boolean; ktx2?: Ktx2Mode }, run: RunOp): Promise<string[]> {
     const problems: string[] = [];
     const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
     for (const folder of new Set(paths.map(folderOf))) {

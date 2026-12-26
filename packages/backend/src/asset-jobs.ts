@@ -21,7 +21,7 @@ import { heldFile, holdsImported, importedFile, importKeyOfConverted, keepHeader
 import { createAssetInspector } from './asset-inspector';
 import { modelAsksOf, type ModelAsks } from './glb-graph-materials';
 import { readGlbImages, stripGlbImages, type GlbImage } from './glb-images';
-import { findReceipts, heldFiles, holdFetched, holdFiles, modelFloors, modelNames, placeFiles, readDelivery } from './studio-jobs';
+import { findReceipts, folderFiles, heldFiles, holdFetched, holdFiles, modelNames, piecesOfModel, placeFiles, readDelivery } from './studio-jobs';
 import { generateGlbLods, hasBones, lodShares, type GlbLodOutcome, type LodsWanted } from './glb-lods';
 import { decodeTextureRgba, KTX2_IMAGE_PIXELS_MAX, type Ktx2Mode } from './texture-encode';
 
@@ -426,7 +426,7 @@ export const modelStamp = (job: LocatedModel) => productOf(job, propStampKey(job
 type JobAnswer = Refused | { readonly ok: true; readonly files?: readonly HashedFile[] };
 
 /** Every job a thread runs, by name. */
-export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, knownPictures, readAsks, writePictures, convertModel, keepConverted, keepMade, keptMade, modelBricks, modelStamp, findReceipts, heldFiles, holdFetched, holdFiles, placeFiles, modelNames, modelFloors, readDelivery } as const satisfies Readonly<Record<string, (job: never) => JobAnswer | Promise<JobAnswer>>>;
+export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, knownPictures, readAsks, writePictures, convertModel, keepConverted, keepMade, keptMade, modelBricks, modelStamp, findReceipts, heldFiles, holdFetched, holdFiles, placeFiles, folderFiles, modelNames, piecesOfModel, readDelivery } as const satisfies Readonly<Record<string, (job: never) => JobAnswer | Promise<JobAnswer>>>;
 export type AssetJobs = typeof ASSET_JOBS;
 export type AssetJobName = keyof AssetJobs;
 export type AssetJobInput<K extends AssetJobName> = Parameters<AssetJobs[K]>[0];

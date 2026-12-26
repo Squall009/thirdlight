@@ -468,7 +468,8 @@ below them (a cart behind a horse) is a wall that moves with them. Two who are i
 rider) stay so until they have come apart.
 
 **Animations.** Animators on them and on what is below them get `speed`,
-`grounded`, `velocityY` and the trigger `landed` as a player's do
+`velocityX` and `velocityZ` (to their right and forward), `grounded`,
+`velocityY` and the trigger `landed` as a player's do
 ([Animation](animation.md)), and the trigger `bumped` with `bumpX` and `bumpZ`:
 where they were pushed to from their own point of view, 1 being right and
 forward. So one controller plays a walk for a walker, a stagger for a bump

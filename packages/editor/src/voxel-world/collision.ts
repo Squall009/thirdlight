@@ -20,7 +20,7 @@
  * way of moving one) or a swept sphere (`castSphere`).
  */
 import { createPhysicsPort3D, estimateStaticBodyBytes3D, MAX_MESH_TRIANGLES_3D, MAX_MESH_VERTICES_3D, physicsMemoryBytes3D, type ColliderShape3D, type RapierPhysicsPort3D } from '@thirdlight/physics-rapier';
-import { chunkOrigin, collisionBodyParts, collisionGeometry, CollisionRing, collisionRingBounds, DEFAULT_COLLISION_RING, DEFAULT_STREAM_RING, SampleRing, VOXEL_SIZE_M, type CellGrid, type ChunkGrid, type CollisionRingFeed, type CollisionSource, type FloatingOrigin, type HeightfieldUse } from '@thirdlight/voxel';
+import { chunkOrigin, collisionBodyParts, collisionGeometry, CollisionRing, collisionRingBounds, DEFAULT_COLLISION_RING, DEFAULT_STREAM_RING, SampleRing, VOXEL_SIZE_M, type CellGrid, type ChunkGrid, type CollisionSource, type FloatingOrigin, type HeightfieldUse, type VoxelStreamer } from '@thirdlight/voxel';
 
 const IDENTITY = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
 /** The physics step rate a drop is simulated at. */
@@ -231,6 +231,9 @@ export class VoxelCollision {
   }
 }
 
+/** The chunks a body is made of, each its sections joined (the page's streamer). */
+type ChunkJoins = Pick<VoxelStreamer, 'isResident' | 'setPart' | 'joinedChunk'>;
+
 /**
  * The page's bodies and their collision ring: the engine's default bounds
  * around the camera's target (`ringed` false gives every resident chunk a
@@ -244,17 +247,18 @@ export class PageCollisionRing {
   private readonly ms = new SampleRing();
   private waiting = 0;
 
-  private constructor(grid: ChunkGrid, readonly collision: VoxelCollision, feed: CollisionRingFeed, ringed: boolean) {
+  private constructor(grid: ChunkGrid, readonly collision: VoxelCollision, chunks: ChunkJoins, ringed: boolean) {
     // Unringed: the stream ring's unload bounds widened by the lead point's reach (the near radius), which hold every resident chunk.
     const all = { radius: DEFAULT_STREAM_RING.unloadRadius + DEFAULT_STREAM_RING.nearRadius, height: DEFAULT_STREAM_RING.unloadHeight };
-    this.ring = new CollisionRing({ grid, bodies: collision, feed, bounds: collisionRingBounds(ringed ? DEFAULT_COLLISION_RING : all) });
+    const feed = { isResident: chunks.isResident.bind(chunks), setPart: chunks.setPart.bind(chunks), collisionOf: chunks.joinedChunk.bind(chunks) };
+    this.ring = new CollisionRing<CollisionSource>({ grid, bodies: collision, feed, bounds: collisionRingBounds(ringed ? DEFAULT_COLLISION_RING : all) });
   }
 
   /** A physics world of chunk bodies (`heightfields`: see {@link VoxelCollision.create}) re-placed on every re-base of `origin`. */
-  static async create(grid: ChunkGrid, origin: FloatingOrigin, feed: CollisionRingFeed, heightfields: HeightfieldUse, ringed: boolean): Promise<PageCollisionRing> {
+  static async create(grid: ChunkGrid, origin: FloatingOrigin, chunks: ChunkJoins, heightfields: HeightfieldUse, ringed: boolean): Promise<PageCollisionRing> {
     const collision = await VoxelCollision.create(grid, origin, heightfields);
     origin.onRebase(() => collision.rebase());
-    return new PageCollisionRing(grid, collision, feed, ringed);
+    return new PageCollisionRing(grid, collision, chunks, ringed);
   }
 
   /** One frame's ring work; the chunks still waiting for a body. */

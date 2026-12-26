@@ -58,7 +58,7 @@ describe('animator start times', () => {
     const clipState = (id: string, name: string): AnimatorControllerLike['states'][number] => ({ id, name, motion: { kind: 'clip', clip: { assetId: 'asset-0001', clip: id, duration: 1 } }, speed: 1, loop: true });
     const locomotion: AnimatorControllerLike = {
       controllerId: 'loco',
-      parameters: [{ name: 'speed', type: 'float', default: 0 }, { name: 'grounded', type: 'bool', default: true }, { name: 'velocityY', type: 'float', default: 0 }, { name: 'stance', type: 'int', default: 0 }],
+      parameters: [...['speed', 'velocityX', 'velocityY', 'velocityZ'].map((name) => ({ name, type: 'float' as const, default: 0 })), { name: 'grounded', type: 'bool', default: true }, { name: 'stance', type: 'int', default: 0 }],
       states: [clipState('idle', 'Idle'), clipState('run', 'Run'), clipState('air', 'Air')],
       transitions: [
         { from: '*', to: 'air', conditions: [{ parameter: 'grounded', op: 'false' }], duration: 0 },
@@ -69,9 +69,11 @@ describe('animator start times', () => {
       events: [],
     };
     const pos: [number, number, number] = [0, 0, 0];
+    let rotation: [number, number, number, number] = [0, 0, 0, 1];
+    let facing: number | null = null;
     let grounded = true;
     let stance = 0;
-    const s = new AnimatorSystem([locomotion], { hz: 60, stanceOf: (id) => (id === 'player' ? stance : 0), seed: 0, characterIds: () => ['player'], transformOf: (id) => (id === 'player' ? { position: [...pos], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } : undefined), grounded: () => grounded, inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
+    const s = new AnimatorSystem([locomotion], { hz: 60, stanceOf: (id) => (id === 'player' ? stance : 0), seed: 0, characterIds: () => ['player'], transformOf: (id) => (id === 'player' ? { position: [...pos], rotation, scale: [1, 1, 1] } : undefined), facing: () => facing, grounded: () => grounded, inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
     // The model is a child of the player character, as on the starter player.
     s.add([{ id: 'player', name: 'player', components: { transform: { position: [0, 0, 0] } } } as unknown as EntityV3, { id: 'model', name: 'model', parentId: 'player', components: { transform: { position: [0, 0, 0] }, animator: { controller: 'loco' } } } as unknown as EntityV3]);
     const h = s.control.of('model')!;
@@ -84,6 +86,17 @@ describe('animator start times', () => {
     }
     expect(h.state()).toBe('Run');
     expect(h.get('speed')).toBeCloseTo(3, 6);
+    // Along +X at 3 m/s: to the left of one who faces +Z, straight on for one who faces +X, backward for a model of it that faces −X.
+    const goes = (): readonly unknown[] => {
+      pos[0] += 3 / 60;
+      s.step();
+      return [h.get('speed'), h.get('velocityX'), h.get('velocityZ')].map((v) => Math.round(Number(v) * 1e6) / 1e6 + 0);
+    };
+    expect(goes()).toEqual([3, -3, 0]);
+    rotation = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+    expect(goes()).toEqual([3, 0, 3]);
+    facing = -Math.PI / 2;
+    expect(goes()).toEqual([3, 0, -3]);
     // Off the ground and rising.
     grounded = false;
     pos[1] += 0.1;
@@ -111,7 +124,7 @@ describe('animator start times', () => {
       entry: 'idle',
       events: [],
     };
-    let feed: BodyAnimatorFeed = { pace: 1.5, grounded: true, velocityY: 0, landed: false, bumped: false, bumpX: 0, bumpZ: 0 };
+    let feed: BodyAnimatorFeed = { pace: 1.5, grounded: true, velocityX: 0, velocityY: 0, velocityZ: 1.5, landed: false, bumped: false, bumpX: 0, bumpZ: 0 };
     const s = new AnimatorSystem([passerBy], { hz: 60, seed: 0, characterIds: () => [], transformOf: () => undefined, grounded: () => true, bodyFeeds: () => new Map([['npc', feed]]), inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
     // Its model is a child of it; another one is nobody's.
     const animated = (id: string, parentId?: string): EntityV3 => ({ id, name: id, ...(parentId !== undefined ? { parentId } : {}), components: { transform: { position: [0, 0, 0] }, animator: { controller: 'passer-by' } } }) as unknown as EntityV3;
@@ -161,7 +174,7 @@ describe('animator start times', () => {
     const unset = { float: 99, int: 99, bool: false, trigger: false };
     const told: AnimatorControllerLike = { ...CONTROLLER, controllerId: 'told', parameters: CHARACTER_FEEDS.map(({ name, type }) => ({ name, type, ...(type === 'trigger' ? {} : { default: unset[type] }) })) };
     let grounded = false;
-    const feed = (): BodyAnimatorFeed => ({ pace: 1, grounded, velocityY: 0, landed: grounded, bumped: true, bumpX: 1, bumpZ: 0 });
+    const feed = (): BodyAnimatorFeed => ({ pace: 1, grounded, velocityX: 1, velocityY: 0, velocityZ: 0, landed: grounded, bumped: true, bumpX: 1, bumpZ: 0 });
     const s = new AnimatorSystem([told], { hz: 60, seed: 0, characterIds: () => ['player'], transformOf: () => undefined, grounded: () => grounded, bodyFeeds: () => new Map([['npc', feed()]]), inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
     s.add(['player', 'npc', 'nobody'].map((id) => ({ id, name: id, components: { animator: { controller: 'told' } } }) as unknown as EntityV3));
     s.step();

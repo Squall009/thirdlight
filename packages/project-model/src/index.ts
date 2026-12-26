@@ -1468,6 +1468,7 @@ export { COLLIDER_PRIMITIVE_TYPES, COLLIDER_SHAPE_TYPES, canonicalShape, collide
 export { boxFromBounds, colliderFromTriangles, convexFromPoints, convexHull2, hullPoints, polygonFromPoints, roundMm, type GeometryCollider } from './collider-geometry';
 export { isModelHelperNode, modelCollisionPrimitives, MODEL_COLLIDER_KINDS, MODEL_COL_RE, MODEL_LOD_RE, MODEL_OCC_RE, MODEL_READ_LIMITS, modelNodeMatrix, modelPieceName, modelPieceNames, modelRenderPrimitives, modelNodeSegments, modelNodePaths, sceneColliderPoints, validateModelColliderTable, modelColliderShape, modelCollisionParts, readModelGeometry, type ModelColliderKind, type ModelColliderTable, type ModelCollisionPart, type ModelGeometry, type ModelGeometryPrimitive } from './model-collision';
 export { modelLevelFacts, modelLevelSwitchDistances, type ModelLevelFacts } from './model-levels';
+export { planModelDrop, type DropCollider, type ModelDropInput, type PieceFacts } from './model-drop';
 // Occluder stand-ins (`_OCC` nodes) and a model's occluder import setting.
 export { MODEL_OCCLUDER_MODES, modelOccluderChecks, modelOccluderModeOf, modelOccluderProblem, modelOccluderReport, modelOccluderUse, OCCLUDER_COVERAGE_TEXELS, OCCLUDER_INSIDE_TOLERANCE_M, occluderCoverageBreaks, occluderPointsOutside, validateModelOccluderField, type ModelOccluderCheck, type ModelOccluderMode, type OccluderBounds, type OccluderCoverageBreaks } from './model-occluders';
 // Diagnostics rows folded with a count (the runtime's error ring and the Play answers' bound).

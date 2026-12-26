@@ -6,17 +6,17 @@
  * plays run only a few times a second, and whoever draws them plays their
  * clips on in between (`animator-turns.ts`). A player character's
  * animators (a controller's object and its children; each player its own)
- * get `speed` (horizontal, m/s), `grounded`, `velocityY`, `stance`, what it
- * does with its hands (`parkour` and its progress and speeds) and the `landed`
- * trigger from that character's committed motion when their controller has
- * those parameters. The animators of somebody who can be bumped into
+ * get `speed` (horizontal, m/s), `grounded`, `velocityX`, `velocityY` and
+ * `velocityZ` (m/s to its right, up and forward), `stance`, what it does with
+ * its hands (`parkour` and its progress and speeds) and the `landed` trigger
+ * from that character's committed motion when their controller has those
+ * parameters. The animators of somebody who can be bumped into
  * (`characterBody`) get the same, and the bumps. A networked object's
  * animators (its own and its children's) get the speed and moving parameters
  * its networked transform names, from the motion the engine gave it this
- * step. An animator's start time is
- * its component's `startTime`, or with `randomStart` a number drawn from the
- * game's seed and the object's id, so a replay, a reload and an export start
- * every copy at the same place.
+ * step. An animator's start time is its component's `startTime`, or with
+ * `randomStart` a number drawn from the game's seed and the object's id, so a
+ * replay, a reload and an export start every copy at the same place.
  *
  * A look-at constraint (`lookAt` on the component) steps after its machine:
  * the target's world position is brought into the model's space and
@@ -78,6 +78,8 @@ export interface AnimatorSystemHost {
   transformOf(id: string): TransformState | undefined;
   /** Whether a player character stands on the ground (its controller's last move). */
   grounded(id: string): boolean;
+  /** The way the model of a player character faces that turns by itself (rad about +Y; null or absent: it faces as its object does). */
+  facing?(id: string): number | null;
   /** Those whose way is known by what moves them: what their matching states choose their clips by (absent, or an object that is none of them: it is only watched). */
   readonly going?: { has(id: string): boolean; of(id: string): Going };
   /** Switched-off objects (their animators hold their pose). */
@@ -117,8 +119,10 @@ export interface BodyAnimatorFeed {
   /** Ground speed (m/s): its own way, the pushes and the way back. */
   readonly pace: number;
   readonly grounded: boolean;
-  /** m/s. */
+  /** m/s from its own point of view: to its right, up, and forward. */
+  readonly velocityX: number;
   readonly velocityY: number;
+  readonly velocityZ: number;
   /** It came down in this step. */
   readonly landed: boolean;
   /** Somebody bumped into it in this step, and the way that sends it from its own point of view (a unit vector: 1 is right, 1 is forward). */
@@ -200,7 +204,9 @@ function feedNet(machine: AnimatorMachine, f: NetAnimatorFeed): void {
 function feedBody(machine: AnimatorMachine, f: BodyAnimatorFeed): void {
   machine.feed('speed', f.pace);
   machine.feed('grounded', f.grounded);
+  machine.feed('velocityX', f.velocityX);
   machine.feed('velocityY', f.velocityY);
+  machine.feed('velocityZ', f.velocityZ);
   if (f.landed) machine.trigger('landed');
   if (!f.bumped) return;
   machine.feed('bumpX', f.bumpX);
@@ -547,7 +553,7 @@ export class AnimatorSystem {
    * A player character's motion over the last step: horizontal speed (x and
    * z), vertical velocity, its controller's grounding and whether it landed.
    */
-  private characterMotion(id: string): { speed: number; vy: number; grounded: boolean; landed: boolean } {
+  private characterMotion(id: string): { speed: number; vx: number; vy: number; vz: number; grounded: boolean; landed: boolean } {
     let m = this.motion.get(id);
     if (m === undefined) {
       m = { wasGrounded: true, lastPos: null };
@@ -557,13 +563,17 @@ export class AnimatorSystem {
     const grounded = this.host.grounded(id);
     const landed = grounded && !m.wasGrounded;
     m.wasGrounded = grounded;
-    if (t === undefined) return { speed: 0, vy: 0, grounded, landed };
+    const still = { speed: 0, vx: 0, vy: 0, vz: 0, grounded, landed };
+    if (t === undefined) return still;
     const p = t.position;
     const last = m.lastPos;
     m.lastPos = [p[0], p[1], p[2]];
-    if (last === null) return { speed: 0, vy: 0, grounded, landed };
-    const hz = this.host.hz;
-    return { speed: Math.hypot(p[0] - last[0], p[2] - last[2]) * hz, vy: (p[1] - last[1]) * hz, grounded, landed };
+    if (last === null) return still;
+    const { hz } = this.host;
+    const [x, z] = [(p[0] - last[0]) * hz, (p[2] - last[2]) * hz];
+    const yaw = this.host.facing?.(id) ?? 2 * Math.atan2(t.rotation[1], t.rotation[3]);
+    const [ax, az] = [Math.sin(yaw), Math.cos(yaw)];
+    return { speed: Math.hypot(x, z), vx: z * ax - x * az, vy: (p[1] - last[1]) * hz, vz: x * ax + z * az, grounded, landed };
   }
 
   /** Advance every animator and every sprite by one fixed step. */
@@ -656,10 +666,12 @@ export class AnimatorSystem {
     this.moved.add(rec);
   }
 
-  private feedCharacter(machine: AnimatorMachine, id: string, { speed, vy, grounded, landed }: ReturnType<AnimatorSystem['characterMotion']>): void {
+  private feedCharacter(machine: AnimatorMachine, id: string, { speed, vx, vy, vz, grounded, landed }: ReturnType<AnimatorSystem['characterMotion']>): void {
     machine.feed('speed', speed);
     machine.feed('grounded', grounded);
+    machine.feed('velocityX', vx);
     machine.feed('velocityY', vy);
+    machine.feed('velocityZ', vz);
     machine.feed('stance', this.host.stanceOf?.(id) ?? 0);
     const hands = this.host.parkourOf?.(id) ?? null;
     machine.feed('parkour', hands === null ? 0 : PARKOUR_MOVES.indexOf(hands.move) + 1);

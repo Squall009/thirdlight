@@ -33,6 +33,10 @@ box models or downloaded art in their place.
 - Pass the project's name on every job, and have finished files delivered
   into this game's folder. Then import them with the engine's own upload or
   folder import (`tool.tl_content_upload`), so each has its sidecar.
+- **Something that is saved there already**: `tl_studio` here. "saved" lists
+  it, "add" brings one in with its receipt, sets up its light, parts,
+  materials or scatter, and places it, as one undo step. Do that rather than
+  copy its files or run its set-up file by hand. Do what `notes` leaves to you.
 - **An asset already in the game that should look different**: `tl_studio`
   here. "settings" says what it is made by, "change" makes it by other ones as
   one undo step, everything that uses it as it was. Characters, building kits,

@@ -2,10 +2,10 @@
  * The file work of an exchange with Thirdlight Studio, on the import threads:
  * finding the receipts of a game folder, holding what was fetched, putting it
  * in place all or none, taking an exported asset apart, and reading the names
- * a model's file has and how low its pieces reach.
+ * a model's file has and how large its pieces are.
  */
 import { isReceiptFileName, type HashedFile } from '@thirdlight/workspace';
-import { gameReceipts, heldAmong, heldFile, holdFile, holdGameFiles, modelNamesOf, placeGameFiles, readGameFolderFile, sha256HexNative, shapeFloors, type FoundReceipt, type ImportPlace, type ModelNames, type PlacedFile } from '@thirdlight/workspace/import-files';
+import { filesOfFolder, gameReceipts, heldAmong, heldFile, holdFile, holdGameFiles, modelNamesOf, placeGameFiles, readGameFolderFile, sha256HexNative, modelPieces, type FoundReceipt, type ImportPlace, type ModelNames, type ModelPiece, type PlacedFile } from '@thirdlight/workspace/import-files';
 import { MAX_CONVERTED_SOURCE_BYTES } from '@thirdlight/project-model/limits';
 
 import type { Refused } from './asset-jobs';
@@ -37,6 +37,11 @@ export function holdFiles(job: { place: ImportPlace; paths: readonly string[] })
 export function placeFiles(job: { place: ImportPlace; files: readonly PlacedFile[] }): { ok: true; files: HashedFile[] } | Refused {
   const r = placeGameFiles(job.place, job.files);
   return r.ok ? r : { ok: false, code: r.error.code, message: r.error.message };
+}
+
+/** What a folder of the game folder holds: every file, at any depth, that no record of the project looks after. */
+export function folderFiles(job: { place: ImportPlace; folder: string }): { ok: true; found: { path: string; digest: string }[] } {
+  return { ok: true, found: filesOfFolder(job.place, job.folder) };
 }
 
 /** The names in a model's file: one of the game folder, or one that is held (null: no GLB, or not there). */
@@ -73,8 +78,8 @@ export function readDelivery(job: { zip: Uint8Array }): { ok: true; delivered: {
   return recipe === undefined || report === undefined || delivered.length === 0 ? damaged('it is not complete') : { ok: true, delivered, recipe, report };
 }
 
-/** How low each piece of a model of the game folder reaches (none: it is no GLB, or not there). */
-export function modelFloors(job: { place: ImportPlace; path: string }): { ok: true; floors: Readonly<Record<string, number>> } {
+/** The pieces of a model of the game folder, how far each reaches and which come with collision (none: it is no GLB, or not there). */
+export function piecesOfModel(job: { place: ImportPlace; path: string }): { ok: true; pieces: readonly ModelPiece[] } {
   const r = readGameFolderFile(job.place, job.path, MAX_CONVERTED_SOURCE_BYTES);
-  return { ok: true, floors: r.ok ? shapeFloors(r.bytes) : {} };
+  return { ok: true, pieces: r.ok ? modelPieces(r.bytes) : [] };
 }

@@ -81,7 +81,7 @@ import { createScriptAudio } from './script-audio';
 import { DialogueRunner, type DialogueInputRecord } from './dialogue';
 import { cameraBlendOf, type CameraViewInfo, type DrawnLens } from './camera-brain';
 import { cameraPhysics } from './camera-physics';
-import { isUndrawnBody } from './voxel-world-host';
+import { isUndrawnBody } from './voxel-bodies';
 import { RuntimeViews } from './views';
 import { KeptObjects } from './kept';
 import { EnvironmentDirector } from './environment-director';
@@ -426,6 +426,7 @@ export class RuntimeInstance implements Runtime {
       parkourOf: (id) => this.controllers.parkour(id),
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
+      facing: (id) => this.blocks?.facers.facingOf(id) ?? null,
       going: this.chars.going,
       inactive: () => this.entityAccess.inactive(),
       led: () => this.online?.away,

@@ -8,13 +8,14 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { StudioMade, StudioOpened, StudioRecipe, StudioSetting, StudioUpdateReport, StudioView } from '@thirdlight/protocol';
+import type { StudioAddReport, StudioMade, StudioOpened, StudioRecipe, StudioSetting, StudioShelf, StudioUpdateReport, StudioView } from '@thirdlight/protocol';
 import { isPlainObject } from '@thirdlight/shared';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
 import type { AssetFileCheck } from './asset-files';
 import type { AssetImport } from './asset-import';
 import type { FolderImport } from './folder-import';
+import { createStudioAdd, type StudioAddRequest } from './studio-add';
 import { createStudioClient, studioAddress, type StudioAnswer, type StudioClient, type StudioRefusal } from './studio-client';
 import { createStudioLooks } from './studio-looks';
 import { createStudioRecipes, NOT_SET_UP } from './studio-recipes';
@@ -55,7 +56,9 @@ export function createStudio(deps: StudioDeps) {
   const looks = createStudioLooks({ service, imports, client: current, sendToProject: deps.sendToProject, nowMs });
   const recipes = createStudioRecipes({ service, imports, looks, client: current, nowMs });
   const undos = createUpdateUndos(service, (projectId) => void looks.look(projectId));
-  const { update, change } = createStudioUpdate({ service, imports, assetFiles: deps.assetFiles, folderImport: deps.folderImport, looks, recipes, undos, client: current, nowMs });
+  const parts = { service, imports, assetFiles: deps.assetFiles, folderImport: deps.folderImport, looks, recipes, undos, client: current, nowMs };
+  const { update, change } = createStudioUpdate(parts);
+  const { shelf, add } = createStudioAdd(parts);
 
   const setting = (): StudioSetting => ({ url: client?.url ?? null, fixed: deps.url !== undefined });
   const refusal = (code: StudioRefusal['code'], message: string): StudioRefusal => ({ ok: false, code, message });
@@ -110,6 +113,12 @@ export function createStudio(deps: StudioDeps) {
       return r.ok ? { ok: true, value: r.value.told } : r;
     },
     change: (projectId: string, request: StudioChangeRequest): Promise<StudioAnswer<StudioUpdateReport>> => change(projectId, request),
+    /** What is saved in Studio, and what of it the project has already. */
+    shelf: (projectId: string): Promise<StudioAnswer<StudioShelf>> => shelf(projectId),
+    /** A small picture of something saved there. */
+    picture: (name: string): Promise<StudioAnswer<Uint8Array>> => (client === null ? Promise.resolve(NOT_SET_UP) : client.picture(name)),
+    /** Bring something saved there into the project, set up as it is meant to be used. */
+    add: (projectId: string, request: StudioAddRequest): Promise<StudioAnswer<StudioAddReport>> => add(projectId, request),
     /** A new file of one of the project's assets, to be shown before it is taken (null: no asset here has it). */
     newFile: async (projectId: string, digest: string): Promise<StudioAnswer<Uint8Array> | null> => {
       const made = recipes.file(projectId, digest);
