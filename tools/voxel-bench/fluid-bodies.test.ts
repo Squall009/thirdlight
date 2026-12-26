@@ -30,9 +30,14 @@ const placeOf = (g: Game, id: string): number[] => {
   if (!g.rt.readInterpolated!(id, p, [0, 0, 0, 1], [1, 1, 1])) throw new Error(`no ${id}`);
   return p;
 };
+/** The ground under all of them is loaded: until it is, a body waits where it is. */
+const released = async (g: Game, ...ids: string[]): Promise<void> => {
+  while (await g.inStep((ctx) => ids.some((id) => ctx.physics.isSuspended(id)))) await g.steps(1);
+};
 /** The world is loaded, and the bodies are where they start: a river took them along meanwhile. */
 const ready = async (g: Game, starts: Record<string, readonly number[]>): Promise<void> => {
   await g.ready();
+  await released(g, ...Object.keys(starts));
   await g.inStep((ctx) => {
     for (const [id, at] of Object.entries(starts)) expect(id === 'player' ? ctx.character.place(at) : ctx.body.place(id, at) && ctx.body.setVelocity(id, [0, 0, 0], [0, 0, 0])).toBe(true);
   });
@@ -55,6 +60,7 @@ describe('loose objects in the water', () => {
     ]);
     try {
       await g.ready();
+      await released(g, 'crate', 'stone');
       await g.steps(420);
       const crate = placeOf(g, 'crate');
       const stone = placeOf(g, 'stone');
@@ -217,10 +223,12 @@ describe('loose objects in the water', () => {
       await g.inStep((ctx) => expect(ctx.saves.load(1)).toBe(true));
       expect(g.rt.queueSaveEvent!({ kind: 'loaded', slot: 1, ok: true, save: JSON.parse((saved as { text: string }).text) } as never)).toMatchObject({ ok: true });
       await g.steps(12);
+      await released(g, 'crate');
       const back = placeOf(g, 'crate');
       expect(Math.abs(back[0]! - at[0]!)).toBeLessThan(0.6);
       expect(back[1]).toBeCloseTo(at[1]!, 1);
-      await g.steps(60);
+      // A second's drift, once the ground it drifts over is there again.
+      for (let i = 0; i < 40 && placeOf(g, 'crate')[0]! - back[0]! <= 1.5; i++) await g.steps(15);
       expect(placeOf(g, 'crate')[0]! - back[0]!).toBeGreaterThan(1.5);
     } finally {
       g.dispose();
