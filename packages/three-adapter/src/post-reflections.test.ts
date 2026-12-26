@@ -90,9 +90,12 @@ describe('reflections: the materials', () => {
     const std = new MeshStandardNodeMaterial({ roughness: 0.2 });
     std.envNode = TSL.vec3(0.5);
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), std);
-    // three numbers nodes and objects in counters of their own, and lists a material's environment among the lights by number.
+    // three numbers nodes and objects in counters of their own, and lists a material's environment among the lights by
+    // number. Each wait moves one of the two: where the files before this one left them, a pair that counts on together
+    // never meets.
     const nextNode = (): number => (new Node() as unknown as { id: number }).id;
-    while (nextNode() < new THREE.Object3D().id);
+    const objects = new THREE.Object3D().id;
+    while (nextNode() < objects);
     const lightsFirst = wgslOf(r, scene, mesh);
     const nodes = nextNode();
     while (new THREE.Object3D().id < nodes + 10_000);
