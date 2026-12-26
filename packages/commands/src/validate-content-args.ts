@@ -565,6 +565,7 @@ const OWNED: readonly OwnedComponent[] = [
   'sprite',
   'physicsBody',
   'characterBody',
+  'walker',
 ];
 // Box and model are added (a complete value) and removed
 // like every other component (the Inspector's "+ Add component").
@@ -623,11 +624,12 @@ const REMOVABLE: readonly OwnedComponent[] = [
   'sprite',
   'physicsBody',
   'characterBody',
+  'walker',
 ];
 /** The components whose ADD value may be `{}` (playerSpawn has no fields; the controller's capsule is optional). */
 // A gravity body's fields are all optional too (the project's gravity on a 1 m body), a physics body's (a hollow box of its size),
-// a character body's (an adult) and a climb mark's (its ledges can be held, and it can be vaulted).
-const MARKER_COMPONENTS: readonly string[] = ['controller', 'playerSpawn', 'gravity', 'physicsBody', 'characterBody', 'climbable'];
+// a character body's (an adult), a walker's (an adult in no hurry) and a climb mark's (its ledges can be held, and it can be vaulted).
+const MARKER_COMPONENTS: readonly string[] = ['controller', 'playerSpawn', 'gravity', 'physicsBody', 'characterBody', 'walker', 'climbable'];
 const UNOWNED = ['transform', 'behavior', 'prefab'];
 
 /** Whether `setComponent` takes this component (createEntity's refusal names it). */
@@ -867,7 +869,8 @@ function validateSetComponentOne(
     component === 'parts' ||
     component === 'sprite' ||
     component === 'physicsBody' ||
-    component === 'characterBody'
+    component === 'characterBody' ||
+    component === 'walker'
   ) {
     // The v3 field values (types, ranges, requiredness, the role-binding
     // stages) are the model's and the role-binding helper's; nothing structural is
