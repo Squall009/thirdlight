@@ -10,7 +10,7 @@ const LEGS = String.raw`
   const to = (c, x, z) => {
     const [dx, dz] = [x - c.position.x, z - c.position.z];
     const far = Math.hypot(dx, dz);
-    return far < 0.02 ? {} : { x: dx / Math.max(far, 0.3), z: dz / Math.max(far, 0.3) };
+    return far < 0.02 ? {} : { x: dx / Math.max(far, 0.3), z: dz / Math.max(far, 0.3), run: far > 1.5 };
   };
   const move = (c) => c.parkour?.move ?? null;
   const at = (c, x, z) => c.grounded && Math.hypot(c.velocity.x, c.velocity.z) < 0.01 && Math.hypot(x - c.position.x, z - c.position.z) < 0.1;
@@ -26,14 +26,14 @@ const LEGS = String.raw`
     ['up onto the terrace', pullUp(0, -1), (c) => c.grounded],
     ['across the gap to an edge', (c) => ({ z: -1, run: true, jump: c.position.z < -1.5 }), hangs],
     ['up onto the landing', pullUp(0, -1), (c) => c.grounded],
-    ['to the tower', (c) => to(c, -9, -8.6), (c) => at(c, -9, -8.6)],
+    ['to the tower', (c) => to(c, -9, -8), (c) => at(c, -9, -8)],
     ['up to its sill', (c, n) => ({ z: -0.4, jump: n < 6 }), hangs],
-    ['round it by the sill', (c, n) => ({ x: n > 40 ? 1 : 0 }), (c) => c.position.z < -14.6 && c.position.x < -7.6],
+    ['round it by the sill', (c, n) => ({ x: n > 40 ? 1 : 0 }), (c) => c.position.z < -14 && c.position.x < -7.6],
     ['down to the balcony', (c, n) => ({ letGo: n === 10 }), (c) => c.grounded],
-    ['to the climbing wall', (c) => to(c, -0.8, -16.7), (c) => at(c, -0.8, -16.7)],
+    ['to the climbing wall', (c) => to(c, -0.8, -16.1), (c) => at(c, -0.8, -16.1)],
     ['up the wall to the roof', () => ({ x: 1 }), (c) => c.grounded && c.position.y > 9.5],
-    ['to the edge of the roof', (c) => to(c, 3.2, -12.5), (c) => at(c, 3.2, -12.5)],
-    ['across to the first ledge', (c) => ({ z: 1, run: true, jump: c.position.z > -10.7 }), hangs],
+    ['to the edge of the roof', (c) => to(c, 3.2, -11.9), (c) => at(c, 3.2, -11.9)],
+    ['across to the first ledge', (c) => ({ z: 1, run: true, jump: c.position.z > -10.1 }), hangs],
     ['along it', (c, n) => ({ x: n > 40 ? 1 : 0 }), (c) => c.position.x > 3.9],
     ['a leap to the second', (c, n) => ({ x: 1, jump: tap(n) }), (c, n) => n > 10 && hangs(c) && c.position.x > 5],
     ['along that', () => ({ x: 0.5 }), (c) => c.position.x > 6.8],

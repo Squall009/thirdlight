@@ -16,7 +16,9 @@ is what the body does meanwhile.
 See it first: make a project from the **Motion starter** template, press
 **▶ play**, run at the fence and jump, climb the terrace and the tower behind
 it, walk through the people and shove somebody (**E**). **M** takes everybody
-to the usual way, a state for each move, and back.
+to the usual way, a state for each move, and back. The **Climbing starter**'s
+player moves the same way, and so does everybody in the **Street starter** who
+is on their way or run into.
 
 ## The clips it needs
 
@@ -98,8 +100,8 @@ way the move goes from the pose the body is in.
 - **A clip made in place** can be used for these too. It plays evenly with the
   move and tells nothing of the way it goes.
 
-`templates/starter-motion/tools/climb-clips.mts` makes the starter's: hands
-and feet are set on the edge frame by frame, and the limbs bent to reach.
+`templates/starter-climb/tools/moves.mts` makes the starters': hands and feet
+are set on the edge frame by frame, and the limbs bent to reach.
 
 ## In the editor
 
@@ -160,6 +162,12 @@ processor: 0.03 to 0.05 ms a character in each simulation step of 8.3 ms, five
 times what a blend tree takes and more (20 and 100 characters with the Motion
 starter's 102 clips). Use it for the player and the people near; give a crowd
 a blend tree.
+
+**Both in one animator.** Somebody who only stands about looks no better
+matched. The [Street starter](street.md#the-animator)'s people play an
+ordinary clip while they stand, and go to a matching state when they set off
+or are run into. Of its 70 people about 25 are matched at a time; that takes
+1.5 ms of a simulation step, as long as everything else in the street.
 
 ## Pitfalls
 

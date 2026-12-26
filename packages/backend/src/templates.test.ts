@@ -472,29 +472,43 @@ describe('the 3D starters', () => {
     expect(undo['error']?.code ?? undo['code'], JSON.stringify(undo).slice(0, 600)).toBe('history_empty');
   };
 
+  type Clip = { assetId: string; clip: string; duration: number };
+  type Motion = { kind: string; clip?: Clip; children?: { clip: Clip }[]; clips?: (Clip & { use?: string })[] };
+  type State = { id: string; timeParameter?: string; motion: Motion };
+  type Graph = { controllerId: string; states: State[]; transitions: { conditions: { parameter: string; value?: number }[] }[]; layers?: { states: State[] }[] };
+  const byName = (clips: Iterable<Clip>): Clip[] => [...clips].sort((a, b) => a.clip.localeCompare(b.clip));
+  /** The clips of one of a starter's files, each as long as the file has it. */
+  const drawnIn = (template: string, assetId: string, file: string): Clip[] => clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', template, 'setup', 'assets', file))).map((c) => ({ assetId, ...c }));
+  /** The clips of a file that animators play in states of their own (what a matching state plays from left out), each once. */
+  const playedOf = (assetId: string, animators: readonly Graph[]): Clip[] => {
+    const states = animators.flatMap((a) => [...a.states, ...(a.layers ?? []).flatMap((l) => l.states)]);
+    const played = states.flatMap(({ motion }) => (motion.clip !== undefined ? [motion.clip] : (motion.children ?? []).map((c) => c.clip)));
+    return byName(new Map(played.filter((c) => c.assetId === assetId).map((c) => [c.clip, c])).values());
+  };
+  /** An animator's matching state plays from every clip of some files, and the character's own for a long fall; what all of them are for. */
+  const expectMatched = (animator: Graph, first: readonly Clip[], then: readonly Clip[] = []): string[] => {
+    const motion = animator.states.find((s) => s.motion.kind === 'match')!.motion;
+    expect(motion).toMatchObject({ root: 'root', feet: ['foot_L', 'foot_R'] });
+    expect(motion.clips!.map(({ use: _for, ...c }) => c)).toEqual([...first, expect.objectContaining({ assetId: 'starter-character', clip: 'Airborne' }), ...then]);
+    return [...new Set(motion.clips!.map((c) => c.use ?? 'on foot'))].sort();
+  };
+
   it('the motion starter: its setup brings recorded and drawn motion on the character\'s rig, an animator that matches all of it and has a state for each move besides, and a yard of edges to hold and people to bump into', async () => {
     const { listed, content, entities, asset, named } = await madeFrom('starter-motion', 'mo');
     expect(listed).toMatchObject({ name: 'Motion starter', packs: [] });
     expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
-    type Clip = { assetId: string; clip: string; duration: number; use?: string };
-    const drawn = Object.fromEntries([['movement', 'Movement.glb'], ['climbing', 'Climbing.glb'], ['usual-climbing', 'UsualClimbing.glb'], ['usual-street', 'UsualStreet.glb']].map(([assetId, file]): [string, Clip[]] => {
+    const drawn = Object.fromEntries([['movement', 'Movement.glb'], ['pushes', 'Pushes.glb'], ['climbing', 'Climbing.glb'], ['usual', 'Usual.glb']].map(([assetId, file]) => {
       expect(asset(assetId!)).toMatchObject({ clipsFor: 'starter-character' });
-      return [assetId!, clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', 'starter-motion', 'setup', 'assets', file!))).map((c) => ({ assetId: assetId!, ...c }))];
+      return [assetId!, drawnIn('starter-motion', assetId!, file!)];
     }));
-    // It matches every clip of the two files made for that, each as long as its file has it, and the character's own for a long fall. All it can do has one.
-    const animator = content['animators'][0] as { states: { id: string; motion: Record<string, any> }[]; layers: { states: { motion: Record<string, any> }[] }[] };
-    const matched = animator.states.find((s) => s.id === 'matched')!.motion;
-    expect(matched).toMatchObject({ kind: 'match', root: 'root', feet: ['foot_L', 'foot_R'] });
-    const clips = matched['clips'] as Clip[];
-    expect(clips.map(({ use: _for, ...c }) => c)).toEqual([...drawn['movement']!, expect.objectContaining({ assetId: 'starter-character', clip: 'Airborne' }), ...drawn['climbing']!]);
-    expect([...new Set(clips.map((c) => c.use ?? 'on foot'))].sort()).toEqual(['air', 'climbUp', 'corner', 'grab', 'hang', 'jumpUp', 'leap', 'on foot', 'pushed', 'vault', 'wall']);
-    // The states beside it, for the other way, play the other two, as long as those have them.
-    const played = [...animator.states, ...animator.layers.flatMap((l) => l.states)].flatMap(({ motion }) => (motion['clip'] !== undefined ? [motion['clip']] : motion['kind'] === 'match' ? [] : ((motion['children'] ?? []) as { clip: Clip }[]).map((c) => c.clip))) as Clip[];
-    for (const assetId of ['usual-climbing', 'usual-street']) {
-      const used = played.filter((c) => c.assetId === assetId);
-      expect(used.length, assetId).toBeGreaterThan(0);
-      for (const c of used) expect(drawn[assetId]).toContainEqual(c);
-    }
+    // One state matches every clip of the three files made for that: all it can do has one.
+    const animator = content['animators'][0] as Graph;
+    expect(expectMatched(animator, [...drawn['movement']!, ...drawn['pushes']!], drawn['climbing'])).toEqual(['air', 'climbUp', 'corner', 'grab', 'hang', 'jumpUp', 'leap', 'on foot', 'pushed', 'vault', 'wall']);
+    // The states beside it, for the other way, play the fourth. Every move the engine tells of leads to one of them, but a corner (3): it keeps the one it comes from. Those with an end follow how far they are.
+    expect(playedOf('usual', [animator])).toEqual(byName(drawn['usual']!));
+    const moves = animator.transitions.flatMap((t) => t.conditions).filter((c) => c.parameter === 'parkour').map((c) => c.value);
+    expect([...new Set(moves)].sort()).toEqual([0, 1, 2, 4, 5, 6, 7, 8]);
+    expect(animator.states.filter((s) => s.timeParameter === 'parkourProgress').map((s) => s.id).sort()).toEqual(['jump-up', 'leap', 'pull-up', 'vault']);
     // Everybody moves by it: the player, and people who stand about, step aside, stand firm or are on their way.
     const player = named('Player');
     const people = entities.filter((e) => e.components['characterBody'] !== undefined);
@@ -511,21 +525,15 @@ describe('the 3D starters', () => {
     await expectReady('starter-motion', 'mo');
   }, 120000);
 
-  it('the climbing starter: its setup brings the climbing clips on the character\'s rig, the animator that shows every move with them and a yard whose edges and walls are marked', async () => {
+  it('the climbing starter: its setup brings recorded movement and the climbing moves on the character\'s rig, an animator that matches them all and a yard whose edges and walls are marked', async () => {
     const { listed, content, entities, asset, named } = await madeFrom('starter-climb', 'cl');
     expect(listed).toMatchObject({ name: 'Climbing starter', packs: [] });
     expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
-    expect(asset('climbing')).toMatchObject({ clipsFor: 'starter-character' });
-    // The animator plays every clip of the file, each as long as the file has it.
-    const climber = content['animators'][0] as { parameters: { name: string }[]; states: { id: string; timeParameter?: string; motion: Record<string, any> }[]; transitions: { conditions: { parameter: string; op: string; value?: number }[] }[] };
-    const played = climber.states.flatMap(({ motion }) => (motion['kind'] === 'clip' ? [motion['clip']] : motion['children'].map((c: { clip: unknown }) => c.clip))) as { assetId: string; clip: string; duration: number }[];
-    const drawn = clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', 'starter-climb', 'setup', 'assets', 'Climbing.glb'))).map((c) => ({ assetId: 'climbing', ...c }));
-    const ofClimbing = new Map(played.filter((c) => c.assetId === 'climbing').map((c) => [c.clip, c]));
-    expect([...ofClimbing.values()].sort((a, b) => a.clip.localeCompare(b.clip))).toEqual(drawn.sort((a, b) => a.clip.localeCompare(b.clip)));
-    // Every move the engine tells of leads to a state, but a corner (3): it keeps the one it comes from. Those with an end follow how far they are.
-    const moves = climber.transitions.flatMap((t) => t.conditions).filter((c) => c.parameter === 'parkour').map((c) => c.value);
-    expect([...new Set(moves)].sort()).toEqual([0, 1, 2, 4, 5, 6, 7, 8]);
-    expect(climber.states.filter((s) => s.timeParameter === 'parkourProgress').map((s) => s.id).sort()).toEqual(['jump-up', 'leap', 'pull-up', 'vault']);
+    for (const assetId of ['movement', 'climbing']) expect(asset(assetId)).toMatchObject({ clipsFor: 'starter-character' });
+    // The animator is one state, with a clip for all that a climber does.
+    const climber = content['animators'][0] as Graph;
+    expect(climber.states).toHaveLength(1);
+    expect(expectMatched(climber, drawnIn('starter-climb', 'movement', 'Movement.glb'), drawnIn('starter-climb', 'climbing', 'Climbing.glb'))).toEqual(['air', 'climbUp', 'corner', 'grab', 'hang', 'jumpUp', 'leap', 'on foot', 'vault', 'wall']);
     const player = named('Player');
     expect(player.components['animator']).toMatchObject({ controller: 'climber' });
     expect(player.components['behavior']).toMatchObject({ behaviorId: 'show-move' });
@@ -576,16 +584,13 @@ describe('the 3D starters', () => {
     const { listed, content, entities, asset, named } = await madeFrom('starter-street', 'st');
     expect(listed).toMatchObject({ name: 'Street starter', packs: [] });
     expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
-    expect(asset('street-people')).toMatchObject({ clipsFor: 'starter-character' });
-    // The animators play every movement of the four files, each as long as its file has it.
-    type Motion = { kind: string; clip?: { assetId: string; clip: string }; children?: { clip: { assetId: string; clip: string } }[] };
-    const states = (content['animators'] as { states: { motion: Motion }[]; layers?: { states: { motion: Motion }[] }[] }[]).flatMap((a) => [...a.states, ...(a.layers ?? []).flatMap((l) => l.states)]);
-    const played = states.flatMap(({ motion }) => (motion.clip !== undefined ? [motion.clip] : (motion.children ?? []).map((c) => c.clip)));
-    for (const [assetId, file] of [['street-people', 'Street.glb'], ['cow', 'Cow.glb'], ['dog', 'Dog.glb'], ['hen', 'Hen.glb']] as const) {
-      const drawn = clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', 'starter-street', 'setup', 'assets', file))).map((c) => ({ assetId, ...c }));
-      const used = new Map(played.filter((c) => c.assetId === assetId).map((c) => [c.clip, c]));
-      expect([...used.values()].sort((a, b) => a.clip.localeCompare(b.clip)), file).toEqual(drawn.sort((a, b) => a.clip.localeCompare(b.clip)));
-    }
+    for (const assetId of ['street-people', 'movement', 'pushes']) expect(asset(assetId)).toMatchObject({ clipsFor: 'starter-character' });
+    // The player, and everybody who is on their way or thrown off balance, is matched from every clip of the two files made for that.
+    const animators = content['animators'] as Graph[];
+    const recorded = [...drawnIn('starter-street', 'movement', 'Movement.glb'), ...drawnIn('starter-street', 'pushes', 'Pushes.glb')];
+    for (const id of ['player', 'passer-by']) expect(expectMatched(animators.find((a) => a.controllerId === id)!, recorded), id).toEqual(['air', 'on foot', 'pushed']);
+    // What people do when they stand about, and all that animals do, is in states of its own: every movement of the four files.
+    for (const [assetId, file] of [['street-people', 'Street.glb'], ['cow', 'Cow.glb'], ['dog', 'Dog.glb'], ['hen', 'Hen.glb']] as const) expect(playedOf(assetId, animators), file).toEqual(byName(drawnIn('starter-street', assetId, file)));
     // Whoever is walked into and whatever is run into can be shoved too.
     const [bodies, loose] = ['characterBody', 'physicsBody'].map((c) => entities.filter((e) => e.components[c] !== undefined)) as [typeof entities, typeof entities];
     expect([bodies.length, loose.length].map((n) => n > 25)).toEqual([true, true]);

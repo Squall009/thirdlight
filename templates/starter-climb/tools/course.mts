@@ -1,7 +1,8 @@
 /**
  * What the character templates' climbing courses are built of, and the first half of the climbing starter's, which the
  * motion starter has too: over a fence and a low wall, up a terrace, across a gap, round a tower by its sill, and up a
- * climbing wall to the roof of a hall. `tests/integration/parkour/course.ts` plays it: a change may need one there.
+ * climbing wall to the roof of a hall. `tests/integration/parkour/course.ts` and `tests/integration/motion/yard.test.ts`
+ * play it: a change may need one there.
  */
 import { box, plain, type Command, type Vec3 } from '../../starter-motion/tools/pieces.mts';
 
@@ -34,26 +35,27 @@ export function block(name: string, at: Vec3, size: Vec3, components: Record<str
 /** A narrow ledge along a wall: hands hold it, and there is no room to stand on it. */
 export const sill = (name: string, at: Vec3, size: Vec3): Command => box(name, at, size, 'edge', { components: { climbable: { vault: false } } });
 
-/** The gap in the way: farther than a jump goes at the climbing starter's speed, but not than a jump and two hands (m). */
-const GAP = 3.2;
+/** The gap in the way: farther than a jump goes at the speed people run, but not than a jump and two hands (m). */
+const GAP = 2.6;
+/** The gap begins at the terrace's edge; what is behind it, by how far. */
+const EDGE = -2;
+const behind = (z: number): number => EDGE - GAP - z;
+/** The hall's front, toward the yard (z). */
+export const HALL = behind(5);
 
 /** The course from the first fence to the roof of the hall, along the west side of a yard and its north side. */
-export function course(gap = GAP): Command[] {
-  // What is behind the gap comes nearer with a smaller one.
-  const by = GAP - gap;
-  return [
-    // Jumped over at a walk or a run.
-    box('Fence', [-9, 0, 13], [6, 1, 0.15], 'over', { components: { climbable: { ledges: false } } }),
-    box('Low wall', [-9, 0, 9], [6, 1.1, 0.7], 'over', { components: { climbable: {} } }),
-    // Higher than a person: up the wall to its edge, and up onto it.
-    ...block('Terrace', [-9, 0, 1.5], [10, 2.6, 7]),
-    ...block('Landing', [-9, 0, -7.2 + by], [5, 3.9, 4]),
-    // Round the tower by its sill, over the drop, to the balcony behind it.
-    box('Tower', [-9, 0, -11.7 + by], [4, 9.2, 5], 'stone'),
-    sill('Tower sill', [-9, 6, -11.7 + by], [4.3, 0.2, 5.3]),
-    ...block('Balcony', [-5.5, 0, -16.7 + by], [11, 3.9, 5]),
-    // The climbing wall, from the balcony to the roof of the hall.
-    ...block('Hall', [4, 0, -15.2 + by], [8, 9, 10]),
-    box('Climbing wall', [-0.1, 3.9, -16.7 + by], [0.2, 5.1, 5], 'climb', { components: { climbable: { walls: true, vault: false } } }),
-  ];
-}
+export const course = (): Command[] => [
+  // Jumped over at a walk or a run.
+  box('Fence', [-9, 0, 13], [6, 1, 0.15], 'over', { components: { climbable: { ledges: false } } }),
+  box('Low wall', [-9, 0, 9], [6, 1.1, 0.7], 'over', { components: { climbable: {} } }),
+  // Higher than a person: up the wall to its edge, and up onto it.
+  ...block('Terrace', [-9, 0, EDGE + 3.5], [10, 2.6, 7]),
+  ...block('Landing', [-9, 0, behind(2)], [5, 3.9, 4]),
+  // Round the tower by its sill, over the drop, to the balcony behind it.
+  box('Tower', [-9, 0, behind(6.5)], [4, 9.2, 5], 'stone'),
+  sill('Tower sill', [-9, 6, behind(6.5)], [4.3, 0.2, 5.3]),
+  ...block('Balcony', [-5.5, 0, behind(11.5)], [11, 3.9, 5]),
+  // The climbing wall, from the balcony to the roof of the hall.
+  ...block('Hall', [4, 0, HALL - 5], [8, 9, 10]),
+  box('Climbing wall', [-0.1, 3.9, behind(11.5)], [0.2, 5.1, 5], 'climb', { components: { climbable: { walls: true, vault: false } } }),
+];

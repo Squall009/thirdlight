@@ -1,6 +1,6 @@
 {
   "name": "Climbing starter",
-  "description": "A character that climbs: it jumps over fences, jumps up walls, hangs from ledges and goes along them and round corners, leaps from one to the next, climbs a wall and rides a lift by its hands. The colours of the yard say what can be held. No game rules.",
+  "description": "A character that climbs, each move going on from the last by motion matching: it jumps over fences, jumps up walls, hangs from ledges and goes along them and round corners, leaps from one to the next, climbs a wall and rides a lift by its hands. The colours of the yard say what can be held. No game rules.",
   "picture": "picture.webp",
   "requiredModules": []
 }
