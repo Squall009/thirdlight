@@ -468,7 +468,7 @@ export function holdBytes(core: Core, ctx: ContentContext, bytes: Uint8Array): {
 }
 
 /** Whether bytes with this digest are held (checked against the file's own digest). */
-function isHeld(ctx: ContentContext, digest: string): boolean {
+export function isHeld(ctx: ContentContext, digest: string): boolean {
   return DIGEST_RE.test(digest) && fileDigest(ctx, join(heldDir(ctx), digest)) === digest;
 }
 
@@ -523,7 +523,7 @@ export function holdGameFile(core: Core, ctx: ContentContext, rel: string): { ok
  * bytes went back to another file that had the same ones) a copy of
  * `elsewhere`, a game-folder file that has them. Null: done; else why not.
  */
-function putBack(core: Core, ctx: ContentContext, rel: string, digest: string, elsewhere: string | null): string | null {
+export function putHeld(core: Core, ctx: ContentContext, rel: string, digest: string, elsewhere: string | null): string | null {
   const t = prepareTarget(ctx, rel);
   if (!t.ok) return t.error.message;
   const held = join(heldDir(ctx), digest);
@@ -556,7 +556,7 @@ export function replaceGameFile(core: Core, ctx: ContentContext, rel: string, by
 
 /** Take a replacement back: the held bytes `had` in the file's place again, while it still holds what was `written` (one changed since is the user's). */
 export function putBackReplaced(core: Core, ctx: ContentContext, rel: string, written: string, had: string): void {
-  if (digestOfGameFile(ctx, rel) === written) putBack(core, ctx, rel, had, null);
+  if (digestOfGameFile(ctx, rel) === written) putHeld(core, ctx, rel, had, null);
 }
 
 /** Renew a file's or folder's time: what is asked for again is kept as long as what was just written (held bytes, leftovers.ts). */
@@ -1004,7 +1004,7 @@ function syncOne(core: Core, ctx: ContentContext, c: AssetRecordChange, named: R
   // Neither: the file stays as it is, and the file check reports it.
   if (!held && elsewhere === null) return;
   const kept = holdGameFile(core, ctx, nextFile);
-  const why = kept.ok ? putBack(core, ctx, nextFile, want, elsewhere) : kept.error.message;
+  const why = kept.ok ? putHeld(core, ctx, nextFile, want, elsewhere) : kept.error.message;
   if (why !== null) problems.push(`${nextFile} could not be restored: ${why}`);
 }
 

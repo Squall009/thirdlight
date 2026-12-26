@@ -86,6 +86,7 @@ import { FileStamps, FILE_STAMPS_NAME, type HashedFile } from './file-stamps';
 import { assetRecordOf } from './catalog-lookup';
 import { picturesMadeFor as madePictures } from './import-made';
 import type { ImportPlace } from './import-files';
+import { placeFiles, type PlacedFile } from './placed-files';
 import { isWithin } from './registry';
 import { WatchedAssets, type WatchedAssetsStats } from './watched-assets';
 import { prefabViewOf } from './prefab-view';
@@ -382,6 +383,29 @@ export function contentOps(core: Core) {
     }, () => null);
   }
 
+  /** These game-folder files whose bytes are not known from an earlier read (their real paths): a thread reads them first. */
+  function unreadGameFiles(projectId: string, paths: readonly string[]): string[] {
+    return withOpenSession<string[]>(projectId, (s) => {
+      const stamps = stampsOfSession(s);
+      return paths.flatMap((path) => {
+        const r = resolveProjectFile(contentCtx(s), path);
+        return r.ok && !stamps.isKnown(r.real) ? [r.real] : [];
+      });
+    }, () => []);
+  }
+
+  /** What these game-folder files hold now, and how much (null: no file there). */
+  function gameFileFacts(projectId: string, paths: readonly string[]): ({ digest: string; byteLength: number } | null)[] {
+    return withOpenSession<({ digest: string; byteLength: number } | null)[]>(projectId, (s) => {
+      const ctx = contentCtx(s);
+      return paths.map((path) => {
+        const r = resolveProjectFile(ctx, path);
+        const digest = r.ok ? committedDigest(ctx, r.real) : null;
+        return r.ok && digest !== null ? { digest, byteLength: r.size } : null;
+      });
+    }, () => paths.map(() => null));
+  }
+
   /** Put what an importer made from a file into the import cache. */
   function writeImportedArtifact(projectId: string, key: ImportKey, bytes: Uint8Array): { ok: true; digest: string } | { ok: false; error: CommandError } {
     return run(projectId, (s) => writeImported(core, contentCtx(s), key, bytes));
@@ -534,6 +558,9 @@ export function contentOps(core: Core) {
     importPlace,
     rememberHashedFiles,
     gameFileDigest,
+    unreadGameFiles,
+    gameFileFacts,
+    placeGameFiles: (projectId: string, files: readonly PlacedFile[]) => run(projectId, (s) => placeFiles(core, contentCtx(s), files)),
     holdAssetBytes,
     writeImportedArtifact,
     locateImportedArtifact: (projectId: string, key: ImportKey): BlobFile | null => withOpenSession(projectId, (s) => locateImportedByKey(contentCtx(s), key), () => null),

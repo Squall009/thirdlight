@@ -3,23 +3,15 @@
  * boundary: Problems names the piece and the object, and the line goes when
  * the object shows a piece the file holds.
  */
-import { glbBytes, readGlb } from '@thirdlight/shared';
 import { MODEL_PIECE_MISSING } from '@thirdlight/workspace';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { quadGlb } from './glb-fixtures';
+import { packGlb } from './glb-fixtures';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
 const PID = 'demo-0001';
-
-/** A pack: the same quad once a piece. */
-function pack(...pieces: string[]): Uint8Array {
-  const parts = readGlb(quadGlb({}, 'rocks'));
-  if (typeof parts === 'string') throw new Error(parts);
-  return glbBytes(JSON.stringify({ ...parts.json, scenes: [{ nodes: pieces.map((_, i) => i) }], nodes: pieces.map((name) => ({ name, mesh: 0 })) }), parts.bin);
-}
 
 describe('a piece left out of a model imported again', () => {
   let tb: TestBackend;
@@ -49,11 +41,11 @@ describe('a piece left out of a model imported again', () => {
   });
 
   it('is a line in Problems until the object shows a piece the file holds', async () => {
-    put(pack('small', 'big'));
+    put(packGlb(['small', 'big']));
     await command('importAssets', { folder: 'art' });
     const made = await command('createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Boulder', model: { asset: { assetId: 'rocks' }, piece: 'big' } });
     expect(await lines()).toEqual([]);
-    put(pack('small'));
+    put(packGlb(['small']));
     await command('updateAssets', {});
     await vi.waitFor(async () => expect(await lines()).toEqual([expect.stringMatching(/^model "rocks" has no piece "big", which one object shows \("Boulder" in scene "scene-main"\)/)]));
     await command('setComponent', { entityId: made['createdId'], component: 'model', value: { asset: { assetId: 'rocks' }, piece: 'small' } });

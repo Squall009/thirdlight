@@ -2,9 +2,13 @@
  * The project window's menus: what a right-click offers for an item, a
  * folder or a selection of them, and the Create menu.
  */
+import { isOutOfDate } from '@thirdlight/protocol';
+
 import { reimportChoices } from '../../session/asset-reimport';
-import { countOf, folderKey, itemKey, selectionOf, type ProjectItem } from '../../session/project-items';
+import { countOf, folderKey, isAssetKind, itemKey, selectionOf, type ProjectItem } from '../../session/project-items';
+import { studioPage } from '../../session/studio-assets';
 import type { MenuEntry } from '../MenuBar';
+import type { StudioModel } from '../studio/studio-context';
 import type { BatchPanels } from './useBatchPanels';
 import type { ItemActions } from './useItemActions';
 
@@ -22,6 +26,20 @@ export interface ProjectMenuDeps {
   readonly startCreate: (key: string, label: string, defaultName: string) => void;
   readonly onOpen: (item: ProjectItem) => void;
   readonly onFolder: (folder: string) => void;
+  /** What came from Thirdlight Studio (null: none is set up). */
+  readonly studio: Pick<StudioModel, 'view' | 'of' | 'update'> | null;
+}
+
+/** What the tile round `target` shows: a folder, an item, or neither (a piece's tile is part of its file, with no menu of its own). */
+export function tileAt(target: HTMLElement): { readonly folder?: string; readonly item: ProjectItem | null } {
+  const li = target.closest('li');
+  const folder = li?.getAttribute('data-folder') ?? undefined;
+  if (folder !== undefined) return { folder, item: null };
+  // An item's tile names its kind and id, an asset's its asset.
+  const own = li?.hasAttribute('data-piece') === false ? li : null;
+  const kind = li?.getAttribute('data-item-kind') ?? own?.getAttribute('data-kind') ?? null;
+  const id = li?.getAttribute('data-item-id') ?? own?.getAttribute('data-asset-id') ?? null;
+  return { item: kind !== null && id !== null ? { kind, id } : null };
 }
 
 export function projectMenus(d: ProjectMenuDeps): { create(): MenuEntry[]; of(item: ProjectItem | null, onFolder: string | undefined): MenuEntry[] } {
@@ -56,6 +74,22 @@ export function projectMenus(d: ProjectMenuDeps): { create(): MenuEntry[]; of(it
     ];
   };
 
+  /** Of the assets from Thirdlight Studio among what is chosen: bring the ones out of date up to date; one alone is opened there. */
+  const fromStudio = (item: ProjectItem): MenuEntry[] => {
+    const { studio } = d;
+    if (studio === null || !isAssetKind(item.kind)) return [];
+    const key = itemKey(item);
+    const all = d.chosen.size > 1 && d.chosen.has(key);
+    const assets = [...new Set(selectionOf(all ? d.chosen : [key]).items.flatMap((i) => studio.of(i.id) ?? []))];
+    const [first] = assets;
+    if (first === undefined) return [];
+    const due = assets.filter(isOutOfDate);
+    return [
+      ...(due.length > 0 ? [{ label: due.length === 1 ? 'Update from Studio' : `Update ${due.length} from Studio`, onSelect: () => studio.update(due) }] : []),
+      ...(assets.length === 1 ? [{ label: 'Open in Studio', onSelect: () => void window.open(studioPage(studio.view.url, first), '_blank', 'noreferrer') }] : []),
+    ];
+  };
+
   const of = (item: ProjectItem | null, onFolder: string | undefined): MenuEntry[] => {
     const made: MenuEntry = { label: 'Create', items: create() };
     if (onFolder !== undefined) return [{ label: 'Open', onSelect: () => d.onFolder(onFolder) }, { label: 'Rename', onSelect: () => d.naming.renameFolder(onFolder) }, ...many(folderKey(onFolder), true), 'separator', made];
@@ -63,6 +97,7 @@ export function projectMenus(d: ProjectMenuDeps): { create(): MenuEntry[]; of(it
     return [
       { label: 'Open', onSelect: () => d.onOpen(item) },
       ...(item.kind === 'prefab' && d.actions !== undefined ? [{ label: 'Create variant', onSelect: () => void d.run(d.actions!.createVariant(item.id)) }] : []),
+      ...fromStudio(item),
       // A scene is deleted from the Hierarchy, once it is empty.
       ...many(itemKey(item), item.kind !== 'scene'),
       'separator',
