@@ -627,11 +627,6 @@ export class RuntimePlayers implements PlayersControl {
     return this.caller === null ? undefined : this.belongsTo(this.caller).player;
   }
 
-  /** Whether a player plays at this machine. */
-  isHere(slot: number | null | undefined): boolean {
-    return this.roster.local.some((s) => s.slot === slot);
-  }
-
   /** Whose an object is: itself or what it hangs under, the first that somebody drives or that is a character. */
   belongsTo(entityId: string): Belongs {
     const known = this.owners.get(entityId);

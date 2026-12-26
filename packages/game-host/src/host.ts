@@ -88,7 +88,7 @@ import { threadProfiler as P } from '@thirdlight/shared';
 import { overlayNetOf, type StatsOverlay } from './stats-overlay';
 import { createUiLayer, pageUiView, type UiLayer, type UiLayerDeps } from './ui-layer';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
-import { createPausePanel, type PausePanel, type PausePanelActions } from './pause-panel';
+import { createPausePanel, type PausePanel } from './pause-panel';
 import { createShellController, type ShellController } from './shell';
 import { createReadAhead } from './scene-read-ahead';
 import { isPlainObject } from '@thirdlight/shared';
@@ -619,7 +619,9 @@ export function createGameHost(config: GameHostConfig): GameHost {
   /** The game stands still: a menu of its own is open, or one of the online screens. */
   const applyPause = (): void => {
     runtime?.setPaused?.(scenePaused || onlineMenu?.open === true);
-    if (onlineMenu !== null) applyMaps();
+    if (onlineMenu === null) return;
+    applyMaps();
+    pausePanel?.cover(onlineMenu.open);
   };
   /** A restart of the game; back to the title of a game that is a server's now is out of it. */
   const restartGame = (cause: string): void => {
@@ -630,7 +632,12 @@ export function createGameHost(config: GameHostConfig): GameHost {
     restartGame(cause);
     setScenePause(false);
   };
-  const pauseOnline = (): Pick<PausePanelActions, 'online'> => (onlineMenu === null ? {} : { online: { label: () => onlineMenu?.label ?? '', open: () => onlineMenu?.show(), playing: () => onlineMenu?.playing === true } });
+  /** The engine's pause panel over this game, made when it is first asked for (null: no page to draw it on). */
+  const enginePause = (resume: () => void): PausePanel | null => {
+    if (hostDom === null) return null;
+    const online = onlineMenu === null ? {} : { online: { label: () => onlineMenu?.label ?? '', open: () => onlineMenu?.show(), playing: () => onlineMenu?.playing === true } };
+    return (pausePanel ??= createPausePanel(hostDom, config.container, { resume, ...online }));
+  };
   const setScenePause = (on: boolean): void => {
     const rt = runtime;
     if (rt === null || on === scenePaused) return;
@@ -640,10 +647,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     applyPause();
     if (on) {
       if (mv!.pauseScreen !== undefined && uiLayer !== null) uiLayer.showScreen(mv!.pauseScreen);
-      else if (hostDom !== null) {
-        pausePanel ??= createPausePanel(hostDom, config.container, { resume: () => setScenePause(false), ...pauseOnline() });
-        pausePanel.show();
-      }
+      else enginePause(() => setScenePause(false))?.show();
     } else {
       uiLayer?.showScreen(null);
       pausePanel?.hide();
@@ -691,11 +695,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         return mv === null || mv.pause;
       },
       modePauseScreen: () => rt.modeView?.()?.pauseScreen,
-      pausePanel: () => {
-        if (hostDom === null) return null;
-        pausePanel ??= createPausePanel(hostDom, config.container, { resume: () => shellCtl?.engine({ do: 'engine', action: 'resume' }), ...pauseOnline() });
-        return pausePanel;
-      },
+      pausePanel: () => enginePause(() => shellCtl?.engine({ do: 'engine', action: 'resume' })),
       setVolume: (bus, value) => config.audio.setVolume?.(bus, value),
       setQuality: (q) => void config.setQuality?.(q),
       ...(config.qualityLevels !== undefined ? { qualityLevels: config.qualityLevels } : {}),

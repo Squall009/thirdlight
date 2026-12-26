@@ -9,7 +9,7 @@ import type { OnlineControl, OnlineSetup, Runtime } from '@thirdlight/runtime';
 
 import { styleNode, type HostDom, type HostDomNode } from './dom';
 import { OnlineMenu, type OnlineMenuDeps } from './online-menu';
-import { onlineDocuments } from './online-menu-docs';
+import { onlineDocuments, onlineReference } from './online-menu-docs';
 import { createUiLayer, type UiLayerDeps } from './ui-layer';
 
 /** What a page gives its host for a game that is played online. */
@@ -47,7 +47,7 @@ export function createHostOnline(o: HostOnline | undefined, parts: HostOnlinePar
   const screens = new OnlineMenu({
     ...own,
     layer: (hooks) => {
-      const layer = createUiLayer({ ...drawn, dom, container: place, documents: onlineDocuments(drawn.themes), engineAction: () => undefined, ...hooks });
+      const layer = createUiLayer({ ...drawn, dom, container: place, documents: onlineDocuments(drawn.themes), reference: onlineReference, engineAction: () => undefined, ...hooks });
       return {
         showScreen: (id) => layer.showScreen(id),
         setHud: (ids) => layer.setHud(ids),

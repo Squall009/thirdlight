@@ -38,7 +38,7 @@ export class PlayerViews implements ViewPlayers {
   }
 
   asked(): boolean {
-    return this.players.isHere(this.players.calling());
+    return this.isHere(this.players.calling());
   }
 
   follows(id: string): string {
@@ -54,7 +54,11 @@ export class PlayerViews implements ViewPlayers {
   private away(id: string): boolean {
     const { player, character } = this.players.belongsTo(id);
     if (player === undefined) return false;
-    return player === null ? character !== undefined && this.players.waits(character) : !this.players.isHere(player);
+    return player === null ? character !== undefined && this.players.waits(character) : !this.isHere(player);
+  }
+
+  private isHere(slot: number | null | undefined): boolean {
+    return this.players.roster.local.some((s) => s.slot === slot);
   }
 
   private drivenBy(slot: number): string | undefined {

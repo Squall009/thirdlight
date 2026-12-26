@@ -27,6 +27,8 @@ export interface PausePanel {
   show(): void;
   hide(): void;
   readonly shown: boolean;
+  /** Another of the engine's screens is over it (true): it is not drawn meanwhile, and is there again after. */
+  cover(on: boolean): void;
   /** The frame's ui edges while shown: up/down move, submit presses, cancel resumes. */
   handleEdges(edges: { up: boolean; down: boolean; submit: boolean; cancel: boolean }): void;
   /** The focused button (observations). */
@@ -55,6 +57,7 @@ export function createPausePanel(dom: HostDom, container: HostDomNode, actions: 
   for (const it of items) box.appendChild(it.el);
   root.appendChild(box);
   let shown = false;
+  let covered = false;
   let index = 0;
   const run = (id: PauseItem): void => (id === 'online' ? online!.open() : actions.resume());
   const handlers = items.map((it) => {
@@ -63,7 +66,7 @@ export function createPausePanel(dom: HostDom, container: HostDomNode, actions: 
     return h;
   });
   const paint = (): void => {
-    styleNode(root, `position:fixed;inset:0;display:${shown ? 'flex' : 'none'};align-items:center;justify-content:center;background:#0008;z-index:6;font-family:system-ui,sans-serif`);
+    styleNode(root, `position:fixed;inset:0;display:${shown && !covered ? 'flex' : 'none'};align-items:center;justify-content:center;background:#0008;z-index:6;font-family:system-ui,sans-serif`);
     styleNode(box, 'min-width:220px;padding:20px 24px;border-radius:12px;background:#1b2330;color:#f4f1e8;display:flex;flex-direction:column;gap:8px;text-align:center;box-shadow:0 10px 40px #0008');
     styleNode(title, 'font-size:22px;margin-bottom:6px');
     title.textContent = online?.playing() === true ? 'The game goes on' : 'Paused';
@@ -75,6 +78,10 @@ export function createPausePanel(dom: HostDom, container: HostDomNode, actions: 
     });
   };
   paint();
+  // A press on the panel leaves the keyboard with the game (the input owner listens on its surface): a button that took
+  // it would keep it when the panel goes.
+  const keep = (e?: unknown): void => (e as { preventDefault?: () => void } | undefined)?.preventDefault?.();
+  root.addEventListener?.('pointerdown', keep);
   container.appendChild(root);
   return {
     show(): void {
@@ -89,6 +96,11 @@ export function createPausePanel(dom: HostDom, container: HostDomNode, actions: 
     get shown(): boolean {
       return shown;
     },
+    cover(on: boolean): void {
+      if (on === covered) return;
+      covered = on;
+      paint();
+    },
     get focus(): PauseItem {
       return items[index]!.id;
     },
@@ -102,7 +114,7 @@ export function createPausePanel(dom: HostDom, container: HostDomNode, actions: 
       else if (e.cancel) actions.resume();
     },
     hitTargets(vp): { key: string; rect: [number, number, number, number] }[] {
-      if (!shown) return [];
+      if (!shown || covered) return [];
       const q = (n: number): number => Math.round(n * 1e4) / 1e4;
       const out: { key: string; rect: [number, number, number, number] }[] = [];
       for (const it of items) {
@@ -120,6 +132,7 @@ export function createPausePanel(dom: HostDom, container: HostDomNode, actions: 
     },
     dispose(): void {
       items.forEach((it, i) => it.el.removeEventListener?.('click', handlers[i]!));
+      root.removeEventListener?.('pointerdown', keep);
       root.remove();
     },
   };

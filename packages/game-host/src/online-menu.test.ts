@@ -7,7 +7,7 @@ import type { DesktopOnlineState } from '@thirdlight/shared';
 
 import type { UiEdges } from './dom';
 import { OnlineMenu, type OnlinePlayer } from './online-menu';
-import { GAMES_SHOWN, onlineDocuments } from './online-menu-docs';
+import { GAMES_SHOWN, onlineDocuments, onlineReference } from './online-menu-docs';
 import { createUiLayer } from './ui-layer';
 
 /** What the layer writes on a page, and what a player does to it. */
@@ -336,6 +336,17 @@ describe('the online screens', () => {
     expect(p.heard.at(-2)).toBe('leave');
     p.says({ state: 'alone', server: null });
     expect(p.text()).toContain('The server of your game has ended.');
+  });
+
+  it('grow with a large window and stay readable in a small one', () => {
+    const scale = (width: number, height: number, high: number): number => height / onlineReference([720, 720], high, { width, height })[1];
+    expect(scale(1920, 1080, 300)).toBeCloseTo(1.5);
+    // A phone on its side has room for a short screen as it is.
+    expect(scale(844, 390, 300)).toBeCloseTo(1);
+    // No room for all of it: as large as it fits, by its height or by a phone's width.
+    expect(scale(800, 450, 600)).toBeCloseTo(450 / 624);
+    expect(scale(390, 844, 300)).toBeLessThan(1);
+    expect(scale(390, 844, 300)).toBeGreaterThan(0.8);
   });
 
   it('are reached from the corner of a game\'s own menu, by pointer and by keys', () => {

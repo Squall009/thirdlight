@@ -90,6 +90,11 @@ export interface UiLayerDeps {
   /** The view size in CSS px (default: the window's). */
   readonly viewport?: () => { width: number; height: number };
   /**
+   * What a scaled document is drawn to fit, where that is more than its own reference size: told that, how high its
+   * first widget is (px of the document; 0 before it is laid out) and the view.
+   */
+  readonly reference?: (own: readonly [number, number], height: number, view: { readonly width: number; readonly height: number }) => readonly [number, number];
+  /**
    * A save slot's picture for an image widget's `saveSlot`: a stamp that
    * changes when the slot is saved again and the picture (a data URL); null
    * while the slot has none (absent: the game has no saves).
@@ -661,7 +666,8 @@ class DocView {
       const visible = isBinding(w.visible) ? truthy(this.resolve(w.visible, s)) : w.visible === true;
       if (visible !== rec.visible) {
         rec.visible = visible;
-        setProp(rec.el, 'display', visible ? null : 'none');
+        // Shown again it lays its children out as before.
+        setProp(rec.el, 'display', visible ? (containerProps(w).find(([k]) => k === 'display')?.[1] ?? null) : 'none');
         if (visible) this.sliceTracker.mark(rec);
       }
     }
@@ -1051,13 +1057,15 @@ class DocView {
   /** The document's view box (scale mode: a reference size fitted to, covering or expanded to the view). */
   layout(vw: number, vh: number): void {
     const sc = this.doc.scale;
-    const key = `${vw}x${vh}`;
+    const { reference } = this.layer.deps;
+    const high = reference === undefined ? 0 : ((this.top?.kids[0]?.el as { offsetHeight?: number } | undefined)?.offsetHeight ?? 0);
+    const key = `${vw}x${vh}x${high}`;
     if (this.scale.key === key) return;
     if (sc === undefined) {
       this.scale = { s: 1, ox: 0, oy: 0, key };
       return;
     }
-    const box = scaleBox(sc.mode, sc.reference, vw, vh);
+    const box = scaleBox(sc.mode, reference?.(sc.reference, high, { width: vw, height: vh }) ?? sc.reference, vw, vh);
     this.scale = { s: box.s, ox: box.ox, oy: box.oy, key };
     setProps(this.content, [['width', `${box.width}px`], ['height', `${box.height}px`], ['transform', `translate(${box.ox}px, ${box.oy}px) scale(${box.s})`]]);
   }

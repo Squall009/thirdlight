@@ -66,7 +66,7 @@ export async function pageOnline(o: PageOnlineOptions | undefined, manifest: Gam
             knock: (address) => knock(transport, address, at),
             storage: page.storage,
             key: `${page.namespace}:online`,
-            ...(o.join !== undefined ? { join: o.join !== '' ? o.join : `${location.origin}${location.pathname}` } : {}),
+            ...(o.join !== undefined ? { join: o.join !== '' ? o.join : `${location.origin}${location.pathname === '/' ? '' : location.pathname}` } : {}),
           },
     }),
     dispose: () => {

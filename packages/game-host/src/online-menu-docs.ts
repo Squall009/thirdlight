@@ -22,7 +22,7 @@ export const OPTIONS_SHOWN = 4;
 
 const STYLES: Readonly<Record<string, UiStyle>> = {
   onlineScreen: { background: '#0a0d12b8' },
-  onlinePanel: { background: '#1b2330f6', color: '#f4f1e8', padding: [22, 26, 22, 26], radius: 12, shadow: '#00000080' },
+  onlinePanel: { background: '#1b2330f6', color: '#f4f1e8', padding: [20, 22, 20, 22], radius: 12, shadow: '#00000080' },
   onlineTitle: { fontSize: 26, bold: true },
   onlineText: { fontSize: 17, lineHeight: 1.35 },
   onlineHint: { fontSize: 15, lineHeight: 1.35, color: '#f4f1e8b0' },
@@ -37,8 +37,28 @@ const STYLES: Readonly<Record<string, UiStyle>> = {
 const flow = (path: string): { bind: string } => ({ bind: `$flow.online.${path}` });
 const does = (name: string): UiAction => ({ do: 'event', name });
 
-const WIDTH = 600;
-const LABEL = 130;
+/** A screen's panel is narrow enough for a phone held upright, with some of the game to either side. */
+const WIDTH = 448;
+const EDGE = 12;
+const LABEL = 96;
+/** The controls of a game's own option: a button, a field, or a field between two buttons. */
+const CONTROL = 190;
+const STEP = 40;
+
+/** Everything here grows with a window larger than this. */
+const REFERENCE: [number, number] = [720, 720];
+const SCALE: UiDocument['scale'] = { reference: REFERENCE, mode: 'expand' };
+
+/**
+ * What a screen `height` px high is drawn to fit in a view: `own` in a large one, and in a small one just what it
+ * takes, so that its text is no smaller than it has to be.
+ */
+export function onlineReference(own: readonly [number, number], height: number, view: { readonly width: number; readonly height: number }): [number, number] {
+  const grown = Math.min(view.width / own[0], view.height / own[1]);
+  const fits = Math.min(view.width / (WIDTH + 2 * EDGE), view.height / (height + 2 * EDGE));
+  const scale = Math.min(Math.max(grown, 1), fits);
+  return [view.width / scale, view.height / scale];
+}
 
 const title = (text: string): UiWidget => ({ type: 'text', style: 'onlineTitle', text });
 const text = (value: string, more: Partial<UiWidget> = {}): UiWidget => ({ type: 'text', style: 'onlineText', text: value, ...more });
@@ -51,23 +71,20 @@ const field = (id: string, label: string, more: Partial<UiWidget> = {}): UiWidge
   { type: 'text', style: 'onlineText', text: label, size: [LABEL, null] },
   { id, type: 'input', style: 'onlineField', size: [120, null], grow: 1, value: flow(id), onChange: does(id), ...more },
 ];
+/** A button of one sign beside a number. */
+const step = (id: string, sign: '−' | '+', more: Partial<UiWidget> = {}): UiWidget => button(id, sign, { size: [STEP, null], css: { padding: [8, 0, 8, 0] }, ...more });
 /** A whole number with a button to either side. */
-const stepper = (id: string, value: string): UiWidget[] => [
-  button(`${id}Less`, '−', { size: [44, null] }),
-  { type: 'text', style: 'onlineText', text: value, size: [52, null], css: { align: 'center' } },
-  button(`${id}More`, '+', { size: [44, null] }),
-];
+const stepper = (id: string, value: string): UiWidget[] => [step(`${id}Less`, '−'), { type: 'text', style: 'onlineText', text: value, size: [36, null], css: { align: 'center' } }, step(`${id}More`, '+')];
 
 function screen(page: OnlinePage, initialFocus: string, children: UiWidget[]): UiDocument {
   return {
     uiDocumentId: onlineDocumentId(page),
     name: `Online: ${page}`,
     modal: true,
-    // As wide as it is high in a wide window, and a phone's whole width.
-    scale: { reference: [720, 720], mode: 'expand' },
+    scale: SCALE,
     initialFocus,
     onCancel: does('back'),
-    root: { type: 'panel', stretch: 'both', style: 'onlineScreen', children: [{ type: 'stack', anchor: [0.5, 0.5], pivot: [0.5, 0.5], size: [WIDTH + 52, null], direction: 'column', gap: 12, align: 'stretch', style: 'onlinePanel', children }] },
+    root: { type: 'panel', stretch: 'both', style: 'onlineScreen', children: [{ type: 'stack', anchor: [0.5, 0.5], pivot: [0.5, 0.5], size: [WIDTH, null], direction: 'column', gap: 12, align: 'stretch', style: 'onlinePanel', children }] },
   };
 }
 
@@ -75,7 +92,7 @@ const main = screen('main', 'address', [
   title('Play online'),
   NOTE,
   row(field('name', 'Your name', { maxLength: 32, placeholder: 'Player' })),
-  row([...field('address', 'Address', { maxLength: 256, placeholder: '192.168.1.20 or play.example.com', onSubmit: does('join') }), button('join', 'Join')]),
+  row([...field('address', 'Address', { maxLength: 256, placeholder: 'play.example.com', onSubmit: does('join') }), button('join', 'Join')]),
   { ...row([hint('Games on your network', { grow: 1 }), button('moreGames', 'More', { visible: flow('moreGames') })]), visible: flow('canHost') },
   hint('Looking for games…', { visible: flow('looking') }),
   {
@@ -115,14 +132,14 @@ const host = screen('host', 'start', [
   title('Host a game'),
   NOTE,
   row(field('hostName', 'Name', { maxLength: 64 })),
-  row(field('hostPassword', 'Password', { maxLength: 128, placeholder: 'none: anybody on the network can join' })),
+  row(field('hostPassword', 'Password', { maxLength: 128, placeholder: 'none: anybody can join' })),
   row([
     { type: 'text', style: 'onlineText', text: 'Players', size: [LABEL, null] },
     ...stepper('players', '{$flow.online.maxPlayers}'),
     { type: 'text', style: 'onlineText', text: 'Port', grow: 1, css: { align: 'right' } },
-    { id: 'port', type: 'input', style: 'onlineField', size: [96, null], maxLength: 5, value: flow('port'), onChange: does('port') },
+    { id: 'port', type: 'input', style: 'onlineField', size: [88, null], maxLength: 5, value: flow('port'), onChange: does('port') },
   ]),
-  { ...row([{ type: 'text', style: 'onlineText', text: 'Go on from the last game', grow: 1 }, button('continue', '{$flow.online.continue}', { size: [140, null] })]), visible: flow('keepsSaves') },
+  { ...row([{ type: 'text', style: 'onlineText', text: 'Go on from the last game', grow: 1 }, button('continue', '{$flow.online.continue}', { size: [CONTROL, null] })]), visible: flow('keepsSaves') },
   {
     id: 'options',
     type: 'list',
@@ -137,11 +154,11 @@ const host = screen('host', 'start', [
       align: 'center',
       children: [
         text('{$item.label}', { grow: 1 }),
-        button('optionNext', '{$item.text}', { size: [220, null], visible: { bind: '$item.picks' }, onFocus: does('optionAbout') }),
-        button('optionLess', '−', { size: [44, null], visible: { bind: '$item.counts' } }),
-        { id: 'option', type: 'input', style: 'onlineField', size: [122, null], maxLength: 32, visible: { bind: '$item.counts' }, value: { bind: '$item.text' }, onChange: does('option'), onFocus: does('optionAbout') },
-        button('optionMore', '+', { size: [44, null], visible: { bind: '$item.counts' } }),
-        { id: 'optionText', type: 'input', style: 'onlineField', size: [220, null], maxLength: 256, visible: { bind: '$item.types' }, value: { bind: '$item.text' }, onChange: does('option'), onFocus: does('optionAbout') },
+        button('optionNext', '{$item.text}', { size: [CONTROL, null], visible: { bind: '$item.picks' }, onFocus: does('optionAbout') }),
+        step('optionLess', '−', { visible: { bind: '$item.counts' } }),
+        { id: 'option', type: 'input', style: 'onlineField', size: [CONTROL - 2 * STEP - 20, null], maxLength: 32, visible: { bind: '$item.counts' }, value: { bind: '$item.text' }, onChange: does('option'), onFocus: does('optionAbout') },
+        step('optionMore', '+', { visible: { bind: '$item.counts' } }),
+        { id: 'optionText', type: 'input', style: 'onlineField', size: [CONTROL, null], maxLength: 256, visible: { bind: '$item.types' }, value: { bind: '$item.text' }, onChange: does('option'), onFocus: does('optionAbout') },
       ],
     },
   },
@@ -162,14 +179,14 @@ const session = screen('session', 'back', [
 const notices: UiDocument = {
   uiDocumentId: ONLINE_NOTICES_ID,
   name: 'Online: notices',
-  scale: { reference: [720, 720], mode: 'expand' },
+  scale: SCALE,
   root: { type: 'panel', stretch: 'both', children: [{ type: 'list', anchor: [0.5, 0], pivot: [0.5, 0], offset: [0, 14], direction: 'column', gap: 6, align: 'center', items: flow('notices'), template: { type: 'text', style: 'onlineNotice', text: '{$item}' } }] },
 };
 
 const corner: UiDocument = {
   uiDocumentId: ONLINE_CORNER_ID,
   name: 'Online: the button that opens it',
-  scale: { reference: [720, 720], mode: 'expand' },
+  scale: SCALE,
   root: {
     type: 'panel',
     stretch: 'both',
