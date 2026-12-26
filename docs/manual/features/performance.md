@@ -545,6 +545,10 @@ each may draw to, draws, compute dispatches, bind groups, bytes written,
 uploaded and copied, buffers and textures made, and the programs built, with
 those a frame had to wait for. A frame's time says little on a machine without
 a graphics card, or on one that is busy; these counts say the same everywhere.
+They do not see what a draw covers inside its part of the picture, what its
+program costs for a pixel, or the processor's own time: a dearer shader or a
+slower script changes none of them.
+
 With `--check` they are compared with the level stored for each quality
 (`tests/perf/frame-work/`), and a run that is dearer ends with exit code 1:
 

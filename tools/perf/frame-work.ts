@@ -11,7 +11,7 @@ import { summarize } from './stats';
 /** What is counted, in the order of a frame's row. */
 export const WORK = Object.freeze([
   'passes',
-  // The part of its target each pass may draw to, added up: a pass at half size has a quarter of them.
+  // The part of its target each pass draws to, added up: a pass at half size has a quarter of them.
   'pass pixels',
   'draws',
   'pipelines set',
@@ -76,27 +76,42 @@ export function installFrameWork(names: readonly string[]): void {
   after('GPUDevice', 'createBuffer', () => add('buffers made'));
   after('GPUDevice', 'createTexture', () => add('textures made'));
 
-  // A view's pixels; a pass counts its first target's, or those of the parts it was told to draw to.
-  const seen = new WeakMap<object, number>();
-  const whole = new WeakMap<object, number>();
+  // A pass's pixels are those of its first target, or of the parts it was told to draw to, once for each it draws to.
+  type Rect = readonly [x: number, y: number, width: number, height: number];
+  const sizes = new WeakMap<object, readonly [number, number]>();
+  const parts = new WeakMap<object, { view: Rect; clip: Rect; told: boolean }>();
+  const rect = (a: unknown[]): Rect => [Number(a[0]), Number(a[1]), Number(a[2]), Number(a[3])];
   after('GPUTexture', 'createView', (a, self, view) => {
     const t = self as { width?: number; height?: number };
     const level = Number((a[0] as { baseMipLevel?: number } | undefined)?.baseMipLevel ?? 0);
-    seen.set(view as object, Math.max(1, Number(t.width ?? 1) >> level) * Math.max(1, Number(t.height ?? 1) >> level));
+    sizes.set(view as object, [Math.max(1, Number(t.width ?? 1) >> level), Math.max(1, Number(t.height ?? 1) >> level)]);
   });
   after('GPUCommandEncoder', 'beginRenderPass', (a, _self, pass) => {
     const d = a[0] as { colorAttachments?: Iterable<{ view: object } | null>; depthStencilAttachment?: { view: object } };
-    const target = [...(d.colorAttachments ?? []), d.depthStencilAttachment].find((t) => t != null)?.view;
-    const n = target === undefined ? 0 : (seen.get(target) ?? pixels(target as Size));
+    const target = [...(d.colorAttachments ?? []), d.depthStencilAttachment].find((t) => t != null)?.view as { width?: number; height?: number } | undefined;
+    // A target may be the texture itself.
+    const [w, h] = target === undefined ? [0, 0] : (sizes.get(target) ?? [Number(target.width ?? 0), Number(target.height ?? 0)]);
     add('passes');
-    add('pass pixels', n);
-    whole.set(pass as object, n);
+    parts.set(pass as object, { view: [0, 0, w, h], clip: [0, 0, w, h], told: true });
   });
   after('GPURenderPassEncoder', 'setViewport', (a, self) => {
-    add('pass pixels', Math.round(Number(a[2]) * Number(a[3])) - (whole.get(self) ?? 0));
-    whole.delete(self);
+    const p = parts.get(self);
+    if (p !== undefined) Object.assign(p, { view: rect(a), told: true });
   });
-  for (const method of ['draw', 'drawIndexed', 'drawIndirect', 'drawIndexedIndirect']) after('GPURenderPassEncoder', method, () => add('draws'));
+  after('GPURenderPassEncoder', 'setScissorRect', (a, self) => {
+    const p = parts.get(self);
+    if (p !== undefined) Object.assign(p, { clip: rect(a), told: true });
+  });
+  const shared = (a: Rect, b: Rect, i: 0 | 1): number => Math.max(0, Math.min(a[i] + a[i + 2]!, b[i] + b[i + 2]!) - Math.max(a[i], b[i]));
+  for (const method of ['draw', 'drawIndexed', 'drawIndirect', 'drawIndexedIndirect']) {
+    after('GPURenderPassEncoder', method, (_a, self) => {
+      add('draws');
+      const p = parts.get(self);
+      if (p?.told !== true) return;
+      p.told = false;
+      add('pass pixels', Math.round(shared(p.view, p.clip, 0) * shared(p.view, p.clip, 1)));
+    });
+  }
   for (const cls of ['GPURenderPassEncoder', 'GPUComputePassEncoder']) {
     after(cls, 'setPipeline', () => add('pipelines set'));
     after(cls, 'setBindGroup', () => add('bind groups set'));
