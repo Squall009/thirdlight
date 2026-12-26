@@ -90,6 +90,7 @@ export type { ImportPlace } from './import-files';
 export type { WatchedAssetsStats } from './watched-assets';
 export { BlobChangedError, type BlobFile, type LocateBlobResult, type OpenBlobResult, type OpenedBlob } from './blob-files';
 export { MIP_PARTS_IMPORTER, MIP_PARTS_VERSION, type MipPartFile } from './mip-parts';
+export { DECAL_PAGE_IMPORTER, SLOT_ARRAY_IMPORTER } from './leftovers';
 export { assetNameOfFile, importKindOf, type FolderImportFile, type FolderImportScan, type ImportKind, type PreparedImportFile, type PreparedUpdateFile, type PreparedUpdateFiles } from './folder-import';
 export { foliageMaterialOf, recordFieldsOf, type FoliageMaterial, type GlbImportSettings, type GraphMaterialAsk } from './glb-import-settings';
 // Project resources as files (prefabs, materials, … one file each in the game folder) and the content file's format.

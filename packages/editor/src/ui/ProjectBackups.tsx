@@ -5,8 +5,9 @@
  */
 import { useEffect, useState, type JSX } from 'react';
 
+import { when } from '../session/format-when';
 import { api } from './picker-api';
-import { copyName, when } from './project-backups';
+import { copyName } from './project-backups';
 
 interface Backups {
   readonly folder: string;

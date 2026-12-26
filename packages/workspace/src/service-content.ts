@@ -220,19 +220,21 @@ function sameBytesOwners(records: readonly RecordLike[], missing: ReadonlySet<st
   };
 }
 
-export function contentOps(core: Core) {
-  /** Resolve the project for a content operation (the on-demand open). */
-  function withOpenSession<T>(projectId: string, fn: (s: ProjectSession) => T, missing: (e: CommandError) => T): T {
-    const o = ensureSession(core, projectId, 'command');
-    if (o.kind === 'not-found') return missing(projectNotFound(projectId));
-    if (o.kind === 'unavailable') return missing(projectUnavailable(o.reason, o.holder, o.errors ?? []));
-    if (o.kind === 'released') return missing(projectUnavailable('workspace_closed', null, []));
-    const s = o.session;
-    if (s.mode !== 'open') {
-      return missing(projectUnavailable(s.blocked?.reason ?? 'envelope_invalid', null, s.blocked?.errors ?? []));
-    }
-    return fn(s);
+/** Resolve the project for a content operation (the on-demand open). */
+export function inOpenSession<T>(core: Core, projectId: string, fn: (s: ProjectSession) => T, missing: (e: CommandError) => T): T {
+  const o = ensureSession(core, projectId, 'command');
+  if (o.kind === 'not-found') return missing(projectNotFound(projectId));
+  if (o.kind === 'unavailable') return missing(projectUnavailable(o.reason, o.holder, o.errors ?? []));
+  if (o.kind === 'released') return missing(projectUnavailable('workspace_closed', null, []));
+  const s = o.session;
+  if (s.mode !== 'open') {
+    return missing(projectUnavailable(s.blocked?.reason ?? 'envelope_invalid', null, s.blocked?.errors ?? []));
   }
+  return fn(s);
+}
+
+export function contentOps(core: Core) {
+  const withOpenSession = <T>(projectId: string, fn: (s: ProjectSession) => T, missing: (e: CommandError) => T): T => inOpenSession(core, projectId, fn, missing);
   const run = <T>(projectId: string, fn: (s: ProjectSession) => T): T | { ok: false; error: CommandError } =>
     deepFreezeExceptViews(withOpenSession<T | { ok: false; error: CommandError }>(projectId, fn, (error) => ({ ok: false, error })));
 

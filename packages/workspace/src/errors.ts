@@ -715,7 +715,7 @@ export function assetSourceMissing(digest: string, path: string, assetId?: strin
   if (version !== undefined) e['assetVersion'] = version;
   e['sourceDigest'] = digest;
   e['path'] = path;
-  e['message'] = `${assetId !== undefined ? `asset ${assetId}${version !== undefined ? ` v${version}` : ''}: ` : ''}the file ${path} is missing from the game folder`;
+  e['message'] = `${assetId !== undefined ? `asset ${assetId}: ` : ''}the file ${path} is missing from the game folder`;
   e['hint'] = 'put the file back (for example from git); a file moved together with its .tlasset sidecar is found again by "check files"';
   return e as unknown as CommandError;
 }
@@ -734,7 +734,7 @@ export function importedMissing(digest: string, path: string, assetId: string, v
     assetVersion: version,
     sourceDigest: digest,
     path,
-    message: `asset ${assetId} v${version}: the imported data made from ${path} is not in the import cache`,
+    message: `asset ${assetId}: the imported data made from ${path} is not in the import cache`,
     hint: 'run "check files" (or start Play or an export): the import cache is rebuilt from the file',
   } as unknown as CommandError;
 }
@@ -756,7 +756,7 @@ export function assetSourceChanged(
   e['sourceDigest'] = digest;
   e['path'] = path;
   e['found'] = found;
-  e['message'] = `${assetId !== undefined ? `asset ${assetId}${version !== undefined ? ` v${version}` : ''}: ` : ''}${path} has changed since it was imported (sha256 ${digest.slice(0, 12)}… recorded, ${found.slice(0, 12)}… on disk)`;
+  e['message'] = `${assetId !== undefined ? `asset ${assetId}: ` : ''}${path} has changed since it was imported (sha256 ${digest.slice(0, 12)}… recorded, ${found.slice(0, 12)}… on disk)`;
   e['hint'] = 'run "check files": a changed file is imported again (the file is the asset)';
   return e as unknown as CommandError;
 }

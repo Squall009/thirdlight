@@ -8,9 +8,9 @@ import { ID_RE } from '@thirdlight/project-model/limits';
 import { useCallback, useEffect, useState, type FormEvent, type JSX } from 'react';
 
 import { forgetToken, rememberToken } from '../config';
+import { when } from '../session/format-when';
 import { Logo } from './Logo';
 import { api } from './picker-api';
-import { when } from './project-backups';
 import { refusal } from './project-refusal';
 import { ProjectBackups } from './ProjectBackups';
 

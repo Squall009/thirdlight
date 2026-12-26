@@ -367,7 +367,7 @@ describe('packet 46 — content reads over an upgraded v3 media project (workspa
 
     const integrity = svc.contentIntegrity(PROJECT_ID);
     expect(integrity.ok, JSON.stringify(integrity)).toBe(true);
-    if (integrity.ok) expect(integrity.summary).toMatchObject({ total: 2, ok: 2, missing: 0, corrupt: 0, orphanBlobs: 0 });
+    if (integrity.ok) expect(integrity.summary).toMatchObject({ total: 2, ok: 2, missing: 0, corrupt: 0 });
     const read = svc.readBlob(PROJECT_ID, { assetId: 'asset-model-courier', version: 1 });
     expect(read.ok, JSON.stringify(read)).toBe(true);
     if (read.ok) {

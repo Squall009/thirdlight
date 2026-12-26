@@ -34,7 +34,7 @@ function record(version: number, digest: string): AssetRecord {
       sourceByteLength: 100 + v,
       importRecipe: RECIPE,
       metrics: METRICS,
-      importedAt: '2026-09-18T00:00:00Z',
+      importedAt: `2026-09-${17 + v}T00:00:00Z`,
       publishedRevision: v,
     });
   }
@@ -102,6 +102,7 @@ describe('content projection', () => {
 
     expect(c.currentVersion('asset-0001')).toBe(2);
     expect(c.resolveVersion('asset-0001')).toEqual({ version: 2, sourceDigest: DIGEST_V2, sourceByteLength: 102 });
+    expect(c.getAsset('asset-0001')?.importedAt).toBe('2026-09-19T00:00:00Z');
     // Both placements keep their IDs, transforms and asset references.
     const after = scene.listEntities();
     expect(after.map((e) => e.id)).toEqual(['model-0001', 'model-0002']);

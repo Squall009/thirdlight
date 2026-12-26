@@ -36,6 +36,7 @@ import {
 import { ID_RE, validateEnvelope, type RetryRecord } from './envelope';
 import { cleanBlobTemps, cleanupStages, type ContentConfig } from './content-store';
 import { cleanupHeld } from './asset-files';
+import { deleteSetAside } from './set-aside';
 import {
   envelopeInvalidRequest,
   projectNotFound,
@@ -171,6 +172,8 @@ export interface ProjectSession {
   resourceStats?: Map<string, string>;
   /** Game-folder files a committed command could not bring in step (the next file check reports and repairs them). */
   fileProblems?: string[];
+  /** What nothing used any more was removed since the project opened (once per open; leftovers.ts). */
+  leftoversRemoved?: boolean;
   /** === scene.revision (0 while blocked). */
   revision: number;
   /** Published retry records (ascending appliedRevision). */
@@ -597,6 +600,8 @@ function cleanOpenArtifacts(core: Core, projectDir: string, sceneDir: string, th
   cleanupStages(core, projectDir, thirdlightDir, core.content.now());
   // Held bytes past their retention (an upload never published, bytes an old undo would need).
   cleanupHeld(thirdlightDir, core.content.now());
+  // Leftovers an earlier process took out and did not get to delete.
+  void deleteSetAside(thirdlightDir);
 }
 
 /**
