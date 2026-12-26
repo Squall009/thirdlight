@@ -20,13 +20,17 @@ that, and copy its files back. A template may also hold `template.json`
 (`name`, `description`, `picture` — a small image the picker shows on the
 template's card —, `packs` — engine packs a new project gets, such as
 `basic-kit` — and `requiredModules`) and `setup/pack.json`: a pack of asset
-files, scripts and commands run once the project exists (materials, sprite
-sheets, a voxel world and the buildings on it, the scene's look). Its scripts
-are TypeScript files under `setup/scripts/<script id>/`, listed in the pack as
+files (models, textures, sounds), scripts and commands run once the project
+exists (materials, sprite sheets, a voxel world and the buildings on it, the
+scene's look). Its scripts are TypeScript files under
+`setup/scripts/<script id>/`, listed in the pack as
 `scripts: [{behaviorId, displayName, files, ownedTransforms?}]`, and are
-published before the commands, so those can put them on objects; they come
-with the engine, so nobody is asked to trust them. A project made from a
-template starts with nothing to undo.
+published before the commands, so those can put them on objects; the
+[libraries](scripting.md#script-libraries-and-json-data) they share are
+beside them, under `setup/libraries/<library id>/`, listed as
+`libraries: [{libraryId, name, files}]`. Both come with the engine, so nobody
+is asked to trust them. A project made from a template starts with nothing to
+undo.
 Five ship, none with game rules:
 
 - `templates/starter` ("2D starter"): a side-on level — a ground, three
