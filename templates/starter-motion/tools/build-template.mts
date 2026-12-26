@@ -92,7 +92,7 @@ const HUD: Command = {
               line('People in yellow step aside, the one in black stands firm', '#f2c652'),
             ],
           },
-          { type: 'stack', anchor: [1, 1], offset: [-12, -10], gap: 2, children: CREDITS.map((text) => ({ type: 'text', wrap: false, text, css: { fontSize: 11, align: 'right', color: '#ffffffb0', textShadow: '#00000090' } })) },
+          { type: 'stack', anchor: [1, 1], offset: [-12, -10], gap: 2, css: { background: '#12181f8c', padding: [4, 8, 4, 8], radius: 4 }, children: CREDITS.map((text) => ({ type: 'text', wrap: false, text, css: { fontSize: 11, align: 'right', color: '#ffffffd9' } })) },
         ],
       },
     },

@@ -1915,6 +1915,16 @@
          -10
         ],
         "gap": 2,
+        "css": {
+         "background": "#12181f8c",
+         "padding": [
+          4,
+          8,
+          4,
+          8
+         ],
+         "radius": 4
+        },
         "children": [
          {
           "type": "text",
@@ -1923,8 +1933,7 @@
           "css": {
            "fontSize": 11,
            "align": "right",
-           "color": "#ffffffb0",
-           "textShadow": "#00000090"
+           "color": "#ffffffd9"
           }
          },
          {
@@ -1934,8 +1943,7 @@
           "css": {
            "fontSize": 11,
            "align": "right",
-           "color": "#ffffffb0",
-           "textShadow": "#00000090"
+           "color": "#ffffffd9"
           }
          }
         ]
