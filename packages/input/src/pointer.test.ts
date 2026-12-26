@@ -177,6 +177,39 @@ describe('the browser owner samples the pointer into the frame', () => {
     expect(h.source.sample(2).pointer!.wheel).toBe(-1);
   });
 
+  // Pointer Events: one pointerdown for the first button, one pointerup for the last; what happens to the
+  // others in between comes as moves that name the button.
+  it('a second button pressed and let go while another is held', () => {
+    const { target, win, source, at } = harness();
+    const buttons = (): unknown => { const p = source.sample(1).pointer!; return [p.buttons ?? 0, p.pressed ?? 0, p.released ?? 0]; };
+    target.dispatch('pointerdown', { ...at(0.5, 0.5), button: 2, buttons: 2 });
+    expect(buttons()).toEqual([2, 2, 0]);
+    target.dispatch('pointermove', { ...at(0.5, 0.5), button: 0, buttons: 3 });
+    expect(buttons()).toEqual([3, 1, 0]);
+    // A plain move names no button and changes none.
+    target.dispatch('pointermove', { ...at(0.6, 0.5), button: -1, buttons: 3 });
+    expect(buttons()).toEqual([3, 0, 0]);
+    // The one pressed first may go first.
+    target.dispatch('pointermove', { ...at(0.6, 0.5), button: 2, buttons: 1 });
+    expect(buttons()).toEqual([1, 0, 2]);
+    win.dispatch('pointerup', { ...at(0.6, 0.5), button: 0, buttons: 0 });
+    expect(buttons()).toEqual([0, 0, 1]);
+  });
+
+  it('a button let go outside the view while another is held goes with the last one; one pressed over the page\'s own parts never counts', () => {
+    const { target, win, source, at } = harness();
+    const held = (): number => source.sample(1).pointer?.buttons ?? 0;
+    target.dispatch('pointerdown', { ...at(0.5, 0.5), button: 2, buttons: 2 });
+    target.dispatch('pointermove', { ...at(0.5, 0.5), button: 0, buttons: 3 });
+    expect(held()).toBe(3);
+    // The left one went outside the view, where no move is heard; the right one is the last.
+    win.dispatch('pointerup', { ...at(1.2, 0.5), button: 2, buttons: 0 });
+    expect(held()).toBe(0);
+    // A press that began on a button of the page's comes over the view held.
+    target.dispatch('pointermove', { ...at(0.5, 0.5), button: -1, buttons: 1 });
+    expect(held()).toBe(0);
+  });
+
   it('the context menu and the page scroll are kept only when an action binds the right button / the wheel', () => {
     let prevented = 0;
     const preventDefault = (): void => {

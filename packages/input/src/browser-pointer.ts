@@ -113,12 +113,38 @@ export function createPointerChannel(target: EventTarget | null, doc: Document |
     }
     pointerSeen = true;
   };
+  /** A button goes down; true when a rebind that listens to the mouse took it. */
+  const press = (e: PointerEventLike): boolean => {
+    const bit = buttonBit(e.button);
+    const capture = host.mouseCapture();
+    if (capture !== null && bit !== 0) {
+      capture({ device: 'mouse', button: e.button === 0 ? 'left' : e.button === 2 ? 'right' : 'middle' });
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      return true;
+    }
+    if ((pointerButtons & bit) === 0) {
+      pointerButtons |= bit;
+      pointerPressed |= bit;
+    }
+    return false;
+  };
+  /** Those of these buttons that are held are let go. */
+  const release = (bits: number): void => {
+    const gone = pointerButtons & bits;
+    pointerButtons &= ~gone;
+    pointerReleased |= gone;
+  };
   const onPointerMove = (event: Event): void => {
     if (host.detached()) return;
     const e = event as unknown as PointerEventLike;
     movePointer(e);
     pointerOver = true;
     if (e.pointerType !== 'touch') host.useMouse(); // keyboard and mouse are one device for the HUD
+    // While one button is held, another that is pressed or let go comes as a move that names it.
+    const bit = buttonBit(e.button);
+    if (bit === 0) return;
+    if ((finiteOr0(e.buttons) & bit) !== 0) press(e);
+    else release(bit);
   };
   /** A move over the page's UI (an element over the view): the pointer stays tracked there. */
   const onWindowPointerMove = (event: Event): void => {
@@ -140,29 +166,15 @@ export function createPointerChannel(target: EventTarget | null, doc: Document |
     movePointer(e);
     pointerOver = true;
     host.useMouse();
-    const capture = host.mouseCapture();
-    if (capture !== null && buttonBit(e.button) !== 0) {
-      // A rebind takes this mouse button.
-      capture({ device: 'mouse', button: e.button === 0 ? 'left' : e.button === 2 ? 'right' : 'middle' });
-      if (typeof e.preventDefault === 'function') e.preventDefault();
-      return;
-    }
-    const bit = buttonBit(e.button);
-    if (bit !== 0 && (pointerButtons & bit) === 0) {
-      pointerButtons |= bit;
-      pointerPressed |= bit;
-    }
+    if (press(e)) return;
     // Locked mode waits for a click in the view when the browser needs a gesture for the lock.
     if (cursorMode === 'locked' && !isLocked()) requestLock();
   };
   const onPointerUp = (event: Event): void => {
     if (host.detached()) return;
     const e = event as unknown as PointerEventLike;
-    const bit = buttonBit(e.button);
-    if (bit !== 0 && (pointerButtons & bit) !== 0) {
-      pointerButtons &= ~bit;
-      pointerReleased |= bit;
-    }
+    // The last one up: one let go outside the view before it was not heard.
+    release(e.buttons === 0 ? ~0 : buttonBit(e.button));
   };
   const onPointerEnter = (event: Event): void => {
     if (host.detached()) return;
