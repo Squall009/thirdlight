@@ -93,6 +93,9 @@ function sideOut(hit: RaycastHit3D, dir: GroundDir): GroundDir | null {
   return -(out.x * dir.x + out.z * dir.z) >= FACING_MIN ? out : null;
 }
 
+/** Whether a side ends between its ray and the one above it: that went on past it, or lies on the top. */
+const endsAt = (side: RaycastHit3D, above: RaycastHit3D | null): boolean => above === null || above.distance > side.distance + (above.normal.y >= CLIMB_TOP_MIN_Y ? -TOP_DEPTH_M : TOP_DEPTH_M);
+
 export class ClimbProbe {
   constructor(
     private readonly queries: Character3DQueries,
@@ -127,7 +130,7 @@ export class ClimbProbe {
     for (let i = 0; i < rays; i += 1) {
       const y = c.top - i * SCAN_STEP_M;
       const hit = this.across(c, y);
-      if (above !== undefined && hit !== null && hit.distance > 1e-6 && (above === null || above.distance > hit.distance + TOP_DEPTH_M) && sideOut(hit, c.dir) !== null) {
+      if (above !== undefined && hit !== null && hit.distance > 1e-6 && endsAt(hit, above) && sideOut(hit, c.dir) !== null) {
         const e = this.edgeOver(c, y, hit, above, allows);
         if (e !== null) out.push(e);
       }
@@ -177,8 +180,9 @@ export class ClimbProbe {
       const s = hit.distance + inset;
       // What stands over it closes the way to it.
       if (above !== null && s >= above.distance) return null;
-      const from = y + SCAN_STEP_M;
-      const top = this.ray({ x: c.x + c.dir.x * s, y: from, z: c.z + c.dir.z * s }, DOWN, SCAN_STEP_M + UNDER_TOP_M);
+      // From a little over the ray above: that may lie on the top itself.
+      const from = y + SCAN_STEP_M + UNDER_TOP_M;
+      const top = this.ray({ x: c.x + c.dir.x * s, y: from, z: c.z + c.dir.z * s }, DOWN, SCAN_STEP_M + 2 * UNDER_TOP_M);
       if (top !== null && top.distance > 1e-6 && top.normal.y >= CLIMB_TOP_MIN_Y) return { s, topY: from - top.distance, top };
     }
     return null;

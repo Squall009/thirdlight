@@ -7,6 +7,7 @@
  */
 import { CLIMB_EDGE_MAX_Y, climbMarkOf, type ClimbMark, type EntityV3, type VoxelMaterialInfo } from '@thirdlight/project-model';
 import { rotate3 } from './geometry3';
+import { gridBodyId } from './voxel-grid-host';
 import { worldTransformOf } from './world-transform';
 
 import type { PhysicsVec3 } from './ports';
@@ -80,25 +81,25 @@ const VOXEL_BODY = 'voxel:';
 export class ClimbMarks {
   private readonly marks = new Map<string, ClimbSaid>();
   private readonly ledges = new Map<string, Line>();
-  /** Objects whose collider is a structure's voxel grid. */
-  private readonly structures = new Set<string>();
+  /** The structure objects by the body their grid's cells collide as. */
+  private readonly structures = new Map<string, string>();
   /** Whether a loaded object says a thing may be done (null: asked again after a change). */
   private said: Record<ClimbPart, boolean> | null = null;
 
   constructor(private readonly host: ClimbMarksHost) {}
 
   add(e: EntityV3): void {
-    const c = e.components as { climbable?: ClimbMark; ledge?: { length: number }; voxelStructure?: unknown };
+    const c = e.components as { climbable?: ClimbMark; ledge?: { length: number }; voxelStructure?: { world: string; grid: number } };
     if (c.climbable !== undefined) this.marks.set(e.id, climbMarkOf(c.climbable));
     if (c.ledge !== undefined) this.ledges.set(e.id, { half: c.ledge.length / 2, from: [], placed: null });
-    if (c.voxelStructure !== undefined) this.structures.add(e.id);
+    if (c.voxelStructure !== undefined) this.structures.set(gridBodyId(c.voxelStructure.world, c.voxelStructure.grid), e.id);
     this.said = null;
   }
 
   remove(id: string): void {
     this.marks.delete(id);
     this.ledges.delete(id);
-    this.structures.delete(id);
+    for (const [body, owner] of this.structures) if (owner === id) this.structures.delete(body);
     this.said = null;
   }
 
@@ -113,18 +114,19 @@ export class ClimbMarks {
 
   /**
    * What is said of the surface of collider `id` at a point with the outward
-   * normal `n`: by the nearest mark from its object up its parents, else by
-   * the voxel material behind the surface; null: nothing is said of it.
+   * normal `n`: by the nearest mark from its object (a structure's, for its
+   * grid) up its parents, else by the voxel material behind the surface;
+   * null: nothing is said of it.
    */
   of(id: string, p: PhysicsVec3, n: PhysicsVec3): ClimbSaid | null {
-    let at: string | undefined = id;
+    let at: string | undefined = this.structures.get(id) ?? id;
     for (let depth = 0; at !== undefined && depth < MAX_DEPTH; depth += 1) {
       const m = this.marks.get(at);
       if (m !== undefined) return m;
       at = this.host.parentOf(at);
     }
     const voxels = this.host.voxels;
-    if (voxels === undefined || !(id.startsWith(VOXEL_BODY) || this.structures.has(id))) return null;
+    if (voxels === undefined || !id.startsWith(VOXEL_BODY)) return null;
     for (const d of INSIDE_M) {
       const m = voxels.materialAt(p.x - n.x * d, p.y - n.y * d, p.z - n.z * d);
       if (m !== null) return m.climb;

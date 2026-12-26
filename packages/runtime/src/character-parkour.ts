@@ -151,8 +151,11 @@ const CATCH_MIN_S = 0.06;
 const CATCH_MAX_S = 0.25;
 /** How fast it closes the gap to where it should hang (m/s): an uneven wall, a hold that moved. */
 const FOLLOW_SPEED = 3;
+/** An edge not found again is held on to for this long (s): a ray along a round side misses now and then. */
+const HOLD_ON_S = 0.05;
 /** Farther than this off a move's place (m), something is in its way: the move ends. */
 const LOST_M = 0.35;
+const SET_DOWN_M = 0.02;
 /** The shortest a pull-up may be made for a low edge, as a share of the whole one. */
 const PULL_UP_MIN = 0.4;
 /** The least speed over an obstacle (m/s): from a stand too it goes over at a jog. */
@@ -191,6 +194,9 @@ export class CharacterParkour {
   private plan: Plan | null = null;
   private ledge: Ledge | null = null;
   private wall: WallHold | null = null;
+  /** Steps the edge it holds was not found, and how far that moved in the last step (m). */
+  private missed = 0;
+  private moved: readonly [number, number, number] = [0, 0, 0];
   /** Steps before it takes hold again. */
   private wait = 0;
   /** The input was let go since it took hold: a push toward the wall, or away from it, is a new one. */
@@ -198,6 +204,8 @@ export class CharacterParkour {
   private newDrop = false;
   /** Steps it has pushed into a wall it could climb. */
   private leaning = 0;
+  /** The height it last stood at (null: not since it was placed): how high an obstacle is, is said of that. */
+  private stood: number | null = null;
   /** From the input's own direction to what it asks of the hold (rad), settled when it is given; null: nothing is pushed. */
   private meaning: number | null = null;
   /** How fast it moves along and up what it holds (m/s). */
@@ -251,6 +259,7 @@ export class CharacterParkour {
     this.wall = null;
     this.wait = 0;
     this.leaning = 0;
+    this.stood = null;
     this.meaning = null;
     this.fresh();
   }
@@ -259,6 +268,7 @@ export class CharacterParkour {
     if (this.queries === undefined) return null;
     if (this.holds === null || this.holds.climb !== climb) this.holds = { climb, at: new ParkourHolds(new ClimbProbe(this.queries, climb, this.isPlayer), this.queries, this.b, this.ledgeOk, this.wallOk) };
     const h = this.holds.at;
+    if (i.grounded) this.stood = i.o.y - this.b.feetBelowOrigin;
     if (this.wait > 0) this.wait -= 1;
     this.along = 0;
     this.up = 0;
@@ -293,13 +303,14 @@ export class CharacterParkour {
     const clears = feet + (i.vy > 0 ? (i.vy * i.vy) / (2 * this.t.gravity) : 0);
     const reach = b.radius + b.skin + AIR_REACH_M;
     if (ledges || vault) {
-      const top = ledges ? hands + HANDS_OVER_M : feet + this.s.vaultHeight;
+      const overs = Math.min(feet, this.stood ?? feet) + this.s.vaultHeight;
+      const top = ledges ? hands + HANDS_OVER_M : overs;
       for (const e of h.probe.ledges({ ...c, dir, top, bottom: feet + this.t.stepHeight, reach }, this.edgeOk(ledges, vault))) {
         if (e.at.y <= clears) continue;
         const high = e.at.y >= hands - HANDS_UNDER_M;
         if (!high && i.vy > RISING) continue;
         let m: ParkourStep | null = null;
-        if (vault && !high && e.at.y - feet <= this.s.vaultHeight && this.vaultOk(e.said)) m = this.vault(h, i, e, dir, Math.min(this.s.vaultDepth, 2 * b.radius), !ledges || !this.ledgeOk(e.said));
+        if (vault && !high && e.at.y <= overs && this.vaultOk(e.said)) m = this.vault(h, i, e, dir, Math.min(this.s.vaultDepth, 2 * b.radius), !ledges || !this.ledgeOk(e.said));
         if (m === null && ledges && this.ledgeOk(e.said)) m = (high ? this.grab(h, i, h.still(c, e) ?? e) : null) ?? this.pullUp(h, i, e);
         if (m !== null) return m;
         this.wait = this.steps(WAIT_RETRY_S);
@@ -479,8 +490,12 @@ export class CharacterParkour {
   /** Hanging from an edge. */
   private hang(h: ParkourHolds, i: ParkourInput, held: Ledge): ParkourStep {
     const c = h.centre(i.o);
-    const e = h.still(c, held);
-    if (e === null || i.letGo) return this.release(i, STILL, WAIT_DROP_S);
+    const found = h.still(c, held);
+    this.missed = found === null ? this.missed + 1 : 0;
+    if (this.missed > this.steps(HOLD_ON_S) || i.letGo) return this.release(i, STILL, WAIT_DROP_S);
+    const [mx, my, mz] = this.moved;
+    const e = found ?? { ...held, at: { x: held.at.x + mx, y: held.at.y + my, z: held.at.z + mz } };
+    this.moved = h.probe.motionOf(e.id);
     this.ledge = e;
     const a = this.ask(i, e.out);
     const sideways = Math.abs(a.side) >= PUSH && Math.abs(a.side) > Math.abs(a.rise);
@@ -503,6 +518,8 @@ export class CharacterParkour {
       return this.climb(h, i, w);
     }
     const at = h.under(e);
+    // Set down on the ground by an edge that goes down, or held back from where that goes.
+    if ((i.grounded && at.y < i.o.y - SET_DOWN_M) || Math.abs(at.y - i.o.y) > LOST_M) return this.release(i, STILL, WAIT_DROP_S);
     const right = rightOf(e.out);
     let along = Math.abs(a.side) >= PUSH_ALONG ? Math.max(-1, Math.min(1, a.side)) * this.s.ledgeSpeed : 0;
     if (along !== 0) {
@@ -624,6 +641,7 @@ export class CharacterParkour {
   private fresh(): void {
     this.newRise = false;
     this.newDrop = false;
+    this.missed = 0;
   }
 
   /**
