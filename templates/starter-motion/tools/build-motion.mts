@@ -18,10 +18,11 @@ import process from 'node:process';
 
 import { glbBytes, readGlb, type Quat } from '@thirdlight/shared';
 
-import { aroundPush, Captures, type Source } from './captures.mts';
+import { aroundPush, Captures, mirrored } from './captures.mts';
+import type { BvhMotion } from './bvh.mts';
 import type { Vec3 } from './math.mts';
 import { Retarget, type Bone, type CharacterClip } from './retarget.mts';
-import { CALM, TAKES } from './takes.mts';
+import { CALM, TAKES, type Take } from './takes.mts';
 
 const TEMPLATE = resolve('templates', 'starter-motion');
 const CHARACTER = resolve('templates', 'starter', 'assets', 'Character.glb');
@@ -97,23 +98,26 @@ function main(): void {
   if (folder === undefined) throw new Error('name the folder the captures were unpacked to');
   const captures = new Captures(folder);
   const bones = skeletonOf(CHARACTER);
-  const actors = new Map<Source, Retarget>();
-  const actorOf = (source: Source): Retarget => {
-    let actor = actors.get(source);
+  const read = ({ source, mirror }: Pick<Take, 'source' | 'mirror'>, file: string): BvhMotion => (mirror === true ? mirrored(captures.of(source, file)) : captures.of(source, file));
+  const actors = new Map<string, Retarget>();
+  const actorOf = (take: Take): Retarget => {
+    const key = `${take.source} ${take.mirror === true}`;
+    let actor = actors.get(key);
     if (actor === undefined) {
-      const { file, at, bends } = CALM[source];
-      const calm = captures.of(source, file);
-      actors.set(source, (actor = new Retarget(bones, calm, Math.round(at / calm.frameTime), bends.map((b) => captures.of(source, b)))));
+      const { file, at, bends } = CALM[take.source];
+      const calm = read(take, file);
+      actors.set(key, (actor = new Retarget(bones, calm, Math.round(at / calm.frameTime), bends.map((b) => read(take, b)))));
     }
     return actor;
   };
   let seconds = 0;
-  const clips = TAKES.map(({ name, source, file, from, to }) => {
-    const motion = captures.of(source, file);
+  const clips = TAKES.map((take) => {
+    const { name, source, from, to } = take;
+    const motion = read(take, take.file);
     const last = motion.frames - 1;
     const frame = (time: number): number => Math.min(last, Math.max(0, Math.round(time / motion.frameTime)));
     const [first, end] = source === 'pushes' ? aroundPush(motion) : [frame(from ?? 0), frame(to ?? Infinity)];
-    const clip = actorOf(source).clip(motion, first, end, source === 'pushes' ? PUSH_PATH : undefined);
+    const clip = actorOf(take).clip(motion, first, end, source === 'pushes' ? PUSH_PATH : undefined);
     const long = (clip.frames - 1) * motion.frameTime;
     seconds += long;
     const way = clip.translations.get('root')![clip.frames - 1]!;

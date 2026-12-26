@@ -2,7 +2,7 @@
  "format": 1,
  "packId": "starter-motion",
  "name": "Motion starter setup",
- "description": "What the motion starter makes by commands once a project exists: the recorded motion on the character’s rig, the animator that matches it and its blend tree, the controls, the HUD, the script that switches between the two, the yard, the player and the camera that follows it.",
+ "description": "What the motion starter makes by commands once a project exists: the recorded motion and the climbing moves on the character’s rig, the animator that matches them and the usual states beside it, the controls, the HUD, the script that switches between the two and shoves, the yard with its people, the player and the camera that follows it.",
  "folder": "assets/motion",
  "assets": [
   {
@@ -10,8 +10,32 @@
    "kind": "model",
    "displayName": "Movement",
    "file": "Movement.glb",
-   "sha256": "decf82fbe18fbf2e7309d7b429643caf7678eeafb62aea5d65b6f36e8e9b9d76",
-   "bytes": 955816
+   "sha256": "b9f6ffe9cffa1720deb92983d323e1b377040a1ab09bc6fcad2ceace2f0449ab",
+   "bytes": 1729708
+  },
+  {
+   "assetId": "climbing",
+   "kind": "model",
+   "displayName": "Climbing",
+   "file": "Climbing.glb",
+   "sha256": "9764e4560d3dc874cf0b29c1df351d1ad161940644bb3fc9d0c5f437c2299cad",
+   "bytes": 316280
+  },
+  {
+   "assetId": "usual-climbing",
+   "kind": "model",
+   "displayName": "Climbing, made in place",
+   "file": "UsualClimbing.glb",
+   "sha256": "b0f3df4101cf4cb1aa034bcb49569c2cf01a65faa124cf78ebc1e29d70d84c70",
+   "bytes": 149008
+  },
+  {
+   "assetId": "usual-street",
+   "kind": "model",
+   "displayName": "Staggers and a shove, made in place",
+   "file": "UsualStreet.glb",
+   "sha256": "8049a85619655cc6fd028d7dadbe8760a49b717730f1754ba2bb736824adb2d3",
+   "bytes": 180976
   },
   {
    "assetId": "floor-tiles",
@@ -20,12 +44,20 @@
    "file": "floor.ktx2",
    "sha256": "5bc871ebb42db5b12c8886f701c0c68640b3f4a2dbba178b8919d62c4478c0da",
    "bytes": 2581
+  },
+  {
+   "assetId": "climbing-wall",
+   "kind": "texture",
+   "displayName": "Climbing wall",
+   "file": "climbing-wall.ktx2",
+   "sha256": "7625f68d7a5f8279d9c30a86abebb46f04e14983b2dd2ce1896a80a1e94291a4",
+   "bytes": 18792
   }
  ],
  "scripts": [
   {
-   "behaviorId": "switch-movement",
-   "displayName": "Switch movement",
+   "behaviorId": "yard",
+   "displayName": "Yard",
    "files": [
     "src/index.ts"
    ]
@@ -33,9 +65,40 @@
  ],
  "commands": [
   {
+   "op": "setTags",
+   "args": {
+    "tags": [
+     {
+      "name": "people"
+     }
+    ]
+   }
+  },
+  {
    "op": "setAssetOptions",
    "args": {
     "assetId": "movement",
+    "clipsFor": "starter-character"
+   }
+  },
+  {
+   "op": "setAssetOptions",
+   "args": {
+    "assetId": "climbing",
+    "clipsFor": "starter-character"
+   }
+  },
+  {
+   "op": "setAssetOptions",
+   "args": {
+    "assetId": "usual-climbing",
+    "clipsFor": "starter-character"
+   }
+  },
+  {
+   "op": "setAssetOptions",
+   "args": {
+    "assetId": "usual-street",
     "clipsFor": "starter-character"
    }
   },
@@ -60,6 +123,44 @@
        "name": "grounded",
        "type": "bool",
        "default": true
+      },
+      {
+       "name": "parkour",
+       "type": "int",
+       "default": 0
+      },
+      {
+       "name": "parkourProgress",
+       "type": "float",
+       "default": 1
+      },
+      {
+       "name": "parkourAlong",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "parkourUp",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "bumped",
+       "type": "trigger"
+      },
+      {
+       "name": "bumpX",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "bumpZ",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "shove",
+       "type": "trigger"
       }
      ],
      "states": [
@@ -72,127 +173,562 @@
          {
           "assetId": "movement",
           "clip": "Stand",
-          "duration": 3.7999961376190186
+          "duration": 3.7666666507720947
          },
          {
           "assetId": "movement",
           "clip": "Walk start",
-          "duration": 3.6166651248931885
+          "duration": 3.5999999046325684
          },
          {
           "assetId": "movement",
           "clip": "Walk stop",
-          "duration": 3.633331775665283
+          "duration": 3.5999999046325684
          },
          {
           "assetId": "movement",
           "clip": "Walk",
-          "duration": 4.416665077209473
+          "duration": 4.400000095367432
          },
          {
           "assetId": "movement",
           "clip": "Walk left 90",
-          "duration": 5.033328533172607
+          "duration": 5
          },
          {
           "assetId": "movement",
           "clip": "Walk left 45",
-          "duration": 4.933328628540039
+          "duration": 4.900000095367432
          },
          {
           "assetId": "movement",
           "clip": "Walk left 135",
-          "duration": 5.533327579498291
+          "duration": 5.5
          },
          {
           "assetId": "movement",
           "clip": "Walk right 90",
-          "duration": 5.366661071777344
+          "duration": 5.333333492279053
          },
          {
           "assetId": "movement",
           "clip": "Walk right 135",
-          "duration": 6.333326816558838
+          "duration": 6.300000190734863
          },
          {
           "assetId": "movement",
           "clip": "Walk right 45",
-          "duration": 4.933328628540039
+          "duration": 4.900000095367432
          },
          {
           "assetId": "movement",
           "clip": "Walk about",
-          "duration": 6.866659641265869
+          "duration": 6.833333492279053
          },
          {
           "assetId": "movement",
           "clip": "Walk change",
-          "duration": 7.166659355163574
+          "duration": 7.133333206176758
          },
          {
           "assetId": "movement",
           "clip": "Run start",
-          "duration": 3.69999623298645
+          "duration": 3.6666667461395264
          },
          {
           "assetId": "movement",
           "clip": "Run stop",
-          "duration": 2.199997901916504
+          "duration": 2.1666667461395264
          },
          {
           "assetId": "movement",
           "clip": "Run",
-          "duration": 1.8999980688095093
+          "duration": 1.8666666746139526
          },
          {
           "assetId": "movement",
           "clip": "Run to walk",
-          "duration": 3.2999966144561768
+          "duration": 3.2666666507720947
          },
          {
           "assetId": "movement",
           "clip": "Walk to run",
-          "duration": 2.8999969959259033
+          "duration": 2.866666555404663
          },
          {
           "assetId": "movement",
           "clip": "Run left 90",
-          "duration": 2.0999979972839355
+          "duration": 2.066666603088379
          },
          {
           "assetId": "movement",
           "clip": "Run left 45",
-          "duration": 1.733331561088562
+          "duration": 1.7000000476837158
          },
          {
           "assetId": "movement",
           "clip": "Run left 135",
-          "duration": 2.566664218902588
+          "duration": 2.5333333015441895
          },
          {
           "assetId": "movement",
           "clip": "Run right 90",
-          "duration": 2.4666643142700195
+          "duration": 2.433333396911621
          },
          {
           "assetId": "movement",
           "clip": "Run right 45",
-          "duration": 2.499997615814209
+          "duration": 2.4666666984558105
          },
          {
           "assetId": "movement",
           "clip": "Run right 135",
-          "duration": 2.5999972820281982
+          "duration": 2.566666603088379
          },
          {
           "assetId": "movement",
           "clip": "Run about",
-          "duration": 3.466663122177124
+          "duration": 3.433333396911621
          },
          {
           "assetId": "movement",
           "clip": "Run change",
-          "duration": 2.5333309173583984
+          "duration": 2.5
+         },
+         {
+          "assetId": "movement",
+          "clip": "Side left",
+          "duration": 2.433333396911621
+         },
+         {
+          "assetId": "movement",
+          "clip": "Side right",
+          "duration": 2.9666666984558105
+         },
+         {
+          "assetId": "movement",
+          "clip": "Quick side left",
+          "duration": 1.9666666984558105
+         },
+         {
+          "assetId": "movement",
+          "clip": "Quick side right",
+          "duration": 1.9666666984558105
+         },
+         {
+          "assetId": "movement",
+          "clip": "Back start",
+          "duration": 4.566666603088379
+         },
+         {
+          "assetId": "movement",
+          "clip": "Back stop",
+          "duration": 6.199999809265137
+         },
+         {
+          "assetId": "movement",
+          "clip": "Leap",
+          "duration": 4.099999904632568
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run and jump",
+          "duration": 2.5
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump low",
+          "duration": 2.933333396911621
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump high",
+          "duration": 3.066666603088379
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump far",
+          "duration": 3.0333333015441895
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle low",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle long",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle high",
+          "duration": 3
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump up",
+          "duration": 3.066666603088379
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump ahead",
+          "duration": 3
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard left 1",
+          "duration": 2.133333444595337,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard left 2",
+          "duration": 2.3333332538604736,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed firm left 1",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed firm left 2",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard ahead left 1",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard ahead left 2",
+          "duration": 2.4000000953674316,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed firm ahead left 1",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed firm ahead left 2",
+          "duration": 2.0333333015441895,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard ahead 1",
+          "duration": 2.133333444595337,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard ahead 2",
+          "duration": 2.200000047683716,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed firm ahead 1",
+          "duration": 2.200000047683716,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed firm ahead 2",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed light ahead 1",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed light ahead 2",
+          "duration": 1.0333333015441895,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard ahead right 1",
+          "duration": 1.600000023841858,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard ahead right 2",
+          "duration": 2,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed firm ahead right 1",
+          "duration": 1.8666666746139526,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed firm ahead right 2",
+          "duration": 1.5,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed light ahead right 1",
+          "duration": 2.133333444595337,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard right 1",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed hard right 2",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed firm right 1",
+          "duration": 2.0333333015441895,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed light right 1",
+          "duration": 0.8999999761581421,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed back",
+          "duration": 2.066666603088379,
+          "use": "pushed"
+         },
+         {
+          "assetId": "movement",
+          "clip": "Leap mirrored",
+          "duration": 4.099999904632568
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run and jump mirrored",
+          "duration": 2.5
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle low mirrored",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle long mirrored",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle high mirrored",
+          "duration": 3
+         },
+         {
+          "assetId": "movement",
+          "clip": "Pushed back mirrored",
+          "duration": 2.066666603088379,
+          "use": "pushed"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Hang",
+          "duration": 2.5999999046325684,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Settle",
+          "duration": 1.5,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Settle left",
+          "duration": 1.600000023841858,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Settle right",
+          "duration": 1.600000023841858,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Shimmy left",
+          "duration": 0.5,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Shimmy right",
+          "duration": 0.5,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Catch",
+          "duration": 0.20000000298023224,
+          "use": "grab"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Corner left",
+          "duration": 1.0483627319335938,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Corner right",
+          "duration": 1.0483627319335938,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Inner corner left",
+          "duration": 0.25,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Inner corner right",
+          "duration": 0.25,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall corner left",
+          "duration": 0.5241813659667969,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall corner right",
+          "duration": 0.5241813659667969,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall inner corner left",
+          "duration": 0.25,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall inner corner right",
+          "duration": 0.25,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Pull up",
+          "duration": 0.8999999761581421,
+          "use": "climbUp"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Jump up",
+          "duration": 0.4000000059604645,
+          "use": "jumpUp"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Leap up",
+          "duration": 0.4000000059604645,
+          "use": "leap"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Leap left",
+          "duration": 0.4000000059604645,
+          "use": "leap"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Leap right",
+          "duration": 0.4000000059604645,
+          "use": "leap"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall",
+          "duration": 2.799999952316284,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall up",
+          "duration": 0.5,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall down",
+          "duration": 0.5,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall left",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall right",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall up left",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall up right",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall down left",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall down right",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Vault",
+          "duration": 0.6000000238418579,
+          "use": "vault"
          }
         ],
         "root": "root",
@@ -205,12 +741,12 @@
        "loop": true,
        "position": [
         180,
-        40
+        180
        ]
       },
       {
-       "id": "blended",
-       "name": "Blended",
+       "id": "ground",
+       "name": "On foot",
        "motion": {
         "kind": "blend1d",
         "parameter": "speed",
@@ -247,13 +783,13 @@
        "speed": 1,
        "loop": true,
        "position": [
-        460,
+        600,
         40
        ]
       },
       {
-       "id": "airborne",
-       "name": "Airborne",
+       "id": "air",
+       "name": "In the air",
        "motion": {
         "kind": "clip",
         "clip": {
@@ -265,74 +801,791 @@
        "speed": 1,
        "loop": true,
        "position": [
-        320,
-        190
+        840,
+        40
        ]
+      },
+      {
+       "id": "hang",
+       "name": "Hang",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "parkourAlong",
+        "children": [
+         {
+          "threshold": -1,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Shimmy left",
+           "duration": 0.5
+          },
+          "speed": 1
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Hang",
+           "duration": 2.5999999046325684
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 1,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Shimmy right",
+           "duration": 0.5
+          },
+          "speed": 1
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        600,
+        180
+       ]
+      },
+      {
+       "id": "wall",
+       "name": "Wall",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "parkourUp",
+        "children": [
+         {
+          "threshold": -2,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Wall down",
+           "duration": 0.5
+          },
+          "speed": 2
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Wall",
+           "duration": 2.799999952316284
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 2,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Wall up",
+           "duration": 0.5
+          },
+          "speed": 2
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        840,
+        180
+       ]
+      },
+      {
+       "id": "wall-side",
+       "name": "Wall sideways",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "parkourAlong",
+        "children": [
+         {
+          "threshold": -2,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Wall left",
+           "duration": 0.30000001192092896
+          },
+          "speed": 2
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Wall",
+           "duration": 2.799999952316284
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 2,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Wall right",
+           "duration": 0.30000001192092896
+          },
+          "speed": 2
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        1080,
+        180
+       ]
+      },
+      {
+       "id": "jump-up",
+       "name": "Jump up",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "usual-climbing",
+         "clip": "Jump up",
+         "duration": 0.4000000059604645
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        600,
+        320
+       ],
+       "timeParameter": "parkourProgress"
+      },
+      {
+       "id": "leap",
+       "name": "Leap",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "parkourAlong",
+        "children": [
+         {
+          "threshold": -1,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Leap left",
+           "duration": 0.4000000059604645
+          }
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Leap up",
+           "duration": 0.4000000059604645
+          }
+         },
+         {
+          "threshold": 1,
+          "clip": {
+           "assetId": "usual-climbing",
+           "clip": "Leap right",
+           "duration": 0.4000000059604645
+          }
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        840,
+        320
+       ],
+       "timeParameter": "parkourProgress"
+      },
+      {
+       "id": "pull-up",
+       "name": "Pull up",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "usual-climbing",
+         "clip": "Pull up",
+         "duration": 0.8999999761581421
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        600,
+        460
+       ],
+       "timeParameter": "parkourProgress"
+      },
+      {
+       "id": "vault",
+       "name": "Vault",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "usual-climbing",
+         "clip": "Vault",
+         "duration": 0.6000000238418579
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        840,
+        460
+       ],
+       "timeParameter": "parkourProgress"
       }
      ],
      "transitions": [
       {
        "from": "*",
-       "to": "airborne",
-       "conditions": [
-        {
-         "parameter": "grounded",
-         "op": "false"
-        }
-       ],
-       "duration": 0.15
-      },
-      {
-       "from": "airborne",
        "to": "matched",
        "conditions": [
+        {
+         "parameter": "matching",
+         "op": "true"
+        }
+       ],
+       "duration": 0.25
+      },
+      {
+       "from": "*",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 0
+        },
         {
          "parameter": "grounded",
          "op": "true"
         },
         {
          "parameter": "matching",
-         "op": "true"
+         "op": "false"
         }
        ],
-       "duration": 0.2
+       "duration": 0.18
       },
       {
-       "from": "airborne",
-       "to": "blended",
+       "from": "*",
+       "to": "air",
        "conditions": [
         {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 0
+        },
+        {
          "parameter": "grounded",
-         "op": "true"
-        }
-       ],
-       "duration": 0.2
-      },
-      {
-       "from": "matched",
-       "to": "blended",
-       "conditions": [
+         "op": "false"
+        },
         {
          "parameter": "matching",
          "op": "false"
         }
        ],
-       "duration": 0.25
+       "duration": 0.15
       },
       {
-       "from": "blended",
-       "to": "matched",
+       "from": "*",
+       "to": "hang",
        "conditions": [
         {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 1
+        },
+        {
          "parameter": "matching",
-         "op": "true"
+         "op": "false"
         }
        ],
-       "duration": 0.25
+       "duration": 0.1
+      },
+      {
+       "from": "*",
+       "to": "hang",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 2
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "*",
+       "to": "jump-up",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 5
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.06
+      },
+      {
+       "from": "*",
+       "to": "leap",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 6
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.08
+      },
+      {
+       "from": "*",
+       "to": "pull-up",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 4
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "vault",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 8
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall-side",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourAlong",
+         "op": "greater",
+         "value": 0.5
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "less",
+         "value": 0.5
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "greater",
+         "value": -0.5
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall-side",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourAlong",
+         "op": "less",
+         "value": -0.5
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "less",
+         "value": 0.5
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "greater",
+         "value": -0.5
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "greater",
+         "value": 0.5
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "less",
+         "value": -0.5
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourAlong",
+         "op": "less",
+         "value": 0.5
+        },
+        {
+         "parameter": "parkourAlong",
+         "op": "greater",
+         "value": -0.5
+        },
+        {
+         "parameter": "matching",
+         "op": "false"
+        }
+       ],
+       "duration": 0.12
       }
      ],
      "entry": "matched",
-     "events": []
+     "events": [],
+     "layers": [
+      {
+       "name": "Staggers",
+       "mask": [],
+       "weight": 1,
+       "states": [
+        {
+         "id": "steady",
+         "name": "Nothing",
+         "motion": {
+          "kind": "empty"
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          320,
+          160
+         ]
+        },
+        {
+         "id": "back",
+         "name": "Stagger back",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "usual-street",
+           "clip": "Stagger back",
+           "duration": 0.949999988079071
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          600,
+          20
+         ]
+        },
+        {
+         "id": "forward",
+         "name": "Stagger forward",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "usual-street",
+           "clip": "Stagger forward",
+           "duration": 0.949999988079071
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          600,
+          140
+         ]
+        },
+        {
+         "id": "right",
+         "name": "Stagger right",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "usual-street",
+           "clip": "Stagger right",
+           "duration": 0.949999988079071
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          600,
+          260
+         ]
+        },
+        {
+         "id": "left",
+         "name": "Stagger left",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "usual-street",
+           "clip": "Stagger left",
+           "duration": 0.949999988079071
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          600,
+          380
+         ]
+        }
+       ],
+       "transitions": [
+        {
+         "from": "*",
+         "to": "back",
+         "conditions": [
+          {
+           "parameter": "bumped",
+           "op": "trigger"
+          },
+          {
+           "parameter": "bumpZ",
+           "op": "less",
+           "value": -0.7
+          },
+          {
+           "parameter": "matching",
+           "op": "false"
+          }
+         ],
+         "duration": 0.08
+        },
+        {
+         "from": "*",
+         "to": "forward",
+         "conditions": [
+          {
+           "parameter": "bumped",
+           "op": "trigger"
+          },
+          {
+           "parameter": "bumpZ",
+           "op": "greater",
+           "value": 0.7
+          },
+          {
+           "parameter": "matching",
+           "op": "false"
+          }
+         ],
+         "duration": 0.08
+        },
+        {
+         "from": "*",
+         "to": "right",
+         "conditions": [
+          {
+           "parameter": "bumped",
+           "op": "trigger"
+          },
+          {
+           "parameter": "bumpX",
+           "op": "greater",
+           "value": 0
+          },
+          {
+           "parameter": "matching",
+           "op": "false"
+          }
+         ],
+         "duration": 0.08
+        },
+        {
+         "from": "*",
+         "to": "left",
+         "conditions": [
+          {
+           "parameter": "bumped",
+           "op": "trigger"
+          },
+          {
+           "parameter": "matching",
+           "op": "false"
+          }
+         ],
+         "duration": 0.08
+        },
+        {
+         "from": "back",
+         "to": "steady",
+         "conditions": [],
+         "exitTime": 0.9,
+         "duration": 0.2
+        },
+        {
+         "from": "forward",
+         "to": "steady",
+         "conditions": [],
+         "exitTime": 0.9,
+         "duration": 0.2
+        },
+        {
+         "from": "right",
+         "to": "steady",
+         "conditions": [],
+         "exitTime": 0.9,
+         "duration": 0.2
+        },
+        {
+         "from": "left",
+         "to": "steady",
+         "conditions": [],
+         "exitTime": 0.9,
+         "duration": 0.2
+        }
+       ],
+       "entry": "steady"
+      },
+      {
+       "name": "Arms",
+       "mask": [
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "shoulder_L",
+        "upperarm_L",
+        "lowerarm_L",
+        "hand_L",
+        "shoulder_R",
+        "upperarm_R",
+        "lowerarm_R",
+        "hand_R"
+       ],
+       "weight": 1,
+       "states": [
+        {
+         "id": "idle-arms",
+         "name": "Nothing",
+         "motion": {
+          "kind": "empty"
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          320,
+          160
+         ]
+        },
+        {
+         "id": "shove",
+         "name": "Shove",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "usual-street",
+           "clip": "Shove",
+           "duration": 0.6000000238418579
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          600,
+          160
+         ]
+        }
+       ],
+       "transitions": [
+        {
+         "from": "idle-arms",
+         "to": "shove",
+         "conditions": [
+          {
+           "parameter": "shove",
+           "op": "trigger"
+          }
+         ],
+         "duration": 0.06
+        },
+        {
+         "from": "shove",
+         "to": "idle-arms",
+         "conditions": [],
+         "exitTime": 0.85,
+         "duration": 0.15
+        }
+       ],
+       "entry": "idle-arms"
+      }
+     ]
     }
    }
   },
@@ -518,6 +1771,36 @@
        ]
       },
       {
+       "name": "letGo",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "KeyC"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 1
+        }
+       ]
+      },
+      {
+       "name": "shove",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "KeyE"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 2
+        }
+       ]
+      },
+      {
        "name": "switch",
        "type": "button",
        "map": "gameplay",
@@ -577,21 +1860,46 @@
           "text": "{moving}",
           "css": {
            "fontSize": 22,
+           "color": "#ffffff",
            "bold": true
           }
          },
          {
           "type": "text",
-          "text": "{switchKey}: switch, Shift: run, Space: jump",
+          "text": "{switch}: switch, {run}: run, {jump}: jump, {letGo}: let go, {shove}: shove",
           "css": {
            "fontSize": 14,
            "color": "#c9d4e0"
+          }
+         },
+         {
+          "type": "text",
+          "text": "Orange edges hold your hands",
+          "css": {
+           "fontSize": 14,
+           "color": "#ff9a5c"
+          }
+         },
+         {
+          "type": "text",
+          "text": "Climb what is green, jump over what is yellow",
+          "css": {
+           "fontSize": 14,
+           "color": "#6fd0c8"
+          }
+         },
+         {
+          "type": "text",
+          "text": "People in yellow step aside, the one in black stands firm",
+          "css": {
+           "fontSize": 14,
+           "color": "#f2c652"
           }
          }
         ]
        },
        {
-        "type": "text",
+        "type": "stack",
         "anchor": [
          1,
          1
@@ -600,13 +1908,31 @@
          -12,
          -10
         ],
-        "wrap": false,
-        "text": "Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0",
-        "css": {
-         "fontSize": 11,
-         "color": "#ffffffb0",
-         "textShadow": "#00000090"
-        }
+        "gap": 2,
+        "children": [
+         {
+          "type": "text",
+          "wrap": false,
+          "text": "Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0",
+          "css": {
+           "fontSize": 11,
+           "align": "right",
+           "color": "#ffffffb0",
+           "textShadow": "#00000090"
+          }
+         },
+         {
+          "type": "text",
+          "wrap": false,
+          "text": "Jumps: Environment-aware Motion Matching by J. L. Ponton et al., CC BY 4.0. Pushes: DeCIMo by T. Chatagnon et al., INRIA, CC BY 4.0",
+          "css": {
+           "fontSize": 11,
+           "align": "right",
+           "color": "#ffffffb0",
+           "textShadow": "#00000090"
+          }
+         }
+        ]
        }
       ]
      }
@@ -634,8 +1960,8 @@
       "color": "#ffffff",
       "roughness": 0.85,
       "tiling": [
-       20,
-       20
+       22,
+       22
       ]
      },
      "textures": {
@@ -648,8 +1974,8 @@
    "op": "setMaterial",
    "args": {
     "material": {
-     "materialId": "wall",
-     "name": "Wall",
+     "materialId": "border",
+     "name": "Border",
      "shader": "standard",
      "params": {
       "color": "#e7e3da",
@@ -663,11 +1989,92 @@
    "op": "setMaterial",
    "args": {
     "material": {
+     "materialId": "stone",
+     "name": "Stone",
+     "shader": "standard",
+     "params": {
+      "color": "#7f8b98",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "top",
+     "name": "Stone top",
+     "shader": "standard",
+     "params": {
+      "color": "#aab3bd",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "edge",
+     "name": "Edge to hold",
+     "shader": "standard",
+     "params": {
+      "color": "#e0662f",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "over",
+     "name": "To jump over",
+     "shader": "standard",
+     "params": {
+      "color": "#e8b63a",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "climb",
+     "name": "Wall to climb",
+     "shader": "standard",
+     "params": {
+      "color": "#ffffff",
+      "roughness": 0.85,
+      "tiling": [
+       2,
+       2
+      ]
+     },
+     "textures": {
+      "map": "climbing-wall"
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
      "materialId": "post",
      "name": "Post",
      "shader": "standard",
      "params": {
-      "color": "#e0662f",
+      "color": "#4f7fa8",
       "roughness": 0.85
      },
      "textures": {}
@@ -705,6 +2112,111 @@
    }
   },
   {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "suit-blue",
+     "name": "Suit: the player",
+     "shader": "standard",
+     "params": {
+      "color": "#2f6fd0",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "suit-green",
+     "name": "Suit: green",
+     "shader": "standard",
+     "params": {
+      "color": "#6f9468",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "suit-purple",
+     "name": "Suit: purple",
+     "shader": "standard",
+     "params": {
+      "color": "#7d6d96",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "suit-brown",
+     "name": "Suit: brown",
+     "shader": "standard",
+     "params": {
+      "color": "#94785c",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "suit-red",
+     "name": "Suit: on their way",
+     "shader": "standard",
+     "params": {
+      "color": "#b9483a",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "suit-yellow",
+     "name": "Suit: steps aside",
+     "shader": "standard",
+     "params": {
+      "color": "#dcac38",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "suit-black",
+     "name": "Suit: stands firm",
+     "shader": "standard",
+     "params": {
+      "color": "#2c2f36",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
    "op": "createEntity",
    "args": {
     "sceneId": "scene-main",
@@ -713,9 +2225,9 @@
     "static": true,
     "box": {
      "size": [
-      40,
+      44,
       1,
-      40
+      44
      ]
     },
     "transform": {
@@ -732,9 +2244,9 @@
      "collider": {
       "shape": {
        "type": "box",
-       "hx": 20,
+       "hx": 22,
        "hy": 0.5,
-       "hz": 20
+       "hz": 22
       }
      }
     }
@@ -749,7 +2261,7 @@
     "static": true,
     "box": {
      "size": [
-      40.8,
+      44.8,
       1.1,
       0.4
      ]
@@ -758,17 +2270,17 @@
      "position": [
       0,
       0.55,
-      -20.2
+      -22.2
      ]
     },
     "components": {
      "materials": {
-      "*": "wall"
+      "*": "border"
      },
      "collider": {
       "shape": {
        "type": "box",
-       "hx": 20.4,
+       "hx": 22.4,
        "hy": 0.55,
        "hz": 0.2
       }
@@ -785,7 +2297,7 @@
     "static": true,
     "box": {
      "size": [
-      40.8,
+      44.8,
       1.1,
       0.4
      ]
@@ -794,17 +2306,17 @@
      "position": [
       0,
       0.55,
-      20.2
+      22.2
      ]
     },
     "components": {
      "materials": {
-      "*": "wall"
+      "*": "border"
      },
      "collider": {
       "shape": {
        "type": "box",
-       "hx": 20.4,
+       "hx": 22.4,
        "hy": 0.55,
        "hz": 0.2
       }
@@ -823,26 +2335,26 @@
      "size": [
       0.4,
       1.1,
-      40
+      44
      ]
     },
     "transform": {
      "position": [
-      -20.2,
+      -22.2,
       0.55,
       0
      ]
     },
     "components": {
      "materials": {
-      "*": "wall"
+      "*": "border"
      },
      "collider": {
       "shape": {
        "type": "box",
        "hx": 0.2,
        "hy": 0.55,
-       "hz": 20
+       "hz": 22
       }
      }
     }
@@ -859,27 +2371,856 @@
      "size": [
       0.4,
       1.1,
-      40
+      44
      ]
     },
     "transform": {
      "position": [
-      20.2,
+      22.2,
       0.55,
       0
      ]
     },
     "components": {
      "materials": {
-      "*": "wall"
+      "*": "border"
      },
      "collider": {
       "shape": {
        "type": "box",
        "hx": 0.2,
        "hy": 0.55,
-       "hz": 20
+       "hz": 22
       }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Fence",
+    "static": true,
+    "box": {
+     "size": [
+      6,
+      1,
+      0.15
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      0.5,
+      13
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "over"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 3,
+       "hy": 0.5,
+       "hz": 0.075
+      }
+     },
+     "climbable": {
+      "ledges": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Low wall",
+    "static": true,
+    "box": {
+     "size": [
+      6,
+      1.1,
+      0.7
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      0.55,
+      9
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "over"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 3,
+       "hy": 0.55,
+       "hz": 0.35
+      }
+     },
+     "climbable": {}
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Terrace",
+    "static": true,
+    "box": {
+     "size": [
+      10,
+      2.48,
+      7
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      1.24,
+      1.5
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 5,
+       "hy": 1.3,
+       "hz": 3.5,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "terrace"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Terrace edges",
+    "parentId": "$ref:terrace",
+    "box": {
+     "size": [
+      10,
+      0.12,
+      7
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.3,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Terrace top",
+    "parentId": "$ref:terrace",
+    "box": {
+     "size": [
+      9.76,
+      0.02,
+      6.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.3599999999999999,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Landing",
+    "static": true,
+    "box": {
+     "size": [
+      5,
+      3.78,
+      4
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      1.89,
+      -6.2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2.5,
+       "hy": 1.95,
+       "hz": 2,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "landing"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Landing edges",
+    "parentId": "$ref:landing",
+    "box": {
+     "size": [
+      5,
+      0.12,
+      4
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.95,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Landing top",
+    "parentId": "$ref:landing",
+    "box": {
+     "size": [
+      4.76,
+      0.02,
+      3.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      2.01,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Tower",
+    "static": true,
+    "box": {
+     "size": [
+      4,
+      9.2,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      4.6,
+      -10.7
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2,
+       "hy": 4.6,
+       "hz": 2.5
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Tower sill",
+    "static": true,
+    "box": {
+     "size": [
+      4.3,
+      0.2,
+      5.3
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      6.1,
+      -10.7
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2.15,
+       "hy": 0.1,
+       "hz": 2.65
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Balcony",
+    "static": true,
+    "box": {
+     "size": [
+      11,
+      3.78,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      -5.5,
+      1.89,
+      -15.7
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 5.5,
+       "hy": 1.95,
+       "hz": 2.5,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "balcony"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Balcony edges",
+    "parentId": "$ref:balcony",
+    "box": {
+     "size": [
+      11,
+      0.12,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.95,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Balcony top",
+    "parentId": "$ref:balcony",
+    "box": {
+     "size": [
+      10.76,
+      0.02,
+      4.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      2.01,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Hall",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      8.88,
+      10
+     ]
+    },
+    "transform": {
+     "position": [
+      4,
+      4.44,
+      -14.2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 4.5,
+       "hz": 5,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "hall"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Hall edges",
+    "parentId": "$ref:hall",
+    "box": {
+     "size": [
+      8,
+      0.12,
+      10
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      4.5,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Hall top",
+    "parentId": "$ref:hall",
+    "box": {
+     "size": [
+      7.76,
+      0.02,
+      9.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      4.5600000000000005,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Climbing wall",
+    "static": true,
+    "box": {
+     "size": [
+      0.2,
+      5.1,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      -0.1,
+      6.449999999999999,
+      -15.7
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "climb"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.1,
+       "hy": 2.55,
+       "hz": 2.5
+      }
+     },
+     "climbable": {
+      "walls": true,
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Ledge 1",
+    "static": true,
+    "box": {
+     "size": [
+      2.4,
+      0.2,
+      0.2
+     ]
+    },
+    "transform": {
+     "position": [
+      2.2,
+      2.6,
+      -9.1
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.1,
+       "hz": 0.1
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Ledge 2",
+    "static": true,
+    "box": {
+     "size": [
+      2.4,
+      0.2,
+      0.2
+     ]
+    },
+    "transform": {
+     "position": [
+      5.7,
+      2.6,
+      -9.1
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.1,
+       "hz": 0.1
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Ledge 3",
+    "static": true,
+    "box": {
+     "size": [
+      2.4,
+      0.2,
+      0.2
+     ]
+    },
+    "transform": {
+     "position": [
+      5.7,
+      4.3,
+      -9.1
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.1,
+       "hz": 0.1
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Ledge 4",
+    "static": true,
+    "box": {
+     "size": [
+      2.4,
+      0.2,
+      0.2
+     ]
+    },
+    "transform": {
+     "position": [
+      5.7,
+      6,
+      -9.1
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.1,
+       "hz": 0.1
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Ledge 5",
+    "static": true,
+    "box": {
+     "size": [
+      2.4,
+      0.2,
+      0.2
+     ]
+    },
+    "transform": {
+     "position": [
+      2.2,
+      6,
+      -9.1
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.1,
+       "hz": 0.1
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Ledge 6",
+    "static": true,
+    "box": {
+     "size": [
+      2.4,
+      0.2,
+      0.2
+     ]
+    },
+    "transform": {
+     "position": [
+      2.2,
+      7.6,
+      -9.1
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.1,
+       "hz": 0.1
+      }
+     },
+     "climbable": {
+      "vault": false
      }
     }
    }
@@ -900,9 +3241,9 @@
     },
     "transform": {
      "position": [
-      -6,
+      17,
       1,
-      2
+      12
      ]
     },
     "components": {
@@ -936,9 +3277,9 @@
     },
     "transform": {
      "position": [
-      -6,
+      17,
       1,
-      -1
+      9
      ]
     },
     "components": {
@@ -972,9 +3313,9 @@
     },
     "transform": {
      "position": [
-      -6,
+      17,
       1,
-      -4
+      6
      ]
     },
     "components": {
@@ -1008,9 +3349,9 @@
     },
     "transform": {
      "position": [
-      -6,
+      17,
       1,
-      -7
+      3
      ]
     },
     "components": {
@@ -1044,9 +3385,9 @@
     },
     "transform": {
      "position": [
-      -6,
+      17,
       1,
-      -10
+      0
      ]
     },
     "components": {
@@ -1080,153 +3421,9 @@
     },
     "transform": {
      "position": [
-      -6,
+      17,
       1,
-      -13
-     ]
-    },
-    "components": {
-     "materials": {
-      "*": "post"
-     },
-     "collider": {
-      "shape": {
-       "type": "box",
-       "hx": 0.175,
-       "hy": 1,
-       "hz": 0.175
-      }
-     }
-    }
-   }
-  },
-  {
-   "op": "createEntity",
-   "args": {
-    "sceneId": "scene-main",
-    "kind": "box",
-    "name": "Corner 1",
-    "static": true,
-    "box": {
-     "size": [
-      0.35,
-      2,
-      0.35
-     ]
-    },
-    "transform": {
-     "position": [
-      5,
-      1,
-      -5
-     ]
-    },
-    "components": {
-     "materials": {
-      "*": "post"
-     },
-     "collider": {
-      "shape": {
-       "type": "box",
-       "hx": 0.175,
-       "hy": 1,
-       "hz": 0.175
-      }
-     }
-    }
-   }
-  },
-  {
-   "op": "createEntity",
-   "args": {
-    "sceneId": "scene-main",
-    "kind": "box",
-    "name": "Corner 2",
-    "static": true,
-    "box": {
-     "size": [
-      0.35,
-      2,
-      0.35
-     ]
-    },
-    "transform": {
-     "position": [
-      11,
-      1,
-      -5
-     ]
-    },
-    "components": {
-     "materials": {
-      "*": "post"
-     },
-     "collider": {
-      "shape": {
-       "type": "box",
-       "hx": 0.175,
-       "hy": 1,
-       "hz": 0.175
-      }
-     }
-    }
-   }
-  },
-  {
-   "op": "createEntity",
-   "args": {
-    "sceneId": "scene-main",
-    "kind": "box",
-    "name": "Corner 3",
-    "static": true,
-    "box": {
-     "size": [
-      0.35,
-      2,
-      0.35
-     ]
-    },
-    "transform": {
-     "position": [
-      11,
-      1,
-      -11
-     ]
-    },
-    "components": {
-     "materials": {
-      "*": "post"
-     },
-     "collider": {
-      "shape": {
-       "type": "box",
-       "hx": 0.175,
-       "hy": 1,
-       "hz": 0.175
-      }
-     }
-    }
-   }
-  },
-  {
-   "op": "createEntity",
-   "args": {
-    "sceneId": "scene-main",
-    "kind": "box",
-    "name": "Corner 4",
-    "static": true,
-    "box": {
-     "size": [
-      0.35,
-      2,
-      0.35
-     ]
-    },
-    "transform": {
-     "position": [
-      5,
-      1,
-      -11
+      -3
      ]
     },
     "components": {
@@ -1260,9 +3457,9 @@
     },
     "transform": {
      "position": [
-      9.5,
+      12.5,
       0.1,
-      7
+      -10
      ]
     },
     "components": {
@@ -1296,9 +3493,9 @@
     },
     "transform": {
      "position": [
-      10,
+      13,
       0.2,
-      7
+      -10
      ]
     },
     "components": {
@@ -1332,9 +3529,9 @@
     },
     "transform": {
      "position": [
-      10.5,
+      13.5,
       0.30000000000000004,
-      7
+      -10
      ]
     },
     "components": {
@@ -1368,9 +3565,9 @@
     },
     "transform": {
      "position": [
-      12.25,
+      15.25,
       0.4,
-      7
+      -10
      ]
     },
     "components": {
@@ -1393,20 +3590,19 @@
    "args": {
     "sceneId": "scene-main",
     "kind": "box",
-    "name": "Low crate",
-    "static": true,
+    "name": "Crate 1",
     "box": {
      "size": [
-      1.6,
-      0.5,
-      1.6
+      0.8,
+      0.8,
+      0.8
      ]
     },
     "transform": {
      "position": [
-      -11,
-      0.25,
-      8
+      6,
+      0.4,
+      14.5
      ]
     },
     "components": {
@@ -1416,11 +3612,15 @@
      "collider": {
       "shape": {
        "type": "box",
-       "hx": 0.8,
-       "hy": 0.25,
-       "hz": 0.8
+       "hx": 0.4,
+       "hy": 0.4,
+       "hz": 0.4
       }
-     }
+     },
+     "physicsBody": {
+      "mass": 25
+     },
+     "climbable": {}
     }
    }
   },
@@ -1429,20 +3629,19 @@
    "args": {
     "sceneId": "scene-main",
     "kind": "box",
-    "name": "Crate",
-    "static": true,
+    "name": "Crate 2",
     "box": {
      "size": [
-      1.6,
-      0.9,
-      1.6
+      0.8,
+      0.8,
+      0.8
      ]
     },
     "transform": {
      "position": [
-      -13,
-      0.45,
-      8.4
+      7.4,
+      0.4,
+      14.9
      ]
     },
     "components": {
@@ -1452,10 +3651,994 @@
      "collider": {
       "shape": {
        "type": "box",
-       "hx": 0.8,
-       "hy": 0.45,
-       "hz": 0.8
+       "hx": 0.4,
+       "hy": 0.4,
+       "hz": 0.4
       }
+     },
+     "physicsBody": {
+      "mass": 25
+     },
+     "climbable": {}
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Crate 3",
+    "box": {
+     "size": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "transform": {
+     "position": [
+      6.6,
+      0.4,
+      16
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "crate"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.4,
+       "hy": 0.4,
+       "hz": 0.4
+      }
+     },
+     "physicsBody": {
+      "mass": 25
+     },
+     "climbable": {}
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      5.756515107494252,
+      0.91,
+      8.70476946558943
+     ],
+     "rotation": [
+      0,
+      0.984807753012208,
+      0,
+      -0.1736481776669303
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-green"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      5.982090707264905,
+      0.91,
+      7.425466667660767
+     ],
+     "rotation": [
+      0,
+      0.3420201433256689,
+      0,
+      -0.9396926207859083
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-purple"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      4.761394185240844,
+      0.91,
+      7.869763866749802
+     ],
+     "rotation": [
+      0,
+      -0.6427876096865393,
+      0,
+      -0.7660444431189781
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-brown"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      10.20476946558943,
+      0.91,
+      3.6565151074942515
+     ],
+     "rotation": [
+      0,
+      0.819152044288992,
+      0,
+      -0.5735764363510458
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-brown"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      9.756515107494252,
+      0.91,
+      2.6952305344105687
+     ],
+     "rotation": [
+      0,
+      0.17364817766693028,
+      0,
+      -0.984807753012208
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-green"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody who steps aside",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      8.79523053441057,
+      0.91,
+      3.143484892505748
+     ],
+     "rotation": [
+      0,
+      -0.5735764363510458,
+      0,
+      -0.819152044288992
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3,
+      "stepAside": 0.5
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-yellow"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      9.243484892505748,
+      0.91,
+      4.104769465589431
+     ],
+     "rotation": [
+      0,
+      -0.984807753012208,
+      0,
+      -0.17364817766693033
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-purple"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      3.2,
+      0.91,
+      2.4
+     ],
+     "rotation": [
+      0,
+      0.9659258262890683,
+      0,
+      0.25881904510252074
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-purple"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody who steps aside",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      2.8,
+      0.91,
+      6
+     ],
+     "rotation": [
+      0,
+      1,
+      0,
+      6.123233995736766e-17
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3,
+      "stepAside": 0.5
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-yellow"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Guard",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      1.4,
+      0.91,
+      -8.2
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3,
+      "givesWay": false
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-black"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody on their way",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      4.742857142857143,
+      0.91,
+      11
+     ],
+     "rotation": [
+      0,
+      0.7071067811865475,
+      0,
+      0.7071067811865476
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-red"
+     },
+     "patrol": {
+      "mode": "waypoints",
+      "waypoints": [
+       [
+        7.257142857142857,
+        0,
+        0
+       ],
+       [
+        7.257142857142857,
+        0,
+        -14
+       ],
+       [
+        -3.5428571428571427,
+        0,
+        -14
+       ],
+       [
+        -3.5428571428571427,
+        0,
+        0
+       ]
+      ],
+      "loop": true,
+      "speed": 1.5,
+      "wait": 0
+     },
+     "faceMovement": {
+      "mode": "velocity",
+      "turnSeconds": 0.35
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody on their way",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      11.828571428571427,
+      0.91,
+      11
+     ],
+     "rotation": [
+      0,
+      0.7071067811865475,
+      0,
+      0.7071067811865476
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-red"
+     },
+     "patrol": {
+      "mode": "waypoints",
+      "waypoints": [
+       [
+        0.1714285714285726,
+        0,
+        0
+       ],
+       [
+        0.1714285714285726,
+        0,
+        -14
+       ],
+       [
+        -10.628571428571428,
+        0,
+        -14
+       ],
+       [
+        -10.628571428571428,
+        0,
+        0
+       ]
+      ],
+      "loop": true,
+      "speed": 1.5,
+      "wait": 0
+     },
+     "faceMovement": {
+      "mode": "velocity",
+      "turnSeconds": 0.35
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody on their way",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      12,
+      0.91,
+      4.0857142857142845
+     ],
+     "rotation": [
+      0,
+      1,
+      0,
+      6.123233995736766e-17
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-red"
+     },
+     "patrol": {
+      "mode": "waypoints",
+      "waypoints": [
+       [
+        0,
+        0,
+        -7.0857142857142845
+       ],
+       [
+        -10.8,
+        0,
+        -7.0857142857142845
+       ],
+       [
+        -10.8,
+        0,
+        6.9142857142857155
+       ],
+       [
+        0,
+        0,
+        6.9142857142857155
+       ]
+      ],
+      "loop": true,
+      "speed": 1.5,
+      "wait": 0
+     },
+     "faceMovement": {
+      "mode": "velocity",
+      "turnSeconds": 0.35
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody on their way",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      12,
+      0.91,
+      -3
+     ],
+     "rotation": [
+      0,
+      1,
+      0,
+      6.123233995736766e-17
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-red"
+     },
+     "patrol": {
+      "mode": "waypoints",
+      "waypoints": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        -10.8,
+        0,
+        0
+       ],
+       [
+        -10.8,
+        0,
+        14
+       ],
+       [
+        0,
+        0,
+        14
+       ]
+      ],
+      "loop": true,
+      "speed": 1.5,
+      "wait": 0
+     },
+     "faceMovement": {
+      "mode": "velocity",
+      "turnSeconds": 0.35
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody on their way",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      4.914285714285711,
+      0.91,
+      -3
+     ],
+     "rotation": [
+      0,
+      -0.7071067811865475,
+      0,
+      0.7071067811865476
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-red"
+     },
+     "patrol": {
+      "mode": "waypoints",
+      "waypoints": [
+       [
+        -3.714285714285711,
+        0,
+        0
+       ],
+       [
+        -3.714285714285711,
+        0,
+        14
+       ],
+       [
+        7.085714285714289,
+        0,
+        14
+       ],
+       [
+        7.085714285714289,
+        0,
+        0
+       ]
+      ],
+      "loop": true,
+      "speed": 1.5,
+      "wait": 0
+     },
+     "faceMovement": {
+      "mode": "velocity",
+      "turnSeconds": 0.35
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody on their way",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      1.2,
+      0.91,
+      0.37142857142857366
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-red"
+     },
+     "patrol": {
+      "mode": "waypoints",
+      "waypoints": [
+       [
+        0,
+        0,
+        10.628571428571426
+       ],
+       [
+        10.8,
+        0,
+        10.628571428571426
+       ],
+       [
+        10.8,
+        0,
+        -3.3714285714285737
+       ],
+       [
+        0,
+        0,
+        -3.3714285714285737
+       ]
+      ],
+      "loop": true,
+      "speed": 1.5,
+      "wait": 0
+     },
+     "faceMovement": {
+      "mode": "velocity",
+      "turnSeconds": 0.35
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Somebody on their way",
+    "tags": [
+     "people"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      1.2,
+      0.91,
+      7.457142857142852
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ]
+    },
+    "components": {
+     "characterBody": {
+      "impactSpeed": 1.2,
+      "sway": 0.3
+     },
+     "animator": {
+      "controller": "walker",
+      "randomStart": true
+     },
+     "materials": {
+      "mat_Character": "suit-red"
+     },
+     "patrol": {
+      "mode": "waypoints",
+      "waypoints": [
+       [
+        0,
+        0,
+        3.542857142857148
+       ],
+       [
+        10.8,
+        0,
+        3.542857142857148
+       ],
+       [
+        10.8,
+        0,
+        -10.457142857142852
+       ],
+       [
+        0,
+        0,
+        -10.457142857142852
+       ]
+      ],
+      "loop": true,
+      "speed": 1.5,
+      "wait": 0
+     },
+     "faceMovement": {
+      "mode": "velocity",
+      "turnSeconds": 0.35
      }
     }
    }
@@ -1466,6 +4649,9 @@
     "sceneId": "scene-main",
     "kind": "model",
     "name": "Player",
+    "tags": [
+     "people"
+    ],
     "keepLoaded": true,
     "model": {
      "asset": {
@@ -1474,21 +4660,26 @@
     },
     "transform": {
      "position": [
-      0,
+      -3,
       0.91,
-      0
+      18
      ]
     },
     "components": {
      "controller": {
       "walkSpeed": 1.65,
       "runSpeed": 3.6,
+      "jumpSpeed": 6,
       "acceleration": 8,
       "deceleration": 10,
-      "turnSpeed": 360
+      "turnSpeed": 360,
+      "letGoAction": "letGo"
      },
      "animator": {
       "controller": "walker"
+     },
+     "materials": {
+      "mat_Character": "suit-blue"
      }
     }
    },
@@ -1498,7 +4689,7 @@
    "op": "setBehaviorProperties",
    "args": {
     "entityId": "$ref:player",
-    "behaviorId": "switch-movement",
+    "behaviorId": "yard",
     "values": {}
    }
   },
@@ -1510,13 +4701,15 @@
     "name": "Spawn",
     "transform": {
      "position": [
-      0,
+      -3,
       0.91,
-      0
+      18
      ]
     },
     "components": {
-     "playerSpawn": {}
+     "playerSpawn": {
+      "yaw": 180
+     }
     }
    }
   },
@@ -1528,9 +4721,9 @@
     "name": "Follow camera",
     "transform": {
      "position": [
-      0,
+      -3,
       3,
-      5
+      23
      ]
     },
     "components": {
@@ -1542,11 +4735,10 @@
        0.2,
        0
       ],
-      "distance": 4.5,
+      "distance": 5,
       "minDistance": 1.5,
       "maxDistance": 12,
       "pitch": 14,
-      "occlusion": "seeThrough",
       "yawAction": "look",
       "damping": 0.12,
       "fovY": 45,

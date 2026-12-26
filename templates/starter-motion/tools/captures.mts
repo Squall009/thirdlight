@@ -42,6 +42,13 @@ function renamed(m: BvhMotion, names: Readonly<Record<string, string>>): BvhMoti
   return { ...m, position: pick(m.position), rotation: pick(m.rotation) };
 }
 
+/** The same capture with left and right changed. */
+export function mirrored(m: BvhMotion): BvhMotion {
+  const other = (joint: string): string => (joint.startsWith('Left') ? `Right${joint.slice(4)}` : joint.startsWith('Right') ? `Left${joint.slice(5)}` : joint);
+  const pick = <T,>(of: ReadonlyMap<string, readonly T[]>, flip: (v: T) => T): Map<string, T[]> => new Map([...of].map(([joint, all]) => [other(joint), all.map(flip)]));
+  return { ...m, position: pick<Vec3>(m.position, ([x, y, z]) => [-x, y, z]), rotation: pick<Quat>(m.rotation, ([x, y, z, w]) => [x, -y, -z, w]) };
+}
+
 /** A capture at {@link RATE} frames a second. */
 function resampled(m: BvhMotion): BvhMotion {
   const frames = Math.floor((m.frames - 1) * m.frameTime * RATE) + 1;
