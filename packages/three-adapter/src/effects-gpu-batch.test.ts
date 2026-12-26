@@ -32,12 +32,13 @@ describe('GPU effect batches: the slot table', () => {
   it('writes a step into its own slot only, births capped at the capacity, serial numbers with all 32 bits', () => {
     const t = slotTable(slotLayout([], 2), 3);
     const origin = { position: [1, 2, 3] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [2, 2, 2] as [number, number, number] };
-    writeSlotStep(t, 1, { dt: 0.5, time: 0.25, worldTime: 9, flags: 1, current: origin, previousPosition: [0, 1, 2], playing: true });
+    writeSlotStep(t, 1, { dt: 0.5, time: 0.25, worldTime: 9, step: 2 ** 24 + 77, flags: 1, current: origin, previousPosition: [0, 1, 2], playing: true });
     writeSlotSpawn(t, 1, 0, 64, { serialBase: 0xfffffff0, count: 100, runs: [{ count: 30, distance: true }, { count: 70, distance: false }] });
     writeSlotSpawn(t, 1, 1, 48, { serialBase: 7, count: 3, runs: [{ count: 3, distance: false }] });
     expect(row(t, 1, SLOT_ROW.time)).toEqual([0.5, 0.25, 9, 1]);
     expect(row(t, 1, SLOT_ROW.position).slice(0, 3)).toEqual([1, 2, 3]);
-    expect(row(t, 1, SLOT_ROW.scale).slice(0, 3)).toEqual([2, 2, 2]);
+    // The step's number starts over before a 32-bit float would lose count.
+    expect(row(t, 1, SLOT_ROW.scale)).toEqual([2, 2, 2, 77]);
     expect(row(t, 1, SLOT_ROW.previous).slice(0, 3)).toEqual([0, 1, 2]);
     const s0 = t.layout.spawn[0]!;
     expect(row(t, 1, s0)[0]).toBe(64);
@@ -67,7 +68,7 @@ describe('GPU effect batches: the slot table', () => {
     expect(slotLayout([], 1).movers).toBeNull();
     const t = slotTable(l, 2);
     const current = { position: [1, 2, 3] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
-    const step = { dt: 0.5, time: 0, worldTime: 0, flags: 1, current, previousPosition: [0, 1, 2] };
+    const step = { dt: 0.5, time: 0, worldTime: 0, step: 0, flags: 1, current, previousPosition: [0, 1, 2] };
     writeSlotStep(t, 1, { ...step, playing: true, movers: Array.from({ length: 40 }, (_, i) => ({ position: [i, 5, -i] as [number, number, number], radius: 0.5 })) });
     expect(row(t, 1, SLOT_ROW.position)).toEqual([1, 2, 3, 1]);
     expect(row(t, 1, SLOT_ROW.previous)).toEqual([0, 1, 2, EFFECT_MOVERS]);

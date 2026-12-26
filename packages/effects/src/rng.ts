@@ -38,8 +38,9 @@ export function hash32(...values: number[]): number {
   return finish(h);
 }
 
-/** `hash32(a, b, c)` with no list made for it: a flock asks it dozens of times a particle, every step. */
-export const hash3 = (a: number, b: number, c: number): number => finish(mix(mix(mix(START, a), b), c));
+/** `hash32(v, a, b, c)` in two parts, with no list made for it: a flock asks for the second dozens of times a particle, every step. */
+export const hashStart = (v: number): number => mix(START, v);
+export const hash3 = (start: number, a: number, b: number, c: number): number => finish(mix(mix(mix(start, a), b), c));
 
 /** A number in [0, 1) from a hash of the values. */
 export function hashFloat(...values: number[]): number {
