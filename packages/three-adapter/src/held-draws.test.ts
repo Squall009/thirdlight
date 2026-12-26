@@ -94,8 +94,8 @@ describe('a held object on the screen', () => {
 
 describe('a picture for the stages that ask what stands around a surface', () => {
   it('has nothing where something is held, however its depth is kept, and the world as it is', () => {
-    for (const kind of ['webgpu', 'webgl', 'logarithmic'] as const) {
-      const renderer = Object.assign(kind === 'webgl' ? glslRenderer() : wgslRenderer(), { logarithmicDepthBuffer: kind === 'logarithmic' });
+    for (const kind of ['webgpu', 'webgl', 'reversed', 'logarithmic'] as const) {
+      const renderer = Object.assign(kind === 'webgl' ? glslRenderer() : wgslRenderer(), { reversedDepthBuffer: kind === 'reversed', logarithmicDepthBuffer: kind === 'logarithmic' });
       const own = partTexture(new THREE.DepthTexture(8, 8), new PicturePart());
       const depth = worldPicture({ getTextureNode: () => own, getViewZNode: () => own, _cameraNear: uniform(camera.near), _cameraFar: uniform(camera.far) }).getTextureNode('depth');
       const material = new THREE.NodeMaterial();
@@ -103,18 +103,20 @@ describe('a picture for the stages that ask what stands around a surface', () =>
       const four = kind === 'webgl' ? depth.sample(uv()) : depth.gather().sample(uv());
       material.fragmentNode = vec4(depth.sample(uv()).r, depth.load(ivec2(1, 2)).x, four.x, 1);
       const text = fragmentWgslOf(renderer, new THREE.Scene(), new THREE.Mesh(new THREE.PlaneGeometry(), material));
-      // As deep as nothing is (1) where the depth is under an end, else the depth.
-      const reads = [...text.matchAll(/max\( (nodeVar\d+), (?:f32|float|vec4<f32>)\( \( \1 < /g)];
+      // The depth, or as deep as nothing is where the depth is on the near side of an end.
+      const reads = [...text.matchAll(/mix\( (nodeVar\d+), (?:vec4<f32>\( )?([01])\.0[^)<>]*\)?, (?:f32|float|vec4<f32>)\( \( \1 ([<>]) /g)];
       expect(reads, kind).toHaveLength(3);
       for (const r of reads) {
+        expect([r[2], r[3]], kind).toEqual(kind === 'reversed' ? ['0', '>'] : ['1', '<']);
         const from = r.index + r[0].length;
         // Up to the bracket that closes the comparison.
         let to = from;
         for (let open = 0; open >= 0 && to < text.length; to += 1) open += text[to] === '(' ? 1 : text[to] === ')' ? -1 : 0;
-        const js = text.slice(from, to - 1).replace(/vec4<f32>/, '').replace(/log2/g, 'Math.log2').replace(/nodeVar\d+|object\.nodeUniform\d+(?= \/ -)/g, 'near').replace(/object\.nodeUniform\d+/g, 'far');
+        const js = text.slice(from, to - 1).replace(/vec4<f32>\( ([\d.]+),.*/, '$1').replace(/vec4<f32>/, '').replace(/log2/g, 'Math.log2').replace(/nodeVar\d+|object\.nodeUniform\d+(?= \/ -)/g, 'near').replace(/object\.nodeUniform\d+/g, 'far');
         const end = new Function('near', 'far', `return ${js};`)(camera.near, camera.far) as number;
-        expect(shown(kind, new THREE.MeshStandardMaterial(), [0, 0, 50]).depth, kind).toBeLessThan(end);
-        expect(worldDepth(camera.near * 1.125, kind === 'logarithmic'), kind).toBeGreaterThan(end);
+        const deep = kind === 'reversed' ? 1 - end : end;
+        expect(shown(kind, new THREE.MeshStandardMaterial(), [0, 0, 50]).depth, kind).toBeLessThan(deep);
+        expect(worldDepth(camera.near * 1.125, kind === 'logarithmic'), kind).toBeGreaterThan(deep);
       }
     }
   });

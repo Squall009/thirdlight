@@ -161,7 +161,7 @@ export function buildDof(inputs: DofInputs): DofStage {
       rgb: clamp(c.rgb, 0, DOF_FAR_AWAY),
       alpha: clamp(c.a, 0, 1),
       at: perspectiveDepthToViewZ(d, picture._cameraNear, picture._cameraFar).negate().toVar(),
-      keeps: (inputs.pictures ? isHeldDepth(d).or(staysSharp(scene.load(ivec2(texel)).a)) : isHeldDepth(d)).toVar(),
+      keeps: (inputs.pictures ? isHeldDepth(d, picture).or(staysSharp(scene.load(ivec2(texel)).a)) : isHeldDepth(d, picture)).toVar(),
     };
   };
   /** The texel of the source `at` a place over it, and what it is. */

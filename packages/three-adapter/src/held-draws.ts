@@ -30,7 +30,7 @@ import { NO_FIXED_NODES_KEY } from './observer-refresh';
 import { PartTextureNode, type ScenePicture } from './picture-part';
 
 const TSL: N = TSLTyped;
-const { Fn, cameraFar, cameraNear, cameraProjectionMatrix, depth, float, max, positionView, vec4, viewZToLogarithmicDepth } = TSL;
+const { Fn, cameraFar, cameraNear, cameraProjectionMatrix, depth, float, mix, positionView, vec4, viewZToLogarithmicDepth } = TSL;
 
 /**
  * How a held object's depth is mapped: from `near` metres on (a hand's
@@ -41,8 +41,14 @@ const { Fn, cameraFar, cameraNear, cameraProjectionMatrix, depth, float, max, po
  */
 export const HELD_DEPTH = Object.freeze({ near: 0.01, share: 0.1 });
 
-/** Whether something held in the view is what a picture has at a pixel of `depth` (as a perspective camera's projection writes it). */
-export const isHeldDepth = (depth: N): N => depth.lessThan(HELD_DEPTH.share);
+/** Whether each of a picture's depths `d` (one, or a gather's four: `all` makes as many of a number) is a held object's, in the range `renderer` keeps depth in for a camera that sees from `near` to `far`. */
+function heldAt(d: N, all: N, near: N, far: N, renderer: N): N {
+  if (renderer.reversedDepthBuffer === true) return d.greaterThan(all(1 - HELD_DEPTH.share));
+  return d.lessThan(all(renderer.logarithmicDepthBuffer === true ? viewZToLogarithmicDepth(near.div(HELD_DEPTH.share - 1), near, far) : HELD_DEPTH.share));
+}
+
+/** Whether something held in the view is what `picture` has at a pixel of `depth`. */
+export const isHeldDepth = (depth: N, picture: ScenePicture): N => Fn((_: unknown, builder: N) => heldAt(depth, float, picture._cameraNear, picture._cameraFar, builder.renderer))();
 
 /** A picture's depth with nothing where something is held ({@link worldPicture}), at the places it is read at. */
 class WorldDepthNode extends PartTextureNode {
@@ -57,13 +63,12 @@ class WorldDepthNode extends PartTextureNode {
     return this.world(super.sample(at).setSampler(false));
   }
 
-  /** `read`, 1 (as deep as nothing is) where it is in the held objects' slice; four at a time where it is a gather. */
+  /** `read`, and as deep as nothing is where it is a held object's; four at a time where it is a gather. */
   private world(read: N): N {
     const all = this.gatherNode !== null ? vec4 : float;
     return Fn((_: unknown, builder: N) => {
       const d = all(read).toVar();
-      const end = builder.renderer.logarithmicDepthBuffer === true ? viewZToLogarithmicDepth(this.near.div(HELD_DEPTH.share - 1), this.near, this.far) : float(HELD_DEPTH.share);
-      return max(d, all(d.lessThan(all(end))));
+      return mix(d, all(builder.renderer.reversedDepthBuffer === true ? 0 : 1), all(heldAt(d, all, this.near, this.far, builder.renderer)));
     })();
   }
 
