@@ -409,6 +409,8 @@ export type ConvertedFrom =
       sourceByteLength: number;
       sourcePath?: string;
       converter: { name: 'blender'; version: string };
+      /** The levels generated in the GLB Blender made of it, as a GLB's own. */
+      lods?: number[];
     }
   | {
       /**

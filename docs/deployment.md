@@ -361,7 +361,9 @@ security problem (`npm audit`). `.github/workflows/long-play.yml` plays a test
 game for ten laps every night after a change and is red when its memory creeps
 up, and plays it at Low, Medium and High and is red when a frame asks more of
 the graphics card than it did
-([Performance](manual/features/performance.md)). A red run stands on the
+([Performance](manual/features/performance.md)). GitHub starts a schedule hours
+late when it is busy, or not at all, so a night has two: the second plays only
+when the first did not. A red run stands on the
 repository's Actions page; the two on a schedule also open an issue with what
 they found (one open issue for each check), which reaches everyone who watches
 the repository. GitHub stops schedules in a public repository after 60 days

@@ -15,9 +15,12 @@ import { switchDraws } from './undrawn';
 const PROJECT = 'long-play';
 /** A lap (or the game's start) that takes longer than this has stopped; one drawn in software at High takes many minutes. */
 const LAP_TIMEOUT_MS = 1_800_000;
-/** The ground is in once nothing of it has come or gone for this long; a game that never rests is let go after `REST_AT_MOST_MS`. */
+/**
+ * The ground is in once nothing of it has come or gone for this long; a game that never rests is let go after
+ * `REST_AT_MOST_MS`. What comes last comes over some two thousand frames, seven minutes at High on a slow machine.
+ */
 export const REST_MS = 10_000;
-const REST_AT_MOST_MS = 300_000;
+const REST_AT_MOST_MS = 900_000;
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 

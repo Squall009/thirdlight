@@ -43,6 +43,8 @@ const STREAMS: readonly Work[] = ['bind groups made', 'textures made', 'programs
 const REST_FRAMES = HZ;
 /** A game that never rests is let go. */
 const REST_AT_MOST_MS = 600_000;
+/** A page that has drawn nothing for this long has stopped: the slowest frame in software takes some seconds. */
+const FRAME_AT_MOST_MS = 300_000;
 /** Frames counted while the camera stands. */
 const STANDING_FRAMES = 40;
 
@@ -64,10 +66,13 @@ interface Report {
   readonly levels: Readonly<Record<string, { readonly browser: string; readonly work: WorkLevel }>>;
 }
 
+/** What the frames since the last look asked for, once there are `atLeast` of them. */
 async function frames(page: Page, atLeast: number): Promise<WorkRow[]> {
+  const t0 = Date.now();
   for (;;) {
     const rows = await page.evaluate(takeFrameWork, atLeast);
     if (rows !== null) return rows;
+    if (Date.now() - t0 > FRAME_AT_MOST_MS) throw new Error(`the page has drawn nothing for ${FRAME_AT_MOST_MS / 1000} s`);
     await sleep(500);
   }
 }

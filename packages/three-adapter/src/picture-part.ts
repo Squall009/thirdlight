@@ -126,12 +126,14 @@ const Base = UntransformedTextureNode as unknown as new (value: THREE.Texture) =
   load(at: N): N;
   setup(builder: N): N;
   setupUV(builder: N, uvNode: N): N;
+  size(level?: N): N;
   clone(): N;
 };
 
 /** A texture read as if the picture in it were all of it: `sample` takes places over the picture, `size` is the picture's (a `load` takes its pixels, as they are). */
 export class PartTextureNode extends Base {
-  part: PicturePart = new PicturePart();
+  /** Where in the texture the picture is (null: it fills it). */
+  part: PicturePart | null = null;
   /** The node that draws the picture (null: drawn elsewhere): built with this one, so its frame is drawn before the read. */
   drawnBy: N = null;
 
@@ -142,11 +144,11 @@ export class PartTextureNode extends Base {
 
   override setupUV(builder: N, uvNode: N): N {
     const at = super.setupUV(builder, uvNode);
-    return this.sampler ? min(at.mul(this.part.share.xy), this.part.share.zw) : at;
+    return this.sampler && this.part !== null ? min(at.mul(this.part.share.xy), this.part.share.zw) : at;
   }
 
-  size(): N {
-    return this.part.size;
+  override size(level?: N): N {
+    return this.part === null ? super.size(level) : this.part.size;
   }
 
   override clone(): N {

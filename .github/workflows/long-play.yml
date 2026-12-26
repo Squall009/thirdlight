@@ -8,7 +8,9 @@ name: Long play
 
 on:
   schedule:
+    # GitHub starts a schedule hours late when it is busy, or not at all: the second plays the night that did not come.
     - cron: '17 9 * * *'
+    - cron: '17 13 * * *'
   workflow_dispatch:
     inputs:
       play:
@@ -27,20 +29,25 @@ permissions:
 
 jobs:
   changed:
-    name: Changed since the night before
+    name: Changed since the last night
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
     outputs:
       play: ${{ steps.look.outputs.play }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Two hours over a day: GitHub starts a schedule late when it is busy.
+      # A night is known by the numbers it kept: which version it played, and when.
       - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          age=$(($(date +%s) - $(git log -1 --format=%ct)))
-          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$age" -lt $((26 * 3600)) ]; then echo "play=yes" >> "$GITHUB_OUTPUT"; fi
+          play=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=long-play&per_page=100" --jq '
+            [.artifacts[] | select(.workflow_run.head_branch == env.GITHUB_REF_NAME)] | max_by(.created_at)
+            | if . and (.workflow_run.head_sha == env.GITHUB_SHA or (.created_at | fromdate) > now - 12 * 3600)
+              then "no" else "yes" end') || play=yes
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then play=yes; fi
+          echo "play=$play" | tee -a "$GITHUB_OUTPUT"
 
   play:
     name: Memory over a long play
@@ -62,7 +69,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: node tools/build.mjs
-      - run: |
+      # Its own time, under the job's: a play that hangs then fails and is told, a job over its time is only cancelled.
+      - timeout-minutes: 65
+        run: |
           set -o pipefail
           node tools/perf/run.mjs long-play --no-memory-cap 2>&1 | tee long-play.log
         env:
@@ -84,7 +93,8 @@ jobs:
     needs: changed
     if: needs.changed.outputs.play == 'yes' && inputs.play != 'memory'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # A play at High takes half an hour, on a slow machine a whole one, and one that finds a frame dearer is played twice.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -104,7 +114,8 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: node tools/build.mjs
-      - run: |
+      - timeout-minutes: 170
+        run: |
           set -o pipefail
           node tools/perf/run.mjs frame-work --levels "$LEVEL" --no-memory-cap 2>&1 | tee frame-work.log
         env:

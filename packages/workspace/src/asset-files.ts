@@ -612,13 +612,9 @@ export function importCacheSegments(key: ImportKey): string[] | null {
 
 /** The import key of a converted version (its original, the converter and the encoding). */
 export function importKeyOfConverted(c: ConvertedLike): ImportKey {
-  return {
-    sourceDigest: c.sourceDigest,
-    importer: c.converter.name,
-    importerVersion: c.converter.version,
-    // A GLB whose images were extracted (and levels generated), an FBX made a GLB, an image encoded to KTX2.
-    settings: c.encoding !== undefined ? { ktx2: c.encoding } : c.format === 'glb' ? { extract: 'images', ...(c.lods !== undefined ? { lods: c.lods.join(',') } : {}) } : { to: 'glb' },
-  };
+  // A GLB whose images were extracted, an FBX made a GLB, either with levels generated; an image encoded to KTX2.
+  const model = { ...(c.format === 'glb' ? { extract: 'images' } : { to: 'glb' }), ...(c.lods !== undefined ? { lods: c.lods.join(',') } : {}) };
+  return { sourceDigest: c.sourceDigest, importer: c.converter.name, importerVersion: c.converter.version, settings: c.encoding !== undefined ? { ktx2: c.encoding } : model };
 }
 
 /** The file name of an imported artifact (the digest of what the importer made). */

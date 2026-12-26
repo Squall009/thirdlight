@@ -88,8 +88,9 @@ class WorldDepthNode extends PartTextureNode {
 export function worldPicture(picture: ScenePicture): ScenePicture {
   const own: N = picture.getTextureNode('depth');
   const depth = new WorldDepthNode(own.value);
-  depth.part = own.part;
-  depth.drawnBy = own.drawnBy;
+  // A picture drawn at the screen's size is read from three's own pass: it fills its textures, and draws them itself.
+  depth.part = own.part ?? null;
+  depth.drawnBy = own.drawnBy ?? own.passNode ?? null;
   depth.near = picture._cameraNear;
   depth.far = picture._cameraFar;
   const node: N = TSL.nodeObject(depth);
