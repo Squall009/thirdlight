@@ -600,6 +600,8 @@ export interface ContentCatalogV4 extends Omit<ContentCatalogV3, 'game'> {
   lightLayers?: string[];
   /** The network endpoints scripts open by id (net-endpoints.ts; absent = none). */
   netEndpoints?: import('./net-endpoints').NetEndpoint[];
+  /** The players the game is for (players.ts; absent = one). */
+  players?: import('./players').PlayersConfig;
 }
 
 /** One scene in the project's scene index. */

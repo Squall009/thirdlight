@@ -34,6 +34,11 @@ Animation: setAnimator {controller: {controllerId, name, parameters: [{name, typ
 
 Input: setInput {input: {actions: [{name, type: button|axis1d|axis2d, map: gameplay|ui, bindings: [{kind: "key", code: KeyboardEvent.code} | {kind: "gamepadButton", button} | {kind: "gamepadAxis", axis} | {kind: "keys1d", negative, positive} | {kind: "keys2d", up, down, left, right} | {kind: "gamepadButtons1d", negative, positive} | {kind: "gamepadStick", x, y} | {kind: "pointerButton", button: left|right|middle} | {kind: "pointerPosition"} (axis2d: x, y 0-1 from the top left) | {kind: "pointerDelta", unit?: view|pixels} (axis2d, up positive; percent of the view, or hundreds of pixels for looking round with the mouse) | {kind: "pointerAxis", axis: x|y|wheel, unit?} (axis1d)], deadZone?, invert?, scale?}], cursor?: {gameplay?: free|locked, ui?: free|locked}} | null} (null = defaults: move, jump, attack, interact, pause, submit, cancel, navigate); scripts read ctx.input.value/pressed/released/held(name), ctx.input.pointer() / pointerPressed/Released/Held(button) and ctx.input.setCursor(free|locked|auto); the cursor hides while a gamepad drives.
 
+<a id="tool-tl_command-players"></a>
+### `tl_command`: Several players: setPlayers
+
+Several players: setPlayers {players: {max (1-64: in one game, every machine counted), local? (1-4 on one machine; absent: as many as max allows), start? (at this machine when the game starts: 1; 0: nobody until somebody joins), join?: press|script (press: the join input on a gamepad nobody plays with), joinAction? (the action whose press joins; absent: Start), character? (a prefabId whose root has a controller: a player without a placed character plays as a copy of it), arrive?: beside|spawn (where who joins appears), unplayed?: away|stay (a placed character nobody plays is not in the game, or stands there for scripts to move)} | null} (null: one player). controller {player: n} says who drives a placed character (absent: player 1). Everybody plays with the same input actions on their own device: no second set of actions is needed.
+
 <a id="tool-tl_command-physics-queries"></a>
 ### `tl_command`: Physics queries and collision layers
 

@@ -1,8 +1,230 @@
-# Graph: Visual script (part 7, from Skip timeline (`api.timeline.skip`))
+# Graph: Visual script (part 7, from Mode entered (`api.modes.entered`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-modes-entered"></a>
+### Mode entered (`api.modes.entered`)
+
+A mode was entered this step (this one, or any when empty).
+
+Inputs:
+
+- `modeId` "mode" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `modeId` | mode | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-modes-exited"></a>
+### Mode exited (`api.modes.exited`)
+
+A mode ended this step (this one, or any when empty).
+
+Inputs:
+
+- `modeId` "mode" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `modeId` | mode | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-modes-time"></a>
+### Time in mode (`api.modes.time`)
+
+Seconds since the current mode was entered.
+
+Outputs:
+
+- `value` (number)
+
+<a id="graph-behavior--lifecycle"></a>
+## Lifecycle
+
+- Respawn player (`api.lifecycle.respawn`): Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
+- Set spawn point (`api.lifecycle.setSpawn`): Make a player spawn (an object with the Player spawn component) the one respawn uses.
+- Spawn point (`api.lifecycle.spawnPoint`): The active player spawn ('' when there is none: respawn then uses where the player started).
+- Restart run (deprecated) (`api.lifecycle.restart`): Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes, objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play; reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
+
+<a id="node-behavior--api-lifecycle-respawn"></a>
+### Respawn player (`api.lifecycle.respawn`)
+
+Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `spawnId` "spawn" (string)
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `spawnId` | spawn | string | `""` | ≤ 256 chars |
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-lifecycle-set-spawn"></a>
+### Set spawn point (`api.lifecycle.setSpawn`)
+
+Make a player spawn (an object with the Player spawn component) the one respawn uses.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `spawnId` "spawn" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `spawnId` | spawn | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-lifecycle-spawn-point"></a>
+### Spawn point (`api.lifecycle.spawnPoint`)
+
+The active player spawn ('' when there is none: respawn then uses where the player started).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-lifecycle-restart"></a>
+### Restart run (deprecated) (`api.lifecycle.restart`)
+
+Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes, objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play; reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="graph-behavior--timeline"></a>
+## Timeline
+
+- Play timeline (`api.timeline.play`): Play a timeline, binding its slots to objects (`{ slot: entityId }`; unbound slots use the timeline's defaults). Returns its handle (0 when refused: no such timeline, or 8 already playing).
+- Pause timeline (`api.timeline.pause`): Pause a playing timeline (it holds its current state).
+- Resume timeline (`api.timeline.resume`): Resume a paused timeline.
+- Stop timeline (`api.timeline.stop`): Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
+- Skip timeline (`api.timeline.skip`): Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
+- Seek timeline (`api.timeline.seek`): Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
+- Timeline state (`api.timeline.state`): A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
+- Timeline time (`api.timeline.time`): A play's time in seconds (counted in fixed steps).
+- Timeline playing (`api.timeline.isPlaying`): Whether any play of this timeline is running.
+- Timeline ended (`api.timeline.ended`): True in the step after a play ended (finished, skipped or stopped).
+- Timeline marker (`api.timeline.marker`): True in the step after a marker with this name was reached (of the play `handle`, or of any play when 0).
+
+<a id="node-behavior--api-timeline-play"></a>
+### Play timeline (`api.timeline.play`)
+
+Play a timeline, binding its slots to objects (`{ slot: entityId }`; unbound slots use the timeline's defaults). Returns its handle (0 when refused: no such timeline, or 8 already playing).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `timelineId` "timeline" (string)
+- `bindings` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `timelineId` | timeline | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-timeline-pause"></a>
+### Pause timeline (`api.timeline.pause`)
+
+Pause a playing timeline (it holds its current state).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-timeline-resume"></a>
+### Resume timeline (`api.timeline.resume`)
+
+Resume a paused timeline.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-timeline-stop"></a>
+### Stop timeline (`api.timeline.stop`)
+
+Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-timeline-skip"></a>
 ### Skip timeline (`api.timeline.skip`)

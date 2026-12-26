@@ -57,15 +57,50 @@ export function uiKeys(cfg: InputConfigLike): UiKeys {
   return out;
 }
 
-export function createUiChannel(rebind: Rebind, usePad: (id: string) => void) {
+/** Whose the polled gamepads are (a game with several players at this machine). */
+export interface UiPads {
+  /** The pads as polled, before a menu reads them (a press on one may ask to join). */
+  look(list: ArrayLike<Gamepad | null>): void;
+  /** A pad that is not the first player's to use. */
+  isTaken(slot: number): boolean;
+  /** A further player's own pad: it drives the menus too. */
+  isAnothers(slot: number): boolean;
+}
+
+const NO_EDGES = (): UiSample => ({ up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false });
+const buttonsOf = (pad: Gamepad | null): boolean[] => (pad === null ? [] : Array.from(pad.buttons, (b) => b?.pressed === true));
+const stickOf = (pad: Gamepad | null): number[] => (pad === null ? [0, 0] : [pad.axes[0] ?? 0, pad.axes[1] ?? 0]);
+
+export function createUiChannel(rebind: Rebind, usePad: (id: string, slot: number) => void, pads: UiPads) {
   /** Menu edges in arrival order; `sample` hands out one per call (fast key bursts keep their order). */
-  const uiQueue: (keyof UiSample)[] = [];
-  const pushUi = (k: keyof UiSample): void => {
-    if (uiQueue.length < 16) uiQueue.push(k);
+  const uiQueue: { readonly edge: keyof UiSample; readonly by: number | null }[] = [];
+  const push = (edge: keyof UiSample, by: number | null): void => {
+    if (uiQueue.length < 16) uiQueue.push({ edge, by });
   };
+  const pushUi = (k: keyof UiSample): void => push(k, null);
   let prevUiPad: boolean[] = [];
-  /** The poll slot of the pad the menus read last (null: none). */
+  /** What the pads the menus do not read as the first player's hold, by slot. */
+  const prevOthers = new Map<number, boolean[]>();
+  /** The poll slot of the first player's pad the menus read last (null: none), and of the further player's pad the last edge came from (null: from the first player). */
   let padSlot: number | null = null;
+  let edgeBy: number | null = null;
+
+  /** The edges of the further players' own pads (one that asked to join is only watched, so the press that joined opens no menu). */
+  const readOthers = (all: readonly (Gamepad | null)[]): void => {
+    all.forEach((pad, slot) => {
+      if (pad === null || !pads.isTaken(slot)) {
+        prevOthers.delete(slot);
+        return;
+      }
+      const cur = padUiState(buttonsOf(pad), stickOf(pad));
+      const before = prevOthers.get(slot);
+      prevOthers.set(slot, cur);
+      if (before === undefined || !pads.isAnothers(slot)) return;
+      PAD_UI_EDGES.forEach((k, i) => {
+        if (cur[i] === true && before[i] !== true) push(k, slot);
+      });
+    });
+  };
 
   /**
    * The next menu edge; `poll` is the gamepad poll while pads can be read (null: none). Read every host frame so
@@ -77,20 +112,20 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string) => void) {
       try {
         const list = poll();
         const all = Array.from(list);
-        const at = all.findIndex((g) => g !== null && g.mapping === 'standard');
+        pads.look(list);
+        const at = all.findIndex((g, i) => g !== null && g.mapping === 'standard' && !pads.isTaken(i));
         const pad = at < 0 ? null : all[at]!;
         padSlot = at < 0 ? null : at;
-        const now = pad === null ? [] : Array.from(pad.buttons, (b) => b?.pressed === true);
+        const now = buttonsOf(pad);
         // The pad counts as the device used last while a menu is open too; a rebind listens.
         if (pad !== null && (now.some((d) => d) || Array.from(pad.axes).some((v) => Math.abs(v ?? 0) > 0.5))) {
-          usePad(clipDeviceId(pad.id));
+          usePad(clipDeviceId(pad.id), at);
         }
         if (rebind.listening()) {
           rebind.pollCapture(list);
           // What is held now waits for its release before the menus see it.
-          const ax = pad === null ? [0, 0] : [pad.axes[0] ?? 0, pad.axes[1] ?? 0];
-          prevUiPad = padUiState(now, ax);
-          return { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
+          prevUiPad = padUiState(now, stickOf(pad));
+          return NO_EDGES();
         }
         if (rebind.listeningPad()) {
           // A pad rebinding takes the next fresh button press
@@ -100,28 +135,36 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string) => void) {
             // The chosen button is still down: the menus wait for its release.
             prevUiPad = padUiState(now, [0, 0]);
           });
-          return { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
+          return NO_EDGES();
         }
-        const ax = pad === null ? [0, 0] : [pad.axes[0] ?? 0, pad.axes[1] ?? 0];
-        const cur = padUiState(now, ax);
+        const cur = padUiState(now, stickOf(pad));
         const edge = (i: number): boolean => cur[i] === true && prevUiPad[i] !== true;
         PAD_UI_EDGES.forEach((k, i) => {
           if (edge(i)) pushUi(k);
         });
         prevUiPad = cur;
+        readOthers(all);
       } catch {
         // a failed poll reads as no pad
       }
     }
-    const out: UiSample = { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
+    const out = NO_EDGES();
     if (drop) {
       uiQueue.length = 0;
       return out;
     }
     const next = uiQueue.shift();
-    if (next !== undefined) out[next] = true;
+    if (next !== undefined) {
+      out[next.edge] = true;
+      edgeBy = next.by;
+    }
     return out;
   };
 
-  return { pushUi, sample, padSlot: (): number | null => padSlot };
+  return {
+    pushUi,
+    sample,
+    /** The pad that drives the menus: the one the last edge came from, else the first player's. */
+    padSlot: (): number | null => edgeBy ?? padSlot,
+  };
 }

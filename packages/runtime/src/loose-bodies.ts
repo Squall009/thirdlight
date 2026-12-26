@@ -427,7 +427,7 @@ export class LooseBodySystem {
     return s === undefined || later === null ? s : { ...s, ...later, asleep: false };
   }
 
-  /** The bodies no part of which is farther than `radius` metres from a place, or hardly, by id. */
+  /** The bodies that may reach to within `radius` metres of a place, by id. */
   within(at: readonly number[], radius: number): string[] {
     const [x, y, z] = [at[0]!, at[1]!, at[2]!];
     const out: string[] = [];

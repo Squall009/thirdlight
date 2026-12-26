@@ -1,8 +1,53 @@
-# Graph: Visual script (part 3, from Is suspended (`api.physics.isSuspended`))
+# Graph: Visual script (part 3, from Set plane (`api.physics.setPlane`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-physics-set-plane"></a>
+### Set plane (`api.physics.setPlane`)
+
+Lock an object's body (its collider, or its player controller's character) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }`, the plane's normal and where it lies along it (m) — or free it again (null), at the next step boundary. A locked body does not move along the normal and only turns about it: locking snaps it onto the plane and drops its speed along the normal; freeing leaves it where An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `origin` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `axis` | axis | enum | `"z"` | `x`, `z`, `none` |
+| `origin` | origin | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-physics-plane-of"></a>
+### Plane of (`api.physics.planeOf`)
+
+The plane an object's body or player character is locked to now (`{ axis, origin }`), or null when it is free (or has no body). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `axis` (string)
+- `origin` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-physics-is-suspended"></a>
 ### Is suspended (`api.physics.isSuspended`)
@@ -109,7 +154,7 @@ Fields:
 <a id="node-behavior--api-physics-character-state"></a>
 ### Character state (`api.physics.characterState`)
 
-A player character's state after the last completed step (`entityId`, absent: the first player controller) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge — or undefined (before the first step, or not a player controller). An empty entity means this object.
+A player character's state after the last completed step (`entityId`, absent: this script's own character, else the first player's) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge — or undefined (before the first step, or not a player controller). An empty entity means this object.
 
 Inputs:
 
@@ -1384,46 +1429,3 @@ Fields:
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `name` | animation | string | `""` | ≤ 256 chars |
 | `restart` | restart | boolean | `false` |  |
-
-<a id="node-behavior--api-sprite-queue"></a>
-### Queue sprite animation (`api.sprite.queue`)
-
-Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `name` "animation" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `name` | animation | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-sprite-stop"></a>
-### Hold sprite picture (`api.sprite.stop`)
-
-Hold the picture it shows. `play()` goes on from there. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |

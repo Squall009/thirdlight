@@ -23,11 +23,12 @@ import { runtimeDialogueDataProblem, validateSaveSchema, type RuntimeDialogueDat
 import { canonicalTimelines, validateTimelines, type TimelineAsset } from '@thirdlight/project-model';
 import { canonicalEventCues, validateEventCues, type EventCue } from '@thirdlight/project-model';
 import { spriteTimingsProblem, type SpriteTiming } from '@thirdlight/project-model';
+import { resolvePlayers, validatePlayers, type PlayersConfig, type ResolvedPlayers } from '@thirdlight/project-model';
 import { materialCatalogProblem, type RuntimeMaterialCatalog } from './material-params';
 import { effectParametersProblem, type RuntimeEffectParameters } from './presentation-requests';
 export { deepFreeze } from '@thirdlight/shared';
 
-const WRAPPER_FIELDS = new Set(['snapshotId', 'projectId', 'revision', 'scene', 'tags', 'scenes', 'animators', 'sprites', 'prefabs', 'modelBounds', 'rigs', 'modelColliders', 'materialCatalog', 'effectParameters', 'materialIds', 'partRigs', 'uiDocuments', 'modes', 'saveSchema', 'audioDurations', 'timelines', 'eventCues', 'sceneList', 'environmentPresets', 'dialogue']);
+const WRAPPER_FIELDS = new Set(['snapshotId', 'projectId', 'revision', 'scene', 'tags', 'scenes', 'animators', 'sprites', 'prefabs', 'modelBounds', 'rigs', 'modelColliders', 'materialCatalog', 'effectParameters', 'materialIds', 'partRigs', 'uiDocuments', 'modes', 'saveSchema', 'audioDurations', 'timelines', 'eventCues', 'sceneList', 'environmentPresets', 'dialogue', 'players']);
 const SCENE_ID_RE = ID_RE;
 
 /**
@@ -67,6 +68,7 @@ export function validateRuntimeSnapshot(
       eventCues?: readonly EventCue[];
       sceneList?: readonly import('./types').ListedScene[];
       environmentPresets?: readonly string[];
+      players: ResolvedPlayers | null;
     }
   | { error: RuntimeError } {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
@@ -339,6 +341,14 @@ export function validateRuntimeSnapshot(
     if (!ok) return { error: { code: 'snapshot_invalid', reason: 'shape', path: '/sceneList', message: 'sceneList is at least one entry { scene, spawn?, fade?, fadeColor? }' } };
     sceneList = (list as import('./types').ListedScene[]).map((x) => Object.freeze({ scene: x.scene, ...(x.spawn !== undefined ? { spawn: x.spawn } : {}), ...(x.fade !== undefined ? { fade: x.fade } : {}), ...(x.fadeColor !== undefined ? { fadeColor: x.fadeColor } : {}) }));
   }
+  // The optional player settings (absent: a game of one player).
+  let players: ResolvedPlayers | null = null;
+  if (snap.players !== undefined) {
+    const errs: ModelErrorV2[] = [];
+    if (sceneVersion === 4) validatePlayers(snap.players, '/players', errs);
+    if (sceneVersion !== 4 || errs.length > 0) return { error: { code: 'snapshot_invalid', reason: 'shape', path: errs[0]?.path ?? '/players', message: errs[0]?.message ?? 'snapshot field "players" is v4-only' } };
+    players = resolvePlayers(snap.players as PlayersConfig);
+  }
   // The optional environment preset ids (ctx.environment).
   let environmentPresets: readonly string[] | undefined;
   if ((snap as { environmentPresets?: unknown }).environmentPresets !== undefined) {
@@ -422,7 +432,7 @@ export function validateRuntimeSnapshot(
     if (starts === 0) return bad('at least one scene must be a start scene');
     scenes = snap.scenes as RuntimeSceneRow[];
   }
-  return { scene, sceneVersion, snapshotId, projectId, revision, tags, scenes, animators, sprites, prefabs, modelBounds, audioDurations, ...(rigs !== undefined ? { rigs } : {}), ...(modelColliders !== undefined ? { modelColliders } : {}), ...(materialCatalog !== undefined ? { materialCatalog } : {}), ...(effectParameters !== undefined ? { effectParameters: effectParameters as RuntimeEffectParameters } : {}), ...(materialIds !== undefined ? { materialIds } : {}), ...(partRigs !== undefined ? { partRigs: Object.freeze({ ...(partRigs as Record<string, string>) }) } : {}), uiDocuments, ...(saveSchema !== undefined ? { saveSchema } : {}), ...(timelines !== undefined ? { timelines } : {}), ...(eventCues !== undefined ? { eventCues } : {}), ...(sceneList !== undefined ? { sceneList } : {}), ...(modes !== undefined ? { modes } : {}), ...(environmentPresets !== undefined ? { environmentPresets } : {}), ...(dialogue !== undefined ? { dialogue } : {}) };
+  return { scene, sceneVersion, snapshotId, projectId, revision, tags, scenes, animators, sprites, prefabs, modelBounds, audioDurations, ...(rigs !== undefined ? { rigs } : {}), ...(modelColliders !== undefined ? { modelColliders } : {}), ...(materialCatalog !== undefined ? { materialCatalog } : {}), ...(effectParameters !== undefined ? { effectParameters: effectParameters as RuntimeEffectParameters } : {}), ...(materialIds !== undefined ? { materialIds } : {}), ...(partRigs !== undefined ? { partRigs: Object.freeze({ ...(partRigs as Record<string, string>) }) } : {}), uiDocuments, ...(saveSchema !== undefined ? { saveSchema } : {}), ...(timelines !== undefined ? { timelines } : {}), ...(eventCues !== undefined ? { eventCues } : {}), ...(sceneList !== undefined ? { sceneList } : {}), ...(modes !== undefined ? { modes } : {}), ...(environmentPresets !== undefined ? { environmentPresets } : {}), ...(dialogue !== undefined ? { dialogue } : {}), players };
 }
 
 /** The refusal of a snapshot whose content the model's own checks refuse. */

@@ -16,11 +16,12 @@ import { validatePhaseList } from './registry';
 import { engineTimingSteps, RuntimeInstance, type BehaviorLogSink } from './runtime';
 import { cloneTransform, messageOf, type ModuleEntry } from './runtime-sim';
 import { fail, parseConfig, PHYSICS_PORT_REASON } from './runtime-config';
+import { controllersAtStart, startingPlayers } from './player-roster';
 import { deepFreeze, validateRuntimeSnapshot } from './snapshot';
 import { isUndrawnBody } from './voxel-world-host';
 import { SIM_REGISTRY_BRAND, type Character3DQueries, type GameplaySettings, type ModuleConfig, type Runtime, type RuntimeSnapshot, type SimEntityData, type SimulationModule, type SimulationModuleSpec, type SimulationPhase, type SimulationPhaseModule, type TransformState } from './types';
 
-/** The character controllers' world queries over a physics port (`first`: the character the port was made with, which it knows without an id). */
+/** The character controllers' world queries over a physics port (`first`: the character the port was made with, which it knows without an id; undefined: it was made with none of its own). */
 function characterQueries(port: PhysicsPort3D, first: string | undefined): Character3DQueries {
   const of = (id: string | undefined): string | undefined => (id === first ? undefined : id);
   return {
@@ -43,7 +44,7 @@ export function instantiateRuntime(
 ): { ok: true; runtime: Runtime } | { ok: false; error: RuntimeError } {
   const parsed = parseConfig(config);
   if ('error' in parsed) return { ok: false, error: parsed.error };
-  const { snapshot, registry, modules, actions, physics3d, voxels, net, settings, clock, clockLabel, driverKind, hz, onFrame, variables, projectSettings, startMode, system, canQuit } = parsed.cfg;
+  const { snapshot, registry, modules, actions, physics3d, voxels, net, settings, clock, clockLabel, driverKind, hz, onFrame, variables, projectSettings, startMode, system, canQuit, roster } = parsed.cfg;
 
   const snap = validateRuntimeSnapshot(snapshot);
   if ('error' in snap) return { ok: false, error: snap.error };
@@ -154,7 +155,10 @@ export function instantiateRuntime(
   const prev = new Map<string, TransformState>();
   const curr = new Map<string, TransformState>();
   const colliderEntityIds = new Set<string>();
-  const controllerEntityIds: string[] = [];
+  // Who is in the game, and which player controllers with them (the others wait for their player).
+  const first = roster ?? startingPlayers(snap.players);
+  const { inGame: controllerEntityIds, waiting } = controllersAtStart(scene.entities, snap.players, first);
+  const isController = new Set([...controllerEntityIds, ...waiting]);
   for (const e of scene.entities) {
     const t = e.components.transform;
     const components = e.components;
@@ -168,10 +172,7 @@ export function instantiateRuntime(
       data.hasCollider = true;
       colliderEntityIds.add(e.id);
     }
-    if (v2.controller !== undefined) {
-      data.hasController = true;
-      controllerEntityIds.push(e.id);
-    }
+    if (v2.controller !== undefined) data.hasController = true;
     entities.set(e.id, data);
     prev.set(e.id, cloneTransform(t));
     curr.set(e.id, cloneTransform(t));
@@ -196,7 +197,7 @@ export function instantiateRuntime(
     scriptStopped: (stop) => logSink.stopped?.(specId, stop),
     tags: liveTags,
     // The character controllers' read-only world queries.
-    ...(physics3d !== undefined ? { character3D: characterQueries(physics3d, controllerEntityIds[0]) } : {}),
+    ...(physics3d !== undefined ? { character3D: characterQueries(physics3d, snap.players === null ? controllerEntityIds[0] : undefined) } : {}),
   });
   const entries: ModuleEntry[] = [];
   const disposeCreated = (): void => {
@@ -303,12 +304,12 @@ export function instantiateRuntime(
     }
     // Second pass: physics-entity protections.
     for (const entry of entries) {
-      const isController = entry.phases.includes('controller');
+      const moves = entry.phases.includes('controller');
       for (const entityId of entry.owners) {
         // A transform-phase module (a script) may drive a collider that no mover
         // moves — the runtime poses it as a kinematic body (ColliderSystem).
         const drivable = ColliderSystem.drivable(scene.entities.find((x) => x.id === entityId)?.components);
-        if ((colliderEntityIds.has(entityId) || controllerEntityIds.includes(entityId)) && !isController && !drivable) {
+        if ((colliderEntityIds.has(entityId) || isController.has(entityId)) && !moves && !drivable) {
           disposeCreated();
           return {
             ok: false,
@@ -355,6 +356,8 @@ export function instantiateRuntime(
     ...(net !== undefined ? { net } : {}),
     settings: resolvedSettings,
     controllerEntityIds,
+    players: snap.players,
+    roster: first,
     order,
     entities,
     viewLens,

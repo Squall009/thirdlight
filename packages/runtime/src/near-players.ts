@@ -28,13 +28,19 @@ const STRAYS = 5;
 /** Names one place somebody plays at (m, world). */
 export type AddPlace = (x: number, z: number) => void;
 
+/** x and z of places in turn, `count` numbers of them: what a later step names is written over them. */
+interface Places {
+  readonly xz: number[];
+  count: number;
+}
+
 /** Where everybody who plays is, in this step. */
 export class NearPlayers {
   /** How many of all there are to look at in this step (0–1). */
   share = 1;
-  /** x and z of each place in turn: now, and in the last step. */
-  private now: number[] = [];
-  private before: number[] = [];
+  /** The places in this step, and in the last one. */
+  private now: Places = { xz: [], count: 0 };
+  private before: Places = { xz: [], count: 0 };
   private anew = true;
 
   /** `range`: m along the ground (Infinity: everybody is near); `places` names where the players and the views are. */
@@ -49,10 +55,10 @@ export class NearPlayers {
     const last = this.before;
     this.before = this.now;
     this.now = last;
-    this.now.length = 0;
+    this.now.count = 0;
     this.places(this.add);
     let went = this.anew ? Infinity : 0;
-    for (let i = 0; i < this.now.length; i += 2) went = Math.max(went, nearest(this.before, this.now[i]!, this.now[i + 1]!));
+    for (let i = 0; i < this.now.count; i += 2) went = Math.max(went, nearest(this.before, this.now.xz[i]!, this.now.xz[i + 1]!));
     this.anew = false;
     this.share = went === Infinity ? 1 : Math.min(1, Math.max(1 / (ROUND * this.hz), went / (LEAD * this.range)));
   }
@@ -77,15 +83,20 @@ export class NearPlayers {
     return this.has(x, z, more + (LEAVES - 1) * this.range);
   }
 
-  private readonly add: AddPlace = (x, z) => void this.now.push(x, z);
+  private readonly add: AddPlace = (x, z) => {
+    const { now } = this;
+    now.xz[now.count] = x;
+    now.xz[now.count + 1] = z;
+    now.count += 2;
+  };
 }
 
 /** m: how far (x, z) is from the nearest of the places (none: Infinity). */
-function nearest(places: readonly number[], x: number, z: number): number {
+function nearest({ xz, count }: Places, x: number, z: number): number {
   let least = Infinity;
-  for (let i = 0; i < places.length; i += 2) {
-    const dx = places[i]! - x;
-    const dz = places[i + 1]! - z;
+  for (let i = 0; i < count; i += 2) {
+    const dx = xz[i]! - x;
+    const dz = xz[i + 1]! - z;
     least = Math.min(least, dx * dx + dz * dz);
   }
   return Math.sqrt(least);

@@ -25,6 +25,7 @@
  */
 import type { GameMode, RuntimeModes } from '@thirdlight/project-model';
 import type { ActionFrame, ActionValue } from './actions';
+import { mapActions } from './player-frames';
 
 /** One enter/exit event of a switch (`ctx.modes.events()`). */
 export interface ModeEventRecord {
@@ -314,10 +315,9 @@ export class ModeState {
    */
   mask(frame: ActionFrame, controllerActions: readonly string[] = []): ActionFrame {
     const mask = this.currentId === null ? null : (this.masks.get(this.currentId) ?? null);
-    if (mask === null) return frame;
-    let actions = frame.actions;
+    if (mask === null || (mask.names.size === 0 && !mask.gameplayOff)) return frame;
     const off = (name: string): boolean => mask.names.has(name) || (mask.gameplayOff && controllerActions.includes(name));
-    if (actions !== undefined && (mask.names.size > 0 || mask.gameplayOff)) {
+    return mapActions(frame, (actions) => {
       let copy: Record<string, ActionValue> | null = null;
       for (const name in actions) {
         if (!off(name)) continue;
@@ -326,10 +326,8 @@ export class ModeState {
         if (copy === null) copy = { ...actions };
         copy[name] = a.x !== undefined || a.y !== undefined ? NEUTRAL_AXIS2 : NEUTRAL_BUTTON;
       }
-      if (copy !== null) actions = Object.freeze(copy);
-    }
-    if (actions === frame.actions) return frame;
-    return { ...frame, ...(actions !== undefined ? { actions } : {}) };
+      return copy !== null ? Object.freeze(copy) : actions;
+    });
   }
 
   /** The simulation speed of the current mode. */

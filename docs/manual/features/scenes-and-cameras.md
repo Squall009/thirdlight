@@ -36,11 +36,18 @@ share the view (see [Several player controllers](#several-player-controllers-loc
 ### Several player controllers (local co-op)
 
 A scene may hold several objects with a Character controller. They share the
-one view and each is a player: its own physics body (players pass through
-each other and are never in the way of a ray or an overlap query), its own
-input and its own state.
+one view and each has its own physics body (they pass through each other and
+are never in the way of a ray or an overlap query), its own input and its
+own state.
 
-- **Input.** Each controller names the actions it reads — `moveAction`,
+**With [player settings](players.md)** (Project Settings → Players) each
+controller belongs to the player its **Player** number names: everybody reads
+the same actions on their own device, players join and leave, and a
+character's script means its own character. This section says what holds for
+several controllers either way, and how a game without player settings tells
+them apart: there one player drives them all, and each reads its own actions.
+
+- **Input.** Without player settings, each controller names the actions it reads — `moveAction`,
   `jumpAction`, `runAction` (3D), `climbAction` — so the second player reads
   `move_p2` and `jump_p2` (any names) bound to its own keys. A gamepad
   binding may name one pad: `pad` is the pad's slot (0 for the first pad the
@@ -48,7 +55,8 @@ input and its own state.
   player plays on a pad of their own; without `pad` a binding reads the pad
   used last, as a one-player game does.
 - **Scripts.** Every call about "the player" names the controller's object
-  and defaults to the first controller (the first in the scene's order), so
+  and defaults to the first controller (the first in the scene's order; with
+  player settings, to the script's own character, else the first player's), so
   a one-player game never names it: the intents `control_move`,
   `control_jump`, `character_move`, `character_place`, `character_enable`
   and `respawn` take `entityId` right after `kind`;

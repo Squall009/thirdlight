@@ -1,8 +1,98 @@
-# Script API types (from `BehaviorCamera`)
+# Script API types (from `BehaviorNav`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-nav"></a>
+## `BehaviorNav`
+
+```ts
+/**
+ * Finding one's way over what is solid in the level: the colliders of the scenes, voxel worlds, movers at rest and
+ * crates that lie still. Doors that shut, crates that are pushed in the way and walls that come down are taken in as
+ * they happen. People and animals are in nobody's way: they walk round each other.
+ *
+ * Nothing is prepared or saved: the floors are read around where somebody asks about them, a little every step.
+ */
+export interface BehaviorNav {
+  /**
+   * Asks for a way a walker goes from `from` to `to` (world metres; the floor under a point, down to 2 m, is meant).
+   * Returns the question's id, answered in `ctx.nav.paths` at a later step: most within a few steps, the first ones in
+   * a level after about half a second (two or three in a very crowded one). It leads through every gap the walker fits
+   * through, up and down stairs and slopes it can climb, keeps some room to walls where there is room, and is at most
+   * a few per cent longer than the shortest.
+   * @graphNode skip a way's points are a list, which a graph output cannot take yet
+   */
+  findPath(from: readonly [number, number, number], to: readonly [number, number, number], options?: NavPathOptions): number;
+  /**
+   * The ways (`findPath`) answered at this step's start, in the order asked.
+   * @graphNode skip a way is an object, which a graph output cannot take yet
+   */
+  readonly paths: readonly NavPathAnswer[];
+  /**
+   * The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on
+   * the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about
+   * a place that takes a few steps. `radius` and `height` are the walker's, as for `findPath`.
+   * @graphNode Nearest place to stand
+   * @graphPure
+   */
+  nearest(point: readonly [number, number, number], within?: number, radius?: number, height?: number): readonly [number, number, number] | null;
+  /**
+   * Whether a walker gets from one point to another going straight: no wall, no ledge and nothing it does not fit
+   * past in between (false also as long as the floor there has not been read). `radius` and `height` are the walker's,
+   * as for `findPath`.
+   * @graphNode Can walk straight
+   * @graphPure
+   */
+  straight(from: readonly [number, number, number], to: readonly [number, number, number], radius?: number, height?: number): boolean;
+}
+```
+
+<a id="script-type-behavior-water"></a>
+## `BehaviorWater`
+
+```ts
+/**
+ * The fluids of the loaded voxel worlds: depth, surface height (with the waves the fluid draws), flow and the fluid at
+ * a point, the first surface a ray crosses, and the objects that went in or came out. Reads give null where no world
+ * is loaded there or no fluid is near.
+ */
+export interface BehaviorWater {
+  /**
+   * The fluid at a world position: in it, or under it within 4 m through open air (a point over a lake reads the lake
+   * with a negative depth). Null where neither, or where the world is not loaded.
+   * @graphNode skip a fluid's answer is an object, which a graph output cannot take yet
+   */
+  at(x: number, y: number, z: number): WaterAt | null;
+  /**
+   * The first fluid surface (with its waves) a ray from `origin` along `direction` crosses within `maxDistance`
+   * metres (at most 256), from above or below. Null: none.
+   * @graphNode skip a hit is an object, which a graph output cannot take yet
+   */
+  raycast(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number): WaterHit | null;
+  /**
+   * Every object's fluid enter and leave events of the previous step, in order (characters, gravity bodies and other objects with an interactor).
+   * @graphNode skip events are a list, which a graph output cannot take yet
+   */
+  events(): readonly FluidEventRecord[];
+}
+```
+
+<a id="script-type-behavior-intent"></a>
+## `BehaviorIntent`
+
+```ts
+export type BehaviorIntent = ControlMoveIntent | ControlJumpIntent | TransformIntent | PoseIntent | RespawnIntent | CharacterMoveIntent | CharacterPlaceIntent | CharacterEnableIntent;
+```
+
+<a id="script-type-behavior-log-level"></a>
+## `BehaviorLogLevel`
+
+```ts
+/** The `ctx.log` levels. */
+export type BehaviorLogLevel = 'info' | 'warn' | 'error';
+```
 
 <a id="script-type-behavior-camera"></a>
 ## `BehaviorCamera`
@@ -497,6 +587,98 @@ export interface BehaviorNet {
 }
 ```
 
+<a id="script-type-behavior-players"></a>
+## `BehaviorPlayers`
+
+```ts
+/**
+ * `ctx.players` — who plays the game: the players at this machine and, in an
+ * online game, everybody else's. A game without player settings has one
+ * player, who drives its player controllers.
+ *
+ * A script on a player's character (or on anything under it) reads that
+ * player's input as `ctx.input`, and a call of it that names no player
+ * (`ctx.character.impulse(v)`, `ctx.lifecycle.respawn()`) means that
+ * character: a character's script needs no word about who plays it. Every
+ * other script reads the first local player's input and means the first
+ * player's character.
+ */
+export interface BehaviorPlayers {
+  /**
+   * Everybody in the game, by number.
+   * @graphNode skip a list of players; a graph reads Player count and Player
+   */
+  readonly list: readonly BehaviorPlayer[];
+  /**
+   * The players at this machine, by number (none on a dedicated server).
+   * @graphNode skip a list of players; a graph reads Player count and Player
+   */
+  readonly local: readonly BehaviorPlayer[];
+  /**
+   * How many are in the game now.
+   * @graphNode Player count
+   */
+  readonly count: number;
+  /**
+   * The most players the game takes (the project's Players settings; 1 without them).
+   * @graphNode Most players
+   */
+  readonly max: number;
+  /**
+   * Who came into the game since the last step; their character is there already.
+   * @graphNode skip a list of players; a graph uses On player
+   */
+  readonly joined: readonly BehaviorPlayer[];
+  /**
+   * Who left the game since the last step (their `entityId` is the character they had; a copy made for them is gone).
+   * @graphNode skip a list of players; a graph uses On player
+   */
+  readonly left: readonly BehaviorPlayer[];
+  /**
+   * The player with this number, or null while nobody has it.
+   * @graphPure
+   * @graphNode Player
+   * @graphLabel slot player
+   * @graphDefault slot 1
+   */
+  get(slot: number): BehaviorPlayer | null;
+  /**
+   * The player who drives an object, or whose character it hangs under, or null.
+   * @graphPure
+   * @graphNode Player of object
+   */
+  of(entityId: string): BehaviorPlayer | null;
+  /**
+   * The player whose character is nearest to a place (`[x, y, z]`), or null while nobody has one.
+   * @graphPure
+   * @graphNode Nearest player
+   */
+  nearest(position: readonly number[]): BehaviorPlayer | null;
+  /**
+   * Another player joins at this machine, at the start of the next step: they get the character placed for their number
+   * or a copy of the project's character prefab, and the first gamepad nobody plays with that they press. Their number,
+   * or 0 when nobody can join (the machine or the game is full; the play log says so).
+   * @graphNode Join player
+   */
+  join(options?: PlayerJoinOptions): number;
+  /**
+   * A player leaves, at the start of the next step (false: nobody has that number).
+   * @graphNode Remove player
+   * @graphLabel slot player
+   * @graphDefault slot 1
+   */
+  leave(slot: number): boolean;
+  /**
+   * A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has
+   * that number. A script on the object then reads that player's input.
+   * @graphNode Drive object
+   * @graphLabel slot player
+   * @graphDefault slot 1
+   */
+  drive(slot: number, entityId: string | null): boolean;
+}
+```
+
 <a id="script-type-behavior-ui"></a>
 ## `BehaviorUi`
 
@@ -936,7 +1118,7 @@ export interface BehaviorModes {
  */
 export interface BehaviorLifecycle {
   /**
-   * Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
+   * Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
    * @graphNode Respawn player
    * @graphLabel spawnId spawn
    * @graphLabel entityId player
@@ -962,177 +1144,5 @@ export interface BehaviorLifecycle {
    * @graphNode Restart run (deprecated)
    */
   restart(): boolean;
-}
-```
-
-<a id="script-type-behavior-timeline"></a>
-## `BehaviorTimeline`
-
-```ts
-/**
- * `ctx.timeline` — play project timelines (sequences of camera
- * cuts, moves, animation, sound, dialogue, effects, signals, fades) as an
- * engine system in the simulation step. Calls take effect at the end of the
- * step; events (started, ended, marker) are seen in the next step, so a
- * script never waits: it reacts to the events or to the timeline's signals.
- */
-export interface BehaviorTimeline {
-  /**
-   * Play a timeline, binding its slots to objects (`{ slot: entityId }`; unbound slots use the timeline's defaults). Returns its handle (0 when refused: no such timeline, or 8 already playing).
-   * @graphNode Play timeline
-   * @graphLabel timelineId timeline
-   */
-  play(timelineId: string, bindings?: Readonly<Record<string, string>>): number;
-  /**
-   * Pause a playing timeline (it holds its current state).
-   * @graphNode Pause timeline
-   */
-  pause(handle: number): boolean;
-  /**
-   * Resume a paused timeline.
-   * @graphNode Resume timeline
-   */
-  resume(handle: number): boolean;
-  /**
-   * Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
-   * @graphNode Stop timeline
-   */
-  stop(handle: number): boolean;
-  /**
-   * Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
-   * @graphNode Skip timeline
-   */
-  skip(handle: number): boolean;
-  /**
-   * Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
-   * @graphNode Seek timeline
-   * @graphDefault seconds 0
-   */
-  seek(handle: number, seconds: number): boolean;
-  /**
-   * A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
-   * @graphPure
-   * @graphNode Timeline state
-   */
-  state(handle: number): 'playing' | 'paused' | 'waiting' | 'ended' | null;
-  /**
-   * A play's time in seconds (counted in fixed steps).
-   * @graphPure
-   * @graphNode Timeline time
-   */
-  time(handle: number): number;
-  /**
-   * Whether any play of this timeline is running.
-   * @graphPure
-   * @graphNode Timeline playing
-   * @graphLabel timelineId timeline
-   */
-  isPlaying(timelineId: string): boolean;
-  /**
-   * The timeline events of the previous step (started, ended, marker), in order.
-   * @graphNode skip a list of records; the Timeline ended and Timeline marker nodes check one
-   */
-  events(): readonly BehaviorTimelineEvent[];
-  /**
-   * True in the step after a play ended (finished, skipped or stopped).
-   * @graphPure
-   * @graphNode Timeline ended
-   */
-  ended(handle: number): boolean;
-  /**
-   * True in the step after a marker with this name was reached (of the play `handle`, or of any play when 0).
-   * @graphPure
-   * @graphNode Timeline marker
-   * @graphDefault handle 0
-   */
-  marker(name: string, handle?: number): boolean;
-}
-```
-
-<a id="script-type-behavior-environment"></a>
-## `BehaviorEnvironment`
-
-```ts
-/**
- * `ctx.environment` — switch or blend the look (sky, fog,
- * light colours and intensities, exposure and grading) between the project's
- * environment presets at run time. `''` names the base look (the project
- * environment with the level's look). The blend is simulation state: it
- * replays, runs alike in the simulation worker and can be saved.
- */
-export interface BehaviorEnvironment {
-  /**
-   * Switch to a preset ('' = the base look), blending over `blend` seconds from the look now (an interrupted blend continues from where it is). False when there is no such preset or an option is refused.
-   * @graphNode Set environment
-   * @graphLabel presetId preset
-   * @graphLabel blend blend (seconds)
-   */
-  set(presetId: string, options?: EnvironmentChangeOptions): boolean;
-  /**
-   * Hold a mix of two presets: t = 0 shows a, 1 shows b (a timeline or a script drives t; '' = the base look). Stops a running blend.
-   * @graphNode Blend environments
-   * @graphDefault t 0.5
-   */
-  blend(a: string, b: string, t: number): boolean;
-  /**
-   * The preset the last change went to ('' = the base look), how far its blend is (0–1) and whether one is running.
-   * @graphPure
-   * @graphNode Environment state
-   */
-  state(): { target: string; progress: number; blending: boolean };
-  /**
-   * How much of a preset is in the look now (0–1; '' = the base look).
-   * @graphPure
-   * @graphNode Environment weight
-   * @graphLabel presetId preset
-   */
-  weight(presetId: string): number;
-  /**
-   * The project's environment preset ids.
-   * @graphPure
-   * @graphNode Environment presets
-   */
-  presets(): readonly string[];
-  /**
-   * Change the scene's global wind: any of its fields (direction [x, z], strength, gust, gustFrequency, turbulence, speed m/s, scale m, noise texture), added to the last change's, blending over `blend` seconds; null goes back to the scene's own wind. Wind zones keep laying their values over it. False when a value or an option is refused.
-   * @graphNode Set wind
-   * @graphLabel blend blend (seconds)
-   */
-  setWind(wind: WindChange | null, options?: { blend?: number; easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' }): boolean;
-}
-```
-
-<a id="script-type-behavior-entity-handle"></a>
-## `BehaviorEntityHandle`
-
-```ts
-/**
- * `ctx.entity(ref)` — one loaded object, by id (an `entityRef`
- * property's value, a spawned copy's id, `ctx.entityId`…).
- */
-export interface BehaviorEntityHandle {
-  /**
-   * A read-only snapshot of a component's script-readable fields as they stood at the start of the step
-   * (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the
-   * object has no such component (`'materialParams'`: when it wears no graph material with public parameters).
-   * A component scripts cannot read throws.
-   * @graphPure
-   * @graphNode Get component
-   */
-  get(component: string): Readonly<Record<string, unknown>> | null;
-  /**
-   * Write fields of a component, applied at the end of the step (in script order; a later write of the
-   * same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`,
-   * transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light
-   * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
-   * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
-   * interactor `strength` (how hard it bends foliage; drawn the frame after), sprite `tint`, `flash`, `flashAmount`,
-   * `cutoff`, `lightWrap`, `paletteRow` and `inFocus` (what it plays: `ctx.sprite`), viewAttach `position` ([right, up,
-   * ahead] metres in the picture), `rotation`, `scale` and `fovY` (an object held in the view), parts `slots` ({ slot: { asset } | null }
-   * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
-   * Any other field is refused: the result names it (nothing of a refused patch is written).
-   * @graphNode Set component
-   */
-  set(component: string, patch: Readonly<Record<string, unknown>>): EntityWriteResult;
 }
 ```

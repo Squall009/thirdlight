@@ -1,8 +1,63 @@
-# Graph: Visual script (part 6, from Part worn (`api.parts.get`))
+# Graph: Visual script (part 6, from Parts)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--parts"></a>
+## Parts
+
+- Wear part (`api.parts.set`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+- Take off part (`api.parts.clear`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
+- Part worn (`api.parts.get`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+
+<a id="node-behavior--api-parts-set"></a>
+### Wear part (`api.parts.set`)
+
+Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `slot` (string)
+- `assetId` "asset" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
+| `assetId` | asset | string | `""` | ≤ 256 chars; a model asset |
+
+<a id="node-behavior--api-parts-clear"></a>
+### Take off part (`api.parts.clear`)
+
+Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `slot` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-parts-get"></a>
 ### Part worn (`api.parts.get`)
@@ -380,6 +435,173 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="graph-behavior--players"></a>
+## Players
+
+- Player count (`api.players.count`): How many are in the game now.
+- Most players (`api.players.max`): The most players the game takes (the project's Players settings; 1 without them).
+- Player (`api.players.get`): The player with this number, or null while nobody has it.
+- Player of object (`api.players.of`): The player who drives an object, or whose character it hangs under, or null. An empty entity means this object.
+- Nearest player (`api.players.nearest`): The player whose character is nearest to a place (`[x, y, z]`), or null while nobody has one.
+- Join player (`api.players.join`): Another player joins at this machine, at the start of the next step: they get the character placed for their number or a copy of the project's character prefab, and the first gamepad nobody plays with that they press. Their number, or 0 when nobody can join (the machine or the game is full; the play log says so).
+- Remove player (`api.players.leave`): A player leaves, at the start of the next step (false: nobody has that number).
+- Drive object (`api.players.drive`): A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input. An empty entity means this object.
+
+<a id="node-behavior--api-players-count"></a>
+### Player count (`api.players.count`)
+
+How many are in the game now.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-players-max"></a>
+### Most players (`api.players.max`)
+
+The most players the game takes (the project's Players settings; 1 without them).
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-players-get"></a>
+### Player (`api.players.get`)
+
+The player with this number, or null while nobody has it.
+
+Inputs:
+
+- `slot` "player" (number)
+
+Outputs:
+
+- `slot` (number)
+- `id` (string)
+- `name` (string)
+- `local` (boolean)
+- `entityId` "entity" (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | player | number | `1` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-players-of"></a>
+### Player of object (`api.players.of`)
+
+The player who drives an object, or whose character it hangs under, or null. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `slot` (number)
+- `id` (string)
+- `name` (string)
+- `local` (boolean)
+- `entityId` "entity" (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-players-nearest"></a>
+### Nearest player (`api.players.nearest`)
+
+The player whose character is nearest to a place (`[x, y, z]`), or null while nobody has one.
+
+Inputs:
+
+- `position` (vector)
+
+Outputs:
+
+- `slot` (number)
+- `id` (string)
+- `name` (string)
+- `local` (boolean)
+- `entityId` "entity" (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
+<a id="node-behavior--api-players-join"></a>
+### Join player (`api.players.join`)
+
+Another player joins at this machine, at the start of the next step: they get the character placed for their number or a copy of the project's character prefab, and the first gamepad nobody plays with that they press. Their number, or 0 when nobody can join (the machine or the game is full; the play log says so).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-players-leave"></a>
+### Remove player (`api.players.leave`)
+
+A player leaves, at the start of the next step (false: nobody has that number).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` "player" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | player | number | `1` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-players-drive"></a>
+### Drive object (`api.players.drive`)
+
+A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` "player" (number)
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | player | number | `1` | -1000000000 – 1000000000 |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
 
 <a id="graph-behavior--ui"></a>
 ## UI
@@ -1339,225 +1561,3 @@ This step's enter and exit events (the step a switch applied in), in order.
 Outputs:
 
 - `value` (list)
-
-<a id="node-behavior--api-modes-entered"></a>
-### Mode entered (`api.modes.entered`)
-
-A mode was entered this step (this one, or any when empty).
-
-Inputs:
-
-- `modeId` "mode" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-exited"></a>
-### Mode exited (`api.modes.exited`)
-
-A mode ended this step (this one, or any when empty).
-
-Inputs:
-
-- `modeId` "mode" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-time"></a>
-### Time in mode (`api.modes.time`)
-
-Seconds since the current mode was entered.
-
-Outputs:
-
-- `value` (number)
-
-<a id="graph-behavior--lifecycle"></a>
-## Lifecycle
-
-- Respawn player (`api.lifecycle.respawn`): Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
-- Set spawn point (`api.lifecycle.setSpawn`): Make a player spawn (an object with the Player spawn component) the one respawn uses.
-- Spawn point (`api.lifecycle.spawnPoint`): The active player spawn ('' when there is none: respawn then uses where the player started).
-- Restart run (deprecated) (`api.lifecycle.restart`): Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes, objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play; reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
-
-<a id="node-behavior--api-lifecycle-respawn"></a>
-### Respawn player (`api.lifecycle.respawn`)
-
-Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `spawnId` "spawn" (string)
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `spawnId` | spawn | string | `""` | ≤ 256 chars |
-| `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-lifecycle-set-spawn"></a>
-### Set spawn point (`api.lifecycle.setSpawn`)
-
-Make a player spawn (an object with the Player spawn component) the one respawn uses.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `spawnId` "spawn" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `spawnId` | spawn | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-lifecycle-spawn-point"></a>
-### Spawn point (`api.lifecycle.spawnPoint`)
-
-The active player spawn ('' when there is none: respawn then uses where the player started).
-
-Outputs:
-
-- `value` (string)
-
-<a id="node-behavior--api-lifecycle-restart"></a>
-### Restart run (deprecated) (`api.lifecycle.restart`)
-
-Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes, objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play; reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-<a id="graph-behavior--timeline"></a>
-## Timeline
-
-- Play timeline (`api.timeline.play`): Play a timeline, binding its slots to objects (`{ slot: entityId }`; unbound slots use the timeline's defaults). Returns its handle (0 when refused: no such timeline, or 8 already playing).
-- Pause timeline (`api.timeline.pause`): Pause a playing timeline (it holds its current state).
-- Resume timeline (`api.timeline.resume`): Resume a paused timeline.
-- Stop timeline (`api.timeline.stop`): Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
-- Skip timeline (`api.timeline.skip`): Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
-- Seek timeline (`api.timeline.seek`): Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
-- Timeline state (`api.timeline.state`): A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
-- Timeline time (`api.timeline.time`): A play's time in seconds (counted in fixed steps).
-- Timeline playing (`api.timeline.isPlaying`): Whether any play of this timeline is running.
-- Timeline ended (`api.timeline.ended`): True in the step after a play ended (finished, skipped or stopped).
-- Timeline marker (`api.timeline.marker`): True in the step after a marker with this name was reached (of the play `handle`, or of any play when 0).
-
-<a id="node-behavior--api-timeline-play"></a>
-### Play timeline (`api.timeline.play`)
-
-Play a timeline, binding its slots to objects (`{ slot: entityId }`; unbound slots use the timeline's defaults). Returns its handle (0 when refused: no such timeline, or 8 already playing).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `timelineId` "timeline" (string)
-- `bindings` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `timelineId` | timeline | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-timeline-pause"></a>
-### Pause timeline (`api.timeline.pause`)
-
-Pause a playing timeline (it holds its current state).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-timeline-resume"></a>
-### Resume timeline (`api.timeline.resume`)
-
-Resume a paused timeline.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-timeline-stop"></a>
-### Stop timeline (`api.timeline.stop`)
-
-Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |

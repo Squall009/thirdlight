@@ -21,6 +21,9 @@ it) starts Play somewhere other than the game's start:
   each). With a save they are added on top of the save's values.
 - **Save slot** — continue from one of the project's save slots of the Play
   page (a project with a save schema).
+- **Players at this machine** — how many are in the game when it starts, so
+  two characters can be seen without a second gamepad (a project with
+  [player settings](players.md)).
 
 MCP's `tl_play_start` takes the same options — `sceneId`, `place`
 (`{position: [x, y, z], yaw?}`: the player stands with its feet at that point
@@ -28,7 +31,8 @@ instead of at a spawn, facing `yaw` degrees about +Y, 0 towards +Z; with
 `sceneId`, once that scene is loaded), `variables`,
 `save` (a project save document, `format: "thirdlight.save"`, at most 1 MiB;
 loaded at the first step, an older version migrated) or `saveSlot` (`1`–`99`,
-within the schema's slots), and `mode` (a game-mode id: checked when the
+within the schema's slots), `players` (a number, or `[{slot, name?}]`: who is
+there when the game starts), and `mode` (a game-mode id: checked when the
 project defines game modes, otherwise ignored and named in the result's
 `start.notes`). The backend checks them against the project (an unknown
 scene, a save in a project without a save schema, a save newer than the

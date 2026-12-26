@@ -20,7 +20,7 @@
  * (the MCP observation, bots and the determinism tests compare them).
  */
 import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
-import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
+import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { CAMERA_POSE_FLOATS, STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 
@@ -85,6 +85,8 @@ export class FrameEncoder {
   private cursorSent: 'free' | 'locked' | null = null;
   /** The mode view last sent (the runtime hands out the same object until it changes). */
   private modeSent: ModeView | null | undefined = undefined;
+  /** The players last sent (the runtime hands out the same list until something about them changed). */
+  private playersSent: readonly PlayerView[] | undefined = undefined;
   private pointerSent: unknown = null;
   private sceneSetRef: SceneSetView | null = null;
   private readonly sentBatches = new Map<string, SceneEntities>();
@@ -429,6 +431,8 @@ export class FrameEncoder {
       out.mode = mode;
       this.modeSent = mode;
     }
+    const players = rt.players?.view();
+    if (players !== undefined && players !== this.playersSent) out.players = this.playersSent = players;
     // The cursor a script asked for, and the pointer state (each when it changed).
     const cursor = rt.cursorRequest?.() ?? null;
     if (cursor !== this.cursorSent) {
@@ -643,6 +647,8 @@ export class FrameMirror {
   debugCommands: DebugCommandState | null = null;
   /** The game modes as of the last frame (null: none). */
   mode: ModeView | null = null;
+  /** Who plays and what each drives. */
+  players: readonly PlayerView[] = Object.freeze([]);
   /** The objects riding on sockets. */
   sockets: readonly { readonly entityId: string; readonly target: string; readonly node: string }[] = Object.freeze([]);
   /** The timelines' view. */
@@ -890,6 +896,7 @@ export class FrameMirror {
       if (this.decals.length > MIRROR_EFFECT_LIMIT) this.decals.splice(0, this.decals.length - MIRROR_EFFECT_LIMIT);
     }
     if (s.cam !== undefined) this.cam = s.cam;
+    if (s.players !== undefined) this.players = s.players;
     if (s.env !== undefined) this.env = s.env;
     if (s.saveReq !== undefined) for (const r of s.saveReq) this.saveReq.push(r);
     if (s.quitReq === true) this.quitReq = true;

@@ -1,8 +1,68 @@
-# Graph: Visual script (part 5, from Fade sound (`api.audio.fade`))
+# Graph: Visual script (part 5, from Play sound (`api.audio.play`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-audio-play"></a>
+### Play sound (`api.audio.play`)
+
+Play an audio asset of any length (volume 0–1). Returns its handle (0 when refused: a bad id, more than 32 plays in one step or 64 sounds alive). The sound belongs to the script's object: it stops (fading out over `fadeOut` seconds, 0) when the object leaves the game — its scene unloads or reloads; `owner: 'scene'` ties it to the object's scene instead, `owner: 'none'` to nothing. Options: `loop`, An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `assetId` "sound" (string)
+- `volume` (number)
+- `loop` (boolean)
+- `pitch` (number)
+- `fadeIn` "fade in" (number)
+- `entityId` "entity" (string)
+- `position` (vector)
+- `refDistance` "ref distance" (number)
+- `maxDistance` "max distance" (number)
+- `rolloff` (number)
+- `maxLateMs` "max late ms" (number)
+- `fadeOut` "fade out" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `assetId` | sound | string | `""` | ≤ 256 chars; a audio asset |
+| `volume` | volume | number | `1` | -1000000000 – 1000000000 |
+| `loop` | loop | boolean | `false` |  |
+| `bus` | bus | enum | `"sfx"` | `sfx`, `music`, `voice`, `ui`, `none` |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `distanceModel` | distance model | enum | `"linear"` | `linear`, `inverse`, `exponential` |
+| `owner` | owner | enum | `"object"` | `object`, `scene`, `none` |
+
+<a id="node-behavior--api-audio-stop"></a>
+### Stop sound (`api.audio.stop`)
+
+Stop a sound, fading out over `fadeSeconds` (0: now). Its finished event (reason "stopped") arrives in the step after the fade ends.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+- `fadeSeconds` "fade seconds" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+| `fadeSeconds` | fade seconds | number | `0` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-audio-fade"></a>
 ### Fade sound (`api.audio.fade`)
@@ -1396,58 +1456,3 @@ Fields:
 | `x` | x | number | `0` | -1000000000 – 1000000000 |
 | `y` | y | number | `0` | -1000000000 – 1000000000 |
 | `materialId` | material | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--parts"></a>
-## Parts
-
-- Wear part (`api.parts.set`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
-- Take off part (`api.parts.clear`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
-- Part worn (`api.parts.get`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
-
-<a id="node-behavior--api-parts-set"></a>
-### Wear part (`api.parts.set`)
-
-Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `slot` (string)
-- `assetId` "asset" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `slot` | slot | string | `""` | ≤ 256 chars |
-| `assetId` | asset | string | `""` | ≤ 256 chars; a model asset |
-
-<a id="node-behavior--api-parts-clear"></a>
-### Take off part (`api.parts.clear`)
-
-Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `slot` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `slot` | slot | string | `""` | ≤ 256 chars |

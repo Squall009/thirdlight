@@ -58,6 +58,12 @@ export interface InstantiateConfig {
   system?: import('@thirdlight/shared').SystemFamilies;
   /** Whether this build can quit itself (`ctx.app.canQuit`): a start argument, true only on the desktop shell's origin outside Play. */
   canQuit?: boolean;
+  /**
+   * Who is in the game when it starts (join entries, and drives after them).
+   * Absent: the players at this machine the project's player settings start
+   * with (one without settings); `[]` for a machine nobody plays at.
+   */
+  roster?: readonly import('@thirdlight/project-model').RosterEntry[];
 }
 
 /**
@@ -396,6 +402,21 @@ export interface StepContext {
   readonly climb?: ClimbQuery;
   /** How tall a character's capsule is (the character controllers; not the scripts' context). */
   readonly capsule?: CapsuleControl;
+  /** Who plays the game (`ctx.players`). */
+  readonly players?: import('./types-players').BehaviorPlayers;
+  /** This step's frame with the input of the player an object belongs to in place of its own (absent: everybody reads `action`). */
+  readonly actionFor?: (entityId: string) => ActionFrame;
+  /** That player's input as scripts read it, with their own device (null: the object's is the step's own, `action`). */
+  readonly inputFor?: (entityId: string) => import('./behavior').BehaviorInputView | null;
+  /** Told which object's script hook runs, and null after it: a call that names no player means the character that script is on or under (absent: the first player's, whatever calls). */
+  readonly callerIs?: (entityId: string | null) => void;
+  /**
+   * This context as one player controller reads it: its own player's input
+   * and view in place of the first local player's; null for a controller
+   * another machine moves, which is not stepped here (absent: every
+   * controller reads this one).
+   */
+  readonly forController?: (entityId: string) => StepContext | null;
 }
 
 /** A player character's capsule made lower and as tall again (it crouches, lies down, gets up). */

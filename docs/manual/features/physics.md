@@ -515,8 +515,9 @@ not tip under them), and do not climb onto crates or carry them.
 A level may hold thousands of people, animals, crates and barrels over
 kilometres. They do something to each other only near somebody who plays:
 within the **Bumping range** (File → Project Settings… → Physics; 60 m along
-the ground) of a player character, of a camera, or of what a camera follows.
-With [several players](../guides/co-op.md) that is round each of them.
+the ground) of a player character or whatever else a player drives, of a
+camera, or of what a camera follows. With [several players](players.md) that
+is round each of them.
 
 - **People and animals farther away** walk, turn and play their animations as
   always, but through each other and through objects. Somebody who was pushed

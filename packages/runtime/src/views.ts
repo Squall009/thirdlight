@@ -117,11 +117,11 @@ export class RuntimeViews {
     return seeThrough === null && held === null ? b.view() : { ...b.view(), ...(seeThrough !== null ? { seeThrough } : {}), ...(held !== null ? { held } : {}) };
   }
 
-  /** Where each view looks from, and the object its camera follows (undefined: none). */
-  eyes(each: (position: readonly number[], target: string | undefined) => void): void {
+  /** Where each view looks from, and the object its camera follows (null: none). */
+  eyes(each: (position: readonly number[], target: string | null) => void): void {
     for (const b of this.brains.values()) {
-      const v = b.hasView() ? b.view() : { position: this.basePosition, target: undefined };
-      each(v.position, v.target);
+      if (b.hasView()) each(b.pose.position, b.follows);
+      else each(this.basePosition, null);
     }
   }
 
@@ -170,10 +170,10 @@ export class RuntimeViews {
   private yawNow(view: string): number | undefined {
     const b = this.brains.get(view);
     if (b === undefined || !b.hasView() || b.live() === null) return undefined;
-    const v = b.view();
     // A first person view's own heading: a recoil or a tremor on it does not steer the walk.
-    if (v.heading !== undefined) return (v.heading * Math.PI) / 180;
-    const q = v.rotation;
+    const own = b.heading;
+    if (own !== null) return (own * Math.PI) / 180;
+    const q = b.pose.rotation;
     // The view's forward (−Z turned by the rotation), flattened onto the ground.
     const [x, y, z, w] = [q[0]!, q[1]!, q[2]!, q[3]!];
     let fx = -2 * (x * z + w * y);
@@ -194,7 +194,7 @@ export class RuntimeViews {
    */
   facing(id: string, view: string = DEFAULT_VIEW_ID): number | undefined {
     const b = this.brains.get(view);
-    if (b === undefined || !b.hasView() || b.view().target !== id) return undefined;
+    if (b === undefined || !b.hasView() || b.follows !== id) return undefined;
     const yaw = this.yaw(view);
     // A camera looks along its −Z, an object faces its +Z.
     return yaw === undefined ? undefined : yaw + Math.PI;

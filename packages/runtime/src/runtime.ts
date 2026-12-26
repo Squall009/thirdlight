@@ -92,7 +92,9 @@ import { loadOp } from './scene-control';
 import { EntityAccess, type LightOverride, type WrittenVisuals } from './entity-access';
 import { StepReads, type DrawnSteps } from './step-reads';
 import { arbiterFollows, STEP_SPAN as S } from './step-spans';
-import { PlayerControllers } from './player-controllers';
+import type { PlayerControllers } from './player-controllers';
+import { playersHostOf } from './players-host';
+import { RuntimePlayers } from './runtime-players';
 import type { Vec2 } from './ports';
 import {
   type CameraInfo,
@@ -137,15 +139,16 @@ export class RuntimeInstance implements Runtime {
   get curr(): ReadonlyMap<string, TransformState> {
     return this.sim.curr;
   }
-  /** Which snapshot and revision run, and on which clock (the diagnostics' head). */
-  private readonly ident: { readonly snapshotId: string; readonly revision: number; readonly clockLabel: 'performance' | 'injected' };
-  private readonly modules: string[];
+  /** Which snapshot, revision and modules run, and on which clock (the diagnostics' head). */
+  private readonly ident: { readonly snapshotId: string; readonly revision: number; readonly clockLabel: 'performance' | 'injected'; readonly modules: readonly string[] };
   private readonly isM2: boolean;
   private readonly actions: ActionSource;
   /** Where the active camera's yaw comes from (the camera framework sets it; null: world axes). */
   private cameraYawSource: (() => number | undefined) | null = null;
-  /** The player controllers (several share the view in local co-op; the first is what a call naming none means). */
+  /** The player controllers (the first is what a call naming none means). */
   private readonly controllers: PlayerControllers;
+  /** Who plays: everybody's input, and the character each drives (the host names who joins and leaves). */
+  readonly players: RuntimePlayers;
   /** The engine timing in steps. */
   private readonly timing: { settleSteps: number; dropThroughSteps: number };
   /** The scripts' saved values (ctx.save; kept across restarts). */
@@ -248,7 +251,7 @@ export class RuntimeInstance implements Runtime {
       frameDone: () => this.run.onFrame?.(),
       latched: () => this.run.app.quitRequested,
     }, args.isM2, args.timing.settleSteps);
-    this.ident = { snapshotId: args.snapshotId, revision: args.revision, clockLabel: args.clockLabel };
+    this.ident = { snapshotId: args.snapshotId, revision: args.revision, clockLabel: args.clockLabel, modules: [...args.modules] };
     this.run.app = new AppControl(args.canQuit);
     this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message), args.actions.recorded === true, this.sim.hz, {
       transform: (id) => this.sim.curr.get(id),
@@ -256,7 +259,6 @@ export class RuntimeInstance implements Runtime {
     });
     this.run.driverKind = args.driverKind;
     this.run.onFrame = args.onFrame;
-    this.modules = [...args.modules];
     this.isM2 = args.isM2;
     this.timing = args.timing;
     this.actions = args.actions;
@@ -281,11 +283,23 @@ export class RuntimeInstance implements Runtime {
       queryTags: args.queryTags,
       requestRestart: () => void (rt.run.restartDue = true),
       yawSource: () => rt.cameraYawSource,
+      get players() { return rt.players; },
       get voxels() { return rt.entities.voxels; },
-    }, { controllerEntityIds: args.controllerEntityIds, initialEntities: args.initialEntities, ...(args.modelColliders !== undefined ? { modelColliders: args.modelColliders } : {}) });
+    }, { controllerEntityIds: args.controllerEntityIds, allFurther: args.players !== null, initialEntities: args.initialEntities, ...(args.modelColliders !== undefined ? { modelColliders: args.modelColliders } : {}) });
     this.controllers = this.chars.controllers;
+    this.players = new RuntimePlayers(args.players, args.roster, args.actions.recorded === true, playersHostOf({
+      sim: this.sim,
+      faults: this.faults,
+      chars: this.chars,
+      get scenes() { return rt.scenes; },
+      get entities() { return rt.entities; },
+      get entityAccess() { return rt.entityAccess; },
+      get blocks() { return rt.blocks; },
+      get input() { return rt.input; },
+    }));
     this.phases = new RuntimePhases(this.sim, {
       controllers: this.controllers,
+      players: this.players,
       placement: this.chars.placement,
       director: this.chars.director,
       lifecycle: this.chars.lifecycle,
@@ -323,6 +337,7 @@ export class RuntimeInstance implements Runtime {
       get modes() { return rt.modes; },
       scenes: this.scenes,
       get blocks() { return rt.blocks; },
+      players: this.players,
       requestRestart: () => void (rt.run.restartDue = true),
     });
     this.entities = new RuntimeEntities(this.sim, this.faults, {
@@ -343,6 +358,7 @@ export class RuntimeInstance implements Runtime {
       get entityAccess() { return rt.entityAccess; },
       get audio() { return rt.audio; },
       liveTags: args.liveTags,
+      players: this.players,
       intentAxes: () => rt.phases.intents.axes,
       sceneOf: (id) => rt.scenes.sceneOf(id),
       sceneSetChanged: () => rt.scenes.changed(),
@@ -382,6 +398,7 @@ export class RuntimeInstance implements Runtime {
       },
       isPhysicsBody: (id) => rt.controllers.has(id) || rt.sim.entities.get(id)?.hasCollider === true,
       isKept: (id) => rt.kept.has(id),
+      waits: (id) => rt.players.waits(id),
       keepProblem: (id, keep) => rt.entities.keepProblem(id, keep),
       setKept: (id, keep) => rt.entities.setKept(id, keep),
       transformIntentWrote: (id) => rt.phases.transformIntentWrote(id),
@@ -489,6 +506,7 @@ export class RuntimeInstance implements Runtime {
         hz: this.sim.hz,
         curr: this.sim.curr,
         characters: args.initialEntities.filter((e) => this.controllers.has(e.id)).map((e) => blocksCharacterOf(e)),
+        meantCharacter: () => rt.controllers.meant,
         // Gravity bodies fall under the project's gravity, capped at its fall speed.
         gravityY: this.sim.settings.gravity_y,
         maxFallSpeed: this.sim.settings.max_fall_speed,
@@ -553,6 +571,7 @@ export class RuntimeInstance implements Runtime {
       spawnControl: this.entities.spawnControl,
       spawnerOwned: this.entities.spawnerOwned,
       views: this.views,
+      players: this.players,
       sockets: socketControlOf(this.sockets),
       cursor: this.input.cursorControl,
       inputStatus: this.input.status,
@@ -582,6 +601,8 @@ export class RuntimeInstance implements Runtime {
       system: args.system,
       app: this.run.app.api,
     });
+    // Who waits for their player is not there from the first picture on.
+    this.players.begin(args.initialEntities);
   }
 
   // ---- Sockets ---------------------------------------------------------
@@ -944,7 +965,7 @@ export class RuntimeInstance implements Runtime {
       droppedSteps: this.frame.clock.droppedSteps,
       frameCount: this.frame.clock.frameCount,
       entityCount: sim.entityCount,
-      modules: [...this.modules],
+      modules: [...this.ident.modules],
       clock: this.ident.clockLabel,
       clockWarningCount: this.frame.clock.clockWarningCount,
       ...this.faults.base(),
@@ -1197,6 +1218,8 @@ export class RuntimeInstance implements Runtime {
     if (!applied) return true;
     // A scene transition's arrival once its scene is loaded, a loaded save's placement once its scenes are in.
     this.chars.placement.atBoundary();
+    // Who joined and left, and everybody's character.
+    if (!this.players.boundary()) return false;
     // A restart asked for, then the game mode's step start.
     if (this.run.restartDue && !this.restartRun(this.sim.stepIndex + 1)) return false;
     if (this.run.startDue && !this.startRun()) return false;
@@ -1291,7 +1314,8 @@ export class RuntimeInstance implements Runtime {
         P.begin(S.physics);
         this.controllers.runPhysics3D(this.sim.physics3d);
         P.end(S.physics);
-        this.blocks?.afterPhysics(neutralFrame(stepOrdinal - 1));
+        const frame = neutralFrame(stepOrdinal - 1);
+        this.blocks?.afterPhysics(() => frame);
         // What went into or came out of a fluid this step (scripts see it next step), and the splashes, wakes and mist it makes.
         this.entities.voxels.afterPhysics(stepOrdinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r), this.audio);
       } catch (e) {
@@ -1353,6 +1377,8 @@ export class RuntimeInstance implements Runtime {
     this.entities.spawnRequests.stepBoundary();
     // The copies servers asked for, as the step's spawn slice pays for them; despawned ones parked or destroyed.
     if (!this.entities.netSpawns.boundary()) return false;
+    // Who joined and left last step, and everybody's character: the objects it depends on are all in or gone now.
+    if (!this.players.boundary()) return false;
     // A restart asked for last step, then the game mode's step start
     // (last step's events end; a script's switch applies now).
     if (this.run.restartDue && !this.restartRun(ordinal)) return false;
@@ -1388,6 +1414,7 @@ export class RuntimeInstance implements Runtime {
     // The actions of input maps the game mode does not activate read as released
     // (the sampled frame stays the recorded input).
     if (this.modes.active) action = this.modes.mask(action, this.controllers.actionNames);
+    this.players.sampled(action);
     // Movers advance (and are posed for physics), a pending bounce
     // reaches the controller; down + jump on a one-way platform drops through.
     this.chars.queries.beginStep();
@@ -1401,7 +1428,7 @@ export class RuntimeInstance implements Runtime {
     else this.blocks?.beforeStep(ordinal);
     P.end(S.blocks);
     this.chars.placement.beginStep();
-    action = this.controllers.dropThrough(action, (id) => this.blocks?.isOneWay(id) === true, this.timing.dropThroughSteps);
+    action = this.players.dropThrough(this.timing.dropThroughSteps);
     // The floors follow what moved, and the ways asked for are looked for: this step's scripts read the answers.
     P.begin(S.nav);
     this.chars.nav.step();
@@ -1423,7 +1450,7 @@ export class RuntimeInstance implements Runtime {
       P.begin(S.scripts);
       this.phases.run('intent', action);
       // The director's walks, holds and placements, then a respawn or a script's character_place, before the controller runs.
-      this.chars.director.afterIntentPhase(held, action);
+      this.chars.director.afterIntentPhase(held, this.players.controllerFrame);
       this.chars.placement.afterIntentPhase();
       if (!held) {
         this.phases.run('controller', action);
@@ -1442,7 +1469,7 @@ export class RuntimeInstance implements Runtime {
       // After the transform phase the blocks test the character (triggers,
       // switches, the primitives; not while a game mode holds physics).
       P.begin(S.blocks);
-      if (!held) this.blocks?.afterPhysics(action);
+      if (!held) this.blocks?.afterPhysics(this.players.controllerFrame);
       if (!held) this.entities.voxels.afterPhysics(ordinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r), this.audio);
       P.end(S.blocks);
     } catch (e) {
@@ -1455,11 +1482,11 @@ export class RuntimeInstance implements Runtime {
     // The component writes scripts queued in this step, in script order.
     this.entityAccess.applyQueued();
     if (this.sim.stateName === 'failed') return false;
-    // The timelines, after every script phase and before the camera brain (on this step's input frame).
+    // The timelines, after every script phase and before the camera brain (anybody at this machine may press on or skip).
     if (this.timelines.active) {
       try {
         P.begin(S.timelines);
-        this.timelines.step(ordinal, action);
+        this.timelines.step(ordinal, this.players.pressedHere);
         P.end(S.timelines);
       } catch (e) {
         this.faults.failStopFromError(e, stepIndex);
@@ -1637,6 +1664,8 @@ export class RuntimeInstance implements Runtime {
     this.ui.resetRun();
     this.modes.beginRun(ordinal);
     this.chars.activeSpawn = null;
+    // The players stay; who waits for theirs is switched off again, and copies are made anew.
+    if (!this.players.restarted()) return false;
     // Every module's run reset brings the controllers back in the state they were created in (not a placement's,
     // which starts a character from rest mid-run); right after, the run starts as the first did (`startRun`).
     this.run.startDue = true;

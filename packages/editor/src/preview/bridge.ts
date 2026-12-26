@@ -130,6 +130,9 @@ export interface BridgeRelayFrame {
   pointer?: unknown;
   gamepad?: { buttons?: number[]; axes?: number[] };
   ui?: string[];
+  /** What the other players do, by slot, and who comes, goes or drives something. */
+  players?: Readonly<Record<string, unknown>>;
+  roster?: readonly unknown[];
 }
 
 /**

@@ -82,6 +82,7 @@ use and why.
   - [A first person shooter: the Shooter starter, how it works, how to change it](guides/first-person-shooter.md)
   - [Input and rebinding](guides/input.md)
   - [Local co-op players](guides/co-op.md)
+  - [Several players: settings, devices, joining, scripts](features/players.md)
   - [Online games: a connection, messages in the step, networked objects, testing without a server](features/online.md)
 - Presentation
   - [A HUD and menus with UI documents](guides/ui-documents.md)
@@ -99,7 +100,7 @@ use and why.
 
 [Features](features/index.md) holds the full description of each feature
 area, one page per area: everything a feature does, its settings and its
-edge cases. New: [Characters that find their way](features/navigation.md), [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
+edge cases. New: [Several players](features/players.md), [Characters that find their way](features/navigation.md), [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
 [Vertex paint](features/vertex-paint.md) (painted in the Scene view or over
 MCP and drawn; the phase's acceptance follows).
 

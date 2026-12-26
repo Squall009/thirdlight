@@ -118,6 +118,9 @@ export function stepDigest(rt: Runtime): string {
   // The game mode (only a project with modes has one, so every other digest is unchanged).
   const mode = rt.modeView?.() ?? null;
   if (mode !== null) h.text(`${mode.current}|${mode.previous}|${mode.since}|${mode.pending}`);
+  // Who plays and drives what (only a project with player settings, so every other digest is unchanged).
+  const players = rt.players?.digestText() ?? null;
+  if (players !== null) h.text(players);
   return h.hex();
 }
 
@@ -131,8 +134,8 @@ export function stepDigest(rt: Runtime): string {
  * covers every object's transform, the counters, the hidden and switched-off
  * objects, the fields scripts wrote, the looks, the animator poses, what the
  * sprites show, the loaded scenes and spawned copies, the resolved camera, the UI's view model
- * and shown documents, the material values, the environment blend and the
- * game mode (the committed transforms; the interpolated ones hold the
+ * and shown documents, the material values, the environment blend, the
+ * game mode and who plays (the committed transforms; the interpolated ones hold the
  * last frame's timing). It leaves out the logs of when things happened (sounds,
  * timelines, dialogue, saves, a mode's switch step), which hold absolute
  * step numbers; ids inside values scripts wrote are hashed as they are.
@@ -196,5 +199,6 @@ export function runDigest(rt: Runtime): { readonly stepIndex: number; readonly r
   }
   const mode = rt.modeView?.() ?? null;
   if (mode !== null) h.text(mode.current);
+  if ((rt.players?.digestText() ?? null) !== null) h.text(rt.players!.view().map((p) => `${p.slot}:${p.id}:${p.entityId !== null ? rel(p.entityId) : ''}`).join('|'));
   return { stepIndex, runStep, digest: h.hex() };
 }

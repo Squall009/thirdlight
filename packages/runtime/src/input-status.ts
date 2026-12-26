@@ -19,7 +19,7 @@
  * outcome comes back as frame events.
  */
 
-import { GAMEPAD_FAMILIES, INPUT_ACTIONS_BOUND, MAX_INPUT_BINDINGS } from '@thirdlight/project-model';
+import { GAMEPAD_FAMILIES, INPUT_ACTIONS_BOUND, isPlayerSlot, MAX_INPUT_BINDINGS } from '@thirdlight/project-model';
 import { deepFreeze, isPlainObject } from '@thirdlight/shared';
 
 /** The device the player used last: keyboard and mouse are one device. */
@@ -42,6 +42,8 @@ export interface InputDeviceStatus {
   readonly family?: GamepadFamily;
   /** The family detected from the pad's id, while the player's pad style forces another one's labels (a gamepad only). */
   readonly detectedFamily?: GamepadFamily;
+  /** No gamepad is there for this player now: theirs was unplugged, or they have pressed nothing on one yet (the next free gamepad a button is pressed on is theirs). */
+  readonly missing?: true;
 }
 
 /** One part of a composite binding's glyph. */
@@ -120,6 +122,13 @@ export interface InputRebindEvent {
   readonly profile?: string;
 }
 
+/** What a further player at this machine plays with. */
+export interface PlayerDeviceStatus {
+  readonly device: InputDeviceStatus;
+  /** Every action labelled for their gamepad, while its family is another than the first player's (absent: the entry's own list says it). */
+  readonly actions?: readonly InputActionStatus[];
+}
+
 /** The frame entry (every field optional; sent when it changed). */
 export interface InputStatusEntry {
   readonly device?: InputDeviceStatus;
@@ -129,6 +138,8 @@ export interface InputStatusEntry {
   readonly profile?: string;
   /** The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes. */
   readonly hidden?: boolean;
+  /** The devices of the players at this machine but the first (`device` is the first's), by slot: all of them whenever one changed. */
+  readonly players?: Readonly<Record<string, PlayerDeviceStatus>>;
 }
 
 /** Options of a listen-for-input rebind (`ctx.input.rebind`). */
@@ -185,16 +196,39 @@ function glyphFields(o: Record<string, unknown>, at: string): Fail | null {
   return null;
 }
 
-function checkDevice(d: unknown): Fail | null {
-  if (!isPlainObject(d)) return { ok: false, field: 'input/device', message: 'device is { kind: keyboardMouse | gamepad, id?, family?, detectedFamily? }' };
-  const k = onlyKeys(d, ['kind', 'id', 'family', 'detectedFamily'], 'input/device');
+function checkDevice(d: unknown, at = 'input/device'): Fail | null {
+  if (!isPlainObject(d)) return { ok: false, field: at, message: 'device is { kind: keyboardMouse | gamepad, id?, family?, detectedFamily?, missing? }' };
+  const k = onlyKeys(d, ['kind', 'id', 'family', 'detectedFamily', 'missing'], at);
   if (k !== null) return k;
-  if (d['kind'] !== 'keyboardMouse' && d['kind'] !== 'gamepad') return { ok: false, field: 'input/device/kind', message: 'device kind is keyboardMouse or gamepad' };
-  if (d['id'] !== undefined && !text(d['id'])) return { ok: false, field: 'input/device/id', message: `a device id is text of at most ${MAX_TEXT} characters` };
-  if (d['family'] !== undefined && !FAMILIES.includes(d['family'] as string)) return { ok: false, field: 'input/device/family', message: `family is ${FAMILIES.join(', ')}` };
-  if (d['detectedFamily'] !== undefined) {
-    if (d['kind'] !== 'gamepad') return { ok: false, field: 'input/device/detectedFamily', message: 'only a gamepad has a detected family' };
-    if (!FAMILIES.includes(d['detectedFamily'] as string)) return { ok: false, field: 'input/device/detectedFamily', message: `detectedFamily is ${FAMILIES.join(', ')}` };
+  if (d['kind'] !== 'keyboardMouse' && d['kind'] !== 'gamepad') return { ok: false, field: `${at}/kind`, message: 'device kind is keyboardMouse or gamepad' };
+  if (d['id'] !== undefined && !text(d['id'])) return { ok: false, field: `${at}/id`, message: `a device id is text of at most ${MAX_TEXT} characters` };
+  if (d['family'] !== undefined && !FAMILIES.includes(d['family'] as string)) return { ok: false, field: `${at}/family`, message: `family is ${FAMILIES.join(', ')}` };
+  for (const f of ['detectedFamily', 'missing'] as const) if (d[f] !== undefined && d['kind'] !== 'gamepad') return { ok: false, field: `${at}/${f}`, message: f === 'missing' ? 'only a gamepad can be missing' : 'only a gamepad has a detected family' };
+  if (d['detectedFamily'] !== undefined && !FAMILIES.includes(d['detectedFamily'] as string)) return { ok: false, field: `${at}/detectedFamily`, message: `detectedFamily is ${FAMILIES.join(', ')}` };
+  if (d['missing'] !== undefined && d['missing'] !== true) return { ok: false, field: `${at}/missing`, message: 'missing is true or absent' };
+  return null;
+}
+
+function checkActions(actions: unknown, at: string): Fail | null {
+  if (!Array.isArray(actions) || actions.length > MAX_ACTIONS) return { ok: false, field: at, message: `actions is a list of at most ${MAX_ACTIONS}` };
+  for (let i = 0; i < actions.length; i += 1) {
+    const a = checkAction(actions[i], `${at}/${i}`);
+    if (a !== null) return a;
+  }
+  return null;
+}
+
+/** The further players' devices: a slot to `{ device, actions? }`. */
+function checkPlayers(players: unknown): Fail | null {
+  const at = 'input/players';
+  if (!isPlainObject(players)) return { ok: false, field: at, message: 'players maps slots to { device, actions? }' };
+  for (const key in players) {
+    if (!hasOwn.call(players, key)) continue;
+    const p = players[key];
+    if (!isPlayerSlot(Number(key)) || String(Number(key)) !== key) return { ok: false, field: `${at}/${key}`, message: "players is keyed by the players' slots" };
+    if (!isPlainObject(p)) return { ok: false, field: `${at}/${key}`, message: "a player's device is { device, actions? }" };
+    const bad = onlyKeys(p, ['device', 'actions'], `${at}/${key}`) ?? checkDevice(p['device'], `${at}/${key}/device`) ?? (p['actions'] !== undefined ? checkActions(p['actions'], `${at}/${key}/actions`) : null);
+    if (bad !== null) return bad;
   }
   return null;
 }
@@ -266,21 +300,13 @@ function checkEvent(e: unknown, at: string): Fail | null {
 
 /** Validate a frame's `input` entry strictly; returns a frozen copy. */
 export function validateInputStatus(raw: unknown): { ok: true; input: InputStatusEntry } | Fail {
-  if (!isPlainObject(raw)) return { ok: false, field: 'input', message: 'input is { device?, actions?, events?, profile?, hidden? }' };
-  const k = onlyKeys(raw, ['device', 'actions', 'events', 'profile', 'hidden'], 'input');
-  if (k !== null) return k;
-  if (raw['device'] !== undefined) {
-    const d = checkDevice(raw['device']);
-    if (d !== null) return d;
-  }
-  const actions = raw['actions'];
-  if (actions !== undefined) {
-    if (!Array.isArray(actions) || actions.length > MAX_ACTIONS) return { ok: false, field: 'input/actions', message: `actions is a list of at most ${MAX_ACTIONS}` };
-    for (let i = 0; i < actions.length; i += 1) {
-      const a = checkAction(actions[i], `input/actions/${i}`);
-      if (a !== null) return a;
-    }
-  }
+  if (!isPlainObject(raw)) return { ok: false, field: 'input', message: 'input is { device?, actions?, events?, profile?, hidden?, players? }' };
+  const bad =
+    onlyKeys(raw, ['device', 'actions', 'events', 'profile', 'hidden', 'players'], 'input') ??
+    (raw['device'] !== undefined ? checkDevice(raw['device']) : null) ??
+    (raw['actions'] !== undefined ? checkActions(raw['actions'], 'input/actions') : null) ??
+    (raw['players'] !== undefined ? checkPlayers(raw['players']) : null);
+  if (bad !== null) return bad;
   const events = raw['events'];
   if (events !== undefined) {
     if (!Array.isArray(events) || events.length > MAX_FRAME_INPUT_EVENTS) return { ok: false, field: 'input/events', message: `events is a list of at most ${MAX_FRAME_INPUT_EVENTS}` };
@@ -312,12 +338,14 @@ export function mergeInputStatus(a: InputStatusEntry | undefined, b: InputStatus
   const actions = b.actions ?? a.actions;
   const profile = b.profile ?? a.profile;
   const hidden = b.hidden ?? a.hidden;
-  return { ...(device !== undefined ? { device } : {}), ...(actions !== undefined ? { actions } : {}), ...(events.length > 0 ? { events } : {}), ...(profile !== undefined ? { profile } : {}), ...(hidden !== undefined ? { hidden } : {}) };
+  const players = b.players ?? a.players;
+  return { ...(device !== undefined ? { device } : {}), ...(actions !== undefined ? { actions } : {}), ...(events.length > 0 ? { events } : {}), ...(profile !== undefined ? { profile } : {}), ...(hidden !== undefined ? { hidden } : {}), ...(players !== undefined ? { players } : {}) };
 }
 
 const KEYBOARD_MOUSE: InputDeviceStatus = Object.freeze({ kind: 'keyboardMouse' });
 const NO_ACTIONS: readonly InputActionStatus[] = Object.freeze([]);
 const NO_EVENTS: readonly InputRebindEvent[] = Object.freeze([]);
+const NO_PLAYERS: Readonly<Record<string, PlayerDeviceStatus>> = Object.freeze({});
 
 /**
  * The glyph of an action for a device: its first binding from that device
@@ -351,6 +379,8 @@ export class RuntimeInputStatus {
   private listening: InputRebindTarget | null = null;
   private profileNow = 'default';
   private hiddenNow = false;
+  private playersNow: Readonly<Record<string, PlayerDeviceStatus>> = NO_PLAYERS;
+  private readonly playerViews = new Map<number, InputStatusView>();
   private queue: InputBindingRequest[] = [];
   /** Requests dropped over the per-step limit since the last take (the host warns). */
   private dropped = 0;
@@ -365,6 +395,7 @@ export class RuntimeInputStatus {
     if (entry.actions !== undefined) this.actionsNow = entry.actions;
     if (entry.profile !== undefined) this.profileNow = entry.profile;
     if (entry.hidden !== undefined) this.hiddenNow = entry.hidden;
+    if (entry.players !== undefined) this.playersNow = entry.players;
     this.eventsNow = entry.events ?? NO_EVENTS;
     for (const e of this.eventsNow) {
       if (e.type === 'started' && e.action !== undefined) this.listening = Object.freeze({ action: e.action, index: e.index ?? 0, ...(e.part !== undefined ? { part: e.part } : {}) });
@@ -398,6 +429,20 @@ export class RuntimeInputStatus {
     hidden: (): boolean => this.hiddenNow,
     request: (r: InputBindingRequest): void => this.push(r),
   });
+
+  /** The same as one player reads it: their own device with its labels where the host named one, else the first player's. */
+  viewOf(slot: number): InputStatusView {
+    let view = this.playerViews.get(slot);
+    if (view === undefined) {
+      view = Object.freeze({
+        ...this.view,
+        device: (): InputDeviceStatus => this.playersNow[slot]?.device ?? this.deviceNow,
+        actions: (): readonly InputActionStatus[] => this.playersNow[slot]?.actions ?? this.actionsNow,
+      });
+      this.playerViews.set(slot, view);
+    }
+    return view;
+  }
 }
 
 /** Check a script's rebind options (a script error names what is wrong). */

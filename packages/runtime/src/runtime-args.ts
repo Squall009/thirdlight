@@ -72,8 +72,11 @@ export interface RuntimeArgs {
   /** The host's network port (absent: a game with no network). */
   net?: import('./net').NetPort;
   settings: GameplaySettings;
-  /** The player controllers' objects, in snapshot order. */
+  /** The objects of the player controllers in the game when it starts, in snapshot order. */
   controllerEntityIds: readonly string[];
+  /** The project's player settings (null: a game of one player), and who is in the game when it starts. */
+  players: import('@thirdlight/project-model').ResolvedPlayers | null;
+  roster: readonly import('@thirdlight/project-model').RosterEntry[];
   order: string[];
   entities: Map<string, SimEntityData>;
   /** The project's lens (its camera settings): the view's while no camera sets its own. */

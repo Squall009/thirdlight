@@ -15,11 +15,14 @@
  *   game) keeps its frame for the next tick, merged with the next sample so
  *   no press or release is lost.
  *
+ * Each player's input goes this way on its own: the frame's own fields (the
+ * first local player's) and everybody's under `players`.
+ *
  * Deterministic replays do not go through here: a recorded input (a replay,
  * the MCP input exercise) is per step and runs in the worker as recorded.
  */
 import { clampActionValue } from '@thirdlight/project-model/input';
-import { mergeInputStatus, upgradeActionFrameV1, type ActionFrame, type ActionSource, type ActionValue, type JumpPhase, type PointerSample } from '@thirdlight/runtime';
+import { mergeInputStatus, upgradeActionFrameV1, type ActionFrame, type ActionSource, type ActionValue, type JumpPhase, type PlayerInput, type PointerSample } from '@thirdlight/runtime';
 
 /**
  * The pointer on a further step of the same tick — where it is
@@ -70,23 +73,27 @@ export function continuePhase(p: JumpPhase): JumpPhase {
   return p === 'pressed' ? 'held' : p === 'released' ? 'none' : p;
 }
 
-/** The frame's continuation for a further step in the same tick (no new device events). */
-export function continueFrame(f: ActionFrame): ActionFrame {
-  // Frame version 2 — only named actions (and the pointer) continue.
-  const out: ActionFrame = { stepIndex: f.stepIndex };
-  if (f.actions !== undefined) {
-    const actions: Record<string, ActionValue> = {};
-    for (const name of Object.keys(f.actions)) {
-      const a = f.actions[name]!;
-      const p = continuePhase(a.p);
-      // A per-sample amount (pointer movement, wheel) is spent on the first step.
-      if (a.i !== undefined) actions[name] = a.v === 0 && (a.x ?? 0) === 0 && (a.y ?? 0) === 0 && p === a.p ? a : spent(a, p);
-      else actions[name] = p === a.p ? a : { v: a.v, ...(a.x !== undefined ? { x: a.x } : {}), ...(a.y !== undefined ? { y: a.y } : {}), p };
-    }
-    out.actions = actions;
+/** One player's input on a further step in the same tick (no new device events). */
+export function continueInput(input: PlayerInput): PlayerInput {
+  const actions: Record<string, ActionValue> = {};
+  for (const name of Object.keys(input.actions ?? {})) {
+    const a = input.actions![name]!;
+    const p = continuePhase(a.p);
+    // A per-sample amount (pointer movement, wheel) is spent on the first step.
+    if (a.i !== undefined) actions[name] = a.v === 0 && (a.x ?? 0) === 0 && (a.y ?? 0) === 0 && p === a.p ? a : spent(a, p);
+    else actions[name] = p === a.p ? a : withPhase(a, p);
   }
-  if (f.pointer !== undefined) out.pointer = continuePointer(f.pointer);
-  return out;
+  return { ...(input.actions !== undefined ? { actions } : {}), ...(input.pointer !== undefined ? { pointer: continuePointer(input.pointer) } : {}) };
+}
+
+/** An action value with another phase. */
+function withPhase(a: ActionValue, p: JumpPhase): ActionValue {
+  return { v: a.v, ...(a.x !== undefined ? { x: a.x } : {}), ...(a.y !== undefined ? { y: a.y } : {}), p, ...(a.i !== undefined ? { i: a.i } : {}) };
+}
+
+/** The frame's continuation for a further step in the same tick: only what the players hold goes on (frame version 2). */
+export function continueFrame(f: ActionFrame): ActionFrame {
+  return { stepIndex: f.stepIndex, ...continueInput(f), ...(f.players !== undefined ? { players: Object.fromEntries(Object.entries(f.players).map(([slot, input]) => [slot, continueInput(input)])) } : {}) };
 }
 
 /**
@@ -100,6 +107,45 @@ export function mergePhase(pending: JumpPhase, next: JumpPhase): { now: JumpPhas
   return { now: next, then: null };
 }
 
+/** Edges still owed to the next step after a merge, by action. */
+type Owed = ReadonlyMap<string, JumpPhase>;
+/** The owed edges of the frame's own input; everybody else's are under their slot. */
+const OWN = '';
+
+/** One player's input of two samples with no step between them, and the edges a further step still owes them (null: none). */
+function mergeInput(before: PlayerInput | undefined, next: PlayerInput): { readonly input: PlayerInput; readonly owed: Owed | null } {
+  if (before === undefined) return { input: next, owed: null };
+  const actions: Record<string, ActionValue> = {};
+  const owed = new Map<string, JumpPhase>();
+  for (const name of Object.keys(next.actions ?? {})) {
+    const a0 = next.actions![name]!;
+    const prev = before.actions?.[name];
+    // Per-sample amounts of two samples before one step add up.
+    const a: ActionValue =
+      a0.i !== undefined && prev?.i === a0.i
+        ? { v: q4(clampActionValue(a0.v + prev.v, a0.i)), ...(a0.x !== undefined ? { x: q4(clampActionValue(a0.x + (prev.x ?? 0), a0.i)) } : {}), ...(a0.y !== undefined ? { y: q4(clampActionValue(a0.y + (prev.y ?? 0), a0.i)) } : {}), p: a0.p, i: a0.i }
+        : a0;
+    const m = prev !== undefined ? mergePhase(prev.p, a.p) : { now: a.p, then: null };
+    actions[name] = m.now === a.p ? a : withPhase(a, m.now);
+    if (m.then !== null) owed.set(name, m.then);
+  }
+  const pointer = mergePointer(before.pointer, next.pointer);
+  // The first press of both samples (a second one before a step is not seen, as two presses in one sample).
+  const press = before.press ?? next.press;
+  return {
+    input: { ...(next.actions !== undefined || before.actions !== undefined ? { actions } : {}), ...(pointer !== undefined ? { pointer } : {}), ...(press !== undefined ? { press } : {}) },
+    owed: owed.size > 0 ? owed : null,
+  };
+}
+
+/** A continuation with the edges a merge still owes. */
+function withOwed(input: PlayerInput, owed: Owed | undefined): PlayerInput {
+  if (owed === undefined || input.actions === undefined) return input;
+  const actions = { ...input.actions };
+  for (const [name, p] of owed) if (actions[name] !== undefined) actions[name] = withPhase(actions[name], p);
+  return { ...input, actions };
+}
+
 /**
  * The per-tick input of the worker (an `ActionSource` for the runtime).
  * `push` is called once per tick with the main thread's sample (or null:
@@ -107,8 +153,8 @@ export function mergePhase(pending: JumpPhase, next: JumpPhase): { now: JumpPhas
  */
 export class TickInputSource implements ActionSource {
   private pending: ActionFrame | null = null;
-  /** Edges still owed to the next steps after a merge (per action name). */
-  private owedActions: Map<string, JumpPhase> | null = null;
+  /** Edges still owed to the next steps after a merge, by player (`OWN`: the frame's own input). */
+  private owed: Map<string, Owed> | null = null;
   private consumed = true;
   private readonly onReset: ((reason?: string) => void) | undefined;
 
@@ -122,65 +168,49 @@ export class TickInputSource implements ActionSource {
     const frame = upgradeActionFrameV1(sampled) as ActionFrame;
     if (this.consumed || this.pending === null) {
       this.pending = frame;
-      this.owedActions = null;
+      this.owed = null;
       this.consumed = false;
       return;
     }
     // The previous tick ran no step: merge, keeping its edges.
     const p = this.pending;
-    const merged: ActionFrame = { stepIndex: frame.stepIndex };
-    if (frame.actions !== undefined || p.actions !== undefined) {
-      const actions: Record<string, ActionValue> = {};
-      const owed = new Map<string, JumpPhase>();
-      for (const name of Object.keys(frame.actions ?? {})) {
-        const a0 = frame.actions![name]!;
-        const prev = p.actions?.[name];
-        // Per-sample amounts of two samples before one step add up.
-        const a: ActionValue =
-          a0.i !== undefined && prev?.i === a0.i
-            ? { v: q4(clampActionValue(a0.v + prev.v, a0.i)), ...(a0.x !== undefined ? { x: q4(clampActionValue(a0.x + (prev.x ?? 0), a0.i)) } : {}), ...(a0.y !== undefined ? { y: q4(clampActionValue(a0.y + (prev.y ?? 0), a0.i)) } : {}), p: a0.p, i: a0.i }
-            : a0;
-        const m = prev !== undefined ? mergePhase(prev.p, a.p) : { now: a.p, then: null };
-        actions[name] = m.now === a.p ? a : { v: a.v, ...(a.x !== undefined ? { x: a.x } : {}), ...(a.y !== undefined ? { y: a.y } : {}), p: m.now, ...(a.i !== undefined ? { i: a.i } : {}) };
-        if (m.then !== null) owed.set(name, m.then);
-      }
-      merged.actions = actions;
-      this.owedActions = owed.size > 0 ? owed : null;
-    }
-    const pointer = mergePointer(p.pointer, frame.pointer);
-    if (pointer !== undefined) merged.pointer = pointer;
+    const owed = new Map<string, Owed>();
+    const merge = (key: string, before: PlayerInput | undefined, next: PlayerInput): PlayerInput => {
+      const m = mergeInput(before, next);
+      if (m.owed !== null) owed.set(key, m.owed);
+      return m.input;
+    };
     // The host's input entries of both samples (the newer device and list, the events of both).
     const input = mergeInputStatus(p.input, frame.input);
-    if (input !== undefined) merged.input = input;
-    // The first press of both samples (a second one before a step is not seen, as two presses in one sample).
-    const press = p.press ?? frame.press;
-    if (press !== undefined) merged.press = press;
-    this.pending = merged;
+    this.pending = {
+      stepIndex: frame.stepIndex,
+      ...merge(OWN, p, frame),
+      ...(input !== undefined ? { input } : {}),
+      // Who plays is the newer sample's: a player it does not list is gone.
+      ...(frame.players !== undefined ? { players: Object.fromEntries(Object.entries(frame.players).map(([slot, next]) => [slot, merge(slot, p.players?.[slot], next)])) } : {}),
+    };
+    this.owed = owed.size > 0 ? owed : null;
   }
 
   sample(stepIndex: number): ActionFrame {
     const f = this.pending;
     if (f === null) return { stepIndex };
-    const out: ActionFrame = { stepIndex, ...(f.actions !== undefined ? { actions: f.actions } : {}), ...(f.pointer !== undefined ? { pointer: f.pointer } : {}), ...(f.input !== undefined ? { input: f.input } : {}), ...(f.press !== undefined ? { press: f.press } : {}) };
     // The next step of this tick sees the continuation (or the owed edge of a merge).
-    const next = continueFrame(f);
-    if (this.owedActions !== null && next.actions !== undefined) {
-      const actions = { ...next.actions };
-      for (const [name, p] of this.owedActions) {
-        const a = actions[name];
-        if (a !== undefined) actions[name] = { v: a.v, ...(a.x !== undefined ? { x: a.x } : {}), ...(a.y !== undefined ? { y: a.y } : {}), p, ...(a.i !== undefined ? { i: a.i } : {}) };
-      }
-      next.actions = actions;
-      this.owedActions = null;
+    let next = continueFrame(f);
+    const { owed } = this;
+    if (owed !== null) {
+      const { players } = next;
+      next = { ...next, ...withOwed(next, owed.get(OWN)), ...(players !== undefined ? { players: Object.fromEntries(Object.entries(players).map(([slot, input]) => [slot, withOwed(input, owed.get(slot))])) } : {}) };
+      this.owed = null;
     }
     this.pending = next;
     this.consumed = true;
-    return out;
+    return { ...f, stepIndex };
   }
 
   reset(reason?: string): void {
     this.pending = null;
-    this.owedActions = null;
+    this.owed = null;
     this.consumed = true;
     this.onReset?.(reason);
   }
