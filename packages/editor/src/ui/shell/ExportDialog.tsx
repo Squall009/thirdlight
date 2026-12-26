@@ -38,12 +38,12 @@ function BuildRows(p: { builds: readonly (BuildView & { revision?: number })[]; 
 function PlatformChoice(p: { kind: BuildKind; legend: string; hint?: string; disabled: boolean; chosen: BuildChoice; set: ExportDialogBodyProps['setBuild'] }): JSX.Element {
   const chosen: readonly string[] = p.chosen[p.kind];
   return (
-    <fieldset className="tl-field" disabled={p.disabled}>
-      <legend className="tl-field__label">{p.legend}</legend>
+    <fieldset className="tl-dialog__group" disabled={p.disabled}>
+      <legend>{p.legend}</legend>
       {BUILD_PLATFORMS[p.kind].map((platform) => (
-        <label key={platform} className="tl-field">
+        <label key={platform} className="tl-field tl-field--inline">
           <input type="checkbox" aria-label={`${p.kind} ${platform}`} checked={chosen.includes(platform)} onChange={(e) => p.set(p.kind, platform, e.target.checked)} />
-          <span className="tl-field__label">{PLATFORM_LABELS[p.kind][platform]}</span>
+          <span>{PLATFORM_LABELS[p.kind][platform]}</span>
         </label>
       ))}
       {p.hint !== undefined ? <p className="tl-field__hint">{p.hint}</p> : null}

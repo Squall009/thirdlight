@@ -714,9 +714,9 @@ input.tl-inspector__name:hover, input.tl-inspector__name:focus { border-color: v
 /* A two-column dialog form (Play from…). */
 .tl-exit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 8px 0; }
 .tl-exit > .tl-field { grid-column: 1 / -1; }
-.tl-exit__scenes { border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; margin: 0; }
-.tl-exit__scenes legend { color: var(--text-dim); font-size: 11px; padding: 0 4px; }
-.tl-exit__scenes .tl-field { margin-bottom: 2px; }
+.tl-exit__scenes, .tl-dialog__group { border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; margin: 0; }
+.tl-exit__scenes legend, .tl-dialog__group legend { color: var(--text-dim); font-size: 11px; padding: 0 4px; }
+.tl-exit__scenes .tl-field, .tl-dialog__group .tl-field { margin-bottom: 2px; }
 
 /* Materials and environment */
 .tl-material-swatch { width: 34px; height: 34px; border-radius: 50%; display: block; box-shadow: inset -6px -8px 12px rgba(0,0,0,.35), inset 4px 5px 8px rgba(255,255,255,.25); }

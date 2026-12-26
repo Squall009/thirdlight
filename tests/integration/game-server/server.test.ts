@@ -7,13 +7,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path';
 
 import { testTempBase } from '@thirdlight/backend/testing';
-import { GameServer, openGameFolder, serverCommand } from '@thirdlight/game-server';
-import { defaultServerSettings, serverGameOf, type ServerSettings } from '@thirdlight/project-model';
+import { serverCommand, type GameServer } from '@thirdlight/game-server';
+import type { ServerSettings } from '@thirdlight/project-model';
 import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest';
 
 import { writeGameFolder } from '../../support/game-folder';
-import { box, FRIEND, script, STAND_Y, T, type Any } from '../online/kit';
-import { endAll, ends, Player, until } from './kit';
+import { box, FRIEND, script, STAND_Y, T } from '../online/kit';
+import { endAll, Player, serveGame, until } from './kit';
 
 const SETTINGS = { gravity_y: -20, run_speed: 4, jump_velocity: 8, max_fall_speed: -20, max_slope_climb_deg: 45, min_slope_slide_deg: 30 };
 let dir: string;
@@ -48,16 +48,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 afterEach(endAll);
 
-async function serve(saves: string, change: (s: ServerSettings) => Partial<ServerSettings> = () => ({})): Promise<{ server: GameServer; lines: string[] }> {
-  const folder = await openGameFolder(game);
-  const defaults = defaultServerSettings(serverGameOf(folder.content.manifest as Any, 'Meadow'));
-  const settings = { ...defaults, network: { ...defaults.network, port: 0, address: '127.0.0.1' } };
-  const lines: string[] = [];
-  const server = await GameServer.start({ game: folder, settings: { ...settings, ...change(settings) }, savesFolder: join(dir, saves), log: (line) => lines.push(line) });
-  ends.push(() => server.stop());
-  return { server, lines };
-}
-
+const serve = (saves: string, change?: (s: ServerSettings) => Partial<ServerSettings>): ReturnType<typeof serveGame> => serveGame(game, join(dir, saves), change);
 const player = (name: string): Promise<Player> => Player.at(game, name);
 const join_ = (p: Player, server: GameServer, password = ''): void => p.join(`127.0.0.1:${server.port}`, password);
 

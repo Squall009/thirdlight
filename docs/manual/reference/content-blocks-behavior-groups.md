@@ -241,7 +241,7 @@ Several machines play one game: over the internet with a server of its own, or o
 |---|---|---|---|---|
 | `port` | int | `27750` | 1024 – 65535, step 1 | **Port.** Where a server listens when its settings name no other. |
 | `rate` | int | `30` | 5 – 60, step 1 | **News per second.** How many times a second every machine is told what changed. More is smoother and sends more. |
-| `menu` | bool | `true` |  | **Own screen.** The game shows the engine's screen for hosting and joining (from its title menu and its pause menu). Off: the game's scripts do it (ctx.online). |
+| `menu` | bool | `true` |  | **Ready-made screens.** The game shows the engine's screens for joining, hosting and who plays (from its title menu and its pause menu). Off: the game's scripts do it (ctx.online). |
 | `scene` | scene id |  |  | **Server starts in.** The scene a server starts the game with, where the game itself opens on a title screen (absent: the game's start scenes). |
 | `mode` | mode id |  |  | **Server's start mode.** The game mode a server starts the game with (absent: the first mode). |
 | `options` | list of objects | `[]` |  | **Game options.** What whoever runs a server may choose: each is a line in the server's settings file and a field on the host's screen, and scripts read it. |

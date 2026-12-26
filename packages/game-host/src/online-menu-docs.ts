@@ -190,7 +190,7 @@ const corner: UiDocument = {
   root: {
     type: 'panel',
     stretch: 'both',
-    children: (['onlineCorner', 'onlineCornerPicked'] as const).map((style, i) => ({ id: i === 0 ? 'open' : 'openPicked', type: 'button' as const, anchor: [1, 1] as [number, number], pivot: [1, 1] as [number, number], offset: [-16, -16] as [number, number], style, text: '{$flow.online.corner}', visible: { bind: i === 0 ? '!$flow.online.picked' : '$flow.online.picked' }, onClick: does('open') })),
+    children: (['onlineCorner', 'onlineCornerPicked'] as const).map((style, i) => ({ id: i === 0 ? 'open' : 'openPicked', type: 'button' as const, anchor: [1, 1] as [number, number], pivot: [1, 1] as [number, number], offset: [-16, -16] as [number, number], size: [148, null] as [number, null], css: { align: 'center' as const }, style, text: '{$flow.online.corner}', visible: { bind: i === 0 ? '!$flow.online.picked' : '$flow.online.picked' }, onClick: does('open') })),
   },
 };
 

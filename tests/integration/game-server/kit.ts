@@ -6,7 +6,8 @@
 import type { ChildProcess } from 'node:child_process';
 
 import { headlessCatchUpSeconds, JoinPort, socketTransport, type HeadlessGame } from '@thirdlight/game-host';
-import { openGameFolder, runGame, StepLoop } from '@thirdlight/game-server';
+import { GameServer, openGameFolder, runGame, StepLoop } from '@thirdlight/game-server';
+import { defaultServerSettings, serverGameOf, type ServerSettings } from '@thirdlight/project-model';
 import { expect } from 'vitest';
 
 import type { Any } from '../online/kit';
@@ -50,6 +51,17 @@ export class Running {
   ended(): Promise<void> {
     return until(() => `the end of\n${this.out}`, () => this.code !== null);
   }
+}
+
+/** The server of the game in `folder`, called Meadow, open on this machine at a free port, and what it told its owner. */
+export async function serveGame(folder: string, savesFolder: string, change: (s: ServerSettings) => Partial<ServerSettings> = () => ({})): Promise<{ server: GameServer; lines: string[] }> {
+  const game = await openGameFolder(folder);
+  const defaults = defaultServerSettings(serverGameOf(game.content.manifest as Any, 'Meadow'));
+  const settings = { ...defaults, network: { ...defaults.network, port: 0, address: '127.0.0.1' } };
+  const lines: string[] = [];
+  const server = await GameServer.start({ game, settings: { ...settings, ...change(settings) }, savesFolder, log: (line) => lines.push(line) });
+  ends.push(() => server.stop());
+  return { server, lines };
 }
 
 /** A player's machine: a build of the game in `folder`, on its own clock. */
