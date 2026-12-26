@@ -378,6 +378,55 @@ aims through the view (`screenToRay(0.5, 0.5)`, the middle of the screen) goes
 where the kicked view looks. For a recoil the player pulls back down, turn the
 camera itself as well (`ctx.camera.set(id, { pitch })`).
 
+### An object held in the view
+
+A tool, a weapon, a lantern or a cockpit goes wherever a camera looks. Add
+**+ Add component → Held in the view** to the object, or make one with
+GameObject → Cameras → Object held in the view; what belongs to it (models,
+boxes, an Animator, a Socket's riders) goes under it.
+
+- **Camera** — the virtual camera it is held in. It is in the picture only
+  while the view is there: a cutscene's camera does not show it, nor does a
+  view on its way to another camera. Left empty: whichever camera is live.
+- **Place** — metres to the right, up and ahead of the camera. **Rotation**
+  turns it from facing ahead (a model faces its +Z, as models are made),
+  **Scale** is its size there.
+- **Own field of view** — it is drawn with this one whatever the view's is.
+  A wide view stretches what is near its edge, and a view that zooms in
+  enlarges everything: with a field of view of its own the object keeps its
+  shape and size. 45 to 55 suits a tool in a view of 60 to 100.
+
+**In the Scene view** it stands before its camera, where that camera's rig
+puts it when Play starts, and its camera's frustum shows while it is selected.
+The gizmo moves, turns and scales it there along its own axes (no grid: its
+steps are the world's) and stores its place in the component. Its Transform is
+not used. The Scene view draws it with the Scene view's own lens; its own
+field of view shows in Play.
+
+**In the game** it is placed by the very camera each frame is drawn with, so
+it never trails behind the view, and drawn in front of everything that is not
+held: it never cuts into a wall the player walks up to. It casts no shadow.
+Where it reaches into a wall it is lit as at arm's length, depth of field
+keeps it sharp, and it throws no shading on what stands behind it.
+
+**Scripts** move it in its picture: `ctx.entity(id).set('viewAttach', {
+position, rotation, scale, fovY })`, any of them, over what is authored. That
+is a tool's sway, a recoil, a reload, a pair of sights brought to the eye.
+Where it stands in the world a script reads as of any object, and what hangs
+below it (a muzzle, a lamp, an effect) is there too. A shot goes from the
+camera (`ctx.camera.screenToRay(0.5, 0.5)`), not from the muzzle, which may be
+on the far side of a thin wall. A visual script has the same with **Set
+component**.
+
+It cannot also carry what places an object by itself: a collider or a loose
+body, a controller, a mover, a patrol, gravity, a socket, a camera. A Socket on
+one of its nodes works, and its rider is held with it.
+
+Known limits: a part that reaches through a thin wall may take the light of the
+other side; a held model with bones is placed no more exactly than any other
+such model, which shows some kilometres from the world's origin; what is seen
+through a held glass with a field of view of its own is a little off.
+
 ### What stands in a camera's way
 
 **Occlusion** (the camera's **Occlusion** section). Each camera chooses
@@ -502,18 +551,21 @@ cut-aways hide the storeys above ([the map and views](voxel/map-and-views.md#cut
 
 **Editor.** A selected virtual camera shows its frustum where its rig puts
 it (the same maths as Play) and a line to what it looks at; the orbit point
-and camera path points are Scene handles (one undo step per drag).
+and camera path points are Scene handles (one undo step per drag). What is
+[held in its view](#an-object-held-in-the-view) is drawn before it.
 
 **Observing.** `tl_game_observe` (and `window.__thirdlightObserve()` in an
 export) reports `camera: { live, blend: {from, progress, style} | null,
 position, rotation, fovY, near, far, letterbox, shake, target?, focus?,
-heading?, leftOut?, occlusion?, seeThroughLoaded?, seeThrough?, exposure?,
-autoExposureLoaded? }`
+heading?, leftOut?, held?, occlusion?, seeThroughLoaded?, seeThrough?,
+exposure?, autoExposureLoaded? }`
 while the game has virtual cameras (`target`: what the live camera follows or
 looks at; `focus`: how far along the view that is, `{distance, share}`, with a
 `share` below 1 while the view blends to or from a camera without one;
 `heading`: the way a first person view is turned, without what shakes and
-kicks it; `leftOut`: the objects it is inside of and does not show;
+kicks it; `leftOut`: the objects it is inside of and does not show; `held`:
+what is held in the view, `[{id, was, now, fovY?}]`, each place as ten numbers
+in the camera's own axes: position (x right, y up, −z ahead), rotation, scale;
 `occlusion`: the mode of the camera on screen;
 `seeThroughLoaded` while a loaded camera chooses see-through; `seeThrough`
 once a script set it; `exposure`: the auto-exposure on screen, blended —

@@ -64,6 +64,7 @@ Turns this model to face where its parent (or, at the top, itself) is going: to 
 - Added: from "+ Add component", starting as `{"yawRight":90,"yawLeft":-90,"turnSeconds":0.12}`
 - On prefab objects: yes
 - Cannot share an object with [`physicsBody`](components-physics.md#component-physicsBody): physics turns it
+- Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): the view turns a held object; it does not face its movement
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

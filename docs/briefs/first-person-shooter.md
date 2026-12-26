@@ -14,8 +14,8 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
 | Crouching, lying down | one capsule for a character's whole life | stances on the player controller (part 1) |
 | A camera at the eyes, mouse look, leaning, recoil | rigs that look at a target from outside; mouse input in shares of the window, so its speed changed with the window | a first-person rig (part 2) |
 | Even walking | one to three steps of a hundred on flat ground came out short, the height wavered by millimetres (a ramp by a centimetre), and along a wall it jumped by up to 15 mm: a camera at the eyes shows all of it | a walk over a floor or a ramp keeps its pace and its height, and its distance from a wall (part 2) |
-| The weapon in the hands | an object can hang on another object's bone, never on the view | an object held in the view, with its own field of view, never cutting into a wall (part 3) |
-| A template that is a game | templates bring models, textures and worlds; no scripts, no sounds | templates bring both (part 4) |
+| The weapon in the hands | an object can hang on another object's bone, never on the view | an object held in the view, with its own field of view, never cutting into a wall, placed by eye in the Scene view (part 3) |
+| A template that is a game | templates bring models, textures and worlds; no scripts, no sounds | templates bring scripts (with motion matching, 2026-12-26) and sounds (part 4) |
 | Shots, ricochet marks, sparks, hit points, sounds, a HUD | all there: rays, `ctx.health`, decals, effects, audio, UI documents | used by the sample (part 5) |
 
 ## Parts, one pull request each
@@ -26,9 +26,10 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
    mouse or a stick at a speed in degrees that does not depend on the window; leans out sideways and stops at walls;
    takes a kick from a script (recoil). The controller can face where the view looks (strafing). The short steps go.
 3. **Held in the view.** An object placed by the camera the frame is drawn with, so it never lags behind; drawn with a
-   field of view of its own and close to the eye in depth, so it does not cut into walls.
-4. **Templates with scripts and sounds.** A template's scripts arrive as readable sources, already trusted (the engine
-   ships them), and publish like the user's own.
+   field of view of its own and close to the eye in depth, so it does not cut into walls; lit as at arm's length where
+   its front reaches into one.
+4. **Templates with sounds.** A template's scripts arrive as readable sources, already trusted (the engine ships them),
+   and publish like the user's own; its sounds beside them.
 5. **The sample.** A small training ground: a yard with cover, a crawl gap, corners to lean round, targets and enemies
    that use cover; a rifle and a pistol with their own spread, recoil and magazines, a knife; a reticle that opens
    with the spread and marks a hit; a HUD; sounds and effects made by script, nothing downloaded.

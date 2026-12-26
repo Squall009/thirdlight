@@ -322,8 +322,9 @@ mesh by itself, for comparison.
 
 An object can ride on a named node — a bone or any node —
 of another object's model: equipment in a hand, a rider on a mount, a pilot
-in a cockpit, a flash at a muzzle. Select the object and **+ Add component →
-Socket**: **Target** is the object whose model carries the node, **Node** is
+in a cockpit, a flash at a muzzle. (An object that goes with a camera instead of
+a bone is [held in the view](scenes-and-cameras.md#an-object-held-in-the-view).)
+Select the object and **+ Add component → Socket**: **Target** is the object whose model carries the node, **Node** is
 picked from that model's node list (read from its GLB, the names the game
 uses), and **Offset** / **Rotation offset** / **Scale** place it relative to
 the node. **Attached at start** off keeps the socket as data a script
