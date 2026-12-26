@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to FLUID_FIELDS)
+# Types (AcknowledgeBehaviorTrustArgs to FloodValue)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -222,6 +222,33 @@ interface AnimatorLayout {
 }
 ```
 
+<a id="type-animator-match-motion"></a>
+### AnimatorMatchMotion
+
+Declared in `packages/project-model/src/animator.ts`.
+
+```ts
+/**
+ * A set of clips the body finds its way through by itself. The clips are
+ * recorded movement that goes somewhere (a clip made "in place" has no way to
+ * match), and one bone carries them over the ground: a root bone made for it,
+ * or the hips. The state goes on for as long as it plays; its time (exit
+ * times) counts seconds.
+ */
+interface AnimatorMatchMotion {
+  kind: 'match';
+  clips: AnimatorClipRef[];
+  /** The bone that carries the clips over the ground (absent: the topmost one that goes anywhere in them). */
+  root?: string;
+  /** The left and the right foot (absent: found by the bones' names). */
+  feet?: [left: string, right: string];
+  /** Seconds a change of clip takes (absent: {@link MATCH_BLEND}.default). */
+  blend?: number;
+  /** false: feet that stand are not held on their spots. */
+  plantFeet?: boolean;
+}
+```
+
 <a id="type-animator-morph-binding"></a>
 ### AnimatorMorphBinding
 
@@ -262,6 +289,8 @@ type AnimatorMotion =
     }
   /** Override layers only: nothing plays (the layers under it show through). */
   | { kind: 'empty' }
+  /** The base layer of a model only: motion matching over a set of clips. */
+  | AnimatorMatchMotion
   /** A sprite's controller: an animation of the sheet its object shows, by its name. */
   | { kind: 'sprite'; animation: string };
 ```
@@ -1570,17 +1599,4 @@ interface FloodValue {
   readonly material: number;
   readonly role: number;
 }
-```
-
-<a id="type-fluid-fields"></a>
-### FLUID_FIELDS
-
-Declared in `packages/project-model/src/voxel-fluid.ts`.
-
-```ts
-/**
- * The block's groups and fields with their ranges: generous physical bounds, so any real liquid fits (absorption and
- * scattering past 100 a metre are opaque within a centimetre; waves past 20 m high or 1 km long are not a surface's).
- */
-const FLUID_FIELDS: Readonly<{ readonly look: { readonly deepColor: { readonly kind: "color"; }; readonly shallowColor: { readonly kind: "color"; }; readonly absorption: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly scattering: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly roughness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly refraction: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly normalMap: { readonly kind: "texture"; }; readonly normalScale: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly normalTiling: { readonly kind: "number"; readonly min: 0.01; readonly max: 100; }; readonly fresnel: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly glow: { readonly kind: "bool"; }; }; readonly waves: { readonly amplitude: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly wavelength: { readonly kind: "number"; readonly min: 0.1; readonly max: 1000; }; readonly steepness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly count: { readonly kind: "number"; readonly min: 0; readonly max: 8; readonly int: true; }; readonly windTurn: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly windDrive: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; }; readonly flow: { readonly speedScale: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly stretch: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly drift: { readonly kind: "vec2"; readonly min: -10; readonly max: 10; }; readonly flowRate: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; }; readonly foam: { readonly shoreWidth: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly speedThreshold: { readonly kind: "number"; readonly min: 0; readonly max: 50; }; readonly interaction: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly texture: { readonly kind: "texture"; }; }; readonly caustics: { readonly on: { readonly kind: "bool"; }; readonly strength: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly scale: { readonly kind: "number"; readonly min: 0.1; readonly max: 100; }; }; readonly underwater: { readonly fogColor: { readonly kind: "color"; }; readonly density: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly tint: { readonly kind: "color"; }; readonly muffle: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; }; readonly sound: { readonly still: { readonly kind: "audio"; }; readonly flowing: { readonly kind: "audio"; }; readonly falling: { readonly kind: "audio"; }; }; }>;
 ```

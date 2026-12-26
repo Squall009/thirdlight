@@ -72,6 +72,10 @@ transition does, and timing is judged by eye. Use the API to make many
 similar controllers (one per enemy type from a template) or to check a
 controller in a test by observing its states in Play.
 
+A character that should start, stop and turn as a recorded person does gets
+a [motion matching](motion-matching.md) state in place of its idle, walk and
+run states.
+
 ## Pitfalls
 
 - **Transitions are checked in order.** A pair with several transitions

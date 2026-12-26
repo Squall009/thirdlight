@@ -13,6 +13,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-animator-layers"></a>`MAX_ANIMATOR_LAYERS` | `3` | Override layers besides the base layer. |
 | <a id="limit-max-blend-ground-speed"></a>`MAX_BLEND_GROUND_SPEED` | `1000` | A blend clip's ground speed bound (m/s): well past any running or driving clip. |
 | <a id="limit-max-layer-mask"></a>`MAX_LAYER_MASK` | `128` | Bone names in one layer mask (the import cap on joints per skin). |
+| <a id="limit-max-match-clips"></a>`MAX_MATCH_CLIPS` | `1024` | Clips a matching state chooses from (as many as a model's file is read with). |
 
 <a id="limits-project-model--area-lights"></a>
 ## `area-lights.ts`
@@ -315,13 +316,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-max-light-layer-name"></a>`MAX_LIGHT_LAYER_NAME` | `32` | Longest layer name. |
-
-<a id="limits-project-model--lighting"></a>
-## `lighting.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-baked-lights"></a>`MAX_BAKED_LIGHTS` | `64` |  |
-| <a id="limit-max-lightmap-atlases"></a>`MAX_LIGHTMAP_ATLASES` | `16` | One scene bake's atlases, entries and baked lights: the bake format's own bounds (scalable lighting reworks the bake). |
-| <a id="limit-max-lightmap-entries"></a>`MAX_LIGHTMAP_ENTRIES` | `4096` |  |
-| <a id="limit-max-surface-bake-files"></a>`MAX_SURFACE_BAKE_FILES` | `64` | Most files of one saved surface bake (each up to `MAX_TEXTURE_EDGE` rows of the container's width). |

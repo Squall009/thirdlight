@@ -9,7 +9,7 @@ Every graph kind the engine registers, with its node catalogue.
 
 | Kind | Id | Nodes | Stored in |
 |---|---|---|---|
-| [Animator layer](graph-animator.md) | `animator` | 4 | animator |
+| [Animator layer](graph-animator.md) | `animator` | 5 | animator |
 | [Animator override layer](graph-animator-layer.md) | `animator-layer` | 5 | animator |
 | [Animator of a sprite](graph-animator-sprite.md) | `animator-sprite` | 3 | animator |
 | [Blend tree](graph-animator-blend.md) | `animator-blend` | 2 | animator |

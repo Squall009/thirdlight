@@ -65,6 +65,7 @@ use and why.
   - [Vertex paint](guides/vertex-paint.md)
   - [Effects](guides/effects.md)
   - [The animator](guides/animator.md)
+  - [Motion matching: steps picked from recorded motion](guides/motion-matching.md)
   - [Sprites: flat, frame-animated figures in the 3D world](features/sprites.md)
   - [Cameras](guides/cameras.md)
 - Game logic

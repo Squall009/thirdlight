@@ -28,10 +28,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to revertPrefabOverrides)](ops-detail-a-r.md) | 69 sections |
 | [Command op arguments (revokeBehaviorTrust to writeKitTestScene)](ops-detail-r-w.md) | 50 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to FLUID_FIELDS)](types-a-f.md) | 96 sections |
-| [Types (FluidField to PostConfig)](types-f-p.md) | 101 sections |
-| [Types (PrefabFieldOverride to TimelineSlot)](types-p-t.md) | 87 sections |
-| [Types (TimelineTrack to WindOctave)](types-t-w.md) | 59 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 96 sections |
+| [Types (FLUID_FIELDS to PATH_PAINT_SIDES)](types-f-p.md) | 93 sections |
+| [Types (PathPaintGrid to TimelineAsset)](types-p-t.md) | 92 sections |
+| [Types (TimelineEasing to WindOctave)](types-t-w.md) | 63 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |
@@ -64,9 +64,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
-| [Limits and defaults: project-model (part 2, from `manifest.ts`)](limits-project-model-2.md) | 24 sections |
-| [Limits and defaults: project-model (part 3, from `script-libraries.ts`)](limits-project-model-3.md) | 26 sections |
+| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 30 sections |
+| [Limits and defaults: project-model (part 2, from `lighting.ts`)](limits-project-model-2.md) | 24 sections |
+| [Limits and defaults: project-model (part 3, from `scene-v3.ts`)](limits-project-model-3.md) | 27 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |

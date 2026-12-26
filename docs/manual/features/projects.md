@@ -20,10 +20,14 @@ that, and copy its files back. A template may also hold `template.json`
 (`name`, `description`, `picture` — a small image the picker shows on the
 template's card —, `packs` — engine packs a new project gets, such as
 `basic-kit` — and `requiredModules`) and `setup/pack.json`: a pack of asset
-files and commands run once the project exists (materials, sprite sheets, a
-voxel world and the buildings on it, the scene's look). A project made from a
+files, scripts and commands run once the project exists (materials, sprite
+sheets, a voxel world and the buildings on it, the scene's look). Its scripts
+are TypeScript files under `setup/scripts/<script id>/`, listed in the pack as
+`scripts: [{behaviorId, displayName, files, ownedTransforms?}]`, and are
+published before the commands, so those can put them on objects; they come
+with the engine, so nobody is asked to trust them. A project made from a
 template starts with nothing to undo.
-Three ship, none with game rules:
+Four ship, none with game rules:
 
 - `templates/starter` ("2D starter"): a side-on level — a ground, three
   boxes, a character with the controller (the arcade movement profile), a
@@ -54,6 +58,16 @@ Three ship, none with game rules:
   pixels are on. How it is put together:
   [A scene in this look](sprites.md#a-scene-in-this-look). Its pictures and
   its setup are written by `templates/starter-sprites/tools/build-template.mts`.
+- `templates/starter-motion` ("Motion starter"): a walled yard to walk about
+  in, with posts to go round, steps up to a deck and two crates to jump on.
+  The starters' character moves by [motion matching](../guides/motion-matching.md)
+  on 25 recorded clips, and **M** goes to a blend tree of its usual clips and
+  back (a script of the template's). The motion is the Open Motion Project's
+  (ACCAD, The Ohio State University, CC BY 3.0): a game that keeps it keeps
+  the credit the HUD shows, or gives it in its own credits. The clips were
+  carried over to the character's skeleton by
+  `templates/starter-motion/tools/build-motion.mts`; its setup is written by
+  `build-template.mts` beside it.
 
 The engine ships no sample games: games live in their own repositories.
 
