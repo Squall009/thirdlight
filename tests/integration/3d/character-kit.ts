@@ -4,6 +4,8 @@
  * default 0.3 m × 1.8 m) standing on the floor, run through the production
  * game host with the manifest's 3D module set and a recorded input.
  */
+import { expect } from 'vitest';
+
 import { physics3DConfigOf, type ActionFrame } from '@thirdlight/runtime';
 
 import { stepDigest } from '@thirdlight/game-host';
@@ -57,6 +59,8 @@ export interface Run {
   path: number[][];
   /** Where its controller was taking it after every step (null: its input did not move it on its feet; single mode only). */
   steers: Any[];
+  /** The player after a step (single mode only; the settle steps a run begins with are not recorded): its origin, whether it stands on something, its stance and height as scripts read them. */
+  at(step: number): { x: number; y: number; z: number; grounded: boolean; stance: string; height: number };
 }
 
 /** Run a scene with a recorded input until `steps` steps executed. */
@@ -66,16 +70,19 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
   if (cameraYaw !== undefined) (h.rt as Any).cameraYawSource = () => cameraYaw;
   const path: number[][] = [];
   const steers: Any[] = [];
+  const states = new Map<number, ReturnType<Run['at']>>();
   if (mode === 'single') {
     const rt = h.rt;
     const digests = h.digests;
     // Keep the digest watcher and record the path too.
-    rt.setStepWatcher?.(() => {
+    rt.setStepWatcher?.((step) => {
       digests.push(stepDigest(rt));
       // The committed result (the runtime's last 3D result of the player controller): x, y, z and grounded (1/0).
       const c = rt.controllers.result('player-0001');
       if (c !== undefined) path.push([c.position.x, c.position.y, c.position.z, c.grounded ? 1 : 0]);
       steers.push(rt.controllers.steering('player-0001'));
+      const state = rt.controllers.characterState('player-0001');
+      if (c !== undefined && state !== undefined) states.set(step - 1, { ...c.position, grounded: c.grounded, stance: state.stance, height: state.height });
       return false;
     });
   }
@@ -88,5 +95,5 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
   }
   const t = h.rt.getInterpolatedState().state.transforms.find((x: Any) => x.id === 'player-0001');
   const d = h.rt.getDiagnostics();
-  return { h, digests: [...h.digests], player: { position: [...t.position], rotation: [...t.rotation] }, errors: d.ok ? d.diagnostics.errors : [d], path, steers };
+  return { h, digests: [...h.digests], player: { position: [...t.position], rotation: [...t.rotation] }, errors: d.ok ? d.diagnostics.errors : [d], path, steers, at: (step) => states.get(step) ?? expect.fail(`step ${step} was not recorded`) };
 }

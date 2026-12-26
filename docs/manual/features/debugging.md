@@ -221,7 +221,9 @@ player may change:
   skinned, instanced and batched objects, the wind bending foliage and ground
   cover, a graph's vertex offset over time, opaque particles); glass,
   blended particles and decals keep the motion of what is behind them, so a
-  fast transparent thing can smear for a frame. Once the camera has stood
+  fast transparent thing can smear for a frame. An [instance
+  set](instance-sets.md) that only a script moves reports none yet: its texture
+  smears while it moves. Once the camera has stood
   still for two seconds the sub-pixel steps stop and a pixel whose samples
   did not change keeps its picture: a still view settles to one picture
   (not while wind, water or another animated material moves in view: those

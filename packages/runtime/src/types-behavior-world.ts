@@ -1118,6 +1118,12 @@ export interface BehaviorCharacter {
    */
   setEnabled(enabled: boolean, entityId?: string): boolean;
   /**
+   * Put a player character in a stance its controller has — standing, crouched or lying down — as if its input had switched it on: it lasts until its stance keys, a jump or another call changes it (a stance key held meanwhile counts again once it was let go). It gets up only where it has room; until then it stays low and keeps trying. `ctx.physics.characterState` reads its stance and height. False without that character, or for a stance its controller does not have.
+   * @graphNode Set character stance
+   * @graphLabel entityId player
+   */
+  setStance(stance: 'stand' | 'crouch' | 'prone', entityId?: string): boolean;
+  /**
    * Lock a player character (`entityId`, absent or null: the first player controller) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its object. Lasts until changed or the run restarts. False without that character, a 3D world or for a bad plane.
    * @graphNode Set character plane
    * @graphLabel entityId player

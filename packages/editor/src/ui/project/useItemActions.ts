@@ -25,7 +25,7 @@ import { biomeGroundOptions, newBiome } from '../../session/biome-edits';
 import { newEffect } from '../../session/effect-edit';
 import { materialDefault } from '../../session/material-defaults';
 import { newMaterialGraph, templateMaterial } from '../../session/material-graph';
-import { docKeysOfItem, documentOfItem, freeItemId, goneIn, isAssetKind, itemKey, type ProjectItem, type ProjectSelection } from '../../session/project-items';
+import { docKeysOfItem, documentOfItem, freeItemId, goneIn, isAssetKind, itemKey, takenOut, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import { newLibraryFiles } from '../../session/script-sources';
 import { newSpriteSheet } from '../../session/sprite-sheet-edit';
 import { newUiDocument, newUiTheme } from '../../session/ui-edit';
@@ -110,6 +110,9 @@ export interface ItemActionsDeps {
   clipsOf: (assetId: string) => Promise<ClipInfo[]>;
 }
 
+/** What a delete took out, or why it was refused. */
+export type DeleteAnswer = { ok: true; change: DeleteResourcesChange } | { ok: false; message: string };
+
 export interface ItemActions {
   /** The Create menu's entries, in menu order. */
   readonly createKinds: readonly CreateKind[];
@@ -117,9 +120,10 @@ export interface ItemActions {
   canRename(kind: string): boolean;
   rename(item: ProjectItem, name: string): Promise<string | null>;
   canDelete(kind: string): boolean;
-  remove(item: ProjectItem): Promise<string | null>;
+  /** Delete one item (a model with what its import made for it). */
+  remove(item: ProjectItem): Promise<DeleteAnswer>;
   /** Delete many items, and folders with everything in them: one command and one undo. What something else still uses stays, named in the change. */
-  removeAll(sel: ProjectSelection): Promise<{ ok: true; change: DeleteResourcesChange } | { ok: false; message: string }>;
+  removeAll(sel: ProjectSelection): Promise<DeleteAnswer>;
   /** Import many assets' files again, folders with everything in them, with these settings from now on: one command and one undo. What could not be done is named in the report. */
   importAgain(sel: ProjectSelection, settings: ReimportSettings): Promise<{ ok: true; report: AssetUpdateView } | { ok: false; message: string }>;
   /** The last refused delete (the Inspector shows it under the item). */
@@ -331,36 +335,39 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
     // `asset`: an asset whose kind is not known yet (the Inspector shows one an import just brought).
   const assetItem = (kind: string): boolean => kind === 'asset' || isAssetKind(kind);
   const canDelete = useCallback((kind: string) => assetItem(kind) || DELETE_OP[kind] !== undefined, []);
-  const remove = useCallback(
-    async (item: ProjectItem): Promise<string | null> => {
-      const c = clientRef.current;
-      if (c === null) return 'not connected';
-      const op = assetItem(item.kind) ? 'deleteAsset' : DELETE_OP[item.kind];
-      const idKey = assetItem(item.kind) ? 'assetId' : RESOURCE_KIND_TABLE.find((k) => k.kind === item.kind)?.idKey;
-      if (op === undefined || idKey === undefined) return `${item.kind} items are not deleted here`;
-      // The backend refuses while anything still uses it, naming the uses; one undo brings it back.
-      const err = refusal(await c.command(op, { [idKey]: item.id }, c.projection.revision));
-      setDeleteError(err === null ? null : { item, message: err });
-      if (err !== null) return err;
-      workspaceDispatch({ type: 'closeAll', keys: docKeysOfItem(item) });
-      onDeleted((i) => itemKey(i) === itemKey(item));
-      return null;
-    },
-    [clientRef, workspaceDispatch, onDeleted],
-  );
-  const removeAll = useCallback(
-    async ({ items, folders }: ProjectSelection): Promise<{ ok: true; change: DeleteResourcesChange } | { ok: false; message: string }> => {
-      const c = clientRef.current;
-      if (c === null) return { ok: false, message: 'not connected' };
-      const args = { ...(items.length > 0 ? { items: items.map((i) => ({ kind: i.kind, id: i.id })) } : {}), ...(folders.length > 0 ? { folders: [...folders] } : {}) };
-      const res = await c.command('deleteResources', args, c.projection.revision);
-      if (!res.ok) return { ok: false, message: refusal(res) ?? 'the delete was refused' };
-      const change = res.change as DeleteResourcesChange;
+  /** The tabs of what a delete took out close, and whatever shows one of those items lets go. */
+  const letGo = useCallback(
+    (change: DeleteResourcesChange): DeleteAnswer => {
       workspaceDispatch({ type: 'closeAll', keys: change.removed.flatMap((r) => r.ids.flatMap((id) => docKeysOfItem({ kind: r.kind, id }))) });
       onDeleted(goneIn(change).item);
       return { ok: true, change };
     },
-    [clientRef, workspaceDispatch, onDeleted],
+    [workspaceDispatch, onDeleted],
+  );
+  const remove = useCallback(
+    async (item: ProjectItem): Promise<DeleteAnswer> => {
+      const c = clientRef.current;
+      if (c === null) return { ok: false, message: 'not connected' };
+      const op = assetItem(item.kind) ? 'deleteAsset' : DELETE_OP[item.kind];
+      const idKey = assetItem(item.kind) ? 'assetId' : RESOURCE_KIND_TABLE.find((k) => k.kind === item.kind)?.idKey;
+      if (op === undefined || idKey === undefined) return { ok: false, message: `${item.kind} items are not deleted here` };
+      // The backend refuses while anything still uses it, naming the uses; one undo brings it back.
+      const res = await c.command(op, { [idKey]: item.id }, c.projection.revision);
+      const err = refusal(res);
+      setDeleteError(err === null ? null : { item, message: err });
+      return res.ok ? letGo(takenOut(item, res.change as { type: string })) : { ok: false, message: err ?? 'the delete was refused' };
+    },
+    [clientRef, letGo],
+  );
+  const removeAll = useCallback(
+    async ({ items, folders }: ProjectSelection): Promise<DeleteAnswer> => {
+      const c = clientRef.current;
+      if (c === null) return { ok: false, message: 'not connected' };
+      const args = { ...(items.length > 0 ? { items: items.map((i) => ({ kind: i.kind, id: i.id })) } : {}), ...(folders.length > 0 ? { folders: [...folders] } : {}) };
+      const res = await c.command('deleteResources', args, c.projection.revision);
+      return res.ok ? letGo(res.change as DeleteResourcesChange) : { ok: false, message: refusal(res) ?? 'the delete was refused' };
+    },
+    [clientRef, letGo],
   );
 
   const importAgain = useCallback(

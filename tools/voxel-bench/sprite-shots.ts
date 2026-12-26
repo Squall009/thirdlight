@@ -4,7 +4,7 @@
  */
 import { DEFAULT_QUALITY_LEVELS } from '@thirdlight/project-model';
 
-import { box, camera, figure, FIGURE, PATTERN_TEXELS, person, sun, turnZ, walking, WALK_SPEED, type Run } from './sprite-room';
+import { box, camera, crate, figure, FIGURE, PATTERN_TEXELS, person, sun, turnZ, walking, WALK_SPEED, type Run } from './sprite-room';
 import type { Box } from './texel-count';
 
 export interface SpriteVariant {
@@ -48,6 +48,8 @@ const LOW: SpriteVariant = { name: 'low', note: 'as it is: drawn at 0.667, upsca
 const MEDIUM: SpriteVariant = { name: 'medium', note: 'as it is', query: `quality=medium&renderScale=0.667&${FIXED}` };
 const HIGH: SpriteVariant = { name: 'high', note: 'as it is: full scale, smoothed over time', query: `quality=high&${FIXED}` };
 const SHARP: SpriteVariant = { name: 'sharp', note: 'low with sharp pixels', query: 'quality=low', settings: { sharp_pixels: 1 } };
+/** The same with every object drawn by itself, never with others of its look. */
+const alone = (v: SpriteVariant): SpriteVariant => ({ ...v, name: `${v.name}-alone`, note: `${v.note}, each drawn alone`, query: `${v.query}&batching=off` });
 const GRADED = { grading: { contrast: 0.05 } };
 const BLUR = { dof: { enabled: true, focus: 6, aperture: 0.02, maxBlur: 0.02 } };
 /** The levels a project ships that wants its blur at low and medium too: theirs switch it off. */
@@ -100,6 +102,17 @@ export const SPRITE_SHOTS: readonly SpriteShot[] = [
     },
     variants: [LOW, MEDIUM, HIGH, SHARP],
     frames: 12,
+    crop: centred(420, 130),
+  },
+  {
+    name: 'crates',
+    question: 'A row of crates that moves, drawn together as four or more of one look are: does their pattern stay whole?',
+    build: async (run) => {
+      for (let i = 0; i < 5; i += 1) await crate(run, `Crate ${i + 1}`, [-3 + i * 1.15, 0, 1], walking(1.4));
+      await camera(run, [0, 0.5, 8]);
+    },
+    variants: [LOW, alone(LOW), MEDIUM, alone(MEDIUM), HIGH, alone(HIGH)],
+    frames: 7,
     crop: centred(420, 130),
   },
   {

@@ -147,6 +147,17 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 | `swimFloat` | number | `0.75` | 0.2 – 1, step 0.05, × | **Float depth.** Share of its height under the surface while it floats. (scripts read) |
 | `swimSpeed` | number | `2` | 0.1 – 50, step 0.1, m/s | **Swim speed.** How fast it swims (up with jump held, down with the climb action pushed down when one is named). (scripts read) |
 | `swimClimbOut` | number | `1` | 0 – 5, step 0.05, m | **Climb-out height.** The highest bank over the surface it pulls itself out onto when it swims against it. (scripts read) |
+| `crouch` | bool | `false` |  | **Can crouch.** The crouch input lowers it: it passes under what is over its head, moves slower, and gets up again where it has room. (scripts read) |
+| `crouchHeight` | number | `1.2` | 0.1 – 20, step 0.01, m | **Crouched height.** Its whole height crouched, its feet staying where they are (never under twice its radius, never over its height). (applies when `crouch` is `true`; Scene handle: height; scripts read) |
+| `crouchSpeed` | number | `1` | 0 – 50, step 0.1, m/s | **Crouched speed.** How fast it moves crouched (running makes no difference there). (applies when `crouch` is `true`; scripts read) |
+| `crouchToggle` | bool | `false` |  | **Crouch switches.** A press of the crouch input switches the crouch on and off (off: it lasts while the input is held). (applies when `crouch` is `true`; scripts read) |
+| `crouchAction` | string, identifier, 1–32 chars | `"crouch"` |  | **Crouch action.** The input action (a button) that crouches. (applies when `crouch` is `true`; scripts read; format identifier) |
+| `prone` | bool | `false` |  | **Can lie down.** The prone input lays it down: lower and slower than a crouch, and it does not jump. (scripts read) |
+| `proneHeight` | number | `0.6` | 0.1 – 20, step 0.01, m | **Lying height.** Its whole height lying down (never under twice its radius, never over its height). (applies when `prone` is `true`; Scene handle: height; scripts read) |
+| `proneSpeed` | number | `0.5` | 0 – 50, step 0.1, m/s | **Crawl speed.** How fast it moves lying down. (applies when `prone` is `true`; scripts read) |
+| `proneToggle` | bool | `true` |  | **Lying down switches.** A press of the prone input switches lying down on and off (off: it lasts while the input is held). (applies when `prone` is `true`; scripts read) |
+| `proneAction` | string, identifier, 1–32 chars | `"prone"` |  | **Prone action.** The input action (a button) that lays it down. (applies when `prone` is `true`; scripts read; format identifier) |
+| `stanceTime` | number | `0.25` | 0 – 5, step 0.05, s | **Stance time.** How long it takes from one stance to another (0: at once). (scripts read) |
 
 Scene-view handles:
 
@@ -155,3 +166,5 @@ Scene-view handles:
 | Capsule | capsule | radius → `capsule/radius`, height → `capsule/height`, offset → `capsule/offset` | local |  |
 | Step-up height | height | height → `stepHeight` | local |  |
 | Ledge height | height | height → `ledgeHeight` | local | `ledgeClimb` is `true` |
+| Crouched height | height | height → `crouchHeight` | local | `crouch` is `true` |
+| Lying height | height | height → `proneHeight` | local | `prone` is `true` |

@@ -61,6 +61,8 @@ export interface AnimatorSystemHost {
   readonly seed: number;
   /** The player characters the locomotion parameters describe (the controllers' objects). */
   characterIds(): readonly string[];
+  /** A player character's stance as its place in the list of stances (0 standing, 1 crouched, 2 lying down; absent: they stand). */
+  stanceOf?(id: string): number;
   /** An entity's committed transform now. */
   transformOf(id: string): TransformState | undefined;
   /** Whether a player character stands on the ground (its controller's last move). */
@@ -399,6 +401,7 @@ export class AnimatorSystem {
         machine.set('speed', speed);
         machine.set('grounded', grounded);
         machine.set('velocityY', vy);
+        machine.set('stance', this.host.stanceOf?.(character) ?? 0);
         if (landed) machine.trigger('landed');
       }
       const net = this.characterOf(id, feeds);

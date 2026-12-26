@@ -1,8 +1,15 @@
-# Limits and defaults: project-model (part 2, from `lighting.ts`)
+# Limits and defaults: project-model (part 2, from `light-layers.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--light-layers"></a>
+## `light-layers.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-max-light-layer-name"></a>`MAX_LIGHT_LAYER_NAME` | `32` | Longest layer name. |
 
 <a id="limits-project-model--lighting"></a>
 ## `lighting.ts`

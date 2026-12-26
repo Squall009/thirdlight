@@ -16,7 +16,7 @@
  * is staged on the port, the port steps once, and each result is checked and
  * committed to its controller's transform.
  */
-import { controllerActionsOf, controllerMovementOf, planeLockOf } from '@thirdlight/project-model';
+import { controllerActionsOf, controllerMovementOf, CONTROLLER_STANCES, controllerStancesOf, planeLockOf, type ControllerStance } from '@thirdlight/project-model';
 
 import { actionPhase, type ActionFrame } from './actions';
 import type { Steering } from './character-moves';
@@ -32,8 +32,8 @@ import {
   type Vec2,
 } from './ports';
 import type { EntityV3 } from '@thirdlight/project-model';
-import { character3DOf, character3DPhysicsOf } from './scene-set';
-import type { GameplaySettings, SimulationPhase, TransformState } from './types';
+import { capsuleAtHeight, character3DOf, character3DPhysicsOf, playerCapsuleOf } from './scene-set';
+import type { CapsuleControl, GameplaySettings, PlayerCapsule, SimulationPhase, TransformState } from './types';
 
 /** A physics port throw/validation failure (fail-stop `physics_port_error`). */
 export class PhysicsPortFailure extends EngineFailure {
@@ -59,6 +59,12 @@ interface ControllerState {
   readonly portId: string | undefined;
   /** The input actions it reads: move, jump, and the climb action (null: the move action). */
   readonly actions: { readonly move: string; readonly jump: string; readonly climb: string | null };
+  /** The stances its controller has. */
+  readonly stances: readonly ControllerStance[];
+  /** Every input action it reads that a game mode without gameplay holds. */
+  readonly held: readonly string[];
+  /** Its capsule as its controller describes it (standing). */
+  readonly capsule: PlayerCapsule;
   /** Its step-up height and ground snap (the result check allows them). */
   readonly climb3D: { stepHeight: number; groundSnap: number };
   last3D: CharacterMoveResult3D | undefined;
@@ -87,8 +93,10 @@ export interface PlayerControllersHost {
   flushCollision(): void;
   /** One more physics step ran. */
   countStep(): void;
-  /** A controller's 3D module status (on, climbing, its yaw, what it steers to), or null. */
-  status3D(id: string): { enabled?: unknown; climbing?: unknown; swimming?: unknown; yaw?: unknown; steering?: Steering | null } | null;
+  /** A controller's 3D module status (on, climbing, its yaw, its stance, what it steers to), or null. */
+  status3D(id: string): { enabled?: unknown; climbing?: unknown; swimming?: unknown; yaw?: unknown; stance?: unknown; height?: unknown; steering?: Steering | null } | null;
+  /** A controller's capsule changed (it crouches, lies down, gets up). */
+  resized(id: string, capsule: PlayerCapsule): void;
   /** A controller was placed (its face-movement models forget their last position). */
   placed(id: string): void;
   /** Whether a controller's character is outside the loaded collision this step (it stands still, its state kept). */
@@ -127,10 +135,15 @@ export class PlayerControllers {
     const a = controllerActionsOf(controller);
     const climb = controllerMovementOf(controller).climbAction;
     const c3 = character3DPhysicsOf(controller, this.host.settings.max_slope_climb_deg);
+    const stances = controllerStancesOf(controller);
+    const held = [a.move, a.jump, climb, stances.crouch?.action, stances.prone?.action].filter((name): name is string => typeof name === 'string');
     this.byId.set(id, {
       id,
       portId,
       actions: Object.freeze({ move: a.move, jump: a.jump, climb }),
+      stances: CONTROLLER_STANCES.filter((s) => s === 'stand' || stances[s] !== null),
+      held: Object.freeze(held),
+      capsule: playerCapsuleOf(controller),
       climb3D: { stepHeight: c3.stepHeight, groundSnap: c3.groundSnap },
       last3D: undefined,
       fallSpeed3d: 0,
@@ -139,7 +152,7 @@ export class PlayerControllers {
       suspended: false,
     });
     this.list = Object.freeze([...this.list, id]);
-    this.names = Object.freeze([...new Set([...this.names, a.move, a.jump, ...(climb !== null ? [climb] : [])])]);
+    this.names = Object.freeze([...new Set([...this.names, ...held])]);
   }
 
   /**
@@ -227,7 +240,7 @@ export class PlayerControllers {
     this.byId.delete(id);
     this.staged3d.delete(id);
     this.list = Object.freeze(this.list.filter((x) => x !== id));
-    this.names = Object.freeze([...new Set([...this.byId.values()].flatMap((x) => [x.actions.move, x.actions.jump, ...(x.actions.climb !== null ? [x.actions.climb] : [])]))]);
+    this.names = Object.freeze([...new Set([...this.byId.values()].flatMap((x) => x.held))]);
     return true;
   }
 
@@ -270,6 +283,16 @@ export class PlayerControllers {
   /** Where a controller is taking its character and how fast it gets there (null: its input does not move it on its feet). */
   steering(id: string): Steering | null {
     return this.host.status3D(id)?.steering ?? null;
+  }
+
+  /** Whether a controller has a stance (standing: every one). */
+  hasStance(id: string, stance: ControllerStance): boolean {
+    return this.byId.get(id)?.stances.includes(stance) === true;
+  }
+
+  /** A controller's stance as its place in the list of stances (0 standing, 1 crouched, 2 lying down). */
+  stance(id: string): number {
+    return Math.max(0, (CONTROLLER_STANCES as readonly unknown[]).indexOf(this.host.status3D(id)?.stance));
   }
 
   /** The collider a controller stands on, or null. */
@@ -344,6 +367,25 @@ export class PlayerControllers {
     this.staged3d.set(entityId, moved3);
     this.host.physics3d?.stageCharacterMove(moved3, c?.portId);
   }
+
+  /** A character controller makes its character's capsule lower, or as tall again where it fits (`StepContext.capsule`). */
+  readonly capsules: CapsuleControl = Object.freeze({
+    resize: (entityId: string, height: number, probe?: boolean): boolean => {
+      if (this.host.currentPhase() !== 'controller') throw new PhaseViolationError('capsule.resize is callable only in the controller phase');
+      const c = this.byId.get(entityId);
+      const port = this.host.physics3d;
+      if (c === undefined || typeof port?.resizeCharacter !== 'function') return false;
+      const capsule = capsuleAtHeight(c.capsule, height);
+      let done: boolean;
+      try {
+        done = port.resizeCharacter(capsule.halfHeight, c.portId, probe);
+      } catch (e) {
+        throw new PhysicsPortFailure('threw', `physics port resizeCharacter() threw: ${messageOf(e)}`);
+      }
+      if (done && probe !== true) this.host.resized(entityId, capsule);
+      return done;
+    },
+  });
 
   /** Drop every staged move (a step ended, or the runtime is disposed). */
   clearStaged(): void {
@@ -485,6 +527,8 @@ export class PlayerControllers {
       const c = this.byId.get(id)!;
       c.last3D = undefined;
       c.fallSpeed3d = 0;
+      // It starts standing (the rebuilt world makes its capsule so).
+      this.host.resized(id, c.capsule);
       const t = curr.get(id);
       if (t === undefined) continue;
       // A character on a plane starts on it.
@@ -543,6 +587,8 @@ export class PlayerControllers {
       enabled: status?.enabled !== false,
       climbing: status?.climbing === true,
       swimming: status?.swimming === true,
+      stance: typeof status?.stance === 'string' ? (status.stance as ControllerStance) : 'stand',
+      height: typeof status?.height === 'number' ? status.height : 2 * (c!.capsule.halfHeight + c!.capsule.radius),
       facing: (yaw * 180) / Math.PI,
     });
   }

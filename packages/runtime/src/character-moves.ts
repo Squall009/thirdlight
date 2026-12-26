@@ -3,6 +3,8 @@
  * into a world direction, the climb input, facing, and the one controller
  * interface the module drives (each profile is its own step logic behind it).
  */
+import type { ControllerStance } from '@thirdlight/project-model';
+
 import { actionAxis } from './actions';
 
 import type { ControllerIntents } from './intents';
@@ -40,6 +42,10 @@ export interface Character3DStatus {
   readonly yaw: number;
   /** Null while its feet do not carry it by the input: it climbs, swims or is switched off. */
   readonly steering: Steering | null;
+  /** Standing, crouched or lying down (or on its way there). */
+  readonly stance: ControllerStance;
+  /** m: how tall its capsule is now. */
+  readonly height: number;
 }
 
 /** One player controller of the module: its controller and transform phases, a run restart, its status. */

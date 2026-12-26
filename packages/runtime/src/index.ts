@@ -482,7 +482,7 @@ export { RuntimeParts, type BehaviorParts, type PartWriteCode, type PartWrites }
 export type { FogVolumeOverride, InteractorOverride } from '@thirdlight/project-model';
 export type { BehaviorShell } from './types';
 // Where the character may climb (read by the character controller modules).
-export type { ClimbQuery } from './types';
+export type { CapsuleControl, ClimbQuery } from './types';
 export type { ClimbVolumeView } from './blocks';
 export { ModeState, type ModeEffects, type ModeEventRecord, type ModeTransitionSpec, type ModeView } from './modes';
 export { modesForRuntime } from '@thirdlight/project-model';

@@ -1,8 +1,34 @@
-# Graph: Visual script (part 3, from Overlap circle (`api.physics.overlapCircle`))
+# Graph: Visual script (part 3, from Overlap box (`api.physics.overlapBox`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-physics-overlap-box"></a>
+### Overlap box (`api.physics.overlapBox`)
+
+The objects whose colliders overlap a box on the caller's plane — 2D centre and half extents ({x, y}), the plane the calling object is locked to (else z = 0); sorted ids, at most 64. `[x, y, z]` arrays make it a 3D box (the next form). Counted with the rays.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `center` (vector)
+- `half` (vector)
+- `tags` (list)
+- `layers` (list)
+- `exclude` (list)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (list)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `center` | center | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `half` | half | vector | `[0.5,0.5,0]` | -1000000000 – 1000000000; 3 components |
 
 <a id="node-behavior--api-physics-overlap-circle"></a>
 ### Overlap circle (`api.physics.overlapCircle`)
@@ -59,6 +85,8 @@ Outputs:
 - `enabled` (boolean)
 - `climbing` (boolean)
 - `swimming` (boolean)
+- `stance` (string)
+- `height` (number)
 - `facing` (number)
 - `found` (boolean)
 
@@ -1432,28 +1460,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `direction` | direction | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-sprite-face"></a>
-### Turn sprite to (`api.sprite.face`)
-
-Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `x` (number)
-- `z` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |

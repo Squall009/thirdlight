@@ -616,6 +616,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Switch a player character's controller off (it stays where it is: no input, no gravity — a cutscene, a dialogue) or back on; a `character_enable`. Lasts until changed or the run restarts. False without that character."
     },
     {
+      "name": "setStance",
+      "kind": "method",
+      "detail": "(stance: 'stand' | 'crouch' | 'prone', entityId?: string | undefined): boolean",
+      "doc": "Put a player character in a stance its controller has — standing, crouched or lying down — as if its input had switched it on: it lasts until its stance keys, a jump or another call changes it (a stance key held meanwhile counts again once "
+    },
+    {
       "name": "setPlane",
       "kind": "method",
       "detail": "(entityId: string | null | undefined, plane: { axis: 'x' | 'z'; origin: number; } | null): boolean",
@@ -3704,6 +3710,18 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "It swims (in a fluid deep enough: its controller's swim depth)."
     },
     {
+      "name": "stance",
+      "kind": "property",
+      "detail": "'stand' | 'crouch' | 'prone'",
+      "doc": "Whether it stands, crouches or lies down (its controller's stances; from the step it starts to change)."
+    },
+    {
+      "name": "height",
+      "kind": "property",
+      "detail": "number",
+      "doc": "How tall it is now (m): its capsule's whole height, lower while it crouches or lies down, its feet in place."
+    },
+    {
       "name": "facing",
       "kind": "property",
       "detail": "number",
@@ -3967,6 +3985,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "boolean | null | undefined",
       "optional": true,
       "doc": "The committed `character_enable` value, or null."
+    },
+    {
+      "name": "characterStance",
+      "kind": "property",
+      "detail": "'stand' | 'crouch' | 'prone' | null | undefined",
+      "optional": true,
+      "doc": "The stance a script's `ctx.character.setStance` puts the character in (absent: none asked for)."
     },
     {
       "name": "impulse",
