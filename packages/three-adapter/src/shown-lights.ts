@@ -23,6 +23,7 @@ import { DEFAULT_STATIC_SHADOW_TURN_DEG } from '@thirdlight/project-model';
 
 import { CachedShadowNode, snapToLightGrid, staticReachFromUrl, staticShiftFromUrl, type CachedShadowCounts, type ShadowMaps, type StaticShiftMode } from './cached-shadow';
 import { shadowSeesCutaways } from './cutaway-layer';
+import { heldShadowed, type ShadowMapNode } from './held-shade';
 import { LightAbilities, NO_TURNS, type TurnsLike } from './light-abilities';
 import { LayeredAmbientLight, LayeredDirectionalLight, LayeredHemisphereLight, needsLayeredLight, setLightMasks, type LightMasks } from './light-layers';
 import { withContactShadows } from './post-contact-shadows';
@@ -266,7 +267,8 @@ export class ShownLights {
       this.cached = new CachedShadowNode(new THREE.DirectionalLight(), staticShadows, { ...maps, turnDegrees: this.turnDegrees }, { reach: staticReachFromUrl(pageSearch()), shift: staticShift ?? staticShiftFromUrl(pageSearch()), view: shadowViewFromUrl(pageSearch()) });
     }
     // Past the map (and toward the sun past its casters) a voxel world's sun heights shade it, where a build has them.
-    const shade = sunShadowed(withContactShadows(this.cached ?? shadow(light, light.shadow)));
+    const read = this.cached ?? shadow(light, light.shadow);
+    const shade = sunShadowed(withContactShadows(heldShadowed(read, () => this.cached?.map ?? (read as unknown as ShadowMapNode))));
     (light.shadow as { shadowNode?: unknown }).shadowNode = shade.node;
     return { shape, light, shade };
   }

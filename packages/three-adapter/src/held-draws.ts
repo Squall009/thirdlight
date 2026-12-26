@@ -27,9 +27,10 @@ import type { N } from './effects-tsl';
 import { HELD_DRAW, heldAcross, heldSightOf } from './held-sight';
 import { MaterialVariants, renderCallOf } from './material-variant';
 import { NO_FIXED_NODES_KEY } from './observer-refresh';
+import { PartTextureNode, type ScenePicture } from './picture-part';
 
 const TSL: N = TSLTyped;
-const { cameraFar, cameraNear, cameraProjectionMatrix, depth, positionView, vec4, viewZToLogarithmicDepth } = TSL;
+const { Fn, cameraFar, cameraNear, cameraProjectionMatrix, depth, float, max, positionView, vec4, viewZToLogarithmicDepth } = TSL;
 
 /**
  * How a held object's depth is mapped: from `near` metres on (a hand's
@@ -40,8 +41,55 @@ const { cameraFar, cameraNear, cameraProjectionMatrix, depth, positionView, vec4
  */
 export const HELD_DEPTH = Object.freeze({ near: 0.01, share: 0.1 });
 
-/** Whether what stands `distance` from a camera with this `near` plane is held in its view, as far as the picture's depth says. */
-export const isHeldAt = (distance: N, near: N): N => distance.lessThan(near.div(1 - HELD_DEPTH.share));
+/** Whether something held in the view is what a picture has at a pixel of `depth` (as a perspective camera's projection writes it). */
+export const isHeldDepth = (depth: N): N => depth.lessThan(HELD_DEPTH.share);
+
+/** A picture's depth with nothing where something is held ({@link worldPicture}), at the places it is read at. */
+class WorldDepthNode extends PartTextureNode {
+  near: N = null;
+  far: N = null;
+
+  override sample(at: N): N {
+    return this.world(super.sample(at));
+  }
+
+  override load(at: N): N {
+    return this.world(super.sample(at).setSampler(false));
+  }
+
+  /** `read`, 1 (as deep as nothing is) where it is in the held objects' slice; four at a time where it is a gather. */
+  private world(read: N): N {
+    const all = this.gatherNode !== null ? vec4 : float;
+    return Fn((_: unknown, builder: N) => {
+      const d = all(read).toVar();
+      const end = builder.renderer.logarithmicDepthBuffer === true ? viewZToLogarithmicDepth(this.near.div(HELD_DEPTH.share - 1), this.near, this.far) : float(HELD_DEPTH.share);
+      return max(d, all(d.lessThan(all(end))));
+    })();
+  }
+
+  override clone(): N {
+    const node = super.clone();
+    node.near = this.near;
+    node.far = this.far;
+    return node;
+  }
+}
+
+/**
+ * `picture` as if nothing were held in the view: for the stages that ask what stands around a surface (its ambient
+ * occlusion, the short way to the sun, what it reflects). A held object's depth puts it right before the camera,
+ * where it would darken a wall the player stands at.
+ */
+export function worldPicture(picture: ScenePicture): ScenePicture {
+  const own: N = picture.getTextureNode('depth');
+  const depth = new WorldDepthNode(own.value);
+  depth.part = own.part;
+  depth.drawnBy = own.drawnBy;
+  depth.near = picture._cameraNear;
+  depth.far = picture._cameraFar;
+  const node: N = TSL.nodeObject(depth);
+  return { getTextureNode: (name) => (name === 'depth' ? node : picture.getTextureNode(name)), getViewZNode: () => picture.getViewZNode(), _cameraNear: picture._cameraNear, _cameraFar: picture._cameraFar };
+}
 
 /** A held object's clip position: three's, by its own field of view and depth. */
 function heldClip(builder: N): N {

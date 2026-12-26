@@ -101,18 +101,15 @@ describe('the depth of field', () => {
     of.dispose();
   });
 
-  it('takes what is held in the view as standing in the focus, whatever its depth says', () => {
-    const { of, frame } = stage();
-    const program = programOf(wgslRenderer(), frame()[0]!.material);
-    // Each of the four pixels' distances, as the pass goes on with them: the slice behind the near plane is the held one's.
-    const taken = [...program.matchAll(/(nodeVar\d+) = mix\( (nodeVar\d+), (object\.\w+), f32\( \( \2 < \( (object\.\w+) \/ ([\d.]+) \) \) \) \);/g)];
-    expect(taken).toHaveLength(4);
-    for (const [, is, away, focus, near, share] of taken) {
-      expect(Number(share)).toBeCloseTo(1 - HELD_DEPTH.share, 9);
-      expect(program).toContain(`${away} = ( - ( ( ${near} * `);
-      expect(program).toContain(`( ${is} - ${focus} )`);
+  it('keeps what is held in the view sharp, sprites or not', () => {
+    for (const pictures of [false, true]) {
+      const { of, frame } = stage({ pictures });
+      const passes = new Map(frame().map(({ name, material }) => [name, programOf(wgslRenderer(), material)]));
+      // The four pixels a texel is made of, and the pixel shown: each by whether its depth is in the held objects' slice.
+      const held = (name: string): number => passes.get(name)!.match(new RegExp(`= \\(?\\s*\\( nodeVar\\d+ < ${HELD_DEPTH.share} \\)`, 'g'))?.length ?? 0;
+      expect([held('source'), held('picture')], `sprites ${pictures}`).toEqual([4, 1]);
+      of.dispose();
     }
-    of.dispose();
   });
 
   it('reads no filtered texture inside a branch, which WebGPU does not take', () => {

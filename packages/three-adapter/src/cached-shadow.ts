@@ -1380,6 +1380,11 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   /** The held draws' warm passes (none yet: null). */
   private castersAlone: CastersAlone | null = null;
 
+  /** The map a surface reads: the dynamic one, which holds the static casters too (null before the first program). */
+  get map(): ShadowNodeLike | null {
+    return this.dynamicNode;
+  }
+
   constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams, opts: { readonly reach?: StaticReachMode; readonly shift?: StaticShiftMode; readonly view?: boolean } = {}) {
     super(light);
     this.light = light;

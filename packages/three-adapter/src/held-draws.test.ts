@@ -5,14 +5,17 @@
  * reports under the temporal upscale. The pictures are looked at by hand.
  */
 import * as THREE from 'three/webgpu';
-import { mrt, output } from 'three/tsl';
+import * as TSLTyped from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
-import { HELD_DEPTH, heldVariant, installHeldDraws } from './held-draws';
+import { HELD_DEPTH, heldVariant, installHeldDraws, worldPicture } from './held-draws';
 import { setHeldSight } from './held-sight';
 import { variantSource } from './material-variant';
 import { heldMotion, motionVectorOutput, objectMotion, setMotionCamera } from './motion-vectors';
-import { glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
+import { PicturePart, partTexture } from './picture-part';
+import { fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
+
+const { ivec2, mrt, output, uniform, uv, vec4 } = TSLTyped as any;
 
 type Vec = { x: number; y: number; z: number; w: number };
 
@@ -22,12 +25,12 @@ function run(expression: string, names: Record<string, unknown>): Vec {
     .replace(/varyings\.|<f32>/g, '')
     .replace(/(\w+)\.xy \* vec2\( [\w.]+ \)/g, 'pair($1, across)')
     .replace(/(\w+)\.xy\b/g, 'pair($1, 1)');
-  const vec4 = (...parts: (number | number[])[]): Vec => {
+  const four = (...parts: (number | number[])[]): Vec => {
     const v = parts.flat();
     return { x: v[0]!, y: v[1]!, z: v[2]!, w: v[3]! };
   };
   const pair = (v: Vec, by: number): number[] => [v.x * by, v.y * by];
-  const all = { vec4, pair, ...names };
+  const all = { vec4: four, pair, ...names };
   return new Function(...Object.keys(all), `return ${js};`)(...Object.values(all)) as Vec;
 }
 
@@ -86,6 +89,34 @@ describe('a held object on the screen', () => {
     const across = Math.tan(Math.PI / 6) / Math.tan(Math.PI / 8);
     expect(shown('webgpu', m, [0.2, -0.1, 0.5], across).x).toBeCloseTo(narrow.x, 9);
     expect(shown('webgpu', m, [0.2, -0.1, 0.5], across).y).toBeCloseTo(narrow.y, 9);
+  });
+});
+
+describe('a picture for the stages that ask what stands around a surface', () => {
+  it('has nothing where something is held, however its depth is kept, and the world as it is', () => {
+    for (const kind of ['webgpu', 'webgl', 'logarithmic'] as const) {
+      const renderer = Object.assign(kind === 'webgl' ? glslRenderer() : wgslRenderer(), { logarithmicDepthBuffer: kind === 'logarithmic' });
+      const own = partTexture(new THREE.DepthTexture(8, 8), new PicturePart());
+      const depth = worldPicture({ getTextureNode: () => own, getViewZNode: () => own, _cameraNear: uniform(camera.near), _cameraFar: uniform(camera.far) }).getTextureNode('depth');
+      const material = new THREE.NodeMaterial();
+      // By place, by pixel, and four pixels at once (WebGPU).
+      const four = kind === 'webgl' ? depth.sample(uv()) : depth.gather().sample(uv());
+      material.fragmentNode = vec4(depth.sample(uv()).r, depth.load(ivec2(1, 2)).x, four.x, 1);
+      const text = fragmentWgslOf(renderer, new THREE.Scene(), new THREE.Mesh(new THREE.PlaneGeometry(), material));
+      // As deep as nothing is (1) where the depth is under an end, else the depth.
+      const reads = [...text.matchAll(/max\( (nodeVar\d+), (?:f32|float|vec4<f32>)\( \( \1 < /g)];
+      expect(reads, kind).toHaveLength(3);
+      for (const r of reads) {
+        const from = r.index + r[0].length;
+        // Up to the bracket that closes the comparison.
+        let to = from;
+        for (let open = 0; open >= 0 && to < text.length; to += 1) open += text[to] === '(' ? 1 : text[to] === ')' ? -1 : 0;
+        const js = text.slice(from, to - 1).replace(/vec4<f32>/, '').replace(/log2/g, 'Math.log2').replace(/nodeVar\d+|object\.nodeUniform\d+(?= \/ -)/g, 'near').replace(/object\.nodeUniform\d+/g, 'far');
+        const end = new Function('near', 'far', `return ${js};`)(camera.near, camera.far) as number;
+        expect(shown(kind, new THREE.MeshStandardMaterial(), [0, 0, 50]).depth, kind).toBeLessThan(end);
+        expect(worldDepth(camera.near * 1.125, kind === 'logarithmic'), kind).toBeGreaterThan(end);
+      }
+    }
   });
 });
 
