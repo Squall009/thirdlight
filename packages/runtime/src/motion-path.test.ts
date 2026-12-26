@@ -26,7 +26,7 @@ describe('a steered object', () => {
       [x, z, vx, vz, yaw] = [0, 0, 0, 3, 0];
       for (let k = 0; k < Math.round(t / DT); k += 1) {
         [vx, vz] = approach2(vx, vz, toX, toZ, (speedsUp(vx, vz, toX, toZ) ? 8 : 10) * DT);
-        yaw = turnToward(yaw, 1, 0, 6 * DT);
+        yaw = turnToward(yaw, Math.PI / 2, 6 * DT);
         x += vx * DT;
         z += vz * DT;
       }

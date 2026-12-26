@@ -29,7 +29,7 @@ function player(motion = MOTION, scale = 1) {
       const [toX, toZ] = heading === null ? [0, 0] : [Math.sin(heading) * speed, Math.cos(heading) * speed];
       const acceleration = ACCELERATION * scale;
       [at.vx, at.vz] = approach2(at.vx, at.vz, toX, toZ, acceleration * DT);
-      if (heading !== null) at.yaw = turnToward(at.yaw, Math.sin(heading), Math.cos(heading), TURN * DT);
+      if (heading !== null) at.yaw = turnToward(at.yaw, heading, TURN * DT);
       at.x += at.vx * DT;
       at.z += at.vz * DT;
       path.move(at.x, at.z, at.yaw, scale, { vx: at.vx, vz: at.vz, toX, toZ, acceleration, deceleration: acceleration, turn: heading === null ? 0 : angleDelta(at.yaw, heading), turnSpeed: TURN }, DT);

@@ -370,8 +370,6 @@ export interface CharacterMoveResult3D {
   grounded: boolean;
   supportNormal: PhysicsVec3;
   contacts: { ground: boolean; wall: boolean; head: boolean; steepSlope: boolean };
-  /** Which way each wall it ran into faces (length 1; the one it met first comes first). Absent: it ran into none. */
-  walls?: readonly PhysicsVec3[];
   snapped: boolean;
   groundEntityId?: string | null;
   /** How far a moving (kinematic) body moved into the character this step; the correction may exceed the request by this much. */

@@ -114,7 +114,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-p-t.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-t-w.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
 
 <a id="content-graphs"></a>
 ## graphs — Graphs

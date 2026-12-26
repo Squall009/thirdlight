@@ -71,7 +71,7 @@ function game({ controller: c = controller(), rig = RIG, turned = 0, steered = t
     for (let i = 0; i < Math.round(seconds * HZ); i += 1) {
       [at.toX, at.toZ] = heading === null ? [0, 0] : [Math.sin(heading) * speed, Math.cos(heading) * speed];
       [at.vx, at.vz] = approach2(at.vx, at.vz, at.toX, at.toZ, 4 * DT);
-      if (heading !== null) at.yaw = turnToward(at.yaw, Math.sin(heading), Math.cos(heading), 4 * DT);
+      if (heading !== null) at.yaw = turnToward(at.yaw, heading, 4 * DT);
       at.turn = heading === null ? 0 : angleDelta(at.yaw, heading);
       player.position = [player.position[0] + at.vx * DT + at.carry[0], 0, player.position[2] + at.vz * DT + at.carry[2]];
       player.rotation = [0, Math.sin(at.yaw / 2), 0, Math.cos(at.yaw / 2)];

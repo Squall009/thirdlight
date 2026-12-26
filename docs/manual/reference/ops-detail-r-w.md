@@ -563,7 +563,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-p-t.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-t-w.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform

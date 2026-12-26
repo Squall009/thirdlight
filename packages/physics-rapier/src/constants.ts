@@ -78,13 +78,6 @@ export const INTERNAL_EDGE_CONE_EPS = 1e-3 as const;
 export const REST_SETTLE_TOLERANCE = 1e-3 as const;
 
 /**
- * A grounded character that ends a step with less than this share of its
- * skin between it and the ground has sunk into it, and is put back on it.
- * Within its skin the sweep still works; in the ground it does not.
- */
-export const SUNK_SHARE = 0.25 as const;
-
-/**
  * How far past its skin a grounded character stopped by its own floor is
  * lifted before its move across is swept again (m): Rapier's sweep stops it
  * at once while it stands at or inside the skin within f32 rounding
@@ -94,6 +87,16 @@ export const SUNK_SHARE = 0.25 as const;
 export const SKIN_LIFT_MARGIN = 1e-4 as const;
 
 /**
+ * Walking over flat ground (`groundWalk`): how much a step across may differ
+ * from what the ground's face makes of it before it is swept again, how far
+ * apart (m) two faces are the same ground, and how far over its height (m) a
+ * character is there within rounding.
+ */
+export const WALK_TOLERANCE = 1e-3 as const;
+export const SAME_GROUND = 1e-3 as const;
+export const GROUND_ROUNDING = 1e-6 as const;
+
+/**
  * Level ground: a contact whose normal points up at least this much. A
  * grounded character that touched it, and nothing steeper than it walks up,
  * has its way across free: one that got less than this share of it was
@@ -101,28 +104,6 @@ export const SKIN_LIFT_MARGIN = 1e-4 as const;
  */
 export const LEVEL_GROUND = 1 - 1e-6;
 export const LEVEL_WAY_SHARE = 0.999 as const;
-
-/**
- * A grounded character pushing into a wall at an angle that got less than
- * this share of its way along the wall lost the rest where the wall meets
- * the ground: it goes on from this far past both skins (m), along the line
- * where they meet. A cast alongside a surface still ends at it within f32
- * rounding of the skin: of 25,800 steps along walls of 60 m, 59 still ended
- * short from 0.1 mm past it, and one to three from 0.5 mm.
- */
-export const ALONG_WALL_SHARE = 0.99 as const;
-export const ALONG_WALL_MARGIN = 5e-4 as const;
-
-/**
- * A wall contact's normal is read from two points at least this far apart
- * (m; a contact ends a skin away from what it meets). On a heightfield it is
- * the face within this height of the character's contact point (m).
- */
-export const CONTACT_POINT_EPS = 1e-4 as const;
-export const FIELD_PROBE = 0.5 as const;
-
-/** Contacts of one step are of the same wall when the cosine between their normals is over this (2.6°). */
-export const SAME_NORMAL = 0.999 as const;
 
 /**
  * The friction of everything that is not a loose body: the most a loose
@@ -182,3 +163,11 @@ export const STILL_SPEED = 0.01 as const;
 /** For how long (s) a body that reported a knock reports no other one, unless it is half as hard again (a box landing on its edge, then on its side). */
 export const KNOCK_QUIET_SECONDS = 0.15 as const;
 export const KNOCK_LOUDER = 1.5 as const;
+
+/**
+ * What a character ran into is looked at from two points at least this far
+ * apart (m; a contact ends a skin away from what it meets); on a heightfield
+ * it is the face within this height of the character's contact point (m).
+ */
+export const CONTACT_POINT_EPS = 1e-4 as const;
+export const FIELD_PROBE = 0.5 as const;

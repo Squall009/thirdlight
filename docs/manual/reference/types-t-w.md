@@ -1,8 +1,39 @@
-# Types (TimelineEasing to WindOctave)
+# Types (TIMELINE_TRACK_TYPES to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-timeline-track-types"></a>
+### TIMELINE_TRACK_TYPES
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+const TIMELINE_TRACK_TYPES: readonly ["camera", "transform", "animator", "sprite", "audio", "dialogue", "effect", "activation", "signal", "fade", "letterbox", "wait", "material", "materialSwap", "environment", "mode", "character"];
+```
+
+<a id="type-timeline-asset"></a>
+### TimelineAsset
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+interface TimelineAsset {
+  timelineId: string;
+  name: string;
+  duration: number;
+  slots?: TimelineSlot[];
+  markers?: TimelineMarker[];
+  tracks: TimelineTrack[];
+  /** An input action that skips the timeline while it plays. */
+  skipAction?: string;
+  /** Plays when a run starts (default bindings). */
+  playOnStart?: boolean;
+  /** Plays when this signal fires (default bindings). */
+  playOnSignal?: string;
+}
+```
 
 <a id="type-timeline-easing"></a>
 ### TimelineEasing

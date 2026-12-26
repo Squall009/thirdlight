@@ -13,7 +13,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { CASES, recordCase, type TraceRow } from './cases';
+import { CASES, PARITY, pathGap, recordCase, type TraceRow } from './cases';
 import { expectOutcomes } from './outcomes';
 
 type Any = any;
@@ -49,6 +49,14 @@ describe('the arcade profile in either mode', () => {
       const r = await recordCase(c, ON_X, 'x');
       expect(r.errors, id).toEqual([]);
       expect(r.depth.every((d) => d === 0), id).toBe(true);
+      if (id === 'stairs') {
+        // The ride over each edge grows the last millimetres (6 mm apart after a riser), and on the way down they decide
+        // the step it slides off an edge: the way up is held to the path, the way down to the rest, as the parity suite does.
+        const top = Math.max(...r.rows.map((row) => row[1]));
+        const down = r.rows.findLastIndex((row) => row[1] > top - 0.002);
+        r.rows.forEach((row, i) => expect(pathGap(row, onZ.get(id)!.rows, i), `${id} step ${i}`).toBeLessThanOrEqual(i > down ? PARITY.stairRest : PARITY.path));
+        continue;
+      }
       // (Measured: at most 10.2 mm, on the 25° ramp: the prism turned onto the other plane settles the capsule a hair apart.)
       expect(worst(r.rows, onZ.get(id)!.rows), id).toBeLessThan(2 * TOLERANCE);
     }

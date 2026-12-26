@@ -224,7 +224,7 @@ export interface CameraBlendOptions {
 ```ts
 /** A virtual camera's live rig values (`ctx.camera.get`). */
 export interface BehaviorCameraState {
-  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail';
+  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail' | 'track' | 'firstPerson';
   readonly enabled: boolean;
   readonly priority: number;
   /** It is the live camera. */
@@ -240,6 +240,8 @@ export interface BehaviorCameraState {
   readonly railSpeed: number;
   readonly fovY: number;
   readonly letterbox: number;
+  /** A first person camera: how far it leans now, −1 (left) to 1 (right), as walls leave room. */
+  readonly lean?: number;
 }
 ```
 

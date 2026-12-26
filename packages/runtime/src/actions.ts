@@ -29,7 +29,7 @@ import { validateDialogueInputs, type DialogueInputRecord } from './dialogue';
 import { validateAssetAnswers, type AssetHandleAnswer } from './asset-handles';
 import { validateNetEvents, validateNetSent, type NetEventRecord, type NetSentRecord } from './net';
 import { isPlainObject } from '@thirdlight/shared';
-import { INPUT_ACTIONS_BOUND, MOVE_QUANTUM, quantizeMove } from '@thirdlight/project-model';
+import { INPUT_ACTIONS_BOUND, MAX_ACTION_VALUE, MAX_PIXEL_AMOUNT, MOVE_QUANTUM, quantizeMove } from '@thirdlight/project-model';
 
 /** The four jump phases. */
 export type JumpPhase = 'none' | 'pressed' | 'held' | 'released';
@@ -156,11 +156,13 @@ export interface ActionValue {
   readonly y?: number;
   readonly p: JumpPhase;
   /**
-   * 1 when the value is an amount per sample (pointer movement,
-   * wheel) rather than a level: a further step of the same sample sees 0,
-   * and two samples merged before a step add up.
+   * Set when the value is an amount per sample (pointer movement, wheel)
+   * rather than a level: a further step of the same sample sees 0, and two
+   * samples merged before a step add up. 1: percent of the view, or the
+   * wheel's notches; 2: hundreds of pixels (a movement bound with the unit
+   * `pixels`), which may reach `MAX_PIXEL_AMOUNT`.
    */
-  readonly i?: 1;
+  readonly i?: 1 | 2;
 }
 
 /**
@@ -486,8 +488,9 @@ export function validateActionFrame(
   for (const name in rawActions) {
     if (!hasOwn.call(rawActions, name)) continue;
     const a = rawActions[name];
-    if (!ACTION_NAME_RE.test(name) || !isPlainObject(a) || !actionNumber(a['v']) || !JUMP_PHASES.includes(a['p'] as JumpPhase) || (a['x'] !== undefined && !actionNumber(a['x'])) || (a['y'] !== undefined && !actionNumber(a['y'])) || (a['i'] !== undefined && a['i'] !== 1)) {
-      return { ok: false, field: `actions/${name}`, message: 'an action value is { v, x?, y? (numbers in [-10, 10]), p: none | pressed | held | released, i?: 1 }' };
+    const most = isPlainObject(a) && a['i'] === 2 ? MAX_PIXEL_AMOUNT : MAX_ACTION_VALUE;
+    if (!ACTION_NAME_RE.test(name) || !isPlainObject(a) || !actionNumber(a['v'], most) || !JUMP_PHASES.includes(a['p'] as JumpPhase) || (a['x'] !== undefined && !actionNumber(a['x'], most)) || (a['y'] !== undefined && !actionNumber(a['y'], most)) || (a['i'] !== undefined && a['i'] !== 1 && a['i'] !== 2)) {
+      return { ok: false, field: `actions/${name}`, message: `an action value is { v, x?, y? (numbers in [-${MAX_ACTION_VALUE}, ${MAX_ACTION_VALUE}], with i: 2 in [-${MAX_PIXEL_AMOUNT}, ${MAX_PIXEL_AMOUNT}]), p: none | pressed | held | released, i?: 1 | 2 }` };
     }
     for (const k in a) if (hasOwn.call(a, k) && k !== 'v' && k !== 'x' && k !== 'y' && k !== 'p' && k !== 'i') return { ok: false, field: `actions/${name}/${k}`, message: `unknown action value field "${k}"` };
     if (same && !(sameActionValue(prevActions![name], a) && keyAt(prevActions!, index) === name)) same = false;
@@ -502,7 +505,7 @@ export function validateActionFrame(
     actions[name] =
       prev !== undefined && sameActionValue(prev, a)
         ? prev
-        : Object.freeze({ v: a['v'] as number, ...(a['x'] !== undefined ? { x: a['x'] as number } : {}), ...(a['y'] !== undefined ? { y: a['y'] as number } : {}), p: a['p'] as JumpPhase, ...(a['i'] === 1 ? { i: 1 as const } : {}) });
+        : Object.freeze({ v: a['v'] as number, ...(a['x'] !== undefined ? { x: a['x'] as number } : {}), ...(a['y'] !== undefined ? { y: a['y'] as number } : {}), p: a['p'] as JumpPhase, ...(a['i'] !== undefined ? { i: a['i'] as 1 | 2 } : {}) });
   }
   return { ok: true, frame: withExtras({ stepIndex, actions: Object.freeze(actions) }) };
 }
@@ -567,8 +570,8 @@ export function validateDebugCommandCall(raw: unknown): { ok: true; call: DebugC
 
 const hasOwn = Object.prototype.hasOwnProperty;
 
-function actionNumber(x: unknown): boolean {
-  return typeof x === 'number' && Number.isFinite(x) && x >= -10 && x <= 10;
+function actionNumber(x: unknown, most: number = MAX_ACTION_VALUE): boolean {
+  return typeof x === 'number' && Number.isFinite(x) && x >= -most && x <= most;
 }
 
 function ownKeyCount(o: object): number {
@@ -592,7 +595,7 @@ function keyAt(o: object, index: number): string | undefined {
 function sameActionValue(prev: ActionValue | undefined, a: unknown): boolean {
   if (prev === undefined) return false;
   const r = a as Record<string, unknown>;
-  return Object.is(prev.v, r['v']) && prev.p === r['p'] && Object.is(prev.x, r['x']) && Object.is(prev.y, r['y']) && ('x' in prev) === (r['x'] !== undefined) && ('y' in prev) === (r['y'] !== undefined);
+  return Object.is(prev.v, r['v']) && prev.p === r['p'] && prev.i === r['i'] && Object.is(prev.x, r['x']) && Object.is(prev.y, r['y']) && ('x' in prev) === (r['x'] !== undefined) && ('y' in prev) === (r['y'] !== undefined);
 }
 
 /**

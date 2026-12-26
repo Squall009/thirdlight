@@ -25,7 +25,7 @@
  */
 import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerMovementOf, controllerSwimOf } from '@thirdlight/project-model';
 import { actionPhase } from './actions';
-import { angleDelta, approach2, HeldWalls, CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, speedsUp, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne, type Steering } from './character-moves';
+import { angleDelta, approach2, besideWall, CLIMB_GRAB_INPUT, climbInputOf, facingWanted, moveOf, originOf, speedsUp, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne, type Steering } from './character-moves';
 import { createArcadeOne } from './character-arcade';
 import { CharacterStance } from './character-stance';
 import { CharacterSwim } from './character-swim';
@@ -167,7 +167,6 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   let enabled = true;
   let climb: Climb | null = null;
   let prev: CharacterMoveResult3D | undefined;
-  const walls = new HeldWalls(hz);
   /** What the last step on its feet (or in the air) steered it to: the velocity, the share of the acceleration it has, and the facing (null: kept). */
   let steer: { x: number; z: number; share: number; yaw: number | null } | null = null;
 
@@ -289,7 +288,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       const mag = Math.hypot(plane?.axis === 'x' ? 0 : dx, plane?.axis === 'z' ? 0 : dz);
       const ux = mag > 1e-9 ? (plane?.axis === 'x' ? 0 : dx) / mag : 0;
       const uz = mag > 1e-9 ? (plane?.axis === 'z' ? 0 : dz) / mag : 0;
-      if (S.faceMovement && mag > 1e-3) yaw = turnToward(yaw, ux, uz, turnStep);
+      yaw = turnToward(yaw, facingWanted(ctx, charId, S, ux, uz, mag), turnStep);
       const out = mag > 0.1 && prev?.contacts.wall === true ? findLedge(o, { x: ux, z: uz }, swum.surfaceY + SW.swimClimbOut - (o.y - feetBelowOrigin)) : null;
       if (out !== null) {
         swim.swimming = false;
@@ -345,7 +344,9 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     // Acceleration while speeding up along the way it goes, deceleration otherwise; the air takes a share.
     const share = walkable ? 1 : S.airControl;
     const rate = (speedsUp(vx, vz, tx, tz) ? S.acceleration : S.deceleration) * share;
-    steer = { x: tx, z: tz, share, yaw: S.faceMovement && mag > 1e-3 ? Math.atan2(ux, uz) : null };
+    // It turns toward the way it is pushed, or where the view looks.
+    const facing = facingWanted(ctx, charId, S, ux, uz, mag);
+    steer = { x: tx, z: tz, share, yaw: facing };
     // A wall jump keeps its push away from the wall until the top of the jump, or for
     // `wallJumpLock` (a landing ends it either way).
     if (wallJumped) {
@@ -424,8 +425,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       }
     }
 
-    // Facing: turn toward the way it is pushed.
-    if (S.faceMovement && mag > 1e-3) yaw = turnToward(yaw, ux, uz, turnStep);
+    yaw = turnToward(yaw, facing, turnStep);
 
     // A ledge: pushing into a wall (the last step blocked the way it goes) with a climbable top ahead.
     if (S.ledgeClimb && mag > 0.1 && prev !== undefined && prev.contacts.wall && !jumped) {
@@ -454,7 +454,6 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const result = ctx.physics.characterResult(charId) as unknown as CharacterMoveResult3D | undefined;
     if (result !== undefined) {
       prev = result;
-      walls.met(result);
       if (climb === null && enabled) {
         // A wall took some of the move: keep only the speed it really had (no speed builds up against a wall).
         if (result.contacts.wall) {
@@ -471,13 +470,12 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
         }
       }
     }
-    if (S.faceMovement) writeFacing(ctx, charId, yaw);
+    if (S.faceMovement || S.faceView) writeFacing(ctx, charId, yaw);
   };
 
   /** A run restart: everything as when the module was created (the authored facing, the coyote window full, switched on). */
   const restart = (): void => {
     steer = null;
-    walls.clear();
     vx = 0;
     vz = 0;
     vy = 0;
@@ -499,8 +497,8 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
 
   const steering = (): Steering | null => {
     if (steer === null || climb !== null) return null;
-    const [toX, toZ] = walls.beside(steer.x, steer.z);
-    return { vx, vz, toX, toZ, acceleration: S.acceleration * steer.share, deceleration: S.deceleration * steer.share, turn: steer.yaw === null ? (S.faceMovement ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
+    const [toX, toZ] = besideWall(steer.x, steer.z, prev);
+    return { vx, vz, toX, toZ, acceleration: S.acceleration * steer.share, deceleration: S.deceleration * steer.share, turn: steer.yaw === null ? (S.faceMovement || S.faceView ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
   };
 
   return {

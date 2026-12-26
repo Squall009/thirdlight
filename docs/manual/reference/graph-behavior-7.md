@@ -1,8 +1,72 @@
-# Graph: Visual script (part 7, from Set wind (`api.environment.setWind`))
+# Graph: Visual script (part 7, from Blend environments (`api.environment.blend`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-environment-blend"></a>
+### Blend environments (`api.environment.blend`)
+
+Hold a mix of two presets: t = 0 shows a, 1 shows b (a timeline or a script drives t; '' = the base look). Stops a running blend.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `a` (string)
+- `b` (string)
+- `t` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `a` | a | string | `""` | ≤ 256 chars |
+| `b` | b | string | `""` | ≤ 256 chars |
+| `t` | t | number | `0.5` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-environment-state"></a>
+### Environment state (`api.environment.state`)
+
+The preset the last change went to ('' = the base look), how far its blend is (0–1) and whether one is running.
+
+Outputs:
+
+- `target` (string)
+- `progress` (number)
+- `blending` (boolean)
+
+<a id="node-behavior--api-environment-weight"></a>
+### Environment weight (`api.environment.weight`)
+
+How much of a preset is in the look now (0–1; '' = the base look).
+
+Inputs:
+
+- `presetId` "preset" (string)
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `presetId` | preset | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-environment-presets"></a>
+### Environment presets (`api.environment.presets`)
+
+The project's environment preset ids.
+
+Outputs:
+
+- `value` (list)
 
 <a id="node-behavior--api-environment-set-wind"></a>
 ### Set wind (`api.environment.setWind`)

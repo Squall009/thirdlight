@@ -322,6 +322,8 @@ export interface ControllerComponent {
   weight?: number;
   /** kg: the heaviest thing it shoves along flat ground (absent: 100; 0: it only bumps things). */
   pushStrength?: number;
+  /** It faces where the live camera looks while that camera follows it, moving or not (absent: false; over `faceMovement`). */
+  faceView?: boolean;
   /** The plane the character is locked to (absent: its scene's default plane, else free; null: free). */
   plane?: PlaneLock | null;
 }

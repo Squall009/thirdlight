@@ -20,11 +20,13 @@
  * blend. A blend interrupted by another change continues from the blended
  * view.
  */
-import { virtualCameraOcclusion, type CameraOcclusion } from '@thirdlight/project-model';
+import { virtualCameraOcclusion, VIRTUAL_CAMERA_LIMITS, type CameraOcclusion } from '@thirdlight/project-model';
 
 import type { ActionFrame } from './actions';
 import { blendExposureLook, cameraExposureLook, type ExposureFields, type ExposureLook } from './auto-exposure';
 import { blendFocus, focusOn, type CameraFocus } from './camera-focus';
+import { firstPersonPitch, headFirstPerson, LeftOutList, lookOf, lookSpeedsOf, newFirstPerson, placeFirstPerson, targetLeftOut, turnFirstPerson, type EyeCapsule, type FirstPersonState, type LookSpeeds } from './camera-first-person';
+import { ViewImpulses } from './camera-impulses';
 import { newPullIn, pullInDistance, resetPullIn, type PullInState } from './camera-pull-in';
 import {
   applyShake,
@@ -52,7 +54,7 @@ import {
 
 /** The virtualCamera component as the brain reads it (project-model `VirtualCameraComponent`; its auto-exposure fields: `ExposureFields`). */
 export interface VirtualCameraData extends ExposureFields {
-  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail' | 'track';
+  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail' | 'track' | 'firstPerson';
   readonly priority?: number;
   readonly enabled?: boolean;
   readonly target?: string;
@@ -104,6 +106,15 @@ export interface VirtualCameraData extends ExposureFields {
   readonly pullInTime?: number;
   readonly pullHoldTime?: number;
   readonly pullOutTime?: number;
+  /** First person (camera-first-person.ts); the pointer speed turns a follow camera too. */
+  readonly eyeDrop?: number;
+  readonly pointerSpeed?: number;
+  readonly leanAction?: string;
+  readonly leanDistance?: number;
+  readonly leanAngle?: number;
+  readonly leanTime?: number;
+  readonly stepSmoothing?: number;
+  readonly showTarget?: boolean;
 }
 
 /** The cameraRegion component as the brain reads it (project-model `CameraRegionComponent`). */
@@ -149,7 +160,6 @@ const D = {
   pitch: 20,
   pitchMin: -30,
   pitchMax: 80,
-  rotateSpeed: 120,
   zoomSpeed: 10,
   yawStep: 90,
   turnTime: 0.25,
@@ -161,9 +171,6 @@ const D = {
   lookAheadMax: 3,
   lookAheadSmoothing: 0.2,
 } as const;
-
-/** Engine limit: live shake impulses at once (the oldest is dropped past it). */
-export const MAX_SHAKE_IMPULSES = 16;
 
 export type CameraBlendStyle = 'cut' | 'linear' | 'eased';
 
@@ -177,6 +184,12 @@ export interface CameraWorld {
   castSphere?(origin: V3, direction: V3, radius: number, maxDistance: number, ignore?: string | null): { distance: number } | null;
   /** Whether a sphere overlaps any collider. */
   sphereOverlaps?(center: V3, radius: number, ignore?: string | null): boolean;
+  /** A character's capsule as tall as it is now (null: the object is no character). */
+  capsuleOf?(id: string): EyeCapsule | null;
+  /** What a placement or a script did to a character this step: the way it was turned to face (radians about +Y; null: it was not) and whether it was put somewhere else (null: neither). */
+  moved?(id: string): { readonly yaw: number | null; readonly placed: boolean } | null;
+  /** What rides on an object's sockets, and on theirs. */
+  ridersOf?(id: string): readonly string[];
 }
 
 /** A virtual camera's live state as scripts read it (`ctx.camera.get`). */
@@ -196,6 +209,8 @@ export interface VirtualCameraState {
   readonly railSpeed: number;
   readonly fovY: number;
   readonly letterbox: number;
+  /** First person: how far it leans now, −1 (left) to 1 (right), as walls leave room. */
+  readonly lean?: number;
 }
 
 /** The resolved view as observers read it (committed at the last step). */
@@ -218,6 +233,10 @@ export interface CameraViewInfo {
   readonly target?: string;
   /** Where that object is along the view, blended with the camera blend (absent: the view has no target): what a look's depth of field follows. */
   readonly focus?: CameraFocus;
+  /** The objects this view is inside of and leaves out of the picture with all below them, their shadows still falling (a first person camera's target and what rides on its sockets; absent: none). */
+  readonly leftOut?: readonly string[];
+  /** The way a first person view is turned (degrees, as `yaw`), without what shakes and kicks it (absent: another rig, or a blend). */
+  readonly heading?: number;
   /** See-through as the game's scripts set it (absent: no call yet; the project's settings stand). */
   readonly seeThrough?: import('./see-through-control').SeeThroughScriptState;
   /**
@@ -249,8 +268,12 @@ interface CamState {
   targetOffset: V3;
   point: V3 | null;
   distance: number;
+  /** How fast input turns it. */
+  speeds: LookSpeeds;
   yaw: number;
   pitch: number;
+  /** First person: what it keeps between steps (null: another rig). */
+  readonly first: FirstPersonState | null;
   turnFrom: number;
   turnTo: number;
   /** Steps into the current snapped turn. */
@@ -279,16 +302,6 @@ interface CamState {
   /** Its auto-exposure (null: off). */
   readonly exposure: ExposureLook | null;
   readonly pose: CameraPose;
-}
-
-interface Impulse {
-  amplitude: number;
-  /** Steps it lasts and has run (counted in whole steps: exact and replayable). */
-  total: number;
-  steps: number;
-  frequency: number;
-  rotation: number;
-  seed: number;
 }
 
 function num(v: unknown, fallback: number): number {
@@ -368,13 +381,14 @@ export class CameraBrain {
   private blend: { from: CameraPose; fromId: string | null; fromLive: boolean; steps: number; total: number; style: CameraBlendStyle; fromOcclusion: CameraOcclusion | null; fromExposure: ExposureLook | null; fromFocus: CameraFocus | null } | null = null;
   /**
    * The occlusion mode on screen (null: no camera's), whether a camera evaluated this step was pulled in past a
-   * collider (the step is a cut), and the auto-exposure and the focus on screen (null: none).
+   * collider or its target was put somewhere else (the step is a cut), the auto-exposure and the focus on screen, and
+   * what the view leaves out (null: none).
    */
-  private readonly occl: { view: CameraOcclusion | null; cut: boolean; exposure: ExposureLook | null; focus: CameraFocus | null } = { view: null, cut: false, exposure: null, focus: null };
+  private readonly occl: { view: CameraOcclusion | null; cut: boolean; exposure: ExposureLook | null; focus: CameraFocus | null; readonly leftOut: LeftOutList } = { view: null, cut: false, exposure: null, focus: null, leftOut: new LeftOutList() };
   /** A blend a script asked for with the change it made (used by the next switch). */
   private pendingBlend: { style: CameraBlendStyle; seconds: number } | null = null;
-  private impulses: Impulse[] = [];
-  private impulseSerial = 0;
+  /** What shakes and kicks the view (`ctx.camera.shake`, `kick`). */
+  readonly impulses: ViewImpulses;
   private started = false;
   private time = 0;
   private aspect = 16 / 9;
@@ -415,6 +429,7 @@ export class CameraBrain {
   ) {
     this.dt = 1 / hz;
     this.hz = hz;
+    this.impulses = new ViewImpulses(hz);
   }
 
   /** Any virtual camera loaded. */
@@ -450,10 +465,9 @@ export class CameraBrain {
     this.blend = null;
     this.pendingBlend = null;
     this.timelineOverrideId = null;
-    this.impulses = [];
+    this.impulses.reset();
     this.started = false;
     this.serialCounter = 0;
-    this.impulseSerial = 0;
     this.regionSerial = 0;
     this.stepCount = 0;
     this.time = 0;
@@ -461,6 +475,7 @@ export class CameraBrain {
     this.occl.view = null;
     this.occl.exposure = null;
     this.occl.focus = null;
+    this.occl.leftOut.set(null, null);
   }
 
   /**
@@ -484,7 +499,7 @@ export class CameraBrain {
     const pitchMin = num(d.pitchMin, D.pitchMin);
     const pitchMax = num(d.pitchMax, D.pitchMax);
     const orbit = d.rig === 'follow' || d.rig === 'orbitPoint';
-    const pitch = orbit ? clampNum(num(d.pitch, D.pitch), pitchMin, Math.max(pitchMin, pitchMax)) : num(d.pitch, D.pitch);
+    const pitch = d.rig === 'firstPerson' ? firstPersonPitch(d).start : orbit ? clampNum(num(d.pitch, D.pitch), pitchMin, Math.max(pitchMin, pitchMax)) : num(d.pitch, D.pitch);
     const off = d.targetOffset;
     return {
       id,
@@ -498,8 +513,10 @@ export class CameraBrain {
       targetOffset: [num(off?.[0], 0), num(off?.[1], 0), num(off?.[2], 0)],
       point: Array.isArray(d.point) && d.point.length === 3 ? [num(d.point[0], 0), num(d.point[1], 0), num(d.point[2], 0)] : null,
       distance: num(d.distance, D.distance),
+      speeds: lookSpeedsOf(d),
       yaw,
       pitch,
+      first: d.rig === 'firstPerson' ? newFirstPerson(d) : null,
       turnFrom: yaw,
       turnTo: yaw,
       turnElapsed: 0,
@@ -578,6 +595,7 @@ export class CameraBrain {
     if (fin(p['distance'])) s.distance = clampNum(p['distance'], 0.1, 10000);
     if (fin(p['yaw'])) {
       s.yaw = p['yaw'];
+      if (s.first !== null) s.first.headed = true;
       s.turnFrom = s.yaw;
       s.turnTo = s.yaw;
       s.turnElapsed = 0;
@@ -585,8 +603,12 @@ export class CameraBrain {
     if (fin(p['pitch'])) {
       const orbit = s.data.rig === 'follow' || s.data.rig === 'orbitPoint';
       const lo = num(s.data.pitchMin, D.pitchMin);
-      s.pitch = orbit ? clampNum(p['pitch'], lo, Math.max(lo, num(s.data.pitchMax, D.pitchMax))) : clampNum(p['pitch'], -89, 90);
+      const eyes = s.first !== null ? firstPersonPitch(s.data) : null;
+      s.pitch = eyes !== null ? clampNum(p['pitch'], eyes.min, eyes.max) : orbit ? clampNum(p['pitch'], lo, Math.max(lo, num(s.data.pitchMax, D.pitchMax))) : clampNum(p['pitch'], -89, 90);
     }
+    if (fin(p['rotateSpeed'])) s.speeds = { ...s.speeds, rotate: clampNum(p['rotateSpeed'], 0, VIRTUAL_CAMERA_LIMITS.rotateSpeed.max) };
+    if (fin(p['pointerSpeed'])) s.speeds = { ...s.speeds, pointer: clampNum(p['pointerSpeed'], 0, VIRTUAL_CAMERA_LIMITS.pointerSpeed.max) };
+    if (s.first !== null && (fin(p['lean']) || p['lean'] === null)) s.first.leanSet = p['lean'] === null ? null : clampNum(p['lean'] as number, -1, 1);
     if (fin(p['progress'])) s.progress = clampNum(p['progress'], 0, 1);
     if (fin(p['railSpeed'])) s.railSpeed = clampNum(p['railSpeed'], -1000, 1000);
     if (fin(p['fovY'])) s.fovY = clampNum(p['fovY'], 1, 179);
@@ -612,22 +634,6 @@ export class CameraBrain {
     s.turnFrom = s.yaw;
     s.turnTo += steps * step;
     s.turnElapsed = 0;
-  }
-
-  /** A shake impulse (a seed of 0 or none: the impulse's serial number, so each differs yet replays alike). */
-  shake(amplitude: number, seconds: number, frequency?: number, rotation?: number, seed?: number): void {
-    if (typeof amplitude !== 'number' || !Number.isFinite(amplitude) || !(amplitude > 0)) return;
-    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || !(seconds > 0)) return;
-    const serial = ++this.impulseSerial;
-    this.impulses.push({
-      amplitude: clampNum(amplitude, 0, 10),
-      total: Math.max(1, Math.round(clampNum(seconds, 0, 30) * this.hz)),
-      steps: 0,
-      frequency: clampNum(num(frequency, D.shakeFrequency), 0.1, 60),
-      rotation: clampNum(num(rotation, 0), 0, 45),
-      seed: typeof seed === 'number' && Number.isFinite(seed) && Math.trunc(seed) !== 0 ? Math.trunc(seed) : serial,
-    });
-    if (this.impulses.length > MAX_SHAKE_IMPULSES) this.impulses.splice(0, this.impulses.length - MAX_SHAKE_IMPULSES);
   }
 
   live(): string | null {
@@ -656,6 +662,7 @@ export class CameraBrain {
       railSpeed: s.railSpeed,
       fovY: s.fovY ?? this.baseLens.fovY,
       letterbox: s.letterbox,
+      ...(s.first !== null ? { lean: s.first.leaned } : {}),
     });
   }
 
@@ -757,6 +764,7 @@ export class CameraBrain {
       if (next !== null) {
         next.pivot = null;
         resetPullIn(next.pull);
+        if (next.first !== null) next.first.feet = null;
       }
     }
     this.pendingBlend = null;
@@ -767,11 +775,16 @@ export class CameraBrain {
 
     // Advance and evaluate the live camera (it alone reads input and rides its rail).
     this.occl.cut = false;
+    // A first person camera turns with its target's placements, live or not: a respawn behind another shot shows where it faces.
+    for (const s of this.cams.values()) {
+      if (s.first !== null && headFirstPerson(s, s.first, world, this.tmpPos, this.tmpRot) && s === next) this.occl.cut = true;
+    }
     let focus: CameraFocus | null = null;
     if (next !== null) {
       this.advance(next, action, dt);
       this.evaluate(next, world, dt);
-      focus = this.targetPoint(next, world, this.targetAt) ? focusOn(next.pose, this.targetAt) : null;
+      // (A first person view is of nothing in particular: it sits in its target.)
+      focus = next.first === null && this.targetPoint(next, world, this.targetAt) ? focusOn(next.pose, this.targetAt) : null;
     }
     // A blend source that is a live camera keeps moving while the view leaves it.
     const b = this.blend;
@@ -783,7 +796,7 @@ export class CameraBrain {
         else if (src !== undefined) {
           this.evaluate(src, world, dt);
           fromPose = src.pose;
-          b.fromFocus = this.targetPoint(src, world, this.targetAt) ? focusOn(src.pose, this.targetAt) : null;
+          b.fromFocus = src.first === null && this.targetPoint(src, world, this.targetAt) ? focusOn(src.pose, this.targetAt) : null;
         } else {
           // The source left mid-blend: continue from where it was.
           b.fromLive = false;
@@ -804,15 +817,17 @@ export class CameraBrain {
       // The exposure settings and the focus blend as the pose does.
       this.occl.exposure = blendExposureLook(b.fromExposure, next?.exposure ?? null, w);
       this.occl.focus = blendFocus(b.fromFocus, focus, w);
+      this.occl.leftOut.set(targetLeftOut(next, this.unshaken.position) ?? targetLeftOut(b.fromLive && b.fromId !== null ? (this.cams.get(b.fromId) ?? null) : null, this.unshaken.position), world);
       if (t >= 1) this.blend = null;
     } else {
       copyPose(target, this.unshaken);
       this.occl.view = next?.occlusion ?? null;
       this.occl.exposure = next?.exposure ?? null;
       this.occl.focus = focus;
+      this.occl.leftOut.set(targetLeftOut(next, this.unshaken.position), world);
     }
 
-    // Shake: the live camera's constant shake (weighted by the blend) and the impulses.
+    // Shake: the live camera's constant shake (weighted by the blend), and the shakes and kicks scripts gave the view.
     copyPose(this.unshaken, this.out);
     let amp = 0;
     let rot = 0;
@@ -830,20 +845,7 @@ export class CameraBrain {
       applyShake(this.out, seed, this.time, freq, amp, rot);
       shakeTotal += amp;
     }
-    if (this.impulses.length > 0) {
-      const keep: Impulse[] = [];
-      for (const im of this.impulses) {
-        im.steps += 1;
-        const left = 1 - im.steps / im.total;
-        if (left <= 0) continue;
-        const k = left * left;
-        applyShake(this.out, im.seed, im.steps / this.hz, im.frequency, im.amplitude * k, im.rotation * k);
-        shakeTotal += im.amplitude * k;
-        keep.push(im);
-      }
-      this.impulses = keep;
-    }
-    this.lastShake = shakeTotal;
+    this.lastShake = shakeTotal + this.impulses.apply(this.out);
 
     // Commit: prev := curr (a cut: the new pose on both, so nothing streaks; a pull-in past a wall too, so no drawn frame is inside it).
     if (cut || this.occl.cut) copyPose(this.out, this.prev);
@@ -855,23 +857,15 @@ export class CameraBrain {
   private advance(s: CamState, action: ActionFrame | null, dt: number): void {
     const d = s.data;
     const acts = action?.actions;
-    const axis = (name: string | undefined, which: 'x' | 'y' | 'v'): number => {
-      if (name === undefined || acts === undefined) return 0;
-      const a = acts[name];
-      if (a === undefined) return 0;
-      if (which === 'x') return num(a.x, a.v);
-      if (which === 'y') return num(a.y, a.v);
-      return a.v;
-    };
+    const axis = (name: string | undefined): number => (name === undefined ? 0 : (acts?.[name]?.v ?? 0));
     const pressed = (name: string | undefined): boolean => name !== undefined && acts?.[name]?.p === 'pressed';
-    if (d.rig === 'follow' || d.rig === 'orbitPoint') {
-      const speed = num(d.rotateSpeed, D.rotateSpeed);
+    if (s.first !== null) {
+      turnFirstPerson(s, s.first, action, dt, this.viewport, this.baseLens.fovY);
+    } else if (d.rig === 'follow' || d.rig === 'orbitPoint') {
       if (d.rig === 'follow') {
-        // A 2D axis on the turn action: x turns, y tilts (unless a tilt action is named).
-        const two = d.yawAction !== undefined && acts?.[d.yawAction]?.x !== undefined;
-        s.yaw -= axis(d.yawAction, two ? 'x' : 'v') * speed * dt;
-        const tilt = d.pitchAction !== undefined ? axis(d.pitchAction, 'v') : two ? axis(d.yawAction, 'y') : 0;
-        if (tilt !== 0) s.pitch += tilt * speed * dt;
+        const look = lookOf(d, action, dt, this.viewport, s.speeds);
+        s.yaw -= look.turn;
+        if (look.tilt !== 0) s.pitch += look.tilt;
       } else {
         if (pressed(d.turnLeftAction)) this.turnBy(s, 1);
         if (pressed(d.turnRightAction)) this.turnBy(s, -1);
@@ -887,12 +881,12 @@ export class CameraBrain {
             s.turnElapsed = 0;
           }
         }
-        const tilt = axis(d.pitchAction, 'v');
-        if (tilt !== 0) s.pitch += tilt * speed * dt;
+        const tilt = axis(d.pitchAction);
+        if (tilt !== 0) s.pitch += tilt * s.speeds.rotate * dt;
       }
       const lo = num(d.pitchMin, D.pitchMin);
       s.pitch = clampNum(s.pitch, lo, Math.max(lo, num(d.pitchMax, D.pitchMax)));
-      const zoom = axis(d.zoomAction, 'v');
+      const zoom = axis(d.zoomAction);
       if (zoom !== 0) {
         const zlo = num(d.minDistance, D.minDistance);
         s.distance = clampNum(s.distance + zoom * num(d.zoomSpeed, D.zoomSpeed) * dt, Math.max(0.1, zlo), Math.max(zlo, num(d.maxDistance, D.maxDistance)));
@@ -953,6 +947,10 @@ export class CameraBrain {
     const selfPos = this.selfPos;
     const selfRot = this.selfRot;
     const haveSelf = this.selfPose(s, world, selfPos, selfRot);
+    if (s.first !== null) {
+      if (!placeFirstPerson(s, s.first, world, dt, selfPos, this.tmpRot) && s.target !== null) this.warnOnce(`target:${s.id}`, `virtual camera "${s.id}": its target "${s.target}" is not loaded; it looks from where it is placed`);
+      return;
+    }
     const target = this.targetAt;
     const haveTarget = this.targetPoint(s, world, target);
     if (d.rig === 'fixed') {
@@ -1268,6 +1266,7 @@ export class CameraBrain {
     if (s === undefined) return null;
     s.pivot = null;
     resetPullIn(s.pull);
+    if (s.first !== null) headFirstPerson(s, s.first, world, this.tmpPos, this.tmpRot);
     this.evaluate(s, world, this.dt);
     return copyPose(s.pose, newPose());
   }
@@ -1306,6 +1305,8 @@ export class CameraBrain {
       // The live camera's target object, when it has one.
       ...(live !== undefined && live.target !== null ? { target: live.target } : {}),
       ...(this.occl.focus !== null ? { focus: this.occl.focus } : {}),
+      ...(this.occl.leftOut.ids !== null ? { leftOut: this.occl.leftOut.ids } : {}),
+      ...(live !== undefined && live.first !== null && b === null ? { heading: live.yaw } : {}),
     };
   }
 

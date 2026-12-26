@@ -439,6 +439,10 @@ export class RuntimeInstance implements Runtime {
       worldOf: (id, position, rotation) => this.sim.worldTransformOf(id, position, rotation),
       // The camera looks through what nothing draws (a voxel world's barrier); everything else still meets it.
       ...cameraPhysics(() => this.sim.physics3d, isUndrawnBody),
+      // A first person camera looks through a character's eyes: how tall it is now, and where it was put and turned.
+      capsuleOf: (id) => this.controllers.capsuleNow(id),
+      moved: (id) => this.chars.placement.of(id)?.moved ?? null,
+      ridersOf: (id) => this.sockets.ridersOf(id),
       warn: (message) => this.faults.log('thirdlight.runtime:camera', 'warn', message),
     }, seeThroughSettingsOfProject(args.settings));
     this.views.add(args.initialEntities);
@@ -559,6 +563,7 @@ export class RuntimeInstance implements Runtime {
       behaviorGroupOf: this.entities.behaviorGroupOf,
       stepIndex: () => this.sim.stepIndex,
       cameraYaw: this.sim.physics3d !== undefined ? () => this.chars.cameraYaw3D() : null,
+      viewFacing: (id) => this.views.facing(id),
       voxels: this.entities.voxels,
       system: args.system,
       app: this.run.app.api,
@@ -1245,6 +1250,7 @@ export class RuntimeInstance implements Runtime {
     if (this.sim.physics3d === undefined && !held) this.blocks?.stepWithoutPhysics();
     // A respawn places the character (a plain step has no intent phase).
     try {
+      this.chars.placement.beginStep();
       this.chars.placement.respawn3DNow();
     } catch (e) {
       this.sim.curr = cloneCurr(backup);
