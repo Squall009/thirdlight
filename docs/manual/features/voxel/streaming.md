@@ -227,6 +227,16 @@ the finer bake only. While a build runs, the far route's answer names how many
 region columns are written and whether it is paused. The column files add
 about a fifth to the cache's size and are never shipped.
 
+**While you edit.** The far cache follows a change by itself, a moment after it
+(0.25 s without another change) and beside the commands. While the editor has
+the world's editor or a structure's open it waits instead, and everything
+changed is built in one go when that is left
+([The distant view](world-editor.md#the-distant-view)); a page that is closed
+or loaded anew with an editor open lets go of it too. A program that reads the
+far cache (`GET …/voxels/<world>/far`) gets it with every change built in; with
+`?settle=unheld` it is told `far_cache_held` (202) while an editor holds the
+world, and with `?settle=never` it gets the cache as it stands.
+
 **After a layer change.** When a [layer](layers.md) or a [biome](biomes.md)
 change compiles a large part of a world, the far cache follows the compile in
 batches nearest the camera first (a rebuild once 256 chunk columns are

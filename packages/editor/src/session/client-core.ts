@@ -238,6 +238,7 @@ export class SessionClientCore extends SessionProjectState {
   private readonly socket = new SessionSocket({
     opened: () => {
       if (this.selection.length > 0) this.sendRelayAck({ type: 'selection.changed', entityIds: this.selection });
+      if (this.editedVoxelWorld !== null) this.sendRelayAck({ type: 'voxels.editing', world: this.editedVoxelWorld });
     },
     message: (raw) => this.onWsMessage(raw),
     closed: (ev) => this.socketClosed(ev),
@@ -253,6 +254,8 @@ export class SessionClientCore extends SessionProjectState {
   private problems: ProblemView[] = [];
   private filesProgress: ClientUiState['filesProgress'] = null;
   private selection: string[] = [];
+  /** The voxel world an edit mode is open on (null: none). */
+  private editedVoxelWorld: string | null = null;
   private historyRefreshQueued = false;
   private reconnectTimer: number | null = null;
   /** The play this page stopped without an answer from the backend (the request was lost). */
@@ -585,6 +588,13 @@ export class SessionClientCore extends SessionProjectState {
   setSelection(entityIds: readonly string[]): void {
     this.selection = [...entityIds].slice(0, 64);
     this.sendRelayAck({ type: 'selection.changed', entityIds: this.selection });
+  }
+
+  /** Report the voxel world an edit mode is open on (null: none): the backend leaves its far cache alone until the mode is left. */
+  setEditedVoxelWorld(world: string | null): void {
+    if (world === this.editedVoxelWorld) return;
+    this.editedVoxelWorld = world;
+    this.sendRelayAck({ type: 'voxels.editing', world });
   }
 
   /** Answer a relay request over the socket (the preview's exact result). */

@@ -57,7 +57,7 @@ export interface ApiRoutes {
     readonly region: Route<[projectId: string, world: string, file: string, grid?: number, props?: boolean]>;
     readonly plants: Route<[projectId: string, world: string, tiles: string | undefined]>;
     readonly heldIds: Route<[projectId: string]>;
-    readonly farInfo: Route<[projectId: string, world: string]>;
+    readonly farInfo: Route<[projectId: string, world: string, settle: string | undefined]>;
     readonly farRegion: Route<[projectId: string, world: string, level: string, file: string]>;
     readonly farBake: Route<[projectId: string, world: string]>;
     readonly layerFocus: Route<[projectId: string, world: string]>;
@@ -241,9 +241,9 @@ export function makeApiRouter(r: ApiRoutes) {
     if (parts.length === 7 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'plants') {
       return only('GET', () => voxels.plants(req, res, parts[3]!, decodeURIComponent(parts[5]!), query.get('tiles')));
     }
-    // GET /api/v1/projects/:projectId/voxels/:world/far — the world's far cache: its manifest and files (with their tags)
+    // GET /api/v1/projects/:projectId/voxels/:world/far[?settle=unheld|never] — the world's far cache: its manifest and files (with their tags)
     if (parts.length === 7 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'far') {
-      return only('GET', () => voxels.farInfo(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
+      return only('GET', () => voxels.farInfo(req, res, parts[3]!, decodeURIComponent(parts[5]!), query.get('settle')));
     }
     // GET /api/v1/projects/:projectId/voxels/:world/far/:level/:file — a far cache file, whole or one byte range
     if (parts.length === 9 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'far') {

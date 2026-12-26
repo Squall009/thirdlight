@@ -45,6 +45,16 @@ export class LayerSplines {
    */
   async write(w: OpenWorld, changes: readonly SplineChange[], requestId: string | null): Promise<VoxelCommandResult> {
     const t0 = performance.now();
+    const reports: SplineChangeReport[] = [];
+    const boxes: CellBox[] = [];
+    for (const ch of changes) {
+      const box = union(ch.before == null ? null : SPLINE_WRITER.box(ch.before), ch.definition === null ? null : SPLINE_WRITER.box(ch.definition));
+      if (box !== null) boxes.push(box);
+      reports.push({ entityId: ch.entityId, cells: 0, putBack: 0, written: 0, recordBytes: 0, leftAlone: [], kept: 0, absorbed: 0, misfits: [], fields: 0, box });
+    }
+    if (boxes.length === 0) return refuse('no_change', 'validation', 'the splines write nothing into the world');
+    // A stack that takes its spline layer now moves on a revision for it before the compile does.
+    const before = w.manifest.revision;
     let layers = w.manifest.layers!;
     if (!layers.some((l) => l.kind === 'spline')) {
       const id = w.manifest.nextLayer ?? layers.length;
@@ -53,16 +63,6 @@ export class LayerSplines {
       layers = w.manifest.layers!;
     }
     const l = layers.find((x) => x.kind === 'spline')!;
-    const reports: SplineChangeReport[] = [];
-    const boxes: CellBox[] = [];
-    for (const ch of changes) {
-      const before = ch.before == null ? null : SPLINE_WRITER.box(ch.before);
-      const after = ch.definition === null ? null : SPLINE_WRITER.box(ch.definition);
-      const box = union(before, after);
-      if (box !== null) boxes.push(box);
-      reports.push({ entityId: ch.entityId, cells: 0, putBack: 0, written: 0, recordBytes: 0, leftAlone: [], kept: 0, absorbed: 0, misfits: [], fields: 0, box });
-    }
-    if (boxes.length === 0) return refuse('no_change', 'validation', 'the splines write nothing into the world');
     const index = compiledLayers(layers).findIndex((x) => x.id === l.id);
     const compiled = await this.host.compiler.follow(w, index, boxes);
     if (compiled.compiled === null && compiled.queued === 0) return refuse('no_change', 'validation', 'the splines already hold these voxels: nothing to write');
@@ -70,7 +70,7 @@ export class LayerSplines {
     const stroke = this.host.nextStroke();
     w.history.push({ stroke, id: await w.undo.put([]), cells: compiled.compiled?.cells ?? 0, box, ...(boxes.length > 1 ? { boxes } : {}), parts: compiled.compiled?.parts ?? 0, materialSwaps: compiled.compiled?.materialSwaps ?? [], compile: { layer: l.id, boxes } });
     for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
-    const answer = await this.host.strokes.answer(w, SPLINE_WRITE_OP, requestId, stroke, compiled.compiled?.cells ?? 0, box, boxes, compiled, l.id, t0, performance.now());
+    const answer = await this.host.strokes.answer(w, { op: SPLINE_WRITE_OP, requestId, before, stroke, cells: compiled.compiled?.cells ?? 0, box, boxes, compiled, layer: l.id, t0, t1: performance.now() });
     return this.host.strokes.remember(w, requestId, { ...answer, splines: reports.map(splineReportAt) });
   }
 
@@ -82,8 +82,9 @@ export class LayerSplines {
     const index = compiledLayers(w.manifest.layers ?? []).findIndex((x) => x.id === c.layer);
     if (index < 0) return refuse('history_gone', 'conflict', `voxel world ${w.name} has no layer ${c.layer} any more: its change ${top.stroke} cannot be ${op === 'undo' ? 'undone' : 'redone'}`);
     to.push(top);
+    const before = w.manifest.revision;
     const compiled = await this.host.compiler.follow(w, index, c.boxes);
-    const answer = await this.host.strokes.answer(w, op, requestId, top.stroke, compiled.compiled?.cells ?? 0, c.boxes.length === 0 ? { ...NO_CELLS } : top.box, c.boxes, compiled, c.layer, t0, performance.now());
+    const answer = await this.host.strokes.answer(w, { op, requestId, before, stroke: top.stroke, cells: compiled.compiled?.cells ?? 0, box: c.boxes.length === 0 ? { ...NO_CELLS } : top.box, boxes: c.boxes, compiled, layer: c.layer, t0, t1: performance.now() });
     return this.host.strokes.remember(w, requestId, answer);
   }
 }

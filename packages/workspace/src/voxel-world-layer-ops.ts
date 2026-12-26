@@ -25,7 +25,7 @@ import type { WaterTableSpec } from './voxel-water-table';
 import { layerBiomesOf, layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { changedRefusal, queued } from './voxel-world-open';
 import type { StagedFile, StagedOutcome } from './voxel-world-files';
-import { LAYER_COMPILE_OP, NO_CELLS, NO_STROKE, refuse, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelWorldError, type VoxelWorldsOptions, worldKey } from './voxel-world-answers';
+import { LAYER_COMPILE_OP, NO_CELLS, NO_STROKE, refuse, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldsOptions, worldKey } from './voxel-world-answers';
 
 /** What the layers ask of the voxel worlds that own the open worlds. */
 export interface LayerWorldsHost {
@@ -44,7 +44,7 @@ export interface LayerWorldsHost {
   waterTable(w: OpenWorld): WaterTableSpec | null;
   /** The world's water and fog bodies as its scenes hold them now, and the world as the water reads it. */
   media(w: OpenWorld): Promise<WorldMedia>;
-  /** The far follow of changed world chunks, as after a stroke (`batch`: a compile batch's, gathered by the far follow's batch rule). */
+  /** The far follow of changed world chunks, as after a stroke (`before`: the world's revision before the change; `batch`: a compile batch's, gathered by the far follow's batch rule). */
   farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, batch?: boolean): Promise<VoxelCommandApplied['far']>;
   /** Builds the world's gathered far changes now (its compile settled). */
   farFlush(w: OpenWorld): void;
@@ -58,6 +58,8 @@ export interface LayerWorldsHost {
   tail(w: OpenWorld, box: CellBox): Promise<MediaTailWrites | null>;
   /** The chunks of the sea's rows in the chunk columns a write of `chunks` flipped against the sea's mask (none: no sea, or none flipped). */
   seaFlips(w: OpenWorld, chunks: ReadonlyArray<readonly [number, number, number]>): Array<readonly [number, number, number]>;
+  /** The media side of those chunks: their box and the parts the sea feeds. */
+  seaSide(w: OpenWorld, chunks: ReadonlyArray<readonly [number, number, number]>): VoxelWaterAnswer;
 }
 
 /** A change of a world's stack: its layer files (null: the file goes), the stack's entries (absent: as they are), and the boxes it changed from layer `from` (its place in the stack) up. */
@@ -121,7 +123,7 @@ export class VoxelWorldLayers {
           return out.ok ? out : { ok: false, why: why(out) };
         },
         landed: async (w, c) => {
-          const answer = await this.answer(w, c, 0, true);
+          const answer = await this.answer(w, c, { before: c.before, revision: c.revision, queued: 0, batch: true });
           // The compile's last batch: nothing more joins the far batch gathered.
           if (this.compiler.pending(w).columns === 0) host.farFlush(w);
           host.opts.onLayersCompiled?.(w.projectId, answer);
@@ -145,6 +147,7 @@ export class VoxelWorldLayers {
       waterWorld: (w) => host.waterWorld(w),
       waterTable: (w) => host.waterTable(w),
       farAfter: (w, before, chunks, batch) => host.farAfter(w, before, chunks, batch),
+      seaSide: (w, chunks) => host.seaSide(w, chunks),
       adopt: async (w) => {
         const out = await this.adoptHere(w);
         return out.ok ? null : out;
@@ -169,13 +172,16 @@ export class VoxelWorldLayers {
     return join(root, this.token, `${this.asideNext++}-${w.name}-${layer}`);
   }
 
-  /** A compile's answer: the chunks it wrote, followed as a stroke's are (the far follow; `batch`: a batch's, by the batch rule). */
-  private async answer(w: OpenWorld, c: LayerCompiled | null, queuedColumns: number, batch = false): Promise<LayerCompileAnswer> {
+  /**
+   * A compile's answer: the chunks it wrote between revisions `before` and `revision`, followed as a stroke's are (the
+   * far follow; `batch`: a batch's, by the batch rule), and the columns left queued.
+   */
+  private async answer(w: OpenWorld, c: LayerCompiled | null, o: { readonly before: number; readonly revision: number; readonly queued: number; readonly batch: boolean }): Promise<LayerCompileAnswer> {
     const chunks = c?.chunks ?? [];
-    // A change whose columns are all queued wrote the world's revision with no chunk: the far follow is told (none
-    // gathered), so the batches that follow build on the cache as it was, not find it stale.
-    const far = chunks.length === 0 && queuedColumns === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks, batch || chunks.length === 0);
-    return { ok: true, op: LAYER_COMPILE_OP, requestId: null, world: w.name, revision: w.manifest.revision, far, cells: c?.cells ?? 0, chunks, box: c?.box ?? NO_CELLS, parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: 0 }, layers: { queued: queuedColumns } };
+    // A change that wrote no chunk moved the world's revision all the same: the far follow is told, none gathered, so
+    // the batches that follow build on the cache as it was, not find it stale.
+    const far = await this.host.farAfter(w, o.before, chunks, o.batch || chunks.length === 0);
+    return { ok: true, op: LAYER_COMPILE_OP, requestId: null, world: w.name, before: o.before, revision: o.revision, far, cells: c?.cells ?? 0, chunks, ...(c !== null && c.sea.length > 0 ? { water: this.host.seaSide(w, c.sea) } : {}), box: c?.box ?? NO_CELLS, parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: 0 }, layers: { queued: o.queued } };
   }
 
   /**
@@ -193,6 +199,7 @@ export class VoxelWorldLayers {
       if (fresh.length > 0) return changedRefusal(w, fresh);
       if (w.manifest.layers === undefined && change.layers === undefined) return refuse('layer_not_found', 'conflict', `voxel world ${w.name} is not a layer stack`);
       const files = change.files ?? [];
+      const before = w.manifest.revision;
       if (files.length > 0 || change.layers !== undefined) {
         const was = w.manifest;
         if (change.layers !== undefined) w.manifest = { ...w.manifest, layers: change.layers, nextLayer: change.nextLayer ?? w.manifest.nextLayer ?? 1 };
@@ -217,7 +224,7 @@ export class VoxelWorldLayers {
         for (const f of files) if (f.bytes === null) rmSync(join(w.dir, layerFolder(f.layer), f.name), { force: true });
       }
       const out = await this.compiler.change(w, change.from, change.boxes);
-      return this.answer(w, out.compiled, out.queued);
+      return this.answer(w, out.compiled, { before, revision: w.manifest.revision, queued: out.queued, batch: false });
     });
   }
 
@@ -239,10 +246,13 @@ export class VoxelWorldLayers {
 
   /** {@link adopt} inside the world's queue, after its checks. */
   private async adoptHere(w: OpenWorld): Promise<LayerAdopted | { ok: false; error: VoxelWorldError }> {
+    const before = w.manifest.revision;
     const out = await adoptWorld(w, { media: (x) => this.host.media(x), save: (x) => this.host.save(x), splines: (x) => this.host.splines(x) });
     if (!out.ok) return out;
     this.compiler.stop(worldKey(w));
     this.compiler.opened(w);
+    // The world moved on a revision and no cell of it changed: its far cache does too.
+    void this.host.farAfter(w, before, [], true);
     if (out.misfits.length > 0) this.host.opts.onLayerMisfits?.(w.projectId, w.name, out.misfits);
     return out;
   }

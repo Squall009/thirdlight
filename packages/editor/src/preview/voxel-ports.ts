@@ -47,6 +47,7 @@ class Followed {
 
   present(stream: VoxelStreamer): void {
     this.streamer = stream;
+    this.world.streamedBy(stream);
     track(stream, this.resident);
     for (const c of this.early.splice(0)) this.change(c);
   }

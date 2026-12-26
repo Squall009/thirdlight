@@ -48,6 +48,29 @@ on the ground ([Scatter](scatter.md)).
 - **Soft rim / Hard rim** (Sculpt): soft lets the stroke fade over the
   brush's rim, so ground joins smoothly; hard writes whole cells.
 
+## The distant view
+
+A stroke shows on the ground round the camera at once, which is all a brush
+reaches. Ground farther away is drawn from a coarser copy of the world, the
+[far cache](streaming.md#the-far-field), and making that again costs seconds.
+So it waits while the editor is open: it is made again **once, when you press
+Done** (or leave with Esc), over everything you changed.
+
+- After the first stroke the header says **The distant view updates on Done**.
+  Fly away from the place before that, and past the detailed ground you see it
+  as it was.
+- **Update now** (in the header) makes it again at once and leaves the editor
+  open; the header says **Updating the distant view…** until it is there.
+- The same holds in the [structure editor](structures.md#the-structure-editor),
+  and for changes others make to the world meanwhile (an agent over MCP, an
+  undo).
+- It does not wait where the distant view is what you look at: in the Game
+  view and on the world map it follows every change. Play and an export always
+  start from the world as it is now.
+- A change of a very large area (more than about a square kilometre) is not
+  waited with. Without an editor open the distant view follows each change by
+  itself, a moment after it.
+
 ## Layers
 
 A world built as a [stack of layers](layers.md) takes each stroke into a

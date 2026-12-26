@@ -467,6 +467,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
           notice={notice}
           noticeTone={noticeTone}
           onDismissNotice={() => setNotice(null)}
+          farView={m.heldFarView}
           project={() => <AssetsTab {...assetsTab} />}
         />
       )}

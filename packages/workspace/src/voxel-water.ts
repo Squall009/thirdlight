@@ -47,6 +47,7 @@ import {
   fillLeaks,
   FILL_OUTSIDE,
   followBody,
+  gridBoxInWorld,
   GridFrame,
   regenerateBody,
   stampClassOfValue,
@@ -133,27 +134,6 @@ export function waterSpecOf(b: SceneWaterBody): LevelFillSpec | null {
 function meets(spec: LevelFillSpec, box: CellBox): boolean {
   const r = Math.ceil(spec.reach) + 1;
   return box.maxX >= spec.seed[0] - r && box.minX <= spec.seed[0] + r && box.maxZ >= spec.seed[2] - r && box.minZ <= spec.seed[2] + r && box.minY <= Math.ceil(spec.level);
-}
-
-/** The world cells a box of a structure grid's cells lies over where the grid stands (inclusive). */
-export function gridBoxInWorld(b: CellBox, place: GridPlacement): CellBox {
-  const f = new GridFrame(place);
-  const m = VOXEL_SIZE_M;
-  let minX = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxZ = -Infinity;
-  for (const x of [b.minX, b.maxX + 1]) {
-    for (const z of [b.minZ, b.maxZ + 1]) {
-      const [wx, , wz] = f.toWorld(x * m, 0, z * m);
-      minX = Math.min(minX, wx);
-      maxX = Math.max(maxX, wx);
-      minZ = Math.min(minZ, wz);
-      maxZ = Math.max(maxZ, wz);
-    }
-  }
-  const y0 = place.position[1] / m;
-  return { minX: Math.floor(minX / m), maxX: Math.floor(maxX / m), minY: Math.floor(y0 + b.minY), maxY: Math.floor(y0 + b.maxY + 1), minZ: Math.floor(minZ / m), maxZ: Math.floor(maxZ / m) };
 }
 
 /** The cells a grid's stored chunks span, in its own cells (null: it holds none). */

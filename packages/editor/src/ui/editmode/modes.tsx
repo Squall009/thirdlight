@@ -106,6 +106,11 @@ interface EditModeBase {
   readonly rail: readonly EditRailMode[];
   /** The Scene view's tools (`SceneTool` names on the view's tool router) whose keys this mode routes. */
   readonly tools: readonly string[];
+  /**
+   * The voxel world its edits write (absent or null: none), of the object it edits or the one it was opened on
+   * (`focus`): that world's distant view waits for the mode to be left (`useHeldFarView`).
+   */
+  voxelWorld?(open: { readonly entity: ProjectedEntity | undefined; readonly focus: string | null; readonly entities: readonly ProjectedEntity[] }): string | null;
   /** A key that is neither the shared map's nor a tool's (true: taken). */
   key?(e: KeyboardEvent, host: EditModeHost): boolean;
 }

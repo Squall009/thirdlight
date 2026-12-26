@@ -372,17 +372,17 @@ describe('preview → editor validators', () => {
 });
 
 describe('voxel changes forwarded to a play', () => {
-  const change = { op: 'editVoxels', world: 'vale', revision: 3, chunks: [[0, -1, 0]] as Array<readonly [number, number, number]>, box: { minX: 0, minY: -4, minZ: 0, maxX: 8, maxY: 0, maxZ: 8 }, parts: 7, materialSwaps: [], files: [{ name: 'r_0_0_0.vxr', etag: 'abc' }, { name: 'grid-2/r_0_0_0.vxr', etag: null }], grids: [{ grid: 2, chunks: [[1, 0, 1]] as Array<readonly [number, number, number]> }], plantTiles: [[0, 0]] as Array<readonly [number, number]>, requestId: 'req-1', origin: null };
+  const change = { op: 'editVoxels', world: 'vale', before: 1, revision: 3, chunks: [[0, -1, 0]] as Array<readonly [number, number, number]>, box: { minX: 0, minY: -4, minZ: 0, maxX: 8, maxY: 0, maxZ: 8 }, parts: 7, materialSwaps: [], files: [{ name: 'r_0_0_0.vxr', etag: 'abc' }, { name: 'grid-2/r_0_0_0.vxr', etag: null }], grids: [{ grid: 2, chunks: [[1, 0, 1]] as Array<readonly [number, number, number]> }], plantTiles: [[0, 0]] as Array<readonly [number, number]>, requestId: 'req-1', origin: null };
   it('carries the fields a play reads (not the op, request or origin), or the world and revision alone past the bound', () => {
     const body = bridgeVoxelChangeOf(change);
-    expect(body).toEqual({ world: 'vale', revision: 3, chunks: change.chunks, box: change.box, parts: 7, materialSwaps: [], files: change.files, grids: change.grids, plantTiles: change.plantTiles });
+    expect(body).toEqual({ world: 'vale', before: 1, revision: 3, chunks: change.chunks, box: change.box, parts: 7, materialSwaps: [], files: change.files, grids: change.grids, plantTiles: change.plantTiles });
     expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: body }).ok).toBe(true);
     const huge = bridgeVoxelChangeOf({ ...change, chunks: Array.from({ length: 8000 }, (_, i) => [i, 0, 0] as const) });
     expect(huge).toEqual({ world: 'vale', revision: 3, whole: true });
     expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: huge }).ok).toBe(true);
     // A change that lists no chunks but a box to read again (a heightmap import) keeps `reread`, never `whole`.
-    const box = bridgeVoxelChangeOf({ op: 'importHeightmap', world: 'vale', revision: 3, chunks: [], reread: 'box', box: change.box, parts: 7, materialSwaps: [], files: change.files, requestId: 'req-1', origin: null });
-    expect(box).toEqual({ world: 'vale', revision: 3, chunks: [], reread: 'box', box: change.box, parts: 7, materialSwaps: [], files: change.files });
+    const box = bridgeVoxelChangeOf({ op: 'importHeightmap', world: 'vale', before: 2, revision: 3, chunks: [], reread: 'box', box: change.box, parts: 7, materialSwaps: [], files: change.files, requestId: 'req-1', origin: null });
+    expect(box).toEqual({ world: 'vale', before: 2, revision: 3, chunks: [], reread: 'box', box: change.box, parts: 7, materialSwaps: [], files: change.files });
     expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: box }).ok).toBe(true);
     expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: { ...box, reread: 'all' } }).ok).toBe(false);
   });
@@ -392,6 +392,9 @@ describe('voxel changes forwarded to a play', () => {
     expect(send({ ...ok, requestId: 'x' })).toBe(false);
     expect(send({ ...ok, chunks: [[0, 0]] })).toBe(false);
     expect(send({ ...ok, revision: -1 })).toBe(false);
+    // What a play must hold to apply it in place is part of it, and never past the revision after it.
+    expect(send(Object.fromEntries(Object.entries(ok).filter(([k]) => k !== 'before')))).toBe(false);
+    expect(send({ ...ok, before: 4 })).toBe(false);
     expect(send({ ...ok, files: [{ name: '', etag: null }] })).toBe(false);
     expect(send({ ...ok, grids: [{ grid: 0, chunks: [] }] })).toBe(false);
     expect(send({ world: 'vale', revision: 3, whole: true, chunks: [] })).toBe(false);

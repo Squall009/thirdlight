@@ -39,7 +39,7 @@ export interface PreviewRoutesContext {
   readonly voxels?: {
     info(res: ServerResponse, projectId: string, world: string): Promise<void>;
     region(req: IncomingMessage, res: ServerResponse, projectId: string, world: string, file: string, grid?: number, props?: boolean): Promise<void>;
-    farInfo(res: ServerResponse, projectId: string, world: string): Promise<void>;
+    farInfo(res: ServerResponse, projectId: string, world: string, settle: string | undefined): Promise<void>;
     farFile(req: IncomingMessage, res: ServerResponse, projectId: string, world: string, level: string, file: string): Promise<void>;
     plants(res: ServerResponse, projectId: string, world: string, tiles: string | undefined): void;
   };
@@ -49,7 +49,7 @@ export interface PreviewRoutesContext {
  * A play's voxel world routes on the preview origin: `/play-content/<contentId>/voxels/<world>` (the
  * manifest and file list) and `…/voxels/<world>/regions/<file>` (read by range; a structure grid's under
  * `…/voxels/<world>/grids/<id>/regions/<file>`), and its far cache under
- * `…/voxels/<world>/far` (manifest) and `…/far/L<level>/<file>` (its nodes; `B<level>`: their baked bricks; `sea/sea.bin`: the sea mask), and
+ * `…/voxels/<world>/far[?settle=…]` (manifest) and `…/far/L<level>/<file>` (its nodes; `B<level>`: their baked bricks; `sea/sea.bin`: the sea mask), and
  * `…/voxels/<world>/plants[?tiles=tx,tz;…]` (its large plants by tile, overrides applied: the page draws them). Play's simulation streams the worlds its
  * scenes name from there as the backend has them now; another world of the project is not served under the
  * locator.
@@ -196,7 +196,7 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
   /** Does this play ship a KTX2/Basis texture (the transcoder then needs 'unsafe-eval')? */
   const needsBasis = (set: PlayContentSet): boolean => set.needsBasis || decodersNeeded([...set.artifacts.values()].filter((a) => !isFileArtifact(a)) as { bytes: Uint8Array; contentType: string }[]).includes('basis');
 
-  const servePlayVoxels = (req: IncomingMessage, res: ServerResponse, m: RegExpExecArray, tiles: string | undefined): void => {
+  const servePlayVoxels = (req: IncomingMessage, res: ServerResponse, m: RegExpExecArray, query: ReadonlyMap<string, string>): void => {
     const contentId = m[1]!;
     const set = isContentId(contentId) ? playContent.get(contentId) : undefined;
     if (set === undefined) {
@@ -226,13 +226,13 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
     locatorBaseHeaders(res);
     if (m[11] !== undefined) {
       // `?tiles=tx,tz;…`: the tiles within the page's reach (absent: every tile).
-      voxels!.plants(res, set.projectId, world, tiles);
+      voxels!.plants(res, set.projectId, world, query.get('tiles'));
       return;
     }
     const far = m[5] !== undefined;
     // A lattice's prop overlay file (`…/props/<file>`, a grid's `…/grids/<id>/props/<file>`) beside its region files.
     const props = (m[3] ?? m[9]) === 'props';
-    const sent = far ? (farFile === undefined ? voxels!.farInfo(res, set.projectId, world) : voxels!.farFile(req, res, set.projectId, world, m[6]!, farFile)) : file === undefined ? voxels!.info(res, set.projectId, world) : voxels!.region(req, res, set.projectId, world, file, m[8] !== undefined ? Number(m[8]) : undefined, props);
+    const sent = far ? (farFile === undefined ? voxels!.farInfo(res, set.projectId, world, query.get('settle')) : voxels!.farFile(req, res, set.projectId, world, m[6]!, farFile)) : file === undefined ? voxels!.info(res, set.projectId, world) : voxels!.region(req, res, set.projectId, world, file, m[8] !== undefined ? Number(m[8]) : undefined, props);
     sent.catch((e: unknown) => {
       logStartup(`play voxels: ${e instanceof Error ? e.message : String(e)}`);
       if (!res.headersSent) sendJson(res, 500, { ok: false, error: sessionError('invalid_request', 'internal', 'internal error') });
@@ -297,7 +297,7 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
       // A play's voxel worlds, read under its locator (the locator is the permission).
       const voxelPath = voxels !== undefined ? PLAY_VOXELS_RE.exec(p) : null;
       if (voxelPath !== null) {
-        servePlayVoxels(req, res, voxelPath, query.get('tiles'));
+        servePlayVoxels(req, res, voxelPath, query);
         return;
       }
       // The locator paths (artifact root + shell).

@@ -20,6 +20,7 @@ import {
   checkShape,
   isStringNoControl,
 } from './strict';
+import { isVoxelWorldName } from './bridge-voxels';
 import { validateGameControlResult, validateGameObservation } from './m3';
 import type { SessionError } from './errors';
 import { SCREENSHOT_DATA_URL_MAX, SCREENSHOT_STALE_MAX, type PlayStartPlace } from './http';
@@ -68,6 +69,8 @@ export const CLIENT_EVENT_TYPES = [
   'lighting.bake.ack',
   // The editor's current selection (so tools can inspect "what is selected").
   'selection.changed',
+  // The voxel world an edit mode of the editor is open on (null: none): the backend leaves its far cache alone until the mode is left.
+  'voxels.editing',
   // A running play's problem for the Problems log (once per kind and play).
   'play.problem',
 ] as const;
@@ -164,7 +167,9 @@ export function makeMutationApplied(payload: {
 export interface VoxelsChangedPayload {
   op: string;
   world: string;
-  /** The world's revision after the change (a client holding an older one missed nothing else when it is one less). */
+  /** The world's revision before the change: a client holding it missed nothing. */
+  before: number;
+  /** The world's revision after the change (more than one past `before` when it was written in more than one step). */
   revision: number;
   /** The chunks whose content changed ([cx, cy, cz]): what a client re-reads. Empty with `reread`. */
   chunks: ReadonlyArray<readonly [number, number, number]>;
@@ -190,7 +195,7 @@ export interface VoxelsChangedPayload {
 }
 
 export function makeVoxelsChanged(p: VoxelsChangedPayload): string {
-  return emit({ type: 'voxelsChanged', op: p.op, world: p.world, revision: p.revision, chunks: p.chunks, ...(p.reread !== undefined ? { reread: p.reread } : {}), box: p.box, parts: p.parts, materialSwaps: p.materialSwaps, files: p.files, ...(p.grids !== undefined ? { grids: p.grids } : {}), ...(p.water !== undefined ? { water: p.water } : {}), ...(p.plantTiles !== undefined ? { plantTiles: p.plantTiles } : {}), requestId: p.requestId, origin: p.origin });
+  return emit({ type: 'voxelsChanged', op: p.op, world: p.world, before: p.before, revision: p.revision, chunks: p.chunks, ...(p.reread !== undefined ? { reread: p.reread } : {}), box: p.box, parts: p.parts, materialSwaps: p.materialSwaps, files: p.files, ...(p.grids !== undefined ? { grids: p.grids } : {}), ...(p.water !== undefined ? { water: p.water } : {}), ...(p.plantTiles !== undefined ? { plantTiles: p.plantTiles } : {}), requestId: p.requestId, origin: p.origin });
 }
 
 /**
@@ -338,6 +343,7 @@ export function makeErrorEvent(
 export type InboundEvent =
   | { type: 'ping' }
   | { type: 'selection.changed'; entityIds: readonly string[] }
+  | { type: 'voxels.editing'; world: string | null }
   | { type: 'play.preview.ready'; playSessionId: string }
   | { type: 'play.preview.progress'; playSessionId: string }
   | { type: 'play.preview.failed'; playSessionId: string; code: string; message?: string }
@@ -445,6 +451,13 @@ export function parseInboundEvent(value: unknown):
         return { ok: false, kind: 'protocol_error', error: { code: 'protocol_error', cls: 'validation', message: 'entityIds must be ≤ 64 entity IDs', path: '/entityIds' } };
       }
       return { ok: true, event: { type: 'selection.changed', entityIds: ids as string[] } };
+    }
+    case 'voxels.editing': {
+      const s = checkShape(obj, '', new Map([['type', '"voxels.editing"'], ['world', 'a voxel world name, or null']]), ['type', 'world']);
+      if (!s.ok) return { ok: false, kind: 'protocol_error', error: s.error };
+      const world = s.value.world;
+      if (world !== null && !isVoxelWorldName(world)) return { ok: false, kind: 'protocol_error', error: { code: 'protocol_error', cls: 'validation', message: 'world must be a voxel world name, or null', path: '/world' } };
+      return { ok: true, event: { type: 'voxels.editing', world } };
     }
     case 'play.preview.ready':
     case 'play.preview.progress':

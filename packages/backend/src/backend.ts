@@ -357,7 +357,7 @@ export function createBackend(
   };
 
   // ---------- the editor's WebSocket channel ----------
-  const channel = createWsChannel({ timeouts, nowMs, sessions, plays: () => plays, originRejected, logStartup, recordProblem, attachRevision: (projectId) => fullState(projectId), lightingBakeAck: (sessionId, ack) => lightingBake.resolveAck(sessionId, ack) });
+  const channel = createWsChannel({ timeouts, nowMs, sessions, plays: () => plays, originRejected, logStartup, recordProblem, attachRevision: (projectId) => fullState(projectId), voxelsEditing: (projectId, world) => voxelWorlds.farHold(projectId, world), lightingBakeAck: (sessionId, ack) => lightingBake.resolveAck(sessionId, ack) });
   authoringServer.on('upgrade', channel.handleUpgrade);
   // External edits: while an editor is connected, its project's files are compared with what this backend wrote.
   const external = createExternalEdits({ service, sessions, recordProblem, sendToProject: channel.sendToProject, requireAuth });
