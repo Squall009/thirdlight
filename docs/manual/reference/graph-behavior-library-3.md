@@ -9,7 +9,7 @@ The Shared script function node catalogue: port types, then each category's node
 
 - [Wear part](graph-behavior-5.md#node-behavior--api-parts-set) (`api.parts.set`, as in `behavior`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
 - [Take off part](graph-behavior-5.md#node-behavior--api-parts-clear) (`api.parts.clear`, as in `behavior`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
-- [Part worn](graph-behavior-5.md#node-behavior--api-parts-get) (`api.parts.get`, as in `behavior`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+- [Part worn](graph-behavior-6.md#node-behavior--api-parts-get) (`api.parts.get`, as in `behavior`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
 
 <a id="graph-behavior-library--saves"></a>
 ## Saves
@@ -147,7 +147,7 @@ The Shared script function node catalogue: port types, then each category's node
 - [Pause timeline](graph-behavior-6.md#node-behavior--api-timeline-pause) (`api.timeline.pause`, as in `behavior`): Pause a playing timeline (it holds its current state).
 - [Resume timeline](graph-behavior-6.md#node-behavior--api-timeline-resume) (`api.timeline.resume`, as in `behavior`): Resume a paused timeline.
 - [Stop timeline](graph-behavior-6.md#node-behavior--api-timeline-stop) (`api.timeline.stop`, as in `behavior`): Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
-- [Skip timeline](graph-behavior-6.md#node-behavior--api-timeline-skip) (`api.timeline.skip`, as in `behavior`): Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
+- [Skip timeline](graph-behavior-7.md#node-behavior--api-timeline-skip) (`api.timeline.skip`, as in `behavior`): Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
 - [Seek timeline](graph-behavior-7.md#node-behavior--api-timeline-seek) (`api.timeline.seek`, as in `behavior`): Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
 - [Timeline state](graph-behavior-7.md#node-behavior--api-timeline-state) (`api.timeline.state`, as in `behavior`): A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
 - [Timeline time](graph-behavior-7.md#node-behavior--api-timeline-time) (`api.timeline.time`, as in `behavior`): A play's time in seconds (counted in fixed steps).

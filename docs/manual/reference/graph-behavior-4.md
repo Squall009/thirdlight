@@ -1,8 +1,54 @@
-# Graph: Visual script (part 4, from Sprite speed (`api.sprite.speed`))
+# Graph: Visual script (part 4, from Show sprite frame (`api.sprite.show`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-sprite-show"></a>
+### Show sprite frame (`api.sprite.show`)
+
+Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `frame` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `frame` | frame | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-sprite-set-speed"></a>
+### Set sprite speed (`api.sprite.setSpeed`)
+
+Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `speed` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `speed` | speed | number | `1` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-sprite-speed"></a>
 ### Sprite speed (`api.sprite.speed`)
@@ -1277,49 +1323,3 @@ Fields:
 |---|---|---|---|---|
 | `handle` | handle | number | `0` | -1000000000 – 1000000000 |
 | `fadeSeconds` | fade seconds | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-fade"></a>
-### Fade sound (`api.audio.fade`)
-
-Fade a sound's volume to `to` (0–1) over `seconds` (linear, whole steps).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-- `to` (number)
-- `seconds` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-| `to` | to | number | `0` | -1000000000 – 1000000000 |
-| `seconds` | seconds | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-set-volume"></a>
-### Set sound volume (`api.audio.setVolume`)
-
-Set a sound's volume (0–1) now.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-- `volume` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-| `volume` | volume | number | `1` | -1000000000 – 1000000000 |

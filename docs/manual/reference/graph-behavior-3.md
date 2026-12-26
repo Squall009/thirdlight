@@ -1,8 +1,27 @@
-# Graph: Visual script (part 3, from Raycast (`api.physics.raycast`))
+# Graph: Visual script (part 3, from Is suspended (`api.physics.isSuspended`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-physics-is-suspended"></a>
+### Is suspended (`api.physics.isSuspended`)
+
+Whether an object's body is suspended this step. Streaming loads collision only round the camera, its target and the players: a player character, patrol or gravity body over streamed ground whose collision is not loaded stands still (no gravity, no movement, no contacts) with its state kept, and resumes in the step that ground's collision arrives. False for anything else. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-physics-raycast"></a>
 ### Raycast (`api.physics.raycast`)
@@ -1408,49 +1427,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-sprite-show"></a>
-### Show sprite frame (`api.sprite.show`)
-
-Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side). An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `frame` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `frame` | frame | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-sprite-set-speed"></a>
-### Set sprite speed (`api.sprite.setSpeed`)
-
-Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `speed` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `speed` | speed | number | `1` | -1000000000 – 1000000000 |

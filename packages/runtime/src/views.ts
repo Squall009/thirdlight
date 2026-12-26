@@ -117,6 +117,14 @@ export class RuntimeViews {
     return seeThrough === null && held === null ? b.view() : { ...b.view(), ...(seeThrough !== null ? { seeThrough } : {}), ...(held !== null ? { held } : {}) };
   }
 
+  /** Where each view looks from, and the object its camera follows (undefined: none). */
+  eyes(each: (position: readonly number[], target: string | undefined) => void): void {
+    for (const b of this.brains.values()) {
+      const v = b.hasView() ? b.view() : { position: this.basePosition, target: undefined };
+      each(v.position, v.target);
+    }
+  }
+
   /** The viewport a view is drawn in (its projection's aspect). */
   setViewport(width: number, height: number, view: string = DEFAULT_VIEW_ID): boolean {
     return this.brains.get(view)?.setViewport(width, height) ?? false;

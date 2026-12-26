@@ -298,7 +298,9 @@ knock it over and shove it along, and it stays where it comes to rest.
   in its way (a script that wants both uses `ctx.body`, below; the Console
   says so once). It cannot share its object with a mover.
 - **Over ground that is not loaded** it waits, and goes on as it was moving
-  when the ground arrives ([below](#bodies-outside-the-loaded-world)).
+  when the ground arrives ([below](#bodies-outside-the-loaded-world)). Far
+  from every player it does not roll on for ever
+  ([Far from the players](#far-from-the-players)).
 - **A plane** (its collider's, its scene's or a script's) holds it like any
   other body ([Plane locks](#plane-locks)).
 - **A follow camera** looks past it, so a crate that flies between the camera
@@ -368,9 +370,10 @@ still; `place(id, position, rotation?)` puts it somewhere, at rest.
 and how it moves; loading a save puts the ones the save does not name back
 where they started.
 
-**Cost.** A body at rest costs nothing. 100 crates falling, colliding and
-being pushed took 0.6 ms a step where this was measured, 300 took 1.7 ms.
-Runs, replays, the page and the worker compute the same motion.
+**Cost.** A body at rest costs nothing, however many lie about. 100 crates
+falling, colliding and being pushed took 0.6 ms a step where this was
+measured, 300 took 1.7 ms. Runs, replays, the page and the worker compute the
+same motion.
 
 **Not built.** They do not float: water does not carry or slow them. Joints
 (a chain, a hinged door), ragdolls, and a crate pushing a trigger or a
@@ -501,19 +504,56 @@ other players do not see it.
 **Cost.** 300 whom nobody touches took 0.4 ms a step where this was measured,
 100 who walk through each other in a crowd 0.7 ms, 300 of them 2.1 ms; with
 100 crates lying about among them that they shove along, 1.7 ms and 4.4 ms.
+That is for those near a player ([Far from the players](#far-from-the-players)).
 Runs, replays, the page and the worker compute the same motion.
 
 **Not built.** Ragdolls. People weigh on nothing they stand on (a plank does
 not tip under them), and do not climb onto crates or carry them.
 
+### Far from the players
+
+A level may hold thousands of people, animals, crates and barrels over
+kilometres. They do something to each other only near somebody who plays:
+within the **Bumping range** (File → Project Settings… → Physics; 60 m along
+the ground) of a player character, of a camera, or of what a camera follows.
+With [several players](../guides/co-op.md) that is round each of them.
+
+- **People and animals farther away** walk, turn and play their animations as
+  always, but through each other and through objects. Somebody who was pushed
+  goes back to their place first. A script's push or blast throws them
+  wherever they are.
+- **Loose objects farther away** fall, roll and land as they do near a player.
+  One that would roll or slide on for ever lies still after 20 seconds and
+  goes on as it was when a player comes near, or when something touches it.
+- **What to set.** At 60 m a person is about 35 pixels tall on a 1080p screen,
+  and whether two of them brush past each other or walk through each other
+  cannot be made out. A game that looks closer (a telescope, a rifle's scope)
+  or from high above needs more; a game with a crowd round the player and
+  little time to spare can do with less (10 m at the least).
+
+What 1,000 of them add to a step, three kilometres from the player and without
+animators, where this was measured:
+
+| 1,000 of these, far away | Each step | Of that for bumping |
+|---|---|---|
+| People who stand | 0.2 ms | under 0.1 ms |
+| People who walk a patrol, apart or crowded | 0.9 ms | 0.15 ms |
+| Crates that lie still | 0.2 ms | under 0.1 ms |
+| The same in a voxel world that streams | under 0.1 ms | too little to measure |
+
+The rest is what any object costs that is in the level, and a route that
+somebody walks. An animator costs more than all of that, near or far: 1,000 of
+them 1 to 2 ms a step.
+
 ### Bodies outside the loaded world
 
 A voxel world's collision is loaded only round the camera, its target and
-the players. A player character, a person or an animal, a patrol, gravity body or loose object over ground whose
-collision is not loaded is suspended (no gravity, movement or
-contacts, its state kept) and resumes in the step that ground's collision
-arrives; `ctx.physics.isSuspended(id)` reads it. See
-[Streaming](voxel/streaming.md).
+the players. A player character, a person or an animal, a patrol, gravity body
+or loose object over ground whose collision is not loaded is suspended (no
+gravity, movement or contacts, its state kept) and resumes in the step that
+ground's collision arrives; `ctx.physics.isSuspended(id)` reads it. A loose
+object that lies still resumes within a fifteenth of a second of it, and a
+heap of them as one. See [Streaming](voxel/streaming.md).
 
 ### The 3D character
 

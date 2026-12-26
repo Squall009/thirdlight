@@ -40,6 +40,7 @@ import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
 import { PROGRAMS_WAIT, programsWait, type NearLightReport } from './engine-stats';
+import { VoxelGround } from './voxel-ground';
 import { worldWaitAround } from './voxel-ready';
 import { StreamRounds } from './voxel-stream-rounds';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
@@ -150,6 +151,8 @@ const NO_RINGS: VoxelRings = Object.freeze({ ring: Object.freeze({ loadRadius: 0
 export class RuntimeVoxels {
   /** Worlds by name, in load order. */
   private readonly worlds = new Map<string, HeldWorld>();
+  /** Their ground, as what stands on it asks for it. */
+  readonly ground = new VoxelGround(this.worlds);
   /** Object → the world it names. */
   private readonly worldOf = new Map<string, string>();
   private pending: VoxelChange[] = [];
@@ -773,30 +776,6 @@ export class RuntimeVoxels {
     if (waits.size === 0 && since >= 0 && !(light.reports > since && light.nearSettled)) waits.add('the light round the camera and its near textures');
     if (waits.size === 0 && since >= 0 && programsWait(light, farBuilding)) waits.add(PROGRAMS_WAIT);
     return [...waits];
-  }
-
-  /** Whether any world is loaded (bodies then wait for its collision: body-suspension.ts). */
-  get active(): boolean {
-    return this.worlds.size > 0;
-  }
-
-  /** Whether every loaded world's collision under a point (world metres; `y`: the body's height, when known) is in place. */
-  loadedAt(x: number, z: number, y?: number): boolean {
-    for (const held of this.worlds.values()) if (!held.host.collisionReadyAt(x, z, y)) return false;
-    return true;
-  }
-
-  /**
-   * Where a body at (x, y, z) (world metres, its feet) is lifted to this step: onto the fine ground that replaced a
-   * world's coarse floor under it and holds it inside (the highest such; null: none).
-   */
-  riseAt(x: number, y: number, z: number): number | null {
-    let top: number | null = null;
-    for (const held of this.worlds.values()) {
-      const r = held.host.riseAt(x, y, z);
-      if (r !== null && (top === null || r > top)) top = r;
-    }
-    return top;
   }
 
   /**

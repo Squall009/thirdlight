@@ -22,6 +22,7 @@ import { VOXEL_PIECE_SEED_KEY, VOXEL_PIECE_SEED_MAX, VOXEL_WORKERS_KEY } from '.
 import { INSTANCE_CHUNK_METERS, LOD_BIAS_DEFAULT, LOD_BIAS_MAX, LOD_BIAS_MIN, LOD_HYSTERESIS_DEFAULT, LOD_HYSTERESIS_MAX, MAX_INSTANCE_CHUNK_SIZE } from './model-lod';
 import { VIEW_LENS_DEFAULTS, VIRTUAL_CAMERA_LIMITS } from './cameras';
 import { FRAME_RATE_CAPS } from './frame-rate-cap';
+import { BUMP_RANGE_DEFAULT, BUMP_RANGE_KEY, BUMP_RANGE_MAX, BUMP_RANGE_MIN } from './bump-range';
 import { SEE_THROUGH_DEFAULTS, SEE_THROUGH_LIMITS, SEE_THROUGH_SETTING_KEYS } from './see-through';
 import { AMBIENT_OCCLUSION_DEFAULT, AMBIENT_OCCLUSION_NEW_PROJECT, AMBIENT_OCCLUSION_SETTING_VALUES, ambientOcclusionSettingValue, OCCLUSION_CULLING_DEFAULT, OCCLUSION_CULLING_SETTING_VALUES, occlusionCullingSettingValue, RENDER_SCALE_DEFAULT, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
 
@@ -126,6 +127,8 @@ export const M2_SETTINGS_KEYS: readonly SettingsKeySpec[] = [
   // Engine settings (optional: resolved only when set). Defaults
   // are the values every project ran with before they became data.
   { key: 'fixed_step_hz', type: 'number', default: DEFAULT_FIXED_STEP_HZ, values: FIXED_STEP_HZ_CHOICES, integer: true, unit: 'Hz', optional: true, group: 'Engine', label: 'Fixed step', tooltip: 'Simulation steps per second (60, 120 or 240). Timings in seconds keep their length; replays are recorded at one rate.' },
+  // How far from a player people and loose objects still bump into each other (bump-range.ts, where the reason is).
+  { key: BUMP_RANGE_KEY, type: 'number', default: BUMP_RANGE_DEFAULT, min: BUMP_RANGE_MIN, max: BUMP_RANGE_MAX, step: 5, unit: 'm', optional: true, group: 'Physics', label: 'Bumping range', tooltip: 'How far from a player or a camera (metres along the ground) people, animals and loose objects still push each other. Farther away people walk through each other, an object that rolls on and on comes to a stop after a while, and neither costs anything, so a level can hold thousands of them. Raise it for a game that looks closely at what is far away (a telescope, a map from above).' },
   { key: 'audio_voices', type: 'number', default: AUDIO_VOICES_DEFAULT, min: 1, max: AUDIO_VOICE_CAP, integer: true, unit: 'voices', optional: true, group: 'Audio', label: 'Sound voices', tooltip: `How many sound effects play at once (a new one is dropped while all are busy; at most ${AUDIO_VOICE_CAP}).` },
   // 1 s: a gentle crossfade between two music tracks.
   { key: 'music_fade_s', type: 'number', default: 1, min: 0, max: 10, unit: 's', optional: true, group: 'Audio', label: 'Music fade', tooltip: 'Seconds a music change crossfades (0: cut).' },

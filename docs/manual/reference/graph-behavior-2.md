@@ -1007,6 +1007,7 @@ Fields:
 - Settings max slope climb deg (`api.settings.max_slope_climb_deg`): 
 - Settings min slope slide deg (`api.settings.min_slope_slide_deg`): 
 - Settings fixed step hz (`api.settings.fixed_step_hz`): Engine settings, present only when the project sets them (absent: the engine default).
+- Settings bump range m (`api.settings.bump_range_m`): m along the ground: how far from a player or a camera people, animals and loose objects still bump into each other (absent: `BUMP_RANGE_DEFAULT`).
 - Settings audio voices (`api.settings.audio_voices`): 
 - Settings music fade s (`api.settings.music_fade_s`): 
 - Settings animation crossfade s (`api.settings.animation_crossfade_s`): 
@@ -1090,6 +1091,16 @@ Outputs:
 ### Settings fixed step hz (`api.settings.fixed_step_hz`)
 
 Engine settings, present only when the project sets them (absent: the engine default).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-settings-bump-range-m"></a>
+### Settings bump range m (`api.settings.bump_range_m`)
+
+m along the ground: how far from a player or a camera people, animals and loose objects still bump into each other (absent: `BUMP_RANGE_DEFAULT`).
 
 Outputs:
 
@@ -1431,25 +1442,6 @@ Outputs:
 - `axis` (string)
 - `origin` (number)
 - `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-physics-is-suspended"></a>
-### Is suspended (`api.physics.isSuspended`)
-
-Whether an object's body is suspended this step. Streaming loads collision only round the camera, its target and the players: a player character, patrol or gravity body over streamed ground whose collision is not loaded stands still (no gravity, no movement, no contacts) with its state kept, and resumes in the step that ground's collision arrives. False for anything else. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `value` (boolean)
 
 Fields:
 

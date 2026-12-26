@@ -54,6 +54,15 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-primitive-limits"></a>`PRIMITIVE_LIMITS` | `{"amount":{"min":-1000000,"max":1000000},"respawn":{"min":0,"max":3600},"size":{"min":0.05,"max":500},"radius":{"min":0.025,"max":250},"speed":{"min":0,"max":50},"wait":{"min":0,"max":60},"wallProbe":{"min":0,"max":5},"ledgeProbe":{"min":0.1,"max":20},"damage":{"min":0,"max":1000}}` | The primitives' value ranges. |
 | <a id="limit-switch-default-action"></a>`SWITCH_DEFAULT_ACTION` | `"interact"` | The input action an `interact` switch reads when it names none. |
 
+<a id="limits-project-model--bump-range"></a>
+## `bump-range.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-bump-range-default"></a>`BUMP_RANGE_DEFAULT` | `60` |  |
+| <a id="limit-bump-range-max"></a>`BUMP_RANGE_MAX` | `10000` |  |
+| <a id="limit-bump-range-min"></a>`BUMP_RANGE_MIN` | `10` |  |
+
 <a id="limits-project-model--cameras"></a>
 ## `cameras.ts`
 

@@ -1,8 +1,30 @@
-# Graph: Visual script (part 6, from Saves)
+# Graph: Visual script (part 6, from Part worn (`api.parts.get`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-parts-get"></a>
+### Part worn (`api.parts.get`)
+
+The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "object" (string)
+- `slot` (string)
+
+Outputs:
+
+- `value` (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
 
 <a id="graph-behavior--saves"></a>
 ## Saves
@@ -1523,27 +1545,6 @@ Fields:
 ### Stop timeline (`api.timeline.stop`)
 
 Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-timeline-skip"></a>
-### Skip timeline (`api.timeline.skip`)
-
-Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
 
 Inputs:
 
