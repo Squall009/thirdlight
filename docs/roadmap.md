@@ -569,11 +569,11 @@ duplication audit). Independent of the order, for an idle session: the liquid sh
 lit fog volumes in the fog node, impostor atlases as asset data.
 
 Also future:
-- **Engine-hosted multiplayer** (owner, 2026-12-08; none of it planned or sized, each line in `docs/plan-phase-54.md`
-  §10): local co-op (several players on one simulation; no networking), replication (authority as an add-only field
-  on `netObject`, the engine syncing state itself), interest, a headless server export (the simulation in Node),
-  hosted games that clients list and join, more transports, reconciliation, a server's defences. Phase 54 is shaped
-  so these add to it.
+- **Engine-hosted multiplayer** (owner, 2026-12-08; taken up 2026-12-26; each line in `docs/plan-phase-54.md` §10):
+  local co-op is in work (several players on one simulation are built, `manual/features/players.md`; next each
+  player's own part of the screen, joined while they are together), and so is online co-op: replication (authority as
+  an add-only field on `netObject`, the engine syncing state itself), interest, a headless server export (the
+  simulation in Node), hosted games that clients list and join, more transports, reconciliation, a server's defences.
 - **Bodies that interact** (owner, 2026-12-01 and 2026-12-26): crates, barrels and balls that fall, stack and are pushed,
   people and animals that give way, stagger and go back when they are bumped into, and the two together (they shove
   crates and go round them, barrels bowl them over) are in the engine (the `physicsBody` and `characterBody`

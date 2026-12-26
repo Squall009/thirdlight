@@ -314,6 +314,8 @@ class Builder {
       if (t === 'object') {
         for (const prop of dd.props) {
           const pd = prop.valueDeclaration ?? prop.declarations?.[0];
+          // A member of the result a graph has no use for (`@graphNode skip` on it) is no output.
+          if (graphTags(pd).skip !== null) continue;
           add(id === 'value' ? prop.getName() : `${id}_${prop.getName()}`, id === 'value' ? words(prop.getName()) || prop.getName() : `${label} ${words(prop.getName())}`, describe(checker, checker.getTypeOfSymbolAtLocation(prop, pd), graphTags(pd)), [...path, prop.getName()]);
         }
         return;

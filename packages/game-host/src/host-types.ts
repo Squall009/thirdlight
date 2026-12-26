@@ -19,13 +19,14 @@ import type {
   LoadedSceneBatch,
   ModeView,
   ProjectSaveFile,
+  RosterEntry,
   StandingPlace,
 } from '@thirdlight/runtime';
 import type { ScenePreloader } from './scene-preload';
 import type { ResourceManager } from '@thirdlight/runtime';
 import type { GameResourcesObservation } from './host-assets';
 import type { AudioRow } from './host-audio';
-import type { MenuSample } from '@thirdlight/input';
+import type { LocalPlayers, MenuSample, PlayerDeviceInfo } from '@thirdlight/input';
 import type { AudioObservation, GameAudioOwner } from './audio';
 import type { HostDom, HostDomNode, UiEdges } from './dom';
 import type { InputBindingsController } from './rebind';
@@ -104,6 +105,12 @@ export interface HostInputOwner {
   activeDeviceInfo?(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null };
   /** What the host adds to the next sampled frame (`ActionFrame.input`). */
   setFrameInput?(source: (() => import('@thirdlight/runtime').InputStatusEntry | undefined) | null): void;
+  /** Who plays at this machine now and how many more a press may let in (null: a game of one player). */
+  setPlayers?(players: LocalPlayers | null): void;
+  /** How many presses asked for another player since the last call. */
+  takeJoins?(): number;
+  /** What each player at this machine but the first plays with. */
+  playerDevices?(): readonly PlayerDeviceInfo[];
 }
 
 /**
@@ -236,6 +243,8 @@ export interface GameHostObservation {
   readonly player?: { readonly x: number; readonly y: number; readonly z: number };
   /** A game with several player controllers (local co-op): each one's object and position, in controller order (`player` is the first's). */
   readonly players?: readonly { readonly id: string; readonly x: number; readonly y: number; readonly z: number }[];
+  /** A project with player settings: who is in the game now, by number, with the object each drives and where it is. */
+  readonly playing?: readonly (import('@thirdlight/runtime').PlayerView & { readonly x?: number; readonly y?: number; readonly z?: number })[];
   /** The loaded scenes and the ones being loaded. */
   readonly scenes?: {
     readonly loaded: readonly string[];
@@ -314,6 +323,8 @@ export interface GameStartOptions {
   readonly place?: StandingPlace;
   /** The game mode the run starts in (validated by the backend against the project's modes). */
   readonly mode?: string;
+  /** Who is in the game from the first step on (absent: as many at this machine as the project's player settings say). */
+  readonly roster?: readonly RosterEntry[];
   /** A project save document loaded at the first step (slot 0), or a project save slot of this page. */
   readonly projectSave?: ProjectSaveFile;
   readonly projectSaveSlot?: number;

@@ -526,7 +526,9 @@ None of this is planned or sized. Each line says what it is and what in 54 it bu
 
 - **M1 Local co-op.** Several players on one simulation: input devices assigned to players, input kept per
   player, several controllers, a shared or split-screen camera. It needs no networking and can run before or
-  after the rest. First question: is input per player today (54.0 reads it).
+  after the rest. First question: is input per player today (54.0 reads it). Taken up 2026-12-26: players, their
+  devices, joining and leaving are built (`manual/features/players.md`), on slots that online players use too; the
+  split screen follows.
 - **M2 Replication.** Authority as an add-only field on `netObject` (host, or an owning player; absent =
   external), the engine sending and applying state itself: transforms, an animator's state, a script's chosen
   variables (new sync components an object opts into), spawns and despawns, ownership moving between players,

@@ -41,6 +41,8 @@ export const GAME_OBSERVATION_SECTIONS = [
   'simulation',
   'player',
   'players',
+  // Who is in the game (a project with player settings): number, name, whether at this machine, the object they drive.
+  'playing',
   'scenes',
   'loops',
   'camera',

@@ -90,6 +90,8 @@ export interface RuntimeSnapshot {
   materialIds?: readonly string[];
   /** Optional: every part the game ships, with the rig (model asset) it is made for (`ctx.parts` wears only these, on that rig). */
   partRigs?: Readonly<Record<string, string>>;
+  /** Optional: the players the game is for (`content.players`; absent: a game of one player). */
+  players?: import('@thirdlight/project-model').PlayersConfig;
   /** Optional: the project save schema (`content.saveSchema`; `ctx.saves`). */
   saveSchema?: import('@thirdlight/project-model').SaveSchema;
   /** Optional: the ids of the environment presets (`environment.presets`; `ctx.environment`). */

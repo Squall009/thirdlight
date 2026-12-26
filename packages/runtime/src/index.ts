@@ -65,6 +65,13 @@ export {
   type DebugCommandArg,
   type DebugCommandCall,
 } from './actions';
+// Several players: their input in the frame, who is in the game (roster entries, the list they make), one player's own frame.
+export { validatePlayerInputs, type PlayerInput } from './player-input';
+export { localJoin, localPlayerId, playerNameProblem, validateRoster, validateRosterEntry, MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, PLAYER_ID_RE, type RosterDriveEntry, type RosterEntry, type RosterJoinEntry, type RosterLeaveEntry } from '@thirdlight/project-model';
+export { controllersAtStart, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
+export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
+export type { PlayersControl, PlayerView } from './runtime-players';
+export type { BehaviorPlayer, BehaviorPlayers, PlayerJoinOptions } from './types-players';
 // The player's bindings, the device in use and rebinding (the frame's input entry, scripts' requests).
 export {
   checkRebindOptions,
@@ -88,6 +95,7 @@ export {
   type InputRebindOptions,
   type InputRebindTarget,
   type InputStatusEntry,
+  type PlayerDeviceStatus,
   type RebindConflictPolicy,
 } from './input-status';
 export {

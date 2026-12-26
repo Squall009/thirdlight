@@ -28,6 +28,8 @@ import type {
   UiEventRecord,
   UiOutput,
   ModeView,
+  PlayerView,
+  RosterEntry,
 } from '@thirdlight/runtime';
 import type { PadStyle } from '@thirdlight/project-model';
 import type { PackedProfile, ResidentReading } from '@thirdlight/shared';
@@ -87,6 +89,8 @@ export interface SimInitMessage {
   readonly variables?: Readonly<Record<string, unknown>>;
   /** The game mode runs start in (a Play start option). */
   readonly startMode?: string;
+  /** Who is in the game when it starts (absent: as many at this machine as the project's player settings say). */
+  readonly roster?: readonly RosterEntry[];
   /** The stored project settings document. */
   readonly projectSettings?: Readonly<Record<string, unknown>>;
   /**
@@ -164,6 +168,10 @@ export type SimCommand =
   | { readonly op: 'uiEvent'; readonly event: UiEventRecord }
   /** A dialogue input, queued in the worker's runtime for its next sampled frame. */
   | { readonly op: 'dialogueInput'; readonly input: import('@thirdlight/runtime').DialogueInputRecord }
+  /** Somebody joins, leaves or drives something, queued in the worker's runtime for its next sampled frame. */
+  | { readonly op: 'playerEntry'; readonly entry: RosterEntry }
+  /** Somebody sits down at this machine (the worker's runtime gives them a number). */
+  | { readonly op: 'playerJoin'; readonly name?: string }
   | { readonly op: 'stop' };
 
 export type SimQuery =
@@ -306,6 +314,8 @@ export interface FrameState {
   readonly ui?: UiOutput;
   /** The game modes (when they changed; null: the project has none). */
   readonly mode?: ModeView | null;
+  /** Who plays and what each drives (when that changed). */
+  readonly players?: readonly PlayerView[];
   /** The cursor a script asked for (when it changed; null: the input map decides). */
   readonly cursor?: 'free' | 'locked' | null;
   /** The pointer as of the last step (when it changed; observers). */

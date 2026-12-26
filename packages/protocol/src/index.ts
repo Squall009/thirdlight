@@ -222,6 +222,8 @@ export {
   PLAY_CONTENT_TTL_SECONDS,
   classifyLocatorPath,
   parseInputRelayRequest,
+  parseRelayOthers,
+  parseRelayPart,
   parseRelayPointer,
   parseRelayGamepad,
   parseRelayText,
@@ -242,6 +244,8 @@ export {
   type LocatorPath,
   type RelayFrame,
   type RelayJumpPhase,
+  type RelayOthers,
+  type RelayPart,
 } from './delivery';
 
 // v3 authoring wire + the game control/observation relay.

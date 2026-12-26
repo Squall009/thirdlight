@@ -4,7 +4,7 @@ A script asks for the way from one place to another and gets the corners to
 walk to: through doors and gaps, up stairs and slopes, round crates, along
 whatever stands in the level **now**. Nothing in a level is marked, painted
 or baked for it. Every call: [`ctx.nav`](../reference/script-api.md#ctx-nav)
-and its types [`BehaviorNav`](../reference/script-types-behavior-animator-handle.md#script-type-behavior-nav).
+and its types [`BehaviorNav`](../reference/script-types-behavior-nav.md#script-type-behavior-nav).
 
 ## Ask, and read the answer some steps later
 

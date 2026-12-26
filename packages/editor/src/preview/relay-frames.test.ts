@@ -54,6 +54,32 @@ describe('relay frames with a virtual gamepad', () => {
     expect(out[4]).toEqual({ stepOffset: 6, steps: 10, actions: { fire: { v: 1, p: 'held' } } });
   });
 
+  it('every player has a pad of their own, which drives their actions and the menus; who comes and goes rides on the first step', () => {
+    const roster = [{ op: 'leave' as const, slot: 3 }];
+    const out = resolveRelayFrames(
+      [
+        { stepOffset: 0, steps: 2, actions: { fire: { v: 1, p: 'pressed' } }, players: { '2': { gamepad: { buttons: [1] }, actions: { fire: { v: 0, p: 'none' } } }, '3': { actions: { jump: { v: 1, p: 'pressed' } } } }, roster },
+        { stepOffset: 2, gamepad: { buttons: [1] }, players: { '2': { gamepad: { buttons: [1] } } } },
+        { stepOffset: 4, players: { '2': { actions: { fire: { v: 1, p: 'held' } } } } },
+      ],
+      CONFIG,
+      120,
+    );
+    expect(out[0]).toEqual({
+      stepOffset: 0,
+      actions: { fire: { v: 1, p: 'pressed' } },
+      ui: ['submit'],
+      players: { '2': { actions: { fire: { v: 0, p: 'none' } }, padActions: { jump: { v: 1, p: 'pressed' } }, press: { device: 'gamepad', code: 'button0' }, pad: true }, '3': { actions: { jump: { v: 1, p: 'pressed' } } } },
+      roster,
+    });
+    expect(out[1]).toEqual({ stepOffset: 1, actions: { fire: { v: 1, p: 'held' } }, players: { '2': { actions: { fire: { v: 0, p: 'none' } }, padActions: { jump: { v: 1, p: 'held' } }, pad: true }, '3': { actions: { jump: { v: 1, p: 'held' } } } } });
+    // The first player's button goes down now; the second still holds theirs.
+    expect([out[2]!.padActions, out[2]!.players!['2']!.padActions]).toEqual([{ jump: { v: 1, p: 'pressed' } }, { jump: { v: 1, p: 'held' } }]);
+    expect(out[2]!.ui).toEqual(['submit']);
+    // Without a pad a frame passes through.
+    expect(out[3]).toEqual({ stepOffset: 4, players: { '2': { actions: { fire: { v: 1, p: 'held' } } } } });
+  });
+
   it('a pad step carries its fresh button (anyPressed) and its use (the device in use)', () => {
     const frames = resolveRelayFrames([{ stepOffset: 0, steps: 2, gamepad: { buttons: [1] } }, { stepOffset: 3, gamepad: { axes: [0.9, 0] } }], CONFIG, 120);
     expect(frames.map((f) => [f.stepOffset, f.press?.code ?? null, f.pad === true])).toEqual([

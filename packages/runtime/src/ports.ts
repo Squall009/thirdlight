@@ -62,7 +62,7 @@ export interface PhysicsStepClient {
    */
   stageCharacterMove(entityId: string, delta: Vec2, held?: boolean): void;
   /**
-   * A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step.
+   * A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step.
    * @graphPure
    * @graphNode Character result
    * @graphLabel entityId player
@@ -111,7 +111,7 @@ export interface PhysicsStepClient {
   overlapCircle?(center: Vec2, radius: number, filter?: PhysicsQueryFilter): string[];
   /**
    * A player character's state after the last completed step
-   * (`entityId`, absent: the first player controller) — position, velocity,
+   * (`entityId`, absent: this script's own character, else the first player's) — position, velocity,
    * grounding, contacts, whether its controller is on and whether it is
    * climbing a ledge — or undefined (before the first step, or not a player
    * controller).
@@ -498,7 +498,9 @@ export interface PhysicsInitConfig3D {
    * The scene has no controller entity — the world holds colliders
    * for queries (picking, rays, overlaps) and movers, but no character capsule
    * (`character` is then a placeholder the port ignores; its step moves nothing).
-   * Characters added later (`addCharacter`) sweep as further characters.
+   * Characters added later (`addCharacter`) sweep as further characters, and
+   * so do `characters` made with the world: a game whose players come and go
+   * has no character of the port's own, so any of them can be removed.
    */
   noCharacter?: true;
   /**
@@ -539,6 +541,13 @@ export interface PhysicsPort3D {
    * ground is outside the loaded collision.
    */
   suspendCharacter?(suspended: boolean, characterId?: string): void;
+  /**
+   * Take a character that is held still (`suspendCharacter`) to an origin
+   * another machine put it at: no clearance is asked for and nothing is
+   * looked at anew, so it costs next to nothing (absent: such a character
+   * stays where it was, and only its object moves).
+   */
+  leadCharacter?(origin: PhysicsVec3, characterId?: string): void;
   /**
    * Make a character's capsule (absent id: the first) lower than its
    * controller's, or as tall again: `halfHeight`, its centre line's half

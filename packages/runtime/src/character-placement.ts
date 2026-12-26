@@ -61,6 +61,8 @@ export interface CharacterPlacementHost {
   isKept(id: string): boolean;
   /** The spawn of the shell's scene list entry for a scene, if it has one. */
   listedSpawnOf(sceneId: string): string | undefined;
+  /** Where this character goes when everybody is sent to one place (several players stand beside each other; absent: at it). */
+  spread?(place: Vec3): Vec3;
   /** Put the character at an origin from rest (throws a port failure). */
   place3D(x: number, y: number, z: number): void;
   /** The character's intent channels of this step (a placement is its `characterPlace`). */
@@ -98,9 +100,15 @@ export class CharacterPlacement {
     return this.stepYaw;
   }
 
-  /** A respawn at a target (`ctx.lifecycle.respawn`, the respawn intent). */
-  requestRespawn(target: Vec3): void {
+  /** A respawn at a target (`ctx.lifecycle.respawn`, the respawn intent), facing a yaw (radians; absent: as it is). */
+  requestRespawn(target: Vec3, yaw?: number): void {
     this.respawn = target;
+    if (yaw !== undefined) this.pendingYaw = yaw;
+  }
+
+  /** Where the character is about to be put and the yaw it gets there (radians; null: as it is); null: it stays where it is. */
+  get going(): { readonly position: Readonly<Vec3>; readonly yaw: number | null } | null {
+    return this.respawn === null ? null : { position: this.respawn, yaw: this.pendingYaw };
   }
 
   /** A script's `character_place` asked for a facing (degrees; undefined: it keeps its way). */
@@ -286,7 +294,8 @@ export class CharacterPlacement {
     }
     // The spawn becomes the one respawns use (ctx.lifecycle).
     if (spawn !== null) this.host.setActiveSpawn(spawnId!);
-    this.respawn = place !== undefined ? this.originOver(place.position) : spawn!.position;
+    const to = place !== undefined ? this.originOver(place.position) : spawn!.position;
+    this.respawn = this.host.spread?.(to) ?? to;
     const yaw = place !== undefined ? place.yaw : spawn!.yaw;
     this.pendingYaw = yaw !== undefined ? (yaw * Math.PI) / 180 : null;
   }
@@ -326,18 +335,25 @@ function normalizedDegrees(d: number): number {
   return Object.is(x, -0) ? 0 : x;
 }
 
+const NONE: readonly string[] = Object.freeze([]);
+
 /**
  * Every player controller's placement — one `CharacterPlacement` each, in
- * controller order (the first is index 0). A respawn or a script's placement
+ * controller order. A respawn or a script's placement
  * names its controller; a scene transition's arrival, a listed scene's spawn
  * (each kept controller) and a run restart place them all; a save keeps the
- * first under `character` and the others under `characters`. A controller
+ * first (the one a call that names none means) under `character` and the
+ * others under `characters`, but for the players' copies of the character
+ * prefab, which are in no save. A controller
  * that arrives while a loaded save waits for its scenes is placed by it too.
  */
 export class ControllerPlacements {
   private readonly list: { readonly id: string; readonly placement: CharacterPlacement }[];
   /** A loaded save while a scene it waits for is still loading (a player arriving with one is placed by it). */
   private waitingSave: WorldSave | null = null;
+  /** The controllers the loaded save says nothing of: until its places take effect, and in the boundary they did. */
+  private unsaved: string[] = [];
+  private leftNow: readonly string[] = NONE;
   /** A start's place while the game has no player (one of its scenes or scripts brings it): the first that comes starts there. */
   private waitingStart: { to: ArrivalTarget; waitFor: string } | null = null;
 
@@ -345,6 +361,8 @@ export class ControllerPlacements {
     ids: readonly string[],
     private readonly make: (id: string) => CharacterPlacement,
     private readonly sceneLoading: (sceneId: string) => boolean,
+    /** The controller a call that names none means, and which ones are a player's copy of the character prefab. */
+    private readonly players: { first(): string | undefined; isCopy(id: string): boolean },
   ) {
     this.list = ids.map((id) => ({ id, placement: make(id) }));
   }
@@ -353,7 +371,7 @@ export class ControllerPlacements {
   add(id: string): void {
     const placement = this.make(id);
     this.list.push({ id, placement });
-    if (this.waitingSave !== null) placement.restoreFrom(this.waitingSave, this.savedOf(this.waitingSave, this.list.length - 1, id));
+    if (this.waitingSave !== null) this.restoreOne(this.waitingSave, id, placement);
     if (this.waitingStart !== null) placement.arriveAt(this.waitingStart.to, this.waitingStart.waitFor);
     this.waitingStart = null;
   }
@@ -365,8 +383,19 @@ export class ControllerPlacements {
   }
 
   /** A controller's character in a save: the first's is `character`, the others' are under `characters`. */
-  private savedOf(world: WorldSave, index: number, id: string): SavedCharacter | null {
-    return index === 0 ? world.character : (world.characters?.[id] ?? null);
+  private savedOf(world: WorldSave, id: string): SavedCharacter | null {
+    return (id === this.players.first() ? world.character : null) ?? world.characters?.[id] ?? null;
+  }
+
+  private restoreOne(world: WorldSave, id: string, placement: CharacterPlacement): void {
+    const saved = this.savedOf(world, id);
+    if (saved === null) this.unsaved.push(id);
+    placement.restoreFrom(world, saved);
+  }
+
+  /** In the boundary a loaded save's places took effect: the controllers it says nothing of (none at any other). */
+  get leftBySave(): readonly string[] {
+    return this.leftNow;
   }
 
   /** A controller's placement (undefined: not a controller). */
@@ -382,7 +411,11 @@ export class ControllerPlacements {
   /** At a step boundary, every controller's waiting arrival and save placement. */
   atBoundary(): void {
     for (const x of this.list) x.placement.atBoundary();
-    if (this.waitingSave !== null && !this.waitingSave.scenes.some((sceneId) => this.sceneLoading(sceneId))) this.waitingSave = null;
+    this.leftNow = NONE;
+    if (this.waitingSave === null || this.waitingSave.scenes.some((sceneId) => this.sceneLoading(sceneId))) return;
+    this.waitingSave = null;
+    this.leftNow = this.unsaved;
+    this.unsaved = [];
   }
 
   beginStep(): void {
@@ -433,16 +466,18 @@ export class ControllerPlacements {
   /** A loaded save: the first controller from `character`, the others from `characters` (absent: they stay). */
   restoreFrom(world: WorldSave): void {
     this.waitingSave = world;
-    this.list.forEach((x, i) => x.placement.restoreFrom(world, this.savedOf(world, i, x.id)));
+    this.unsaved = [];
+    for (const x of this.list) this.restoreOne(world, x.id, x.placement);
   }
 
   /** The controllers in a save: the first as `character`, the others as `characters` (absent with one). */
   capture(): Pick<WorldSave, 'character' | 'characters'> {
-    const first = this.list[0]?.placement.captureCharacter() ?? null;
+    const firstId = this.players.first();
+    const first = firstId !== undefined ? (this.of(firstId)?.captureCharacter() ?? null) : null;
     const more: Record<string, SavedCharacter> = {};
-    for (let i = 1; i < this.list.length; i += 1) {
-      const c = this.list[i]!.placement.captureCharacter();
-      if (c !== null) more[this.list[i]!.id] = c;
+    for (const { id, placement } of this.list) {
+      const c = id !== firstId && !this.players.isCopy(id) ? placement.captureCharacter() : null;
+      if (c !== null) more[id] = c;
     }
     return Object.keys(more).length > 0 ? { character: first, characters: more } : { character: first };
   }

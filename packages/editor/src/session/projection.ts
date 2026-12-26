@@ -734,6 +734,8 @@ export class Projection {
       case 'setEventCues':
       // The game shell (tracked by the client from the change data).
       case 'setShell':
+      // The players (tracked by the client from the change data).
+      case 'setPlayers':
       case 'setSaveSchema':
       // Graphs are tracked by the client from the change data.
       case 'graphEdit':

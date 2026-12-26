@@ -187,6 +187,7 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 | `moveAction` | string, identifier, 1–32 chars | `"move"` |  | **Move action.** The input action (an axis) that moves it. (scripts read; format identifier) |
 | `jumpAction` | string, identifier, 1–32 chars | `"jump"` |  | **Jump action.** The input action (a button) that makes it jump. (scripts read; format identifier) |
 | `runAction` | string, identifier, 1–32 chars | `"run"` |  | **Run action.** The input action (a button) that makes it run while held. (scripts read; format identifier) |
+| `player` | int | `1` | 1 – 64, step 1 | **Player.** The number of the player who drives it (1: the first). In a game of several players it waits outside the game until that player joins, and reads that player's devices. (scripts read) |
 | `climbSpeed` | number | `2` | 0.1 – 50, step 0.1, m/s | **Climb speed.** How fast it moves inside a climb volume (up/down along it, sideways across it; jump leaves) and over a wall it climbs. (scripts read) |
 | `climbAction` | string, identifier, 1–32 chars |  |  | **Climb action.** The input action (an axis) that climbs: its value, or a 2D axis' up/down (absent: the move action's up/down — a 2D project whose move is left/right only names another action here). (scripts read; format identifier) |
 | `wallSlide` | bool | `false` |  | **Wall slide.** Falling while pushing into a wall, it slides down no faster than the wall slide speed. (scripts read) |

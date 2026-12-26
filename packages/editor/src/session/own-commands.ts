@@ -61,6 +61,8 @@ export const WHOLE_DOCUMENT_OPS: ReadonlySet<string> = new Set([
   'setEventCues',
   // The game shell (the whole block).
   'setShell',
+  // The players the game is for (the whole block).
+  'setPlayers',
   'setSaveSchema',
   'setStartScenes',
   'setGraph',

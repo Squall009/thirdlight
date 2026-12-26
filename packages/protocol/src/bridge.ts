@@ -17,8 +17,8 @@ import {
   BRIDGE_MESSAGE_MAX_BYTES,
   INPUT_RELAY_MAX_BODY_BYTES,
   INPUT_RELAY_MAX_FRAMES,
-  parseRelayGamepad,
-  parseRelayPointer,
+  parseRelayOthers,
+  parseRelayPart,
   parseRelayText,
   parseRelayUiEdges,
   relayFrameEnd,
@@ -207,9 +207,8 @@ export function validateBridgeEditorToPreview(value: unknown): Verdict {
       for (let i = 0; i < frames.length; i += 1) {
         const f = frames[i];
         if (!isPlainObject(f)) return { ok: false, reason: 'every frame must be an object', path: `/frames/${i}` };
-        // Frame version 2 — named actions and the pointer (validated by the relay parser upstream).
-        // Run length, a virtual gamepad and UI edges.
-        const b2 = rejectUnknown(f, ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'text']);
+        // Frame version 2: named actions, the pointer and a virtual gamepad (each player's), run length and UI edges.
+        const b2 = rejectUnknown(f, ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'text', 'players', 'roster']);
         if (b2) return { ok: false, reason: b2.reason, path: `/frames/${i}${b2.path ?? ''}` };
         if (!int(f['stepOffset'], 0, 2 ** 53 - 1)) return { ok: false, reason: 'stepOffset must be an integer ≥ 0', path: `/frames/${i}/stepOffset` };
         if ((f['stepOffset'] as number) <= previous) return { ok: false, reason: 'frames must be strictly ascending by stepOffset', path: `/frames/${i}/stepOffset` };
@@ -217,11 +216,9 @@ export function validateBridgeEditorToPreview(value: unknown): Verdict {
         const span = relayFrameEnd(previous, f['steps'], previousEnd);
         if (!span.ok) return { ok: false, reason: span.reason, path: `/frames/${i}` };
         previousEnd = span.end;
-        if (f['gamepad'] !== undefined && parseRelayGamepad(f['gamepad']) === null) return { ok: false, reason: 'gamepad must be { buttons?: [0-1 ×≤17], axes?: [-1..1 ×≤4] }', path: `/frames/${i}/gamepad` };
+        for (const part of [parseRelayPart(f), parseRelayOthers(f)]) if (!part.ok) return { ok: false, reason: part.reason, path: `/frames/${i}${part.path}` };
         if (f['ui'] !== undefined && parseRelayUiEdges(f['ui']) === null) return { ok: false, reason: 'ui must be 1-8 of up | down | left | right | submit | cancel | pause', path: `/frames/${i}/ui` };
         if (f['text'] !== undefined && parseRelayText(f['text']) === null) return { ok: false, reason: `text must be 1-${UI_INPUT_MAX_CHARS} characters`, path: `/frames/${i}/text` };
-        if (f['actions'] !== undefined && !isPlainObject(f['actions'])) return { ok: false, reason: 'actions must be an object of action values', path: `/frames/${i}/actions` };
-        if (f['pointer'] !== undefined && parseRelayPointer(f['pointer']) === null) return { ok: false, reason: 'pointer must be { x, y, dx?, dy?, wheel?, buttons?, pressed?, released?, over?, locked? }', path: `/frames/${i}/pointer` };
       }
       const size = JSON.stringify(m).length;
       if (size > BRIDGE_INPUT_MAX_BYTES) return { ok: false, reason: `tl.input.request exceeds the ${BRIDGE_INPUT_MAX_BYTES}-byte bound` };

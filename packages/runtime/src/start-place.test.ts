@@ -46,7 +46,7 @@ function world(players: Record<string, unknown>) {
       hz: () => 60,
     });
   };
-  const placements = new ControllerPlacements(Object.keys(players), make, (s) => loading.has(s));
+  const placements = new ControllerPlacements(Object.keys(players), make, (s) => loading.has(s), { first: () => Object.keys(players)[0], isCopy: () => false });
   const step = (): void => {
     placements.atBoundary();
     placements.beginStep();

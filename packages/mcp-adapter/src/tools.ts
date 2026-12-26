@@ -44,7 +44,8 @@ import {
   SCREENSHOT_MAX_WIDTH_MAX,
   SCREENSHOT_MAX_WIDTH_MIN,
   SIGNAL_DEBUG_COMMAND_NAME,
-  parseRelayGamepad,
+  parseRelayOthers,
+  parseRelayPart,
   parseRelayText,
   parseRelayUiEdges,
   relayFrameEnd,
@@ -56,6 +57,10 @@ import {
 } from '@thirdlight/protocol';
 import {
   INSTANCE_FLOATS,
+  MAX_LOCAL_PLAYERS,
+  MAX_PLAYER_NAME,
+  MAX_PLAYERS,
+  MAX_ROSTER_ENTRIES,
   NET_LINK_BANDWIDTH_MIN,
   NET_LINK_DELAY_MAX_MS,
   NET_LINK_DISCONNECT_MAX_S,
@@ -104,6 +109,49 @@ function columnsAsked(v: unknown): number {
 const TOOL_CONTROL_COMMANDS = [...GAME_CONTROL_COMMANDS, SIGNAL_DEBUG_COMMAND_NAME] as const;
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+
+/** What one player does in a frame of an input exercise. */
+const RELAY_INPUT_SCHEMA = {
+  gamepad: {
+    type: 'object',
+    description: 'a virtual standard gamepad this frame (absent: at rest)',
+    properties: {
+      buttons: { type: 'array', maxItems: RELAY_GAMEPAD_BUTTONS, items: { type: 'number', minimum: 0, maximum: 1 } },
+      axes: { type: 'array', maxItems: RELAY_GAMEPAD_AXES, items: { type: 'number', minimum: -1, maximum: 1 } },
+    },
+    additionalProperties: false,
+  },
+  actions: {
+    type: 'object',
+    additionalProperties: {
+      type: 'object',
+      properties: { v: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, p: { type: 'string', enum: ['none', 'pressed', 'held', 'released'] } },
+      required: ['v', 'p'],
+      additionalProperties: false,
+    },
+  },
+  pointer: {
+    type: 'object',
+    description: 'the pointer this step (a frame without one keeps the last position and held buttons)',
+    properties: {
+      x: { type: 'number', minimum: 0, maximum: 1 },
+      y: { type: 'number', minimum: 0, maximum: 1 },
+      dx: { type: 'number', minimum: -10, maximum: 10 },
+      dy: { type: 'number', minimum: -10, maximum: 10 },
+      wheel: { type: 'number', minimum: -10, maximum: 10 },
+      buttons: { type: 'integer', minimum: 0, maximum: 7 },
+      pressed: { type: 'integer', minimum: 0, maximum: 7 },
+      released: { type: 'integer', minimum: 0, maximum: 7 },
+      over: { type: 'boolean' },
+      locked: { type: 'boolean' },
+    },
+    required: ['x', 'y'],
+    additionalProperties: false,
+  },
+} as const;
+
+/** Who is there when a game starts. */
+const STARTING_PLAYERS_SCHEMA = { type: ['integer', 'array'], minimum: 0, maximum: MAX_LOCAL_PLAYERS, maxItems: MAX_PLAYERS, items: { type: 'object', properties: { slot: { type: 'integer', minimum: 1, maximum: MAX_PLAYERS }, name: { type: 'string', maxLength: MAX_PLAYER_NAME } }, required: ['slot'] }, description: 'who is there when the game starts: how many players at this machine, or [{slot, name?}] (absent: as the project\'s player settings say)' } as const;
 
 /** A play's network link conditions (Play start and playtest options; the backend checks them again). */
 const LINK_CONDITIONS_SCHEMA = {
@@ -322,44 +370,17 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
             properties: {
               stepOffset: { type: 'integer', minimum: 0, maximum: INPUT_RELAY_MAX_STEPS - 1 },
               steps: { type: 'integer', minimum: 1, maximum: INPUT_RELAY_MAX_STEPS, description: 'the frame holds for this many steps (run length; absent 1)' },
-              gamepad: {
-                type: 'object',
-                description: 'a virtual standard gamepad this frame (absent: at rest)',
-                properties: {
-                  buttons: { type: 'array', maxItems: RELAY_GAMEPAD_BUTTONS, items: { type: 'number', minimum: 0, maximum: 1 } },
-                  axes: { type: 'array', maxItems: RELAY_GAMEPAD_AXES, items: { type: 'number', minimum: -1, maximum: 1 } },
-                },
-                additionalProperties: false,
+              ...RELAY_INPUT_SCHEMA,
+              players: { type: 'object', description: 'what the other players do while the frame holds, by number ({"2": {actions}}); one it does not list is at rest', additionalProperties: { type: 'object', properties: RELAY_INPUT_SCHEMA, additionalProperties: false } },
+              roster: {
+                type: 'array',
+                minItems: 1,
+                maxItems: MAX_ROSTER_ENTRIES,
+                description: 'who joins, leaves or drives something, from the step after the frame\'s first on',
+                items: { type: 'object', properties: { op: { type: 'string', enum: ['join', 'leave', 'drive'] }, slot: { type: 'integer', minimum: 1, maximum: MAX_PLAYERS }, name: { type: 'string', maxLength: MAX_PLAYER_NAME }, id: { type: 'string' }, local: { type: 'boolean' }, character: { type: 'string', enum: ['given'] }, entityId: { type: ['string', 'null'] } }, required: ['op', 'slot'], additionalProperties: false },
               },
               ui: { type: 'array', minItems: 1, maxItems: RELAY_MAX_UI_EDGES, items: { type: 'string', enum: [...RELAY_UI_EDGES] }, description: 'menu edges on the frame\'s first step' },
               text: { type: 'string', minLength: 1, maxLength: UI_INPUT_MAX_CHARS, description: 'typed into the focused UI text input on the frame\'s first step (after its click); only the UI events it makes are recorded' },
-              actions: {
-                type: 'object',
-                additionalProperties: {
-                  type: 'object',
-                  properties: { v: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, p: { type: 'string', enum: ['none', 'pressed', 'held', 'released'] } },
-                  required: ['v', 'p'],
-                  additionalProperties: false,
-                },
-              },
-              pointer: {
-                type: 'object',
-                description: 'the pointer this step (a frame without one keeps the last position and held buttons)',
-                properties: {
-                  x: { type: 'number', minimum: 0, maximum: 1 },
-                  y: { type: 'number', minimum: 0, maximum: 1 },
-                  dx: { type: 'number', minimum: -10, maximum: 10 },
-                  dy: { type: 'number', minimum: -10, maximum: 10 },
-                  wheel: { type: 'number', minimum: -10, maximum: 10 },
-                  buttons: { type: 'integer', minimum: 0, maximum: 7 },
-                  pressed: { type: 'integer', minimum: 0, maximum: 7 },
-                  released: { type: 'integer', minimum: 0, maximum: 7 },
-                  over: { type: 'boolean' },
-                  locked: { type: 'boolean' },
-                },
-                required: ['x', 'y'],
-                additionalProperties: false,
-              },
             },
             required: ['stepOffset'],
             additionalProperties: false,
@@ -444,6 +465,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
           additionalProperties: false,
         },
         mode: { type: 'string', description: 'a game mode id (applies once the project has game modes)' },
+        players: STARTING_PLAYERS_SCHEMA,
         variables: { type: 'object', description: 'script variables: what ctx.save holds from step 0' },
         save: { type: 'object', description: 'a project save document (format "thirdlight.save") to continue from' },
         saveSlot: { type: 'string', pattern: '^[1-9][0-9]?$', description: `continue from this project save slot of the Play page (1-${SAVE_LIMITS.slots})` },
@@ -485,6 +507,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       properties: {
         sceneId: { type: 'string' },
         mode: { type: 'string' },
+        players: STARTING_PLAYERS_SCHEMA,
         variables: { type: 'object' },
         threads: { type: 'string', enum: ['project', 'worker', 'single', 'both'] },
         runs: { type: 'integer', minimum: 1, maximum: 8 },
@@ -840,7 +863,7 @@ async function playStart(ctx: McpContext, a: Record<string, unknown>): Promise<C
     options.demo = a.demo;
   }
   // The start options and the threading mode go in `options` too (the backend validates and resolves them).
-  for (const k of ['sceneId', 'place', 'mode', 'variables', 'save', 'saveSlot', 'threads', 'link', 'net'] as const) if (a[k] !== undefined) options[k] = a[k];
+  for (const k of ['sceneId', 'place', 'mode', 'players', 'variables', 'save', 'saveSlot', 'threads', 'link', 'net'] as const) if (a[k] !== undefined) options[k] = a[k];
   if (Object.keys(options).length > 0) body.options = options;
   if (a.sessionId !== undefined) {
     if (typeof a.sessionId !== 'string') return toolError('sessionId must be a string');
@@ -918,6 +941,8 @@ async function screenshot(ctx: McpContext, a: Record<string, unknown>): Promise<
   return { content: [{ type: 'text', text: JSON.stringify({ ...meta, image: { mimeType: m[1], base64Bytes: m[2]!.length } }) }, { type: 'image', data: m[2]!, mimeType: m[1]! }] };
 }
 
+const RELAY_FRAME_KEYS = ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'text', 'players', 'roster'];
+
 /** Bounded exclusive-test input relay (semantic actions only). */
 async function inputExercise(ctx: McpContext, a: Record<string, unknown>): Promise<CallToolResult> {
   if (typeof a.playSessionId !== 'string' || a.playSessionId.length === 0) return toolError('playSessionId is required');
@@ -930,7 +955,7 @@ async function inputExercise(ctx: McpContext, a: Record<string, unknown>): Promi
   for (let i = 0; i < a.frames.length; i += 1) {
     const raw = a.frames[i];
     if (!isPlainObject(raw)) return toolError(`frames[${i}] must be an object`);
-    const { stepOffset, actions } = raw;
+    const { stepOffset } = raw;
     // Frame version 2 has no fixed channels.
     for (const old of ['moveX', 'moveY', 'jump']) {
       if (raw[old] !== undefined) return toolError(`frames[${i}].${old} is not a frame field (input frame version 2): use actions {move: {v}, jump: {v, p}}`);
@@ -938,27 +963,15 @@ async function inputExercise(ctx: McpContext, a: Record<string, unknown>): Promi
     if (!isInt(stepOffset) || stepOffset < 0) return toolError(`frames[${i}].stepOffset must be an integer ≥ 0`);
     if (stepOffset <= previous) return toolError('frames must be strictly ascending by stepOffset');
     previous = stepOffset;
-    if (actions !== undefined && !isPlainObject(actions)) return toolError(`frames[${i}].actions must be an object`);
-    // The pointer too.
-    if (raw.pointer !== undefined && !isPlainObject(raw.pointer)) return toolError(`frames[${i}].pointer must be an object { x, y, ... }`);
-    // Run length (no overlap), a virtual gamepad, UI edges.
+    // Run length (no overlap), each player's actions, pointer and virtual gamepad, UI edges.
     const span = relayFrameEnd(stepOffset, raw.steps, previousEnd);
     if (!span.ok) return toolError(`frames[${i}]: ${span.reason}`);
     previousEnd = span.end;
-    if (raw.gamepad !== undefined && parseRelayGamepad(raw.gamepad) === null) return toolError(`frames[${i}].gamepad must be { buttons?: up to 17 numbers 0-1, axes?: up to 4 numbers -1..1 }`);
+    for (const part of [parseRelayPart(raw), parseRelayOthers(raw)]) if (!part.ok) return toolError(`frames[${i}]${part.path.replaceAll('/', '.')}: ${part.reason}`);
     if (raw.ui !== undefined && parseRelayUiEdges(raw.ui) === null) return toolError(`frames[${i}].ui must be 1-8 of up, down, left, right, submit, cancel, pause`);
     if (raw.text !== undefined && parseRelayText(raw.text) === null) return toolError(`frames[${i}].text must be 1-${UI_INPUT_MAX_CHARS} characters`);
-    for (const k of Object.keys(raw)) if (!['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'text'].includes(k)) return toolError(`frames[${i}].${k} is not a frame field (stepOffset, steps, actions, pointer, gamepad, ui, text)`);
-    // The named actions reach the game (the backend validates them).
-    frames.push({
-      stepOffset,
-      ...(raw.steps !== undefined ? { steps: raw.steps } : {}),
-      ...(actions !== undefined ? { actions } : {}),
-      ...(raw.pointer !== undefined ? { pointer: raw.pointer } : {}),
-      ...(raw.gamepad !== undefined ? { gamepad: raw.gamepad } : {}),
-      ...(raw.ui !== undefined ? { ui: raw.ui } : {}),
-      ...(raw.text !== undefined ? { text: raw.text } : {}),
-    });
+    for (const k of Object.keys(raw)) if (!RELAY_FRAME_KEYS.includes(k)) return toolError(`frames[${i}].${k} is not a frame field (${RELAY_FRAME_KEYS.join(', ')})`);
+    frames.push(raw);
   }
   if (a.restart !== undefined && typeof a.restart !== 'boolean') return toolError('restart must be true or false');
   if (a.hold !== undefined && typeof a.hold !== 'boolean') return toolError('hold must be true or false');
@@ -1404,6 +1417,7 @@ async function playtest(ctx: McpContext, a: Record<string, unknown>): Promise<Ca
     return toolError('a driver script runs from the command line: node tools/playtest.mjs <game folder> --driver <file> (tl_playtest takes an input script: frames)');
   }
   // The runner checks the rest (frames, threads, runs, observe, variables, timeoutMs).
+  if (a.players !== undefined) spec.players = a.players;
   if (a.variables !== undefined) spec.variables = a.variables as Record<string, unknown>;
   if (a.threads !== undefined) spec.threads = a.threads as PlaytestSpec['threads'];
   if (a.runs !== undefined) spec.runs = a.runs as number;

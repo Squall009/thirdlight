@@ -1,8 +1,366 @@
-# Script API types (from `VoxelRegionInfo`)
+# Script API types (from `UiEventKind`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-ui-event-kind"></a>
+## `UiEventKind`
+
+```ts
+/** What a UI event is. */
+export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key' | 'dragstart' | 'drop' | 'dragcancel';
+```
+
+<a id="script-type-ui-drag-source"></a>
+## `UiDragSource`
+
+```ts
+/** Where a dropped widget came from (a `drop` event's source in the same document). */
+export interface UiDragSource {
+  /** The dragged widget's id. */
+  readonly widget: string;
+  /** The list item it was dragged from (its index), when it is in a list template. */
+  readonly index?: number;
+}
+```
+
+<a id="script-type-declared-property"></a>
+## `DeclaredProperty`
+
+```ts
+export interface DeclaredProperty {
+  key: string;
+  label: string;
+  type: PropertyType;
+  default: PropertyValue;
+  min?: number;
+  max?: number;
+  step?: number;
+  maxLength?: number;
+  values?: string[];
+  bounds?: PropertyBounds;
+  /**
+   * Who may see and set the property. `public` (the default; the
+   * canonical form omits it) is shown in the Inspector of every object
+   * carrying the behavior and overridable per object; `private` is neither
+   * shown nor overridable — the script always reads `default`.
+   */
+  visibility?: PropertyVisibility;
+  /** The Inspector section the property is listed in (1–64 characters). */
+  group?: string;
+  /** A heading shown above the property in the Inspector (1–64 characters). */
+  header?: string;
+  /** The hover help of the property's field (1–256 characters). */
+  tooltip?: string;
+}
+```
+
+<a id="script-type-roster-join-entry"></a>
+## `RosterJoinEntry`
+
+```ts
+/** A player comes into the game. */
+export interface RosterJoinEntry {
+  readonly op: 'join';
+  readonly slot: number;
+  /** A short text that stays one person's across reconnects (`local-1` for a player at this machine). */
+  readonly id: string;
+  /** The name shown for them ('' for none). */
+  readonly name: string;
+  /** Whether they play on this machine (their view is drawn here and their devices are read here). */
+  readonly local: boolean;
+  /**
+   * `given`: they have no character until a `drive` entry hands them one (a
+   * client whose server sends the copy). Absent: the game gives them theirs,
+   * the one placed for their slot or a copy of the project's character prefab.
+   */
+  readonly character?: 'given';
+}
+```
+
+<a id="script-type-roster-leave-entry"></a>
+## `RosterLeaveEntry`
+
+```ts
+/** A player goes. */
+export interface RosterLeaveEntry {
+  readonly op: 'leave';
+  readonly slot: number;
+}
+```
+
+<a id="script-type-roster-drive-entry"></a>
+## `RosterDriveEntry`
+
+```ts
+/** A player drives another character from now on (null: none). */
+export interface RosterDriveEntry {
+  readonly op: 'drive';
+  readonly slot: number;
+  readonly entityId: string | null;
+}
+```
+
+<a id="script-type-debug-command-arg"></a>
+## `DebugCommandArg`
+
+```ts
+export type DebugCommandArg = number | string | boolean;
+```
+
+<a id="script-type-save-storage-code"></a>
+## `SaveStorageCode`
+
+```ts
+export type SaveStorageCode = (typeof SAVE_STORAGE_CODES)[number];
+```
+
+<a id="script-type-project-save-file"></a>
+## `ProjectSaveFile`
+
+```ts
+/** A stored save document (the whole body of a slot; also what `tl_play_start` accepts as `save`). */
+export interface ProjectSaveFile {
+  readonly format: 'thirdlight.save';
+  readonly formatVersion?: number;
+  /** The project document's schema version. */
+  readonly version: number;
+  readonly playSeconds?: number;
+  /** The project's own document. */
+  readonly doc: unknown;
+  /** Engine state the schema opts into. */
+  readonly sections?: Readonly<Partial<Record<SaveSection, unknown>>>;
+  /** Format version 2: where the play stands (absent when the game that saved it does not keep it). */
+  readonly world?: WorldSave;
+}
+```
+
+<a id="script-type-player-device-status"></a>
+## `PlayerDeviceStatus`
+
+```ts
+/** What a further player at this machine plays with. */
+export interface PlayerDeviceStatus {
+  readonly device: InputDeviceStatus;
+  /** Every action labelled for their gamepad, while its family is another than the first player's (absent: the entry's own list says it). */
+  readonly actions?: readonly InputActionStatus[];
+}
+```
+
+<a id="script-type-dialogue-input-kind"></a>
+## `DialogueInputKind`
+
+```ts
+export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
+```
+
+<a id="script-type-net-event-kind"></a>
+## `NetEventKind`
+
+```ts
+/** What happened to a connection. */
+export type NetEventKind = 'open' | 'message' | 'close' | 'error';
+```
+
+<a id="script-type-controller-stances"></a>
+## `CONTROLLER_STANCES`
+
+```ts
+/**
+ * Stances: a character stands, crouches or lies down (prone). Crouching and lying down are off by default (not every
+ * game has them), so a character without them moves as before. In each it is lower (its feet stay where they are, so it
+ * passes under what is over its head) and slower, and it gets up only where it has room.
+ * Genre-neutral reasons, for the default 1.8 m capsule: a crouching adult is about two thirds as tall (1.2 m) and moves
+ * at half the default walk; one lying down takes about 0.6 m (the default capsule's lowest: twice its radius) and
+ * crawls at a quarter of it. A crouch is held (it lasts as long as the need for it), lying down is switched (nobody
+ * holds a key for minutes). A quarter of a second from one stance to the next is as fast as people duck.
+ */
+export const CONTROLLER_STANCES: readonly ["stand", "crouch", "prone"];
+```
+
+<a id="script-type-physics-vec3"></a>
+## `PhysicsVec3`
+
+```ts
+/** A 3D vector (m). */
+export interface PhysicsVec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+```
+
+<a id="script-type-plane-lock"></a>
+## `PlaneLock`
+
+```ts
+/** A plane: its normal's world axis and where it lies along that axis (m). */
+export interface PlaneLock {
+  axis: PlaneAxis;
+  origin: number;
+}
+```
+
+<a id="script-type-character-parkour-state"></a>
+## `CharacterParkourState`
+
+```ts
+/** What a character does with its hands now, as scripts read it. */
+export interface CharacterParkourState {
+  readonly move: ParkourMove;
+  /** The object it holds or passes over (a voxel world's cells: their body's id, as for the ground). */
+  readonly object: string;
+  /**
+   * How much of the move is done (0–1; 1 while it just holds on). A climb up
+   * and a vault count where its body is over the edge, not the time: 0.85 of
+   * a climb up is straight over the edge, and one onto something low starts
+   * part of the way; a vault is over the obstacle from 1/3 to 2/3.
+   */
+  readonly progress: number;
+  /** How fast it moves to its right (to its left: negative) and up (m/s). */
+  readonly along: number;
+  readonly up: number;
+}
+```
+
+<a id="script-type-gamepad-family"></a>
+## `GamepadFamily`
+
+```ts
+/** The gamepad families glyphs distinguish (from the pad's id; `generic` when unknown). */
+export type GamepadFamily = (typeof GAMEPAD_FAMILIES)[number];
+```
+
+<a id="script-type-input-binding-status"></a>
+## `InputBindingStatus`
+
+```ts
+/** One binding of an action as scripts see it (its position in `bindings` is the index rebinding addresses). */
+export interface InputBindingStatus extends InputGlyph {
+  readonly device: InputBindingDevice;
+  /** The binding kind (key, gamepadButton, keys1d, pointerButton, …). */
+  readonly kind: string;
+  /** Hold instead of tap: seconds the binding must be held. */
+  readonly hold?: number;
+}
+```
+
+<a id="script-type-input-glyph-part"></a>
+## `InputGlyphPart`
+
+```ts
+/** One part of a composite binding's glyph. */
+export interface InputGlyphPart {
+  readonly part: InputBindingPart;
+  readonly label: string;
+  readonly icon: string;
+  /** The project's own image (a texture asset id), when it overrides the icon. */
+  readonly image?: string;
+}
+```
+
+<a id="script-type-input-binding-part"></a>
+## `InputBindingPart`
+
+```ts
+/** A composite binding's part (two keys/buttons: negative, positive; four keys: up, down, left, right). */
+export type InputBindingPart = 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right';
+```
+
+<a id="script-type-input-binding-conflict"></a>
+## `InputBindingConflict`
+
+```ts
+/** An action binding that uses the same input as a new binding. */
+export interface InputBindingConflict {
+  readonly action: string;
+  readonly index: number;
+  readonly part?: InputBindingPart;
+}
+```
+
+<a id="script-type-rebind-conflict-policy"></a>
+## `RebindConflictPolicy`
+
+```ts
+/** What happens when a new binding's input is already used by another action of the same map. */
+export type RebindConflictPolicy = 'swap' | 'refuse' | 'allow';
+```
+
+<a id="script-type-effect-params-refusal"></a>
+## `EffectParamsRefusal`
+
+```ts
+/** Why `ctx.effects.setParams` changed nothing. */
+export type EffectParamsRefusal = 'unknown_handle' | 'unknown_param' | 'invalid';
+```
+
+<a id="script-type-debug-command-arg-spec"></a>
+## `DebugCommandArgSpec`
+
+```ts
+/** One declared argument of a debug command. */
+export interface DebugCommandArgSpec {
+  /** The argument's name (a letter or _, then letters, digits, _ . : -). */
+  readonly name: string;
+  readonly type: DebugCommandArgType;
+  /** May be left out of a call (a call without it has no such key). */
+  readonly optional?: boolean;
+}
+```
+
+<a id="script-type-voxel-value"></a>
+## `VoxelValue`
+
+```ts
+/** A voxel as scripts read and write it. */
+export interface VoxelValue {
+  /** Material id (0: air). */
+  readonly material: number;
+  /** Role (0: air): what the voxel is to meshing and collision (ground, wall, beam, …). */
+  readonly role: number;
+  /** Fill level, 0 (empty) to 15 (full). */
+  readonly shape: number;
+  /** Wetness, 0 (dry) to 7. */
+  readonly wetness: number;
+}
+```
+
+<a id="script-type-voxel-ray-options"></a>
+## `VoxelRayOptions`
+
+```ts
+/** What stops a ray (`raycast`): a voxel drawn as a body (`solid`), or one that blocks light (`light`). */
+export interface VoxelRayOptions {
+  readonly stop?: 'solid' | 'light';
+}
+```
+
+<a id="script-type-voxel-ray-hit"></a>
+## `VoxelRayHit`
+
+```ts
+/** Where a ray met the world. */
+export interface VoxelRayHit {
+  /** Metres from the origin to where the ray enters the voxel. */
+  readonly distance: number;
+  /** That point (world metres). */
+  readonly point: readonly [number, number, number];
+  /** The centre of the voxel hit (world metres): `get`, `dig` and `set` at it act on that voxel. */
+  readonly at: readonly [number, number, number];
+  /** The face entered, as its outward normal (0, 0, 0: the ray started inside). */
+  readonly normal: readonly [number, number, number];
+  /** The voxel (null: met in the coarser levels or the far field, which hold no single voxel). */
+  readonly voxel: VoxelValue | null;
+  /** Met in the far field or a coarser level than full detail. */
+  readonly far: boolean;
+  /** Whose cells it met: 0 the world's own, else the structure's grid id (its object's `voxelStructure.grid`). */
+  readonly grid: number;
+  /** The cell met, in that grid's own cells (a structure's are turned with it: `at` is the same cell in world metres). */
+  readonly cell: readonly [number, number, number];
+}
+```
 
 <a id="script-type-voxel-region-info"></a>
 ## `VoxelRegionInfo`
