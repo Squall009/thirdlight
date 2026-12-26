@@ -300,6 +300,28 @@ export interface ControllerComponent {
   swimSpeed?: number;
   /** m: the highest bank over the surface it climbs out onto (absent: 1). */
   swimClimbOut?: number;
+  /** The crouch input lowers it (absent: false). */
+  crouch?: boolean;
+  /** m: its capsule's whole height crouched (absent: 1.2; at least twice its radius, at most its height). */
+  crouchHeight?: number;
+  /** m/s it moves crouched (absent: 1). */
+  crouchSpeed?: number;
+  /** A press of the crouch input switches the crouch on and off (absent: false, it lasts while held). */
+  crouchToggle?: boolean;
+  /** The input action (a button) that crouches (absent: "crouch"). */
+  crouchAction?: string;
+  /** The prone input lays it down (absent: false). */
+  prone?: boolean;
+  /** m: its capsule's whole height lying down (absent: 0.6; at least twice its radius, at most its height). */
+  proneHeight?: number;
+  /** m/s it crawls lying down (absent: 0.5). */
+  proneSpeed?: number;
+  /** A press of the prone input switches lying down on and off (absent: true; false: it lasts while held). */
+  proneToggle?: boolean;
+  /** The input action (a button) that lays it down (absent: "prone"). */
+  proneAction?: string;
+  /** Seconds from one stance to another (absent: 0.25; 0: at once). */
+  stanceTime?: number;
   /** The edges it grabs and hangs from (absent: `marked`). */
   ledgeGrab?: ParkourTake;
   /** The walls it climbs (absent: `marked`). */

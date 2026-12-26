@@ -384,6 +384,19 @@ export interface StepContext {
   readonly shell?: BehaviorShell;
   /** The climb volume the character is in (the character controllers; not the scripts' context). */
   readonly climb?: ClimbQuery;
+  /** How tall a character's capsule is (the character controllers; not the scripts' context). */
+  readonly capsule?: CapsuleControl;
+}
+
+/** A player character's capsule made lower and as tall again (it crouches, lies down, gets up). */
+export interface CapsuleControl {
+  /**
+   * Make a player controller's capsule `height` metres tall (both end caps
+   * included), its feet where they are: lower always, taller only where it
+   * then fits (false: something is in the way, and nothing changed). `probe`
+   * only says whether it would. Controller phase only.
+   */
+  resize(entityId: string, height: number, probe?: boolean): boolean;
 }
 
 /** Where a player character may climb. */

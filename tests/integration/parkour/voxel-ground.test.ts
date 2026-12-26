@@ -124,7 +124,7 @@ async function playGround(start: number[], script: (s: number) => Pressed, steps
   let stood = 0;
   rt.setStepWatcher?.((step: number) => {
     const c = rt.controllers.characterState('player-0001');
-    if (from >= 0) out.push({ x: c.position.x, y: c.position.y, z: c.position.z, grounded: c.grounded, facing: c.facing, move: c.parkour?.move ?? null, object: c.parkour?.object ?? null, progress: c.parkour?.progress ?? 0, along: c.parkour?.along ?? 0, up: c.parkour?.up ?? 0 });
+    if (from >= 0) out.push({ x: c.position.x, y: c.position.y, z: c.position.z, grounded: c.grounded, facing: c.facing, move: c.parkour?.move ?? null, object: c.parkour?.object ?? null, progress: c.parkour?.progress ?? 0, along: c.parkour?.along ?? 0, up: c.parkour?.up ?? 0, height: c.height });
     // The ground streams in on its own time: the script starts once the character has stood on it for a while.
     else if ((stood = c?.grounded === true && c.position.y < start[1]! + 0.1 ? stood + 1 : 0) > 60) from = step + 1;
     return false;

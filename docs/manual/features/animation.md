@@ -66,8 +66,9 @@ with an automatic layout, columns by distance from the entry state.
 
 The game steps animators with the simulation (deterministic; a replay looks
 the same). An animator on the player (or on a model under the player) gets
-`speed` (horizontal m/s), `grounded`, `velocityY` and a `landed` trigger
-automatically, when its controller defines them. Scripts use
+`speed` (horizontal m/s), `grounded`, `velocityY`, `stance` (0 standing, 1
+crouched, 2 lying down: [Stances](physics.md#the-3d-character)) and a
+`landed` trigger automatically, when its controller defines them. Scripts use
 `ctx.animator(entityId)?.set(name, value)`, `.trigger(name)`, `.state()`;
 clip events of the previous step are in `ctx.events`. MCP: `setAnimator` /
 `deleteAnimator` through `tl_command`, or the graph ops through `graphEdit

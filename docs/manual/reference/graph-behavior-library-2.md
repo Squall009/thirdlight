@@ -128,6 +128,7 @@ The Shared script function node catalogue: port types, then each category's node
 - [Stop character walk](graph-behavior-4.md#node-behavior--api-character-stop) (`api.character.stop`, as in `behavior`): Stop a player character's walk where it is. False when it was not walking. An empty entity means this object.
 - [Turn character](graph-behavior-4.md#node-behavior--api-character-turn) (`api.character.turn`, as in `behavior`): Turn a player character to `facing` degrees about +Y (0 faces +Z, 90 faces +X) at its controller's turn speed. False without that character. An empty entity means this object.
 - [Enable character control](graph-behavior-4.md#node-behavior--api-character-set-enabled) (`api.character.setEnabled`, as in `behavior`): Switch a player character's controller off (it stays where it is: no input, no gravity — a cutscene, a dialogue) or back on; a `character_enable`. Lasts until changed or the run restarts. False without that character. An empty entity means this object.
+- [Set character stance](graph-behavior-4.md#node-behavior--api-character-set-stance) (`api.character.setStance`, as in `behavior`): Put a player character in a stance its controller has — standing, crouched or lying down — as if its input had switched it on: it lasts until its stance keys, a jump or another call changes it (a stance key held meanwhile counts again once it was let go). It gets up only where it has room; until then it stays low and keeps trying. `ctx.physics.characterState` reads its stance and height. False wit An empty entity means this object.
 - [Set character plane](graph-behavior-4.md#node-behavior--api-character-set-plane) (`api.character.setPlane`, as in `behavior`): Lock a player character (`entityId`, absent or null: the first player controller) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its object. Lasts until changed or An empty entity means this object.
 
 <a id="graph-behavior-library--look"></a>
@@ -162,8 +163,8 @@ The Shared script function node catalogue: port types, then each category's node
 <a id="graph-behavior-library--effects"></a>
 ## Effects
 
-- [Play effect](graph-behavior-4.md#node-behavior--api-effects-play) (`api.effects.play`, as in `behavior`): Play a project effect (particles) once: on `entityId` (it follows the object; `position` is then an offset from it) or, without one, at `position` in world metres. `params` override its public parameters. Returns a handle for `stop`, or 0 when refused (a bad id, more than 32 plays in one step). An empty entity means this object.
-- [Stop effect](graph-behavior-4.md#node-behavior--api-effects-stop) (`api.effects.stop`, as in `behavior`): Stop spawning: a play's handle, or an object's id (every effect playing on it, its effect component included). Living particles finish their lifetimes.
+- [Play effect](graph-behavior-5.md#node-behavior--api-effects-play) (`api.effects.play`, as in `behavior`): Play a project effect (particles) once: on `entityId` (it follows the object; `position` is then an offset from it) or, without one, at `position` in world metres. `params` override its public parameters. Returns a handle for `stop`, or 0 when refused (a bad id, more than 32 plays in one step). An empty entity means this object.
+- [Stop effect](graph-behavior-5.md#node-behavior--api-effects-stop) (`api.effects.stop`, as in `behavior`): Stop spawning: a play's handle, or an object's id (every effect playing on it, its effect component included). Living particles finish their lifetimes.
 
 <a id="graph-behavior-library--decals"></a>
 ## Decals
@@ -240,22 +241,3 @@ The Shared script function node catalogue: port types, then each category's node
 - [Wear part](graph-behavior-5.md#node-behavior--api-parts-set) (`api.parts.set`, as in `behavior`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
 - [Take off part](graph-behavior-5.md#node-behavior--api-parts-clear) (`api.parts.clear`, as in `behavior`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
 - [Part worn](graph-behavior-5.md#node-behavior--api-parts-get) (`api.parts.get`, as in `behavior`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
-
-<a id="graph-behavior-library--saves"></a>
-## Saves
-
-- [Save version](graph-behavior-5.md#node-behavior--api-saves-version) (`api.saves.version`, as in `behavior`): The save document's schema version (0: the project declares no save schema).
-- [Save slot count](graph-behavior-5.md#node-behavior--api-saves-slot-count) (`api.saves.slotCount`, as in `behavior`): How many slots the game offers.
-- [Write save document](graph-behavior-5.md#node-behavior--api-saves-write) (`api.saves.write`, as in `behavior`): Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
-- [Save document](graph-behavior-5.md#node-behavior--api-saves-read) (`api.saves.read`, as in `behavior`): The project's save document (a copy; null before one is written or loaded).
-- [Save to slot](graph-behavior-5.md#node-behavior--api-saves-save) (`api.saves.save`, as in `behavior`): Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
-- [Load slot](graph-behavior-5.md#node-behavior--api-saves-load) (`api.saves.load`, as in `behavior`): Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
-- [Delete slot](graph-behavior-5.md#node-behavior--api-saves-delete) (`api.saves.delete`, as in `behavior`): Delete a slot (the outcome in `results()`).
-- [Save slots](graph-behavior-5.md#node-behavior--api-saves-slots) (`api.saves.slots`, as in `behavior`): The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
-- [Save slots ready](graph-behavior-5.md#node-behavior--api-saves-ready) (`api.saves.ready`, as in `behavior`): Whether the slot list has arrived from storage (it is empty before).
-- [Save results](graph-behavior-5.md#node-behavior--api-saves-results) (`api.saves.results`, as in `behavior`): The outcomes that arrived this step (saves, loads and deletes).
-- [Save storage](graph-behavior-5.md#node-behavior--api-saves-storage) (`api.saves.storage`, as in `behavior`): The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
-- [Play time](graph-behavior-5.md#node-behavior--api-saves-play-seconds) (`api.saves.playSeconds`, as in `behavior`): Play time in seconds (restored with a loaded save).
-- [Setting](graph-behavior-5.md#node-behavior--api-saves-setting) (`api.saves.setting`, as in `behavior`): A value of the project settings document (its default until the player changes it).
-- [Settings document](graph-behavior-5.md#node-behavior--api-saves-settings) (`api.saves.settings`, as in `behavior`): The whole project settings document (a copy).
-- [Set setting](graph-behavior-5.md#node-behavior--api-saves-set-setting) (`api.saves.setSetting`, as in `behavior`): Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.

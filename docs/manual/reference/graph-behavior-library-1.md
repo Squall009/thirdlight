@@ -209,6 +209,7 @@ Implicit conversions:
 - [Intents character move](graph-behavior-2.md#node-behavior--api-intents-character-move) (`api.intents.characterMove`, as in `behavior`): The committed `character_move` (a world direction on the ground), or null.
 - [Intents character place](graph-behavior-2.md#node-behavior--api-intents-character-place) (`api.intents.characterPlace`, as in `behavior`): The committed `character_place` point, or null.
 - [Intents character enabled](graph-behavior-2.md#node-behavior--api-intents-character-enabled) (`api.intents.characterEnabled`, as in `behavior`): The committed `character_enable` value, or null.
+- [Intents character stance](graph-behavior-2.md#node-behavior--api-intents-character-stance) (`api.intents.characterStance`, as in `behavior`): The stance a script's `ctx.character.setStance` puts the character in (absent: none asked for).
 - [Intents impulse](graph-behavior-2.md#node-behavior--api-intents-impulse) (`api.intents.impulse`, as in `behavior`): The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none).
 - [Intents let go](graph-behavior-2.md#node-behavior--api-intents-let-go) (`api.intents.letGo`, as in `behavior`): A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not).
 - [Intents character yaw](graph-behavior-2.md#node-behavior--api-intents-character-yaw) (`api.intents.characterYaw`, as in `behavior`): The yaw (radians about +Y, 0 facing +Z) a placement this step faces (a spawn's yaw; absent: as it was).

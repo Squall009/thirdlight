@@ -1,8 +1,34 @@
-# Script API types (from `CharacterPlaceIntent`)
+# Script API types (from `CharacterMoveIntent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-character-move-intent"></a>
+## `CharacterMoveIntent`
+
+```ts
+/**
+ * Walk the player character this step along a
+ * world direction on the ground (x, z; a length above 1 counts as 1 — its
+ * length scales the walk speed), replacing the move input; `run` uses the run
+ * speed. Intent phase.
+ * @graphNode Walk character
+ * @graphPhase intent
+ */
+export interface CharacterMoveIntent {
+  kind: 'character_move';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: the first, so a one-player game never names it).
+   * @graphNode skip the node drives the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  x: number;
+  z: number;
+  run?: boolean;
+}
+```
 
 <a id="script-type-character-place-intent"></a>
 ## `CharacterPlaceIntent`
@@ -751,6 +777,22 @@ export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlo
 export type NetEventKind = 'open' | 'message' | 'close' | 'error';
 ```
 
+<a id="script-type-controller-stances"></a>
+## `CONTROLLER_STANCES`
+
+```ts
+/**
+ * Stances: a character stands, crouches or lies down (prone). Crouching and lying down are off by default (not every
+ * game has them), so a character without them moves as before. In each it is lower (its feet stay where they are, so it
+ * passes under what is over its head) and slower, and it gets up only where it has room.
+ * Genre-neutral reasons, for the default 1.8 m capsule: a crouching adult is about two thirds as tall (1.2 m) and moves
+ * at half the default walk; one lying down takes about 0.6 m (the default capsule's lowest: twice its radius) and
+ * crawls at a quarter of it. A crouch is held (it lasts as long as the need for it), lying down is switched (nobody
+ * holds a key for minutes). A quarter of a second from one stance to the next is as fast as people duck.
+ */
+export const CONTROLLER_STANCES: readonly ["stand", "crouch", "prone"];
+```
+
 <a id="script-type-physics-vec3"></a>
 ## `PhysicsVec3`
 
@@ -1272,54 +1314,4 @@ export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
 ```ts
 /** A connection's state as a script reads it. */
 export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
-```
-
-<a id="script-type-net-snapshot-batch"></a>
-## `NetSnapshotBatch`
-
-```ts
-/**
- * Snapshots for `ctx.net.objects.snapshots`, as typed arrays (any array of numbers is taken): `n` objects.
- *
- * - `ids` — n network ids (e.g. a `Uint32Array`);
- * - `times` — n server times (ms on the server's clock; a `Float64Array`);
- * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`; with the transform's
- *   `ground`, y only seeds where the surface is looked for);
- * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
- * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
- *
- * Without either, the object keeps its rotation.
- */
-export interface NetSnapshotBatch {
-  readonly ids: ArrayLike<number>;
-  readonly times: ArrayLike<number>;
-  readonly positions: ArrayLike<number>;
-  readonly rotations?: ArrayLike<number>;
-  readonly yaws?: ArrayLike<number>;
-}
-```
-
-<a id="script-type-net-path-batch"></a>
-## `NetPathBatch`
-
-```ts
-/**
- * Paths for `ctx.net.objects.paths`, as typed arrays (any array of numbers is taken): `n` objects.
- *
- * - `ids` — n network ids;
- * - `starts` — n server times (ms) at which each leaves its first point;
- * - `speeds` — n speeds (m/s);
- * - `counts` — n point counts (1–64 each);
- * - `points` — 3 × (the counts' sum) numbers, x, y, z per point, each path's points in turn (world metres; with the
- *   transform's `ground`, y only seeds where the surface is looked for);
- * - `facings` — optional, n yaws (radians about +Y, 0 facing +Z); NaN (or absent): it faces along its travel.
- */
-export interface NetPathBatch {
-  readonly ids: ArrayLike<number>;
-  readonly starts: ArrayLike<number>;
-  readonly speeds: ArrayLike<number>;
-  readonly counts: ArrayLike<number>;
-  readonly points: ArrayLike<number>;
-  readonly facings?: ArrayLike<number>;
-}
 ```

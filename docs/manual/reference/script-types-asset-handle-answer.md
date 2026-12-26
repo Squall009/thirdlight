@@ -80,6 +80,13 @@ export interface IntentTransformWrite {
 }
 ```
 
+<a id="script-type-controller-stance"></a>
+## `ControllerStance`
+
+```ts
+export type ControllerStance = (typeof CONTROLLER_STANCES)[number];
+```
+
 <a id="script-type-controller-intents"></a>
 ## `ControllerIntents`
 
@@ -92,6 +99,7 @@ export interface ControllerIntents {
   readonly characterMove?: { readonly x: number; readonly z: number; readonly run: boolean } | null;
   readonly characterPlace?: { readonly x: number; readonly y: number; readonly z: number } | null;
   readonly characterEnabled?: boolean | null;
+  readonly characterStance?: ControllerStance | null;
   readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
   readonly letGo?: boolean;
   readonly characterYaw?: number;
@@ -207,6 +215,10 @@ export interface CharacterState3D {
   readonly climbing: boolean;
   /** It swims (in a fluid deep enough: its controller's swim depth). */
   readonly swimming: boolean;
+  /** Whether it stands, crouches or lies down (its controller's stances; from the step it starts to change). */
+  readonly stance: 'stand' | 'crouch' | 'prone';
+  /** How tall it is now (m): its capsule's whole height, lower while it crouches or lies down, its feet in place. */
+  readonly height: number;
   /** The way it faces, in degrees about the up axis (0: +Z). */
   readonly facing: number;
   /** What it does with its hands: the ledge, wall or obstacle it holds or passes (null: nothing). */
@@ -1238,31 +1250,5 @@ export interface RespawnIntent {
    * @graphNode skip the node drives the first player controller (scripts may name another)
    */
   entityId?: string;
-}
-```
-
-<a id="script-type-character-move-intent"></a>
-## `CharacterMoveIntent`
-
-```ts
-/**
- * Walk the player character this step along a
- * world direction on the ground (x, z; a length above 1 counts as 1 — its
- * length scales the walk speed), replacing the move input; `run` uses the run
- * speed. Intent phase.
- * @graphNode Walk character
- * @graphPhase intent
- */
-export interface CharacterMoveIntent {
-  kind: 'character_move';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  x: number;
-  z: number;
-  run?: boolean;
 }
 ```

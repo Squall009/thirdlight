@@ -50,7 +50,7 @@ export interface ParkourInput {
   readonly yaw: number;
   /** It stands on ground it can walk on. */
   readonly grounded: boolean;
-  /** It swims, or holds a climb volume: it takes hold of nothing else. */
+  /** It swims, holds a climb volume, or is not standing at its full height: it takes hold of nothing. */
   readonly busy: boolean;
   readonly plane: PhysicsPlane | null;
 }

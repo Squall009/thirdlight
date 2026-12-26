@@ -25,6 +25,8 @@
 import { MATERIAL_PARAMS, canonicalModelCapsule, canonicalModelLod, modelCapsuleProblems, modelLodProblems, type ModelCapsule, type ModelLodSettings } from '@thirdlight/project-model';
 import { isPlainObject, readGlb } from '@thirdlight/shared';
 
+import { sha256HexNative } from './digest';
+
 export const GLB_IMPORT_SETTINGS_VERSION = 1;
 
 /** What a model file asks for. */
@@ -56,6 +58,17 @@ export interface FoliageMaterial {
   shader: 'foliage';
   params: { windDistance: number };
   textures: Record<string, never>;
+}
+
+/** A project material drawn by a graph that model files bring. */
+export interface SharedGraphMaterial {
+  materialId: string;
+  name: string;
+  shader: 'standard';
+  params: Record<string, never>;
+  textures: Record<string, never>;
+  graph: Record<string, unknown>;
+  parameters: Record<string, unknown>[];
 }
 
 /** Whether the engine's foliage takes this wind distance. */
@@ -118,6 +131,22 @@ export function readGlbImportSettings(glb: Uint8Array): GlbImportSettings | null
 /** The project material of a wind distance: one id for every file that asks for it. */
 export function foliageMaterialOf(windDistance: number): FoliageMaterial {
   return { materialId: `foliage-wind-${String(windDistance).replace('.', '-')}`, name: `Foliage, wind to ${windDistance} m`, shader: 'foliage', params: { windDistance }, textures: {} };
+}
+
+/** The project material of a graph: one id for every file that brings the same one. */
+export function graphMaterialOf(ask: GraphMaterialAsk): SharedGraphMaterial {
+  const digest = sha256HexNative(new TextEncoder().encode(JSON.stringify([ask.graph, ask.parameters])));
+  return { materialId: `graph-${digest.slice(0, 16)}`, name: ask.name, shader: 'standard', params: {}, textures: {}, graph: ask.graph, parameters: ask.parameters };
+}
+
+/** Whether an id is one `graphMaterialOf` gives. */
+export const isGraphMaterialId = (id: string): boolean => /^graph-[0-9a-f]{16}$/.test(id);
+
+const ID_MAX = 64;
+
+/** The id of a model's own instance of a graph material, for one material of its file (`-2`, `-3` … after it when another material has it: room is left for that). */
+export function graphInstanceId(assetId: string, slot: string): string {
+  return `${assetId}-${slot}`.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+/, '').slice(0, ID_MAX - 4);
 }
 
 /** The publish fields a file's settings give a new model's record. */

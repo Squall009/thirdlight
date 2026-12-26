@@ -1,8 +1,48 @@
-# Graph: Visual script (part 6, from UI value (`api.ui.get`))
+# Graph: Visual script (part 6, from UI)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--ui"></a>
+## UI
+
+- Set UI value (`api.ui.set`): Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+- UI value (`api.ui.get`): The published value at a path (null when there is none).
+- Clear UI value (`api.ui.clear`): Remove a path from the view model (`false` when it was not there).
+- Show UI (`api.ui.show`): Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+- Hide UI (`api.ui.hide`): Hide a shown UI document (`false` when it was not shown).
+- UI shown (`api.ui.isShown`): The document is shown.
+- Play UI tween (`api.ui.play`): Play a tween of a document (on a widget, or the whole document). Presentation only.
+- Focus UI widget (`api.ui.focus`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+- Set UI input text (`api.ui.setText`): Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
+- UI view (`api.ui.view`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+- UI events (`api.ui.events`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+- UI event (`api.ui.event`): The first UI event of this step with this name (a button's or an input's event), or null.
+
+<a id="node-behavior--api-ui-set"></a>
+### Set UI value (`api.ui.set`)
+
+Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `path` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+| `value` | value | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-ui-get"></a>
 ### UI value (`api.ui.get`)
@@ -1490,21 +1530,3 @@ Outputs:
 
 - `then` "" (exec): one wire
 - `value` (boolean)
-
-<a id="node-behavior--api-shell-scene-index"></a>
-### Scene list entry (deprecated) (`api.shell.sceneIndex`)
-
-Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own moves change it.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-shell-scene-count"></a>
-### Scene list length (deprecated) (`api.shell.sceneCount`)
-
-Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).
-
-Outputs:
-
-- `value` (number)

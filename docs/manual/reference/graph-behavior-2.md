@@ -594,6 +594,7 @@ Outputs:
 - Intents character move (`api.intents.characterMove`): The committed `character_move` (a world direction on the ground), or null.
 - Intents character place (`api.intents.characterPlace`): The committed `character_place` point, or null.
 - Intents character enabled (`api.intents.characterEnabled`): The committed `character_enable` value, or null.
+- Intents character stance (`api.intents.characterStance`): The stance a script's `ctx.character.setStance` puts the character in (absent: none asked for).
 - Intents impulse (`api.intents.impulse`): The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none).
 - Intents let go (`api.intents.letGo`): A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not).
 - Intents character yaw (`api.intents.characterYaw`): The yaw (radians about +Y, 0 facing +Z) a placement this step faces (a spawn's yaw; absent: as it was).
@@ -708,6 +709,16 @@ The committed `character_enable` value, or null.
 Outputs:
 
 - `value` (boolean)
+- `found` (boolean)
+
+<a id="node-behavior--api-intents-character-stance"></a>
+### Intents character stance (`api.intents.characterStance`)
+
+The stance a script's `ctx.character.setStance` puts the character in (absent: none asked for).
+
+Outputs:
+
+- `value` (string)
 - `found` (boolean)
 
 <a id="node-behavior--api-intents-impulse"></a>

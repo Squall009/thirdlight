@@ -181,6 +181,7 @@ export class RuntimePhases {
       ...(s.characterMove !== null ? { characterMove: Object.freeze({ ...s.characterMove }) } : {}),
       ...(s.characterPlace !== null ? { characterPlace: Object.freeze({ ...s.characterPlace }) } : {}),
       ...(s.characterEnabled !== null ? { characterEnabled: s.characterEnabled } : {}),
+      ...(s.characterStance !== null ? { characterStance: s.characterStance } : {}),
       // scripts' impulses for the controller, and the yaw a placement faces (present only when set).
       ...this.controllerExtras(this.host.controllers.first),
       ...this.furtherControllerIntents(),
@@ -216,6 +217,7 @@ export class RuntimePhases {
         ...(c?.characterMove != null ? { characterMove: Object.freeze({ ...c.characterMove }) } : {}),
         ...(c?.characterPlace != null ? { characterPlace: Object.freeze({ ...c.characterPlace }) } : {}),
         ...(c !== undefined && c.characterEnabled !== null ? { characterEnabled: c.characterEnabled } : {}),
+        ...(c !== undefined && c.characterStance !== null ? { characterStance: c.characterStance } : {}),
         ...extras,
       });
     }

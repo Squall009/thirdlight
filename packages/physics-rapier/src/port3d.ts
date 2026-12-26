@@ -29,6 +29,7 @@ import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
 import { markOneWay, OneWaySweeps, type OneWayShape } from './oneway3d';
 import { characterRoom3D, clearanceAt, type RoomWorld } from './room3d';
 import { createStepUp } from './step-up3d';
+import { resizeCharacter3D, restoreHeights3D, type CapsuleShape3D } from './resize3d';
 import { estimateStaticBodyBytes3D } from './memory3d';
 import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
 import { offWallSweep, settleDrop, skinLift, sweepFrom, type SettleWorld } from './settle3d';
@@ -100,6 +101,7 @@ export interface RapierPhysicsPort3D extends PhysicsPort3D {
   characterSweep(origin: PhysicsVec3, delta: PhysicsVec3, characterId?: string): number;
   placeCharacter(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
   suspendCharacter(suspended: boolean, characterId?: string): void;
+  resizeCharacter(halfHeight: number, characterId?: string, probe?: boolean): boolean;
   lastResultOf(characterId: string): CharacterMoveResult3D | undefined;
   restartWorld(origins?: readonly { characterId?: string; position: PhysicsVec3 }[]): void;
   addCharacter(spec: AddedCharacter3D): void;
@@ -669,9 +671,11 @@ interface CharacterBody3D {
   /** The capsule and its controller (a rebuilt world makes both anew). */
   collider: RAPIER.Collider;
   controller: RAPIER.KinematicCharacterController;
-  readonly shape: { readonly radius: number; readonly halfHeight: number; readonly offset: PhysicsVec3 };
+  /** Its capsule now, and as its controller describes it (a crouched character's is lower: resize3d.ts). */
+  shape: CapsuleShape3D;
+  readonly authored: CapsuleShape3D;
   readonly tuning: PhysicsInitConfig3D['controller'];
-  readonly overlapCapsule: RAPIER.Capsule;
+  overlapCapsule: RAPIER.Capsule;
   /** The authoritative position (a double; the collider holds its f32 rounding). */
   position: PhysicsVec3;
   staged: PhysicsVec3 | null;
@@ -700,10 +704,12 @@ function makeCharacterBody3D(world: RAPIER.World, given: PhysicsInitConfig3D['ch
   const plane = given.plane ?? null;
   const ch = plane !== null ? { ...given, position: onPlane(given.position, plane) } : given;
   const { collider, controller } = makeCapsule3D(world, ch, tuning);
+  const authored: CapsuleShape3D = { radius: ch.radius, halfHeight: ch.halfHeight, offset: { x: ch.offset.x, y: ch.offset.y, z: ch.offset.z } };
   return {
     collider,
     controller,
-    shape: { radius: ch.radius, halfHeight: ch.halfHeight, offset: { x: ch.offset.x, y: ch.offset.y, z: ch.offset.z } },
+    shape: authored,
+    authored,
     tuning,
     overlapCapsule: new RAPIER.Capsule(ch.halfHeight, ch.radius),
     position: { x: ch.position.x, y: ch.position.y, z: ch.position.z },
@@ -959,12 +965,25 @@ function heldStill(b: CharacterBody3D): null {
   return null;
 }
 
-/** Holding characters still while the runtime has them outside the loaded collision. */
-function suspension3D(bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D, assertLive: (op: string) => void): Pick<RapierPhysicsPort3D, 'suspendCharacter'> {
+/** What a character is told between its moves: held still while the runtime has it outside the loaded collision, let down through a one-way floor, made lower or as tall again. */
+function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D; characterHandles: ReadonlySet<number>; infoByHandle: ReadonlyMap<number, Collider3DInfo>; assertLive: (op: string) => void; ensureBuilt: () => void }): Pick<RapierPhysicsPort3D, 'suspendCharacter' | 'dropThrough' | 'resizeCharacter'> {
+  // Neither another character nor a one-way collider keeps one down: both let its head through.
+  const overHead = (c: RAPIER.Collider): boolean => !d.characterHandles.has(c.handle) && d.infoByHandle.get(c.handle)?.oneWay === undefined;
   return {
     suspendCharacter(suspended: boolean, characterId?: string): void {
-      assertLive('suspendCharacter');
-      bodyOf(characterId, 'suspendCharacter').suspended = suspended === true;
+      d.assertLive('suspendCharacter');
+      d.bodyOf(characterId, 'suspendCharacter').suspended = suspended === true;
+    },
+
+    dropThrough(steps: number, characterId?: string): void {
+      d.assertLive('dropThrough');
+      d.bodyOf(characterId, 'dropThrough').dropSteps = Math.max(0, Math.min(MAX_DROP_THROUGH_STEPS, Math.floor(steps)));
+    },
+
+    resizeCharacter(halfHeight: number, characterId?: string, probe?: boolean): boolean {
+      d.assertLive('resizeCharacter');
+      d.ensureBuilt();
+      return resizeCharacter3D(d.world(), d.bodyOf(characterId, 'resizeCharacter'), halfHeight, overHead, probe === true);
     },
   };
 }
@@ -1463,7 +1482,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       return primary.last ?? restingAt(primary.position);
     },
 
-    ...suspension3D(bodyOf, assertLive),
+    ...characterOrders3D({ world: () => world, bodyOf, characterHandles, infoByHandle, assertLive, ensureBuilt }),
 
     lastResultOf(characterId: string): CharacterMoveResult3D | undefined {
       assertLive('lastResultOf');
@@ -1598,11 +1617,6 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       world.step();
     },
 
-    dropThrough(steps: number, characterId?: string): void {
-      assertLive('dropThrough');
-      bodyOf(characterId, 'dropThrough').dropSteps = Math.max(0, Math.min(MAX_DROP_THROUGH_STEPS, Math.floor(steps)));
-    },
-
     restartWorld(origins?: readonly { characterId?: string; position: PhysicsVec3 }[]): void {
       assertLive('restartWorld');
       for (const o of origins ?? []) if (!isVec3(o?.position)) throw new Error('restartWorld origins must be finite { x, y, z } positions');
@@ -1611,6 +1625,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         const b = bodyOf(o.characterId, 'restartWorld');
         b.position = b.plane !== null ? onPlane(o.position, b.plane) : { x: o.position.x, y: o.position.y, z: o.position.z };
       }
+      restoreHeights3D([primary, ...further.values()]);
       rebuild();
       // The movers as made (no last pose to measure a move from).
       kinematicPoses = [];

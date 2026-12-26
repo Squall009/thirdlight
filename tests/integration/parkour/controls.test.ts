@@ -111,6 +111,30 @@ describe('what it takes', () => {
   });
 });
 
+describe('a character that crouches', () => {
+  it('holds nothing before it stands: a jump gets it up, held low it only jumps', async () => {
+    // Crouched with a press, it gets up with the first jump and goes up the wall with the second.
+    const switched = await play('single', sceneOf({ crouch: true, crouchToggle: true }, START, [box]), (s) => ({ jump: between(s, 60, 65) || between(s, 110, 120), y: between(s, 100, 200) ? 1 : 0, actions: { crouch: between(s, 10, 14) } }), 200);
+    expect(movesOf(switched.steps)).toEqual(['jumpUp', 'hang']);
+    expect(firstOf(switched.steps, 'jumpUp')).toBeGreaterThan(105);
+    const held = await play('single', sceneOf({ crouch: true }, START, [box]), (s) => ({ jump: between(s, 60, 70), y: between(s, 50, 150) ? 1 : 0, actions: { crouch: s >= 10 } }), 200);
+    expect(movesOf(held.steps)).toEqual([]);
+    expect(Math.max(...held.steps.slice(60, 120).map((s) => s.y))).toBeGreaterThan(STAND_Y + 0.5);
+  });
+
+  it('lets go with its crouch key and lands standing; let go of, a held crouch takes it low', async () => {
+    const drop = (controller: Any): ReturnType<typeof play> => play('single', sceneOf({ crouch: true, letGoAction: 'crouch', ...controller }, START, [box]), upTo((s) => ({ actions: { crouch: s >= 120 && s < 280 } })), 300, {}, 'player-0001');
+    const pressed = await drop({ crouchToggle: true });
+    expect(movesOf(pressed.steps)).toEqual(['jumpUp', 'hang']);
+    expect(pressed.steps[122]!.move).toBeNull();
+    expect(pressed.steps.slice(100).every((s) => s.height === 1.8)).toBe(true);
+    const held = await drop({});
+    expect(held.steps[119]).toMatchObject({ move: 'hang', height: 1.8 });
+    expect(held.steps[270]).toMatchObject({ move: null, grounded: true, height: 1.2 });
+    expect(held.steps[270]!.y).toBeCloseTo(STAND_Y, 2);
+  });
+});
+
 describe('letting go', () => {
   it('with the controller\'s own action', async () => {
     const p = await play('single', sceneOf({ letGoAction: 'crouch' }, START, [box]), upTo((s) => ({ actions: { crouch: between(s, 120, 125) } })), 200);

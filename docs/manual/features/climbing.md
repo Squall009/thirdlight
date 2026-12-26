@@ -88,6 +88,10 @@ controller's **Climb action**, which also works in free 3D.
 **Reach** (0.25 m) is how far over its head its hands hold a ledge. A small
 character with its own capsule reaches as far as its own hands do.
 
+A character that [crouches or lies down](physics.md#the-3d-character) stands
+up before it takes hold of anything. The key that crouches may be the **Let
+go action** too: while it holds on, that key only lets go.
+
 A ladder or a net that is not a wall is a
 [climb volume](gameplay.md#gameplay-blocks). It comes first where both are.
 
@@ -95,7 +99,7 @@ A ladder or a net that is not a wall is a
 
 `ctx.physics.characterState(id).parkour` is what the character does with its
 hands, or null:
-[`{move, object, progress, along, up}`](../reference/script-types-character-place-intent.md#script-type-character-parkour-state).
+[`{move, object, progress, along, up}`](../reference/script-types-character-move-intent.md#script-type-character-parkour-state).
 `move` is `grab`, `hang`, `corner`, `climbUp`, `jumpUp`, `leap`, `wall` or
 `vault`; `object` what it holds; `progress` how far a move is (0–1). While it
 is not null, `climbing` is true and `grounded` is false.

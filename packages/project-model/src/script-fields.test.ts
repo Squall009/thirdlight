@@ -93,7 +93,7 @@ describe('script access marks', () => {
 // re-pinned for the sprite component, its look values writable;
 // re-pinned for the model's optional `springs`, a read-only addition;
 // re-pinned for the climb mark and ledge components and the controller's ledge fields, read-only additions).
-const PINNED_V8 = 'b5031f3fc3b37314';
+const PINNED_V8 = '0d07ada881d4e0dd';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

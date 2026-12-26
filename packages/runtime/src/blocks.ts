@@ -265,6 +265,12 @@ interface CharacterBoxSpec {
   readonly hh: number;
   readonly pushSkin: number;
 }
+
+/** What a capsule gives its character's box (a crouched character's capsule is lower). */
+const capsuleBoxOf = (c: PlayerCapsule): Pick<CharacterBoxSpec, 'ox' | 'oy' | 'hw' | 'hh'> => ({ ox: c.offset.x, oy: c.offset.y, hw: c.radius, hh: capsuleHalfTotal(c) });
+
+const boxSpecOf = (c: BlocksCharacter): CharacterBoxSpec => ({ id: c.id, ...capsuleBoxOf(c.capsule), oz: c.offsetZ, pushSkin: c.skin + PUSH_MARGIN });
+
 const NO_CARRY3: Readonly<Vec3> = Object.freeze([0, 0, 0]) as unknown as Readonly<Vec3>;
 
 /**
@@ -333,7 +339,7 @@ export class GameplayBlocks {
     private readonly host: BlocksHost,
     entities: readonly EntityV3[],
   ) {
-    this.chars = host.characters.map((c) => this.boxSpecOf(c));
+    this.chars = host.characters.map((c) => boxSpecOf(c));
     const blocks = this;
     this.climbMarks = new ClimbMarks({
       curr: host.curr,
@@ -368,13 +374,15 @@ export class GameplayBlocks {
     return { id: c.id, centre: [t.position[0] + c.ox, t.position[1] + c.oy, t.position[2] + c.oz], half: [c.hw, c.hh, c.hw] };
   }
 
-  private boxSpecOf(c: BlocksCharacter): CharacterBoxSpec {
-    return { id: c.id, ox: c.capsule.offset.x, oy: c.capsule.offset.y, oz: c.offsetZ, hw: c.capsule.radius, hh: capsuleHalfTotal(c.capsule), pushSkin: c.skin + PUSH_MARGIN };
-  }
-
   /** A player character that arrived while the game runs (the blocks test it from now on, after the others). */
   addCharacter(c: BlocksCharacter): void {
-    this.chars.push(this.boxSpecOf(c));
+    this.chars.push(boxSpecOf(c));
+  }
+
+  /** A player character's capsule changed (it crouches, lies down, gets up): the blocks test it as it is now. */
+  setCapsule(id: string, capsule: PlayerCapsule): void {
+    const i = this.chars.findIndex((c) => c.id === id);
+    if (i >= 0) this.chars[i] = { ...this.chars[i]!, ...capsuleBoxOf(capsule) };
   }
 
   /** Every player character's capsule box (those in the game, in controller order). */

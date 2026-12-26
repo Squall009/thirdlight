@@ -451,6 +451,8 @@ export interface IntentSet {
   readonly characterPlace?: { readonly x: number; readonly y: number; readonly z: number } | null;
   /** The committed `character_enable` value, or null. */
   readonly characterEnabled?: boolean | null;
+  /** The stance a script's `ctx.character.setStance` puts the character in (absent: none asked for). */
+  readonly characterStance?: ControllerStance | null;
   /** The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none). */
   readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
   /** A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not). */

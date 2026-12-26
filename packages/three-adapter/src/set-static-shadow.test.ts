@@ -369,13 +369,18 @@ describe('instance sets in the cached static shadow map', () => {
     const s = stage({ statics: true });
     const model = template();
     const still = s.add(scattered(12, -12, 6, 21), {}, undefined, model);
-    const moving = s.add(scattered(-12, -12, 6, 22), { movesByItself: true }, undefined, model);
-    for (let i = 0; i < 40; i += 1) s.frame(0);
+    const moving = s.add(scattered(-12, -12, 6, 22), {}, undefined, model);
+    // A script moves what one of them stands on, every frame.
+    const frame = (): ReturnType<typeof s.frame> => {
+      moving.group.position.x += 0.01;
+      return s.frame(0);
+    };
+    for (let i = 0; i < 40; i += 1) frame();
     // Both members draw through one share.
     expect(s.scene.children.filter((c) => c.name.startsWith('share:')).length).toBe(1);
     const shared = (d: PassDraw): boolean => d.mesh.parent !== still.group && d.mesh.parent !== moving.group && d.mesh.parent?.name.startsWith('share:') === true;
-    let f = s.frame(0);
-    // One member moves by itself: the shared draws cast through the dynamic map, the static map holds none of them.
+    let f = frame();
+    // One member moves: the shared draws cast through the dynamic map, the static map holds none of them.
     expect(f.draws.dynamic.filter((d) => shared(d) && d.instances > 0).length).toBeGreaterThan(0);
     expect(f.draws.dynamic.some((d) => shared(d) && d.mesh.userData[STATIC_CASTER_KEY] === true)).toBe(false);
     const t0 = f.shadow.staticTotal;

@@ -18,7 +18,7 @@
  * Nothing here changes the project: the callers import what is planned
  * (`model-textures.ts`, `folder-import.ts`).
  */
-import { assetNameOfFile, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
+import { assetNameOfFile, pictureFolderOf, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import { factsArgs, type AssetImport } from './asset-import';
 import { imageStem, type ExtractedModelFacts, type ModelPicture, type ModelSource, type Refused } from './asset-jobs';
@@ -181,7 +181,7 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
       const earlier = tasks.get(key);
       if (earlier !== undefined) return { picture, becomes: earlier, reused: true };
       // The PNG beside the model is the texture's file; else the picture is written out of the model.
-      const folder = `${input.folder}/${input.stem}_textures`;
+      const folder = pictureFolderOf(input.folder, input.stem);
       const placed = picture.lossless !== null ? { path: picture.lossless, there: true } : place(folder, imageStem(picture), EXT_OF[picture.mime], picture.digest);
       if (placed === null) return { picture, becomes: { why: `the file could not be written into ${folder}` }, reused: false };
       const lower = placed.path.toLowerCase();
@@ -300,7 +300,7 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
         ok: true,
         plan: {
           model: c.model,
-          folder: `${inputs[i]!.folder}/${inputs[i]!.stem}_textures`,
+          folder: pictureFolderOf(inputs[i]!.folder, inputs[i]!.stem),
           files: ready.map(({ m }) => m.file),
           imagePaths: c.imagePaths,
           written: ready.filter(({ m }) => m.written).map(({ t }) => ({ path: t.path, digest: t.digest })),

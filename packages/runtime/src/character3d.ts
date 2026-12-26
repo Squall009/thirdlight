@@ -28,6 +28,7 @@ import { actionPhase } from './actions';
 import { CLIMB_GRAB_INPUT, climbInputOf, letsGo, moveOf, originOf, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne } from './character-moves';
 import { createArcadeOne } from './character-arcade';
 import { parkourOf } from './character-parkour';
+import { CharacterStance } from './character-stance';
 import { CharacterSwim } from './character-swim';
 
 import type { ControllerIntents } from './intents';
@@ -164,6 +165,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   const wallLockTotal = M.wallJumpLock === null ? null : Math.round(M.wallJumpLock * hz);
   const SW = controllerSwimOf(controller);
   const swim = new CharacterSwim(SW, capsule.height, feetBelowOrigin, dt);
+  const stance = new CharacterStance(charId, controller, hz);
   const parkour = parkourOf(charId, controller, cfg, { skin: S.skin, slopeLimit: S.slopeLimit, stepHeight: S.stepHeight, gravity: -S.gravityY, climbSpeed: M.climbSpeed, leapAway: wallJumpAway, leapUp: S.jump ? wallJumpUp : 0, turnStep }, isPlayer);
 
   let vx = 0;
@@ -238,6 +240,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       wallJumped = false;
       wallLockSteps = 0;
       parkour.reset();
+      stance.placed(ctx);
     }
     // A placement that faces a spawn's yaw.
     if (typeof intents.characterYaw === 'number' && Number.isFinite(intents.characterYaw)) yaw = intents.characterYaw;
@@ -268,6 +271,9 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       return;
     }
 
+    // Crouched, lying down or up again (what holds on, climbs or swims stands).
+    stance.step(ctx, intents, climbing !== null || swim.swimming || parkour.active);
+
     // The move: a script's world direction, else the input vector turned by the camera's yaw.
     const action = ctx.action;
     const move = moveOf(ctx, intents, names, S.moveFrame);
@@ -279,7 +285,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     // jump press leaves (with a jump when it can jump), and so does moving out of the volume.
     const vol = ctx.climb?.volume(charId) ?? null;
     const climbY = climbInputOf(ctx, intents, names.move, M.climbAction);
-    const jumpPhase = intents.jump ?? actionPhase(action, names.jump);
+    const jumpPhase = stance.jump(intents.jump ?? actionPhase(action, names.jump));
     let leapt = false;
     // What its hands do: ledges, walls, obstacles.
     const held = parkour.step(ctx.climb, {
@@ -297,7 +303,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       vz,
       yaw,
       grounded: prev?.grounded === true && prev.contacts.steepSlope !== true,
-      busy: vol !== null || swim.swimming,
+      busy: vol !== null || swim.swimming || !stance.standing,
       plane,
     });
     if (held !== null) {
@@ -379,7 +385,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const mag = Math.min(1, len);
     const ux = len > 1e-9 ? dx / len : 0;
     const uz = len > 1e-9 ? dz / len : 0;
-    const speed = (run ? S.runSpeed : S.walkSpeed) * mag;
+    const speed = stance.speed(run ? S.runSpeed : S.walkSpeed) * mag;
     const tx = ux * speed;
     const tz = uz * speed;
 
@@ -535,6 +541,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     wallLockSteps = 0;
     swim.swimming = false;
     parkour.reset();
+    stance.restart();
   };
 
   return {
@@ -542,7 +549,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     controllerStep,
     transformStep,
     restart,
-    status: (): Character3DStatus => ({ enabled, climbing: climb !== null || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, parkour: parkour.state() }),
+    status: (): Character3DStatus => ({ enabled, climbing: climb !== null || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state() }),
   };
 }
 

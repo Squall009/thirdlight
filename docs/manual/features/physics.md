@@ -348,6 +348,39 @@ ends it). Both are off unless turned on. The group's other fields are how it
 grabs ledges, climbs walls and passes over obstacles that are marked for it:
 [Climbing and parkour](climbing.md).
 
+**Stances** (both profiles; the player controller's group of that name): a
+character stands, and **Can crouch** and **Can lie down** (both off) give it
+two lower stances. In a stance its capsule is lower with its feet in place,
+so it passes under what is over its head and is behind cover it would look
+over standing; triggers, hitboxes and collectibles test it as it is then.
+
+| | Crouched | Lying down |
+|---|---|---|
+| Whole height | 1.2 m | 0.6 m |
+| Speed (running makes no difference) | 1 m/s | 0.5 m/s |
+| Input action | `crouch` | `prone` |
+| **… switches** | off: it lasts while the input is held | on: a press switches it on, the next one off |
+| Jump | from a held crouch it jumps; one that was switched on it leaves instead | gets it up when it was switched on |
+
+A height is never under twice the capsule's radius and never over the
+standing height; each has a handle in the Scene view. From one stance to
+another takes the **Stance time** (0.25 s; 0: at once). It gets up only
+where the whole taller capsule fits: under a table it stays down after the
+key was let go, and stands up once it is out (or gets up as far as there is
+room, from lying to a crouch). One-way platforms and other characters are
+never in the way. While it climbs or swims it stands. A placement (a
+respawn, a script, a loaded game) stands it up, or where the place is low
+puts it in the tallest stance that fits. The actions are the project's own:
+add `crouch` and `prone` buttons in the Input window (a project without
+them never crouches, whatever the switches say).
+
+A script puts it in a stance with `ctx.character.setStance('crouch')`
+(`'prone'`, `'stand'`), which lasts like a switched-on one and counts over
+a key that is held at the time. `ctx.physics.characterState()` reads
+`stance` and `height` (how tall it is now, for a camera at its eyes), and
+an animator on the player gets the stance as the parameter `stance` (0
+standing, 1 crouched, 2 lying down).
+
 **Input.** The move is a 2D vector: a project without its own input actions
 gets the free 3D defaults (W/A/S/D and the arrow keys or the left stick
 move, Shift or the left-stick press runs, Space jumps), or the side-view
@@ -367,7 +400,8 @@ named `actions` (e.g. `run`).
 where it is: no input, no gravity) or on, and `control_move` takes an
 optional `y` (the forward input). `ctx.physics.characterState(id)` reads its
 position, velocity, grounding, contacts, whether it is on and climbing, what
-it [does with its hands](climbing.md#in-scripts), and its facing. On a plane they keep the character on it (the part of a move
+it [does with its hands](climbing.md#in-scripts), its stance and height, and
+its facing. On a plane they keep the character on it (the part of a move
 or a placement along the normal is dropped). A recorded
 input replays the same positions in the page, the simulation worker and the
 export.

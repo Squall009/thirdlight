@@ -15,12 +15,14 @@ import {
   COLLIDER_3D_LIMITS,
   CONTROLLER_ACTION_DEFAULTS,
   CONTROLLER_MOVEMENT_LIMITS,
+  CONTROLLER_STANCE_LIMITS,
   CONTROLLER_SWIM_LIMITS,
   DEFAULT_CONTROLLER_SWIM,
   DEFAULT_CONTROLLER_MOVEMENT,
   CONTROLLER_TUNING_LIMITS,
   DEFAULT_CHARACTER_3D,
   DEFAULT_CONTROLLER_CAPSULE,
+  DEFAULT_CONTROLLER_STANCE,
   DEFAULT_CONTROLLER_TUNING,
   MAX_COLLIDER_EXTENT,
   MAX_POLYGON_VERTICES,
@@ -293,6 +295,8 @@ const CML = CONTROLLER_MOVEMENT_LIMITS;
 const CSL = CONTROLLER_SWIM_LIMITS;
 const CSD = DEFAULT_CONTROLLER_SWIM;
 const CMD = DEFAULT_CONTROLLER_MOVEMENT;
+const CTL = CONTROLLER_STANCE_LIMITS;
+const CTD = DEFAULT_CONTROLLER_STANCE;
 const BD = BLOCK_DEFAULTS;
 const BL = BLOCK_TUNING_LIMITS;
 
@@ -353,6 +357,18 @@ export const controller: ComponentDescriptor = {
     num('swimFloat', 'Float depth', 'Share of its height under the surface while it floats.', { group: 'Swimming', ...CSL.swimFloat, step: 0.05, unit: '×', default: CSD.swimFloat }),
     num('swimSpeed', 'Swim speed', 'How fast it swims (up with jump held, down with the climb action pushed down when one is named).', { group: 'Swimming', ...CSL.swimSpeed, step: 0.1, unit: 'm/s', default: CSD.swimSpeed }),
     num('swimClimbOut', 'Climb-out height', 'The highest bank over the surface it pulls itself out onto when it swims against it.', { group: 'Swimming', ...CSL.swimClimbOut, step: 0.05, unit: 'm', default: CSD.swimClimbOut }),
+    // Stances (both low ones off by default), either profile.
+    bool('crouch', 'Can crouch', 'The crouch input lowers it: it passes under what is over its head, moves slower, and gets up again where it has room.', { group: 'Stances', default: CTD.crouch }),
+    num('crouchHeight', 'Crouched height', 'Its whole height crouched, its feet staying where they are (never under twice its radius, never over its height).', { group: 'Stances', when: when('crouch', true), ...CTL.crouchHeight, step: 0.01, unit: 'm', default: CTD.crouchHeight, handle: 'height' }),
+    num('crouchSpeed', 'Crouched speed', 'How fast it moves crouched (running makes no difference there).', { group: 'Stances', when: when('crouch', true), ...CTL.crouchSpeed, step: 0.1, unit: 'm/s', default: CTD.crouchSpeed }),
+    bool('crouchToggle', 'Crouch switches', 'A press of the crouch input switches the crouch on and off (off: it lasts while the input is held).', { group: 'Stances', when: when('crouch', true), default: CTD.crouchToggle }),
+    str('crouchAction', 'Crouch action', 'The input action (a button) that crouches.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Stances', when: when('crouch', true), default: CTD.crouchAction }),
+    bool('prone', 'Can lie down', 'The prone input lays it down: lower and slower than a crouch, and it does not jump.', { group: 'Stances', default: CTD.prone }),
+    num('proneHeight', 'Lying height', 'Its whole height lying down (never under twice its radius, never over its height).', { group: 'Stances', when: when('prone', true), ...CTL.proneHeight, step: 0.01, unit: 'm', default: CTD.proneHeight, handle: 'height' }),
+    num('proneSpeed', 'Crawl speed', 'How fast it moves lying down.', { group: 'Stances', when: when('prone', true), ...CTL.proneSpeed, step: 0.1, unit: 'm/s', default: CTD.proneSpeed }),
+    bool('proneToggle', 'Lying down switches', 'A press of the prone input switches lying down on and off (off: it lasts while the input is held).', { group: 'Stances', when: when('prone', true), default: CTD.proneToggle }),
+    str('proneAction', 'Prone action', 'The input action (a button) that lays it down.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Stances', when: when('prone', true), default: CTD.proneAction }),
+    num('stanceTime', 'Stance time', 'How long it takes from one stance to another (0: at once).', { group: 'Stances', ...CTL.stanceTime, step: 0.05, unit: 's', default: CTD.stanceTime }),
     // Ledges, walls and obstacles, either profile.
     ...controllerParkourFields,
   ], { rules: ['The steepest walkable slope is the project setting max_slope_climb_deg; run speed, jump speed and gravity are project settings too (a 3D character may override them).'] }),
@@ -362,6 +378,9 @@ export const controller: ComponentDescriptor = {
     // 3D: the step-up and ledge heights above the capsule's feet.
     { kind: 'height', label: 'Step-up height', bind: { height: 'stepHeight' }, space: 'local', from: 'capsule' },
     { kind: 'height', label: 'Ledge height', bind: { height: 'ledgeHeight' }, space: 'local', from: 'capsule', when: when('ledgeClimb', true) },
+    // How tall it is crouched and lying down.
+    { kind: 'height', label: 'Crouched height', bind: { height: 'crouchHeight' }, space: 'local', from: 'capsule', when: when('crouch', true) },
+    { kind: 'height', label: 'Lying height', bind: { height: 'proneHeight' }, space: 'local', from: 'capsule', when: when('prone', true) },
   ],
   excludes: [
     { component: 'socketAttach', reason: 'a socket poses the object every step; the player is moved by its controller' },

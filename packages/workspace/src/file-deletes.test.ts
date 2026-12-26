@@ -4,7 +4,9 @@
  * itself uses goes with it; what anything else still uses stays and is
  * listed with its uses, exactly where the single delete refuses it; the
  * files go and an undo brings back every byte; a folder goes when nothing is
- * left in it, and a file the project does not track is never deleted.
+ * left in it, and a file the project does not track is never deleted. A
+ * model takes along the pictures its import wrote (with real imports:
+ * `glb-import-settings.test.ts` of the backend).
  */
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -441,6 +443,85 @@ describe('deleting many items in one command', () => {
       expect(readdirSync(held).map((f) => lstatSync(join(held, f)).ino)).toContain(before);
       ok(s, 'undo', {});
       expect(lstatSync(join(dir, 'models', name)).ino).toBe(before);
+    } finally {
+      s.close();
+    }
+  });
+});
+
+describe('what the import of a deleted model made for it', () => {
+  /** A model that draws with these textures as the images of its file, as its import leaves it. */
+  function character(s: WorkspaceService, assetId: string, folder: string, pictures: readonly string[]): void {
+    const bytes = bytesOf(`model: ${assetId}`);
+    s.holdAssetBytes(PID, bytes);
+    ok(s, 'publishAsset', { mode: 'create', assetId, kind: 'model', displayName: assetId, sourceDigest: sha(bytes), sourceByteLength: bytes.length, ...MODEL, importedAt: '2026-09-30T10:00:00Z', folder, extractTextures: true, textures: Object.fromEntries(pictures.map((id, i) => [String(i), id])) });
+  }
+
+  it('takes the pictures the import wrote, and none that somebody put there', () => {
+    const { dir, open } = project('pictures');
+    const s = open();
+    try {
+      // Where the import writes them: this version's picture and an earlier one's, beside one of somebody's own.
+      for (const id of ['skin', 'skin-2', 'mask']) asset(s, 'texture', id, 'cast/ada_textures');
+      // Kept beside the model, or in a folder only named like an import's, which holds other files.
+      asset(s, 'texture', 'cloth', 'cast/textures');
+      asset(s, 'texture', 'oak', 'cast/wood_textures');
+      writeFileSync(join(dir, 'cast', 'wood_textures', 'oak.psd'), 'mine');
+      // What the import of a model deleted since left for the others that share it.
+      asset(s, 'texture', 'eyes', 'old/bo_textures');
+      character(s, 'ada', 'cast', ['skin-2', 'cloth', 'oak', 'eyes']);
+      const files = tree(dir);
+
+      const r = ok(s, 'deleteAsset', { assetId: 'ada' });
+      expect(gone(r)).toEqual(['asset:ada', 'asset:eyes', 'asset:skin', 'asset:skin-2']);
+      expect(r.change!.folders).toEqual([{ from: 'old/bo_textures', to: null }]);
+      expect(kept(r)).toEqual({});
+      expect(ids(s)).toEqual(['texture:cloth', 'texture:mask', 'texture:oak']);
+      expect(existsSync(join(dir, 'old', 'bo_textures'))).toBe(false);
+      expect(existsSync(join(dir, 'cast', 'ada_textures', 'mask.png'))).toBe(true);
+      ok(s, 'undo', {});
+      expect(tree(dir)).toEqual(files);
+      expect(refused(s, 'deleteAsset', { assetId: 'ada', force: true }).code).toBe('field_unexpected');
+    } finally {
+      s.close();
+    }
+  });
+
+  it('stays with a model that stays, and a picture that is needed stays without a word', () => {
+    const { open } = project('stays');
+    const s = open();
+    try {
+      for (const id of ['skin', 'skin-2']) asset(s, 'texture', id, 'cast/ada_textures');
+      asset(s, 'texture', 'coat', 'cast/bo_textures');
+      asset(s, 'texture', 'spare', 'cast');
+      character(s, 'ada', 'cast', ['skin-2']);
+      character(s, 'bo', 'cast', ['coat']);
+      ok(s, 'setMaterial', material('sail', 'coat'));
+      ok(s, 'createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Ada', model: { asset: { assetId: 'ada' } } });
+      const r = ok(s, 'deleteResources', { items: ['ada', 'bo', 'spare'].map((id) => ({ kind: 'asset', id })) });
+      expect(gone(r)).toEqual(['asset:bo', 'asset:spare']);
+      expect(kept(r)).toEqual({ 'asset:ada': 'used by scene Main (Ada)' });
+      expect(r.change!.folders).toEqual([]);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('leaves a picture a packed texture was made of', () => {
+    const { open } = project('packed');
+    const s = open();
+    try {
+      asset(s, 'texture', 'skin', 'cast/ada_textures');
+      character(s, 'ada', 'cast', ['skin']);
+      const bytes = bytesOf('texture: packed');
+      s.holdAssetBytes(PID, bytes);
+      ok(s, 'publishAsset', {
+        mode: 'create', assetId: 'packed', kind: 'texture', displayName: 'packed', sourceDigest: sha(bytes), sourceByteLength: bytes.length, folder: 'packed', importedAt: '2026-09-30T10:00:00Z',
+        importRecipe: FACTS['texture']!.importRecipe, metrics: { format: 'ktx2', width: 64, height: 64, decodedBytes: 16384, codec: 'uastc', levels: 7 },
+        packedFrom: { layers: [[{ assetId: 'skin', digest: sha(bytesOf('texture: skin')), channel: 'r' }, { value: 0 }, { value: 0 }, { value: 255 }]], converter: { name: 'ktx2-encoder', version: '1.0' }, encoding: 'data' },
+      });
+      ok(s, 'deleteAsset', { assetId: 'ada' });
+      expect(ids(s)).toEqual(['texture:packed', 'texture:skin']);
     } finally {
       s.close();
     }

@@ -25,7 +25,7 @@ export interface Pressed {
   readonly actions?: Readonly<Record<string, boolean | readonly [number, number]>>;
 }
 
-/** One step of the player: its origin, whether it stands, the way it faces (degrees), and what its hands do. */
+/** One step of the player: its origin, whether it is on the ground, the way it faces (degrees), what its hands do, and how tall it is. */
 export interface Step {
   readonly x: number;
   readonly y: number;
@@ -37,6 +37,8 @@ export interface Step {
   readonly progress: number;
   readonly along: number;
   readonly up: number;
+  /** How tall its capsule is. */
+  readonly height: number;
 }
 
 export interface Played {
@@ -79,7 +81,7 @@ export async function play(mode: Mode, scene: { snapshot: Any; physics: Any }, s
       h.digests.push(stepDigest(rt));
       const c = rt.controllers.characterState(who);
       if (eye !== undefined && out.length > 0) rt.cameraYawSource = () => eye(out[out.length - 1]!);
-      while (c !== undefined && out.length < step) out.push({ x: c.position.x, y: c.position.y, z: c.position.z, grounded: c.grounded, facing: c.facing, move: c.parkour?.move ?? null, object: c.parkour?.object ?? null, progress: c.parkour?.progress ?? 0, along: c.parkour?.along ?? 0, up: c.parkour?.up ?? 0 });
+      while (c !== undefined && out.length < step) out.push({ x: c.position.x, y: c.position.y, z: c.position.z, grounded: c.grounded, facing: c.facing, move: c.parkour?.move ?? null, object: c.parkour?.object ?? null, progress: c.parkour?.progress ?? 0, along: c.parkour?.along ?? 0, up: c.parkour?.up ?? 0, height: c.height });
       return false;
     });
   }

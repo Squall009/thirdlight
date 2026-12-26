@@ -199,6 +199,10 @@ export interface CharacterState3D {
   readonly climbing: boolean;
   /** It swims (in a fluid deep enough: its controller's swim depth). */
   readonly swimming: boolean;
+  /** Whether it stands, crouches or lies down (its controller's stances; from the step it starts to change). */
+  readonly stance: 'stand' | 'crouch' | 'prone';
+  /** How tall it is now (m): its capsule's whole height, lower while it crouches or lies down, its feet in place. */
+  readonly height: number;
   /** The way it faces, in degrees about the up axis (0: +Z). */
   readonly facing: number;
   /** What it does with its hands: the ledge, wall or obstacle it holds or passes (null: nothing). */
@@ -480,6 +484,15 @@ export interface PhysicsPort3D {
    * ground is outside the loaded collision.
    */
   suspendCharacter?(suspended: boolean, characterId?: string): void;
+  /**
+   * Make a character's capsule (absent id: the first) lower than its
+   * controller's, or as tall again: `halfHeight`, its centre line's half
+   * height. Its lowest point stays where it is. Taller only where it then
+   * fits (false: something is in the way, and nothing changed); `probe` only
+   * says whether it would. A run's restart gives every character its own
+   * height back.
+   */
+  resizeCharacter?(halfHeight: number, characterId?: string, probe?: boolean): boolean;
   diagnostics?(): PhysicsDiagnostics;
   /** A loaded / unloaded scene's static colliders (at a step boundary). */
   addStaticColliders?(specs: readonly StaticColliderSpec3D[]): void;

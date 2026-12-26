@@ -693,6 +693,7 @@ Fields:
 - Stop character walk (`api.character.stop`): Stop a player character's walk where it is. False when it was not walking. An empty entity means this object.
 - Turn character (`api.character.turn`): Turn a player character to `facing` degrees about +Y (0 faces +Z, 90 faces +X) at its controller's turn speed. False without that character. An empty entity means this object.
 - Enable character control (`api.character.setEnabled`): Switch a player character's controller off (it stays where it is: no input, no gravity — a cutscene, a dialogue) or back on; a `character_enable`. Lasts until changed or the run restarts. False without that character. An empty entity means this object.
+- Set character stance (`api.character.setStance`): Put a player character in a stance its controller has — standing, crouched or lying down — as if its input had switched it on: it lasts until its stance keys, a jump or another call changes it (a stance key held meanwhile counts again once it was let go). It gets up only where it has room; until then it stays low and keeps trying. `ctx.physics.characterState` reads its stance and height. False wit An empty entity means this object.
 - Set character plane (`api.character.setPlane`): Lock a player character (`entityId`, absent or null: the first player controller) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its object. Lasts until changed or An empty entity means this object.
 
 <a id="node-behavior--api-character-impulse"></a>
@@ -875,6 +876,28 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `enabled` | enabled | boolean | `false` |  |
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-set-stance"></a>
+### Set character stance (`api.character.setStance`)
+
+Put a player character in a stance its controller has — standing, crouched or lying down — as if its input had switched it on: it lasts until its stance keys, a jump or another call changes it (a stance key held meanwhile counts again once it was let go). It gets up only where it has room; until then it stays low and keeps trying. `ctx.physics.characterState` reads its stance and height. False wit An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `stance` | stance | enum | `"stand"` | `stand`, `crouch`, `prone` |
 | `entityId` | player | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-character-set-plane"></a>
@@ -1394,49 +1417,3 @@ Fields:
 
 - Play effect (`api.effects.play`): Play a project effect (particles) once: on `entityId` (it follows the object; `position` is then an offset from it) or, without one, at `position` in world metres. `params` override its public parameters. Returns a handle for `stop`, or 0 when refused (a bad id, more than 32 plays in one step). An empty entity means this object.
 - Stop effect (`api.effects.stop`): Stop spawning: a play's handle, or an object's id (every effect playing on it, its effect component included). Living particles finish their lifetimes.
-
-<a id="node-behavior--api-effects-play"></a>
-### Play effect (`api.effects.play`)
-
-Play a project effect (particles) once: on `entityId` (it follows the object; `position` is then an offset from it) or, without one, at `position` in world metres. `params` override its public parameters. Returns a handle for `stop`, or 0 when refused (a bad id, more than 32 plays in one step). An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `effectId` "effect" (string)
-- `position` (vector)
-- `entityId` "entity" (string)
-- `params` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `effectId` | effect | string | `""` | ≤ 256 chars |
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-effects-stop"></a>
-### Stop effect (`api.effects.stop`)
-
-Stop spawning: a play's handle, or an object's id (every effect playing on it, its effect component included). Living particles finish their lifetimes.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `target` (number): type from field `target_type`
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `target_type` | target type | enum | `"number"` | `number`, `string` |
-| `target` | target | string | `""` | ≤ 256 chars |

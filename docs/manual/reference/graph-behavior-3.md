@@ -85,6 +85,8 @@ Outputs:
 - `enabled` (boolean)
 - `climbing` (boolean)
 - `swimming` (boolean)
+- `stance` (string)
+- `height` (number)
 - `facing` (number)
 - `parkour_move` "parkour move" (string)
 - `parkour_object` "parkour object" (string)
