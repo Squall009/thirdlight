@@ -11,6 +11,10 @@
  * cheaper answer stands (what draws share is still refreshed once a render for each program). What three compares for a
  * material without nodes (its values, the object's place, the geometry, the lights) it compares here too.
  *
+ * What a program has done before its draws (the pass that draws the picture it shows) is done before they are asked:
+ * it may make the picture again at a new size, and a draw that was told of no change would be given the one that is
+ * gone, which has the graphics card throw its whole render away.
+ *
  * A program that reads what cannot be compared this way (an array of uniforms, a texture written by its draw, a video,
  * a node that draws something before each object) keeps three's full refresh.
  */
@@ -70,9 +74,23 @@ interface ProgramState {
 
 /** What the rule reads of a render object beyond {@link RefreshDraw}. */
 interface InputsDraw extends RefreshDraw {
+  readonly renderer: object;
+  readonly scene: object;
+  readonly material: object;
   getNodeBuilderState(): ProgramState;
   /** three's record of the buffers it holds: the bindings' too. */
   readonly _geometries: { readonly attributes: { readonly disposeVersion: number; update(attribute: Buffered, type: number): void } };
+}
+
+/** three's node frame: one for all draws, aimed at the draw it is asked for. */
+interface AimedFrame {
+  renderer: object;
+  scene: object;
+  object: object;
+  camera: object;
+  material: object;
+  /** Run what `node` does before a draw, where it has not yet this render (or this frame). */
+  updateBeforeNode(node: InputNode): void;
 }
 
 /** three's `AttributeType`s of what a program reads as storage, and its `DynamicDrawUsage`: such a buffer is sent for every draw. */
@@ -86,6 +104,8 @@ type Kind = keyof typeof FLOATS;
 
 /** What a program's draws are given of their own. */
 interface Inputs {
+  /** The nodes that do something once before the first draw of a render or a frame. */
+  readonly before: readonly InputNode[];
   /** The nodes that work out a value for the object drawn. */
   readonly runs: readonly InputNode[];
   readonly uniforms: readonly { readonly node: InputNode; readonly kind: Kind }[];
@@ -162,7 +182,7 @@ export function programInputs(state: ProgramState): Inputs | null {
     return writes === undefined || own.has(writes) || !shared.has(writes);
   });
   const uniforms = [...own].map(([node, kind]) => ({ node, kind }));
-  return { runs, uniforms, floats: uniforms.reduce((n, u) => n + FLOATS[u.kind], 0), textures: [...textures], buffers: [...buffers] };
+  return { before: state.updateBeforeNodes, runs, uniforms, floats: uniforms.reduce((n, u) => n + FLOATS[u.kind], 0), textures: [...textures], buffers: [...buffers] };
 }
 
 /** Bring `values` from `at` up to `v`: whether anything differed (what is not there differs always). */
@@ -211,6 +231,19 @@ function newGiven(p: Inputs): Given {
     stale: true,
     again: false,
   };
+}
+
+/** Have done what comes before the draws of `d`'s program (three asks for it again after the answer, and finds it done). */
+function doBefore(p: Inputs, d: InputsDraw, frame: AimedFrame): void {
+  for (let i = 0; i < p.before.length; i += 1) {
+    frame.updateBeforeNode(p.before[i]!);
+    // What it drew had the frame aimed at its own draws.
+    frame.renderer = d.renderer;
+    frame.scene = d.scene;
+    frame.object = d.object;
+    frame.camera = d.camera;
+    frame.material = d.material;
+  }
 }
 
 /** Bring what `d` was given up to what its program reads now: whether a refresh would write anything. */
@@ -281,7 +314,7 @@ export function readsByInputs(builder: NodeBuilder): boolean {
 
 /** `base` for the draws of one program with nodes: full too when something the program reads of its own changed. */
 export function refreshOnInputChange(base: NeedsRefresh): NeedsRefresh {
-  const FULL = RenderObjectRefreshType.FULL;
+  const { FULL, SHARED } = RenderObjectRefreshType;
   const given = new WeakMap<object, Given>();
   let inputs: Inputs | null | undefined;
   return (renderObject, frame) => {
@@ -295,6 +328,8 @@ export function refreshOnInputChange(base: NeedsRefresh): NeedsRefresh {
       g.stale = true;
       return FULL;
     }
+    // The program's first draw of this render; its others come after that.
+    if (refresh === SHARED) doBefore(inputs, d, frame as AimedFrame);
     const owed = g.again || g.stale;
     g.again = false;
     g.stale = false;
