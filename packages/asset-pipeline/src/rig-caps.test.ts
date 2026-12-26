@@ -1,6 +1,6 @@
 /**
  * Skinned model caps — at most 4 skins per file, 128 joints per
- * skin and 32 morph targets per primitive (more than 4 influences cannot
+ * skin and 256 morph targets per primitive (more than 4 influences cannot
  * be expressed: only JOINTS_0/WEIGHTS_0 are allowed attributes).
  */
 import { describe, expect, it } from 'vitest';
@@ -34,17 +34,17 @@ function withTargets(json: Record<string, unknown>, targets: number): void {
 const limitOf = (p: ImportProposal): string | undefined => (p.diagnostics[0] as { limit?: string } | undefined)?.limit;
 
 describe('skinned model caps', () => {
-  it('accepts 4 skins of 128 joints and 32 morph targets', () => {
+  it('accepts 4 skins of 128 joints and 256 morph targets', () => {
     const p = inspect((j) => {
       withSkins(j, 4, 128);
-      withTargets(j, 32);
+      withTargets(j, 256);
     });
     expect(p.status, JSON.stringify(p).slice(0, 400)).toBe('ok');
   });
 
-  it('refuses a fifth skin, a skin of 129 joints and 33 morph targets', () => {
+  it('refuses a fifth skin, a skin of 129 joints and 257 morph targets', () => {
     expect(limitOf(inspect((j) => withSkins(j, 5, 2)))).toBe('skins');
     expect(limitOf(inspect((j) => withSkins(j, 1, 129)))).toBe('skin_joints');
-    expect(limitOf(inspect((j) => withTargets(j, 33)))).toBe('morph_targets');
+    expect(limitOf(inspect((j) => withTargets(j, 257)))).toBe('morph_targets');
   });
 });

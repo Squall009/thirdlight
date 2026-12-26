@@ -10,18 +10,20 @@
  * already reads: the levels form one LOD group, a piece keeps its base name,
  * and the collision fallback still takes LOD0. A skinned node's levels keep
  * its skin, their vertices their joints and weights, so they bend with the
- * body as LOD0 does. A model that already has authored levels is left as it
- * is. Nodes that are animated, carry morph targets or children, draw anything
- * but triangles, or whose geometry is compressed or not plain float positions
- * are left as they are and named in the report.
+ * body as LOD0 does, and a level keeps the morph targets of its mesh, by the
+ * same names and at the same weights. A model that already has authored levels
+ * is left as it is. Nodes that an animation moves or that carry children, draw
+ * anything but triangles, or whose geometry is compressed or not plain float
+ * positions are left as they are and named in the report.
  *
  * The simplifier weighs the normals and texture coordinates with the shape,
- * and sees a skinned mesh bent (`glb-shapes.ts`). Each level says how far it
- * is from LOD0 (the node's `lodError`), so it takes over as soon as nobody can
- * tell; a level the next one would replace even with the model filling the
- * screen is not made. The levels' triangles, and LOD0's, are put in an order
- * that has the GPU work out fewer vertices (not a see-through surface's: they
- * blend in the file's order).
+ * and sees a skinned mesh bent and what morph targets do to it
+ * (`glb-shapes.ts`). Each level says how far it is from LOD0 (the node's
+ * `lodError`), so it takes over as soon as nobody can tell; a level the next
+ * one would replace even with the model filling the screen is not made. The
+ * levels' triangles, and LOD0's, are put in an order that has the GPU work out
+ * fewer vertices (not a see-through surface's: they blend in the file's
+ * order).
  *
  * Pure byte work: the new index lists are appended to the binary chunk; but
  * for the order of LOD0's triangles, everything else in the file is kept byte
@@ -69,7 +71,7 @@ interface IndexSpan {
 
 /**
  * The index lists of the file whose triangles may be put in another order where they stand, by accessor: not one a
- * see-through surface or anything but triangles is drawn by, nor one that shares bytes with another list.
+ * see-through surface or anything but triangles is drawn by, nor one that is sparse or shares bytes with another list.
  */
 function orderable({ json }: GlbFile): Map<number, IndexSpan> {
   const spans = new Map<number, IndexSpan>();
@@ -82,7 +84,7 @@ function orderable({ json }: GlbFile): Map<number, IndexSpan> {
     const from = byteOffsetOf(bv, acc);
     const size = COMPONENT[acc['componentType'] as number]?.bytes ?? 0;
     spans.set(index, { from, to: from + (acc['count'] as number) * size, size });
-    if (blends(json, p) || (p['mode'] ?? 4) !== 4) fixed.add(index);
+    if (blends(json, p) || (p['mode'] ?? 4) !== 4 || acc['sparse'] !== undefined) fixed.add(index);
   }
   const inPlace = [...spans].sort(([, a], [, b]) => a.from - b.from);
   let last: number | null = null;
@@ -186,9 +188,9 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
   const nodes = list(json['nodes']);
   if (nodes.some((n) => isPlainObject(n) && typeof n['name'] === 'string' && LOD_RE.test(n['name']))) return { glb: null, report: { ...report, authored: true } };
   const meshes = list(json['meshes']);
-  // Nodes an animation moves: a level beside one would stand still (a skinned one stands where its joints put it).
+  // Nodes an animation moves: a level beside one would stand still (a skinned one stands where its joints put it; the levels of a piece share its morph weights).
   const animated = new Set<number>();
-  for (const a of list(json['animations'])) for (const c of isPlainObject(a) ? list(a['channels']) : []) if (isPlainObject(c) && isPlainObject(c['target']) && typeof c['target']['node'] === 'number') animated.add(c['target']['node']);
+  for (const a of list(json['animations'])) for (const c of isPlainObject(a) ? list(a['channels']) : []) if (isPlainObject(c) && isPlainObject(c['target']) && typeof c['target']['node'] === 'number' && c['target']['path'] !== 'weights') animated.add(c['target']['node']);
   const file = glbFile(json, bin);
   const ownLists = orderable(file);
   // Per mesh: its levels, made once however many nodes draw it (by the joints of the first that does).
@@ -240,10 +242,6 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
       skip('it has children (they would show at its finest level only)');
       continue;
     }
-    if (node['weights'] !== undefined) {
-      skip('it has morph weights');
-      continue;
-    }
     if (animated.has(i) && node['skin'] === undefined) {
       skip('an animation moves it');
       continue;
@@ -265,7 +263,8 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
       if (m === undefined) {
         const mesh = meshes[meshIndex] as Json;
         const prims = list(mesh['primitives']) as Json[];
-        meshes.push({ ...(typeof mesh['name'] === 'string' ? { name: `${mesh['name']}_LOD${l + 1}` } : {}), primitives: prims.map((p, k) => {
+        // (Its extras name its morph targets.)
+        meshes.push({ ...mesh, ...(typeof mesh['name'] === 'string' ? { name: `${mesh['name']}_LOD${l + 1}` } : {}), primitives: prims.map((p, k) => {
           const own = level.indices[k] ?? null;
           return own === null ? { ...p } : { ...p, indices: indexAccessor(own, vertexCountOf(p)) };
         }) });
@@ -274,7 +273,7 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
       }
       tris.push(level.indices.reduce<number>((n, x, k) => n + (x === null ? lv.primTris[k]! : x.length / 3), 0));
       const copy: Json = { name: `${name}_LOD${l + 1}`, mesh: m };
-      for (const k of ['matrix', 'translation', 'rotation', 'scale', 'skin']) if (node[k] !== undefined) copy[k] = structuredClone(node[k]);
+      for (const k of ['matrix', 'translation', 'rotation', 'scale', 'skin', 'weights']) if (node[k] !== undefined) copy[k] = structuredClone(node[k]);
       copy['extras'] = { ...(isPlainObject(node['extras']) ? structuredClone(node['extras']) : {}), [LOD_ERROR_EXTRA]: rounded(Math.max(level.error, LEAST_ERROR)) };
       // Instancing goes with every level; a light on the node stays on LOD0 alone (one light, not one per level).
       if (isPlainObject(node['extensions'])) {

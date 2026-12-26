@@ -487,6 +487,47 @@ describe('a pose that writes the matrices itself', () => {
     expect(pair.frame(9, 'swing', null)).toBeLessThan(TOLERANCE);
   });
 
+  it('has the face a clip means, whatever the levels of detail of its file or of this one have it called', () => {
+    // A bone, meshes that morph, what the clip calls the face, and the mesh that is it (`_1`: the loader told it from a bone, or the surfaces of a mesh from each other).
+    const cases: readonly (readonly [bone: string, meshes: readonly string[], track: string, face: string | null])[] = [
+      ['neck', ['Teeth_LOD0', 'Head_LOD0'], 'Head', 'Head_LOD0'],
+      ['Head', ['Head_LOD0'], 'Head', 'Head_LOD0'],
+      ['Head', ['Head_LOD0'], 'Head_1', 'Head_LOD0'],
+      ['neck', ['Head_LOD0_1', 'Head_LOD0_2'], 'Head_2', 'Head_LOD0_2'],
+      ['neck', ['Head', 'Teeth'], 'Head_LOD0', 'Head'],
+      ['Head', ['Head_1'], 'Head_LOD0', 'Head_1'],
+      ['neck', ['Head_1', 'Head_2'], 'Head_LOD0_2', 'Head_2'],
+      ['neck', ['Lid_1_LOD0', 'Lid_LOD0'], 'Lid_1', 'Lid_1_LOD0'],
+      ['Hat', ['Head_LOD0'], 'Hat', null],
+    ];
+    for (const [boneName, meshes, track, face] of cases) {
+      const root = new THREE.Group();
+      const bone = new THREE.Bone();
+      bone.name = boneName;
+      root.add(bone);
+      for (const name of meshes) {
+        const mesh = new THREE.Mesh();
+        mesh.name = name;
+        mesh.morphTargetInfluences = [0, 0.25];
+        root.add(mesh);
+      }
+      const talk = new THREE.AnimationClip('talk', 1, [new THREE.NumberKeyframeTrack(`${track}.morphTargetInfluences`, [0, 1], [0, 0, 1, 0.5])]);
+      createAnimatorPlayer(root, [talk], OWN, {}).apply({ clips: [{ assetId: OWN, clip: 'talk', time: 1, weight: 1 }] });
+      expect(Object.fromEntries(meshes.map((name) => [name, (root.getObjectByName(name) as THREE.Mesh).morphTargetInfluences])), `${track} on ${meshes.join(', ')}`).toEqual(Object.fromEntries(meshes.map((name) => [name, name === face ? [1, 0.5] : [0, 0.25]])));
+    }
+  });
+
+  it('reads the weights of a face once, though each surface of its mesh has a track of them', () => {
+    const root = model();
+    const face = root.getObjectByName('face') as THREE.Mesh;
+    const teeth = new THREE.Mesh(face.geometry, face.material);
+    teeth.name = 'face_1';
+    teeth.morphTargetInfluences = face.morphTargetInfluences!;
+    face.add(teeth);
+    const talk = new THREE.AnimationClip('talk', 2, ['face_1', 'face'].map((name) => new THREE.NumberKeyframeTrack(`${name}.morphTargetInfluences`, [0, 2], [0, 1, 1, 0.5])));
+    expect(new ModelPose(root, [talk]).clip(talk).morphs).toHaveLength(1);
+  });
+
   it("lays a clip out once for all copies of a model, and again for one whose nodes differ", () => {
     const poses = [model(), model()].map((root) => new ModelPose(root, CLIPS));
     expect(poses[0]!.clip(CLIPS[0]!)).toBe(poses[1]!.clip(CLIPS[0]!));

@@ -8,7 +8,8 @@
  * - The importer accepts skeleton-only files (with a skin and without),
  *   still refuses a file with nothing, and records the joints it read.
  * - Generated levels of a skinned mesh keep its skin and its joints and
- *   weights, and spare the rows it bends along.
+ *   weights, and spare the rows it bends along; those of a face keep its
+ *   morph targets, also as Blender writes them (sparse), and their names.
  * - Over HTTP: a publish records the proposal's joints, so the part check
  *   runs; a new model with bones gets generated levels unless its import says
  *   not to, and a reimport leaves both as they are until it asks.
@@ -143,6 +144,33 @@ describe('generated levels of a skinned mesh', () => {
     const p = inspect(made.glb!);
     expect(p.status).toBe('ok');
     expect(p.skin).toEqual([{ joints: Array.from({ length: JOINTS }, (_, j) => `joint${j}`) }]);
+  });
+
+  it('keep the face: every level morphs by the targets of the mesh, as the file writes them, by the same names and from the same weights', async () => {
+    const s = await loadMeshSimplifier();
+    const targets = Array.from({ length: 9 }, (_, t) => `shape${t}`);
+    // By bones and not; the weights are all a clip moves of the one without.
+    for (const skin of [true, false]) {
+      const glb = skinnedFigureGlb({ seed: 9, jointCount: JOINTS, sides: 24, ringsPerJoint: 8, skin, clip: false, face: { targets, rest: targets.map((_, t) => t / 10), sparse: true, talk: true } });
+      const source = inspect(glb);
+      expect(source.status, JSON.stringify(source.diagnostics)).toBe('ok');
+      const made = generateGlbLods(glb, s);
+      expect(made.report).toMatchObject({ nodes: 1, skipped: [] });
+      expect(inspect(made.glb!).status).toBe('ok');
+      const json = jsonOf(made.glb!);
+      const levels = (json['nodes'] as Json[]).filter((n) => /^figure_LOD\d$/.test(n['name'])).map((n) => json['meshes'][n['mesh']] as Json);
+      expect(levels.length).toBeGreaterThan(2);
+      const [full] = jsonOf(glb)['meshes'] as Json[];
+      expect(full!['primitives'][0].targets).toHaveLength(targets.length);
+      for (const mesh of levels) {
+        expect(mesh['primitives'][0].targets).toEqual(full!['primitives'][0].targets);
+        expect(mesh['extras']).toEqual({ targetNames: targets });
+        expect(mesh['weights']).toEqual(full!['weights']);
+      }
+      // What says how the targets move the vertices is still where it was, and what it was.
+      const before = jsonOf(glb);
+      expect((json['accessors'] as Json[]).slice(0, before['accessors'].length)).toEqual(before['accessors']);
+    }
   });
 
   it('are made for the body bent: a straight tail stays closer to itself curled up than one simplified as a rigid tube, and its levels say how far off they are', async () => {

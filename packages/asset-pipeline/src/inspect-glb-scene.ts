@@ -259,6 +259,8 @@ export function computeMetrics(glb: GlbState): AssetMetrics {
       triangles += Math.floor(positionCount / 3);
     }
   }
+  // (Once however many primitives morph by it: levels of detail share their vertices.)
+  for (const i of new Set(glb.primitives.flatMap((p) => p.targets))) decodedGeometry += glb.accessors[i]!.byteLength;
   let animationChannels = 0;
   for (const animation of glb.collection('animations')) {
     if (isPlainObject(animation) && Array.isArray(animation['channels'])) {

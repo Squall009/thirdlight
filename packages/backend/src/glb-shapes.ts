@@ -9,6 +9,10 @@
  * where it is straight there (a tail, a forearm), and a coarse version is as
  * far from the full one as it gets when it bends: judged at rest alone, a
  * straight tail would be left with no rows at all and called perfect.
+ *
+ * How far its morph targets move a vertex is carried as well, for the same
+ * reason: closed lips are a plain surface at rest, and need all their rows to
+ * open.
  */
 import type { SimplifyMeshInput } from '@thirdlight/asset-pipeline';
 import { composeMat4, invertMat4, isPlainObject, mat4, mulberry32, type Mat4 } from '@thirdlight/shared';
@@ -32,6 +36,9 @@ const UV_WEIGHT = 0.25;
 /** How far each joint is turned in a bent pose, about an axis of its own (neighbours by half as much again against each other). */
 const BEND_RADIANS = (30 * Math.PI) / 180;
 
+/** The lists of what morph targets do a vertex carries at most: the simplifier takes 32 numbers a vertex, and normals, texture coordinates and two poses are 11. */
+const MORPH_MIXES = 7;
+
 /** A GLB's two chunks, and the node each node hangs on. */
 export interface GlbFile {
   readonly json: Json;
@@ -53,12 +60,26 @@ export function byteOffsetOf(view: Json, accessor: Json): number {
 }
 
 /** An accessor's numbers (a normalized integer as the fraction it stands for), or why they cannot be read. */
-function numbersOf({ json, bin }: GlbFile, index: unknown, components: number, componentTypes: readonly number[]): Float64Array | string {
-  const acc = typeof index === 'number' ? list(json['accessors'])[index] : undefined;
+function numbersOf(file: GlbFile, index: unknown, components: number, componentTypes: readonly number[]): Float64Array | string {
+  const acc = typeof index === 'number' ? list(file.json['accessors'])[index] : undefined;
   if (!isPlainObject(acc)) return 'an accessor is missing';
-  if (acc['sparse'] !== undefined) return 'an accessor is sparse';
+  if (!componentTypes.includes(acc['componentType'] as number)) return componentTypes.includes(FLOAT) ? 'its positions are not plain floats' : 'its indices are not integers';
+  const { sparse } = acc;
+  // Without data of its own it is zeros, but for those its sparse part gives.
+  const data = acc['bufferView'] === undefined ? new Float64Array((acc['count'] as number) * components) : packed(file, acc, components);
+  if (typeof data === 'string' || !isPlainObject(sparse)) return data;
+  const { count } = sparse;
+  const places = packed(file, { ...(isPlainObject(sparse['indices']) ? sparse['indices'] : {}), count }, 1);
+  const values = packed(file, { ...(isPlainObject(sparse['values']) ? sparse['values'] : {}), count, componentType: acc['componentType'], normalized: acc['normalized'] }, components);
+  if (typeof places === 'string') return places;
+  if (typeof values === 'string') return values;
+  places.forEach((to, i) => data.set(values.subarray(i * components, (i + 1) * components), to * components));
+  return data;
+}
+
+/** The numbers a block of the binary chunk holds (`acc`: where, how many and of what type), or why they cannot be read. */
+function packed({ json, bin }: GlbFile, acc: Json, components: number): Float64Array | string {
   const type = acc['componentType'] as number;
-  if (!componentTypes.includes(type)) return componentTypes.includes(FLOAT) ? 'its positions are not plain floats' : 'its indices are not integers';
   const bv = list(json['bufferViews'])[acc['bufferView'] as number];
   if (!isPlainObject(bv) || (bv['buffer'] ?? 0) !== 0 || bv['extensions'] !== undefined) return "its data is not in the file's binary chunk";
   const { bytes: size, whole } = COMPONENT[type]!;
@@ -154,7 +175,6 @@ export interface PrimitiveShape {
 export function primitiveShape(file: GlbFile, prim: unknown, poses: readonly [Pose, Pose] | null): PrimitiveShape | string {
   if (!isPlainObject(prim)) return 'a primitive is not an object';
   if (prim['mode'] !== undefined && prim['mode'] !== 4) return 'it draws lines or points';
-  if (prim['targets'] !== undefined) return 'it has morph targets';
   if (isPlainObject(prim['extensions']) && Object.keys(prim['extensions']).some((k) => /draco|compression/i.test(k))) return 'its geometry is compressed';
   const attrs = isPlainObject(prim['attributes']) ? prim['attributes'] : {};
   const acc = list(file.json['accessors'])[attrs['POSITION'] as number];
@@ -170,6 +190,15 @@ export function primitiveShape(file: GlbFile, prim: unknown, poses: readonly [Po
     if (idx.some((i) => i >= count)) return 'an index points past its vertices';
     indices = new Uint32Array(idx);
   }
+  const moves: Float64Array[] = [];
+  for (const t of list(prim['targets'])) {
+    // (One of normals alone moves no vertex.)
+    if (!isPlainObject(t) || t['POSITION'] === undefined) continue;
+    const by = numbersOf(file, t['POSITION'], 3, [FLOAT]);
+    if (typeof by === 'string') return by;
+    if (by.length !== rest.length) return 'a morph target is not of its vertices';
+    moves.push(by);
+  }
   // What else a vertex carries counts where the file has it.
   const read = (name: string, components: number, types: readonly number[]): Float64Array | null => {
     const data = numbersOf(file, attrs[name], components, types);
@@ -183,21 +212,66 @@ export function primitiveShape(file: GlbFile, prim: unknown, poses: readonly [Po
   const by = poses === null ? null : read('JOINTS_0', 4, [U8, U16]);
   const weights = poses === null ? null : read('WEIGHTS_0', 4, [FLOAT, U8, U16]);
   let positions: Float32Array = rest;
+  let otherwise: Float32Array[] = [];
   if (poses !== null && by !== null && weights !== null) {
     const [bent, other] = poses.map((p) => posed(rest, by, weights, p));
     positions = bent!;
-    // The simplifier measures places as shares of the extent: these two as well, so they count as much.
-    const unit = 1 / Math.max(...sizeOf([bent!]));
-    if (Number.isFinite(unit)) for (const p of [rest, other!]) carried.push({ data: p.map((x) => x * unit), size: 3, weight: 1 });
+    otherwise = [rest, other!];
   }
+  // The simplifier measures places as shares of the extent: these as well.
+  const extent = Math.max(...sizeOf([positions]));
+  const area = areaOf(positions, indices) / extent ** 2;
+  const carry = (places: Float32Array | Float64Array, weight: Carried['weight']): void => void carried.push({ data: places.map((x) => x / extent), size: 3, weight });
+  if (area > 0) for (const p of mixed(moves)) carry(p, (triangles) => weightOfMoves(area, triangles));
+  if (extent > 0) for (const p of otherwise) carry(p, 1);
   return { mesh: { positions, indices, ...(carried.length > 0 ? { attributes: woven(carried, count) } : {}) }, rest };
+}
+
+/**
+ * How much what moves a vertex must count for a level of so many triangles to be as far off by it as by its place, on
+ * a surface of `area` (a share of its extent squared). The simplifier adds up what a value is off by over the triangles
+ * a vertex stands for, where it takes the mean for places: a vertex of the level stands for two triangles of it, and
+ * each of the full mesh's counts at three corners.
+ */
+function weightOfMoves(area: number, triangles: number): number {
+  return Math.sqrt(triangles / (2 * 3 * area));
+}
+
+/** The area of a triangle list (null: the vertices in order). */
+function areaOf(positions: Float32Array, indices: Uint32Array | null): number {
+  const corners = indices?.length ?? positions.length / 3;
+  const at = (corner: number, axis: number): number => positions[(indices?.[corner] ?? corner) * 3 + axis]!;
+  const side = (from: number, to: number): [number, number, number] => [at(to, 0) - at(from, 0), at(to, 1) - at(from, 1), at(to, 2) - at(from, 2)];
+  let area = 0;
+  for (let t = 0; t + 2 < corners; t += 3) {
+    const [ux, uy, uz] = side(t, t + 1);
+    const [vx, vy, vz] = side(t, t + 2);
+    area += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+  }
+  return area;
+}
+
+/**
+ * What morph targets do to the vertices, in at most {@link MORPH_MIXES} lists: a few targets as they are; of more, each is
+ * in every mix, forwards or backwards by chance, so that what a coarser mesh is off by in the mixes together is on
+ * average what it is off by in all the targets together.
+ */
+function mixed(moves: readonly Float64Array[]): Float64Array[] {
+  if (moves.length <= MORPH_MIXES) return [...moves];
+  const random = mulberry32(1);
+  const mixes = Array.from({ length: MORPH_MIXES }, () => new Float64Array(moves[0]!.length));
+  for (const by of moves) for (const mix of mixes) {
+    const share = (random() < 0.5 ? -1 : 1) / Math.sqrt(MORPH_MIXES);
+    for (let i = 0; i < mix.length; i++) mix[i]! += by[i]! * share;
+  }
+  return mixes;
 }
 
 /** Something every vertex carries: its numbers, how many a vertex, and how much each counts. */
 interface Carried {
   readonly data: ArrayLike<number>;
   readonly size: number;
-  readonly weight: number;
+  readonly weight: number | ((triangles: number) => number);
 }
 
 /** All that the vertices carry in one array, vertex by vertex. */
@@ -209,7 +283,7 @@ function woven(carried: readonly Carried[], count: number): NonNullable<Simplify
     for (let v = 0; v < count; v++) for (let c = 0; c < r.size; c++) data[v * stride + at + c] = r.data[v * r.size + c]!;
     at += r.size;
   }
-  return { data, stride, weights: carried.flatMap((r) => new Array<number>(r.size).fill(r.weight)) };
+  return { data, stride, weights: (triangles) => carried.flatMap(({ size, weight }) => new Array<number>(size).fill(typeof weight === 'number' ? weight : weight(triangles))) };
 }
 
 /** The size of the box round some positions, along each axis. */
