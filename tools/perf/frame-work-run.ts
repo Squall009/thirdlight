@@ -9,15 +9,16 @@
  *   --dir EXPORT      play this export of the game instead of building one
  *   --viewport WxH    default 320x180: most counts do not depend on it, the pixels do
  *   --query Q         more page parameters (shadowView=off: the sun's whole shadow map every frame, which --check must find)
- *   --check DIR       compare with the levels stored there (tests/perf/frame-work): exit 1 where a count is over its own
- *   --write-level DIR store this run's counts there as the levels, a file for each quality level
+ *   --check           compare with the levels in tests/perf/frame-work: exit 1 where a frame costs more
+ *   --store A,B,…     play nothing: these runs' reports become the levels there (three runs or more, of the machines
+ *                     that are to be compared with them: the nights' artifacts on GitHub)
  *   --gpu             draw on the host's GPU instead of SwiftShader
  *   --keep            keep the project and the export under ~/.cache/thirdlight-perf/runs/
  *
  * The report goes to ~/.cache/thirdlight-perf/reports/frame-work-<time>.json (latest-frame-work.json too).
  */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,7 +27,7 @@ import type { Page } from '@playwright/test';
 import { PERF_ROOT } from './backend';
 import { launch } from './browser';
 import { parseViewport, serveStatic } from './frame-run';
-import { compareWork, installFrameWork, levelOf, takeFrameWork, tellWork, WORK, type PlayedFrames, type WorkLevel, type WorkRow } from './frame-work';
+import { compareWork, installFrameWork, levelOf, recordWork, takeFrameWork, tellWork, WORK, type PlayedFrames, type RecordedWork, type WorkLevel, type WorkRow } from './frame-work';
 import { exportLongPlayGame, faultsOf, openLongPlay, playLap, sleep } from './long-play-page';
 import { installSteadyClock } from './steady-clock';
 
@@ -42,13 +43,22 @@ const REST_AT_MOST_MS = 600_000;
 /** Frames counted while the camera stands. */
 const STANDING_FRAMES = 40;
 
-/** A level as it is stored. */
+/** Where the levels are stored, a file for each quality level. */
+const LEVELS = join(REPO, 'tests', 'perf', 'frame-work');
+const levelFile = (level: string): string => join(LEVELS, `${level}.json`);
+
+/** The runs a level is recorded from. */
 interface StoredLevel {
   readonly note: string;
-  readonly recordedAt: string;
+  readonly runs: readonly { readonly startedAt: string; readonly commit: string; readonly browser: string }[];
+  /** Each count of those runs, in their order. */
+  readonly work: RecordedWork;
+}
+
+interface Report {
+  readonly startedAt: string;
   readonly commit: string;
-  readonly browser: string;
-  readonly work: WorkLevel;
+  readonly levels: Readonly<Record<string, { readonly browser: string; readonly work: WorkLevel }>>;
 }
 
 async function frames(page: Page, atLeast: number): Promise<WorkRow[]> {
@@ -100,12 +110,29 @@ async function play(url: string, o: { readonly viewport: { width: number; height
   }
 }
 
+/** Store what `files` counted as the levels; a level is written a count a line, its runs side by side. */
+function storeLevels(files: readonly string[], log: (s: string) => void): void {
+  const reports = files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as Report);
+  mkdirSync(LEVELS, { recursive: true });
+  for (const level of new Set(reports.flatMap((r) => Object.keys(r.levels)))) {
+    const of = reports.filter((r) => r.levels[level] !== undefined);
+    const runs = of.map((r) => ({ startedAt: r.startedAt, commit: r.commit, browser: r.levels[level]!.browser }));
+    const counts = Object.entries(recordWork(of.map((r) => r.levels[level]!.work)));
+    const note = `What a frame of the long play's game asks the graphics API for at ${level}, in each of the runs (tools/perf/frame-work-run.ts; recorded with --store).`;
+    const list = (lines: readonly string[]): string => lines.map((l) => `  ${l}`).join(',\n');
+    writeFileSync(levelFile(level), `{\n "note": ${JSON.stringify(note)},\n "runs": [\n${list(runs.map((r) => JSON.stringify(r)))}\n ],\n "work": {\n${list(counts.map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`))}\n }\n}\n`);
+    log(`${level}: stored from ${runs.length} run(s)`);
+  }
+}
+
 export async function runFrameWorkCli(argv: readonly string[]): Promise<void> {
   const get = (name: string): string | undefined => {
     const i = argv.indexOf(`--${name}`);
     return i >= 0 ? argv[i + 1] : undefined;
   };
   const log = (s: string): void => console.log(`frame-work: ${s}`);
+  const store = get('store');
+  if (store !== undefined) return storeLevels(store.split(','), log);
   const levels = (get('levels') ?? 'low,medium,high').split(',');
   const startedAt = new Date().toISOString();
   const stamp = startedAt.replace(/[:.]/g, '-');
@@ -122,24 +149,16 @@ export async function runFrameWorkCli(argv: readonly string[]): Promise<void> {
   try {
     for (const level of levels) {
       const said = (s: string): void => log(`${level}: ${s}`);
+      const stored = argv.includes('--check') ? (JSON.parse(readFileSync(levelFile(level), 'utf8')) as StoredLevel) : null;
       // At the size it has: a resolution that follows the frames' times would follow the machine's.
       const { browser, errors, ...parts } = await play(`${site.url}?renderer=webgpu&quality=${level}&dynamicResolution=off${query}`, { viewport, gpu: argv.includes('--gpu') }, said);
       const work = levelOf(parts);
       for (const line of tellWork(work)) said(line);
-      const check = get('check');
-      const file = check === undefined ? undefined : join(check, `${level}.json`);
-      const stored = file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as StoredLevel) : null;
-      if (file !== undefined && stored === null) said(`no level is stored for it (${file})`);
       const found = stored === null ? null : compareWork(stored.work, work);
-      if (stored !== null && stored.browser !== browser) said(`the stored level is of Chromium ${stored.browser}, this is ${browser}`);
-      for (const line of found?.lines ?? []) said(line);
-      if (errors.length > 0 || (file !== undefined && (found === null || found.dearer.length > 0))) process.exitCode = 1;
-      const write = get('write-level');
-      if (write !== undefined) {
-        mkdirSync(write, { recursive: true });
-        const note = `what a frame of the long play's game asks the graphics API for at ${level} (tools/perf/frame-work-run.ts); record it again with tools/perf/run.mjs frame-work --levels ${level} --write-level tests/perf/frame-work, or take it from a night's report on GitHub`;
-        writeFileSync(join(write, `${level}.json`), `${JSON.stringify({ note, recordedAt: startedAt, commit, browser, work } satisfies StoredLevel, null, 1)}\n`);
-      }
+      for (const line of found?.dearer ?? []) said(`DEARER ${line}`);
+      for (const line of found?.cheaper ?? []) said(`cheaper ${line}`);
+      if (stored !== null && stored.runs.every((r) => r.browser !== browser)) said(`the level is recorded in Chromium ${stored.runs.at(-1)!.browser}, this is ${browser}`);
+      if (errors.length > 0 || (found !== null && found.dearer.length > 0)) process.exitCode = 1;
       played[level] = { browser, work, found, errors, frames: parts };
     }
   } finally {

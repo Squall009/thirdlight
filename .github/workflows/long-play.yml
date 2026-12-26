@@ -94,11 +94,11 @@ jobs:
       - run: node tools/build.mjs
       - run: |
           set -o pipefail
-          node tools/perf/run.mjs frame-work --levels "$LEVEL" --write-level "$TL_PERF_ROOT/reports" --no-memory-cap 2>&1 | tee frame-work.log
+          node tools/perf/run.mjs frame-work --levels "$LEVEL" --no-memory-cap 2>&1 | tee frame-work.log
         env:
           LEVEL: ${{ matrix.level }}
           TL_PERF_ROOT: ${{ runner.temp }}/perf
-      # Every frame's counts, and the level this night would store: what to put in place of the stored one when a frame may cost more.
+      # Every frame's counts: what a new level is stored from (`frame-work --store`) when a frame may cost more.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -175,18 +175,54 @@ export function levelOf(play: PlayedFrames): WorkLevel {
   return level;
 }
 
+const say = (v: number): string => (v >= 100 ? Math.round(v).toLocaleString('en-US') : String(r3(v)));
+
 /** A level in a few lines. */
 export function tellWork(level: WorkLevel): string[] {
-  const n = (v: number | undefined): string => (v === undefined ? '-' : v >= 100 ? Math.round(v).toLocaleString('en-US') : String(r3(v)));
+  const n = (v: number | undefined): string => (v === undefined ? '-' : say(v));
   return [
     ...WORK.filter((w) => w !== WAITED && w !== BUILT).map((w) => `${w}: standing ${n(level[`standing: ${w}`])}, over a lap ${n(level[`a lap: ${w}`])}, in a dear frame ${n(level[`a dear frame: ${w}`])}`),
     ...Object.entries(level).filter(([k]) => k.includes(BUILT) || k.includes(WAITED)).map(([k, v]) => `${k}: ${n(v)}`),
   ];
 }
 
-/** What of a run's work is over the stored level, or under it, by more than it may be. */
-export function compareWork(stored: WorkLevel, run: WorkLevel): { readonly dearer: readonly string[]; readonly lines: readonly string[] } {
-  void stored;
-  void run;
-  return { dearer: [], lines: [] };
+/** The counts of the runs a level is recorded from, side by side by name. */
+export type RecordedWork = Readonly<Record<string, readonly number[]>>;
+
+/** Several runs' work as the level later runs are compared with. */
+export function recordWork(runs: readonly WorkLevel[]): RecordedWork {
+  return Object.fromEntries(Object.keys(runs[0] ?? {}).map((key) => [key, runs.map((r) => r[key]!)]));
+}
+
+/**
+ * What a count may be over the most of the recorded runs before a frame is called dearer: this share of it, or twice
+ * what those runs were apart where that is more (the ground comes from its workers at the machine's own pace, so what
+ * a frame gets of it differs from run to run), and a little for the counts that are next to nothing.
+ */
+const LET_BE = { share: 0.15, apart: 2, one: 1, bytesOrPixels: 1024 } as const;
+const BYTES_OR_PIXELS: readonly Work[] = ['pass pixels', 'workgroups', 'buffer bytes written', 'texture bytes uploaded', 'bytes copied', 'pixels copied'];
+
+export interface WorkComparison {
+  /** Counts over what they may be: a frame costs more than it did. */
+  readonly dearer: readonly string[];
+  /** Counts as far below: recorded again, they keep the next change from taking back unseen what this one won. */
+  readonly cheaper: readonly string[];
+}
+
+/** A run's work beside the recorded runs'. */
+export function compareWork(recorded: RecordedWork, run: WorkLevel): WorkComparison {
+  const dearer: string[] = [];
+  const cheaper: string[] = [];
+  for (const [key, value] of Object.entries(run)) {
+    const known = recorded[key];
+    if (known === undefined || known.length === 0) throw new Error(`nothing is recorded for "${key}": record the level again`);
+    const least = Math.min(...known);
+    const most = Math.max(...known);
+    const little = BYTES_OR_PIXELS.some((w) => key.endsWith(w)) ? LET_BE.bytesOrPixels : LET_BE.one;
+    // A program a frame waits for is a stutter, however few there are.
+    const over = (v: number): number => (key.endsWith(WAITED) ? 0 : Math.max(v * LET_BE.share, (most - least) * LET_BE.apart) + little);
+    if (value > most + over(most)) dearer.push(`${key}: ${say(value)}, recorded at most ${say(most)} (up to ${say(most + over(most))} is let be)`);
+    else if (value < least - over(least)) cheaper.push(`${key}: ${say(value)}, recorded at least ${say(least)}`);
+  }
+  return { dearer, cheaper };
 }
