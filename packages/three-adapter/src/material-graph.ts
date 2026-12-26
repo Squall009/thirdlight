@@ -177,6 +177,9 @@ export const CELL_UV_KEY = '__tlCellUv';
 /** `material.userData[TRIM_STRIPS_KEY]`: the row table of a material that draws trim strips (`CompiledMaterialGraph.trimStrips`). */
 export const TRIM_STRIPS_KEY = '__tlTrimStrips';
 
+/** `material.userData[OWN_DRAW_KEY]`: the material reads what only a draw of the object's own gives it ({@link CompiledMaterialGraph.ownDraw}). */
+export const OWN_DRAW_KEY = '__tlOwnDraw';
+
 /** Where objects keep their parameter overrides for the graph materials they wear. */
 export const OVERRIDES_KEY = '__tlMaterialParams';
 
@@ -426,6 +429,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
   const pending = new Set<string>();
   let animated = false;
   let objectFrame = false;
+  let ownDraw = false;
   let nodeCount = 0;
   /** The clock the nodes read while the vertex offset is compiled again at the last frame's (null: the globals' own). */
   let clock: N | null = null;
@@ -508,12 +512,12 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
       case 'positionWorld':
         return posWorld(stage);
       case 'positionObject':
-        objectFrame = true;
+        objectFrame = ownDraw = true;
         return T.positionLocal;
       case 'normalWorld':
         return stage === 'vertex' ? T.normalize(T.modelWorldMatrix.mul(T.vec4(T.normalLocal, 0)).xyz) : T.normalWorldGeometry;
       case 'normalObject':
-        objectFrame = true;
+        objectFrame = ownDraw = true;
         return T.normalLocal;
       case 'viewDirWorld':
         return T.normalize(T.cameraPosition.sub(posWorld(stage)));
@@ -832,7 +836,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
       case 'position': {
         const space = str(field(node, 'space'), 'world');
         if (space === 'object') {
-          objectFrame = true;
+          objectFrame = ownDraw = true;
           return one('position', T.positionLocal);
         }
         if (space === 'view') return one('position', stage === 'vertex' ? T.modelViewMatrix.mul(T.vec4(T.positionLocal, 1)).xyz : T.positionView);
@@ -841,7 +845,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
       case 'normal': {
         const space = str(field(node, 'space'), 'world');
         if (space === 'object') {
-          objectFrame = true;
+          objectFrame = ownDraw = true;
           return one('normal', T.normalLocal);
         }
         if (space === 'view') return one('normal', stage === 'vertex' ? T.transformNormalToView(T.normalLocal) : T.normalViewGeometry);
@@ -864,6 +868,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
         return one('uv', builtin(scope, node.id, 'screenUV', stage));
       case 'instanceIndex': {
         // The copy's place in its draw, also where the GPU culls the draw's copies (it draws them through a list).
+        ownDraw = true;
         const i = T.float(instanceDrawnIndex());
         return one('index', stage === 'vertex' ? i : ofCopy(i));
       }
@@ -1319,7 +1324,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
     const offset = v(inputOf(top, vertex, port, 'vertex'));
     const moves = animated;
     animated ||= animatedBefore;
-    if (str(field(vertex, 'space'), 'object') !== 'world') objectFrame = true;
+    if (str(field(vertex, 'space'), 'object') !== 'world') objectFrame = ownDraw = true;
     const world = str(field(vertex, 'space'), 'object') === 'world';
     const toLocal = (o: N): N => (world ? T.modelWorldMatrixInverse.mul(T.vec4(o, 0)).xyz : o);
     position = T.positionLocal.add(toLocal(offset));
@@ -1372,6 +1377,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
     },
     animated,
     objectFrame,
+    ownDraw,
     cellUv: readsCellUv(input.graph),
     trimStrips: input.trim ?? null,
     steadyShape: env.surface !== undefined,

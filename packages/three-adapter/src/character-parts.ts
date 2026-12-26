@@ -21,11 +21,9 @@
  *   so the character is culled whole, never a part alone.
  * - A part that cannot be worn (bones the rig lacks, binds that do not fit,
  *   made for another rig) draws nothing and is listed in `failures()`.
- * - Given a palette pool, every character is on it from its rig's arrival to
- *   its going, and its skinned meshes may be drawn instanced with other
- *   characters' (batching.ts): the pool's one skeleton update a frame, for
- *   the characters drawn through a batch, is theirs (three updates only the
- *   skeletons of the skinned meshes it draws itself).
+ * - A character is on the palette pool as every placed model with bones is
+ *   (pooled-characters.ts), which is told its skinned meshes each time they
+ *   are laid out.
  */
 import type { ModelLodSettings, PartSlot } from '@thirdlight/project-model';
 import * as THREE from 'three';
@@ -33,7 +31,7 @@ import * as THREE from 'three';
 import { batchRefusal } from './batching';
 import { buildCharacterLod, characterDrawn, copySkinned, drawsOf, takeRigMeshes, type CharacterLodMember, type RigLodMesh } from './character-lod';
 import { preparePart, rigSkeletonOf, shareRigSkeleton, wearPartMesh, type PartPrepareResult, type PreparedPart, type RigSkeleton } from './model-parts';
-import { noteGroupBind, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
+import type { PooledCharacters } from './pooled-characters';
 import { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 import type { ModelInstance, PreparedVisualResource } from './visual';
 
@@ -61,8 +59,8 @@ export interface CharacterPartsContext {
   lodOf(entityId: string): ModelLodSettings | undefined;
   /** The object's attached rig instance (null: none yet). */
   instanceOf(entityId: string): { readonly assetId: string; readonly instance: ModelInstance } | null;
-  /** The palette pool characters may be drawn instanced from (absent: every skinned mesh draws alone). */
-  readonly palettes?: SkinPalettes | null;
+  /** The characters on the palette pool, drawn instanced (absent: every skinned mesh draws alone). */
+  readonly pooled?: PooledCharacters | null;
   /** Have `run` done between frames, once there is room; false when no frames are drawn (absent: likewise): done now. */
   between?(run: () => void): boolean;
   /** The batch a mesh is drawn through now (null: alone; absent: no batching). */
@@ -122,11 +120,6 @@ export interface CharacterParts {
   counters(): CharacterPartsCounters;
   /** The meshes the part worn in a slot draws now, over every level (empty: nothing worn there). */
   wornIn(entityId: string, slot: string): readonly THREE.SkinnedMesh[];
-  /**
-   * The palette pool's frame, after the animators and the world matrices and after the batches were grouped: the
-   * characters drawn through a batch now have their palettes written (one skeleton update each).
-   */
-  paletteFrame(): void;
   dispose(): void;
 }
 
@@ -271,14 +264,7 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
       const undo = ctx.applyMaterials(c.entityId, w.assetId, m);
       if (undo !== null) w.undos.push(undo);
     }
-    // On the pool: its skinned meshes may be batched with other characters' (each noting its geometry's bind).
-    const pool = ctx.palettes ?? null;
-    if (pool !== null) {
-      for (const mesh of skinnedUnder(c.lod)) {
-        mesh.userData[SKIN_POOL_KEY] = pool;
-        noteGroupBind(mesh);
-      }
-    }
+    ctx.pooled?.put(c.entityId, c.rig.skeleton, c.lod);
     ctx.attached(c.entityId, c.lod);
     for (const w of c.worn.values()) if (!w.castShadow) for (const m of w.meshes) m.castShadow = false;
     // One sphere, a margin over the bind bounds, on every skinned mesh of it (in each mesh's frame).
@@ -334,7 +320,6 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
     const rigBounds = rigBindBounds(instance);
     const c: Character = { entityId, rigAssetId, instance, rig, rigBounds, worn: new Map(), rigMeshes: takeRigMeshes(instance.glbRoot), lod: null };
     characters.set(entityId, c);
-    ctx.palettes?.attach(rig.skeleton);
     // Laid out once with the parts already here; by itself when none is.
     sync(entityId);
     if (c.lod === null) layout(c);
@@ -362,12 +347,8 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
     for (const slot of [...c.worn.keys()]) takeOff(c, slot);
     c.lod?.removeFromParent();
     characters.delete(entityId);
-    ctx.palettes?.detach(c.rig.skeleton);
     updateHolds(entityId);
   }
-
-  /** Skeletons of characters a batch draws now (scratch of `paletteFrame`). */
-  const batchedSkeletons = new Set<THREE.Skeleton>();
 
   return {
     setSlots(entityId, slots) {
@@ -447,19 +428,7 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
         for (const k of d.skeletons) skeletons.add(k);
       }
       const draws = batches.size + alone;
-      return { characters: characters.size, worn, meshes, materials, loading, holders, failed: failed.size, drawnByLevel, culled, skeletonUpdates: skeletons.size, draws, instanced: batches.size, alone, aloneBy, palettes: ctx.palettes?.counts().characters ?? 0 };
-    },
-    paletteFrame() {
-      const pool = ctx.palettes ?? null;
-      if (pool === null || disposed) return;
-      batchedSkeletons.clear();
-      for (const c of characters.values()) {
-        if (c.lod === null) continue;
-        characterDrawn(c.lod, CHARACTER_PART_KEY, (m) => {
-          if ((ctx.drawOf?.(m) ?? null) !== null) batchedSkeletons.add(m.skeleton);
-        });
-      }
-      pool.write((s) => batchedSkeletons.has(s));
+      return { characters: characters.size, worn, meshes, materials, loading, holders, failed: failed.size, drawnByLevel, culled, skeletonUpdates: skeletons.size, draws, instanced: batches.size, alone, aloneBy, palettes: ctx.pooled?.pool.counts().characters ?? 0 };
     },
     wornIn: (entityId, slot) => characters.get(entityId)?.worn.get(slot)?.meshes ?? [],
     dispose() {

@@ -70,6 +70,27 @@ describe('material graph compiler: every node kind', () => {
     expect(c.animated).toBe(false);
   });
 
+  it('says when it reads what only a draw of the object\'s own gives: its own space, its number in the draw', () => {
+    const node = (type: string, space?: string): MaterialGraphLike['nodes'][number] => ({ id: type, type, position: [0, 0], ...(space !== undefined ? { data: { space } } : {}) });
+    const readBy = (from: string, port: string, space?: string): boolean =>
+      compileMaterialGraph({ graph: { nodes: [node('pbr'), node(from, space)], edges: [{ id: 'e', from: { node: from, port }, to: { node: 'pbr', port: 'emissive' } }] } }, env()).ownDraw;
+    expect(readBy('position', 'position', 'object')).toBe(true);
+    expect(readBy('normal', 'normal', 'object')).toBe(true);
+    // The world's space, the view's and the copy's own origin are the same however it is drawn.
+    for (const space of ['world', 'view']) {
+      expect(readBy('position', 'position', space)).toBe(false);
+      expect(readBy('normal', 'normal', space)).toBe(false);
+    }
+    expect(readBy('objectPosition', 'position')).toBe(false);
+    expect(readBy('instanceIndex', 'index')).toBe(true);
+    const movedBy = (from: string, port: string, space: string): boolean =>
+      compileMaterialGraph({ graph: { nodes: [node('pbr'), node('vertexOffset', space), node(from)], edges: [{ id: 'e', from: { node: from, port }, to: { node: 'vertexOffset', port: 'offset' } }] } }, env()).ownDraw;
+    expect(movedBy('position', 'position', 'object')).toBe(true);
+    expect(movedBy('position', 'position', 'world')).toBe(false);
+    // Along the object's own normal, unless it is given another way.
+    expect(movedBy('displace', 'offset', 'world')).toBe(true);
+  });
+
   it('an unlit output fills colour, opacity and alpha clip only', () => {
     const c = compileMaterialGraph(
       {

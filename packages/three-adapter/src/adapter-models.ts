@@ -117,7 +117,7 @@ export class AdapterModels {
     this.seen = opts.poseSkip === false ? null : new PoseSeen();
     if (opts.models === undefined) return;
     // Structural reads over the (deep-frozen, runtime-validated) snapshot — never re-validated.
-    const { models: modelEntities, pieces: modelPieces, lods: modelLods, shared: modelShared, parts: modelParts, animations: modelAnimationEntities, instances: instanceEntities, paints: modelPaint } = modelRefsOf(opts.snapshot.scene.entities);
+    const { models: modelEntities, pieces: modelPieces, lods: modelLods, parts: modelParts, animations: modelAnimationEntities, instances: instanceEntities, paints: modelPaint } = modelRefsOf(opts.snapshot.scene.entities);
     const graph = host.graph;
     const result = createModelsRealization({
       schemaVersion: opts.snapshot.scene.schemaVersion,
@@ -130,7 +130,6 @@ export class AdapterModels {
       vertexPaint: opts.vertexPaint !== false,
       modelPieces,
       modelLods,
-      modelShared,
       modelParts,
       materialLibrary: host.materialLibrary,
       resources: host.resources,
@@ -159,6 +158,7 @@ export class AdapterModels {
       budgetedSetAttach: true,
       ...(host.arrivals !== undefined ? { arrivals: host.arrivals } : {}),
       ...(host.drawOf !== undefined ? { drawOf: host.drawOf } : {}),
+      draws: (mesh) => graph.draws(mesh),
     });
     if (result.ok === true) {
       const realization = result.realization;

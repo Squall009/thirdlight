@@ -183,6 +183,16 @@ describe('the page profile', () => {
     expect(p.read().counters.copyRows).toMatchObject({ shared: 40, models: 9 });
   });
 
+  it('counts the models with bones as the renderer does (none: null)', () => {
+    const p = new PageProfile();
+    const characters = { characters: 100, drawn: 80, meshes: 160, batches: 2, alone: 0, aloneBy: {}, posesWritten: 80, uploadedBytes: 307_200 };
+    let placed = false;
+    p.attach({ diagnostics: () => ({ ok: true, diagnostics: placed ? { characters } : {} }) });
+    expect(p.read().counters.characters).toBeNull();
+    placed = true;
+    expect(p.read().counters.characters).toEqual(characters);
+  });
+
   it('counts the characters\' skinned draws from the parts diagnostics (no character: null)', () => {
     const p = new PageProfile();
     let parts: unknown = undefined;
