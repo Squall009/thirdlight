@@ -8,11 +8,14 @@
  * - a graph material becomes one project material and an instance a model, with the file's own images, bound after the
  *   import; the instance follows the images of a file imported again; one undo takes all of it back with the import;
  * - a file saved while the settings of its folder's models are read is left for the next import, and the others come in;
- * - settings that are not valid are left out and reported, and the file still comes in.
+ * - settings that are not valid are left out and reported, and the file still comes in;
+ * - a deleted model takes along what its import made for it: its own material, the shared one with the last model that
+ *   wears it, the pictures written out of its file. What anything else uses stays, and so does what somebody made or
+ *   changed; one undo brings every byte back.
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { glbBytes, readGlb } from '@thirdlight/shared';
@@ -84,29 +87,41 @@ function pictured(rgb: [number, number, number], ask: unknown = HAIR): Uint8Arra
   return glbBytes(JSON.stringify(json), bin);
 }
 
-describe('import settings a model file brings', () => {
+type MaterialRow = { materialId: string; name: string; shader: string; params: Record<string, unknown>; graph?: { nodes: Record<string, unknown>[]; edges: unknown[] }; instanceOf?: string; values?: Record<string, unknown> };
+
+/** One project of a backend of its own, on disk and over HTTP. */
+function onDisk() {
   let tb: TestBackend;
   const dir = (): string => join(tb.root, 'data', 'projects', PID);
-  const put = (rel: string, bytes: Uint8Array): void => {
-    mkdirSync(join(dir(), ...rel.split('/').slice(0, -1)), { recursive: true });
-    writeFileSync(join(dir(), ...rel.split('/')), bytes);
-  };
   const read = () => {
     const r = tb.backend._test.service.readCapturedV3(PID);
     if (!r.ok) throw new Error(r.error.code);
-    return r.read as unknown as { revision: number; content: { assets: Row[]; materials?: { materialId: string; shader: string; params: Record<string, unknown>; graph?: unknown; instanceOf?: string; values?: Record<string, unknown> }[] } };
+    return r.read as unknown as { revision: number; content: { assets: Row[]; materials?: MaterialRow[] } };
   };
-  const row = (id: string): Row | undefined => read().content.assets.find((a) => a.assetId === id);
-  const foliage = () => (read().content.materials ?? []).filter((m) => m.shader === 'foliage');
-  const command = (op: string, args: Record<string, unknown>) =>
-    api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op, projectId: PID, expectedRevision: read().revision, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'settings-test' }, args }, token: tb.adminToken, origin: null });
-
   beforeAll(async () => {
     tb = await startBackend();
   });
   afterAll(async () => {
     await tb.teardown();
   });
+  return {
+    service: () => tb.backend._test.service,
+    dir,
+    read,
+    put(rel: string, bytes: Uint8Array): void {
+      mkdirSync(join(dir(), ...rel.split('/').slice(0, -1)), { recursive: true });
+      writeFileSync(join(dir(), ...rel.split('/')), bytes);
+    },
+    row: (id: string): Row | undefined => read().content.assets.find((a) => a.assetId === id),
+    material: (id: string | undefined): MaterialRow | undefined => (read().content.materials ?? []).find((m) => m.materialId === id),
+    command: (op: string, args: Record<string, unknown>) =>
+      api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op, projectId: PID, expectedRevision: read().revision, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'settings-test' }, args }, token: tb.adminToken, origin: null }),
+  };
+}
+
+describe('import settings a model file brings', () => {
+  const { service, put, read, row, material, command } = onDisk();
+  const foliage = () => (read().content.materials ?? []).filter((m) => m.shader === 'foliage');
 
   it('gives a folder import its LOD settings and one shared foliage material', async () => {
     put('assets/trees/oak.glb', model(TREE, 'oak'));
@@ -141,7 +156,7 @@ describe('import settings a model file brings', () => {
   it('reads them on a single publish too, after what the request says', async () => {
     const bytes = model({ ...TREE, materials: { leaves: { shader: 'foliage', windDistance: 25 } } }, 'fern');
     put('assets/plants/fern.glb', bytes);
-    const seen = tb.backend._test.service.inspectProjectFile(PID, 'assets/plants/fern.glb', { kind: 'model' });
+    const seen = service().inspectProjectFile(PID, 'assets/plants/fern.glb', { kind: 'model' });
     if (!seen.ok) throw new Error(seen.error.code);
     const p = seen.proposal as unknown as { importRecipe: unknown; metrics: unknown };
     const args = {
@@ -155,8 +170,6 @@ describe('import settings a model file brings', () => {
     const again = await command('publishAsset', { ...args, mode: 'reimport', assetId: 'fern', lod: { screenSizes: [0.1] } });
     expect(again.status).toBe(400);
   });
-
-  const material = (id: string | undefined) => (read().content.materials ?? []).find((m) => m.materialId === id);
 
   it('binds a graph material with the file\'s own images, shared by the files that bring the same graph', async () => {
     put('assets/people/anna.glb', pictured([200, 40, 40]));
@@ -199,7 +212,7 @@ describe('import settings a model file brings', () => {
   it('binds it on a single publish, and says why where it cannot', async () => {
     const publish = async (id: string, bytes: Uint8Array, more: Record<string, unknown> = {}) => {
       put(`assets/one/${id}.glb`, bytes);
-      const seen = tb.backend._test.service.inspectProjectFile(PID, `assets/one/${id}.glb`, { kind: 'model' });
+      const seen = service().inspectProjectFile(PID, `assets/one/${id}.glb`, { kind: 'model' });
       if (!seen.ok) throw new Error(seen.error.code);
       const p = seen.proposal as unknown as { importRecipe: unknown; metrics: unknown };
       const r = await command('publishAsset', {
@@ -242,11 +255,10 @@ describe('import settings a model file brings', () => {
   });
 
   it('leaves a file saved while the settings are read for the next import, and takes the others', async () => {
-    const { service } = tb.backend._test;
     for (const id of ['late-a', 'late-b', 'late-c']) put(`assets/late/${id}.glb`, model(TREE, id));
-    const imports = createAssetImport({ service, workers: createAssetWorkers(null) });
+    const imports = createAssetImport({ service: service(), workers: createAssetWorkers(null) });
     const folderImport = createFolderImport({
-      service,
+      service: service(),
       assetFiles: { reimportChanged: () => Promise.reject(new Error('not used')) },
       now: Date.now,
       // Whoever makes the models saves the second one while the first one's settings are read.
@@ -263,7 +275,7 @@ describe('import settings a model file brings', () => {
     if (!prepared.ok) throw new Error(prepared.message);
     expect(prepared.report.rejected.map((r) => [r.path, r.code])).toEqual([['assets/late/late-b.glb', 'asset_source_changed']]);
     expect(prepared.asks?.map((a) => a.path)).toEqual(['assets/late/late-a.glb', 'assets/late/late-c.glb']);
-    const run = service.runPreparedCommand({ op: 'importAssets', projectId: PID, expectedRevision: read().revision, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'settings-test' }, args: { folder: 'assets/late' } });
+    const run = service().runPreparedCommand({ op: 'importAssets', projectId: PID, expectedRevision: read().revision, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'settings-test' }, args: { folder: 'assets/late' } });
     expect(run.ok, JSON.stringify(run)).toBe(true);
     expect(['late-a', 'late-b', 'late-c'].map((id) => row(id)?.lod)).toEqual([TREE.lod, undefined, TREE.lod]);
   });
@@ -275,7 +287,7 @@ describe('import settings a model file brings', () => {
     expect(row('walker')).toMatchObject({ capsule });
     const sceneId = 'scene-main';
     const controllerOf = (id: string): unknown => {
-      const r = tb.backend._test.service.readCapturedV3(PID);
+      const r = service().readCapturedV3(PID);
       const find = (v: unknown): Record<string, unknown> | undefined => {
         if (typeof v !== 'object' || v === null) return undefined;
         if ((v as { id?: unknown }).id === id && 'components' in v) return v.components as Record<string, unknown>;
@@ -311,5 +323,171 @@ describe('import settings a model file brings', () => {
     expect(said.map((s) => [s.path, s.settings.length])).toEqual([['assets/odd/a.glb', 3], ['assets/odd/b.glb', 1]]);
     expect(row('a')).not.toHaveProperty('lod');
     expect(row('a')).not.toHaveProperty('materials');
+  });
+});
+
+describe('deleting a model whose import made materials and pictures for it', () => {
+  const { dir, put, read, row, material, command } = onDisk();
+  type Change = { type: string; removed: { kind: string; ids: string[] }[]; folders: { from: string | null; to: string | null }[]; kept: { kind: string; id: string; why: string }[] };
+
+  /** The hair graph in a version of its own: another shared material. */
+  const hair = (n: number): unknown => ({ ...HAIR, graph: { ...HAIR.graph, nodes: HAIR.graph.nodes.map((x) => ({ ...x, position: [x.position[0], n] })) } });
+  const done = async (op: string, args: Record<string, unknown>): Promise<Change> => {
+    const r = await command(op, args);
+    expect(r.status, JSON.stringify(r.json).slice(0, 900)).toBe(200);
+    return (r.json as { change: Change }).change;
+  };
+  const gone = (c: Change): string[] => c.removed.flatMap((x) => x.ids.map((id) => `${x.kind}:${id}`)).sort();
+  const folders = (c: Change): (string | null)[] => c.folders.map((f) => f.from);
+  /** Every asset and material of the project. */
+  const held = (): string[] => [...read().content.assets.map((a) => `asset:${a.assetId}`), ...(read().content.materials ?? []).map((m) => `material:${m.materialId}`)].sort();
+  /** Every file of the game folder with its bytes' digest (the project's own bookkeeping left out). */
+  const files = (): Record<string, string> => {
+    const own = ['cache', 'content.json', 'project.json', 'scenes'];
+    const paths = readdirSync(dir(), { recursive: true, withFileTypes: true }).flatMap((e) => (e.isFile() ? [relative(dir(), join(e.parentPath, e.name)).split(sep).join('/')] : []));
+    return Object.fromEntries(paths.filter((f) => !f.startsWith('.') && !own.includes(f.split('/')[0]!)).sort().map((f) => [f, createHash('sha256').update(readFileSync(join(dir(), f))).digest('hex')]));
+  };
+  /** What an import made for a model, as `held` names it: its material, the material that is an instance of, its picture. */
+  const madeFor = (id: string): { own: string; shared: string; picture: string } => {
+    const own = row(id)!.materials!['leaves']!;
+    return { own: `material:${own}`, shared: `material:${material(own)!.instanceOf!}`, picture: `asset:${row(id)!.textures!['0']!}` };
+  };
+
+  it('takes them along, and the shared material with the last model that wears it; each delete is one undo', async () => {
+    put('cast/ada.glb', pictured([200, 40, 40], hair(1)));
+    put('cast/bo.glb', pictured([40, 40, 200], hair(1)));
+    await done('importAssets', { folder: 'cast' });
+    const both = files();
+    const [ada, bo] = [madeFor('ada'), madeFor('bo')];
+    expect(ada.shared).toBe(bo.shared);
+
+    const first = await done('deleteAsset', { assetId: 'ada' });
+    expect(gone(first)).toEqual(['asset:ada', ada.own, ada.picture].sort());
+    expect(folders(first)).toEqual(['cast/ada_textures']);
+    expect(first.kept).toEqual([]);
+    expect(held()).toEqual(['asset:bo', bo.own, bo.shared, bo.picture].sort());
+    expect(existsSync(join(dir(), 'cast', 'ada_textures'))).toBe(false);
+    const one = files();
+    await done('undo', {});
+    expect(files()).toEqual(both);
+    await done('redo', {});
+    expect(files()).toEqual(one);
+
+    expect(gone(await done('deleteAsset', { assetId: 'bo' }))).toEqual(['asset:bo', bo.own, bo.shared, bo.picture].sort());
+    expect(held()).toEqual([]);
+    expect(files()).toEqual({});
+    await done('undo', {});
+    await done('undo', {});
+    expect(files()).toEqual(both);
+    expect(held()).toEqual(['asset:ada', 'asset:bo', ada.own, bo.own, ada.shared, ada.picture, bo.picture].sort());
+  });
+
+  it('empties a folder of such models, though their materials are elsewhere', async () => {
+    put('crowd/carl.glb', pictured([1, 2, 3], hair(2)));
+    put('crowd/dora.glb', pictured([4, 5, 6], hair(2)));
+    const before = held();
+    await done('importAssets', { folder: 'crowd' });
+    const all = files();
+    const c = await done('deleteResources', { folders: ['crowd'] });
+    expect(c.kept).toEqual([]);
+    expect(held()).toEqual(before);
+    expect(existsSync(join(dir(), 'crowd'))).toBe(false);
+    await done('undo', {});
+    expect(files()).toEqual(all);
+    await done('redo', {});
+  });
+
+  it('leaves what anything else uses, with all that needs', async () => {
+    put('used/emil.glb', pictured([7, 8, 9], hair(3)));
+    await done('importAssets', { folder: 'used' });
+    const emil = madeFor('emil');
+    const made = await command('createEntity', { sceneId: 'scene-main', kind: 'box' });
+    const box = (made.json as { createdId: string }).createdId;
+    await done('setComponent', { entityId: box, component: 'materials', value: { Body: emil.own.slice('material:'.length) } });
+    // Nothing goes along: the delete of one record it always was.
+    expect((await done('deleteAsset', { assetId: 'emil' })).type).toBe('removeAsset');
+    for (const id of [emil.own, emil.shared, emil.picture]) expect(held()).toContain(id);
+    await done('undo', {});
+
+    // An object that draws the model keeps it, with the refusal of a single delete.
+    const drawn = await command('createEntity', { sceneId: 'scene-main', kind: 'model', model: { asset: { assetId: 'emil' } } });
+    const refused = await command('deleteAsset', { assetId: 'emil' });
+    expect(refused.status).toBe(400);
+    expect(refused.json).toMatchObject({ error: { code: 'reference_in_use', assetId: 'emil' } });
+    await done('deleteEntity', { entityId: (drawn.json as { createdId: string }).createdId });
+    await done('deleteEntity', { entityId: box });
+    expect(gone(await done('deleteAsset', { assetId: 'emil' }))).toEqual(['asset:emil', emil.own, emil.shared, emil.picture].sort());
+  });
+
+  it('leaves a material somebody made, changed or gave other work, and what a script may load by its label', async () => {
+    for (const [i, id] of ['fred', 'gina', 'hans', 'ines', 'jo'].entries()) put(`kept/${id}.glb`, pictured([10 + i, 11, 12], hair(40 + i)));
+    await done('importAssets', { folder: 'kept' });
+    const [fred, gina, hans, ines, jo] = [madeFor('fred'), madeFor('gina'), madeFor('hans'), madeFor('ines'), madeFor('jo')];
+
+    // The shared material drawn another way since.
+    const shared = material(fred.shared.slice('material:'.length))!;
+    await done('setMaterial', { material: { ...shared, graph: { ...shared.graph, nodes: shared.graph!.nodes.map((n) => ({ ...n, position: [0, 99] })) } } });
+    expect(gone(await done('deleteAsset', { assetId: 'fred' }))).toEqual(['asset:fred', fred.own, fred.picture].sort());
+    expect(held()).toContain(fred.shared);
+
+    // A model drawn with a material of somebody's own, made of the same shared one: that stays with its picture, the import's own goes.
+    await done('setMaterial', { material: { ...material(gina.own.slice('material:'.length))!, materialId: 'golden-hair', name: 'Golden hair' } });
+    await done('setAssetOptions', { assetId: 'gina', materials: { leaves: 'golden-hair' } });
+    expect(gone(await done('deleteAsset', { assetId: 'gina' }))).toEqual(['asset:gina', gina.own].sort());
+    for (const id of ['material:golden-hair', gina.shared, gina.picture]) expect(held()).toContain(id);
+
+    await done('setLabels', { items: [{ kind: 'asset', id: hans.picture.slice('asset:'.length) }], add: ['strands'] });
+    expect(gone(await done('deleteAsset', { assetId: 'hans' }))).toEqual(['asset:hans', hans.own, hans.shared].sort());
+    expect(held()).toContain(hans.picture);
+    await done('setLabels', { items: [{ kind: 'material', id: ines.own.slice('material:'.length) }], add: ['hair'] });
+    // The ground of a voxel world: its cells hold the material's number.
+    await done('setMaterial', { material: { ...material(jo.own.slice('material:'.length))!, voxel: { id: 9, use: 'terrain' } } });
+    for (const [id, kept] of [['ines', ines], ['jo', jo]] as const) {
+      expect((await done('deleteAsset', { assetId: id })).type).toBe('removeAsset');
+      for (const k of [kept.own, kept.shared, kept.picture]) expect(held()).toContain(k);
+    }
+  });
+
+  it('takes the pictures of the file\'s earlier versions too', async () => {
+    put('redone/ida.glb', pictured([20, 0, 0], hair(7)));
+    const before = held();
+    await done('importAssets', { folder: 'redone' });
+    for (const red of [40, 60]) {
+      put('redone/ida.glb', pictured([red, 0, 0], hair(7)));
+      await done('updateAssets', { folders: ['redone'] });
+    }
+    expect(readdirSync(join(dir(), 'redone', 'ida_textures')).filter((f) => !f.endsWith('.tlasset'))).toHaveLength(3);
+    await done('deleteAsset', { assetId: 'ida' });
+    expect(held()).toEqual(before);
+    expect(readdirSync(join(dir(), 'redone'))).toEqual([]);
+  });
+
+  it('takes a picture several models share with the last of them, wherever the first one\'s import put it', async () => {
+    put('north/jan.glb', pictured([30, 31, 32], hair(8)));
+    put('south/kim.glb', pictured([30, 31, 32], hair(8)));
+    const before = held();
+    await done('importAssets', { folder: 'north' });
+    await done('importAssets', { folder: 'south' });
+    const { picture } = madeFor('jan');
+    expect(madeFor('kim').picture).toBe(picture);
+    await done('deleteAsset', { assetId: 'jan' });
+    expect(held()).toContain(picture);
+    expect(folders(await done('deleteAsset', { assetId: 'kim' }))).toEqual(['north/jan_textures']);
+    expect(held()).toEqual(before);
+  });
+
+  it('takes the shared foliage material with the last plant, unless it was changed', async () => {
+    const plant = (far: number, mark: string): Uint8Array => model({ version: 1, materials: { leaves: { shader: 'foliage', windDistance: far } } }, mark);
+    put('plants/oak.glb', plant(40, 'oak'));
+    put('plants/elm.glb', plant(40, 'elm'));
+    put('plants/reed.glb', plant(12.5, 'reed'));
+    await done('importAssets', { folder: 'plants' });
+    await done('deleteAsset', { assetId: 'oak' });
+    expect(material('foliage-wind-40')).toBeDefined();
+    expect(gone(await done('deleteAsset', { assetId: 'elm' }))).toEqual(['asset:elm', 'material:foliage-wind-40']);
+    const reed = material('foliage-wind-12-5')!;
+    await done('setMaterial', { material: { ...reed, params: { ...reed.params, color: '#80a040' } } });
+    await done('deleteAsset', { assetId: 'reed' });
+    expect(material('foliage-wind-12-5')).toBeDefined();
   });
 });
