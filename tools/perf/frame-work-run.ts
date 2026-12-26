@@ -8,6 +8,7 @@
  *   --levels A,B      the quality levels (default low,medium,high)
  *   --dir EXPORT      play this export of the game instead of building one
  *   --viewport WxH    default 320x180: most counts do not depend on it, the pixels do
+ *   --query Q         more page parameters (shadowView=off: the sun's whole shadow map every frame, which --check must find)
  *   --check DIR       compare with the levels stored there (tests/perf/frame-work): exit 1 where a count is over its own
  *   --write-level DIR store this run's counts there as the levels, a file for each quality level
  *   --gpu             draw on the host's GPU instead of SwiftShader
@@ -26,7 +27,7 @@ import { PERF_ROOT } from './backend';
 import { launch } from './browser';
 import { parseViewport, serveStatic } from './frame-run';
 import { compareWork, installFrameWork, levelOf, takeFrameWork, tellWork, WORK, type PlayedFrames, type WorkLevel, type WorkRow } from './frame-work';
-import { atRest, exportLongPlayGame, faultsOf, openLongPlay, playLap, sleep } from './long-play-page';
+import { exportLongPlayGame, faultsOf, openLongPlay, playLap, sleep } from './long-play-page';
 import { installSteadyClock } from './steady-clock';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -35,8 +36,9 @@ const SPEED = 40;
 /** Frames a second of the page's clock, and the share of its own work's time that counts there. */
 const HZ = 30;
 const WORK_SHARE = 0.25;
-/** A frame drawn in software takes a third of a second and more: the streaming, spread over frames, takes minutes to rest. */
-const REST = { ms: 6000, atMostMs: 240_000 };
+/** Nothing streams in or is built any more once so many frames in a row made no texture and no program; one that never rests is let go. */
+const REST_FRAMES = 30;
+const REST_AT_MOST_MS = 600_000;
 /** Frames counted while the camera stands. */
 const STANDING_FRAMES = 40;
 
@@ -57,7 +59,21 @@ async function frames(page: Page, atLeast: number): Promise<WorkRow[]> {
   }
 }
 
-async function play(url: string, level: string, o: { readonly viewport: { width: number; height: number }; readonly gpu: boolean }, log: (s: string) => void): Promise<PlayedFrames & { readonly browser: string; readonly errors: string[] }> {
+/** The frames until the streaming rests and every program is built. */
+async function untilRest(page: Page): Promise<WorkRow[]> {
+  const made = [WORK.indexOf('textures made'), WORK.indexOf('programs built')];
+  const rows: WorkRow[] = [];
+  const t0 = Date.now();
+  for (let quiet = 0; quiet < REST_FRAMES && Date.now() - t0 < REST_AT_MOST_MS; ) {
+    for (const row of await frames(page, 1)) {
+      rows.push(row);
+      quiet = made.some((i) => row[i]! > 0) ? 0 : quiet + 1;
+    }
+  }
+  return rows;
+}
+
+async function play(url: string, o: { readonly viewport: { width: number; height: number }; readonly gpu: boolean }, log: (s: string) => void): Promise<PlayedFrames & { readonly browser: string; readonly errors: string[] }> {
   const browser = await launch('webgpu', o.gpu);
   try {
     const context = await browser.newContext({ viewport: o.viewport });
@@ -70,17 +86,13 @@ async function play(url: string, level: string, o: { readonly viewport: { width:
       log(`${what}: ${rows.length} frames, ${((Date.now() - t0) / 1000).toFixed(0)} s since the start`);
       return rows;
     };
-    // At the size it has: a resolution that follows the frames' times would follow the machine's.
-    await openLongPlay(page, `${url}?renderer=webgpu&quality=${level}&dynamicResolution=off`);
-    await atRest(page, REST);
-    const start = told('the start', await frames(page, 0));
+    await openLongPlay(page, url);
+    const start = told('the start', await untilRest(page));
     await playLap(page, 'the first lap');
-    await atRest(page, REST);
-    const firstLap = told('the first lap', await frames(page, 0));
+    const firstLap = told('the first lap', await untilRest(page));
     await playLap(page, 'the second lap');
     const lap = told('the second lap', await frames(page, 0));
-    await atRest(page, REST);
-    await frames(page, 0);
+    await untilRest(page);
     const standing = told('standing', await frames(page, STANDING_FRAMES));
     return { start, firstLap, lap, standing, browser: browser.version(), errors };
   } finally {
@@ -104,12 +116,14 @@ export async function runFrameWorkCli(argv: readonly string[]): Promise<void> {
 
   const dir = get('dir') ?? (await exportLongPlayGame(runDir, SPEED));
   const viewport = parseViewport(get('viewport'), { width: 320, height: 180 });
+  const query = get('query') === undefined ? '' : `&${get('query')}`;
   const site = await serveStatic(dir);
   const played: Record<string, unknown> = {};
   try {
     for (const level of levels) {
       const said = (s: string): void => log(`${level}: ${s}`);
-      const { browser, errors, ...parts } = await play(site.url, level, { viewport, gpu: argv.includes('--gpu') }, said);
+      // At the size it has: a resolution that follows the frames' times would follow the machine's.
+      const { browser, errors, ...parts } = await play(`${site.url}?renderer=webgpu&quality=${level}&dynamicResolution=off${query}`, { viewport, gpu: argv.includes('--gpu') }, said);
       const work = levelOf(parts);
       for (const line of tellWork(work)) said(line);
       const check = get('check');

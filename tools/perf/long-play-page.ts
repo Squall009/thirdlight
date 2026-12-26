@@ -11,10 +11,11 @@ import { startPerfBackend } from './backend';
 import { buildLongPlayGame, LAP_KEY, LAPS_COUNTER } from './long-play-game';
 
 const PROJECT = 'long-play';
-/** A lap (or the game's start) that takes longer than this has stopped. */
-const LAP_TIMEOUT_MS = 300_000;
-/** The streaming is at rest once what it drew has not changed for `ms`; a game that never rests is let go after `atMostMs`. */
-const REST = { ms: 3000, atMostMs: 30_000 };
+/** A lap (or the game's start) that takes longer than this has stopped; one drawn in software at High takes many minutes. */
+const LAP_TIMEOUT_MS = 1_800_000;
+/** The streaming is at rest once what it drew has not changed for this long; a game that never rests is let go after `REST_AT_MOST_MS`. */
+const REST_MS = 3000;
+const REST_AT_MOST_MS = 30_000;
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -80,11 +81,11 @@ export async function playLap(page: Page, what: string, meanwhile?: () => Promis
 }
 
 /** Until the ground's streaming has left what is drawn alone for a while. */
-export async function atRest(page: Page, { ms, atMostMs }: { readonly ms: number; readonly atMostMs: number } = REST): Promise<void> {
+export async function atRest(page: Page): Promise<void> {
   const t0 = Date.now();
   let last = '';
   let since = t0;
-  while (Date.now() - since < ms && Date.now() - t0 < atMostMs) {
+  while (Date.now() - since < REST_MS && Date.now() - t0 < REST_AT_MOST_MS) {
     const now = await page.evaluate(() => {
       const s = (window as unknown as { __tlProfiler?: { read(): { counters: { voxels?: unknown } } } }).__tlProfiler?.read();
       return JSON.stringify(s?.counters.voxels ?? null);
