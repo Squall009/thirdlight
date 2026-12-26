@@ -12,10 +12,11 @@ import type { ActionFrame } from '@thirdlight/runtime';
 import type { Any, Game } from './kit';
 
 export type Vec3 = readonly [number, number, number];
-/** One step: where to walk (`x` to the right, `y` ahead), how far the view turns (degrees to the right and down), and the buttons down. */
+/** One step: where to walk (`x` to the right, `y` ahead), how far the view turns (degrees to the right and down), which way to lean (−1 left, 1 right), and the buttons down. */
 export interface Press {
   readonly walk?: readonly [x: number, y: number];
   readonly turn?: readonly [right: number, down: number];
+  readonly lean?: number;
   readonly held?: readonly string[];
 }
 export type Doing = Generator<Press, void, void>;
@@ -107,6 +108,13 @@ export class Player {
     return path.split('.').reduce((o: Any, k) => o?.[k], this.rt.uiView().model);
   }
 
+  /** What its body shows (the player sees it by its shadow): how it stands, what its hands do, and the weapons in them. */
+  get body(): readonly [stands: string, hands: string, holds: string] {
+    const pose = this.rt.animatorPoses().get(this.id);
+    const hidden: ReadonlySet<string> = this.rt.hiddenEntities();
+    return [pose.state, pose.layers[0].state, ['Rifle', 'Pistol', 'Knife'].filter((name) => !hidden.has(this.named(`${name} on the body`))).join(', ')];
+  }
+
   // ---- what it does
 
   *wait(seconds: number, held: readonly string[] = []): Doing {
@@ -172,6 +180,7 @@ export class Player {
     const actions: Any = {
       move: { v: press.walk?.[0] ?? 0, x: press.walk?.[0] ?? 0, y: press.walk?.[1] ?? 0, p: 'none' },
       look: { v: (press.turn?.[0] ?? 0) / DEGREES, x: (press.turn?.[0] ?? 0) / DEGREES, y: -(press.turn?.[1] ?? 0) / DEGREES, p: 'none', i: 2 },
+      lean: { v: press.lean ?? 0, x: press.lean ?? 0, p: 'none' },
     };
     const held = new Set(press.held ?? []);
     for (const name of new Set([...held, ...this.down])) actions[name] = { v: held.has(name) ? 1 : 0, p: held.has(name) ? (this.down.has(name) ? 'held' : 'pressed') : 'released' };

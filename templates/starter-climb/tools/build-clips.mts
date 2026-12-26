@@ -6,114 +6,17 @@
  *   npx esbuild templates/starter-climb/tools/build-clips.mts --bundle --platform=node \
  *     --format=esm --outfile=node_modules/.cache/tl-climb-clips.mjs && node node_modules/.cache/tl-climb-clips.mjs
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import process from 'node:process';
 
-import { glbBytes, readGlb, type Quat } from '@thirdlight/shared';
-
-import { BodyRig, type Bone } from './body.mts';
+import { BodyRig } from './body.mts';
+import { bake, clipsGlb, skeletonOf } from './clip-file.mts';
 import { CLIPS } from './clips.mts';
-import type { Vec3 } from '../../starter-motion/tools/math.mts';
 
 const CHARACTER = 'templates/starter/assets/Character.glb';
 const OUT = process.argv[2] ?? 'templates/starter-climb/setup/assets/Climbing.glb';
-const RATE = 30;
-
-/** The skeleton's bones from the character's file, from its `root` bone on. */
-function skeletonOf(path: string): Bone[] {
-  const glb = readGlb(readFileSync(path));
-  if (typeof glb === 'string') throw new Error(`${path}: ${glb}`);
-  const nodes = glb.json['nodes'] as { name: string; children?: number[]; translation?: Vec3; rotation?: Quat }[];
-  const bones: Bone[] = [];
-  const visit = (index: number, parent: number): void => {
-    const n = nodes[index]!;
-    const at = bones.push({ name: n.name, parent, translation: n.translation ?? [0, 0, 0], rotation: n.rotation ?? [0, 0, 0, 1] }) - 1;
-    for (const child of n.children ?? []) visit(child, at);
-  };
-  visit(nodes.findIndex((n) => n.name === 'root'), -1);
-  return bones;
-}
-
-interface Baked {
-  readonly name: string;
-  readonly times: Float32Array;
-  readonly hips: Float32Array;
-  readonly turns: ReadonlyMap<string, Int16Array>;
-}
-
-function bake(rig: BodyRig, clip: (typeof CLIPS)[number]): Baked {
-  const frames = Math.max(2, Math.round(clip.seconds * RATE) + 1);
-  const times = new Float32Array(frames);
-  const hips = new Float32Array(frames * 3);
-  const turns = new Map(rig.bones.map((b) => [b.name, new Int16Array(frames * 4)]));
-  const before = new Map<string, Quat>();
-  for (let f = 0; f < frames; f += 1) {
-    const at = f / (frames - 1);
-    times[f] = at * clip.seconds;
-    const s = rig.solve(clip.body(at), clip.origin(at));
-    hips.set(s.hips, f * 3);
-    for (const [name, q] of s.pose) {
-      // Neighbouring frames take the short way round.
-      const last = before.get(name);
-      const sign = last !== undefined && q[0] * last[0] + q[1] * last[1] + q[2] * last[2] + q[3] * last[3] < 0 ? -1 : 1;
-      const near: Quat = [q[0] * sign, q[1] * sign, q[2] * sign, q[3] * sign];
-      before.set(name, near);
-      turns.get(name)!.set(near.map((v) => Math.round(v * 32767)), f * 4);
-    }
-  }
-  const miss = rig.takeMiss();
-  console.log(`${clip.name.padEnd(14)} ${clip.seconds.toFixed(2)} s, ${frames} frames${miss.by > 0.004 ? `, ${miss.what} is ${(miss.by * 100).toFixed(1)} cm from where it was set` : ''}`);
-  return { name: clip.name, times, hips, turns };
-}
-
-/** A GLB of the bones and the clips: turns as normalized 16-bit numbers, places as floats. */
-function clipsGlb(bones: readonly Bone[], clips: readonly Baked[]): Uint8Array {
-  const parts: Uint8Array[] = [];
-  const views: object[] = [];
-  const accessors: object[] = [];
-  let at = 0;
-  const store = (data: Float32Array | Int16Array, type: string, size: number, extra: object = {}): number => {
-    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    views.push({ buffer: 0, byteOffset: at, byteLength: bytes.length });
-    parts.push(bytes);
-    at += bytes.length;
-    return accessors.push({ bufferView: views.length - 1, componentType: data instanceof Int16Array ? 5122 : 5126, count: data.length / size, type, ...(data instanceof Int16Array ? { normalized: true } : {}), ...extra }) - 1;
-  };
-  const animations = clips.map((clip) => {
-    const input = store(clip.times, 'SCALAR', 1, { min: [0], max: [clip.times[clip.times.length - 1]] });
-    const samplers: object[] = [];
-    const channels: object[] = [];
-    const track = (bone: string, path: string, output: number): void => {
-      samplers.push({ input, output, interpolation: 'LINEAR' });
-      channels.push({ sampler: samplers.length - 1, target: { node: bones.findIndex((b) => b.name === bone), path } });
-    };
-    track('hips', 'translation', store(clip.hips, 'VEC3', 3));
-    for (const b of bones) track(b.name, 'rotation', store(clip.turns.get(b.name)!, 'VEC4', 4));
-    return { name: clip.name, samplers, channels };
-  });
-  const bin = new Uint8Array(at);
-  let o = 0;
-  for (const p of parts) {
-    bin.set(p, o);
-    o += p.length;
-  }
-  const json = {
-    asset: { version: '2.0', generator: 'templates/starter-climb/tools/build-clips.mts' },
-    scene: 0,
-    scenes: [{ nodes: [0] }],
-    nodes: bones.map((b, i) => {
-      const children = bones.flatMap((c, k) => (c.parent === i ? [k] : []));
-      return { name: b.name, translation: b.translation, rotation: b.rotation, ...(children.length > 0 ? { children } : {}) };
-    }),
-    animations,
-    buffers: [{ byteLength: bin.length }],
-    bufferViews: views,
-    accessors,
-  };
-  return glbBytes(JSON.stringify(json), bin);
-}
 
 const rig = new BodyRig(skeletonOf(CHARACTER));
-const glb = clipsGlb(rig.bones, CLIPS.map((c) => bake(rig, c)));
+const glb = clipsGlb(rig.bones, CLIPS.map((c) => bake(rig, c)), 'templates/starter-climb/tools/build-clips.mts');
 writeFileSync(OUT, glb);
 console.log(`${CLIPS.length} clips, ${(glb.length / 1024).toFixed(0)} KB`);
