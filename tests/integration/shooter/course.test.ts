@@ -3,7 +3,8 @@
  * through by a player that sees where it is and presses what a person would.
  * Every part can be done the way its sign says and not without it, what was
  * pressed plays the same in the simulation worker, the game can be played
- * again, and whoever is shot down comes back where that part began.
+ * again, and whoever is shot down comes back where that part began. The
+ * body, which the player sees by its shadow, does what the player does.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -258,5 +259,63 @@ describe('the shooter starter\'s course', () => {
     await harness.dispose();
     expect(errors).toEqual([]);
     expect(told).toEqual({ down: 0, dark: 1, rounds: '30', back: [[13.2, 0.9, 3.4], 1, 0, 'stand'] });
+  }, 200_000);
+
+  it('has a body that stands, leans and holds the weapon that is out as the player does', async () => {
+    const told: Record<string, unknown> = {};
+    const { harness, errors } = await played(function* (p) {
+      /** Where the weapon on the body is from the middle of it: to the right, and up. */
+      const held = (): readonly [number, number] => {
+        const [x, y] = p.where(p.named('Rifle on the body'));
+        return [x - p.at[0], y - p.at[1]];
+      };
+      yield* p.wait(1);
+      told.stands = p.body;
+      yield* p.wait(0.5, ['aim']);
+      told.aims = p.body;
+      const upright = held();
+      for (let i = 0; i < 0.6 * RATE; i += 1) yield { held: ['aim'], lean: 1 };
+      told.leansOut = held()[0] - upright[0] > 0.12;
+      for (let i = 0; i < 0.8 * RATE; i += 1) yield { held: ['aim'], lean: -1 };
+      told.leansOver = held()[0] - upright[0] < -0.12;
+      yield* p.wait(0.8);
+      yield* p.tap('fire');
+      yield* p.wait(0.2);
+      told.fires = p.body;
+      yield* p.wait(1.2);
+      yield* p.tap('reload');
+      yield* p.wait(0.4);
+      told.reloads = p.body;
+      yield* p.wait(2.5);
+      const up = held();
+      yield* p.tap('crouch');
+      yield* p.wait(0.6);
+      told.crouches = [...p.body, held()[1] - up[1] < -0.25];
+      yield* p.tap('prone');
+      yield* p.wait(1);
+      told.lies = [...p.body, held()[1] - up[1] < -0.7];
+      yield* p.tap('reload');
+      yield* p.wait(0.4);
+      told.reloadsLying = p.body;
+      yield* p.tap('crouch');
+      yield* p.wait(0.6);
+      yield* p.tap('crouch');
+      yield* p.tap('weapon2');
+      yield* p.wait(1.2, ['aim']);
+      told.pistol = p.body;
+      yield* p.tap('weapon3');
+      yield* p.wait(1);
+      told.knife = p.body;
+      yield* p.tap('strike');
+      yield* p.wait(0.15);
+      told.strikes = p.body;
+    }, 30 * RATE);
+    await harness.dispose();
+    expect(errors).toEqual([]);
+    expect(told).toEqual({
+      stands: ['On foot', 'Carry', 'Rifle'], aims: ['On foot', 'Aim', 'Rifle'], leansOut: true, leansOver: true, fires: ['On foot', 'Aim', 'Rifle'], reloads: ['On foot', 'Reload', 'Rifle'],
+      crouches: ['Crouched', 'Carry', 'Rifle', true], lies: ['Lying down', 'As the body lies', 'Rifle', true], reloadsLying: ['Lying down', 'As the body lies', 'Rifle'],
+      pistol: ['On foot', 'Short weapon, aimed', 'Pistol'], knife: ['On foot', 'Short weapon', 'Knife'], strikes: ['On foot', 'Stab', 'Knife'],
+    });
   }, 200_000);
 });
