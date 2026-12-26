@@ -64,11 +64,52 @@ export function wgslOf(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE
 
 /** The WGSL three builds for a compute node (no GPU). */
 export function computeWgsl(node: unknown): string {
-  const renderer = wgslRenderer();
-  const b = (renderer as unknown as { backend: { createNodeBuilder(o: unknown, r: unknown): { compute: unknown; build(): void; computeShader: string } } }).backend.createNodeBuilder(null, renderer);
+  return computeProgram(node).wgsl;
+}
+
+/** A compute node's program: its WGSL, and by their names there what its storage buffers hold and its uniforms that are one number. One game's programs share a `renderer`. */
+export function computeProgram(node: unknown, renderer: WebGPURenderer = wgslRenderer()): { wgsl: string; buffers: Record<string, ArrayLike<number>>; values: Record<string, number> } {
+  type Uniform = { name: string; node: { value: number | { array?: ArrayLike<number> } | null } };
+  const b = (renderer as unknown as { backend: { createNodeBuilder(o: unknown, r: unknown): { compute: unknown; build(): void; computeShader: string; uniforms: { compute: Uniform[] } } } }).backend.createNodeBuilder(null, renderer);
   b.compute = node;
   b.build();
-  return b.computeShader;
+  const buffers: Record<string, ArrayLike<number>> = {};
+  const values: Record<string, number> = {};
+  for (const { name, node: { value } } of b.uniforms.compute) {
+    if (typeof value === 'number') values[name] = value;
+    else if (value?.array !== undefined) buffers[name] = value.array;
+  }
+  return { wgsl: b.computeShader, buffers, values };
+}
+
+/**
+ * Run a compute node's program here, as often as it is dispatched (its `dispatchSize`), over the arrays its storage
+ * buffers hold: a workgroup's threads in step, each as far as its next barrier. For passes that count and pick in single
+ * whole numbers: no vectors, textures or atomics, and none that wraps below zero.
+ */
+export function runCompute(node: unknown): void {
+  const { wgsl, buffers, values } = computeProgram(node);
+  const threads = Number(/@workgroup_size\( (\d+), 1, 1 \)/.exec(wgsl)![1]);
+  const shared = [...wgsl.matchAll(/var<workgroup> (\w+): array< u32, (\d+) >/g)].map((m) => ({ name: m[1]!, length: Number(m[2]) }));
+  const own = [...wgsl.matchAll(/var<private> (\w+) : \w+;/g)].map((m) => `let ${m[1]!} = 0;`);
+  const main = wgsl.indexOf('fn main(');
+  const body = wgsl
+    .slice(wgsl.indexOf('{', main) + 1, wgsl.lastIndexOf('}'))
+    .replace(/\bvar (\w+) : \w+/g, 'let $1')
+    .replace(/\blet (\w+);/g, 'let $1 = 0;')
+    .replace(/\b(\d+)u\b/g, '$1')
+    .replace(/\.value\[/g, '[')
+    .replace(/workgroupBarrier\(\)/g, 'yield');
+  const names = [...Object.keys(buffers), ...shared.map((a) => a.name), 'object', 'globalId', 'workgroupId', 'localId', 'numWorkgroups'];
+  const thread = new Function(`return function* (${names.join(', ')}) { const { min, max } = Math; ${own.join(' ')} ${body} };`)() as (...a: unknown[]) => Generator<undefined, void>;
+  const [nx, ny] = (node as { dispatchSize: readonly number[] }).dispatchSize as [number, number];
+  for (let y = 0; y < ny; y += 1) {
+    for (let x = 0; x < nx; x += 1) {
+      const arrays = shared.map((a) => new Uint32Array(a.length));
+      let live = Array.from({ length: threads }, (_, l) => thread(...Object.values(buffers), ...arrays, values, { x: x * threads + l, y, z: 0 }, { x, y, z: 0 }, { x: l, y: 0, z: 0 }, { x: nx, y: ny, z: 1 }));
+      while (live.length > 0) live = live.filter((t) => t.next().done !== true);
+    }
+  }
 }
 
 /** The fragment WGSL three builds for a mesh in a scene. */

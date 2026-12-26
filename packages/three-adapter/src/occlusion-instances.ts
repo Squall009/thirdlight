@@ -58,11 +58,11 @@ import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulli
 import { PoolPlaces } from './pool-places';
 import { growStorageByCopy } from './storage-growth';
 import { LateCopiesFrame, type LateCopiesCount } from './occlusion-late';
-import { ARGS_OTHER, ARGS_PASS, ARGS_STRIDE, CullDispatches, type CullPools, FLAG_BOX, FLAG_FAR_DEPTH, FLAG_FIRST_PASS, FLAG_FRESH, FLAG_NON_INDEXED, FLAG_OTHER_ONLY, FLAG_SELECTED, FLAG_SHARER, FLAG_WHOLE, type RowTests, ROW_BASE_VERTEX, ROW_COPIES, ROW_FIRST_INSTANCE, ROW_OUTPUT, ROW_SHARERS, TABLE_STRIDE } from './occlusion-dispatches';
+import { ARGS_OTHER, ARGS_PASS, ARGS_POOLED, ARGS_STRIDE, COPY_ROWS_LAYOUT, CullDispatches, type CullPools, FLAG_BOX, FLAG_FAR_DEPTH, FLAG_FIRST_PASS, FLAG_FRESH, FLAG_NON_INDEXED, FLAG_OTHER_ONLY, FLAG_SELECTED, FLAG_SHARER, FLAG_WHOLE, type RowTests, ROW_COPIES, ROW_FIRST_INSTANCE, ROW_OUTPUT, ROW_POOLED_BASE_VERTEX, ROW_POOLED_FIRST, ROW_SHARERS, TABLE_STRIDE } from './occlusion-dispatches';
 import type { DepthPyramid } from './occlusion-pyramid';
 import { vertexReachOf } from './vertex-reach';
 import { VIEW_CULL_KEY, type CullView } from './view-cull';
-import { CopyRowsTable, setCopyRowColor, type CopyRow, type CopyRowsDiagnostics, type CopyRowsSource } from './copy-rows';
+import { CopyRowsTable, pooledBaseVertexOf, pooledFirstOf, setCopyRowColor, type CopyRow, type CopyRowsDiagnostics, type CopyRowsSource } from './copy-rows';
 import { CopyMergedDraws, type CopyMergedCollectOptions } from './copy-merged-draws';
 import type { CopyRowPools } from './copy-rows-draw';
 import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
@@ -354,16 +354,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
         },
         onFreeRow: (row) => this.mergedDraws.forgetRow(row),
       },
-      {
-        stride: TABLE_STRIDE,
-        argsStride: ARGS_STRIDE,
-        argsOther: ARGS_OTHER,
-        flagSelected: FLAG_SELECTED,
-        flagNonIndexed: FLAG_NON_INDEXED,
-        outputField: ROW_OUTPUT,
-        baseVertexField: ROW_BASE_VERTEX,
-        firstInstanceField: ROW_FIRST_INSTANCE,
-      },
+      COPY_ROWS_LAYOUT,
       changed,
       this.mergedPath,
     );
@@ -380,6 +371,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       argsStride: number;
       argsPass: number;
       argsOther: number;
+      argsPooled: number;
       ran: boolean;
       ranEarly: boolean;
       ranLate: boolean;
@@ -388,6 +380,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       argsStride: ARGS_STRIDE,
       argsPass: ARGS_PASS,
       argsOther: ARGS_OTHER,
+      argsPooled: ARGS_POOLED,
       ran: false,
       ranEarly: false,
       ranLate: false,
@@ -459,8 +452,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /**
-   * How the pass about to draw a copy set's row draws it (`camera`: the view's, another's, a static shadow map's):
-   * its indirect arguments (or none), and what its vertex stage reads ({@link CopyRowBinding}).
+   * How the pass about to draw a copy set's row by its own mesh draws it (`camera`: the view's, another's, a static
+   * shadow map's): its indirect arguments (or none; its own geometry's, never its pool's), and what its vertex stage
+   * reads ({@link CopyRowBinding}).
    */
   drawCopies(r: CopyRow, geometry: THREE.InstancedBufferGeometry, camera: CopyCamera, out: CopyRowBinding): void {
     out.row = r;
@@ -1048,6 +1042,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       let v8: number;
       let v9: number;
       let v10: number;
+      let v11: number;
       if (d.whole === true) {
         v0 = d.base;
         v1 = 1;
@@ -1060,6 +1055,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
         v8 = 0;
         v9 = 0;
         v10 = 0;
+        v11 = 0;
       } else if (d.copy === true) {
         v0 = d.base;
         v1 = 0;
@@ -1076,8 +1072,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
         v6 = d.copies;
         v7 = d.output.index;
         v8 = d.sharers;
-        v9 = d.baseVertex;
+        v9 = pooledBaseVertexOf(d);
         v10 = this.mergedPath === 'first-instance' ? d.rangeStart : 0;
+        v11 = pooledFirstOf(d);
       } else {
         const g = d.handle.mesh.geometry;
         const index = g.index;
@@ -1096,6 +1093,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
         v8 = 0;
         v9 = 0;
         v10 = 0;
+        v11 = 0;
       }
       if (t[o] !== v0) { t[o] = v0; if (o < dirtyMin) dirtyMin = o; if (o + 1 > dirtyMax) dirtyMax = o + 1; }
       if (t[o + 1] !== v1) { t[o + 1] = v1; if (o + 1 < dirtyMin) dirtyMin = o + 1; if (o + 2 > dirtyMax) dirtyMax = o + 2; }
@@ -1106,8 +1104,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
       if (t[o + ROW_COPIES] !== v6) { t[o + ROW_COPIES] = v6; if (o + ROW_COPIES < dirtyMin) dirtyMin = o + ROW_COPIES; if (o + ROW_COPIES + 1 > dirtyMax) dirtyMax = o + ROW_COPIES + 1; }
       if (t[o + ROW_OUTPUT] !== v7) { t[o + ROW_OUTPUT] = v7; if (o + ROW_OUTPUT < dirtyMin) dirtyMin = o + ROW_OUTPUT; if (o + ROW_OUTPUT + 1 > dirtyMax) dirtyMax = o + ROW_OUTPUT + 1; }
       if (t[o + ROW_SHARERS] !== v8) { t[o + ROW_SHARERS] = v8; if (o + ROW_SHARERS < dirtyMin) dirtyMin = o + ROW_SHARERS; if (o + ROW_SHARERS + 1 > dirtyMax) dirtyMax = o + ROW_SHARERS + 1; }
-      if (t[o + ROW_BASE_VERTEX] !== v9) { t[o + ROW_BASE_VERTEX] = v9; if (o + ROW_BASE_VERTEX < dirtyMin) dirtyMin = o + ROW_BASE_VERTEX; if (o + ROW_BASE_VERTEX + 1 > dirtyMax) dirtyMax = o + ROW_BASE_VERTEX + 1; }
+      if (t[o + ROW_POOLED_BASE_VERTEX] !== v9) { t[o + ROW_POOLED_BASE_VERTEX] = v9; if (o + ROW_POOLED_BASE_VERTEX < dirtyMin) dirtyMin = o + ROW_POOLED_BASE_VERTEX; if (o + ROW_POOLED_BASE_VERTEX + 1 > dirtyMax) dirtyMax = o + ROW_POOLED_BASE_VERTEX + 1; }
       if (t[o + ROW_FIRST_INSTANCE] !== v10) { t[o + ROW_FIRST_INSTANCE] = v10; if (o + ROW_FIRST_INSTANCE < dirtyMin) dirtyMin = o + ROW_FIRST_INSTANCE; if (o + ROW_FIRST_INSTANCE + 1 > dirtyMax) dirtyMax = o + ROW_FIRST_INSTANCE + 1; }
+      if (t[o + ROW_POOLED_FIRST] !== v11) { t[o + ROW_POOLED_FIRST] = v11; if (o + ROW_POOLED_FIRST < dirtyMin) dirtyMin = o + ROW_POOLED_FIRST; if (o + ROW_POOLED_FIRST + 1 > dirtyMax) dirtyMax = o + ROW_POOLED_FIRST + 1; }
     }
     if (!held) this.writtenRows = { table: this.table, fresh };
     this.dispatches.rows = rows;

@@ -15,6 +15,7 @@ import { CopyRowsTable, tallyCopyCounts, type CopyRow, type CopyRowsHost, type C
 import { NO_OUTPUT, SELECT_COVER, SELECTION_F32, SELECTION_U32 } from './copy-rows-select';
 import { LodTuning } from './lod-switch';
 import { RangeAllocator } from './range-allocator';
+import { COPY_ROWS_LAYOUT as LAYOUT } from './occlusion-dispatches';
 import { InstanceOcclusion } from './occlusion-instances';
 import { computeWgsl, wgslRenderer } from './test-wgsl';
 import { kernelsOf as cullKernelsOf } from './two-pass-fixture';
@@ -162,8 +163,6 @@ function host(): CopyRowsHost {
   };
 }
 
-const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, flagNonIndexed: 256, outputField: 7, baseVertexField: 9, firstInstanceField: 10 };
-
 /** The table's selection data as the pass reads it: the data, where the headers and the lists' places start. */
 function dataOf(table: CopyRowsTable): { d: Uint32Array; f: Float32Array; headers: number; outs: number } {
   const t = table as unknown as { data: StorageBufferAttribute; floats: StorageBufferAttribute; layoutAt: { headers: number; outs: number } };
@@ -207,7 +206,7 @@ describe('a set of copies as the table rows', () => {
     const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
     cam.updateMatrixWorld(true);
     view.set(cam);
-    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 16), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 16), 1) }, 0);
+    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 16), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 16), 1) }, 0);
     expect(table.ran).toBe(true);
     expect(computes.length).toBe(1);
     // The data: a chunk per 64 copies (2 + 2), each naming its set's header; each set's headers, its level outputs after them.
@@ -229,7 +228,7 @@ describe('a set of copies as the table rows', () => {
     (b as { blockLevels: () => Int16Array | null }).blockLevels = () => levels;
     rows.length = 0;
     table.list(rows as unknown[], () => true);
-    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 16), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 16), 1) }, 0);
+    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 16), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 16), 1) }, 0);
     const d2 = dataOf(table).d;
     const hB2 = headerOfChunk(table, 2);
     const blocksAt = hB2 + SELECTION_U32 + 2;
@@ -298,7 +297,7 @@ describe('a set of copies as the table rows', () => {
       rows = [];
       table.list(rows as unknown[], () => true);
       table.writeCopies();
-      table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 32), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 32), 1) }, 0);
+      table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 32), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 32), 1) }, 0);
       return table.diagnostics().selectionWrites;
     };
     type Places = { chunkAt: number; headAt: number; headN: number; floatAt: number; floatN: number };
@@ -372,7 +371,7 @@ describe('a set of copies as the table rows', () => {
       const rows: CopyRow[] = [];
       table.list(rows as unknown[], () => true);
       table.writeCopies();
-      table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 8), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 8), 1) }, 0);
+      table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 8), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 8), 1) }, 0);
     };
     try {
       frame();
@@ -397,7 +396,7 @@ describe('a set of copies as the table rows', () => {
   it('picks from the frame that finds the programs of its passes: asked for with the first set, and said to be coming until then', async () => {
     const r = Object.assign(computeTestRenderer(), { getArrayBufferAsync: () => new Promise(() => undefined) });
     const table = new CopyRowsTable(r as never, host(), LAYOUT);
-    const buffers = { table: new StorageBufferAttribute(new Uint32Array(12 * 8), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 8), 1) };
+    const buffers = { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 8), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 8), 1) };
     const view = new CullView();
     const cam = new THREE.PerspectiveCamera();
     cam.updateMatrixWorld(true);
@@ -438,7 +437,7 @@ describe('a set of copies as the table rows', () => {
     const cam = new THREE.PerspectiveCamera();
     cam.updateMatrixWorld(true);
     view.set(cam);
-    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 16), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 16), 1) }, 0);
+    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 16), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 16), 1) }, 0);
     const { d: data, f: floats } = dataOf(table);
     // Chunks: 1 of the copies, 2 of the cover's points, each naming its set's header (flags at 4, floats at 5).
     expect(data[headerOfChunk(table, 0) + 4]).toBe(0);
@@ -528,7 +527,7 @@ describe('a set of copies as the table rows', () => {
       const rows: CopyRow[] = [];
       table.list(rows as unknown[], () => true);
       table.writeCopies();
-      table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 16), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 16), 1) }, 0);
+      table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 16), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 16), 1) }, 0);
       return dataOf(table).d[headerOfChunk(table, 0) + 1]!;
     };
     expect(counted()).toBe(64);
@@ -557,7 +556,7 @@ describe('a set of copies as the table rows', () => {
     const cam = new THREE.PerspectiveCamera();
     cam.updateMatrixWorld(true);
     view.set(cam);
-    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 128), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 128), 1) }, 0);
+    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 128), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 128), 1) }, 0);
     // Its selection header says 30 levels, so the pass picks no level past the state's bits.
     // The long set's one chunk names its header.
     expect(dataOf(table).d[headerOfChunk(table, 0) + 3]).toBe(COPY_STATE_LEVELS);
@@ -580,7 +579,7 @@ describe('a set of copies as the table rows', () => {
     const cam = new THREE.PerspectiveCamera();
     cam.updateMatrixWorld(true);
     view.set(cam);
-    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 8), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 8), 1) }, 0);
+    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 8), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 8), 1) }, 0);
     const k = kernelsOf(table);
     const select = computeWgsl(k.select);
     expect(select).toMatch(/atomicAdd/);
@@ -697,7 +696,7 @@ describe('CopyRowsTable.place steady-state skip and repopulation', () => {
     const cam = new THREE.PerspectiveCamera();
     cam.updateMatrixWorld(true);
     view.set(cam);
-    const buffers = { table: new StorageBufferAttribute(new Uint32Array(12 * 32), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 32), 1) };
+    const buffers = { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 32), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 32), 1) };
     const rows: CopyRow[] = [];
 
     const tick = (tableGen = 0, tableUploaded = false): void => {
@@ -729,7 +728,7 @@ describe('CopyRowsTable.place steady-state skip and repopulation', () => {
 
     // A table made anew (its generation moved) is swapped into the passes as they are: nothing is built again.
     const { select } = kernelsOf(table);
-    buffers.table = new StorageBufferAttribute(new Uint32Array(12 * 64), 1);
+    buffers.table = new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 64), 1);
     tick(1, false);
     expect(kernelsOf(table).select).toBe(select);
     table.dispose();
@@ -765,7 +764,7 @@ describe('a set that says when its levels or its end changed', () => {
     for (const x of sets) table.adopt(x.src);
     const view = new CullView();
     const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
-    const buffers = { table: new StorageBufferAttribute(new Uint32Array(12 * 64), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 64), 1) };
+    const buffers = { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 64), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 64), 1) };
     const frame = (): void => {
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld(true);
@@ -850,7 +849,7 @@ describe('a set that says when its levels or its end changed', () => {
     const cam = new THREE.PerspectiveCamera();
     cam.updateMatrixWorld(true);
     view.set(cam);
-    const buffers = { table: new StorageBufferAttribute(new Uint32Array(12 * 16), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 16), 1) };
+    const buffers = { table: new StorageBufferAttribute(new Uint32Array(LAYOUT.stride * 16), 1), args: new StorageBufferAttribute(new Uint32Array(LAYOUT.argsStride * 16), 1) };
     const frame = (): number[] => {
       const rows: CopyRow[] = [];
       table.list(rows as unknown[], () => true);

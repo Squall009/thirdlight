@@ -3,7 +3,8 @@
  * for its life, a shared range space mapping every `instance_index` place to
  * its owning row, and one static indirect argument set per row (kept beside
  * the table so a set placed for the static shadow map alone has arguments even
- * with no row in the frame's table).
+ * with no row in the frame's table), written twice: over the row's own
+ * geometry, and over its geometry pool's buffers for its merged group.
  *
  * Both lookup paths (`first-instance` and `per-row`) read the exact same
  * per-draw table buffer. Every field is written where and when the value it
@@ -21,7 +22,7 @@ import { sendStorage } from './storage-growth';
 /** Sentinel stored in `rangeToRow` for places owned by no live row. */
 export const NO_COPY_ROW = 0xffffffff;
 
-/** `u32` words per row entry in the per-draw table buffer (128 bytes; word 31 reserved). */
+/** `u32` words per row entry in the per-draw table buffer (128 bytes; words 26, 27 and 31 reserved). */
 export const COPY_DRAW_STRIDE = 32;
 /** Field offsets (in `u32` / `f32` words) inside one per-draw table entry. */
 export const DRAW_LIST_BASE = 0;
@@ -35,8 +36,6 @@ export const DRAW_FLAGS = 7;
 export const DRAW_BEND = 8;
 export const DRAW_SHRINK_REACH = 9;
 export const DRAW_LOCAL = 10;
-export const DRAW_FIRST_INDEX = 26;
-export const DRAW_BASE_VERTEX = 27;
 export const DRAW_COLOR_R = 28;
 export const DRAW_COLOR_G = 29;
 export const DRAW_COLOR_B = 30;
@@ -46,8 +45,12 @@ export const DRAW_FLAG_PLACED = 1;
 export const DRAW_FLAG_STATIC_PLACED = 2;
 export const DRAW_FLAG_NON_INDEXED = 4;
 
-/** `u32` words per static indirect argument set (WebGPU indirect draw layout). */
-export const STATIC_ARGS_STRIDE = 5;
+/**
+ * `u32` words of static indirect arguments per row: a set of five (WebGPU indirect draw layout) as the row's own mesh
+ * draws it, then, from {@link STATIC_ARGS_POOLED}, one as its merged group does.
+ */
+export const STATIC_ARGS_STRIDE = 10;
+export const STATIC_ARGS_POOLED = 5;
 
 /** Initial capacities (grown by doubling as rows and ranges arrive). */
 const FIRST_DRAW_ROWS = 64;
@@ -132,10 +135,13 @@ export interface CopyDrawWrite {
   readonly local: ArrayLike<number>;
   readonly bend: number;
   readonly shrinkReach: number;
+  /** What a copy draws of the row's own geometry: its first index (or, without an index, vertex) and how many. */
   readonly firstIndex: number;
-  readonly baseVertex: number;
   readonly indexCount: number;
   readonly indexed: boolean;
+  /** The same first index or vertex in its geometry pool's buffers, and its base vertex there (0 in no pool). */
+  readonly pooledFirst: number;
+  readonly pooledBaseVertex: number;
   readonly placed: boolean;
   readonly staticAll: boolean;
   /** Optional linear RGB tint applied in the colour pass (defaults to `[1, 1, 1]`). */
@@ -155,8 +161,6 @@ export interface CopyDrawEntry {
   readonly bend: number;
   readonly shrinkReach: number;
   readonly local: Float32Array;
-  readonly firstIndex: number;
-  readonly baseVertex: number;
   readonly color: readonly [number, number, number];
 }
 
@@ -241,7 +245,7 @@ export class CopyDrawTable {
     return this.highWater - this.freeRows.length;
   }
 
-  /** Byte offset of row `index`'s static indirect arguments inside {@link staticArgs}. */
+  /** Byte offset inside {@link staticArgs} of the arguments row `index`'s own mesh is drawn by. */
   staticArgsOffset(index: number): number {
     return index * STATIC_ARGS_STRIDE * 4;
   }
@@ -309,10 +313,6 @@ export class CopyDrawTable {
       v = Math.fround(loc[i]!);
       if (f[o + DRAW_LOCAL + i] !== v) { f[o + DRAW_LOCAL + i] = v; spans.mark(o + DRAW_LOCAL + i); }
     }
-    v = Math.max(0, w.firstIndex) >>> 0;
-    if (u[o + DRAW_FIRST_INDEX] !== v) { u[o + DRAW_FIRST_INDEX] = v; spans.mark(o + DRAW_FIRST_INDEX); }
-    v = Math.max(0, w.baseVertex) >>> 0;
-    if (u[o + DRAW_BASE_VERTEX] !== v) { u[o + DRAW_BASE_VERTEX] = v; spans.mark(o + DRAW_BASE_VERTEX); }
     v = Math.fround(w.color?.[0] ?? 1);
     if (f[o + DRAW_COLOR_R] !== v) { f[o + DRAW_COLOR_R] = v; spans.mark(o + DRAW_COLOR_R); }
     v = Math.fround(w.color?.[1] ?? 1);
@@ -320,9 +320,7 @@ export class CopyDrawTable {
     v = Math.fround(w.color?.[2] ?? 1);
     if (f[o + DRAW_COLOR_B] !== v) { f[o + DRAW_COLOR_B] = v; spans.mark(o + DRAW_COLOR_B); }
 
-    const staticInstances = w.placed && w.staticAll && cap > 0 ? cap : 0;
-    const firstInstance = this.mergedPath === 'first-instance' ? rangeStart : 0;
-    this.writeStaticArgs(index, w.indexCount, staticInstances, w.firstIndex, w.baseVertex, firstInstance, w.indexed, cap);
+    this.writeStaticArgs(index, w, w.placed && w.staticAll ? cap : 0, this.mergedPath === 'first-instance' ? rangeStart : 0);
     return rangeStart;
   }
 
@@ -340,19 +338,21 @@ export class CopyDrawTable {
     if (f[o + DRAW_COLOR_B] !== fb) { f[o + DRAW_COLOR_B] = fb; spans.mark(o + DRAW_COLOR_B); }
   }
 
-  /** Write a row's static indirect argument set, asserting `instanceCount <= cap`. */
+  /** Write a row's two static indirect argument sets, asserting `instanceCount <= w.cap`. */
   writeStaticArgs(
     index: number,
-    count: number,
+    w: Pick<CopyDrawWrite, 'cap' | 'firstIndex' | 'indexCount' | 'indexed' | 'pooledFirst' | 'pooledBaseVertex'>,
     instanceCount: number,
-    first: number,
-    baseVertex: number,
     firstInstance: number,
-    indexed: boolean,
-    cap: number,
   ): void {
-    assertArgInstanceCount(instanceCount, cap, `static copy row ${index}`);
+    assertArgInstanceCount(instanceCount, w.cap, `static copy row ${index}`);
     const s = index * STATIC_ARGS_STRIDE;
+    this.writeStaticSet(s, w.indexCount, instanceCount, w.firstIndex, 0, firstInstance, w.indexed);
+    this.writeStaticSet(s + STATIC_ARGS_POOLED, w.indexCount, instanceCount, w.pooledFirst, w.pooledBaseVertex, firstInstance, w.indexed);
+  }
+
+  /** One static argument set from word `s` (without an index there is no base vertex: the first instance stands in its place). */
+  private writeStaticSet(s: number, count: number, instanceCount: number, first: number, baseVertex: number, firstInstance: number, indexed: boolean): void {
     const a = this.staticU32;
     const spans = this.staticSpans;
     const v0 = Math.max(0, count) >>> 0;
@@ -386,15 +386,13 @@ export class CopyDrawTable {
       bend: f[o + DRAW_BEND]!,
       shrinkReach: f[o + DRAW_SHRINK_REACH]!,
       local,
-      firstIndex: u[o + DRAW_FIRST_INDEX]!,
-      baseVertex: u[o + DRAW_BASE_VERTEX]!,
       color: [f[o + DRAW_COLOR_R]!, f[o + DRAW_COLOR_G]!, f[o + DRAW_COLOR_B]!],
     };
   }
 
-  /** Read back a row's static indirect argument set. */
-  readStaticArgs(index: number): StaticIndirectArgs {
-    const s = index * STATIC_ARGS_STRIDE;
+  /** Read back the static indirect arguments a row's own mesh is drawn by, or (`pooled`) its merged group. */
+  readStaticArgs(index: number, pooled = false): StaticIndirectArgs {
+    const s = index * STATIC_ARGS_STRIDE + (pooled ? STATIC_ARGS_POOLED : 0);
     const a = this.staticU32;
     const nonIndexed = (this.drawsU32[index * COPY_DRAW_STRIDE + DRAW_FLAGS]! & DRAW_FLAG_NON_INDEXED) !== 0;
     return {
