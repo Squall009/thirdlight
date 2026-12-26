@@ -21,10 +21,12 @@
  *   own matrix updates are switched off, and each frame its world matrix is
  *   the entity's world times that offset;
  * - animated subtrees (an animator, a `modelAnimation`, a skinned mesh): the
- *   mixer moves nodes inside the hierarchy, so after the animation step the
+ *   clips move nodes inside the hierarchy, so after the animation step the
  *   node's hierarchy is posed in place (`poseAnimated`) and the listed
  *   drawables follow their logical parents. Bones stay in the hierarchy:
- *   skinning reads their world matrices, not their place in the scene.
+ *   skinning needs where they stand in the world, not their place in the
+ *   scene. An animator's player works that out itself (`setPoser`), for the
+ *   character's skeleton and for what hangs on a bone, which three composes.
  *
  * Only what moved is placed again: the table composes only the rows whose
  * transform changed (and their descendants), and only those entities'
@@ -178,6 +180,8 @@ interface Holding {
   switches: LodSwitch[];
   hoists: Hoist[];
   watches: Watch[];
+  /** What hangs on the nodes its poser placed when they were this many (null: to be looked up). */
+  hung: { readonly placed: number; readonly from: readonly THREE.Object3D[] } | null;
 }
 
 /** Matrices written in the last frame. */
@@ -228,6 +232,19 @@ export interface SurfaceListener {
   placed(entityId: string): void;
 }
 
+/**
+ * Who works out where a posed model's nodes stand itself (an animator's player, model-pose.ts): it is asked to before
+ * the hierarchy is composed, which leaves the nodes it `places` as they are and composes what hangs on them. It writes
+ * the world matrices of those it was told are `read`. `placed`: how many it places (it may take more as other clips
+ * play, or give them all up).
+ */
+export interface HierarchyPoser {
+  place(): void;
+  places(o: THREE.Object3D): boolean;
+  read(nodes: Iterable<THREE.Object3D>): void;
+  readonly placed: number;
+}
+
 /** The entity a drawn object belongs to (its logical parents up to the entity's node; null: none). */
 export function entityOfObject(object: THREE.Object3D): string | null {
   for (let o: THREE.Object3D | null = object; o !== null; o = o.parent) if (o instanceof EntityNode) return o.entityId;
@@ -259,7 +276,33 @@ export class EntityNode extends THREE.Object3D {
   }
 }
 
-const emptyHolding = (): Holding => ({ parts: [], switches: [], hoists: [], watches: [] });
+/**
+ * Where to compose from once `poser` placed its nodes: the first of each branch it does not place (it is told what
+ * those hang on). A character is some sixty bones with a few meshes on them; walking to every bone only to pass by took
+ * longer than placing them. (A drawable or a LOD among those placed is not told of what is hung on it: then all of it
+ * is walked.)
+ */
+function hungOn(h: Holding, node: EntityNode, poser: HierarchyPoser): readonly THREE.Object3D[] {
+  if (h.hung?.placed === poser.placed) return h.hung.from;
+  const from: THREE.Object3D[] = [];
+  const on = new Set<THREE.Object3D>();
+  let told = true;
+  const visit = (o: THREE.Object3D): void => {
+    if (!poser.places(o)) {
+      from.push(o);
+      on.add(o.parent!);
+      return;
+    }
+    if (isDrawable(o) || (o as THREE.LOD).isLOD === true) told = false;
+    for (const c of o.children) visit(c);
+  };
+  for (const c of node.children) visit(c);
+  poser.read(on);
+  h.hung = { placed: poser.placed, from: told ? from : [node] };
+  return h.hung.from;
+}
+
+const emptyHolding = (): Holding => ({ parts: [], switches: [], hoists: [], watches: [], hung: null });
 
 export class RenderGraph {
   /** Every realized entity's world matrix. */
@@ -274,8 +317,8 @@ export class RenderGraph {
   private readonly loose = new Map<THREE.Object3D, Holding>();
   /** Every LOD switch (entity and loose ones). */
   private readonly switches = new Set<LodSwitch>();
-  /** Nodes whose hierarchy is posed after the animation step. */
-  private readonly posed = new Set<EntityNode>();
+  /** Nodes whose hierarchy is posed after the animation step, and who works out where its nodes stand (null: three). */
+  private readonly posed = new Map<EntityNode, HierarchyPoser | null>();
   /** What is in the scene's children through this graph (with a hint of where). */
   private readonly inScene = new Map<THREE.Object3D, number>();
   /** Listed drawables drawn through a batch: out of the scene's children. */
@@ -468,7 +511,7 @@ export class RenderGraph {
       this.held.set(node, h);
     }
     this.collect(h, sub, node, animated, sub, []);
-    if (animated) this.posed.add(node);
+    if (animated && !this.posed.has(node)) this.posed.set(node, null);
     this.place(node);
     this.revision += 1;
     this.shown?.(node.entityId, sub);
@@ -486,9 +529,19 @@ export class RenderGraph {
     if (h === undefined) return;
     this.release(h, null);
     for (const sub of [...node.children]) this.collect(h, sub, node, true, sub, []);
-    this.posed.add(node);
+    this.posed.set(node, null);
     this.place(node);
     this.revision += 1;
+  }
+
+  /** `poser` works out where the nodes of the (animated) entity's model stand from now on (null: three does again). */
+  setPoser(entityId: string, poser: HierarchyPoser | null): void {
+    const node = this.nodes.get(entityId);
+    const now = node === undefined ? undefined : this.posed.get(node);
+    if (node === undefined || now === undefined || now === poser) return;
+    this.posed.set(node, poser);
+    const h = this.held.get(node);
+    if (h !== undefined) h.hung = null;
   }
 
   /** `sub` leaves `node`: its drawables leave the scene and get back what they had. */
@@ -529,12 +582,12 @@ export class RenderGraph {
   }
 
   /**
-   * Pose the animated hierarchies (after the animation step: their bones and drawables follow the mixer), but those
+   * Pose the animated hierarchies (after the animation step: their bones and drawables follow the clips), but those
    * of the entities in `skip` (not posed this frame: their drawables stay where their last pose left them).
    */
   poseAnimated(skip?: ReadonlySet<string>): void {
     let posed = 0;
-    for (const node of this.posed) if (skip === undefined || !skip.has(node.entityId)) posed += this.poseNode(node);
+    for (const node of this.posed.keys()) if (skip === undefined || !skip.has(node.entityId)) posed += this.poseNode(node);
     if (posed > 0) {
       this.writes = { ...this.writes, posed };
       this.writesTotal += posed;
@@ -552,14 +605,22 @@ export class RenderGraph {
   /** Compose `node`'s hierarchy; the parts posed. */
   private poseNode(node: EntityNode): number {
     const h = this.held.get(node);
-    // Its parts compose here only (see `collect`): on for this walk, off again after it.
-    if (h !== undefined) for (const p of h.parts) if (p.posed) setAuto(p.object, p.matrixAutoUpdate, p.matrixWorldAutoUpdate);
-    node.updateMatrixWorld(true);
-    if (h !== undefined) for (const p of h.parts) if (p.posed) setAuto(p.object, false, false);
-    if (h === undefined) return 0;
+    if (h === undefined) {
+      node.updateMatrixWorld(true);
+      return 0;
+    }
+    const { parts } = h;
+    const poser = this.posed.get(node) ?? null;
+    const hung = poser !== null ? hungOn(h, node, poser) : [];
+    poser?.place();
+    const by = poser !== null && poser.placed > 0 ? poser : null;
+    // Its parts compose here only (see `collect`): on for this walk, off again after it. What the poser placed stays off.
+    for (const p of parts) if (p.posed && by?.places(p.object) !== true) setAuto(p.object, p.matrixAutoUpdate, p.matrixWorldAutoUpdate);
+    if (by === null) node.updateMatrixWorld(true);
+    else for (const o of hung) o.updateMatrixWorld(true);
+    for (const p of parts) if (p.posed) setAuto(p.object, false, false);
     // Only these LODs moved: the next pick looks at them alone while the camera stays.
     for (const sw of h.switches) this.movedSwitches.add(sw);
-    const parts = h.parts;
     if (this.membership !== null) for (const p of parts) if (p.listed) this.membership.moved(p.object);
     return parts.length;
   }
@@ -800,6 +861,7 @@ export class RenderGraph {
    */
   private collect(h: Holding, sub: THREE.Object3D, node: EntityNode | null, animated: boolean, root: THREE.Object3D, outerGates: readonly Gate[]): void {
     const baked = node !== null && !animated;
+    h.hung = null;
     // Whether a node above `sub` (below the entity) is invisible: what it holds stays out of the scene.
     let hiddenAbove = false;
     for (let n: THREE.Object3D | null = sub.parent; n !== null && n !== node && node !== null; n = n.parent) if (!n.visible) hiddenAbove = true;
@@ -906,6 +968,7 @@ export class RenderGraph {
 
   /** Let go of the parts, switches, moved and watched nodes `mine` picks. */
   private releaseWhere(h: Holding, mine: (x: Part | LodSwitch | Hoist | Watch) => boolean): void {
+    h.hung = null;
     const keepParts: Part[] = [];
     for (const p of h.parts) {
       if (!mine(p)) {

@@ -9,8 +9,7 @@
  * replay reproduces it. The runtime never loads models, so the play/export
  * closure reads the rig once from the asset's bytes (the digest-verified
  * blob) and ships it as data; the runtime evaluates the animator's pose on it
- * (`runtime/src/rig-pose.ts`) the way three.js's mixer poses the rendered
- * model.
+ * (`runtime/src/rig-pose.ts`) the way the renderer poses the drawn model.
  *
  * - Nodes: the default scene's nodes in depth-first order (parents first),
  *   each with its parent index (−1 at the root) and its rest translation,

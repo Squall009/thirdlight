@@ -1,9 +1,9 @@
 /**
  * A model node's pose in the simulation — the rig (project-model
  * `ModelRig`, read from the GLB by the play/export closure) posed by the
- * animator's pose, the way three.js's `AnimationMixer` poses the rendered
- * model (`three-adapter/src/animator-player.ts`), so a socket sits where the
- * node is drawn.
+ * animator's pose the way the renderer poses the drawn model
+ * (`three-adapter/src/model-pose.ts`; both give the numbers of three.js's
+ * `AnimationMixer`), so a socket sits where the node is drawn.
  *
  * - Sampling: three.js's interpolants — linear (quaternions slerped),
  *   step (the key at or before the time), glTF cubic spline (Hermite with the
@@ -26,9 +26,10 @@
  * Pure and deterministic (plain doubles, fixed order): page, worker and
  * export compute the same pose.
  *
- * Why its own poser rather than three's mixer: the simulation runs without
- * three.js (worker, Node) and must be deterministic;
- * tests/integration/sockets/rig-parity.test.ts holds the two together.
+ * Why a poser beside the renderer's: the simulation runs without three.js
+ * (worker, Node), must give the same bits everywhere, and asks for one node at
+ * a time; the renderer's works a whole crowd's bones into the matrices the GPU
+ * reads. tests/integration/sockets/rig-parity.test.ts holds the two together.
  */
 import { composeMat4, decomposeMat4, mat4, mulMat4, quatMultiply, type Mat4 } from '@thirdlight/shared';
 import { rigClipChannels, type ModelRig, type ModelRigChannel, type ModelRigClip } from '@thirdlight/project-model';

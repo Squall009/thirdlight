@@ -29,6 +29,7 @@
 import { PART_BIND_TOLERANCE, bindError, partBindMismatchMessage, partBonesMissingMessage, solvePartBind, type ModelSkinBones } from '@thirdlight/project-model';
 import * as THREE from 'three';
 
+import { CharacterSkeleton } from './character-skeleton';
 import { growByBind, levelErrorIn, lodLevel, pieceBaseName, type PieceLevel } from './pieces';
 
 /** `mesh.userData[SKIN_INDEX_KEY]`: the file's skin a skinned mesh is bound by (the loader marks it). */
@@ -45,7 +46,7 @@ export interface RigPalette {
 
 /** A character's one skeleton and the palette it was built from. */
 export interface RigSkeleton {
-  readonly skeleton: THREE.Skeleton;
+  readonly skeleton: CharacterSkeleton;
   readonly palette: RigPalette;
 }
 
@@ -62,13 +63,13 @@ class PaletteBuilder {
   readonly names: string[] = [];
   readonly byName = new Map<string, number[]>();
 
-  /** The entry of `bone` bound by `inverse` (added when no entry binds it so). */
+  /** The entry of `bone` bound by `inverse` (added when no entry binds it so; the matrix is the file's, for all its copies). */
   entry(bone: THREE.Object3D, inverse: THREE.Matrix4): number {
     const list = this.byName.get(bone.name) ?? [];
     for (const e of list) if (this.bones[e] === bone && bindError(this.inverses[e]!.elements, inverse.elements) <= PART_BIND_TOLERANCE) return e;
     const at = this.bones.length;
     this.bones.push(bone);
-    this.inverses.push(inverse.clone());
+    this.inverses.push(inverse);
     this.names.push(bone.name);
     list.push(at);
     this.byName.set(bone.name, list);
@@ -119,6 +120,9 @@ function remapJoints(geometry: THREE.BufferGeometry, map: readonly number[]): TH
   return copy;
 }
 
+/** The inverse binds of a skeleton file's skins, by joint: made for the first copy, the same for all. */
+const skinInverses = new WeakMap<ModelSkinBones, THREE.Matrix4[]>();
+
 /** The skinned meshes under `root`, in the file's skin order (then the hierarchy's order). */
 function skinnedMeshesOf(root: THREE.Object3D): THREE.SkinnedMesh[] {
   const out: THREE.SkinnedMesh[] = [];
@@ -146,7 +150,7 @@ export function shareRigSkeleton(glbRoot: THREE.Object3D, fileSkins?: readonly M
   if (meshes.length > 0) {
     const maps = meshes.map((mesh) => mesh.skeleton.bones.map((bone, j) => palette.entry(bone, mesh.skeleton.boneInverses[j] ?? new THREE.Matrix4())));
     const done = palette.done();
-    const skeleton = new THREE.Skeleton([...done.bones] as THREE.Bone[], done.inverses.map((m) => m.clone()));
+    const skeleton = new CharacterSkeleton([...done.bones] as THREE.Bone[], [...done.inverses]);
     meshes.forEach((mesh, i) => {
       mesh.geometry = remapJoints(mesh.geometry, maps[i]!);
       mesh.bind(skeleton, mesh.bindMatrix);
@@ -160,17 +164,18 @@ export function shareRigSkeleton(glbRoot: THREE.Object3D, fileSkins?: readonly M
   glbRoot.updateMatrixWorld(true);
   const toRoot = glbRoot.matrixWorld.clone().invert();
   for (const skin of fileSkins) {
+    let inverses = skinInverses.get(skin);
+    if (inverses === undefined) skinInverses.set(skin, (inverses = []));
     skin.joints.forEach((name, j) => {
       const bone = name === '' ? undefined : glbRoot.getObjectByName(name);
       if (bone === undefined) return;
       const binds = skin.inverseBinds;
-      const inverse = binds !== null ? new THREE.Matrix4().fromArray(binds, j * 16) : new THREE.Matrix4().multiplyMatrices(toRoot, bone.matrixWorld).invert();
-      palette.entry(bone, inverse);
+      palette.entry(bone, (inverses[j] ??= binds !== null ? new THREE.Matrix4().fromArray(binds, j * 16) : new THREE.Matrix4().multiplyMatrices(toRoot, bone.matrixWorld).invert()));
     });
   }
   const done = palette.done();
   if (done.bones.length === 0) return null;
-  const rig = { skeleton: new THREE.Skeleton([...done.bones] as THREE.Bone[], done.inverses.map((m) => m.clone())), palette: done };
+  const rig = { skeleton: new CharacterSkeleton([...done.bones] as THREE.Bone[], [...done.inverses]), palette: done };
   rigSkeletons.set(glbRoot, rig);
   return rig;
 }

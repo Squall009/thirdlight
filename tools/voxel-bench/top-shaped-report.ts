@@ -159,7 +159,7 @@ export const WALK_CATEGORIES: ReadonlyArray<readonly [string, (st: readonly stri
   ['voxel materials and textures streamed (page)', has(/^three-adapter\/(voxel-material-\S+|voxel-map-pool|region-texture|texture-streaming|ktx2|voxel-slot-files)\.ts /)],
   ['voxel results applied (page)', has(/^(three-adapter\/voxel-(chunk-\S+|world-draws|batch-stage|far-\S+|piece-\S+|kit-\S+|relief|cover|plants-draw|liquid-draw|gas-draw|fine-bricks)|game-host\/voxel-\S+)\.ts /)],
   ['light volume (page)', has(/^three-adapter\/(voxel-light-volume\S*|voxel-sun-field)\.ts /)],
-  ['characters and animation', has(/^three-adapter\/(character-\S+|model-parts|animation\S*)\.ts |AnimationMixer\.update$|Skeleton\.update$/)],
+  ['characters and animation', has(/^three-adapter\/(character-\S+|model-parts|model-pose|pose-clips|spring-bones|anima\S*)\.ts |AnimationMixer\.update$|Skeleton\.update$/)],
   ['shadow map pass (draws)', has(/^three-adapter\/cached-shadow\.ts /)],
   ['main passes (draws)', has(/^three-adapter\/occlusion-passes\.ts /)],
   ['culling and levels of detail', has(/^three-adapter\/(view-cull|copies-gpu|copy-rows|copy-share|occlusion-instances|lod-\S+|model-lod|instance-set-residency)\.ts /)],

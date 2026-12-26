@@ -521,7 +521,7 @@ export class AdapterFrame {
 
   /**
    * The models' animation step for this frame's view: the role controllers step, the characters some view or shadow
-   * draws are posed (pose-seen.ts) and their hierarchies composed (their bones and drawables follow the mixers).
+   * draws are posed (pose-seen.ts) and their hierarchies composed (their bones and drawables follow the clips).
    */
   private animate(camera: THREE.PerspectiveCamera): void {
     const p = this.p;
