@@ -441,6 +441,16 @@ export class BackendClient {
     return this.studioRoute('POST', projectId, '/update', { paths, anyway }, this.convertMs);
   }
 
+  /** GET what is saved in Studio, and what of it the project has. */
+  studioSaved(projectId: string): Promise<BackendResponse> {
+    return this.studioRoute('GET', projectId, '/saved');
+  }
+
+  /** POST bring in what is saved there, set up, and into a scene at `place` if asked (Studio makes it before the answer). */
+  studioAdd(projectId: string, what: { readonly name: string; readonly folder?: unknown; readonly place?: unknown }): Promise<BackendResponse> {
+    return this.studioRoute('POST', projectId, '/add', what, this.convertMs);
+  }
+
   /** POST what an asset is made by, with everything that can be set about it. */
   studioOpen(projectId: string, path: string): Promise<BackendResponse> {
     return this.studioRoute('POST', projectId, '/open', { path });

@@ -14,7 +14,7 @@ import { piecesInUse, receiptFilePath, type FoundReceipt, type WorkspaceService 
 import { joinShapes, type RoughShape } from '@thirdlight/workspace/import-files';
 
 import type { AssetImport } from './asset-import';
-import { asWritten, type SavedRecipe, type StudioAnswer, type StudioClient, type StudioRefusal, type StudioSort } from './studio-client';
+import { asWritten, filedUnder, type SavedRecipe, type StudioAnswer, type StudioClient, type StudioRefusal, type StudioSort, type StudioWanted } from './studio-client';
 import { hasSettings, type StudioLooks } from './studio-looks';
 
 /** Studio's catalogue is a big page, and the same one until Studio itself is updated. */
@@ -63,16 +63,14 @@ interface Newest {
 }
 
 /** What a receipt says its asset is saved as in Studio. */
-function savedAs(receipt: FoundReceipt['receipt']): { name: string; version: number } | null {
+export function savedAs(receipt: FoundReceipt['receipt']): { name: string; version: number } | null {
   const m = typeof receipt['saved_as'] === 'string' ? /^(.+)@(\d+)$/.exec(receipt['saved_as']) : null;
   return m === null ? null : { name: m[1]!, version: Number(m[2]) };
 }
 
 /** The game in Studio an asset is made for, whose style is laid over it: what its receipt says, else where its recipe is filed. */
 function projectOf(receipt: FoundReceipt['receipt'], saved: SavedRecipe | null): string | null {
-  const said = receipt['project'];
-  const known = (p: unknown): string | null => (typeof p === 'string' && p !== '' && p !== 'unsorted' ? p : null);
-  return known(said) ?? known(saved?.project);
+  return filedUnder(receipt['project']) ?? filedUnder(saved?.project);
 }
 
 /** The triangles of each piece close up, out of a report that lists them by level. */
@@ -90,15 +88,19 @@ export function createStudioRecipes(deps: StudioRecipesDeps) {
   const made = new Map<string, Made[]>();
   let sweeping: ReturnType<typeof setTimeout> | null = null;
 
-  async function sortOf(c: StudioClient, id: string): Promise<StudioAnswer<StudioSort>> {
+  /** Studio's catalogue: the one that was read a while ago, unless it lacks one of `wanted` (Studio has been updated since). */
+  async function catalogue(c: StudioClient, wanted: Iterable<string>): Promise<StudioAnswer<readonly StudioSort[]>> {
     const known = sorts?.of === c && nowMs() - sorts.at < SORTS_KEPT_MS ? sorts.list : null;
-    let sort = known?.find((k) => k.id === id);
-    if (sort === undefined) {
-      const r = await c.sorts();
-      if (!r.ok) return r;
-      sorts = { of: c, at: nowMs(), list: r.value };
-      sort = r.value.find((k) => k.id === id);
-    }
+    if (known !== null && [...wanted].every((id) => known.some((k) => k.id === id))) return { ok: true, value: known };
+    const r = await c.sorts();
+    if (r.ok) sorts = { of: c, at: nowMs(), list: r.value };
+    return r;
+  }
+
+  async function sortOf(c: StudioClient, id: string): Promise<StudioAnswer<StudioSort>> {
+    const r = await catalogue(c, [id]);
+    if (!r.ok) return r;
+    const sort = r.value.find((k) => k.id === id);
     return sort === undefined ? refused(`Thirdlight Studio has no such sort of asset (${id})`) : { ok: true, value: sort };
   }
 
@@ -169,8 +171,8 @@ export function createStudioRecipes(deps: StudioRecipesDeps) {
     if (scenes === null && pieces.length > 0) return c.draft(recipe, project, null);
     const wanted = pieces.length === 0 ? [null] : shownIn(projectId, model, scenes ?? [], pieces);
     if (wanted.length === 0) return { ok: true, value: null };
-    const [floors, drawn] = await Promise.all([
-      model === null ? null : imports.run(projectId, 'modelFloors', { path: model }),
+    const [own, drawn] = await Promise.all([
+      model === null ? null : imports.run(projectId, 'piecesOfModel', { path: model }),
       mapLimited(wanted, DRAWN_AT_ONCE, async (piece): Promise<StudioAnswer<RoughShape>> => {
         const r = await c.draft(recipe, project, piece);
         return r.ok ? { ok: true, value: { name: piece ?? recipe.name, glb: r.value } } : r;
@@ -179,7 +181,7 @@ export function createStudioRecipes(deps: StudioRecipesDeps) {
     const shapes: RoughShape[] = [];
     for (const d of drawn) if (d.ok) shapes.push(d.value);
     else return d;
-    const joined = joinShapes(shapes, floors?.ok === true ? floors.floors : {});
+    const joined = joinShapes(shapes, Object.fromEntries((own?.ok === true ? own.pieces : []).map((p) => [p.name, p.min[1]])));
     return joined === null ? { ok: false, code: 'studio_damaged', message: 'what Thirdlight Studio drew cannot be read' } : { ok: true, value: joined };
   }
 
@@ -205,7 +207,7 @@ export function createStudioRecipes(deps: StudioRecipesDeps) {
       if (!isPlainObject(report) || !isPlainObject(said) || typeof report['name'] !== 'string') return null;
       const checks = Array.isArray(report['checks']) ? report['checks'].filter(isPlainObject) : [];
       return {
-        about: { kind: 'asset', name: report['name'], project, saved_as: null, made_with: said['made_with'] ?? null, recipe, style: said['style'] ?? null, graphs: said['graphs'] ?? null, engine: said['engine'] ?? null },
+        about: { kind: 'asset', name: report['name'], project, saved_as: said['saved_as'] ?? null, made_with: said['made_with'] ?? null, recipe, style: said['style'] ?? null, graphs: said['graphs'] ?? null, engine: said['engine'] ?? null },
         told: { triangles: trianglesOf(report['triangles']), warnings: checks.flatMap((x) => (x['ok'] === false && typeof x['name'] === 'string' ? [x['name']] : [])) },
       };
     } catch {
@@ -213,8 +215,8 @@ export function createStudioRecipes(deps: StudioRecipesDeps) {
     }
   }
 
-  async function makeNow(projectId: string, c: StudioClient, recipe: StudioRecipe, project: string | null): Promise<StudioAnswer<MadeAsset>> {
-    const zip = await c.export(recipe, project);
+  async function makeNow(projectId: string, c: StudioClient, what: StudioWanted, project: string | null): Promise<StudioAnswer<MadeAsset>> {
+    const zip = await c.export(what, project);
     if (!zip.ok) return zip;
     const damaged = (why: string): StudioRefusal => ({ ok: false, code: 'studio_damaged', message: `what Thirdlight Studio made did not arrive whole: ${why}` });
     const { length } = zip.value;
@@ -235,7 +237,7 @@ export function createStudioRecipes(deps: StudioRecipesDeps) {
     const { project } = now.value;
     const key = JSON.stringify([c.url, recipe, project]);
     const known = made.get(projectId)?.find((m) => m.key === key);
-    const m: Made = known ?? { key, work: makeNow(projectId, c, recipe, project), asset: null, at: nowMs() };
+    const m: Made = known ?? { key, work: makeNow(projectId, c, { recipe }, project), asset: null, at: nowMs() };
     if (known === undefined) made.set(projectId, [m, ...(made.get(projectId) ?? [])].slice(0, MADE_KEPT));
     const r = await m.work;
     if (r.ok) [m.asset, m.at] = [r.value, nowMs()];
@@ -263,6 +265,9 @@ export function createStudioRecipes(deps: StudioRecipesDeps) {
     shape,
     make,
     sharedWith,
+    catalogue,
+    /** What is saved under a name, finished for this project's game. */
+    makeSaved: (projectId: string, c: StudioClient, name: string): Promise<StudioAnswer<MadeAsset>> => makeNow(projectId, c, { name }, looks.nameOf(projectId)),
     /** A file of a finished asset that was made for a project a moment ago (null: none has it). */
     file: (projectId: string, digest: string): Uint8Array | null => made.get(projectId)?.flatMap((m) => m.asset?.files ?? []).find((f) => f.sha256 === digest)?.content ?? null,
     /** The project is closed, or another Studio is asked from now on. */

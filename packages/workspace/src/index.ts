@@ -242,4 +242,5 @@ export { missingPieceLines, MODEL_PIECE_MISSING, type ModelPieceNames } from './
 export { kitSteps, SETUP_SUFFIX, type KitContext, type KitSteps } from './kit-setup';
 export { lostNameLine, lostNames, piecesInUse, type LostName, type ModelNames } from './model-names';
 export { takenBack, type PlacedFile } from './placed-files';
+export { compressedPictures, studioSetup, type SetupContext, type StudioSetup } from './studio-setup';
 export { isReceiptFileName, receiptFilePath, RECEIPT_FORMAT, RECEIPT_SUFFIX, writeReceipt, type FoundReceipt, type StudioReceipt } from './studio-receipts';

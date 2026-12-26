@@ -224,9 +224,9 @@ desktop GPU.
 
 ## Thirdlight Studio (optional)
 
-With the address of a Thirdlight Studio, the editor shows which of a game's
-assets are out of date, brings them up to date, and changes their settings
-([manual](manual/features/studio.md)). The server needs nothing else for it,
+With the address of a Thirdlight Studio, the editor adds what is saved there to
+a game, shows which of a game's assets are out of date, brings them up to date,
+and changes their settings ([manual](manual/features/studio.md)). The server needs nothing else for it,
 and nothing in a game depends on it.
 
 - The address is set in the editor (**File → Thirdlight Studio…**, with the

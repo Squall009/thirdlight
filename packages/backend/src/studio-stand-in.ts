@@ -49,6 +49,8 @@ export interface StudioStandIn {
   readonly recipes: StandInRecipes;
   /** Other games it knows, and the saved recipe each of their assets is made by. */
   readonly others: Map<string, { readonly folder: string; readonly opens: readonly string[] }>;
+  /** It has a Games page (false: a Studio from before it looked after games). */
+  looksAfterGames: boolean;
   /** Told of each approval, before it is answered: a connector of Studio's own may be quicker than the engine. */
   onApproved: (paths: readonly string[]) => void;
   /** Stop answering, and start again at the same address. */
@@ -102,6 +104,7 @@ export async function startStudioStandIn(): Promise<StudioStandIn> {
     s.headers = req.headers;
     const parts = url.split('/').slice(1).map(decodeURIComponent);
     if (url === '/health') return answer(res, 200, { ok: true, service: 'thirdlight-studio' });
+    if (parts[0] === 'games' && !s.looksAfterGames) return answer(res, 404, { detail: 'Not Found' });
     if (parts[0] === 'games' && parts[1] === 'files' && method === 'GET') {
       const bytes = files.get(parts[2]!);
       return bytes === undefined ? answer(res, 404, { detail: 'This file is not kept (any more)' }) : answer(res, 200, bytes);
@@ -159,6 +162,7 @@ export async function startStudioStandIn(): Promise<StudioStandIn> {
     headers: {},
     refusals: new Map(),
     comparing: 0,
+    looksAfterGames: true,
     lost: new Set(),
     recipes: standInRecipes(),
     others: new Map(),

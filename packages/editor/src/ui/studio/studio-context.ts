@@ -10,6 +10,7 @@ import type { StudioAsset, StudioView } from '@thirdlight/protocol';
 import type { StudioTweaks, Tweak } from '../../session/studio-tweak';
 import type { ModelFiles } from '../../viewport/model-files';
 import type { TileThumbnails } from '../../viewport/thumbnails';
+import type { ShelfModel } from './useStudioShelf';
 
 export interface StudioModel {
   readonly view: StudioView;
@@ -30,6 +31,8 @@ export interface StudioModel {
   readonly tweaks: StudioTweaks;
   readonly settings: (asset: StudioAsset) => void;
   readonly apply: () => void;
+  /** What is saved in Studio, and adding it to the project. */
+  readonly shelf: ShelfModel;
   /** Where Studio is. */
   readonly openSetting: () => void;
   /** Small pictures of new files (a tile's picture of a file that is not in the project). */

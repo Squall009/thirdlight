@@ -1,8 +1,9 @@
 /**
  * `tl_studio` over a real backend and a stand-in for Thirdlight Studio: an
  * agent sees what is out of date and why, brings it up to date, is asked
- * before somebody's own change goes, makes an asset by other settings, and
- * is told plainly when no Studio is set up or it does not answer.
+ * before somebody's own change goes, makes an asset by other settings, finds
+ * what else is saved there and brings it in, and is told plainly when no
+ * Studio is set up or it does not answer.
  */
 import type { StudioProject, StudioStandIn } from '@thirdlight/backend/testing';
 import { STUDIO_TEST_PROJECT, createTestBackend, quadGlb, startStudioStandIn, studioProject } from '@thirdlight/backend/testing';
@@ -165,11 +166,66 @@ describe('tl_studio', () => {
     expect(studio.asked.filter((x) => x.includes('/assets/export'))).toEqual([]);
   });
 
+  it('lists what is saved in Studio, and brings one of it in', async () => {
+    await deliverBlade();
+    const pillar = { name: 'old_pillar', kind: 'stones', seed: 2, settings: { count: 1 }, materials: {} };
+    studio.recipes.saved.set('old_pillar', [pillar, pillar]);
+    studio.recipes.filed.set('old_pillar', 'space_station');
+    const all = await call({ action: 'saved' });
+    expect(all).toMatchObject({ ok: true, savedInStudio: 2, note: expect.stringContaining('action "add"') });
+    expect(all['assets']).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'blade', version: 1, inThisProject: 'art/blade.studio.json' }), expect.objectContaining({ name: 'old_pillar', version: 2, game: 'space_station' })]));
+    const names = async (a: Record<string, unknown>): Promise<unknown> => ((await call({ action: 'saved', ...a }))['assets'] as { name: string }[]).map((x) => x.name);
+    const { family } = (all['assets'] as { name: string; family: string }[]).find((x) => x.name === 'old_pillar')!;
+    expect([await names({ search: 'station pillar' }), await names({ family: family.toUpperCase() }), await names({ search: 'pillar', family }), await names({ search: 'boat' })]).toEqual([['old_pillar'], ['old_pillar'], ['old_pillar'], []]);
+
+    const { sceneId } = (project.read() as unknown as { scenes: { sceneId: string }[] }).scenes[0]!;
+    const added = await call({ action: 'add', assets: ['old_pillar'], folder: 'art', place: { sceneId, position: [2, 0, 3] } });
+    expect(added).toMatchObject({ ok: true, added: 'old_pillar', receipt: 'art/old_pillar/old_pillar.studio.json', placed: expect.any(String), nextExpectedRevision: project.read().revision, note: expect.stringContaining('One undo takes all of it back') });
+    expect(added['assetIds']).not.toEqual([]);
+    expect(await call({ action: 'saved', search: 'pillar' })).toMatchObject({ assets: [{ name: 'old_pillar', inThisProject: 'art/old_pillar/old_pillar.studio.json' }] });
+    expect(await call({ action: 'add', assets: ['old_pillar'] })).toMatchObject({ ok: false, error: { code: 'studio_refused', message: expect.stringContaining('in this project already') } });
+    expect(await undo(project.read().revision)).toBe(true);
+    expect((await call({ action: 'saved', search: 'pillar' }))['assets']).toEqual([expect.not.objectContaining({ inThisProject: expect.anything() })]);
+  });
+
+  it('says how what is built or strewn with is used, and what is wrong with what it was asked', async () => {
+    await start(studio.url);
+    project.put('assets/notes.txt', 'the folder is there already');
+    const text = (doc: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(doc));
+    const grass = { commands: [{ op: 'setDressing', args: { dressing: { dressingFormat: 1, dressingId: 'grass', name: 'Grass', species: [{ model: 'grass', class: 'cover', density: 2 }] } } }] };
+    studio.recipes.saved.set('grass', [{ ...BLADE, name: 'grass' }]);
+    studio.recipes.delivered.set('grass', { 'grass.glb': quadGlb({}, 'grass'), 'grass_setup.json': text(grass) });
+    const added = await call({ action: 'add', assets: ['grass'] });
+    expect(added).toMatchObject({ ok: true, dressings: ['grass'], note: expect.stringContaining('voxel.dressing') });
+    expect(added).not.toHaveProperty('placed');
+
+    const refused = async (a: Record<string, unknown>): Promise<unknown> => ((await call(a))['error'] as { message: string } | undefined)?.message;
+    expect([
+      await refused({ action: 'add' }),
+      await refused({ action: 'add', assets: ['grass', 'fern'] }),
+      await refused({ action: 'add', assets: ['fern'] }),
+      await refused({ action: 'add', assets: ['fern'], place: { sceneId: 'main' } }),
+      await refused({ action: 'saved', family: 'Boats' }),
+      await refused({ action: 'saved', search: 7 }),
+      await refused({ search: 'fern' }),
+      await refused({ action: 'saved', folder: 'art' }),
+    ]).toEqual([
+      'action "add" needs assets',
+      expect.stringContaining('one asset at a time'),
+      expect.stringContaining('fern'),
+      'place must be {sceneId, position: [x, y, z]}',
+      expect.stringMatching(/^nothing is saved in a family "Boats"; there is: \w/),
+      expect.stringContaining('search is a text of words'),
+      'search goes with action "saved"',
+      'folder goes with action "add"',
+    ]);
+  });
+
   it('is plain about a Studio that is not there, and about what is not from it', async () => {
     await start();
     await deliver('crate');
     expect(await call()).toMatchObject({ ok: true, studio: null, note: expect.stringContaining('everything of the engine works without one') });
-    expect(await call({ action: 'update' })).toMatchObject({ ok: false, error: { code: 'studio_unavailable' } });
+    for (const action of ['update', 'saved']) expect(await call({ action })).toMatchObject({ ok: false, error: { code: 'studio_unavailable' } });
     await teardown();
 
     await start(studio.url);

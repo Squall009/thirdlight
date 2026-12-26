@@ -171,14 +171,7 @@ export function createStudioUpdate(deps: StudioUpdateDeps) {
   function followSetup(projectId: string, d: Delivery, files: FilesAtWork): void {
     for (const { path, had, text } of d.setups) {
       const before = had === null ? null : service.readHeldBytes(projectId, had);
-      const byFile = looks.assetsByFile(projectId);
-      const stems = new Map(d.row.files.flatMap((f) => (byFile.get(receiptFilePath(d.row.path, f.name)) ?? []).slice(0, 1).map((id) => [f.name.replace(/\.[^.]+$/, ''), id])));
-      const { content } = project(projectId);
-      const digestOf = (assetId: string): string | undefined => {
-        const a = content?.assets?.find((x) => x.assetId === assetId);
-        return a?.versions.find((v) => v.version === a.currentVersion)?.sourceDigest;
-      };
-      const steps = kitSteps(path.slice(path.lastIndexOf('/') + 1), before === null ? null : new TextDecoder().decode(before), text, { content, assetOf: (stem) => stems.get(stem), digestOf });
+      const steps = kitSteps(path.slice(path.lastIndexOf('/') + 1), before === null ? null : new TextDecoder().decode(before), text, looks.namesIn(projectId, d.row.path, d.row.files.map((f) => f.name)));
       if (steps === null) {
         if (d.assetIds.length > 0) d.notes.push('How it is set up (its lights, its collision) changed too. What is placed already keeps its own.');
         continue;

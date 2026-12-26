@@ -54,7 +54,8 @@
     "./content-helpers": "./src/content-helpers.ts",
     "./request-id": "./src/request-id.ts",
     "./authoring-rules": "./src/authoring-rules.ts",
-    "./net-endpoints": "./src/net-endpoints.ts"
+    "./net-endpoints": "./src/net-endpoints.ts",
+    "./model-drop": "./src/model-drop.ts"
   },
   "dependencies": {
     "@thirdlight/shared": "0.1.0",

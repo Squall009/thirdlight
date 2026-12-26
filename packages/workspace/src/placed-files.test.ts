@@ -55,6 +55,8 @@ describe('files placed together', () => {
 
     expect(placeGameFiles(place, takenBack(files)).ok).toBe(true);
     expect(all()).toEqual(['old model', null, null, 'gone with it', 'old receipt']);
+    // The folder that was there for them alone went with them.
+    expect(readdirSync(at('a')).sort()).toEqual(['crate.glb', 'crate.studio.json', 'left.png']);
     expect(placeGameFiles(place, files).ok).toBe(true);
     expect(all()).toEqual(['new model', 'lid', 'lid', null, 'new receipt']);
   });
