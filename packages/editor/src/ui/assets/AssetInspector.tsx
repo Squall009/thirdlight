@@ -20,6 +20,8 @@ import type { AssetOptionActions } from '../useAssetOptions';
 import type { LoadingNameActions } from '../useLoadingNames';
 import { AudioAssetSections, type AudioSectionsProps } from './AudioAssetSections';
 import type { AssetPreview } from './useAssetPreview';
+import { StudioSection } from '../studio/StudioSection';
+import type { TileThumbnails } from '../../viewport/thumbnails';
 
 export interface AssetInspectorProps {
   assetId: string;
@@ -27,6 +29,8 @@ export interface AssetInspectorProps {
   assetOptions: AssetOptionActions;
   /** The model preview (its canvas, clips, play/pause/scrub). */
   preview: AssetPreview;
+  /** The tiles' pictures (an asset from Studio shows its old one beside the new). */
+  thumbnails: TileThumbnails | null;
   /** Placing the asset where the camera looks. */
   place: { available: boolean; message: string | null; onPlace: () => void };
   /** A model's own sections (its materials, clips, extracted textures). */
@@ -62,6 +66,7 @@ export function AssetInspector(p: AssetInspectorProps): JSX.Element | null {
             {a.convertedFrom.sourcePath !== undefined ? `: ${a.convertedFrom.sourcePath}` : ' (uploaded)'}
           </div>
         )}
+        <StudioSection assetId={a.assetId} kind={a.kind} path={a.convertedFrom?.sourcePath ?? a.sourcePath} thumbnails={p.thumbnails} />
         {a.labels !== undefined && (
           <div className="tl-assets__source tl-assets__labels" data-testid="asset-labels" title="Labels a script may load this asset by, together with every other asset carrying them">
             labels: {a.labels.join(', ')}

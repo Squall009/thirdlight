@@ -339,3 +339,6 @@ export { REPEATED_ROW_ENTITY_IDS_MAX } from '@thirdlight/project-model/repeated-
 
 // Every mutation op the wire accepts (defined once, in commands).
 export { isFileWorkOp, MUTATION_OPS, VOXEL_WORLD_OPS, isVoxelWorldOp, type VoxelWorldOp, STRUCTURE_OPS, isStructureOp } from '@thirdlight/commands/mutation-ops';
+
+// What the backend tells of Thirdlight Studio: a project's assets it made, and which are out of date.
+export { isOutOfDate, STUDIO_CHANGED_FRAME, STUDIO_LOOK_WAIT_MAX_SECONDS, type StudioAsset, type StudioAssetState, type StudioConcern, type StudioFile, type StudioFileSide, type StudioSetting, type StudioUpdateReport, type StudioView } from './studio';

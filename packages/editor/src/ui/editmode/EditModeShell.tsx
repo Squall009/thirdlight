@@ -145,8 +145,8 @@ export function EditModeShell(p: EditModeShellProps): JSX.Element | null {
   useEffect(() => {
     const v = latest.current.p.viewportRef.current;
     if (!open || v === null) return undefined;
-    v.setFrameInsets(() => (viewHost.current === null ? NO_INSETS : measuredPanelInsets(viewHost.current)));
-    return () => v.setFrameInsets(null);
+    v.framing.setInsets(() => (viewHost.current === null ? NO_INSETS : measuredPanelInsets(viewHost.current)));
+    return () => v.framing.setInsets(null);
   }, [open]);
 
   // On entering, the view looks at a working part of the object (Home frames all of it), once the object is drawn —
@@ -162,7 +162,7 @@ export function EditModeShell(p: EditModeShellProps): JSX.Element | null {
       const area = mode.kind.workArea?.(mode.entity) ?? null;
       const keepIf = owed === 'away' ? (mode.kind.bounds?.(mode.entity) ?? null) : null;
       const box = owed === 'away' && area === null ? (viewportRef.current?.worldBoxOf(mode.entity.id, keepIf ?? undefined) ?? null) : null;
-      const keep = box !== null && viewportRef.current?.viewShows(box) === true && (mode.kind.framesOnEnter !== true || onScreen(mode.entity.id));
+      const keep = box !== null && viewportRef.current?.framing.viewShows(box) === true && (mode.kind.framesOnEnter !== true || onScreen(mode.entity.id));
       const settled = area !== null ? viewportRef.current?.frameWorkArea(mode.entity.id, area, keepIf) : keep || viewportRef.current?.frameEntity(mode.entity.id, mode.kind.bounds?.(mode.entity) ?? undefined);
       // A new object is drawn a few frames after it is made: try again until it is (two seconds at most).
       if (settled === true || ++tries > 120) mode.frameDone();

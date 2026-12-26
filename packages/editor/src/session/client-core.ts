@@ -33,7 +33,7 @@ import { Catalog } from './catalog';
 import { planAssetQuery } from './asset-browser';
 import { type Transform } from './gesture';
 import { type CompileDiagnosticView } from './behavior-publication';
-import { fromWireChange, type PlayStartOptions, type PlayStartProgress, type VoxelsChangedPayload } from '@thirdlight/protocol';
+import { fromWireChange, STUDIO_CHANGED_FRAME, type PlayStartOptions, type PlayStartProgress, type VoxelsChangedPayload } from '@thirdlight/protocol';
 import type { BehaviorRecord, EntityV3, PrefabDefinition, TrustEntry } from '@thirdlight/project-model';
 import { ASSET_QUERY_PAGE_MAX } from '@thirdlight/project-model/limits';
 import { SessionProjectState } from './project-state';
@@ -41,6 +41,7 @@ import { SessionSocket } from './session-socket';
 import { CommandSender, type CommandConflict, type CommandResult, type CommandStatus } from './command-sender';
 import { PlayLink, type ActivePlay, type PlayStartResult, type PlayStartedFrame } from './play-link';
 import { OpenScenes } from './open-scenes';
+import { StudioLink } from './studio-link';
 
 export type { CommandConflict, CommandResult, CommandResultOk } from './command-sender';
 export type { PlayStartResult } from './play-link';
@@ -232,6 +233,8 @@ export class SessionClientCore extends SessionProjectState {
     prefabs: this.prefabs,
     resources: { ids: (kind) => this.heldRecordIds(kind), get: (kind, id) => this.heldRecord(kind, id), put: (kind, records) => this.holdRecords(kind, records), drop: (kind, ids) => this.forget({ kind, ids: [...ids] }) },
   });
+  /** What came from Thirdlight Studio, and what is out of date (nothing without one). */
+  readonly studio: StudioLink;
   protected readonly cfg: ClientConfig;
   private readonly cb: ClientCallbacks;
   protected readonly sessionId: string;
@@ -284,6 +287,7 @@ export class SessionClientCore extends SessionProjectState {
     this.cb = cb;
     this.sessionId = sessionId ?? tabSessionId(cfg.projectId);
     this.scenes = new OpenScenes(this.projection, cfg.projectId);
+    this.studio = new StudioLink({ projectId: cfg.projectId, request: (path, init) => this.request(path, init), bytes: (path) => this.bytes(path), describe: (e) => this.describeError(e) });
     this.play = new PlayLink({
       projectId: cfg.projectId,
       previewOrigin: cfg.previewOrigin,
@@ -385,6 +389,13 @@ export class SessionClientCore extends SessionProjectState {
     return (text.length === 0 ? null : JSON.parse(text)) as T;
   }
 
+  /** A file the backend serves. */
+  private async bytes(path: string): Promise<Uint8Array> {
+    const res = await fetch(`${this.cfg.authoringOrigin}/api/v1${path}`, { headers: { authorization: `Bearer ${this.cfg.authoringToken}`, origin: this.cfg.authoringOrigin } });
+    if (!res.ok) throw { status: res.status, body: await res.json().catch(() => null) };
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
   /** Establish the authoring session + upgrade the WS. */
   async connect(): Promise<void> {
     if (this.disposed) return;
@@ -407,6 +418,7 @@ export class SessionClientCore extends SessionProjectState {
       if (running !== undefined && est.playEnded !== undefined) this.cb.onPlayLost?.(running, est.playEnded);
       // What the project's checks found while the full state was read had no socket to arrive over.
       void this.readProblems();
+      void this.studio.read();
     } catch (e) {
       this.connection = 'disconnected';
       this.error = this.describeError(e);
@@ -690,6 +702,9 @@ export class SessionClientCore extends SessionProjectState {
         this.emit();
         break;
       }
+      case STUDIO_CHANGED_FRAME:
+        void this.studio.read();
+        break;
       case 'workspace.resync':
         void this.fullResync().then(() => this.cb.onSceneChanged());
         break;

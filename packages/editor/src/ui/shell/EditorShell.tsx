@@ -42,6 +42,9 @@ import type { EditorModel } from './useEditorModel';
 import { waitFor } from '../wait-for';
 import { WorldMapPanel } from '../map/WorldMapPanel';
 import { FindBox } from '../find/FindBox';
+import { StudioContext } from '../studio/studio-context';
+import { StudioDialogs } from '../studio/StudioDialogs';
+import { StudioSceneHint } from '../studio/StudioSection';
 
 /** What the edit modes read from the app. */
 function makeEditModeHost(m: EditorModel): Omit<EditModeHost, 'prefab'> {
@@ -138,6 +141,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
       <div ref={viewportHostRef} className="tl-viewport-host" />
       {centerTab === 'scene' && <WorldMapPanel map={m.worldMap} />}
       {centerTab === 'scene' && <SceneMenu m={m} />}
+      {centerTab === 'scene' && <StudioSceneHint />}
       {centerTab === 'game' && !playing && (
         <div className="tl-app__game-empty">Press ▶ play (Ctrl+Enter) to run the game here.</div>
       )}
@@ -275,6 +279,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     showProject: find.searchProject,
     openFind: find.show,
     openProjectSettings: () => settingsWindow.show(),
+    studio: { on: m.studio.model !== null, openSetting: m.studio.openSetting },
     showToolWindow,
     openDecals: () => void editMode.open('decals'),
     createPrefabFromSelection: () => void prefab.createPrefabFromSelection(),
@@ -361,6 +366,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
   return (
     <CatalogProvider catalog={sessionClient?.catalog ?? null} asset={assetSummary}>
     <ItemOpenerProvider opener={assets.itemOpener}>
+    <StudioContext.Provider value={m.studio.model}>
     <div className="tl-app">
       <MenuBar menus={menus} onFind={find.show} />
       <Toolbar
@@ -479,7 +485,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
           notice={notice}
           noticeTone={noticeTone}
           onDismissNotice={() => setNotice(null)}
-          farView={m.heldFarView}
+          farView={m.voxelViews.heldFar}
           project={() => <AssetsTab {...assetsTab} />}
         />
       )}
@@ -545,7 +551,9 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
         playing={playing}
         setSnapSettingsState={setSnapSettingsState}
       />
+      <StudioDialogs dialogs={m.studio.dialogs} client={sessionClient} />
     </div>
+    </StudioContext.Provider>
     </ItemOpenerProvider>
     </CatalogProvider>
   );

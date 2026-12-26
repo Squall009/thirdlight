@@ -1,6 +1,7 @@
 /**
  * The bottom dock: the project window (AssetsTab.tsx), the Console,
- * Problems and the Profiler, wired to the editor's state and commands. Every other kind of
+ * Problems, the Profiler and (while a Thirdlight Studio is set up) what came
+ * from there, wired to the editor's state and commands. Every other kind of
  * item is found, made and opened in the project window.
  */
 import type { JSX, Dispatch } from 'react';
@@ -17,7 +18,10 @@ import type { DocumentCommands } from '../workspace/useDocumentCommands';
 import type { Scripting } from './useScripting';
 import type { PlaySession } from './usePlaySession';
 import type { EditorProblems } from './useEditorProblems';
-import { BOTTOM_TABS, type BottomTab } from './dock-tabs';
+import { bottomTabs, type BottomTab } from './dock-tabs';
+import { outOfDate } from '../../session/studio-assets';
+import { StudioPanel } from '../studio/StudioPanel';
+import { useStudioModel } from '../studio/studio-context';
 import { AssetsTab, type AssetsTabProps } from './AssetsTab';
 
 export interface BottomDockProps {
@@ -41,19 +45,24 @@ export interface BottomDockProps {
 }
 
 export function BottomDock(props: BottomDockProps): JSX.Element {
-  const { tab: bottomTab, onTab: setBottomTab, height, clientRef, problemLog, viewFailures, fileCheck, reimportIssue, workspaceDispatch, openDocument } = props;
+  const { onTab: setBottomTab, height, clientRef, problemLog, viewFailures, fileCheck, reimportIssue, workspaceDispatch, openDocument } = props;
   const { setMaterialFocus, setVisualFocus } = props.docState;
   const { showGraph } = props.docCmds;
   const { openSource } = props.scripting;
   const { playInfo, playing } = props.play;
   const { graphIssues, scriptIssues, materialIssues } = props.problems;
+  const studio = useStudioModel();
+  const updates = studio === null ? 0 : outOfDate(studio.view).length;
+  // Its tab goes with the Studio.
+  const bottomTab = props.tab === 'studio' && studio === null ? 'assets' : props.tab;
   return (
     <div className="tl-dock tl-dock--bottom" style={{ height: height }}>
       <div className="tl-tabs" role="tablist">
-        {BOTTOM_TABS.map((t) => (
+        {bottomTabs(studio !== null).map((t) => (
           <button key={t.id} role="tab" aria-selected={bottomTab === t.id} className={`tl-tab${bottomTab === t.id ? ' is-active' : ''}`} onClick={() => setBottomTab(t.id)}>
             {t.label}
             {t.id === 'problems' && problemLog.length + fileCheck.count + viewFailures.length + graphIssues.length + scriptIssues.length + materialIssues.length > 0 ? <span className="tl-tab__count">{problemLog.length + fileCheck.count + viewFailures.length + graphIssues.length + scriptIssues.length + materialIssues.length}</span> : null}
+            {t.id === 'studio' && updates > 0 && <span className="tl-tab__count is-news">{updates}</span>}
           </button>
         ))}
       </div>
@@ -86,6 +95,7 @@ export function BottomDock(props: BottomDockProps): JSX.Element {
       />
     )}
     {bottomTab === 'assets' && <AssetsTab {...props.assetsTab} />}
+    {bottomTab === 'studio' && studio !== null && <StudioPanel studio={studio} thumbnails={props.assetsTab.tileThumbnails} onShow={(id) => (props.assetsTab.assets.setSelectedAssetId(id), props.assetsTab.inspect({ kind: 'asset', id }))} />}
     {bottomTab === 'profiler' && <ProfilerPanel playSessionId={playing && playInfo !== null ? playInfo.playSessionId : null} readProfile={props.play.profilePlay} />}
     </div>
   );

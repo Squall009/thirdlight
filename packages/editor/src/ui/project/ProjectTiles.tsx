@@ -1,6 +1,7 @@
 /**
  * The project window's tiles and rows: a folder, an asset (its picture from
- * the import cache, its summary read while it is on screen), a piece of a
+ * the import cache, its summary read while it is on screen, a mark when it
+ * came from Thirdlight Studio and is out of date), a piece of a
  * multi-piece model file, and a resource or scene (a prefab shows its model's
  * picture). Every one can be chosen,
  * opened with a double-click and dragged; a folder is also a drop target.
@@ -18,6 +19,7 @@ import { TileImage } from '../assets/TileImage';
 import { kindIcon } from '../../session/item-icons';
 import { MaterialBadges } from '../material/MaterialVoxelSection';
 import { shownKind } from '../../session/project-search';
+import { StudioMark } from '../studio/StudioAssetParts';
 
 /** How a list draws its items: tiles in a grid, or one row each. */
 export type ProjectView = 'grid' | 'list';
@@ -95,8 +97,9 @@ export function AssetTile(p: Common & { e: IndexEntryView; primary: boolean; pie
       draggable
       onDragStart={p.onDragStart}
     >
-      <span className={`tl-tile__icon tl-tile__icon--${kind}`} aria-hidden="true">
+      <span className={`tl-tile__icon tl-tile__icon--${kind}`}>
         <TileImage summary={a} kind={kind} piece={null} thumbnails={p.thumbnails} />
+        <StudioMark assetId={p.e.id} />
       </span>
       <span className="tl-tile__name">{p.e.name}</span>
       {p.view === 'list' && <span className="tl-project__cell tl-project__cell--path">{p.e.path ?? ''}</span>}

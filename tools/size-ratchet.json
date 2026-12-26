@@ -1,10 +1,10 @@
 {
   "entries": [
     {"file":"packages/backend/src/play-routes.ts","kind":"function","unit":"makePlayRoutes","size":800},
-    {"file":"packages/editor/src/ui/project/ProjectWindow.tsx","kind":"function","unit":"ProjectWindow","size":427},
+    {"file":"packages/editor/src/ui/project/ProjectWindow.tsx","kind":"function","unit":"ProjectWindow","size":423},
     {"file":"packages/editor/src/ui/script/VisualScriptDocument.tsx","kind":"function","unit":"VisualScriptDocument","size":565},
     {"file":"packages/editor/src/ui/timeline/TimelineDocument.tsx","kind":"function","unit":"TimelineDocument","size":610},
-    {"file":"packages/editor/src/viewport/viewport.ts","kind":"class","unit":"Viewport","size":98},
+    {"file":"packages/editor/src/viewport/viewport.ts","kind":"class","unit":"Viewport","size":97},
     {"file":"packages/exporter/src/content-closure.ts","kind":"function","unit":"buildContentClosureM3","size":538},
     {"file":"packages/game-host/src/audio.ts","kind":"function","unit":"createGameAudioOwner","size":1051},
     {"file":"packages/game-host/src/game-page.ts","kind":"function","unit":"startGamePage","size":425},

@@ -45,7 +45,6 @@ import { useEditorDialogs } from './useEditorDialogs';
 import { useCuePreview } from './useCuePreview';
 import { useSceneViewLending } from './useSceneViewLending';
 import { useEditMode } from '../editmode/useEditMode';
-import { useHeldFarView } from './useHeldFarView';
 import { useEntityEditing } from './useEntityEditing';
 import { usePrefabAuthoring } from './usePrefabAuthoring';
 import { onPrefabStage, usePrefabStage } from './usePrefabStage';
@@ -75,6 +74,7 @@ import { useEntityIndexes } from './useEntityIndexes';
 import { useWorldMap } from '../map/useWorldMap';
 import { useVoxelViews } from './useVoxelViews';
 import { useFindBox } from '../find/useFindBox';
+import { useStudio } from '../studio/useStudio';
 import { waitFor } from '../wait-for';
 
 export function useEditorModel() {
@@ -322,10 +322,8 @@ export function useEditorModel() {
   editModeShownRef.current = editMode.shown;
   // The stage is kept only while the prefab editor is open (leaving it, or opening another editor, closes it).
   const modeKind = editMode.state?.kind;
-  // The Cut-away preview, the previews' pin and the Voxels debug views (the View menu's; P pins); a voxel editor shows the barriers.
-  const voxelViews = useVoxelViews(viewportRef, setNotice, editMode.shown && (modeKind === 'world' || modeKind === 'structure'));
-  // The distant view of the world a voxel editor edits waits for Done, but where it is what is seen (Play's, the map's).
-  const heldFarView = useHeldFarView({ clientRef, viewportRef, world: centerTab === 'game' || worldMap.state.open ? null : editMode.voxelWorld });
+  // The View menu's voxel views (P pins the previews). The distant view of the world being edited waits for Done, but where it is what is seen (Play's, the map's).
+  const voxelViews = useVoxelViews({ clientRef, viewportRef, setNotice, voxelEditing: editMode.shown && (modeKind === 'world' || modeKind === 'structure'), holdFar: centerTab === 'game' || worldMap.state.open ? null : editMode.voxelWorld });
   useEffect(() => {
     if (modeKind !== 'prefab' && prefabStage.stage !== null) closeStage();
   }, [modeKind, prefabStage.stage, closeStage]);
@@ -365,6 +363,9 @@ export function useEditorModel() {
   // The file check (useAssetFileCheck.ts): moved and changed files, Problems rows.
   const fileCheck = useAssetFileCheck(clientRef, ui.connection);
   /** Models the scene view could not show (never silent). */
+
+  // What came from Thirdlight Studio (nothing without one).
+  const studio = useStudio({ client: sessionClient, viewportRef, modelFilesRef, notice, setNotice });
 
   const assets = useAssetsWindow({
     clientRef,
@@ -472,8 +473,8 @@ export function useEditorModel() {
   const uiPreviewAssets = useUiPreviewAssets(clientRef, uiDocuments, uiThemes, catalogTick);
 
   return {
-    activate, openPrefab, prefabStage, sceneEntities, worldMap, voxelViews, heldFarView, spritesPlay, setSpritesPlay, playControls, sceneMenuAt, setSceneMenuAt,
-    activeScene, animatorTools, paletteRun, assetActions, assetDropActive, assetSummary, assets, bake, bottomTab, centerTab, cfg, chosen, cleanUp, clientRef, closeSettings, closedScenes, content, cue, decalAtlas, decalTools, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, find, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, materials, modelFilesRef, modes, move, newMaterialId, notice, noticeTone, occlusionView, openDocument, play, playIframeRef, playInfo, playMode, playStarting, playRenderer, playSession, playing, prefab, prefabSummaries, previewSrc, previewTextureRef, problems, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setAssetDropActive, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stageRef, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, vertexPaint, structureTools, voxelBrush, viewFailures, viewportHostRef, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch, gate,
+    activate, openPrefab, prefabStage, sceneEntities, worldMap, voxelViews, spritesPlay, setSpritesPlay, playControls, sceneMenuAt, setSceneMenuAt,
+    activeScene, animatorTools, paletteRun, assetActions, assetDropActive, assetSummary, assets, bake, bottomTab, centerTab, cfg, chosen, cleanUp, clientRef, closeSettings, closedScenes, content, cue, decalAtlas, decalTools, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, find, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, materials, modelFilesRef, modes, move, newMaterialId, notice, noticeTone, occlusionView, openDocument, play, playIframeRef, playInfo, playMode, playStarting, playRenderer, playSession, playing, prefab, prefabSummaries, previewSrc, previewTextureRef, problems, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setAssetDropActive, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stageRef, stop, structureKey, studio, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, vertexPaint, structureTools, voxelBrush, viewFailures, viewportHostRef, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch, gate,
   };
 }
 

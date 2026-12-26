@@ -47,6 +47,11 @@ function isConnectionReset(err: unknown): boolean {
   return typeof cause === 'object' && cause !== null && cause.code === 'ECONNRESET';
 }
 
+/** Whether a request was given up on by its own bound. */
+export function isAborted(err: unknown): boolean {
+  return (err instanceof Error ? err.message : String(err)).includes('abort');
+}
+
 function trimOrigin(origin: string): string {
   return origin.replace(/\/+$/, '');
 }
@@ -408,6 +413,32 @@ export class BackendClient {
 
   contentJob(projectId: string, jobId: string): Promise<BackendResponse> {
     return this.request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/content/jobs/${encodeURIComponent(jobId)}`);
+  }
+
+  // ---- Thirdlight Studio ---------------------------------------------------
+
+  private studioRoute(method: string, projectId: string, what: string, body?: unknown, timeoutMs = this.timeoutMs): Promise<BackendResponse> {
+    return this.request(method, `/api/v1/projects/${encodeURIComponent(projectId)}/studio${what}`, body, method === 'GET', timeoutMs);
+  }
+
+  /** GET what is known of the assets Studio made for the project (`studio: null`: none is set up). */
+  studio(projectId: string): Promise<BackendResponse> {
+    return this.studioRoute('GET', projectId, '');
+  }
+
+  /** POST a look for what is out of date, waiting up to `wait` seconds for it; `again`: these made once more. */
+  studioLook(projectId: string, wait: number, again?: readonly string[]): Promise<BackendResponse> {
+    return this.studioRoute('POST', projectId, '/look', { wait, ...(again !== undefined ? { again } : {}) }, this.timeoutMs + wait * 1000);
+  }
+
+  /** POST keep these as they are, or offer them again. */
+  studioLeave(projectId: string, paths: readonly string[], leave: boolean): Promise<BackendResponse> {
+    return this.studioRoute('POST', projectId, '/leave', { paths, leave });
+  }
+
+  /** POST bring these up to date (their files are fetched, converted and encoded before the answer). */
+  studioUpdate(projectId: string, paths: readonly string[], anyway: readonly string[]): Promise<BackendResponse> {
+    return this.studioRoute('POST', projectId, '/update', { paths, anyway }, this.convertMs);
   }
 }
 
