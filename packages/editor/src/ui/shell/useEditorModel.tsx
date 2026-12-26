@@ -62,6 +62,7 @@ import { TOOL_WINDOWS, useToolWindows, type ToolWindowId } from '../tools/tool-w
 import { defaultToolPlace } from '../tools/SceneToolWindows';
 import { useDecalAtlas } from './useDecalAtlas';
 import { useDecalTools } from './useDecalTools';
+import { useCleanUp } from './useCleanUp';
 import { useVertexPaintTools } from './useVertexPaintTools';
 import { useStructureTools } from './useStructureTools';
 import { useVoxelBrush } from './useVoxelBrush';
@@ -463,6 +464,7 @@ export function useEditorModel() {
     chosen: { asset: assets.selectedAssetIdRef, item: inspectedItem },
     clipsOf: animatorTools.clipsOf,
   });
+  const cleanUp = useCleanUp({ clientRef, checked: fileCheck.sourceIssues !== null, deleteItems: items.removeAll, setDialog: dialogs.setDialog });
 
   const { selectedEntity, chosen, structureKey, hierarchyFlags, tagUsage, layerUsage, groupUsage, fieldContext } = useEntityIndexes({ clientRef, viewportRef, loadTextureRef, modelFilesRef, entities, selectedId, selectedIds: selection.ids, liveTransform, content, registry, settings: projectSettings, animator: animatorTools, effectPreview });
 
@@ -471,7 +473,7 @@ export function useEditorModel() {
 
   return {
     activate, openPrefab, prefabStage, sceneEntities, worldMap, voxelViews, heldFarView, spritesPlay, setSpritesPlay, playControls, sceneMenuAt, setSceneMenuAt,
-    activeScene, animatorTools, paletteRun, assetActions, assetDropActive, assetSummary, assets, bake, bottomTab, centerTab, cfg, chosen, clientRef, closeSettings, closedScenes, content, cue, decalAtlas, decalTools, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, find, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, materials, modelFilesRef, modes, move, newMaterialId, notice, noticeTone, occlusionView, openDocument, play, playIframeRef, playInfo, playMode, playStarting, playRenderer, playSession, playing, prefab, prefabSummaries, previewSrc, previewTextureRef, problems, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setAssetDropActive, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stageRef, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, vertexPaint, structureTools, voxelBrush, viewFailures, viewportHostRef, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch, gate,
+    activeScene, animatorTools, paletteRun, assetActions, assetDropActive, assetSummary, assets, bake, bottomTab, centerTab, cfg, chosen, cleanUp, clientRef, closeSettings, closedScenes, content, cue, decalAtlas, decalTools, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, find, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, materials, modelFilesRef, modes, move, newMaterialId, notice, noticeTone, occlusionView, openDocument, play, playIframeRef, playInfo, playMode, playStarting, playRenderer, playSession, playing, prefab, prefabSummaries, previewSrc, previewTextureRef, problems, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setAssetDropActive, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stageRef, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, vertexPaint, structureTools, voxelBrush, viewFailures, viewportHostRef, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch, gate,
   };
 }
 

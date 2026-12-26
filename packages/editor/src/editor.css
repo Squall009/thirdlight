@@ -595,6 +595,12 @@ input.tl-inspector__name:hover, input.tl-inspector__name:focus { border-color: v
 .tl-dialog__body p { margin: 0; }
 .tl-dialog__result { display: flex; flex-direction: column; gap: 10px; }
 .tl-dialog--wide { width: min(820px, 94vw); }
+/* The Clean up dialog: what there is, how many files, how much. */
+.tl-cleanup { width: 100%; border-collapse: collapse; }
+.tl-cleanup td { padding: 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tl-cleanup td + td { padding-left: 16px; text-align: right; white-space: nowrap; }
+.tl-cleanup input { margin: 0 4px 0 0; vertical-align: -2px; }
+.tl-cleanup ul { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; }
 /* The New material dialog: the defaults as picture cards, the name below. */
 .tl-newmat__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; max-height: 62vh; overflow: auto; }
 .tl-newmat__card { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 8px; border-radius: 8px;
@@ -1234,13 +1240,17 @@ canvas.tl-viewport[data-lent="look"] { pointer-events: none; }
 .tl-project__kept span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-project__list.tl-tiles { grid-template-columns: repeat(auto-fill, minmax(var(--tile-size, 112px), 1fr)); }
 .tl-project__list.tl-tiles--virtual .tl-tile { height: var(--tile-size, 112px); }
+/* A tile has one line for what an asset is and when it last changed: the date goes where both do not fit. */
+.tl-project__list .tl-tile { container-type: inline-size; }
+@container (max-width: 94px) { .tl-tile__when { display: none; } }
+@container (max-width: 120px) { .tl-tile__when:has(+ .tl-tile__pieces) { display: none; } }
 .tl-project__list .tl-tile .tl-tile__icon { width: calc(var(--tile-size, 112px) * .46); height: calc(var(--tile-size, 112px) * .46); }
 .tl-project__list .tl-tile .tl-tile__img--thumb { width: 100%; height: 100%; }
 .tl-project__list .tl-project__folder-icon { width: 60%; height: 60%; }
 .tl-project__glyph { font-size: 11px; font-weight: 700; letter-spacing: .04em; background: var(--surface-2); }
 .tl-tile.is-cut, .tl-project__row.is-cut { opacity: .45; }
 .tl-project__rows { list-style: none; margin: 0; padding: 0; }
-.tl-project__row { display: grid; grid-template-columns: 22px minmax(0, 1.2fr) minmax(0, 1.4fr) 110px; align-items: center; gap: 6px; height: 26px; padding: 0 6px; box-sizing: border-box; font-size: 12px; border-bottom: 1px solid transparent; cursor: default; }
+.tl-project__row { display: grid; grid-template-columns: 22px minmax(0, 1.2fr) minmax(0, 1.4fr) 136px; align-items: center; gap: 6px; height: 26px; padding: 0 6px; box-sizing: border-box; font-size: 12px; border-bottom: 1px solid transparent; cursor: default; }
 .tl-project__row:hover { background: var(--surface-2); }
 .tl-project__row.is-selected { background: var(--select-bg); }
 .tl-project__row .tl-tile__icon { width: 20px; height: 20px; border-radius: 3px; font-size: 7px; }

@@ -50,6 +50,7 @@ import {
 } from './content-store';
 import { closeWatches, contentOps } from './service-content';
 import { historyOps } from './service-history';
+import { leftoverOps } from './leftovers';
 import { checkScriptLibraryDraft, discardScriptLibraryStage, prepareBehaviorSource, prepareScriptLibraryDependents, prepareScriptLibraryStage, projectScriptLibraryInputs, stageScriptLibraryPatch, type PrepareBehaviorSourceRequest } from './behavior';
 import {
   fieldValueType,
@@ -524,6 +525,7 @@ function buildService(core: Core): WorkspaceService {
     acceptExternalState,
     discardExternalState,
     ...content,
+    ...leftoverOps(core),
     prepareBehaviorSource: prepareBehaviorSourceOp,
     prepareScriptLibraryDependents: prepareScriptLibraryDependentsOp,
     checkScriptLibraryDraft: (projectId: string, draft: { libraryId: string; files: { path: string; text: string }[] }) => checkScriptLibraryDraft(core, projectId, draft),

@@ -56,11 +56,11 @@ export function paintMismatches(service: Pick<WorkspaceService, 'readCapturedV3'
         cache.set(blob.digest, meshes);
       }
       if (typeof meshes === 'string') {
-        rows.push({ sceneId: scene.sceneId, entityId: e.id, assetId, version, message: `${named}: its vertex paint is kept but not drawn: the model ${assetId} v${version} cannot be read (${meshes})` });
+        rows.push({ sceneId: scene.sceneId, entityId: e.id, assetId, version, message: `${named}: its vertex paint is kept but not drawn: the model ${assetId} cannot be read (${meshes})` });
         continue;
       }
       const off = vertexPaintMismatches(painted, meshes);
-      if (off.length > 0) rows.push({ sceneId: scene.sceneId, entityId: e.id, assetId, version, message: `${named}: vertex paint kept but not drawn on ${assetId} v${version}: ${off.map((m) => m.message).join('; ')} (repaint after removing it, or undo the reimport)` });
+      if (off.length > 0) rows.push({ sceneId: scene.sceneId, entityId: e.id, assetId, version, message: `${named}: vertex paint kept but not drawn on ${assetId}: ${off.map((m) => m.message).join('; ')} (repaint after removing it, or undo the reimport)` });
     }
   }
   return rows;

@@ -13,6 +13,8 @@
  */
 import type { DecalPageRef, DecalPageReport, MaterialDef } from '@thirdlight/project-model';
 
+import { formatBytes } from './format-bytes';
+
 /** The backend's answer (backend `DecalAtlasView`). */
 export interface DecalAtlasView {
   readonly report: DecalPageReport;
@@ -67,13 +69,6 @@ export function withDecalPageRefs<M extends MaterialDef>(materials: readonly M[]
     }
     return { ...m, decalPage: page };
   });
-}
-
-/** Bytes as the drawer shows them (MB of 10^6, as tools report GPU memory). */
-export function formatBytes(bytes: number): string {
-  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
-  if (bytes >= 1e3) return `${Math.round(bytes / 1e3)} KB`;
-  return `${bytes} B`;
 }
 
 /** A share 0–1 as a whole percent. */

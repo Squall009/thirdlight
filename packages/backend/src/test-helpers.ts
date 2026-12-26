@@ -5,7 +5,7 @@
  */
 /// <reference path="./emscripten-wasm.d.ts" />
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { readRuntimeContentSync, type ExpandedRuntimeContent } from '@thirdlight/exporter';
@@ -252,6 +252,13 @@ export function upgrade(tb: TestBackend, sessionId: string, wsToken: string, ori
 
 /** A small sleep (tests run on the real clock with shortened timeouts). */
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Everything under a folder (and it) as if written two days ago: longer than what nothing names is kept. */
+export function ageFiles(path: string): void {
+  if (statSync(path).isDirectory()) for (const name of readdirSync(path)) ageFiles(join(path, name));
+  const at = new Date(Date.now() - 2 * 86_400_000);
+  utimesSync(path, at, at);
+}
 /**
  * A Play's content read whole (every catalog file from the set the backend
  * published for it, checked against its row): the manifest's blocks, every

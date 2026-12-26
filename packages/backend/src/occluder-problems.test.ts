@@ -61,7 +61,7 @@ describe('ignored occluder stand-ins', () => {
     const svc = service({ hedge: INSIDE, fence: OUTSIDE, rock: NONE });
     const rows = occluderProblems(svc as never, 'p');
     expect(rows?.map((r) => r.assetId)).toEqual(['fence']);
-    expect(rows![0]!.message.startsWith('"FENCE" (fence) v1: fence_OCC')).toBe(true);
+    expect(rows![0]!.message.startsWith('"FENCE" (fence): fence_OCC')).toBe(true);
     expect(rows![0]!.message.length).toBeLessThanOrEqual(256);
   });
 

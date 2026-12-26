@@ -40,7 +40,7 @@ export interface EditorDialogsDeps {
 export function useEditorDialogs(deps: EditorDialogsDeps) {
   const { clientRef, play, createEntityAt } = deps;
   /** The open modal (File → Export…, Help → Shortcuts / About). */
-  const [dialog, setDialog] = useState<'export' | 'shortcuts' | 'about' | 'instances' | 'playFrom' | 'snapping' | null>(null);
+  const [dialog, setDialog] = useState<'export' | 'cleanUp' | 'shortcuts' | 'about' | 'instances' | 'playFrom' | 'snapping' | null>(null);
   /** The "Play from…" form (a scene, script variables as JSON, a save slot). */
   const [playFromForm, setPlayFromForm] = useState({ sceneId: '', variables: '', saveSlot: '', mode: '', link: '', busy: false, error: null as string | null });
   /**

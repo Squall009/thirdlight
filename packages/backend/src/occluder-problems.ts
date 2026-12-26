@@ -65,7 +65,7 @@ export function occluderProblems(service: Pick<WorkspaceService, 'readCapturedV3
     }
     if (lines.length === 0) continue;
     const named = a.displayName !== undefined ? `"${a.displayName}" (${a.assetId})` : a.assetId;
-    rows.push({ assetId: a.assetId, version: a.currentVersion, message: `${named} v${a.currentVersion}: ${lines.join(' ')}` });
+    rows.push({ assetId: a.assetId, version: a.currentVersion, message: `${named}: ${lines.join(' ')}` });
   }
   return rows;
 }

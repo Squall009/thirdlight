@@ -35,7 +35,7 @@ import { readFileSync } from 'node:fs';
 import type { DecalPageChannel, DecalPageLayer, DecalPageSet, DecalPageSlot } from '@thirdlight/project-model';
 import { DECAL_PAGE_ENCODINGS, DECAL_PAGE_SETS, decalPageArrays, MAX_TEXTURE_LAYERS } from '@thirdlight/project-model/limits';
 import type { ClosureDecalPageArray } from '@thirdlight/exporter';
-import type { BlobFile, ImportKey, WorkspaceService } from '@thirdlight/workspace';
+import { DECAL_PAGE_IMPORTER, type BlobFile, type ImportKey, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { ComposeChannel, ComposeLayer } from './decal-page-compose';
 import { joinUastcLayers, KTX2_JOIN_LEVEL_BYTES_MAX, KTX2_TRANSFER_LINEAR, KTX2_TRANSFER_SRGB, readKtx2 } from './ktx2-container';
@@ -102,12 +102,12 @@ async function inFlight<T>(items: readonly T[], limit: number, work: (item: T) =
   return failure;
 }
 
-/** The import cache's importer of decal pages and arrays (a change to how they are made changes the version). */
-export const DECAL_PAGE_IMPORTER = 'decal-pages';
+/** The version of decal pages and arrays in the import cache (a change to how they are made changes it); their importer is `DECAL_PAGE_IMPORTER`. */
 export const DECAL_PAGE_IMPORTER_VERSION = '1';
 
 const sha256 = (b: Uint8Array | string): string => createHash('sha256').update(b).digest('hex');
-const keyOf = (settings: Record<string, unknown>): ImportKey => ({ sourceDigest: sha256(JSON.stringify(settings)), importer: DECAL_PAGE_IMPORTER, importerVersion: DECAL_PAGE_IMPORTER_VERSION, settings });
+/** `madeOf`: the textures of a page, the pages of an array. */
+const keyOf = (settings: Record<string, unknown>, madeOf: readonly string[]): ImportKey => ({ sourceDigest: sha256(JSON.stringify(settings)), importer: DECAL_PAGE_IMPORTER, importerVersion: DECAL_PAGE_IMPORTER_VERSION, settings, madeOf });
 
 /** The pages of one array at most: what a join holds at the page size, and the arrays' layer limit. */
 export function decalPagesPerArray(size: number): number {
@@ -246,7 +246,8 @@ export function createDecalPageAssembler(deps: { service: WorkspaceService; enco
             made.asStored += 1;
             continue;
           }
-          const key = keyOf({ page: spec, size, mode, sources: ids.map((id) => request.sources.get(id)!.sourceDigest), originals: resolved.map((s) => s.original ?? 'none'), encoder: `${KTX2_ENCODER.name}@${KTX2_ENCODER.version}` });
+          const sources = ids.map((id) => request.sources.get(id)!.sourceDigest);
+          const key = keyOf({ page: spec, size, mode, sources, originals: resolved.map((s) => s.original ?? 'none'), encoder: `${KTX2_ENCODER.name}@${KTX2_ENCODER.version}` }, sources);
           const found = deps.service.locateImportedArtifact(projectId, key);
           const bytes = found !== null ? readFile(found) : null;
           if (bytes !== null) {
@@ -310,7 +311,8 @@ export function createDecalPageAssembler(deps: { service: WorkspaceService; enco
       for (const slots of layout) {
         const part = slots.map((slot) => pagesOf.get(slot.set)![slot.index]!);
         const transfers = slots.map((slot) => transferOf(slot.set));
-        const key = keyOf({ array: part.map((b) => sha256(b)), transfers, as: KTX2_TRANSFER_LINEAR });
+        const digests = part.map((b) => sha256(b));
+        const key = keyOf({ array: digests, transfers, as: KTX2_TRANSFER_LINEAR }, digests);
         let file = deps.service.locateImportedArtifact(projectId, key);
         if (file === null) {
           const joined = joinUastcLayers(part, transfers, KTX2_TRANSFER_LINEAR);
