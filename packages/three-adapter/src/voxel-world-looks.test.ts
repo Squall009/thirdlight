@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { placedUse, VOXEL_POOL_UPLOAD_BYTES, voxelPoolUploadBytes, WorldLooks, type WorldLooksHost } from './voxel-world-looks';
 import { VOXEL_POOL_MAX_LAYERS } from './voxel-material-levels';
 import type { VoxelLookRecord } from './voxel-material-looks';
+import type { VoxelSurface } from './voxel-surface';
 
 const RECORDS = [{ materialId: 'brick', shader: 'standard', params: {}, voxel: { id: 15, use: 'construction', surfaces: { wall: { albedo: 'brick-a', normal: 'brick-n' } } } }] as unknown as VoxelLookRecord[];
 
@@ -68,6 +69,37 @@ describe('WorldLooks and the material pool', () => {
     looks.frame(0);
     expect(looks.pool).toBeNull();
     expect(looks.stats()).toBeNull();
+  });
+
+  it('serve the draws of every picture: a texture near any of their eyes is asked for, every surface is given it', () => {
+    const wall = (i: number): VoxelLookRecord => ({ materialId: `m${i}`, shader: 'standard', params: {}, voxel: { id: i, use: 'construction', surfaces: { wall: { albedo: `t${i}` } } } }) as unknown as VoxelLookRecord;
+    const level = { id: 'low', lighting: 'low' } as unknown as QualityLevelConfig;
+    // Materials 1 to 4 stand 100 m apart, and the pool's arrays hold two of them.
+    const uses = [1, 2, 3, 4].map((m) => ({ x: m * 100, y: 0, z: 0, radius: 2, materials: [m] }));
+    const given: string[] = [];
+    const surface = (name: string): VoxelSurface => ({ setTextures: () => void given.push(name), setLooks: () => undefined }) as unknown as VoxelSurface;
+    const asked: string[] = [];
+    const looks = new WorldLooks({ ...host(() => level, true, asked), maxLayers: () => 2, surfaces: () => [surface('first')], uses: () => ({ eye: [100, 0, 0], uses }) });
+    looks.load([1, 2, 3, 4].map(wall));
+    // Those that had a slot so far. (Each texture is read once for its mean, whatever is near.)
+    const slotted = (): number[] => [1, 2, 3, 4].filter((m) => asked.filter((k) => k === `albedo:t${m}`).length > 1);
+    looks.frame(33);
+    expect(slotted()).toEqual([1, 2]);
+    const beside = looks.beside({ surfaces: () => [surface('second')], uses: () => ({ eye: [400, 0, 0], uses }), meansGiven: () => undefined, applied: () => undefined });
+    looks.frame(66);
+    expect(slotted()).toEqual([1, 2, 4]);
+    // Its draws are given what the first's are, by the one pool, which only its owner makes, streams and counts.
+    given.length = 0;
+    looks.load([1, 2, 3, 4].map(wall));
+    looks.frame(100);
+    expect(new Set(given)).toEqual(new Set(['first', 'second']));
+    expect([beside.stats(), beside.setLooks([wall(9)]), beside.look === looks.look, beside.ready()]).toEqual([null, false, true, looks.ready()]);
+    beside.dispose();
+    given.length = 0;
+    looks.load([1, 2, 3].map(wall));
+    looks.frame(133);
+    expect(new Set(given)).toEqual(new Set(['first']));
+    expect(looks.pools).toBe(1);
   });
 
   it('names a refused texture once and a full pool once, with its count, in Problems', async () => {

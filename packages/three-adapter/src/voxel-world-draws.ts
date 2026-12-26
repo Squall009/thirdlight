@@ -85,7 +85,7 @@ import type { VoxelGroundPool } from './voxel-ground-pool';
 import type { FluidEyeAnswer } from './fluid-underwater';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
 import type { FluidLibrary } from './material-library';
-import { placedUse, WorldLooks, type VoxelTextureResidency } from './voxel-world-looks';
+import { placedUse, WorldLooks, type DrawnLooks, type LooksDraws, type VoxelTextureResidency } from './voxel-world-looks';
 import { VOXEL_POOL_MAX_LAYERS } from './voxel-material-levels';
 import type { VoxelMaterialPoolStats } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
@@ -177,6 +177,8 @@ export interface VoxelWorldDrawsOptions {
   mapEdge?(map: VoxelTextureMap, texture: string): number | null;
   /** The quality level the pool is sized by (absent: the low tier's). */
   readonly residency?: VoxelTextureResidency;
+  /** The looks of the draws beside these on the same renderer (another picture of a split screen's): drawn with in place of looks of their own. */
+  readonly looks?: DrawnLooks;
   /** A Problems line of the material pool (a texture refused a slot; the pool full). */
   onProblem?(code: string, message: string): void;
   /** The camera's place (world metres; null: none yet): the material pool ranks textures by distance from it (absent: the relief ring's focus). */
@@ -461,7 +463,7 @@ export class VoxelWorldDraws {
   /** The kits' meshes, and what stops hearing that more of them are there. */
   private readonly kits: { set: VoxelKitSet | null; unlisten: (() => void) | null } = { set: null, unlisten: null };
   /** The material tables and texture arrays every world draws with (voxel-world-looks.ts). */
-  private readonly looks: WorldLooks;
+  readonly looks: DrawnLooks;
   /** The liquid programs every world draws with (made with the first view; the records kept for it). */
   private fluidLooks: VoxelFluidLooks | null = null;
   private fluidRecords: readonly VoxelLookRecord[] = [];
@@ -493,20 +495,23 @@ export class VoxelWorldDraws {
 
   constructor(private readonly opts: VoxelWorldDrawsOptions) {
     const worlds = this.worlds;
-    this.looks = new WorldLooks({
-      opts,
+    const draws: LooksDraws = {
       *surfaces() {
         for (const w of worlds.values()) if (!w.shared) yield w.surface;
       },
+      uses: () => this.materialUses(),
+      meansGiven: () => this.volumeBounce(),
+      applied: () => this.opts.applied?.(),
+    };
+    this.looks = opts.looks?.beside(draws) ?? new WorldLooks({
+      opts,
+      ...draws,
       renderer: () => this.opts.renderer() as unknown as LevelCopyRenderer | null,
       maxLayers: () => {
         const d = (this.opts.renderer() as unknown as { backend?: { device?: { limits?: { maxTextureArrayLayers?: number } } } } | null)?.backend?.device;
         return d?.limits?.maxTextureArrayLayers ?? VOXEL_POOL_MAX_LAYERS;
       },
-      uses: () => this.materialUses(),
-      meansGiven: () => this.volumeBounce(),
       problem: (code, message) => this.opts.onProblem?.(code, message),
-      applied: () => this.opts.applied?.(),
     });
     this.lights = new VoxelWorldLights({
       opts,

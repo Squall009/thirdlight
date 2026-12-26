@@ -44,7 +44,7 @@ import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './
 import { voxelMeter } from './voxel-meter';
 import { createRelayPageInput } from './relay-page';
 import { pagePictures, type PagePicturesOptions } from './page-pictures';
-import { withNearLight } from './frame-stats';
+import { overVoxelWorlds, pageVoxelWorlds, type PageVoxelKits, type PageVoxels, type PageVoxelTextures, type PageVoxelWorlds, type PageVoxelWorldsOptions } from './page-voxel-worlds';
 import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
 import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, RendererInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
 import {
@@ -142,6 +142,7 @@ import { socketTransport } from './net-socket';
 // An exported game's start checks WebGPU before it loads anything (the bundle reaches three-adapter only through here).
 export { exportWebGpuCheck } from '@thirdlight/three-adapter';
 export { showStartFailed } from './run-notice';
+export { pageVoxelWorlds, type PageVoxelKits } from './page-voxel-worlds';
 
 export interface GamePageManifest {
   manifestVersion: number;
@@ -307,7 +308,7 @@ export interface GamePageOptions {
    * changes of those, and only those, to {@link GamePageHandle.voxelsChanged}).
    * Absent: voxel worlds stream nothing.
    */
-  readonly voxels?: { readonly root: string; readonly worlds?: readonly ShippedVoxelWorld[]; ports(streams: VoxelStreamsReport): FollowedVoxelPorts; plants?: { readonly tiles: PlantTilesRead } | { readonly whole: PagePlantsRead }; streams?: VoxelStreamsReport };
+  readonly voxels?: PageVoxels;
 }
 
 export interface GamePageHandle {
@@ -557,7 +558,7 @@ function pageTextureLoader(reader: VerifiedAssetReader, catalog: RuntimeCatalog,
  * unlisted: it draws its material's flat colour, settled at once and never fetched; one the pool cannot slot draws
  * its mean colour and is named by the pool (`voxel_map_refused`).
  */
-function voxelTexturesOf(manifest: GamePageManifest, reader: VerifiedAssetReader, catalog: RuntimeCatalog): { file(map: VoxelTextureMap, texture: string): Promise<VoxelMapFile>; edge(map: VoxelTextureMap, texture: string): number | null } {
+function voxelTexturesOf(manifest: GamePageManifest, reader: VerifiedAssetReader, catalog: RuntimeCatalog): PageVoxelTextures {
   const rows = voxelMaterialMapIndex((manifest as { voxelMaterialMaps?: readonly VoxelMaterialMapRow[] }).voxelMaterialMaps ?? []);
   const edge = (map: VoxelTextureMap, texture: string): number | null => {
     const r = rows.get(voxelMaterialMapKey(map, texture));
@@ -610,18 +611,6 @@ function pageCoverTintHost(manifest: GamePageManifest, reader: VerifiedAssetRead
 /** The build's voxel materials (those with a voxel part): what the worlds' tables and `ctx.voxels.materialOf` read. */
 function voxelMaterialsOf(manifest: GamePageManifest): VoxelMaterialSources {
   return ((manifest.materials ?? []) as unknown as VoxelMaterialSources).filter((m) => m.voxel !== undefined);
-}
-
-/** The stamped objects' models the page's adapter drew and cut at its last frame (null: none, or no adapter). */
-function stampedModelsOf(a: SceneAdapter | null): { readonly drawn: number; readonly cut: number; readonly levels?: Readonly<Record<string, number>> } | null {
-  const d = a?.diagnostics();
-  return d?.ok === true ? (d.diagnostics.stampedModels ?? null) : null;
-}
-
-/** The page's static batching at its last frame: merged cells, those whose view draw holds triangles, members (null: off, or no adapter). */
-function mergingOf(a: SceneAdapter | null): unknown {
-  const d = a?.diagnostics();
-  return d?.ok === true ? (d.diagnostics.batching?.merging ?? null) : null;
 }
 
 /** The build's models whose static objects its voxel worlds hold as prop cells: their asset facts name stamp materials. */
@@ -813,290 +802,6 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
   return { snapshot, modeRows, uiDocs };
 }
 
-/**
- * The page's GPU occupancy walk for measuring runs and tests (`__tlVoxelPlay.walk`): its blocks, a check of the GPU's
- * hits against the CPU walk over the same blocks (rays of the bench's kinds round an eye, `@thirdlight/voxel`
- * walk-bench.ts, every other one stopped by solid instead of light), and the bench pass that walks a batch every frame
- * (null kind: stop).
- */
-function walkHooks(draws: VoxelWorldDraws) {
-  let reading: (() => void) | null = null;
-  return {
-    /** A bench's or a check's read of the GPU walk on or off (the batches carry walk blocks only while something reads them). */
-    read: (on: boolean) => {
-      if (on) reading ??= draws.readWalk();
-      else {
-        reading?.();
-        reading = null;
-      }
-    },
-    stats: (world: string) => {
-      const g = draws.walk(world);
-      return g === null ? null : { blocks: g.table.size, pages: g.table.pagesUsed, maxLevel: g.table.maxLevel, bytes: g.table.bytes, gpuBytes: g.gpuBytes, ...g.counters };
-    },
-    check: async (world: string, kinds: readonly WalkBenchKind[], n: number, eye: readonly [number, number, number]) => {
-      const g = draws.walk(world);
-      if (g === null) return null;
-      const all = kinds.flatMap((k, i) => walkBenchRays(k, n, eye, 2, i + 1)).map((r, i): WalkGpuRay => (i % 2 === 1 ? { ...r, stop: 'solid' } : r));
-      return g.check(all);
-    },
-    bench: (world: string, kind: WalkBenchKind | null, n: number, eye: readonly [number, number, number]) => {
-      const g = draws.walk(world);
-      if (g === null) return 0;
-      if (kind === null) {
-        g.setBench(null);
-        return 0;
-      }
-      const list = walkBenchRays(kind, n, eye);
-      g.setBench({ rays: list });
-      return list.length;
-    },
-  };
-}
-
-/** The key light's cached static map draws so far (null: no cached shadow drawn): a bench times an edit's shadow by it. */
-function staticShadowDraws(adapter: SceneAdapter | null): number | null {
-  const d = adapter?.diagnostics();
-  return d?.ok === true ? (d.diagnostics.shadowMaps?.staticTotal ?? null) : null;
-}
-
-/** The lighting store's hooks: which store, the light volume's state and cells, and the texture-unit guard's record. */
-function voxelLightHooks(draws: VoxelWorldDraws, adapter: () => SceneAdapter | null, shipped: readonly VoxelLookRecord[]) {
-  let records = shipped;
-  return {
-    /** The voxel material records the worlds draw from now (the build's, or the last set). */
-    materials: () => records,
-    /**
-     * Other records from now on, as a record edit reaches the editor's views (a check of what it does in Play: the
-     * worlds' tables rewritten and the light volume's cells beside a changed material; a build's records never change).
-     * The ms the volume's look took (null: no volume), and whether anything changed.
-     */
-    setMaterials: (next: readonly VoxelLookRecord[]) => {
-      records = next;
-      const changed = draws.setMaterials(next);
-      return { changed, volume: draws.lightVolume()?.diagnostics()['looksChanged'] ?? null };
-    },
-    store: () => draws.lightStore.current,
-    /**
-     * The texture-unit guard's record from now on: the device's limit, the programs refused, and each program seen
-     * (material, its sampled fragment textures by name, admitted or not). Null: no guard on this renderer.
-     */
-    textureUnits: () => {
-      const r = adapter()?.currentRenderer?.() ?? null;
-      const g = r === null ? null : textureUnitGuardOf(r as object);
-      if (g === null) return null;
-      g.recording = true;
-      return { limit: g.limit(), over: g.over, programs: [...g.programs.values()] };
-    },
-    /** Another store from now on (`off` or `volume`; anything else is `off`). */
-    setStore: (store: string) => draws.setLightStore((VOXEL_LIGHT_STORES as readonly string[]).includes(store) ? (store as VoxelLightStore) : 'off'),
-    /** How far the volume's light has caught up (cell faces written, bricks stale, blocks waiting; null: the store is not the volume): cheap, read every frame by a bench. */
-    progress: () => draws.lightVolume()?.progress() ?? null,
-    /** Every brick of the volume stale at once (a bench keeps it relighting while it measures the GPU). */
-    relightAll: () => draws.lightVolume()?.relightAll(),
-    /** The light volume's light in the scene's lights (true, as made) or out of them (a measurement of what its node costs the lit programs). */
-    volumeLightShown: (on: boolean) => draws.lightVolume()?.setLightShown(on) ?? null,
-    /** What the light volume holds (null: the store is not the volume). */
-    volume: () => draws.lightVolume()?.diagnostics() ?? null,
-    /** Cells of the light volume read back from the GPU at world points (metres; or a level's cells, `{ points, level }`), the CPU's rule beside each. */
-    volumeCells: (at: number[][] | { points: number[][]; level: number }) => (Array.isArray(at) ? draws.lightVolume()?.cells(at) : draws.lightVolume()?.cells(at.points, at.level)) ?? Promise.resolve(null),
-    /** The CPU path-traced reference beside the light volume's cells read back (a check: seconds of page time; see `VoxelLightVolume.reference`). */
-    volumeReference: (o: Parameters<NonNullable<ReturnType<VoxelWorldDraws['lightVolume']>>['reference']>[0]) => draws.lightVolume()?.reference(o) ?? Promise.resolve(null),
-    /** The lamp lists of the light volume's bricks (level 0, or `{ points, level }`) holding world points (metres) read back from the GPU, the CPU's rule beside each. */
-    volumeLamps: (at: number[][] | { points: number[][]; level: number }) => (Array.isArray(at) ? draws.lightVolume()?.lampLists(at) : draws.lightVolume()?.lampLists(at.points, at.level)) ?? Promise.resolve(null),
-  };
-}
-
-/** The test hook on a game page with voxel worlds: what is drawn, the ground cover as the cover path holds it, each edit's way to the screen, the kit meshes' states, relief drawn flat or moved, the far field shown or hidden, the GPU headroom meter's knobs (voxel-meter.ts), and the renderer a bench counts passes on with its own wrappers. */
-const VOXEL_PLAY_HOOK = '__tlVoxelPlay';
-
-/** The build's voxel kits (the catalog's `voxelKits` block) and where their GLBs' verified bytes come from. */
-export interface PageVoxelKits {
-  readonly records: readonly VoxelKitRecordLike[];
-  /** The project's piece seed (its settings): which of a slot's meshes each piece draws. */
-  readonly seed: number;
-  /** A kit mesh's model, at the version the build ships (the one its digest names). */
-  bytes(assetId: string): Promise<{ bytes: Uint8Array; version: number; textures?: Readonly<Record<string, string>> } | null>;
-  loader(): GlbLoaderPort;
-  /** A texture asset of the build, decoded (a kit sheet's extracted image, a kit material's map). */
-  readonly texture: VoxelKitTextures;
-  /** The build's materials (shipped resolved): a kit naming one draws its texture set. */
-  readonly materials: readonly VoxelKitMaterialLike[];
-}
-
-/**
- * A page's voxel worlds: their draws (fed by the simulation's batches) and
- * the two ways the batches come: from the simulation worker's messages, or
- * straight from the page's own simulation. Kit pieces draw from the build's
- * kits through the piece table the simulation derives with; their GLBs are
- * read from the build's content and parsed as the page's models are, and a
- * chunk drawn before its kit's meshes are there builds those pieces when
- * they arrive.
- */
-export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter: () => SceneAdapter | null, kits: PageVoxelKits, qualityLevels: readonly QualityLevelConfig[], materials: VoxelMaterialSources, cover: VoxelCoverTable, stampedModels: readonly string[], textures: ReturnType<typeof voxelTexturesOf>, streamer: TextureStreamer, startLevel: string | undefined, onProblem: ((code: string, message: string) => void) | undefined) {
-  let report: (world: string, bytes: number[], coarse: number, kits: number) => void = () => undefined;
-  let farSeen: NonNullable<ConstructorParameters<typeof VoxelWorldDraws>[0]['farSeen']> = () => undefined;
-  // Fine far bricks asked for on a page that cannot build them (WebGL 2): the simulation turns them off once.
-  let fineOff: () => void = () => undefined;
-  let fineOffSent = false;
-  // The page's walk feed goes to where the worlds run (the worker's start message carries the one it has then).
-  let walkFeed: (feed: number) => void = () => undefined;
-  // Its first picture too: the voxel workers leave the page more threads until then.
-  let presented: () => void = () => undefined;
-  // The worlds asked for again once another graphics device draws in place of a lost one.
-  let again: (n: number) => void = () => undefined;
-  // Where the see-through subjects stand goes there too: the worlds answer the rooms they are in.
-  let focus: (n: number, cells: readonly number[]) => void = () => undefined;
-  const rooms = new VoxelFocusRooms((n, cells) => focus(n, cells));
-  // A world's large plants are read once its draws arrive, and drawn by the adapter's plants.
-  const plants = pagePlants(voxels.plants, () => adapter()?.plants?.() ?? null, cover);
-  // A change made while the game runs goes where the worlds run (the worker's start sets it, or the page's own ports).
-  let follow: (c: PlayVoxelChange) => void = () => undefined;
-  // The worker starts while the page still reads its assets, and its batches arrive before the scene adapter exists:
-  // the plants and the draws ask the adapter for the scene, the renderer and the warmer. Those batches wait here, in
-  // order, and are applied when the adapter is made (`adapterReady`), before any later one.
-  const early: Parameters<VoxelWorldDraws['receive']>[0][] = [];
-  const apply = (b: Parameters<VoxelWorldDraws['receive']>[0]): void => {
-    plants.seen(b.world, b.closed === true);
-    draws.receive(b);
-  };
-  const applyEarly = (): void => {
-    for (const b of early.splice(0)) apply(b);
-  };
-  const receive = (b: Parameters<VoxelWorldDraws['receive']>[0]): void => {
-    if (adapter() === null) {
-      early.push(b);
-      return;
-    }
-    applyEarly();
-    apply(b);
-  };
-  const kitMeshes = new VoxelKitMeshes();
-  if (voxelKitMeshRefs(kits.records).length + voxelKitImageRefs(kits.records).length > 0) void kitMeshes.load(kits.records, (ref) => kits.bytes(ref.assetId), kits.loader(), undefined, (assetId) => kits.texture(assetId), kits.materials);
-  const draws = new VoxelWorldDraws({
-    // Play and exports draw voxel worlds with shadows: cast and received as static casters of the scene's cached maps.
-    shadows: true,
-    // Their near surfaces are lit by the page's lighting store (the level's tier's; `?voxelLight=off|volume` overrides).
-    lighting: true,
-    kits: kitMeshes.world(kits.records, kits.seed),
-    // The worlds' material tables from the build's material records.
-    materials: materials as readonly VoxelLookRecord[],
-    // The voxel material pool streams the build's per-material map files by distance, sized by the level drawn.
-    mapFile: textures.file,
-    mapEdge: textures.edge,
-    ...(onProblem !== undefined ? { onProblem } : {}),
-    eye: () => adapter()?.cameraEye?.() ?? null,
-    residency: { level: () => adapter()?.qualityLevelSettings?.() ?? qualityLevelOf(qualityLevels, startLevel), memory: () => adapter()?.pageMemory?.() ?? null },
-    scene: () => adapter()?.threeScene?.() ?? null,
-    // Ground cover arrives with the draws and is drawn by the scene's point-set cover path.
-    cover: () => adapter()?.cover?.()?.voxels ?? null,
-    // What the worlds will draw has its programs built ahead by the scene adapter (a scene's ready waits for them).
-    warm: (d) => adapter()?.warm?.(d),
-    // The grids upload through the renderer once it can draw.
-    renderer: () => (adapter()?.rendererStarting() === false ? ((adapter()?.currentRenderer?.() ?? null) as VoxelGridRenderer | null) : null),
-    report: (world, bytes, coarse, kitBytes) => report(world, bytes, coarse, kitBytes),
-    farSeen: (world, seen) => farSeen(world, seen),
-    fineUnavailable: () => {
-      if (fineOffSent) return;
-      fineOffSent = true;
-      fineOff();
-    },
-    walkFeed: (feed) => walkFeed(feed),
-    again: (n) => again(n),
-    rooms,
-    // The liquid draws with the scene's material library (its clock, the waves' wind, the tier's terms, graphs).
-    fluid: () => adapter()?.materialLibrary?.()?.fluid ?? null,
-    // The light volume's lamps: the clustered lights' record of them.
-    lamps: () => adapter()?.localLights?.() ?? null,
-  });
-  // The profile's voxel counters (what is drawn and waiting) and its GPU room: this page has the headroom meter.
-  pageProfile.attach({
-    voxels: () => {
-      const s = draws.stats();
-      let chunks = 0;
-      let instances = 0;
-      let triangles = 0;
-      let farGpuBytes = 0;
-      for (const w of Object.values(s.worlds)) {
-        chunks += w.chunks;
-        instances += w.instances;
-        triangles += w.triangles + w.far.triangles;
-        farGpuBytes += w.far.gpuBytes;
-      }
-      return { chunks, instances, triangles, farGpuBytes, batchesWaiting: s.waiting };
-    },
-    meter: () => true,
-  });
-  (globalThis as Record<string, unknown>)[VOXEL_PLAY_HOOK] = { stats: () => draws.stats(), edits: () => [...draws.edits], kits: () => kitMeshes.states(), setRelief: (s: { displace: boolean }) => draws.setRelief(s), showFar: (on: boolean) => draws.showFar(on), checkFarFeedback: () => draws.fars().forEach((f) => f.checkFeedback()), farSolidAt: (world: string, x: number, y: number, z: number) => farSolidAt(draws, world, x, y, z), meter: voxelMeter(draws, adapter), walk: walkHooks(draws), skyHeight: (world: string, x: number, z: number) => draws.sky(world)?.heightAt(x, z) ?? null, skyColumns: (world: string) => draws.sky(world)?.count ?? 0, shadowDraws: () => staticShadowDraws(adapter()), sun: () => draws.sunStats(), setSunOff: (off: boolean) => draws.setSunOff(off), sunProbe: (p: number[], eye?: number[]) => draws.sunProbe(p, eye), growGrids: () => draws.growGrids(), rooms: () => rooms.state(), light: voxelLightHooks(draws, adapter, materials as readonly VoxelLookRecord[]), cover: () => adapter()?.cover?.()?.diagnostics() ?? null, stampedModels: () => stampedModelsOf(adapter()), merging: () => mergingOf(adapter()), plants: () => adapter()?.plants?.()?.stats() ?? null, adapterDiagnostics: () => ((d) => (d?.ok === true ? d.diagnostics : null))(adapter()?.diagnostics()), gpuPasses: () => adapter()?.gpuPasses?.() ?? null, renderer: () => adapter()?.currentRenderer?.() ?? null, interaction: () => ((d) => (d?.ok === true ? (d.diagnostics.interaction ?? null) : null))(adapter()?.diagnostics()) };
-  return {
-    draws,
-    kitMeshes,
-    /** The scene adapter was made: its voxel worlds' lights join it with the objects naming them, and the batches that came before it are applied now, in the order they came. */
-    adapterReady(): void {
-      draws.lights.link();
-      applyEarly();
-    },
-    /** The page showed a picture, or goes (heard once). */
-    presented(): void {
-      const first = presented;
-      presented = () => undefined;
-      first();
-    },
-    /** The page's renderer changed: the worlds' draws go with a lost graphics device and are sent again for the next. */
-    renderer(state: RendererInfo['state']): void {
-      if (state === 'ready') draws.restored();
-      else if (state !== 'initialising') draws.lost();
-    },
-    /** Batches waiting for the scene adapter (a check reads it). */
-    waitingForAdapter: (): number => early.length,
-    /** The rooms the see-through subjects stand in (the adapter's see-through reads them). */
-    rooms,
-    /** A world changed while the game runs: where it streams reads the named chunks again, the page its plant tiles. */
-    changed(c: PlayVoxelChange): void {
-      follow(c);
-      if (c.whole === true || c.reread === 'box') plants.changed(c.world, null);
-      else if (c.plantTiles !== undefined && c.plantTiles.length > 0) plants.changed(c.world, c.plantTiles);
-    },
-    /** The worker's batches go to the draws; the drawn bytes go back to it. */
-    worker(h: SimWorkerHandle | null): SimWorkerHandle | null {
-      if (h === null) return null;
-      follow = (change) => h.post({ t: 'voxels.changed', change });
-      report = (world, bytes, coarse, kitBytes) => h.post({ t: 'voxels.drawn', world, bytes, coarse, kits: kitBytes });
-      farSeen = (world, seen) => h.post({ t: 'voxels.farSeen', world, seen });
-      fineOff = () => h.post({ t: 'voxels.fine', on: false });
-      walkFeed = (feed) => h.post({ t: 'voxels.walk', feed });
-      presented = () => h.post({ t: 'voxels.presented' });
-      focus = (n, cells) => h.post({ t: 'voxels.focus', n, cells });
-      again = (n) => h.post({ t: 'voxels.again', n });
-      return {
-        ...h,
-        listen: (onMessage) =>
-          h.listen((m) => {
-            const t = typeof m === 'object' && m !== null ? (m as { t?: unknown }).t : undefined;
-            if (t === 'voxels') receive((m as { batch: Parameters<VoxelWorldDraws['receive']>[0] }).batch);
-            else if (t === 'voxels.again') draws.anew((m as { n: number }).n);
-            else if (t === 'voxels.streams') voxels.streams?.((m as { worlds: readonly string[] }).worlds);
-            else onMessage(m);
-          }),
-      };
-    },
-    /** The page's own simulation opens its worlds through these ports. */
-    single(): VoxelWorldPorts {
-      const p = presentVoxelWorlds(voxels.ports((worlds) => voxels.streams?.(worlds)), (b) => receive(b), kits.records, kits.seed, qualityLevels, materials, fineBricksFromUrl(pageSearch()), draws.walkFeed, gridPlacementsFromUrl(pageSearch()), gridStampFromUrl(pageSearch()), cover, stampedModels, voxelDetailHeldFromUrl(pageSearch()), propCellsFromUrl(pageSearch()) ?? undefined);
-      report = (world, bytes, coarse, kitBytes) => p.drawn(world, bytes, coarse, kitBytes);
-      farSeen = (world, seen) => p.farSeen(world, seen);
-      fineOff = () => p.setFine(false);
-      walkFeed = (feed) => p.setWalkFeed(feed);
-      voxelWorkersArriving(true);
-      presented = () => voxelWorkersArriving(false);
-      focus = (n, cells) => p.setFocus(n, cells);
-      again = (n) => (draws.anew(n), p.again());
-      follow = (c) => p.changed(c);
-      return p.ports;
-    },
-  };
-}
-
 
 /**
  * The simulation's worker once it runs (null: the browser starts none). One that did not start does not say why, and a
@@ -1139,8 +844,26 @@ function pageModelLoader(o: GamePageOptions): { readonly files: ModelFileReader;
   return { files, loader: () => createGltfLoaderPort({ decoderBase: o.decoderBase, files }) };
 }
 
+/** The game's voxel worlds as the page draws them (null: it has none): with the build's kits, materials, cover and map files. */
+function voxelWorldsOf(o: GamePageOptions, manifest: GamePageManifest, content: { readonly catalog: RuntimeCatalog; readonly facts: readonly Readonly<Record<string, unknown>>[] }, reader: VerifiedAssetReader, loader: () => GlbLoaderPort, streamer: TextureStreamer, own: Pick<PageVoxelWorldsOptions, 'adapter' | 'qualityLevels' | 'startLevel'>): PageVoxelWorlds | null {
+  if (o.voxels === undefined) return null;
+  const { catalog, facts } = content;
+  return pageVoxelWorlds({
+    ...own,
+    voxels: o.voxels,
+    split: resolvePlayerScreen(manifest.players?.screen).mode === 'split',
+    kits: pageVoxelKitsOf(manifest, reader, catalog, loader, pageTextureLoader(reader, catalog, streamer)),
+    materials: voxelMaterialsOf(manifest),
+    cover: voxelCoverOf(manifest, facts),
+    stampedModels: voxelStampedModelsOf(facts),
+    textures: voxelTexturesOf(manifest, reader, catalog),
+    coverTints: () => pageCoverTints(manifest, reader, catalog),
+    onProblem: o.onProblem,
+  });
+}
+
 /** The player's notice over this page's game (`host`: none until it is made). */
-function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | null }, voxels: Pick<VoxelWorldDraws, 'whole'> | undefined, releases: (() => void)[]): RunNotice {
+function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | null }, voxels: { whole(): boolean } | undefined, releases: (() => void)[]): RunNotice {
   const failure = (): string | null => {
     if (host.current?.playState?.() !== 'failed') return null;
     const r = host.current.observe();
@@ -1276,8 +999,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // The adapter the factory creates in `mount()`; declared before the voxel worlds, whose first batches ask for it.
     const adapterRef: { current: SceneAdapter | null } = { current: null };
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
-    const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, loader, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest, content.facts), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog), textureStreamer, pinnedQuality ?? manifest.environment?.quality, o.onProblem) : null;
-    if (voxels !== null) releases.push(() => (voxels.presented(), voxels.draws.dispose(), voxels.kitMeshes.dispose()));
+    const voxels = voxelWorldsOf(o, manifest, content, assetReader, loader, textureStreamer, { adapter: () => adapterRef.current, qualityLevels, startLevel: pinnedQuality ?? manifest.environment?.quality });
+    if (voxels !== null) releases.push(() => voxels.dispose());
     const startWorker = (): Promise<RemoteSimulation> | null => {
       const worker = voxels === null ? createBrowserSimWorker(o.workerUrl) : voxels.worker(createBrowserSimWorker(o.workerUrl));
       return worker === null ? null : startRemoteSimulation({
@@ -1368,7 +1091,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // The input exercise's relay: frames replace the physical input step by step; its UI edges and clicks are applied at the next host frames.
     const relay = o.relay === true ? new RelayActionSource(browserInput) : null;
     const hostRef: { current: GameHost | null } = { current: null };
-    const notice = pageNotice(o, hostRef, voxels?.draws, releases);
+    const notice = pageNotice(o, hostRef, voxels ?? undefined, releases);
     const accessRef: { current: SimAccess | null } = { current: null };
     const relayPage = relay !== null ? createRelayPageInput(relay, browserInput, { host: hostRef, access: accessRef, problem: o.onProblem, configured: (c) => (inputConfigNow = c) }) : null;
     const input: GameHostConfig['input'] = relayPage?.input ?? browserInput;
@@ -1401,7 +1124,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(physics !== undefined ? { physics } : {}),
       ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
       adapter: (runtime) => {
-        const make: PagePicturesOptions['make'] = (canvas, runtime, further) => {
+        const make: PagePicturesOptions['make'] = (canvas, runtime, further) => overVoxelWorlds(voxels, further === null ? null : runtime, (ground) => {
           // What there is to say of the content, the first picture says for all.
           const problem = further === null ? o.onProblem : undefined;
           return createSceneAdapter(canvas, {
@@ -1445,7 +1168,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             // See-through as the project sets it (scripts change it through the view); ?seethrough=on|off pins it (a look and cost comparison).
             // With the setting on the mask is built at load (a script turning it off and on rebuilds nothing); off, nothing is built
             // and a script that turns it on anyway rebuilds every program then (reported).
-            seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(voxels !== null ? { rooms: voxels.rooms } : {}), ...(problem !== undefined ? { onProblem: problem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(voxels !== null ? { voxelLevels: drawnLevelsOf(voxels.draws, pageCoverTints(manifest, assetReader, content.catalog)) } : {}),
+            seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(ground !== null ? { rooms: ground.rooms } : {}), ...(problem !== undefined ? { onProblem: problem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(ground !== null ? { voxelLevels: ground.levels() } : {}),
             // The first frame, slow frames and scene attaches for the start timings; the first ends the voxel workers' wait.
             onFrameDrawn: further !== null ? further.drawn : (f: FrameDrawnInfo) => (notice.drawn(), voxels?.presented(), timings?.frame(f)),
             // A model's extracted images draw from their texture assets, streamed like a material's.
@@ -1455,8 +1178,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             // The visual effects (textures and models from the verified bytes).
             ...pageEffectsOption(manifest, environment?.wind ?? null, content.catalog, assetReader, loader, problem),
           });
-        };
-        adapterRef.current = withNearLight(pagePictures({ runtime, canvas: o.canvas, screen: resolvePlayerScreen(manifest.players?.screen), make, ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) }), voxels?.draws ?? null);
+        });
+        adapterRef.current = pagePictures({ runtime, canvas: o.canvas, screen: resolvePlayerScreen(manifest.players?.screen), make, ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) });
         return (voxels?.adapterReady(), adapterRef.current);
       },
       input,

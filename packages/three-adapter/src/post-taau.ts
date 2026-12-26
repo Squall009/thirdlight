@@ -53,7 +53,7 @@ import * as TSLTyped from 'three/tsl';
 import TAAUNode from 'three/examples/jsm/tsl/display/TAAUNode.js';
 
 import type { N } from './effects-tsl';
-import { isPicture, motionFrameSeconds, pictureFreshness, pictureMoves, setMotionCamera, shownPixel } from './motion-vectors';
+import { isPicture, MotionCamera, motionFrameSeconds, pictureFreshness, pictureMoves, shownPixel } from './motion-vectors';
 import { drawIntoOwnTarget } from './own-target-draw';
 import { drawInPart, type TargetRoom } from './picture-part';
 import type { ScaledTexture } from './post-upscale';
@@ -221,6 +221,7 @@ class TemporalUpscaleNode extends Base {
   private readonly lastSize = new THREE.Vector2();
   private readonly lastWorld = new THREE.Matrix4();
   private readonly lastProjection = new THREE.Matrix4();
+  private readonly seenThrough = new MotionCamera();
   private lastTime = -1;
   private warmed = false;
   private rehearsed = false;
@@ -263,7 +264,7 @@ class TemporalUpscaleNode extends Base {
       this.lastWorld.copy(cam.matrixWorld);
       this.lastProjection.copy(cam.projectionMatrix);
     }
-    setMotionCamera(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.seenThrough.frame(cam.projectionMatrix, cam.matrixWorldInverse);
     // Another size or what forbids the hold has the picture drawn anew: the history fills with that first, as after a move.
     const anew = moved || !this.holdAllowed || w !== this.lastSize.x || h !== this.lastSize.y;
     this.lastSize.set(w, h);

@@ -25,7 +25,7 @@
  * `velocity` node: three's multiplies the model, view and projection
  * matrices together for every pixel, now and for the last frame (the village
  * class's scene pass took 1.3 ms longer at 1080p on the Iris Xe). Here the
- * camera's matrices are render-group uniforms set once a frame (unjittered:
+ * camera's matrices are render-group uniforms set once a picture's frame (unjittered:
  * the temporal upscale's sub-pixel jitter is not motion), each object keeps
  * its last world matrix, and both clip positions are worked out per vertex
  * from the vertex stage's final places.
@@ -73,40 +73,45 @@ export const motionFrameSeconds: N = uniform(1 / 60).setGroup(renderGroup);
  */
 export const shownPixel: N = uniform(1).setGroup(renderGroup);
 
-/** The camera's view-projection this frame and the last (unjittered; set once a frame by {@link setMotionCamera}). */
+/** The camera's view-projection this frame and the last (unjittered; set before each picture's frame by its {@link MotionCamera}). */
 const viewProjection: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
 const lastViewProjection: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
 /** Its projection alone, this frame and the last, and its last view (kept in doubles: what a held object's last place is brought into). */
 const projectionNow: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
 const projectionLast: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
-const views = { now: new THREE.Matrix4(), last: new THREE.Matrix4() };
+const lastView = new THREE.Matrix4();
 /** The last frame's camera's right and up in the world: how a picture that turns to the view stood then. */
 export const lastCameraRight: N = uniform(new THREE.Vector3(1, 0, 0)).setGroup(renderGroup);
 export const lastCameraUp: N = uniform(new THREE.Vector3(0, 1, 0)).setGroup(renderGroup);
-const cameraAxes = { right: new THREE.Vector3(), up: new THREE.Vector3() };
-let cameraSeen = false;
 
-/** Before a frame drawn with motion vectors: the camera's unjittered projection and view (the last frame's kept). */
-export function setMotionCamera(projection: THREE.Matrix4, viewInverse: THREE.Matrix4): void {
-  const now = viewProjection.value as THREE.Matrix4;
-  const { right, up } = cameraAxes;
-  const roll = (): void => {
-    now.multiplyMatrices(projection, viewInverse);
-    (projectionNow.value as THREE.Matrix4).copy(projection);
-    views.now.copy(viewInverse);
+/**
+ * The camera a picture is seen through, from frame to frame. Every picture has its own: a split screen draws several in
+ * one frame, and what one's motion is measured from is its own last frame.
+ */
+export class MotionCamera {
+  private readonly projection = new THREE.Matrix4();
+  private readonly view = new THREE.Matrix4();
+  private seen = false;
+
+  /** Before a frame of the picture drawn with motion vectors: its camera's unjittered projection and view (the last frame's are kept). */
+  frame(projection: THREE.Matrix4, view: THREE.Matrix4): void {
+    if (!this.seen) {
+      this.projection.copy(projection);
+      this.view.copy(view);
+      this.seen = true;
+    }
+    (lastViewProjection.value as THREE.Matrix4).multiplyMatrices(this.projection, this.view);
+    (projectionLast.value as THREE.Matrix4).copy(this.projection);
+    lastView.copy(this.view);
     // A view matrix is a camera's turned back: its rows are the camera's axes.
-    const e = viewInverse.elements;
-    right.set(e[0]!, e[4]!, e[8]!);
-    up.set(e[1]!, e[5]!, e[9]!);
-  };
-  if (!cameraSeen) roll();
-  (lastViewProjection.value as THREE.Matrix4).copy(now);
-  (projectionLast.value as THREE.Matrix4).copy(projectionNow.value as THREE.Matrix4);
-  views.last.copy(views.now);
-  (lastCameraRight.value as THREE.Vector3).copy(right);
-  (lastCameraUp.value as THREE.Vector3).copy(up);
-  roll();
-  cameraSeen = true;
+    const e = this.view.elements;
+    (lastCameraRight.value as THREE.Vector3).set(e[0]!, e[4]!, e[8]!);
+    (lastCameraUp.value as THREE.Vector3).set(e[1]!, e[5]!, e[9]!);
+    (viewProjection.value as THREE.Matrix4).multiplyMatrices(projection, view);
+    (projectionNow.value as THREE.Matrix4).copy(projection);
+    this.projection.copy(projection);
+    this.view.copy(view);
+  }
 }
 
 /** Where a world place is on this frame's screen and on the last frame's (clip space), and the motion between the two (NDC). */
@@ -146,7 +151,7 @@ class ObjectMotionNode extends (THREE.Node as unknown as new (type: string) => {
     }
     const from = lastPlacesNow(object) ? object.matrixWorld : last;
     const to = this.lastModel.value as THREE.Matrix4;
-    if (this.held) to.multiplyMatrices(views.last, from);
+    if (this.held) to.multiplyMatrices(lastView, from);
     else to.copy(from);
     last.copy(object.matrixWorld);
   }

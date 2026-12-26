@@ -10,25 +10,41 @@ import { describe, expect, it } from 'vitest';
 
 import { blendedMaterials, blendOver } from './blend-fixture';
 import { applyBlend } from './effects-draw';
-import { blendsOver, installMotionVectors, keepValueOf, lastCameraRight, lastCameraUp, MOTION_TARGET, setMotionCamera } from './motion-vectors';
+import { blendsOver, installMotionVectors, keepValueOf, lastCameraRight, lastCameraUp, MOTION_TARGET, MotionCamera } from './motion-vectors';
 
 describe('the last frame of the camera', () => {
+  const at = (yaw: number, pitch: number): THREE.PerspectiveCamera => {
+    const c = new THREE.PerspectiveCamera();
+    c.position.set(3, 2, 1);
+    c.rotation.set(pitch, yaw, 0, 'YXZ');
+    c.updateMatrixWorld();
+    return c;
+  };
+  const shownBy = (picture: MotionCamera) => (c: THREE.PerspectiveCamera): void => picture.frame(c.projectionMatrix, c.matrixWorldInverse);
+  const kept = (): number[][] => [lastCameraRight, lastCameraUp].map((n) => (n.value as THREE.Vector3).toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0));
+
   it('keeps how the camera stood: where its right and its up went', () => {
-    const at = (yaw: number, pitch: number): THREE.PerspectiveCamera => {
-      const c = new THREE.PerspectiveCamera();
-      c.position.set(3, 2, 1);
-      c.rotation.set(pitch, yaw, 0, 'YXZ');
-      c.updateMatrixWorld();
-      return c;
-    };
-    const show = (c: THREE.PerspectiveCamera): void => setMotionCamera(c.projectionMatrix, c.matrixWorldInverse);
-    const kept = (): number[][] => [lastCameraRight, lastCameraUp].map((n) => (n.value as THREE.Vector3).toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0));
+    const show = shownBy(new MotionCamera());
     const [a, b] = [at(Math.PI / 2, 0), at(0, -Math.PI / 6)];
     show(a);
+    // The first frame moved from nowhere else.
+    expect(kept()).toEqual([[0, 0, -1], [0, 1, 0]]);
     show(b);
     expect(kept()).toEqual([[0, 0, -1], [0, 1, 0]]);
     show(b);
     expect(kept()).toEqual([[1, 0, 0], [0, 0.866025, -0.5]]);
+  });
+
+  it('is each picture\'s own where several are drawn in one frame', () => {
+    const [left, right] = [shownBy(new MotionCamera()), shownBy(new MotionCamera())];
+    const [a, b] = [at(Math.PI / 2, 0), at(0, 0)];
+    left(a);
+    right(b);
+    // Nobody turned: in neither picture did anything move.
+    left(a);
+    expect(kept()[0]).toEqual([0, 0, -1]);
+    right(b);
+    expect(kept()[0]).toEqual([1, 0, 0]);
   });
 });
 

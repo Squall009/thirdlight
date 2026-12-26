@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { chunkGrid } from './coords';
-import { FAR_SEEN_STRIDE, FAR_SEEN_TURN_MS, FAR_UNSEEN_ERROR_SCALE, FarSeenLog, type FarSeenWire } from './far-seen';
+import { FAR_SEEN_STRIDE, FAR_SEEN_TURN_MS, FAR_UNSEEN_ERROR_SCALE, FarSeenLog, farSeenTogether, type FarSeenWire } from './far-seen';
 import { FarNodeIndex, FarSelection } from './far-tree';
 import { mipNodeKey, type MipNode } from './voxel-mips';
 
@@ -27,6 +27,19 @@ function flatIndex(): FarNodeIndex {
   }
   return idx;
 }
+
+describe('what the pictures of a split screen saw', () => {
+  it('goes as one round: a node any of them saw, at the most pixels and the nearest depth it showed in one', () => {
+    const [a, b, c]: MipNode[] = [{ level: 2, nx: 5, ny: 0, nz: 9 }, { level: 3, nx: 5, ny: 0, nz: 9 }, { level: 2, nx: -4, ny: 1, nz: 0 }];
+    const left = round(7, [[a!, 40, 300], [b!, 2, 900]], 12);
+    const right = round(3, [[c!, 5, 80], [a!, 90, 450]], 15);
+    expect(farSeenTogether([left, right], 21)).toEqual(round(21, [[a!, 90, 300], [b!, 2, 900], [c!, 5, 80]], 15));
+    // One picture's round is as it was, and none is written.
+    expect(farSeenTogether([left], 22)).toEqual({ ...left, round: 22 });
+    expect(left.nodes.length).toBe(2 * FAR_SEEN_STRIDE);
+    expect(left.nodes[4]).toBe(40);
+  });
+});
 
 describe('the far seen log', () => {
   it('drops stale rounds and calls nothing unseen until rounds have come for a whole turn window', () => {

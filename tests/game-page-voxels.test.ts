@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { chunkGrid, type ChunkDrawBatch } from '../packages/voxel/src/index';
-import type { SceneAdapter, TextureStreamer, VoxelGridRenderer } from '../packages/three-adapter/src/index';
+import type { SceneAdapter, VoxelGridRenderer } from '../packages/three-adapter/src/index';
 import type { WarmDraw } from '../packages/three-adapter/src/program-warmer';
 import type { VoxelCoverTable } from '../packages/runtime/src/index';
 import { pageVoxelWorlds, type PageVoxelKits } from '../packages/game-host/src/game-page';
@@ -22,7 +22,7 @@ function adapterOf(warmed: WarmDraw[], plantWorlds: string[]): SceneAdapter {
 /** The page's voxel worlds over a worker handle whose messages the test posts, with the adapter the test makes when it likes. */
 function page() {
   const ref: { current: SceneAdapter | null } = { current: null };
-  const worlds = pageVoxelWorlds({ root: 'voxels', ports: () => ({}) as never, plants: { whole: async () => [] } }, () => ref.current, KITS, [], [], COVER, [], TEXTURES, {} as TextureStreamer, undefined, undefined);
+  const worlds = pageVoxelWorlds({ voxels: { root: 'voxels', ports: () => ({}) as never, plants: { whole: async () => [] } }, adapter: () => ref.current, kits: KITS, qualityLevels: [], materials: [], cover: COVER, stampedModels: [], textures: TEXTURES, startLevel: undefined });
   let deliver: (m: unknown) => void = () => undefined;
   const other: unknown[] = [];
   const handle = { post: () => undefined, listen: (fn: (m: unknown) => void) => void (deliver = fn), terminate: () => undefined } as unknown as SimWorkerHandle;

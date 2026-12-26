@@ -427,12 +427,13 @@ export class AdapterFrame {
       // are skipped meanwhile (the last picture stays). A capture draws regardless.
       // Held draws' shadow programs are built by the key light's and the lamps' shadow passes over them alone. Before
       // the first picture their pipelines are made at once: nothing is seen to stand still, and it has its shadows.
-      const shadows = (objects: readonly THREE.Object3D[]): Precompile => {
+      // (One can begin in a task of its own, after the last one's end: the renderer is in its first picture's hands then.)
+      const shadows = (objects: readonly THREE.Object3D[]): Precompile => p.renderer.inPicture(() => {
         const pipelines: Promise<void>[] | null = this.goesOn && webgpu ? [] : null;
         p.lights.warmShadowCasters(renderer, p.scene, objects, pipelines);
         p.clusters.warmShadowCasters(renderer, objects, pipelines);
         return pipelines === null || pipelines.length === 0 ? SETTLED_PRECOMPILE : { ...SETTLED_PRECOMPILE, pipelines: Promise.allSettled(pipelines) };
-      };
+      });
       const chainPrecompile = this.goesOn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
       // The lights a named voxel world brings join before this frame's programs are built.
       voxelWorldDecalsOf(p.scene)?.beforePrograms?.();
@@ -442,7 +443,7 @@ export class AdapterFrame {
           this.startHeld,
           p.state.camera === null
             ? null
-            : (objects, reason) => {
+            : (objects, reason) => p.renderer.inPicture(() => {
                 // The next picture has all its programs, built for its lights: none goes on under those gone, or with what no
                 // lamp needs now, and the light of its sky is there.
                 if (reason === 'start' || reason === 'scene' || reason === 'quality') {
@@ -483,7 +484,7 @@ export class AdapterFrame {
                 };
                 void job.done.then(clearSync, clearSync);
                 return job;
-              },
+              }),
           shadows,
           chainPrecompile,
         ) || this.copiesHold(performance.now()));

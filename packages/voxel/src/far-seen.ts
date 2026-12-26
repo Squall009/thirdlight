@@ -70,6 +70,30 @@ export interface FarSeenWire {
   readonly nodes: readonly number[];
 }
 
+/**
+ * What several pictures of one far field (a split screen's) saw in their newest rounds, as one round: a node any of
+ * them saw, with the most pixels it showed in one and the nearest it was seen at. Told apart, a node near one eye and
+ * far from another would be refined and coarsened by turns.
+ */
+export function farSeenTogether(rounds: readonly FarSeenWire[], round: number): FarSeenWire {
+  const nodes: number[] = [];
+  const at = new Map<string, number>();
+  for (const { nodes: seen } of rounds) {
+    for (let i = 0; i < seen.length; i += FAR_SEEN_STRIDE) {
+      const key = `${seen[i]},${seen[i + 1]},${seen[i + 2]},${seen[i + 3]}`;
+      const j = at.get(key);
+      if (j === undefined) {
+        at.set(key, nodes.length);
+        for (let k = 0; k < FAR_SEEN_STRIDE; k++) nodes.push(seen[i + k]!);
+        continue;
+      }
+      nodes[j + 4] = Math.max(nodes[j + 4]!, seen[i + 4]!);
+      nodes[j + 5] = Math.min(nodes[j + 5]!, seen[i + 5]!);
+    }
+  }
+  return { round, farSeq: Math.max(...rounds.map((r) => r.farSeq)), nodes };
+}
+
 interface Sighting {
   at: number;
   pixels: number;

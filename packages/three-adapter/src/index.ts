@@ -473,7 +473,7 @@ export { phaseTileMetres, voxelLooksKey, voxelRecordFaces, voxelRecordLooks, typ
 export { VoxelFocusRooms } from './voxel-focus-rooms';
 export { VOXEL_COVER_SOURCE, VoxelCover, type PointCoverPath, type VoxelCoverStats } from './voxel-cover';
 export { VOXEL_LEVEL_HYSTERESIS, VOXEL_POOL_MAX_LAYERS, VOXEL_POOL_NEAR_METRES, VOXEL_QUARTER_LEVELS } from './voxel-material-levels';
-export { placedUse, VOXEL_POOL_UPLOAD_BYTES, VOXEL_POOL_UPLOAD_BYTES_PER_MS, voxelPoolUploadBytes, WorldLooks, type VoxelTextureResidency, type WorldLooksHost, type WorldLooksStats } from './voxel-world-looks';
+export { placedUse, VOXEL_POOL_UPLOAD_BYTES, VOXEL_POOL_UPLOAD_BYTES_PER_MS, voxelPoolUploadBytes, WorldLooks, type DrawnLooks, type LooksDraws, type VoxelTextureResidency, type WorldLooksHost, type WorldLooksStats } from './voxel-world-looks';
 export { VoxelMaterialPool, type VoxelMaterialPoolSource, type VoxelMaterialPoolStats, type VoxelRefusedTexture, type VoxelSlotValues } from './voxel-material-pool';
 export { MaterialResidency, type ResidencyUse } from './voxel-material-residency';
 export { MAP_FILE_UNLISTED, SLOT_FILE_WORDS, wholeFileSource, type DecodedLevels, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
