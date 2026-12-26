@@ -100,6 +100,8 @@ export interface Pack {
    * Run in order. `ref` names the object a `createEntity` makes (or the copy
    * an `instantiatePrefab` places), and a later argument `"$ref:<name>"`
    * stands for its id (a template's setup sculpts the terrain it made).
+   * `"$ref:scene"` is there from the start: the project's start scene, where
+   * a pack makes the objects its prefabs are taken from (and deletes them).
    */
   commands: PackCommand[];
 }
@@ -117,6 +119,9 @@ const sourceFiles = (pack: Pack): { key: string; path: string; of: string }[] =>
 ];
 
 const REF_PREFIX = '$ref:';
+/** The name every pack may use before it has made anything: the project's start scene. */
+const SCENE_REF = 'scene';
+const startSceneOf = (content: Record<string, unknown>): string | undefined => (content['startScenes'] as string[] | undefined)?.[0] ?? (content['scenes'] as { sceneId: string }[] | undefined)?.[0]?.sceneId;
 
 /** The names every `"$ref:<name>"` string in `value` stands for. */
 function refsIn(value: unknown): string[] {
@@ -216,7 +221,11 @@ function packIds(pack: Pack): { list: string; key: string; id: string }[] {
     ...(pack.libraries ?? []).map((l) => ({ list: 'scriptLibraries', key: 'libraryId', id: l.libraryId })),
     ...(pack.scripts ?? []).map((s) => ({ list: 'behaviors', key: 'behaviorId', id: s.behaviorId })),
   ];
-  const kinds: Record<string, [list: string, field: string, key: string]> = {
+  /** Where an op's args hold the id: in a field, or in the record it saves. */
+  const kinds: Record<string, [list: string, field: string | null, key: string]> = {
+    createPrefab: ['prefabs', null, 'prefabId'],
+    setAnimator: ['animators', 'controller', 'controllerId'],
+    setUiDocument: ['uiDocuments', 'document', 'uiDocumentId'],
     setMaterial: ['materials', 'material', 'materialId'],
     setGraph: ['graphs', 'graph', 'graphId'],
     setBlockType: ['blockTypes', 'block', 'blockId'],
@@ -227,7 +236,7 @@ function packIds(pack: Pack): { list: string; key: string; id: string }[] {
   };
   for (const c of pack.commands) {
     const k = kinds[c.op];
-    const id = k === undefined ? undefined : (c.args[k[1]] as Record<string, unknown> | undefined)?.[k[2]];
+    const id = k === undefined ? undefined : (k[1] === null ? c.args : (c.args[k[1]] as Record<string, unknown> | undefined))?.[k[2]];
     if (k !== undefined && typeof id === 'string') out.push({ list: k[0], key: k[2], id });
   }
   return out;
@@ -315,7 +324,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     for (const file of [...pack.assets.map((a) => a.file), ...sourceFiles(pack).map((f) => f.key)]) {
       if (!files.has(file)) return { ok: false, status: 400, code: 'pack_invalid', message: `pack "${pack.packId}": ${file} is missing` };
     }
-    const made = new Set<string>();
+    const made = new Set<string>([SCENE_REF]);
     for (const c of pack.commands) {
       const unknown = refsIn(c.args).find((name) => !made.has(name));
       if (unknown !== undefined) return { ok: false, status: 400, code: 'pack_invalid', message: `pack "${pack.packId}": ${c.op} names "${REF_PREFIX}${unknown}", which no earlier command makes` };
@@ -344,6 +353,8 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     const added: { op: string; id: string }[] = [];
     let revision = captured.read.revision;
     const refs = new Map<string, string>();
+    const scene = startSceneOf(captured.read.content as unknown as Record<string, unknown>);
+    if (scene !== undefined) refs.set(SCENE_REF, scene);
     let lastChange: unknown = null;
     const applied = (r: MutationSuccess, id: string, ref?: string): void => {
       deps.onApplied(projectId, r, origin);

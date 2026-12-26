@@ -141,6 +141,36 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect(added()).toEqual({ assets: [], effects: [] });
   });
 
+  it('adds Townspeople: its scripts, the library they share and prefabs that carry them, made in the start scene, where nothing of them stays; one undo takes it out', async () => {
+    const pack = loadPack(REPO, 'townspeople');
+    if (!pack.ok) throw new Error(pack.message);
+    const now = (): { content: Record<string, Record<string, any>[] | undefined>; objects: string[] } => {
+      const read = tb.backend._test.service.readCapturedV3(P);
+      if (!read.ok) throw new Error('no project');
+      return { content: read.read.content as never, objects: (read.read.scene as unknown as { entities: { id: string }[] }).entities.map((e) => e.id) };
+    };
+    const ofTown = (list: string, key: string): string[] => (now().content[list] ?? []).map((r) => String(r[key])).filter((id) => id.startsWith('town')).sort();
+    const before = now().objects;
+    const r = await post(`/api/v1/projects/${P}/packs/townspeople`, { origin: { kind: 'mcp', clientId: 'packs-test' } });
+    expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
+    expect(r.json['skipped']).toBeUndefined();
+    expect(now().objects).toEqual(before);
+    expect(ofTown('behaviors', 'behaviorId')).toEqual(['town-day', 'town-door', 'town-lamp', 'town-person', 'town-place']);
+    expect(ofTown('scriptLibraries', 'libraryId')).toEqual(['town']);
+    expect([ofTown('animators', 'controllerId'), ofTown('uiDocuments', 'uiDocumentId')]).toEqual([['town-person'], ['town']]);
+    // Each prefab's own object carries its script, so that a level (or a template's setup) sets it up without knowing its parts.
+    const prefabs = (now().content['prefabs'] ?? []) as unknown as { prefabId: string; rootLocalId: string; entities: { localId: string; components: Record<string, any> }[] }[];
+    const rootOf = (id: string): Record<string, any> => prefabs.find((p) => p.prefabId === id)!.entities.find((e, _i, all) => e.localId === (prefabs.find((p) => p.prefabId === id)!.rootLocalId ?? all[0]!.localId))!.components;
+    expect(Object.fromEntries(ofTown('prefabs', 'prefabId').map((id) => [id, rootOf(id)['behavior'].behaviorId]))).toEqual({
+      'town-bench': 'town-place', 'town-day': 'town-day', 'town-door': 'town-door', 'town-lamp': 'town-lamp', 'town-lamplighter': 'town-person', 'town-meeting': 'town-place', 'town-person': 'town-person', 'town-stroll': 'town-place', 'town-sweeper': 'town-person',
+    });
+    // The script moves them, and puts them where they belong when time jumps: nothing else may.
+    expect(Object.keys(rootOf('town-person')).sort()).toEqual(['animator', 'behavior', 'characterBody', 'model', 'senses', 'transform', 'walker']);
+    const u = await post(`/api/v1/projects/${P}/commands`, { op: 'undo', projectId: P, expectedRevision: r.json['revision'], requestId: `req-${'9'.repeat(32)}`, args: {} });
+    expect(u.status, JSON.stringify(u.json).slice(0, 300)).toBe(200);
+    expect([ofTown('assets', 'assetId'), ofTown('prefabs', 'prefabId'), ofTown('behaviors', 'behaviorId'), now().objects]).toEqual([[], [], [], before]);
+  });
+
   it("makes the commands of one editor action one undo step: only when nothing ran between them, only the caller's own, and an undo that stops part way says so", async () => {
     const graph = (graphId: string): Record<string, unknown> => ({ graph: { graphId, kind: 'material-function', name: graphId, graph: { nodes: [], edges: [] } } });
     const graphsNow = (): string[] => {
