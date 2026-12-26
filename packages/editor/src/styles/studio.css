@@ -70,6 +70,25 @@
 .tl-studio-tweak__colour { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; min-height: 30px; color: var(--text-dim); font-size: var(--text-sm); }
 .tl-studio-tweak__colour > .tl-btn:last-child { grid-column: 3; }
 .tl-studio-tweak__colour > input[type='color'] { width: 34px; height: 22px; padding: 0; border: 1px solid var(--line); background: none; cursor: pointer; }
+/* What is saved in Studio: pictures to pick from, the chosen one beside them. */
+.tl-studio-shelf { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); }
+.tl-studio-shelf__list { min-height: 0; overflow-y: auto; padding: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); align-content: start; gap: 4px; }
+.tl-studio-shelf__tile { background: none; color: var(--text); font: inherit; }
+.tl-studio-shelf__picture { width: 64px; height: 64px; object-fit: contain; border-radius: 6px; background: var(--surface-2); }
+.tl-studio-shelf__picture[data-thumb='pending'] { padding: 16px; box-sizing: border-box; opacity: .6; }
+.tl-studio-shelf__sort { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--text-xs); }
+.tl-studio-shelf__sort.is-here { color: var(--ok); }
+.tl-studio-shelf__more { grid-column: 1 / -1; justify-self: center; padding: 6px; }
+.tl-studio-shelf__empty { grid-column: 1 / -1; margin: 0; padding: 14px 10px; color: var(--text-dim); }
+.tl-studio-shelf__chosen { min-height: 0; overflow-y: auto; padding: 10px; border-left: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.tl-studio-shelf__chosen .tl-studio__card { margin: 0; align-items: center; }
+.tl-studio-shelf__chosen .tl-studio-shelf__picture { flex: none; width: 84px; height: 84px; }
+.tl-studio-shelf__facts { min-width: 0; overflow-wrap: anywhere; }
+.tl-studio-shelf__line { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
+.tl-studio-shelf__folder { width: 100%; display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--text-sm); white-space: nowrap; }
+.tl-studio-shelf__folder > .tl-input { flex: 1; min-width: 0; }
+.tl-studio-shelf__buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.tl-studio-shelf__search { width: 130px; }
 /* The mark on a tile, at the corner of its picture; behind the name in a list. */
 .tl-tile__icon { position: relative; }
 .tl-tile__studio { position: absolute; right: -6px; top: -6px; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--brand); color: #1a1407; font-size: 13px; font-weight: 700; line-height: 1; }

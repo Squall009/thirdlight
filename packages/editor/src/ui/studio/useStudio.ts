@@ -17,6 +17,7 @@ import { TileThumbnails } from '../../viewport/thumbnails';
 import type { SetNotice, ViewportRef } from '../shell/commands';
 import type { StudioModel } from './studio-context';
 import { useStudioSettings, type ApplySaid } from './useStudioSettings';
+import { useStudioShelf, type StudioShelfDeps } from './useStudioShelf';
 
 /** What an update asks before it goes on, what changed settings ask before they are applied, and what an ended one leaves to say. */
 export type StudioTalk =
@@ -56,8 +57,14 @@ function picturesOf(client: SessionClient): TileThumbnails {
   });
 }
 
-/** `scenes`: the ones the Scene view shows. */
-export function useStudio(d: { client: SessionClient | null; scenes: readonly string[]; viewportRef: ViewportRef; modelFilesRef: RefObject<ModelFiles | null>; notice: string | null; setNotice: SetNotice }): { model: StudioModel | null; dialogs: StudioDialogsModel; openSetting: () => void } {
+export interface StudioDeps extends Pick<StudioShelfDeps, 'client' | 'sceneId' | 'plane' | 'viewportRef' | 'selection' | 'selectLater' | 'isShown' | 'showTab' | 'setNotice'> {
+  /** The scenes the Scene view shows. */
+  readonly scenes: readonly string[];
+  readonly modelFilesRef: RefObject<ModelFiles | null>;
+  readonly notice: string | null;
+}
+
+export function useStudio(d: StudioDeps): { model: StudioModel | null; dialogs: StudioDialogsModel; openSetting: () => void } {
   const { client, viewportRef, modelFilesRef, notice, setNotice } = d;
   const view = useSyncExternalStore(client?.studio.subscribe ?? NEVER, client?.studio.get ?? NOTHING);
   const [talk, setTalk] = useState<StudioTalk | null>(null);
@@ -142,6 +149,8 @@ export function useStudio(d: { client: SessionClient | null; scenes: readonly st
   );
   const settings = useStudioSettings({ client, view, scenes: d.scenes, viewportRef, finished, setTalk, setNotice });
 
+  const shelf = useStudioShelf({ client, view, sceneId: d.sceneId, plane: d.plane, viewportRef, selection: d.selection, selectLater: d.selectLater, isShown: d.isShown, showTab: d.showTab, setTalk, setNotice });
+
   const openSetting = useCallback(() => setSetting(true), []);
   const readFile = useCallback((digest: string) => client!.studio.file(digest), [client]);
   const model = useMemo((): StudioModel | null => {
@@ -164,12 +173,13 @@ export function useStudio(d: { client: SessionClient | null; scenes: readonly st
         settings.open(a);
       },
       apply: () => settings.apply({}),
+      shelf,
       openSetting,
       pictures,
       readFile,
       files: modelFilesRef,
     };
-  }, [byId, client, modelFilesRef, openSetting, pictures, readFile, run, setNotice, settings, showInScene, standIns, view]);
+  }, [byId, client, modelFilesRef, openSetting, pictures, readFile, run, setNotice, settings, shelf, showInScene, standIns, view]);
 
   const close = useCallback(() => setTalk(null), []);
   const dialogs: StudioDialogsModel = {

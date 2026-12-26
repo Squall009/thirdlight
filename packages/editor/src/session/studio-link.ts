@@ -5,7 +5,7 @@
  * its answer changed; the panels read it from here. `get` answers null while
  * no Studio is set up, and then none of it shows.
  */
-import type { StudioKeep, StudioMade, StudioOpened, StudioRecipe, StudioSetting, StudioUpdateReport, StudioView } from '@thirdlight/protocol';
+import type { StudioAddReport, StudioKeep, StudioMade, StudioOpened, StudioRecipe, StudioSavedAsset, StudioSetting, StudioShelf, StudioUpdateReport, StudioView } from '@thirdlight/protocol';
 
 export interface StudioLinkHost {
   readonly projectId: string;
@@ -118,6 +118,21 @@ export class StudioLink {
   /** A file of Studio's that is not in the project: a new one of an asset that is out of date, or one of a finished asset. */
   file(digest: string): Promise<Uint8Array> {
     return this.host.bytes(`${this.project}/files/${digest}`);
+  }
+
+  /** What is saved in Studio, and what of it is in the project. */
+  saved(): Promise<StudioResult<{ readonly shelf: StudioShelf }>> {
+    return this.answer(this.ask<{ shelf: StudioShelf }>('GET', `${this.project}/saved`));
+  }
+
+  /** The small picture of a saved one (of each version its own). */
+  picture({ name, version }: Pick<StudioSavedAsset, 'name' | 'version'>): Promise<Uint8Array> {
+    return this.host.bytes(`${this.project}/pictures/${encodeURIComponent(name)}?v=${version}`);
+  }
+
+  /** Bring a saved one into the project, which takes Studio seconds: into a folder of its own in `folder`, and to `place` in a scene (null: nowhere yet). */
+  add(name: string, folder: string, place: { readonly sceneId: string; readonly position: readonly number[] } | null): Promise<StudioResult<{ readonly added: StudioAddReport }>> {
+    return this.answer(this.ask<{ added: StudioAddReport }>('POST', `${this.project}/add`, { name, folder, ...(place !== null ? { place } : {}) }));
   }
 
   /** Where Studio is, for every project of this server (the owner's to know and set). */

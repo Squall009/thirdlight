@@ -7,7 +7,7 @@
  * stands a thing that is held in the hand on the ground to be looked at. It
  * goes back to where the asset's own file has it.
  */
-import { isModelHelperNode, modelPieceName } from '@thirdlight/project-model';
+import { isModelHelperNode, MODEL_COL_RE, modelPieceName } from '@thirdlight/project-model';
 import { glbBytes, isPlainObject, readGlb } from '@thirdlight/shared';
 
 type Json = Record<string, unknown>;
@@ -32,30 +32,48 @@ function topNodes(json: Json): Json[] {
   return top.flatMap((k): Json[] => (typeof k === 'number' && nodes[k] !== undefined ? [nodes[k]] : []));
 }
 
-/** The lowest point of a node's own mesh, where the node puts it (null: it has none, or the file does not say). */
-function floorOf(json: Json, node: Json): number | null {
-  const mesh = typeof node['mesh'] === 'number' ? listIn(json, 'meshes')[node['mesh']] : undefined;
-  const accessors = listIn(json, 'accessors');
-  const lows = listIn(mesh ?? {}, 'primitives').flatMap((p) => {
-    const at = isPlainObject(p['attributes']) ? p['attributes']['POSITION'] : undefined;
-    const min = typeof at === 'number' ? accessors[at]?.['min'] : undefined;
-    return Array.isArray(min) && typeof min[1] === 'number' ? [min[1]] : [];
-  });
-  const up = Array.isArray(node['translation']) && typeof node['translation'][1] === 'number' ? node['translation'][1] : 0;
-  return lows.length === 0 ? null : Math.min(...lows) + up;
+type Vec3 = readonly [number, number, number];
+interface Reach {
+  readonly min: Vec3;
+  readonly max: Vec3;
 }
 
-/** How low each piece of a model's file reaches, by its name (the piece as it is seen close up). */
-export function shapeFloors(glb: Uint8Array): Record<string, number> {
+/** One piece of a model's file: how far it reaches as it is seen close up, and whether it comes with a collision part. */
+export interface ModelPiece extends Reach {
+  readonly name: string;
+  readonly solid: boolean;
+}
+
+const isVec3 = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number');
+
+/** How far a node's own mesh reaches, where the node puts it (null: it has none, or the file does not say). */
+function reachOf(json: Json, node: Json): Reach | null {
+  const mesh = typeof node['mesh'] === 'number' ? listIn(json, 'meshes')[node['mesh']] : undefined;
+  const accessors = listIn(json, 'accessors');
+  const [move, scale] = [isVec3(node['translation']) ? node['translation'] : [0, 0, 0], isVec3(node['scale']) ? node['scale'] : [1, 1, 1]];
+  const boxes = listIn(mesh ?? {}, 'primitives').flatMap((p): [Vec3, Vec3][] => {
+    const at = isPlainObject(p['attributes']) ? p['attributes']['POSITION'] : undefined;
+    const { min, max } = typeof at === 'number' ? (accessors[at] ?? {}) : {};
+    return isVec3(min) && isVec3(max) ? [[min, max]] : [];
+  });
+  if (boxes.length === 0) return null;
+  const side = (pick: typeof Math.min, end: 0 | 1) => ([0, 1, 2] as const).map((k) => pick(...boxes.map((b) => b[end][k])) * scale[k]! + move[k]!) as unknown as Vec3;
+  return { min: side(Math.min, 0), max: side(Math.max, 1) };
+}
+
+/** The pieces of a model's file, in its order (none: it is no model file, or does not say how large they are). */
+export function modelPieces(glb: Uint8Array): ModelPiece[] {
   const parts = readGlb(glb);
-  if (typeof parts === 'string') return {};
-  const out: Record<string, number> = {};
-  for (const node of topNodes(parts.json)) {
-    const name = typeof node['name'] === 'string' ? node['name'] : '';
-    const floor = isModelHelperNode(name) ? null : floorOf(parts.json, node);
-    if (floor !== null) out[modelPieceName(name)] ??= floor;
+  if (typeof parts === 'string') return [];
+  const nodes = topNodes(parts.json).map((node) => ({ node, name: typeof node['name'] === 'string' ? node['name'] : '' }));
+  const solid = new Set(nodes.filter((n) => MODEL_COL_RE.test(n.name)).map((n) => modelPieceName(n.name)));
+  const out = new Map<string, ModelPiece>();
+  for (const { node, name } of nodes) {
+    const piece = modelPieceName(name);
+    const reach = isModelHelperNode(name) || out.has(piece) ? null : reachOf(parts.json, node);
+    if (reach !== null) out.set(piece, { name: piece, ...reach, solid: solid.has(piece) });
   }
-  return out;
+  return [...out.values()];
 }
 
 /** The lists of a glTF that rough shapes have, and where each of their entries points: field → the list it counts in. */
@@ -88,7 +106,7 @@ export function joinShapes(shapes: readonly RoughShape[], floors: Readonly<Recor
     const over = (v: unknown, of: (x: Json) => Json): unknown => (Array.isArray(v) ? v.map((x) => (isPlainObject(x) ? of(x) : x)) : v);
     for (const node of topNodes(json)) {
       if (typeof node['mesh'] !== 'number') continue;
-      const floor = floorOf(json, node);
+      const floor = reachOf(json, node)?.min[1] ?? null;
       const own = floors[name];
       node['name'] = `${name}_LOD0`;
       if (own !== undefined && !onTheGround(own) && floor !== null && onTheGround(floor) && node['skin'] === undefined) node['translation'] = [0, own, 0];

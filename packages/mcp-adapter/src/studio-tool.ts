@@ -4,7 +4,8 @@
  * here an asset may be named by its id, its name in Studio or its receipt,
  * a look is waited for, and the answer is short enough to read: how many
  * stand how, and only those that need something. What one asset is made by
- * is `studio-settings-tool.ts`.
+ * is `studio-settings-tool.ts`, and what else is saved in Studio
+ * `studio-saved-tool.ts`.
  */
 import { STUDIO_LOOK_WAIT_MAX_SECONDS, isOutOfDate, type StudioAsset, type StudioView } from '@thirdlight/protocol';
 import { isPlainObject } from '@thirdlight/shared';
@@ -12,10 +13,16 @@ import { isPlainObject } from '@thirdlight/shared';
 import type { BackendClient, BackendResponse } from './backend-client';
 import { cutLists } from './short-lists';
 import { updated, type StudioToolAnswer } from './studio-answers';
+import { STUDIO_ADD_ARGUMENTS, STUDIO_SAVED_ARGUMENTS, addFromStudio, savedInStudio } from './studio-saved-tool';
 import { STUDIO_CHANGE_ARGUMENTS, changeSettings, settingsOf } from './studio-settings-tool';
 
-export const STUDIO_ACTIONS = ['look', 'update', 'keep', 'offer', 'settings', 'change'] as const;
+export const STUDIO_ACTIONS = ['look', 'update', 'keep', 'offer', 'settings', 'change', 'saved', 'add'] as const;
 type StudioAction = (typeof STUDIO_ACTIONS)[number];
+
+/** The arguments that go with one action only. */
+const ONLY_WITH: Partial<Record<StudioAction, readonly string[]>> = { change: STUDIO_CHANGE_ARGUMENTS, saved: STUDIO_SAVED_ARGUMENTS, add: STUDIO_ADD_ARGUMENTS };
+/** The actions that need nothing named. */
+const ABOUT_ALL: readonly StudioAction[] = ['look', 'update', 'saved'];
 
 /** How long a look is waited for by default, at most, and how often it is asked for. */
 export const STUDIO_LOOK_WAIT_MS = 2 * 60_000;
@@ -90,9 +97,11 @@ export async function studioTool(client: BackendClient, projectId: string, a: Re
   const [names, anyway] = [namesIn(a['assets']), namesIn(a['anyway'])];
   if (names === null || anyway === null) return { refused: 'assets and anyway are lists of asset ids (or names in Studio, or receipts)' };
   if (anyway !== undefined && action !== 'update' && action !== 'change') return { refused: 'anyway goes with action "update" or "change"' };
-  if (names === undefined && action !== 'look' && action !== 'update') return { refused: `action "${action}" needs assets` };
-  const stray = action === 'change' ? undefined : STUDIO_CHANGE_ARGUMENTS.find((k) => a[k] !== undefined);
-  if (stray !== undefined) return { refused: `${stray} goes with action "change"` };
+  if (names === undefined && !ABOUT_ALL.includes(action)) return { refused: `action "${action}" needs assets` };
+  for (const [only, args] of Object.entries(ONLY_WITH)) {
+    const stray = only === action ? undefined : args.find((k) => a[k] !== undefined);
+    if (stray !== undefined) return { refused: `${stray} goes with action "${only}"` };
+  }
   if (a['again'] !== undefined && (typeof a['again'] !== 'boolean' || action !== 'look')) return { refused: 'again is true or false, with action "look"' };
   const wait = a['timeoutMs'] ?? STUDIO_LOOK_WAIT_MS;
   if (typeof wait !== 'number' || !Number.isInteger(wait) || wait < 0 || wait > STUDIO_LOOK_WAIT_MAX_MS) return { refused: `timeoutMs must be an integer 0–${STUDIO_LOOK_WAIT_MAX_MS}` };
@@ -110,6 +119,11 @@ export async function studioTool(client: BackendClient, projectId: string, a: Re
   let got = viewIn(await client.studio(projectId));
   if ('backend' in got) return got;
   if (got.view === null) return action === 'look' ? { said: { ok: true, studio: null, note: NONE } } : { refused: NONE, code: 'studio_unavailable' };
+  if (action === 'saved') return savedInStudio(client, projectId, a);
+  if (action === 'add') {
+    const [name, second] = names!;
+    return name === undefined || second !== undefined ? { refused: 'action "add" brings in one asset at a time: assets: ["<its name in Studio>"], as action "saved" lists them' } : addFromStudio(client, projectId, name, a);
+  }
   // What is only told or changed goes by the last look, when there was one.
   if (action === 'look' || got.view.state === 'never') got = await look();
   if ('backend' in got) return got;

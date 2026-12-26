@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sessionError } from '@thirdlight/protocol';
 
 import { badOriginError, methodNotAllowed, parseQuery, sendError, sendJson } from './http';
-import { STUDIO_ACTIONS } from './studio-routes';
+import { isStudioRoute } from './studio-routes';
 
 type Query = Map<string, string>;
 type Route<A extends unknown[]> = (req: IncomingMessage, res: ServerResponse, ...args: A) => void | Promise<void>;
@@ -193,8 +193,8 @@ export function makeApiRouter(r: ApiRoutes) {
       await r.studio.setting(req, res);
       return true;
     }
-    // /api/v1/projects/:projectId/studio[/<action> | /files/:digest] — what of a project's assets came from there, and changing it
-    if (parts[2] === 'projects' && parts[4] === 'studio' && (parts.length === 5 || (parts.length === 6 && STUDIO_ACTIONS.includes(parts[5]!)) || (parts.length === 7 && parts[5] === 'files'))) {
+    // /api/v1/projects/:projectId/studio[/…] — what of a project's assets came from there, changing it, and adding more
+    if (parts[2] === 'projects' && parts[4] === 'studio' && isStudioRoute(parts.slice(5))) {
       await r.studio.project(req, res, parts[3]!, parts.slice(5));
       return true;
     }
