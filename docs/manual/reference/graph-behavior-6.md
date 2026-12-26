@@ -1,8 +1,113 @@
-# Graph: Visual script (part 6, from Play UI tween (`api.ui.play`))
+# Graph: Visual script (part 6, from UI value (`api.ui.get`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-ui-get"></a>
+### UI value (`api.ui.get`)
+
+The published value at a path (null when there is none).
+
+Inputs:
+
+- `path` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+
+<a id="node-behavior--api-ui-clear"></a>
+### Clear UI value (`api.ui.clear`)
+
+Remove a path from the view model (`false` when it was not there).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `path` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-show"></a>
+### Show UI (`api.ui.show`)
+
+Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `layer` (number)
+- `modal` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `modal` | modal | boolean | `false` |  |
+
+<a id="node-behavior--api-ui-hide"></a>
+### Hide UI (`api.ui.hide`)
+
+Hide a shown UI document (`false` when it was not shown).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-is-shown"></a>
+### UI shown (`api.ui.isShown`)
+
+The document is shown.
+
+Inputs:
+
+- `docId` "document" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-ui-play"></a>
 ### Play UI tween (`api.ui.play`)

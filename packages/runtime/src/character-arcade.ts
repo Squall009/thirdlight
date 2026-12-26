@@ -30,6 +30,7 @@ import { character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, contro
 
 import { actionPhase } from './actions';
 import { CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type ControllerOne } from './character-moves';
+import { CharacterStance } from './character-stance';
 import { CharacterSwim } from './character-swim';
 
 import type { ControllerIntents } from './intents';
@@ -91,6 +92,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
   const down = S.deceleration * dt;
   const capsule = controllerCapsuleOf(controller);
   const swim = new CharacterSwim(controllerSwimOf(controller), capsule.height, capsule.height / 2 - capsule.offset[1], dt);
+  const stance = new CharacterStance(charId, controller, hz);
 
   let vx = 0;
   let vy = 0;
@@ -148,7 +150,10 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
 
   const controllerStep = (ctx: StepContext, intents: ControllerIntents): void => {
     if (intents.characterEnabled !== undefined && intents.characterEnabled !== null) enabled = intents.characterEnabled;
-    if (intents.characterPlace !== undefined && intents.characterPlace !== null) rest();
+    if (intents.characterPlace !== undefined && intents.characterPlace !== null) {
+      rest();
+      stance.placed(ctx);
+    }
     if (typeof intents.characterYaw === 'number' && Number.isFinite(intents.characterYaw)) yaw = intents.characterYaw;
     if (!enabled) {
       // Switched off: it stays where it is (no input, no gravity); what it stands on still carries it.
@@ -159,6 +164,8 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       ctx.physics.stageCharacterMove(charId, { x: 0, y: 0, z: 0 } as PhysicsVec3);
       return;
     }
+    // Crouched, lying down or up again (what climbs or swims stands).
+    stance.step(ctx, intents, climbing !== null || swim.swimming);
     const right = rightOf(ctx.physics.planeOf?.(charId) ?? null);
     // The input direction (x, z): on a plane the move input's x along the plane's right, else the move turned by the camera or the world axes.
     const move = moveOf(ctx, intents, names, S.moveFrame);
@@ -177,7 +184,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     }
     const p = prev;
     const groundedPrev = p !== undefined && p.grounded && p.supportNormal.y >= cosClimb - GROUND_NORMAL_TOLERANCE;
-    const jump = intents.jump ?? actionPhase(ctx.action, names.jump);
+    const jump = stance.jump(intents.jump ?? actionPhase(ctx.action, names.jump));
 
     // Climbing: inside a climb volume up/down (and across) move it at the climb speed without gravity;
     // a jump press leaves with a jump, and so does moving out of the volume (it keeps its speed and falls).
@@ -307,8 +314,9 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       else if (M.wallJumpLock !== null) wallLockSteps -= 1;
     }
     // The run (or, at rest on a slope steeper than the slide angle, a slide down it).
-    let tx = ix * S.runSpeed;
-    let tz = iz * S.runSpeed;
+    const speed = stance.speed(S.runSpeed);
+    let tx = ix * speed;
+    let tz = iz * speed;
     if (groundedPrev && !airborne && ix === 0 && iz === 0) {
       const slide = slideDirection3D(p, cosSlide, tanSlide);
       if (slide !== null) {
@@ -336,10 +344,11 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     },
     restart(): void {
       rest();
+      stance.restart();
       coyote = coyoteSteps;
       enabled = true;
       yaw = yawOf(rotation);
     },
-    status: () => ({ enabled, climbing: climbing !== null, climbVolume: climbing, swimming: swim.swimming, yaw }),
+    status: () => ({ enabled, climbing: climbing !== null, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height }),
   };
 }

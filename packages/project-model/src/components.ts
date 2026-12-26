@@ -601,8 +601,100 @@ export function controllerSwimOf(controller: unknown): ControllerSwimSettings {
   return { swimDepth: num('swimDepth'), swimFloat: num('swimFloat'), swimSpeed: num('swimSpeed'), swimClimbOut: num('swimClimbOut') };
 }
 
+/**
+ * Stances: a character stands, crouches or lies down (prone). Crouching and lying down are off by default (not every
+ * game has them), so a character without them moves as before. In each it is lower (its feet stay where they are, so it
+ * passes under what is over its head) and slower, and it gets up only where it has room.
+ * Genre-neutral reasons, for the default 1.8 m capsule: a crouching adult is about two thirds as tall (1.2 m) and moves
+ * at half the default walk; one lying down takes about 0.6 m (the default capsule's lowest: twice its radius) and
+ * crawls at a quarter of it. A crouch is held (it lasts as long as the need for it), lying down is switched (nobody
+ * holds a key for minutes). A quarter of a second from one stance to the next is as fast as people duck.
+ */
+export const CONTROLLER_STANCES = ['stand', 'crouch', 'prone'] as const;
+export type ControllerStance = (typeof CONTROLLER_STANCES)[number];
+export const DEFAULT_CONTROLLER_STANCE: Readonly<{
+  crouch: boolean;
+  crouchHeight: number;
+  crouchSpeed: number;
+  crouchToggle: boolean;
+  crouchAction: string;
+  prone: boolean;
+  proneHeight: number;
+  proneSpeed: number;
+  proneToggle: boolean;
+  proneAction: string;
+  stanceTime: number;
+}> = Object.freeze({
+  crouch: false,
+  crouchHeight: 1.2,
+  crouchSpeed: 1,
+  crouchToggle: false,
+  crouchAction: 'crouch',
+  prone: false,
+  proneHeight: 0.6,
+  proneSpeed: 0.5,
+  proneToggle: true,
+  proneAction: 'prone',
+  stanceTime: 0.25,
+});
+/** The stance fields' ranges (m, m/s, s; a stance time of 0 changes at once). */
+export const CONTROLLER_STANCE_LIMITS: Readonly<Record<'crouchHeight' | 'crouchSpeed' | 'proneHeight' | 'proneSpeed' | 'stanceTime', { readonly min: number; readonly max: number }>> = Object.freeze({
+  crouchHeight: { min: CAPSULE_LIMITS.minHeight, max: CAPSULE_LIMITS.maxHeight },
+  crouchSpeed: { min: 0, max: 50 },
+  proneHeight: { min: CAPSULE_LIMITS.minHeight, max: CAPSULE_LIMITS.maxHeight },
+  proneSpeed: { min: 0, max: 50 },
+  stanceTime: { min: 0, max: 5 },
+});
+/** The stance fields, in canonical order (after the swim fields). */
+export const CONTROLLER_STANCE_FIELDS = ['crouch', 'crouchHeight', 'crouchSpeed', 'crouchToggle', 'crouchAction', 'prone', 'proneHeight', 'proneSpeed', 'proneToggle', 'proneAction', 'stanceTime'] as const;
+const CONTROLLER_STANCE_BOOLEANS: readonly string[] = ['crouch', 'crouchToggle', 'prone', 'proneToggle'];
+const CONTROLLER_STANCE_ACTIONS: readonly string[] = ['crouchAction', 'proneAction'];
+
+/** One low stance of a controller. */
+export interface ControllerLowStance {
+  /** m: the capsule's whole height in it. */
+  height: number;
+  /** m/s. */
+  speed: number;
+  /** A press of its input switches it on and off (false: it lasts while the input is held). */
+  toggle: boolean;
+  /** The input action that asks for it. */
+  action: string;
+}
+
+/** The stances a controller describes besides standing (null: it does not have that one). */
+export interface ControllerStanceSettings {
+  crouch: ControllerLowStance | null;
+  prone: ControllerLowStance | null;
+  /** Seconds from one stance to another. */
+  time: number;
+}
+
+/**
+ * The stances a controller describes (each absent field at its default). A low stance is no lower than its capsule can
+ * be (twice the radius) and no higher than the capsule standing.
+ */
+export function controllerStancesOf(controller: unknown): ControllerStanceSettings {
+  const c = isPlainObject(controller) ? controller : {};
+  const d = DEFAULT_CONTROLLER_STANCE;
+  const capsule = controllerCapsuleOf(controller);
+  const num = (k: keyof typeof CONTROLLER_STANCE_LIMITS): number => (typeof c[k] === 'number' && Number.isFinite(c[k]) ? (c[k] as number) : d[k]);
+  const low = (kind: 'crouch' | 'prone'): ControllerLowStance | null => {
+    if (c[kind] !== true) return null;
+    const action = c[`${kind}Action`];
+    const toggle = c[`${kind}Toggle`];
+    return {
+      height: Math.min(capsule.height, Math.max(2 * capsule.radius, num(`${kind}Height`))),
+      speed: num(`${kind}Speed`),
+      toggle: typeof toggle === 'boolean' ? toggle : d[`${kind}Toggle`],
+      action: typeof action === 'string' && CONTROLLER_ACTION_RE.test(action) ? action : d[`${kind}Action`],
+    };
+  };
+  return { crouch: low('crouch'), prone: low('prone'), time: num('stanceTime') };
+}
+
 /** Every v4 controller field, in canonical order. */
-export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, 'plane'];
+export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, 'plane'];
 
 /** The resolved 3D character settings (the controller's data, else the defaults and the project settings). */
 export interface Character3DSettings {
@@ -731,6 +823,8 @@ export function canonicalController(controller: unknown): ControllerComponent {
   for (const k of CONTROLLER_MOVEMENT_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // Swimming (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_SWIM_FIELDS) if (src[k] !== undefined) out[k] = src[k];
+  // Stances (absent keeps the old canonical bytes).
+  for (const k of CONTROLLER_STANCE_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // The plane lock (absent: the scene's default, and the old canonical bytes; null: free).
   const plane = canonicalPlaneField(src);
   if (plane.plane !== undefined) out['plane'] = plane.plane;
@@ -784,10 +878,19 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
       errors.push(fieldValue(`${path}/${key}`, v, `a number ${lim.min}-${lim.max}`, `controller ${key} must be ${lim.min}-${lim.max}`));
     }
   }
+  // Stances.
+  for (const [key, lim] of Object.entries(CONTROLLER_STANCE_LIMITS)) {
+    const v = c[key];
+    if (v === undefined) continue;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < lim.min || v > lim.max) {
+      errors.push(fieldValue(`${path}/${key}`, v, `a number ${lim.min}-${lim.max}`, `controller ${key} must be ${lim.min}-${lim.max}`));
+    }
+  }
+  for (const key of CONTROLLER_STANCE_BOOLEANS) if (c[key] !== undefined && typeof c[key] !== 'boolean') errors.push(fieldType(`${path}/${key}`, c[key], 'boolean'));
   validatePlaneLock(c['plane'], `${path}/plane`, errors);
   if (c['climbAction'] !== undefined && (typeof c['climbAction'] !== 'string' || !CONTROLLER_ACTION_RE.test(c['climbAction']))) errors.push(fieldValue(`${path}/climbAction`, c['climbAction'], 'an input action name (a letter or _, then up to 31 letters, digits or _)', 'controller climbAction names an input action'));
   // The input actions it reads.
-  for (const key of CONTROLLER_ACTION_FIELDS) {
+  for (const key of [...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_STANCE_ACTIONS]) {
     const v = c[key];
     if (v !== undefined && (typeof v !== 'string' || !CONTROLLER_ACTION_RE.test(v))) errors.push(fieldValue(`${path}/${key}`, v, 'an input action name (a letter or _, then up to 31 letters, digits or _)', `controller ${key} names an input action`));
   }
