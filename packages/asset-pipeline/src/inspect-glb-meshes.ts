@@ -153,6 +153,11 @@ export function checkMeshes(glb: GlbState): ImportDiagnostic[] | null {
         }
         indices = index;
       }
+      const targets = targetAccessors(glb, primitive['targets'], `${ppath}/targets`, glb.accessors[attributeMap.get('POSITION')!]!.count);
+      if ('code' in targets) {
+        out.push(targets);
+        continue;
+      }
       const material = primitive['material'];
       let materialIndex: number | null = null;
       if (material !== undefined) {
@@ -168,10 +173,28 @@ export function checkMeshes(glb: GlbState): ImportDiagnostic[] | null {
         }
         materialIndex = index;
       }
-      glb.primitives.push({ path: ppath, attributes: attributeMap, indices, material: materialIndex });
+      glb.primitives.push({ path: ppath, attributes: attributeMap, indices, material: materialIndex, targets });
     }
   }
   return out.length > 0 ? out : null;
+}
+
+/** The accessors a primitive's morph targets (at `path`) read, each with something for every one of its `vertices`; or why they cannot be read. */
+function targetAccessors(glb: GlbState, targets: unknown, path: string, vertices: number): number[] | ImportDiagnostic {
+  if (targets === undefined) return [];
+  if (!Array.isArray(targets)) return diag('asset_mesh_invalid', path, 'morph targets must be an array', { found: typeof targets, expected: 'an array' });
+  const out: number[] = [];
+  for (const [t, target] of targets.entries()) {
+    for (const [name, value] of isPlainObject(target) ? Object.entries(target) : []) {
+      const index = asIndex(value);
+      const count = index === null ? undefined : glb.accessors[index]?.count;
+      if (index === null || count !== vertices) {
+        return diag('asset_accessor_invalid', `${path}/${t}/${escapePointer(name)}`, 'a morph target must reference an accessor with one element for each vertex', { found: count === undefined ? value : { count }, expected: `an accessor of ${vertices}` });
+      }
+      out.push(index);
+    }
+  }
+  return out;
 }
 
 /** ≤ MODEL_MAX_SKINS skins, ≤ MODEL_MAX_SKIN_JOINTS joints each, ≤ MODEL_MAX_MORPH_TARGETS morph targets per primitive. */

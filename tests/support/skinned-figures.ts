@@ -41,6 +41,16 @@ export class GlbData {
     return this.accessors.length - 1;
   }
 
+  /** One of moves (VEC3 floats), as Blender writes a shape key: those of the vertices it moves alone. */
+  sparse(moves: Float32Array, extra: Record<string, unknown> = {}): number {
+    const count = moves.length / 3;
+    const moved = Array.from({ length: count }, (_, v) => v).filter((v) => moves[v * 3] !== 0 || moves[v * 3 + 1] !== 0 || moves[v * 3 + 2] !== 0);
+    const bytes = (a: ArrayBufferView): Uint8Array => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    const part = moved.length === 0 ? {} : { sparse: { count: moved.length, indices: { bufferView: this.view(bytes(Uint16Array.from(moved))), componentType: U16 }, values: { bufferView: this.view(bytes(Float32Array.from(moved.flatMap((v) => [...moves.subarray(v * 3, v * 3 + 3)])))) } } };
+    this.accessors.push({ componentType: FLOAT, count, type: 'VEC3', ...extra, ...part });
+    return this.accessors.length - 1;
+  }
+
   bin(): Uint8Array {
     const out = new Uint8Array(this.offset);
     let at = 0;
@@ -83,6 +93,8 @@ export interface SkinnedFigureOptions {
   clip?: boolean;
   /** Several meshes on the one skin, each its span in joint units (default one mesh, `from`–`to`). */
   meshes?: readonly { readonly from: number; readonly to: number }[];
+  /** Those are the surfaces of one mesh, on one node, as a mesh of several materials is written. */
+  oneMesh?: boolean;
   /**
    * The whole bind moved: every inverse bind is IBM × C and the vertices are
    * stored as C⁻¹ × p (column-major 4×4), so the file skins to the same place
@@ -107,9 +119,9 @@ export interface SkinnedFigureOptions {
   /**
    * Morph targets of every mesh, by name: the mesh is cut into as many stretches as there are targets, from its foot
    * up, and target t swells the t-th by half its radius, the normals turned with it. `rest`: their weights as the file
-   * has them (default 0). `talk` adds a clip that has each work in its turn.
+   * has them (default 0). `talk` adds a clip that has each work in its turn. `sparse`: written as Blender does.
    */
-  face?: { readonly targets: readonly string[]; readonly rest?: readonly number[]; readonly talk?: boolean };
+  face?: { readonly targets: readonly string[]; readonly rest?: readonly number[]; readonly talk?: boolean; readonly sparse?: boolean };
 }
 
 /** A skinned figure on a joint chain (see the module comment). */
@@ -139,7 +151,7 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
   const bind = o.bindTransform;
   const unbind = bind !== undefined ? invertMat4(mat4(), bind) : null;
   // The mesh nodes first (when there are any), then the chain.
-  const first = spans.length;
+  const first = o.oneMesh === true ? Math.min(1, spans.length) : spans.length;
   spans.forEach((span, m) => {
     const sides = span.level === undefined ? baseSides : Math.max(3, baseSides >> span.level);
     const rings = Math.max(1, Math.round((span.to - span.from) * ringsPerJoint));
@@ -211,10 +223,16 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
     const JNT = g.accessor(jnt, U8, verts, 'VEC4', {}, ARRAY);
     const WGT = g.accessor(wgt, FLOAT, verts, 'VEC4', {}, ARRAY);
     const IDX = g.accessor(idx, U16, idx.length, 'SCALAR', {}, ELEMENTS);
-    const meshName = span.level !== undefined ? `figure_LOD${span.level}` : spans.length === 1 ? 'figure' : `figure${m}`;
+    const meshName = span.level !== undefined ? `figure_LOD${span.level}` : first === 1 ? 'figure' : `figure${m}`;
     const span3 = (a: Float32Array): Record<string, unknown> => ({ min: [0, 1, 2].map((c) => a.reduce((v, x, i) => (i % 3 === c ? Math.min(v, x) : v), Infinity)), max: [0, 1, 2].map((c) => a.reduce((v, x, i) => (i % 3 === c ? Math.max(v, x) : v), -Infinity)) });
-    const morphs = targets.map((t) => ({ POSITION: g.accessor(t.pos, FLOAT, verts, 'VEC3', span3(t.pos), ARRAY), NORMAL: g.accessor(t.nrm, FLOAT, verts, 'VEC3', {}, ARRAY) }));
-    meshes.push({ name: meshName, primitives: [{ attributes: { POSITION: POS, NORMAL: NRM, ...(withSkin ? { JOINTS_0: JNT, WEIGHTS_0: WGT } : {}) }, indices: IDX, material: 0, ...(morphs.length > 0 ? { targets: morphs } : {}) }], ...(morphs.length > 0 ? { extras: { targetNames: [...o.face!.targets] }, ...(o.face!.rest !== undefined ? { weights: [...o.face!.rest] } : {}) } : {}) });
+    const written = (moves: Float32Array, extra: Record<string, unknown> = {}): number => (o.face!.sparse === true ? g.sparse(moves, extra) : g.accessor(moves, FLOAT, verts, 'VEC3', extra, ARRAY));
+    const morphs = targets.map((t) => ({ POSITION: written(t.pos, span3(t.pos)), NORMAL: written(t.nrm) }));
+    const surface = { attributes: { POSITION: POS, NORMAL: NRM, ...(withSkin ? { JOINTS_0: JNT, WEIGHTS_0: WGT } : {}) }, indices: IDX, material: 0, ...(morphs.length > 0 ? { targets: morphs } : {}) };
+    if (m >= first) {
+      (meshes[0]!['primitives'] as unknown[]).push(surface);
+      return;
+    }
+    meshes.push({ name: meshName, primitives: [surface], ...(morphs.length > 0 ? { extras: { targetNames: [...o.face!.targets] }, ...(o.face!.rest !== undefined ? { weights: [...o.face!.rest] } : {}) } : {}) });
     nodes.push({ name: meshName, mesh: m, ...(withSkin ? { skin: 0 } : {}) });
   });
   // Joint j sits at j × segment; its inverse bind matrix moves it back to the origin (column-major).
@@ -265,7 +283,7 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
     const [n, keys] = [o.face.targets.length, o.face.targets.length + 2];
     const TIMES = g.accessor(Float32Array.from({ length: keys }, (_, i) => (i * FIGURE_CLIP_SECONDS) / (keys - 1)), FLOAT, keys, 'SCALAR', { min: [0], max: [FIGURE_CLIP_SECONDS] });
     talk.samplers.push({ input: TIMES, output: g.accessor(Float32Array.from({ length: keys * n }, (_, i) => (Math.floor(i / n) - 1 === i % n ? 1 : 0)), FLOAT, keys * n, 'SCALAR'), interpolation: 'LINEAR' });
-    spans.forEach((_, m) => talk.channels.push({ sampler: 0, target: { node: m, path: 'weights' } }));
+    for (let m = 0; m < first; m += 1) talk.channels.push({ sampler: 0, target: { node: m, path: 'weights' } });
   }
   const animations = [...(channels.length > 0 ? [{ name: 'idle', samplers, channels }] : []), ...(walkChannels.length > 0 ? [{ name: 'walk', samplers: walkSamplers, channels: walkChannels }] : []), ...(talk.channels.length > 0 ? [{ name: 'talk', ...talk }] : [])];
   const bin = g.bin();
@@ -273,7 +291,7 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
     {
       asset: { version: '2.0', generator: o.generator ?? 'thirdlight test skinned figure' },
       scene: 0,
-      scenes: [{ nodes: [...spans.map((_, m) => m), first] }],
+      scenes: [{ nodes: Array.from({ length: first + 1 }, (_, m) => m) }],
       nodes,
       ...(withSkin ? { skins: [{ joints: order.map((j) => first + j), inverseBindMatrices: IBM, skeleton: first }] } : {}),
       ...(spans.length > 0 ? { meshes, materials: [{ name: o.materialName ?? 'figure', pbrMetallicRoughness: { baseColorFactor: [...(o.color ?? [0.75, 0.45, 0.3]), 1], metallicFactor: 0, roughnessFactor: 0.7 } }] } : {}),

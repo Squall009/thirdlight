@@ -38,7 +38,7 @@ const refused = (code: string, message: string): Refused => ({ ok: false, code, 
 const kept = (files: readonly (HashedFile | null)[]): HashedFile[] => files.filter((f): f is HashedFile => f !== null);
 
 /** The extraction's converter record (a new version when the file it writes changes: the stripped one, or its generated levels). */
-export const TEXTURE_EXTRACT = { name: 'texture-extract', version: '1.1' } as const;
+export const TEXTURE_EXTRACT = { name: 'texture-extract', version: '1.2' } as const;
 
 // ---- inspecting ----------------------------------------------------------------
 

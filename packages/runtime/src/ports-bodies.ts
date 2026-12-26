@@ -12,6 +12,7 @@
  *
  * Pure types: no physics library, no I/O.
  */
+import type { PlanShape } from './plan-shapes';
 import type { PhysicsQuat, PhysicsVec3 } from './ports';
 
 /** How a loose body turns: any way, only about its upright axis (it never falls over), or not at all. */
@@ -84,6 +85,37 @@ export interface LooseBodyState3D {
   readonly asleep: boolean;
 }
 
+/**
+ * Somebody among the loose bodies whom the game moves and no character
+ * controller (a person, an animal): how big they are and where, and how fast
+ * they go on from there.
+ */
+export interface Bystander3D {
+  readonly id: string;
+  readonly shape: Readonly<PlanShape>;
+  /** m/s. */
+  readonly speed: Readonly<PhysicsVec3>;
+  /** kg: what runs into them, and what they walk into, meets this. */
+  readonly weight: number;
+  /** Nothing moves them. */
+  readonly firm: boolean;
+}
+
+/** What the loose bodies did to a bystander in a step. */
+export interface BystanderShove3D {
+  /** m/s: by how much their speed changed. */
+  readonly speedX: number;
+  readonly speedZ: number;
+  /** m: how far they were moved besides, out of a body they stood in or up to one they walked into. */
+  readonly x: number;
+  readonly z: number;
+  /** The body that pressed hardest (null: none touches them any more), and the way it presses them: a unit vector along the ground, straight away from its side (zero: from above). */
+  readonly by: string | null;
+  readonly wayX: number;
+  readonly wayZ: number;
+}
+export type BystanderShoved3D = (id: string, shove: BystanderShove3D) => void;
+
 /** Called with each loose body that moved in the last step (its pose in the world; read at once, the objects are reused). */
 export type LooseBodyMoved = (entityId: string, position: Readonly<PhysicsVec3>, rotation: Readonly<PhysicsQuat>) => void;
 
@@ -98,8 +130,14 @@ export interface LooseBodies3D {
    * a step; the answer's `move` is added to the staged move.
    */
   meet(move: Readonly<PhysicsVec3>, push: CharacterPush3D, characterId?: string): BodyMeeting3D;
-  /** After `step()`, once: every body that moved goes to `moved` (by id), and the knocks of the step are returned. */
-  afterStep(moved: LooseBodyMoved): readonly BodyKnock3D[];
+  /**
+   * Who else is among the bodies in the coming step: the bodies meet them
+   * with their weight, and roll, bounce off or are shoved along by them.
+   * Call it before `step()`, each step; whoever is not named is not there.
+   */
+  among(people: readonly Bystander3D[]): void;
+  /** After `step()`, once: every body that moved goes to `moved` (by id), what the bodies did to those `among` them to `shoved`, and the knocks of the step are returned. */
+  afterStep(moved: LooseBodyMoved, shoved?: BystanderShoved3D): readonly BodyKnock3D[];
   /** Change a body's motion by an impulse (kg·m/s) at a world point (absent: its centre of mass). */
   push(entityId: string, impulse: Readonly<PhysicsVec3>, at?: Readonly<PhysicsVec3>): boolean;
   /** Set a body's speed (m/s), and its spin (rad/s; absent: kept). */

@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { inspectGlb, type ImportJobPort, type ImportProposal } from './index';
 import { glbBytes } from '@thirdlight/shared';
-import { cloneJson, mutateFixture, glbParts } from './test-glb';
+import { cloneJson, float32, mutateFixture, glbParts } from './test-glb';
 import { fixtureBytes } from './test-fixtures';
 
 const job: ImportJobPort = {
@@ -314,6 +314,59 @@ describe('accessors', () => {
       'asset_accessor_invalid',
       '/accessors/0',
     );
+  });
+});
+
+describe('morph targets', () => {
+  type Json = Record<string, any>;
+  /** The triangle with a target that moves its first and last corner, as Blender writes one: nothing but those two. */
+  const withTarget = (edit: (json: Json) => void = () => undefined, corners = [0, 2]): Uint8Array => {
+    const { json, bin } = glbParts(tinyV1);
+    const j = cloneJson(json) as Json;
+    j['bufferViews'].push({ buffer: 0, byteOffset: bin.length, byteLength: 2 }, { buffer: 0, byteOffset: bin.length + 4, byteLength: 24 });
+    j['accessors'].push({ componentType: 5126, count: 3, type: 'VEC3', sparse: { count: 2, indices: { bufferView: 5, componentType: 5121 }, values: { bufferView: 6 } } });
+    j['meshes'][0].primitives[0].targets = [{ POSITION: 5 }];
+    const more = new Uint8Array(bin.length + 28);
+    more.set(bin);
+    more.set(corners, bin.length);
+    more.set(float32([0, 0.5, 0, 0, 0, 0.25]), bin.length + 4);
+    return mutate((next) => {
+      Object.assign(next, j, { buffers: [{ byteLength: more.length }] });
+      edit(next);
+    }, more);
+  };
+  const sparseOf = (json: Json): Json => json['accessors'][5].sparse;
+
+  it('takes one that names only the vertices it moves, and counts what it is in memory once however many surfaces morph by it', () => {
+    const plain = inspectBytes(tinyV1).metrics!.decodedGeometryBytes;
+    const once = inspectBytes(withTarget());
+    expect(once.status, JSON.stringify(once.diagnostics)).toBe('ok');
+    expect(once.metrics!.decodedGeometryBytes - plain).toBe(3 * 12);
+    const twice = inspectBytes(withTarget((json) => json['meshes'][0].primitives.push(cloneJson(json['meshes'][0].primitives[0]))));
+    expect(twice.metrics!.decodedGeometryBytes - plain).toBe(plain + 3 * 12);
+    // One that moves nothing at all has no data.
+    expect(inspectBytes(withTarget((json) => void delete json['accessors'][5].sparse)).status).toBe('ok');
+  });
+
+  it('rejects sparse data that names vertices twice, out of order or past the last, or that is not all there', () => {
+    for (const corners of [[0, 0], [2, 0], [0, 3]]) expectRejected(withTarget(undefined, corners), 'asset_accessor_invalid', '/accessors/5/sparse/indices');
+    expectRejected(withTarget((json) => void (sparseOf(json)['count'] = 4)), 'asset_accessor_invalid', '/accessors/5/sparse');
+    expectRejected(withTarget((json) => void delete sparseOf(json)['values']), 'asset_accessor_invalid', '/accessors/5/sparse');
+    expectRejected(withTarget((json) => void (sparseOf(json)['indices'].componentType = 5126)), 'asset_accessor_invalid', '/accessors/5/sparse/indices/componentType');
+    expectRejected(withTarget((json) => void (sparseOf(json)['indices'].bufferView = 7)), 'asset_accessor_invalid', '/accessors/5/sparse/indices/bufferView');
+    expectRejected(withTarget((json) => void (sparseOf(json)['values'].byteOffset = 4)), 'asset_accessor_invalid', '/accessors/5/sparse/values');
+  });
+
+  it('rejects sparse data that something else reads as well', () => {
+    expectRejected(withTarget((json) => void (json['meshes'][0].primitives[0].attributes.NORMAL = 5)), 'asset_accessor_unsupported', '/accessors/5/sparse');
+    expectRejected(withTarget((json) => void (json['animations'][0].samplers[0].input = 5)), 'asset_accessor_unsupported', '/accessors/5/sparse');
+  });
+
+  it('rejects a target that has not one element for each vertex', () => {
+    const at = '/meshes/0/primitives/0/targets';
+    expectRejected(withTarget((json) => void (json['accessors'][5].count = 4)), 'asset_accessor_invalid', `${at}/0/POSITION`);
+    expectRejected(withTarget((json) => void (json['meshes'][0].primitives[0].targets[0].NORMAL = 99)), 'asset_accessor_invalid', `${at}/0/NORMAL`);
+    expectRejected(mutate((json) => void ((json as Json)['meshes'][0].primitives[0].targets = {})), 'asset_mesh_invalid', at);
   });
 });
 
