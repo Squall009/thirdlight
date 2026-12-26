@@ -111,6 +111,11 @@ interface FieldBase {
   readonly nullable?: boolean;
   /** Written by a tool, shown read-only. */
   readonly readOnly?: boolean;
+  /**
+   * Read by nothing any more: an object that has it keeps it and it validates
+   * as before, but neither the Inspector nor the reference offers it.
+   */
+  readonly retired?: true;
   readonly unit?: DescriptorUnit;
   /** The Scene-view handle that edits this field (see the component's `handles`). */
   readonly handle?: HandleKind;

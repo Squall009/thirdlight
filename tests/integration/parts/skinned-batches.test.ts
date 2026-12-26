@@ -104,7 +104,6 @@ async function world(o: { pool: boolean | SkinPalettes; count?: number; slots?: 
     loader: createGltfLoaderPort(),
     modelEntities: new Map(ids.map((id) => [id, RIG])),
     modelAnimationEntities: new Map(),
-    modelShared: new Set(ids),
     modelParts: new Map(ids.map((id, i) => [id, slots(i)])),
     resources: createResourceManager(),
     holderFor: (id) => {
@@ -481,15 +480,19 @@ describe('characters drawn instanced from the palette pool', () => {
       expect(b.vertex, name).toMatch(/positionLocal = \( \( \( \( \( skinWeight\.x \* \w+ \) \* \w+ \) \+ .*skinWeight\.w.*\)\.xyz;/);
       // The palette base rides in the member's second column's w (through the culled list in the culled build).
       expect(b.vertex, name).toMatch(/u32\( (tlInstanceMatrix1|nodeVar\d+)\.w \)/);
-      // The columns are not applied to the skinned position: only the column the base rides in is read.
-      expect(b.vertex, name).not.toMatch(/tlInstanceMatrix[023]/);
+      // The columns are not applied to the skinned position: the member's world turns its normal alone.
+      const placed = b.vertex.split('\n').filter((l) => /\bposition(Local|Previous) = /.test(l));
+      expect(placed.length, name).toBeGreaterThan(0);
+      for (const line of placed) expect(line, name).not.toMatch(/tlInstanceMatrix[023]/);
       // One storage buffer more than the plain columns' build (the pool), within the stage's buffers.
       expect(b.storage, name).toBeLessThanOrEqual(STAGE_STORAGE_BUFFERS);
     }
     expect(colour.storage).toBe(columns.storage + 1);
     expect(columns.vertex).not.toMatch(/skinIndex/);
-    // The normal is turned by the same weighted matrices and the bind.
-    expect(colour.vertex).toMatch(/normalLocal = \( mat3x3<f32>\(.*skinWeight\.x/);
+    // The normal is turned by the same weighted matrices and the bind, then by the member's world inverse and its transpose.
+    const inverse = /(\w+) = tsl_inverse_mat3\( mat3x3<f32>\(.*tlInstanceMatrix0.*tlInstanceMatrix2/.exec(colour.vertex);
+    expect(inverse).not.toBeNull();
+    expect(colour.vertex).toMatch(new RegExp(`normalLocal = \\( transpose\\( ${inverse![1]} \\) \\* \\( ${inverse![1]} \\* \\( mat3x3<f32>\\(.*skinWeight\\.x`));
     // Only the velocity build reads last frame's half, for the previous position.
     expect(count(before, velocityBuild.vertex)).toBe(4);
     expect(velocityBuild.vertex).toMatch(/positionPrevious = \(.*skinWeight\.w.*\)\.xyz;/);

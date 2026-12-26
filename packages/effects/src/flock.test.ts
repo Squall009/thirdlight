@@ -12,9 +12,9 @@ interface Bird {
   v: Vec3;
 }
 const SPEC = { radius: 10, separation: 2, cells: flockCells(64) };
-const cellsOf = (birds: readonly Bird[], spec = SPEC): FlockCells => {
+const cellsOf = (birds: readonly Bird[], spec = SPEC, step = 0): FlockCells => {
   const cells = new FlockCells(spec);
-  cells.fill(Float32Array.from(birds.flatMap((b) => b.p)), Float32Array.from(birds.flatMap((b) => b.v)), birds.length);
+  cells.fill(Float32Array.from(birds.flatMap((b) => b.p)), Float32Array.from(birds.flatMap((b) => b.v)), birds.length, step);
   return cells;
 };
 /** What each bird reads (the view is written over by the next read). */
@@ -25,6 +25,17 @@ function scatter(n: number, spread: number): Bird[] {
   let s = 1;
   const next = (): number => (s = (s * 48271) % 2147483647) / 2147483647 - 0.5;
   return Array.from({ length: n }, () => ({ p: [next() * spread, next() * spread, next() * spread] as Vec3, v: [next() * 20, next() * 4, next() * 20] as Vec3 }));
+}
+
+/** The push off every other one, measured one by one: what the near cells stand for. */
+function pushOneByOne(birds: readonly Bird[], i: number): number[] {
+  const push = [0, 0, 0];
+  birds.forEach((b, j) => {
+    const way = birds[i]!.p.map((x, k) => (x - b.p[k]!) / SPEC.separation);
+    const d = Math.hypot(...way);
+    if (j !== i && d > 0 && d < 1) way.forEach((x, k) => (push[k]! += (x * (1 - d)) / d));
+  });
+  return push.map((x) => x * Math.min(1, FLOCK_PUSH_MAX / Math.hypot(...push)));
 }
 
 describe('a flock\'s cells', () => {
@@ -47,6 +58,32 @@ describe('a flock\'s cells', () => {
     expect(close!.push[0]).toBeCloseTo(0.5, 3);
     expect(close!.push[1]).toBeCloseTo(0, 3);
     expect(close!.push[2]).toBeCloseTo(0, 3);
+  });
+
+  it('is pushed off each of the ones close by, up to three in a cell, whether it is in there with them or not', () => {
+    const still = (...places: Vec3[]): Bird[] => places.map((p) => ({ p, v: [0, 0, 0] }));
+    // Three round the middle of one near cell, which their middle hides, and one in the cell beside it.
+    const birds = still([0.3, 0.2, 0.4], [1.7, 1.5, 0.3], [0.9, 1.6, 1.7], [2.2, 1, 1]);
+    const views = readAll(birds);
+    birds.forEach((_, i) => pushOneByOne(birds, i).forEach((x, k) => expect(views[i]!.push[k], `${i}, axis ${k}`).toBeCloseTo(x, 1.7)));
+  });
+
+  it('two close together far from the others are hardly ever missed, and not for long', () => {
+    const places = scatter(64 * 20, 4000);
+    const steps = 4;
+    let [missed, missedAlways] = [0, 0];
+    for (let flock = 0; flock < 20; flock++) {
+      const pairs = places.slice(flock * 64, (flock + 1) * 64).flatMap((b) => [b, { ...b, p: [b.p[0] + 0.5, b.p[1], b.p[2]] as Vec3 }]);
+      const spec = { ...SPEC, cells: flockCells(pairs.length) };
+      const views = Array.from({ length: steps }, (_, step) => readAll(pairs, cellsOf(pairs, spec, step)));
+      pairs.forEach((_, i) => {
+        const times = views.filter((v) => Math.hypot(...v[i]!.push) === 0).length;
+        missed += times;
+        if (times === steps) missedAlways += 1;
+      });
+    }
+    expect(missed / (2 * places.length * steps)).toBeLessThan(0.03);
+    expect(missedAlways).toBe(0);
   });
 
   it('reads the same whatever order the particles were added in', () => {

@@ -61,6 +61,7 @@ import {
   digestOf,
   MATERIAL_IDS_KEY,
   materialGraphCanonical,
+  OWN_DRAW_KEY,
   OVERRIDES_KEY,
   RUNTIME_VALUES_KEY,
   type RuntimeValuesLike,
@@ -446,6 +447,7 @@ function markGraphMaterial(m: THREE.Material, c: CompiledMaterialGraph, sampled:
   m.userData[SAMPLED_TEXTURES_KEY] = sampled;
   // A graph that reads the object's own frame draws wrong merged into world space.
   mark(OBJECT_FRAME_KEY, c.objectFrame ? true : undefined);
+  mark(OWN_DRAW_KEY, c.ownDraw ? true : undefined);
   mark(CELL_UV_KEY, c.cellUv ? true : undefined);
   mark(TRIM_STRIPS_KEY, c.trimStrips ?? undefined);
   // A clock-driven graph with an alpha (opacity or clip) cuts its shadow differently every frame: never cached.

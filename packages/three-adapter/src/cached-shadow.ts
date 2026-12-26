@@ -59,6 +59,7 @@ import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
 import { objectLightLayers } from './light-layers';
+import { passCastersOf } from './pass-casters';
 import { passDrawListOf, type PassDrawList } from './pass-draw-list';
 import { casterMeetsRegion, casterSphereOf, DrawnCasters, isPreCompiling, isStaticCaster, type ChangeReach, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { MERGE_QUIET_MS } from './static-merge';
@@ -377,6 +378,8 @@ class PassShadowNode extends ShadowNodeBase {
         } else if (want && this.staticReach !== null && !this.staticReach(object)) {
           return;
         } else if (!want && !this.shadesView(object)) return;
+        // A batch cast member by member draws those this map takes.
+        if (passCastersOf(object)?.pick(rest[1] as THREE.Camera, this.view === null ? null : this.meetsView) === 0) return;
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance') {
           if (want && !this.checkPass) this.recordDrawn(object);

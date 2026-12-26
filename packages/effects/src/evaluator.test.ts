@@ -331,6 +331,22 @@ describe('steering', () => {
     expect(snapshot(again)).toEqual(snapshot(inst));
   });
 
+  it('a school packed into a small area does not gather in knots', () => {
+    const area = { size: [6, 1.5, 6] };
+    const inst = herd(300, [{ type: 'init.position.box', data: area }, { type: 'init.velocity', data: { min: [0.4, -0.3, 0.3], max: [1, 0.3, 0.9] } }], [
+      { type: 'update.flock', data: { radius: 3, separation: 0.7, align: 2, cohere: 0.5, separate: 3 } },
+      { type: 'update.contain', data: { ...area, margin: 2, strength: 2.5 } },
+      { type: 'update.cruise', data: { speedMin: 0.6, speedMax: 1.6, climb: 20 } },
+    ]);
+    const s = inst.systems[0]!;
+    const within = (i: number, reach: number): number => Array.from({ length: s.count }, (_, j) => Math.hypot(...pos(s, i).map((x, k) => x - pos(s, j)[k]!))).filter((d) => d < reach).length;
+    for (let second = 1; second <= 6; second++) {
+      run(inst, 1);
+      // Of those within half the distance kept of one of them, itself included.
+      expect(Math.max(...Array.from({ length: s.count }, (_, i) => within(i, 0.35))), `${second} s`).toBeLessThan(12);
+    }
+  });
+
   it('an effect that only plans its births (the GPU steps its particles) holds no table for them', () => {
     const inst = new EffectInstance(herd(80, [], [{ type: 'update.flock' }]).effect, { planOnly: true });
     run(inst, 0.5);

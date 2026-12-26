@@ -140,7 +140,6 @@ describe('parts in a build', () => {
         loader: createGltfLoaderPort(),
         modelEntities: new Map(ids.map((id) => [id, 'body'])),
         modelAnimationEntities: new Map(),
-        modelShared: new Set(ids),
         modelParts: new Map(ids.map((id) => [id, {}])),
         resources: createResourceManager(),
         holderFor: () => new THREE.Group(),

@@ -388,6 +388,8 @@ export interface GpuSlotReader {
   shared(slot: N): SharedUniforms;
   /** The step's flags (0 idle, 1 step, 2 clear the slot first: `SLOT_FLAG_*`). */
   flags(slot: N): N;
+  /** The step's number (`SlotStep.step`). */
+  step(slot: N): N;
   /** Births this step: count, first serial number and the origin spawn blocks' runs (start, count, distance). */
   spawn(slot: N, gpuIndex: number): { count: N; serialBase: N; runs: N[] };
 }
@@ -464,7 +466,7 @@ export class GpuSystem {
     this.flock =
       program.flock === null
         ? null
-        : new GpuFlock(program.flock, C, slots, { alive: (i) => b.massRand.element(i).z.greaterThan(0.5), position: (i) => b.posAge.element(i).xyz, velocity: (i) => b.velLife.element(i).xyz }, (slot) => this.stepping(reader.flags(slot).toVar()));
+        : new GpuFlock(program.flock, C, slots, { alive: (i) => b.massRand.element(i).z.greaterThan(0.5), position: (i) => b.posAge.element(i).xyz, velocity: (i) => b.velLife.element(i).xyz }, { stepping: (slot) => this.stepping(reader.flags(slot).toVar()), step: (slot) => reader.step(slot) });
     this.updatePass = this.buildUpdate(effectSeed)().compute(T);
     this.spawnPass = this.buildSpawn(effectSeed)().compute(T);
     this.sortFill = this.sortSize > 0 ? this.buildSortFill()().compute(this.sortSize * slots) : null;

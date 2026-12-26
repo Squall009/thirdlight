@@ -55,8 +55,8 @@ describe("the fluids' own fine pattern", () => {
     };
     for (const way of [0, 1, 2] as const) {
       const end = [n, n, deep][way]! - 1;
-      expect(step(end, way) / step((end - 1) / 2 - 0.5, way), `way ${way}`).toBeGreaterThan(0.5);
-      expect(step(end, way) / step((end - 1) / 2 - 0.5, way), `way ${way}`).toBeLessThan(2);
+      expect(step(end, way) / step((end - 1) / 2, way), `way ${way}`).toBeGreaterThan(0.5);
+      expect(step(end, way) / step((end - 1) / 2, way), `way ${way}`).toBeLessThan(2);
     }
     const spread = [0, 1, 2].map((v) => {
       let [sum, square] = [0, 0];

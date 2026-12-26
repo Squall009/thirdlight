@@ -45,7 +45,6 @@ function realize(ids: readonly string[]): { r: ModelsRealization; holders: Map<s
     loader: createGltfLoaderPort(),
     modelEntities: new Map(ids.map((id) => [id, RIG])),
     modelAnimationEntities: new Map(),
-    modelShared: new Set(ids),
     modelParts: new Map(ids.map((id) => [id, AUTHORED])),
     resources: createResourceManager(),
     holderFor: (id) => {

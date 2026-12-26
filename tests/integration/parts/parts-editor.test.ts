@@ -149,7 +149,6 @@ describe('parts in the Scene view', () => {
       loader: createGltfLoaderPort(),
       modelEntities: new Map([['c1', RIG]]),
       modelAnimationEntities: new Map(),
-      modelShared: new Set(['c1']),
       modelParts: new Map([['c1', { chest: { asset: 'asset-chest' } }]]),
       resources: createResourceManager(),
       holderFor: (id) => graph.nodeFor(id) ?? null,

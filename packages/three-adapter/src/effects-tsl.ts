@@ -38,16 +38,35 @@ function mixInto(h: N, v: N): void {
   h.assign(h.mul(uint(5)).add(uint(0xe6546b64)));
 }
 
-/** `hash32(...values)` of the reference (values are u32 nodes or numbers). */
-export function hash32(...values: N[]): N {
-  const h = uint(0x9e3779b9).toVar();
-  for (const v of values) mixInto(h, typeof v === 'number' ? uint(v >>> 0) : v);
+function finish(h: N): N {
   h.assign(h.bitXor(h.shiftRight(uint(16))));
   h.assign(h.mul(uint(0x85ebca6b)));
   h.assign(h.bitXor(h.shiftRight(uint(13))));
   h.assign(h.mul(uint(0xc2b2ae35)));
   h.assign(h.bitXor(h.shiftRight(uint(16))));
   return h;
+}
+
+const START = 0x9e3779b9;
+
+/** `hash32(...values)` of the reference (values are u32 nodes or numbers). */
+export function hash32(...values: N[]): N {
+  const h = uint(START).toVar();
+  for (const v of values) mixInto(h, typeof v === 'number' ? uint(v >>> 0) : v);
+  return finish(h);
+}
+
+/** `hashStart` and `hash3` of the reference: `hash32(v, a, b, c)`, its first round done once for many. */
+export function hashStart(v: N): N {
+  const h = uint(START).toVar();
+  mixInto(h, v);
+  return h;
+}
+
+export function hash3(start: N, a: N, b: N, c: N): N {
+  const h = start.toVar();
+  for (const v of [a, b, c]) mixInto(h, v);
+  return finish(h);
 }
 
 /** A u32 → [0, 1) (the top 24 bits: exact in f32). */
