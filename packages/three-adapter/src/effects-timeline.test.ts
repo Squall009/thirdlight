@@ -9,6 +9,7 @@ import * as THREE from 'three/webgpu';
 
 import type { EffectDefLike } from './effects-player';
 import { GpuEffectExecutor } from './effects-gpu-batch';
+import { drawValue } from './effects-share';
 import { EffectTimeline } from './effects-timeline';
 
 type Block = { type: string; data?: Record<string, unknown> };
@@ -124,6 +125,34 @@ describe('effect timeline (CPU executor)', () => {
     expect((mesh.geometry as THREE.InstancedBufferGeometry).instanceCount).toBe(40);
     tl.dispose();
     expect(scene.children.find((o) => o.name === 'effect stream')).toBeUndefined();
+  });
+});
+
+describe('a beating wing on the timeline', () => {
+  it('is where it was at that time, however the time was come to', async () => {
+    const bird: EffectDefLike = {
+      ...STREAM,
+      effectId: 'birds',
+      systems: [{ ...STREAM.systems[0]!, graph: graph({ spawn: [{ type: 'spawn.burst', data: { count: 3 } }], initialize: [{ type: 'init.lifetime', data: { min: 60, max: 60 } }], output: [{ type: 'output.mesh', data: { model: 'bird', motion: 'flap', beats: 3 } }] }) }],
+    };
+    const scene = new THREE.Scene();
+    const tl = new EffectTimeline({ scene, renderer: stubRenderer().r, api: 'webgl2', def: bird, loadTexture: async () => null, loadModel: async () => new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry())) });
+    // The model comes a moment after the timeline asked for it.
+    await new Promise((r) => setTimeout(r, 0));
+    // What the drawn mesh's program reads of the beat.
+    const read = drawValue(new THREE.Vector4(), (v) => v.beat) as unknown as { value: THREE.Vector4; update(frame: { object: THREE.Object3D }): void };
+    const beatAt = (t: number): number => {
+      tl.seek(t);
+      tl.draw(camera());
+      scene.traverse((o) => void (o instanceof THREE.Mesh && read.update({ object: o })));
+      return read.value.x;
+    };
+    // Three a second: a tenth of a second is three tenths of a beat, 1.4 s four and a fifth.
+    expect(beatAt(0.1)).toBeCloseTo(0.3, 6);
+    expect(beatAt(1.4)).toBeCloseTo(0.2, 6);
+    expect(beatAt(0.1)).toBeCloseTo(0.3, 6);
+    expect(beatAt(0)).toBeCloseTo(0, 6);
+    tl.dispose();
   });
 });
 

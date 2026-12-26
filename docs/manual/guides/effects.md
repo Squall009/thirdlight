@@ -75,6 +75,25 @@ visual only: the game simulation never reads them back.
    `const h = ctx.effects.play('sparks', { entityId: ctx.entityId })`, and
    `ctx.effects.stop(h)` ends spawning.
 
+## Birds and fish
+
+A flock is an effect too: particles that keep together, stay in an area,
+keep away from characters and are drawn as models that flap or swim
+([how it works](../features/effects.md#flocks-birds-and-fish)).
+
+In the editor: **create ▾ → Flocks: birds and fish (ready-made)**, then
+**+ Add component → Effect** on an object where they should be and pick
+*Flock of birds*, *Cloud of starlings*, *Gulls* or *School of fish*. Birds
+keep to an area above the object, fish to one round it (put that object
+2.5 m under the water's surface or deeper).
+
+Through the API: `tl_content_upload {"addPack": "flocks"}`, then
+`setComponent {"entityId": "<object>", "component": "effect", "value":
+{"effectId": "flocks-birds"}}` (or `flocks-starlings`, `flocks-gulls`,
+`flocks-school`). Change the project's copy with `graphEdit` on
+`"flocks-birds/flock"`: for twice as many, the Burst's `count` there and the
+system's `maxParticles` (a `setEffect`), both.
+
 ## Which to use
 
 Shape effects in the editor: the preview, its scrubbing and its counters

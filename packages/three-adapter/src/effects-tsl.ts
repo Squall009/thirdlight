@@ -17,7 +17,9 @@
  */
 import * as TSLTyped from 'three/tsl';
 
-import { CURL_OFFSETS, CURL_STEP, srgbToLinear } from '@thirdlight/effects';
+import { CURL_OFFSETS, srgbToLinear } from '@thirdlight/effects';
+
+import { ProgramFunctionNode } from './program-function';
 
 export type N = any;
 /** TSL untyped: node types here follow the effect graph's port types, which the checker cannot see. */
@@ -164,10 +166,7 @@ export function hexLinear(hex: string, alpha = 1): [number, number, number, numb
 
 // ---- noise -----------------------------------------------------------------------------------
 
-/**
- * Seeded improved Perlin noise over a 512-entry permutation buffer (the
- * reference's `GradientNoise`), fbm and curl. `perm` is a uint storage node.
- */
+/** The reference's `GradientNoise` over its 512-entry permutation table: `perm` is a uint storage node. */
 export class TslNoise {
   constructor(private readonly perm: N) {}
 
@@ -175,57 +174,55 @@ export class TslNoise {
     return TSL.int(this.perm.element(i));
   }
 
-  noise(p: N): N {
-    const fl = TSL.floor(p);
-    const X = TSL.int(fl.x).bitAnd(255);
-    const Y = TSL.int(fl.y).bitAnd(255);
-    const Z = TSL.int(fl.z).bitAnd(255);
-    const x = p.x.sub(fl.x);
-    const y = p.y.sub(fl.y);
-    const z = p.z.sub(fl.z);
-    const fade = (t: N): N => t.mul(t).mul(t).mul(t.mul(t.mul(6).sub(15)).add(10));
-    const u = fade(x);
-    const v = fade(y);
-    const w = fade(z);
-    const A = this.P(X).add(Y).toVar();
-    const AA = this.P(A).add(Z).toVar();
-    const AB = this.P(A.add(1)).add(Z).toVar();
-    const B = this.P(X.add(1)).add(Y).toVar();
-    const BA = this.P(B).add(Z).toVar();
-    const BB = this.P(B.add(1)).add(Z).toVar();
-    const g = (hash: N, gx: N, gy: N, gz: N): N => {
-      const h = hash.bitAnd(15);
-      const uu = select(h.lessThan(8), gx, gy);
-      const vv = select(h.lessThan(4), gy, select(h.equal(12).or(h.equal(14)), gx, gz));
-      return select(h.bitAnd(1).equal(0), uu, uu.negate()).add(select(h.bitAnd(2).equal(0), vv, vv.negate()));
-    };
-    const lerp = (t: N, a: N, b: N): N => a.add(t.mul(b.sub(a)));
-    return lerp(
-      w,
-      lerp(v, lerp(u, g(this.P(AA), x, y, z), g(this.P(BA), x.sub(1), y, z)), lerp(u, g(this.P(AB), x, y.sub(1), z), g(this.P(BB), x.sub(1), y.sub(1), z))),
-      lerp(v, lerp(u, g(this.P(AA.add(1)), x, y, z.sub(1)), g(this.P(BA.add(1)), x.sub(1), y, z.sub(1))), lerp(u, g(this.P(AB.add(1)), x, y.sub(1), z.sub(1)), g(this.P(BB.add(1)), x.sub(1), y.sub(1), z.sub(1)))),
-    );
-  }
-
-  fbm(p: N, octaves: number): N {
-    let sum: N = float(0);
-    let amp = 1;
-    let f = 1;
-    for (let o = 0; o < octaves; o++) {
-      sum = sum.add(this.noise(p.mul(f)).mul(amp));
-      amp *= 0.5;
-      f *= 2;
+  /** The noise's slope at a point: weight × direction plus the weight's slope × (direction · way), over the cell's corners. */
+  private slope(p: N): N {
+    const cell = TSL.floor(p).toVar();
+    const at = p.sub(cell).toVar();
+    const X = TSL.int(cell.x).bitAnd(255).toVar();
+    const Y = TSL.int(cell.y).bitAnd(255).toVar();
+    const Z = TSL.int(cell.z).bitAnd(255).toVar();
+    const fade = at.mul(at).mul(at).mul(at.mul(at.mul(6).sub(15)).add(10)).toVar();
+    const fadeSlope = at.mul(at).mul(at.mul(at.sub(2)).add(1)).mul(30).toVar();
+    // A corner's weight along each axis: the fade on the far side, what it leaves on the near one.
+    const weights = [float(1).sub(fade).toVar(), fade];
+    const slopes = [fadeSlope.negate().toVar(), fadeSlope];
+    const sum = vec3(0).toVar();
+    for (const i of [0, 1] as const) {
+      const a = this.P(X.add(i)).add(Y).toVar();
+      for (const j of [0, 1] as const) {
+        const b = this.P(a.add(j)).add(Z).toVar();
+        for (const k of [0, 1] as const) {
+          const h = this.P(b.add(k)).bitAnd(15).toVar();
+          const s1 = select(h.bitAnd(1).equal(0), float(1), float(-1)).toVar();
+          const s2 = select(h.bitAnd(2).equal(0), float(1), float(-1)).toVar();
+          const first = h.lessThan(4).toVar();
+          const crossed = h.equal(12).or(h.equal(14)).toVar();
+          const g = vec3(
+            select(h.lessThan(8), s1, select(crossed, s2, float(0))),
+            select(first, s2, select(h.lessThan(8), float(0), s1)),
+            select(first.or(crossed), float(0), s2),
+          ).toVar();
+          const w = vec3(weights[i]!.x, weights[j]!.y, weights[k]!.z).toVar();
+          const along = TSL.dot(g, at.sub(vec3(i, j, k)));
+          const turn = vec3(slopes[i]!.x.mul(w.y).mul(w.z), slopes[j]!.y.mul(w.x).mul(w.z), slopes[k]!.z.mul(w.x).mul(w.y));
+          sum.addAssign(g.mul(w.x.mul(w.y).mul(w.z)).add(turn.mul(along)));
+        }
+      }
     }
     return sum;
   }
 
-  /** The curl of (fbm(p), fbm(p + O1), fbm(p + O2)) by central differences (the reference's). */
+  /** The curl of the reference's three potentials at `p` (noise units), each `octaves` of noise. */
   curl(p: N, octaves: number): N {
-    const e = CURL_STEP;
-    const O = CURL_OFFSETS.map((o) => vec3(o[0], o[1], o[2]));
-    const axis = [vec3(e, 0, 0), vec3(0, e, 0), vec3(0, 0, e)];
-    const d = (i: number, a: number): N => this.fbm(p.add(axis[a]!).add(O[i]!), octaves).sub(this.fbm(p.sub(axis[a]!).add(O[i]!), octaves)).div(2 * e);
-    return vec3(d(2, 1).sub(d(1, 2)), d(0, 2).sub(d(2, 0)), d(1, 0).sub(d(0, 1)));
+    const [a, b, c] = CURL_OFFSETS.map((o) => {
+      let sum: N = null;
+      for (let i = 0, f = 1; i < octaves; i++, f *= 2) {
+        const s = new ProgramFunctionNode('vec3', 'tlNoiseSlope', { p: ['vec3', p.add(vec3(o[0], o[1], o[2])).mul(f)] }, (args) => this.slope(args['p']));
+        sum = sum === null ? s : sum.add(s);
+      }
+      return sum.toVar();
+    }) as [N, N, N];
+    return vec3(c.y.sub(b.z), a.z.sub(c.x), b.x.sub(a.y));
   }
 }
 

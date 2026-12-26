@@ -18,7 +18,10 @@ import { drawThroughBank, GraphBank } from './graph-share';
 
 const TSL: N = TSLTyped;
 
-/** Per-instance particle data for the vertex stage: vec4 nodes (a dead slot of the GPU's has size 0). */
+/**
+ * Per-instance particle data for the vertex stage: vec4 nodes (a dead slot of the GPU's has size 0). `sizeRot` is its
+ * size, its initial size, its rotation (degrees) and the random number (0–1) it was born with.
+ */
 export interface ParticleData {
   posAge: N;
   velLife: N;
@@ -67,6 +70,12 @@ export class EffectDrawValues {
   soft = 0.25;
   /** A flipbook's columns, rows and frames a second. */
   readonly flipbook = new THREE.Vector3(1, 1, 0);
+  /** A moving mesh's beat: how far into this one, how far through its round (both 0–1), how far it goes, how much it glides (effects-mesh-motion.ts). */
+  readonly beat = new THREE.Vector4(0, 0, 1, 0);
+  /** The beat a frame back (motion vectors). */
+  readonly beatBefore = new THREE.Vector4(0, 0, 1, 0);
+  /** A moving mesh's body: half its width, its nose (+Z) and its tail. */
+  readonly body = new THREE.Vector3(1, 1, -1);
 }
 
 const values = new WeakMap<THREE.Object3D, EffectDrawValues>();

@@ -1,19 +1,20 @@
 /**
- * Seeded gradient noise and curl noise (the Turbulence block).
+ * Seeded curl noise (the Turbulence block).
  *
- * Perlin's improved 3D gradient noise over a permutation table shuffled by
- * the effect seed; curl noise is the curl of three decorrelated noise
- * potentials (central differences), which gives a divergence-free swirl
- * field: particles circulate instead of bunching up or thinning out.
+ * The field is the curl of three decorrelated potentials, each Perlin's
+ * improved 3D gradient noise over a permutation table shuffled by the effect
+ * seed: a divergence-free swirl field, so particles circulate instead of
+ * bunching up or thinning out.
+ *
+ * A curl needs the potentials' slopes only, and those have a closed form: one
+ * visit of the noise for each potential. Differences between points around
+ * would take four times the visits, and in the GPU executor's 32-bit floats
+ * they were half a percent off at the offsets below.
  */
 import { Rng } from './rng';
 import type { Vec3 } from './math';
 
-/**
- * The curl's central-difference step and the offsets of its three potentials
- * (noise units). The GPU executor reads these, so both evaluate the same field.
- */
-export const CURL_STEP = 1e-3;
+/** The offsets of the curl's three potentials (noise units). The GPU executor reads them, so both evaluate the same field. */
 export const CURL_OFFSETS: readonly [Vec3, Vec3, Vec3] = [[0, 0, 0], [31.416, 47.853, 12.679], [-19.37, 71.19, -53.11]];
 
 export class GradientNoise {
@@ -31,70 +32,70 @@ export class GradientNoise {
     for (let i = 0; i < 512; i++) this.perm[i] = p[i & 255]!;
   }
 
-  /** Noise at a point, about −1…1. */
-  noise(x: number, y: number, z: number): number {
+  /**
+   * Adds the noise's slope at a point to `out`. The noise is the sum over the
+   * cell's eight corners of (corner's weight) × (corner's direction · way from
+   * the corner to the point), so its slope is weight × direction, plus the
+   * weight's own slope × that product.
+   */
+  private addSlope(x: number, y: number, z: number, out: Vec3): void {
     const P = this.perm;
-    const X = Math.floor(x) & 255;
-    const Y = Math.floor(y) & 255;
-    const Z = Math.floor(z) & 255;
-    x -= Math.floor(x);
-    y -= Math.floor(y);
-    z -= Math.floor(z);
+    const X = Math.floor(x);
+    const Y = Math.floor(y);
+    const Z = Math.floor(z);
+    x -= X;
+    y -= Y;
+    z -= Z;
     const u = fade(x);
     const v = fade(y);
     const w = fade(z);
-    const A = P[X]! + Y;
-    const AA = P[A]! + Z;
-    const AB = P[A + 1]! + Z;
-    const B = P[X + 1]! + Y;
-    const BA = P[B]! + Z;
-    const BB = P[B + 1]! + Z;
-    return lerp(
-      w,
-      lerp(v, lerp(u, grad(P[AA]!, x, y, z), grad(P[BA]!, x - 1, y, z)), lerp(u, grad(P[AB]!, x, y - 1, z), grad(P[BB]!, x - 1, y - 1, z))),
-      lerp(v, lerp(u, grad(P[AA + 1]!, x, y, z - 1), grad(P[BA + 1]!, x - 1, y, z - 1)), lerp(u, grad(P[AB + 1]!, x, y - 1, z - 1), grad(P[BB + 1]!, x - 1, y - 1, z - 1))),
-    );
-  }
-
-  /** Octaves of noise: each doubles the frequency and halves the amplitude. */
-  fbm(x: number, y: number, z: number, octaves: number): number {
-    let sum = 0;
-    let amp = 1;
-    let f = 1;
-    for (let o = 0; o < octaves; o++) {
-      sum += amp * this.noise(x * f, y * f, z * f);
-      amp *= 0.5;
-      f *= 2;
+    const du = fadeSlope(x);
+    const dv = fadeSlope(y);
+    const dw = fadeSlope(z);
+    for (let i = 0; i < 2; i++) {
+      const a = P[(X & 255) + i]! + (Y & 255);
+      const wx = i === 0 ? 1 - u : u;
+      const sx = i === 0 ? -du : du;
+      for (let j = 0; j < 2; j++) {
+        const b = P[a + j]! + (Z & 255);
+        const wy = j === 0 ? 1 - v : v;
+        const sy = j === 0 ? -dv : dv;
+        for (let k = 0; k < 2; k++) {
+          const wz = k === 0 ? 1 - w : w;
+          const sz = k === 0 ? -dw : dw;
+          // The corner's direction: ±1 along two of the axes, picked by the hash.
+          const h = P[b + k]! & 15;
+          const s1 = (h & 1) === 0 ? 1 : -1;
+          const s2 = (h & 2) === 0 ? 1 : -1;
+          const gx = h < 8 ? s1 : h === 12 || h === 14 ? s2 : 0;
+          const gy = h < 4 ? s2 : h < 8 ? 0 : s1;
+          const gz = h < 4 || h === 12 || h === 14 ? 0 : s2;
+          const along = gx * (x - i) + gy * (y - j) + gz * (z - k);
+          const weight = wx * wy * wz;
+          out[0] += weight * gx + sx * wy * wz * along;
+          out[1] += weight * gy + wx * sy * wz * along;
+          out[2] += weight * gz + wx * wy * sz * along;
+        }
+      }
     }
-    return sum;
   }
 
   /**
-   * The curl of the potential (fbm(p), fbm(p + o1), fbm(p + o2)) at p (in
-   * noise units): a divergence-free vector field.
+   * The slope of one potential at a point: octaves of noise, each of twice the
+   * frequency and half the height of the one before, so each as steep.
    */
+  private potentialSlope(p: Vec3, offset: Vec3, octaves: number): Vec3 {
+    const out: Vec3 = [0, 0, 0];
+    for (let o = 0, f = 1; o < octaves; o++, f *= 2) this.addSlope((p[0] + offset[0]) * f, (p[1] + offset[1]) * f, (p[2] + offset[2]) * f, out);
+    return out;
+  }
+
+  /** The curl of the three potentials at p (in noise units): a divergence-free vector field. */
   curl(p: Vec3, octaves = 1): Vec3 {
-    const e = CURL_STEP;
-    const psi = (i: 0 | 1 | 2, x: number, y: number, z: number): number => {
-      const o = CURL_OFFSETS[i];
-      return this.fbm(x + o[0]!, y + o[1]!, z + o[2]!, octaves);
-    };
-    const d = (i: 0 | 1 | 2, axis: 0 | 1 | 2): number => {
-      const a: Vec3 = [p[0], p[1], p[2]];
-      const b: Vec3 = [p[0], p[1], p[2]];
-      a[axis] += e;
-      b[axis] -= e;
-      return (psi(i, a[0], a[1], a[2]) - psi(i, b[0], b[1], b[2])) / (2 * e);
-    };
-    return [d(2, 1) - d(1, 2), d(0, 2) - d(2, 0), d(1, 0) - d(0, 1)];
+    const [a, b, c] = CURL_OFFSETS.map((o) => this.potentialSlope(p, o, octaves)) as [Vec3, Vec3, Vec3];
+    return [c[1] - b[2], a[2] - c[0], b[0] - a[1]];
   }
 }
 
 const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
-const lerp = (t: number, a: number, b: number): number => a + t * (b - a);
-function grad(hash: number, x: number, y: number, z: number): number {
-  const h = hash & 15;
-  const u = h < 8 ? x : y;
-  const v = h < 4 ? y : h === 12 || h === 14 ? x : z;
-  return ((h & 1) === 0 ? u : -u) + ((h & 2) === 0 ? v : -v);
-}
+const fadeSlope = (t: number): number => 30 * t * t * (t * (t - 2) + 1);

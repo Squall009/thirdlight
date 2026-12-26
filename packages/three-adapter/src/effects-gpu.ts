@@ -10,6 +10,8 @@
  * refused exactly as on the CPU. Each step, per system in the effect's
  * order:
  *
+ * 0. with a Flock block, the passes that add its neighbours up
+ *    (`effects-gpu-flock.ts`);
  * 1. the update pass (one thread per slot): age, death at the lifetime,
  *    size and colour from their initial values, the Update chain's force and
  *    over-life blocks in chain order, explicit Euler, spin, then collisions
@@ -40,14 +42,25 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
-import { compileEffect, EffectInstance, MIN_PARTICLE_LIFETIME, Rng, type CompiledNode, type EffectOrigin, type EffectProgram, type SystemProgram, type WireSource } from '@thirdlight/effects';
+import {
+  CRUISE_GRAVITY,
+  CRUISE_LEAN_MAX,
+  CRUISE_LEAN_RATE,
+  CRUISE_REST,
+  MIN_PARTICLE_LIFETIME,
+  type CompiledNode,
+  type EffectProgram,
+  type SystemProgram,
+  type WireSource,
+} from '@thirdlight/effects';
 
 import { releaseStorage } from './dispose';
+import { GpuFlock } from './effects-gpu-flock';
 import { curveNode, gradientNode, hash32, hashFloat, hexLinear, normalize0, permutationTable, rotate, toLocalPoint, toLocalVector, toWorldDirection, toWorldPoint, toWorldVector, TslNoise, TslRng, type N, type OriginNodes } from './effects-tsl';
 
 /** TSL untyped (see effects-tsl.ts). */
 const TSL: N = TSLTyped;
-const { Fn, If, float, int, uint, vec2, vec3, vec4, select, instanceIndex, uniform, instancedArray } = TSL;
+const { Fn, If, Loop, float, int, uint, vec2, vec3, vec4, select, instanceIndex, uniform, instancedArray } = TSL;
 
 /** Engine limit: slots sorted for alpha blending (bitonic, power of two); beyond it alpha particles draw unsorted. */
 export const GPU_SORT_LIMIT = 65536;
@@ -124,6 +137,10 @@ export interface SharedUniforms {
   prevPosition: N;
   wind: { dir: N; strength: N; gust: N; freq: N; turb: N };
   params: Map<string, { node: N; type: string }>;
+  /** 1 while the play spawns (its held particles do not age), 0 once it stopped. */
+  playing: N;
+  /** What moves about the scene near the play (Flee characters): how many, and each one's place in world space with its reach in w. */
+  movers: { count: N; at(i: N): N };
   /** Scene depth (collide.depth): the view-projection of the frame it was drawn with, its texture and size. */
   depth: GpuDepthUniforms;
   perm: N;
@@ -165,6 +182,8 @@ interface ParticleVars {
   random: N;
   /** Initialize only: the direction the position block chose. */
   dir: N | null;
+  /** Update only: its velocity as the step began (what its flock counted, and what a turn is measured from). */
+  from: N | null;
 }
 
 interface ValueCtx {
@@ -397,7 +416,10 @@ export class GpuSystem {
   readonly cameraPosition: N;
   readonly sortKeys: N | null;
   readonly sortIdx: N | null;
-  /** The slot values of the pass being built (set at the start of each pass's function). */
+  /** What its particles read of those near them (its Flock block; null: none). */
+  private readonly flock: GpuFlock | null;
+  /** The slot and its values in the pass being built (set at the start of each pass's function). */
+  private slot!: N;
   private shared!: SharedUniforms;
 
   constructor(
@@ -438,6 +460,11 @@ export class GpuSystem {
     this.sortKeys = this.sortSize > 0 ? instancedArray(this.sortSize * slots, 'float') : null;
     this.sortIdx = this.sortSize > 0 ? instancedArray(this.sortSize * slots, 'uint') : null;
     this.cameraPosition = uniform(new THREE.Vector3());
+    const b = this.buffers;
+    this.flock =
+      program.flock === null
+        ? null
+        : new GpuFlock(program.flock, C, slots, { alive: (i) => b.massRand.element(i).z.greaterThan(0.5), position: (i) => b.posAge.element(i).xyz, velocity: (i) => b.velLife.element(i).xyz }, (slot) => this.stepping(reader.flags(slot).toVar()));
     this.updatePass = this.buildUpdate(effectSeed)().compute(T);
     this.spawnPass = this.buildSpawn(effectSeed)().compute(T);
     this.sortFill = this.sortSize > 0 ? this.buildSortFill()().compute(this.sortSize * slots) : null;
@@ -467,17 +494,23 @@ export class GpuSystem {
     return Fn(() => {
       const i = instanceIndex;
       const g = base.add(idx !== null ? idx.element(sortBase.add(i)) : i).toVar();
-      const alive = b.massRand.element(g).z.greaterThan(0.5);
+      const mr = b.massRand.element(g).toVar();
+      const alive = mr.z.greaterThan(0.5);
       const sr = b.sizeRot.element(g).toVar();
       draw.posAge.element(i).assign(b.posAge.element(g));
       draw.velLife.element(i).assign(b.velLife.element(g));
       draw.color.element(i).assign(b.color.element(g));
-      draw.sizeRot.element(i).assign(vec4(select(alive, sr.x, float(0)), sr.y, sr.z, sr.w));
+      draw.sizeRot.element(i).assign(vec4(select(alive, sr.x, float(0)), sr.y, sr.z, mr.y));
     })().compute(C);
   }
 
   private world(): boolean {
     return this.program.space === 'world';
+  }
+
+  /** Whether a slot with these flags steps its particles (not idle, not cleared). */
+  private stepping(flags: N): N {
+    return flags.greaterThan(0.5).and(flags.lessThan(SLOT_FLAG_STEP + 0.5));
   }
 
   /** Clear one slot (thread `local` of it): every particle dead, the free list full. */
@@ -501,7 +534,8 @@ export class GpuSystem {
   private fromWorldVector(v: N): N {
     return this.world() ? v : toLocalVector(this.shared.origin, v);
   }
-  private toWorldEventPoint(p: N): N {
+  /** A point of the simulation space in the world. */
+  private worldPointOf(p: N): N {
     return this.world() ? p : toWorldPoint(this.shared.origin, p);
   }
 
@@ -513,22 +547,24 @@ export class GpuSystem {
     return Fn(() => {
       const i = instanceIndex;
       const { slot, local } = this.slotOf(this.capacity);
+      this.slot = slot;
       const sh = (this.shared = this.reader.shared(slot));
       const flags = this.reader.flags(slot).toVar();
       If(flags.greaterThan(SLOT_FLAG_STEP + 0.5), () => {
         this.resetSlot(i, slot, local);
       });
       const mr = b.massRand.element(i).toVar();
-      If(flags.greaterThan(0.5).and(flags.lessThan(SLOT_FLAG_STEP + 0.5)).and(mr.z.greaterThan(0.5)), () => {
+      If(this.stepping(flags).and(mr.z.greaterThan(0.5)), () => {
         const pa = b.posAge.element(i).toVar();
         const vl = b.velLife.element(i).toVar();
         const sr = b.sizeRot.element(i).toVar();
         // Declared here (not where first used, which may be inside a branch): the writes below read them.
         const bc = b.baseColor.element(i).toVar();
+        const older = pa.w.add(sh.dt);
         const p: ParticleVars = {
           pos: declare(vec3(0), pa.xyz),
           vel: declare(vec3(0), vl.xyz),
-          age: declare(float(0), pa.w.add(sh.dt)),
+          age: declare(float(0), sys.held ? select(sh.playing.greaterThan(0.5), float(0), older) : older),
           life: declare(float(0), vl.w),
           baseColor: declare(vec4(0), bc),
           color: declare(vec4(0), bc),
@@ -539,6 +575,7 @@ export class GpuSystem {
           mass: declare(float(0), mr.x),
           random: declare(float(0), mr.y),
           dir: null,
+          from: vl.xyz,
         };
         const killed = TSL.bool(false).toVar();
         If(p.age.greaterThanEqual(p.life), () => {
@@ -587,7 +624,7 @@ export class GpuSystem {
         p.vel.assign(p.vel.mul(TSL.exp(num(ctx, blk, 'coefficient').negate().mul(dt).div(m))));
         return;
       case 'update.wind': {
-        const worldPos = this.toWorldEventPoint(p.pos);
+        const worldPos = this.worldPointOf(p.pos);
         const w = sh.wind;
         const gust = float(0.5).add(float(0.5).mul(TSL.sin(sh.worldTime.mul(w.freq).mul(6.2831853).sub(worldPos.x.mul(0.08).mul(float(1).add(w.turb.mul(3)))))));
         const windV = this.fromWorldVector(w.dir.mul(w.strength.add(w.gust.mul(gust))));
@@ -624,6 +661,29 @@ export class GpuSystem {
         });
         return;
       }
+      case 'update.flock': {
+        const f = this.flock!.read(this.slot, p.pos, p.from);
+        const near = TSL.min(float(1), f.near).toVar();
+        const turn = f.velocity.sub(p.vel).mul(float(1).sub(TSL.exp(num(ctx, blk, 'align').negate().mul(near).mul(dt).div(m))));
+        const close = f.middle.mul(num(ctx, blk, 'cohere').mul(near).mul(dt).div(m.mul(this.flock!.spec.radius)));
+        p.vel.assign(p.vel.add(turn).add(close).add(f.push.mul(num(ctx, blk, 'separate').mul(dt).div(m))));
+        return;
+      }
+      case 'update.contain': {
+        const local = this.world() ? toLocalPoint(sh.origin, p.pos) : p.pos;
+        const d = local.sub(vecOf(ctx, blk, 'center')).toVar();
+        const margin = TSL.max(float(1e-3), num(ctx, blk, 'margin'));
+        const depth = TSL.clamp(TSL.abs(d).sub(vecOf(ctx, blk, 'size').mul(0.5)).div(margin).add(1), 0, 2);
+        const back = TSL.sign(d).negate().mul(depth).mul(num(ctx, blk, 'strength')).toVar();
+        p.vel.assign(p.vel.add((this.world() ? toWorldVector(sh.origin, back) : back).mul(dt.div(m))));
+        return;
+      }
+      case 'update.flee':
+        this.flee(blk, ctx, m);
+        return;
+      case 'update.cruise':
+        this.cruise(blk, ctx);
+        return;
       case 'update.size.curve':
         p.size.assign(p.baseSize.mul(curveNode(blk.fields['curve'] as number[], normalizedAge(p))));
         return;
@@ -643,6 +703,63 @@ export class GpuSystem {
       default:
         return;
     }
+  }
+
+  /** The Flee characters block, mover by mover. */
+  private flee(blk: CompiledNode, ctx: ValueCtx, m: N): void {
+    const p = ctx.p!;
+    const sh = this.shared;
+    // In the world, where the characters are: the size of the effect does not change how near one may come.
+    const at = this.worldPointOf(p.pos).toVar();
+    const radius = num(ctx, blk, 'radius').toVar();
+    const away = vec3(0).toVar();
+    Loop({ start: int(0), end: sh.movers.count, type: 'int', condition: '<', name: 'mover' }, ({ mover }: Record<string, N>) => {
+      const body = sh.movers.at(mover).toVar();
+      const d = at.sub(body.xyz).toVar();
+      const dist = TSL.length(d).toVar();
+      const reach = radius.add(body.w).toVar();
+      If(dist.greaterThanEqual(1e-6).and(dist.lessThan(reach)), () => {
+        away.addAssign(d.mul(float(1).sub(dist.div(reach)).div(dist)));
+      });
+    });
+    p.vel.assign(p.vel.add(this.fromWorldVector(away).mul(num(ctx, blk, 'strength').mul(sh.dt).div(m))));
+  }
+
+  /** The Cruise block: the path flattened to its steepest, the speed brought within its range, the lean the turn needs. */
+  private cruise(blk: CompiledNode, ctx: ValueCtx): void {
+    const p = ctx.p!;
+    const dt = this.shared.dt;
+    const up = normalize0(this.fromWorldVector(vec3(0, 1, 0))).toVar();
+    const flat = (a: N): N => a.sub(up.mul(TSL.dot(a, up)));
+    const keep = TSL.exp(num(ctx, blk, 'response').negate().mul(dt)).toVar();
+    const speed = TSL.length(p.vel).toVar();
+    const way = p.vel.toVar();
+    If(speed.lessThan(CRUISE_REST), () => {
+      const e1 = normalize0(TSL.cross(up, select(TSL.abs(up.x).lessThan(0.9), vec3(1, 0, 0), vec3(0, 0, 1)))).toVar();
+      const a = p.random.mul(Math.PI * 2);
+      way.assign(e1.mul(TSL.cos(a)).add(TSL.cross(up, e1).mul(TSL.sin(a))));
+    }).Else(() => {
+      const rise = TSL.dot(p.vel, up).toVar();
+      const most = speed.mul(TSL.sin(num(ctx, blk, 'climb').mul(Math.PI / 180))).toVar();
+      const level = flat(p.vel).toVar();
+      If(TSL.abs(rise).greaterThan(most).and(TSL.length(level).greaterThan(1e-6)), () => {
+        const r = TSL.sign(rise).mul(most.add(TSL.abs(rise).sub(most).mul(keep))).toVar();
+        way.assign(normalize0(level).mul(TSL.sqrt(TSL.max(float(0), speed.mul(speed).sub(r.mul(r))))).add(up.mul(r)));
+      });
+    });
+    const wanted = TSL.max(num(ctx, blk, 'speedMin'), TSL.min(num(ctx, blk, 'speedMax'), speed)).toVar();
+    const now = wanted.add(speed.sub(wanted).mul(keep)).toVar();
+    p.vel.assign(normalize0(way).mul(now));
+    const lean = num(ctx, blk, 'lean').toVar();
+    If(lean.greaterThan(0), () => {
+      const before = flat(p.from).toVar();
+      const after = flat(p.vel).toVar();
+      const l = TSL.length(before).mul(TSL.length(after)).toVar();
+      const turn = select(l.greaterThan(1e-8), TSL.dot(TSL.cross(before, after), up).div(l.mul(dt)), float(0));
+      const roll = TSL.atan(now.mul(turn).div(CRUISE_GRAVITY)).mul(lean).mul(180 / Math.PI);
+      const wantedRoll = TSL.clamp(roll, -CRUISE_LEAN_MAX, CRUISE_LEAN_MAX).negate();
+      p.rot.addAssign(wantedRoll.sub(p.rot).mul(float(1).sub(TSL.exp(dt.mul(-CRUISE_LEAN_RATE)))));
+    });
   }
 
   private applyPost(blk: CompiledNode, ctx: ValueCtx, killed: N): void {
@@ -716,7 +833,7 @@ export class GpuSystem {
     const d = this.shared.depth;
     if (!d.enabled || d.texture === null) return;
     const p = ctx.p!;
-    const world = this.toWorldEventPoint(p.pos).toVar();
+    const world = this.worldPointOf(p.pos).toVar();
     const clip = d.viewProj.mul(vec4(world, 1)).toVar();
     If(clip.w.greaterThan(0), () => {
       const ndc = clip.xyz.div(clip.w).toVar();
@@ -786,6 +903,7 @@ export class GpuSystem {
             mass: declare(float(0), float(1)),
             random: declare(float(0), hashFloat(seed, 0x51)),
             dir: declare(vec3(0), vec3(0, 1, 0)),
+            from: null,
           };
           const rng = new TslRng(seed);
           const ctx: ValueCtx = { sys, shared: sh, seed, p, world };
@@ -944,7 +1062,7 @@ export class GpuSystem {
       If(local.lessThan(uint(C)), () => {
         const g = slot.mul(uint(C)).add(local);
         const alive = b.massRand.element(g).z.greaterThan(0.5);
-        const world = this.toWorldEventPoint(b.posAge.element(g).xyz);
+        const world = this.worldPointOf(b.posAge.element(g).xyz);
         keys.element(i).assign(select(alive, TSL.length(world.sub(this.cameraPosition)).negate(), float(3.0e38)));
       }).Else(() => {
         keys.element(i).assign(float(3.4e38));
@@ -984,9 +1102,9 @@ export class GpuSystem {
     });
   }
 
-  /** The step's passes over the first `slots` slots: update (and clears), then the planned births. */
+  /** The step's passes over the first `slots` slots: the flock's neighbours added up, update (and clears), then the planned births. */
   stepPasses(slots: number): N[] {
-    return over([this.updatePass, this.spawnPass], slots * this.capacity);
+    return [...(this.flock?.stepPasses(slots) ?? []), ...over([this.updatePass, this.spawnPass], slots * this.capacity)];
   }
 
   /** The passes that sort the first `slots` slots back to front for this camera (alpha-blended outputs; none when unsorted), in order. */
@@ -998,11 +1116,12 @@ export class GpuSystem {
 
   /** Every pass the system can run (its draws' gathers aside). */
   passes(): N[] {
-    return [this.updatePass, this.spawnPass, ...(this.sortFill !== null ? [this.sortFill, ...this.sortSteps] : [])];
+    return [...(this.flock?.passes() ?? []), this.updatePass, this.spawnPass, ...(this.sortFill !== null ? [this.sortFill, ...this.sortSteps] : [])];
   }
 
   dispose(renderer?: THREE.WebGPURenderer | null): void {
     for (const n of this.passes()) n.dispose?.();
+    this.flock?.dispose(renderer);
     const buffers = [this.buffers.state, this.buffers.serial, this.buffers.dead, this.buffers.deadCount, this.sortKeys, this.sortIdx].map((b) => (b as N | null)?.value ?? null);
     for (const b of buffers) b?.dispose?.();
     releaseStorage(renderer, buffers);
