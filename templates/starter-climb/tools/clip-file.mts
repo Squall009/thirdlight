@@ -1,21 +1,29 @@
 /**
- * An animation file for the starter character's rig, made from poses: a clip
- * is a function of its time, baked at 30 frames a second into a GLB that holds
- * the bones and the clips, and nothing else.
+ * Clips made from a body's poses, as a file: bones and clips only, for the
+ * rig of the character whose skeleton they were made on.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 import { glbBytes, readGlb, type Quat } from '@thirdlight/shared';
 
-import { BodyRig, type Bone } from './body.mts';
-import type { PosedClip } from './poses.mts';
+import type { Body, BodyRig, Bone } from './body.mts';
+import type { Track } from './keys.mts';
 import type { Vec3 } from '../../starter-motion/tools/math.mts';
 
-const CHARACTER = 'templates/starter/assets/Character.glb';
+/** Frames a second in the file. */
 const RATE = 30;
 
+/** A move: what the body does over its time (0–1), and where the character's object is meanwhile. */
+export interface BodyClip {
+  readonly name: string;
+  readonly seconds: number;
+  readonly loop: boolean;
+  readonly origin: Track<Vec3>;
+  readonly body: Track<Body>;
+}
+
 /** The skeleton's bones from the character's file, from its `root` bone on. */
-function skeletonOf(path: string): Bone[] {
+export function skeletonOf(path: string): Bone[] {
   const glb = readGlb(readFileSync(path));
   if (typeof glb === 'string') throw new Error(`${path}: ${glb}`);
   const nodes = glb.json['nodes'] as { name: string; children?: number[]; translation?: Vec3; rotation?: Quat }[];
@@ -29,14 +37,14 @@ function skeletonOf(path: string): Bone[] {
   return bones;
 }
 
-interface Baked {
+export interface Baked {
   readonly name: string;
   readonly times: Float32Array;
   readonly hips: Float32Array;
   readonly turns: ReadonlyMap<string, Int16Array>;
 }
 
-function bake(rig: BodyRig, clip: PosedClip): Baked {
+export function bake(rig: BodyRig, clip: BodyClip): Baked {
   const frames = Math.max(2, Math.round(clip.seconds * RATE) + 1);
   const times = new Float32Array(frames);
   const hips = new Float32Array(frames * 3);
@@ -57,12 +65,15 @@ function bake(rig: BodyRig, clip: PosedClip): Baked {
     }
   }
   const miss = rig.takeMiss();
-  console.log(`${clip.name.padEnd(14)} ${clip.seconds.toFixed(2)} s, ${frames} frames${miss.by > 0.004 ? `, ${miss.what} is ${(miss.by * 100).toFixed(1)} cm from where it was set` : ''}`);
+  // A pose that is only held needs no frames between its first and its last.
+  const held = [hips, ...turns.values()].every((v) => v.every((x, i) => x === v[i % (v.length / frames)]));
+  console.log(`${clip.name.padEnd(16)} ${clip.seconds.toFixed(2)} s, ${held ? 2 : frames} frames${miss.by > 0.004 ? `, ${miss.what} is ${(miss.by * 100).toFixed(1)} cm from where it was set` : ''}`);
+  if (held) return { name: clip.name, times: new Float32Array([0, clip.seconds]), hips: hips.slice(0, 6), turns: new Map([...turns].map(([bone, v]) => [bone, v.slice(0, 8)])) };
   return { name: clip.name, times, hips, turns };
 }
 
-/** A GLB of the bones and the clips: turns as normalized 16-bit numbers, places as floats. */
-function clipsGlb(bones: readonly Bone[], clips: readonly Baked[], generator: string): Uint8Array {
+/** A GLB of the bones and the clips: turns as normalized 16-bit numbers, places as floats. `madeBy`: the script that makes it. */
+export function clipsGlb(bones: readonly Bone[], clips: readonly Baked[], madeBy: string): Uint8Array {
   const parts: Uint8Array[] = [];
   const views: object[] = [];
   const accessors: object[] = [];
@@ -93,7 +104,7 @@ function clipsGlb(bones: readonly Bone[], clips: readonly Baked[], generator: st
     o += p.length;
   }
   const json = {
-    asset: { version: '2.0', generator },
+    asset: { version: '2.0', generator: madeBy },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: bones.map((b, i) => {
@@ -106,12 +117,4 @@ function clipsGlb(bones: readonly Bone[], clips: readonly Baked[], generator: st
     accessors,
   };
   return glbBytes(JSON.stringify(json), bin);
-}
-
-/** Writes `clips` to the file `out`; `generator`: the script that makes them. */
-export function writeClips(out: string, clips: readonly PosedClip[], generator: string): void {
-  const rig = new BodyRig(skeletonOf(CHARACTER));
-  const glb = clipsGlb(rig.bones, clips.map((c) => bake(rig, c)), generator);
-  writeFileSync(out, glb);
-  console.log(`${clips.length} clips, ${(glb.length / 1024).toFixed(0)} KB`);
 }

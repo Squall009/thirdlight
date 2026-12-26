@@ -1,20 +1,12 @@
 /**
- * What clips of a posed body are written with: a clip, a body whose parts each
- * follow a track of their own, the same clip with left and right changed, and
- * the waves an idle body moves in.
+ * What a body's clips are written with: a body whose parts each follow a
+ * track of their own, the same clip with left and right changed, and the
+ * waves an idle body moves in.
  */
 import type { Body, Foot, Hand } from './body.mts';
+import type { BodyClip } from './clip-file.mts';
 import { still, type Track } from './keys.mts';
 import type { Vec3 } from '../../starter-motion/tools/math.mts';
-
-/** A clip as an animator would set it: `at` is its time from 0 to 1. */
-export interface PosedClip {
-  readonly name: string;
-  readonly seconds: number;
-  /** Where the character's object is. */
-  readonly origin: Track<Vec3>;
-  readonly body: Track<Body>;
-}
 
 /** A body whose parts each follow a track of their own (absent: they keep straight). */
 export interface Parts {
@@ -41,7 +33,7 @@ export const mirrored = ([x, y, z]: Vec3): Vec3 => [-x, y, z];
 export const side = (s: 0 | 1, v: Vec3): Vec3 => (s === 0 ? v : mirrored(v));
 
 /** The same clip with left and right changed. */
-export function flipped<C extends PosedClip>(c: C, name: string): C {
+export function flipped(c: BodyClip, name: string): BodyClip {
   const turn = ([nod, yaw, lean]: Vec3): Vec3 => [nod, -yaw, -lean];
   const hand = (h: Hand): Hand => ({ at: mirrored(h.at), fingers: mirrored(h.fingers), palm: mirrored(h.palm), elbow: mirrored(h.elbow) });
   const foot = (f: Foot): Foot => ({ at: mirrored(f.at), turn: turn(f.turn), toes: f.toes, knee: mirrored(f.knee) });

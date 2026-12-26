@@ -98,7 +98,8 @@ small game to take apart, whose rules are scripts of the project made from it:
   range of steel targets, a low opening and a crawl way, a doorway to lean
   round, a boarded door to strike through and a yard with cover, guns that
   fire back, a time and a count of hits at the end. In the player's hands are
-  a rifle, a pistol and a knife, [held in the view](scenes-and-cameras.md#an-object-held-in-the-view).
+  a rifle, a pistol and a knife, [held in the view](scenes-and-cameras.md#an-object-held-in-the-view);
+  its body, seen by its shadow, does with them what the player does.
   Eleven scripts and the library they share are its rules; targets and guns
   are prefabs. Its models, pictures and sounds are made by scripts too
   (`templates/starter-shooter/tools/build-assets.mts`), its setup by

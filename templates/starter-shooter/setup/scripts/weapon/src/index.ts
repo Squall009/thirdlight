@@ -18,6 +18,7 @@ export const properties = {
   works: property.enum('automatic', { values: ['automatic', 'single', 'blade'], group: 'Weapon', tooltip: 'Automatic fires while the trigger is held, single once a press, a blade strikes.' }),
   player: property.entityRef(null, { group: 'Weapon', tooltip: 'Who holds it.' }),
   eyes: property.entityRef(null, { group: 'Weapon', tooltip: 'The camera it is aimed with.' }),
+  carried: property.entityRef(null, { group: 'Weapon', label: 'On the body', tooltip: 'The same weapon in the hand of the player\'s own body: what its shadow shows.' }),
   muzzle: property.vec3([0, 0.03, 0.585], { group: 'Weapon', tooltip: 'Where the muzzle is, from the middle of the model: right, up and ahead.' }),
   port: property.vec3([0.03, 0.04, 0.1], { group: 'Weapon', tooltip: 'Where empty cases leave it.' }),
 
@@ -64,6 +65,8 @@ interface State {
   next: number;
   asked: number;
   shots: number;
+  /** Until when the player's body keeps the weapon up after a shot. */
+  raised: number;
   /** Degrees the last shots have opened the aim. */
   open: number;
   /** 0 at the hip, 1 at the eye. */
@@ -87,11 +90,13 @@ const DRAW = 0.45;
 const STOW = 0.28;
 /** A press this long before the weapon is ready still fires. */
 const PATIENCE = 0.13;
+/** Seconds the body keeps aiming after a shot from the hip. */
+const RAISED = 0.7;
 const FIRE_CLIPS = 3;
 
 export default {
   instantiate: (_prepared: unknown, it: { properties: Readonly<Record<string, unknown>> }): State => ({
-    hand: 'away', until: 0, rounds: Number(it.properties.magazine), spare: Number(it.properties.spare), next: 0, asked: -1, shots: 0, open: 0, aim: 0,
+    hand: 'away', until: 0, rounds: Number(it.properties.magazine), spare: Number(it.properties.spare), next: 0, asked: -1, shots: 0, raised: 0, open: 0, aim: 0,
     walked: 0, lag: [0, 0], back: 0, low: 0, up: 0, yaw: 0, pitch: 0, hip: null, view: 60, own: 50,
   }),
 
@@ -104,7 +109,7 @@ export default {
       s.hip = held.position as Vec3;
       s.own = Number(held.fovY ?? 50);
       s.view = ctx.camera.get(p.eyes).fovY;
-      me.set('object', { visible: false });
+      appear(ctx, p, false);
     }
     for (const _ of ctx.messages.received(TELL.refill)) s.spare = Math.max(s.spare, p.works === 'blade' ? 0 : p.spare);
     for (const m of ctx.messages.received(TELL.take)) takeOut(s, ctx, m.value === p.slot, now);
@@ -118,6 +123,7 @@ export default {
     const lowered = !walker.enabled || (ctx.input.held('run') && walker.stance === 'stand' && speed > 3.6);
     const wantsAim = p.works !== 'blade' && ctx.input.held('aim') && s.hand === 'ready' && !lowered;
     s.aim = toward(s.aim, wantsAim ? 1 : 0, stepOf(ctx) / p.aim_time);
+    if (s.hand !== 'stowing') ctx.animator(p.player)?.set('aiming', wantsAim || now < s.raised);
     s.open = Math.max(0, s.open - stepOf(ctx) * (3 + s.open * 4));
 
     const spread = Math.min(p.spread_most, (mix(p.spread_hip, p.spread_aimed, smooth(s.aim)) + p.spread_moving * clamp(speed / 3, 0, 2) * mix(1, 0.35, s.aim) + s.open * mix(1, 0.45, s.aim) + (walker.grounded ? 0 : 2)) * (walker.stance === 'stand' ? 1 : walker.stance === 'crouch' ? 0.7 : 0.5));
@@ -143,13 +149,25 @@ export default {
 
 const sound = (ctx: BehaviorContext, id: string, volume: number, pitch = 1): number => ctx.audio.play(id, { volume, pitch: pitch * ctx.random.range(0.97, 1.03) });
 
+/** Seen in the view and on the player's body, or not. */
+function appear(ctx: BehaviorContext, p: Record<string, any>, visible: boolean): void {
+  ctx.entity(ctx.entityId).set('object', { visible });
+  if (p.carried !== null) ctx.entity(p.carried)?.set('object', { visible });
+}
+
+/** What the player's body does with its hands, unless it needs them to lie on. */
+function bodyPlays(ctx: BehaviorContext, p: Record<string, any>, movement: string): void {
+  if (ctx.physics.characterState(p.player)?.stance !== 'prone') ctx.animator(p.player)?.play(movement, 0.1, 1);
+}
+
 /** Out into the hands, or away. */
 function takeOut(s: State, ctx: BehaviorContext, mine: boolean, now: number): void {
   if (mine && (s.hand === 'away' || s.hand === 'stowing')) {
     s.hand = 'drawing';
     s.until = now + DRAW;
     s.aim = 0;
-    ctx.entity(ctx.entityId).set('object', { visible: true });
+    appear(ctx, ctx.properties, true);
+    ctx.animator(String(ctx.properties.player))?.set('short', ctx.properties.works !== 'automatic');
     ctx.animator(ctx.entityId).play('Draw', 0);
     sound(ctx, String(ctx.properties.draw_sound), 0.5);
   } else if (!mine && s.hand !== 'away' && s.hand !== 'stowing') {
@@ -163,7 +181,7 @@ function takeOut(s: State, ctx: BehaviorContext, mine: boolean, now: number): vo
 function finish(s: State, ctx: BehaviorContext): void {
   if (s.hand === 'stowing') {
     s.hand = 'away';
-    ctx.entity(ctx.entityId).set('object', { visible: false });
+    appear(ctx, ctx.properties, false);
     return;
   }
   s.hand = 'ready';
@@ -180,6 +198,7 @@ function hands(s: State, ctx: BehaviorContext, p: Record<string, any>, now: numb
     const back = blade && s.shots % 2 === 0;
     s.until = now + (blade ? 0.42 : p.works === 'single' ? 0.5 : 0.6);
     ctx.animator(ctx.entityId).play(back ? 'StrikeBack' : 'Strike', 0.03);
+    bodyPlays(ctx, p, p.works === 'automatic' ? 'Strike' : 'Stab');
     sound(ctx, p.swing_sound, 0.6, back ? 1.12 : 1);
     return;
   }
@@ -206,12 +225,14 @@ function reload(s: State, ctx: BehaviorContext, now: number): void {
   s.hand = 'reloading';
   s.until = now + (ctx.properties.works === 'single' ? (empty ? 1.75 : 1.55) : empty ? 2.35 : 1.9);
   ctx.animator(ctx.entityId).play(empty ? 'ReloadEmpty' : 'Reload', 0.06);
+  bodyPlays(ctx, ctx.properties, 'Reload');
 }
 
 /** One round: from the eye through the middle of the view, as far off it as the aim is open. */
 function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, spread: number): void {
   s.rounds -= 1;
   s.shots += 1;
+  s.raised = timeOf(ctx) + RAISED;
   ctx.animator(ctx.entityId).play(s.rounds === 0 ? 'FireLast' : `Fire${1 + (s.shots % FIRE_CLIPS)}`, 0);
   sound(ctx, p.shot_sound, 0.85);
   const held = ctx.entity(ctx.entityId).get('viewAttach').position as Vec3;

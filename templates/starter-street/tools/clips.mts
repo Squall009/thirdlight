@@ -8,8 +8,9 @@
  * past the body in the clip, as fast as the body goes on.
  */
 import type { Foot, Hand } from '../../starter-climb/tools/body.mts';
+import type { BodyClip } from '../../starter-climb/tools/clip-file.mts';
 import { numbers, places, still, type Keys, type Track } from '../../starter-climb/tools/keys.mts';
-import { bodyOf, flipped, side, wave, type PosedClip } from '../../starter-climb/tools/poses.mts';
+import { bodyOf, flipped, side, wave } from '../../starter-climb/tools/poses.mts';
 import type { Vec3 } from '../../starter-motion/tools/math.mts';
 
 /** Where the character's object is: half its height over the ground. */
@@ -53,9 +54,10 @@ const hips = (keys: Keys<Vec3>): Track<Vec3> => places(keys.map(([at, by]) => [a
 // ---- staggers ----------------------------------------------------------------------------
 
 /** Pushed at the chest: the arms fly up, and three quick steps back find the balance again. */
-const back: PosedClip = {
+const back: BodyClip = {
   name: 'Stagger back',
   seconds: 0.95,
+  loop: false,
   origin: ORIGIN,
   body: bodyOf({
     hips: hips([[0, [0, 0, 0]], [0.12, [0, -0.02, -0.05]], [0.32, [0.03, -0.085, -0.04]], [0.55, [-0.03, -0.07, 0.02]], [0.78, [0, -0.02, 0]], [1, [0, 0, 0]]]),
@@ -74,9 +76,10 @@ const back: PosedClip = {
 };
 
 /** Pushed from behind: the head and arms stay back for a moment, then they run after their own chest. */
-const forward: PosedClip = {
+const forward: BodyClip = {
   name: 'Stagger forward',
   seconds: 0.95,
+  loop: false,
   origin: ORIGIN,
   body: bodyOf({
     hips: hips([[0, [0, 0, 0]], [0.12, [0, -0.02, 0.05]], [0.35, [-0.03, -0.1, 0]], [0.6, [0.03, -0.07, -0.03]], [0.82, [0, -0.02, 0]], [1, [0, 0, 0]]]),
@@ -95,9 +98,10 @@ const forward: PosedClip = {
 };
 
 /** Pushed to the left: a wide step out, the other foot after it, and one more. */
-const left: PosedClip = {
+const left: BodyClip = {
   name: 'Stagger left',
   seconds: 0.95,
+  loop: false,
   origin: ORIGIN,
   body: bodyOf({
     hips: hips([[0, [0, 0, 0]], [0.12, [-0.02, -0.02, 0]], [0.32, [0.02, -0.09, 0]], [0.58, [-0.03, -0.05, 0]], [0.8, [0.01, -0.015, 0]], [1, [0, 0, 0]]]),
@@ -132,9 +136,10 @@ const stands = (over: 1 | -1): { hips: Track<Vec3>; pelvis: Track<Vec3>; feet: r
 });
 
 /** Tells a story with both hands. */
-const talk: PosedClip = {
+const talk: BodyClip = {
   name: 'Talk',
   seconds: 4.4,
+  loop: true,
   origin: ORIGIN,
   body: bodyOf({
     ...stands(-1),
@@ -148,9 +153,10 @@ const talk: PosedClip = {
 };
 
 /** Listens with folded arms, and nods. */
-const listen: PosedClip = {
+const listen: BodyClip = {
   name: 'Listen',
   seconds: 5,
+  loop: true,
   origin: ORIGIN,
   body: bodyOf({
     ...stands(1),
@@ -164,9 +170,10 @@ const listen: PosedClip = {
 };
 
 /** Waits with the hands on the hips, and looks up and down the street. */
-const wait: PosedClip = {
+const wait: BodyClip = {
   name: 'Wait',
   seconds: 6,
+  loop: true,
   origin: ORIGIN,
   body: bodyOf({
     ...stands(1),
@@ -177,9 +184,10 @@ const wait: PosedClip = {
 };
 
 /** "What was that for?": the arms go out, palms up, and the head shakes. */
-const complain: PosedClip = {
+const complain: BodyClip = {
   name: 'Complain',
   seconds: 1.8,
+  loop: false,
   origin: ORIGIN,
   body: bodyOf({
     hips: hips([[0, [0, 0, 0]], [0.2, [0, -0.01, 0.03]], [0.75, [0, -0.01, 0.03]], [1, [0, 0, 0]]]),
@@ -196,9 +204,10 @@ const complain: PosedClip = {
 // ---- the player --------------------------------------------------------------------------
 
 /** Both hands to the chest, and out. Only the upper body of it is played, over whatever the legs do. */
-const shove: PosedClip = {
+const shove: BodyClip = {
   name: 'Shove',
   seconds: 0.6,
+  loop: false,
   origin: ORIGIN,
   body: bodyOf({
     hips: hips([[0, [0, 0, 0]], [0.45, [0, -0.02, 0.05]], [1, [0, 0, 0]]]),
@@ -212,4 +221,4 @@ const shove: PosedClip = {
 };
 
 /** The staggers by where they are sent, then the ways to stand about, then the two that are asked for. */
-export const CLIPS: readonly PosedClip[] = [back, forward, left, flipped(left, 'Stagger right'), talk, listen, wait, complain, shove];
+export const CLIPS: readonly BodyClip[] = [back, forward, left, flipped(left, 'Stagger right'), talk, listen, wait, complain, shove];

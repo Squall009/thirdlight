@@ -144,3 +144,14 @@ export async function knifeFile(): Promise<Uint8Array> {
   const back = clip('StrikeBack', 0.42, { Held: { 0: {}, 0.09: { at: [-0.22, 0.02, 0.0], turn: [0, 58, 62], go: 'dash' }, 0.2: { at: [0.09, 0.03, 0.15], turn: [-4, -34, 78], go: 'land' }, 0.27: { at: [0.11, 0.02, 0.13], turn: [-4, -44, 80] }, 0.42: {} } });
   return modelFile('Knife', nodes, PAINTS, [STILL, DRAW, STOW, slash, back]);
 }
+
+// ---- on the player's body ----------------------------------------------------------------------
+
+/** The fist is round a grip under the weapon's middle; a knife has its handle there. */
+const HANDLE: Vec3 = [0, -0.05, -0.035];
+/** The weapons without hands, in one piece: what the body holds, which the player sees the shadow of. */
+export const carriedFiles = (): (readonly [file: string, bytes: Uint8Array])[] => ([
+  ['rifle', skinned([...rifle(), ...rifleBolt(), ...rifleMagazine()])],
+  ['pistol', skinned([...pistolFrame(), ...pistolSlide(), ...pistolMagazine()])],
+  ['knife', at(skinned(knife()), HANDLE)],
+] as const).map(([name, skins]) => [`${name}-carried.glb`, modelFile(`${name}_carried`, [{ name: 'Weapon', skins }], PAINTS)] as const);
