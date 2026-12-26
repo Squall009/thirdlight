@@ -29,14 +29,14 @@
  *
  * Browser-only: DOM + WebGPU (without it the page says so and starts nothing).
  */
-import { canQuitFromOrigin, classifySystem, sha256HexAsync } from '@thirdlight/shared';
+import { canQuitFromOrigin, classifySystem, JOIN_QUERY, sha256HexAsync } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
 import { createStartTimings, openRuntimeContent, shippedVoxelPorts, type HostDom, type HostDomNode } from '@thirdlight/game-host';
 import { exportWebGpuCheck, showStartFailed, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
 import { SCRIPT_ERROR_PROBLEM, type RuntimeSnapshot, type SimulationModuleSpec } from '@thirdlight/runtime';
 // The simulation module specs this manifest names (generated per export; nothing else is linked).
 import { moduleSpecs } from 'thirdlight:export-modules';
-import { exportContentReader } from './export-content-reader';
+import { desktopOnline, exportContentReader } from './export-content-reader';
 
 /** The simulation worker's bundle, next to this one (relative to the page). */
 const EXPORT_SIM_WORKER_PATH = 'js/sim-worker.js';
@@ -120,6 +120,9 @@ async function main(): Promise<void> {
     timings.begin('net');
     const net = await deployedNet();
     timings.end('net');
+    // The desktop program around the page, when there is one, hosts games and finds them; a server's own page leads to its game.
+    const desktop = canQuitFromOrigin(location.origin, false);
+    const join = new URLSearchParams(location.search).get(JOIN_QUERY);
     const snapshot = { snapshotId: manifest.snapshotId, projectId: manifest.projectId, revision: manifest.revision, scene, ...(manifest.tags !== undefined ? { tags: manifest.tags } : {}) } as unknown as RuntimeSnapshot;
     const game = await startGamePage({
       content,
@@ -140,7 +143,8 @@ async function main(): Promise<void> {
       // The player's browser and system families (ctx.system), read once here; only the two names go on.
       system: classifySystem(navigator.userAgent, navigator.maxTouchPoints),
       // True only on the desktop shell's origin outside Play.
-      canQuit: canQuitFromOrigin(location.origin, false),
+      canQuit: desktop,
+      online: { name: document.title, ...(desktop ? { desktop: desktopOnline(document.baseURI) } : {}), ...(join !== null ? { join } : {}) },
       // An export's rules for a typed address: wss:// only.
       ...(net !== null ? { net } : {}),
       moduleSpecs: moduleSpecs as readonly SimulationModuleSpec[],

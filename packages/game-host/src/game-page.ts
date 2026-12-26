@@ -116,6 +116,7 @@ import { defaultInputOf, loadableNamesOf, moduleIdsOf, physicsConfigOf, runtimeS
 import { NetHost, type NetHostConfig } from './net-host';
 import { linkTransport } from './net-link';
 import { socketTransport } from './net-socket';
+import { pageOnline, type PageOnlineOptions } from './online-page';
 
 // An exported game's start checks WebGPU before it loads anything (the bundle reaches three-adapter only through here).
 export { exportWebGpuCheck } from '@thirdlight/three-adapter';
@@ -194,6 +195,8 @@ export interface GamePageOptions {
   readonly system?: SystemFamilies;
   /** Whether this build can quit itself (`ctx.app.canQuit`, the `quit` UI action). True only on the desktop shell's origin outside Play. */
   readonly canQuit?: boolean;
+  /** Playing a game with others over a network (absent: this page plays it on its own machine only). */
+  readonly online?: PageOnlineOptions;
   /** A test or debug start: host options, script variables, the thread mode. */
   readonly start?: { readonly options?: GameStartOptions; readonly variables?: Record<string, unknown>; readonly threads?: 'worker' | 'single' };
   /** Resolve only after the models settle, and fail the start on a hard failure; else watched in the background. */
@@ -952,6 +955,12 @@ function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | nul
   return notice;
 }
 
+/** What plays here: the snapshot, the build it is of and the step it is at now. */
+function identityOf(snapshot: { readonly snapshotId?: unknown; readonly revision?: unknown }, manifest: GamePageManifest, host: GameHost): GamePageHandle['identity'] {
+  const now = host.observe();
+  return { snapshotId: String(snapshot.snapshotId ?? ''), revision: Number(snapshot.revision ?? 0), buildId: manifest.buildId, contentDigest: manifest.contentDigest, stepIndex: now.ok ? now.observation.stepIndex : 0 };
+}
+
 /**
  * Start a game from opened runtime content. A failed read, verification,
  * mount or (with `waitForModels`) model prepare throws a `GamePageError`
@@ -1037,6 +1046,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     let threadMode = threading.mode;
     let threadReason = threading.reason;
     const isolated = (globalThis as { crossOriginIsolated?: unknown }).crossOriginIsolated === true;
+    const online = await pageOnline(o.online, manifest, { storage: browserSaveStorage(), namespace: o.saveNamespace, ...(o.net?.link !== undefined ? { link: o.net.link } : {}) });
+    if (online !== null) releases.push(() => online.dispose());
     // The adapter the factory creates in `mount()`; declared before the voxel worlds, whose first batches ask for it.
     const adapterRef: { current: SceneAdapter | null } = { current: null };
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
@@ -1054,13 +1065,13 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           behaviors: { rows: behaviorRows, enginePins, urls: Object.fromEntries(behaviorRows.map((r) => [r.path, o.scriptUrl(r.path)])) },
           shared: resolveTransport(globalThis as never) === 'shared',
           // Injected script variables (ctx.save from step 0), the game mode the run starts in, the player's browser and system families (an export's own; Play passes none: `other`).
-          ...(startVariables !== undefined ? { variables: startVariables } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
+          ...(startVariables !== undefined ? { variables: startVariables } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}), ...(online !== null ? { online: online.init } : {}),
           ...(o.start?.options?.mode !== undefined && modeRows !== undefined ? { startMode: o.start.options.mode } : {}), ...(o.start?.options?.roster !== undefined ? { roster: o.start.options.roster } : {}),
           // The stored project settings document (the runtime starts with it).
           ...(snapshot.saveSchema !== undefined ? { projectSettings: readProjectSettings(snapshot.saveSchema, browserSaveStorage() ?? undefined, o.saveNamespace) } : {}), ...(o.net !== undefined ? { net: o.net } : {}),
           ...(o.voxels !== undefined ? { voxels: { root: o.voxels.root, ...(o.voxels.worlds !== undefined ? { worlds: o.voxels.worlds } : {}), kits: voxelKitsOf(manifest), pieceSeed: voxelPieceSeedOf(manifest.settings), qualityLevels, materials: voxelMaterialsOf(manifest), cover: voxelCoverOf(manifest, content.facts), stampedModels: voxelStampedModelsOf(content.facts), winds: { project: manifest.environment?.wind ?? null, scenes: Object.fromEntries([...sceneLooks.keys()].map((id) => [id, sceneWindOf(sceneLooks, manifest, id)])) }, ...(fineBricksFromUrl(pageSearch()) ? { fineBricks: true } : {}), ...(voxelDetailHeldFromUrl(pageSearch()) ? { detailHeld: true } : {}), ...((c) => (c !== null ? { propCellsLevel: c } : {}))(propCellsFromUrl(pageSearch())), ...(voxels !== null && voxels.draws.walkFeed > 0 ? { walkFeed: voxels.draws.walkFeed } : {}), ...((g) => (g.size > 0 ? { grids: [...g].map(([world, places]) => ({ world, places })) } : {}))(gridPlacementsFromUrl(pageSearch())), ...((r) => (r !== undefined ? { gridStamp: r } : {}))(gridStampFromUrl(pageSearch())) } } : {}),
         },
-        input: { sample: (stepIndex) => browserInput.sample(stepIndex), reset: (reason) => browserInput.reset?.(reason) },
+        input: { sample: (stepIndex) => browserInput.sample(stepIndex), reset: (reason) => browserInput.reset?.(reason) }, ...(online !== null && online.hosting !== null ? { hosting: online.hosting } : {}),
         ...(catalog !== null ? { loadScene: catalog.loadScene, sceneWind: (id: string) => sceneWindOf(sceneLooks, manifest, id) } : {}),
         driver: 'raf',
         // A slowed simulation for debugging and tests (editor Play only).
@@ -1163,7 +1174,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       modules: moduleIds,
       moduleSpecs: o.moduleSpecs,
       ...(physics !== undefined ? { physics } : {}),
-      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
+      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}), ...(online !== null ? { online: online.host(remote === null) } : {}),
       adapter: (runtime) => {
         const a = createSceneAdapter(o.canvas, {
           runtime,
@@ -1321,14 +1332,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // The start's bytes are let go once the renderer draws and the models settled: what the
     // start scenes use has taken its own holds by then (a decoder that did not is read again).
     releaseStartWhenDrawn(adapterNow, models !== null, assetReader);
-    const obs = host.observe();
-    const identity = {
-      snapshotId: String((snapshot as unknown as { snapshotId?: string }).snapshotId ?? ''),
-      revision: Number((snapshot as unknown as { revision?: number }).revision ?? 0),
-      buildId: manifest.buildId,
-      contentDigest: manifest.contentDigest,
-      stepIndex: obs.ok ? obs.observation.stepIndex : 0,
-    };
+    const identity = identityOf(snapshot, manifest, host);
     const stepHz = fixedStepHzOf(settings);
     let access: SimAccess | null = null;
     if (relay !== null && relayPage !== null) {

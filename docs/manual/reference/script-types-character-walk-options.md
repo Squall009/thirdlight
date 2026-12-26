@@ -1166,7 +1166,7 @@ export interface OnlineJoinOptions {
 ```ts
 /** What `ctx.online.host` takes; what is absent is as the project has it. */
 export interface OnlineHostOptions {
-  /** The game's name in the lists of others (absent: the project's, with the player's name). */
+  /** The game's name in the lists of others (absent: the game's own). */
   readonly name?: string;
   /** Who joins has to know it ('' or absent: anybody can). */
   readonly password?: string;
@@ -1224,5 +1224,21 @@ export interface BehaviorUiView {
   readonly aspect: number;
   /** Device pixels per CSS px. */
   readonly pixelRatio: number;
+}
+```
+
+<a id="script-type-behavior-ui-event"></a>
+## `BehaviorUiEvent`
+
+```ts
+/** One UI event of this step (from the input frame), as a script reads it. */
+export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
+  /**
+   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
+   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
+   */
+  readonly secret?: true;
+  /** Whose it is, by number: the first player at the machine it happened at (1 in a game of one player). A server of an online game hears everybody's. */
+  readonly player: number;
 }
 ```

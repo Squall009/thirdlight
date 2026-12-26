@@ -1610,10 +1610,8 @@ class LayerImpl implements UiLayer {
     this.refreshStale();
     const out = { ...edges };
     const dir: NavDirection | null = edges.up ? 'up' : edges.down ? 'down' : edges.left ? 'left' : edges.right ? 'right' : null;
-    if (dir !== null) {
-      out.up = out.down = out.left = out.right = false;
-      this.move(v, dir);
-    }
+    // A direction that leads nowhere in it is left (to the engine's button in a corner of the view).
+    if (dir !== null && this.move(v, dir)) out.up = out.down = out.left = out.right = false;
     // A document with nothing to focus leaves the confirm to the shell (a title without a button starts on it).
     if (edges.submit && v.focusables().length > 0) {
       out.submit = false;
@@ -1626,19 +1624,20 @@ class LayerImpl implements UiLayer {
     return out;
   }
 
-  private move(v: DocView, dir: NavDirection): void {
+  /** Move the focus; false when nothing lies that way. */
+  private move(v: DocView, dir: NavDirection): boolean {
     const list = v.focusables();
-    if (list.length === 0) return;
+    if (list.length === 0) return false;
     const cur = v.focus !== null ? list.indexOf(v.focus) : -1;
     if (cur < 0) {
       this.setFocus(v, list[0]!, true, true);
-      return;
+      return true;
     }
     const explicit = v.focus!.w.nav?.[dir];
     if (explicit !== undefined) {
       const target = v.findById(explicit, v.focus!.scope.index) ?? v.findById(explicit);
       if (target !== null && list.includes(target)) this.setFocus(v, target, true, true);
-      return;
+      return true;
     }
     const rects = list.map((r) => {
       const b = r.el.getBoundingClientRect?.();
@@ -1647,6 +1646,7 @@ class LayerImpl implements UiLayer {
     const here = rects[cur];
     const pick = here !== null && here !== undefined ? spatialPick(here, rects, dir, cur) : orderPick(list.length, cur, dir);
     if (pick >= 0) this.setFocus(v, list[pick]!, true, true);
+    return pick >= 0;
   }
 
   /** The focused document's action map becomes the input's active map. */

@@ -13,7 +13,7 @@ export interface OnlineJoinOptions {
 
 /** What `ctx.online.host` takes; what is absent is as the project has it. */
 export interface OnlineHostOptions {
-  /** The game's name in the lists of others (absent: the project's, with the player's name). */
+  /** The game's name in the lists of others (absent: the game's own). */
   readonly name?: string;
   /** Who joins has to know it ('' or absent: anybody can). */
   readonly password?: string;

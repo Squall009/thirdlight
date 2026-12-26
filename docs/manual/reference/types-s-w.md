@@ -552,6 +552,8 @@ type UiEngineAction =
   // The game shell — open one of its screens (`screen`); move on to the next listed scene (deprecated: the game loads its levels).
   | 'open'
   | 'nextScene'
+  // The engine's own screens for playing online: joining and hosting, who plays, leaving (a game with `content.online`).
+  | 'online'
   // A scene's objects as authored again (`scene`; absent: the active scene) — `ctx.scenes.reload`.
   | 'reloadScene'
   // Load or unload the scene named by `scene` — `ctx.scenes.load` / `ctx.scenes.unload` for a button.

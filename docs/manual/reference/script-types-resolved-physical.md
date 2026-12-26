@@ -1,31 +1,8 @@
-# Script API types (from `VoxelSurfaceGas`)
+# Script API types (from `ResolvedPhysical`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
-
-<a id="script-type-voxel-surface-gas"></a>
-## `VoxelSurfaceGas`
-
-```ts
-/** The lowest bank of gas (fog, smoke) in the open space over a surface (`surfaceAt`). */
-export interface VoxelSurfaceGas {
-  /** Its lowest cell's floor and its highest cell's top (world metres). */
-  readonly bottom: number;
-  readonly top: number;
-  /** The mean density of its cells, 0 … 1 of its material's full density. */
-  readonly density: number;
-  /** The gas's material id. */
-  readonly material: number;
-}
-```
-
-<a id="script-type-voxel-material-use"></a>
-## `VoxelMaterialUse`
-
-```ts
-export type VoxelMaterialUse = (typeof VOXEL_MATERIAL_USES)[number];
-```
 
 <a id="script-type-resolved-physical"></a>
 ## `ResolvedPhysical`

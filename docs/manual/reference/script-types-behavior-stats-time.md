@@ -1,24 +1,8 @@
-# Script API types (from `BehaviorUiEvent`)
+# Script API types (from `BehaviorStatsTime`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
-
-<a id="script-type-behavior-ui-event"></a>
-## `BehaviorUiEvent`
-
-```ts
-/** One UI event of this step (from the input frame), as a script reads it. */
-export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
-  /**
-   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
-   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
-   */
-  readonly secret?: true;
-  /** Whose it is, by number: the first player at the machine it happened at (1 in a game of one player). A server of an online game hears everybody's. */
-  readonly player: number;
-}
-```
 
 <a id="script-type-behavior-stats-time"></a>
 ## `BehaviorStatsTime`
@@ -508,11 +492,12 @@ export interface OnlineLeaveEntry {
 ## `OnlineHostedEntry`
 
 ```ts
-/** How the server this machine started beside its game is (`hosted` null: there is none any more); once it is open the game joins it at `address`. */
+/** How the server this machine started beside its game is (`hosted` null: there is none any more); once it is open the game joins it at `address`, its players called `names`. */
 export interface OnlineHostedEntry {
   readonly op: 'hosted';
   readonly hosted: OnlineHosted | null;
   readonly address?: string;
+  readonly names?: readonly string[];
 }
 ```
 
@@ -1387,4 +1372,27 @@ export interface VoxelSurfaceWater {
   /** The liquid's material id. */
   readonly material: number;
 }
+```
+
+<a id="script-type-voxel-surface-gas"></a>
+## `VoxelSurfaceGas`
+
+```ts
+/** The lowest bank of gas (fog, smoke) in the open space over a surface (`surfaceAt`). */
+export interface VoxelSurfaceGas {
+  /** Its lowest cell's floor and its highest cell's top (world metres). */
+  readonly bottom: number;
+  readonly top: number;
+  /** The mean density of its cells, 0 … 1 of its material's full density. */
+  readonly density: number;
+  /** The gas's material id. */
+  readonly material: number;
+}
+```
+
+<a id="script-type-voxel-material-use"></a>
+## `VoxelMaterialUse`
+
+```ts
+export type VoxelMaterialUse = (typeof VOXEL_MATERIAL_USES)[number];
 ```
