@@ -630,7 +630,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     restartGame(cause);
     setScenePause(false);
   };
-  const pauseOnline = (): Pick<PausePanelActions, 'online'> => (onlineMenu === null ? {} : { online: { label: () => onlineMenu?.label ?? '', open: () => onlineMenu?.show() } });
+  const pauseOnline = (): Pick<PausePanelActions, 'online'> => (onlineMenu === null ? {} : { online: { label: () => onlineMenu?.label ?? '', open: () => onlineMenu?.show(), playing: () => onlineMenu?.playing === true } });
   const setScenePause = (on: boolean): void => {
     const rt = runtime;
     if (rt === null || on === scenePaused) return;

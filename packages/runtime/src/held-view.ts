@@ -161,8 +161,11 @@ export class HeldInView {
     return this.union.set;
   }
 
-  /** One step: place what is held in `view` (resolved on this step), and leave the rest out of the picture. */
-  step(view: HeldView, host: HeldHost): void {
+  /**
+   * One step: place what is held in `view` (resolved on this step), and leave the rest out of the picture; `whose`:
+   * which objects this view may hold (null: every one).
+   */
+  step(view: HeldView, host: HeldHost, whose: { holds(id: string): boolean } | null = null): void {
     if (this.objects.size === 0) return;
     composeMat4(this.mView, view.position, view.rotation, [1, 1, 1]);
     const writes = host.heldPlaces?.();
@@ -177,7 +180,7 @@ export class HeldInView {
         o.fovY = c.fovY;
       }
       const s = o.shown;
-      if (o.authored.camera !== undefined && o.authored.camera !== view.at) {
+      if ((o.authored.camera !== undefined && o.authored.camera !== view.at) || whose?.holds(id) === false) {
         if (s === null) continue;
         o.shown = null;
         changed = true;

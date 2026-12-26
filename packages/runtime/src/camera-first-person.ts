@@ -54,7 +54,8 @@ export interface LookSpeeds {
 /** The camera's own values the rig turns and reads (the brain's state of it). */
 export interface FirstPersonCamera {
   readonly data: VirtualCameraData;
-  readonly target: string | null;
+  /** Whose eyes it looks through (null: nobody's). */
+  readonly follows: string | null;
   readonly targetOffset: V3;
   readonly speeds: LookSpeeds;
   yaw: number;
@@ -145,13 +146,13 @@ export function lookOf(d: VirtualCameraData, action: ActionFrame | null, dt: num
  * somewhere else: the view goes there in one step.
  */
 export function headFirstPerson(s: FirstPersonCamera, f: FirstPersonState, world: CameraWorld, pos: number[], rot: number[]): boolean {
-  if (s.target === null) return false;
-  const moved = world.moved?.(s.target) ?? null;
+  if (s.follows === null) return false;
+  const moved = world.moved?.(s.follows) ?? null;
   // A target faces its +Z, a camera looks along its −Z: half a turn apart.
   if (moved !== null && moved.yaw !== null) {
     s.yaw = wrapped(moved.yaw / DEG + 180);
     f.headed = true;
-  } else if (!f.headed && world.worldOf(s.target, pos, rot)) {
+  } else if (!f.headed && world.worldOf(s.follows, pos, rot)) {
     s.yaw = wrapped((2 * Math.atan2(rot[1]!, rot[3]!)) / DEG + 180);
     f.headed = true;
   }
@@ -181,8 +182,8 @@ export function turnFirstPerson(s: FirstPersonCamera, f: FirstPersonState, actio
 
 /** Where the target's eyes are before a lean, into `eye` (false: no target, or it is not loaded). */
 function eyesOf(s: FirstPersonCamera, f: FirstPersonState, world: CameraWorld, dt: number, eye: V3, rot: number[]): boolean {
-  if (s.target === null || !world.worldOf(s.target, eye, rot)) return false;
-  const capsule = world.capsuleOf?.(s.target) ?? null;
+  if (s.follows === null || !world.worldOf(s.follows, eye, rot)) return false;
+  const capsule = world.capsuleOf?.(s.follows) ?? null;
   if (capsule === null) f.feet = null;
   else {
     const feet = eye[1] + capsule.bottom;
@@ -228,7 +229,7 @@ export function placeFirstPerson(s: FirstPersonCamera, f: FirstPersonState, worl
   let room = 1;
   if (eased !== 0 && reach > 0) {
     const side = Math.sign(eased);
-    const hit = world.castSphere?.([eye[0], eye[1], eye[2]], [cos * side, 0, -sin * side], num(d.collisionRadius, D.collisionRadius), reach, s.target) ?? null;
+    const hit = world.castSphere?.([eye[0], eye[1], eye[2]], [cos * side, 0, -sin * side], num(d.collisionRadius, D.collisionRadius), reach, s.follows) ?? null;
     if (hit !== null) room = clampNum(hit.distance / reach, 0, 1);
   }
   // Out into the open at a lean's own speed (a wall that ends does not throw the view); back from a wall at once.
@@ -268,5 +269,5 @@ export function isAt(s: { readonly pose: CameraPose } | null, eye: readonly numb
 
 /** What a view at a camera's place leaves out of the picture: a first person camera's target, which it is inside of (null: nothing; another rig, or the camera shows it). */
 export function targetLeftOut(s: FirstPersonCamera | null): string | null {
-  return s !== null && s.data.rig === 'firstPerson' && s.data.showTarget !== true ? s.target : null;
+  return s !== null && s.data.rig === 'firstPerson' && s.data.showTarget !== true ? s.follows : null;
 }

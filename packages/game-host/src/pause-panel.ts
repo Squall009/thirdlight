@@ -19,8 +19,8 @@ export type PauseItem = 'resume' | 'online';
 
 export interface PausePanelActions {
   resume(): void;
-  /** The button that opens the online screens (absent: the game is not played online). */
-  readonly online?: { readonly label: () => string; readonly open: () => void };
+  /** The button that opens the online screens, and whether others play on meanwhile (absent: the game is not played online). */
+  readonly online?: { readonly label: () => string; readonly open: () => void; readonly playing: () => boolean };
 }
 
 export interface PausePanel {
@@ -42,10 +42,8 @@ export function createPausePanel(dom: HostDom, container: HostDomNode, actions: 
   const root = dom.createElement('div');
   root.setAttribute?.('data-tl-pause-panel', '');
   root.setAttribute?.('role', 'dialog');
-  root.setAttribute?.('aria-label', 'Paused');
   const box = dom.createElement('div');
   const title = dom.createElement('div');
-  title.textContent = 'Paused';
   const { online } = actions;
   const items = (online !== undefined ? (['resume', 'online'] as const) : (['resume'] as const)).map((id: PauseItem) => {
     const el = dom.createElement('button');
@@ -68,6 +66,8 @@ export function createPausePanel(dom: HostDom, container: HostDomNode, actions: 
     styleNode(root, `position:fixed;inset:0;display:${shown ? 'flex' : 'none'};align-items:center;justify-content:center;background:#0008;z-index:6;font-family:system-ui,sans-serif`);
     styleNode(box, 'min-width:220px;padding:20px 24px;border-radius:12px;background:#1b2330;color:#f4f1e8;display:flex;flex-direction:column;gap:8px;text-align:center;box-shadow:0 10px 40px #0008');
     styleNode(title, 'font-size:22px;margin-bottom:6px');
+    title.textContent = online?.playing() === true ? 'The game goes on' : 'Paused';
+    root.setAttribute?.('aria-label', title.textContent);
     items.forEach((it, i) => {
       it.el.textContent = it.id === 'online' ? online!.label() : 'Resume';
       styleNode(it.el, `font:inherit;font-size:16px;padding:8px 14px;border-radius:8px;cursor:pointer;color:inherit;background:${i === index ? '#ffffff26' : '#ffffff10'};border:2px solid ${i === index ? '#f4f1e8' : 'transparent'}`);

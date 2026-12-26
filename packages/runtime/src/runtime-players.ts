@@ -30,6 +30,7 @@ import { awaitsPlayer, ONE_PLAYER, PlayerRoster, type PlayerSeat } from './playe
 import type { PlayerControllers } from './player-controllers';
 import type { PhysicsPort3D } from './ports';
 import type { InputStatusView } from './input-status';
+import { PlayerViews } from './player-views';
 import type { BehaviorPlayer, BehaviorPlayers } from './types-players';
 import type { TransformState } from './types';
 import { yawOf } from './character-moves';
@@ -156,6 +157,8 @@ export class RuntimePlayers implements PlayersControl {
   readonly callerIs: ((entityId: string | null) => void) | null;
   private readonly inputs = new Map<number, { frame: ActionFrame; view: BehaviorInputView }>();
   readonly api: BehaviorPlayers;
+  /** Whose the view at this machine is (null: a game without player settings, where it is nobody's in particular). */
+  readonly sight: PlayerViews | null;
 
   constructor(
     /** The project's player settings (null: a game of one player). */
@@ -170,6 +173,7 @@ export class RuntimePlayers implements PlayersControl {
     this.oneForAll = config === null;
     this.frames.begin(neutralFrame(0), this.roster.firstLocal);
     this.api = this.buildApi();
+    this.sight = config === null ? null : new PlayerViews(this, host);
     this.callerIs = config === null ? null : (entityId) => void (this.caller = entityId);
     if (config !== null) host.controllers.setOwn(() => (this.caller === null ? undefined : this.belongsTo(this.caller).character));
   }
@@ -618,8 +622,18 @@ export class RuntimePlayers implements PlayersControl {
     return slot !== -1 && this.frames.of(slot) === this.frames.step ? null : this.inputOf(slot);
   }
 
+  /** The player whose character's script runs now (null: a character nobody plays; undefined: any other script, or none). */
+  calling(): number | null | undefined {
+    return this.caller === null ? undefined : this.belongsTo(this.caller).player;
+  }
+
+  /** Whether a player plays at this machine. */
+  isHere(slot: number | null | undefined): boolean {
+    return this.roster.local.some((s) => s.slot === slot);
+  }
+
   /** Whose an object is: itself or what it hangs under, the first that somebody drives or that is a character. */
-  private belongsTo(entityId: string): Belongs {
+  belongsTo(entityId: string): Belongs {
     const known = this.owners.get(entityId);
     if (known !== undefined) return known;
     let found: Belongs = NOBODYS;

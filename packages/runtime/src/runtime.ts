@@ -451,7 +451,7 @@ export class RuntimeInstance implements Runtime {
       worldMatrix: (id, out) => this.sockets.worldMatrix(id, out),
       heldPlaces: () => this.entityAccess.heldPlaces(),
       warn: (message) => this.faults.log('thirdlight.runtime:camera', 'warn', message),
-    }, seeThroughSettingsOfProject(args.settings));
+    }, seeThroughSettingsOfProject(args.settings), this.players.sight);
     this.views.add(args.initialEntities);
     // The project UI (inert until a script or a frame uses it).
     this.ui = new UiState(args.uiDocuments);

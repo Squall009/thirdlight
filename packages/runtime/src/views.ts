@@ -7,9 +7,9 @@
  * default pose (`DEFAULT_VIEW_POSE`) with the project's lens (its camera
  * settings), and the brain warns. Everything that reads or sets a view takes
  * its key: there is one view today (`DEFAULT_VIEW_ID`), so a second one — a
- * split screen, a networked player's — is a new key, not a new API. The
- * shots are the scene's (every loaded virtual camera is a candidate in every
- * view; a camera bound to one view is the field a second view adds).
+ * split screen — is a new key, not a new API. The shots are the scene's:
+ * every loaded virtual camera is a candidate. Where others play at machines of
+ * their own, the view is that of the player at this one (player-views.ts).
  *
  * The resolved view is simulation state (stepped at the end of every fixed
  * step), so replays, a second run and the simulation worker see the same view
@@ -18,7 +18,7 @@
 import { DEFAULT_VIEW_ID, DEFAULT_VIEW_POSE, GROUND_FORWARD_MIN, SEE_THROUGH_DEFAULTS, type SeeThroughSettings } from '@thirdlight/project-model';
 
 import type { ActionFrame } from './actions';
-import { CameraBrain, type BaseLens, type CameraViewInfo, type CameraWorld, type DrawnLens } from './camera-brain';
+import { CameraBrain, type BaseLens, type CameraViewInfo, type CameraWorld, type DrawnLens, type ViewOwner } from './camera-brain';
 import { HeldInView, type HeldHost } from './held-view';
 import { SeeThroughScript } from './see-through-control';
 import { screenToRay as poseScreenToRay, worldToScreen as poseWorldToScreen, type CameraPose } from './camera-rig';
@@ -27,6 +27,16 @@ import type { BehaviorCamera, CameraInfo } from './types';
 export interface ViewHost extends CameraWorld, HeldHost {
   /** A camera warning for the play log. */
   warn(message: string): void;
+}
+
+/** Whose the view at this machine is, in a game with player settings. */
+export interface ViewPlayers extends ViewOwner {
+  /** What the first player at this machine drives (undefined: nothing yet, or nobody plays here). */
+  character(): string | undefined;
+  /** Whether an object held in a view may be in this one. */
+  holds(id: string): boolean;
+  /** The script that runs now is on the character of a player at this machine. */
+  asked(): boolean;
 }
 
 export class RuntimeViews {
@@ -40,12 +50,16 @@ export class RuntimeViews {
   /** What is held in the main view (an object has one place, so one view holds it). */
   readonly held = new HeldInView();
   readonly control: BehaviorCamera;
+  /** Somebody at this machine drove something in the last step. */
+  private driven = false;
 
   constructor(
     hz: number,
     private readonly lens: BaseLens,
     private readonly host: ViewHost,
     seeThrough: Readonly<SeeThroughSettings> = SEE_THROUGH_DEFAULTS,
+    /** The players (null: a game without player settings). */
+    private readonly players: ViewPlayers | null = null,
   ) {
     this.brains.set(DEFAULT_VIEW_ID, new CameraBrain(hz, lens, (message) => host.warn(message), seeThrough.enabled));
     this.seeThrough.set(DEFAULT_VIEW_ID, new SeeThroughScript(seeThrough));
@@ -86,11 +100,18 @@ export class RuntimeViews {
   /** One step of every view on the step's committed transforms, and of what is held in the main one. */
   step(action: ActionFrame | null): void {
     const base = { position: this.basePosition, rotation: this.baseRotation };
-    for (const b of this.brains.values()) b.step(base, action, this.host);
+    const { players } = this;
+    // Who comes into the game starts at their own character, without a flight from where the view was.
+    const driven = players?.character() !== undefined;
+    for (const b of this.brains.values()) {
+      if (driven && !this.driven) b.cuts();
+      b.step(base, action, this.host, players);
+    }
+    this.driven = driven;
     this.yaws.clear();
     if (!this.held.active) return;
     const v = this.main.view();
-    this.held.step({ position: v.position, rotation: v.rotation, at: v.at ?? null }, this.host);
+    this.held.step({ position: v.position, rotation: v.rotation, at: v.at ?? null }, this.host, players);
   }
 
   /** The step's sockets are in their places: so is what rides on what is held in the view. */
@@ -208,7 +229,7 @@ export class RuntimeViews {
       activate: (cameraId: string, options?: unknown): boolean => brain.activate(String(cameraId), blendOf(options)),
       deactivate: (cameraId: string, options?: unknown): boolean => brain.deactivate(String(cameraId), blendOf(options)),
       setPriority: (cameraId: string, priority: number): boolean => brain.setPriority(String(cameraId), Number(priority)),
-      setTarget: (cameraId: string, entityId: string): boolean => brain.setTarget(String(cameraId), typeof entityId === 'string' ? entityId : null),
+      setTarget: (cameraId: string, entityId: string): boolean => brain.setTarget(String(cameraId), typeof entityId === 'string' ? entityId : null, this.players?.asked() === true),
       set: (cameraId: string, params: unknown): boolean => brain.set(String(cameraId), params),
       turn: (cameraId: string, steps: number): boolean => brain.turn(String(cameraId), Number(steps)),
       shake: (amplitude: number, seconds: number, frequency?: number, rotation?: number, seed?: number): void => brain.impulses.shake(Number(amplitude), Number(seconds), frequency, rotation, seed),
