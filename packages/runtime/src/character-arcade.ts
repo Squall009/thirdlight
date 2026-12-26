@@ -29,7 +29,7 @@
 import { character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerMovementOf, controllerSwimOf, GROUND_NORMAL_TOLERANCE } from '@thirdlight/project-model';
 
 import { actionPhase } from './actions';
-import { CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type ControllerOne } from './character-moves';
+import { angleDelta, besideWall, CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type ControllerOne, type Steering } from './character-moves';
 import { CharacterSwim } from './character-swim';
 
 import type { ControllerIntents } from './intents';
@@ -110,6 +110,8 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
   let wallLockSteps = 0;
   let enabled = true;
   let yaw = yawOf(rotation);
+  /** What the last step steered it to, unless it climbed or swam: the velocity and the facing (null: kept). */
+  let steer: { x: number; z: number; yaw: number | null } | null = null;
 
   /** From rest, with nothing left of an earlier step (a placement; a restart then refills the coyote window). */
   const rest = (): void => {
@@ -147,6 +149,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
   };
 
   const controllerStep = (ctx: StepContext, intents: ControllerIntents): void => {
+    steer = null;
     if (intents.characterEnabled !== undefined && intents.characterEnabled !== null) enabled = intents.characterEnabled;
     if (intents.characterPlace !== undefined && intents.characterPlace !== null) rest();
     if (typeof intents.characterYaw === 'number' && Number.isFinite(intents.characterYaw)) yaw = intents.characterYaw;
@@ -320,10 +323,20 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       vx = approachAxis(vx, tx, up, down);
       vz = -approachAxis(-vz, -tz, up, down);
     }
-    if (S.faceMovement && Math.hypot(ix, iz) > 1e-3) yaw = turnToward(yaw, ix, iz, turnStep);
+    const faces = S.faceMovement && Math.hypot(ix, iz) > 1e-3;
+    if (faces) yaw = turnToward(yaw, ix, iz, turnStep);
+    steer = { x: tx, z: tz, yaw: faces ? Math.atan2(ix, iz) : null };
     stage(ctx, right, right === null && groundedPrev && !airborne);
     if (!groundedPrev) coyote = Math.max(0, coyote - 1);
     if (!jumpStarted) buffer = Math.max(0, buffer - 1);
+  };
+
+  const steering = (): Steering | null => {
+    if (steer === null) return null;
+    const [toX, toZ] = besideWall(steer.x, steer.z, prev);
+    // Its speed builds up against a wall: only what the wall lets through goes anywhere.
+    const [x, z] = besideWall(vx, vz, prev);
+    return { vx: x, vz: z, toX, toZ, acceleration: S.acceleration, deceleration: S.deceleration, turn: steer.yaw === null ? (S.faceMovement ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
   };
 
   return {
@@ -336,10 +349,11 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     },
     restart(): void {
       rest();
+      steer = null;
       coyote = coyoteSteps;
       enabled = true;
       yaw = yawOf(rotation);
     },
-    status: () => ({ enabled, climbing: climbing !== null, climbVolume: climbing, swimming: swim.swimming, yaw }),
+    status: () => ({ enabled, climbing: climbing !== null, climbVolume: climbing, swimming: swim.swimming, yaw, steering: steering() }),
   };
 }

@@ -29,6 +29,7 @@ import {
   type TextureHolds,
 } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
+import type { ModelRig } from '@thirdlight/project-model';
 import { modelLevelFacts, type ModelLevelFacts } from '@thirdlight/project-model/model-levels';
 import { assetVersionKey, createResourceManager, glbHasSkins, readModelRig, rigNodeNames, type LoadedResource, type ResourceManager } from '@thirdlight/runtime';
 
@@ -175,11 +176,16 @@ export class ModelFiles {
    * so the Dressing card shows what Problems judge. Null when it cannot be read.
    */
   async levels(assetId: string, piece: string | null): Promise<ModelLevelFacts | null> {
+    return this.fromFile(assetId, (bytes) => modelLevelFacts(bytes, piece));
+  }
+
+  /** What `read` makes of the GLB of an asset's current version. Null when it cannot be read. */
+  private async fromFile<T>(assetId: string, read: (bytes: Uint8Array) => T | null): Promise<T | null> {
     if (this.options.descriptorFor(assetId) === null) await this.options.ensureDescriptor?.(assetId);
     const descriptor = this.options.descriptorFor(assetId);
     if (descriptor === null || this.disposed) return null;
     try {
-      return modelLevelFacts(await this.options.resolve(descriptor), piece);
+      return read(await this.options.resolve(descriptor));
     } catch {
       return null;
     }
@@ -196,16 +202,21 @@ export class ModelFiles {
 
   /** The node names (as `nodeNames`) and whether the file has a skin, read from the asset's current GLB. Null when it cannot be read. */
   async rigFacts(assetId: string): Promise<{ nodes: string[]; skinned: boolean } | null> {
-    if (this.options.descriptorFor(assetId) === null) await this.options.ensureDescriptor?.(assetId);
-    const descriptor = this.options.descriptorFor(assetId);
-    if (descriptor === null || this.disposed) return null;
-    try {
-      const bytes = await this.options.resolve(descriptor);
+    return this.fromFile(assetId, (bytes) => {
       const r = readModelRig(bytes, assetId, 0);
       return r.ok ? { nodes: rigNodeNames(r.rig), skinned: glbHasSkins(bytes) } : null;
-    } catch {
-      return null;
-    }
+    });
+  }
+
+  /** A model's rig with its clips and those of `clipFiles` (animation-only files for it), as a game reads it. Null when the model cannot be read. */
+  async rig(assetId: string, clipFiles: readonly string[]): Promise<ModelRig | null> {
+    const read = (id: string): Promise<ModelRig | null> =>
+      this.fromFile(id, (bytes) => {
+        const r = readModelRig(bytes, id);
+        return r.ok ? r.rig : null;
+      });
+    const [rig, ...others] = await Promise.all([assetId, ...clipFiles].map(read));
+    return rig === undefined || rig === null ? null : { ...rig, clips: [...rig.clips, ...others.flatMap((o) => o?.clips ?? [])] };
   }
 
   /**

@@ -17,6 +17,11 @@
  *   model's asset) come from `clipsOf`; they bind to this model's bones by
  *   name. Until they are loaded the pose skips them.
  * A pose without layers plays exactly as before (the whole clip, one action).
+ * - A matching state plays one clip at several times at once: each `part` of a
+ *   clip gets an action of its own.
+ * - The bones a pose puts in their place (`placed`: a matching state's root bone
+ *   and the legs of standing feet) take their rotation and translation from
+ *   there after the mixer, and get the mixer's back before the next pose.
  * - The look-at turn (the runtime's look-at constraint) rotates its bones
  *   after the mixer posed them: bone i's local rotation becomes
  *   P⁻¹·D·P·local, D its model-space turn and P its parent's rotation in the
@@ -32,6 +37,8 @@ export interface AnimatorPoseClipLike {
   readonly clip: string;
   readonly time: number;
   readonly weight: number;
+  /** Which of the clip's parts it is (from 1) when the clip plays at several times at once; none: the clip plays as one. */
+  readonly part?: number;
 }
 
 export interface AnimatorPoseLike {
@@ -40,6 +47,8 @@ export interface AnimatorPoseLike {
   readonly layers?: readonly { readonly mask: readonly string[]; readonly weight: number; readonly clips: readonly AnimatorPoseClipLike[] }[];
   /** Morph target weights by target name (the model's meshes that have that target). */
   readonly morphs?: Readonly<Record<string, number>>;
+  /** Bones put in their place after the clips: their own rotation, and translation where one is given. */
+  readonly placed?: readonly { readonly node: string; readonly translation?: readonly number[]; readonly rotation: readonly number[] }[];
   /** The look-at turn: model-space rotations applied about each bone's pivot after the clips, root first. */
   readonly look?: { readonly bones: readonly { readonly node: string; readonly rotation: readonly number[] }[] };
 }
@@ -92,10 +101,10 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
   let lastMaskLists: string[][] = [];
   /** Layer masks as sets (null = every bone). */
   let masks: (ReadonlySet<string> | null)[] = [];
-  /** `${layer}|${assetId}|${clip}|${coverage}` → the action of that part of the clip. */
+  /** `${layer}|${assetId}|${clip}|${coverage}|${part}` → the action of that part of the clip. */
   const parts = new Map<string, THREE.AnimationAction>();
-  /** Unlayered foreign actions keyed by clip instance to avoid string keys per frame. */
-  const unlayeredForeign = new Map<THREE.AnimationClip, THREE.AnimationAction>();
+  /** Unlayered actions of foreign clips and of clips that play in parts, by clip instance and part, to avoid string keys per frame. */
+  const unlayeredParts = new Map<THREE.AnimationClip, (THREE.AnimationAction | undefined)[]>();
   /** Cached name-indexed clip maps per foreign asset (invalidated on array ref change). */
   const foreignClipCache = new Map<string, { readonly list: readonly THREE.AnimationClip[]; readonly byName: Map<string, THREE.AnimationClip> }>();
   /** `${assetId}|${clip}` → the clip's tracks grouped by coverage (bit i = layer i covers the bone). */
@@ -103,8 +112,8 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
   // Reusable per-frame scratch maps and arrays (zero steady-state allocations).
   const baseWeights = new Map<string, number>();
   const baseTimes = new Map<string, number>();
-  const foreignWeights = new Map<THREE.AnimationAction, number>();
-  const foreignTimes = new Map<THREE.AnimationAction, number>();
+  const partWeights = new Map<THREE.AnimationAction, number>();
+  const partTimes = new Map<THREE.AnimationAction, number>();
   const wantedWeights = new Map<THREE.AnimationAction, number>();
   const wantedTimes = new Map<THREE.AnimationAction, number>();
   const wantedBest = new Map<THREE.AnimationAction, number>();
@@ -152,11 +161,11 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
     }
     return g;
   };
-  const partAction = (layer: number, clipAssetId: string, clip: THREE.AnimationClip, k: number, tracks: THREE.KeyframeTrack[]): THREE.AnimationAction => {
-    const key = `${layer}|${clipAssetId}|${clip.name}|${k}`;
+  const partAction = (layer: number, clipAssetId: string, clip: THREE.AnimationClip, k: number, tracks: THREE.KeyframeTrack[], part = 0): THREE.AnimationAction => {
+    const key = `${layer}|${clipAssetId}|${clip.name}|${k}|${part}`;
     let a = parts.get(key);
     if (a === undefined) {
-      a = mixer.clipAction(new THREE.AnimationClip(`${clip.name}#${layer}.${k}`, clip.duration, tracks));
+      a = mixer.clipAction(new THREE.AnimationClip(`${clip.name}#${layer}.${k}.${part}`, clip.duration, tracks));
       a.play();
       a.setEffectiveTimeScale(0);
       a.setEffectiveWeight(0);
@@ -171,7 +180,7 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
       mixer.uncacheClip(a.getClip());
     }
     parts.clear();
-    unlayeredForeign.clear();
+    unlayeredParts.clear();
     groups.clear();
   };
 
@@ -226,7 +235,7 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
           if (layer >= 0 && (k & (1 << layer)) === 0) continue;
           const w = c.weight * scale * keep(k, layer);
           if (w <= 0) continue;
-          const action = partAction(layer, c.assetId, clip, k, tracks);
+          const action = partAction(layer, c.assetId, clip, k, tracks, c.part);
           const haveW = wantedWeights.get(action);
           if (haveW === undefined) {
             wantedWeights.set(action, w);
@@ -286,22 +295,50 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
     morphNames = next;
   };
 
-  // ---- The look-at turn ----------------------------------------------------
-  /** The bones the last pose turned and their local rotations before the turn. */
+  // ---- What moves bones after the mixer -------------------------------------
+  /** The bones the last pose moved after the mixer, in order, and how each stood before. */
   const savedBones: THREE.Object3D[] = [];
   const savedQuats: THREE.Quaternion[] = [];
+  const savedPlaces: THREE.Vector3[] = [];
   let savedCount = 0;
+  const save = (bone: THREE.Object3D): void => {
+    (savedQuats[savedCount] ??= new THREE.Quaternion()).copy(bone.quaternion);
+    (savedPlaces[savedCount] ??= new THREE.Vector3()).copy(bone.position);
+    savedBones[savedCount] = bone;
+    savedCount += 1;
+  };
+  /** The mixer writes a bone only when its value changes: it finds every bone as it left it. */
+  const restoreBones = (): void => {
+    for (let i = savedCount - 1; i >= 0; i -= 1) {
+      savedBones[i]!.quaternion.copy(savedQuats[i]!);
+      savedBones[i]!.position.copy(savedPlaces[i]!);
+    }
+    savedBones.length = 0;
+    savedCount = 0;
+  };
   const boneByName = new Map<string, THREE.Object3D | null>();
+  const boneNamed = (name: string): THREE.Object3D | null => {
+    let bone = boneByName.get(name);
+    if (bone === undefined) boneByName.set(name, (bone = root.getObjectByName(name) ?? null));
+    return bone;
+  };
+  const applyPlaced = (placed: NonNullable<AnimatorPoseLike['placed']>): void => {
+    for (let i = 0; i < placed.length; i += 1) {
+      const p = placed[i]!;
+      const bone = boneNamed(p.node);
+      if (bone === null) continue;
+      save(bone);
+      if (p.translation !== undefined) bone.position.set(p.translation[0]!, p.translation[1]!, p.translation[2]!);
+      bone.quaternion.set(p.rotation[0]!, p.rotation[1]!, p.rotation[2]!, p.rotation[3]!);
+    }
+  };
+
+  // ---- The look-at turn ----------------------------------------------------
   const qRoot = new THREE.Quaternion();
   const qRootInv = new THREE.Quaternion();
   const qParent = new THREE.Quaternion();
   const qParentInv = new THREE.Quaternion();
   const qTurn = new THREE.Quaternion();
-  const restoreLook = (): void => {
-    for (let i = savedCount - 1; i >= 0; i -= 1) savedBones[i]!.quaternion.copy(savedQuats[i]!);
-    savedBones.length = 0;
-    savedCount = 0;
-  };
   const applyLook = (look: AnimatorPoseLike['look'], compose: boolean): void => {
     if (look === undefined || look.bones.length === 0) return;
     root.updateWorldMatrix(true, false);
@@ -309,17 +346,9 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
     qRootInv.copy(qRoot).invert();
     for (let i = 0; i < look.bones.length; i += 1) {
       const b = look.bones[i]!;
-      let bone = boneByName.get(b.node);
-      if (bone === undefined) {
-        bone = root.getObjectByName(b.node) ?? null;
-        boneByName.set(b.node, bone);
-      }
+      const bone = boneNamed(b.node);
       if (bone === null) continue;
-      let saved = savedQuats[savedCount];
-      if (saved === undefined) savedQuats[savedCount] = saved = new THREE.Quaternion();
-      saved.copy(bone.quaternion);
-      savedBones.push(bone);
-      savedCount += 1;
+      save(bone);
       // P: the parent's rotation in the model's space (its earlier turns included).
       if (bone.parent !== null) {
         bone.parent.updateWorldMatrix(true, false);
@@ -336,10 +365,11 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
 
   return {
     apply(pose, compose = true) {
-      restoreLook();
+      restoreBones();
       try {
         applyPose(pose);
       } finally {
+        if (pose.placed !== undefined) applyPlaced(pose.placed);
         applyLook(pose.look, compose);
       }
     },
@@ -366,9 +396,9 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
       return out;
     },
     dispose() {
-      restoreLook();
+      restoreBones();
       foreignClipCache.clear();
-      unlayeredForeign.clear();
+      unlayeredParts.clear();
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
     },
@@ -389,25 +419,24 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
     }
     baseWeights.clear();
     baseTimes.clear();
-    foreignWeights.clear();
-    foreignTimes.clear();
+    partWeights.clear();
+    partTimes.clear();
     for (let i = 0; i < pose.clips.length; i += 1) {
       const c = pose.clips[i]!;
-      if (c.assetId !== assetId) {
+      if (c.assetId !== assetId || c.part !== undefined) {
         const clip = sourceClip(c.assetId, c.clip);
         if (clip === null) continue;
-        let action = unlayeredForeign.get(clip);
-        if (action === undefined) {
-          action = partAction(-1, c.assetId, clip, -1, clip.tracks);
-          unlayeredForeign.set(clip, action);
-        }
-        const haveW = foreignWeights.get(action);
+        const part = c.part ?? 0;
+        let ofClip = unlayeredParts.get(clip);
+        if (ofClip === undefined) unlayeredParts.set(clip, (ofClip = []));
+        const action = (ofClip[part] ??= partAction(-1, c.assetId, clip, -1, clip.tracks, part));
+        const haveW = partWeights.get(action);
         if (haveW === undefined) {
-          foreignWeights.set(action, c.weight);
-          foreignTimes.set(action, c.time);
+          partWeights.set(action, c.weight);
+          partTimes.set(action, c.time);
         } else {
-          if (c.weight > haveW) foreignTimes.set(action, c.time);
-          foreignWeights.set(action, haveW + c.weight);
+          if (c.weight > haveW) partTimes.set(action, c.time);
+          partWeights.set(action, haveW + c.weight);
         }
         continue;
       }
@@ -432,12 +461,12 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
       }
     }
     for (const a of parts.values()) {
-      const w = foreignWeights.get(a);
+      const w = partWeights.get(a);
       if (w === undefined) {
         a.setEffectiveWeight(0);
       } else {
         a.setEffectiveWeight(w);
-        a.time = Math.min(foreignTimes.get(a)!, a.getClip().duration);
+        a.time = Math.min(partTimes.get(a)!, a.getClip().duration);
       }
     }
     mixer.update(0);

@@ -17,6 +17,12 @@
  * parameter). A layer state may be `empty` (the layers under it show
  * through).
  *
+ * A base layer state may also match motion: it has a set of recorded clips
+ * that carry the body over the ground, and plays from them whatever moment
+ * goes on best from the pose the body is in along the way the object is going.
+ * Starts, stops and turns are found in the clips; nobody draws transitions
+ * between them.
+ *
  * A controller plays either a model's clips or a sprite's animations, never
  * both ({@link animatorFamily}). A sprite's state names an animation of the
  * sheet that the object's sprite shows, and nothing of its length: that is the
@@ -28,6 +34,7 @@
 import { ID_RE } from './validate';
 import type { ModelErrorV2 } from './errors';
 import type { GraphComment, GraphGroup } from './graph';
+import { MODEL_RIG_LIMITS } from './model-rig';
 import { isPlainObject } from '@thirdlight/shared';
 
 /**
@@ -87,8 +94,30 @@ export type AnimatorMotion =
     }
   /** Override layers only: nothing plays (the layers under it show through). */
   | { kind: 'empty' }
+  /** The base layer of a model only: motion matching over a set of clips. */
+  | AnimatorMatchMotion
   /** A sprite's controller: an animation of the sheet its object shows, by its name. */
   | { kind: 'sprite'; animation: string };
+
+/**
+ * A set of clips the body finds its way through by itself. The clips are
+ * recorded movement that goes somewhere (a clip made "in place" has no way to
+ * match), and one bone carries them over the ground: a root bone made for it,
+ * or the hips. The state goes on for as long as it plays; its time (exit
+ * times) counts seconds.
+ */
+export interface AnimatorMatchMotion {
+  kind: 'match';
+  clips: AnimatorClipRef[];
+  /** The bone that carries the clips over the ground (absent: the topmost one that goes anywhere in them). */
+  root?: string;
+  /** The left and the right foot (absent: found by the bones' names). */
+  feet?: [left: string, right: string];
+  /** Seconds a change of clip takes (absent: {@link MATCH_BLEND}.default). */
+  blend?: number;
+  /** false: feet that stand are not held on their spots. */
+  plantFeet?: boolean;
+}
 
 /** One clip of a 1D blend tree. */
 export interface AnimatorBlendChild {
@@ -254,6 +283,10 @@ export const MAX_ANIMATOR_TRANSITIONS = 256;
 export const MAX_ANIMATOR_CONDITIONS = 8;
 export const MAX_ANIMATOR_EVENTS = 64;
 export const MAX_BLEND_CHILDREN = 16;
+/** Clips a matching state chooses from (as many as a model's file is read with). */
+export const MAX_MATCH_CLIPS = MODEL_RIG_LIMITS.clips;
+/** Seconds a change of clip takes in a matching state: long enough to hide it, short enough to answer the player. */
+export const MATCH_BLEND = Object.freeze({ min: 0, max: 2, default: 0.2 });
 /** A blend clip's ground speed bound (m/s): well past any running or driving clip. */
 export const MAX_BLEND_GROUND_SPEED = 1000;
 /** Override layers besides the base layer. */
@@ -349,20 +382,49 @@ function checkClip(v: unknown, path: string, errors: ModelErrorV2[]): void {
   if (!num(v['duration'], 0.001, 600)) err(errors, 'field_value', `${path}/duration`, 'duration is the clip length in seconds (0–600)', v['duration']);
 }
 
+/** A matching state's clips, bones and fade. */
+function checkMatch(m: Record<string, unknown>, path: string, errors: ModelErrorV2[]): void {
+  onlyKeys(m, ['kind', 'clips', 'root', 'feet', 'blend', 'plantFeet'], path, errors);
+  const clips = m['clips'];
+  if (!Array.isArray(clips) || clips.length < 1 || clips.length > MAX_MATCH_CLIPS) err(errors, 'field_value', `${path}/clips`, `a matching state has 1–${MAX_MATCH_CLIPS} clips`, Array.isArray(clips) ? clips.length : clips);
+  else {
+    const seen = new Set<string>();
+    clips.forEach((c, i) => {
+      checkClip(c, `${path}/clips/${i}`, errors);
+      if (!isPlainObject(c)) return;
+      const key = `${String(c['assetId'])}/${String(c['clip'])}`;
+      if (seen.has(key)) err(errors, 'field_value', `${path}/clips/${i}`, 'each clip is in the set once', c['clip']);
+      seen.add(key);
+    });
+  }
+  if (m['root'] !== undefined && !isName(m['root'])) err(errors, 'field_value', `${path}/root`, 'root is the name of the bone that carries the clips over the ground (1–128 characters)', m['root']);
+  const feet = m['feet'];
+  if (feet !== undefined && (!Array.isArray(feet) || feet.length !== 2 || !feet.every(isName) || feet[0] === feet[1])) err(errors, 'field_value', `${path}/feet`, 'feet is [left, right]: the names of two bones', feet);
+  if (m['blend'] !== undefined && !num(m['blend'], MATCH_BLEND.min, MATCH_BLEND.max)) err(errors, 'field_value', `${path}/blend`, `blend is the seconds a change of clip takes [${MATCH_BLEND.min}, ${MATCH_BLEND.max}]`, m['blend']);
+  if (m['plantFeet'] !== undefined && typeof m['plantFeet'] !== 'boolean') err(errors, 'field_type', `${path}/plantFeet`, 'plantFeet is true or false', m['plantFeet']);
+}
+
+/** Why a layer's states may not have this kind of motion ('': it is none). */
+function kindRefused(kind: unknown, kinds: readonly AnimatorMotion['kind'][]): string {
+  if (kinds.includes('sprite')) return ' (its first state plays a sprite\'s animation: so do all of them)';
+  if (kind === 'sprite') return ' (its first state plays a model\'s clip: so do all of them)';
+  if (kind === 'match') return ' (a matching state moves the whole body: it is for the base layer)';
+  return kind === 'empty' ? ' (empty is for override layers)' : '';
+}
+
 /** What a state plays (`kinds`: the kinds its layer may have). */
 function checkMotion(m: unknown, path: string, params: ReadonlyMap<string, AnimatorParameterType>, kinds: readonly AnimatorMotion['kind'][], errors: ModelErrorV2[]): void {
-  if (!isPlainObject(m)) return err(errors, 'field_type', path, kinds.includes('sprite') ? 'motion is an animation of the sprite' : 'motion is a clip or a 1D blend tree', m);
+  if (!isPlainObject(m)) return err(errors, 'field_type', path, kinds.includes('sprite') ? 'motion is an animation of the sprite' : 'motion is a clip, a 1D blend tree or a matching set of clips', m);
   const kind = m['kind'] as AnimatorMotion['kind'];
-  if (!kinds.includes(kind)) {
-    const why = kinds.includes('sprite') ? ' (its first state plays a sprite\'s animation: so do all of them)' : kind === 'sprite' ? ' (its first state plays a model\'s clip: so do all of them)' : kinds.includes('empty') ? '' : ' (empty is for override layers)';
-    return err(errors, 'field_value', `${path}/kind`, `motion kind is ${kinds.join(' or ')}${why}`, m['kind']);
-  }
+  if (!kinds.includes(kind)) return err(errors, 'field_value', `${path}/kind`, `motion kind is ${kinds.join(' or ')}${kindRefused(kind, kinds)}`, m['kind']);
   switch (kind) {
     case 'clip':
       onlyKeys(m, ['kind', 'clip'], path, errors);
       return checkClip(m['clip'], `${path}/clip`, errors);
     case 'empty':
       return onlyKeys(m, ['kind'], path, errors);
+    case 'match':
+      return checkMatch(m, path, errors);
     case 'sprite':
       onlyKeys(m, ['kind', 'animation'], path, errors);
       if (!isName(m['animation'])) err(errors, 'field_value', `${path}/animation`, 'animation is the name of one of the sheet\'s animations (1–128 characters)', m['animation']);
@@ -391,7 +453,7 @@ function checkMotion(m: unknown, path: string, params: ReadonlyMap<string, Anima
 
 /** The motions a layer's states may have. */
 const LAYER_KINDS = {
-  base: ['clip', 'blend1d'],
+  base: ['clip', 'blend1d', 'match'],
   override: ['clip', 'blend1d', 'empty'],
   sprite: ['sprite'],
 } as const satisfies Record<string, readonly AnimatorMotion['kind'][]>;
@@ -660,6 +722,15 @@ function canonicalMotion(m: AnimatorMotion): AnimatorMotion {
         children: m.children.map((k) => ({ threshold: k.threshold, clip: clipOf(k.clip), ...(k.speed !== undefined ? { speed: k.speed } : {}), ...(k.position !== undefined ? { position: p2(k.position) } : {}) })),
         ...withLayout(m.layout),
       };
+    case 'match':
+      return {
+        kind: 'match',
+        clips: m.clips.map(clipOf),
+        ...(m.root !== undefined ? { root: m.root } : {}),
+        ...(m.feet !== undefined ? { feet: [m.feet[0], m.feet[1]] as [string, string] } : {}),
+        ...(m.blend !== undefined ? { blend: m.blend } : {}),
+        ...(m.plantFeet !== undefined ? { plantFeet: m.plantFeet } : {}),
+      };
     case 'sprite':
       return { kind: 'sprite', animation: m.animation };
     case 'empty':
@@ -755,14 +826,29 @@ export function canonicalAnimatorComponent(c: AnimatorComponent): AnimatorCompon
   };
 }
 
+/** The clips a motion plays from, in its order (none: an empty state's, a sprite's). */
+export function motionClips(m: AnimatorMotion): AnimatorClipRef[] {
+  switch (m.kind) {
+    case 'clip':
+      return [m.clip];
+    case 'blend1d':
+      return m.children.map((k) => k.clip);
+    case 'match':
+      return m.clips;
+    case 'sprite':
+    case 'empty':
+      return [];
+  }
+}
+
 /** Every model asset a controller's clips come from. */
 export function animatorAssetIds(c: AnimatorController): string[] {
-  const ids = new Set<string>();
-  for (const s of animatorStates(c)) {
-    if (s.motion.kind === 'clip') ids.add(s.motion.clip.assetId);
-    else if (s.motion.kind === 'blend1d') for (const k of s.motion.children) ids.add(k.clip.assetId);
-  }
-  return [...ids].sort();
+  return [...new Set(animatorStates(c).flatMap((s) => motionClips(s.motion).map((k) => k.assetId)))].sort();
+}
+
+/** Whether a controller has a matching state (its game reads the models' rigs). */
+export function animatorMatches(c: { readonly states: readonly { readonly motion: { readonly kind: string } }[] }): boolean {
+  return c.states.some((s) => s.motion.kind === 'match');
 }
 
 /** Every state of a controller, the base layer's first, then each override layer's. */

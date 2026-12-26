@@ -38,7 +38,7 @@ export { EVENT_CUE_LIMITS } from './event-cues';
 // The virtual cameras' occlusion modes, defaults and ranges (the MCP docs name them).
 export { CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, VIRTUAL_CAMERA_DEFAULTS, VIRTUAL_CAMERA_LIMITS } from './cameras';
 export { MODE_LIMITS } from './modes';
-export { MAX_ANIMATOR_LAYERS } from './animator';
+export { MATCH_BLEND, MAX_ANIMATOR_LAYERS, MAX_MATCH_CLIPS } from './animator';
 export { MATERIAL_DATA_MAX } from './material-graph-kinds';
 export { PROJECT_SAVE_FORMAT, SAVE_LIMITS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS } from './save-schema';
 // The frame-rate caps (the Saves panel's settings field and the UI action's choices).

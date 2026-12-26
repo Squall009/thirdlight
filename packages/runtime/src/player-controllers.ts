@@ -19,6 +19,7 @@
 import { controllerActionsOf, controllerMovementOf, planeLockOf } from '@thirdlight/project-model';
 
 import { actionPhase, type ActionFrame } from './actions';
+import type { Steering } from './character-moves';
 import { clipMessage, EngineFailure } from './errors';
 import { DuplicateMoveError, PhaseViolationError } from './guard';
 import {
@@ -86,8 +87,8 @@ export interface PlayerControllersHost {
   flushCollision(): void;
   /** One more physics step ran. */
   countStep(): void;
-  /** A controller's 3D module status (on, climbing, its yaw), or null. */
-  status3D(id: string): { enabled?: unknown; climbing?: unknown; swimming?: unknown; yaw?: unknown } | null;
+  /** A controller's 3D module status (on, climbing, its yaw, what it steers to), or null. */
+  status3D(id: string): { enabled?: unknown; climbing?: unknown; swimming?: unknown; yaw?: unknown; steering?: Steering | null } | null;
   /** A controller was placed (its face-movement models forget their last position). */
   placed(id: string): void;
   /** Whether a controller's character is outside the loaded collision this step (it stands still, its state kept). */
@@ -264,6 +265,11 @@ export class PlayerControllers {
   /** Whether a controller stands on something (true before its first step: it starts at rest). */
   grounded(id: string): boolean {
     return this.result(id)?.grounded ?? true;
+  }
+
+  /** Where a controller is taking its character and how fast it gets there (null: its input does not move it on its feet). */
+  steering(id: string): Steering | null {
+    return this.host.status3D(id)?.steering ?? null;
   }
 
   /** The collider a controller stands on, or null. */

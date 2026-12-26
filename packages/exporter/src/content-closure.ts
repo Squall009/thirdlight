@@ -27,7 +27,7 @@ import { dialogueForRuntime, instancePaintBlobs, vertexPaintBlobs, type Dialogue
 import { boundVoxelKits, type DressingDef, type GameMode, type ShippedVoxelWorld, type VoxelKit } from '@thirdlight/project-model';
 import type { EventCue, GameShell, TimelineAsset } from '@thirdlight/project-model';
 import type { AnimatorController, EnvironmentConfig, PrefabDefinition, InputConfig, LightingMap, MaterialDef, UiDocument, UiTheme } from '@thirdlight/project-model';
-import { animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, shippedSpriteSheets, type ScriptLibrary } from '@thirdlight/project-model';
+import { animatorMatches, animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, shippedSpriteSheets, type ScriptLibrary } from '@thirdlight/project-model';
 import { partBindChecks } from './closure-parts';
 import { collidersOfModel } from './closure-model-colliders';
 import { shipModelBricks, staticModelUses } from './model-bricks';
@@ -969,11 +969,12 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
 
   stage('scenes');
   if (input.background === true) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  // 5c. The model rigs, only when the project uses sockets or a look-at (a socketAttach component or an animator
-  //     lookAt in a scene or prefab, or a script that names ctx.sockets): every other manifest stays byte-identical.
+  // 5c. The model rigs, only when the project uses sockets, a look-at or motion matching (a socketAttach component or
+  //     an animator lookAt in a scene or prefab, a script that names ctx.sockets, an animator with a matching state):
+  //     every other manifest stays byte-identical.
   let rigs: Record<string, ModelRig> | undefined;
-  if (usesSockets(input.scenes, prefabDefs, [...behaviorArtifacts, ...libraryArtifacts])) {
-    // A located build reads the models now (only a project with sockets needs their rigs).
+  if (usesSockets(input.scenes, prefabDefs, [...behaviorArtifacts, ...libraryArtifacts]) || (((input.content as { animators?: AnimatorController[] } | undefined)?.animators ?? []).some(animatorMatches))) {
+    // A located build reads the models now (only such a project needs their rigs).
     if (locate) {
       for (const a of view.assets) {
         if (a.kind !== 'model' || a.partFor !== undefined || placeholders.some((p) => p.assetId === a.assetId)) continue;

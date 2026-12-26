@@ -9,7 +9,7 @@ import { ASSET_METRIC_CAPS, AUDIO_MAX_LATE_MS_DEFAULT, AUDIO_MAX_LATE_MS_LIMIT, 
 import { SHELL_SCREENS, SHELL_SIMULATE } from './shell';
 import { SAVE_LIMITS, SAVE_SECTIONS } from './save-schema';
 import { MAX_ANIMATOR_MORPHS } from './animator';
-import { ANIMATOR_CONDITION_OPS, ANIMATOR_PARAMETER_TYPES, MAX_ANIMATOR_CONDITIONS, MAX_ANIMATOR_EVENTS, MAX_ANIMATOR_LAYERS, MAX_ANIMATOR_PARAMETERS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_BLEND_CHILDREN, MAX_BLEND_GROUND_SPEED, MAX_LAYER_MASK } from './animator';
+import { ANIMATOR_CONDITION_OPS, ANIMATOR_PARAMETER_TYPES, MATCH_BLEND, MAX_ANIMATOR_CONDITIONS, MAX_ANIMATOR_EVENTS, MAX_ANIMATOR_LAYERS, MAX_ANIMATOR_PARAMETERS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_BLEND_CHILDREN, MAX_BLEND_GROUND_SPEED, MAX_LAYER_MASK, MAX_MATCH_CLIPS } from './animator';
 import { MAX_TRANSITION_FADE } from './blocks';
 import { MAX_COLLISION_LAYERS } from './components';
 import { LIGHT_LAYER_COUNT, MAX_LIGHT_LAYER_NAME } from './light-layers';
@@ -419,12 +419,21 @@ const CLIP = obj('clip', 'Clip', 'A named clip of a model asset.', [
   num('duration', 'Length', 'The clip length (read from the file).', { required: true, min: 0.001, max: 600, unit: 's', readOnly: true }),
 ]);
 
+/** What a matching state has (the base layer's only). */
+const MATCHING: readonly FieldDescriptor[] = [
+  list('clips', 'Clips', `1–${MAX_MATCH_CLIPS} clips of recorded movement that goes somewhere: standing, starting, walking, running, turning, stopping. The state finds the moment in them that goes on best along the way the object is going, several times a second.`, obj('*', 'Clip', 'A clip of the set.', CLIP.fields), { required: true, when: when('kind', 'match'), minItems: 1, maxItems: MAX_MATCH_CLIPS }),
+  str('root', 'Travel bone', 'The bone that carries the clips over the ground: a root bone made for it, or the hips. Absent: the topmost one that goes anywhere in them.', { ...NAME, format: 'boneName', when: when('kind', 'match') }),
+  list('feet', 'Feet', 'The left and the right foot. Absent: found by the bones\' names.', str('*', 'Foot', 'A bone (node) name of the model\'s skeleton.', { ...NAME, format: 'boneName' }), { when: when('kind', 'match'), minItems: 2, maxItems: 2, unique: true }),
+  num('blend', 'Fade', 'Seconds a change of clip takes.', { when: when('kind', 'match'), min: MATCH_BLEND.min, max: MATCH_BLEND.max, step: 0.05, unit: 's', default: MATCH_BLEND.default }),
+  bool('plantFeet', 'Plant feet', 'Feet that stand are held on their spots, and the legs bend to reach them.', { when: when('kind', 'match'), default: true }),
+];
+
 const STATES = (allowEmpty: boolean): ListFieldDescriptor =>
-  list('states', 'States', `1–${MAX_ANIMATOR_STATES} states.`, obj('*', 'State', 'A state: a clip or a 1D blend tree.', [
+  list('states', 'States', `1–${MAX_ANIMATOR_STATES} states.`, obj('*', 'State', `A state: a clip${allowEmpty ? '' : ', a matching set of clips'} or a 1D blend tree.`, [
     str('id', 'Id', 'The stable state id (unique across layers).', { ...ID, required: true }),
     str('name', 'Name', 'Shown in the graph.', { ...NAME, required: true }),
-    obj('motion', 'Motion', allowEmpty ? 'A clip, a blend tree, or nothing (the layers under it show through).' : 'A clip or a blend tree.', [
-      enm('kind', 'Motion', 'What plays.', allowEmpty ? ['clip', 'blend1d', 'empty'] : ['clip', 'blend1d'], { required: true, default: 'clip', labels: { blend1d: 'Blend tree (1D)' } }),
+    obj('motion', 'Motion', allowEmpty ? 'A clip, a blend tree, or nothing (the layers under it show through).' : 'A clip, a blend tree or motion matching.', [
+      enm('kind', 'Motion', 'What plays.', allowEmpty ? ['clip', 'blend1d', 'empty'] : ['clip', 'blend1d', 'match'], { required: true, default: 'clip', labels: { blend1d: 'Blend tree (1D)', ...(allowEmpty ? {} : { match: 'Motion matching' }) } }),
       { ...CLIP, required: true, when: when('kind', 'clip') },
       ref('parameter', 'Parameter', 'The float or int parameter the tree blends by.', 'animatorParameter', { required: true, when: when('kind', 'blend1d'), paramTypes: ['float', 'int'] }),
       list('children', 'Clips', `2–${MAX_BLEND_CHILDREN} clips by threshold (increasing).`, obj('*', 'Blend clip', 'A clip and its threshold.', [
@@ -434,6 +443,7 @@ const STATES = (allowEmpty: boolean): ListFieldDescriptor =>
         // Editor-only (the blend tree graph).
         vec2('position', 'Graph position', 'Where the blend tree graph draws the clip (editor only).', { min: -1e6, max: 1e6, step: 1 }),
       ]), { required: true, when: when('kind', 'blend1d'), minItems: 2, maxItems: MAX_BLEND_CHILDREN }),
+      ...(allowEmpty ? [] : MATCHING),
     ], { required: true }),
     num('speed', 'Speed', 'Playback speed (× the speed parameter when set).', { required: true, min: 0, max: 10, step: 0.05, unit: '×', default: 1 }),
     ref('speedParameter', 'Speed parameter', 'A float parameter the speed is multiplied by.', 'animatorParameter', { paramTypes: ['float'] }),

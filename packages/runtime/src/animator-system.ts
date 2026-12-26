@@ -20,6 +20,11 @@
  * turn speed (`look-at.ts`). Its turn is part of the pose, so the renderer
  * and the sockets apply it after the clips.
  *
+ * A controller with matching states moves a body (`matched-body.ts`): what steers
+ * a player character and what it stands on reach it before the machine
+ * steps, and the bones it puts in their place are part of the pose. The look-at
+ * and the sockets see them there.
+ *
  * The objects' sprites (`sprite-system.ts`) live and step with the animators:
  * they load, leave and start over with the same objects, and what their
  * animations send reaches scripts and sounds as the clips' events do. An
@@ -31,9 +36,12 @@
  *
  * Pure and deterministic (no clock, no `Math.random`).
  */
-import { animatorFamily, type EntityV3, type SpriteTiming } from '@thirdlight/project-model';
+import { animatorFamily, animatorMatches, type EntityV3, type SpriteTiming } from '@thirdlight/project-model';
 
-import { AnimatorMachine, animatorSaveProblem, type AnimatorControllerLike, type AnimatorMachineSave, type AnimatorPose } from './animator';
+import { AnimatorMachine, animatorSaveProblem, type AnimatorControllerLike, type AnimatorMachineSave, type AnimatorMatchLike, type AnimatorPose } from './animator';
+import type { Steering } from './character-moves';
+import { MatchedBody } from './matched-body';
+import { MotionFrames } from './motion-frames';
 import { SpriteSystem, type SpritesSave } from './sprite-system';
 import { LookAtState, anglesToward, lookAtSaveProblem, transformPoint, type LookAtLike, type LookAtSave } from './look-at';
 import { seededUnit } from './random';
@@ -57,6 +65,10 @@ export interface AnimatorSystemHost {
   transformOf(id: string): TransformState | undefined;
   /** Whether a player character stands on the ground (its controller's last move). */
   grounded(id: string): boolean;
+  /** Where a player character's controller is taking it (null: nowhere by its input; absent: nothing steers any). */
+  steering?(id: string): Steering | null;
+  /** How far what a player character stands on moved it this step (absent: nothing moves). */
+  carry?(id: string): readonly [number, number, number];
   /** Switched-off objects (their animators hold their pose). */
   inactive(): ReadonlySet<string>;
   /** The networked objects moved this step, with the parameters they feed (none: no networked transform). */
@@ -93,6 +105,8 @@ interface Animated {
   entity: EntityV3;
   /** The look-at constraint's state (when the component has one). */
   look: LookAtState | null;
+  /** What its matching states move (when its controller has some). */
+  body: MatchedBody | null;
 }
 
 /** An animator's record in a save. */
@@ -107,6 +121,7 @@ export interface AnimationSave {
 }
 
 const NO_FEEDS: ReadonlyMap<string, NetAnimatorFeed> = new Map();
+const NO_CARRY: readonly [number, number, number] = Object.freeze([0, 0, 0] as const);
 
 export class AnimatorSystem {
   private readonly controllers = new Map<string, AnimatorControllerLike>();
@@ -116,6 +131,8 @@ export class AnimatorSystem {
   /** Parent ids of the loaded entities (the player's model may be a child of the player). */
   private readonly parentOf = new Map<string, string>();
   private fired: readonly AnimatorEventRecord[] = Object.freeze([]);
+  /** The frames of the matching states by rig, or why there are none. */
+  private readonly frames = new Map<RigPoser, Map<AnimatorMatchLike, MotionFrames | string>>();
   /** Each player character's grounding and position a step ago (none after a reset). */
   private readonly motion = new Map<string, { wasGrounded: boolean; lastPos: [number, number, number] | null }>();
   /** `ctx.animators`. */
@@ -196,9 +213,15 @@ export class AnimatorSystem {
   }
 
   private poseOfRec(rec: Animated): AnimatorPose {
-    const pose = rec.machine.pose();
+    const pose = this.posed(rec);
     const look = rec.look?.pose() ?? null;
     return look === null ? pose : { ...pose, look };
+  }
+
+  /** The pose before the look-at. */
+  private posed({ machine, body }: Animated): AnimatorPose {
+    const pose = machine.pose();
+    return body === null ? pose : body.posed(pose, machine.matches());
   }
 
   /** Start an animator for every entity of these that has one (and whose controller exists), and the sprites. */
@@ -218,8 +241,31 @@ export class AnimatorSystem {
       // A random start comes from the game's seed and the object's id: a replay (or a reload) starts it alike.
       const start = a.randomStart === true ? seededUnit(this.host.seed, 'animator-start', e.id) : (a.startTime ?? 0);
       const stage = animatorFamily(controller) === 'sprite' ? this.sprites.stage(e.id) : null;
-      this.machines.set(e.id, { machine: new AnimatorMachine(controller, a.parameters ?? {}, start, stage), entity: e, look: a.lookAt !== undefined ? new LookAtState(a.lookAt) : null });
+      const body = animatorMatches(controller) ? this.bodyOf(e.id) : null;
+      this.machines.set(e.id, { machine: new AnimatorMachine(controller, a.parameters ?? {}, start, stage, body), entity: e, look: a.lookAt !== undefined ? new LookAtState(a.lookAt) : null, body });
     }
+  }
+
+  /** The body of an object's matching states. */
+  private bodyOf(id: string): MatchedBody {
+    return new MatchedBody({
+      rig: () => {
+        const rig = this.host.rigOf(id);
+        if (rig === null) this.warnOnce(`match:${id}`, `animator on "${id}": its model's rig is not in the build; its matching states show their first clip`);
+        return rig;
+      },
+      framesOf: (rig, motion) => {
+        const of = this.frames.get(rig) ?? new Map<AnimatorMatchLike, MotionFrames | string>();
+        this.frames.set(rig, of);
+        const frames = of.get(motion) ?? MotionFrames.of(rig, motion);
+        of.set(motion, frames);
+        if (typeof frames !== 'string') return frames;
+        this.warnOnce(`match:${id}`, `animator on "${id}": a matching state shows its first clip only: ${frames}`);
+        return null;
+      },
+      worldMatrix: (out) => this.host.worldMatrix(id, out),
+      phase: seededUnit(this.host.seed, 'animator-match', id),
+    });
   }
 
   remove(ids: ReadonlySet<string>): void {
@@ -361,8 +407,13 @@ export class AnimatorSystem {
         if (f.speedParam !== '') machine.set(f.speedParam, f.speed);
         if (f.movingParam !== '') machine.set(f.movingParam, f.moving);
       }
+      if (rec.body !== null) {
+        const steering = character === null ? null : (this.host.steering?.(character) ?? null);
+        rec.body.move(machine.matches(), steering, character === null ? NO_CARRY : (this.host.carry?.(character) ?? NO_CARRY), dt);
+      }
       for (const e of machine.step(dt)) fired.push(Object.freeze({ entityId: id, name: e.name, clip: e.clip, stepIndex }));
-      if (rec.look !== null) this.stepLook(id, rec.machine, rec.look, dt);
+      rec.body?.place(machine.pose(), machine.matches(), dt);
+      if (rec.look !== null) this.stepLook(id, rec, rec.look, dt);
     }
   }
 
@@ -378,7 +429,8 @@ export class AnimatorSystem {
   }
 
   /** One look-at step: the angles toward the target from the head as the clips pose it. */
-  private stepLook(id: string, machine: AnimatorMachine, look: LookAtState, dt: number): void {
+  private stepLook(id: string, rec: Animated, look: LookAtState, dt: number): void {
+    const { machine } = rec;
     const c = look.config;
     let weight = look.weight ?? c.weight ?? 1;
     if (c.weightParameter !== undefined) {
@@ -399,7 +451,7 @@ export class AnimatorSystem {
       if (rig === null || rig === undefined) this.warnOnce(`rig:${id}`, `animator look-at on "${id}": its model's rig is not in the build; the head does not turn`);
       else if (head < 0) this.warnOnce(`bone:${id}`, `animator look-at on "${id}": its model has no bone "${c.head.bone}"; the head does not turn`);
       else if (this.host.worldMatrix(id, this.mWorld)) {
-        rig.nodeMatrix(head, machine.pose(), this.mNode);
+        rig.nodeMatrix(head, this.posed(rec), this.mNode);
         invertMat4(this.mInv, this.mWorld);
         wanted = anglesToward([this.mNode[12]!, this.mNode[13]!, this.mNode[14]!], transformPoint(this.mInv, world));
       }

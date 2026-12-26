@@ -105,6 +105,38 @@ describe('animator player', () => {
     p.dispose();
   });
 
+  it('plays one clip at several times at once, of its own model and of another asset', () => {
+    const r = rig();
+    const slide = (name: string): THREE.AnimationClip => new THREE.AnimationClip(name, 4, [new THREE.VectorKeyframeTrack('hips.position', [0, 4], [0, 0, 0, 4, 0, 0])]);
+    const foreign = [slide('walk')];
+    const p = createAnimatorPlayer(r.root, [slide('run')], A, { clipsOf: () => foreign });
+    const parts = (clip: string, assetId: string) => [{ assetId, clip, time: 1, weight: 0.25, part: 1 }, { assetId, clip, time: 3, weight: 0.75, part: 2 }];
+    for (const [clip, assetId] of [['run', A], ['walk', 'asset-moves']] as const) {
+      p.apply({ clips: parts(clip, assetId) });
+      expect(r.hips.position.x).toBeCloseTo(2.5, 5);
+      // One that is over stops counting.
+      p.apply({ clips: [{ assetId, clip, time: 3, weight: 1, part: 2 }] });
+      expect(r.hips.position.x).toBeCloseTo(3, 5);
+    }
+    p.dispose();
+  });
+
+  it('puts bones in their place after the clips, also ones no clip moves, and gives them back', () => {
+    const r = rig();
+    const p = createAnimatorPlayer(r.root, [holdClip('run', 1, ['hips'])], A);
+    const turn = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+    p.apply({ clips: [at('run')], placed: [{ node: 'hips', translation: [7, 1, 0], rotation: turn }, { node: 'arm', rotation: turn }, { node: 'nothing', rotation: turn }] });
+    expect(r.hips.position.toArray()).toEqual([7, 1, 0]);
+    expect(r.hips.quaternion.y).toBeCloseTo(Math.SQRT1_2, 6);
+    expect(r.arm.quaternion.y).toBeCloseTo(Math.SQRT1_2, 6);
+    expect(r.arm.position.toArray()).toEqual([0, 0, 0]);
+    p.apply({ clips: [at('run')] });
+    expect(r.hips.position.toArray()).toEqual([1, 0, 0]);
+    expect(r.hips.quaternion.y).toBe(0);
+    expect(r.arm.quaternion.y).toBe(0);
+    p.dispose();
+  });
+
   it('caches foreign clip lookups by array reference, preserves look-at turns without drift, and refreshes on clip array replacement', () => {
     const r = rig();
     let foreignList = [holdClip('strike', 4, ['spine', 'arm']), holdClip('guard', 2, ['arm'])];

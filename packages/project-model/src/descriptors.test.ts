@@ -792,7 +792,7 @@ const MATERIAL_BASES: J[] = [
 ];
 
 const CLIP = (name: string) => ({ assetId: 'model-a', clip: name, duration: 1 });
-function animatorBase(o: { firstParam: 'float' | 'int' | 'bool' | 'trigger'; firstState: 'clip' | 'blend1d'; layerFirst: 'clip' | 'blend1d' | 'empty'; cond: 'number' | 'bool' | 'trigger' }): J {
+function animatorBase(o: { firstParam: 'float' | 'int' | 'bool' | 'trigger'; firstState: 'clip' | 'blend1d' | 'match'; layerFirst: 'clip' | 'blend1d' | 'empty'; cond: 'number' | 'bool' | 'trigger' }): J {
   const params = [
     { name: 'speed', type: 'float', default: 0.5 },
     { name: 'count', type: 'int', default: 1 },
@@ -801,7 +801,7 @@ function animatorBase(o: { firstParam: 'float' | 'int' | 'bool' | 'trigger'; fir
   ];
   const first = params.findIndex((p) => p.type === o.firstParam);
   const ordered = [params[first]!, ...params.filter((_, i) => i !== first)];
-  const motion = (kind: string, n: string) => (kind === 'clip' ? { kind: 'clip', clip: CLIP(n) } : kind === 'blend1d' ? { kind: 'blend1d', parameter: 'speed', children: [{ threshold: 0, clip: CLIP(`${n}-a`), speed: 0, position: [0, 0] }, { threshold: 1, clip: CLIP(`${n}-b`), speed: 1.4 }] } : { kind: 'empty' });
+  const motion = (kind: string, n: string) => (kind === 'clip' ? { kind: 'clip', clip: CLIP(n) } : kind === 'blend1d' ? { kind: 'blend1d', parameter: 'speed', children: [{ threshold: 0, clip: CLIP(`${n}-a`), speed: 0, position: [0, 0] }, { threshold: 1, clip: CLIP(`${n}-b`), speed: 1.4 }] } : kind === 'match' ? { kind: 'match', clips: [CLIP(`${n}-a`), CLIP(`${n}-b`)], root: 'root', feet: ['foot_L', 'foot_R'], blend: 0.3, plantFeet: false } : { kind: 'empty' });
   const cond = o.cond === 'number' ? { parameter: 'speed', op: 'greater', value: 0.1 } : o.cond === 'bool' ? { parameter: 'grounded', op: 'true' } : { parameter: 'attack', op: 'trigger' };
   return [
     {
@@ -837,7 +837,7 @@ function animatorBase(o: { firstParam: 'float' | 'int' | 'bool' | 'trigger'; fir
 const ANIMATOR_BASES: J[] = [
   animatorBase({ firstParam: 'float', firstState: 'clip', layerFirst: 'clip', cond: 'number' }),
   animatorBase({ firstParam: 'int', firstState: 'blend1d', layerFirst: 'blend1d', cond: 'bool' }),
-  animatorBase({ firstParam: 'bool', firstState: 'clip', layerFirst: 'empty', cond: 'trigger' }),
+  animatorBase({ firstParam: 'bool', firstState: 'match', layerFirst: 'empty', cond: 'trigger' }),
   animatorBase({ firstParam: 'trigger', firstState: 'clip', layerFirst: 'clip', cond: 'number' }),
 ];
 

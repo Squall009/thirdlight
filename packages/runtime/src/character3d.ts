@@ -25,7 +25,7 @@
  */
 import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerMovementOf, controllerSwimOf } from '@thirdlight/project-model';
 import { actionPhase } from './actions';
-import { CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne } from './character-moves';
+import { angleDelta, approach2, besideWall, CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, speedsUp, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne, type Steering } from './character-moves';
 import { createArcadeOne } from './character-arcade';
 import { CharacterSwim } from './character-swim';
 
@@ -50,15 +50,6 @@ interface Climb {
   readonly steps: number;
   readonly riseSteps: number;
   step: number;
-}
-
-/** Move the 2D vector `v` toward `t` by at most `maxDelta` (never overshoots). */
-function approach2(vx: number, vz: number, tx: number, tz: number, maxDelta: number): [number, number] {
-  const dx = tx - vx;
-  const dz = tz - vz;
-  const d = Math.hypot(dx, dz);
-  if (d <= maxDelta || d === 0) return [tx, tz];
-  return [vx + (dx / d) * maxDelta, vz + (dz / d) * maxDelta];
 }
 
 /** Every player controller among entities, in their order (several share a view in local co-op; none: a game without a player yet). */
@@ -174,6 +165,8 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   let enabled = true;
   let climb: Climb | null = null;
   let prev: CharacterMoveResult3D | undefined;
+  /** What the last step on its feet (or in the air) steered it to: the velocity, the share of the acceleration it has, and the facing (null: kept). */
+  let steer: { x: number; z: number; share: number; yaw: number | null } | null = null;
 
   /** A ledge in `dir` (unit, horizontal) the character can climb from `o` (its top at most `maxHeight` over its feet), or null. */
   const findLedge = (o: PhysicsVec3, dir: { x: number; z: number }, maxHeight = S.ledgeHeight): Climb | null => {
@@ -218,6 +211,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   };
 
   const controllerStep = (ctx: StepContext, intents: ControllerIntents): void => {
+    steer = null;
     if (intents.characterEnabled !== undefined && intents.characterEnabled !== null) enabled = intents.characterEnabled;
     if (intents.characterPlace !== undefined && intents.characterPlace !== null) {
       // The runtime has placed the character: it starts from rest there.
@@ -342,9 +336,9 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const onGround = prev?.grounded === true;
     const walkable = onGround && prev?.contacts.steepSlope !== true;
     // Acceleration while speeding up along the way it goes, deceleration otherwise; the air takes a share.
-    const cur = Math.hypot(vx, vz);
-    const speedingUp = speed > 1e-9 && vx * tx + vz * tz >= 0 && speed >= cur;
-    const rate = (speedingUp ? S.acceleration : S.deceleration) * (walkable ? 1 : S.airControl);
+    const share = walkable ? 1 : S.airControl;
+    const rate = (speedsUp(vx, vz, tx, tz) ? S.acceleration : S.deceleration) * share;
+    steer = { x: tx, z: tz, share, yaw: S.faceMovement && mag > 1e-3 ? Math.atan2(ux, uz) : null };
     // A wall jump keeps its push away from the wall until the top of the jump, or for
     // `wallJumpLock` (a landing ends it either way).
     if (wallJumped) {
@@ -474,6 +468,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
 
   /** A run restart: everything as when the module was created (the authored facing, the coyote window full, switched on). */
   const restart = (): void => {
+    steer = null;
     vx = 0;
     vz = 0;
     vy = 0;
@@ -492,12 +487,18 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     swim.swimming = false;
   };
 
+  const steering = (): Steering | null => {
+    if (steer === null || climb !== null) return null;
+    const [toX, toZ] = besideWall(steer.x, steer.z, prev);
+    return { vx, vz, toX, toZ, acceleration: S.acceleration * steer.share, deceleration: S.deceleration * steer.share, turn: steer.yaw === null ? (S.faceMovement ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
+  };
+
   return {
     id: charId,
     controllerStep,
     transformStep,
     restart,
-    status: (): Character3DStatus => ({ enabled, climbing: climb !== null, climbVolume: climbing, swimming: swim.swimming, yaw }),
+    status: (): Character3DStatus => ({ enabled, climbing: climb !== null, climbVolume: climbing, swimming: swim.swimming, yaw, steering: steering() }),
   };
 }
 
