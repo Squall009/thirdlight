@@ -126,6 +126,17 @@ describe('the Scene-view handles over the real registry and commands', () => {
     dragAndStore(s, 'group-000001', 'controller', 'capsule', 'side', p3(0.52, 0), true, (v) => expect(v.capsule).toEqual({ radius: 0.5, height: 1, offset: [0, -0.4] }));
   });
 
+  it('length: a placed ledge grows both ways from its object when either end is dragged, inside its range', () => {
+    let s = fresh();
+    s = must(s, 'createEntity', { parentId: null, kind: 'group', name: 'Sill', transform: { position: [0, 3, 0] }, components: { ledge: { length: 2 } } }, 'sill');
+    const sill = s.scene.entities.at(-1).id;
+    const shape = handleShapesOf(projected(s, sill), DESCRIPTORS).find((x) => x.kind === 'length')!;
+    expect(shape.frame).toBe('rotation');
+    expect(gripsOf(shape).map((g) => [g.id, g.at, g.drag])).toEqual([['right', p3(1, 0), 'axis'], ['left', p3(-1, 0), 'axis']]);
+    s = dragAndStore(s, sill, 'ledge', 'length', 'right', p3(1.52, 0.3), true, (v) => expect(v).toEqual({ length: 3.05 }));
+    s = dragAndStore(s, sill, 'ledge', 'length', 'left', p3(-0.01, 0), true, (v) => expect(v).toEqual({ length: 0.2 }));
+  });
+
   it('the step-up and ledge heights above the capsule\'s feet', () => {
     let s = fresh();
     s = must(s, 'setComponent', { entityId: 'group-000001', component: 'controller', value: {} }, 'controller');

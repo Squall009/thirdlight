@@ -1,8 +1,210 @@
-# Script API types (from `ControlJumpIntent`)
+# Script API types (from `VoxelChange`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-voxel-change"></a>
+## `VoxelChange`
+
+```ts
+/** A change whose meshes, colliders and shader data were swapped in, or pieces of a world that arrived or left since the previous step. */
+export interface VoxelChange {
+  readonly world: string;
+  readonly kind: VoxelChangeKind;
+  /** The id the change's call answered with (0: a `loaded` or `unloaded` entry, which no call made). */
+  readonly edit: number;
+  /** The world's pieces whose derived data the swap replaced, or that arrived or left (each one's box; a structure's pieces as world boxes). */
+  readonly chunks: readonly VoxelBox[];
+  /** Meshes and colliders stand: only the shader data (a change of material or wetness) or the liquid's faces (a change only between air and liquid, or of a liquid's fill or material) were replaced. False on `loaded` and `unloaded`. */
+  readonly shaderOnly: boolean;
+}
+```
+
+<a id="script-type-voxel-wait-answer"></a>
+## `VoxelWaitAnswer`
+
+```ts
+/** A `whenResident` wait's answer. */
+export interface VoxelWaitAnswer {
+  readonly wait: number;
+  /** True: the region is loaded; false: its world unloaded first (or the region was not one). */
+  readonly resident: boolean;
+}
+```
+
+<a id="script-type-voxel-save-answer"></a>
+## `VoxelSaveAnswer`
+
+```ts
+/** A `save()` answered. */
+export interface VoxelSaveAnswer {
+  readonly save: number;
+  readonly world: string;
+  readonly ok: boolean;
+  /** The save (null when it failed): give it back to `restore`. */
+  readonly bytes: Uint8Array | null;
+  /** The same bytes as base64 text, for a save document (which holds JSON only); `restore` takes it too. */
+  readonly text: string | null;
+  /** The changed pieces of the world it holds. */
+  readonly chunks: number;
+  /** Why it failed. */
+  readonly message?: string;
+}
+```
+
+<a id="script-type-voxel-path-answer"></a>
+## `VoxelPathAnswer`
+
+```ts
+/** A `findPath` answered (in `ctx.voxels.paths` at a later step). */
+export interface VoxelPathAnswer {
+  /** The id `findPath` returned. */
+  readonly path: number;
+  readonly world: string;
+  readonly status: VoxelPathStatus;
+  /**
+   * Present (true) when the query read chunks whose walk was not made yet after waiting its bound: an answer asked
+   * just after an edit waits for the edit to be in the walk (a few steps) and starts over; under edits that never stop
+   * it answers from the world as it was, saying so here.
+   */
+  readonly stale?: true;
+  /** Why nothing was walked: no place to stand near the start (`from`) or the end (`to`), a malformed point or option (`invalid`), no voxel world loaded (`no_world`). */
+  readonly reason?: 'from' | 'to' | 'invalid' | 'no_world';
+  /**
+   * Its way as waypoints (world metres), start to end: each the middle of a standing cell at its floor, where the way
+   * turns (a straight run is one segment; corners are kept, not pulled tight).
+   */
+  readonly points: readonly (readonly [number, number, number])[];
+  /** Its length (m) along the cells walked. */
+  readonly length: number;
+  /** Places searched for it, steps it was served over and its ms in them. */
+  readonly searched: number;
+  readonly steps: number;
+  readonly ms: number;
+}
+```
+
+<a id="script-type-voxel-reach-answer"></a>
+## `VoxelReachAnswer`
+
+```ts
+/** A `reach` answered (in `ctx.voxels.reaches` at a later step): the places a walker can stand within the distance. */
+export interface VoxelReachAnswer {
+  /** The id `reach` returned. */
+  readonly reach: number;
+  readonly world: string;
+  /** `found`: every way within the distance is known; `unknown`: some way may go on into chunks not loaded yet; `unreachable`: no place to stand near the start. */
+  readonly status: 'found' | 'unreachable' | 'unknown';
+  readonly reason?: 'from' | 'invalid' | 'no_world';
+  /** Present (true) as a path's {@link VoxelPathAnswer.stale}. */
+  readonly stale?: true;
+  /** The places (standing cells of 0.5 × 0.5 m) and the floor area they cover (m²). */
+  readonly count: number;
+  readonly area: number;
+  /** The box of the places (their cells, world metres; null: none). */
+  readonly bounds: VoxelBox | null;
+  /** Each place's middle at its floor (world metres), when asked for (`points: true`), else null. */
+  readonly points: readonly (readonly [number, number, number])[] | null;
+  readonly searched: number;
+  readonly steps: number;
+  readonly ms: number;
+}
+```
+
+<a id="script-type-voxel-mismatch"></a>
+## `VoxelMismatch`
+
+```ts
+/** A restored piece of the world whose files changed since its save. */
+export interface VoxelMismatch {
+  readonly world: string;
+  /**
+   * Whose piece: 0 the world's own cells, else a structure's grid id. A piece of a structure the running world does
+   * not hold (removed since the save) is reported and never applied (`kept` false): there are no cells to put it in.
+   */
+  readonly grid: number;
+  /** The piece's box in world metres (a structure's turned box's bounds; of a structure not held, its box in its own grid's metres). */
+  readonly chunk: VoxelBox;
+  /** True: the player's cells were kept over the new files (`save`); false: the new files stand (`base`). */
+  readonly kept: boolean;
+}
+```
+
+<a id="script-type-water-at"></a>
+## `WaterAt`
+
+```ts
+/** The fluid at a point (`ctx.water.at`). */
+export interface WaterAt {
+  /** The point is under the surface (the waves included). */
+  readonly inFluid: boolean;
+  /** The fluid's voxel material id (`ctx.voxels.materialOf` names it). */
+  readonly material: number;
+  /** The surface's height over the point with the waves the fluid draws (world metres). */
+  readonly surfaceY: number;
+  /** The surface's height as the cells hold it, without waves (world metres). */
+  readonly stillY: number;
+  /** How far the point is under the surface (metres; negative: over it). */
+  readonly depth: number;
+  /** The bottom of the fluid in the point's column (world metres): its bed. */
+  readonly bedY: number;
+  /** The fluid's flow at the surface over the point (m/s, x, y, z; y is 0 but in a fall). */
+  readonly flow: readonly [number, number, number];
+  /** Its speed (m/s). */
+  readonly speed: number;
+  /** The surface's normal there with the waves (unit). */
+  readonly normal: readonly [number, number, number];
+  /** The fluid's density (kg/m³, its material's physics). */
+  readonly density: number;
+}
+```
+
+<a id="script-type-water-hit"></a>
+## `WaterHit`
+
+```ts
+/** The first fluid surface a ray crosses (`ctx.water.raycast`). */
+export interface WaterHit {
+  /** Where it crosses (world metres). */
+  readonly point: readonly [number, number, number];
+  /** The surface's normal there with the waves (unit, up out of the fluid). */
+  readonly normal: readonly [number, number, number];
+  /** Metres along the ray. */
+  readonly distance: number;
+  readonly material: number;
+  /** The ray came up out of the fluid (it started under the surface). */
+  readonly fromBelow: boolean;
+}
+```
+
+<a id="script-type-control-move-intent"></a>
+## `ControlMoveIntent`
+
+```ts
+/**
+ * `−1 ≤ value ≤ 1`, quantized at commit.
+ * @graphNode Control move
+ * @graphPhase intent
+ */
+export interface ControlMoveIntent {
+  kind: 'control_move';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: the first, so a one-player game never names it).
+   * @graphNode skip the node drives the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  value: number;
+  /**
+   * The move vector's second axis (forward, like a stick pushed up;
+   * −1..1) — a 3D character walks along (value, y) as along the move input,
+   * relative to the camera. Absent: 0.
+   * @graphNode skip the node sets the move along one axis (scripts may pass y)
+   */
+  y?: number;
+}
+```
 
 <a id="script-type-control-jump-intent"></a>
 ## `ControlJumpIntent`
@@ -937,6 +1139,23 @@ export interface PlaneLock {
 }
 ```
 
+<a id="script-type-character-parkour-state"></a>
+## `CharacterParkourState`
+
+```ts
+/** What a character does with its hands now, as scripts read it. */
+export interface CharacterParkourState {
+  readonly move: ParkourMove;
+  /** The object it holds or passes over (a voxel world's cells: their body's id, as for the ground). */
+  readonly object: string;
+  /** How much of the move is done (0–1); a hang and a climb last as long as it holds on: 0. */
+  readonly progress: number;
+  /** How fast it moves along what it holds, to its right positive, and up it (m/s). */
+  readonly along: number;
+  readonly up: number;
+}
+```
+
 <a id="script-type-gamepad-family"></a>
 ## `GamepadFamily`
 
@@ -1121,213 +1340,5 @@ export interface VoxelRegionInfo {
    * it (Sabine's room estimate; 0 with no surface). A 4 × 3 × 5 m room: 2.55 m.
    */
   readonly meanFreePath: number;
-}
-```
-
-<a id="script-type-voxel-portal-info"></a>
-## `VoxelPortalInfo`
-
-```ts
-/** A door or window opening (`portalsOf`): its box and the regions it joins. */
-export interface VoxelPortalInfo {
-  /** The portal's id (its cells read as this in `regionAt`, with `portal` true). */
-  readonly id: number;
-  /** The box its opening cells fill (world metres). */
-  readonly bounds: VoxelBox;
-  /** Its opening's area across: the cells it holds × 0.125 m³ (its volume, m³). */
-  readonly volume: number;
-  /** The regions it joins (ids, ascending): a door between a room and the outdoors names both. */
-  readonly regions: readonly number[];
-  /**
-   * The prop standing in it with a `voxelPortal` (a door, a pane), its object's id, and its state: `open`, and what
-   * it `stops` while shut (light, sight, walkers). Absent: nothing stands in it (an open hole).
-   */
-  readonly prop?: string;
-  readonly open?: boolean;
-  readonly stops?: { readonly light: boolean; readonly sight: boolean; readonly walk: boolean };
-}
-```
-
-<a id="script-type-voxel-walk-options"></a>
-## `VoxelWalkOptions`
-
-```ts
-/** How a path or reach query walks (`findPath`, `reach`), in metres. */
-export interface VoxelWalkOptions {
-  /**
-   * The walker's height (default 2 m, at most 8): it goes only where that much is free over the floor (whole 0.5 m
-   * cells, rounded up).
-   */
-  readonly height?: number;
-  /**
-   * The walker's radius (default 0.3 m, the default character's capsule; more than 0 and at most 1): it stands on
-   * the square of 0.5 m cells its disc fits in (0.25 m: one cell, 0.5 m: two, 0.75 m: three, 1 m: four), every one
-   * free from a step over its floor to its head, so a 1 m door passes a radius up to 0.5 m and a 1.5 m door one up to
-   * 0.75 m. Waypoints are where its middle stands (a cell's corner for an even number of cells across).
-   */
-  readonly radius?: number;
-  /** The deepest drop it walks off a ledge (default 0: it never drops; whole cells, rounded down; with its height at most 8 m). */
-  readonly maxDrop?: number;
-  /** At most this many places searched (default: no bound): past it the answer is `partial`, the way to where it got closest. */
-  readonly maxNodes?: number;
-  /**
-   * Doors whose portal prop is shut and stops walkers (`voxelPortal`): `open-only` (default) a path goes round them or
-   * finds none; `shut-too` it goes through them, for a game whose characters open doors.
-   */
-  readonly doors?: 'open-only' | 'shut-too';
-}
-```
-
-<a id="script-type-voxel-surface-options"></a>
-## `VoxelSurfaceOptions`
-
-```ts
-/** What `surfaceAt` reads besides the fields that cost nothing more. */
-export interface VoxelSurfaceOptions {
-  /**
-   * Also the two distances (`materialEdge`, `construction`): they search every column within 8 m of the point, about a
-   * hundred times the cells the other fields read, so ask for them where a decision needs them, not every step.
-   */
-  readonly distances?: boolean;
-}
-```
-
-<a id="script-type-voxel-surface"></a>
-## `VoxelSurface`
-
-```ts
-/**
- * A surface of the world (`surfaceAt`): a voxel drawn as a body with open space over it (open ground, a cave's
- * floor, a storey's floor, a roof) and what the voxels say of it. The same fields, by the same arithmetic, a
- * material's dressing rules are decided on.
- */
-export interface VoxelSurface {
-  /** Whose cells: 0 the world's own, else the structure's grid id. */
-  readonly grid: number;
-  /** The surface voxel's centre (world metres): `get` at it reads that voxel. */
-  readonly at: readonly [number, number, number];
-  /** The surface's height (world metres): the voxel's floor plus its fill (a block: its top). */
-  readonly height: number;
-  /**
-   * Its slope in degrees, 0 (level) to 90: from the heights of the ground in the four columns beside it. A wall
-   * standing beside it is left out (ground at a wall's foot is as level as the ground), a cliff of ground is not.
-   */
-  readonly slope: number;
-  /** The surface voxel's material id, role and wetness (0 dry … 7). */
-  readonly material: number;
-  readonly role: number;
-  readonly wetness: number;
-  /** Nothing solid over it in its column, as far up as the world is loaded: under open sky. */
-  readonly sky: boolean;
-  /** The water standing on it (null: none). A point in a lake reads the lake's bed and the water over it. */
-  readonly water: VoxelSurfaceWater | null;
-  /** The lowest bank of gas over it (null: none). */
-  readonly gas: VoxelSurfaceGas | null;
-  /**
-   * The distance (metres, between column centres) to the nearest ground of another material on the same surface: not
-   * the storey under it, nor the meadow over a cave. 8 where there is none within 8 m. Null unless asked for
-   * (`distances`).
-   */
-  readonly materialEdge: number | null;
-  /**
-   * The distance (metres) to the nearest voxel of a construction role standing on the same surface (a wall, a
-   * floor, a structure), 0 on one; 8 where there is none within 8 m. Null unless asked for (`distances`).
-   */
-  readonly construction: number | null;
-}
-```
-
-<a id="script-type-voxel-material-info"></a>
-## `VoxelMaterialInfo`
-
-```ts
-/**
- * A voxel material as the game reads it at run time (`ctx.voxels.materialOf`): the record that voxel id is, with its
- * physics resolved and its game data (both as the build ships them: profile numbers and game data folded in).
- */
-export interface VoxelMaterialInfo {
-  /** The voxel material id. */
-  readonly id: number;
-  readonly materialId: string;
-  readonly name: string;
-  readonly use: VoxelMaterialUse;
-  /** The kit whose pieces its edges draw (null: none). */
-  readonly kit: string | null;
-  readonly physical: ResolvedPhysical;
-  /** The game's own data (null: none), never read by the engine. */
-  readonly gameData: MaterialGameData | null;
-}
-```
-
-<a id="script-type-voxel-region"></a>
-## `VoxelRegion`
-
-```ts
-/**
- * Where a read or change applies, in world metres: the cell holding a
- * point, every cell a box touches, or every cell whose centre lies within a
- * ball.
- */
-export type VoxelRegion =
-  | { readonly at: readonly [number, number, number] }
-  | { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }
-  | { readonly center: readonly [number, number, number]; readonly radius: number };
-```
-
-<a id="script-type-voxel-write"></a>
-## `VoxelWrite`
-
-```ts
-/** The voxel `set` writes: shape absent is full, wetness absent is dry. */
-export interface VoxelWrite {
-  readonly material: number;
-  readonly role: number;
-  readonly shape?: number;
-  readonly wetness?: number;
-}
-```
-
-<a id="script-type-voxel-edit-result"></a>
-## `VoxelEditResult`
-
-```ts
-/** A change's answer: its id (named again by its entry in `changes`) and the cells it changed (0: it changed nothing). */
-export type VoxelEditResult = { readonly ok: true; readonly edit: number; readonly cells: number } | VoxelRefused;
-```
-
-<a id="script-type-voxel-paint"></a>
-## `VoxelPaint`
-
-```ts
-/** What `paint` changes: material and wetness only (shader data; meshes and colliders stand). */
-export interface VoxelPaint {
-  readonly material?: number;
-  readonly wetness?: number;
-}
-```
-
-<a id="script-type-voxel-field"></a>
-## `VoxelField`
-
-```ts
-/** A field of a voxel (what a save keeps of a change is chosen by field). */
-export type VoxelField = 'material' | 'role' | 'shape' | 'wetness';
-```
-
-<a id="script-type-voxel-rings"></a>
-## `VoxelRings`
-
-```ts
-/** The distances a world streams with now (metres, after the quality level), the level they are for and its memory budget. */
-export interface VoxelRings {
-  readonly ring: { readonly loadRadius: number; readonly unloadRadius: number; readonly loadHeight: number; readonly unloadHeight: number };
-  readonly collision: { readonly radius: number; readonly height: number };
-  readonly levels: { readonly level0: number; readonly level1: number; readonly relief: number };
-  /** The quality level (null: the page has not reported one yet; the scene's own distances apply). */
-  readonly quality: string | null;
-  /** The stream memory budget in bytes (null: the host's). */
-  readonly budgetBytes: number | null;
-  /** Relief lattice steps a cell within `levels.relief` (the quality level's; 0: no relief). */
-  readonly reliefSteps: number;
 }
 ```

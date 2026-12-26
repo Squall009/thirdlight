@@ -498,6 +498,9 @@ export {
   type SwitchComponent,
   type TriggerComponent,
 } from './blocks';
+// What of a scene a character may hold and jump over, and what its controller does with it.
+export { CLIMB_EDGE_MAX_Y, CLIMB_MARK_DEFAULTS, CLIMB_MARK_FIELDS, CLIMB_SIDE_MAX_Y, CLIMB_TOP_MIN_Y, LEDGE_FIELDS, LEDGE_LENGTH, climbMarkOf, type ClimbMark, type LedgeComponent } from './climb-marks';
+export { CONTROLLER_PARKOUR_FIELDS, CONTROLLER_PARKOUR_LIMITS, DEFAULT_CONTROLLER_PARKOUR, PARKOUR_TAKES, controllerParkourOf, type ControllerParkourSettings, type ParkourTake } from './controller-parkour';
 // The one counter-name rule (scripts, collectibles and the save loader).
 export { COUNTER_NAME_RE, COUNTER_NAME_RULE, isCounterName } from './counter-names';
 // The generic node-graph model and the registered graph kinds.
@@ -827,6 +830,7 @@ export {
   type RigInterpolation,
   type RigPath,
 } from './model-rig';
+export { findFeet } from './body-bones';
 // The material node catalogue (material graphs and material functions).
 export { FLAT_NORMAL_TEXEL, TEXTURE_ABSENT_VALUES, type TextureAbsent } from './material-graph-kinds';
 export { MATERIAL_BUILTIN_SOURCES, MATERIAL_DATA_MAX, MATERIAL_FUNCTION_GRAPH_KIND, MATERIAL_GRAPH_KIND, MATERIAL_PARAMETER_TYPES, MATERIAL_VALUE_TYPES, type MaterialParameterType } from './material-graph-kinds';
@@ -911,14 +915,18 @@ export {
   ANIMATOR_RESERVED_GRAPH_ID_RE,
   animatorAssetIds,
   animatorFamily,
+  animatorMatches,
   animatorsForRuntime,
   animatorStates,
   canonicalAnimatorController,
   canonicalAnimators,
   MAX_ANIMATOR_LAYERS,
   LOOK_AT_LIMITS,
+  MATCH_BLEND,
   MAX_BLEND_GROUND_SPEED,
   MAX_LAYER_MASK,
+  MAX_MATCH_CLIPS,
+  motionClips,
   validateAnimatorComponent,
   validateAnimatorController,
   validateAnimators,
@@ -934,6 +942,7 @@ export {
   type AnimatorLayout,
   type AnimatorLookAt,
   type AnimatorLookAtBone,
+  type AnimatorMatchMotion,
   type AnimatorMotion,
   type AnimatorParameter,
   type AnimatorParameterType,

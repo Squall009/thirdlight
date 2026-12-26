@@ -114,7 +114,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-p-t.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-t-w.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
 
 <a id="content-graphs"></a>
 ## graphs — Graphs
@@ -350,7 +350,7 @@ Captured object groups placed as linked copies: a copy follows its prefab except
 | `prefabs[].entities[].name` | string, name, 1–128 chars |  |  | **Name.** The object name. (written by a tool; format name) |
 | `prefabs[].entities[].parentLocalId` | string, id, 1–64 chars |  |  | **Parent.** The parent inside the prefab (none: a root). (may be null; written by a tool; format id) |
 | `prefabs[].entities[].tags` | int |  | 0 – 4294967295, step 1 | **Tags.** The tag bits each copy carries (a 32-bit mask). (written by a tool) |
-| `prefabs[].entities[].components` | components (44 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `netObject`, `netTransform`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`, `parts`, `sprite`, `physicsBody`) |
+| `prefabs[].entities[].components` | components (46 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `netObject`, `netTransform`, `climbable`, `ledge`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`, `parts`, `sprite`, `physicsBody`) |
 
 <a id="content-behaviors"></a>
 ## behaviors — Behaviors

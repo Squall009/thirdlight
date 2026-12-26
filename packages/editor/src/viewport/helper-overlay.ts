@@ -17,6 +17,7 @@ import { colliderDepthOf, hasTwoDShape, shape2DTo3D } from '@thirdlight/project-
 import { capsuleDistance, capsuleShapeOf, outlinePoints, type SizeShape } from '../session/size-handles';
 import { deletePoint, dragGrip, gripsOf, handleShapesOf, insertPoint, linesOf, type Grip, type HandleShape, type P3 } from '../session/handles';
 import { FogBodyOutline } from './fog-body-outline';
+import { ClimbGuideLines } from './climb-guides';
 import { aimAtPointer } from './scene-queries';
 
 /** A grip under the pointer (which handle shape of which entity, which grip). */
@@ -90,6 +91,8 @@ export class HelperOverlay {
   private nodeFor: (entityId: string) => THREE.Object3D | null = () => null;
   /** The selected fog body's box, where its gas is written. */
   private readonly fogBox: FogBodyOutline;
+  /** The edges to hang from and the sides to climb of marked objects. */
+  private readonly climbGuides = new ClimbGuideLines();
 
   /** The Scene view replaced its canvas (another renderer backend). */
   setCanvas(canvas: HTMLCanvasElement): void {
@@ -303,6 +306,7 @@ export class HelperOverlay {
       this.colliders.add(outline);
       this.capsules.set(e.id, { shape, z });
     }
+    for (const line of this.climbGuides.build(entities, worldOf, (e) => this.partsOf(e))) this.blocks.add(line);
     const rect = (x: number, y: number, w: number, h: number, color: number): THREE.Line => {
       const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, b]) => new THREE.Vector3(x + (a! * w) / 2, y + (b! * h) / 2, 0.02));
       return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color, dashSize: 0.2, gapSize: 0.1 })).computeLineDistances();

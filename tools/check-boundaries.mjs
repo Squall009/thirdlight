@@ -470,6 +470,7 @@ export const NODE_SIDE_ALLOWED = {
         'effect-graph-kinds', // effect graph ports resolve as the backend resolves them
         'plane-lock', // the gizmo holds a body to the plane the game locks it to
         'transform-freedom', // a group's turn or scale leaves out the objects the model would refuse it on
+        'climb-marks', // the Scene view draws the edges a character can hold by the rule the game finds them by, and the material card shows what a mark leaves out
         'world-matrix', // a copy's free place is looked for among the places the commands put objects at in the world
         'shape-2d-3d', // a flat collider is drawn as the solid the game makes of it
         'voxel-world', // the Scene view streams a world with the settings the game resolves for it

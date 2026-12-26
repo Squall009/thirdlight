@@ -108,6 +108,8 @@ export {
   type BodyPlaneChange,
   type RaycastHit3D,
   type CharacterState3D,
+  type CharacterParkourState,
+  type ParkourMove,
   type StaticColliderSpec3D,
   type PhysicsVec3,
   // 3D shapes, kinematic poses, overlap queries and clearance.
@@ -258,6 +260,7 @@ export type { ModelBounds } from './types';
 export { AnimatorMachine, ANIMATOR_SPEED_LIMITS, MAX_SCRIPT_MORPHS, type AnimatorControllerLike, type AnimatorLayerLike, type AnimatorPose, type AnimatorPoseLayer } from './animator';
 // The animators and sprites of a game's objects, and one sprite's playback: the editor's previews and its Scene view play them as the game does.
 export { AnimatorSystem, type AnimatorSystemHost } from './animator-system';
+export { AnimatorOnTheSpot } from './animator-on-the-spot';
 export { SpritePlayer, type SpritePlayState } from './sprite-player';
 export type { SpritePicture, SpriteSave, SpritesSave } from './sprite-system';
 // Sockets and the rig poser (model nodes posed by an animator pose, as three.js poses them).

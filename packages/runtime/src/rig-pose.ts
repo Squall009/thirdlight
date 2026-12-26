@@ -18,6 +18,8 @@
  *   layers j covering the node, L_j = layer weight × min(1, its clip
  *   weights) — the same factors the renderer's layered actions get.
  * - Node matrices compose parent-first (column-major 4×4, like three.js).
+ * - The bones a pose puts in their place (`placed`) take their rotation and
+ *   translation from there, whatever the clips say.
  * - A pose's look-at turn (`look`) rotates its bones about their pivots in
  *   the model's space after the clips, as the renderer does.
  *
@@ -152,23 +154,45 @@ export function sampleChannel(ch: ModelRigChannel, time: number, out: number[]):
   for (let k = 0; k < size; k += 1) out[k] = values[o0 + k]! * (1 - alpha) + values[o1 + k]! * alpha;
 }
 
-interface BoundChannel {
-  readonly node: number;
-  readonly ch: ModelRigChannel;
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+/** Whether an override layer drives a node. */
+const covers = (layer: { readonly mask: readonly string[] }, name: string): boolean => layer.mask.length === 0 || layer.mask.includes(name);
+
+type NodeProperty = 'translation' | 'rotation' | 'scale';
+/** A node's property as a place in a clip's channels: three to a node. */
+const PROPERTY: Readonly<Record<NodeProperty, number>> = { translation: 0, rotation: 1, scale: 2 };
+
+/** A clip of the rig, its place among the rig's clips (the renderer's action order) and its channels by node and property, bound when it first moves a node asked for. */
+interface HeldClip {
+  readonly clip: ModelRigClip;
+  readonly order: number;
+  channels: readonly (ModelRigChannel | undefined)[] | null;
+}
+
+/** What a clip gives a pose: at which time, how much, and through which layer (−1: the base layer). */
+interface Contribution {
+  readonly held: HeldClip;
+  readonly part: number | undefined;
+  readonly layer: number;
+  time: number;
+  /** The heaviest entry's weight (it sets the time) and all of them together. */
+  heaviest: number;
+  weight: number;
 }
 
 /** The pose of one model's nodes (one per rig; reused for every entity showing that model). */
 export class RigPoser {
   private readonly parent: Int32Array;
   private readonly byName = new Map<string, number>();
-  /** `${assetId}\u0000${clip}` → its channels bound to this rig's nodes, read when the clip first moves a node asked for. */
-  private readonly clips = new Map<string, readonly BoundChannel[] | ModelRigClip>();
+  /** By asset, then by name. */
+  private readonly clips = new Map<string, Map<string, HeldClip>>();
   private readonly scratchLocal = mat4();
   private readonly scratchOut = mat4();
   private readonly tmp: number[] = [0, 0, 0, 0];
-  /** `${assetId}\u0000${clip}` → its index in the rig (the renderer's action order). */
-  private readonly clipOrder = new Map<string, number>();
-  private readonly merged: { order: number; assetId: string; clip: string; time: number; weight: number }[] = [];
+  /** The pose read last (one pose is read node by node), what plays in it, and how much each of its layers replaces what is under it. */
+  private lastPose: AnimatorPose | null = null;
+  private playing: Contribution[] = [];
+  private influence: number[] = [];
   private readonly acc: number[] = [0, 0, 0, 0];
 
   constructor(
@@ -179,14 +203,23 @@ export class RigPoser {
     rig.nodes.forEach((n, i) => {
       if (n.name !== '' && !this.byName.has(n.name)) this.byName.set(n.name, i);
     });
-    for (const clip of rig.clips) {
-      this.clips.set(`${clip.assetId}\u0000${clip.name}`, clip);
-      if (!this.clipOrder.has(`${clip.assetId}\u0000${clip.name}`)) this.clipOrder.set(`${clip.assetId}\u0000${clip.name}`, this.clipOrder.size);
-    }
+    rig.clips.forEach((clip, order) => {
+      let byName = this.clips.get(clip.assetId);
+      if (byName === undefined) this.clips.set(clip.assetId, (byName = new Map()));
+      byName.set(clip.name, { clip, order: byName.get(clip.name)?.order ?? order, channels: null });
+    });
   }
 
-  private bound(clip: ModelRigClip): BoundChannel[] {
-    const bound: BoundChannel[] = [];
+  /** A clip's channels by node and property (three to a node: translation, rotation, scale); null: the rig has no such clip. */
+  channelsOf(assetId: string, clip: string): readonly (ModelRigChannel | undefined)[] | null {
+    const held = this.clips.get(assetId)?.get(clip);
+    return held === undefined ? null : this.bound(held);
+  }
+
+  private bound(held: HeldClip): readonly (ModelRigChannel | undefined)[] {
+    if (held.channels !== null) return held.channels;
+    const { clip } = held;
+    const out: (ModelRigChannel | undefined)[] = new Array<undefined>(this.rig.nodes.length * 3).fill(undefined);
     for (const ch of rigClipChannels(clip) ?? []) {
       let node: number | undefined;
       if (ch.node.startsWith('#')) {
@@ -196,9 +229,10 @@ export class RigPoser {
           if (Number.isInteger(i) && i >= 0 && i < this.rig.nodes.length) node = i;
         }
       } else node = this.byName.get(ch.node);
-      if (node !== undefined) bound.push({ node, ch });
+      if (node !== undefined) out[node * 3 + PROPERTY[ch.path]] ??= ch;
     }
-    return bound;
+    held.channels = out;
+    return out;
   }
 
   /** A node's index by name (−1 when the model has no such node). */
@@ -242,103 +276,127 @@ export class RigPoser {
     return out;
   }
 
+  /**
+   * A node's translation and rotation when the base layer plays more than its clips say there: `also`, each with its
+   * weight among them, is mixed in where the layers over it leave it.
+   */
+  localWith(node: number, pose: AnimatorPose, also: readonly { readonly weight: number; readonly translation: readonly number[]; readonly rotation: readonly number[] }[], t: number[], r: number[]): void {
+    const n = this.rig.nodes[node]!;
+    const left = this.baseShare(node, pose);
+    for (const path of ['translation', 'rotation'] as const) {
+      let total = this.mixClips(node, path, pose);
+      for (const a of also) if (a.weight * left > 0) total = this.mixIn(a[path], path, total, a.weight * left);
+      this.fill(path === 'rotation' ? n.r : n.t, path, total, path === 'rotation' ? r : t);
+    }
+  }
+
   /** One node's posed local translation, rotation and scale. */
   localTRS(node: number, pose: AnimatorPose | null, t: number[], r: number[], s: number[]): void {
     const n = this.rig.nodes[node]!;
-    this.mixProperty(node, 'translation', pose, n.t, t);
-    this.mixProperty(node, 'rotation', pose, n.r, r);
+    const placed = pose?.placed?.find((p) => p.node === n.name);
+    if (placed?.translation !== undefined) for (let k = 0; k < 3; k += 1) t[k] = placed.translation[k]!;
+    else this.mixProperty(node, 'translation', pose, n.t, t);
+    if (placed !== undefined) for (let k = 0; k < 4; k += 1) r[k] = placed.rotation[k]!;
+    else this.mixProperty(node, 'rotation', pose, n.r, r);
     this.mixProperty(node, 'scale', pose, n.s, s);
   }
 
-  private mixProperty(node: number, path: 'translation' | 'rotation' | 'scale', pose: AnimatorPose | null, rest: readonly number[], out: number[]): void {
-    const size = path === 'rotation' ? 4 : 3;
-    let total = 0;
-    const acc = this.acc;
-    const tmp = this.tmp;
-    const add = (value: readonly number[], w: number): void => {
-      if (total === 0) {
-        for (let k = 0; k < size; k += 1) acc[k] = value[k]!;
-        total = w;
-        return;
+  /**
+   * What plays in a pose. One entry per clip of a layer, as the renderer has one action: the same clip twice (a crossfade
+   * into itself) is one contribution with the summed weight, timed by the heavier part, unless the two are parts of a
+   * matching motion. Without layers they stand in the rig's (file) order.
+   */
+  private read(pose: AnimatorPose): readonly Contribution[] {
+    if (pose === this.lastPose) return this.playing;
+    const out: Contribution[] = [];
+    const take = (layer: number, clips: AnimatorPose['clips']): void => {
+      for (const c of clips) {
+        const held = this.clips.get(c.assetId)?.get(c.clip);
+        if (held === undefined) continue;
+        const have = out.find((m) => m.held === held && m.part === c.part && m.layer === layer);
+        if (have === undefined) out.push({ held, part: c.part, layer, time: c.time, heaviest: c.weight, weight: c.weight });
+        else {
+          if (c.weight > have.heaviest) {
+            have.time = c.time;
+            have.heaviest = c.weight;
+          }
+          have.weight += c.weight;
+        }
       }
-      total += w;
-      const mix = w / total;
-      if (size === 4) slerpFlat(acc, 0, acc, 0, value, 0, mix);
-      else for (let k = 0; k < size; k += 1) acc[k] = acc[k]! * (1 - mix) + value[k]! * mix;
     };
-    if (pose !== null) {
-      const layers = pose.layers ?? [];
-      if (layers.length === 0) {
-        // One action per clip, as the renderer has: the same clip twice (a crossfade into itself) is one
-        // contribution with the summed weight, timed by the heavier part; clips in the rig's (file) order.
-        const merged = this.merged;
-        merged.length = 0;
-        for (const c of pose.clips) {
-          const order = this.clipOrder.get(`${c.assetId}\u0000${c.clip}`);
-          if (order === undefined) continue;
-          const have = merged.find((m) => m.order === order);
-          if (have === undefined) merged.push({ order, assetId: c.assetId, clip: c.clip, time: c.time, weight: c.weight });
-          else {
-            if (c.weight > have.weight) have.time = c.time;
-            have.weight += c.weight;
-          }
-        }
-        merged.sort((a, b) => a.order - b.order);
-        for (const c of merged) {
-          if (!(c.weight > 0)) continue;
-          const ch = this.channel(c.assetId, c.clip, node, path);
-          if (ch === null) continue;
-          sampleChannel(ch, c.time, tmp);
-          add(tmp, c.weight);
-        }
-      } else {
-        // L_j: how much layer j replaces what is under it (its clips must exist in this rig).
-        const covers = layers.map((l) => l.mask.length === 0 || l.mask.includes(this.rig.nodes[node]!.name));
-        const influence = layers.map((l) => {
-          let sum = 0;
-          for (const c of l.clips) if (this.clips.has(`${c.assetId}\u0000${c.clip}`)) sum += Math.max(0, c.weight);
-          return Math.min(1, Math.max(0, l.weight)) * Math.min(1, sum);
-        });
-        const keep = (from: number): number => {
-          let f = 1;
-          for (let j = from + 1; j < layers.length; j += 1) if (covers[j]) f *= 1 - influence[j]!;
-          return f;
-        };
-        const addList = (layer: number, clips: AnimatorPose['clips'], scale: number): void => {
-          if (layer >= 0 && !covers[layer]) return;
-          for (const c of clips) {
-            if (!(c.weight > 0)) continue;
-            const w = c.weight * scale * keep(layer);
-            if (!(w > 0)) continue;
-            const ch = this.channel(c.assetId, c.clip, node, path);
-            if (ch === null) continue;
-            sampleChannel(ch, c.time, tmp);
-            add(tmp, w);
-          }
-        };
-        addList(-1, pose.clips, 1);
-        layers.forEach((l, i) => addList(i, l.clips, Math.min(1, Math.max(0, l.weight))));
-      }
+    take(-1, pose.clips);
+    pose.layers?.forEach((l, i) => take(i, l.clips));
+    if (pose.layers === undefined || pose.layers.length === 0) out.sort((a, b) => a.held.order - b.held.order);
+    this.lastPose = pose;
+    this.playing = out;
+    // Its clips must exist in this rig.
+    this.influence = (pose.layers ?? []).map((l, i) => clamp01(l.weight) * clamp01(out.reduce((sum, c) => (c.layer === i ? sum + Math.max(0, c.weight) : sum), 0)));
+    return out;
+  }
+
+  /** How much of a node the base layer's clips make in a pose (1: no layer plays over it). */
+  baseShare(node: number, pose: AnimatorPose): number {
+    this.read(pose);
+    return this.leftUnder(this.rig.nodes[node]!.name, pose.layers ?? [], 0);
+  }
+
+  /** What the layers from `from` on leave of what is under them at a node. */
+  private leftUnder(name: string, layers: NonNullable<AnimatorPose['layers']>, from: number): number {
+    let left = 1;
+    for (let j = from; j < layers.length; j += 1) if (covers(layers[j]!, name)) left *= 1 - this.influence[j]!;
+    return left;
+  }
+
+  private mixProperty(node: number, path: NodeProperty, pose: AnimatorPose | null, rest: readonly number[], out: number[]): void {
+    this.fill(rest, path, pose === null ? 0 : this.mixClips(node, path, pose), out);
+  }
+
+  /** Mix what a pose's clips give a node's property into `acc`; their whole weight (0: none moves it). */
+  private mixClips(node: number, path: NodeProperty, pose: AnimatorPose): number {
+    let total = 0;
+    const playing = this.read(pose);
+    const layers = pose.layers ?? [];
+    const { name } = this.rig.nodes[node]!;
+    const slot = node * 3 + PROPERTY[path];
+    for (const c of playing) {
+      if (!(c.weight > 0) || (c.layer >= 0 && !covers(layers[c.layer]!, name))) continue;
+      const ch = this.bound(c.held)[slot];
+      if (ch === undefined) continue;
+      let w = c.layer >= 0 ? c.weight * clamp01(layers[c.layer]!.weight) : c.weight;
+      if (layers.length > 0) w *= this.leftUnder(name, layers, c.layer + 1);
+      if (!(w > 0)) continue;
+      sampleChannel(ch, c.time, this.tmp);
+      total = this.mixIn(this.tmp, path, total, w);
     }
+    return total;
+  }
+
+  /** One more value into the running mix `acc`, which weighs `total` so far; the weight then. */
+  private mixIn(value: readonly number[], path: NodeProperty, total: number, w: number): number {
+    const { acc } = this;
+    const size = path === 'rotation' ? 4 : 3;
+    if (total === 0) {
+      for (let k = 0; k < size; k += 1) acc[k] = value[k]!;
+      return w;
+    }
+    const mix = w / (total + w);
+    if (size === 4) slerpFlat(acc, 0, acc, 0, value, 0, mix);
+    else for (let k = 0; k < size; k += 1) acc[k] = acc[k]! * (1 - mix) + value[k]! * mix;
+    return total + w;
+  }
+
+  /** The mix into `out`: the rest value makes up the weight it lacks. */
+  private fill(rest: readonly number[], path: NodeProperty, total: number, out: number[]): void {
+    const { acc } = this;
+    const size = path === 'rotation' ? 4 : 3;
     if (total === 0) {
       for (let k = 0; k < size; k += 1) out[k] = rest[k]!;
       return;
     }
     if (total < 1) {
-      // The rest value makes up the missing weight.
       if (size === 4) slerpFlat(acc, 0, acc, 0, rest, 0, 1 - total);
       else for (let k = 0; k < size; k += 1) acc[k] = acc[k]! * total + rest[k]! * (1 - total);
     }
     for (let k = 0; k < size; k += 1) out[k] = acc[k]!;
-  }
-
-  private channel(assetId: string, clip: string, node: number, path: string): ModelRigChannel | null {
-    const key = `${assetId}\u0000${clip}`;
-    const held = this.clips.get(key);
-    if (held === undefined) return null;
-    const list = 'nodes' in held ? this.bound(held) : held;
-    if (list !== held) this.clips.set(key, list);
-    for (const b of list) if (b.node === node && b.ch.path === path) return b.ch;
-    return null;
   }
 }

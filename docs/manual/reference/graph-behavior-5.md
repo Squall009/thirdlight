@@ -1,8 +1,46 @@
-# Graph: Visual script (part 5, from Set music (`api.audio.music`))
+# Graph: Visual script (part 5, from Sound volume (`api.audio.volumeOf`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-audio-volume-of"></a>
+### Sound volume (`api.audio.volumeOf`)
+
+A sound's volume now (its fade included; 0 when it is not playing).
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-finished"></a>
+### Sound finished (`api.audio.finished`)
+
+True in the step after a sound finished (it ended or was stopped).
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-audio-music"></a>
 ### Set music (`api.audio.music`)
@@ -1348,33 +1386,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-
-<a id="node-behavior--api-saves-save"></a>
-### Save to slot (`api.saves.save`)
-
-Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `slot` (number)
-- `title` (string)
-- `chapter` (string)
-- `location` (string)
-- `thumbnail` (boolean)
-- `meta` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
-| `title` | title | string | `""` | ≤ 256 chars |
-| `chapter` | chapter | string | `""` | ≤ 256 chars |
-| `location` | location | string | `""` | ≤ 256 chars |
-| `thumbnail` | thumbnail | boolean | `false` |  |

@@ -27,7 +27,8 @@ import type { AddedCharacter3D, BodyPlaneChange, CharacterClearanceResult3D, Cha
 
 import { finishLoose, liesStill, lockLoose, LooseBodies, looseBodyDesc, looseProblem3D, refreshWithoutTime } from './bodies3d';
 import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
-import { capsuleLowAlong, holds, markOneWay, OneWaySweeps, upOf, type OneWayShape } from './oneway3d';
+import { markOneWay, OneWaySweeps, type OneWayShape } from './oneway3d';
+import { characterRoom3D, clearanceAt, type RoomWorld } from './room3d';
 import { createStepUp } from './step-up3d';
 import { resizeCharacter3D, restoreHeights3D, type CapsuleShape3D } from './resize3d';
 import { estimateStaticBodyBytes3D } from './memory3d';
@@ -35,9 +36,11 @@ import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
 import { groundWalk, pushedOut } from './ground-walk';
 import { offFloorSweep, offWallSweep, settleDrop, sweepFrom, type SettleWorld } from './settle3d';
 import { castBall } from './sweep3d';
+import { meetsWall } from './wall-contact3d';
+import type { WallLine } from './wall-slide';
 import { SweepStats } from './move-bound3d';
 import { moversNear, restoreMovers, stillMovers, type StilledBody } from './kinematic-still3d';
-import { CLEARANCE_PENETRATION_EPS, CLEARANCE_RAY_EPS, CLEARANCE_SUPPORT_PROBE, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, LEVEL_FRICTION, LEVEL_GROUND, LEVEL_WAY_SHARE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
+import { CLEARANCE_PENETRATION_EPS, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, LEVEL_FRICTION, LEVEL_GROUND, LEVEL_WAY_SHARE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
 
 /** The value of `PhysicsPort3D.implementation` for this adapter. */
 export const PHYSICS_3D_IMPLEMENTATION = 'rapier3d-compat@0.20.0' as const;
@@ -99,6 +102,7 @@ export interface RapierPhysicsPort3D extends PhysicsPort3D {
   setKinematicPoses(poses: readonly KinematicPose3D[]): void;
   overlap(shape: OverlapShape3D, center: PhysicsVec3, rotation?: PhysicsQuat, filter?: PhysicsQueryFilter3D): string[];
   characterClearance(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
+  characterSweep(origin: PhysicsVec3, delta: PhysicsVec3, characterId?: string): number;
   placeCharacter(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
   suspendCharacter(suspended: boolean, characterId?: string): void;
   resizeCharacter(halfHeight: number, characterId?: string, probe?: boolean): boolean;
@@ -694,7 +698,8 @@ interface CharacterBody3D {
   overlapCapsule: RAPIER.Capsule;
   /** The authoritative position (a double; the collider holds its f32 rounding). */
   position: PhysicsVec3;
-  staged: PhysicsVec3 | null;
+  /** Its move for the next step (`held`: its hands hold it, see `stageCharacterMove`). */
+  staged: (PhysicsVec3 & { readonly held: boolean }) | null;
   grounded: boolean;
   retainedSupport: PhysicsVec3;
   /**
@@ -706,8 +711,8 @@ interface CharacterBody3D {
   stepping: { x: number; z: number; steps: number } | null;
   /** The result of the last step (further characters read it with `lastResultOf`). */
   last: CharacterMoveResult3D | undefined;
-  /** A wall may be at its side, so its walk looks for it (ground-walk.ts; after a step that was no walk it is not known: yes). */
-  beside: boolean;
+  /** The walls its last walk left at its side, which the next one looks at again (ground-walk.ts; null after a step that was no walk: not known). */
+  beside: readonly WallLine[] | null;
   /** The plane it is locked to (null: free); its moves keep to it. */
   plane: PhysicsPlane | null;
   /** Steps left passing every one-way collider (a drop through). */
@@ -736,7 +741,7 @@ function makeCharacterBody3D(world: RAPIER.World, given: PhysicsInitConfig3D['ch
     retainedSupport: { x: 0, y: 1, z: 0 },
     stepping: null,
     last: undefined,
-    beside: true,
+    beside: null,
     plane,
     dropSteps: 0,
     suspended: false,
@@ -894,51 +899,6 @@ function keptSpec(spec: StaticColliderSpec3D): StaticColliderSpec3D {
 }
 
 const IDENTITY_Q = { x: 0, y: 0, z: 0, w: 1 };
-
-/**
- * The clearance of a character's capsule if its centre were at `c` (query
- * only): blocked by the deepest overlap with a collider
- * (a narrow-phase contact deeper than the penetration epsilon), else
- * supported by the nearest collider straight below the capsule's lowest
- * point, else `no_support`. Characters are never in the way. A one-way
- * collider never blocks (the character passes through it from below and the
- * sides) and supports only a capsule whose lowest point along its up is on
- * or above its top. A loose body supports, and never blocks.
- */
-function clearanceAt(world: RAPIER.World, characterHandles: ReadonlySet<number>, infoByHandle: ReadonlyMap<number, Collider3DInfo>, shape: CharacterBody3D['shape'], c: PhysicsVec3): CharacterClearanceResult3D {
-  const capsule = new RAPIER.Capsule(shape.halfHeight, shape.radius);
-  const ignoredOneWay = (collider: RAPIER.Collider, forSupport: boolean): boolean => {
-    const oneWay = infoByHandle.get(collider.handle)?.oneWay;
-    if (oneWay === undefined) return false;
-    if (!forSupport) return true;
-    const body = collider.parent();
-    if (body === null) return true;
-    const u = upOf(body);
-    const t = body.translation();
-    return !holds(capsuleLowAlong(c, shape.halfHeight, shape.radius, u), t.x * u.x + t.y * u.y + t.z * u.z + oneWay.localTop, 0);
-  };
-  let maxPenetration = 0;
-  world.colliders.forEach((collider) => {
-    // A loose body never keeps a character out: it is pushed off the place.
-    if (characterHandles.has(collider.handle) || ignoredOneWay(collider, false) || infoByHandle.get(collider.handle)?.loose === true) return;
-    const contact = collider.contactShape(capsule, c, IDENTITY_Q, 0);
-    if (contact !== null && contact.distance < -CLEARANCE_PENETRATION_EPS) maxPenetration = Math.max(maxPenetration, -contact.distance);
-  });
-  if (maxPenetration > 0) return { ok: false, reason: 'blocked', penetration: maxPenetration };
-  const ray = new RAPIER.Ray({ x: c.x, y: c.y - (shape.halfHeight + shape.radius) + CLEARANCE_RAY_EPS, z: c.z }, { x: 0, y: -1, z: 0 });
-  let support: PhysicsVec3 | null = null;
-  let best = Infinity;
-  world.colliders.forEach((collider) => {
-    if (characterHandles.has(collider.handle) || ignoredOneWay(collider, true)) return;
-    const hit = collider.castRayAndGetNormal(ray, CLEARANCE_SUPPORT_PROBE, true);
-    if (hit !== null && hit.timeOfImpact < best) {
-      best = hit.timeOfImpact;
-      support = { x: hit.normal.x, y: hit.normal.y, z: hit.normal.z };
-    }
-  });
-  if (support === null) return { ok: false, reason: 'no_support' };
-  return { ok: true, supportNormal: support, penetration: 0 };
-}
 
 /**
  * The strictest climb cosine among a character's last sweep contacts that it
@@ -1219,6 +1179,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     return f !== null && f.normal.y >= f.climbCos - GROUND_NORMAL_TOLERANCE;
   };
   const { stepProbe, stepsUp, rideStep } = createStepUp<CharacterBody3D>({ at, filter: () => othersOut, walkableFloorUnder });
+  const room: RoomWorld = { world: () => world, characterHandles, oneWayOf: (handle) => infoByHandle.get(handle)?.oneWay, isLoose: (handle) => infoByHandle.get(handle)?.loose === true };
   const counters = (): Rapier3DDiagnostics => ({
     stallSteps,
     ...sweepStats.diagnostics(),
@@ -1267,19 +1228,19 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const climbCos = Math.cos(b.tuning.maxSlopeClimbRad);
     const snapDistance = b.tuning.groundSnap;
     const skin = b.tuning.offsetSkin;
-    const stepLift = b.tuning.autostep ? (b.tuning.autostepHeight ?? 0.25) : 0;
-    const requested: PhysicsVec3 = b.staged ?? { x: 0, y: 0, z: 0 };
+    const requested = b.staged ?? { x: 0, y: 0, z: 0, held: false };
+    const { held } = requested;
+    const stepLift = b.tuning.autostep && !held ? (b.tuning.autostepHeight ?? 0.25) : 0;
     b.staged = null;
     if (!isVec3(requested)) throw new Error(`staged movement must be a finite { x, y, z } (got ${JSON.stringify(requested)})`);
-    // The request is swept as it is, a grounded character's small downward part
-    // included (dropping it made Rapier's grounded status flicker every other step on flat ground — measured with a walking character; the sweep
-    // stops it on the ground and keeps it grounded).
+    // The request is swept as it is, a grounded character's small downward part included (dropping it made Rapier's grounded status
+    // flicker every other step on flat ground — measured with a walking character; the sweep stops it on the ground and keeps it grounded).
     // A character on a plane moves in it only.
     const commanded: PhysicsVec3 = b.plane !== null ? inPlane(requested, b.plane) : { x: requested.x, y: requested.y, z: requested.z };
     const across = Math.hypot(commanded.x, commanded.z);
     // A step-up goes on while the character keeps pushing the way it went (not up).
     const st = b.stepping;
-    if (st !== null && (commanded.y > 0 || across < 1e-9 || commanded.x * st.x + commanded.z * st.z <= 0 || st.steps >= maxSteppingSteps)) b.stepping = null;
+    if (st !== null && (held || commanded.y > 0 || across < 1e-9 || commanded.x * st.x + commanded.z * st.z <= 0 || st.steps >= maxSteppingSteps)) b.stepping = null;
     const midStep = b.stepping !== null;
     const before = b.position;
     const startGround = midStep || b.grounded ? 1 : groundContacts3D(edges, b.overlapCapsule, at(b, before), b.tuning, false);
@@ -1297,8 +1258,8 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     } else {
       // Rapier also grounds (and snaps down) from where the sweep starts: an airborne character whose
       // only ground-like contacts there are internal edges (sliding down a stacked wall past a seam)
-      // sweeps without the snap, so the seam neither catches nor pulls it.
-      if (startGround === -1) controller.disableSnapToGround();
+      // sweeps without the snap, so the seam neither catches nor pulls it. One that its hands hold is swept without it throughout.
+      if (startGround === -1 || held) controller.disableSnapToGround();
       controller.computeColliderMovement(characterCollider, commanded, undefined, undefined, othersOut);
       // A slope the character could climb but whose collider sets a stricter limit (a block layer's maxSlope):
       // swept again with that limit, so the slope is a wall to it. Colliders without a limit never get here.
@@ -1308,7 +1269,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         controller.computeColliderMovement(characterCollider, commanded, undefined, undefined, othersOut);
         controller.setMaxSlopeClimbAngle(b.tuning.maxSlopeClimbRad);
       }
-      if (startGround === -1) controller.enableSnapToGround(snapDistance);
+      if (startGround === -1 && !held) controller.enableSnapToGround(snapDistance);
     }
     let swept = { x: controller.computedMovement().x, y: controller.computedMovement().y, z: controller.computedMovement().z };
     // The support normal comes from the collision results (the obstacle's outward normal), never from a floor constant.
@@ -1327,7 +1288,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         if (!(len > 0)) continue;
         const u = { x: n.x / len, y: n.y / len, z: n.z / len };
         if (best === null || u.y > best.y) best = u;
-        if (Math.hypot(u.x, u.z) > climbCos) {
+        if (meetsWall(hit, climbCos)) {
           wall = true;
           wallNormal ??= u;
         }
@@ -1341,7 +1302,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const groundedAt = (end: PhysicsVec3, there = controller.computedGrounded() ? groundContacts3D(edges, b.overlapCapsule, at(b, { x: before.x + end.x, y: before.y + end.y, z: before.z + end.z }), b.tuning, startGround === -1) : -1): boolean => there === 1 || (there === 0 && startGround !== -1);
     let rawGrounded = midStep ? true : groundedAt(swept);
     if (!midStep && !rawGrounded && startGround !== -1 && controller.computedGrounded() && swept.y < commanded.y - 1e-9) {
-      swept = sweepFrom(controller, characterCollider, at(b, before), at(b, before), commanded, othersOut, snapDistance);
+      swept = sweepFrom(controller, characterCollider, at(b, before), at(b, before), commanded, othersOut, held ? null : snapDistance);
       readCollisions();
       rawGrounded = groundedAt(swept);
     }
@@ -1364,12 +1325,12 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       rawGrounded = groundedAt(swept);
     }
     // Walking over a floor or a ramp, and along its walls, it keeps its pace, its height and its distance: see `groundWalk`.
-    const walked = !midStep && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9 ? groundWalk(edges, { capsule: b.overlapCapsule, collider: characterCollider, others: othersOut, skin, holdCos: Math.cos(b.tuning.minSlopeSlideRad), climbCosOf: (c) => climbCosOf(b, c), sweep: (from, move) => sweepFrom(controller, characterCollider, from, at(b, before), move, othersOut, snapDistance) }, at(b, before), commanded, swept, b.beside || wall) : null;
-    b.beside = walked === null || walked.beside;
+    const walked = !midStep && !held && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9 ? groundWalk(edges, { capsule: b.overlapCapsule, collider: characterCollider, others: othersOut, skin, holdCos: Math.cos(b.tuning.minSlopeSlideRad), climbCosOf: (c) => climbCosOf(b, c), sweep: (from, move) => sweepFrom(controller, characterCollider, from, at(b, before), move, othersOut, snapDistance) }, at(b, before), commanded, swept, wall, b.beside) : null;
+    b.beside = walked === null ? null : walked.beside;
     if (walked !== null) [swept, wall] = [walked.move, wall || walked.wall];
     if (walked?.again === true) readCollisions();
     // Standing still on something that does not move: at rest exactly at its skin (settle3d.ts says why).
-    if (!midStep && b.grounded && rawGrounded && across < 1e-12 && commanded.y <= 0 && Math.hypot(swept.x, swept.y, swept.z) < skin) {
+    if (!midStep && !held && b.grounded && rawGrounded && across < 1e-12 && commanded.y <= 0 && Math.hypot(swept.x, swept.y, swept.z) < skin) {
       const under = supportUnder(b, before);
       if (under !== null && atRest(infoByHandle.get(under.handle))) swept = { x: 0, y: -settleDrop(edges, b.overlapCapsule, at(b, before), skin, snapDistance + skin), z: 0 };
     }
@@ -1403,6 +1364,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         b.stepping = walkableFloorUnder(b, { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z }) ? null : { x: dx, z: dz, steps: 0 };
       }
     }
+    if (held) controller.enableSnapToGround(snapDistance);
     restoreMovers(stilled);
     // The plane's depth is held exactly: whatever the sweep slid it along the normal (a tilted
     // contact) is taken back, so a character on a plane ends every step on it.
@@ -1512,9 +1474,9 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   return {
     implementation: PHYSICS_3D_IMPLEMENTATION,
 
-    stageCharacterMove(delta: PhysicsVec3, characterId?: string): void {
+    stageCharacterMove(delta: PhysicsVec3, characterId?: string, held = false): void {
       assertLive('stageCharacterMove');
-      bodyOf(characterId, 'stageCharacterMove').staged = { x: delta.x, y: delta.y, z: delta.z };
+      bodyOf(characterId, 'stageCharacterMove').staged = { x: delta.x, y: delta.y, z: delta.z, held };
     },
 
     step(): CharacterMoveResult3D {
@@ -1581,13 +1543,11 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       return s === null ? [] : overlapping(world, infoByHandle, s, center, rotation, groupsOf(filter), primary.collider, predicateOf(filter));
     },
 
-    characterClearance(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D {
-      assertLive('characterClearance');
+    ...characterRoom3D(room, (op, characterId) => {
+      assertLive(op);
       ensureBuilt();
-      if (!isVec3(origin)) throw new Error('characterClearance origin must be a finite { x, y, z }');
-      const b = bodyOf(characterId, 'characterClearance');
-      return clearanceAt(world, characterHandles, infoByHandle, b.shape, at(b, origin));
-    },
+      return bodyOf(characterId, op).shape;
+    }),
 
     placeCharacter(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D {
       assertLive('placeCharacter');
@@ -1605,7 +1565,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       b.dropSteps = 0;
       b.last = undefined;
       refresh();
-      return clearanceAt(world, characterHandles, infoByHandle, b.shape, at(b, b.position));
+      return clearanceAt(room, b.shape, at(b, b.position));
     },
 
     addStaticColliders(specs: readonly StaticColliderSpec3D[]): void {

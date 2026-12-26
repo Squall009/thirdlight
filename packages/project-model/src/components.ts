@@ -26,6 +26,7 @@ import {
 import type { ModelErrorV2 } from './errors';
 import { MAX_COLLIDER_EXTENT, colliderShapeParts, limitsError, validateColliderShape } from './collider-shapes';
 import { canonicalPlaneField, planeLockOf, validatePlaneLock } from './plane-lock';
+import { CONTROLLER_PARKOUR_FIELDS, validateControllerParkour } from './controller-parkour';
 import { CONTROLLER_PUSH_FIELDS, CONTROLLER_PUSH_LIMITS } from './controller-push';
 
 export { COLLIDER_3D_LIMITS, COLLIDER_3D_SHAPES, CONVEX_TOL, MAX_COLLIDER_EXTENT, MAX_POLYGON_VERTICES, MIN_POLYGON_AREA, canonicalCollider, canonicalShape, colliderShapeParts, colliderShapePoints, COLLIDER_PRIMITIVE_TYPES, COLLIDER_SHAPE_TYPES } from './collider-shapes';
@@ -700,7 +701,7 @@ export function controllerStancesOf(controller: unknown): ControllerStanceSettin
 }
 
 /** Every v4 controller field, in canonical order. */
-export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_PUSH_FIELDS, ...CONTROLLER_FACING_FIELDS, 'plane'];
+export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_PARKOUR_FIELDS, ...CONTROLLER_PUSH_FIELDS, ...CONTROLLER_FACING_FIELDS, 'plane'];
 
 /** The resolved 3D character settings (the controller's data, else the defaults and the project settings). */
 export interface Character3DSettings {
@@ -834,6 +835,8 @@ export function canonicalController(controller: unknown): ControllerComponent {
   for (const k of CONTROLLER_SWIM_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // Stances (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_STANCE_FIELDS) if (src[k] !== undefined) out[k] = src[k];
+  // Ledges, walls and obstacles (absent keeps the old canonical bytes).
+  for (const k of CONTROLLER_PARKOUR_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // Weight and push strength (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_PUSH_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // How it faces (absent keeps the old canonical bytes).
@@ -909,9 +912,10 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
   }
   for (const key of [...CONTROLLER_STANCE_BOOLEANS, ...CONTROLLER_FACING_FIELDS]) if (c[key] !== undefined && typeof c[key] !== 'boolean') errors.push(fieldType(`${path}/${key}`, c[key], 'boolean'));
   validatePlaneLock(c['plane'], `${path}/plane`, errors);
-  if (c['climbAction'] !== undefined && (typeof c['climbAction'] !== 'string' || !CONTROLLER_ACTION_RE.test(c['climbAction']))) errors.push(fieldValue(`${path}/climbAction`, c['climbAction'], 'an input action name (a letter or _, then up to 31 letters, digits or _)', 'controller climbAction names an input action'));
+  // Ledges, walls and obstacles.
+  validateControllerParkour(c, path, errors);
   // The input actions it reads.
-  for (const key of [...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_STANCE_ACTIONS]) {
+  for (const key of [...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_STANCE_ACTIONS, 'climbAction', 'letGoAction']) {
     const v = c[key];
     if (v !== undefined && (typeof v !== 'string' || !CONTROLLER_ACTION_RE.test(v))) errors.push(fieldValue(`${path}/${key}`, v, 'an input action name (a letter or _, then up to 31 letters, digits or _)', `controller ${key} names an input action`));
   }

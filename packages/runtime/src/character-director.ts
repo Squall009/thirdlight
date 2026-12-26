@@ -82,6 +82,8 @@ export interface CharacterDirectorHost {
   /** Whether a controller can be placed (a physics world places it). */
   canPlace(id: string): boolean;
   addImpulse(id: string, v: readonly [number, number, number]): void;
+  /** The character lets go of what it holds at its next controller phase. */
+  letGo(id: string): void;
   intentsChanged(): void;
   warn(message: string): void;
 }
@@ -451,6 +453,13 @@ export class CharacterDirector {
       if (id === undefined) return false;
       if (!Array.isArray(v) || v.length !== 3 || !v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= CHARACTER_IMPULSE_MAX)) return false;
       this.host.addImpulse(id, [v[0] as number, v[1] as number, v[2] as number]);
+      this.host.intentsChanged();
+      return true;
+    },
+    letGo: (entityId?: unknown): boolean => {
+      const id = this.resolve(entityId);
+      if (id === undefined) return false;
+      this.host.letGo(id);
       this.host.intentsChanged();
       return true;
     },

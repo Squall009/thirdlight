@@ -65,6 +65,7 @@ use and why.
   - [Vertex paint](guides/vertex-paint.md)
   - [Effects](guides/effects.md)
   - [The animator](guides/animator.md)
+  - [Motion matching: steps picked from recorded motion](guides/motion-matching.md)
   - [Sprites: flat, frame-animated figures in the 3D world](features/sprites.md)
   - [Cameras](guides/cameras.md)
 - Game logic
@@ -74,6 +75,7 @@ use and why.
   - [Game modes](guides/game-modes.md)
   - [Switching to a plane and back (a side-view stretch in a 3D level)](guides/switching-to-a-plane.md)
   - [Saves](guides/saves.md)
+  - [Climbing and parkour: ledges, walls, obstacles](features/climbing.md)
   - [Input and rebinding](guides/input.md)
   - [Local co-op players](guides/co-op.md)
   - [Online games: a connection, messages in the step, networked objects, testing without a server](features/online.md)
@@ -93,7 +95,7 @@ use and why.
 
 [Features](features/index.md) holds the full description of each feature
 area, one page per area: everything a feature does, its settings and its
-edge cases. New: [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
+edge cases. New: [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
 [Vertex paint](features/vertex-paint.md) (painted in the Scene view or over
 MCP and drawn; the phase's acceptance follows).
 

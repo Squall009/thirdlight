@@ -16,9 +16,10 @@
  * is staged on the port, the port steps once, and each result is checked and
  * committed to its controller's transform.
  */
-import { character3DSettingsOf, controllerActionsOf, controllerMovementOf, controllerPushOf, CONTROLLER_STANCES, controllerStancesOf, planeLockOf, pushForceOf, type ControllerStance } from '@thirdlight/project-model';
+import { character3DSettingsOf, controllerActionsOf, controllerMovementOf, controllerParkourOf, controllerPushOf, CONTROLLER_STANCES, controllerStancesOf, planeLockOf, pushForceOf, type ControllerStance } from '@thirdlight/project-model';
 
 import { actionPhase, type ActionFrame } from './actions';
+import type { Steering } from './character-moves';
 import { clipMessage, EngineFailure } from './errors';
 import { DuplicateMoveError, PhaseViolationError } from './guard';
 import {
@@ -33,6 +34,7 @@ import {
 import type { BodyMeeting3D, CharacterPush3D } from './ports-bodies';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { capsuleAtHeight, character3DOf, character3DPhysicsOf, playerCapsuleOf } from './scene-set';
+import type { Character3DStatus } from './character-moves';
 import type { CapsuleControl, GameplaySettings, PlayerCapsule, SimulationPhase, TransformState } from './types';
 
 /** A physics port throw/validation failure (fail-stop `physics_port_error`). */
@@ -72,6 +74,8 @@ interface ControllerState {
   fallSpeed3d: number;
   /** The velocity (m/s) scripts' impulses add at its next controller phase (null: none). */
   impulse: [number, number, number] | null;
+  /** A script asked it to let go of what it holds. */
+  letGo: boolean;
   /** The plane its character is locked to (null: free). */
   plane: PhysicsPlane | null;
   /** The port holds its character still (outside the loaded collision). */
@@ -106,8 +110,8 @@ export interface PlayerControllersHost {
   flushCollision(): void;
   /** One more physics step ran. */
   countStep(): void;
-  /** A controller's 3D module status (on, climbing, its yaw), or null. */
-  status3D(id: string): { enabled?: unknown; climbing?: unknown; swimming?: unknown; yaw?: unknown; stance?: unknown; height?: unknown } | null;
+  /** A controller's 3D module status (on, climbing, what it holds, its yaw, its stance, what it steers to), or null. */
+  status3D(id: string): Partial<Character3DStatus> | null;
   /** A controller's capsule changed (it crouches, lies down, gets up). */
   resized(id: string, capsule: PlayerCapsule): void;
   /** A controller was placed (its face-movement models forget their last position). */
@@ -151,9 +155,10 @@ export class PlayerControllers {
   private register(id: string, controller: unknown, portId: string | undefined): void {
     const a = controllerActionsOf(controller);
     const climb = controllerMovementOf(controller).climbAction;
+    const letGo = controllerParkourOf(controller).letGoAction;
     const c3 = character3DPhysicsOf(controller, this.host.settings.max_slope_climb_deg);
     const stances = controllerStancesOf(controller);
-    const held = [a.move, a.jump, climb, stances.crouch?.action, stances.prone?.action].filter((name): name is string => typeof name === 'string');
+    const held = [a.move, a.jump, climb, letGo, stances.crouch?.action, stances.prone?.action].filter((name): name is string => typeof name === 'string');
     this.byId.set(id, {
       id,
       portId,
@@ -165,6 +170,7 @@ export class PlayerControllers {
       last3D: undefined,
       fallSpeed3d: 0,
       impulse: null,
+      letGo: false,
       plane: planeLockOf(controller),
       suspended: false,
       push: pushOf(controller, this.host.settings),
@@ -299,9 +305,14 @@ export class PlayerControllers {
     return this.byId.get(id)?.last3D;
   }
 
-  /** Whether a controller stands on something (true before its first step: it starts at rest). */
+  /** Whether a controller stands on something (true before its first step: it starts at rest; one that holds on with its hands does not). */
   grounded(id: string): boolean {
-    return this.result(id)?.grounded ?? true;
+    return (this.result(id)?.grounded ?? true) && this.heldEntityId(id) === null;
+  }
+
+  /** Where a controller is taking its character and how fast it gets there (null: its input does not move it on its feet). */
+  steering(id: string): Steering | null {
+    return this.host.status3D(id)?.steering ?? null;
   }
 
   /** Whether a controller has a stance (standing: every one). */
@@ -327,6 +338,11 @@ export class PlayerControllers {
   /** The collider a controller stands on, or null. */
   groundEntityId(id: string): string | null {
     return this.result(id)?.groundEntityId ?? null;
+  }
+
+  /** The object a controller holds on to with its hands, or passes over with them (null: none): it moves with it as with its ground. */
+  heldEntityId(id: string): string | null {
+    return this.host.status3D(id)?.parkour?.object ?? null;
   }
 
   /** A controller's last applied move (per step) and the way it faces (degrees). */
@@ -358,20 +374,32 @@ export class PlayerControllers {
     return this.byId.get(id)?.impulse ?? null;
   }
 
-  /** The impulses reached the controllers (or a run starts over): none waits. Returns whether one did. */
+  /** A script has a controller let go of what it holds at its next controller phase. */
+  askLetGo(id: string): void {
+    const c = this.byId.get(id);
+    if (c !== undefined) c.letGo = true;
+  }
+
+  /** Whether a script asked a controller to let go. */
+  letsGo(id: string): boolean {
+    return this.byId.get(id)?.letGo === true;
+  }
+
+  /** What scripts asked (impulses, to let go) reached the controllers (or a run starts over): none waits. Returns whether one did. */
   clearImpulses(): boolean {
     let any = false;
     for (const c of this.byId.values()) {
-      if (c.impulse !== null) any = true;
+      if (c.impulse !== null || c.letGo) any = true;
       c.impulse = null;
+      c.letGo = false;
     }
     return any;
   }
 
   // ---- the controller and physics phases ---------------------------------------------------------
 
-  /** A module stages a controller's move (controller phase only; once per controller and step). */
-  stage(entityId: string, delta: unknown): void {
+  /** A module stages a controller's move (controller phase only; once per controller and step). `held`: its hands hold it, its feet do not. */
+  stage(entityId: string, delta: unknown, held = false): void {
     if (this.host.currentPhase() !== 'controller') {
       throw new PhaseViolationError('stageCharacterMove is callable only in the controller phase');
     }
@@ -391,11 +419,12 @@ export class PlayerControllers {
     const c3 = c !== undefined ? this.host.carry3D(entityId) : NO_CARRY3;
     // Lifted by what it stands on, its own fall is cancelled — the port poses the
     // movers after the sweep, so a grounded character's small fall would end inside the risen platform.
-    const ownY = c3[1] > 0 && delta.y < 0 ? 0 : delta.y;
+    // One that holds on with its hands moves down on purpose.
+    const ownY = c3[1] > 0 && delta.y < 0 && !held ? 0 : delta.y;
     const moved3 = { x: delta.x + c3[0], y: ownY + c3[1], z: (typeof z === 'number' && Number.isFinite(z) ? z : 0) + c3[2] };
     if (c !== undefined && this.host.suspended?.(entityId) !== true) c.shove = this.meet(c, moved3);
     this.staged3d.set(entityId, moved3);
-    this.host.physics3d?.stageCharacterMove(moved3, c?.portId);
+    this.host.physics3d?.stageCharacterMove(moved3, c?.portId, held);
   }
 
   /** A character among the loose bodies: `move` takes what they do to it in this step; the speed they leave it with is answered (null: none). */
@@ -627,7 +656,7 @@ export class PlayerControllers {
     return Object.freeze({
       position: Object.freeze({ x: r.position.x, y: r.position.y, z: r.position.z }),
       velocity: Object.freeze({ x: r.applied.x * hz, y: r.applied.y * hz, z: r.applied.z * hz }),
-      grounded: r.grounded,
+      grounded: r.grounded && status?.parkour == null,
       contacts: Object.freeze({ ...r.contacts }),
       supportNormal: Object.freeze({ x: r.supportNormal.x, y: r.supportNormal.y, z: r.supportNormal.z }),
       groundEntityId: r.groundEntityId ?? null,
@@ -637,6 +666,7 @@ export class PlayerControllers {
       stance: typeof status?.stance === 'string' ? (status.stance as ControllerStance) : 'stand',
       height: typeof status?.height === 'number' ? status.height : 2 * (c!.capsule.halfHeight + c!.capsule.radius),
       facing: (yaw * 180) / Math.PI,
+      parkour: status?.parkour != null ? Object.freeze({ ...status.parkour }) : null,
     });
   }
 }

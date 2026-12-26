@@ -208,7 +208,7 @@ export class RuntimeVoxels {
   /** The quality level the page draws at (null: none known) and the far field's GPU bytes it told beside it (null: the tier's floor). */
   private quality: { readonly level: QualityLevelConfig | null; readonly farGpuBytes: number | null } = { level: null, farGpuBytes: null };
   /** The build's voxel materials by id (frozen: scripts read them, never change them). */
-  private readonly materials: ReadonlyMap<number, VoxelMaterialInfo>;
+  readonly materials: ReadonlyMap<number, VoxelMaterialInfo>;
   readonly api: BehaviorVoxels;
   /** The wind the fluids' waves see (the loaded zones, the scene's and scripts' wind) and the simulation's clock. */
   readonly waves: WaveWind;

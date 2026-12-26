@@ -1,8 +1,138 @@
-# Script API types (from `BehaviorSockets`)
+# Script API types (from `BehaviorCamera`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-camera"></a>
+## `BehaviorCamera`
+
+```ts
+/**
+ * `ctx.camera` — the virtual cameras (the `virtualCamera`
+ * component): which is live, their rig values, shake and screen↔world
+ * projection. Changes take effect at the end of the step (the camera brain
+ * resolves the live camera after every script has run); reads and the
+ * projection use the camera as resolved at the end of the previous step.
+ * The projection uses normalized screen coordinates — x 0 (left) to 1
+ * (right), y 0 (top) to 1 (bottom) — and the viewport aspect the host
+ * reports.
+ */
+export interface BehaviorCamera {
+  /**
+   * Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+   * @graphNode Activate camera
+   * @graphLabel cameraId camera
+   */
+  activate(cameraId: string, options?: CameraBlendOptions): boolean;
+  /**
+   * Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+   * @graphNode Deactivate camera
+   * @graphLabel cameraId camera
+   */
+  deactivate(cameraId: string, options?: CameraBlendOptions): boolean;
+  /**
+   * Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+   * @graphNode Set camera priority
+   * @graphLabel cameraId camera
+   */
+  setPriority(cameraId: string, priority: number): boolean;
+  /**
+   * Point a camera at another target entity ('' for none).
+   * @graphNode Set camera target
+   * @graphLabel cameraId camera
+   * @graphLabel entityId target
+   */
+  setTarget(cameraId: string, entityId: string): boolean;
+  /**
+   * Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its lean action).
+   * @graphNode Set camera rig
+   * @graphLabel cameraId camera
+   */
+  set(
+    cameraId: string,
+    params: {
+      distance?: number;
+      yaw?: number;
+      pitch?: number;
+      progress?: number;
+      railSpeed?: number;
+      fovY?: number;
+      letterbox?: number;
+      point?: readonly number[];
+      targetOffset?: readonly number[];
+      rotateSpeed?: number;
+      pointerSpeed?: number;
+      lean?: number | null;
+    },
+  ): boolean;
+  /**
+   * Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
+   * @graphNode Turn camera
+   * @graphLabel cameraId camera
+   * @graphDefault steps 1
+   */
+  turn(cameraId: string, steps: number): boolean;
+  /**
+   * Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
+   * @graphNode Shake camera
+   * @graphDefault amplitude 0.2
+   * @graphDefault seconds 0.5
+   * @graphDefault frequency 8
+   * @graphDefault rotation 0
+   * @graphDefault seed 0
+   */
+  shake(amplitude: number, seconds: number, frequency?: number, rotation?: number, seed?: number): void;
+  /**
+   * Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `false` for a wrong argument.
+   * @graphNode Kick camera
+   * @graphDefault up 1
+   * @graphDefault side 0
+   * @graphDefault seconds 0.3
+   * @graphDefault roll 0
+   */
+  kick(up: number, side?: number, seconds?: number, roll?: number): boolean;
+  /**
+   * Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as many as you like; the view fades round the nearest few); null or an empty list goes back to the live camera's target. Radius and softness are shares of the view's height and of the radius, maxFade stays below 1, depthMargin is metres nearer the camera than the subject's body along each pixel's own view ray, fadeTime seconds, padding the metres the camera-to-body volume is widened by when the subject's occluders are found (only what stands in that volume fades). Lasts until the next call or a new run. `false` (nothing changed) for a wrong argument.
+   * @graphNode Set see-through
+   * @graphDefault enabled true
+   */
+  setSeeThrough(params: { enabled?: boolean | null; subjects?: readonly string[] | null; radius?: number; softness?: number; maxFade?: number; depthMargin?: number; fadeTime?: number; padding?: number }): boolean;
+  /**
+   * The live virtual camera, or null while none is (the view holds the default pose).
+   * @graphPure
+   * @graphNode Live camera
+   */
+  live(): string | null;
+  /**
+   * A blend between two cameras is in progress.
+   * @graphPure
+   * @graphNode Camera blending
+   */
+  blending(): boolean;
+  /**
+   * A virtual camera's live rig values, or null when there is no such camera.
+   * @graphPure
+   * @graphNode Camera state
+   * @graphLabel cameraId camera
+   */
+  get(cameraId: string): BehaviorCameraState | null;
+  /**
+   * Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
+   * @graphPure
+   * @graphNode World to screen
+   */
+  worldToScreen(position: readonly number[]): { x: number; y: number; depth: number; onScreen: boolean };
+  /**
+   * The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
+   * @graphPure
+   * @graphNode Screen to ray
+   * @graphDefault x 0.5
+   * @graphDefault y 0.5
+   */
+  screenToRay(x: number, y: number): { origin: readonly [number, number, number]; direction: readonly [number, number, number] };
+}
+```
 
 <a id="script-type-behavior-sockets"></a>
 ## `BehaviorSockets`
@@ -1003,195 +1133,5 @@ export interface BehaviorEntityHandle {
    * @graphNode Set component
    */
   set(component: string, patch: Readonly<Record<string, unknown>>): EntityWriteResult;
-}
-```
-
-<a id="script-type-behavior-shell"></a>
-## `BehaviorShell`
-
-```ts
-/**
- * `ctx.shell` — the game shell's scene list (`content.shell`) from scripts. Deprecated: a game changes levels with
- * `ctx.scenes.load` / `unload` and picks the look with `ctx.scenes.setActive`; every call writes one Problems line
- * per Play.
- */
-export interface BehaviorShell {
-  /**
-   * Deprecated (one Problems line per Play): moves to the next entry of the shell's scene list at the next step
-   * boundary, as the shell's `nextScene` UI action (the previous listed scene unloads unless it is a start scene,
-   * the entry's scene loads, the character arrives at its spawn). False when the list has no next entry; a second
-   * call in the same step asks for the same move.
-   * @deprecated Use `ctx.scenes.load(next, {unload: [current]})` and `ctx.scenes.setActive(next)`.
-   * @graphNode Next scene (deprecated)
-   */
-  nextScene(): boolean;
-  /**
-   * Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own
-   * moves change it.
-   * @deprecated Keep the game's own level order; `ctx.scenes.loaded()` and `ctx.scenes.active()` say where it is.
-   * @graphPure
-   * @graphNode Scene list entry (deprecated)
-   */
-  sceneIndex(): number;
-  /**
-   * Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).
-   * @deprecated Keep the game's own level order.
-   * @graphPure
-   * @graphNode Scene list length (deprecated)
-   */
-  sceneCount(): number;
-}
-```
-
-<a id="script-type-contact-event-record"></a>
-## `ContactEventRecord`
-
-```ts
-/** A hitbox began or stopped touching another hitbox or the character. */
-export interface ContactEventRecord {
-  readonly type: 'contact' | 'separate';
-  /** This side (a hitbox's object, or the character). */
-  readonly entity: string;
-  /** The other side. */
-  readonly other: string;
-  /** Unit vector from this side toward the other at the contact ([0, 0, 0] on separate). */
-  readonly normal: readonly [number, number, number];
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-impact-event-record"></a>
-## `ImpactEventRecord`
-
-```ts
-/**
- * An object with a physics body hit something, or was hit, harder than its
- * body's `impactSpeed`. What it met gets an event too: a wall, the floor or a
- * player character this one the other way round, another physics body its own
- * (when that one was hit hard enough for it).
- */
-export interface ImpactEventRecord {
-  readonly type: 'impact';
-  /** The object this event is for: the physics body, or what it met. */
-  readonly entity: string;
-  /** The other side: an object's id, a player character's, a voxel world's ground as ray hits name it ('' when nothing touches it any more). */
-  readonly other: string;
-  /** How hard: how much the speed of the physics body changed (m/s). */
-  readonly speed: number;
-  /** Where they met (world). */
-  readonly point: readonly [number, number, number];
-  /** Unit vector from the other side toward `entity`. */
-  readonly normal: readonly [number, number, number];
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-behavior-message"></a>
-## `BehaviorMessage`
-
-```ts
-/** One message a script sent (`ctx.messages`). */
-export interface BehaviorMessage {
-  readonly name: string;
-  /** The payload (a number, text or true/false), or null when none was sent. */
-  readonly value: number | string | boolean | null;
-  /** The entity whose script sent it. */
-  readonly from: string;
-  /** The step it was sent in (scripts see it in the next step). */
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-ui-event-record"></a>
-## `UiEventRecord`
-
-```ts
-/** One UI event carried by an input frame (and read by scripts). */
-export interface UiEventRecord {
-  /**
-   * click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide,
-   * toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move
-   * along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene),
-   * hold (a shell screen holding play); change (an input's text changed), cancel (Escape in an input, or its pad
-   * keyboard closed without done), key (a key the input passes on: `value` is its code); dragstart (the pointer
-   * began dragging `widget`), drop (it was let go over the drop target `widget`, `from` the dragged one), dragcancel
-   * (it was let go anywhere else: `widget` is the dragged one).
-   */
-  readonly kind: UiEventKind;
-  /** The document it happened in (show/hide/toggle: the document shown or hidden). */
-  readonly doc: string;
-  /** The widget it happened on ('' for none). */
-  readonly widget: string;
-  /** The event name (a button's or an input's event action; '' for focus, show, hide, key). */
-  readonly name: string;
-  /** Its value (a button action's value, an input's text, a key's code). */
-  readonly value?: number | string | boolean | null;
-  /** The list item it happened in (the item's index), when it came from a list template. */
-  readonly index?: number;
-  /** A password input's change or cancel: the text's length, never the text (there is no `value`). */
-  readonly length?: number;
-  /**
-   * A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so
-   * in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the
-   * text (a replay, which never had it, reads as many `*`).
-   */
-  readonly secret?: true | number;
-  /** A drop: the widget dragged onto `widget` (of the same document), and its list item. */
-  readonly from?: UiDragSource;
-}
-```
-
-<a id="script-type-property-declaration"></a>
-## `PropertyDeclaration`
-
-```ts
-export interface PropertyDeclaration {
-  properties: DeclaredProperty[];
-}
-```
-
-<a id="script-type-behavior-engine-pin"></a>
-## `BehaviorEnginePin`
-
-```ts
-/** One compiled engine pin the manifest carries (read-only here). */
-export interface BehaviorEnginePin {
-  id: string;
-  version: string;
-  apiVersion: number;
-}
-```
-
-<a id="script-type-property-value"></a>
-## `PropertyValue`
-
-```ts
-/** Seven-type property value vocabulary. */
-export type PropertyValue =
-  | number
-  | boolean
-  | string
-  | [number, number, number]
-  | null;
-```
-
-<a id="script-type-action-value"></a>
-## `ActionValue`
-
-```ts
-/** One input action's value in a step. */
-export interface ActionValue {
-  readonly v: number;
-  readonly x?: number;
-  readonly y?: number;
-  readonly p: JumpPhase;
-  /**
-   * Set when the value is an amount per sample (pointer movement, wheel)
-   * rather than a level: a further step of the same sample sees 0, and two
-   * samples merged before a step add up. 1: percent of the view, or the
-   * wheel's notches; 2: hundreds of pixels (a movement bound with the unit
-   * `pixels`), which may reach `MAX_PIXEL_AMOUNT`.
-   */
-  readonly i?: 1 | 2;
 }
 ```

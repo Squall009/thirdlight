@@ -1,0 +1,130 @@
+/**
+ * The body a controller's matching states move: where its object is and
+ * where it is going (`motion-path.ts`), what plays (`motion-match.ts`), and the
+ * bones that are put in their place after the clips:
+ *
+ * - the one that carries the clips over the ground: the clip's own way there
+ *   is taken out and the body stands where its feet have brought it, close to
+ *   the object. While the state fades to or from another, or a layer plays
+ *   over it, that bone is mixed as the clips are;
+ * - the legs whose feet stand (`planted-feet.ts`), unless another state or a
+ *   layer has the feet.
+ *
+ * One for each object whose controller has such states, moved and placed once a
+ * step around its machine's step.
+ */
+import { mat4, type Mat4 } from '@thirdlight/shared';
+
+import type { AnimatorMatch, AnimatorMatchLike, AnimatorMatchStage, AnimatorPlacedBone, AnimatorPose } from './animator';
+import type { Steering } from './character-moves';
+import type { MotionFrames } from './motion-frames';
+import { MotionMatch } from './motion-match';
+import { MotionPath } from './motion-path';
+import { PlantedFeet } from './planted-feet';
+import type { RigPoser } from './rig-pose';
+
+/** What a matched body reads of its object. */
+export interface MatchedBodyHost {
+  /** The rig of the object's model, or null. */
+  rig(): RigPoser | null;
+  /** The frames of a motion on a rig, or null when it cannot be matched there. */
+  framesOf(rig: RigPoser, motion: AnimatorMatchLike): MotionFrames | null;
+  /** The object's world matrix; false while it is not loaded. */
+  worldMatrix(out: Mat4): boolean;
+  /** 0–1: when in an interval its states look for a clip, so a crowd does not look in the same step. */
+  readonly phase: number;
+}
+
+type Matches = readonly { readonly match: AnimatorMatch; readonly weight: number }[];
+
+export class MatchedBody implements AnimatorMatchStage {
+  private readonly path = new MotionPath();
+  /** The feet of each motion that has begun (null: it does not hold them, or they are on no legs), and by their names. */
+  private readonly feetOf = new Map<AnimatorMatchLike, PlantedFeet | null>();
+  private readonly feet = new Map<string, PlantedFeet | null>();
+  /** As the last step left them (null: none has been). */
+  private bones: readonly AnimatorPlacedBone[] | null = null;
+  private readonly world = mat4();
+
+  constructor(private readonly host: MatchedBodyHost) {}
+
+  begin(motion: AnimatorMatchLike): AnimatorMatch | null {
+    const rig = this.host.rig();
+    const frames = rig === null ? null : this.host.framesOf(rig, motion);
+    if (rig === null || frames === null) return null;
+    if (!this.path.seen) this.see(null, 1);
+    this.feetOf.set(motion, motion.plantFeet === false ? null : this.feetNamed(rig, frames.feet));
+    return new MotionMatch(motion, frames, this.path, this.host.phase);
+  }
+
+  private feetNamed(rig: RigPoser, names: readonly [string, string]): PlantedFeet | null {
+    const key = names.join('\n');
+    let feet = this.feet.get(key);
+    if (feet === undefined) this.feet.set(key, (feet = PlantedFeet.of(rig, names)));
+    return feet;
+  }
+
+  private see(steering: Steering | null, dt: number): void {
+    const m = this.world;
+    if (this.host.worldMatrix(m)) this.path.move(m[12]!, m[14]!, Math.atan2(m[8]!, m[10]!), Math.hypot(m[8]!, m[9]!, m[10]!), steering, dt);
+  }
+
+  /** A step begins: the object has moved, `carry` of it with what it stands on, and `steering` is what its controller is after (null: it has none). */
+  move(playing: Matches, steering: Steering | null, carry: readonly [number, number, number], dt: number): void {
+    const [x, , z] = carry;
+    if (x !== 0 || z !== 0) {
+      this.path.carry(x, z);
+      for (const p of playing) p.match.carry(x, z);
+      for (const feet of this.feet.values()) feet?.carry(x, z);
+    }
+    this.see(steering, dt);
+    if (this.path.placed) for (const feet of this.feet.values()) feet?.reset();
+  }
+
+  /** The machine has stepped: put the bones of its pose in their place. */
+  place(pose: AnimatorPose, playing: Matches, dt: number): void {
+    const rig = this.host.rig();
+    if (rig === null || playing.length === 0) {
+      for (const feet of this.feet.values()) feet?.reset();
+      this.bones = [];
+      return;
+    }
+    const roots = this.roots(rig, pose, playing);
+    const { match, weight } = playing.reduce((a, b) => (b.weight > a.weight ? b : a));
+    const feet = this.feetOf.get(match.motion) ?? null;
+    if (feet === null) {
+      this.bones = roots;
+      return;
+    }
+    const [left, right] = match.standing();
+    const holds = (foot: 0 | 1): boolean => weight * rig.baseShare(feet.nodes[foot], pose) > 0.5;
+    const { now, scale } = this.path;
+    this.bones = [...roots, ...feet.step({ ...pose, placed: roots }, { x: now.x, z: now.z, yaw: now.yaw, scale }, [left && holds(0), right && holds(1)], dt)];
+  }
+
+  /** A pose of its machine with the bones in their place: as the last step left them, and before the first where they start. */
+  posed(pose: AnimatorPose, playing: Matches): AnimatorPose {
+    const rig = this.bones === null && playing.length > 0 ? this.host.rig() : null;
+    const placed = this.bones ?? (rig === null ? [] : this.roots(rig, pose, playing));
+    return placed.length === 0 ? pose : { ...pose, placed };
+  }
+
+  /** The bones that carry the playing motions (one, unless two motions name different ones). */
+  private roots(rig: RigPoser, pose: AnimatorPose, playing: Matches): AnimatorPlacedBone[] {
+    // The matched clips have them all over the ground: only the others' count.
+    const others: AnimatorPose = { ...pose, clips: pose.clips.filter((c) => c.part === undefined) };
+    const by = new Map<string, { weight: number; translation: readonly number[]; rotation: readonly number[] }[]>();
+    for (const { match, weight } of playing) {
+      const root = match.root();
+      const list = by.get(root.node) ?? [];
+      list.push({ weight, translation: root.translation, rotation: root.rotation });
+      by.set(root.node, list);
+    }
+    return [...by].map(([node, roots]) => {
+      const translation: [number, number, number] = [0, 0, 0];
+      const rotation: [number, number, number, number] = [0, 0, 0, 1];
+      rig.localWith(rig.nodeIndex(node), others, roots, translation, rotation);
+      return { node, translation, rotation };
+    });
+  }
+}

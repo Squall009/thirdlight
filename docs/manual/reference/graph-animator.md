@@ -25,6 +25,7 @@ Port types:
 - Any State (`any`): Its transitions may fire from every state of the layer.
 - State (`state`): Plays one clip.
 - Blend tree (`blend`): Blends clips by a float or int parameter (double-click to open its clips).
+- Motion matching (`match`): Plays, from a set of recorded clips, whatever moment goes on best from the pose the body is in along the way the object is going (its clips are picked in the Inspector).
 
 <a id="node-animator--entry"></a>
 ### Entry (`entry`)
@@ -94,4 +95,25 @@ Fields:
 | `speed` | Speed | number | `1` | 0 – 10 |
 | `name` | Name | string | `""` | ≤ 128 chars |
 | `loop` | Loop | boolean | `true` |  |
+| `speedParameter` | × parameter | string | `""` | ≤ 64 chars |
+
+<a id="node-animator--match"></a>
+### Motion matching (`match`)
+
+Plays, from a set of recorded clips, whatever moment goes on best from the pose the body is in along the way the object is going (its clips are picked in the Inspector).
+
+Inputs:
+
+- `in` (transition): takes several wires
+
+Outputs:
+
+- `out` (transition)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `speed` | Speed | number | `1` | 0 – 10 |
+| `name` | Name | string | `""` | ≤ 128 chars |
 | `speedParameter` | × parameter | string | `""` | ≤ 64 chars |

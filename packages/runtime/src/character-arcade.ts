@@ -29,7 +29,8 @@
 import { character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerMovementOf, controllerSwimOf, GROUND_NORMAL_TOLERANCE } from '@thirdlight/project-model';
 
 import { actionPhase } from './actions';
-import { CLIMB_GRAB_INPUT, climbInputOf, facedBy, moveOf, originOf, writeFacing, yawOf, type ControllerOne } from './character-moves';
+import { angleDelta, besideWall, CLIMB_GRAB_INPUT, climbInputOf, facingWanted, letsGo, moveOf, originOf, turnToward, writeFacing, yawOf, type ControllerOne, type Steering } from './character-moves';
+import { parkourOf } from './character-parkour';
 import { CharacterStance } from './character-stance';
 import { CharacterSwim } from './character-swim';
 
@@ -72,7 +73,7 @@ export function slideDirection3D(p: CharacterMoveResult3D | undefined, cosSlide:
 }
 
 /** One player controller of the arcade profile. */
-export function createArcadeOne(found: { id: string; controller: unknown; rotation: readonly number[] }, cfg: ModuleConfig): ControllerOne {
+export function createArcadeOne(found: { id: string; controller: unknown; rotation: readonly number[] }, cfg: ModuleConfig, isPlayer: (entityId: string) => boolean): ControllerOne {
   const { id: charId, controller, rotation } = found;
   const hz = cfg.fixedStepHz;
   const dt = 1 / hz;
@@ -93,6 +94,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
   const capsule = controllerCapsuleOf(controller);
   const swim = new CharacterSwim(controllerSwimOf(controller), capsule.height, capsule.height / 2 - capsule.offset[1], dt);
   const stance = new CharacterStance(charId, controller, hz);
+  const parkour = parkourOf(charId, controller, cfg, { skin: S.skin, slopeLimit: S.slopeLimit, stepHeight: S.stepHeight, gravity: -S.gravityY, climbSpeed: M.climbSpeed, leapAway: wallJumpAway, leapUp: S.jump ? wallJumpUp : 0, turnStep }, isPlayer);
 
   let vx = 0;
   let vy = 0;
@@ -112,6 +114,8 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
   let wallLockSteps = 0;
   let enabled = true;
   let yaw = yawOf(rotation);
+  /** What the last step steered it to, unless it climbed or swam: the velocity and the facing (null: kept). */
+  let steer: { x: number; z: number; yaw: number | null } | null = null;
 
   /** From rest, with nothing left of an earlier step (a placement; a restart then refills the coyote window). */
   const rest = (): void => {
@@ -129,6 +133,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     wallJumped = false;
     wallLockSteps = 0;
     swim.swimming = false;
+    parkour.reset();
   };
 
   /**
@@ -149,6 +154,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
   };
 
   const controllerStep = (ctx: StepContext, intents: ControllerIntents): void => {
+    steer = null;
     if (intents.characterEnabled !== undefined && intents.characterEnabled !== null) enabled = intents.characterEnabled;
     if (intents.characterPlace !== undefined && intents.characterPlace !== null) {
       rest();
@@ -161,12 +167,14 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       vy = 0;
       vz = 0;
       climbing = null;
+      parkour.reset();
       ctx.physics.stageCharacterMove(charId, { x: 0, y: 0, z: 0 } as PhysicsVec3);
       return;
     }
-    // Crouched, lying down or up again (what climbs or swims stands).
-    stance.step(ctx, intents, climbing !== null || swim.swimming);
-    const right = rightOf(ctx.physics.planeOf?.(charId) ?? null);
+    // Crouched, lying down or up again (what holds on, climbs or swims stands).
+    stance.step(ctx, intents, climbing !== null || swim.swimming || parkour.active);
+    const plane = ctx.physics.planeOf?.(charId) ?? null;
+    const right = rightOf(plane);
     // The input direction (x, z): on a plane the move input's x along the plane's right, else the move turned by the camera or the world axes.
     const move = moveOf(ctx, intents, names, S.moveFrame);
     let ix: number;
@@ -191,6 +199,44 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     const vol = ctx.climb?.volume(charId) ?? null;
     const climbY = climbInputOf(ctx, intents, names.move, M.climbAction);
     let leapt = false;
+    // What its hands do: ledges, walls, obstacles.
+    const held = parkour.step(ctx.climb, {
+      o: originOf(ctx, charId),
+      dx: ix,
+      dz: iz,
+      inputX: move.inputX,
+      inputY: move.inputY,
+      rise: right !== null || M.climbAction !== null ? climbY : 0,
+      jump,
+      wantsJump: jump === 'pressed' || buffer > 0,
+      letGo: letsGo(ctx, intents, parkour.letGoAction),
+      vx,
+      vy,
+      vz,
+      yaw,
+      grounded: groundedPrev,
+      busy: vol !== null || swim.swimming || !stance.standing,
+      plane,
+    });
+    if (held !== null) {
+      ({ vx, vy, vz } = held);
+      if (S.faceMovement) yaw = held.yaw;
+      climbing = null;
+      buffer = 0;
+      coyote = 0;
+      wallCoyote = 0;
+      // It leapt off what it held, as off a wall, or fell from it, or holds on.
+      leapt = vy > 0;
+      airborne = leapt;
+      jumpStarted = leapt;
+      wallJumped = leapt;
+      wallLockSteps = M.wallJumpLock === null ? 0 : Math.round(M.wallJumpLock / dt);
+      if (held.holds) {
+        swim.swimming = false;
+        ctx.physics.stageCharacterMove(charId, { x: held.dx, y: held.dy, z: held.dz } as PhysicsVec3, true);
+        return;
+      }
+    }
     if (climbing !== null && vol === null) climbing = null;
     else if (climbing !== null && jump === 'pressed') {
       climbing = null;
@@ -231,7 +277,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
         vy = S.jumpSpeed;
         airborne = true;
       }
-      yaw = facedBy(ctx, charId, S, yaw, ix, iz, Math.hypot(ix, iz), turnStep);
+      yaw = turnToward(yaw, facingWanted(ctx, charId, S, ix, iz, Math.hypot(ix, iz)), turnStep);
       stage(ctx, right);
       return;
     }
@@ -328,10 +374,20 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       vx = approachAxis(vx, tx, up, down);
       vz = -approachAxis(-vz, -tz, up, down);
     }
-    yaw = facedBy(ctx, charId, S, yaw, ix, iz, Math.hypot(ix, iz), turnStep);
+    const facing = facingWanted(ctx, charId, S, ix, iz, Math.hypot(ix, iz));
+    yaw = turnToward(yaw, facing, turnStep);
+    steer = { x: tx, z: tz, yaw: facing };
     stage(ctx, right, right === null && groundedPrev && !airborne);
     if (!groundedPrev) coyote = Math.max(0, coyote - 1);
     if (!jumpStarted) buffer = Math.max(0, buffer - 1);
+  };
+
+  const steering = (): Steering | null => {
+    if (steer === null) return null;
+    const [toX, toZ] = besideWall(steer.x, steer.z, prev);
+    // Its speed builds up against a wall: only what the wall lets through goes anywhere.
+    const [x, z] = besideWall(vx, vz, prev);
+    return { vx: x, vz: z, toX, toZ, acceleration: S.acceleration, deceleration: S.deceleration, turn: steer.yaw === null ? (S.faceMovement || S.faceView ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
   };
 
   return {
@@ -344,11 +400,12 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     },
     restart(): void {
       rest();
+      steer = null;
       stance.restart();
       coyote = coyoteSteps;
       enabled = true;
       yaw = yawOf(rotation);
     },
-    status: () => ({ enabled, climbing: climbing !== null, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height }),
+    status: () => ({ enabled, climbing: climbing !== null || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state(), steering: steering() }),
   };
 }

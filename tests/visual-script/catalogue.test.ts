@@ -73,7 +73,7 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       planeOf: rec('physics.planeOf', { axis: 'z', origin: 0 }),
       isSuspended: rec('physics.isSuspended', false),
       // The 3D character's state.
-      characterState: rec('physics.characterState', { position: { x: 1, y: 2, z: 3 }, velocity: { x: 0, y: 0, z: 2 }, grounded: true, contacts: { ground: true, wall: false, head: false, steepSlope: false }, supportNormal: { x: 0, y: 1, z: 0 }, groundEntityId: null, enabled: true, climbing: false, facing: 0 }),
+      characterState: rec('physics.characterState', { position: { x: 1, y: 2, z: 3 }, velocity: { x: 0, y: 0, z: 2 }, grounded: true, contacts: { ground: true, wall: false, head: false, steepSlope: false }, supportNormal: { x: 0, y: 1, z: 0 }, groundEntityId: null, enabled: true, climbing: false, parkour: { move: 'hang', object: 'e1', progress: 0, along: 1.2, up: 0 }, facing: 0 }),
       // 3D queries.
       raycast3d: rec('physics.raycast3d', { entityId: 'box-1', point: [0, 1, 0], normal: [0, 1, 0], distance: 4 }),
       overlapSphere: rec('physics.overlapSphere', () => ['crate-1']),
@@ -122,7 +122,7 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
     collectible: { collected: rec('collectible.collected', false), restore: rec('collectible.restore', true) },
     body: { get: rec('body.get', { velocity: [1, 0, 0], spin: [0, 0, 0], weight: 20, asleep: false }), push: rec('body.push', true), setVelocity: rec('body.setVelocity', true), place: rec('body.place', true), blast: rec('body.blast', ['crate-1']) },
     // The character's impulse, placement, walks, turns and switch, and the look overrides.
-    character: { impulse: rec('character.impulse', true), place: rec('character.place', true), walkTo: rec('character.walkTo', 1), walkState: rec('character.walkState', 'arrived'), stop: rec('character.stop', true), turn: rec('character.turn', true), setStance: rec('character.setStance', true), setEnabled: rec('character.setEnabled', true), setPlane: rec('character.setPlane', true) },
+    character: { impulse: rec('character.impulse', true), place: rec('character.place', true), walkTo: rec('character.walkTo', 1), walkState: rec('character.walkState', 'arrived'), stop: rec('character.stop', true), turn: rec('character.turn', true), setStance: rec('character.setStance', true), setEnabled: rec('character.setEnabled', true), setPlane: rec('character.setPlane', true), letGo: rec('character.letGo', true) },
     look: { set: rec('look.set', true), clear: rec('look.clear', true), get: rec('look.get', { emissive: '#ff0000', emissiveIntensity: 1 }) },
     // Playback handles, music, duck, bus mix.
     audio: {

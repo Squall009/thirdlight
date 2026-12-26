@@ -61,6 +61,7 @@ const SIDECARS = [
   'templates/starter/assets/Character.glb.tlasset',
   'templates/starter/assets/Pillar.glb.tlasset',
   'templates/starter-3d/assets/Character.glb.tlasset',
+  'templates/starter-motion/assets/Character.glb.tlasset',
 ];
 function sidecarDigests(): { path: string; digest: string }[] {
   return SIDECARS.flatMap((rel) => {

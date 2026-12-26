@@ -254,7 +254,7 @@ describe('the material record', () => {
     const shipped = withResolvedPhysics([OAK, { materialId: 'soil', name: 'Soil', shader: 'standard', params: {}, textures: {}, voxel: { id: 2, use: 'terrain' } }, { materialId: 'crate', name: 'Crate', shader: 'standard', params: {}, textures: {} }] as MaterialDef[], []);
     const infos = voxelMaterialInfos(shipped);
     expect([...infos.keys()].sort((a, b) => a - b)).toEqual([2, OAK.voxel!.id].sort((a, b) => a - b));
-    expect(infos.get(2)).toEqual({ id: 2, materialId: 'soil', name: 'Soil', use: 'terrain', kit: null, physical: { ...PHYSICAL_DEFAULTS }, gameData: null });
+    expect(infos.get(2)).toEqual({ id: 2, materialId: 'soil', name: 'Soil', use: 'terrain', kit: null, physical: { ...PHYSICAL_DEFAULTS }, gameData: null, climb: null });
     expect(infos.get(12)).toMatchObject({ materialId: 'oak', use: 'construction', kit: 'log', physical: resolveMaterialPhysical(OAK.physical, materialProfilesOf([])), gameData: OAK.gameData });
   });
 

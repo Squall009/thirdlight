@@ -448,7 +448,7 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-f-p.md#type-plane-lock).
+Types: [`PlaneLock`](types-p-t.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary
@@ -563,7 +563,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-p-t.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-t-w.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform

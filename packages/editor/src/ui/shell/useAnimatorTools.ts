@@ -5,9 +5,10 @@
  */
 import * as THREE from 'three';
 import { useCallback, useRef, useState } from 'react';
-import { AnimatorMachine, type AnimatorControllerLike } from '@thirdlight/runtime';
+import { AnimatorOnTheSpot, RigPoser, type AnimatorControllerLike } from '@thirdlight/runtime';
 import { createAnimatorPlayer } from '@thirdlight/three-adapter';
 import type { AnimatorController } from '@thirdlight/project-model';
+import { animatorMatches, motionClips } from '@thirdlight/project-model/animator-graph';
 import type { AnimatorControllersProps, AnimatorPreview } from '../animator/parts';
 import type { GraphOp } from '../../graph/model';
 import { refusal, type ClientRef, type ModelsRef, type ReportFailure } from './commands';
@@ -33,13 +34,7 @@ export function useAnimatorTools(deps: AnimatorToolsDeps) {
     const m = modelFilesRef.current;
     if (!c || !m) return 'the editor is not ready';
     // The model the clips are for: the first clip's asset, or the rig of an animation-only asset.
-    const clipAssets = new Set<string>();
-    for (const g of [controller, ...(controller.layers ?? [])]) {
-      for (const x of g.states) {
-        if (x.motion.kind === 'clip') clipAssets.add(x.motion.clip.assetId);
-        else if (x.motion.kind === 'blend1d') for (const k of x.motion.children) clipAssets.add(k.clip.assetId);
-      }
-    }
+    const clipAssets = new Set([controller, ...(controller.layers ?? [])].flatMap((g) => g.states.flatMap((s) => motionClips(s.motion).map((k) => k.assetId))));
     const first = [...clipAssets][0];
     if (first === undefined) return 'give a state a clip first';
     const assetId = c.content.getAsset(first)?.clipsFor ?? first;
@@ -54,7 +49,10 @@ export function useAnimatorTools(deps: AnimatorToolsDeps) {
     if (!v || !DIGEST_RE.test(v.sourceDigest)) return 'the model has no published version';
     const res = await m.previewAsset({ assetId, version: v.version, sourceDigest: v.sourceDigest, sourceByteLength: v.sourceByteLength }, parent);
     if (!res.ok) return res.message;
-    const machine = new AnimatorMachine(controller as unknown as AnimatorControllerLike);
+    // A matching state goes by the model's bones, as in the game.
+    const rig = animatorMatches(controller) ? await m.rig(assetId, [...foreign.keys()]) : null;
+    const figure = new AnimatorOnTheSpot(controller as unknown as AnimatorControllerLike, rig === null ? null : new RigPoser(rig, assetId));
+    const { machine } = figure;
     const player = createAnimatorPlayer(res.session.root, res.session.animationClips, assetId, { clipsOf: (id) => foreign.get(id) ?? null });
     let elapsed = 0;
     let done = false;
@@ -63,8 +61,8 @@ export function useAnimatorTools(deps: AnimatorToolsDeps) {
       step: (dt) => {
         if (done) return;
         elapsed += dt;
-        machine.step(dt);
-        player.apply(machine.pose());
+        figure.step(dt);
+        player.apply(figure.pose());
       },
       set: (name, value) => void machine.set(name, value),
       trigger: (name) => void machine.trigger(name),
@@ -79,6 +77,7 @@ export function useAnimatorTools(deps: AnimatorToolsDeps) {
         for (const c of clips) if (best === undefined || c.weight > best.weight) best = c;
         return best?.time ?? 0;
       },
+      problem: () => figure.problem,
       dispose: () => {
         if (done) return;
         done = true;

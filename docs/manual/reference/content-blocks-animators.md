@@ -27,8 +27,8 @@ State machines for model animation.
 | `animators[].states` | list of objects, 1–64 items |  |  | **States.** 1–64 states. (required) |
 | `animators[].states[].id` | string, id, 1–64 chars |  |  | **Id.** The stable state id (unique across layers). (required; format id) |
 | `animators[].states[].name` | string, name, 1–128 chars |  |  | **Name.** Shown in the graph. (required; format name) |
-| `animators[].states[].motion` | object |  |  | **Motion.** A clip or a blend tree. (required) |
-| `animators[].states[].motion.kind` | enum: `clip`, `blend1d` | `"clip"` |  | **Motion.** What plays. (required; choices: `clip` = Clip, `blend1d` = Blend tree (1D)) |
+| `animators[].states[].motion` | object |  |  | **Motion.** A clip, a blend tree or motion matching. (required) |
+| `animators[].states[].motion.kind` | enum: `clip`, `blend1d`, `match` | `"clip"` |  | **Motion.** What plays. (required; choices: `clip` = Clip, `blend1d` = Blend tree (1D), `match` = Motion matching) |
 | `animators[].states[].motion.clip` | object |  |  | **Clip.** A named clip of a model asset. (required; applies when `kind` is `clip`) |
 | `animators[].states[].motion.clip.assetId` | asset id (model) |  |  | **Model.** The model the clip is in. (required) |
 | `animators[].states[].motion.clip.clip` | clip id |  |  | **Clip.** The clip name. (required) |
@@ -42,6 +42,14 @@ State machines for model animation.
 | `animators[].states[].motion.children[].clip.duration` | number |  | 0.001 – 600, s | **Length.** The clip length (read from the file). (required; written by a tool) |
 | `animators[].states[].motion.children[].speed` | number |  | 0 – 1000, step 0.1, m/s | **Ground speed.** The ground speed the clip was authored for. Set on every clip, the tree reads its parameter as a ground speed and scales time so the blended speed matches it (feet stay planted between the thresholds). |
 | `animators[].states[].motion.children[].position` | vec2 [x, y] |  | -1000000 – 1000000, step 1 | **Graph position.** Where the blend tree graph draws the clip (editor only). |
+| `animators[].states[].motion.clips` | list of objects, 1–1024 items |  |  | **Clips.** 1–1024 clips of recorded movement that goes somewhere: standing, starting, walking, running, turning, stopping. The state finds the moment in them that goes on best along the way the object is going, several times a second. (required; applies when `kind` is `match`) |
+| `animators[].states[].motion.clips[].assetId` | asset id (model) |  |  | **Model.** The model the clip is in. (required) |
+| `animators[].states[].motion.clips[].clip` | clip id |  |  | **Clip.** The clip name. (required) |
+| `animators[].states[].motion.clips[].duration` | number |  | 0.001 – 600, s | **Length.** The clip length (read from the file). (required; written by a tool) |
+| `animators[].states[].motion.root` | string, boneName, 1–128 chars |  |  | **Travel bone.** The bone that carries the clips over the ground: a root bone made for it, or the hips. Absent: the topmost one that goes anywhere in them. (applies when `kind` is `match`; format boneName) |
+| `animators[].states[].motion.feet` | list of string, boneName, 1–128 chars, 2 items, distinct |  |  | **Feet.** The left and the right foot. Absent: found by the bones' names. (applies when `kind` is `match`) |
+| `animators[].states[].motion.blend` | number | `0.2` | 0 – 2, step 0.05, s | **Fade.** Seconds a change of clip takes. (applies when `kind` is `match`) |
+| `animators[].states[].motion.plantFeet` | bool | `true` |  | **Plant feet.** Feet that stand are held on their spots, and the legs bend to reach them. (applies when `kind` is `match`) |
 | `animators[].states[].speed` | number | `1` | 0 – 10, step 0.05, × | **Speed.** Playback speed (× the speed parameter when set). (required) |
 | `animators[].states[].speedParameter` | animatorParameter id (float) |  |  | **Speed parameter.** A float parameter the speed is multiplied by. |
 | `animators[].states[].loop` | bool | `true` |  | **Loop.** Loops (else holds the last frame). (required) |

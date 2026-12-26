@@ -123,6 +123,14 @@ the same record dresses a prop and a wall, so there is one oak, not an
   GPU memory where the GPU takes BC7 (the arrays' format with or without
   alpha).
 
+- **`voxel.climb`** (not with liquid or gas): what a character may do with
+  its cells, in the ground and in structures: `{ledges?, walls?, vault?}`,
+  hang from their edges (true when left out), climb their sides (false) and
+  jump over them (true); without the field they are not marked. In the
+  Inspector: **climbable**, and under it the three. A variant changes what
+  it says of its parent's. The moves:
+  [Climbing and parkour](../climbing.md).
+
 Any material may also carry **`physical`** (a profile and the numbers it
 changes: `density` kg/m³, `friction`, `restitution`, `flowRate` for
 liquids) and **`gameData`** (any JSON the game reads, such as a footstep
@@ -218,7 +226,7 @@ files cut into their mip levels, as it ships any streamed texture.
 **Scripts read the records:** `ctx.voxels.materialAt(x, y, z)` gives the
 material of the voxel at a point and `ctx.voxels.materialOf(id)` the one a
 voxel id is: `{id, materialId, name, use, kit, physical: {profile?,
-density, friction, restitution, flowRate?}, gameData}`, as the build ships
+density, friction, restitution, flowRate?}, gameData, climb}`, as the build ships
 it (null where the world is not loaded, the cell is air, or no material
 has the id). Use it for footsteps, how much a block takes to break, or
 what a liquid does. The engine itself reads none of it: chunk colliders

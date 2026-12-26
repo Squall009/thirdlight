@@ -42,7 +42,7 @@ function told(id: string): { entry: Record<string, unknown> | undefined; hint: s
 describe('a project a newer version saved', () => {
   const components = (doc: Doc): Doc => doc.scene.entities[1].components;
   const NEWER: Array<[what: string, rel: string, change: (doc: Doc) => void, unknown: string]> = [
-    ['a new component', SCENE, (d) => void (components(d).climbable = { kind: 'ledge' }), '"climbable"'],
+    ['a new component', SCENE, (d) => void (components(d).hovering = { height: 1 }), '"hovering"'],
     ['a new field of a component', SCENE, (d) => void (components(d).light.flicker = 0.5), '"flicker"'],
     ['a new choice of a field', SCENE, (d) => void (d.scene.environment.sky.mode = 'clouds'), '"clouds"'],
     ['a new key of a scene file', SCENE, (d) => void (d.crowds = []), '"crowds"'],

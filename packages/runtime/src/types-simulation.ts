@@ -147,11 +147,14 @@ export interface ScriptStop {
   frames?: { file: string; line: number; column: number }[];
 }
 
-/** The 3D world queries the character controller uses to find a ledge and room on top of it. */
+/** The 3D world queries the character controllers use to find what they can hold and room for their body there. */
 export interface Character3DQueries {
-  raycast(origin: PhysicsVec3, direction: PhysicsVec3, maxDistance: number): RaycastHit3D | null;
-  /** The clearance of the character capsule if its origin were at `origin` (null: the port cannot tell). */
-  clearance(origin: PhysicsVec3): CharacterClearanceResult3D | null;
+  /** The nearest surface along a ray; with `passes`, the nearest a hand could lie on: the colliders it names and cells drawn nowhere are passed over. */
+  raycast(origin: PhysicsVec3, direction: PhysicsVec3, maxDistance: number, passes?: (entityId: string) => boolean): RaycastHit3D | null;
+  /** The clearance of a character's capsule if its origin were at `origin` (absent id: the first character's; null: the port cannot tell). */
+  clearance(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D | null;
+  /** The share (0–1) of `delta` a character's capsule moves from `origin` before it meets something (1 too where the port cannot tell). */
+  sweep(origin: PhysicsVec3, delta: PhysicsVec3, characterId?: string): number;
 }
 
 /**
@@ -408,6 +411,12 @@ export interface CapsuleControl {
 export interface ClimbQuery {
   /** The climb volume a player controller's capsule centre is in now (its object, world up and across axes), or null; absent id: the first. */
   volume(entityId?: string): import('./blocks').ClimbVolumeView | null;
+  /** What is marked as climbable in the running game (absent: nothing). */
+  readonly marks?: import('./climb-marks').ClimbMarks | undefined;
+  /** How far what carries an object has moved in this step (m; its colliders come after it at the step's end). */
+  motionOf?(entityId: string): readonly [number, number, number];
+  /** How far what holds on to an object at a place of the world is taken along in this step (m): by what carries it, or by the body physics moves that it is. */
+  holdMotion?(entityId: string, at: readonly [number, number, number]): readonly [number, number, number];
 }
 
 /**

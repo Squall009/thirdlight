@@ -57,6 +57,8 @@ export interface Run {
   errors: Any[];
   /** The player origin and grounding (1/0) after every step (single mode only). */
   path: number[][];
+  /** Where its controller was taking it after every step (null: its input did not move it on its feet; single mode only). */
+  steers: Any[];
   /** The player after a step (single mode only; the settle steps a run begins with are not recorded): its origin, whether it stands on something, its stance, height and facing (degrees) as scripts read them, and the view. */
   at(step: number): { x: number; y: number; z: number; grounded: boolean; stance: string; height: number; facing: number; view: CameraViewInfo };
 }
@@ -67,6 +69,7 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
   // The camera framework's yaw input (a test sets it on the page runtime).
   if (cameraYaw !== undefined) (h.rt as Any).cameraYawSource = () => cameraYaw;
   const path: number[][] = [];
+  const steers: Any[] = [];
   const states = new Map<number, ReturnType<Run['at']>>();
   if (mode === 'single') {
     const rt = h.rt;
@@ -77,6 +80,7 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
       // The committed result (the runtime's last 3D result of the player controller): x, y, z and grounded (1/0).
       const c = rt.controllers.result('player-0001');
       if (c !== undefined) path.push([c.position.x, c.position.y, c.position.z, c.grounded ? 1 : 0]);
+      steers.push(rt.controllers.steering('player-0001'));
       const state = rt.controllers.characterState('player-0001');
       if (c !== undefined && state !== undefined) states.set(step - 1, { ...c.position, grounded: c.grounded, stance: state.stance, height: state.height, facing: state.facing, view: rt.cameraView() });
       return false;
@@ -95,5 +99,5 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
   }
   const t = h.rt.getInterpolatedState().state.transforms.find((x: Any) => x.id === 'player-0001');
   const d = h.rt.getDiagnostics();
-  return { h, digests: [...h.digests], player: { position: [...t.position], rotation: [...t.rotation] }, errors: d.ok ? d.diagnostics.errors : [d], path, at: (step) => states.get(step) ?? expect.fail(`step ${step} was not recorded`) };
+  return { h, digests: [...h.digests], player: { position: [...t.position], rotation: [...t.rotation] }, errors: d.ok ? d.diagnostics.errors : [d], path, steers, at: (step) => states.get(step) ?? expect.fail(`step ${step} was not recorded`) };
 }
