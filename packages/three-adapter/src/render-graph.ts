@@ -214,6 +214,9 @@ export interface MatrixWrites {
   readonly posed: number;
 }
 
+/** Whether a frame that wrote these placed or posed anything drawn: something in the scene moves by itself. */
+export const movedAnything = (w: MatrixWrites): boolean => w.drawables > 0 || w.posed > 0;
+
 /** The Object3Ds of the scene by kind (the scene itself not counted). */
 export interface SceneGraphCounts {
   /** Every Object3D under the scene. */
@@ -356,7 +359,8 @@ export class RenderGraph {
   private keepLast: ReadonlySet<string> = new Set();
   /** Bumped when entities or their parts change (the hidden set is derived again). */
   revision = 0;
-  private writes: MatrixWrites = { entities: 0, drawables: 0, posed: 0 };
+  /** What this frame wrote so far (the graph's own to change). */
+  writes: MatrixWrites = { entities: 0, drawables: 0, posed: 0 };
   private writesTotal = 0;
   private placedNow = 0;
   /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at. */

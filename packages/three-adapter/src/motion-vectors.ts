@@ -37,7 +37,8 @@
  *
  * Beside its motion a draw may say that it is a picture and how new it is
  * ({@link OWN_FRESHNESS_KEY}): a surface that changed what it shows where it
- * stands has no motion that tells of it.
+ * stands has no motion that tells of it. A character's draw says that it is
+ * one ({@link isCharacter}): what it walks away from has no motion either.
  *
  * A blended draw (glass, particles, decals) writes no motion of its own: it
  * outputs the one value its blend leaves the target unchanged with, so the
@@ -50,6 +51,7 @@ import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
 import { heldAcross, heldAcrossWas, isHeldDraw } from './held-sight';
+import { SKIN_DRAW_KEY } from './skin-draw';
 
 const TSL: N = TSLTyped;
 const { abs, max, modelWorldMatrix, morphReference, positionLocal, positionPrevious, positionView, renderGroup, select, subBuild, uniform, varying, vec4 } = TSL;
@@ -201,6 +203,13 @@ export const isPicture = (mark: N): N => mark.greaterThan(PICTURE / 2);
 export const pictureMoves = (mark: N): N => mark.greaterThan(PICTURE_MOVES - 0.5);
 export const pictureFreshness = (mark: N): N => mark.sub(select(pictureMoves(mark), PICTURE_MOVES, PICTURE));
 
+/** What the target's third channel holds for a character (a person, an animal: what its bones move). */
+const CHARACTER = -1;
+/** What a mark says: a character is drawn there. */
+export const isCharacter = (mark: N): N => mark.lessThan(CHARACTER / 2);
+/** Whether a draw is a character's: a mesh on its own bones, or a batch of them. */
+const drawsCharacter = (o: THREE.Object3D | null | undefined): boolean => (o as THREE.SkinnedMesh | null | undefined)?.isSkinnedMesh === true || o?.userData[SKIN_DRAW_KEY] !== undefined;
+
 /** Whether a build draws into a target holding motion vectors (three's own test: its MRT has `velocity`). */
 export function needsPreviousPlace(builder: unknown): boolean {
   return (builder as { needsPreviousData?: () => boolean }).needsPreviousData?.() === true;
@@ -221,7 +230,7 @@ export function keepValueOf(m: Pick<THREE.Material, 'blending' | 'blendDst'>): 0
   return m.blending === THREE.CustomBlending && m.blendDst === THREE.SrcColorFactor ? 1 : 0;
 }
 
-/** The motion target's value for the material being built: its motion (NDC, this frame minus last) and its mark as a picture (alpha 1), or the value its blend keeps the target with. */
+/** The motion target's value for the draw being built: its motion (NDC, this frame minus last) and its mark as a picture or a character (alpha 1), or the value its blend keeps the target with. */
 class MotionVectorNode extends (THREE.Node as unknown as new (type?: string) => { [k: string]: unknown }) {
   static get type(): string {
     return 'MotionVectorNode';
@@ -236,7 +245,8 @@ class MotionVectorNode extends (THREE.Node as unknown as new (type?: string) => 
     if (m !== null && blendsOver(m)) return vec4(keepValueOf(m));
     const moved = (m?.userData[OWN_MOTION_KEY] as N | undefined) ?? (isHeldDraw(m) ? heldMotion : objectMotion);
     const fresh = m?.userData[OWN_FRESHNESS_KEY] as N | undefined;
-    return vec4(moved, fresh === undefined ? 0 : pictureMark(fresh, moved.x, moved.y), 1);
+    const mark = fresh !== undefined ? pictureMark(fresh, moved.x, moved.y) : drawsCharacter(builder.object as THREE.Object3D | null | undefined) ? CHARACTER : 0;
+    return vec4(moved, mark, 1);
   }
 }
 

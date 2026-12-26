@@ -36,6 +36,7 @@ import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, typ
 import type { MaterialMappingLike } from './material-swaps';
 import type { PartWritesLike } from './part-writes';
 import { setEntityLook } from './node-materials';
+import { movedAnything } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
 import { decalBoxesSince, decalReaches, decalReachStamp, drawsDecals } from './projected-decals';
@@ -630,7 +631,7 @@ export class AdapterFrame {
     // The sprites' pictures for this view (before the batches: another picture may be another group).
     P.begin(FS.sprites);
     p.sprites?.frame(renderer as unknown as Parameters<AdapterSprites['frame']>[0], { camera, frustum: this.poseFrustum, hidden: p.state.hiddenIds }, written);
-    p.environment.renderer?.setAnimating(p.materials.library?.animated() === true || p.sprites?.animating() === true);
+    p.environment.renderer?.setAnimating(movedAnything(graph.writes) || p.materials.library?.animated() === true || p.sprites?.animating() === true);
     P.end(FS.sprites);
     P.begin(FS.materials);
     this.materialsBeforeFrame();

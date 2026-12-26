@@ -722,7 +722,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     const room = rooms?.at() ?? null;
     taau = buildTaau({ beauty: scaledBy(color, room), depth, motion: motionDrawn ? picture.getTextureNode(MOTION_TARGET) : noMotion(disposables), camera, pictures: plan.pictures === true, size: drawnSize, room });
     disposables.push(taau);
-    color = plan.pictures === true ? vec4(taau.output.rgb, 1) : taau.output;
+    color = vec4(taau.output.rgb, 1);
     passes.push('taau');
   } else if (plan.aa === 'smaa') {
     const jagged: N = upscaling ? atRenderScale(color) : asTexture(color);
