@@ -493,12 +493,15 @@ export class FarBrickMaterial {
     const cellM = inst.w;
     const lo = unpackCorner(pageLo.w);
     const hi = unpackCorner(culledCopyVec4(FAR_NODE_BOX_ATTRIBUTE, COPY_BOX_FLOAT / 4).w);
-    const nodePage = varying(pageLo.xyz);
+    // The same at each corner of the node's box, so its pixels get it as it is. Interpolated, it may come out a rounding
+    // apart, and a page's place a hair under its own is the page before: that node's bricks, standing in this one's air.
+    const ofNode = (v: N, name: string): N => varying(v, name).setInterpolation('flat');
+    const nodePage = ofNode(pageLo.xyz, 'vFarNodePage');
     m.positionNode = corner.add(lo.add(positionGeometry.mul(hi.sub(lo))).mul(cellM));
-    const vCellM = varying(cellM);
-    const vCorner = varying(corner);
-    const vLo = varying(lo);
-    const vHi = varying(hi);
+    const vCellM = ofNode(cellM, 'vFarNodeCell');
+    const vCorner = ofNode(corner, 'vFarNodeCorner');
+    const vLo = ofNode(lo, 'vFarNodeLo');
+    const vHi = ofNode(hi, 'vFarNodeHi');
     const vLocal = varying(corner.add(lo.add(positionGeometry.mul(hi.sub(lo))).mul(cellM)));
     m.depthNode = Fn(() => {
       const camLocal = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz.toVar();

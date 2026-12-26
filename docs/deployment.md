@@ -296,6 +296,37 @@ action, `ctx.shell`); a game loads its levels with `ctx.scenes.load` /
 `unload` and picks the look with `ctx.scenes.setActive` (see
 [moving along the shell's scene list](manual/features/migration.md#moving-along-the-shells-scene-list-deprecated)).
 
+## Going back to a release
+
+A release is one version of the engine that was built and tested as a whole: a tag in git (`v0.1.0`) with a page
+under [Releases](https://github.com/Squall009/thirdlight/releases). main goes on from there. To run a release again,
+stop the server, then:
+
+```sh
+git fetch --tags
+git switch --detach v0.1.0
+NODE_ENV=development npm ci --include=dev
+npm start -- --build
+```
+
+The way to the newest version again is `git switch main`, `git pull` and the last two of these lines. A server that
+runs as a service is stopped and started with `systemctl`, and built with `npm run build` in between.
+
+**What becomes of the projects.** Going back changes nothing in them, and an exported game runs on: it holds the
+engine it was made with. In the older version:
+
+- **A project opens as it is**, with everything done to it since, as long as it holds only what that version knows.
+- **One that holds something newer does not open**: a component, a setting, a field or a choice of one that the older
+  version does not have, a newer file format, or a recent command of a new kind (each project file keeps its last
+  128). The project list says **needs a newer version** and names the first such thing; the files stay as they are.
+  The engine refuses what it does not know instead of leaving it out, because its next save would lose it.
+- **A voxel world in a newer format is left alone**: the project opens without its ground.
+
+There are two ways on with a project that does not open. With the newer version again, it opens as it was. Or from
+before the update: **backups** beside it in the project list, then **Make a copy** of the last one from before; what
+was done since is in the original only. This is what the backup at the top of [Upgrade](#upgrade) is for: of the hourly
+ones, one a day stays after the first day. A game in a git repository of its own goes back with git as well.
+
 ## Verification
 
 ```sh

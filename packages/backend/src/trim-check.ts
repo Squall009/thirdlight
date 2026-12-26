@@ -18,7 +18,7 @@
  * never on the backend's event loop.
  */
 import { isEtc1sKtx2, readKtx2 } from './ktx2-container';
-import type { TextureEncoder } from './texture-encode';
+import { projectEncoder, type TextureEncoder } from './texture-encode';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
 import type { WorkspaceService } from '@thirdlight/workspace';
 import { trimPaddingProblems, type TrimPaddingProblem, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
@@ -62,7 +62,7 @@ export async function readTrimSheetImage(deps: { service: WorkspaceService; enco
     if (original !== null) bytes = original.bytes;
     else lossy = isEtc1sKtx2(head);
   }
-  const img = await deps.encoder.decode(bytes, TRIM_CHECK_PIXELS_MAX);
+  const img = await projectEncoder(deps.encoder, projectId).decode(bytes, TRIM_CHECK_PIXELS_MAX);
   if (!img.ok) return { ok: false, code: 'conversion_failed', message: `texture "${textureId}" could not be read: ${img.message}` };
   return { ok: true, rgba: img.data, width: img.width, height: img.height, transcoded: img.transcoded, lossy, digest: a.digest };
 }

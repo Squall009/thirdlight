@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { chunkGrid, chunksPerRegionSide, columnGridDistinct, dirtyReach, LAYER_KIND_FORMS, LAYER_KIND_TABLE, layerContentKey, parseColumnGridFileName, parseRegionFileName, SPLINE_WRITER, SPLINE_WRITER_VERSION, type CellBox, type KeyedInput, type KeyedLayer, type KeyedSource, type RegionLayout, type SplineVoxelDefinition } from '@thirdlight/voxel';
 import { sha256HexOfText } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
+import type { ReadTurns } from './read-turns';
 import type { LayerBiomes } from './voxel-layer-column';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
 import type { VoxelWorldManifest } from './voxel-world-manifest';
@@ -103,8 +104,9 @@ function splineRegions(m: VoxelWorldManifest, d: SplineVoxelDefinition): { x0: n
 /** Digests of source files by path, kept while the file's stamp holds (a file is read once a change). */
 export class SourceDigests {
   private readonly held = new Map<string, { stamp: string; digest: string; distinct?: readonly number[] | null }>();
-  /** Files read and hashed (counted). */
+  /** Files read and hashed, and their bytes (counted). */
   reads = 0;
+  bytes = 0;
 
   private entry(path: string): { stamp: string; digest: string; distinct?: readonly number[] | null; bytes?: Uint8Array } {
     const s = statSync(path, { bigint: true });
@@ -113,6 +115,7 @@ export class SourceDigests {
     if (h !== undefined && h.stamp === stamp) return h;
     this.reads++;
     const bytes = new Uint8Array(readFileSync(path));
+    this.bytes += bytes.byteLength;
     const e = { stamp, digest: sha256HexNative(bytes) };
     this.held.set(path, e);
     return { ...e, bytes };
@@ -128,6 +131,31 @@ export class SourceDigests {
     const held = this.held.get(path)!;
     if (held.distinct === undefined) held.distinct = columnGridDistinct(e.bytes ?? new Uint8Array(readFileSync(path)));
     return held.distinct;
+  }
+
+  /**
+   * Reads what the keys of a stack over `layers` are made of ahead of them, giving the thread back as `turns` counts:
+   * the layer files under a large landscape are as large as its ground. A file that cannot be read is left to the key
+   * that asks for it.
+   */
+  async readAhead(worldDir: string, layers: readonly VoxelLayer[], turns: ReadTurns): Promise<void> {
+    for (const l of layers) {
+      if (!l.on) continue;
+      // A key asks a biome layer's grids for the biomes they hold as well.
+      const biomeGrids = new Set(l.kind === 'biome' ? l.files : []);
+      for (const name of layerSourceFiles(l)) {
+        const had = this.bytes;
+        const path = join(worldDir, layerFolder(l.id), name);
+        try {
+          if (biomeGrids.has(name)) this.distinct(path);
+          else this.digest(path);
+        } catch {
+          continue;
+        }
+        const next = turns.after(this.bytes - had);
+        if (next !== null) await next;
+      }
+    }
   }
 }
 

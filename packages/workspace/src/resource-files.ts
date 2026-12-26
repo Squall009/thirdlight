@@ -151,7 +151,8 @@ export function parseResourceFile(path: string, bytes: Uint8Array): ParsedResour
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return { ok: false, message: `${path} is not a JSON object` };
   const d = v as Record<string, unknown>;
   for (const key of Object.keys(d)) if (!['tlresource', 'kind', 'id', 'address', 'labels', 'data'].includes(key)) return { ok: false, message: `${path}: unknown key '${key}' (a resource file holds tlresource, kind, id, address, labels, data)` };
-  if (d['tlresource'] !== RESOURCE_FORMAT) return { ok: false, message: `${path}: tlresource must be ${RESOURCE_FORMAT}` };
+  const format = d['tlresource'];
+  if (format !== RESOURCE_FORMAT) return { ok: false, message: typeof format === 'number' && format > RESOURCE_FORMAT ? `${path}: resource format ${format} is newer than this engine reads (${RESOURCE_FORMAT})` : `${path}: tlresource must be ${RESOURCE_FORMAT}` };
   const k = typeof d['kind'] === 'string' ? BY_KIND.get(d['kind']) : undefined;
   if (k === undefined) return { ok: false, message: `${path}: unknown resource kind ${JSON.stringify(d['kind'])}` };
   if (named !== null && named !== k) return { ok: false, message: `${path}: the file name says ${named.kind}, the file holds a ${k.kind}` };

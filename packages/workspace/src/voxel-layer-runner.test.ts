@@ -12,10 +12,10 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chunkGrid, createWorldStore, encodeColumnGrid, PAINT_GRID, readValue, recordValue, SHAPE_FULL, VOXEL_ROLE, type CellBox, type VoxelRecord } from '@thirdlight/voxel';
+import { chunkGrid, createWorldStore, encodeColumnGrid, PAINT_GRID, readValue, recordValue, SHAPE_FULL, VOXEL_ROLE, type CellBox, type PaletteStore, type VoxelRecord } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { afterAll, describe, expect, it } from 'vitest';
-import { zstdCompress } from './voxel-world-files';
+import { RegionWorld, zstdCompress } from './voxel-world-files';
 import { manifestBytes, parseVoxelWorldManifest, readVoxelWorldManifest, writeVoxelWorld, VOXEL_WORLD_MANIFEST } from './voxel-world-manifest';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { COMPILED_KEYS_FILE, layerCacheDir, readCompiledKeys, readLayerCacheKeys, writeCompiledKeys } from './voxel-layer-files';
@@ -163,6 +163,23 @@ describe('the compile runner', () => {
     // Both regions' keys written, after their files.
     const keys = readCompiledKeys(worldDir)!;
     expect([...keys.keys()].sort()).toEqual(readVoxelWorldManifest(worldDir).regions);
+  });
+
+  it('writes a large change without loading the region files; one in memory already holds what its file does', async () => {
+    const { projectDir, worldDir, layers } = layeredWorld();
+    const worlds = worldsOf(projectDir);
+    await worlds.layers.settled('p', 'w');
+    const world = worlds.worlds.openNow('p', 'w')!.world;
+    await world.ensure([{ cx: 0, cy: 0, cz: 0 }]);
+    expect(world.counters.loads).toBe(1);
+    await worlds.layers.change('p', 'w', { layers: withFiles(layers, 2, ['c.0.0.vxc', 'c.1.0.vxc']), files: [{ layer: 2, name: 'c.0.0.vxc', bytes: paintGrid(2, 0, SAND, allTiles(16)) }, { layer: 2, name: 'c.1.0.vxc', bytes: paintGrid(2, 1, SAND, allTiles(4)) }], from: 2, boxes: [WHOLE] });
+    expect((await worlds.layers.settled('p', 'w'))!.stats!.columns).toBe(COLS_X * COLS_Z);
+    expect(differs(worldDir)).toBe(0);
+    expect([world.counters.loads, world.loaded(0, 0, 0, 0), world.loaded(0, 16, 0, 0)]).toEqual([1, true, false]);
+    const files = (await RegionWorld.open(join(worldDir, 'grid-0'), world.opts, readVoxelWorldManifest(worldDir).regions)).world;
+    const top = (s: PaletteStore, cx: number): number => s.voxelAt(cx * 32 + 5, 7, 5, r).material;
+    expect([top(world.store, 3), top(files.store, 3), top(files.store, 18)]).toEqual([SAND, SAND, SAND]);
+    for (let cx = 0; cx < 16; cx++) for (let cz = 0; cz < COLS_Z; cz++) expect(world.store.encodeChunk(cx, 0, cz)).toEqual(files.store.encodeChunk(cx, 0, cz));
   });
 
   it('a runner stopped mid-way finishes the stale regions when the world opens again', async () => {

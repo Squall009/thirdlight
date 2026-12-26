@@ -17,7 +17,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeFarGasChannel, FAR_GAS_CHANNEL_VERSION, farGasParent, FarGasTops, mipNodeKey, type FarGasChannel, type MipNode } from '@thirdlight/voxel';
-import { FAR_CACHE_MANIFEST, FarCacheReader, farGasFolder, FarWorldSource, manifestBytes, writeFarCacheFile, type FarSea } from './voxel-far-cache';
+import { FAR_CACHE_MANIFEST, FarCacheReader, farGasFolder, FarWorldSource, manifestBytes, writeFarCacheFile, type FarRebuildPart, type FarSea } from './voxel-far-cache';
 import { farWorldChunkRows, patchChannelFiles, type FarChannelRebuild } from './voxel-far-liquid-build';
 
 /**
@@ -25,7 +25,7 @@ import { farWorldChunkRows, patchChannelFiles, type FarChannelRebuild } from './
  * moved to the world's revision. A cache without a gas channel is left alone (it is stale, built again whole). Called
  * for chunks whose change moved gas only (voxel-far-jobs.ts).
  */
-export function rebuildFarGas(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, sea: FarSea | null = null): FarChannelRebuild | undefined {
+export function rebuildFarGas(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, sea: FarSea | null = null, part: FarRebuildPart = {}): FarChannelRebuild | undefined {
   const t0 = performance.now();
   const reader = new FarCacheReader(cacheDir);
   const m = reader.manifest;
@@ -41,6 +41,7 @@ export function rebuildFarGas(worldDir: string, cacheDir: string, chunks: Readon
   for (const c of chunks) columns.set(`${c.cx >> min},${c.cz >> min}`, [c.cx >> min, c.cz >> min]);
   const side = 1 << min;
   for (const [nx, nz] of columns.values()) {
+    part.goOn?.();
     const tops = new FarGasTops(grid, nx * side * e, nz * side * e, side * e);
     // From the top down; a chunk column whose cell columns each found their highest run, closed below, is done.
     for (let cy = hi; cy >= lo; cy--) {
@@ -73,6 +74,6 @@ export function rebuildFarGas(worldDir: string, cacheDir: string, chunks: Readon
   const files = patchChannelFiles(cacheDir, grid, [...puts.values()], farGasFolder, m.gas.levels, encodeFarGasChannel);
   const manifest = JSON.parse(readFileSync(join(cacheDir, FAR_CACHE_MANIFEST), 'utf8')) as typeof m;
   const gas = { version: FAR_GAS_CHANNEL_VERSION, levels: files.levels };
-  writeFarCacheFile(cacheDir, FAR_CACHE_MANIFEST, manifestBytes({ ...manifest, revision: world.manifest.revision, gas }));
+  writeFarCacheFile(cacheDir, FAR_CACHE_MANIFEST, manifestBytes({ ...manifest, revision: part.revision ?? world.manifest.revision, gas }));
   return { nodes: [...puts.values()].filter((p) => p.channel !== null).length, files: files.written, chunks: read, ms: performance.now() - t0 };
 }

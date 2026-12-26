@@ -92,10 +92,11 @@ import { sha256HexNative } from './digest';
 import { commitWorldsStaged, REGION_FILE_NAME_RE, RegionWorld, replaceFile, type StagedFile, type StagedOutcome } from './voxel-world-files';
 import { applyStructureChanges, capturedOverrides, readOverrides, StructureWriteRefused, STRUCTURE_OVERRIDES_FILE, type StructureChange, type StructureChangeReport, type StructureGridHost } from './voxel-structure-writes';
 import { farBricksFolder } from './voxel-far-bake';
-import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, readSeaMask, swapFarCache, writeSeaMask, type FarCacheManifest, type FarSea } from './voxel-far-cache';
+import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheCut, farCacheDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, readSeaMask, swapFarCache, writeSeaMask, type FarCacheManifest, type FarSea } from './voxel-far-cache';
 import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult } from './voxel-far-fine';
-import { farBuildStop, farBuildStopped, farColumnsWritten, forgetFarColumns, stopFarBuild } from './voxel-far-build';
-import { FarFollow, type FarChannelChunks, type FarChannelsOnly, type FarFollowLanded, type FarTurn } from './voxel-far-follow';
+import { farColumnsWritten, forgetFarColumns } from './voxel-far-build';
+import { farBuildStop, farBuildStopped, stopFarBuild } from './voxel-far-stop';
+import { FarFollow, type FarChannelChunks, type FarChannelsOnly, type FarFollowLanded, type FarRun, type FarTurn } from './voxel-far-follow';
 import { farSnapshotDir, snapshotWorld } from './voxel-far-snapshot';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
@@ -179,6 +180,16 @@ function farDropped(w: OpenWorld, e: unknown): { readonly stale: string } {
   return { stale: e instanceof Error ? e.message : String(e) };
 }
 
+/** A far cache whose rebuild was stopped serves what it holds until the next read has built it whole. */
+function farCut(w: OpenWorld): { readonly stale: string } {
+  try {
+    farCacheCut(w.farDir);
+    return { stale: 'its rebuild was stopped' };
+  } catch (e) {
+    return farDropped(w, e);
+  }
+}
+
 /**
  * What a far rebuild reads, taken in the world's queue: the folder of the world's files (a snapshot's for a rebuild
  * outside the queue), where the structure grids stand, the sea's mask over the chunks and the chunks with the sea's
@@ -253,10 +264,11 @@ export class VoxelWorlds {
       (projectId) => {
         if (!this.seaAsked.has(projectId) && opts.scenes !== undefined) this.seaAsked.set(projectId, this.seasOf(projectId, voxelWorldBakeLevels(opts.scenes(projectId)).keys()));
       },
+      (w, turns) => this.layers.compiler.opening(w, turns),
       // A layered world whose compiled keys do not match its stack compiles those regions again.
       (w) => void queued(w, () => Promise.resolve(this.layers.compiler.opened(w))),
     );
-    this.farGather = new FarFollow((key, before, chunks, channels) => this.farFollowRun(key, before, chunks, channels), opts.farFollowSettleMs, opts.farFollowBatch);
+    this.farGather = new FarFollow((...run) => this.farFollowRun(...run), opts.farFollowSettleMs, opts.farFollowBatch);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
     this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), openOf: (projectId) => this.worlds.openOf(projectId), refresh: (w) => this.refresh(w), save: (w, layerFiles, layerParts) => this.save(w, undefined, undefined, undefined, layerFiles, layerParts), nextStroke: () => this.nextStroke++, waterWorld: (w) => this.waterWorld(w), waterTable: (w) => (this.opts.scenes === undefined ? null : voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name)), farAfter: (w, before, chunks, batch) => this.farAfter(w, before, chunks, null, true, batch === true), farFlush: (w) => this.farGather.flush(worldKey(w)), splines: (w) => (this.opts.scenes === undefined ? [] : worldSplineChanges(this.opts.scenes(w.projectId), w.name).map((c) => ({ entityId: c.entityId, definition: c.definition! }))), media: async (w) => {
@@ -463,17 +475,18 @@ export class VoxelWorlds {
 
   /**
    * The kept ancestors of `chunks` built again by the far jobs, in a turn at the cache (`input`: read in the queue
-   * before; absent: read now, in the queue); a cache that cannot be is dropped (the next read builds it whole).
+   * before; absent: read now, in the queue; `stop`: set to end it part way); a cache that cannot be is dropped (the
+   * next read builds it whole).
    */
-  private async farRebuild(w: OpenWorld, chunks: readonly ChunkCoord[], channels: FarChannelChunks = { liquid: [], gas: [] }, input?: FarRebuildInput): Promise<FarRebuilt | { readonly stale: string }> {
+  private async farRebuild(w: OpenWorld, chunks: readonly ChunkCoord[], channels: FarChannelChunks = { liquid: [], gas: [] }, input?: FarRebuildInput, stop?: Int32Array): Promise<FarRebuilt | { readonly stale: string }> {
     try {
       const i = input ?? { dir: w.dir, grids: placementsOf(this.opts, w), ...this.seaRebuilt(w, chunks) };
       // A liquid- or gas-only change leaves the ground's columns as they were: no sea column flips, no node or brick changes.
-      const r = await this.farJobs.rebuild(i.dir, w.farDir, i.all, i.grids, i.sea, channels);
+      const r = await this.farJobs.rebuild(i.dir, w.farDir, i.all, i.grids, i.sea, channels, stop);
       this.writeSea(w, i.sea);
       return { nodes: r.rebuilt.length, ms: r.ms, ...(r.bricks !== undefined ? { bricks: r.bricks } : {}), ...(r.fine !== undefined ? { fine: r.fine } : {}), ...(r.liquid !== undefined ? { liquid: r.liquid } : {}), ...(r.gas !== undefined ? { gas: r.gas } : {}) };
     } catch (e) {
-      return farDropped(w, e);
+      return farBuildStopped(stop) ? farCut(w) : farDropped(w, e);
     }
   }
 
@@ -723,17 +736,17 @@ export class VoxelWorlds {
     this.farFollowing.set(key, w);
     const coords = chunks.map(([cx, cy, cz]) => ({ cx, cy, cz }));
     // A layer compile's batch is gathered by the far follow's batch rule (voxel-far-follow.ts), a command's by its settle.
-    return { queued: batch ? this.farGather.addBatch(key, base, coords) : this.farGather.add(key, base, coords, only, gasMoved) };
+    return { queued: batch ? this.farGather.addBatch(key, before, coords) : this.farGather.add(key, before, coords, only, gasMoved) };
   }
 
   /**
    * A world's gathered far changes built (voxel-far-follow.ts). In the world's queue only what must see the world
    * whole: whether the cache can follow, the sea's mask over the chunks, the world's files linked as they stand
    * (voxel-far-snapshot.ts) and this rebuild's turn at the cache. The rebuild reads the linked files outside the
-   * queue, so commands and compile batches are never queued behind it; it records the revision it read, and what
-   * was written meanwhile is gathered for the next rebuild, built on what this one wrote.
+   * queue, so commands and compile batches are never queued behind it; what was written meanwhile is gathered for the
+   * next rebuild, built on what this one wrote, and this one records the revision before it.
    */
-  private async farFollowRun(key: string, before: number, chunks: ChunkCoord[], channels: FarChannelChunks): Promise<FarFollowLanded<FarRebuilt | { readonly stale: string }>> {
+  private async farFollowRun(key: string, before: number, chunks: ChunkCoord[], channels: FarChannelChunks, run: FarRun): Promise<FarFollowLanded<FarRebuilt | { readonly stale: string }>> {
     const w = this.farFollowing.get(key);
     if (w === undefined) return { result: null, revision: null };
     const snapshot = farSnapshotDir(w.farDir);
@@ -748,8 +761,9 @@ export class VoxelWorlds {
         const stale = farCacheStale(w.farDir, { ...w.manifest, revision: before });
         if (stale === 'not built') return { landed: { result: null, revision: null } };
         if (stale !== null) return { landed: { result: { stale }, revision: null } };
+        if (farBuildStopped(run.stop)) return { landed: { result: farCut(w), revision: null } };
         try {
-          snapshotWorld(w.dir, w.manifest, snapshot);
+          snapshotWorld(w.dir, { ...w.manifest, revision: run.behind() ?? w.manifest.revision }, snapshot);
           const input: FarRebuildInput = { dir: snapshot, grids: placementsOf(this.opts, w), ...this.seaRebuilt(w, chunks) };
           return { input, turn: this.farGather.turn(key) };
         } catch (e) {
@@ -762,7 +776,7 @@ export class VoxelWorlds {
     if ('landed' in start) return start.landed;
     try {
       await start.turn.ready;
-      const r = await this.farRebuild(w, chunks, channels, start.input);
+      const r = await this.farRebuild(w, chunks, channels, start.input, run.stop);
       // What changes gathered meanwhile are checked against: the revision the rebuild read, as its manifest holds it.
       return { result: r, revision: 'stale' in r ? null : readFarCacheManifest(w.farDir).revision };
     } finally {
@@ -1810,22 +1824,25 @@ export class VoxelWorlds {
   }
 
   /**
-   * Lets go of a world before its folder is moved or removed (a world's rename or delete). Its queued commands and a
-   * far rebuild following them are waited for (bounded by a stroke). A whole far cache build is not (it may take
-   * minutes, and its worker cannot be stopped part way): it is cancelled, so it lands nowhere and removes what it
-   * wrote, and a later build into the same folder waits for it to end; a fine bake is stopped at its next column,
-   * which lands nowhere either. Then the world is closed and everything this process kept of it by name is dropped,
-   * except a far-work pause: a scripted build's import or rename releases the world, and its pause holds through
-   * them (`gone`: the world is deleted, and its pause goes too).
+   * Lets go of a world before its folder is moved or removed (a world's rename or delete) or its files are written
+   * over. Its queued commands are waited for, and so is a far rebuild following a stroke; one of a larger change (up
+   * to minutes) is stopped part way ({@link FarFollow.end}), its cache built whole at the next read. An open of the
+   * world under way is waited for too (what it reads is let go of with the rest). A whole far cache build is not (it
+   * may take minutes): it is cancelled, so it lands nowhere and removes what it wrote, and a later build into the same
+   * folder waits for it to end; a fine bake is stopped at its next column, which lands nowhere either. Then the world
+   * is closed and everything this process kept of it by name is dropped, except a far-work pause: a scripted build's
+   * import or rename releases the world, and its pause holds through them (`gone`: the world is deleted, and its pause
+   * goes too).
    * A read meanwhile may open it again; the caller moves the folder in the same tick as this answers, and a read
-   * that opened it then finds no files and is answered so.
+   * that opened it then finds no files and is answered so. `held`, for work on its files that takes longer than a
+   * tick (an import, on another thread): the world stays closed until the function this answers is called, and
+   * whoever asks for it meanwhile waits.
    */
-  async release(projectId: string, name: string, gone = false): Promise<void> {
+  async release(projectId: string, name: string, o: { readonly gone?: boolean; readonly held?: boolean } = {}): Promise<() => void> {
     const key = `${projectId}\u0000${name}`;
     const projectDir = this.opts.projectDir(projectId);
-    const w = this.worlds.openNow(projectId, name);
-    this.farGather.drop(key);
-    await Promise.all([this.farGather.settle(key), w === null ? undefined : queued(w, () => Promise.resolve())].map((p) => p?.catch(() => undefined)));
+    const opened = await this.worlds.current(projectId, name);
+    await Promise.all([this.farGather.end(key), opened === undefined || 'ok' in opened ? undefined : queued(opened, () => Promise.resolve())].map((p) => p?.catch(() => undefined)));
     const fine = this.fineBakes.get(key);
     if (fine !== undefined) fine.stopped = true;
     const build = this.farBuilds.get(key);
@@ -1848,7 +1865,8 @@ export class VoxelWorlds {
     this.farFollowing.delete(key);
     this.gridsGiven.delete(key);
     this.fineFailed.delete(key);
-    if (gone) this.farPaused.delete(key);
+    if (o.gone === true) this.farPaused.delete(key);
+    return o.held === true ? this.worlds.hold(projectId, name) : () => undefined;
   }
 
   /** Resolves once every far build cancelled by a rename or a delete has ended (its worker done, its folder removed). */
@@ -1877,8 +1895,10 @@ export class VoxelWorlds {
   close(projectId?: string): void {
     this.layers.compiler.stopProject(projectId);
     this.worlds.close(projectId);
-    if (projectId === undefined) this.bakeAsked.clear();
-    else this.bakeAsked.delete(projectId);
+    if (projectId === undefined) {
+      this.bakeAsked.clear();
+      this.farGather.close();
+    } else this.bakeAsked.delete(projectId);
     for (const key of [...this.farPaused]) if (projectId === undefined || key.startsWith(worldKey({ projectId, name: '' }))) this.farPaused.delete(key);
   }
 }

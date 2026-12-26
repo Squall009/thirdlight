@@ -33,7 +33,7 @@ import {
 } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { bakedEntry } from './voxel-far-bake';
-import { countFarLevel, FAR_CACHE_MANIFEST, FAR_LAYOUT, FarCacheReader, farLiquidFolder, FarWorldSource, manifestBytes, readFarCacheManifest, writeFarCacheFile, type FarCacheLevel, type FarSea } from './voxel-far-cache';
+import { countFarLevel, FAR_CACHE_MANIFEST, FAR_LAYOUT, FarCacheReader, farLiquidFolder, FarWorldSource, manifestBytes, readFarCacheManifest, writeFarCacheFile, type FarCacheLevel, type FarRebuildPart, type FarSea } from './voxel-far-cache';
 
 /** What a rebuild of a side channel (liquid or gas) did: the nodes it wrote a channel for, the files it wrote, the chunks it read. */
 export interface FarChannelRebuild {
@@ -49,7 +49,7 @@ export interface FarChannelRebuild {
  * world's revision. A cache without a channel, or with one of another version, is left alone (it is stale, built again
  * whole).
  */
-export function rebuildFarLiquid(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarChannelRebuild | undefined {
+export function rebuildFarLiquid(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null, part: FarRebuildPart = {}): FarChannelRebuild | undefined {
   const t0 = performance.now();
   const reader = new FarCacheReader(cacheDir);
   const m = reader.manifest;
@@ -66,6 +66,7 @@ export function rebuildFarLiquid(worldDir: string, cacheDir: string, chunks: Rea
   for (const c of chunks) columns.set(`${c.cx >> min},${c.cz >> min}`, [c.cx >> min, c.cz >> min]);
   const side = 1 << min;
   for (const [nx, nz] of columns.values()) {
+    part.goOn?.();
     const tops = new FarLiquidTops(grid, nx * side * e, nz * side * e, side * e);
     for (let cy = hi; cy >= lo && !tops.complete(); cy--) {
       for (let cz = nz * side; cz < (nz + 1) * side; cz++) {
@@ -98,7 +99,7 @@ export function rebuildFarLiquid(worldDir: string, cacheDir: string, chunks: Rea
   const files = patchChannelFiles(cacheDir, grid, [...puts.values()], farLiquidFolder, m.liquid.levels, encodeFarLiquidChannel);
   const manifest = JSON.parse(readFileSync(join(cacheDir, FAR_CACHE_MANIFEST), 'utf8')) as typeof m;
   const liquid = { version: FAR_LIQUID_CHANNEL_VERSION, levels: files.levels };
-  writeFarCacheFile(cacheDir, FAR_CACHE_MANIFEST, manifestBytes({ ...manifest, revision: world.manifest.revision, liquid }));
+  writeFarCacheFile(cacheDir, FAR_CACHE_MANIFEST, manifestBytes({ ...manifest, revision: part.revision ?? world.manifest.revision, liquid }));
   return { nodes: [...puts.values()].filter((p) => p.channel !== null).length, files: files.written, chunks: read, ms: performance.now() - t0 };
 }
 

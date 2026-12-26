@@ -146,6 +146,11 @@ describe('the far view', () => {
     const glsl = fragmentWgslOf(glslRenderer(), scene, mesh);
     expect(glsl).toContain('gl_FragDepth');
     expect(glsl).toContain('discard');
+    // The node's own values reach its pixels as they are: a page's place interpolated a hair under its own is another node's page.
+    for (const own of ['vFarNodePage', 'vFarNodeCell', 'vFarNodeCorner', 'vFarNodeLo', 'vFarNodeHi']) {
+      expect(wgsl).toMatch(new RegExp(`@interpolate\\( ?flat[^)]*\\) ${own} :`));
+      expect(glsl).toMatch(new RegExp(`flat +in \\w+ ${own};`));
+    }
     // Node b comes back as a mesh (the fallback switched on): it leaves the brick group for a mesh group, between the same two frames.
     const tri: FarNodeDraw = { level: 2, nx: 1, ny: 1, nz: 0, mesh: { vertexCount: 3, vertices: new Uint8Array(3 * FAR_VERTEX_BYTES).map((_, i) => (i % FAR_VERTEX_BYTES === 0 ? 40 + i : 0)), indices: new Uint16Array([0, 1, 2]), skirtTriangles: 0 } };
     v.apply({ added: [tri], removed: [] }, undefined);

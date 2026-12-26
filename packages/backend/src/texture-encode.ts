@@ -36,7 +36,7 @@
  * is decoded with libwebp (`image-decode.ts`), so a lossy WebP is encoded from
  * the pixels a browser would draw.
  */
-import { availableParallelism, totalmem } from 'node:os';
+import { availableParallelism } from 'node:os';
 
 import { imageDimensions } from '@thirdlight/asset-pipeline';
 import { MAX_TEXTURE_LAYERS } from '@thirdlight/project-model/limits';
@@ -44,6 +44,7 @@ import * as ktx2Encoder from 'ktx2-encoder';
 
 import { composePageRgba, scaleComposeLayer, type ComposeLayer } from './decal-page-compose';
 import { brightnessHeight } from './height-pixels';
+import { processMemory } from './host-memory';
 import { decodeImage, sourceFormat, type DecodedImage } from './image-decode';
 import { makeImageThumbnail } from './image-thumbnail';
 import { joinUastcLayers, KTX2_TRANSFER_LINEAR, KTX2_TRANSFER_SRGB, readKtx2 } from './ktx2-container';
@@ -117,7 +118,18 @@ export interface TextureEncoder {
   compose(sources: readonly Uint8Array[], layer: ComposeLayer, size: number, mode: Ktx2Mode, lossless?: readonly (Uint8Array | null)[], effort?: EncodeEffort): Promise<Ktx2ComposeResult>;
   /** An image's pixels (PNG, JPEG, WebP, or a single-image KTX2 transcoded: its top level) as 8-bit RGBA, at most `maxPixels`. */
   decode(bytes: Uint8Array, maxPixels: number): Promise<TextureDecodeResult>;
+  /** This encoder, its jobs those of a project ({@link projectEncoder}); absent: it runs every job at once, or in the order asked. */
+  forProject?(projectId: string): TextureEncoder;
   dispose?(): void;
+}
+
+/**
+ * The encoder a project's jobs are asked of. The projects of one server share its threads: of the jobs waiting, the
+ * project with the fewest running goes next, so one importing a thousand pictures never keeps another's one waiting
+ * for them all.
+ */
+export function projectEncoder<E extends TextureEncoder | undefined>(encoder: E, projectId: string): E {
+  return (encoder?.forProject?.(projectId) ?? encoder) as E;
 }
 
 export type TextureDecodeResult = { ok: true; width: number; height: number; data: Uint8Array; transcoded: boolean } | { ok: false; message: string };
@@ -675,23 +687,13 @@ export function ktx2JobMemory(pixels: number): number {
   return KTX2_THREAD_BASE_BYTES + Math.min(pixels, KTX2_SOURCE_PIXELS_MAX) * KTX2_BYTES_PER_PIXEL;
 }
 
-/**
- * The memory this process may use: the host's, or less where a control group
- * caps it (a memory-capped service or test run: several backends under one
- * cap must not each size their pool for the whole host).
- */
-function memoryForPool(): number {
-  const capped = typeof process.constrainedMemory === 'function' ? process.constrainedMemory() : 0;
-  return capped > 0 ? Math.min(totalmem(), capped) : totalmem();
-}
-
 /** The threads for this host: the spare cores, as many as a quarter of memory holds at their smallest, 1–`KTX2_ENCODER_THREADS_MAX`. */
-export function ktx2EncoderThreads(cores = availableParallelism(), memory = memoryForPool()): number {
+export function ktx2EncoderThreads(cores = availableParallelism(), memory = processMemory()): number {
   return Math.max(1, Math.min(KTX2_ENCODER_THREADS_MAX, cores - KTX2_ENCODER_CORES_SPARE, Math.floor(ktx2EncoderBudget(memory) / ktx2JobMemory(0))));
 }
 
 /** What the encoder threads may hold together: a quarter of memory. */
-export function ktx2EncoderBudget(memory = memoryForPool()): number {
+export function ktx2EncoderBudget(memory = processMemory()): number {
   return memory / 4;
 }
 
@@ -731,7 +733,6 @@ export function createWorkerTextureEncoder(workerUrl: URL, options: { idleMs?: n
     budget: options.budget ?? ktx2EncoderBudget(),
     lost: (reason) => failed(reason === undefined ? 'the KTX2 encoder stopped' : `the KTX2 encoder stopped: ${reason}`),
   });
-  const run = (message: Record<string, unknown>, transfer: ArrayBuffer[], cost: number, urgent = false): Promise<WorkerAnswer> => pool.run(message, { transfer, urgent, cost });
   // Pixels decoded and copied (a plan's stripes, a thumbnail), not encoded.
   const decodeMemory = (pixels: number): number => ktx2JobMemory(0) + pixels * 12;
   /** Copies of the job's bytes, moved to the worker (the caller keeps its own). */
@@ -739,6 +740,59 @@ export function createWorkerTextureEncoder(workerUrl: URL, options: { idleMs?: n
     const copies = list.map((b) => (b === null ? null : b.slice()));
     return { copies, moved: copies.flatMap((c) => (c === null ? [] : [c.buffer as ArrayBuffer])) };
   };
+  /** The encoder's work, as jobs of one group (a project). */
+  const jobsOf = (group: string): Pick<TextureEncoder, 'encode' | 'pack' | 'compose' | 'thumbnail' | 'decode'> => {
+    const run = (message: Record<string, unknown>, transfer: ArrayBuffer[], cost: number, urgent = false): Promise<WorkerAnswer> => pool.run(message, { transfer, urgent, cost, group });
+    return {
+      async encode(bytes, mode) {
+        const { copies, moved } = copied([bytes]);
+        const pixels = pixelsOf(bytes);
+        const first = (await run({ plan: { bytes: copies[0], pixelsMax: stripes.pixelsMax, stripePixels: stripes.stripePixels }, mode }, moved, pixels > stripes.pixelsMax ? decodeMemory(pixels) : ktx2JobMemory(pixels))) as Ktx2EncodeResult | Ktx2StripedPlan;
+        if (!('planned' in first)) return first;
+        const { planned } = first;
+        const fail = (message: string): Ktx2EncodeResult => ({ ok: false, code: 'texture_encode_failed', message: `KTX2 encoding in stripes failed: ${message}` });
+        // The last job (the levels below, with their mips) is the longest: it is queued first.
+        const last = planned.jobs.length - 1;
+        const order = [last, ...planned.jobs.keys()].slice(0, planned.jobs.length);
+        const answers = new Array<Ktx2EncodeResult>(planned.jobs.length);
+        await Promise.all(order.map(async (i) => {
+          const job = planned.jobs[i]!;
+          answers[i] = (await run({ stripe: job, mode }, [job.rgba.buffer as ArrayBuffer], ktx2JobMemory(job.width * job.height))) as Ktx2EncodeResult;
+        }));
+        const ktx2s: Uint8Array[] = [];
+        for (const [i, a] of answers.entries()) {
+          if (!a.ok) return fail(planned.jobs[i]!.mips ? a.message : `a ${planned.jobs[i]!.width}×${planned.jobs[i]!.height} stripe: ${a.message}`);
+          ktx2s.push(a.ktx2);
+        }
+        const plan = { width: planned.width, height: planned.height, topStripes: planned.topStripes };
+        const joined = (await run({ assemble: { plan, ktx2s }, mode }, ktx2s.map((k) => k.buffer as ArrayBuffer), ktx2JobMemory(0))) as Ktx2EncodeResult;
+        return joined.ok ? { ok: true, ktx2: joined.ktx2, source: planned.source } : fail(joined.message);
+      },
+      async pack(sources, layers, mode, lossless = [], effort, uastc) {
+        const s = copied(sources);
+        const l = copied(lossless);
+        return (await run({ pack: { sources: s.copies, layers, lossless: l.copies, ...(effort !== undefined ? { effort } : {}), ...(uastc === true ? { uastc } : {}) }, mode }, [...s.moved, ...l.moved], ktx2JobMemory(layers.length * Math.max(0, ...sources.map(pixelsOf))), effort === 'preview')) as Ktx2PackResult;
+      },
+      async compose(sources, layer, size, mode, lossless = [], effort) {
+        const s = copied(sources);
+        const l = copied(lossless);
+        return (await run({ compose: { sources: s.copies, layer, size, lossless: l.copies, ...(effort !== undefined ? { effort } : {}) }, mode }, [...s.moved, ...l.moved], ktx2JobMemory(size * size), effort === 'preview')) as Ktx2ComposeResult;
+      },
+      async thumbnail(bytes, edge) {
+        const { copies, moved } = copied([bytes]);
+        const r = await run({ thumbnail: { bytes: copies[0], edge } }, moved, decodeMemory(pixelsOf(bytes)), true);
+        return 'thumbnail' in r ? r.thumbnail : null;
+      },
+      async decode(bytes, maxPixels) {
+        const { copies, moved } = copied([bytes]);
+        // A decode is what a view's stand-in (a texture's mean colour) and every slot array's height check wait on.
+        const r = await run({ decode: { bytes: copies[0], maxPixels } }, moved, decodeMemory(Math.min(pixelsOf(bytes), maxPixels)), true);
+        // A stopped worker answers the encoder's failure shape: its message is the reason.
+        return 'width' in r || ('ok' in r && r.ok === false) ? (r as TextureDecodeResult) : { ok: false, message: 'the decoder answered something else' };
+      },
+    };
+  };
+  const forProject = (projectId: string): TextureEncoder => ({ parallelism: threads, ...jobsOf(projectId) });
   return {
     parallelism: threads,
     get workerRunning() {
@@ -747,52 +801,8 @@ export function createWorkerTextureEncoder(workerUrl: URL, options: { idleMs?: n
     get workersRunning() {
       return pool.running;
     },
-    async encode(bytes, mode) {
-      const { copies, moved } = copied([bytes]);
-      const pixels = pixelsOf(bytes);
-      const first = (await run({ plan: { bytes: copies[0], pixelsMax: stripes.pixelsMax, stripePixels: stripes.stripePixels }, mode }, moved, pixels > stripes.pixelsMax ? decodeMemory(pixels) : ktx2JobMemory(pixels))) as Ktx2EncodeResult | Ktx2StripedPlan;
-      if (!('planned' in first)) return first;
-      const { planned } = first;
-      const fail = (message: string): Ktx2EncodeResult => ({ ok: false, code: 'texture_encode_failed', message: `KTX2 encoding in stripes failed: ${message}` });
-      // The last job (the levels below, with their mips) is the longest: it is queued first.
-      const last = planned.jobs.length - 1;
-      const order = [last, ...planned.jobs.keys()].slice(0, planned.jobs.length);
-      const answers = new Array<Ktx2EncodeResult>(planned.jobs.length);
-      await Promise.all(order.map(async (i) => {
-        const job = planned.jobs[i]!;
-        answers[i] = (await run({ stripe: job, mode }, [job.rgba.buffer as ArrayBuffer], ktx2JobMemory(job.width * job.height))) as Ktx2EncodeResult;
-      }));
-      const ktx2s: Uint8Array[] = [];
-      for (const [i, a] of answers.entries()) {
-        if (!a.ok) return fail(planned.jobs[i]!.mips ? a.message : `a ${planned.jobs[i]!.width}×${planned.jobs[i]!.height} stripe: ${a.message}`);
-        ktx2s.push(a.ktx2);
-      }
-      const plan = { width: planned.width, height: planned.height, topStripes: planned.topStripes };
-      const joined = (await run({ assemble: { plan, ktx2s }, mode }, ktx2s.map((k) => k.buffer as ArrayBuffer), ktx2JobMemory(0))) as Ktx2EncodeResult;
-      return joined.ok ? { ok: true, ktx2: joined.ktx2, source: planned.source } : fail(joined.message);
-    },
-    async pack(sources, layers, mode, lossless = [], effort, uastc) {
-      const s = copied(sources);
-      const l = copied(lossless);
-      return (await run({ pack: { sources: s.copies, layers, lossless: l.copies, ...(effort !== undefined ? { effort } : {}), ...(uastc === true ? { uastc } : {}) }, mode }, [...s.moved, ...l.moved], ktx2JobMemory(layers.length * Math.max(0, ...sources.map(pixelsOf))), effort === 'preview')) as Ktx2PackResult;
-    },
-    async compose(sources, layer, size, mode, lossless = [], effort) {
-      const s = copied(sources);
-      const l = copied(lossless);
-      return (await run({ compose: { sources: s.copies, layer, size, lossless: l.copies, ...(effort !== undefined ? { effort } : {}) }, mode }, [...s.moved, ...l.moved], ktx2JobMemory(size * size), effort === 'preview')) as Ktx2ComposeResult;
-    },
-    async thumbnail(bytes, edge) {
-      const { copies, moved } = copied([bytes]);
-      const r = await run({ thumbnail: { bytes: copies[0], edge } }, moved, decodeMemory(pixelsOf(bytes)), true);
-      return 'thumbnail' in r ? r.thumbnail : null;
-    },
-    async decode(bytes, maxPixels) {
-      const { copies, moved } = copied([bytes]);
-      // A decode is what a view's stand-in (a texture's mean colour) and every slot array's height check wait on.
-      const r = await run({ decode: { bytes: copies[0], maxPixels } }, moved, decodeMemory(Math.min(pixelsOf(bytes), maxPixels)), true);
-      // A stopped worker answers the encoder's failure shape: its message is the reason.
-      return 'width' in r || ('ok' in r && r.ok === false) ? (r as TextureDecodeResult) : { ok: false, message: 'the decoder answered something else' };
-    },
+    ...jobsOf(''),
+    forProject,
     dispose: () => pool.dispose(),
   };
 }

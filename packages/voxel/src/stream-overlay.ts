@@ -5,14 +5,17 @@
  * the world's files again when a save needs it after the chunk left, and a
  * restored save's entries waiting for their chunks.
  */
+import { readAgain } from '@thirdlight/shared';
+
 import { exportOrAir } from './cell-delta';
 import type { ChunkPayload } from './chunk-wire';
-import { chunkKey, type ChunkCoord } from './coords';
+import { chunkKey, type ChunkCoord, type ChunkGrid } from './coords';
 import { createDenseChunk, type DenseChunk } from './dense-chunk';
 import type { DirtyTracker } from './dirty-tracker';
 import { createWorldStore, type PaletteStore } from './palette-store';
 import type { VoxelStoreCandidate } from './store';
 import { readValue, type VoxelRecord } from './record';
+import type { RegionChunkRead } from './region-file';
 import type { ChunkSource } from './region-source';
 import { applySaveChunk, baseChunkHash, sameHash, savePayloadOf, type MismatchChoice, type SaveChunk } from './save-file';
 import type { LoadInput, LoadOutput } from './stream-job';
@@ -70,33 +73,50 @@ export interface BaseReader {
   readonly tracker: DirtyTracker;
 }
 
+/** Base chunks decoded at once: the rest wait here, not in the pool's queue, whose room the ground round the player needs. */
+const BASES_AT_ONCE = 16;
+
+/** How long (ms) a base chunk is given to the pool again while that has no room for it, or gave no answer, and the wait between. */
+const BASE_PATIENCE_MS = 10_000;
+const BASE_AGAIN_MS = 20;
+
 /**
  * Reads chunks' base content from the source into `into` (stored chunks
- * decoded in workers). Rejects when a chunk cannot be read or decoded: a
- * save must not be made against a base it does not have.
+ * decoded in workers, however many there are and whatever else those have to
+ * do). Rejects when a chunk cannot be read or decoded: a save must not be
+ * made against a base it does not have.
  */
 export async function readBaseChunks(list: readonly ChunkCoord[], into: PaletteStore, r: BaseReader): Promise<void> {
-  const grid = into.grid;
-  const reads = await r.source.read(list);
-  await Promise.all(
-    list.map(async (c, i) => {
-      const read = reads[i]!;
+  // A line that drops for a moment does not cost the player a save.
+  const reads = await readAgain(() => r.source.read(list));
+  let next = 0;
+  const some = async (): Promise<void> => {
+    while (next < list.length) {
+      const c = list[next]!;
+      const read = reads[next++]!;
       if (read.kind === 'damaged') throw new Error(`the base of chunk (${c.cx}, ${c.cy}, ${c.cz}) cannot be read: ${read.reason}`);
-      if (read.kind === 'air') return;
-      if (read.kind === 'uniform') {
-        into.adoptPayload(c.cx, c.cy, c.cz, { form: 'uniform', value: read.value });
-        return;
-      }
-      // The id only routes the reply: the base is the files' content, which no edit here changes.
-      const id = r.tracker.beginJob({ grid: r.gridId, key: chunkKey(grid, c.cx, c.cy, c.cz) }).id;
-      r.tracker.expireJob(id);
-      const stored = read.bytes.slice();
-      const input: LoadInput = { edge: grid.edge, chunk: { grid: r.gridId, cx: c.cx, cy: c.cy, cz: c.cz }, bytes: { stored, raw: read.raw }, hash: false };
-      const o = await r.pool.submit<LoadOutput>({ id, kind: 'load', lane: 'far', distance: 0, input, transfer: [stored.buffer as ArrayBuffer] });
-      if (o.status !== 'done') throw new Error(`the base of chunk (${c.cx}, ${c.cy}, ${c.cz}) did not load (${o.status})`);
-      into.adoptPayload(c.cx, c.cy, c.cz, o.output.payload);
-    }),
-  );
+      if (read.kind === 'uniform') into.adoptPayload(c.cx, c.cy, c.cz, { form: 'uniform', value: read.value });
+      else if (read.kind === 'stored') into.adoptPayload(c.cx, c.cy, c.cz, await decodeBase(c, read, into.grid, r));
+    }
+  };
+  // Refused at the first that fails: the others stop there.
+  await Promise.all(Array.from({ length: Math.min(BASES_AT_ONCE, list.length) }, some)).finally(() => (next = list.length));
+}
+
+async function decodeBase(c: ChunkCoord, read: Extract<RegionChunkRead, { kind: 'stored' }>, grid: ChunkGrid, r: BaseReader): Promise<ChunkPayload> {
+  const since = performance.now();
+  for (;;) {
+    // The id only routes the reply: the base is the files' content, which no edit here changes.
+    const id = r.tracker.beginJob({ grid: r.gridId, key: chunkKey(grid, c.cx, c.cy, c.cz) }).id;
+    r.tracker.expireJob(id);
+    const stored = read.bytes.slice();
+    const input: LoadInput = { edge: grid.edge, chunk: { grid: r.gridId, cx: c.cx, cy: c.cy, cz: c.cz }, bytes: { stored, raw: read.raw }, hash: false };
+    const o = await r.pool.submit<LoadOutput>({ id, kind: 'load', lane: 'far', distance: 0, input, transfer: [stored.buffer as ArrayBuffer] });
+    if (o.status === 'done') return o.output.payload;
+    const unanswered = o.status === 'queue_full' || o.status === 'timeout' || o.status === 'worker_lost';
+    if (!unanswered || !r.pool.open || performance.now() - since > BASE_PATIENCE_MS) throw new Error(`the base of chunk (${c.cx}, ${c.cy}, ${c.cz}) did not load (${'message' in o ? o.message : o.status})`);
+    await new Promise((again) => setTimeout(again, BASE_AGAIN_MS));
+  }
 }
 
 /** A save entry's per-entry bookkeeping beside its payload (the entry object, key and hash). */

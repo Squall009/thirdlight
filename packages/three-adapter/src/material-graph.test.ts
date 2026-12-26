@@ -12,6 +12,7 @@ import { createResourceManager } from '@thirdlight/runtime';
 
 import { createMaterialLibrary, GRAPH_SURFACE_KEY, MATERIAL_NO_SHADOW_KEY, type MaterialDefLike } from './material-library';
 import { SAMPLED_TEXTURES_KEY } from './material-textures';
+import { fragmentWgslOf, glslRenderer, graphDef as wornGraph, libraryScene, wgslRenderer } from './test-wgsl';
 
 const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 const env = (fns: MaterialFunctionLike[] = [], extra: Partial<GraphCompileEnv> = {}): GraphCompileEnv => ({
@@ -97,6 +98,18 @@ describe('material graph compiler: every node kind', () => {
     for (const type of ['time', 'wind']) {
       const c = compileMaterialGraph({ graph: { nodes: [{ id: 'out', type: 'pbr', position: [0, 0] }, { id: 't', type, position: [0, 0] }], edges: [{ id: 'e', from: { node: 't', port: COMPILER_NODES[type]!.outputs[0]!.id }, to: { node: 'out', port: 'roughness' } }] } }, env());
       expect(c.animated, type).toBe(true);
+    }
+  });
+
+  it('hands a pixel what is the same all over its copy as it is (interpolated, a pick by it would change in single pixels)', async () => {
+    const picks = { objectPosition: 'position', instanceIndex: 'index' };
+    const { scene, meshes } = await libraryScene(Object.entries(picks).map(([type, port]) => wornGraph(type, {
+      nodes: [{ id: 'out', type: 'unlit', position: [400, 0] }, { id: 'x', type, position: [0, 0] }],
+      edges: [{ id: 'e', from: { node: 'x', port }, to: { node: 'out', port: 'color' } }],
+    })));
+    for (const type of Object.keys(picks)) {
+      expect(fragmentWgslOf(wgslRenderer(), scene, meshes[type]!), type).toMatch(/@interpolate\( ?flat[^)]*\) \w+ : (f32|vec3)/);
+      expect(fragmentWgslOf(glslRenderer(), scene, meshes[type]!), type).toMatch(/flat +in (float|vec3) /);
     }
   });
 

@@ -22,6 +22,8 @@ import { ERROR_CODES as COMMAND_ERROR_CODES } from '@thirdlight/commands';
 import type { CommandError } from '@thirdlight/commands';
 import type { ErrorCode, LimitName, ModelError } from '@thirdlight/project-model';
 import { isPlainObjectStrict } from '@thirdlight/shared';
+
+import { newerProjectHint, unknownToThisVersion } from './newer-project';
 export { escapePointer as pointerSegment } from '@thirdlight/shared';
 export { isPlainObjectStrict } from '@thirdlight/shared';
 
@@ -196,7 +198,8 @@ export function projectUnavailable(
   // The first problem names the file that does not load.
   const first = details[0]?.message;
   e['message'] = `project cannot be used right now: ${reason}${first === undefined ? '' : ` (${first.slice(0, 240)})`}`;
-  e['hint'] = reasonHint(reason);
+  const unknown = unknownToThisVersion(details[0]);
+  e['hint'] = unknown === null ? reasonHint(reason) : newerProjectHint(unknown);
   return e as unknown as CommandError;
 }
 

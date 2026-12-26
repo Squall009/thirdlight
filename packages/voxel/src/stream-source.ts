@@ -127,6 +127,12 @@ export interface HeldRead {
   readonly stored: StoredChunk;
 }
 
+/** The same of a refresh: what it is of ({@link StreamSource.readRefresh}). */
+interface HeldRefresh extends HeldRead {
+  readonly token: number;
+  readonly version: number;
+}
+
 /** What the source's reads read and write of their streamer. */
 export interface StreamSourceHost {
   readonly grid: ChunkGrid;
@@ -157,11 +163,14 @@ export interface StreamSourceHost {
 export class StreamSource {
   /** Source reads in flight (first loads and refreshes). */
   reads = 0;
-  /** Refresh loads decoding (and refreshes waiting to be read again), and the newest refresh's token. */
+  /** Refresh loads decoding (those waiting for room in the pool or to be read again with them), and the newest refresh's token. */
   readonly refreshes = { live: 0, seq: 0 };
-  /** When a source that could not be reached is asked again (`performance.now()` ms), and the refreshes to read again then. */
+  /** When a source that could not be reached is asked again (`performance.now()` ms). */
   private askAgainAt = 0;
+  /** Refreshes to read again with the next request: the source could not be reached, or the pool gave no answer. */
   private readonly unreadRefreshes: Array<{ readonly list: readonly StreamChunk[]; readonly token: number; readonly versions: readonly number[] }> = [];
+  /** Refreshed chunks read and waiting for room in the pool: a change can name more of them than its queue holds. */
+  private readonly heldRefreshes: HeldRefresh[] = [];
   /** The chunks to read in order ({@link setWanted}), and how far the reads got. */
   wanted: readonly WantedChunk[] = [];
   cursor = 0;
@@ -415,21 +424,46 @@ export class StreamSource {
       this.swapIn(c, token, version, r.kind === 'air' ? { form: 'air' } : { form: 'uniform', value: r.value });
       return;
     }
+    this.refreshes.live++;
+    this.heldRefreshes.push({ c, token, version, stored: { stored: r.bytes.slice(), raw: r.raw } });
+    this.decodeRefreshes();
+  }
+
+  /** Refreshed chunks go to the pool as it has room, before the loads that wait for it (one refreshed again since is let go). */
+  decodeRefreshes(): void {
+    const h = this.host;
+    let n = 0;
+    while (n < this.heldRefreshes.length && h.opts.pool.room() > 0) {
+      const r = this.heldRefreshes[n++]!;
+      if (h.chunks.get(r.c.key) === r.c && r.c.refresh === r.token) this.decodeRefresh(r);
+      else this.refreshes.live--;
+    }
+    if (n > 0) this.heldRefreshes.splice(0, n);
+  }
+
+  private decodeRefresh({ c, token, version, stored }: HeldRefresh): void {
+    const h = this.host;
     const job = h.tracker.beginJob(jobRef(h, c));
     // The load does not read neighbours, and staleness is the refresh token's and the edit version's: the job id only routes the reply.
     h.tracker.expireJob(job.id);
-    const stored = r.bytes.slice();
-    const input: LoadInput = { edge: h.grid.edge, chunk: { grid: h.gridId, cx: c.cx, cy: c.cy, cz: c.cz }, bytes: { stored, raw: r.raw }, hash: false };
-    this.refreshes.live++;
-    void h.opts.pool.submit<LoadOutput>({ id: job.id, kind: 'load', lane: 'edit', distance: c.d2, input, transfer: [stored.buffer as ArrayBuffer] }).then((o) => {
+    const input: LoadInput = { edge: h.grid.edge, chunk: { grid: h.gridId, cx: c.cx, cy: c.cy, cz: c.cz }, bytes: stored, hash: false };
+    void h.opts.pool.submit<LoadOutput>({ id: job.id, kind: 'load', lane: 'edit', distance: c.d2, input, transfer: 'stored' in stored ? [stored.stored.buffer as ArrayBuffer] : [] }).then((o) => {
       this.refreshes.live--;
       h.poke();
-      if (o.status !== 'done') {
-        if (c.refresh === token) refreshDropped(c, h.counters, h.derives());
-        return;
+      if (o.status === 'done') {
+        this.swapIn(c, token, version, o.output.payload);
+      } else if (c.refresh === token) {
+        if (o.status === 'refused' || o.status === 'failed' || o.status === 'cancelled') refreshDropped(c, h.counters, h.derives());
+        else this.readAgain(c, token, version);
       }
-      this.swapIn(c, token, version, o.output.payload);
     });
+  }
+
+  /** A refresh whose job timed out, found no room or lost its worker: as a first load's, its chunk is read again. */
+  private readAgain(c: StreamChunk, token: number, version: number): void {
+    this.host.counters.retried++;
+    this.refreshes.live++;
+    this.unreadRefreshes.push({ list: [c], token, versions: [version] });
   }
 
   /** A refreshed chunk's new content replaces its old one (unless it was refreshed again or edited here meanwhile). */

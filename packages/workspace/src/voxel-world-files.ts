@@ -53,6 +53,7 @@ import {
   type VoxelEditCommand,
 } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
+import type { ReadTurns } from './read-turns';
 import { defaultOps, errnoOf, writeAtomic, type WriteOps } from './write';
 
 /** zstd level of chunk frames at rest (the storage pick: level 3; level 19 only pays at export). */
@@ -322,6 +323,8 @@ export class RegionWorld {
   /** Loaded files, least recently used first (opened on demand only). */
   private readonly order = new Set<string>();
   private sources: readonly RepairSource[] = [];
+  /** Chunks the next save writes as they were given packed (null: air), by key; an edit since takes a chunk's place here. */
+  private readonly packed = new Map<number, RegionEntry | null>();
   /** Files loaded and dropped since opening (opened on demand). */
   readonly counters = { loads: 0, drops: 0 };
 
@@ -396,16 +399,31 @@ export class RegionWorld {
     const w = new RegionWorld(dir, opts);
     w.budget = budgetBytes;
     w.sources = sources;
+    for (const name of [...listed].sort()) w.scanFile(name);
+    return w;
+  }
+
+  /** {@link scan} of a world that may be large: the thread is given back between files, as `turns` counts them. */
+  static async scanInTurns(dir: string, opts: WorldDirOptions, listed: readonly string[], turns: ReadTurns, budgetBytes = REGION_WORLD_RESIDENT_BYTES): Promise<RegionWorld> {
+    const w = RegionWorld.scan(dir, opts, [], budgetBytes);
     for (const name of [...listed].sort()) {
-      try {
-        const { index, bytes } = w.readFile(name);
-        const h = index.header;
-        w.files.set(name, { address: { layout: h.layout, footprint: opts.footprint, rx: h.rx, ry: h.ry, rz: h.rz }, entries: new Map(), hash: sha256HexNative(bytes), loaded: false, residentBytes: 0 });
-      } catch (e) {
-        w.damagedRegions.set(name, e instanceof Error ? e.message : String(e));
-      }
+      const next = turns.after(w.scanFile(name));
+      if (next !== null) await next;
     }
     return w;
+  }
+
+  /** Checks a listed file and takes its hash, its chunks left where they are; answers the bytes read. */
+  private scanFile(name: string): number {
+    try {
+      const { index, bytes } = this.readFile(name);
+      const h = index.header;
+      this.files.set(name, { address: { layout: h.layout, footprint: this.opts.footprint, rx: h.rx, ry: h.ry, rz: h.rz }, entries: new Map(), hash: sha256HexNative(bytes), loaded: false, residentBytes: 0 });
+      return bytes.byteLength;
+    } catch (e) {
+      this.damagedRegions.set(name, e instanceof Error ? e.message : String(e));
+      return 0;
+    }
   }
 
   /** A listed file's bytes and table, checked against the tile its name gives. Throws when it cannot be read. */
@@ -621,14 +639,72 @@ export class RegionWorld {
   /** Applies an edit command (refused before any write when it reaches a damaged chunk). */
   edit(cmd: VoxelEditCommand, stamps?: StampResolver): EditOutcome {
     const out = applyEdit({ store: (id) => (id === this.gridId ? this.store : undefined) }, cmd, { loaded: this.loaded, ...(stamps !== undefined ? { stamps } : {}) });
-    for (const u of out.chunks) this.tracker.edited({ grid: u.grid, key: chunkKey(this.opts.grid, u.cx, u.cy, u.cz) });
+    this.markEdited(out.chunks);
     return out;
   }
 
   /** Writes an undo record back (an undo transaction): its chunks are edited again. */
   undo(record: readonly ChunkUndo[]): void {
     applyUndo({ store: (id) => (id === this.gridId ? this.store : undefined) }, record);
-    for (const u of record) this.tracker.edited({ grid: u.grid, key: chunkKey(this.opts.grid, u.cx, u.cy, u.cz) });
+    this.markEdited(record);
+  }
+
+  /**
+   * A chunk given packed (null: air), as a thread made it from its cells: the next save puts it into its region file as
+   * it is. A file not loaded stays so (its other chunks are carried over from its bytes), so a large write by many
+   * chunks passes nothing through the store. A loaded file's chunk goes into the store too, and so does a new file's
+   * where `read` says its cells are read before the save. Answers what puts the store back (null: nothing went there).
+   */
+  putPacked(c: Readonly<ChunkCoord>, entry: RegionEntry | null, read = false): ChunkUndo | null {
+    const { cx, cy, cz } = c;
+    const address = addressOf(this.opts.grid, this.opts.layout, this.opts.footprint, c);
+    const name = addressName(address, this.opts.prefix);
+    let f = this.files.get(name);
+    if (f === undefined) this.files.set(name, (f = { address, entries: new Map(), hash: null, loaded: read || this.budget === null, residentBytes: 0 }));
+    let before: ChunkUndo | null = null;
+    if (f.loaded) {
+      before = { grid: this.gridId, cx, cy, cz, before: { kind: 'image', bytes: this.store.encodeChunk(cx, cy, cz) } };
+      importRead(this.store, entry === null ? { cx, cy, cz, kind: 'air' } : 'uniform' in entry ? { cx, cy, cz, kind: 'uniform', value: entry.uniform } : { cx, cy, cz, kind: 'stored', bytes: entry.stored, raw: entry.raw });
+    }
+    this.markEdited([c]);
+    this.packed.set(chunkKey(this.opts.grid, cx, cy, cz), entry);
+    return before;
+  }
+
+  /**
+   * Chunks given packed whose save failed, taken back: a file not loaded holds what it held. The store's own are put
+   * back by the caller, with what {@link putPacked} answered.
+   */
+  dropPacked(chunks: Iterable<Readonly<ChunkCoord>>): void {
+    const gone = new Set<string>();
+    for (const c of chunks) {
+      const key = chunkKey(this.opts.grid, c.cx, c.cy, c.cz);
+      if (!this.packed.delete(key)) continue;
+      const name = addressName(addressOf(this.opts.grid, this.opts.layout, this.opts.footprint, c), this.opts.prefix);
+      const f = this.files.get(name);
+      if (f === undefined || f.loaded) continue;
+      this.tracker.reverted({ grid: this.gridId, key });
+      if (f.hash === null) gone.add(name);
+    }
+    for (const name of gone) this.files.delete(name);
+  }
+
+  /** A file's entries by chunk: as loaded, or (not loaded) as its bytes hold them; one that cannot be read now is a damaged region. */
+  private entriesOf(name: string, f: RegionFileState): Map<number, RegionEntry> {
+    if (f.loaded) return new Map(f.entries);
+    const entries = new Map<number, RegionEntry>();
+    if (f.hash === null) return entries;
+    try {
+      const { index, bytes } = this.readFile(name);
+      if (sha256HexNative(bytes) !== f.hash) throw new Error('changed on disk since the world was opened');
+      for (let i = 0; i < index.size; i++) {
+        const { cx, cy, cz } = index.coordOf(i);
+        entries.set(chunkKey(this.opts.grid, cx, cy, cz), index.entry(i, bytes)!);
+      }
+    } catch (e) {
+      this.damagedRegions.set(name, e instanceof Error ? e.message : String(e));
+    }
+    return entries;
   }
 
   /**
@@ -654,9 +730,10 @@ export class RegionWorld {
       if (job === null) continue;
       chunkOfKey(grid, keys[0]!, c);
       const f = this.fileOf(c);
-      const entries = new Map(f.entries);
+      const entries = this.entriesOf(name, f);
       for (const key of keys) {
-        const e = storeEntry(this.store, chunkOfKey(grid, key));
+        const given = this.packed.get(key);
+        const e = given !== undefined ? given : storeEntry(this.store, chunkOfKey(grid, key));
         if (e === null) entries.delete(key);
         else entries.set(key, e);
       }
@@ -672,20 +749,15 @@ export class RegionWorld {
     const r = this.tracker.commitSave(p.job.id, () => {
       if (p.bytes === null) {
         // Removed only once the world stops listing it: a file listed but gone would read as damaged.
-        f.hash = null;
-        f.entries = p.entries;
-        this.removals.add(p.name);
+        this.saved(p, f, null);
         return true;
       }
-      this.removals.delete(p.name);
       const w = replaceFile(this.dir, p.name, p.bytes, f.hash, ops);
       if (!w.ok) {
         why = w.why;
         return false;
       }
-      f.hash = w.hash;
-      f.entries = p.entries;
-      this.recount(p.name, f);
+      this.saved(p, f, w.hash);
       return true;
     });
     return r.ok ? { ok: true } : { ok: false, why: why ?? r.reason };
@@ -718,16 +790,11 @@ export class RegionWorld {
       this.tracker.commitSave(p.job.id, () => {
         if (p.bytes === null) {
           if (!out.ok) return false;
-          f.hash = null;
-          f.entries = p.entries;
-          this.removals.add(p.name);
+          this.saved(p, f, null);
           return true;
         }
         if (!written.has(join(this.dir, p.name))) return false;
-        this.removals.delete(p.name);
-        f.hash = sha256HexNative(p.bytes);
-        f.entries = p.entries;
-        this.recount(p.name, f);
+        this.saved(p, f, sha256HexNative(p.bytes));
         return true;
       });
     }
@@ -753,7 +820,25 @@ export class RegionWorld {
 
   /** Chunks written into the store directly (a structure regenerated): dirty, so the next save writes them. */
   markEdited(chunks: Iterable<Readonly<ChunkCoord>>): void {
-    for (const u of chunks) this.tracker.edited({ grid: this.gridId, key: chunkKey(this.opts.grid, u.cx, u.cy, u.cz) });
+    for (const u of chunks) {
+      const key = chunkKey(this.opts.grid, u.cx, u.cy, u.cz);
+      this.packed.delete(key);
+      this.tracker.edited({ grid: this.gridId, key });
+    }
+  }
+
+  /** A file's state once a save of it is written (`hash` null: it became all air and goes). */
+  private saved(p: PreparedSave, f: RegionFileState, hash: string | null): void {
+    for (const c of p.job.chunks) if (this.tracker.version(c) === c.version) this.packed.delete(c.key);
+    f.hash = hash;
+    // A file never loaded holds nothing here; one that is gone is air, and there is nothing of it to load.
+    f.entries = f.loaded ? p.entries : new Map();
+    if (hash === null) f.loaded = true;
+    if (hash === null) this.removals.add(p.name);
+    else {
+      this.removals.delete(p.name);
+      this.recount(p.name, f);
+    }
   }
 
   /** Deletes the files of regions that became all air (call once the world's list no longer names them). */

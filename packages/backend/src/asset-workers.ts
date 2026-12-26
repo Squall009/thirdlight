@@ -12,8 +12,12 @@ import { createWorkerPool } from './worker-pool';
 export interface AssetWorkers {
   /** How many jobs run at once (a caller with many keeps a few more than this waiting). */
   readonly parallelism: number;
-  /** Run a job; `holds`: the size of the file it reads, counted against the memory the threads may hold together; `transfer`: buffers of the input moved to the thread. */
-  run<K extends AssetJobName>(job: K, input: AssetJobInput<K>, options?: { holds?: number; transfer?: ArrayBuffer[] }): Promise<AssetJobResult<K> | Refused>;
+  /**
+   * Run a job of a project (the projects share the threads: one's thousand files never keep another's one waiting for
+   * them all); `holds`: the size of the file it reads, counted against the memory the threads may hold together;
+   * `transfer`: buffers of the input moved to the thread.
+   */
+  run<K extends AssetJobName>(projectId: string, job: K, input: AssetJobInput<K>, options?: { holds?: number; transfer?: ArrayBuffer[] }): Promise<AssetJobResult<K> | Refused>;
   dispose(): void;
 }
 
@@ -33,7 +37,7 @@ export function assetThreads(cores = availableParallelism()): number {
 
 /** Threads of the worker script at `url` (null: the jobs run in this thread). */
 export function createAssetWorkers(url: URL | null, options: { threads?: number; idleMs?: number } = {}): AssetWorkers {
-  if (url === null) return { parallelism: 1, run: (job, input) => runAssetJob(job, input), dispose: () => undefined };
+  if (url === null) return { parallelism: 1, run: (_projectId, job, input) => runAssetJob(job, input), dispose: () => undefined };
   const threads = options.threads ?? assetThreads();
   const pool = createWorkerPool<unknown>(url, {
     threads,
@@ -43,7 +47,7 @@ export function createAssetWorkers(url: URL | null, options: { threads?: number;
   });
   return {
     parallelism: threads,
-    run: async (job, input, o = {}) => (await pool.run({ job, input }, { cost: (o.holds ?? HOLDS_DEFAULT) * HELD_PER_BYTE, ...(o.transfer !== undefined ? { transfer: o.transfer } : {}) })) as never,
+    run: async (projectId, job, input, o = {}) => (await pool.run({ job, input }, { group: projectId, cost: (o.holds ?? HOLDS_DEFAULT) * HELD_PER_BYTE, ...(o.transfer !== undefined ? { transfer: o.transfer } : {}) })) as never,
     dispose: () => pool.dispose(),
   };
 }

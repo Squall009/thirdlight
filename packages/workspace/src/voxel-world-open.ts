@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { UndoStore, VOXEL_WORLD_NAME_RE, WORLD_GRID_ID, type ChunkCoord } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
+import { ReadTurns } from './read-turns';
 import { DiskUndoSpill, RegionWorld, addressName, addressOf } from './voxel-world-files';
 import { STRUCTURE_OVERRIDES_FILE } from './voxel-structure-writes';
 import { farCacheDir } from './voxel-far-cache';
@@ -31,12 +32,18 @@ export class OpenWorlds {
   private readonly known = new WeakMap<Promise<unknown>, OpenWorld>();
   /** Each project's folder as its worlds were first read (a closed project's is asked of no registry any more). */
   private readonly projectDirs = new Map<string, string>();
+  /** The worlds held closed, by when each is let go. */
+  private readonly held = new Map<string, Promise<void>>();
 
-  /** `opening`: told a project's world is about to be read for the first time in this process (before any command on it applies). */
-  /** `opened`: told a world was read from its folder (once a time it is opened). */
+  /**
+   * `opening`: told a project's world is about to be read for the first time in this process (before any command on it applies).
+   * `reading`: reads what else opening the world takes, before whoever asked for it has it.
+   * `opened`: told a world was read from its folder (once a time it is opened).
+   */
   constructor(
-    private readonly opts: Pick<VoxelWorldsOptions, 'projectDir' | 'residentBytes'>,
+    private readonly opts: Pick<VoxelWorldsOptions, 'projectDir' | 'residentBytes' | 'readTurnBytes'>,
     private readonly opening?: (projectId: string) => void,
+    private readonly reading?: (w: OpenWorld, turns: ReadTurns) => Promise<void>,
     private readonly opened?: (w: OpenWorld) => void,
   ) {}
 
@@ -50,7 +57,8 @@ export class OpenWorlds {
       this.open.set(key, p);
       const opened = p;
       void opened.then((w) => {
-        if ('ok' in w) return;
+        // Closed while it was read: nothing is started for it.
+        if ('ok' in w || this.open.get(key) !== opened) return;
         this.known.set(opened, w);
         this.opened?.(w);
       });
@@ -62,18 +70,43 @@ export class OpenWorlds {
     return p;
   }
 
+  /**
+   * Holds a world closed (its files are being written over, on another thread): an open asked for meanwhile waits, and
+   * reads the world once the function this answers is called.
+   */
+  hold(projectId: string, name: string): () => void {
+    const key = `${projectId}\u0000${name}`;
+    let go!: () => void;
+    const until = new Promise<void>((done) => (go = done));
+    this.held.set(key, until);
+    return () => {
+      if (this.held.get(key) === until) this.held.delete(key);
+      go();
+    };
+  }
+
+  /** The open of a world under way or done, if there is one (it answers once it is). */
+  current(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }> | undefined {
+    return this.open.get(`${projectId}\u0000${name}`);
+  }
+
   private async openWorld(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }> {
+    for (let held = this.held.get(`${projectId}\u0000${name}`); held !== undefined; held = this.held.get(`${projectId}\u0000${name}`)) await held;
     const projectDir = this.opts.projectDir(projectId);
     if (projectDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
     this.projectDirs.set(projectId, projectDir);
     const dir = join(projectDir, VOXEL_WORLDS_FOLDER, name);
-    const state = await this.readState(projectDir, dir, name);
+    const turns = new ReadTurns(this.opts.readTurnBytes);
+    const state = await this.readState(projectDir, dir, name, turns);
     if ('ok' in state) return state;
-    return { projectId, name, dir, farDir: farCacheDir(projectDir, name), farTags: new Map(), ...state, answers: new Map(), queue: Promise.resolve() };
+    const w: OpenWorld = { projectId, name, dir, farDir: farCacheDir(projectDir, name), farTags: new Map(), ...state, answers: new Map(), queue: Promise.resolve() };
+    // Read ahead only: what cannot be read is met again by whoever needs it, and the world opens all the same.
+    await this.reading?.(w, turns).catch(() => undefined);
+    return w;
   }
 
-  /** Reads a world folder: manifest, region files, a fresh undo store and the files' stamps. */
-  async readState(projectDir: string, dir: string, name: string): Promise<WorldState | { ok: false; error: VoxelWorldError }> {
+  /** Reads a world folder: manifest, region files, a fresh undo store and the files' stamps. The thread is given back between files (`turns`). */
+  async readState(projectDir: string, dir: string, name: string, turns = new ReadTurns(this.opts.readTurnBytes)): Promise<WorldState | { ok: false; error: VoxelWorldError }> {
     let manifest: VoxelWorldManifest;
     let manifestHash: string;
     const manifestPath = join(dir, VOXEL_WORLD_MANIFEST);
@@ -86,18 +119,23 @@ export class OpenWorlds {
       if (!existsSync(manifestPath)) return refuse('world_not_found', 'not_found', `this project has no voxel world ${name}`);
       return refuse('world_unreadable', 'internal', `voxel world ${name}: ${e instanceof Error ? e.message : String(e)}`);
     }
+    // Undo records of an earlier run (or of the files before someone else changed them) are gone: the folder starts
+    // empty. Emptied before the files are read in turns: a world closed and opened again meanwhile keeps its own.
+    const spillDir = join(projectDir, ...UNDO_SPILL_SEGMENTS, name);
+    rmSync(spillDir, { recursive: true, force: true });
+    mkdirSync(spillDir, { recursive: true });
     const opts = worldOptions(manifest);
     const gridDir = join(dir, gridFolder(WORLD_GRID_ID));
     const stamps = new Map<string, string>([[manifestPath, manifestStamp]]);
     // Stamped before the read: a change while reading moves the stamp, and the next check reads the world again.
     for (const file of manifest.regions) stamps.set(join(gridDir, file), fileStamp(join(gridDir, file)));
     // Opened on demand: a file's chunks load when an edit reaches them, so a world of any size is served in bounded memory.
-    const world = RegionWorld.scan(gridDir, opts, manifest.regions, this.opts.residentBytes);
+    const world = await RegionWorld.scanInTurns(gridDir, opts, manifest.regions, turns, this.opts.residentBytes);
     const grids = new Map<number, RegionWorld>();
     for (const g of manifest.grids) {
       const dirOf = join(dir, gridFolder(g.id));
       for (const file of g.regions) stamps.set(join(dirOf, file), fileStamp(join(dirOf, file)));
-      grids.set(g.id, RegionWorld.scan(dirOf, worldOptions(manifest, g.id), g.regions, this.opts.residentBytes));
+      grids.set(g.id, await RegionWorld.scanInTurns(dirOf, worldOptions(manifest, g.id), g.regions, turns, this.opts.residentBytes));
     }
     // Each lattice's prop overlay: its files stamped and checked as region files are (opened on demand).
     const props = new Map<number, RegionWorld>();
@@ -105,7 +143,7 @@ export class OpenWorlds {
       if (listing === undefined) continue;
       const dirOf = join(dir, propsFolder(id));
       for (const file of listing.regions) stamps.set(join(dirOf, file), fileStamp(join(dirOf, file)));
-      props.set(id, RegionWorld.scan(dirOf, worldOptions(manifest, id), listing.regions, this.opts.residentBytes));
+      props.set(id, await RegionWorld.scanInTurns(dirOf, worldOptions(manifest, id), listing.regions, turns, this.opts.residentBytes));
     }
     // A grid's overrides file is stamped with its region files (read when a command first needs it).
     for (const g of manifest.grids) {
@@ -117,10 +155,6 @@ export class OpenWorlds {
       const path = join(dir, SPLINE_RECORDS_FOLDER, splineRecordFile(id));
       stamps.set(path, fileStamp(path));
     }
-    // Undo records of an earlier run (or of the files before someone else changed them) are gone: the folder starts empty.
-    const spillDir = join(projectDir, ...UNDO_SPILL_SEGMENTS, name);
-    rmSync(spillDir, { recursive: true, force: true });
-    mkdirSync(spillDir, { recursive: true });
     return { manifest, manifestHash, world, grids, props, overrides: new Map(), reports: new Map(), records: new Map(), splineReports: new Map(), undo: new UndoStore(opts.grid, new DiskUndoSpill(spillDir)), history: [], redo: [], stamps };
   }
 
