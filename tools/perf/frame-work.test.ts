@@ -1,7 +1,9 @@
 /** The counts of a frame's work at the graphics API, over a stand-in for the browser's WebGPU classes and its frames. */
+import { readFileSync } from 'node:fs';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { compareWork, installFrameWork, leastWork, levelOf, recordWork, takeFrameWork, WORK, type Work, type WorkRow } from './frame-work';
+import { compareWork, installFrameWork, leastWork, levelOf, recordWork, RUNS_A_LEVEL, takeFrameWork, WORK, type RecordedWork, type Work, type WorkRow } from './frame-work';
 
 class GPUTexture {
   constructor(readonly width: number, readonly height: number) {}
@@ -213,5 +215,15 @@ describe('the level of a play', () => {
     expect(compareWork(recordWork([played()]), played({ waited: 1 })).dearer).toEqual([expect.stringContaining('programs waited for: 1, recorded at most 0')]);
     const { 'a lap: passes': _gone, ...without } = recordWork([played()]);
     expect(() => compareWork(without, played())).toThrow('nothing is recorded for "a lap: passes"');
+  });
+});
+
+describe('the stored levels', () => {
+  it.each(['low', 'medium', 'high'])('%s: every count a night compares, of each of the runs it is recorded from', (level) => {
+    const still: readonly WorkRow[] = [WORK.map(() => 0)];
+    const stored = JSON.parse(readFileSync(new URL(`../../tests/perf/frame-work/${level}.json`, import.meta.url), 'utf8')) as { runs: readonly unknown[]; work: RecordedWork };
+    expect(stored.runs.length).toBeGreaterThanOrEqual(RUNS_A_LEVEL);
+    expect(Object.keys(stored.work)).toEqual(Object.keys(levelOf({ start: still, firstLap: still, lap: still, standing: still })));
+    for (const [key, values] of Object.entries(stored.work)) expect(values, key).toHaveLength(stored.runs.length);
   });
 });
