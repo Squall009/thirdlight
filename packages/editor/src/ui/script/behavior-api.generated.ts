@@ -3962,7 +3962,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "speed",
       "kind": "property",
       "detail": "number",
-      "doc": "How hard (m/s): how much the speed of the physics body changed, or how fast the two who bumped came together."
+      "doc": "How hard (m/s): how much the speed of the physics body changed, or how fast the two who bumped came together. For a person or an animal that a physics body hit, it is how fast one as heavy as they are would hit as hard: a football hurts lit"
     },
     {
       "name": "point",

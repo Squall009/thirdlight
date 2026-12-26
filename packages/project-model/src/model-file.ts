@@ -178,7 +178,7 @@ function withoutClips(json: Json, bin: Uint8Array, accessors: readonly unknown[]
   const keptAccessors = accessors.map((a, i) => (keepAccessor(i) ? a : null));
   const clipViews = new Set<unknown>();
   for (const i of animated) if (!keepAccessor(i)) clipViews.add((accessors[i] as Json)['bufferView']);
-  for (const a of keptAccessors) if (isPlainObject(a)) clipViews.delete(a['bufferView']);
+  for (const a of keptAccessors) for (const view of viewsOf(a)) clipViews.delete(view);
   // Trailing gaps go: most files keep their clips' accessors last, and a list of nothing is still copied between threads.
   while (keptAccessors.length > 0 && keptAccessors[keptAccessors.length - 1] === null) keptAccessors.pop();
   let size = 0;
@@ -197,6 +197,13 @@ function withoutClips(json: Json, bin: Uint8Array, accessors: readonly unknown[]
   });
   while (keptViews.length > 0 && keptViews[keptViews.length - 1] === null) keptViews.pop();
   return { json: { ...rest, accessors: keptAccessors, bufferViews: keptViews, buffers: [{ byteLength: size }] }, bin: size > 0 ? out.buffer : null };
+}
+
+/** The views an accessor names: its own, and those of its sparse part. */
+function viewsOf(accessor: unknown): unknown[] {
+  if (!isPlainObject(accessor)) return [];
+  const { indices, values } = isPlainObject(accessor['sparse']) ? accessor['sparse'] : ({} as Json);
+  return [accessor, indices, values].map((part) => (isPlainObject(part) ? part['bufferView'] : undefined));
 }
 
 /** The accessors meshes and skins name (attributes in extensions included). */

@@ -6,9 +6,10 @@
  * What stops them on the straight way (an edge, a low wall, a cow) they go
  * round, the way they came.
  * When they do not get on at all they stand, and try again later: the player
- * may stand in their place, a door may have closed. One whom only the level
- * keeps from home (they were thrown off a wall they cannot climb) goes
- * through it in the end, since a game needs its people where it put them.
+ * may stand in their place, a door may have closed, crates may lie all round
+ * them. One whom only the level keeps from home (they were thrown off a wall
+ * they cannot climb) goes through it in the end, since a game needs its people
+ * where it put them.
  *
  * Positions are on the ground (x, z), in the frame of whoever moves them.
  */
@@ -23,6 +24,9 @@ const LOOKS = 0.25;
 /** s without getting on: the straight way is none, if they know another; and any way: they stand and wait. */
 const HINDERED = 0.5;
 const BLOCKED = 1.5;
+/** Round something takes this many times as long; s they stand when that led nowhere. */
+const DETOUR = 5;
+const PAUSE = 8;
 /** How often the level may block them before they go through it. */
 const PATIENCE = 4;
 
@@ -45,6 +49,8 @@ export class WayBack {
   private nearest = Infinity;
   private stuck = 0;
   private walls = false;
+  /** They walk round something that is in their way. */
+  private detour = false;
   private tries = 0;
   private readonly to = { x: 0, z: 0 };
 
@@ -66,9 +72,14 @@ export class WayBack {
 
   /** They do not walk now. */
   stands(): void {
-    this.speed = this.stuck = this.looksIn = 0;
+    this.speed = this.looksIn = this.stuck = 0;
     this.nearest = Infinity;
-    this.walls = false;
+    this.walls = this.detour = false;
+  }
+
+  /** They go round something in their way: for a while they may get no nearer. */
+  rounds(): void {
+    this.detour = true;
   }
 
   /** They are at (x, z) now and belong at (homeX, homeZ). */
@@ -110,20 +121,21 @@ export class WayBack {
     if (left < this.nearest - 0.2 * this.speed * dt) {
       this.nearest = left;
       this.stuck = 0;
-      this.walls = false;
+      this.walls = this.detour = false;
       return 'on';
     }
     this.stuck += dt;
     this.walls ||= held;
-    if (this.straight && this.stuck >= HINDERED && this.trail.known && !this.trail.leadsBack(x, z, homeX, homeZ)) {
+    const times = this.detour ? DETOUR : 1;
+    if (this.straight && this.stuck >= times * HINDERED && this.trail.known && !this.trail.leadsBack(x, z, homeX, homeZ)) {
       this.stands();
       this.round = true;
       return 'on';
     }
-    if (this.stuck < BLOCKED) return 'on';
+    if (this.stuck < times * BLOCKED) return 'on';
     if (this.walls) this.tries += 1;
     this.lost = this.tries > PATIENCE;
-    this.idle = 0;
+    this.idle = this.detour ? -PAUSE : 0;
     this.stands();
     return 'blocked';
   }

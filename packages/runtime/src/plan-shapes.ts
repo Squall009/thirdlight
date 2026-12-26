@@ -55,6 +55,12 @@ const near = { ax: 0, az: 0, bx: 0, bz: 0 };
 /** How far (−half…half) along `s`'s line the point of it nearest to (x, z) is. */
 const alongOf = (s: PlanShape, x: number, z: number): number => Math.max(-s.half, Math.min(s.half, (x - s.x) * s.ax + (z - s.z) * s.az));
 
+/** Whether a shape stands over the point (x, z) of the ground. */
+export function covers(s: PlanShape, x: number, z: number): boolean {
+  const t = alongOf(s, x, z);
+  return Math.hypot(x - s.x - t * s.ax, z - s.z - t * s.az) < s.radius;
+}
+
 /** The closest points of two lines that do not cross: an end of one of them and the point of the other nearest to it. */
 function nearestPoints(a: PlanShape, b: PlanShape): number {
   let best = Infinity;

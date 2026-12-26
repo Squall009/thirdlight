@@ -219,6 +219,13 @@ Any other extension is refused at import with `asset_extension_unsupported`,
 naming it; an allowlisted extension in a place where it would mean nothing, or
 not declared in `extensionsUsed`, is refused too.
 
+Bones and morph targets (shape keys in Blender) move a mesh: a file may have 4
+skins of 128 bones each, and a mesh 256 morph targets, so a head with the 52
+expressions of face capture and a set of mouth shapes is well inside. A target
+may name only the vertices it moves (a sparse accessor, which is how Blender
+writes most of them); anything else written that way is refused with
+`asset_accessor_unsupported`.
+
 ## FBX
 
 An `.fbx` can be imported like a `.glb` (upload, "from project folder…", or
@@ -556,6 +563,11 @@ scene holds by the dozen; any other model gets them when the import says
   the rows of vertices it folds along, and their levels say how far off they
   are bent. A level keeps the vertices, their weights and the skin; only the
   triangles change.
+- **Faces** are simplified for what each of their morph targets makes of them
+  too, so a mouth that is shut at rest keeps the rows it opens along, and every
+  level has all the targets. A made-up head of 19,580 triangles with 53 of them
+  was never more than 0.4 mm off at a quarter of its triangles, whichever was
+  at work.
 - **In the file**: each mesh node becomes `<name>_LOD0` with `<name>_LOD1…`
   beside it, sharing its vertex data, so nothing is simplified at load. The
   triangles, LOD0's too, are put in an order that has the graphics card work
@@ -563,9 +575,9 @@ scene holds by the dozen; any other model gets them when the import says
   lists the shares; the file in the game folder is unchanged); an import again
   and a rebuilt import cache make the levels again.
 - **What gets none**: a model with authored levels; nodes that are animated
-  themselves, have morph targets or children, or hold compressed geometry; a
-  model converted from FBX. The result's `textureExtraction.lods` says what
-  was made (triangles per level, the largest error) and what was skipped.
+  themselves, have children or hold compressed geometry; a model converted from
+  FBX. The result's `textureExtraction.lods` says what was made (triangles per
+  level, the largest error) and what was skipped.
 
 ## Character parts (Part for)
 

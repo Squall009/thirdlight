@@ -171,8 +171,8 @@ export class ModelPose implements PosedPlaces {
   private readonly moves: Uint8Array;
   private readonly slots: number[] = [];
   private readonly known = new Set<PoseClip>();
-  /** By node (null: it has no morph targets). */
-  private readonly morphs = new Map<number, Morphs | null>();
+  /** By the node a clip knows them by. */
+  private readonly morphs = new Map<number, Morphs>();
   /** The share group of each node ({@link play}). */
   private readonly groups: Uint16Array;
   private readonly index = new Map<THREE.Object3D, number>();
@@ -251,7 +251,7 @@ export class ModelPose implements PosedPlaces {
   begin(): void {
     const { slots, weights } = this;
     for (let i = 0; i < slots.length; i += 1) weights[slots[i]!] = 0;
-    for (const m of this.morphs.values()) if (m !== null) m.weight = 0;
+    for (const m of this.morphs.values()) m.weight = 0;
   }
 
   /** Mix in what `clip` says at `time`: with `weight`, times the share its node's group has in it. */
@@ -335,10 +335,10 @@ export class ModelPose implements PosedPlaces {
   private playMorphs(track: MorphTrack, time: number, w: number): void {
     let m = this.morphs.get(track.nodeIndex);
     if (m === undefined) {
-      const weights = (this.nodes[track.nodeIndex] as THREE.Mesh).morphTargetInfluences;
-      this.morphs.set(track.nodeIndex, (m = weights === undefined ? null : { weights, rest: Float64Array.from(weights), now: Float64Array.from(weights), weight: 0 }));
+      const weights = (this.nodes[track.nodeIndex] as THREE.Mesh).morphTargetInfluences!;
+      this.morphs.set(track.nodeIndex, (m = { weights, rest: Float64Array.from(weights), now: Float64Array.from(weights), weight: 0 }));
     }
-    if (m === null || !(w > 0)) return;
+    if (!(w > 0)) return;
     m.weight += w;
     this.moveTowards(m.now, 0, Math.min(track.size, m.now.length), track.read(time), 0, w / m.weight);
   }
@@ -369,7 +369,6 @@ export class ModelPose implements PosedPlaces {
       else this.moveTowards(now, o, 3, rest, o, 1 - w);
     }
     for (const m of this.morphs.values()) {
-      if (m === null) continue;
       if (m.weight < WHOLE) this.moveTowards(m.now, 0, m.now.length, m.rest, 0, 1 - m.weight);
       for (let c = 0; c < m.now.length; c += 1) m.weights[c] = m.now[c]!;
     }
@@ -537,7 +536,7 @@ export class ModelPose implements PosedPlaces {
   dispose(): void {
     this.give();
     this.writeOut(this.rest, () => true);
-    for (const m of this.morphs.values()) m?.rest.forEach((w, c) => void (m.weights[c] = w));
+    for (const m of this.morphs.values()) m.rest.forEach((w, c) => void (m.weights[c] = w));
   }
 }
 

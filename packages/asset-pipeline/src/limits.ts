@@ -48,9 +48,10 @@ export const M2_GLTF_TOOLCHAIN = Object.freeze({ three: '0.186.0' });
  * constraints on a requested animation profile; the `M2_GLTF_*` caps above
  * still apply first.
  */
-/** Skinned models: skins per file, joints per skin, morph targets per primitive. */
+/** Skinned models: skins per file, joints per skin. */
 export { MODEL_MAX_SKINS, MODEL_MAX_SKIN_JOINTS } from '@thirdlight/project-model/limits';
-export const MODEL_MAX_MORPH_TARGETS = 32;
+/** Morph targets per primitive: three draws a mesh by a texture with a layer for each, and a graphics card need not take more layers than this. */
+export const MODEL_MAX_MORPH_TARGETS = 256;
 
 export const ANIMATION_PROFILE_MAX_CLIPS = 8;
 export const ANIMATION_PROFILE_MAX_TRACKS = 64;

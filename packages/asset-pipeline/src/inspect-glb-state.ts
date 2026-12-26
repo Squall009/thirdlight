@@ -99,6 +99,8 @@ export interface PrimitiveRef {
   readonly attributes: ReadonlyMap<string, number>;
   readonly indices: number | null;
   readonly material: number | null;
+  /** The accessors its morph targets read. */
+  readonly targets: readonly number[];
 }
 
 export interface AccessorInfo {

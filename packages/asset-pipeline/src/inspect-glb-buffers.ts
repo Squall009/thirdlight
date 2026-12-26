@@ -7,7 +7,7 @@
  */
 
 import { decodeMeshopt, MeshoptError, type MeshoptFilter, type MeshoptMode } from '@thirdlight/project-model/meshopt';
-import { COMPONENT_SIZES, TYPE_COMPONENTS } from './gltf-rules';
+import { COMPONENT_SIZES, TYPE_COMPONENTS, UNSIGNED_COMPONENTS } from './gltf-rules';
 import { M2_GLTF_DECODED_GEOMETRY_BYTES } from './limits';
 import type { ImportDiagnostic } from './types';
 import { isPlainObject, asIndex, diag, ptr, type GlbState } from './inspect-glb-state';
@@ -261,9 +261,92 @@ function dracoAccessors(glb: GlbState): Set<number> {
   return out;
 }
 
+/**
+ * The accessors nothing but morph targets read. A facial shape moves a few of a head's vertices, so exporters write
+ * those alone (sparse data: Blender does it whenever that is smaller).
+ */
+function morphAccessors(glb: GlbState): Set<number> {
+  const targets = new Set<number>();
+  const others = new Set<number>();
+  const note = (to: Set<number>, ...indices: unknown[]): void => {
+    for (const i of indices) if (asIndex(i) !== null) to.add(i as number);
+  };
+  const valuesOf = (v: unknown): unknown[] => (isPlainObject(v) ? Object.values(v) : []);
+  for (const mesh of glb.collection('meshes')) for (const p of isPlainObject(mesh) && Array.isArray(mesh['primitives']) ? mesh['primitives'] : []) {
+    if (!isPlainObject(p)) continue;
+    note(others, p['indices'], ...valuesOf(p['attributes']));
+    if (Array.isArray(p['targets'])) note(targets, ...p['targets'].flatMap(valuesOf));
+  }
+  for (const skin of glb.collection('skins')) if (isPlainObject(skin)) note(others, skin['inverseBindMatrices']);
+  for (const a of glb.collection('animations')) for (const s of isPlainObject(a) && Array.isArray(a['samplers']) ? a['samplers'] : []) if (isPlainObject(s)) note(others, s['input'], s['output']);
+  for (const i of others) targets.delete(i);
+  return targets;
+}
+
+/** Whether `count` elements lie where `block` says (an accessor, or one of its sparse parts at `path`): null, or why not. */
+function checkBlock(glb: GlbState, block: Record<string, unknown>, path: string, count: number, elementBytes: number, componentSize: number): ImportDiagnostic | null {
+  const bufferViewIndex = block['bufferView'];
+  const bv = typeof bufferViewIndex === 'number' ? glb.bufferViews[bufferViewIndex] : undefined;
+  if (bv === undefined) {
+    return diag('asset_accessor_invalid', `${path}/bufferView`, 'accessor must reference an existing embedded bufferView', {
+      found: bufferViewIndex,
+      expected: `0 .. ${glb.bufferViews.length - 1}`,
+    });
+  }
+  const byteOffset = block['byteOffset'] ?? 0;
+  if (typeof byteOffset !== 'number' || !Number.isSafeInteger(byteOffset) || byteOffset < 0) {
+    return diag('asset_accessor_invalid', `${path}/byteOffset`, 'accessor byteOffset must be a non-negative integer', {
+      found: byteOffset,
+      expected: 'a non-negative integer',
+    });
+  }
+  if (byteOffset % componentSize !== 0) {
+    return diag('asset_accessor_invalid', `${path}/byteOffset`, 'accessor byteOffset must be aligned to its component size', {
+      found: byteOffset,
+      expected: `byteOffset % ${componentSize} === 0`,
+    });
+  }
+  const accessorBytes = count * elementBytes;
+  if (!Number.isSafeInteger(accessorBytes) || byteOffset + accessorBytes > bv.byteLength) {
+    return diag('asset_accessor_invalid', path, 'accessor byte range overruns its bufferView', {
+      found: { count, elementBytes, byteOffset, bufferViewByteLength: bv.byteLength },
+      expected: 'byteOffset + count * elementBytes <= bufferView byteLength',
+    });
+  }
+  return null;
+}
+
+/** An accessor's sparse part (at `path`): which of its `count` elements it gives, in order, and their numbers. Null, or why it is not one. */
+function checkSparse(glb: GlbState, sparse: unknown, path: string, count: number, elementBytes: number, componentSize: number): ImportDiagnostic | null {
+  const { count: given, indices, values } = isPlainObject(sparse) ? sparse : ({} as Record<string, unknown>);
+  if (!isPlainObject(indices) || !isPlainObject(values) || typeof given !== 'number' || !Number.isSafeInteger(given) || given < 1 || given > count) {
+    return diag('asset_accessor_invalid', path, 'a sparse part gives some of its accessor\'s elements: how many, which, and their values', {
+      found: { count: given, indices: typeof indices, values: typeof values },
+      expected: `{ count: 1 .. ${count}, indices, values }`,
+    });
+  }
+  const type = indices['componentType'] as number;
+  if (!UNSIGNED_COMPONENTS.has(type)) {
+    return diag('asset_accessor_invalid', `${path}/indices/componentType`, 'sparse indices must be unsigned integers', { found: type, expected: [...UNSIGNED_COMPONENTS].join(', ') });
+  }
+  const size = COMPONENT_SIZES[type]!;
+  const block = checkBlock(glb, indices, `${path}/indices`, given, size, size) ?? checkBlock(glb, values, `${path}/values`, given, elementBytes, componentSize);
+  if (block !== null) return block;
+  const { data } = glb.bufferViews[indices['bufferView'] as number]!;
+  const view = new DataView(data.buffer, data.byteOffset + ((indices['byteOffset'] as number | undefined) ?? 0));
+  let last = -1;
+  for (let i = 0; i < given; i++) {
+    const at = size === 1 ? view.getUint8(i) : size === 2 ? view.getUint16(i * 2, true) : view.getUint32(i * 4, true);
+    if (at <= last || at >= count) return diag('asset_accessor_invalid', `${path}/indices`, 'sparse indices must rise and stay below the accessor\'s count', { found: { after: last, index: at }, expected: `< ${count}` });
+    last = at;
+  }
+  return null;
+}
+
 export function checkAccessors(glb: GlbState): ImportDiagnostic[] | null {
   const out: ImportDiagnostic[] = [];
   const draco = dracoAccessors(glb);
+  const morphs = morphAccessors(glb);
   const raw = glb.json['accessors'];
   if (raw !== undefined && !Array.isArray(raw)) {
     return [
@@ -281,9 +364,10 @@ export function checkAccessors(glb: GlbState): ImportDiagnostic[] | null {
       out.push(diag('asset_accessor_invalid', path, 'accessor must be an object', { found: typeof a, expected: 'an object' }));
       continue;
     }
-    if (a['sparse'] !== undefined) {
+    const { sparse } = a;
+    if (sparse !== undefined && !morphs.has(i)) {
       out.push(
-        diag('asset_accessor_unsupported', `${path}/sparse`, 'sparse accessors are not in the M2 profile', {
+        diag('asset_accessor_unsupported', `${path}/sparse`, 'only morph targets may be sparse', {
           found: 'sparse',
           expected: 'a fully embedded accessor',
         }),
@@ -324,57 +408,19 @@ export function checkAccessors(glb: GlbState): ImportDiagnostic[] | null {
       );
       continue;
     }
-    const bufferViewIndex = a['bufferView'];
-    if (bufferViewIndex === undefined && draco.has(i)) {
-      // Filled by the Draco decoder at load; its size is the declared count.
-      glb.accessors.push({ count, type: typeof type === 'string' ? type : 'SCALAR', componentType, byteLength: count * components * componentSize });
-      continue;
-    }
-    const bv = typeof bufferViewIndex === 'number' ? glb.bufferViews[bufferViewIndex] : undefined;
-    if (bv === undefined) {
-      out.push(
-        diag('asset_accessor_invalid', `${path}/bufferView`, 'accessor must reference an existing embedded bufferView', {
-          found: bufferViewIndex,
-          expected: `0 .. ${glb.bufferViews.length - 1}`,
-        }),
-      );
-      continue;
-    }
-    const byteOffset = a['byteOffset'] ?? 0;
-    if (typeof byteOffset !== 'number' || !Number.isSafeInteger(byteOffset) || byteOffset < 0) {
-      out.push(
-        diag('asset_accessor_invalid', `${path}/byteOffset`, 'accessor byteOffset must be a non-negative integer', {
-          found: byteOffset,
-          expected: 'a non-negative integer',
-        }),
-      );
-      continue;
-    }
-    if (byteOffset % componentSize !== 0) {
-      out.push(
-        diag('asset_accessor_invalid', `${path}/byteOffset`, 'accessor byteOffset must be aligned to its component size', {
-          found: byteOffset,
-          expected: `byteOffset % ${componentSize} === 0`,
-        }),
-      );
-      continue;
-    }
     const elementBytes = components * componentSize;
-    const accessorBytes = count * elementBytes;
-    if (!Number.isSafeInteger(accessorBytes) || byteOffset + accessorBytes > bv.byteLength) {
-      out.push(
-        diag('asset_accessor_invalid', path, 'accessor byte range overruns its bufferView', {
-          found: { count, elementBytes, byteOffset, bufferViewByteLength: bv.byteLength },
-          expected: 'byteOffset + count * elementBytes <= bufferView byteLength',
-        }),
-      );
+    // Without data of its own it is filled by the Draco decoder at load, or is zeros but for what its sparse part gives; its size is the declared count.
+    const filled = a['bufferView'] === undefined && (draco.has(i) || morphs.has(i));
+    const wrong = (filled ? null : checkBlock(glb, a, path, count, elementBytes, componentSize)) ?? (sparse === undefined ? null : checkSparse(glb, sparse, `${path}/sparse`, count, elementBytes, componentSize));
+    if (wrong !== null) {
+      out.push(wrong);
       continue;
     }
     glb.accessors.push({
       count,
       type: typeof type === 'string' ? type : 'SCALAR',
       componentType,
-      byteLength: accessorBytes,
+      byteLength: count * elementBytes,
     });
   }
   return out.length > 0 ? out : null;

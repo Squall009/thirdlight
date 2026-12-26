@@ -54,6 +54,8 @@ describe('several characters on the 3D port', () => {
     expect(last['p2']!.position.z).toBeCloseTo(2, 0);
     expect(last['p2']!.position.x).toBeCloseTo(2, 1);
     expect(p.raycast!({ x: -5, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, 20)).toBeNull();
+    // No ray stops at one of them: it finds what is behind.
+    for (const { position: at } of Object.values(last)) expect(p.raycast!({ x: at.x, y: 5, z: at.z }, { x: 0, y: -1, z: 0 }, 20)?.entityId).toBe('floor');
     expect(p.placeCharacter!({ x: 5, y: 2, z: 5 }, 'p2').ok).toBe(true);
     run({ '': [0, 0], p2: [0, 0] }, 120);
     expect(last['p2']!.position.x).toBeCloseTo(5, 5);

@@ -128,6 +128,9 @@ export {
   // Loose bodies (they fall, roll and are pushed) and what they do to characters.
   type BodyKnock3D,
   type BodyMeeting3D,
+  type Bystander3D,
+  type BystanderShove3D,
+  type BystanderShoved3D,
   type CharacterPush3D,
   type LooseBodies3D,
   type LooseBodyMoved,

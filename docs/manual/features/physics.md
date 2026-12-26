@@ -316,7 +316,8 @@ ball, a can) are kicked on. The other way round the same law holds: a light
 ball bounces off a character, a boulder takes it along. A loose object
 carries who stands on it and gives way under their weight, so a plank on a
 block is a seesaw. A crouched character gets up under a loose object no
-heavier than itself, lifting it.
+heavier than itself, lifting it. People and animals push crates and are pushed
+by them too ([below](#people-and-animals-you-bump-into)).
 
 **What hits what.** A knock that changes a body's speed by at least its
 **Impact speed** (1 m/s) is an `impact` event for both sides, in the next
@@ -415,14 +416,38 @@ waits for a walker who was pushed more than 1.5 m off it. A
 out of their way. An edge patrol and the Gravity component take the body's
 measures when they have no size of their own.
 
+**Crates, barrels, balls.** They and [loose objects](#loose-objects-crates-barrels-balls)
+move each other by weight. Somebody who comes to a crate on their way shoves
+it along if they can, goes round it if not (round a whole row of them if need
+be), and kicks a ball on. What lies in their place when they come back they
+shove off it, or they stop beside it. What rolls into them or falls on them is
+a bump like any other, with **Balance**, **Sway**, the trigger `bumped` and
+the way back; what is shoved at them they step aside for, and with a wall
+behind them they hold it. One who does not give way is a post to it. With the
+default values, 75 kg:
+
+| The crate weighs | Somebody who walks into it at 1.4 m/s |
+|---|---|
+| up to 40 kg | Shoves it along at nearly their own pace, and is past it after 3 m. |
+| 60 kg | The same, at 1.1 m/s. |
+| 80 kg | Shoves it half a metre, at 0.7 m/s, and goes round it. |
+| 150 kg and more | Hardly moves it, and is round it a second later. |
+
+| The barrel weighs | It rolls into them at 3 m/s | At 5 m/s |
+|---|---|---|
+| 10 kg | It bounces off. | It bounces off. |
+| 60 kg | They step back 15 cm. | They step back half a metre. |
+| 120 kg | They step back 40 cm. | They stagger back more than a metre. |
+| 400 kg | They stagger back a metre; it rolls on. | They are thrown back nearly two; it rolls on. |
+
 **The level holds them.** Pushed, they step onto kerbs and down stairs, but not
 through a wall, onto what is higher than their knees or over an edge, and
 where they cannot go the one who pushes does not get on either. Thrown (run
 into, or by a blast), somebody with a **Gravity** component goes over the edge
 and falls, and is back up there in the end. They need no collider for any of
-this. With one, rays hit them and loose objects bounce off them, and
-characters push them aside all the same: nobody stands on them, climbs them or
-hangs from them. Two who are in each other when the game starts (a hug, a
+this. With one, rays hit them, and characters push them aside all the same:
+nobody stands on them, climbs them or hangs from them. A collider on an object
+below them (a cart behind a horse) is a wall that moves with them. Two who are in each other when the game starts (a hug, a
 rider) stay so until they have come apart.
 
 **Animations.** Animators on them and on what is below them get `speed`,
@@ -435,7 +460,10 @@ all of them to scripts.
 
 **What hits what.** A bump in which the two come together at the **Impact
 speed** (1 m/s) or faster is an `impact` event for both, as for a loose
-object, and plays their **Impact sound**: an "oof", a moo.
+object, and plays their **Impact sound**: an "oof", a moo. A loose object
+that hits them they feel as hard as somebody of their own weight who comes
+with the same energy: a football shot at 15 m/s is a `speed` of 1.6 for an
+adult, a barrel of 60 kg at 5 m/s one of 4.7.
 
 **Scripts** act on them with the same `ctx.body`: `push`, `blast` and `get`.
 `ctx.body.setActive(id, false)` takes somebody out of everybody's way, for as
@@ -460,13 +488,13 @@ where they belong after loading.
 player who walks into them, and goes back to where the server has them; the
 other players do not see it.
 
-**Cost.** 300 whom nobody touches took 0.3 ms a step where this was measured,
-100 who walk through each other in a crowd 0.8 ms, 300 of them 2.3 ms. Runs,
-replays, the page and the worker compute the same motion.
+**Cost.** 300 whom nobody touches took 0.4 ms a step where this was measured,
+100 who walk through each other in a crowd 0.7 ms, 300 of them 2.1 ms; with
+100 crates lying about among them that they shove along, 1.7 ms and 4.4 ms.
+Runs, replays, the page and the worker compute the same motion.
 
-**Not built.** Ragdolls. People who shove crates by their strength: a loose
-object meets somebody only when they have a collider of their own, and then
-that pushes it like a wall.
+**Not built.** Ragdolls. People weigh on nothing they stand on (a plank does
+not tip under them), and do not climb onto crates or carry them.
 
 ### Bodies outside the loaded world
 

@@ -98,6 +98,19 @@ describe('a model file read into packed clips', () => {
     expect(plain(loaded.animations)).toEqual(plain(await three(bytes)));
   });
 
+  it("keeps the bytes a morph target's sparse part names where a clip shares them", async () => {
+    // It moves the vertex the first two bytes of the clips' times name (the first), by the first bone's first scale.
+    const bytes = skeletonFile((b) => {
+      b.json.accessors.push({ componentType: 5126, type: 'VEC3', count: 3, sparse: { count: 1, indices: { bufferView: 0, componentType: 5123 }, values: { bufferView: 3 } } });
+      b.json.meshes = [{ primitives: [{ attributes: { POSITION: 1 }, targets: [{ POSITION: b.json.accessors.length - 1 }] }] }];
+      b.json.nodes[4] = { name: 'Body', mesh: 0 };
+    });
+    const kept = readOf(bytes).json['bufferViews'] as unknown[];
+    expect(kept.flatMap((v, i) => (v !== null ? [i] : []))).toEqual([0, 1, 3]);
+    const mesh = (await ours(bytes)).root.getObjectByName('Body') as Mesh;
+    expect([...mesh.geometry.morphAttributes.position![0]!.array]).toEqual([1, 1.01, 1.02, 0, 0, 0, 0, 0, 0].map(Math.fround));
+  });
+
   it('leaves clips it does not read to the loader, whole', async () => {
     const cubic = skeletonFile((b) => {
       const s = b.json.animations[0]!.samplers[1]!;
