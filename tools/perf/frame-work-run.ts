@@ -28,8 +28,9 @@ import { PERF_ROOT } from './backend';
 import { launch } from './browser';
 import { parseViewport, serveStatic } from './frame-run';
 import { compareWork, installFrameWork, leastWork, levelOf, recordWork, RUNS_A_LEVEL, takeFrameWork, tellWork, WORK, type PlayedFrames, type RecordedWork, type Work, type WorkLevel, type WorkRow } from './frame-work';
-import { exportLongPlayGame, faultsOf, groundIn, openLongPlay, playLap, REST_MS, sleep } from './long-play-page';
+import { atRest, exportLongPlayGame, faultsOf, groundIn, openLongPlay, playLap, REST_MS, sleep } from './long-play-page';
 import { installSteadyClock } from './steady-clock';
+import { installDrawSwitch } from './undrawn';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** Metres a second the character is carried. */
@@ -71,14 +72,18 @@ async function frames(page: Page, atLeast: number): Promise<WorkRow[]> {
   }
 }
 
-/** The frames until the ground is in, the streaming rests and every program is built: the last `atRest` of them are at rest. */
-async function untilRest(page: Page, log: (s: string) => void, atRest = REST_FRAMES): Promise<WorkRow[]> {
+/**
+ * The frames until the ground is in, the streaming rests and every program is built: the last `still` of them are at
+ * rest. The ground is waited for with the drawing off; the rest is one that lasts with it on.
+ */
+async function untilRest(page: Page, log: (s: string) => void, still = REST_FRAMES): Promise<WorkRow[]> {
   const streams = STREAMS.map((w) => WORK.indexOf(w));
-  const rows: WorkRow[] = [];
+  await atRest(page);
+  const rows = await frames(page, 0);
   let drawn: string | null = null;
   const t0 = Date.now();
   let since = t0;
-  for (let quiet = 0; quiet < atRest || Date.now() - since < REST_MS; ) {
+  for (let quiet = 0; quiet < still || Date.now() - since < REST_MS; ) {
     if (Date.now() - t0 > REST_AT_MOST_MS) {
       log(`still not at rest after ${rows.length} frames`);
       break;
@@ -87,8 +92,6 @@ async function untilRest(page: Page, log: (s: string) => void, atRest = REST_FRA
       rows.push(row);
       quiet = streams.some((i) => row[i]! > 0) ? 0 : quiet + 1;
     }
-    // A busy machine can draw many frames over ground that none of them shows yet; and pieces of it that come or leave
-    // make nothing new, but the sun's shadows are worked out again for each.
     const now = await groundIn(page);
     if (now === null || now !== drawn) quiet = 0;
     drawn = now;
@@ -102,6 +105,7 @@ async function play(url: string, o: { readonly viewport: { width: number; height
   try {
     const context = await browser.newContext({ viewport: o.viewport });
     await context.addInitScript(installSteadyClock, { hz: HZ, workShare: WORK_SHARE });
+    await context.addInitScript(installDrawSwitch);
     await context.addInitScript(installFrameWork, WORK);
     const page = await context.newPage();
     const errors = faultsOf(page, log);

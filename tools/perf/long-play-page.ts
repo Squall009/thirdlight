@@ -10,16 +10,14 @@ import type { ProfileReport } from '@thirdlight/game-host';
 
 import { startPerfBackend } from './backend';
 import { buildLongPlayGame, LAP_KEY, LAPS_COUNTER } from './long-play-game';
+import { switchDraws } from './undrawn';
 
 const PROJECT = 'long-play';
 /** A lap (or the game's start) that takes longer than this has stopped; one drawn in software at High takes many minutes. */
 const LAP_TIMEOUT_MS = 1_800_000;
-/**
- * The ground is in once what is drawn of it has not changed for this long (drawn in software the last few chunks after
- * a lap came six seconds behind the others); a game that never rests is let go after `REST_AT_MOST_MS`.
- */
+/** The ground is in once nothing of it has come or gone for this long; a game that never rests is let go after `REST_AT_MOST_MS`. */
 export const REST_MS = 10_000;
-const REST_AT_MOST_MS = 120_000;
+const REST_AT_MOST_MS = 300_000;
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -86,20 +84,23 @@ export async function playLap(page: Page, what: string, meanwhile?: () => Promis
 
 /**
  * What the page has of the ground now, as text to compare (null: its workers still make some, or some of what they
- * made waits to be drawn): what it draws, and how many batches it has taken, for much of what still comes after a lap
- * draws nothing (chunks of rock or air, the heights of ground far off) and has the sun's shadows worked out again.
+ * made waits to be drawn): what it draws, how many batches it has taken, and how far the sun's shadows over it are
+ * worked out. Most of what comes after a walk draws nothing (chunks of rock or air, the heights of ground far off),
+ * and has those shadows worked out again.
  */
 export function groundIn(page: Page): Promise<string | null> {
   return page.evaluate(() => {
-    const w = window as unknown as { __tlProfiler?: { read(): { counters: Pick<ProfileReport['counters'], 'queues' | 'voxels'> } }; __tlVoxelPlay?: { stats(): { applied: number } } };
+    type Play = { stats(): { applied: number }; sun?(): { stats: { rows?: number } } | null };
+    const w = window as unknown as { __tlProfiler?: { read(): { counters: Pick<ProfileReport['counters'], 'queues' | 'voxels'> } }; __tlVoxelPlay?: Play };
     const { queues, voxels } = w.__tlProfiler?.read().counters ?? {};
     const busy = queues != null && queues.queued + queues.backgroundQueued + queues.inFlight > 0;
-    return busy || (voxels?.batchesWaiting ?? 0) > 0 ? null : JSON.stringify([voxels ?? {}, w.__tlVoxelPlay?.stats().applied]);
+    return busy || (voxels?.batchesWaiting ?? 0) > 0 ? null : JSON.stringify([voxels ?? {}, w.__tlVoxelPlay?.stats().applied, w.__tlVoxelPlay?.sun?.()?.stats.rows]);
   });
 }
 
-/** Until the ground is in and stays as it is for a while. */
+/** Until the ground is in and stays as it is for a while. Nothing is drawn meanwhile, on a page that has the switch for it (undrawn.ts). */
 export async function atRest(page: Page): Promise<void> {
+  await page.evaluate(switchDraws, false);
   const t0 = Date.now();
   let last: string | null = null;
   let since = t0;
@@ -109,4 +110,5 @@ export async function atRest(page: Page): Promise<void> {
     last = now;
     await sleep(500);
   }
+  await page.evaluate(switchDraws, true);
 }

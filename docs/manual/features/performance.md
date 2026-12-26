@@ -572,7 +572,12 @@ dear that the game does not.
 Drawn in software a frame takes a third of a second, and a page that late does
 at once what it would have spread over frames. So the page has a clock of its
 own there on which a frame comes every thirtieth of a second and drawing takes
-no time (`tools/perf/steady-clock.ts`).
+no time (`tools/perf/steady-clock.ts`). After a walk ground still comes in for
+about a thousand frames, most of it never seen (rock, air, the heights of
+ground far off), and the sun's shadows are worked out again for it: the frames
+that count as standing begin when nothing comes any more. Both plays draw
+nothing while they wait for that (`tools/perf/undrawn.ts`), which takes a tenth
+of the time.
 
 - GitHub counts every night after a change, beside the long play; a red night
   opens an issue for that quality level.

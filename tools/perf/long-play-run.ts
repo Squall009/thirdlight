@@ -39,6 +39,7 @@ import { LEAST_LAPS, tellTrends, trendsOf, type LapSample, type Trend } from './
 import { LAP_M } from './long-play-game';
 import { atRest, exportLongPlayGame, faultsOf, lapsDone, playLap, sleep, until } from './long-play-page';
 import { summarize } from './stats';
+import { installDrawSwitch } from './undrawn';
 
 /** Laps at the start that are not compared: programs are built, caches and pools fill. */
 const WARM_LAPS = 2;
@@ -271,6 +272,8 @@ async function play(dir: string, o: PlayOptions, log: (s: string) => void): Prom
   const browser = await launch('webgpu', o.gpu);
   try {
     const context = await browser.newContext({ viewport: o.viewport });
+    // A picture shows what was drawn while the game waited, too.
+    if (o.shots === null) await context.addInitScript(installDrawSwitch);
     await context.addInitScript(installPerfInstrumentation);
     await context.addInitScript(installGpuLedger);
     const page = await context.newPage();
