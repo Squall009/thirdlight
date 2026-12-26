@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { FRIEND, join, leave, level, play, pressed, stick, T, type Any, type Happens, type Level } from './kit';
+import { box, FRIEND, join, leave, level, play, pressed, STAND_Y, stick, T, type Any, type Happens, type Level } from './kit';
 
 /** Notes who plays every 10 steps, and everybody who came and went. */
 const WATCH = `
@@ -67,6 +67,14 @@ describe('players who join and leave', () => {
     // The worker's last step may still be on its way.
     expect(worker.digests.length).toBeGreaterThan(single.digests.length - 5);
     expect(worker.digests).toEqual(single.digests.slice(0, worker.digests.length));
+  }, 60_000);
+
+  it('arrive round the spawn where the project says so: the first at it, the others on sides of their own', async () => {
+    const spawn = { id: 'spawn-at', components: { transform: T([4, STAND_Y, 0]), playerSpawn: {} } };
+    const entities = [box('floor-1', [0, -0.5, 0], [40, 0.5, 40]), spawn, watcher];
+    const { notes, errors } = await play('single', base({ entities, players: { max: 4, start: 3, character: 'friend', arrive: 'spawn' } }), 40, () => ({}));
+    expect(errors).toEqual([]);
+    expect(seatsAt(notes, 30).map((s) => Math.round(s[4][0] * 100) / 100)).toEqual([4, 4.95, 3.05]);
   }, 60_000);
 
   it('a placed character is no player to a trigger until somebody plays it', async () => {

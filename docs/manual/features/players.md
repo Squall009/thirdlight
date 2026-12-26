@@ -69,7 +69,8 @@ in a game without player settings).
   have played on it for about two seconds, or at once when they did not play
   on the keyboard before.
 - **Unplugged.** The player keeps their place and gets the next free gamepad
-  a button is pressed on.
+  somebody presses a button or pushes a stick on. So does a player who was in
+  the game from the start.
 - **Nobody there.** Start on any gamepad, or Enter or Space, brings the first
   player in.
 - **Labels.** Each player reads the button names of their own gamepad: a

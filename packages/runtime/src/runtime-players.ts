@@ -24,7 +24,7 @@ import { controllerCapsuleOf, controllerPlayerOf, isPlayerSlot, localJoin, MAX_R
 
 import { neutralFrame, type ActionFrame } from './actions';
 import { inputView, type BehaviorInputView } from './behavior';
-import { placeBeside, type Anchor } from './player-arrival';
+import { PlayerArrivals } from './player-arrival';
 import { mapActions, PlayerFrames } from './player-frames';
 import { awaitsPlayer, ONE_PLAYER, PlayerRoster, type PlayerSeat } from './player-roster';
 import type { PlayerControllers } from './player-controllers';
@@ -95,6 +95,8 @@ export interface PlayersHost {
   remove(rootId: string): void;
   /** A failure on the way stopped the game. */
   failed(): boolean;
+  /** The ground under a place has its collision (a voxel world's comes after its objects). */
+  grounded(place: readonly [number, number, number]): boolean;
   /** Where the active player spawn is (null: none is loaded). */
   spawnPlace(): readonly [number, number, number] | null;
   /** A scene is being loaded: who has no character yet may get one with it. */
@@ -141,6 +143,7 @@ export class RuntimePlayers implements PlayersControl {
   private seen: { list: readonly PlayerSeat[]; order: readonly string[] | null; inactive: ReadonlySet<string> | null } = { list: Object.freeze([]), order: null, inactive: null };
   /** Somebody has no character and could get one. */
   private short = false;
+  private readonly arrivals: PlayerArrivals;
   /** The character copies stand by: whose it is, and its object. */
   private lead: { readonly slot: number; readonly id: string } | null = null;
   /** Whose each object asked about is, until the objects or the drivers change. */
@@ -161,6 +164,7 @@ export class RuntimePlayers implements PlayersControl {
     private readonly host: PlayersHost,
   ) {
     this.roster = new PlayerRoster(config ?? ONE_PLAYER, first);
+    this.arrivals = new PlayerArrivals(host);
     this.oneForAll = config === null;
     this.frames.begin(neutralFrame(0), this.roster.firstLocal);
     this.api = this.buildApi();
@@ -240,6 +244,7 @@ export class RuntimePlayers implements PlayersControl {
   boundary(): boolean {
     if (this.joined.length > 0) this.joined = NO_PLAYERS;
     if (this.left.length > 0) this.left = NO_PLAYERS;
+    this.arrivals.settle();
     if (this.pending.length > 0) this.comeAndGo();
     else if (this.stale()) this.work();
     return !this.host.failed();
@@ -292,6 +297,7 @@ export class RuntimePlayers implements PlayersControl {
     for (const slot of this.scripted) this.roster.forgetDrive(slot);
     this.scripted.clear();
     this.copies.clear();
+    this.arrivals.forget();
     this.lead = null;
     this.work();
     return !this.host.failed();
@@ -358,8 +364,10 @@ export class RuntimePlayers implements PlayersControl {
       const beside = joining.includes(controllerPlayerOf(controller)) ? this.arrivalPlace(c, roster.get(controllerPlayerOf(controller))!, joining) : null;
       host.switchNow([id], true);
       if (!host.enter(entity)) return;
-      if (beside !== null) host.place(id, beside, this.anchorYaw(controllerPlayerOf(controller)));
-      else {
+      if (beside !== null) {
+        host.place(id, beside.at, this.anchorYaw(controllerPlayerOf(controller)));
+        this.arrivals.came(id, beside.at, beside.nth);
+      } else {
         const t = host.transform(id);
         if (t !== undefined) host.place(id, [t.position[0], t.position[1], t.position[2]]);
       }
@@ -427,15 +435,11 @@ export class RuntimePlayers implements PlayersControl {
   /** Characters come to stand beside another one, each on a side of their own, facing its way. */
   private gather(id: string, others: readonly string[]): void {
     others.forEach((other, i) => {
-      const at = other !== id && this.host.transform(other) !== undefined ? this.besideCharacter(id, i) : null;
-      if (at !== null) this.host.place(other, at, this.yawAt(id));
+      const at = other !== id && this.host.transform(other) !== undefined ? this.arrivals.beside(id, i) : null;
+      if (at === null) return;
+      this.host.place(other, at, this.arrivals.yawAt(id));
+      this.arrivals.came(other, at, i);
     });
-  }
-
-  /** The yaw a character has, or gets where it is about to be put. */
-  private yawAt(id: string): number {
-    const t = this.host.transform(id);
-    return this.host.going(id)?.yaw ?? (t !== undefined ? yawOf(t.rotation) : 0);
   }
 
   /** A copy of the project's character prefab for everybody who has no character of their own. */
@@ -445,14 +449,16 @@ export class RuntimePlayers implements PlayersControl {
     for (const seat of this.roster.list) {
       // Who was handed something to drive (or nothing) needs none until that is gone.
       if (seat.given === true || seat.drives === null || this.toldTo(seat) !== null || this.copies.has(seat.slot) || this.placedFor(seat.slot) !== null) continue;
-      const at = this.host.loading() ? null : this.arrivalPlace(c, seat, joining);
+      const place = this.host.loading() ? null : this.arrivalPlace(c, seat, joining);
       // No player and no spawn to come to yet (a title screen): they get their character when there is.
-      if (at === null) {
+      if (place === null) {
         this.short = true;
         continue;
       }
-      const root = this.host.copy(c.character, seat.slot, at, this.anchorYaw(seat.slot) ?? 0);
-      if (root !== null) this.copies.set(seat.slot, root);
+      const root = this.host.copy(c.character, seat.slot, place.at, this.anchorYaw(seat.slot) ?? 0);
+      if (root === null) continue;
+      this.copies.set(seat.slot, root);
+      this.arrivals.came(root, place.at, place.nth);
     }
   }
 
@@ -469,32 +475,23 @@ export class RuntimePlayers implements PlayersControl {
   /** The way the one a joining player comes to faces (undefined: nobody is there). */
   private anchorYaw(slot: number): number | undefined {
     const id = this.anchorFor(slot);
-    return id === null ? undefined : this.yawAt(id);
+    return id === null ? undefined : this.arrivals.yawAt(id);
   }
 
-  /** Where a player's character appears (null: there is no place to come to). */
-  private arrivalPlace(c: ResolvedPlayers, seat: PlayerSeat, joining: readonly number[]): [number, number, number] | null {
+  /** Where a player's character appears, and which side of the others is theirs (null: there is no place to come to). */
+  private arrivalPlace(c: ResolvedPlayers, seat: PlayerSeat, joining: readonly number[]): { readonly at: [number, number, number]; readonly nth: number } | null {
     const spawn = this.host.spawnPlace();
     const like = c.arrive === 'beside' || spawn === null ? this.anchorFor(seat.slot) : null;
-    if (like === null) return spawn === null ? null : [spawn[0], spawn[1], spawn[2]];
+    if (like === null) {
+      // The first of them at the spawn itself, the others on sides of their own.
+      const nth = this.roster.list.findIndex((s) => s.slot === seat.slot) - 1;
+      const at: [number, number, number] | null = spawn === null ? null : [spawn[0], spawn[1], spawn[2]];
+      return at === null ? null : { at: nth < 0 ? at : this.arrivals.near(null, at, 0, nth), nth };
+    }
     // Several who come at once take different sides.
-    return this.besideCharacter(like, Math.max(0, joining.length > 1 ? joining.indexOf(seat.slot) : seat.slot - 2));
-  }
-
-  /** The place beside a character for the `nth` who comes to it. */
-  private besideCharacter(id: string, nth: number): [number, number, number] | null {
-    const t = this.host.transform(id);
-    if (t === undefined) return null;
-    const capsule = controllerCapsuleOf((this.host.document(id)?.components as { controller?: unknown } | undefined)?.controller);
-    const going = this.host.going(id);
-    const anchor: Anchor = {
-      position: going !== null ? [going.position[0], going.position[1], going.position[2]] : [t.position[0], t.position[1], t.position[2]],
-      yaw: this.yawAt(id),
-      radius: capsule.radius,
-      feet: capsule.height / 2 - capsule.offset[1],
-      characterId: this.host.controllers.portId(id),
-    };
-    return placeBeside(this.host.physics3d, anchor, nth);
+    const nth = Math.max(0, joining.length > 1 ? joining.indexOf(seat.slot) : seat.slot - 2);
+    const at = this.arrivals.beside(like, nth);
+    return at === null ? null : { at, nth };
   }
 
   /** Where a further player arrives when everybody goes to one place: beside it, each on a side of their own (the first: at it). */
@@ -502,10 +499,11 @@ export class RuntimePlayers implements PlayersControl {
     const first = this.host.controllers.first;
     const at: [number, number, number] = [place[0], place[1], place[2]];
     if (this.config === null || first === undefined || first === id) return at;
+    const nth = Math.max(0, this.host.controllers.ids.filter((x) => x !== first).indexOf(id));
     const t = this.host.transform(id);
-    const capsule = controllerCapsuleOf((this.host.document(id)?.components as { controller?: unknown } | undefined)?.controller);
-    const others = this.host.controllers.ids.filter((x) => x !== first);
-    return placeBeside(this.host.physics3d, { position: at, yaw: t !== undefined ? yawOf(t.rotation) : 0, radius: capsule.radius, feet: capsule.height / 2 - capsule.offset[1], characterId: this.host.controllers.portId(id) }, Math.max(0, others.indexOf(id)));
+    const beside = this.arrivals.near(id, at, t !== undefined ? yawOf(t.rotation) : 0, nth);
+    this.arrivals.came(id, beside, nth);
+    return beside;
   }
 
   // ---- who drives what ---------------------------------------------------------------------

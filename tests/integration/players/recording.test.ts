@@ -103,8 +103,8 @@ describe('a tool plays a game of two', () => {
       expect(h.host.startOutcome).toEqual({ ok: true, applied: ['2 players'] });
       const seen = h.host.observe();
       expect(seen.ok && seen.observation.playing).toEqual([
-        { slot: 1, id: 'local-1', name: '', local: true, entityId: 'hero-1' },
-        { slot: 3, id: 'local-3', name: 'Cy', local: true, entityId: expect.any(String) },
+        { slot: 1, id: 'local-1', name: '', local: true, entityId: 'hero-1', x: expect.closeTo(0, 2), y: expect.any(Number), z: expect.closeTo(0, 2) },
+        { slot: 3, id: 'local-3', name: 'Cy', local: true, entityId: expect.any(String), x: expect.closeTo(-0.95, 2), y: expect.any(Number), z: expect.closeTo(0, 2) },
       ]);
     } finally {
       await h.dispose();

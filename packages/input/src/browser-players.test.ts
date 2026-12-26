@@ -164,6 +164,18 @@ describe('several players at one machine', () => {
     expect(frame.actions!['move']!.x).toBe(1);
   });
 
+  it('who waits for a gamepad gets the one whose stick is pushed, also beside a first player on the keyboard', () => {
+    const p = page({ pads: 1, players: { slots: [1, 2], room: 2, joinAction: null } });
+    p.key('keydown', 'KeyD');
+    p.frames(5);
+    p.pads[0]!.stick = -1;
+    p.frame();
+    const { frame } = p.frame();
+    expect(frame.actions!['move']!.x).toBe(1);
+    expect(frame.players![2]!.actions!['move']!.x).toBe(-1);
+    expect(p.input.activeDevice()).toBe('keyboard');
+  });
+
   it('a tab that is left lets go of everybody’s controls', () => {
     const p = page();
     p.pads[0]!.stick = 1;
