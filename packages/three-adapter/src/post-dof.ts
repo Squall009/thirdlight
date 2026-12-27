@@ -86,6 +86,8 @@ export interface DofStage {
   readonly output: N;
   /** The node that draws it each frame. */
   readonly drawn: N;
+  /** What its passes draw into. */
+  readonly targets: readonly THREE.RenderTarget[];
   set(numbers: DofNumbers): void;
   dispose(): void;
 }
@@ -338,6 +340,7 @@ export function buildDof(inputs: DofInputs): DofStage {
   return {
     output: partTexture(shown.target.texture, shown.nodes[0]!.part, drawn),
     drawn,
+    targets: passes.map(([, l]) => l.target),
     set(numbers) {
       maxBlur = numbers.maxBlur;
       lens.focus.value = numbers.focus;

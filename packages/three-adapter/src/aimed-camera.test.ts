@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { AimedCamera } from './aimed-camera';
+import { AimedCamera, seenFrustum } from './aimed-camera';
 import { jitterKeepingAspect } from './post-taau';
+import type { SeenCorner } from './seen-part';
 import { CullView, GuardedView, SphereSide } from './view-cull';
 
 const camera = (x = 0, y = 0): AimedCamera => {
@@ -101,5 +102,62 @@ describe('a camera whose view has its middle elsewhere in the picture', () => {
       expect(guard.side(x, y, z, 0.5)).not.toBe(SphereSide.Outside);
     }
     expect(seen).toBeGreaterThan(100);
+  });
+});
+
+describe('a picture that is seen in part', () => {
+  /** What lies right of a line from the upper border of the picture to the lower one. */
+  const rightOf = (above: number, below: number): readonly SeenCorner[] => [[above, 0], [1, 0], [1, 1], [below, 1]];
+
+  it('looks into the room behind that part alone, as near and as far as before', () => {
+    const c = camera(0.25, 0);
+    const plain = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem);
+    expect(seenFrustum(c, new THREE.Frustum())).toEqual(plain);
+    c.seen.set(rightOf(0.35, 0.65), c.aspect);
+    const part = seenFrustum(c, new THREE.Frustum());
+    expect(part.planes.slice(4)).toEqual(plain.planes.slice(4));
+    let [held, left] = [0, 0];
+    for (let i = 0; i < 2000; i += 1) {
+      const [x, y] = [((i * 37) % 101) / 100, ((i * 17) % 41) / 40];
+      const p = new THREE.Vector3(x * 2 - 1, 1 - y * 2, 0.5).unproject(c).sub(c.position).normalize().multiplyScalar(1 + (i % 60)).add(c.position);
+      const right = x - (0.35 + 0.3 * y);
+      // (A little round it is drawn as well.)
+      if (right > 0) expect(part.containsPoint(p)).toBe(plain.containsPoint(p));
+      if (right > 0) held += 1;
+      if (right < -0.04) expect(part.containsPoint(p)).toBe(false);
+      if (right < -0.04 && plain.containsPoint(p)) left += 1;
+    }
+    expect([held > 500, left > 500]).toEqual([true, true]);
+  });
+
+  it('is another view when another part is seen, and within the band round it while its side has hardly turned', () => {
+    const c = camera(0.25, 0);
+    c.seen.set(rightOf(0.5, 0.5), c.aspect);
+    const exact = new CullView();
+    exact.set(c);
+    const guard = new GuardedView(exact);
+    guard.follow();
+    const held = guard.stamp;
+    c.seen.set(rightOf(0.495, 0.505), c.aspect);
+    expect(exact.is(c)).toBe(false);
+    exact.set(c);
+    guard.follow();
+    expect(guard.stamp).toBe(held);
+    let seen = 0;
+    for (let i = 0; i < 4000; i += 1) {
+      const [x, y, z] = [((i * 37) % 101) - 50, ((i * 17) % 41) - 20, ((i * 53) % 97) - 80];
+      if (exact.side(x, y, z, 0.5) === SphereSide.Outside) continue;
+      seen += 1;
+      expect(guard.side(x, y, z, 0.5)).not.toBe(SphereSide.Outside);
+    }
+    expect(seen).toBeGreaterThan(50);
+    // The line turned further, and then nothing hides a part any more.
+    for (const outline of [rightOf(0.2, 0.8), null]) {
+      const was = guard.stamp;
+      c.seen.set(outline, c.aspect);
+      exact.set(c);
+      guard.follow();
+      expect(guard.stamp).not.toBe(was);
+    }
   });
 });

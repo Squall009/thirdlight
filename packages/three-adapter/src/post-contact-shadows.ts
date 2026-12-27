@@ -146,6 +146,8 @@ export function withContactShadows(inner: N): N {
 export interface ContactShadowsStage {
   /** The node that draws the contact shadows into the history each frame (built into the pipeline's output; null: the carrier's draws them). */
   readonly passes: N | null;
+  /** What they draw into. */
+  readonly targets: readonly THREE.RenderTarget[];
   /** The shadows a carrier's history draws (`ContactShadowsLight.carrier`; null: none carries them). */
   readonly carried: N | null;
   /** The scene pass's resolution scale (the march runs at it). */
@@ -214,6 +216,7 @@ export function buildContactShadows(renderer: THREE.WebGPURenderer, scenePass: S
   const target = new THREE.Vector3();
   return {
     passes: history?.passes ?? null,
+    targets: history === null ? [] : [history.target],
     carried: history === null ? visible : null,
     setScale(sceneScale) {
       history?.setShare(CONTACT_SHADOW_RESOLUTION_SCALE * sceneScale);

@@ -569,6 +569,8 @@ export interface SceneAdapter {
   keepUp?(exposure: number | null): void;
   /** The exposure its frames are drawn with now, where the camera's look adapts it (null: none does). */
   adaptedExposure?(): number | null;
+  /** Its next frames are drawn so near (`share`: 0-1) to `exposure`, another picture's ({@link adaptedExposure}): the two are on their way to one picture. */
+  exposeNear?(exposure: number | null, share: number): void;
   /** Capture a bounded PNG (width ≤ `maxWidth`, default 1024). */
   captureScreenshot(maxWidth?: number): { ok: true; result: ScreenshotResult } | { ok: false; error: AdapterError };
   /** A downscaled picture of a freshly drawn frame (a save slot's thumbnail); null when nothing is drawn. */

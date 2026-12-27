@@ -122,6 +122,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     renderFrame: (force) => frame.draw(force === true),
     keepUp: (exposure) => frame.keepUp(exposure),
     adaptedExposure: () => p.environment.renderer?.adaptedExposure() ?? null,
+    exposeNear: (exposure, share) => p.environment.renderer?.exposeNear(exposure, share),
     captureScreenshot,
     captureThumbnail,
     rendererStarting: (): boolean => !state.disposed && p.renderer.starting(),

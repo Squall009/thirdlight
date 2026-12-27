@@ -29,6 +29,7 @@
 import * as THREE from 'three';
 import { occludeeClassOf, occludeeScreenShare, OCCLUSION_MIN_TRIANGLES, type OccludeeKind } from '@thirdlight/runtime';
 
+import { seenFrustum } from './aimed-camera';
 import type { Occludee } from './occludees';
 import type { InstanceOcclusion, WholeRow } from './occlusion-instances';
 import { mergedViewDrawOf } from './static-merge';
@@ -80,7 +81,7 @@ export class TestView {
   tanHalf = 0;
 
   set(camera: THREE.Camera): this {
-    this.frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as THREE.Camera & { reversedDepth?: boolean }).reversedDepth === true);
+    seenFrustum(camera, this.frustum);
     this.eye.setFromMatrixPosition(camera.matrixWorld);
     const p = camera as THREE.PerspectiveCamera;
     this.tanHalf = p.isPerspectiveCamera === true ? Math.tan(THREE.MathUtils.degToRad(p.fov) / 2) / Math.max(1e-6, p.zoom) : 0;
@@ -129,7 +130,6 @@ function worldBoxOf(m: THREE.Mesh): WorldBox | null {
   return w;
 }
 
-const _m = new THREE.Matrix4();
 const _view = new TestView();
 
 /**
