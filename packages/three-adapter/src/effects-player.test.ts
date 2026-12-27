@@ -11,36 +11,12 @@ import { compileEffect, EffectInstance } from '@thirdlight/effects';
 
 import { buildPacerOf } from './build-pacer';
 import { EffectLights } from './effect-lights';
+import { camera, fx, graph, play, stubRenderer } from './effects-fixture';
 import { createEffectsPlayer, EFFECT_CAPS, type EffectDefLike } from './effects-player';
 import { EFFECT_PLAY_BUILDS_PER_FRAME } from './effects-start-budget';
 import { cpuSystemReason, cpuSystemReasons, cpuSystemsOf, gpuUnsupportedReason } from './effects-gpu';
 import { batchOptionsKey, GPU_BATCH_PARTICLES, GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
 
-type Block = { type: string; data?: Record<string, unknown> };
-function graph(chains: Partial<Record<'spawn' | 'initialize' | 'update' | 'output', Block[]>>): EffectDefLike['systems'][number]['graph'] {
-  const nodes: { id: string; type: string; position: [number, number]; data?: Record<string, unknown> }[] = ['spawn', 'initialize', 'update', 'output'].map((c) => ({ id: c, type: c, position: [0, 0] }));
-  const edges: { id: string; from: { node: string; port: string }; to: { node: string; port: string } }[] = [];
-  let n = 0;
-  for (const [ctx, blocks] of Object.entries(chains)) {
-    let prev = ctx;
-    for (const b of blocks ?? []) {
-      const id = `b${n++}`;
-      nodes.push({ id, type: b.type, position: [0, 0], ...(b.data !== undefined ? { data: b.data } : {}) });
-      edges.push({ id: `e${edges.length}`, from: { node: prev, port: 'then' }, to: { node: id, port: 'in' } });
-      prev = id;
-    }
-  }
-  return { nodes, edges } as never;
-}
-const fx = (effectId: string, chains: Parameters<typeof graph>[0], o: { loop?: boolean; maxParticles?: number } = {}): EffectDefLike => ({
-  effectId,
-  name: effectId,
-  duration: 1,
-  loop: o.loop ?? false,
-  seed: 1,
-  bounds: { center: [0, 0, 0], size: [100, 100, 100] },
-  systems: [{ systemId: 's', name: 'S', maxParticles: o.maxParticles ?? 100, space: 'world', graph: graph(chains) }],
-});
 const BURST = fx('burst', { spawn: [{ type: 'spawn.burst', data: { count: 50 } }], initialize: [{ type: 'init.lifetime', data: { min: 0.2, max: 0.2 } }], output: [{ type: 'output.billboard' }] });
 const FOUNTAIN = fx('fountain', { spawn: [{ type: 'spawn.rate', data: { rate: 60 } }], output: [{ type: 'output.billboard', data: { blend: 'additive' } }] }, { loop: true });
 const BIG = fx('big', { spawn: [{ type: 'spawn.rate', data: { rate: 1 } }], output: [{ type: 'output.billboard' }] }, { loop: true, maxParticles: 100_000 });
@@ -54,24 +30,6 @@ const FIRE: EffectDefLike = {
 };
 const LIGHT_ONLY: EffectDefLike = { ...FIRE, effectId: 'light-only', systems: [FIRE.systems[1]!] };
 const TRAIL = fx('trail', { spawn: [{ type: 'spawn.rate', data: { rate: 10 } }], output: [{ type: 'output.ribbon' }] }, { loop: true });
-
-/** A stub renderer: WebGL coordinates; records compute passes (the WebGPU executor's). */
-function stubRenderer(): { r: THREE.WebGPURenderer; computes: { node: unknown; count: number | null }[] } {
-  const computes: { node: unknown; count: number | null }[] = [];
-  const r = {
-    coordinateSystem: THREE.WebGLCoordinateSystem,
-    compute: (node: unknown, count: number | null = null) => void computes.push({ node, count }),
-    getArrayBufferAsync: async () => new Int32Array([0]).buffer,
-  } as unknown as THREE.WebGPURenderer;
-  return { r, computes };
-}
-const camera = (): THREE.PerspectiveCamera => {
-  const c = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
-  c.position.set(0, 0, 20);
-  c.lookAt(0, 0, 0);
-  return c;
-};
-const play = (effectId: string, handle: number, position: [number, number, number] = [0, 0, 0]) => ({ op: 'play' as const, effectId, handle, entityId: null, position, params: null, source: 'script' });
 
 describe('effect player (CPU executor on WebGL 2)', () => {
   it('adds the light pool as one object before the first frame; lights rise past sixteen with no three.js light added', () => {
@@ -95,7 +53,7 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     const plays = 24;
     for (let k = 1; k <= plays; k++) {
       p.request(play('glow', k, [k - 9, 0, 0]), () => undefined);
-      for (let f = 0; f < 3; f++) p.update(1 / 30, cam);
+      for (let f = 0; f < 3; f++) p.update(1 / 30, [cam]);
       expect(lightsOf(scene)).toHaveLength(0);
       expect(scene.children.filter((o) => o instanceof EffectLights)).toEqual([reserved]);
       expect(p.diagnostics().lights).toBe(k);
@@ -122,7 +80,7 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     p.request(play('fountain', 1), () => undefined);
     p.request(play('nope', 2), () => undefined);
     const cam = camera();
-    for (let k = 0; k < 30; k++) p.update(1 / 30, cam);
+    for (let k = 0; k < 30; k++) p.update(1 / 30, [cam]);
     let d = p.diagnostics();
     expect(d.executor).toBe('cpu');
     expect(d.caps).toEqual({ ...EFFECT_CAPS.cpu, sortLimit: null });
@@ -135,7 +93,7 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     expect((mesh.geometry as THREE.InstancedBufferGeometry).instanceCount).toBe(60);
     // Stop: spawning ends, the particles finish (1 s lifetime), the play ends.
     p.request({ op: 'stop', effectId: '', handle: 1, entityId: null, position: [0, 0, 0], params: null, source: 'script' }, () => undefined);
-    for (let k = 0; k < 45; k++) p.update(1 / 30, cam);
+    for (let k = 0; k < 45; k++) p.update(1 / 30, [cam]);
     d = p.diagnostics();
     expect(d.playing).toBe(0);
     p.dispose();
@@ -147,17 +105,17 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     p.setRenderer(stubRenderer().r, 'webgl2');
     const cam = camera();
     p.request(play('fountain', 1), () => undefined);
-    for (let k = 0; k < 10; k++) p.update(1 / 30, cam);
+    for (let k = 0; k < 10; k++) p.update(1 / 30, [cam]);
     // The restart's stop: no handle, no entity.
     p.request({ op: 'stop', effectId: '', handle: 0, entityId: null, position: [0, 0, 0], params: null, source: 'script' }, () => undefined);
-    for (let k = 0; k < 45; k++) p.update(1 / 30, cam);
+    for (let k = 0; k < 45; k++) p.update(1 / 30, [cam]);
     expect(p.diagnostics().playing).toBe(0);
     // The new run's handle 1 is a play of its own: stopping it ends it.
     p.request(play('fountain', 1), () => undefined);
-    p.update(1 / 30, cam);
+    p.update(1 / 30, [cam]);
     expect(p.diagnostics().playing).toBe(1);
     p.request({ op: 'stop', effectId: '', handle: 1, entityId: null, position: [0, 0, 0], params: null, source: 'script' }, () => undefined);
-    for (let k = 0; k < 45; k++) p.update(1 / 30, cam);
+    for (let k = 0; k < 45; k++) p.update(1 / 30, [cam]);
     expect(p.diagnostics().playing).toBe(0);
     p.dispose();
   });
@@ -173,7 +131,7 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     p.request(inEffect, () => lamp);
     p.request(play('burst', 3), () => undefined);
     p.request(play('fountain', 4), () => undefined);
-    p.update(1 / 30, cam);
+    p.update(1 / 30, [cam]);
     p.request({ op: 'stop', effectId: '', handle: 4, entityId: null, position: [0, 0, 0], params: null, source: 'script' }, () => undefined);
     // The one-shot plays to its end by itself, the stopped one runs out.
     expect(p.asked()).toEqual([{ ...play('fountain', 1), position: [4, 0, 2] }, inEffect]);
@@ -189,17 +147,17 @@ describe('effect player (CPU executor on WebGL 2)', () => {
       q.attach('away', new THREE.Object3D(), { effectId: 'fountain' }, true);
       q.attach('lit', new THREE.Object3D(), { effectId: 'fountain', playOnStart: false }, false);
       q.attach('dark', new THREE.Object3D(), { effectId: 'fountain', playOnStart: false }, false);
-      q.update(1 / 30, cam);
+      q.update(1 / 30, [cam]);
     }
     p.request(signal('stop', 'put-out'), () => undefined);
     p.request(signal('play', 'lit'), () => undefined);
     p.setAttachedActive('away', false);
-    p.update(1 / 30, cam);
+    p.update(1 / 30, [cam]);
     const asked = p.asked()!;
     expect(asked.slice(2).map((r) => [r.op, r.entityId, r.source]).sort()).toEqual([['play', 'lit', 'component'], ['stop', 'put-out', 'component']]);
     // Another picture's player that begins with them shows the same.
     for (const req of asked) other.request(req, () => lamp);
-    other.update(1 / 30, cam);
+    other.update(1 / 30, [cam]);
     expect(other.asked()!.map((r) => JSON.stringify(r)).sort()).toEqual(asked.map((r) => JSON.stringify(r)).sort());
     p.dispose();
     other.dispose();
@@ -211,15 +169,15 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     p.setRenderer(stubRenderer().r, 'webgl2');
     const cam = camera();
     p.request(play('burst', 1), () => undefined);
-    p.update(1 / 30, cam);
+    p.update(1 / 30, [cam]);
     const first = scene.getObjectByName('effect burst');
     expect(p.diagnostics().particles).toBe(50);
     // The one-shot ends after its 1 s cycle (its particles died at 0.2 s).
-    for (let k = 0; k < 35; k++) p.update(1 / 30, cam);
+    for (let k = 0; k < 35; k++) p.update(1 / 30, [cam]);
     expect(p.diagnostics().playing).toBe(0);
     expect(scene.getObjectByName('effect burst')).toBeUndefined();
     p.request(play('burst', 2), () => undefined);
-    p.update(1 / 30, cam);
+    p.update(1 / 30, [cam]);
     expect(scene.getObjectByName('effect burst')).toBe(first);
     expect(p.diagnostics().particles).toBe(50);
     p.dispose();
@@ -236,11 +194,11 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     const cam = camera();
     p.request(play('pulse', 1), () => undefined);
     p.request(play('pulse', 2, [5, 0, 0]), () => undefined);
-    p.update(1 / 30, cam);
+    p.update(1 / 30, [cam]);
     expect(p.diagnostics().particles).toBe(10);
     p.request({ op: 'set', effectId: 'pulse', handle: 1, entityId: null, position: [0, 0, 0], params: { count: 20 }, source: 'script' }, () => undefined);
     // The next cycle (1 s): play 1 bursts 20, play 2 still 5.
-    for (let k = 0; k < 30; k++) p.update(1 / 30, cam);
+    for (let k = 0; k < 30; k++) p.update(1 / 30, [cam]);
     const d = p.diagnostics();
     expect(d.playing).toBe(2);
     expect(d.particles).toBe(25);
@@ -275,10 +233,10 @@ describe('effect player (CPU executor on WebGL 2)', () => {
         return [{ position: [2, 0, 0], radius: 1 }];
       };
       p.request(play('calm', 1), () => undefined);
-      for (let k = 0; k < 3; k++) p.update(1 / 30, cam, 0, movers);
+      for (let k = 0; k < 3; k++) p.update(1 / 30, [cam], 0, movers);
       expect(asked).toBe(0);
       p.request(play('shy', 2), () => undefined);
-      for (let k = 0; k < 15; k++) p.update(1 / 30, cam, 0, movers);
+      for (let k = 0; k < 15; k++) p.update(1 / 30, [cam], 0, movers);
       expect(asked).toBeGreaterThan(0);
       if (api === 'webgl2') {
         // Drawn where it fled to: away from the one on its right.
@@ -296,7 +254,7 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     const fit = Math.floor(EFFECT_CAPS.cpu.particlesTotal / per);
     for (let k = 0; k <= fit; k++) p.request(play('big', k + 1), () => undefined);
     // Started over a few frames (the build budget).
-    for (let f = 0; f <= fit; f++) p.update(1 / 30, camera());
+    for (let f = 0; f <= fit; f++) p.update(1 / 30, [camera()]);
     const d = p.diagnostics();
     expect(d.playing).toBe(fit);
     expect(d.refused).toBe(1);
@@ -313,14 +271,14 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     expect(p.diagnostics().playing).toBe(0); // no renderer yet
     p.setRenderer(stubRenderer().r, 'webgl2');
     const cam = camera();
-    p.update(1 / 30, cam);
+    p.update(1 / 30, [cam]);
     expect(p.diagnostics().particles).toBe(50);
-    for (let k = 0; k < 15; k++) p.update(1 / 30, cam);
+    for (let k = 0; k < 15; k++) p.update(1 / 30, [cam]);
     // A finished component play stays attached (nothing left) until its signal restarts it.
     expect(p.diagnostics().playing).toBe(1);
     expect(p.diagnostics().particles).toBe(0);
     p.request({ op: 'play', effectId: 'burst', handle: 3, entityId: 'lamp-0001', position: [0, 0, 0], params: null, source: 'component' }, () => holder);
-    p.update(1 / 30, cam);
+    p.update(1 / 30, [cam]);
     expect(p.diagnostics().particles).toBe(50);
     p.detach('lamp-0001');
     expect(p.diagnostics().playing).toBe(0);
@@ -348,8 +306,8 @@ describe('effect light pool: layers', () => {
     p.setRenderer(stubRenderer().r, 'webgl2');
     for (const [k, d] of defs.entries()) p.request(play(d.effectId, k + 1), () => undefined);
     // The fifth starts a frame later (the build budget).
-    p.update(1 / 30, camera());
-    p.update(1 / 30, camera());
+    p.update(1 / 30, [camera()]);
+    p.update(1 / 30, [camera()]);
     expect(pool.count).toBe(4);
     expect(pool.slots.slice(0, 4).map((s) => s.mask)).toEqual([2, 255, 255, 5]);
     expect(p.diagnostics().lights).toBe(4);
@@ -448,12 +406,14 @@ describe('WebGPU executor plumbing', () => {
     const next = new GpuEffectExecutor(FOUNTAIN, { capacityLimit: 1000, sortedSystems: new Set(), batches });
     computes.length = 0;
     // A paused frame (no step): the reset is dispatched, then the gathers.
+    next.gather(r);
     next.sort(r, eye);
     batches.flushDraw(r, eye);
     expect(computes).toHaveLength(2);
     expect(Array.isArray(computes[0]!.node) && (computes[0]!.node as unknown[]).length).toBe(2);
     // Once cleared, a paused frame only gathers.
     computes.length = 0;
+    next.gather(r);
     next.sort(r, eye);
     batches.flushDraw(r, eye);
     expect(computes).toHaveLength(1);
@@ -474,7 +434,10 @@ describe('WebGPU executor plumbing', () => {
       computes.length = 0;
       for (const p of playing) p.step(r, 1 / 60, {});
       batches.flushStep(r);
-      for (const p of playing) p.sort(r, eye);
+      for (const p of playing) {
+        p.gather(r);
+        p.sort(r, eye);
+      }
       batches.flushDraw(r, eye);
       return computes.map((c) => [...new Set((c.node as { count: number }[]).map((pass) => pass.count))]);
     };
@@ -534,10 +497,10 @@ describe('WebGPU executor plumbing', () => {
       p.setRenderer(r, 'webgpu');
       for (let k = 1; k <= plays; k++) p.request(play('smoke', k), () => undefined);
       // Every play started (the build budget spreads them over frames).
-      while (p.diagnostics().waiting > 0) p.update(1 / 60, camera());
-      p.update(1 / 60, camera());
+      while (p.diagnostics().waiting > 0) p.update(1 / 60, [camera()]);
+      p.update(1 / 60, [camera()]);
       computes.length = 0;
-      p.update(1 / 60, camera());
+      p.update(1 / 60, [camera()]);
       const passes = computes.reduce((n, c) => n + (Array.isArray(c.node) ? c.node.length : 1), 0);
       p.dispose();
       return { calls: computes.length, passes };
@@ -566,7 +529,7 @@ describe('new plays built within a budget a frame', () => {
     const cam = camera();
     const steps: { playing: number; batches: number }[] = [{ playing: p.diagnostics().playing, batches: p.diagnostics().batches }];
     for (let frame = 0; frame < 10 && p.diagnostics().waiting > 0; frame += 1) {
-      p.update(1 / 30, cam);
+      p.update(1 / 30, [cam]);
       steps.push({ playing: p.diagnostics().playing, batches: p.diagnostics().batches });
     }
     expect(steps[0]!.playing).toBe(EFFECT_PLAY_BUILDS_PER_FRAME);
@@ -594,14 +557,14 @@ describe('new plays built within a budget a frame', () => {
     p.request({ ...play('ground-fire', 19), op: 'stop' }, () => undefined);
     expect(p.diagnostics().waiting).toBe(19 - EFFECT_PLAY_BUILDS_PER_FRAME - 2);
     const cam = camera();
-    for (let frame = 0; frame < 10; frame += 1) p.update(1 / 30, cam);
+    for (let frame = 0; frame < 10; frame += 1) p.update(1 / 30, [cam]);
     expect(p.diagnostics()).toMatchObject({ waiting: 0, playing: 17 });
     p.dispose();
     // The pool: a one-shot burst's finished plays start again with no build, past a spent budget.
     const q = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BURST], loadTexture: async () => null });
     q.setRenderer(stubRenderer().r, 'webgl2');
     for (let h = 1; h <= EFFECT_PLAY_BUILDS_PER_FRAME; h += 1) q.request(play('burst', h), () => undefined);
-    for (let frame = 0; frame < 90; frame += 1) q.update(1 / 30, cam);
+    for (let frame = 0; frame < 90; frame += 1) q.update(1 / 30, [cam]);
     expect(q.diagnostics().playing).toBe(0);
     for (let h = 1; h <= EFFECT_PLAY_BUILDS_PER_FRAME + 2; h += 1) q.request(play('burst', 100 + h), () => undefined);
     // The pool's four restart with no build, so the two new ones fit this frame's budget.
@@ -690,7 +653,7 @@ describe('new plays built within a budget a frame', () => {
     p.setRenderer(r, 'webgpu');
     const frame = (): void => {
       pacer.frameDrawn(performance.now(), 1000);
-      p.update(1 / 60, camera());
+      p.update(1 / 60, [camera()]);
     };
     frame();
     p.request(play('burst', 1), () => undefined);

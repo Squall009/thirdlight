@@ -13,13 +13,18 @@
  * modes; soft particles against the scene depth on WebGPU), mesh particles
  * (a model asset per particle, scaled by its size, upright or facing the way
  * it goes, its wings beating or its body waving: `effects-mesh-motion.ts`),
- * ribbons/trails (camera-facing strips built on
- * the CPU) and lights (a shared pool of point lights on the oldest
+ * ribbons/trails (strips laid on the CPU, turned to the camera in the vertex
+ * stage) and lights (a shared pool of point lights on the oldest
  * particles). Shading: built-in unlit or lit particle materials, or a
  * project material (its graph; the particle colour multiplies it).
  *
  * Every mesh here sits at the identity transform: the vertex stage computes
  * world positions (a local-space system through its origin matrix).
+ *
+ * Several pictures of one frame draw the same meshes: what is written here is
+ * the same whoever looks, but for the order of the particles that blend
+ * order-dependently (`fill`, the executor's sort), brought in line before
+ * each picture.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -38,6 +43,7 @@ import { GraphBank, textureShape } from './graph-share';
 import { motionFrameSeconds, needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import { isDrawnPart } from './pieces';
 import { addLight } from './sprite-mark';
+import { hideInViews } from './view-hidden';
 import { VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 
 const TSL: N = TSLTyped;
@@ -59,17 +65,13 @@ export class CpuParticleSource implements ParticleSource {
   readonly capacity: number;
   readonly space: 'local' | 'world';
   private readonly attrs: ParticleAttributes;
-  private drawn = 0;
   private order: number[] = [];
 
   constructor(readonly sys: SystemState) {
     this.capacity = sys.capacity;
     this.space = sys.program.space;
-    const make = (): THREE.InstancedBufferAttribute => {
-      const a = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, this.capacity) * 4), 4);
-      a.setUsage(THREE.DynamicDrawUsage);
-      return a;
-    };
+    // (Of three's static kind, as every buffer written here: a dynamic one is sent whole again for every picture that draws it.)
+    const make = (): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, this.capacity) * 4), 4);
     this.attrs = { posAge: make(), velLife: make(), color: make(), sizeRot: make() };
   }
 
@@ -77,8 +79,9 @@ export class CpuParticleSource implements ParticleSource {
     return this.attrs;
   }
 
+  /** (All that live: they are filled in before they are drawn.) */
   count(): number {
-    return this.drawn;
+    return this.sys.count;
   }
 
   /** Copy the living particles (back to front from `eye` when sorted; `toWorld` maps a local position). */
@@ -121,7 +124,6 @@ export class CpuParticleSource implements ParticleSource {
       sr[k * 4 + 2] = s.rotation[i]!;
       sr[k * 4 + 3] = s.random[i]!;
     }
-    this.drawn = n;
     for (const a of Object.values(this.attrs)) {
       a.clearUpdateRanges();
       if (n > 0) a.addUpdateRange(0, n * 4);
@@ -174,14 +176,17 @@ export interface OutputRenderer {
   update(frame: FrameInfo): void;
   /** Whether it blends order-dependently (its source is sorted back to front). */
   readonly sorted: boolean;
+  /** Whether it draws its source's buffers (a strip and a light read the particles themselves). */
+  readonly drawsSource: boolean;
   dispose(): void;
 }
 
 export interface FrameInfo {
-  camera: THREE.Camera;
   /** Local → world of the effect (identity for world-space systems). */
   originMatrix: THREE.Matrix4;
+  /** Some picture sees it; `leftOut`: those that do not (bits by their numbers). */
   visible: boolean;
+  leftOut: number;
   /** Seconds the effect was stepped since its last frame (0 while paused). */
   seconds: number;
   /** An Output input read once per frame (its field or its wire; see `EffectInstance.outputInput`). */
@@ -358,6 +363,7 @@ function billboardNodes(o: BillboardShape, texture: THREE.Texture): EffectDrawNo
 class BillboardRenderer implements OutputRenderer {
   readonly object: THREE.Mesh;
   readonly sorted: boolean;
+  readonly drawsSource = true;
   private readonly material: THREE.NodeMaterial;
   private readonly geometry: THREE.InstancedBufferGeometry;
   private readonly values = new EffectDrawValues();
@@ -415,6 +421,7 @@ class BillboardRenderer implements OutputRenderer {
     const n = this.src.count();
     this.geometry.instanceCount = n;
     this.object.visible = frame.visible && n > 0;
+    hideInViews(this.object, frame.leftOut);
     this.drawn ||= this.object.visible;
   }
 
@@ -491,6 +498,7 @@ function meshParticleNodes(o: MeshShape): EffectDrawNodes {
 class MeshParticleRenderer implements OutputRenderer {
   readonly object = new THREE.Group();
   readonly sorted: boolean;
+  readonly drawsSource = true;
   private readonly values = new EffectDrawValues();
   private readonly shapes: EffectShapes;
   private readonly orient: MeshOrient;
@@ -575,7 +583,10 @@ class MeshParticleRenderer implements OutputRenderer {
       this.beats = countBeats(this.values, this.beats, { beats: one('beats'), amount: one('amount'), glide: one('glide'), seconds: frame.seconds });
     }
     const n = this.src.count();
-    for (const p of this.parts) p.geometry.instanceCount = n;
+    for (const p of this.parts) {
+      p.geometry.instanceCount = n;
+      hideInViews(p.mesh, frame.leftOut);
+    }
     this.object.visible = frame.visible && n > 0;
     this.drawn ||= this.object.visible && this.parts.length > 0;
   }
@@ -590,29 +601,50 @@ class MeshParticleRenderer implements OutputRenderer {
   }
 }
 
-/** A strip's nodes: its colour and place are its geometry's. */
-function ribbonNodes(blend: string, lit: boolean, base: N | null, texture: THREE.Texture): EffectDrawNodes {
+/** A strip's vertex: which way the strip goes there, and how far to the side of its point it is (m; below 0: to the other side). */
+const RIBBON_SIDE = 'stripSide';
+
+/** A project material's own vertex stage (`move`), begun at `place`. */
+const movedFrom = (place: N, move: N): N =>
+  TSL.Fn(() => {
+    TSL.positionLocal.assign(place);
+    return move;
+  })();
+
+/**
+ * A strip's nodes: its colour is its geometry's, and so is its line, widened to the side as the camera sees it (and
+ * moved as its project material moves its vertices: `move`).
+ */
+function ribbonNodes(blend: string, lit: boolean, base: N | null, move: N | null, texture: THREE.Texture): EffectDrawNodes {
+  const [point, along] = [TSL.positionGeometry, TSL.attribute(RIBBON_SIDE, 'vec4')];
+  const across = TSL.cross(along.xyz, TSL.cameraPosition.sub(point));
+  const l2 = TSL.dot(across, across);
+  // (Seen along its own line it has no side: upward then.)
+  const side = select(l2.lessThan(1e-12), vec3(0, 1, 0), across.mul(TSL.inverseSqrt(TSL.max(l2, 1e-12))));
+  const place = point.add(side.mul(along.w));
   const bank = new GraphBank();
   const texel = bank.node(texture).sample(TSL.uv());
   const vc = TSL.attribute('color', 'vec4');
   const rgb = vc.xyz.mul(texel.xyz);
   const tinted = base !== null ? vec4(base).xyz.mul(rgb) : rgb;
   const alpha = vc.w.mul(texel.w);
-  return { position: null, normal: lit ? vec3(0, 0, 1) : null, color: vec4(blend === 'multiply' ? tinted.mul(alpha) : tinted, 1), opacity: alpha, centre: null, bank };
+  return { position: move === null ? place : movedFrom(place, move), normal: lit ? vec3(0, 0, 1) : null, color: vec4(blend === 'multiply' ? tinted.mul(alpha) : tinted, 1), opacity: alpha, centre: null, bank };
 }
 
 /**
  * Ribbons and trails (CPU particles): trail = a strip through each
  * particle's recorded positions (newest first, fading to the tail); ribbon =
- * one strip joining the particles in birth order. Strips face the camera;
- * width = the particle size × the block's width.
+ * one strip joining the particles in birth order. Strips face the camera
+ * that draws them; width = the particle size × the block's width.
  */
 class RibbonRenderer implements OutputRenderer {
   readonly object: THREE.Mesh;
   readonly sorted = false;
+  readonly drawsSource = false;
   private readonly geometry = new THREE.BufferGeometry();
   private readonly material: THREE.NodeMaterial;
   private readonly positions: Float32Array;
+  private readonly sides: Float32Array;
   private readonly colors: Float32Array;
   private readonly uvs: Float32Array;
   private readonly indices: Uint32Array;
@@ -628,24 +660,24 @@ class RibbonRenderer implements OutputRenderer {
     this.maxPoints = trail ? sys.capacity * segs : sys.capacity;
     const verts = this.maxPoints * 2;
     this.positions = new Float32Array(verts * 3);
+    this.sides = new Float32Array(verts * 4);
     this.colors = new Float32Array(verts * 4);
     this.uvs = new Float32Array(verts * 2);
     this.indices = new Uint32Array(Math.max(1, this.maxPoints) * 6);
-    const pos = new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage);
-    const col = new THREE.BufferAttribute(this.colors, 4).setUsage(THREE.DynamicDrawUsage);
-    const uv = new THREE.BufferAttribute(this.uvs, 2).setUsage(THREE.DynamicDrawUsage);
-    this.geometry.setAttribute('position', pos);
-    this.geometry.setAttribute('color', col);
-    this.geometry.setAttribute('uv', uv);
-    this.geometry.setIndex(new THREE.BufferAttribute(this.indices, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+    this.geometry.setAttribute(RIBBON_SIDE, new THREE.BufferAttribute(this.sides, 4));
+    this.geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 4));
+    this.geometry.setAttribute('uv', new THREE.BufferAttribute(this.uvs, 2));
+    this.geometry.setIndex(new THREE.BufferAttribute(this.indices, 1));
     this.geometry.setDrawRange(0, 0);
     const { material, base } = shadedMaterial(ctx, block);
+    const move: N | null = material.positionNode ?? null;
     this.material = material;
     this.shapes = ctx.shapes;
     const blend = String(block.fields['blend'] ?? 'alpha');
     const lit = material instanceof THREE.MeshStandardNodeMaterial;
     const dress = (t: THREE.Texture): void => {
-      const make = (): EffectDrawNodes => ribbonNodes(blend, lit, base, t);
+      const make = (): EffectDrawNodes => ribbonNodes(blend, lit, base, move, t);
       this.shape = base !== null || String(block.fields['shading']) === 'material' ? null : `ribbon|${blend}|${lit}|${textureShape(t)}`;
       const nodes = this.shape === null ? make() : ctx.shapes.get(this.shape, make);
       dressEffect(material, nodes, t);
@@ -663,7 +695,6 @@ class RibbonRenderer implements OutputRenderer {
   update(frame: FrameInfo): void {
     const s = this.sys;
     const width = frame.input(this.block, 'width')[0] ?? 1;
-    const eye = new THREE.Vector3().setFromMatrixPosition(frame.camera.matrixWorld);
     const M = s.program.space === 'local' ? frame.originMatrix : null;
     const trail = this.block.fields['mode'] !== 'ribbon';
     const strips: { points: THREE.Vector3[]; colors: number[][]; widths: number[] }[] = [];
@@ -696,8 +727,6 @@ class RibbonRenderer implements OutputRenderer {
     let v = 0;
     let idx = 0;
     const tangent = new THREE.Vector3();
-    const toEye = new THREE.Vector3();
-    const side = new THREE.Vector3();
     for (const st of strips) {
       const n = st.points.length;
       if (n < 2 || v + n * 2 > this.maxPoints * 2) continue;
@@ -707,16 +736,12 @@ class RibbonRenderer implements OutputRenderer {
         const a = st.points[Math.max(0, k - 1)]!;
         const b = st.points[Math.min(n - 1, k + 1)]!;
         tangent.subVectors(b, a);
-        toEye.subVectors(eye, p);
-        side.crossVectors(tangent, toEye);
-        if (side.lengthSq() < 1e-12) side.set(0, 1, 0);
-        side.normalize().multiplyScalar((st.widths[k] ?? 0.1) / 2);
+        const half = (st.widths[k] ?? 0.1) / 2;
         const c = st.colors[k]!;
         for (let e = 0; e < 2; e++) {
-          const sign = e === 0 ? 1 : -1;
-          this.positions[v * 3] = p.x + side.x * sign;
-          this.positions[v * 3 + 1] = p.y + side.y * sign;
-          this.positions[v * 3 + 2] = p.z + side.z * sign;
+          p.toArray(this.positions, v * 3);
+          tangent.toArray(this.sides, v * 4);
+          this.sides[v * 4 + 3] = e === 0 ? half : -half;
           this.colors.set([c[0]!, c[1]!, c[2]!, c[3]!], v * 4);
           this.uvs[v * 2] = k / (n - 1);
           this.uvs[v * 2 + 1] = e;
@@ -729,7 +754,7 @@ class RibbonRenderer implements OutputRenderer {
         idx += 6;
       }
     }
-    for (const name of ['position', 'color', 'uv']) {
+    for (const name of ['position', RIBBON_SIDE, 'color', 'uv']) {
       const a = this.geometry.getAttribute(name) as THREE.BufferAttribute;
       a.clearUpdateRanges();
       a.addUpdateRange(0, v * a.itemSize);
@@ -740,6 +765,7 @@ class RibbonRenderer implements OutputRenderer {
     ix.addUpdateRange(0, idx);
     ix.needsUpdate = true;
     this.geometry.setDrawRange(0, idx);
+    hideInViews(this.object, frame.leftOut);
     this.object.visible = frame.visible && idx > 0;
     this.drawn ||= this.object.visible;
   }
@@ -830,6 +856,7 @@ export function lightOutputSettings(fields: Readonly<Record<string, unknown>>): 
 class LightRenderer implements OutputRenderer {
   readonly object = null;
   readonly sorted = false;
+  readonly drawsSource = false;
   private readonly mask: number;
   constructor(private readonly sys: SystemState, private readonly block: CompiledNode, private readonly pool: LightPool) {
     ({ mask: this.mask } = lightOutputSettings(block.fields));
