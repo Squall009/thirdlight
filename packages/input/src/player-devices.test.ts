@@ -103,6 +103,23 @@ describe('joining', () => {
     expect(t.sample()).toMatchObject({ 2: { actions: { move: { x: 1 }, jump: { p: 'none' } } } });
   });
 
+  it('the press a browser first shows a gamepad for counts, what one holds from before the game does not', () => {
+    const t = table(3);
+    t.firstPlays('keyboard', 3000);
+    t.plug(1, false);
+    t.look();
+    t.plug(1, true);
+    t.down(1, START);
+    t.look();
+    expect(t.d.takeRequests()).toBe(1);
+    const pads = [{ buttons: Array.from({ length: 17 }, (_, i) => i === START), axes: [0, 0, 0, 0] }];
+    const d = createPlayerDevices(CONFIG);
+    d.set(only([]));
+    d.look(pads, 16, false);
+    d.look(pads, 32, false);
+    expect(d.takeRequests()).toBe(0);
+  });
+
   it('what a new player holds is held, not pressed', () => {
     const t = table(2);
     t.firstPlays(0, 100);

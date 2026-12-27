@@ -57,6 +57,12 @@ const SETTLED_MS = 2000;
 const MOST_USE_MS = 10_000;
 /** The most a single look at a device in use adds (ms). */
 const LOOK_MS = 100;
+/** What of a gamepad is touched: its buttons, and whether a stick is pushed. */
+interface Touched {
+  readonly buttons: readonly boolean[];
+  readonly pushed: boolean;
+}
+const UNTOUCHED: Touched = { buttons: [], pushed: false };
 
 const NO_KEYS: ReadonlySet<string> = new Set();
 const NO_INPUT: RawDeviceState = { keys: NO_KEYS, pressedKeys: NO_KEYS, gamepad: null, pads: [], pointer: null };
@@ -96,8 +102,13 @@ export function createPlayerDevices(given: InputConfigLike) {
   let asked: { readonly device: PlayerDevice; readonly until: number }[] = [];
   /** Gamepads nobody has until they are at rest. */
   const resting = new Set<number>();
-  /** Each gamepad's buttons at the last look, and whether a stick was pushed (none: not seen yet, what it holds is no press). */
-  const seen = new Map<number, { readonly buttons: readonly boolean[]; readonly pushed: boolean }>();
+  /** Each gamepad's buttons at the last look, and whether a stick was pushed. */
+  const seen = new Map<number, Touched>();
+  /**
+   * What is taken as the last look at a gamepad that was not there. A browser shows one once somebody presses something
+   * on it, so what it comes with is pressed; what one holds at the first look of all is not (null).
+   */
+  let unseen: Touched | null = null;
   /** Joins asked for that the game was not told of yet. */
   let requests = 0;
 
@@ -215,7 +226,7 @@ export function createPlayerDevices(given: InputConfigLike) {
       }
       for (let i = 0; i < pads.length; i += 1) {
         const pad = pads[i] ?? null;
-        const before = seen.get(i);
+        const last = seen.get(i) ?? unseen;
         if (pad === null) {
           seen.delete(i);
           resting.delete(i);
@@ -227,8 +238,8 @@ export function createPlayerDevices(given: InputConfigLike) {
           if (atRest(pad)) resting.delete(i);
           continue;
         }
-        const downs = before === undefined ? [] : pad.buttons.flatMap((down, b) => (down && before.buttons[b] !== true ? [b] : []));
-        if (downs.length === 0 && (before === undefined || before.pushed || !push)) continue;
+        const downs = last === null ? [] : pad.buttons.flatMap((down, b) => (down && last.buttons[b] !== true ? [b] : []));
+        if (downs.length === 0 && (last === null || last.pushed || !push)) continue;
         const owner = ownerOf(i);
         if (owner !== null) {
           if (downs.length > 0) owner.press ??= downs[0]! <= 31 ? { device: 'gamepad', code: `button${downs[0]!}` } : null;
@@ -242,6 +253,7 @@ export function createPlayerDevices(given: InputConfigLike) {
           without.evaluator = newcomer();
         } else if (asked.length < players.room && downs.some(joinsWithButton)) ask(i, now);
       }
+      unseen = UNTOUCHED;
     },
     /** A key went down: whose press it is (`joins`: it asked for another player, nothing else reads it). */
     key(code: string, now: number): 'first' | 'another' | 'joins' {
