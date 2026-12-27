@@ -144,6 +144,8 @@ export default {
     for (const action of KEYS) ctx.ui.set(action, ctx.input.glyph(action)?.label ?? '');
   },
   onImpact(_state: State, e: ImpactEventRecord, ctx: BehaviorContext): void {
+    // The firecracker's are told here too, as it is one of this script's objects.
+    if (e.entity !== ctx.entityId) return;
     const who = ctx.entity(e.other)?.get('object')?.['name'];
     if (typeof who === 'string') ctx.ui.set('bump', `${who}, ${e.speed.toFixed(1)} m/s`);
   },

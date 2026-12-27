@@ -108,7 +108,7 @@ const LOOKS_OUT = { characterBody: { ...BODY, stepAside: 0.5 } };
 
 const LIVES: readonly Life[] = [
   {
-    name: 'Townsperson', suits: ['suit-green', 'suit-purple', 'suit-brown'], count: 24,
+    name: 'Townsperson', suits: ['suit-green', 'suit-purple', 'suit-brown'], count: 23,
     days: [
       '7 talks | walks, 9 talks, 12 sits | shops | talks, 14 talks | walks | looks, 18 talks | sits, 20:30 home',
       '6:30 shops | talks, 12 talks | sits, 15 looks | talks | walks, 19 home',
@@ -153,7 +153,7 @@ function people(doors: readonly Door[]): Command[] {
   let n = 0;
   return [
     folder('People', 'people'),
-    ...copy('town-day', { name: 'Day of the town', parent: 'people', at: [0, 0, 0], values: { begins: 10, minutes: 12, jumps: 'time', hours: '7, 12, 18, 21:30', looks: '4:30 night, 6:15 dawn, 8:30 day, 17 day, 19:30 dusk, 21:15 night' } }, 'day'),
+    ...copy('town-day', { name: 'Day of the town', parent: 'people', at: [0, 0, 0], values: { begins: 10, minutes: 12, jumps: 'time', hours: '7, 12, 18, 21:30', looks: '4:45 night, 6:15 dawn, 8:15 day, 16 day, 18:45 dusk, 20 dusk, 21:15 night' } }, 'day'),
     ...LIVES.flatMap(({ name, suits, days, count, values, ...more }) => Array.from({ length: count }, (_, i) => {
       const [at, yaw] = name === 'Child' ? [on(KIDS[0] + 1.7 * Math.sin(i * 1.26), KIDS[1] + 1.7 * Math.cos(i * 1.26)), i * 72 + 180] as const : name === 'Passer-by' ? onTheWay(i) : spots[(n += 1) % spots.length]!;
       return somebody(name, suits[i % suits.length]!, at, yaw, { day: days[i % days.length]!, ...values }, more);
@@ -162,7 +162,8 @@ function people(doors: readonly Door[]): Command[] {
     // One stands at the gate by day, the other by night.
     ...([['Guard', '6 work, 20 home', 0.6], ['Night guard', '6 home, 20 work', 1.8]] as const).flatMap(([name, day, x]) => somebody(name, 'suit-black', on(GATE[0] - 0.6 + x, GATE[1]), 0, { day, work: '$ref:gate-post', helps: true, greets: false, punctual: 0.1 }, { components: { characterBody: { ...BODY, givesWay: false } } })),
     ...somebody('Street sweeper', 'suit-green', on(-4.6, 13.6), 200, {}, { prefab: 'town-sweeper' }),
-    ...somebody('Lamplighter', 'suit-purple', on(3.95, 19), 180, {}, { prefab: 'town-lamplighter' }),
+    // Twelve lamps are too many for one: one does the road, one the square.
+    ...([[3.95, 19], [-6.2, -22]] as const).flatMap(([x, z]) => somebody('Lamplighter', 'suit-purple', on(x, z), 180, {}, { prefab: 'town-lamplighter' })),
   ];
 }
 

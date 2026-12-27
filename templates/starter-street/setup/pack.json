@@ -12514,7 +12514,7 @@
      "minutes": 12,
      "jumps": "time",
      "hours": "7, 12, 18, 21:30",
-     "looks": "4:30 night, 6:15 dawn, 8:30 day, 17 day, 19:30 dusk, 21:15 night"
+     "looks": "4:45 night, 6:15 dawn, 8:15 day, 16 day, 18:45 dusk, 20 dusk, 21:15 night"
     }
    }
   },
@@ -13763,7 +13763,7 @@
    "op": "updateEntity",
    "args": {
     "entityId": "$ref:town-person-copy-108",
-    "name": "Townsperson",
+    "name": "Somebody who looks out",
     "tags": [
      "movable"
     ]
@@ -13775,7 +13775,20 @@
     "entityId": "$ref:town-person-copy-108",
     "component": "materials",
     "value": {
-     "mat_Character": "suit-brown"
+     "mat_Character": "suit-yellow"
+    }
+   }
+  },
+  {
+   "op": "setComponent",
+   "args": {
+    "entityId": "$ref:town-person-copy-108",
+    "component": "characterBody",
+    "value": {
+     "impactSpeed": 2.5,
+     "impactSound": "town-bump",
+     "sway": 0.3,
+     "stepAside": 0.5
     }
    }
   },
@@ -13786,7 +13799,7 @@
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:square-left-1-door",
-     "day": "7:30 walks, 9 talks | waits, 12:30 sits, 14 talks | looks | walks, 21 home"
+     "day": "8 talks | walks, 12 sits | talks, 15 talks | shops, 19:30 home"
     }
    }
   },
@@ -13852,7 +13865,7 @@
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:right-1-door",
-     "day": "8 talks | walks, 12 sits | talks, 15 talks | shops, 19:30 home"
+     "day": "7:30 talks, 13 looks | sits, 16 talks | walks, 21:30 home"
     }
    }
   },
@@ -13918,7 +13931,7 @@
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:right-3-door",
-     "day": "7:30 talks, 13 looks | sits, 16 talks | walks, 21:30 home"
+     "day": "8 talks | walks, 12 sits | talks, 15 talks | shops, 19:30 home"
     }
    }
   },
@@ -13984,7 +13997,7 @@
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:square-left-2-door",
-     "day": "8 talks | walks, 12 sits | talks, 15 talks | shops, 19:30 home"
+     "day": "7:30 talks, 13 looks | sits, 16 talks | walks, 21:30 home"
     }
    }
   },
@@ -14050,7 +14063,7 @@
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:square-right-1-door",
-     "day": "7:30 talks, 13 looks | sits, 16 talks | walks, 21:30 home"
+     "day": "8 talks | walks, 12 sits | talks, 15 talks | shops, 19:30 home"
     }
    }
   },
@@ -14116,7 +14129,7 @@
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:far-0-door",
-     "day": "8 talks | walks, 12 sits | talks, 15 talks | shops, 19:30 home"
+     "day": "7:30 talks, 13 looks | sits, 16 talks | walks, 21:30 home"
     }
    }
   },
@@ -14182,7 +14195,7 @@
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:far-3-door",
-     "day": "7:30 talks, 13 looks | sits, 16 talks | walks, 21:30 home"
+     "day": "8 talks | walks, 12 sits | talks, 15 talks | shops, 19:30 home"
     }
    }
   },
@@ -14248,72 +14261,6 @@
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:square-right-2-door",
-     "day": "8 talks | walks, 12 sits | talks, 15 talks | shops, 19:30 home"
-    }
-   }
-  },
-  {
-   "op": "instantiatePrefab",
-   "args": {
-    "prefabId": "town-person",
-    "sceneId": "scene-main",
-    "parentId": "$ref:people",
-    "transform": {
-     "position": [
-      3.411270485644968,
-      0.91,
-      -18.39506419444113
-     ],
-     "rotation": [
-      0,
-      -0.05554168231423048,
-      0,
-      -0.998456369365084
-     ]
-    }
-   },
-   "ref": "town-person-copy-116"
-  },
-  {
-   "op": "updateEntity",
-   "args": {
-    "entityId": "$ref:town-person-copy-116",
-    "name": "Somebody who looks out",
-    "tags": [
-     "movable"
-    ]
-   }
-  },
-  {
-   "op": "setComponent",
-   "args": {
-    "entityId": "$ref:town-person-copy-116",
-    "component": "materials",
-    "value": {
-     "mat_Character": "suit-yellow"
-    }
-   }
-  },
-  {
-   "op": "setComponent",
-   "args": {
-    "entityId": "$ref:town-person-copy-116",
-    "component": "characterBody",
-    "value": {
-     "impactSpeed": 2.5,
-     "impactSound": "town-bump",
-     "sway": 0.3,
-     "stepAside": 0.5
-    }
-   }
-  },
-  {
-   "op": "setBehaviorProperties",
-   "args": {
-    "entityId": "$ref:town-person-copy-116",
-    "behaviorId": "town-person",
-    "values": {
-     "home": "$ref:square-right-1-door",
      "day": "7:30 talks, 13 looks | sits, 16 talks | walks, 21:30 home"
     }
    }
@@ -14335,6 +14282,61 @@
       0.4451544402293387,
       0,
       0.8954538091627642
+     ]
+    }
+   },
+   "ref": "town-person-copy-116"
+  },
+  {
+   "op": "updateEntity",
+   "args": {
+    "entityId": "$ref:town-person-copy-116",
+    "name": "Passer-by",
+    "tags": [
+     "movable"
+    ]
+   }
+  },
+  {
+   "op": "setComponent",
+   "args": {
+    "entityId": "$ref:town-person-copy-116",
+    "component": "materials",
+    "value": {
+     "mat_Character": "suit-red"
+    }
+   }
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-person-copy-116",
+    "behaviorId": "town-person",
+    "values": {
+     "home": "$ref:left-0-door",
+     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
+     "changes": 60,
+     "walks": 1.5
+    }
+   }
+  },
+  {
+   "op": "instantiatePrefab",
+   "args": {
+    "prefabId": "town-person",
+    "sceneId": "scene-main",
+    "parentId": "$ref:people",
+    "transform": {
+     "position": [
+      3.95,
+      1.03,
+      -6.4
+     ],
+     "rotation": [
+      0,
+      0.8831630859608973,
+      0,
+      -0.4690660546192026
      ]
     }
    },
@@ -14366,8 +14368,8 @@
     "entityId": "$ref:town-person-copy-117",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:left-0-door",
-     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
+     "home": "$ref:square-right-0-door",
+     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
      "changes": 60,
      "walks": 1.5
     }
@@ -14381,15 +14383,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      3.95,
-      1.03,
-      -6.4
+      6.4,
+      0.91,
+      -15
      ],
      "rotation": [
       0,
-      0.8831630859608973,
+      0.7425679287728711,
       0,
-      -0.4690660546192026
+      0.6697707601545234
      ]
     }
    },
@@ -14421,8 +14423,8 @@
     "entityId": "$ref:town-person-copy-118",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-right-0-door",
-     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
+     "home": "$ref:square-right-1-door",
+     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
      "changes": 60,
      "walks": 1.5
     }
@@ -14436,15 +14438,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      6.4,
-      0.91,
-      -15
+      -3.95,
+      1.03,
+      19
      ],
      "rotation": [
       0,
-      0.7425679287728711,
+      0.08101659398630863,
       0,
-      0.6697707601545234
+      0.9967127527521947
      ]
     }
    },
@@ -14476,8 +14478,8 @@
     "entityId": "$ref:town-person-copy-119",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-right-2-door",
-     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
+     "home": "$ref:near-0-door",
+     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
      "changes": 60,
      "walks": 1.5
     }
@@ -14491,15 +14493,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      -3.95,
+      3.95,
       1.03,
-      19
+      -6.4
      ],
      "rotation": [
       0,
-      0.08101659398630863,
+      0.5797382609393176,
       0,
-      0.9967127527521947
+      0.8148027668111196
      ]
     }
    },
@@ -14531,8 +14533,8 @@
     "entityId": "$ref:town-person-copy-120",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:near-0-door",
-     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
+     "home": "$ref:right-4-door",
+     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
      "changes": 60,
      "walks": 1.5
     }
@@ -14546,15 +14548,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      3.95,
-      1.03,
-      -6.4
+      6.4,
+      0.91,
+      -15
      ],
      "rotation": [
       0,
-      0.5797382609393176,
+      0.26541186877629375,
       0,
-      0.8148027668111196
+      -0.9641351253391173
      ]
     }
    },
@@ -14586,8 +14588,8 @@
     "entityId": "$ref:town-person-copy-121",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:right-4-door",
-     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
+     "home": "$ref:square-right-2-door",
+     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
      "changes": 60,
      "walks": 1.5
     }
@@ -14601,15 +14603,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      6.4,
-      0.91,
-      -15
+      -3.95,
+      1.03,
+      19
      ],
      "rotation": [
       0,
-      0.26541186877629375,
+      0.9859999794985029,
       0,
-      -0.9641351253391173
+      0.1667454360063621
      ]
     }
    },
@@ -14641,8 +14643,8 @@
     "entityId": "$ref:town-person-copy-122",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:far-3-door",
-     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
+     "home": "$ref:left-0-door",
+     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
      "changes": 60,
      "walks": 1.5
     }
@@ -14656,15 +14658,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      -3.95,
+      3.95,
       1.03,
-      19
+      -6.4
      ],
      "rotation": [
       0,
-      0.9859999794985029,
+      0.9602281405991019,
       0,
-      0.1667454360063621
+      0.279216614837999
      ]
     }
    },
@@ -14696,8 +14698,8 @@
     "entityId": "$ref:town-person-copy-123",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:left-0-door",
-     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
+     "home": "$ref:left-2-door",
+     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
      "changes": 60,
      "walks": 1.5
     }
@@ -14711,15 +14713,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      3.95,
-      1.03,
-      -6.4
+      6.4,
+      0.91,
+      -15
      ],
      "rotation": [
       0,
-      0.9602281405991019,
+      0.9999868349465518,
       0,
-      0.279216614837999
+      -0.005131270171963872
      ]
     }
    },
@@ -14751,8 +14753,8 @@
     "entityId": "$ref:town-person-copy-124",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:left-2-door",
-     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
+     "home": "$ref:far-3-door",
+     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
      "changes": 60,
      "walks": 1.5
     }
@@ -14766,15 +14768,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      6.4,
-      0.91,
-      -15
+      -3.95,
+      1.03,
+      19
      ],
      "rotation": [
       0,
-      0.9999868349465518,
+      0.880826980755516,
       0,
-      -0.005131270171963872
+      0.47343830640657053
      ]
     }
    },
@@ -14806,8 +14808,8 @@
     "entityId": "$ref:town-person-copy-125",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-right-1-door",
-     "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
+     "home": "$ref:near-0-door",
+     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
      "changes": 60,
      "walks": 1.5
     }
@@ -14821,15 +14823,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      -3.95,
-      1.03,
-      19
+      3.411270485644968,
+      0.91,
+      -18.39506419444113
      ],
      "rotation": [
       0,
-      0.880826980755516,
+      -0.05554168231423048,
       0,
-      0.47343830640657053
+      -0.998456369365084
      ]
     }
    },
@@ -14839,7 +14841,7 @@
    "op": "updateEntity",
    "args": {
     "entityId": "$ref:town-person-copy-126",
-    "name": "Passer-by",
+    "name": "Somebody with time",
     "tags": [
      "movable"
     ]
@@ -14851,7 +14853,7 @@
     "entityId": "$ref:town-person-copy-126",
     "component": "materials",
     "value": {
-     "mat_Character": "suit-red"
+     "mat_Character": "suit-brown"
     }
    }
   },
@@ -14861,10 +14863,10 @@
     "entityId": "$ref:town-person-copy-126",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:near-0-door",
-     "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
-     "changes": 60,
-     "walks": 1.5
+     "home": "$ref:square-left-1-door",
+     "day": "8 sits, 12 home, 14 sits | talks, 19 home",
+     "walks": 1.05,
+     "runs": 2.6
     }
    }
   },
@@ -14906,7 +14908,7 @@
     "entityId": "$ref:town-person-copy-127",
     "component": "materials",
     "value": {
-     "mat_Character": "suit-brown"
+     "mat_Character": "suit-purple"
     }
    }
   },
@@ -14916,7 +14918,7 @@
     "entityId": "$ref:town-person-copy-127",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-left-1-door",
+     "home": "$ref:far-0-door",
      "day": "8 sits, 12 home, 14 sits | talks, 19 home",
      "walks": 1.05,
      "runs": 2.6
@@ -14961,7 +14963,7 @@
     "entityId": "$ref:town-person-copy-128",
     "component": "materials",
     "value": {
-     "mat_Character": "suit-purple"
+     "mat_Character": "suit-brown"
     }
    }
   },
@@ -14971,7 +14973,7 @@
     "entityId": "$ref:town-person-copy-128",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:far-0-door",
+     "home": "$ref:square-left-2-door",
      "day": "8 sits, 12 home, 14 sits | talks, 19 home",
      "walks": 1.05,
      "runs": 2.6
@@ -15016,7 +15018,7 @@
     "entityId": "$ref:town-person-copy-129",
     "component": "materials",
     "value": {
-     "mat_Character": "suit-brown"
+     "mat_Character": "suit-purple"
     }
    }
   },
@@ -15026,62 +15028,7 @@
     "entityId": "$ref:town-person-copy-129",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-left-2-door",
-     "day": "8 sits, 12 home, 14 sits | talks, 19 home",
-     "walks": 1.05,
-     "runs": 2.6
-    }
-   }
-  },
-  {
-   "op": "instantiatePrefab",
-   "args": {
-    "prefabId": "town-person",
-    "sceneId": "scene-main",
-    "parentId": "$ref:people",
-    "transform": {
-     "position": [
-      6.559071286662738,
-      0.91,
-      -19.846224042509636
-     ],
-     "rotation": [
-      0,
-      0.9589198300812225,
-      0,
-      -0.28367721000637225
-     ]
-    }
-   },
-   "ref": "town-person-copy-130"
-  },
-  {
-   "op": "updateEntity",
-   "args": {
-    "entityId": "$ref:town-person-copy-130",
-    "name": "Somebody with time",
-    "tags": [
-     "movable"
-    ]
-   }
-  },
-  {
-   "op": "setComponent",
-   "args": {
-    "entityId": "$ref:town-person-copy-130",
-    "component": "materials",
-    "value": {
-     "mat_Character": "suit-purple"
-    }
-   }
-  },
-  {
-   "op": "setBehaviorProperties",
-   "args": {
-    "entityId": "$ref:town-person-copy-130",
-    "behaviorId": "town-person",
-    "values": {
-     "home": "$ref:square-right-2-door",
+     "home": "$ref:far-0-door",
      "day": "8 sits, 12 home, 14 sits | talks, 19 home",
      "walks": 1.05,
      "runs": 2.6
@@ -15105,6 +15052,79 @@
       1,
       0,
       6.123233995736766e-17
+     ],
+     "scale": [
+      0.68,
+      0.68,
+      0.68
+     ]
+    }
+   },
+   "ref": "town-person-copy-130"
+  },
+  {
+   "op": "updateEntity",
+   "args": {
+    "entityId": "$ref:town-person-copy-130",
+    "name": "Child",
+    "tags": [
+     "movable"
+    ]
+   }
+  },
+  {
+   "op": "setComponent",
+   "args": {
+    "entityId": "$ref:town-person-copy-130",
+    "component": "materials",
+    "value": {
+     "mat_Character": "suit-orange"
+    }
+   }
+  },
+  {
+   "op": "setComponent",
+   "args": {
+    "entityId": "$ref:town-person-copy-130",
+    "component": "characterBody",
+    "value": {
+     "impactSpeed": 2.5,
+     "impactSound": "town-bump",
+     "sway": 0.3,
+     "weight": 30
+    }
+   }
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-person-copy-130",
+    "behaviorId": "town-person",
+    "values": {
+     "home": "$ref:square-left-1-door",
+     "day": "8 plays, 12 home, 13 plays, 18:30 home",
+     "walks": 1.6,
+     "runs": 3.4
+    }
+   }
+  },
+  {
+   "op": "instantiatePrefab",
+   "args": {
+    "prefabId": "town-person",
+    "sceneId": "scene-main",
+    "parentId": "$ref:people",
+    "transform": {
+     "position": [
+      -5.181446419296123,
+      0.6188,
+      -22.98011125575691
+     ],
+     "rotation": [
+      0,
+      0.8090169943749475,
+      0,
+      -0.587785252292473
      ],
      "scale": [
       0.68,
@@ -15154,7 +15174,7 @@
     "entityId": "$ref:town-person-copy-131",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-left-1-door",
+     "home": "$ref:square-left-2-door",
      "day": "8 plays, 12 home, 13 plays, 18:30 home",
      "walks": 1.6,
      "runs": 3.4
@@ -15169,15 +15189,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      -5.181446419296123,
+      -5.810037895809061,
       0.6188,
-      -22.98011125575691
+      -24.882018463069812
      ],
      "rotation": [
       0,
-      0.8090169943749475,
+      0.3090169943749475,
       0,
-      -0.587785252292473
+      -0.9510565162951535
      ],
      "scale": [
       0.68,
@@ -15227,7 +15247,7 @@
     "entityId": "$ref:town-person-copy-132",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-left-2-door",
+     "home": "$ref:square-left-0-door",
      "day": "8 plays, 12 home, 13 plays, 18:30 home",
      "walks": 1.6,
      "runs": 3.4
@@ -15242,13 +15262,13 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      -5.810037895809061,
+      -7.813059280473199,
       0.6188,
-      -24.882018463069812
+      -24.86517797163854
      ],
      "rotation": [
       0,
-      0.3090169943749475,
+      -0.30901699437494773,
       0,
       -0.9510565162951535
      ],
@@ -15300,7 +15320,7 @@
     "entityId": "$ref:town-person-copy-133",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:far-0-door",
+     "home": "$ref:square-left-1-door",
      "day": "8 plays, 12 home, 13 plays, 18:30 home",
      "walks": 1.6,
      "runs": 3.4
@@ -15315,15 +15335,15 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      -7.813059280473199,
+      -8.409583418507435,
       0.6188,
-      -24.86517797163854
+      -22.952970550275474
      ],
      "rotation": [
       0,
-      -0.30901699437494773,
+      -0.8090169943749473,
       0,
-      -0.9510565162951535
+      -0.5877852522924732
      ],
      "scale": [
       0.68,
@@ -15373,80 +15393,7 @@
     "entityId": "$ref:town-person-copy-134",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-left-1-door",
-     "day": "8 plays, 12 home, 13 plays, 18:30 home",
-     "walks": 1.6,
-     "runs": 3.4
-    }
-   }
-  },
-  {
-   "op": "instantiatePrefab",
-   "args": {
-    "prefabId": "town-person",
-    "sceneId": "scene-main",
-    "parentId": "$ref:people",
-    "transform": {
-     "position": [
-      -8.409583418507435,
-      0.6188,
-      -22.952970550275474
-     ],
-     "rotation": [
-      0,
-      -0.8090169943749473,
-      0,
-      -0.5877852522924732
-     ],
-     "scale": [
-      0.68,
-      0.68,
-      0.68
-     ]
-    }
-   },
-   "ref": "town-person-copy-135"
-  },
-  {
-   "op": "updateEntity",
-   "args": {
-    "entityId": "$ref:town-person-copy-135",
-    "name": "Child",
-    "tags": [
-     "movable"
-    ]
-   }
-  },
-  {
-   "op": "setComponent",
-   "args": {
-    "entityId": "$ref:town-person-copy-135",
-    "component": "materials",
-    "value": {
-     "mat_Character": "suit-orange"
-    }
-   }
-  },
-  {
-   "op": "setComponent",
-   "args": {
-    "entityId": "$ref:town-person-copy-135",
-    "component": "characterBody",
-    "value": {
-     "impactSpeed": 2.5,
-     "impactSound": "town-bump",
-     "sway": 0.3,
-     "weight": 30
-    }
-   }
-  },
-  {
-   "op": "setBehaviorProperties",
-   "args": {
-    "entityId": "$ref:town-person-copy-135",
-    "behaviorId": "town-person",
-    "values": {
-     "home": "$ref:square-left-0-door",
+     "home": "$ref:square-left-2-door",
      "day": "8 plays, 12 home, 13 plays, 18:30 home",
      "walks": 1.6,
      "runs": 3.4
@@ -15468,6 +15415,60 @@
      "rotation": [
       0,
       0.7071067811865475,
+      0,
+      0.7071067811865476
+     ]
+    }
+   },
+   "ref": "town-person-copy-135"
+  },
+  {
+   "op": "updateEntity",
+   "args": {
+    "entityId": "$ref:town-person-copy-135",
+    "name": "Stall keeper",
+    "tags": [
+     "movable"
+    ]
+   }
+  },
+  {
+   "op": "setComponent",
+   "args": {
+    "entityId": "$ref:town-person-copy-135",
+    "component": "materials",
+    "value": {
+     "mat_Character": "suit-white"
+    }
+   }
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-person-copy-135",
+    "behaviorId": "town-person",
+    "values": {
+     "home": "$ref:left-1-door",
+     "day": "7 work, 19:30 sits | talks, 20:30 home",
+     "work": "$ref:stall-1"
+    }
+   }
+  },
+  {
+   "op": "instantiatePrefab",
+   "args": {
+    "prefabId": "town-person",
+    "sceneId": "scene-main",
+    "parentId": "$ref:people",
+    "transform": {
+     "position": [
+      5.7,
+      1.03,
+      -2.6
+     ],
+     "rotation": [
+      0,
+      -0.7071067811865475,
       0,
       0.7071067811865476
      ]
@@ -15501,9 +15502,9 @@
     "entityId": "$ref:town-person-copy-136",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:left-1-door",
+     "home": "$ref:right-2-door",
      "day": "7 work, 19:30 sits | talks, 20:30 home",
-     "work": "$ref:stall-1"
+     "work": "$ref:stall-2"
     }
    }
   },
@@ -15515,13 +15516,13 @@
     "parentId": "$ref:people",
     "transform": {
      "position": [
-      5.7,
-      1.03,
-      -2.6
+      -10.9,
+      0.91,
+      -16
      ],
      "rotation": [
       0,
-      -0.7071067811865475,
+      0.7071067811865475,
       0,
       0.7071067811865476
      ]
@@ -15555,60 +15556,6 @@
     "entityId": "$ref:town-person-copy-137",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:right-2-door",
-     "day": "7 work, 19:30 sits | talks, 20:30 home",
-     "work": "$ref:stall-2"
-    }
-   }
-  },
-  {
-   "op": "instantiatePrefab",
-   "args": {
-    "prefabId": "town-person",
-    "sceneId": "scene-main",
-    "parentId": "$ref:people",
-    "transform": {
-     "position": [
-      -10.9,
-      0.91,
-      -16
-     ],
-     "rotation": [
-      0,
-      0.7071067811865475,
-      0,
-      0.7071067811865476
-     ]
-    }
-   },
-   "ref": "town-person-copy-138"
-  },
-  {
-   "op": "updateEntity",
-   "args": {
-    "entityId": "$ref:town-person-copy-138",
-    "name": "Stall keeper",
-    "tags": [
-     "movable"
-    ]
-   }
-  },
-  {
-   "op": "setComponent",
-   "args": {
-    "entityId": "$ref:town-person-copy-138",
-    "component": "materials",
-    "value": {
-     "mat_Character": "suit-white"
-    }
-   }
-  },
-  {
-   "op": "setBehaviorProperties",
-   "args": {
-    "entityId": "$ref:town-person-copy-138",
-    "behaviorId": "town-person",
-    "values": {
      "home": "$ref:square-left-0-door",
      "day": "7 work, 19:30 sits | talks, 20:30 home",
      "work": "$ref:stall-3"
@@ -15635,12 +15582,12 @@
      ]
     }
    },
-   "ref": "town-person-copy-139"
+   "ref": "town-person-copy-138"
   },
   {
    "op": "updateEntity",
    "args": {
-    "entityId": "$ref:town-person-copy-139",
+    "entityId": "$ref:town-person-copy-138",
     "name": "Guard",
     "tags": [
      "movable"
@@ -15650,7 +15597,7 @@
   {
    "op": "setComponent",
    "args": {
-    "entityId": "$ref:town-person-copy-139",
+    "entityId": "$ref:town-person-copy-138",
     "component": "materials",
     "value": {
      "mat_Character": "suit-black"
@@ -15660,7 +15607,7 @@
   {
    "op": "setComponent",
    "args": {
-    "entityId": "$ref:town-person-copy-139",
+    "entityId": "$ref:town-person-copy-138",
     "component": "characterBody",
     "value": {
      "impactSpeed": 2.5,
@@ -15673,7 +15620,7 @@
   {
    "op": "setBehaviorProperties",
    "args": {
-    "entityId": "$ref:town-person-copy-139",
+    "entityId": "$ref:town-person-copy-138",
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:far-3-door",
@@ -15705,12 +15652,12 @@
      ]
     }
    },
-   "ref": "town-person-copy-140"
+   "ref": "town-person-copy-139"
   },
   {
    "op": "updateEntity",
    "args": {
-    "entityId": "$ref:town-person-copy-140",
+    "entityId": "$ref:town-person-copy-139",
     "name": "Night guard",
     "tags": [
      "movable"
@@ -15720,7 +15667,7 @@
   {
    "op": "setComponent",
    "args": {
-    "entityId": "$ref:town-person-copy-140",
+    "entityId": "$ref:town-person-copy-139",
     "component": "materials",
     "value": {
      "mat_Character": "suit-black"
@@ -15730,7 +15677,7 @@
   {
    "op": "setComponent",
    "args": {
-    "entityId": "$ref:town-person-copy-140",
+    "entityId": "$ref:town-person-copy-139",
     "component": "characterBody",
     "value": {
      "impactSpeed": 2.5,
@@ -15743,10 +15690,10 @@
   {
    "op": "setBehaviorProperties",
    "args": {
-    "entityId": "$ref:town-person-copy-140",
+    "entityId": "$ref:town-person-copy-139",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:far-3-door",
+     "home": "$ref:square-right-2-door",
      "day": "6 home, 20 work",
      "work": "$ref:gate-post",
      "helps": true,
@@ -15775,12 +15722,12 @@
      ]
     }
    },
-   "ref": "town-sweeper-copy-141"
+   "ref": "town-sweeper-copy-140"
   },
   {
    "op": "updateEntity",
    "args": {
-    "entityId": "$ref:town-sweeper-copy-141",
+    "entityId": "$ref:town-sweeper-copy-140",
     "name": "Street sweeper",
     "tags": [
      "movable"
@@ -15790,7 +15737,7 @@
   {
    "op": "setComponent",
    "args": {
-    "entityId": "$ref:town-sweeper-copy-141",
+    "entityId": "$ref:town-sweeper-copy-140",
     "component": "materials",
     "value": {
      "mat_Character": "suit-green"
@@ -15800,7 +15747,7 @@
   {
    "op": "setBehaviorProperties",
    "args": {
-    "entityId": "$ref:town-sweeper-copy-141",
+    "entityId": "$ref:town-sweeper-copy-140",
     "behaviorId": "town-person",
     "values": {
      "home": "$ref:left-1-door"
@@ -15818,6 +15765,58 @@
       3.95,
       1.03,
       19
+     ],
+     "rotation": [
+      0,
+      1,
+      0,
+      6.123233995736766e-17
+     ]
+    }
+   },
+   "ref": "town-lamplighter-copy-141"
+  },
+  {
+   "op": "updateEntity",
+   "args": {
+    "entityId": "$ref:town-lamplighter-copy-141",
+    "name": "Lamplighter",
+    "tags": [
+     "movable"
+    ]
+   }
+  },
+  {
+   "op": "setComponent",
+   "args": {
+    "entityId": "$ref:town-lamplighter-copy-141",
+    "component": "materials",
+    "value": {
+     "mat_Character": "suit-purple"
+    }
+   }
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-lamplighter-copy-141",
+    "behaviorId": "town-person",
+    "values": {
+     "home": "$ref:right-0-door"
+    }
+   }
+  },
+  {
+   "op": "instantiatePrefab",
+   "args": {
+    "prefabId": "town-lamplighter",
+    "sceneId": "scene-main",
+    "parentId": "$ref:people",
+    "transform": {
+     "position": [
+      -6.2,
+      0.91,
+      -22
      ],
      "rotation": [
       0,
@@ -15855,7 +15854,7 @@
     "entityId": "$ref:town-lamplighter-copy-142",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:right-0-door"
+     "home": "$ref:square-right-1-door"
     }
    }
   },
@@ -15898,7 +15897,7 @@
        "presetId": "dawn",
        "name": "Dawn",
        "sky": {
-        "environmentIntensity": 0.1,
+        "environmentIntensity": 0.16,
         "mode": "procedural",
         "sunFromLight": false,
         "sunElevation": 5,
@@ -15908,11 +15907,11 @@
        },
        "fog": {
         "mode": "exp2",
-        "color": "#d9b9a6",
-        "density": 0.006
+        "color": "#e2c3ae",
+        "density": 0.007
        },
        "post": {
-        "exposure": 1,
+        "exposure": 1.1,
         "grading": {
          "contrast": 0.14,
          "saturation": 0.16
@@ -15921,8 +15920,8 @@
        "lights": [
         {
          "type": "directional",
-         "color": "#ffb27a",
-         "intensity": 1.5,
+         "color": "#ffb684",
+         "intensity": 2.6,
          "direction": [
           -0.928,
           -0.156,
@@ -15931,8 +15930,8 @@
         },
         {
          "type": "ambient",
-         "color": "#8f9cc4",
-         "intensity": 0.42
+         "color": "#a9a6c8",
+         "intensity": 0.75
         }
        ]
       },
@@ -15940,21 +15939,21 @@
        "presetId": "dusk",
        "name": "Dusk",
        "sky": {
-        "environmentIntensity": 0.09,
+        "environmentIntensity": 0.22,
         "mode": "procedural",
         "sunFromLight": false,
-        "sunElevation": 2.5,
+        "sunElevation": 3,
         "sunAzimuth": -70,
         "rayleigh": 2.6,
         "turbidity": 7
        },
        "fog": {
         "mode": "exp2",
-        "color": "#b98d86",
-        "density": 0.005
+        "color": "#c99a88",
+        "density": 0.007
        },
        "post": {
-        "exposure": 1,
+        "exposure": 1.12,
         "grading": {
          "contrast": 0.14,
          "saturation": 0.16
@@ -15963,8 +15962,8 @@
        "lights": [
         {
          "type": "directional",
-         "color": "#ff9256",
-         "intensity": 1.15,
+         "color": "#ff9a5c",
+         "intensity": 2.1,
          "direction": [
           0.928,
           -0.156,
@@ -15973,8 +15972,8 @@
         },
         {
          "type": "ambient",
-         "color": "#7f86b4",
-         "intensity": 0.4
+         "color": "#9a8fb8",
+         "intensity": 1.05
         }
        ]
       },
@@ -15982,18 +15981,15 @@
        "presetId": "night",
        "name": "Night",
        "sky": {
-        "environmentIntensity": 0.02,
-        "mode": "procedural",
-        "sunFromLight": false,
-        "sunElevation": -8,
-        "sunAzimuth": -60,
-        "rayleigh": 0.6,
-        "turbidity": 2,
-        "intensity": 0.12
+        "mode": "gradient",
+        "topColor": "#060b1c",
+        "horizonColor": "#24365f",
+        "bottomColor": "#0c111d",
+        "environmentIntensity": 0.7
        },
        "fog": {
         "mode": "exp2",
-        "color": "#141b2e",
+        "color": "#141d33",
         "density": 0.007
        },
        "post": {
@@ -16007,17 +16003,17 @@
         {
          "type": "directional",
          "color": "#8fa8e0",
-         "intensity": 0.32,
+         "intensity": 0.34,
          "direction": [
-          0.45,
-          -0.75,
-          -0.3
+          0.548,
+          -0.743,
+          0.384
          ]
         },
         {
          "type": "ambient",
          "color": "#5a6ca6",
-         "intensity": 0.2
+         "intensity": 0.4
         }
        ]
       }

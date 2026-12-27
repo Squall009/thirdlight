@@ -2213,7 +2213,7 @@
     "components": {
      "light": {
       "type": "point",
-      "color": "#ffb765",
+      "color": "#ffc88c",
       "intensity": 0,
       "range": 11,
       "decay": 2

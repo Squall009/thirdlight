@@ -9,20 +9,30 @@ type Json = Record<string, unknown>;
 const { sky, ...rest } = LOOK.args['environment'] as { sky: Json };
 const GRADING = { contrast: 0.14, saturation: 0.16 };
 
-/** One look: how high the sun is and from where (degrees), what it and the sky give, and the haze. */
-const look = (presetId: string, name: string, { up, from, sun, moon = sun, shade, above, haze, exposure, grading = {} }: {
-  up: number; from: number; sun: readonly [color: string, intensity: number]; moon?: readonly [color: string, intensity: number, direction?: readonly number[]]; shade: readonly [color: string, intensity: number]; above: Json; haze: readonly [color: string, density: number]; exposure: number; grading?: Json;
-}): Json => {
+/** What shines, how high it stands and where (degrees); what is over the roofs; and what comes from all sides. */
+interface Look {
+  readonly up: number;
+  readonly from: number;
+  readonly shines: readonly [color: string, intensity: number];
+  readonly sky: Json;
+  readonly shade: readonly [color: string, intensity: number];
+  readonly haze: readonly [color: string, density: number];
+  readonly exposure?: number;
+  readonly saturation?: number;
+}
+function look(presetId: string, name: string, { up, from, shines, sky, shade, haze, exposure = 1, saturation = GRADING.saturation }: Look): Json {
+  // Its light never comes in flatter than this: the whole street would lie in the shade of its houses.
   const [a, b] = [(from * Math.PI) / 180, (Math.max(up, 9) * Math.PI) / 180];
   const direction = [-Math.sin(a) * Math.cos(b), -Math.sin(b), -Math.cos(a) * Math.cos(b)].map((v) => Number(v.toFixed(3)));
   return {
-    presetId, name,
-    sky: { ...sky, sunFromLight: false, sunElevation: up, sunAzimuth: from, ...above },
+    presetId, name, sky,
     fog: { mode: 'exp2', color: haze[0], density: haze[1] },
-    post: { exposure, grading: { ...GRADING, ...grading } },
-    lights: [{ type: 'directional', color: moon[0], intensity: moon[1], direction: moon[2] ?? direction }, { type: 'ambient', color: shade[0], intensity: shade[1] }],
+    post: { exposure, grading: { ...GRADING, saturation } },
+    lights: [{ type: 'directional', color: shines[0], intensity: shines[1], direction }, { type: 'ambient', color: shade[0], intensity: shade[1] }],
   };
-};
+}
+/** The sky by day with the sun low in it. */
+const low = (up: number, from: number, more: Json): Json => ({ ...sky, sunFromLight: false, sunElevation: up, sunAzimuth: from, ...more });
 
 export const DAYLIGHT: readonly Command[] = [
   {
@@ -33,9 +43,9 @@ export const DAYLIGHT: readonly Command[] = [
     op: LOOK.op,
     args: {
       environment: { presets: [
-        look('dawn', 'Dawn', { up: 5, from: 70, sun: ['#ffb27a', 1.5], shade: ['#8f9cc4', 0.42], above: { rayleigh: 2.4, turbidity: 6, environmentIntensity: 0.1 }, haze: ['#d9b9a6', 0.006], exposure: 1 }),
-        look('dusk', 'Dusk', { up: 2.5, from: -70, sun: ['#ff9256', 1.15], shade: ['#7f86b4', 0.4], above: { rayleigh: 2.6, turbidity: 7, environmentIntensity: 0.09 }, haze: ['#b98d86', 0.005], exposure: 1 }),
-        look('night', 'Night', { up: -8, from: -60, sun: ['#8fa8e0', 0.3], moon: ['#8fa8e0', 0.32, [0.45, -0.75, -0.3]], shade: ['#5a6ca6', 0.2], above: { rayleigh: 0.6, turbidity: 2, intensity: 0.12, environmentIntensity: 0.02 }, haze: ['#141b2e', 0.007], exposure: 1.1, grading: { saturation: 0.05 } }),
+        look('dawn', 'Dawn', { up: 5, from: 70, shines: ['#ffb684', 2.6], sky: low(5, 70, { rayleigh: 2.4, turbidity: 6, environmentIntensity: 0.16 }), shade: ['#a9a6c8', 0.75], haze: ['#e2c3ae', 0.007], exposure: 1.1 }),
+        look('dusk', 'Dusk', { up: 2.5, from: -70, shines: ['#ff9a5c', 2.1], sky: low(3, -70, { rayleigh: 2.6, turbidity: 7, environmentIntensity: 0.22 }), shade: ['#9a8fb8', 1.05], haze: ['#c99a88', 0.007], exposure: 1.12 }),
+        look('night', 'Night', { up: 48, from: -125, shines: ['#8fa8e0', 0.34], sky: { mode: 'gradient', topColor: '#060b1c', horizonColor: '#24365f', bottomColor: '#0c111d', environmentIntensity: 0.7 }, shade: ['#5a6ca6', 0.4], haze: ['#141d33', 0.007], exposure: 1.1, saturation: 0.05 }),
       ] },
     },
   },

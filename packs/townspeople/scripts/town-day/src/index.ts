@@ -57,8 +57,8 @@ interface State {
   /** When somebody last came through a door. */
   doors: Map<string, number>;
   said: Said[];
-  /** When it began to get dark for a jump, and whether time has jumped. */
-  dark: number;
+  /** When it began to get dark for a jump (null: none is on), and whether time has jumped. */
+  dark: number | null;
   jumped: boolean;
 }
 
@@ -71,6 +71,8 @@ const APART = 2;
 /** What people rather do where somebody is already, and what those who are at it do without turns. */
 const TOGETHER = ['talks', 'sits', 'plays'];
 const TAG = 'plays';
+/** What is done at one place after the other: the nearest is next, whatever they feel like. */
+const IN_TURN = ['lights'];
 /** Where nobody stands for long, and metres beside somebody's way within which others are in it. */
 const ON_THE_MOVE = ['walks', 'home', TAG];
 const BESIDE = 5;
@@ -83,7 +85,7 @@ export default {
     looks: dayOf(String(it.properties.looks)).map(({ from, does: [look] }) => ({ from, does: look === 'day' ? '' : look })),
     places: new Map(), checked: 0, was: new Map(), indoors: new Map(), doors: new Map(),
     said: Array.from({ length: BUBBLES }, () => ({ who: '', until: 0 })),
-    dark: -1, jumped: false,
+    dark: null, jumped: false,
   }),
 
   step(s: State, ctx: BehaviorContext): void {
@@ -142,10 +144,11 @@ function goesOn(s: State, ctx: BehaviorContext): void {
 function jumps(s: State, ctx: BehaviorContext): void {
   const now = timeOf(ctx);
   const { jumps: action, hours } = ctx.properties;
-  if (s.dark < 0) {
+  if (s.dark === null) {
     if (action === '' || !ctx.input.pressed(String(action))) return;
     s.dark = now;
     s.jumped = false;
+    s.said.forEach((_, i) => shows(s, ctx, i, '', ''));
   }
   const since = now - s.dark;
   if (since >= DIMS && !s.jumped) {
@@ -163,7 +166,7 @@ function jumps(s: State, ctx: BehaviorContext): void {
   }
   const dark = since < DIMS ? since / DIMS : 1 - Math.max(0, since - DIMS - DARK) / CLEARS;
   ctx.ui.set('town.dark', Math.max(0, dark));
-  if (s.jumped && dark <= 0) s.dark = -1;
+  if (s.jumped && dark <= 0) s.dark = null;
 }
 
 // ---- who is where -----------------------------------------------------------------------------------
@@ -224,7 +227,7 @@ function best(s: State, ctx: BehaviorContext, who: string, what: string): Known 
     const here = ctx.world.worldTransform(place.id);
     if (here === undefined) continue;
     const company = TOGETHER.includes(what) && place.guests.some((g) => g !== null);
-    const cost = far(at, here.position) / 5 + ctx.random.range(0, 6) - (company ? 4 : 0) + (s.was.get(who) === place.id ? 9 : 0);
+    const cost = far(at, here.position) / 5 + (IN_TURN.includes(what) ? 0 : ctx.random.range(0, 6)) - (company ? 4 : 0) + (s.was.get(who) === place.id ? 9 : 0);
     if (cost < least) [found, least] = [place, cost];
   }
   return found;
@@ -279,7 +282,7 @@ function wakes(s: State, ctx: BehaviorContext): void {
   for (const [who, { door, hour, second }] of s.indoors) {
     if (second > now || hour > hours || now < (s.doors.get(door) ?? -APART) + APART) continue;
     // Whoever the dark put somewhere does not come out of a door.
-    if (s.dark < 0) s.doors.set(door, now);
+    if (s.dark === null) s.doors.set(door, now);
     s.indoors.delete(who);
     ctx.entity(who)?.set('object', { active: true });
     tells(s, ctx, door);
@@ -294,7 +297,7 @@ const tells = (s: State, ctx: BehaviorContext, door: string): void => void (door
 /** What somebody says near a player stands over their head for a while. */
 function says(s: State, ctx: BehaviorContext, who: string, words: string): void {
   const at = ctx.world.worldTransform(who)?.position;
-  if (at === undefined || !playersOf(ctx).some((id) => far(ctx.world.worldTransform(id)?.position ?? [Infinity, 0, 0], at) < HEARS)) return;
+  if (s.dark !== null || at === undefined || !playersOf(ctx).some((id) => far(ctx.world.worldTransform(id)?.position ?? [Infinity, 0, 0], at) < HEARS)) return;
   const own = s.said.findIndex((bubble) => bubble.who === who);
   const i = own >= 0 ? own : s.said.findIndex((bubble) => bubble.who === '');
   if (i >= 0) shows(s, ctx, i, who, words);

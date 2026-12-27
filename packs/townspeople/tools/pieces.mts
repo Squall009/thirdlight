@@ -89,7 +89,7 @@ export function prefabs(palm: Vec3): Command[] {
     ...prefab('town-lamp', 'Street lamp', [
       make('town-lamp', 'Street lamp', ASIDE, { ...things, collider: { shape: { type: 'cylinder', radius: LAMP.radius, height: LAMP.flame, center: [0, LAMP.flame / 2, 0] } } }, { model: 'town-lamp' }),
       make('town-lamp-glass', 'Glass', ASIDE, { materials: { '*': 'town-glass' } }, { model: 'town-lamp-glass', parent: 'town-lamp' }),
-      make('town-lamp-light', 'Light', [0, LAMP.flame, 0], { light: { type: 'point', color: '#ffb765', intensity: 0, range: 11, decay: 2 } }, { parent: 'town-lamp' }),
+      make('town-lamp-light', 'Light', [0, LAMP.flame, 0], { light: { type: 'point', color: '#ffc88c', intensity: 0, range: 11, decay: 2 } }, { parent: 'town-lamp' }),
       script('town-lamp', 'town-lamp', { glass: '$ref:town-lamp-glass', light: '$ref:town-lamp-light' }),
     ]),
     ...prefab('town-door', 'Front door', [

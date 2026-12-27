@@ -10,8 +10,8 @@ import { TELL, between, hourOf, stepOf } from '@lib/town';
 export const properties = {
   light: property.entityRef(null, { tooltip: 'The light it gives.' }),
   glass: property.entityRef(null, { tooltip: 'What glows.' }),
-  brightness: property.number(30, { min: 0, tooltip: 'How bright its light is.' }),
-  colour: property.string('#ffb765'),
+  brightness: property.number(22, { min: 0, tooltip: 'How bright its light is.' }),
+  colour: property.string('#ffc88c'),
   from: property.number(18, { min: 0, max: 24, step: 0.25, group: 'Hours', label: 'Can be lit from' }),
   to: property.number(21, { min: 0, max: 24, step: 0.25, group: 'Hours', label: 'Goes on by itself at' }),
   out: property.number(6, { min: 0, max: 24, step: 0.25, group: 'Hours', label: 'Goes out at' }),
