@@ -1,4 +1,4 @@
-# Content documents (behaviorGroups to prefabs)
+# Content documents (behaviorGroups to assets)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -229,12 +229,15 @@ How many people play the game together and how they come in. Every player reads 
 | `arrive` | enum: `beside`, `spawn` | `"beside"` |  | **Appears.** Where a player who joins appears: beside a player who is already there, or at the active player spawn. (choices: `beside` = Beside another player, `spawn` = At the player spawn) |
 | `unplayed` | enum: `away`, `stay` | `"away"` |  | **Nobody plays it.** What a placed character does while its player is not in the game: it is not there either, or it stands where it is and scripts can move it (a companion the game plays until a friend joins). (choices: `away` = It is not in the game, `stay` = It stays, scripts can move it) |
 | `screen` | object |  |  | **Screen.** How the players of one machine share its screen (absent: one picture for all of them). |
-| `screen.mode` | enum: `shared`, `split` | `"shared"` |  | **Pictures.** One picture for everybody at the machine, which follows the first player, or a picture for each player through their own camera: a camera that follows a player's character follows each one's own. (choices: `shared` = One for everybody, `split` = Split screen, one each) |
+| `screen.mode` | enum: `shared`, `split`, `dynamic` | `"shared"` |  | **Pictures.** One picture for everybody at the machine, which follows the first player; a picture for each player through their own camera (a camera that follows a player's character follows each one's own); or one picture that follows the middle of them while they are together and splits while they are apart. (choices: `shared` = One for everybody, `split` = Split screen, one each, `dynamic` = One together, split apart) |
 | `screen.two` | enum: `sideBySide`, `stacked` | `"sideBySide"` |  | **Two players.** How the screen is parted for two players. Each one's HUD is drawn in their part, whether they share a picture or not. (choices: `sideBySide` = Side by side, `stacked` = One above the other) |
 | `screen.three` | enum: `firstWide`, `quarters`, `sideBySide`, `stacked` | `"firstWide"` |  | **Three players.** How the screen is parted for three players (with a quarter each, the last quarter stays empty). (choices: `firstWide` = The first on top, the others below, `quarters` = A quarter each, `sideBySide` = Side by side, `stacked` = One above the other) |
 | `screen.four` | enum: `quarters`, `sideBySide`, `stacked` | `"quarters"` |  | **Four players.** How the screen is parted for four players. (choices: `quarters` = A quarter each, `sideBySide` = Side by side, `stacked` = One above the other) |
 | `screen.line` | int | `4` | 0 – 64, step 1, px | **Line.** The width of the line between two pictures (0: none). |
 | `screen.lineColor` | color | `"#000000"` |  | **Line color.** The color of the line between the pictures. |
+| `screen.backAway` | number | `1.5` | 1 – 4, step 0.1, × | **Backs away up to.** How many times its own distance the camera stands back at most to keep everybody in the one picture. When that is not enough the screen splits. (applies when `mode` is `dynamic`) |
+| `screen.joinTime` | number | `0.6` | 0 – 5, step 0.1, s | **Splits in.** How long the screen takes to split, and to join again. (applies when `mode` is `dynamic`) |
+| `screen.lineTurns` | bool | `true` |  | **Line turns.** With two players the line between the pictures lies across the way from one to the other, and turns with them. Off: it lies as set for two players. (applies when `mode` is `dynamic`) |
 
 <a id="content-online"></a>
 ## online — Online play
@@ -396,28 +399,3 @@ Imported models, audio, textures and fonts (their versions are written by the im
 | `assets[].partFor` | asset id (model) |  |  | **Part for.** A part (a chest, boots, a weapon) of this model's rig: worn in an object's Parts slots, bound to the rig's bones by name. Every bone of the part must be in the rig. (applies when `kind` is `model`) |
 | `assets[].labels` | list of string, 1–64 chars, ≥ 1 items, distinct |  |  | **Labels.** Names a script may load the asset by, with every other asset carrying them (ascending; set with setLabels). (written by a tool) |
 | `assets[].address` | string, 1–128 chars |  |  | **Address.** The one name a script may load the asset by (unique in the project; set with setAddress). (written by a tool) |
-
-<a id="content-prefabs"></a>
-## prefabs — Prefabs
-
-Captured object groups placed as linked copies: a copy follows its prefab except what it overrides.
-
-- In every project: yes
-- Written by: [`createPrefab`](ops-detail-a-r.md#op-createPrefab), [`updatePrefab`](ops-detail-r-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-r.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-r.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-r.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-r.md#op-applyPrefabOverrides)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `prefabs` | list of objects |  |  | **Prefabs.** The project's prefabs (each its own file). (required) |
-| `prefabs[].prefabId` | string, id, 1–64 chars |  |  | **Id.** The stable prefab id. (required; written by a tool; format id) |
-| `prefabs[].displayName` | string, name, 1–128 chars |  |  | **Name.** Shown in the prefab list. (required; written by a tool; format name) |
-| `prefabs[].createdRevision` | int |  | ≥ 0, step 1 | **Created at.** The project revision it was captured at. (required; written by a tool) |
-| `prefabs[].updatedRevision` | int |  | ≥ 0, step 1 | **Updated at.** The revision its contents last changed at (updatePrefab, applyPrefabOverrides). (written by a tool) |
-| `prefabs[].nextLocalNumber` | int |  | ≥ 1, step 1 | **Next part number.** The least number a new part's local id takes; a dropped part's id is never given to another part. (written by a tool) |
-| `prefabs[].entityCount` | int |  | 1 – 1024, step 1 | **Objects.** How many objects it holds (derived). (required; written by a tool) |
-| `prefabs[].depth` | int |  | ≥ 1, step 1 | **Depth.** Hierarchy depth (derived). (required; written by a tool) |
-| `prefabs[].entities` | list of objects, 1–1024 items |  |  | **Objects.** 1–1024 objects, parents first. (required; written by a tool) |
-| `prefabs[].entities[].localId` | string, id, 1–64 chars |  |  | **Local id.** The id inside the prefab. (required; written by a tool; format id) |
-| `prefabs[].entities[].name` | string, name, 1–128 chars |  |  | **Name.** The object name. (written by a tool; format name) |
-| `prefabs[].entities[].parentLocalId` | string, id, 1–64 chars |  |  | **Parent.** The parent inside the prefab (none: a root). (may be null; written by a tool; format id) |
-| `prefabs[].entities[].tags` | int |  | 0 – 4294967295, step 1 | **Tags.** The tag bits each copy carries (a 32-bit mask). (written by a tool) |
-| `prefabs[].entities[].components` | components (51 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `netObject`, `netTransform`, `climbable`, `ledge`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`, `parts`, `sprite`, `physicsBody`, `viewAttach`, `characterBody`, `walker`, `senses`, `sharing`) |

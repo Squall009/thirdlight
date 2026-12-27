@@ -11,9 +11,13 @@ import { DEFAULT_VIEW_ID } from '@thirdlight/project-model';
 
 import { CAMERA_POSE_FLOATS, type FrameState } from './sim-protocol';
 
-/** A view in a frame: its pose at both steps (`CAMERA_POSE_FLOATS` each), what its camera did, and what is hidden in it when that changed. */
+/**
+ * A view in a frame: its pose at both steps (`CAMERA_POSE_FLOATS` each), what its camera did, and what is hidden in it
+ * when that changed; on a screen that joins and splits also how far it is split and which way the line lies, at both.
+ */
 export interface ViewFrame {
   readonly pose: readonly number[];
+  readonly split?: readonly number[];
   readonly view: CameraViewInfo;
   readonly hidden?: readonly string[];
 }
@@ -60,13 +64,15 @@ export class ViewsSent {
     if (view === null) return null;
     const { position, rotation } = this;
     const pose: number[] = [];
+    const split: number[] = [];
     // At both steps (a runtime without them: its interpolated view twice).
     for (const alpha of [0, 1]) {
       const lens = rt.readCameraViewAt !== undefined ? rt.readCameraViewAt(alpha, position, rotation, id) : (rt.readCameraView?.(position, rotation, id) ?? null);
       if (lens === null) return null;
       pose.push(...position, ...rotation, lens.fovY, lens.near, lens.far, lens.letterbox);
+      if (lens.open !== undefined) split.push(lens.open, lens.turn ?? 0);
     }
-    return { pose, view };
+    return { pose, view, ...(split.length > 0 ? { split } : {}) };
   }
 }
 
@@ -132,6 +138,9 @@ export class ViewsShown {
   read(alpha: number, position: number[], rotation: number[], view: string = DEFAULT_VIEW_ID): DrawnLens | null {
     const v = this.at(view);
     if (v === null) return null;
-    return interpolateCameraPose(readPose(this.before, v.pose, 0), readPose(this.after, v.pose, CAMERA_POSE_FLOATS), cameraBlendOf(alpha), position, rotation, this.lens);
+    const at = cameraBlendOf(alpha);
+    const { split } = v;
+    if (split !== undefined) [this.lens.open, this.lens.turn] = [0, 1].map((k) => split[k]! + (split[k + 2]! - split[k]!) * at) as [number, number];
+    return interpolateCameraPose(readPose(this.before, v.pose, 0), readPose(this.after, v.pose, CAMERA_POSE_FLOATS), at, position, rotation, this.lens);
   }
 }

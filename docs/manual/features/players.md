@@ -34,8 +34,8 @@ where the second player joins with a press. The fields
   spawn.
 - **Nobody plays it**: what a placed character does while its player is not
   there (see below).
-- **Screen**: one picture for everybody at the machine, or a split screen
-  ([below](#the-screen)).
+- **Screen**: one picture for everybody at the machine, a split screen, or
+  one picture that splits when they walk apart ([below](#the-screen)).
 
 ## Who drives which character
 
@@ -95,6 +95,8 @@ look at:
 - **Split screen, one each**: a picture for each player through their own
   camera, in their own part of the screen. Whoever plays alone has all of it;
   it is parted when somebody joins, and whole again when they leave.
+- **One together, split apart**: one picture while the players are together,
+  one each while they are apart ([below](#one-picture-that-splits)).
 
 **Two**, **Three** and **Four players** say how it is parted: side by side,
 one above the other, a quarter each, or the first player on top and the
@@ -118,6 +120,52 @@ color** draw the line between them.
   and light: two take about twice the graphics memory of one, and more time a
   frame than one picture of the whole screen. Try a game at the number of
   players it takes.
+
+### One picture that splits
+
+With **Pictures** on *One together, split apart* the scene's camera follows
+the middle of the players and backs away to keep everybody in the picture.
+When that is not enough the picture splits into one for each player, and it
+joins again when they meet. Nothing else has to be set up.
+
+It splits when
+
+- they are too far apart: the camera would have to stand back further than
+  **Backs away up to** (`backAway`, times its own distance; 1: it never backs
+  away),
+- a wall comes between them or hides one of them for a moment, with a follow
+  camera that walls pull in ([**Occlusion**](scenes-and-cameras.md#what-stands-in-a-cameras-way):
+  Pull in). One that sees through walls keeps the one picture,
+- one of them looks through another camera: a camera zone they walked into,
+  one a script switched to for that player.
+
+It joins again when the one picture can show everybody with some room to
+spare.
+
+- **The line.** With two players it lies across the way from one to the
+  other and turns with them, so each is on their own side of it. **Line
+  turns** off keeps it as **Two players** says. Three and four players always
+  have the parts set for them.
+- **How fast.** **Splits in** (`joinTime`) is how long it takes to split and
+  to join. Somebody who was put far away (a teleport, a respawn) has their
+  own picture at once.
+- **Who turns the camera.** Everybody turns the one picture; once it is
+  split, each turns their own. A camera that keeps its direction suits this
+  best: the pictures then look the same way before and after.
+- **HUDs** stay in the parts set for that many players, whatever way the line
+  lies, so nobody has to look for their own. What hangs over something in the
+  world (a name, a prompt) goes to the picture that shows it.
+- **See-through and grass**: in the one picture a wall opens for every
+  player, and the grass bends round each of them.
+- **The mouse.** The middle of a player's picture is straight ahead for them,
+  in the one picture and in their own.
+- **What it costs.** Together as much as one picture; split, more than a
+  split screen that stays, because each picture is drawn as large as the
+  screen, whatever part of it shows. The memory of all of them is taken from
+  the start.
+
+A camera in first person has no picture that holds everybody: with one the
+screen stays split.
 
 ## Scripts
 
@@ -193,6 +241,7 @@ entry when the game should offer it.
 
 - `tl_game_observe` lists who plays as `playing` (number, name, object) and,
   on a split screen, every picture as `views`: whose it is, where it lies and
-  what its camera shows. `tl_screenshot` shows the whole screen.
+  what its camera shows (no place while one picture shows for everybody).
+  `tl_screenshot` shows the whole screen.
 - A recorded run keeps who was there when it began, who came and went, and
   everybody's input, so it replays exactly.

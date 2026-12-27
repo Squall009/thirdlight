@@ -34,7 +34,7 @@ import { interactorOf, SEE_THROUGH_SUBJECTS } from '@thirdlight/project-model';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { bendCapacity, bendOffsetSteps } from './interaction-field';
-import { subjectExtent, type SeeThroughEntities, type SubjectExtent } from './see-through';
+import { subjectExtent, viewSubjects, type SeeThroughEntities, type SubjectExtent, type ViewTargets } from './see-through';
 
 const TSL: N = TSLTyped;
 
@@ -137,11 +137,9 @@ export class SubjectBend {
 }
 
 /** Where a subject view finds its subjects. */
-export interface SubjectBendDeps extends SeeThroughEntities {
+export interface SubjectBendDeps extends SeeThroughEntities, ViewTargets {
   components(id: string): unknown;
-  /** The entity the camera follows (the subject when none is named). */
-  cameraTarget(): string | null;
-  /** The subjects named for the view (see-through's list: a host's or a script's; null: the camera's target). */
+  /** The subjects named for the view (see-through's list: a host's or a script's; null: whom it is about). */
   named(): readonly string[] | null;
   /** A subject still eases or a path still recovers: a host drawing on demand draws again. */
   onChange?(): void;
@@ -227,8 +225,7 @@ export class SubjectBendView {
   /** The subjects asked for this frame into slots (the nearest to the camera kept when there are more). */
   private choose(camera: THREE.Camera): void {
     for (const sl of this.slots) if (sl !== null) sl.wanted = false;
-    const target = this.d.cameraTarget();
-    const ids = this.d.named() ?? (target !== null ? [target] : []);
+    const ids = viewSubjects(this.d, this.d.named());
     if (ids.length === 0) return;
     _eye.setFromMatrixPosition(camera.matrixWorld);
     const found: { id: string; dist: number }[] = [];

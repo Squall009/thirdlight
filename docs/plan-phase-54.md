@@ -527,8 +527,8 @@ None of this is planned or sized. Each line says what it is and what in 54 it bu
 - **M1 Local co-op.** Several players on one simulation: input devices assigned to players, input kept per
   player, several controllers, a shared or split-screen camera. It needs no networking and can run before or
   after the rest. First question: is input per player today (54.0 reads it). Taken up 2026-12-26: players, their
-  devices, joining and leaving, and a split screen with a camera, a HUD and menus of each player's own are built
-  (`manual/features/players.md`), on slots that online players use too; views that join and split follow.
+  devices, joining and leaving, a split screen with a camera, a HUD and menus of each player's own, and one that joins
+  and splits as they meet and part are built (`manual/features/players.md`), on slots that online players use too.
 - **M2 to M6 online co-op** were taken up 2026-12-26 and built for co-op in `docs/plan-online-coop.md` (replication, a
   headless server export, hosting, joining mid-game, reconnecting; one game a server process, web sockets only). Not
   in it: interest (M3), more transports (M6), M7 and M8's checks on what a client sends. The lines below are the

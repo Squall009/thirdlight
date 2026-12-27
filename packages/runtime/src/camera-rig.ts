@@ -35,6 +35,17 @@ export function clampNum(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+/** Degrees in (−180, 180]. */
+export function wrapped(deg: number): number {
+  const d = deg % 360;
+  return d > 180 ? d - 360 : d <= -180 ? d + 360 : d;
+}
+
+/** The field of view (degrees) that shows `wide` times as much from side to side. */
+export function widened(fov: number, wide: number): number {
+  return (2 * Math.atan(Math.tan((fov * DEG) / 2) * wide)) / DEG;
+}
+
 /** `smoothstep` ease (0 → 0, 1 → 1, zero slope at both ends). */
 export function easeInOut(t: number): number {
   const x = clampNum(t, 0, 1);

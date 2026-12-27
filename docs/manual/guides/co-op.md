@@ -21,10 +21,14 @@ second script.
 3. **One picture or two.** With **Screen → Pictures** on *One for everybody*
    all look at the first player's picture. *Split screen, one each* gives each
    their own part of the screen: the scene's follow camera follows each
-   player's own character there, and the HUD shows each one's values.
+   player's own character there, and the HUD shows each one's values. *One
+   together, split apart* is one picture that follows both and splits only
+   while they are too far from each other
+   ([how](../features/players.md#one-picture-that-splits)).
 4. **▶ play.** You are the first player, on the keyboard or a gamepad. Press
    **Start** on another gamepad: the second player appears beside you, and a
-   split screen is parted.
+   split screen is parted. With *One together, split apart* walk away from
+   each other to see it part.
 5. With no second gamepad at hand, **Play from… → Players at this machine →
    2 players** starts with both, to see them together.
 
@@ -44,7 +48,8 @@ if (here.length === ctx.players.count) ctx.signals.emit('door');
 
 1. The settings
    ([`setPlayers`](../reference/ops-detail-r-w.md#op-setPlayers)):
-   `{"players": {"max": 2, "character": "pre-hero", "screen": {"mode": "split"}}}`.
+   `{"players": {"max": 2, "character": "pre-hero", "screen": {"mode": "split"}}}`
+   (`"dynamic"`: one picture while they are together).
 2. A character placed for the second player instead: `setComponent`
    `controller` with `{"player": 2, …}` on its object.
 3. Play with both and move the second:
@@ -56,7 +61,8 @@ if (here.length === ctx.players.count) ctx.signals.emit('door');
 ## Which to use
 
 Set it up in the editor and try it with two real gamepads: whose gamepad is
-whose, and what the second player sees when they come in, show only there.
+whose, what the second player sees when they come in, and whether a screen
+that splits does so at the right distance, show only there.
 Use the API to check both players' moves in a play-test.
 
 ## Pitfalls

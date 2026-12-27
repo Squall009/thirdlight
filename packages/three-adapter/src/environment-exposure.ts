@@ -76,12 +76,23 @@ export class EnvironmentExposure {
     renderer.toneMappingExposure = this.current;
   }
 
-  /** After a frame drawn through the stack: meter its scene colour while a look adapts. */
+  /** The adapted exposure drawn with last (null: no look adapts). */
+  get adapted(): number | null {
+    return this.current;
+  }
+
+  /** It goes on from `value`, what another picture of the same view is drawn with, whatever this one metered before. */
+  goOnFrom(value: number): void {
+    this.current = value;
+    this.target = null;
+  }
+
   /** Whether a camera's look adapts now (the picture is metered after each frame). */
   get metering(): boolean {
     return this.look !== null && this.look.auto > 0;
   }
 
+  /** After a frame drawn through the stack: meter its scene colour while a look adapts. */
   afterFrame(renderer: unknown, source: () => MeterSource | null): void {
     if (this.look === null || !(this.look.auto > 0)) return;
     const s = source();

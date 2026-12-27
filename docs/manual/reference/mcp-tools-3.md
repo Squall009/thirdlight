@@ -1,8 +1,13 @@
-# MCP tools (part 3, from tl_command: Project saves)
+# MCP tools (part 3, from tl_command: People, animals and cameras that notice others: sight, hearing, memory (senses))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 What each tool of the MCP server takes and returns. The descriptions an agent sees in `tools/list` are short summaries pointing here; read a tool with `tl_docs {topic: "tool.<name>"}` and an area of `tl_command` with `tool.tl_command.<area>`. Op argument shapes are on [Command ops](ops.md); component fields on the component pages.
+
+<a id="tool-tl_command-senses"></a>
+### `tl_command`: People, animals and cameras that notice others: sight, hearing, memory (senses)
+
+senses {sight? m (25; 0: blind), angle? degrees (130: how wide it sees), near? m (1.2: this near it notices anybody), hearing? (1: noises carry so many times as far to it; 0: deaf), notices? s (0.6: to notice somebody half as far away as it sees; sooner near by, later far off, to the side and when little of them shows), remembers? s (20), eyes? [x, y, z] m from its origin (absent: where its characterBody's are), players? (true: it looks out for them), tags? (and for the objects with one of these project tags)} makes an object notice others: whom it sees (not through colliders, but for those with sight: "pass", and not through people), what it hears, and where they were last. What it then does is up to a script. Scripts: ctx.senses.best(id) -> {other, seen, sure 0-1 (1: noticed), at (their feet, now or last), point (what shows of them: aim there), height, velocity, since s, by: sight|hearing|told, share 0-1} | null, of(id, other), all(id), noise([x, y, z], reach m, name?, from?) for whoever is near enough to hear (walls take half), tell(id, other, at?, sure?) for one who warns the others, forget(id, other?), look(id, point?) turns the head, crouch(any id, height? m) and visible(any id, 0-10) say how easy somebody is to see; the script on that object gets onNotice(state, e, ctx) with {type: "noticed" | "lost" | "forgotten", entity, other, at} and onHear(state, e, ctx) with {type: "heard", entity, other, at, name}, in the step after (ctx.events lists them too; also for setEventCues).
 
 <a id="tool-tl_command-saves"></a>
 ### `tl_command`: Project saves
