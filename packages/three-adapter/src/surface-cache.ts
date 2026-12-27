@@ -20,6 +20,7 @@
  */
 import { textDigest } from '@thirdlight/shared';
 
+import { boxDistance, eyesMoved, type EyePlaces } from './eye-places';
 import { SURFACE_CHART_BORDER, SURFACE_LEVELS, SURFACE_PAGE_BYTES, SURFACE_TEXEL_BYTES, PageAtlas, areaTexels, packTile, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
 
 /**
@@ -44,7 +45,7 @@ export interface SavedTiles {
 export const SURFACE_LEVEL_METRES = 12;
 /** A resident tile keeps its level until its distance is this share past the level's edge, so a still eye does not flip levels. */
 export const SURFACE_LEVEL_HYSTERESIS = 0.1;
-/** How far (m) the eye moves before residency is decided again (sooner when the tiles changed). */
+/** How far (m) an eye moves before residency is decided again (sooner when the tiles changed). */
 export const SURFACE_RECHECK_METRES = 1;
 /** Tiles that came given a place in one update whether or not there is time for them. */
 const PLACED_LEAST = 8;
@@ -111,15 +112,6 @@ interface Row {
   d: number;
   want: number;
   moves: boolean;
-}
-
-function boxDistance(t: SurfaceTile, p: readonly number[]): number {
-  let s = 0;
-  for (let a = 0; a < 3; a += 1) {
-    const d = Math.max(t.min[a]! - p[a]!, 0, p[a]! - t.max[a]!);
-    s += d * d;
-  }
-  return Math.sqrt(s);
 }
 
 /** The level for distance `d` (m), level 0 reaching `metres` (the lighting tier's reach × `SURFACE_LEVEL_METRES`). */
@@ -298,25 +290,25 @@ export class SurfaceCache {
   }
 
   /** Whether {@link update} has something to do. */
-  isDue(eye: readonly number[], changed: boolean): boolean {
-    return changed || this.waiting > 0 || this.moved(eye);
+  isDue(eyes: EyePlaces, changed: boolean): boolean {
+    return changed || this.waiting > 0 || this.moved(eyes);
   }
 
-  /** The eye is far enough from where residency was decided last. */
-  private moved(eye: readonly number[]): boolean {
-    return this.at === null || Math.hypot(eye[0]! - this.at[0]!, eye[1]! - this.at[1]!, eye[2]! - this.at[2]!) >= SURFACE_RECHECK_METRES;
+  /** An eye is far enough from where residency was decided last. */
+  private moved(eyes: EyePlaces): boolean {
+    return this.at === null || eyesMoved(eyes, this.at) >= SURFACE_RECHECK_METRES;
   }
 
   /**
-   * Decides what is resident around `eye`: the offered tiles (the loaded
-   * ones). Runs when the eye moved `SURFACE_RECHECK_METRES` or
+   * Decides what is resident around `eyes`: the offered tiles (the loaded
+   * ones). Runs when an eye moved `SURFACE_RECHECK_METRES` or
    * `changed` says the offered tiles changed. Tiles that came are placed
    * while there is time (`more`); the rest wait for the next updates. An
    * update with no time left once the tiles are taken leaves deciding on
    * them to the next, which does: they may change in every one.
    */
-  update(eye: readonly number[], tiles: readonly SurfaceTile[], changed: boolean, more: () => boolean = () => true): void {
-    if (!this.isDue(eye, changed)) return;
+  update(eyes: EyePlaces, tiles: readonly SurfaceTile[], changed: boolean, more: () => boolean = () => true): void {
+    if (!this.isDue(eyes, changed)) return;
     const t0 = performance.now();
     if (changed || tiles !== this.listed) {
       const putOff = this.undecided;
@@ -324,10 +316,10 @@ export class SurfaceCache {
       this.undecided = true;
       if (!putOff && !more()) return;
     }
-    if (this.saved !== null) this.decideSaved(this.saved, eye);
-    else if (this.undecided || this.moved(eye)) this.decide(eye);
+    if (this.saved !== null) this.decideSaved(this.saved, eyes);
+    else if (this.undecided || this.moved(eyes)) this.decide(eyes);
     this.undecided = false;
-    this.at ??= [eye[0]!, eye[1]!, eye[2]!];
+    this.at ??= Array.from(eyes);
     this.place(more);
     this.stats.ms = performance.now() - t0;
     this.stats.peak = Math.max(this.stats.peak, this.usedBytes());
@@ -357,8 +349,8 @@ export class SurfaceCache {
   }
 
   /** Each tile's level from here, and which are to be placed. */
-  private decide(eye: readonly number[]): void {
-    this.at = [eye[0]!, eye[1]!, eye[2]!];
+  private decide(eyes: EyePlaces): void {
+    this.at = Array.from(eyes);
     const pages = Math.max(0, Math.floor(this.budget / SURFACE_PAGE_BYTES));
     if (pages !== this.atlas.pages) {
       // The page count only changes with the budget; pack everything again.
@@ -368,7 +360,7 @@ export class SurfaceCache {
     const capacity = pages * SURFACE_PAGE_BYTES;
     let bytes = 0;
     for (const r of this.offered) {
-      r.d = boxDistance(r.tile, eye);
+      r.d = boxDistance(r.tile.min, r.tile.max, eyes);
       r.want = this.levelFrom(r);
       bytes += this.packed(r, r.want).bytes;
     }
@@ -422,12 +414,12 @@ export class SurfaceCache {
   }
 
   /** The offered tiles the saved bakes hold, on their blocks (a tile whose charts changed since is not drawn from one), nearest first. */
-  private decideSaved(saved: SavedTiles, eye: readonly number[]): void {
+  private decideSaved(saved: SavedTiles, eyes: EyePlaces): void {
     if (!this.undecided && this.at !== null) return;
     this.stats.beyond = 0;
     this.due = this.offered.filter((r) => r.held === null && saved.get(r.tile.key) !== undefined);
     for (const r of this.due) {
-      r.d = boxDistance(r.tile, eye);
+      r.d = boxDistance(r.tile.min, r.tile.max, eyes);
       r.moves = false;
     }
     this.due.sort((a, b) => a.d - b.d);

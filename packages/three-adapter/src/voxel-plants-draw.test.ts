@@ -23,6 +23,7 @@ import { StoredScatter } from './stored-scatter';
 import { CullView, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
 import { plantTileCopies, VoxelPlants, plantSpeciesRules } from './voxel-plants-draw';
 import type { ModelInstance } from './visual';
+import { eyeAt } from './view-eyes';
 
 // A clock that stands still lets every update make all it can (the page's time per frame is a budget).
 beforeEach(() => void vi.spyOn(performance, 'now').mockReturnValue(0));
@@ -73,11 +74,28 @@ function boxes(stored: StoredScatter): THREE.Box3[] {
 }
 
 describe('the large plants drawn as stored copies', () => {
+  it('draws those in reach of any eye, and tells what reads them where each eye is', () => {
+    const { plants } = host();
+    plants.setWorld('w', [plant(10, 10), plant(30, 10), plant(1000, 10), plant(1020, 10), plant(2000, 10)]);
+    const told: unknown[] = [];
+    plants.watch((...of) => told.push(of));
+    const update = (...x: number[]): number => {
+      plants.update({ eyes: x.flatMap((v) => [v, 0, 10]), count: x.length }, () => 50);
+      return plants.stats().drawn;
+    };
+    expect([update(20), update(1010), update(20, 1010), update(1010, 20), update(20, 1010, 2000)]).toEqual([2, 2, 4, 4, 5]);
+    expect(told.at(-1)).toEqual(['w', [[20, 10], [1010, 10], [2000, 10]], 50]);
+    // Nobody moved: nothing is worked out again.
+    const before = told.length;
+    expect([update(20, 1010, 2000.1), told.length]).toEqual([5, before]);
+    expect([update(20, 1010, 2001), told.length]).toEqual([5, before + 1]);
+  });
+
   it("makes a tile's rows from its list: one copy a plant of a large species, at its foot, turned and sized as it is", () => {
     const { stored, plants } = host();
     const list = [plant(10, 10, 0, 1), plant(30, 12, 90, 0.5), plant(50, 14, 45, 1.5), plant(70, 16, 30, 2), plant(90, 18, 0, 1, 0), { ...plant(110, 20), dressing: 'gone' }];
     plants.setWorld('w', list);
-    plants.update(50, 15, () => 1000);
+    plants.update(eyeAt(50, 0, 15), () => 1000);
     stored.update();
     // The cover species and the plant of a dressing the table lacks draw nothing: four rows, one set.
     expect(stored.diagnostics()).toMatchObject({ sources: 1, sets: 1, copies: 4 });
@@ -108,19 +126,19 @@ describe('the large plants drawn as stored copies', () => {
     // Two tiles in two draw groups (2048 m wide: tile 0 and tile 8 along x).
     plants.setWorld('w', [plant(10, 10), plant(20, 10), plant(2058, 10), plant(2070, 12)]);
     const all = (): number => 1e5;
-    plants.update(1000, 10, all);
+    plants.update(eyeAt(1000, 0, 10), all);
     stored.update();
     const before = setsByGroup(stored);
     expect([...before.values()].map((s) => s.count).sort()).toEqual([2, 2]);
     const sent = plants.stats().tilesSent;
     // The same list again: nothing handed over, nothing made.
     plants.setTiles('w', [{ tile: [0, 0], plants: [plant(10, 10), plant(20, 10)] }]);
-    plants.update(1000, 10, all);
+    plants.update(eyeAt(1000, 0, 10), all);
     expect(stored.update()).toBe(false);
     expect(plants.stats().tilesSent).toBe(sent);
     // Tile (0, 0)'s list changed (a plant moved, one added): its set is made again, tile (8, 0)'s is the same set.
     plants.setTiles('w', [{ tile: [0, 0], plants: [plant(12, 10), plant(20, 10), plant(40, 30)] }]);
-    plants.update(1000, 10, all);
+    plants.update(eyeAt(1000, 0, 10), all);
     stored.update();
     const after = setsByGroup(stored);
     expect(plants.stats().tilesSent).toBe(sent + 1);
@@ -131,7 +149,7 @@ describe('the large plants drawn as stored copies', () => {
     expect(boxes(stored).some((b) => Math.abs((b.min.x + b.max.x) / 2 - 12) < 1e-4)).toBe(true);
     // A tile emptied: its set goes, the other stays.
     plants.setTiles('w', [{ tile: [0, 0], plants: [] }]);
-    plants.update(1000, 10, all);
+    plants.update(eyeAt(1000, 0, 10), all);
     stored.update();
     expect([...setsByGroup(stored).values()]).toEqual([before.get(g8!)]);
   });
@@ -149,7 +167,7 @@ describe('the large plants drawn as stored copies', () => {
     const line = Array.from({ length: 40 }, (_, i) => plant(200 + 5 * i, 100, i * 9, 1));
     plants.setWorld('w', line);
     for (const camX of [150, 200, 260, 320, 600]) {
-      plants.update(camX, 100, (w) => cut.reachOf(w, null));
+      plants.update(eyeAt(camX, 0, 100), (w) => cut.reachOf(w, null));
       stored.update();
       const want = line.filter((p) => Math.abs(p.at[0] - camX) <= reach).length;
       expect(plants.stats(), `camera at ${camX}`).toMatchObject({ drawn: want, cut: 40 - want });
@@ -158,7 +176,7 @@ describe('the large plants drawn as stored copies', () => {
     }
     // No scene draws the world: none drawn.
     cut.released('world');
-    plants.update(260, 100, (w) => cut.reachOf(w, null));
+    plants.update(eyeAt(260, 0, 100), (w) => cut.reachOf(w, null));
     stored.update();
     expect(plants.stats()).toMatchObject({ drawn: 0, cut: 40 });
     expect(stored.diagnostics().copies).toBe(0);
@@ -214,7 +232,7 @@ describe('the large plants drawn where the levels drawn leave their cells open',
     const levels = { at: (_w: string, x: number) => { const d = x - 200; const l = edges.findIndex((e) => d < e); return l < 0 ? null : l; }, version: () => version };
     const mask = (pcl: number) => ({ levels, draw: () => ({ propCellsLevel: pcl, bandEndM: 1000, detailM: 45.25, pixelsPerRadian: 687.5, farErrorPixels: 8, fadeBandShare: 0.1, fadeS: 0.25 }) });
     const drawnAt = (): number[] => line.map((p, i) => [p, i] as const).filter(([p]) => boxes(stored).some((b) => Math.abs((b.min.x + b.max.x) / 2 - p.at[0]) < 0.5)).map(([, i]) => i);
-    plants.update(200, 100, (w) => cut.reachOf(w, null), mask(3));
+    plants.update(eyeAt(200, 0, 100), (w) => cut.reachOf(w, null), mask(3));
     stored.update();
     // Levels 0, 1 and 2 leave the cells open: every plant to 160 m (past the 45 m reach), none on the far field's.
     expect(plants.stats()).toMatchObject({ drawn: 32, cut: 8 });
@@ -223,12 +241,12 @@ describe('the large plants drawn where the levels drawn leave their cells open',
     // The mask moves (level 0 held back: the mesh rings from the camera): the plants follow it, though the camera did not.
     edges = [0, 120, 160];
     version++;
-    plants.update(200, 100, (w) => cut.reachOf(w, null), mask(2));
+    plants.update(eyeAt(200, 0, 100), (w) => cut.reachOf(w, null), mask(2));
     stored.update();
     // Prop cells drawn from level 2: plants only on level-1 chunks (to 120 m).
     expect(plants.stats()).toMatchObject({ drawn: 24, cut: 16 });
     // No mask for the world (not drawn here): the detail reach round the camera, as before.
-    plants.update(200, 100, (w) => cut.reachOf(w, null), { levels: { at: () => undefined, version: () => undefined }, draw: () => null });
+    plants.update(eyeAt(200, 0, 100), (w) => cut.reachOf(w, null), { levels: { at: () => undefined, version: () => undefined }, draw: () => null });
     stored.update();
     expect(plants.stats().drawn).toBe(line.filter((p) => p.at[0] - 200 <= reach).length);
   });
@@ -250,7 +268,7 @@ describe('the large plants as their own GPU pass', () => {
       const cut = new StampedDrawCut();
       cut.realized({ id: 'world', components: { voxelWorld: world } }, 'scene');
       const update = (): void => {
-        host.plants.update(150, 100, (w) => cut.reachOf(w, null));
+        host.plants.update(eyeAt(150, 0, 100), (w) => cut.reachOf(w, null));
         host.stored.update();
       };
       update();
@@ -298,7 +316,7 @@ describe('a large species\' drawing fields on the copies\' rows', () => {
     const table: VoxelCoverTable = { dressings: [{ dressingId: 'woods', species: [GRASS, tree] }], materials: [[3, 0]] };
     plants.setTable(table);
     plants.setWorld('w', [plant(10, 10), plant(30, 12), plant(50, 14)]);
-    plants.update(30, 12, () => 1000);
+    plants.update(eyeAt(30, 0, 12), () => 1000);
     stored.update();
     const { scene, taken } = tableScene();
     const meshes: THREE.Mesh[] = [];

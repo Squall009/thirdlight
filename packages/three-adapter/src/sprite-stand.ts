@@ -73,7 +73,7 @@ export class SpriteStand {
     this.root.updateMatrixWorld();
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
-    this.sprites.frame(renderer, { camera, frustum: this.frustum, hidden: NOTHING_HIDDEN }, { pictures: this.pictures });
+    this.sprites.frame(renderer, [{ camera, frustum: this.frustum }], NOTHING_HIDDEN, { pictures: this.pictures });
   }
 
   /** The frame is drawn. */

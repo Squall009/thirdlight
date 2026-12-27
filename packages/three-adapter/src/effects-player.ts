@@ -27,7 +27,7 @@
  */
 import * as THREE from 'three/webgpu';
 
-import { compileEffect, EffectInstance, type CompiledNode, type EffectMesh, type EffectMover, type EffectOrigin, type EffectProgram, type StepInput } from '@thirdlight/effects';
+import { compileEffect, EffectInstance, type CompiledNode, type EffectMesh, type EffectMover, type EffectOrigin, type EffectProgram, type StepInput, type SystemState } from '@thirdlight/effects';
 
 import { CpuParticleSource, createOutputRenderer, emitsLight, GpuParticleSource, LightPool, outputSorted, type DrawContext, type FrameInfo, type OutputRenderer } from './effects-draw';
 import { cpuSystemReasons, GPU_SORT_LIMIT, gpuUnsupportedReason } from './effects-gpu';
@@ -37,6 +37,7 @@ import { moversNear } from './effects-movers';
 import { EffectPassBuilds } from './effects-passes';
 import { EffectShapes } from './effects-share';
 import { EffectStartBudget } from './effects-start-budget';
+import { EffectViews } from './effects-views';
 import { toSeenPlace } from './held-sight';
 import { decodeTexture } from './material-library';
 import { applyVertexColorMode, isDrawnPart, type VertexColorMode } from './pieces';
@@ -172,19 +173,19 @@ export interface EffectsPlayer {
   prepared(): { readonly done: number; readonly total: number };
   /** Stop spawning on an attached entity while it is hidden (collected, defeated); resume when it shows again. */
   setAttachedActive(entityId: string, active: boolean): void;
-  /**
-   * What was asked of it that still shows, as the requests that lead there again: the scripts' plays that go on until
-   * they are stopped (looping effects), and the objects' own that a signal started or stopped (null: some plays still
-   * wait for their start, ask in the next frame).
-   */
-  asked(): EffectRequestLike[] | null;
   /** A runtime presentation request (`objectOf`: an entity's object, for plays on an entity). */
   request(req: EffectRequestLike, objectOf: (entityId: string) => THREE.Object3D | undefined): void;
   /**
-   * Step every playing effect by the frame's seconds and prepare its draw (before the scene renders). `movers`: what
-   * moves about the scene, asked for only when a play has particles that keep away from it.
+   * Step every playing effect by the frame's seconds and prepare its draw (before the scene renders), once for the
+   * pictures of these cameras. `movers`: what moves about the scene, asked for only when a play has particles that keep
+   * away from it.
    */
-  update(frameSeconds: number, camera: THREE.Camera, worldTime?: number, movers?: () => readonly EffectMover[]): void;
+  update(frameSeconds: number, cameras: readonly THREE.Camera[], worldTime?: number, movers?: () => readonly EffectMover[]): void;
+  /**
+   * One of those pictures is drawn next: particles that blend order-dependently are brought into the order this camera
+   * sees them in, those of the plays it sees (of one picture alone `update` has done it).
+   */
+  enter(camera: THREE.Camera): void;
   /**
    * Hidden (a GPU measurement): nothing is stepped, dispatched or drawn; shown
    * again, every play goes on from where it stood.
@@ -224,27 +225,12 @@ interface Playing extends EffectPlayParts {
   gone?: true;
 }
 
-/** See {@link EffectsPlayer.asked} (`startsItself`: whether an object's own effect plays from the start). */
-function askedPlays(playing: readonly Playing[], startsItself: (entityId: string) => boolean): EffectRequestLike[] {
-  const out: EffectRequestLike[] = [];
-  for (const p of playing) {
-    if (!p.def.loop) continue;
-    const goesOn = p.hidden || (p.cpu ?? p.gpu?.planner)?.spawning() !== false;
-    if (!p.component) {
-      if (p.handle > 0 && goesOn) out.push({ op: 'play', effectId: p.effectId, handle: p.handle, entityId: p.entityId, position: (p.entityId === null ? p.position : p.offset).toArray(), params: p.overrides, source: 'script' });
-    } else if (goesOn !== startsItself(p.entityId!)) {
-      out.push({ op: goesOn ? 'play' : 'stop', effectId: goesOn ? p.effectId : '', handle: 0, entityId: p.entityId, position: [0, 0, 0], params: null, source: 'component' });
-    }
-  }
-  return out;
-}
-
 function paramsKey(p: Readonly<Record<string, unknown>> | null | undefined): string {
   return p === null || p === undefined ? '' : JSON.stringify(Object.keys(p).sort().map((k) => [k, p[k]]));
 }
 
-/** Where the made-ahead plays sort from (their slots are empty: the order is moot). */
-const WARM_EYE = new THREE.Vector3();
+/** Where particles in no order are seen from (and those of a play made ahead: its slot is empty). */
+const NOWHERE = new THREE.Vector3();
 
 function meshesOf(root: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
@@ -254,6 +240,22 @@ function meshesOf(root: THREE.Object3D): THREE.Mesh[] {
 
 /** A new play's GPU read-back state: no particles read yet, no read in flight. */
 const NOT_READ = { gpuLiving: 0, gpuReading: false, gpuReadAt: 0 } as const;
+
+/** Ask the GPU, twice a second (`clock`: the played seconds), how many particles of a play live: a one-shot that spawns no more ends with the last of them. */
+function countLiving(rec: Playing, renderer: THREE.WebGPURenderer, clock: number): void {
+  const { gpu } = rec;
+  if (gpu === null || rec.gpuReading || clock - rec.gpuReadAt < 0.5) return;
+  const over = !gpu.spawning;
+  rec.gpuReading = true;
+  rec.gpuReadAt = clock;
+  const read = (n: number | null): void => {
+    rec.gpuReading = false;
+    if (n === null) return;
+    rec.gpuLiving = n;
+    if (over && n === 0 && !gpu.spawning) rec.finished = true;
+  };
+  void gpu.living(renderer).then(read, () => read(null));
+}
 
 type ParamValues = Readonly<Record<string, number | readonly number[] | string>>;
 
@@ -488,8 +490,9 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     if (rec.gpu !== null && !rec.building) {
       // Every pass once (the step's, then the sort and gather), another play's builds being all there.
       rec.gpu.resetNow(renderer);
-      rec.gpu.sort(renderer, WARM_EYE);
-      batches.flushDraw(renderer, WARM_EYE);
+      rec.gpu.gather(renderer);
+      rec.gpu.sort(renderer, NOWHERE);
+      batches.flushDraw(renderer, NOWHERE);
     }
     options.warmDraws?.(meshesOf(rec.group));
     rec.finished = true;
@@ -498,38 +501,49 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     return true;
   }
 
-  const frustum = new THREE.Frustum();
-  const projScreen = new THREE.Matrix4();
   const box = new THREE.Box3();
-  const tmpM = new THREE.Matrix4();
-  const eye = new THREE.Vector3();
+  /** This frame's pictures. */
+  const views = new EffectViews();
   /** Each ready play's origin this frame (reused across frames). */
   const originMatrices: THREE.Matrix4[] = [];
+  /** The plays in sight of a picture this frame whose particles each picture has in an order of its own, with the pictures that see them (one picture alone: none). */
+  let ordered: { rec: Playing; matrix: THREE.Matrix4; seen: number }[] = [];
 
   const cpuStat = { ms: 0, gpuPlays: 0 };
   scene.userData[EFFECTS_CPU_KEY] = cpuStat;
+  /** The time of the last frame's `enter`s, counted with the next update's (ms). */
+  let entersMs = 0;
 
-  function update(frameSeconds: number, camera: THREE.Camera, worldTime?: number, movers?: () => readonly EffectMover[]): void {
+  function update(frameSeconds: number, cameras: readonly THREE.Camera[], worldTime?: number, movers?: () => readonly EffectMover[]): void {
     if (renderer === null || !shown) return;
     const started = performance.now();
     try {
-      updatePlays(frameSeconds, camera, worldTime, movers);
+      views.look(cameras, renderer.coordinateSystem);
+      updatePlays(frameSeconds, worldTime, movers);
     } finally {
-      cpuStat.ms += (performance.now() - started - cpuStat.ms) * CPU_MEAN_WEIGHT;
+      cpuStat.ms += (performance.now() - started + entersMs - cpuStat.ms) * CPU_MEAN_WEIGHT;
+      entersMs = 0;
     }
   }
 
-  function updatePlays(frameSeconds: number, camera: THREE.Camera, worldTime?: number, movers?: () => readonly EffectMover[]): void {
+  function enter(camera: THREE.Camera): void {
+    if (renderer === null || !shown || ordered.length === 0) return;
+    const started = performance.now();
+    const view = views.of(camera);
+    if (view === undefined) return;
+    for (const { rec, matrix, seen } of ordered) if ((seen & view.bit) !== 0 && rec.group.parent !== null) orderEffectPlay(rec, renderer, matrix, view.eye);
+    batches.flushDraw(renderer, view.eye);
+    entersMs += performance.now() - started;
+  }
+
+  function updatePlays(frameSeconds: number, worldTime?: number, movers?: () => readonly EffectMover[]): void {
     if (renderer === null) return;
     waiting.startWaiting((w) => pooled(w.effectId, w.params), (w) => start(w.effectId, w.params));
     // The next frame's budget counts from here (its requests arrive before its update).
     waiting.frameEnd();
     const dtAll = Math.max(0, Math.min(frameSeconds, MAX_STEP * MAX_SUBSTEPS));
     clock += dtAll;
-    camera.updateMatrixWorld();
-    projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    frustum.setFromProjectionMatrix(projScreen, renderer.coordinateSystem);
-    eye.setFromMatrixPosition(camera.matrixWorld);
+    ordered = [];
     lights.begin();
     cpuStat.gpuPlays = playing.reduce((n, r) => n + (r.gpu !== null ? 1 : 0), 0);
     const ready: { rec: Playing; input: StepInput; matrix: THREE.Matrix4 }[] = [];
@@ -540,7 +554,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       }
       if (passBuilds.holds(rec, renderer)) continue;
       const matrix = (originMatrices[ready.length] ??= new THREE.Matrix4());
-      const input: StepInput = { origin: originOf(rec, matrix), ...(rec.flees && movers !== undefined ? { movers: moversNear(movers(), boundsAt(rec.def, matrix, box), eye) } : {}) };
+      const input: StepInput = { origin: originOf(rec, matrix), ...(rec.flees && movers !== undefined ? { movers: moversNear(movers(), boundsAt(rec.def, matrix, box), views.eyes) } : {}) };
       ready.push({ rec, input, matrix });
     }
     // Every play takes the same substeps; each substep's GPU work for all plays is one dispatch (the batches).
@@ -555,44 +569,19 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       batches.flushStep(renderer);
     }
     for (const { rec, matrix } of ready) {
-      tmpM.copy(matrix);
-      const visible = frustum.intersectsBox(boundsAt(rec.def, tmpM, box)) && !rec.hidden;
-      drawEffectPlay(rec, renderer, camera, tmpM, eye, visible, dtAll);
+      const seen = rec.hidden ? 0 : views.seeing(boundsAt(rec.def, matrix, box));
+      prepareEffectPlay(rec, renderer, matrix, { visible: seen !== 0, leftOut: seen === 0 ? 0 : views.every & ~seen }, dtAll);
+      if (seen !== 0 && ordersParticles(rec)) {
+        if (views.all.length === 1) orderEffectPlay(rec, renderer, matrix, views.all[0]!.eye);
+        else ordered.push({ rec, matrix, seen });
+      }
       // Finished: a one-shot whose spawning ended and whose particles are gone.
       if (rec.cpu !== null && !rec.cpu.alive) rec.finished = true;
-      if (rec.gpu !== null && !rec.gpu.spawning) {
-        if (!rec.gpuReading && clock - rec.gpuReadAt >= 0.5) {
-          rec.gpuReading = true;
-          rec.gpuReadAt = clock;
-          const r = renderer;
-          void rec.gpu.living(r).then(
-            (n) => {
-              rec.gpuReading = false;
-              rec.gpuLiving = n;
-              if (n === 0 && !rec.gpu!.spawning) rec.finished = true;
-            },
-            () => {
-              rec.gpuReading = false;
-            },
-          );
-        }
-      } else if (rec.gpu !== null && clock - rec.gpuReadAt >= 0.5 && !rec.gpuReading) {
-        rec.gpuReading = true;
-        rec.gpuReadAt = clock;
-        void rec.gpu.living(renderer).then(
-          (n) => {
-            rec.gpuReading = false;
-            rec.gpuLiving = n;
-          },
-          () => {
-            rec.gpuReading = false;
-          },
-        );
-      }
+      countLiving(rec, renderer, clock);
       if (rec.finished && !rec.component) release(rec, true);
       else if (rec.finished && rec.component && options.replayFinished === true) restart(rec);
     }
-    batches.flushDraw(renderer, eye);
+    batches.flushDraw(renderer, views.all[0]?.eye ?? NOWHERE);
     lights.end();
   }
 
@@ -673,7 +662,6 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
         }
       }
     },
-    asked: () => (waiting.count > 0 ? null : askedPlays(playing, (id) => attached.get(id)?.component.playOnStart !== false)),
     request(req, objectOf) {
       if (req.op === 'set') return retunePlays(req, playing, waiting);
       if (req.op === 'stop') {
@@ -709,6 +697,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       });
     },
     update,
+    enter,
     setShown: (on) => void ((shown = on), playing.forEach((rec) => void (rec.group.visible = on))),
     get active(): boolean {
       return playing.length > 0 || waiting.count > 0;
@@ -763,6 +752,8 @@ export interface EffectPlayParts {
   cpu: EffectInstance | null;
   gpu: GpuEffectExecutor | null;
   renderers: { system: number; renderer: OutputRenderer; source: CpuParticleSource | GpuParticleSource }[];
+  /** The particles simulated on the CPU that some output draws from their buffers (`sorted`: in the order an eye sees them in). */
+  fills: { source: CpuParticleSource; sorted: boolean }[];
   group: THREE.Group;
   capacity: number;
   /** Some of its particles keep away from what moves about the scene. */
@@ -795,6 +786,20 @@ function effectsDiagnostics(o: { api: 'webgpu' | 'webgl2' | null; caps: EffectCa
   };
 }
 
+/** The Output blocks of a play's system `index`, drawn from its `source`. */
+function addOutputs(parts: EffectPlayParts, index: number, sys: SystemState, source: CpuParticleSource | GpuParticleSource, ctx: DrawContext): void {
+  const cpu = source instanceof CpuParticleSource;
+  const drawn: OutputRenderer[] = [];
+  for (const b of sys.program.chains.output) {
+    const r = createOutputRenderer(b, source, cpu ? sys : null, ctx);
+    if (r === null) continue;
+    parts.renderers.push({ system: index, renderer: r, source });
+    if (r.object !== null) parts.group.add(r.object);
+    if (r.drawsSource) drawn.push(r);
+  }
+  if (cpu && drawn.length > 0) parts.fills.push({ source, sorted: drawn.some((r) => r.sorted) });
+}
+
 /** Build a play of `def` on the chosen executor: the simulation and an Output renderer per output block (under `group`). */
 export function buildEffectPlay(
   def: EffectDefLike,
@@ -807,7 +812,7 @@ export function buildEffectPlay(
   const cap = choice.executor === 'webgpu' ? EFFECT_CAPS.webgpu : EFFECT_CAPS.cpu;
   const group = new THREE.Group();
   group.name = `effect ${def.effectId}`;
-  const parts: EffectPlayParts = { executor: choice.executor, ...(choice.reason !== null ? { reason: choice.reason } : {}), systems: choice.systems, cpu: null, gpu: null, renderers: [], group, capacity: choice.capacity, flees: choice.program.systems.some((s) => s.flees) };
+  const parts: EffectPlayParts = { executor: choice.executor, ...(choice.reason !== null ? { reason: choice.reason } : {}), systems: choice.systems, cpu: null, gpu: null, renderers: [], fills: [], group, capacity: choice.capacity, flees: choice.program.systems.some((s) => s.flees) };
   if (choice.executor === 'webgpu') {
     const sorted = new Set(choice.program.systems.filter((s) => s.chains.output.some((b) => outputSorted(b))).map((s) => s.systemId));
     const gpu = new GpuEffectExecutor(def, {
@@ -824,44 +829,38 @@ export function buildEffectPlay(
     const bySystem = new Map(gpu.systems.map((sys) => [sys.program.index, sys]));
     gpu.planner.systems.forEach((state, i) => {
       const onGpu = bySystem.get(i);
-      const src = onGpu !== undefined ? new GpuParticleSource(onGpu) : new CpuParticleSource(state);
-      for (const b of state.program.chains.output) {
-        const r = createOutputRenderer(b, src, onGpu !== undefined ? null : state, ctx);
-        if (r !== null) {
-          parts.renderers.push({ system: i, renderer: r, source: src });
-          if (r.object !== null) group.add(r.object);
-        }
-      }
+      addOutputs(parts, i, state, onGpu !== undefined ? new GpuParticleSource(onGpu) : new CpuParticleSource(state), ctx);
     });
   } else {
     const cpu = new EffectInstance(def, { capacityLimit: cap.particlesPerSystem, ...(p !== undefined ? { params: p } : {}), ...(o.wind ? { wind: o.wind as never } : {}), mesh: (id) => o.mesh?.(id) ?? null });
     parts.cpu = cpu;
-    cpu.systems.forEach((sys, i) => {
-      const src = new CpuParticleSource(sys);
-      for (const b of sys.program.chains.output) {
-        const r = createOutputRenderer(b, src, sys, ctx);
-        if (r !== null) {
-          parts.renderers.push({ system: i, renderer: r, source: src });
-          if (r.object !== null) group.add(r.object);
-        }
-      }
-    });
+    cpu.systems.forEach((sys, i) => addOutputs(parts, i, sys, new CpuParticleSource(sys), ctx));
   }
   return parts;
 }
 
-/** Prepare a play's draw for this frame, after its steps (`seconds` in all): GPU sort, CPU fill (back to front where sorted), each renderer's frame. */
-export function drawEffectPlay(parts: EffectPlayParts, renderer: THREE.WebGPURenderer, camera: THREE.Camera, originMatrix: THREE.Matrix4, eye: THREE.Vector3, visible: boolean, seconds: number): void {
-  if (parts.gpu !== null && visible) parts.gpu.sort(renderer, eye);
-  const inputOf = (system: number) => (block: CompiledNode, key: string): number[] => (parts.cpu ?? parts.gpu!.planner).outputInput(system, block, key);
-  for (const r of parts.renderers) {
-    if (r.source instanceof CpuParticleSource) {
-      const world = r.source.space === 'local';
-      r.source.fill(r.renderer.sorted, eye, world ? originMatrix : null);
-    }
-    const frame: FrameInfo = { camera, originMatrix: r.source.space === 'local' ? originMatrix : IDENTITY_MATRIX, visible, seconds, input: inputOf(r.system) };
-    r.renderer.update(frame);
+/** Whether a play has particles to be drawn in the order an eye sees them in. */
+const ordersParticles = (parts: EffectPlayParts): boolean => (parts.gpu !== null && parts.gpu.blended.length > 0) || parts.fills.some((f) => f.sorted);
+
+const filled = (source: CpuParticleSource, sorted: boolean, eye: THREE.Vector3, originMatrix: THREE.Matrix4): void => source.fill(sorted, eye, source.space === 'local' ? originMatrix : null);
+
+/**
+ * Prepare what every picture draws of a play, after its steps (`seconds` in all): the particles that have no order, and
+ * each output's values. `sight`: whether some picture sees it, and those that do not.
+ */
+export function prepareEffectPlay(parts: EffectPlayParts, renderer: THREE.WebGPURenderer, originMatrix: THREE.Matrix4, sight: Pick<FrameInfo, 'visible' | 'leftOut'>, seconds: number): void {
+  if (sight.visible) {
+    parts.gpu?.gather(renderer);
+    for (const { source, sorted } of parts.fills) if (!sorted) filled(source, false, NOWHERE, originMatrix);
   }
+  const inputOf = (system: number) => (block: CompiledNode, key: string): number[] => (parts.cpu ?? parts.gpu!.planner).outputInput(system, block, key);
+  for (const r of parts.renderers) r.renderer.update({ ...sight, originMatrix: r.source.space === 'local' ? originMatrix : IDENTITY_MATRIX, seconds, input: inputOf(r.system) });
+}
+
+/** Bring a play's particles that blend order-dependently into the order `eye` sees them in, farthest first (after `prepareEffectPlay`). */
+export function orderEffectPlay(parts: EffectPlayParts, renderer: THREE.WebGPURenderer, originMatrix: THREE.Matrix4, eye: THREE.Vector3): void {
+  parts.gpu?.sort(renderer, eye);
+  for (const { source, sorted } of parts.fills) if (sorted) filled(source, true, eye, originMatrix);
 }
 
 /** Release a play's GPU buffers, geometries and materials (`renderer`: the one it ran on, which frees its compute buffers now). */

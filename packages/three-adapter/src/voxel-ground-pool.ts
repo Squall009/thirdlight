@@ -15,8 +15,9 @@
  * leaves out a draw without its program (`first-draws.ts`). The ground is in every picture all the same: the surfaces
  * stand in for their shared draw, and that goes on drawing one that is to draw alone and was left out.
  *
- * The lists are made for the view's guarded twin (`view-cull.ts`) and hold while the camera stays in its band.
- * Another camera (a probe's) draws every surface.
+ * The lists are made for the view's guarded twin (`view-cull.ts`) and hold while the cameras stay in its band: one for
+ * each picture of a split screen, with what that one has in view of what it shows (`voxel-near-parts.ts`). Another
+ * camera (a probe's) draws every surface.
  *
  * The near chunks' bodies may be drawn carved instead (`voxel-relief-draw.ts`): those surfaces are drawn here without
  * them, by a second set of arguments.
@@ -30,11 +31,11 @@ import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorag
 import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { drawnLive, programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY } from './projected-decals';
-import { SphereSide, type CullView } from './view-cull';
-import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_POOL, hiddenFromView, hideFromView } from './view-hidden';
+import { EYE, SphereSide, type CullView } from './view-cull';
+import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_OWN_VIEW, HIDDEN_BY_POOL, hiddenFromView, hideFromView, viewNumberOf, viewsLeftOut } from './view-hidden';
 import { GROUND_ROWS } from './voxel-ground-rows';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
-import { reliefPlaceKey, type ReliefSurface, type VoxelReliefDraw } from './voxel-relief-draw';
+import { reliefPlaceKey, type ReliefLines, type ReliefSurface, type VoxelReliefDraw } from './voxel-relief-draw';
 import { VOXEL_SURFACE_KEY, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 
 /** A shared buffer's room: a few hold a world's near field, so its draws are a few. */
@@ -49,6 +50,9 @@ const ARGS = 5;
  * it goes where the depth test leaves unshaded what the props hide.
  */
 export const GROUND_RENDER_ORDER = PIECE_RENDER_ORDER / 2;
+
+/** Why a surface is in no picture at all. */
+const HIDDEN_FROM_ALL = HIDDEN_BEFORE_OCCLUSION & ~HIDDEN_BY_OWN_VIEW;
 
 /** Which draws must be drawn as objects of their own this frame. */
 export interface OwnDraws {
@@ -76,15 +80,21 @@ function meetsAny(s: THREE.Sphere, boxes: readonly WorldBox[]): boolean {
   return false;
 }
 
+/** What one picture draws of a group. */
+interface Seen {
+  /** The surfaces drawn for it, nearest first, and those in its view that draw alone. */
+  readonly inView: Member[];
+  readonly alone: Member[];
+  /** The byte offsets of the arguments drawn for it. */
+  readonly offsets: number[];
+}
+
 interface Group {
   readonly key: string;
   readonly mesh: THREE.Mesh;
   readonly members: Set<Member>;
-  /** The surfaces drawn for the view, nearest first, and those in view that draw alone. */
-  readonly inView: Member[];
-  readonly alone: Member[];
-  /** The byte offsets of the arguments drawn for the view, and for any other camera. */
-  readonly view: number[];
+  readonly views: Seen[];
+  /** The byte offsets of the arguments drawn for a camera that is no picture's. */
   readonly all: number[];
 }
 
@@ -137,6 +147,12 @@ function withLeftOut(view: number[], alone: readonly Member[], scene: THREE.Obje
   return out;
 }
 
+/** Whether any picture must draw `mesh` as an object of its own (then all of them do). */
+function ownOfAny(own: OwnDraws, mesh: THREE.Mesh, view: CullView): boolean {
+  for (let i = 0; i < view.count; i += 1) if (own.of(mesh, view.cameraOf(i)!)) return true;
+  return false;
+}
+
 export class VoxelGroundPool {
   /** The pooled programs are built and the device draws them: surfaces are pooled from the next frame on. */
   ready = false;
@@ -146,7 +162,6 @@ export class VoxelGroundPool {
   /** The chunks' surfaces with bodies, by place, and what carves them (null: nothing does). */
   private readonly bodied = new Map<number, ReliefSurface>();
   private relief: VoxelReliefDraw | null = null;
-  private readonly carved: ReliefSurface[] = [];
   private readonly groups = new Map<string, Group>();
   private readonly freeRows: number[] = [];
   private rowsUsed = 0;
@@ -155,7 +170,8 @@ export class VoxelGroundPool {
   /** What {@link OwnDraws.stamp} said when the members were last asked about (null: ask). */
   private asked: number | null = null;
   private relist = false;
-  private viewCamera: THREE.Camera | null = null;
+  /** The cameras the lists were made for, a picture each. */
+  private readonly cameras: THREE.Camera[] = [];
   private stamp = -1;
   private scene: THREE.Object3D | null = null;
 
@@ -195,9 +211,9 @@ export class VoxelGroundPool {
     this.relist = true;
   }
 
-  /** After {@link update}, with what the picture is drawn with: the carved surfaces' faces are split for this frame. */
-  carve(renderer: WebGPURenderer, view: CullView, heightPx: number): void {
-    if (this.relief !== null && this.relief.frame(renderer, view, heightPx)) this.relist = true;
+  /** After {@link update}: the carved surfaces' faces are split for this frame (`pictures`: what each of the view's cameras draws, in turn). */
+  carve(renderer: WebGPURenderer, view: CullView, pictures: readonly ReliefLines[]): void {
+    if (this.relief !== null && this.relief.frame(renderer, view, pictures)) this.relist = true;
   }
 
   /** A surface went (before its geometry is let go). */
@@ -219,6 +235,11 @@ export class VoxelGroundPool {
     this.changed = true;
   }
 
+  /** Surfaces are in other pictures than they were. */
+  listAgain(): void {
+    this.relist = true;
+  }
+
   /** The draws take no decal (after a mask was put on everything below the root). */
   noDecals(): void {
     for (const g of this.groups.values()) g.mesh.userData[DECAL_LAYERS_KEY] = 0;
@@ -232,10 +253,9 @@ export class VoxelGroundPool {
       if (!programRefused(g.mesh.material as THREE.Material)) continue;
       this.ready = false;
       for (const m of this.members.values()) this.leave(m);
-      this.relief?.list([], view.camera);
+      this.relief?.list([], []);
       return;
     }
-    const { camera } = view;
     if (this.changed) {
       this.changed = false;
       this.asked = null;
@@ -253,10 +273,10 @@ export class VoxelGroundPool {
       const { mesh } = m;
       // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
       if (!asks) m.alone = false;
-      else if (again && (near === null || meetsAny(m.sphere, near))) m.alone = own.of(mesh, camera);
+      else if (again && (near === null || meetsAny(m.sphere, near))) m.alone = ownOfAny(own, mesh, view);
       const { alone } = m;
       hideFromView(mesh, HIDDEN_BY_POOL, !alone);
-      const shown = mesh.visible && (mesh.parent?.visible ?? false) && !hiddenFromView(mesh, HIDDEN_BEFORE_OCCLUSION);
+      const shown = mesh.visible && (mesh.parent?.visible ?? false) && !hiddenFromView(mesh, HIDDEN_FROM_ALL);
       const by = !shown ? null : alone ? 'itself' : 'group';
       if (by === m.by) continue;
       m.by = by;
@@ -264,14 +284,22 @@ export class VoxelGroundPool {
       this.relist = true;
     }
     const seen = view.guard ?? view;
-    if (!this.relist && seen.stamp === this.stamp && camera === this.viewCamera) return;
+    if (!this.relist && seen.stamp === this.stamp && this.drawnFor(view)) return;
     this.relist = false;
     this.stamp = seen.stamp;
-    this.viewCamera = camera;
-    this.relief?.choose(this.bodied, seen.eye, seen.guardM);
-    this.carved.length = 0;
-    for (const g of this.groups.values()) this.list(g, seen);
-    this.relief?.list(this.carved, camera);
+    this.cameras.length = 0;
+    for (let i = 0; i < view.count; i += 1) this.cameras.push(view.cameraOf(i)!);
+    this.relief?.choose(this.bodied, seen);
+    const carved = this.cameras.map((): ReliefSurface[] => []);
+    for (const g of this.groups.values()) this.list(g, seen, carved);
+    this.relief?.list(carved, [...this.cameras]);
+  }
+
+  /** Whether the lists are those of the view's cameras. */
+  private drawnFor(view: CullView): boolean {
+    if (view.count !== this.cameras.length) return false;
+    for (let i = 0; i < view.count; i += 1) if (view.cameraOf(i) !== this.cameras[i]) return false;
+    return true;
   }
 
   /** The draws made now, the surfaces in them and in view, and the shared buffers' bytes (diagnostics). */
@@ -280,7 +308,7 @@ export class VoxelGroundPool {
     let inView = 0;
     for (const g of this.groups.values()) {
       surfaces += g.all.length;
-      inView += g.view.length;
+      for (const v of g.views) inView += v.offsets.length;
     }
     return { draws: this.groups.size, surfaces, inView, bytes: this.pools.stats().poolBytes };
   }
@@ -370,11 +398,9 @@ export class VoxelGroundPool {
     geometry.setIndex(from.index);
     geometry.boundingSphere = new THREE.Sphere();
     geometry.indirect = this.args;
-    const inView: Member[] = [];
-    const alone: Member[] = [];
-    const view: number[] = [];
+    const views: Seen[] = [];
     const all: number[] = [];
-    geometry.indirectOffset = view;
+    geometry.indirectOffset = all;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'voxel ground';
     mesh.frustumCulled = false;
@@ -383,43 +409,51 @@ export class VoxelGroundPool {
     mesh.renderOrder = GROUND_RENDER_ORDER;
     // A surface a decal reaches draws on its own: nothing drawn here takes one.
     mesh.userData[DECAL_LAYERS_KEY] = 0;
-    mesh.userData[STAND_INS_KEY] = () => inView.map((m) => m.mesh);
+    mesh.userData[STAND_INS_KEY] = () => new Set(views.flatMap((v) => v.inView.map((m) => m.mesh)));
     // Picking runs against the surfaces themselves.
     mesh.raycast = () => undefined;
     mesh.onBeforeRender = (renderer, scene, camera) => {
-      if (camera !== this.viewCamera) geometry.indirectOffset = all;
-      else geometry.indirectOffset = alone.length > 0 && drawnLive(renderer, scene, camera) ? withLeftOut(view, alone, scene) : view;
+      const seen = views[this.cameras.indexOf(camera)];
+      if (seen === undefined) geometry.indirectOffset = all;
+      else geometry.indirectOffset = seen.alone.length > 0 && drawnLive(renderer, scene, camera) ? withLeftOut(seen.offsets, seen.alone, scene) : seen.offsets;
     };
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);
-    const g: Group = { key, mesh, members: new Set(), inView, alone, view, all };
+    const g: Group = { key, mesh, members: new Set(), views, all };
     this.groups.set(key, g);
     return g;
   }
 
-  private list(g: Group, view: CullView): void {
-    const { inView, alone } = g;
-    inView.length = alone.length = 0;
+  /** What each picture draws of a group; the surfaces of it that are drawn carved go into `carved`, by picture. */
+  private list(g: Group, view: CullView, carved: readonly ReliefSurface[][]): void {
     g.all.length = 0;
-    const [ex, ey, ez] = view.eye as unknown as [number, number, number];
-    for (const m of g.members) {
-      if (m.by === null) continue;
-      if (m.by === 'group') g.all.push(offsetOf(m));
-      const { center: c, radius } = m.sphere;
-      if (view.side(c.x, c.y, c.z, radius) === SphereSide.Outside) continue;
-      m.distance = Math.hypot(c.x - ex, c.y - ey, c.z - ez) - radius;
-      (m.by === 'group' ? inView : alone).push(m);
-    }
-    inView.sort(nearFirst);
-    g.view.length = 0;
-    for (let i = 0; i < inView.length; i += 1) {
-      const m = inView[i]!;
-      if (m.relief?.carved !== true) g.view.push(offsetOf(m));
-      else {
-        this.carved.push(m.relief);
-        if (m.lease!.indexCount > m.relief.part!.bodyIndices) g.view.push(bodilessOf(m));
+    for (const m of g.members) if (m.by === 'group') g.all.push(offsetOf(m));
+    while (g.views.length < view.count) g.views.push({ inView: [], alone: [], offsets: [] });
+    g.views.length = view.count;
+    let any = g.all.length > 0;
+    for (let i = 0; i < view.count; i += 1) {
+      const { inView, alone, offsets } = g.views[i]!;
+      const picture = 1 << viewNumberOf(view.cameraOf(i)!);
+      inView.length = alone.length = 0;
+      const ex = view.eyes[i * EYE]!, ey = view.eyes[i * EYE + 1]!, ez = view.eyes[i * EYE + 2]!;
+      for (const m of g.members) {
+        if (m.by === null || (viewsLeftOut(m.mesh) & picture) !== 0) continue;
+        const { center: c, radius } = m.sphere;
+        if (view.sideOf(i, c.x, c.y, c.z, radius) === SphereSide.Outside) continue;
+        m.distance = Math.hypot(c.x - ex, c.y - ey, c.z - ez) - radius;
+        (m.by === 'group' ? inView : alone).push(m);
       }
+      inView.sort(nearFirst);
+      offsets.length = 0;
+      for (const m of inView) {
+        if (m.relief?.carved !== true) offsets.push(offsetOf(m));
+        else {
+          carved[i]!.push(m.relief);
+          if (m.lease!.indexCount > m.relief.part!.bodyIndices) offsets.push(bodilessOf(m));
+        }
+      }
+      any ||= alone.length > 0;
     }
-    g.mesh.visible = g.all.length > 0 || alone.length > 0;
+    g.mesh.visible = any;
   }
 }

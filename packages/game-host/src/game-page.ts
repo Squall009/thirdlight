@@ -34,7 +34,7 @@ import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/sha
 import { audioSpatialOf, resolvePlayerScreen, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, SPRINGS_URL_PARAM, HangingCloth, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
+import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, SPRINGS_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 
@@ -44,7 +44,8 @@ import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './
 import { voxelMeter } from './voxel-meter';
 import { createRelayPageInput } from './relay-page';
 import { pagePictures, type PagePicturesOptions } from './page-pictures';
-import { overVoxelWorlds, pageVoxelWorlds, type PageVoxelKits, type PageVoxels, type PageVoxelTextures, type PageVoxelWorlds, type PageVoxelWorldsOptions } from './page-voxel-worlds';
+import { withNearLight } from './frame-stats';
+import { pageVoxelWorlds, type PageVoxelKits, type PageVoxels, type PageVoxelTextures, type PageVoxelWorlds, type PageVoxelWorldsOptions } from './page-voxel-worlds';
 import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
 import type { FrameDrawnInfo, RendererInfo, TextureStreamer, SceneAdapter, SceneAdapterModels, SceneAdapterOptions } from '@thirdlight/three-adapter';
 import {
@@ -656,7 +657,6 @@ function voxelWorldsOf(o: GamePageOptions, manifest: GamePageManifest, content: 
   return pageVoxelWorlds({
     ...own,
     voxels: o.voxels,
-    split: resolvePlayerScreen(manifest.players?.screen).mode !== 'shared',
     kits: pageVoxelKitsOf(manifest, reader, catalog, loader, pageTextureLoader(reader, catalog, streamer)),
     materials: voxelMaterialsOf(manifest),
     cover: voxelCoverOf(manifest, facts),
@@ -934,25 +934,21 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(physics !== undefined ? { physics } : {}),
       ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}), ...(online !== null ? { online: online.host(remote === null) } : {}),
       adapter: (runtime) => {
-        // Every player's picture shows the same cloth.
-        const cloth = new HangingCloth();
-        const make: PagePicturesOptions['make'] = (canvas, runtime, further) => overVoxelWorlds(voxels, further === null ? null : { view: further.view, runtime }, (ground) => {
-          // What there is to say of the content, the first picture says for all.
-          const problem = further === null ? o.onProblem : undefined;
-          return createSceneAdapter(canvas, {
+        const problem = o.onProblem;
+        const make: PagePicturesOptions['make'] = (canvas, runtime) => withNearLight(
+          createSceneAdapter(canvas, {
             runtime,
-            // A further picture of a split screen finds the scenes as the game has them when its player comes.
-            snapshot: further === null ? snapshot : { ...snapshot, scene: { ...snapshot.scene, entities: [] } },
+            snapshot,
             ...(o.meshWorkerUrl !== undefined ? { meshWorkerUrl: o.meshWorkerUrl } : {}),
             resources,
             // The page's ?renderer= flag, else the project's render_backend setting.
             // GPU timestamps for the perf harness, the stats overlay and dynamic resolution (a project's, or a player's field that may turn it on).
-            renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), ...(further === null ? { onChange: (info: RendererInfo) => (notice.renderer(info), voxels?.renderer(info.state)) } : { shared: further.shared }), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
+            renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), onChange: (info: RendererInfo) => (notice.renderer(info), voxels?.renderer(info.state)), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
             // The project's AO kind, render scale, dynamic resolution and sharp pixels (the quality level's, then a player's
             // settings fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels= (over all of them),
             // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
             // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
-            render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu), ...(further !== null ? { follow: further.follow } : {}) },
+            render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu) },
             // The page's ?quality= pins a level (a diagnostic comparison).
             qualityPinned: pinnedQuality,
             // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared, sets in the static shadow map, unless the page says ?batching=off, ?skinBatching=off, ?shareRows=off or ?setShadows=dynamic (diagnostic comparisons).
@@ -962,7 +958,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             splines: pageFlagOn(pageSearch(), SPLINES_URL_PARAM),
             // Occlusion culling on the setting's path unless the page pins one (?occlusion=off|hiz|pyramid, a diagnostic comparison).
             occlusion: occlusionFromUrl(pageSearch()),
-            occlusionPyramid: occlusionPyramidFromUrl(pageSearch()), lateCopies: lateCopiesFromUrl(pageSearch()), rowMerge: rowMergeFromUrl(pageSearch()), poseSkip: poseSkipFromUrl(pageSearch()), springs: pageFlagOn(pageSearch(), SPRINGS_URL_PARAM), cloth,
+            occlusionPyramid: occlusionPyramidFromUrl(pageSearch()), lateCopies: lateCopiesFromUrl(pageSearch()), rowMerge: rowMergeFromUrl(pageSearch()), poseSkip: poseSkipFromUrl(pageSearch()), springs: pageFlagOn(pageSearch(), SPRINGS_URL_PARAM),
             ...(problem !== undefined ? { occlusionProblem: problem, textureUnitProblem: problem, gpuErrorProblem: problem, impostorProblem: problem, partProblem: problem } : {}),
             ...(readBuffer !== undefined ? { resolveBuffer: readBuffer } : {}),
             // The project's LOD bias and hysteresis.
@@ -980,17 +976,18 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             // See-through as the project sets it (scripts change it through the view); ?seethrough=on|off pins it (a look and cost comparison).
             // With the setting on the mask is built at load (a script turning it off and on rebuilds nothing); off, nothing is built
             // and a script that turns it on anyway rebuilds every program then (reported).
-            seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(ground !== null ? { rooms: ground.rooms } : {}), ...(problem !== undefined ? { onProblem: problem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(ground !== null ? { voxelLevels: ground.levels() } : {}),
+            seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(voxels !== null ? { rooms: voxels.rooms } : {}), ...(problem !== undefined ? { onProblem: problem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(voxels !== null ? { voxelLevels: voxels.levels() } : {}),
             // The first frame, slow frames and scene attaches for the start timings; the first ends the voxel workers' wait.
-            onFrameDrawn: further !== null ? further.drawn : (f: FrameDrawnInfo) => (notice.drawn(), voxels?.presented(), timings?.frame(f)),
+            onFrameDrawn: (f: FrameDrawnInfo) => (notice.drawn(), voxels?.presented(), timings?.frame(f)),
             // A model's extracted images draw from their texture assets, streamed like a material's.
             ...(models !== null ? { models: { ...models, loadTexture: pageTextures }, modelsLoader: loader() } : {}),
             ...materialsOptionOf(manifest, environment, catalog0 !== null ? { start: firstStart ?? null, look: (sceneId) => sceneLooks.get(sceneId) ?? null } : null, pageTextures, textureStreamer, pageAssetBytes(assetReader, content.catalog), problem),
             textureStreamer,
             // The visual effects (textures and models from the verified bytes).
             ...pageEffectsOption(manifest, environment?.wind ?? null, content.catalog, assetReader, loader, problem),
-          });
-        });
+          }),
+          voxels?.draws ?? null,
+        );
         adapterRef.current = pagePictures({ runtime, canvas: o.canvas, screen: resolvePlayerScreen(manifest.players?.screen), make, ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) });
         return (voxels?.adapterReady(), adapterRef.current);
       },

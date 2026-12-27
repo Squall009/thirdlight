@@ -256,13 +256,13 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
     this.scene.frame(now);
   }
 
-  /** The stale probes nearest the eye, within their share of the budget (one update on the GPU at a time). */
+  /** The stale probes nearest an eye, within their share of the budget (one update on the GPU at a time). */
   private updateProbes(now: number, waits: boolean): void {
     const probes = this.host.probes;
     const { sky } = this;
     probes.tick(this.host.relight.isSettled);
     if (waits || sky === null || probes.count === 0 || this.probePass.busy) return;
-    const slots = probes.plan(this.host.eye, now);
+    const slots = probes.plan(this.host.eyes, now);
     if (slots.length === 0) return;
     const layout = probes.layout;
     this.probePass.run({ probes, slots, sky, sun: this.sun, rooms: null, atlas: this.atlas!, rings: this.rings!, albedo: this.albedoForProbes().buffer, albedoRingsAt: this.albedoForProbes().ringsAt }, (values, ms, passes) => {

@@ -386,7 +386,8 @@ interface Draw {
   leftOut: LeftOutDraws;
 }
 
-const _frustum = new THREE.Frustum();
+/** What each picture's camera sees (scratch). */
+const _frusta: THREE.Frustum[] = [];
 const _pv = new THREE.Matrix4();
 const _sphere = new THREE.Sphere();
 const _target = new THREE.Vector3();
@@ -433,12 +434,12 @@ export class AdapterShadowAtlas {
   }
 
   /**
-   * Plan the frame for `camera`: tiles for the shadowed `lights` (best on
-   * screen first), their shadow records written (and a cookie spot's
+   * Plan the frame for its pictures' `cameras`: tiles for the shadowed
+   * `lights` (best on some screen first), their shadow records written (and a cookie spot's
    * projection) and each light's `shadow` set in `input`; the tiles to draw
    * kept for `draw`.
    */
-  prepare(renderer: AtlasRenderer, gpu: ClusterGpu, camera: THREE.Camera, lights: readonly AtlasLight[], input: ClusterLights): void {
+  prepare(renderer: AtlasRenderer, gpu: ClusterGpu, cameras: readonly THREE.Camera[], lights: readonly AtlasLight[], input: ClusterLights): void {
     this.shadows.clear();
     this.drawCount = 0;
     const now = performance.now();
@@ -453,9 +454,7 @@ export class AdapterShadowAtlas {
       this.gpuRenderer = renderer;
     }
     gpu.setAtlas(this.gpu.depth);
-    _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    _frustum.setFromProjectionMatrix(_pv, camera.coordinateSystem);
-    const eye = camera.matrixWorld.elements;
+    cameras.forEach((camera, i) => (_frusta[i] ??= new THREE.Frustum()).setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem));
     const requests = this.requests;
     const near = this.near;
     requests.length = 0;
@@ -471,9 +470,15 @@ export class AdapterShadowAtlas {
       }
       if (!a.shadowed) continue;
       const p = a.position;
-      const dist = Math.hypot(p.x - eye[12]!, p.y - eye[13]!, p.z - eye[14]!);
-      const seen = a.seen && _frustum.intersectsSphere(_sphere.set(p, a.reach));
-      const { rank, fade } = shadowRank(a.reach, dist, seen);
+      _sphere.set(p, a.reach);
+      let rank = 0;
+      let fade = 0;
+      for (let i = 0; i < cameras.length; i += 1) {
+        const eye = cameras[i]!.matrixWorld.elements;
+        const own = shadowRank(a.reach, Math.hypot(p.x - eye[12]!, p.y - eye[13]!, p.z - eye[14]!), a.seen && _frusta[i]!.intersectsSphere(_sphere));
+        rank = Math.max(rank, own.rank);
+        fade = Math.max(fade, own.fade);
+      }
       const r = k.request;
       const faces = facesOf(a);
       // A light seen through faces ranks at half weight: its faces cost six views.

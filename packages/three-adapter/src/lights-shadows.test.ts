@@ -14,6 +14,7 @@ import type { StaticMapSchedule } from './cached-shadow-schedule';
 import { isLayeredLight } from './light-layers';
 import { createSceneLights } from './lights-shadows';
 import { StaticShadowRevision } from './shadow-casters';
+import { shadowInside } from './shadow-renderer-fixture';
 
 describe('the level applied before any sun exists', () => {
   it("a sun realized later redraws its static map at the level's turn step (every third 0.1° frame at low)", () => {
@@ -27,9 +28,9 @@ describe('the level applied before any sun exists', () => {
     lights.select(() => 0, new Set());
     lights.followCamera(new THREE.PerspectiveCamera());
     const [light] = scene.children.filter((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true);
-    let n = light!.shadow.shadowNode as unknown as { inner?: unknown; schedule?: StaticMapSchedule };
-    while (n.schedule === undefined && n.inner !== undefined) n = n.inner as typeof n;
-    const schedule = n.schedule!;
+    let n = light!.shadow.shadowNode as unknown as { inner?: unknown };
+    while (n.inner !== undefined) n = n.inner as typeof n;
+    const { schedule } = shadowInside<{ schedule: StaticMapSchedule }>(n);
     const point = new THREE.Vector3(12, 3, -40);
     const dir = new THREE.Vector3();
     let draws = 0;

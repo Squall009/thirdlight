@@ -58,13 +58,18 @@
  * faces as patches beside their plain surfaces, and the batches say how
  * finely and how far (`relief`); the view carves those near the eye from
  * them (voxel-relief-draw.ts). A page can draw them all flat
- * ({@link VoxelWorldDraws.setRelief}).
+ * (voxel-world-relief.ts).
  *
  * A lost graphics device takes with it what the worlds keep only there (the
  * shader grids, the far bricks, the light volume, the sun heights, the
  * material pool). So every draw goes at the loss ({@link VoxelWorldDraws.lost})
  * and once another device draws the worlds are asked for again
  * ({@link VoxelWorldDraws.restored}); the simulation never notices.
+ *
+ * Every picture of a split screen shows these draws, each the near ground of
+ * its own view's part and the far field round it (voxel-near-parts.ts). What
+ * goes by the eye goes by all of theirs; the scene adapter says which
+ * pictures there are before it draws them ({@link VoxelWorldDraws.seen}).
  *
  * While a world is drawn, an animation-frame loop retires replaced grid
  * textures and records frame times, so an edit's way to the screen can be
@@ -73,10 +78,9 @@
  */
 import type { ClusterLights } from './cluster-build';
 import * as THREE from 'three';
-import type { WebGPURenderer } from 'three/webgpu';
 import { frameArbiter, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
 import type { FogWindowGrid, FogWindowRenderer, FogWindowStats } from './fog-density-window';
-import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, NO_RELIEF, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, type ReliefSettings, GridFrame } from '@thirdlight/voxel';
+import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, type ReliefSettings, GridFrame } from '@thirdlight/voxel';
 import { farGlowPalette } from './voxel-far-glow';
 import type { WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
@@ -86,7 +90,7 @@ import type { VoxelReliefStats } from './voxel-relief-draw';
 import type { FluidEyeAnswer } from './fluid-underwater';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
 import type { FluidLibrary } from './material-library';
-import { placedUse, WorldLooks, type DrawnLooks, type LooksDraws, type VoxelTextureResidency } from './voxel-world-looks';
+import { placedUse, WorldLooks, type LooksUses, type VoxelTextureResidency } from './voxel-world-looks';
 import { VOXEL_POOL_MAX_LAYERS } from './voxel-material-levels';
 import type { VoxelMaterialPoolStats } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
@@ -117,6 +121,9 @@ import { fineDeviceOf } from './voxel-fine-bricks';
 import { VoxelWalkGpu } from './voxel-walk-gpu';
 import type { VoxelLightVolume } from './voxel-light-volume';
 import type { VoxelFocusRooms } from './voxel-focus-rooms';
+import type { PictureEye } from './voxel-fluid-handover';
+import { WorldPictures } from './voxel-world-pictures';
+import { WorldRelief } from './voxel-world-relief';
 import type { VoxelCover } from './voxel-cover';
 
 /** One edit's way to the screen, as this page saw it (ms). */
@@ -178,11 +185,9 @@ export interface VoxelWorldDrawsOptions {
   mapEdge?(map: VoxelTextureMap, texture: string): number | null;
   /** The quality level the pool is sized by (absent: the low tier's). */
   readonly residency?: VoxelTextureResidency;
-  /** The looks of the draws beside these on the same renderer (another picture of a split screen's): drawn with in place of looks of their own. */
-  readonly looks?: DrawnLooks;
   /** A Problems line of the material pool (a texture refused a slot; the pool full). */
   onProblem?(code: string, message: string): void;
-  /** The camera's place (world metres; null: none yet): the material pool ranks textures by distance from it. */
+  /** The camera's place (world metres; null: none yet), the first picture's where there are several: the material pool ranks textures by distance from it. */
   eye?(): readonly number[] | null;
   /**
    * The worlds' surfaces and kit pieces cast and receive shadows (default false: the editor's Scene view): as static
@@ -382,7 +387,6 @@ function voxelRingPasses(views: () => readonly VoxelChunkView[], applied: () => 
 }
 
 /** Scratch for the eye handed to the fog windows. */
-const FOG_EYE = new THREE.Vector3();
 
 /** Where world `world`'s far field is solid at a page position (metres; null: the world is not drawn here, or nothing there). */
 export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: number, z: number): { level: number; inside: boolean } | null {
@@ -393,19 +397,20 @@ export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: 
 const reachEye = new THREE.Vector3();
 
 /**
- * The farthest any of `fars`' near fields draws from a page position (metres; its near cover's farthest corner), null
- * where none draws. A structure grid's cover lies in its grid's frame, so the eye is taken into each far view's frame
- * through its root (placed under the grid's) before it is measured; the placing is rigid, so the distance is the
- * page's. Grids are kept: their near surfaces share the depth range the world's far hits are sorted against.
+ * The farthest any of `fars`' near fields draws from a page position (metres; its near cover's farthest corner) in
+ * picture `slot`, null where none draws. A structure grid's cover lies in its grid's frame, so the eye is taken into
+ * each far view's frame through its root (placed under the grid's) before it is measured; the placing is rigid, so the
+ * distance is the page's. Grids are kept: their near surfaces share the depth range the world's far hits are sorted
+ * against.
  */
-export function nearReachOf(fars: readonly Pick<VoxelFarView, 'cover' | 'root'>[], x: number, y: number, z: number): number | null {
+export function nearReachOf(fars: readonly Pick<VoxelFarView, 'cover' | 'root'>[], x: number, y: number, z: number, slot = 0): number | null {
   let reach: number | null = null;
   for (const f of fars) {
     // A grid placed since the last draw has not had its world matrix made yet; the far root never updates its own
     // matrix, so three makes its world matrix only when forced.
     f.root.updateWorldMatrix(true, false, true);
     const e = f.root.worldToLocal(reachEye.set(x, y, z));
-    const r = f.cover.reachFrom(e.x, e.y, e.z);
+    const r = f.cover.reachFrom(e.x, e.y, e.z, slot);
     if (r !== null) reach = Math.max(reach ?? 0, r);
   }
   return reach;
@@ -421,14 +426,14 @@ export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws), 
   // A world whose near cover has not been sent yet has no mask (undefined): its models and plants are cut by distance
   // until the first cover, and what that cover finds drawn takes its place at once.
   const cover = (world: string) => ((c) => (c?.sent === true ? c : undefined))(d().farOf(world)?.cover);
-  return { at: (world, x, y, z) => cover(world)?.levelAt(x, y, z), version: (world) => cover(world)?.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z) => nearReachOf(d().fars(), x, y, z) };
+  return { seen: (pictures) => d().pictures.seen(pictures), at: (world, x, y, z) => cover(world)?.levelAt(x, y, z), version: (world) => cover(world)?.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z, slot) => nearReachOf(d().fars(), x, y, z, slot) };
 }
 
-/** Each world's near water handed over to its far water round the eye as it is now (voxel-fluid-handover.ts). True: a picture changes with it. */
-function handWater(worlds: Iterable<WorldDraw>, looks: VoxelFluidLooks, eye: readonly number[] | null, now: number): boolean {
-  if (eye !== null) looks.setEye(eye[0]!, eye[2]!);
+/** Each world's near water handed over to its far water round the eyes as they are now (voxel-fluid-handover.ts). True: a picture changes with it. */
+function handWater(worlds: Iterable<WorldDraw>, looks: VoxelFluidLooks, eyes: readonly PictureEye[], now: number): boolean {
+  for (const { slot, at } of eyes) looks.setEye(slot, at[0]!, at[2]!);
   let changed = false;
-  for (const w of worlds) if (!w.shared) changed = w.view.handover?.frame(eye, now) === true || changed;
+  for (const w of worlds) if (!w.shared) changed = w.view.handover?.frame(eyes, now) === true || changed;
   return changed;
 }
 
@@ -452,8 +457,12 @@ export class VoxelWorldDraws {
     frameTimes: [] as number[],
     unseen: [] as { e: Omit<VoxelEditToScreen, 'visibleMs' | 'frames'>; editAt: number }[],
     usesScratch: [] as ResidencyUse[],
-    usesResult: { eye: [0, 0, 0] as readonly number[], uses: [] as readonly ResidencyUse[] },
+    usesResult: { eye: [0, 0, 0], beside: [], uses: [] } as { -readonly [K in keyof Required<LooksUses>]: LooksUses[K] & {} },
   };
+  /** The pictures these worlds are shown in. */
+  readonly pictures = new WorldPictures(this.worlds, () => this.opts.eye?.() ?? null);
+  /** How their near surfaces are carved. */
+  readonly relief = new WorldRelief(this.worlds, () => this.opts.applied?.());
   private raf: number | null = null;
   private disposed = false;
   readonly edits: VoxelEditToScreen[] = [];
@@ -464,16 +473,15 @@ export class VoxelWorldDraws {
   /** The kits' meshes, and what stops hearing that more of them are there. */
   private readonly kits: { set: VoxelKitSet | null; unlisten: (() => void) | null } = { set: null, unlisten: null };
   /** The material tables and texture arrays every world draws with (voxel-world-looks.ts). */
-  readonly looks: DrawnLooks;
+  private readonly looks: WorldLooks;
   /** The liquid programs every world draws with (made with the first view; the records kept for it). */
   private fluidLooks: VoxelFluidLooks | null = null;
   private fluidRecords: readonly VoxelLookRecord[] = [];
   /**
-   * A view's switches: whether near surfaces are carved where their worlds ask for relief (false: drawn flat), whether
-   * gas draws as the density overlay, and whether liquid or the carving is hidden (a GPU measurement's `fluids` and
-   * `relief` hides).
+   * A view's switches: whether gas draws as the density overlay, and whether liquid is hidden (a GPU measurement's
+   * `fluids` hide).
    */
-  private readonly shown = { displace: true, gasOverlay: false, noLiquid: false, noRelief: false };
+  private readonly shown = { gasOverlay: false, noLiquid: false };
 
   /** The near and far draws' entries in the page's GPU measurement (taken out on dispose). */
   private readonly unregister: (() => void)[] = [];
@@ -496,23 +504,20 @@ export class VoxelWorldDraws {
 
   constructor(private readonly opts: VoxelWorldDrawsOptions) {
     const worlds = this.worlds;
-    const draws: LooksDraws = {
+    this.looks = new WorldLooks({
+      opts,
       *surfaces() {
         for (const w of worlds.values()) if (!w.shared) yield w.surface;
       },
-      uses: () => this.materialUses(),
-      meansGiven: () => this.volumeBounce(),
-      applied: () => this.opts.applied?.(),
-    };
-    this.looks = opts.looks?.beside(draws) ?? new WorldLooks({
-      opts,
-      ...draws,
       renderer: () => this.opts.renderer() as unknown as LevelCopyRenderer | null,
       maxLayers: () => {
         const d = (this.opts.renderer() as unknown as { backend?: { device?: { limits?: { maxTextureArrayLayers?: number } } } } | null)?.backend?.device;
         return d?.limits?.maxTextureArrayLayers ?? VOXEL_POOL_MAX_LAYERS;
       },
+      uses: () => this.materialUses(),
+      meansGiven: () => this.volumeBounce(),
       problem: (code, message) => this.opts.onProblem?.(code, message),
+      applied: () => this.opts.applied?.(),
     });
     this.lights = new VoxelWorldLights({
       opts,
@@ -526,6 +531,8 @@ export class VoxelWorldDraws {
         return this.lightStore.current;
       },
       volumeMade: () => this.volumeBounce(),
+      further: () => this.pictures.further,
+      enter: (camera) => this.pictures.enter(camera),
     });
     this.lightStore = new LightStoreChoice(opts.lighting === true ? voxelLightStoreFromUrl(pageSearch()) : null);
     if (this.lightStore.query !== null) this.setLightStore({ tierOn: false, webgpu: false });
@@ -535,10 +542,7 @@ export class VoxelWorldDraws {
       // The rings inside near and far, read apart only by a measurement by ring (each hides with its category too).
       ...voxelRingPasses(() => [...this.worlds.values()].map((w) => w.view), () => this.opts.applied?.()).map((p) => gpuPassHides.register(p)),
       gpuPassHides.register({ category: 'fluids', name: 'voxel liquid surfaces, near and far', present: () => [...this.worlds.values()].some((w) => w.view.liquids.triangles > 0 || (w.view.far.media.liquid?.quads ?? 0) > 0), hide: (h) => this.hideLiquid(h) }),
-      gpuPassHides.register({ category: 'relief', name: 'near voxel surfaces carved', present: () => [...this.worlds.values()].some((w) => (w.view.reliefStats()?.inView ?? 0) > 0), hide: (h) => {
-        this.shown.noRelief = h;
-        this.carveAll();
-      } }),
+      gpuPassHides.register(this.relief.pass),
       // The walk's blocks are a share of the chunks drawn (a page a mixed block): the page's copy with the stream, the
       // GPU's against the walk's own row.
       residentBytes.register('voxelStream', () => {
@@ -575,17 +579,6 @@ export class VoxelWorldDraws {
     this.looks.load(materials);
     this.opts.applied?.();
     return true;
-  }
-
-  /** Every world's near surfaces are carved where it asks for relief (true, the default) or drawn flat (a view's switch: nothing is derived again). */
-  setRelief(s: { readonly displace: boolean }): void {
-    this.shown.displace = s.displace;
-    this.carveAll();
-  }
-
-  private carveAll(): void {
-    for (const w of this.worlds.values()) this.carve(w);
-    this.opts.applied?.();
   }
 
   /**
@@ -652,19 +645,6 @@ export class VoxelWorldDraws {
     this.shown.noLiquid = hidden;
     for (const w of this.worlds.values()) liquidHiddenIn(w.view, hidden);
     this.opts.applied?.();
-  }
-
-  /** The triangles the worlds' carved surfaces took in the last frame (asked of the GPU: for a measuring run). */
-  async carvedTriangles(): Promise<number> {
-    const r = this.opts.renderer() as unknown as WebGPURenderer | null;
-    if (r === null) return 0;
-    const each = await Promise.all([...this.worlds.values()].map((w) => w.view.reliefTriangles(r)));
-    return each.reduce((a, b) => a + b, 0);
-  }
-
-  /** A world's view carves its near surfaces as its relief was last told, unless this page draws them flat. */
-  private carve(w: WorldDraw): void {
-    w.view.setRelief(this.shown.displace && !this.shown.noRelief ? (w.relief ?? NO_RELIEF) : NO_RELIEF);
   }
 
   /** Every world draws its kit pieces from `set` from now on (each view as {@link VoxelChunkView.setKits}); meshes arriving later draw a frame. */
@@ -736,7 +716,7 @@ export class VoxelWorldDraws {
    * (its cover comes with the last of it), and all settled there ({@link nearSettled}).
    */
   whole(): boolean {
-    return !this.again.owed && this.again.worlds.every((name) => this.worlds.get(name)?.view.far.cover.sent === true) && this.nearSettled();
+    return !this.again.owed && this.again.worlds.every((name) => this.worlds.get(name)?.view.far.cover.whole === true) && this.nearSettled();
   }
 
   /**
@@ -795,19 +775,20 @@ export class VoxelWorldDraws {
     this.storesFrame();
     threadProfiler.end(VOXEL_GRIDS_SPAN);
     this.lights.frame();
-    // Fog's density windows: each world's round the eye, in the tier's shape, the chunks touched read within the
-    // arbiter's `fogWindow` slice. A structure grid's gas is in its world's window, inside the grid's box.
-    const eye = this.opts.eye?.() ?? null;
-    if (eye !== null) {
+    // Fog's density windows: each world's round the pictures' eyes, in the tier's shape, the chunks touched read within
+    // the arbiter's `fogWindow` slice. A structure grid's gas is in its world's window, inside the grid's box.
+    const eyes = this.pictures.eyes();
+    const seats = this.pictures.seats();
+    if (seats.length > 0) {
       const fog = levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).fog;
       const r = this.opts.renderer() as unknown as FogWindowRenderer | null;
       threadProfiler.begin(FOG_WINDOW_SPAN);
-      for (const w of this.worlds.values()) if (!w.shared) w.view.gases.windowFrame(r, FOG_EYE.set(eye[0]!, eye[1]!, eye[2]!), fog, wallClock);
+      for (const w of this.worlds.values()) if (!w.shared) w.view.gases.windowFrame(r, seats, fog, wallClock);
       threadProfiler.end(FOG_WINDOW_SPAN);
     }
     // The far fog is handed over at the window's edge as it stands now (none: every far box drawn whole).
     for (const w of this.worlds.values()) if (!w.shared) w.view.farGasFrame();
-    if (this.fluidLooks !== null && handWater(this.worlds.values(), this.fluidLooks, eye, now)) this.opts.applied?.();
+    if (this.fluidLooks !== null && handWater(this.worlds.values(), this.fluidLooks, eyes, now)) this.opts.applied?.();
     // Cover keeps to the memory the drawn level's tier gives it (the memory budget table's `voxelCover` entry).
     this.opts.cover?.()?.setBudget(memoryBudgetBytes(this.opts.residency?.level() ?? {}, 'voxelCover'));
     this.looks.frame(now);
@@ -836,16 +817,18 @@ export class VoxelWorldDraws {
     glows: () => farGlowPalette((m) => this.looks.look(m), this.looks.bounceMeans()),
   };
 
-  /** The eye (the camera; world metres) and every world's drawn surfaces with their materials (null: no eye yet). */
-  private materialUses(): { readonly eye: readonly number[]; readonly uses: readonly ResidencyUse[] } | null {
-    const eye = this.opts.eye?.() ?? null;
-    if (eye === null) return null;
+  /** The eyes (the pictures' cameras; world metres) and every world's drawn surfaces with their materials (null: no eye yet). */
+  private materialUses(): LooksUses | null {
+    const [eye, ...beside] = this.pictures.eyes().map((e) => e.at);
+    if (eye === undefined) return null;
+    const out = this.tickState.usesResult;
+    out.eye = eye;
+    out.beside = beside;
     if (this.worlds.size === 1) {
       for (const w of this.worlds.values()) {
         if (!w.shared) {
-          this.tickState.usesResult.eye = eye;
-          this.tickState.usesResult.uses = w.view.materialUses();
-          return this.tickState.usesResult;
+          out.uses = w.view.materialUses();
+          return out;
         }
       }
     }
@@ -861,9 +844,8 @@ export class VoxelWorldDraws {
       const list = w.view.materialUses();
       for (let i = 0; i < list.length; i++) uses.push(placedUse(list[i]!, w.view.root));
     }
-    this.tickState.usesResult.eye = eye;
-    this.tickState.usesResult.uses = uses;
-    return this.tickState.usesResult;
+    out.uses = uses;
+    return out;
   }
 
   /** The worlds' stores on the GPU that are changing their size (near, far and the light's walk), filled for a frame ({@link STORE_COPY_BYTES} between them). */
@@ -911,10 +893,10 @@ export class VoxelWorldDraws {
   /**
    * Whether what is drawn round the camera is settled, as a scene's ready waits for it: the light ({@link
    * nearLightSettled}) and the near materials' textures (never ready over flat near materials; a full pool's fallbacks
-   * count as settled).
+   * count as settled). With several pictures also the ground of each: one just added has none of its own at first.
    */
   nearSettled(): boolean {
-    return this.nearLightSettled() && this.looks.ready();
+    return this.nearLightSettled() && this.looks.ready() && this.pictures.grounded;
   }
 
   /** Fog drawn by its density (an editor's overlay) or as a game draws it, in every world's views now and those made later. */
@@ -978,6 +960,7 @@ export class VoxelWorldDraws {
         this.opts.applied?.();
       }) ?? ((): void => undefined);
       this.worlds.set(name, (w = { view, surface: base.surface, shared: true, coarse: 0, kits: 0, relief: null, unlink, casters: portalCastersOf(view, origin, shadows, link), grid: { world: place.world, id: place.grid, position: [at.position[0], at.position[1], at.position[2]], yawRad: at.yawRad, box: { ...place.box } } }));
+      this.pictures.show(view);
       // Its box is known before any of its chunks: the world's fog gives way inside it from now on.
       base.view.gases.gridChanged(place.grid);
       return w;
@@ -1022,6 +1005,7 @@ export class VoxelWorldDraws {
     }) ?? ((): void => undefined);
     this.worlds.set(name, (w = { view, surface, shared: false, coarse: 0, kits: 0, relief: null, unlink, casters: portalCastersOf(view, origin, shadows, link) }));
     view.gases.setGrids(() => fogGrids(this.worlds.values(), name, origin));
+    this.pictures.show(view);
     return w;
   }
 
@@ -1176,10 +1160,7 @@ export class VoxelWorldDraws {
       w.grid.box = { ...b.place.box };
       this.worlds.get(w.grid.world)?.view.gases.gridChanged(w.grid.id);
     }
-    if (b.relief !== undefined) {
-      w.relief = b.relief;
-      this.carve(w);
-    }
+    if (b.relief !== undefined) this.relief.told(w, b.relief);
     if (b.shut !== undefined) w.casters?.set(b.shut);
     if (b.world === this.lights.volumeWorld && this.lights.volume !== null) {
       for (const c of b.chunks) if ((c.level ?? 0) === 0) this.lights.volume.chunkGrid(c.cx, c.cy, c.cz, ...volumeChunkArgs(c));
@@ -1189,7 +1170,7 @@ export class VoxelWorldDraws {
       let k = this.skies.get(b.world);
       if (k === undefined) this.skies.set(b.world, (k = new SkyColumns(b.edge)));
       k.apply(b.sky);
-      this.lights.sun?.field.skyChanged(b.sky);
+      this.lights.sun?.skyChanged(b.sky);
     }
     const t1 = performance.now();
     const done = q.stage.commit();
@@ -1219,7 +1200,7 @@ export class VoxelWorldDraws {
   /** What is drawn (diagnostics and tests). */
   stats(): { worlds: Record<string, VoxelWorldDrawStats>; batches: number; applied: number; replaced: number; waiting: number; staging: VoxelWorldDraws['staging'] } {
     const worlds: Record<string, VoxelWorldDrawStats> = {};
-    for (const [name, { view, surface, relief }] of this.worlds) worlds[name] = { chunks: view.count, levels: view.levelCounts(), seams: view.seamCount, triangles: view.triangles, seamTriangles: view.seamTriangles, gas: { eyeInside: view.gases.eyeRun !== null, overlay: view.gases.overlay, window: view.gases.window === null ? null : { texelM: view.gases.window.texelM, size: view.gases.window.size, gasChunks: view.gases.window.gasChunks, gpuBytes: view.gases.window.bytes(), boxMin: (view.gases.window.box.value as THREE.Vector4).toArray().slice(0, 3), eye: [...view.gases.window.eyeM], gasBounds: view.gases.window.gasBounds(), known: [...view.gases.window.known()].map((c) => c.join(',')), ...view.gases.window.stats } }, liquid: { triangles: view.liquids.triangles, quads: view.liquids.quads }, instances: view.instances, kitInstances: view.piecesDrawn.kit, shutCasters: this.worlds.get(name)?.casters?.count ?? 0, pieceDraws: view.pieceDraws, pieceDrawsInView: view.pieceDraws === 0 ? 0 : view.pieces.drawsInView, piecesInView: view.pieceDraws === 0 ? 0 : view.pieces.instancesInView, ground: view.ground?.stats() ?? null, meshBuilds: view.meshBuilds, shaderSets: view.shaderSets, paths: view.pathCounts(), tableUploads: surface.tableUploads, tableMs: surface.tableMs, blendM: surface.blendMetres, textured: surface.textured, materialPool: this.looks.stats(), texelDensity: this.looks.density, relief: relief === null ? null : { n: relief.n, radiusM: relief.radius * VOXEL_SIZE_M, displace: this.shown.displace, carved: view.reliefStats() }, far: { nodes: view.far.nodes, bricks: view.far.bricks, water: view.far.media.liquid === null ? null : { nodes: view.far.media.liquid.nodes, quads: view.far.media.liquid.quads }, fog: view.far.media.gas === null ? null : { nodes: view.far.media.gas.nodes, boxes: view.far.media.gas.boxes, gpuBytes: view.far.media.gas.bytes }, triangles: view.far.triangles, draws: view.far.draws, gpuBytes: view.far.bytes, trims: view.far.trimmer.trims, moved: { ...view.far.trimmer.moved }, covered: view.far.coveredNodes, cover: { hidden: view.far.coverState.covered, edge: view.far.coverState.edge }, pass: view.far.brickPass, visibilityBytes: view.far.visibilityBytes, feedback: view.far.feedbackStats, fine: view.far.fineState, fineBaked: { drawn: [...view.far.fineDrawn], read: view.far.fineBakedIn } } };
+    for (const [name, { view, surface, relief }] of this.worlds) worlds[name] = { chunks: view.count, levels: view.levelCounts(), seams: view.seamCount, triangles: view.triangles, seamTriangles: view.seamTriangles, gas: { eyeInside: view.gases.eyeRun !== null, overlay: view.gases.overlay, window: view.gases.window === null ? null : { texelM: view.gases.window.texelM, size: view.gases.window.size, gasChunks: view.gases.window.gasChunks, gpuBytes: view.gases.window.bytes(), boxMin: (view.gases.window.box.value as THREE.Vector4).toArray().slice(0, 3), eye: [...view.gases.window.eyeM], gasBounds: view.gases.window.gasBounds(), known: [...view.gases.window.known()].map((c) => c.join(',')), ...view.gases.window.stats } }, liquid: { triangles: view.liquids.triangles, quads: view.liquids.quads }, instances: view.instances, kitInstances: view.instances, shutCasters: this.worlds.get(name)?.casters?.count ?? 0, pieceDraws: view.pieceDraws, pieceDrawsInView: view.pieceDraws === 0 ? 0 : view.pieces.drawsInView, piecesInView: view.pieceDraws === 0 ? 0 : view.pieces.instancesInView, ground: view.ground?.stats() ?? null, meshBuilds: view.meshBuilds, shaderSets: view.shaderSets, paths: view.pathCounts(), tableUploads: surface.tableUploads, tableMs: surface.tableMs, blendM: surface.blendMetres, textured: surface.textured, materialPool: this.looks.stats(), texelDensity: this.looks.density, relief: relief === null ? null : { n: relief.n, radiusM: relief.radius * VOXEL_SIZE_M, displace: this.relief.displace, carved: view.reliefStats() }, far: { nodes: view.far.nodes, bricks: view.far.bricks, water: view.far.media.liquid === null ? null : { nodes: view.far.media.liquid.nodes, quads: view.far.media.liquid.quads }, fog: view.far.media.gas === null ? null : { nodes: view.far.media.gas.nodes, boxes: view.far.media.gas.boxes, gpuBytes: view.far.media.gas.bytes }, triangles: view.far.triangles, draws: view.far.draws, gpuBytes: view.far.bytes, trims: view.far.trimmer.trims, moved: { ...view.far.trimmer.moved }, covered: view.far.coveredNodes, cover: { hidden: view.far.coverState.covered, edge: view.far.coverState.edge }, pass: view.far.brickPass, visibilityBytes: view.far.visibilityBytes, feedback: view.far.feedbackStats, fine: view.far.fineState, fineBaked: { drawn: [...view.far.fineDrawn], read: view.far.fineBakedIn } } };
     return { worlds, batches: this.batches, applied: this.applied, replaced: this.replaced, waiting: this.waiting.length, staging: { ...this.staging } };
   }
 

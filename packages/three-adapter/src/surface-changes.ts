@@ -22,7 +22,8 @@
 import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { latticeKey } from './probe-bricks';
-import { boxDistance, litRegion, type StaleRegion, type SurfaceRelight } from './surface-relight';
+import { boxDistance } from './eye-places';
+import { litRegion, type StaleRegion, type SurfaceRelight } from './surface-relight';
 import { bounceRayMetres } from './tracer-scene';
 
 /** How far (radians) the sun turns before its light is computed again. */

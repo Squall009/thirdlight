@@ -1,6 +1,6 @@
 /**
  * The surface cache on the page: which static surfaces' light is resident
- * round the drawn eye, within the quality level's budget (`surface-cache.ts`
+ * round the drawn eyes, within the quality level's budget (`surface-cache.ts`
  * decides; this host feeds it the loaded scene).
  *
  * - Static model objects offer their pieces once their distance-field file
@@ -19,6 +19,7 @@
 import { FrameSpending, frameArbiter } from '@thirdlight/shared';
 import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
+import type { EyePlaces } from './eye-places';
 import type { Steps } from './steps';
 import { SurfaceCache, type SurfaceCacheDiagnostics, type SurfaceTile } from './surface-cache';
 import { SurfaceChanges, SurfaceColourChanges, type CacheLight, type ChangedBox } from './surface-changes';
@@ -117,8 +118,8 @@ export class SurfaceCacheHost {
   readonly modelSlots = new SurfaceModelSlots();
   /** The frame's time for what came in, spent by this host and whoever packs a table of its tiles (they close it once the frame's work is done). */
   readonly time = new FrameSpending('surfacePrepare');
-  /** The drawn eye at the last update. */
-  readonly eye: number[] = [0, 0, 0];
+  /** The drawn eyes at the last update. */
+  readonly eyes: number[] = [0, 0, 0];
   /** Bumped when the scene the rays trace changed: its tiles, or their light layers. */
   traceVersion = 0;
   /** Bumped whenever the cache's residency changed (tiles placed, let go): the resolve tables are packed again. */
@@ -165,7 +166,7 @@ export class SurfaceCacheHost {
     this.relight.onStale((regions) => this.probes.markBoxes(regions));
     // A surface's colour is written where it is made and the lookup holds it.
     this.colours = new SurfaceColourChanges(this.probes, () => this.looked && this.cache.waiting === 0);
-    this.seeding = new SurfaceSeeding({ cache: this.cache, relight: this.relight, changes: this.changes, probes: this.probes, tile: (key) => this.ready.get(key), listed: () => this.preparedTiles(), eye: this.eye });
+    this.seeding = new SurfaceSeeding({ cache: this.cache, relight: this.relight, changes: this.changes, probes: this.probes, tile: (key) => this.ready.get(key), listed: () => this.preparedTiles(), eyes: this.eyes });
     // A model whose file was read has tiles now.
     this.models = new StaticModels(deps, () => this.touch());
   }
@@ -288,10 +289,11 @@ export class SurfaceCacheHost {
     if (this.deps.modelAlive !== undefined) this.modelSlots.prune(this.deps.modelAlive);
   }
 
-  /** Once a frame, with the drawn eye (`now`: the frame's time, ms). `light`: whether stale texels are to be lit in it. */
-  update(eye: ArrayLike<number>, now = performance.now(), light = true): void {
-    const { cache, relight, seeding, eye: at, time } = this;
-    for (let k = 0; k < 3; k += 1) at[k] = eye[k]!;
+  /** Once a frame, with the drawn eyes (`now`: the frame's time, ms). `light`: whether stale texels are to be lit in it. */
+  update(eyes: EyePlaces, now = performance.now(), light = true): void {
+    const { cache, relight, seeding, eyes: at, time } = this;
+    at.length = eyes.length;
+    for (let k = 0; k < eyes.length; k += 1) at[k] = eyes[k]!;
     // No frame waits for what is not shown yet, or what a bake asked for.
     time.open(!light || seeding.holds);
     this.look(now);

@@ -5,13 +5,14 @@
  * camera, updated in compute (voxel-light-volume-wgsl.ts) and read by the
  * voxel surfaces in place of the flat ambient term.
  *
- * - **Where it is kept.** A window of 2 m bricks follows the camera
- *   (`CameraWindow` across, the eye's height up, lowered to keep the ground
- *   under a high eye in it); a brick is kept where it holds an open cell next
- *   to a solid one (by the walk's blocks the draw batches bring), and takes a
- *   slot of the pool (an r32uint texture three owns, written by the pass and
- *   read by the surfaces). The window's index (a slot a brick, wrapped) is a
- *   texture written from here.
+ * - **Where it is kept.** A window of 2 m bricks follows the camera (across,
+ *   and by the eye's height up, lowered to keep the ground under a high eye
+ *   in it; voxel-light-volume-windows.ts: with several players far apart
+ *   there are several, over the one pool); a brick is kept where it holds an
+ *   open cell next to a solid one (by the walk's blocks the draw batches
+ *   bring), and takes a slot of the pool (an r32uint texture three owns,
+ *   written by the pass and read by the surfaces). The window's index (a slot
+ *   a brick, wrapped) is a texture written from here.
  * - **Coarse levels for open air.** Three more windows of bricks of 1, 2 and
  *   4 m cells (a clipmap, each reaching twice as far) in the same pool and
  *   index: a coarse cell holds light wherever no level-0 cell in it stops
@@ -80,7 +81,6 @@ import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared'
 import { gpuPassBudgetMs, gpuPassIdleBudgetMs, levelFrameBudget, MEMORY_BUDGET_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M, type LiquidPart, type WalkBlockView, type WalkBlockWire, type WalkTable } from '@thirdlight/voxel';
 
-import { CameraWindow } from './camera-window';
 import { PipelineBuild, PipelineVariants, reportWgslErrors, type ComputePipeline, type ComputePipelineDevice } from './compute-pipelines';
 import { gpuPassHides } from './gpu-pass-hides';
 import { gpuPassTimes } from './gpu-pass-times';
@@ -95,10 +95,10 @@ import type { VoxelWalkGpu } from './voxel-walk-gpu';
 import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type GpuEncoder, type GpuTexture } from './tracer-gpu';
 import type { ClusterLights } from './cluster-build';
 import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
-import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
-import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, volumeStripBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
+import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeBox, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
+import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumePoolTexel, volumeMarkBoxes, volumeStripBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VolumePacing, VolumeTurns } from './voxel-light-volume-pacing';
-import { VolumeIndexRows, VolumeRefiner } from './voxel-light-volume-refine';
+import { VolumeRefiner } from './voxel-light-volume-refine';
 import { volumeEyeRound, volumeNearSettled } from './voxel-light-volume-eye-round';
 import { volumeFollowingOnly, volumeStaleOrder, volumeStaleWaits } from './voxel-light-volume-following';
 import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
@@ -109,7 +109,7 @@ import type { VoxelVolumeLight } from './voxel-light-volume-read';
 import { uintTexture, VolumeLightSeat, type VolumeSeatTextures } from './voxel-light-volume-seat';
 import { volumeFilterShare, volumeHistoryVariance, volumeRaysHeld } from './voxel-light-volume-filter';
 import { VOLUME_LIST_WORDS, VOLUME_PARAM_COARSE, VOLUME_PARAM_FLOATS, volumeUpdateWgsl } from './voxel-light-volume-wgsl';
-
+import { brickM, heldBefore, VolumeWindows, VolumeWindowSets, type VolumeIndexes, type WindowMove } from './voxel-light-volume-windows';
 
 /** Bricks an update a frame before the pass's cost is known. */
 const START_BRICKS = 32;
@@ -166,6 +166,8 @@ export interface VoxelLightVolumeDeps {
   readonly readFlag?: VolumeReadFlag;
   /** The scene's place for the volume's light, kept past this volume (absent: the volume makes and takes out its own). */
   readonly seat?: VolumeLightSeat;
+  /** The cameras of the pictures drawn beside the first (absent: there is one picture). */
+  further?(): readonly THREE.Camera[];
 }
 
 
@@ -261,8 +263,8 @@ interface VolumeScratch {
   listWords: Int32Array;
   listFloats: Float32Array;
   readonly sunDir: [number, number, number];
-  readonly levelBoxes: Array<{ origin: number[]; dims: [number, number, number] }>;
-  getBox: ((level: number) => { origin: number[]; dims: [number, number, number] }) | null;
+  /** Which sets of windows each row of a block's bricks may lie in (x, then y, then z). */
+  readonly held: Int32Array;
 }
 
 const volumeScratchMap = new WeakMap<VoxelLightVolume, VolumeScratch>();
@@ -271,7 +273,7 @@ function getVolumeScratch(vol: VoxelLightVolume): VolumeScratch {
   let s = volumeScratchMap.get(vol);
   if (s === undefined) {
     const words = new Int32Array(0);
-    s = { blockCounts: new Map(), listWords: words, listFloats: new Float32Array(words.buffer), sunDir: [0, 0, 0], levelBoxes: [], getBox: null };
+    s = { blockCounts: new Map(), listWords: words, listFloats: new Float32Array(words.buffer), sunDir: [0, 0, 0], held: new Int32Array(3 * VOLUME_BLOCK_BRICKS) };
     volumeScratchMap.set(vol, s);
   }
   return s;
@@ -289,12 +291,12 @@ const brickBitSet = (arr: Uint32Array, x: number, y: number, z: number): boolean
   return ((arr[i >>> 5]! >>> (i & 31)) & 1) !== 0;
 };
 
+const NO_CAMERAS: readonly THREE.Camera[] = [];
+
 export class VoxelLightVolume {
   readonly light: VoxelVolumeLight;
-  /** Each level's window across (the camera-following helper, a texel a brick of that level). */
-  private readonly wins: CameraWindow[];
-  /** Each level's window corner brick (NaN until the first follow). */
-  private readonly origins = VOLUME_LEVEL_WINDOWS.map(() => [NaN, NaN, NaN]);
+  /** Round which places bricks are kept, and where a brick is found. */
+  private readonly windows: VolumeWindowSets<Brick>;
   private readonly bricks = new Map<number, Brick>();
   private readonly stale = new Set<Brick>();
   private readonly blocks = new Map<number, VolumeBlockBricks | null>();
@@ -306,7 +308,6 @@ export class VoxelLightVolume {
   private nextSlot = 0;
   /** Kept bricks waiting for a slot (the pool full). */
   private readonly waitingSlots = new Set<Brick>();
-  private readonly index = new VolumeIndexRows<Brick>();
   /** Level-0 chunks' shader grids (the colours), by `cx,cy,cz`: the grid, or its one entry. */
   private readonly chunkCells = new Map<string, Uint16Array | number>();
   /** Chunks whose grid changed (by `cx,cy,cz`; the grid the volume last saw, undefined: none) and walk blocks whose cells did (`bx,by,bz`; their cells before): looked at in the volume's slice. */
@@ -324,9 +325,6 @@ export class VoxelLightVolume {
   private lamps: VolumeLampSet = NO_VOLUME_LAMPS;
   /** The lamp table changed since the lists were built: every level-0 brick's list is built again. */
   private lampsChanged = false;
-  /** Every level's window's slot + 1 of each kept brick (as the pool's index, but written as slots are taken), and its rows to upload. */
-  private readonly lampSlots = new Uint32Array(VOLUME_INDEX_WIDTH * VOLUME_INDEX_ROWS);
-  private readonly lampSlotsDirty = new Set<number>();
   /** Slots whose lamp list is built (a brick) or cleared (null) at the next build. */
   private readonly listJobs = new Map<number, Brick | null>();
   private frames = 0;
@@ -356,15 +354,22 @@ export class VoxelLightVolume {
     const start = this.tuning.at(deps.level());
     // Level 0's window is the tier's (within the layout's, which the index wraps by); the coarse levels' are the layout's.
     const across = Math.min(VOLUME_WINDOW_BRICKS[0], Math.max(8, 2 * Math.round(start.windowBricks / 2)));
-    this.wins = VOLUME_LEVEL_WINDOWS.map((d, l) => new CameraWindow({ texels: l === 0 ? across : d[0], cellM: brickM(l) }));
     // The settle count is the tier's at the volume's start (a brick's history is counted in its updates).
     this.history = new VolumeHistory<Brick>(start.settleUpdates, CHANGES_CONTINUE_FRAMES, (b) => this.markStale(b));
     this.seat = deps.seat ?? new VolumeLightSeat(deps.scene, deps.readFlag);
     const seated = this.seat.take(this.slotBudget(start.listEntries));
     this.light = seated.light;
     this.gpu = new VolumeGpu(deps.device, deps.renderer, seated, start.listEntries);
+    const first = new VolumeWindows<Brick>(0, this.gpu.indexes(seated.indexTex));
     // The textures may hold what the volume before this one wrote: no entry of its index is left.
-    this.gpu.writeIndex(this.index.words, Array.from({ length: VOLUME_INDEX_ROWS }, (_, y) => y));
+    this.gpu.writeIndex(first.gpu, first.index.words, Array.from({ length: VOLUME_INDEX_ROWS }, (_, y) => y));
+    this.windows = new VolumeWindowSets(first, {
+      make: () => new VolumeWindows(this.light.another(), this.gpu.indexes()),
+      drop: (set) => this.gpu.dropIndexes(set.gpu),
+      slots: this.gpu.capacity,
+      across,
+      ground: (x, z) => deps.ground(x, z),
+    });
     this.gpu.sunAim = this.tuning.sunAim;
     this.gpu.filterStops = this.tuning.filterStops;
     // What the looks give the volume now: a later record edit is held against it.
@@ -374,7 +379,7 @@ export class VoxelLightVolume {
       // only while some are stale at the start missed the orbit's update.
       gpuPassHides.register({ category: 'lighting', name: 'voxel light volume', present: () => true, hide: (h) => (this.hidden = h) }),
       // Its GPU bytes against its own row; the grids kept for its colours are a share of the chunks drawn.
-      residentBytes.register('lightVolume', () => this.gpu.bytes),
+      residentBytes.register('lightVolume', () => this.gpuBytes),
       residentBytes.register('voxelStream', () => this.pageBytes),
     );
   }
@@ -389,12 +394,17 @@ export class VoxelLightVolume {
     return Math.max(1, Math.min(Math.floor((this.budget() - BUDGET_KEPT_BYTES) / slotBytes(entries)), MAX_TEXTURE_ROWS * VOLUME_BRICKS_PER_ROW));
   }
 
-  /** Bytes on the page: the bricks' records, the index, the blocks' bits and the grids kept. */
+  /** Bytes on the graphics card, the indexes of further sets of windows with them. */
+  get gpuBytes(): number {
+    return this.gpu.bytes + this.windows.furtherGpuBytes;
+  }
+
+  /** Bytes on the page: the bricks' records, the indexes, the blocks' bits and the grids kept. */
   get pageBytes(): number {
     let cells = 0;
     for (const c of this.chunkCells.values()) if (typeof c !== 'number') cells += c.byteLength;
     cells += this.looks.liquid.bytes;
-    return this.bricks.size * 48 + this.index.words.byteLength + this.blocks.size * 2 * 64 + cells;
+    return this.bricks.size * 48 + this.windows.pageBytes + this.blocks.size * 2 * 64 + cells;
   }
 
   /**
@@ -555,7 +565,7 @@ export class VoxelLightVolume {
     threadProfiler.begin(VOLUME_SPAN);
     const t0 = performance.now();
     this.frames++;
-    for (let level = 0; level < VOLUME_LEVELS; level++) this.follow(level, eye);
+    this.follow(eye);
     const slice = this.lookWaiting() > 0 ? frameArbiter.grant('surfacePrepare') : 0;
     if (slice > 0) {
       this.look(walk.table, () => performance.now() - t0 < slice);
@@ -578,39 +588,15 @@ export class VoxelLightVolume {
       this.gpu.glowing = this.looks.glowing;
       this.albedoDirty.clear();
     }
-    this.index.publish();
-    this.index.flush((words, rows) => this.gpu.writeIndex(words, rows));
+    this.windows.publish();
+    for (const set of this.windows.used) set.index.flush((words, rows) => this.gpu.writeIndex(set.gpu, words, rows));
+    // (Between frames lit programs stand before the first picture's.)
+    this.show(this.windows.sets.first);
     const passes = !this.hidden && this.gpu.ready();
     if (passes) this.buildLampLists();
-    if (passes && (this.stale.size > 0 || !this.refiner.refined || this.lightFollow.following) && this.turns.due(frameArbiter.frames, performance.now())) this.update(walk, eye);
+    if (passes && (this.stale.size > 0 || !this.refiner.refined || this.lightFollow.following) && this.turns.due(frameArbiter.frames, performance.now())) this.update(walk);
     // Round a moving eye the new rows its windows take in keep it stale: settled once only they are (voxel-light-volume-following.ts).
-    if (this.stale.size > 0) {
-      const scratch = getVolumeScratch(this);
-      let getBox = scratch.getBox;
-      if (getBox === null) {
-        const boxes = scratch.levelBoxes;
-        getBox = (l: number) => {
-          let box = boxes[l];
-          const win = this.wins[l]!;
-          const t = win.texels;
-          if (box === undefined) {
-            box = { origin: this.origins[l]!, dims: [t, t >> 1, t] };
-            boxes[l] = box;
-          } else {
-            box.origin = this.origins[l]!;
-            const d = box.dims;
-            d[0] = t;
-            d[1] = t >> 1;
-            d[2] = t;
-          }
-          return box;
-        };
-        scratch.getBox = getBox;
-      }
-      this.stats.followingOnly = volumeFollowingOnly(this.stale, this.stats.updates, this.stats.windowMoved, this.tuning.at(this.deps.level()).historyUpdates, getBox);
-    } else {
-      this.stats.followingOnly = false;
-    }
+    this.stats.followingOnly = this.stale.size > 0 && volumeFollowingOnly(this.stale, this.stats.updates, this.stats.windowMoved, this.tuning.at(this.deps.level()).historyUpdates, this.windows.atEdge);
     const quiet = this.stale.size === 0 || this.stats.followingOnly;
     if (quiet && this.lookWaiting() === 0 && this.stats.settledAt === null) this.stats.settledAt = performance.now();
     if (!quiet) this.stats.settledAt = null;
@@ -623,57 +609,55 @@ export class VoxelLightVolume {
     return this.toLook.size + this.toLookCoarse.size + this.walkChanges.size + this.gridChanges.size + this.looks.waiting + this.history.waiting;
   }
 
-  /** A level's window onto the eye: a move drops the bricks that leave and queues what enters (level 0 by blocks). */
-  private follow(level: number, eye: readonly number[]): void {
-    const [W, H, D] = windowDims(this.wins[level]!);
-    const m = brickM(level);
-    const origin = this.origins[level]!;
-    const ey = Math.floor(eye[1]! / m);
-    const win = this.wins[level]!;
-    win.follow(eye[0]!, eye[2]!);
-    const ox = Math.round(win.originX / m);
-    const oz = Math.round(win.originZ / m);
-    // Up: centred on the eye, lowered to keep the ground under a high eye in the window (the eye stays in it).
-    const g = this.deps.ground(eye[0]!, eye[2]!);
-    let oy = ey - (H >> 1);
-    const margin = level === 0 ? 2 : 1;
-    if (g !== null) {
-      const gb = Math.floor(g / m);
-      if (gb - margin < oy) oy = Math.max(gb - margin, ey - H + margin);
+  /** The windows onto the players: bricks that leave the last window they were in are dropped, and what enters one is queued. */
+  private follow(eye: readonly number[]): void {
+    const moves = this.windows.follow(eye, this.light.forward, this.deps.further?.() ?? NO_CAMERAS);
+    if (moves.length > 0) this.stats.windowMoved = this.stats.updates;
+    for (const move of moves) {
+      const { set, level } = move;
+      for (const [key, b] of this.bricks) {
+        if (b.level !== level) continue;
+        if (set.holds(level, b.bx, b.by, b.bz)) set.put(b);
+        // Its slot goes back, its index entries are cleared (the wrapped place is another's now).
+        else if (!this.windows.hold(level, b.bx, b.by, b.bz)) this.drop(key, b);
+        else set.forget(b);
+      }
+      if (Number.isFinite(set.origins[level]![0]!)) this.entered(move);
     }
-    // Up and down by whole steps past a margin, so an eye bobbing in place does not move it.
-    if (Number.isFinite(origin[1]!) && Math.abs(oy - origin[1]!) <= margin) oy = origin[1]!;
-    if (ox === origin[0] && oy === origin[1] && oz === origin[2]) return;
-    const was = [...origin];
-    origin[0] = ox;
-    origin[1] = oy;
-    origin[2] = oz;
-    this.gpu.setOrigin(level, origin);
-    this.stats.windowMoved = this.stats.updates;
-    // Bricks that left: their slots go back, their index entries are cleared (the wrapped slot is another place's now).
-    for (const [key, b] of this.bricks) if (b.level === level && !this.inWindow(level, b.bx, b.by, b.bz)) this.drop(key, b);
-    const inOld = (x0: number, y0: number, z0: number, n: number): boolean => Number.isFinite(was[0]!) && x0 >= was[0]! && x0 + n <= was[0]! + W && y0 >= was[1]! && y0 + n <= was[1]! + H && z0 >= was[2]! && z0 + n <= was[2]! + D;
+  }
+
+  /** What a window that moved took in is queued to be looked at (level 0 by blocks). */
+  private entered(move: WindowMove<Brick>): void {
+    const { set, level } = move;
+    const origin = set.origins[level]!;
+    const dims = set.dims[level]!;
     if (level > 0) {
-      for (let x = ox; x < ox + W; x++) for (let y = oy; y < oy + H; y++) for (let z = oz; z < oz + D; z++) if (!inOld(x, y, z, 1)) this.lookCoarseLater(level, x, y, z);
+      const [ox, oy, oz] = origin as [number, number, number];
+      for (let x = ox; x < ox + dims[0]!; x++) for (let y = oy; y < oy + dims[1]!; y++) for (let z = oz; z < oz + dims[2]!; z++) if (!heldBefore(move, x, y, z, 1)) this.lookCoarseLater(level, x, y, z);
       return;
     }
     // Level 0: the blocks over the window's new part.
-    const blocks = (o: readonly number[], a: number, n: number): [number, number] => [Math.floor(o[a]! / VOLUME_BLOCK_BRICKS), Math.floor((o[a]! + n - 1) / VOLUME_BLOCK_BRICKS)];
-    const [x0, x1] = blocks(origin, 0, W);
-    const [y0, y1] = blocks(origin, 1, H);
-    const [z0, z1] = blocks(origin, 2, D);
     const B = VOLUME_BLOCK_BRICKS;
-    for (let bx = x0; bx <= x1; bx++) for (let by = y0; by <= y1; by++) for (let bz = z0; bz <= z1; bz++) if (!inOld(bx * B, by * B, bz * B, B)) this.toLook.set(volumeBrickKey(bx, by, bz, 0), [bx, by, bz]);
+    const blocks = (a: number): [number, number] => [Math.floor(origin[a]! / B), Math.floor((origin[a]! + dims[a]! - 1) / B)];
+    const [x0, x1] = blocks(0);
+    const [y0, y1] = blocks(1);
+    const [z0, z1] = blocks(2);
+    for (let bx = x0; bx <= x1; bx++) for (let by = y0; by <= y1; by++) for (let bz = z0; bz <= z1; bz++) if (!heldBefore(move, bx * B, by * B, bz * B, B)) this.toLook.set(volumeBrickKey(bx, by, bz, 0), [bx, by, bz]);
+  }
+
+  /** Lit programs find bricks by `set`'s windows from here on. */
+  private show(set: VolumeWindows<Brick>): void {
+    // (Before its first frame it stands nowhere, and so does the light.)
+    if (Number.isFinite(set.origins[0]![0]!)) this.light.show(set, set.gpu.indexTex);
+  }
+
+  /** The picture `camera` sees is drawn next: its light is found by its player's windows. */
+  enter(camera: THREE.Camera): void {
+    this.show(this.windows.sets.of(camera));
   }
 
   private lookCoarseLater(level: number, bx: number, by: number, bz: number): void {
     this.toLookCoarse.set(volumeBrickKey(bx, by, bz, level), [level, bx, by, bz]);
-  }
-
-  private inWindow(level: number, bx: number, by: number, bz: number): boolean {
-    const o = this.origins[level]!;
-    const d = windowDims(this.wins[level]!);
-    return bx >= o[0]! && by >= o[1]! && bz >= o[2]! && bx < o[0]! + d[0] && by < o[1]! + d[1] && bz < o[2]! + d[2];
   }
 
   private drop(key: number, b: Brick): void {
@@ -690,15 +674,12 @@ export class VoxelLightVolume {
     this.albedoDirty.delete(b);
     if (b.level === 0) this.looks.dropped(b);
     this.waitingSlots.delete(b);
-    this.index.forget(b);
+    this.windows.forget(b);
     if (b.slot >= 0) {
-      this.setLampSlot(b, 0);
       this.listJobs.set(b.slot, null);
       this.giveSlot(b.slot);
       b.slot = -1;
     }
-    // A published brick's entry is cleared wherever it lies: its wrapped place is the same however the window moved.
-    if (b.published) this.index.set(b, 0);
   }
 
   /** What batches changed, then the blocks and coarse bricks queued (their bricks kept or dropped), while `more()` says so (one of each at least). */
@@ -734,9 +715,9 @@ export class VoxelLightVolume {
     }
   }
 
-  /** Whether a brick is kept: in its level's window and beside what stops light. */
+  /** Whether a brick is kept: in a window of its level and beside what stops light. */
   private keeps(level: number, bx: number, by: number, bz: number): boolean {
-    return this.inWindow(level, bx, by, bz) && volumeLevelBrickKept((x, y, z) => this.blockBits(x, y, z), level, bx, by, bz);
+    return this.windows.hold(level, bx, by, bz) && volumeLevelBrickKept((x, y, z) => this.blockBits(x, y, z), level, bx, by, bz);
   }
 
   private lookBlock(bx: number, by: number, bz: number): void {
@@ -761,14 +742,8 @@ export class VoxelLightVolume {
       }
       return;
     }
-    const o0 = this.origins[0]!;
-    const d0 = windowDims(this.wins[0]!);
-    const ox = o0[0]!;
-    const oy = o0[1]!;
-    const oz = o0[2]!;
-    const ox1 = ox + d0[0];
-    const oy1 = oy + d0[1];
-    const oz1 = oz + d0[2];
+    const { held } = getVolumeScratch(this);
+    for (let a = 0; a < 3; a++) for (let k = 0; k < B; k++) held[a * B + k] = this.windows.heldAlong(a, (a === 0 ? bx : a === 1 ? by : bz) * B + k);
     const cAll = c !== null ? c.all : null;
     const cSome = c !== null ? c.some : null;
     const pxSome = px !== null ? px.some : null;
@@ -780,14 +755,13 @@ export class VoxelLightVolume {
     const last = B - 1;
     for (let x = 0; x < B; x++) {
       const gx = bx * B + x;
-      const inX = gx >= ox && gx < ox1;
       for (let y = 0; y < B; y++) {
         const gy = by * B + y;
-        const inXY = inX && gy >= oy && gy < oy1;
+        const inXY = held[x]! & held[B + y]!;
         for (let z = 0; z < B; z++) {
           const gz = bz * B + z;
           let keep = false;
-          if (inXY && gz >= oz && gz < oz1 && (cAll === null || !brickBitSet(cAll, x, y, z))) {
+          if ((inXY & held[2 * B + z]!) !== 0 && (cAll === null || !brickBitSet(cAll, x, y, z))) {
             keep = (cSome !== null && brickBitSet(cSome, x, y, z))
               || (x < last ? cSome !== null && brickBitSet(cSome, x + 1, y, z) : pxSome !== null && brickBitSet(pxSome, 0, y, z))
               || (x > 0 ? cSome !== null && brickBitSet(cSome, x - 1, y, z) : nxSome !== null && brickBitSet(nxSome, last, y, z))
@@ -853,26 +827,16 @@ export class VoxelLightVolume {
     if (b.level === 0) this.albedoDirty.add(b);
   }
 
-  /** A brick took a slot: its lamp list is built for it and its place in the lamp lists' index set. */
+  /** A brick took a slot: its lamp list is built for it and found by it. */
   private slotTaken(b: Brick): void {
-    this.setLampSlot(b, b.slot + 1);
+    this.windows.put(b);
     this.listJobs.set(b.slot, b);
-  }
-
-  /** A brick's entry in the lamp lists' window index (its slot + 1, or 0) and its row marked for upload. */
-  private setLampSlot(b: Brick, value: number): void {
-    const i = this.index.place(b.level, b.bx, b.by, b.bz);
-    this.lampSlots[i] = value;
-    this.lampSlotsDirty.add(Math.floor(i / VOLUME_INDEX_WIDTH));
   }
 
   /** The lamp lists built for what changed (every brick's when the table did), before the update reads them. */
   private buildLampLists(): void {
     const lists = this.gpu.lamps;
-    if (this.lampSlotsDirty.size > 0) {
-      lists.writeSlots(this.lampSlots, this.lampSlotsDirty);
-      this.lampSlotsDirty.clear();
-    }
+    for (const set of this.windows.used) set.lampSlots.flush((words, rows) => this.gpu.writeLampIndex(set.gpu, words, rows));
     const full = this.lampsChanged;
     if (full) for (const b of this.bricks.values()) if (b.slot >= 0) this.listJobs.set(b.slot, b);
     this.lampsChanged = false;
@@ -954,7 +918,7 @@ export class VoxelLightVolume {
     // The glowing faces' emitters go in the table as soon as they change; the lamps are looked at every few frames.
     const glowChanged = this.looks.takeEmitters();
     if (this.frames % LAMP_LOOK_FRAMES !== 1 && !glowChanged) return;
-    const next = volumeLampSetWithGlow(volumeLampSet(this.deps.lamps?.() ?? null, windowBox(this.origins, this.wins)), this.looks.emitterTable);
+    const next = volumeLampSetWithGlow(volumeLampSet(this.deps.lamps?.() ?? null, this.boxes()), this.looks.emitterTable);
     if (next.key === this.lamps.key) return;
     // What a ray can reach the changed lamps' light from is stale (their reach, and the rays' past it: a cell outside a
     // lamp's reach bounces its light from a hit inside; with the reach alone the shut hut's spot left 16 % of its bounce
@@ -1004,26 +968,49 @@ export class VoxelLightVolume {
    * Bricks listed for this frame's update and the pass dispatched: stale ones nearest the eye first, as many as the live
    * light's share holds; with room left, settled bricks refined (as many as its share while idle holds).
    */
-  private update(walk: VoxelWalkGpu, eye: readonly number[]): void {
+  private update(walk: VoxelWalkGpu): void {
     const level = this.deps.level();
     const fb = level === null ? null : levelFrameBudget(level);
     const budget = fb === null ? 0 : this.tuning.share('liveMs', gpuPassBudgetMs(fb, 'lighting'));
     if (fb === null || budget <= 0) return;
-    const n = this.pacing.bricks(budget);
+    const { used, eyes, forwards } = this.windows;
+    const n = this.pacing.bricks(budget, used.length);
     const settings = this.tuning.at(this.deps.level());
     // Nearest first, those waiting half the settle round a moving eye's bound or more before them (never starved).
-    const list: Brick[] = this.stale.size > 0 ? volumeStaleOrder(this.stale, eye, this.stats.updates, settings.historyUpdates / 2, n, this.tuning.overdueShare) : [];
+    const list: Brick[] = this.stale.size > 0 ? volumeStaleOrder(this.stale, eyes, this.stats.updates, settings.historyUpdates / 2, n, this.tuning.overdueShare) : [];
     const stale = list.length;
     // A moving light: the live share's room after the stale bricks refreshes kept ones in turn (the light follows).
-    if (this.lightFollow.following && list.length < n) this.lightFollow.take(() => this.bricks.values(), (b) => b.slot >= 0 && !this.stale.has(b), eye, this.light.forward, this.frames, n - list.length, list);
+    if (this.lightFollow.following && list.length < n) this.lightFollow.take(() => this.bricks.values(), (b) => b.slot >= 0 && !this.stale.has(b), eyes, forwards, this.frames, n - list.length, list);
     const followed = list.length - stale;
     // With stale work under the share, refining fills the dispatch to it; with none, a dispatch of the same size on the
     // share of frames the idle share holds.
     const idle = list.length > 0 ? n - list.length : this.refiner.idleFrame(this.tuning.share('idleMs', gpuPassIdleBudgetMs(fb, 'lighting')) / budget) ? n : 0;
     const cap = settings.historyUpdates;
-    if (idle > 0 && !this.lightFollow.following) this.refiner.take(() => this.bricks.values(), (b) => b.slot >= 0 && b.updates < cap && !this.stale.has(b), eye, this.light.forward, idle, list, cap);
+    if (idle > 0 && !this.lightFollow.following) this.refiner.take(() => this.bricks.values(), (b) => b.slot >= 0 && b.updates < cap && !this.stale.has(b), eyes, forwards, idle, list, cap);
     if (list.length === 0) return;
+    // Each brick is updated once, in windows that hold it: those of one set in a dispatch of their own.
+    if (used.length === 1) this.dispatch(walk, list, used[0]!, settings);
+    else used.forEach((set, n) => this.dispatch(walk, list.filter((b) => this.windows.setOf(b) === n), set, settings));
+    for (const b of list) {
+      if (b.updates === 0) this.windows.firstUpdate(b);
+      b.updates++;
+      b.samples++;
+      b.seen = this.frames;
+      if (b.updates >= b.target) this.stale.delete(b);
+    }
+    this.stats.updates++;
+    this.stats.bricksUpdated += list.length;
+    this.stats.idleUpdated += list.length - stale - followed;
+    this.stats.followUpdated += followed;
+    this.stats.lastBricks = list.length;
+    this.stats.lastIdle = list.length - stale;
+    this.stats.texelsWritten += list.length * VOLUME_BRICK_TEXELS;
+  }
+
+  /** The pass over the bricks of `list`, which find each other by the windows of `set`. */
+  private dispatch(walk: VoxelWalkGpu, list: readonly Brick[], set: VolumeWindows<Brick>, settings: VolumeSettings): void {
     const count = list.length;
+    if (count === 0) return;
     const neededWords = count * VOLUME_LIST_WORDS;
     const scratch = getVolumeScratch(this);
     if (scratch.listWords.length < neededWords) {
@@ -1057,7 +1044,7 @@ export class VoxelLightVolume {
       b.variance = volumeHistoryVariance(b.variance, start && !b.published ? 1 : blend);
       f[o + 7] = b.updates === 0 ? 0 : volumeFilterShare(volumeRaysHeld(settings.rays, b.variance));
     }
-    this.gpu.dispatch(walk, words, count, this.frames, settings, (ms) => {
+    this.gpu.dispatch(walk, words, count, this.frames, settings, set, (ms) => {
       this.stats.lastMs = ms;
       this.timings.push([...byLevel, Number(ms.toFixed(3))]);
       if (this.timings.length > 16) this.timings.shift();
@@ -1067,32 +1054,26 @@ export class VoxelLightVolume {
     });
     // Its encoder is its own, so the renderer's GPU time of the frame leaves it out.
     gpuPassTimes.add(this.pacing.ms(count));
-    for (const b of list) {
-      if (b.updates === 0) this.index.firstUpdate(b);
-      b.updates++;
-      b.samples++;
-      b.seen = this.frames;
-      if (b.updates >= b.target) this.stale.delete(b);
-    }
-    this.stats.updates++;
-    this.stats.bricksUpdated += list.length;
-    this.stats.idleUpdated += list.length - stale - followed;
-    this.stats.followUpdated += followed;
-    this.stats.lastBricks = list.length;
-    this.stats.lastIdle = list.length - stale;
-    this.stats.texelsWritten += list.length * VOLUME_BRICK_TEXELS;
+  }
+
+  /** What each set of windows covers (metres). */
+  private boxes(): VolumeBox[] {
+    return this.windows.used.map((set) => set.box());
   }
 
   /** How far the light has caught up (cheap: read every frame by a bench). */
   progress(): VoxelVolumeProgress {
     const settled = (this.stale.size === 0 || this.stats.followingOnly) && this.lookWaiting() === 0 && this.bricks.size > 0;
-    const nearSettled = volumeNearSettled(this.light.eye, (k) => this.walkChanges.has(k) || (this.toLook.size > 0 && this.toLook.has(parseBlockKey(k))), this.bricks, this.stale);
+    const pending = (k: string): boolean => this.walkChanges.has(k) || (this.toLook.size > 0 && this.toLook.has(parseBlockKey(k)));
+    let nearSettled = volumeNearSettled(this.light.eye, pending, this.bricks, this.stale);
+    for (let k = 3; k < this.windows.eyes.length && nearSettled; k += 3) nearSettled = volumeNearSettled(this.windows.eyes.slice(k, k + 3), pending, this.bricks, this.stale);
     return { texelsWritten: this.stats.texelsWritten, staleUnits: this.stale.size, waiting: this.lookWaiting() + this.waitingSlots.size, probesSettled: settled, probesStale: 0, settled, nearSettled, refined: settled && this.refiner.refined && !this.lightFollow.following, following: this.lightFollow.following, lightChanges: this.sunSky.counts };
   }
 
   /** What the volume holds now (diagnostics, benches, checks). */
   diagnostics(): Record<string, unknown> {
-    const levels = this.wins.map((w, l) => ({ cellM: volumeCellM(l), window: windowDims(w).map((n) => n * brickM(l)), kept: 0, stale: 0, origin: [...this.origins[l]!] }));
+    const { first } = this.windows.sets;
+    const levels = first.dims.map((d, l) => ({ cellM: volumeCellM(l), window: d.map((n) => n * brickM(l)), kept: 0, stale: 0, origin: [...first.origins[l]!] }));
     for (const k of this.bricks.values()) levels[k.level]!.kept++;
     for (const k of this.stale) levels[k.level]!.stale++;
     return {
@@ -1100,12 +1081,14 @@ export class VoxelLightVolume {
       eyeRound: volumeEyeRound(this.light.eye, this.toLook.values(), this.bricks.values(), this.stale),
       kept: this.bricks.size,
       levels,
+      // The sets of windows, each by its level-0 window (corner and size, metres): one for players near each other.
+      sets: this.windows.used.map(({ origins, dims }) => [origins[0]!, dims[0]!].map((v) => v.map((n) => n * brickM(0)))),
       slots: this.gpu.capacity,
       slotsUsed: this.nextSlot - this.freeSlots.length,
       stale: this.stale.size,
       waiting: this.lookWaiting() + this.waitingSlots.size,
       settled: this.progress().settled,
-      origin: [...this.origins[0]!],
+      origin: [...first.origins[0]!],
       perFrame: this.pacing.msPerBrick === null ? START_BRICKS : null,
       msPerBrick: this.pacing.msPerBrick,
       floorMs: this.pacing.floorMs,
@@ -1124,9 +1107,9 @@ export class VoxelLightVolume {
       lamps: this.lamps.count,
       // Where a hit has no list (no kept brick of any level holds it with one: it loops over the whole table): past every
       // window (lamps whose reach goes past the windows' box), or a brick waiting for a slot.
-      lampLists: { entries: this.gpu.lamps.entries, bytes: this.gpu.lamps.bytes, ...this.gpu.lamps.stats, counts: this.gpu.lamps.lastCounts satisfies VolumeLampListCounts | null, lampsPastWindows: lampsPast(this.lamps, windowBox(this.origins, this.wins)), waitingForSlot: this.waitingSlots.size },
+      lampLists: { entries: this.gpu.lamps.entries, bytes: this.gpu.lamps.bytes, ...this.gpu.lamps.stats, counts: this.gpu.lamps.lastCounts satisfies VolumeLampListCounts | null, lampsPastWindows: lampsPast(this.lamps, this.boxes()), waitingForSlot: this.waitingSlots.size },
       sun: [...this.gpu.sun],
-      gpuBytes: this.gpu.bytes,
+      gpuBytes: this.gpuBytes,
       pageBytes: this.pageBytes,
       budgetBytes: this.budget(),
       chunkGrids: this.chunkCells.size,
@@ -1144,7 +1127,7 @@ export class VoxelLightVolume {
       meansMeasured: this.bounceMeans !== null,
       ...this.stats,
       // The stale bricks' waits (dispatches) and how many lie in their windows' edge rows: what a moving eye's settle reads.
-      staleWaits: volumeStaleWaits(this.stale, this.stats.updates, (l) => ({ origin: this.origins[l]!, dims: windowDims(this.wins[l]!) })),
+      staleWaits: volumeStaleWaits(this.stale, this.stats.updates, this.windows.atEdge),
     };
   }
 
@@ -1276,6 +1259,8 @@ export class VoxelLightVolume {
     if (this.disposed) return;
     this.disposed = true;
     for (const off of this.offs.splice(0)) off();
+    // (The light stays with the seat: it has the seat's own index again.)
+    this.show(this.windows.sets.first);
     if (this.deps.seat === undefined) this.seat.dispose();
     else this.seat.leave();
     this.sky.dispose();
@@ -1289,37 +1274,10 @@ export class VoxelLightVolume {
   }
 }
 
-/** The box (metres, low and high corners) every level's window covers, from each level's corner brick. */
-function windowBox(origins: readonly (readonly number[])[], wins: readonly CameraWindow[]): [number[], number[]] {
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
-  wins.forEach((w, l) => {
-    const d = windowDims(w);
-    const o = origins[l]!;
-    for (let a = 0; a < 3; a++) {
-      lo[a] = Math.min(lo[a]!, o[a]! * brickM(l));
-      hi[a] = Math.max(hi[a]!, (o[a]! + d[a]!) * brickM(l));
-    }
-  });
-  return [lo, hi];
+/** Lamps of a table whose reach goes past every one of the boxes (the windows': some of their light is in no list). */
+function lampsPast(lamps: VolumeLampSet, boxes: readonly VolumeBox[]): number {
+  return lamps.spheres.filter(([x, y, z, r]) => boxes.every(([lo, hi]) => [x!, y!, z!].some((v, a) => v - r! < lo[a]! || v + r! > hi[a]!))).length;
 }
-
-/** A level's window in its bricks (across, up, along: up is half across), as its camera window holds it. */
-function windowDims(w: CameraWindow): [number, number, number] {
-  return [w.texels, w.texels >> 1, w.texels];
-}
-
-/** Lamps of a table whose reach goes past the box lo … hi (the windows': their light there is in no list). */
-function lampsPast(lamps: VolumeLampSet, [lo, hi]: readonly [readonly number[], readonly number[]]): number {
-  return lamps.spheres.filter(([x, y, z, r]) => [x!, y!, z!].some((v, a) => v - r! < lo[a]! || v + r! > hi[a]!)).length;
-}
-
-/** Metres a brick of `level` spans. */
-function brickM(level: number): number {
-  return volumeCellM(level) * 4;
-}
-
-/** A ray's reach in each level's bricks: how far a change marks bricks stale. */
 
 function cellOf(c: readonly number[]): number {
   return (c[0]! & 3) + 4 * ((c[1]! & 3) + 4 * (c[2]! & 3));
@@ -1373,7 +1331,6 @@ class VolumeGpu {
   sunAim = true;
   /** The filter stops across surfaces and cover (off only for the page's comparison flag: no cover walks). */
   filterStops = true;
-  readonly indexTex: THREE.StorageTexture;
   /** Each slot's sun records (written and read by the update: a level-0 brick's sun-lit faces its neighbours aim at). */
   private readonly sunRecords: GpuBuffer;
   readonly capacity: number;
@@ -1382,8 +1339,6 @@ class VolumeGpu {
   private readonly skyCoefficients = new Float32Array(12);
   /** The lamp table and the lamp lists. */
   readonly lamps: VolumeLampLists;
-  /** Each level's window corner brick (the update finds bricks' slots and lamp lists through them). */
-  private readonly origins = VOLUME_LEVEL_WINDOWS.map(() => [0, 0, 0]);
   /** The update's pipelines, asked for when first needed: with the area lights' code (1), with the glow emitters' (2). */
   private readonly updates = new PipelineVariants((v) => this.updateBuild((v & 1) !== 0, (v & 2) !== 0));
   private readonly params: GpuBuffer;
@@ -1391,8 +1346,6 @@ class VolumeGpu {
   private readonly scalePass: PipelineBuild;
   private scaleParams: GpuBuffer | null = null;
   private list: GpuBuffer | null = null;
-  private bind: { group: unknown } | null = null;
-  private readonly bindKey: unknown[] = new Array(10).fill(null);
   private readonly paramFloats = new Float32Array(VOLUME_PARAM_FLOATS);
   private readonly paramInts = new Int32Array(this.paramFloats.buffer);
   private readonly paramUints = new Uint32Array(this.paramFloats.buffer);
@@ -1404,13 +1357,12 @@ class VolumeGpu {
   constructor(
     private readonly device: VolumeDevice,
     private readonly renderer: RegionTextureRenderer,
-    /** The slots, the textures the read loads and its windows' corners: the seat's, kept past this volume. */
+    /** The slots and the textures the read loads: the seat's, kept past this volume. */
     private readonly seated: VolumeSeatTextures,
     listEntries: number,
   ) {
     this.capacity = seated.capacity;
     this.pool = seated.pool;
-    this.indexTex = seated.indexTex;
     this.lamps = new VolumeLampLists(device, this.capacity, listEntries);
     this.albedo = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume colours');
     this.glow = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume glows');
@@ -1424,7 +1376,17 @@ class VolumeGpu {
     gpuTextureOf(renderer, this.pool);
     gpuTextureOf(renderer, this.albedo);
     gpuTextureOf(renderer, this.glow);
-    gpuTextureOf(renderer, this.indexTex);
+  }
+
+  /** The indexes of a set of windows: of the seat's texture (the first's), or of one of its own (all zeros: nothing is found by it yet). */
+  indexes(indexTex: THREE.StorageTexture = uintTexture(VOLUME_INDEX_WIDTH, VOLUME_INDEX_ROWS, 'voxel light volume index')): VolumeIndexes {
+    gpuTextureOf(this.renderer, indexTex);
+    return { indexTex, lampIndex: this.device.createBuffer({ size: INDEX_BYTES, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume lamp list index' }) };
+  }
+
+  dropIndexes({ indexTex, lampIndex }: VolumeIndexes): void {
+    if (indexTex !== this.seated.indexTex) indexTex.dispose();
+    lampIndex.destroy();
   }
 
   private updateBuild(areas: boolean, glow: boolean): PipelineBuild {
@@ -1447,17 +1409,9 @@ class VolumeGpu {
     return this.lamps.ready && this.updatePipeline() !== null;
   }
 
-  /** GPU bytes: the pool, the colours, the glows, the index, the pass's buffers and the lamps' (the lists counted in the slots). */
+  /** GPU bytes: the pool, the colours, the glows, the first windows' indexes, the pass's buffers and the lamps' (the lists counted in the slots). */
   get bytes(): number {
-    return this.capacity * slotBytes(this.lamps.entries) + INDEX_TEXELS * 4 + (this.list?.size ?? 0) + VOLUME_PARAM_FLOATS * 4 + this.lamps.bytes - this.lamps.lists.size;
-  }
-
-  setOrigin(level: number, o: readonly number[]): void {
-    const own = this.origins[level]!;
-    own[0] = o[0]!;
-    own[1] = o[1]!;
-    own[2] = o[2]!;
-    (this.seated.originNodes[level]!.value as THREE.Vector3).set(o[0]!, o[1]!, o[2]!);
+    return this.capacity * slotBytes(this.lamps.entries) + 2 * INDEX_BYTES + (this.list?.size ?? 0) + VOLUME_PARAM_FLOATS * 4 + this.lamps.bytes - this.lamps.lists.size;
   }
 
   setSky(c: Float32Array): void {
@@ -1484,13 +1438,18 @@ class VolumeGpu {
     }
   }
 
-  writeIndex(index: Uint32Array, rows: Iterable<number>): void {
-    const w = INDEX_WIDTH;
-    for (const y of rows) uploadTextureRegion(this.renderer, this.indexTex, index.subarray(y * w, (y + 1) * w), { x: 0, y, z: 0, width: w, height: 1, depth: 1 }, 4);
+  writeIndex(to: VolumeIndexes, words: Uint32Array, rows: Iterable<number>): void {
+    const w = VOLUME_INDEX_WIDTH;
+    for (const y of rows) uploadTextureRegion(this.renderer, to.indexTex, words.subarray(y * w, (y + 1) * w), { x: 0, y, z: 0, width: w, height: 1, depth: 1 }, 4);
   }
 
-  /** The update of `count` listed bricks dispatched (its GPU ms given to `timed` once read, at most one reading in flight). */
-  dispatch(walk: VoxelWalkGpu, words: Int32Array, count: number, frame: number, settings: Pick<VolumeSettings, 'rays' | 'rayReachM' | 'sunReachM' | 'reachCoarse'>, timed: (ms: number) => void): boolean {
+  writeLampIndex(to: VolumeIndexes, words: Uint32Array, rows: Iterable<number>): void {
+    const w = VOLUME_INDEX_WIDTH;
+    for (const y of rows) this.device.queue.writeBuffer(to.lampIndex, y * w * 4, words.subarray(y * w, (y + 1) * w));
+  }
+
+  /** The update of `count` listed bricks dispatched in the windows of `set` (its GPU ms given to `timed` once read, at most one reading in flight). */
+  dispatch(walk: VoxelWalkGpu, words: Int32Array, count: number, frame: number, settings: Pick<VolumeSettings, 'rays' | 'rayReachM' | 'sunReachM' | 'reachCoarse'>, set: VolumeWindows<Brick>, timed: (ms: number) => void): boolean {
     const wb = walk.buffers();
     if (wb === null) return false;
     const d = this.device;
@@ -1501,7 +1460,7 @@ class VolumeGpu {
     const p = this.paramFloats;
     const pi = this.paramInts;
     const pu = this.paramUints;
-    const o0 = this.origins[0]!;
+    const o0 = set.origins[0]!;
     pi[0] = o0[0]!;
     pi[1] = o0[1]!;
     pi[2] = o0[2]!;
@@ -1537,68 +1496,22 @@ class VolumeGpu {
     // The first coarse corner's last word: a ray past the reach reads the coarse levels' light there.
     for (let l = 1; l < VOLUME_LEVELS; l++) {
       const dst = VOLUME_PARAM_COARSE + (l - 1) * 4;
-      const ol = this.origins[l]!;
+      const ol = set.origins[l]!;
       pi[dst] = ol[0]!;
       pi[dst + 1] = ol[1]!;
       pi[dst + 2] = ol[2]!;
       pi[dst + 3] = l === 1 && settings.reachCoarse > 0 ? 1 : 0;
     }
     d.queue.writeBuffer(this.params, 0, p);
-    const pool = gpuTextureOf(this.renderer, this.pool) as { createView(): unknown } | null;
-    const albedo = gpuTextureOf(this.renderer, this.albedo) as { createView(): unknown } | null;
-    const glow = gpuTextureOf(this.renderer, this.glow) as { createView(): unknown } | null;
-    const index = gpuTextureOf(this.renderer, this.indexTex) as { createView(): unknown } | null;
-    if (pool === null || albedo === null || glow === null || index === null) return false;
     const pipeline = this.updatePipeline();
     if (pipeline === null) return false;
-    const bk = this.bindKey;
-    const same = this.bind !== null
-      && bk[0] === wb.table
-      && bk[1] === wb.pages
-      && bk[2] === pool
-      && bk[3] === albedo
-      && bk[4] === glow
-      && bk[5] === index
-      && bk[6] === this.list
-      && bk[7] === lamps.lampBuffer
-      && bk[8] === pipeline
-      && bk[9] === this.sunRecords;
-    if (!same) {
-      bk[0] = wb.table;
-      bk[1] = wb.pages;
-      bk[2] = pool;
-      bk[3] = albedo;
-      bk[4] = glow;
-      bk[5] = index;
-      bk[6] = this.list;
-      bk[7] = lamps.lampBuffer;
-      bk[8] = pipeline;
-      bk[9] = this.sunRecords;
-      this.bind = {
-        group: d.createBindGroup({
-          layout: pipeline.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: { buffer: this.params } },
-            { binding: 1, resource: { buffer: this.list } },
-            { binding: 2, resource: { buffer: lamps.lampBuffer } },
-            { binding: 3, resource: { buffer: wb.table } },
-            { binding: 4, resource: { buffer: wb.pages } },
-            { binding: 5, resource: pool.createView() },
-            { binding: 6, resource: index.createView() },
-            { binding: 7, resource: albedo.createView() },
-            { binding: 8, resource: { buffer: lamps.lists } },
-            { binding: 9, resource: { buffer: lamps.slots } },
-            { binding: 10, resource: glow.createView() },
-            { binding: 11, resource: { buffer: this.sunRecords } },
-          ],
-        }),
-      };
-    }
+    const group = this.bindings(set, pipeline, wb, this.list);
+    if (group === null) return false;
     const enc = d.createCommandEncoder();
     const time = this.query !== null && this.stamps !== null && !this.timing;
     const pass = enc.beginComputePass(time ? { label: 'voxel light volume', timestampWrites: { querySet: this.query, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : { label: 'voxel light volume' });
     pass.setPipeline(pipeline);
-    pass.setBindGroup(0, this.bind!.group);
+    pass.setBindGroup(0, group);
     (pass as unknown as { dispatchWorkgroups(x: number, y: number): void }).dispatchWorkgroups(count, VOLUME_FACES);
     pass.end();
     let read: GpuBuffer | null = null;
@@ -1627,6 +1540,36 @@ class VolumeGpu {
       );
     }
     return true;
+  }
+
+  /** What the update's pipeline is bound to in the windows of `set`: made anew once a buffer or a texture is another. */
+  private bindings(set: VolumeWindows<Brick>, pipeline: ComputePipeline, walk: { readonly table: GpuBuffer; readonly pages: GpuBuffer }, list: GpuBuffer): unknown {
+    const view = (t: THREE.Texture): { createView(): unknown } | null => gpuTextureOf(this.renderer, t) as { createView(): unknown } | null;
+    const { lamps } = this;
+    const pool = view(this.pool);
+    const albedo = view(this.albedo);
+    const glow = view(this.glow);
+    const index = view(set.gpu.indexTex);
+    if (pool === null || albedo === null || glow === null || index === null) return null;
+    const of = [pipeline, this.params, list, lamps.lampBuffer, walk.table, walk.pages, pool, index, albedo, lamps.lists, set.gpu.lampIndex, glow, this.sunRecords];
+    if (set.bound === null || set.bound.of.some((v, k) => v !== of[k])) {
+      const resources = [
+        { buffer: this.params },
+        { buffer: list },
+        { buffer: lamps.lampBuffer },
+        { buffer: walk.table },
+        { buffer: walk.pages },
+        pool.createView(),
+        index.createView(),
+        albedo.createView(),
+        { buffer: lamps.lists },
+        { buffer: set.gpu.lampIndex },
+        glow.createView(),
+        { buffer: this.sunRecords },
+      ];
+      set.bound = { of, group: this.device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: resources.map((resource, binding) => ({ binding, resource })) }) };
+    }
+    return set.bound.group;
   }
 
   /**
@@ -1687,6 +1630,5 @@ class VolumeGpu {
   }
 }
 
-/** The index texture's width and its texels (every level's window, stacked by rows). */
-const INDEX_WIDTH = VOLUME_INDEX_WIDTH;
-const INDEX_TEXELS = INDEX_WIDTH * VOLUME_INDEX_ROWS;
+/** Bytes of an index of a set of windows (a word a brick of every level's window, stacked by rows). */
+const INDEX_BYTES = VOLUME_INDEX_WIDTH * VOLUME_INDEX_ROWS * 4;

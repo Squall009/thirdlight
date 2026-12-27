@@ -9,6 +9,7 @@ import { RELIEF_PATCH_BITS as BITS, VOXEL_SIZE_M, type ReliefSettings, reliefFad
 
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
+import { MOST_VIEWS } from './view-cull';
 import { RELIEF_MAX_LEVEL, RELIEF_UNITS, type ReliefEye, type ReliefOps, type ReliefStep } from './voxel-relief-shape';
 import type { VoxelSurfaceShader } from './voxel-surface';
 import { layerHasHeight } from './voxel-surface-sets';
@@ -126,7 +127,7 @@ export function cellDepth(s: VoxelSurfaceShader, slot: N, cell: N, look: N): N {
   return select(layerHasHeight(layer), s.look(id, 2).y, float(0));
 }
 
-/** The view the faces are split and carved for: set once a frame, read by the pass and the program. */
+/** The view the faces are split and carved for, read by the pass and the program: of several pictures the one {@link show} named last. */
 export class ReliefViewNodes {
   /** The eye, metres in the frame the surfaces' places are in (rounded: what stands at whole fractions of a metre keeps its exact offset to it). */
   readonly eye = TSL.uniform(new THREE.Vector3());
@@ -138,25 +139,40 @@ export class ReliefViewNodes {
   /** How deep the deepest material lies (metres). */
   readonly deepest = TSL.uniform(0);
   readonly split: ReliefEye<N> = { pixelPerMetre: this.pixelPerMetre, pixelM: this.pixelM, points: this.points, end: this.end };
+  /** What is each picture's own, by its number among those of the frame. */
+  private readonly pictures = Array.from({ length: MOST_VIEWS }, () => ({ eye: new THREE.Vector3(), pixelPerMetre: 0, pixelM: 0 }));
 
   /** How much of the carving shows `away` metres from the eye, before it is eased. */
   fade(away: N): N {
     return this.end.sub(away).div(this.end.sub(this.start));
   }
 
-  /** `heightPx`: the picture's height in pixels; `camera` as it draws it. */
-  set(eye: THREE.Vector3, camera: THREE.Camera, heightPx: number, settings: ReliefSettings, pixels: number, deepestM: number): void {
-    (this.eye.value as THREE.Vector3).copy(eye);
-    // The picture is 2 high in clip space: a metre at distance w is `e[5] · height / (2 w)` pixels (w: 1 without perspective).
-    const e = camera.projectionMatrix.elements;
-    const pixel = 2 / Math.max(1e-6, Math.abs(e[5]!) * Math.max(1, heightPx));
-    const perspective = e[11] !== 0;
-    this.pixelPerMetre.value = perspective ? pixel : 0;
-    this.pixelM.value = perspective ? 0 : pixel;
+  /** How finely, how far and how deep every picture is carved this frame: a point every `pixels` pixels. */
+  set(settings: ReliefSettings, pixels: number, deepestM: number): void {
     this.points.value = pixels;
     const { start, end } = reliefFade(settings.radius);
     this.start.value = start * VOXEL_SIZE_M;
     this.end.value = end * VOXEL_SIZE_M;
     this.deepest.value = deepestM;
+  }
+
+  /** Picture `k` this frame: its eye, its camera as it draws it, and its height in pixels. */
+  seat(k: number, eye: THREE.Vector3, camera: THREE.Camera, lines: number): void {
+    const p = this.pictures[k]!;
+    p.eye.copy(eye);
+    // The picture is 2 high in clip space: a metre at distance w is `e[5] · lines / (2 w)` pixels (w: 1 without perspective).
+    const e = camera.projectionMatrix.elements;
+    const pixel = 2 / Math.max(1e-6, Math.abs(e[5]!) * Math.max(1, lines));
+    const perspective = e[11] !== 0;
+    p.pixelPerMetre = perspective ? pixel : 0;
+    p.pixelM = perspective ? 0 : pixel;
+  }
+
+  /** What is split or drawn next is picture `k`'s. */
+  show(k: number): void {
+    const p = this.pictures[k]!;
+    (this.eye.value as THREE.Vector3).copy(p.eye);
+    this.pixelPerMetre.value = p.pixelPerMetre;
+    this.pixelM.value = p.pixelM;
   }
 }

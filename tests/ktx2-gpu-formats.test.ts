@@ -170,7 +170,7 @@ describe('a picture whose sides end inside a compressed block', () => {
       const scene = new THREE.Scene().add(mesh);
       await vi.waitFor(() => {
         clock += 200;
-        streamer.update(scene, new THREE.PerspectiveCamera(60, 1, 0.1, 100), 720);
+        streamer.update(scene, [{ camera: new THREE.PerspectiveCamera(60, 1, 0.1, 100), lines: 720 }]);
         expect(made(map)).toMatchObject({ plain, size: [width, height] });
       });
       streamer.dispose();

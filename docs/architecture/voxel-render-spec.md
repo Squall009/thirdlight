@@ -795,12 +795,14 @@ reach: culled by the view and by the side it shows; a level for each edge from i
 materials at it, so its points stand 16 / n pixels apart, farther where the material is too shallow to show it; the
 inside takes the finest of them. Up to 2⁷ stretches a face (a point every 4 mm), past 2⁵ as several lattices. The
 lattices are listed by level for one indirect draw. The lists have room for many times what a frame can afford; a face
-past them would be missing.
+past them would be missing. A split screen's pictures are split one after another, each for its own eye and height in
+pixels, into its own stretch of the lists and arguments: the room is parted between them, as the screen is.
 
 **Drawing** (`voxel-relief-draw.ts`, `voxel-relief-program.ts`, `voxel-relief-store.ts`). The patches of the surfaces in
 reach lie in one store of pages (4 MB, the nearest first where it is full). Which chunks are carved changes with the
-ground pool's lists: the pool leaves the bodies' indices out of those surfaces' draws for the view (a second set of
-arguments) and the carved draw takes them; every other camera draws the surfaces whole. The program is the surface's
+ground pool's lists and goes by the nearest eye, once for all pictures: the pool leaves the bodies' indices out of those
+surfaces' draws for the pictures (a second set of arguments) and the carved draw takes them; every other camera draws
+the surfaces whole. The program is the surface's
 own, its mesh attributes answered from the patch, so material, light and texture reads are the flat draw's. The points
 move, the faces' normals do not; two things are added to the texture's own: along an outer crease the normal leans
 toward the other face's, so the corner looks worn round (over 0.4 times the depth, `reliefWorn`; less where points

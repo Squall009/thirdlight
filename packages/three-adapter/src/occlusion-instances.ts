@@ -30,6 +30,10 @@
  *   The second pass draws a late list only for rows tested as boxes (and
  *   every row under `lateCopies=same`); the others' late copies are drawn by
  *   the next frame's first pass, and their count is read back (`copies.late`).
+ * - The pictures of a split screen are drawn from the same table one after
+ *   another, both dispatches run anew for each ({@link InstanceOcclusion.begin}):
+ *   its rows hold the copies in any picture's view, the first lists what lies in
+ *   the picture's own, and the kept answers are each view's.
  * - The dispatches (occlusion-dispatches.ts) have their programs built beside
  *   the frames ({@link InstanceOcclusion.begin}); a frame that finds one
  *   missing is drawn whole in the same two passes, by neither list: the first
@@ -61,12 +65,12 @@ import { LateCopiesFrame, type LateCopiesCount } from './occlusion-late';
 import { ARGS_OTHER, ARGS_PASS, ARGS_POOLED, ARGS_STRIDE, COPY_ROWS_LAYOUT, CullDispatches, type CullPools, FLAG_BOX, FLAG_FAR_DEPTH, FLAG_FIRST_PASS, FLAG_FRESH, FLAG_NON_INDEXED, FLAG_OTHER_ONLY, FLAG_SELECTED, FLAG_SHARER, FLAG_WHOLE, type RowTests, ROW_COPIES, ROW_FIRST_INSTANCE, ROW_OUTPUT, ROW_POOLED_BASE_VERTEX, ROW_POOLED_FIRST, ROW_SHARERS, TABLE_STRIDE } from './occlusion-dispatches';
 import type { DepthPyramid } from './occlusion-pyramid';
 import { vertexReachOf } from './vertex-reach';
-import { VIEW_CULL_KEY, type CullView } from './view-cull';
+import { MOST_VIEWS, VIEW_CULL_KEY, type CullView } from './view-cull';
 import { CopyRowsTable, pooledBaseVertexOf, pooledFirstOf, setCopyRowColor, type CopyRow, type CopyRowsDiagnostics, type CopyRowsSource } from './copy-rows';
 import { CopyMergedDraws, type CopyMergedCollectOptions } from './copy-merged-draws';
 import type { CopyRowPools } from './copy-rows-draw';
 import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
-import { occlusionMayTest } from './view-hidden';
+import { occlusionMayTestFor } from './view-hidden';
 
 /** Copies, and places of lists and state, the pools hold at first (each grows as draws come). */
 const POOL_COPIES = 4096;
@@ -76,7 +80,7 @@ const READBACK_FRAMES = 60;
 /**
  * A draw tested whole, as one copy of itself (`occlusion-whole.ts` lists them): its one place in the pools, its
  * world box written there ({@link InstanceOcclusion.wholeBox}), the pass that encodes it, and what its second pass's indirect draw draws. The late dispatch
- * writes whether it is seen into its row's first-pass instance count (no first pass draws it indirect), which the
+ * writes which views see it into its row's first-pass instance count (no first pass draws it indirect), which the
  * read-back hands to `answer`.
  */
 export interface WholeRow {
@@ -84,15 +88,15 @@ export interface WholeRow {
   readonly copy?: undefined;
   /** Its place in the pools' lists (its box is kept with the copies: {@link InstanceOcclusion.wholeBox}). */
   readonly base: number;
-  /** Encoded in the first pass (drawn whole there); else in the second, as the test says. */
-  readonly firstPass: boolean;
+  /** The views (bits) whose pictures encode it in the second pass, as the test says; the others in the first (drawn whole there). */
+  readonly second: number;
   /** The index (or vertex) count and first the view's draw draws. */
   readonly count: number;
   readonly first: number;
   /** This frame's row (-1: none), set by {@link InstanceOcclusion.addWhole}. */
   row: number;
-  /** The read-back's answer for the frame it was listed in. */
-  answer(seen: boolean): void;
+  /** The read-back's answers for the frame it was listed in: the views (bits) that saw it, of those that `asked`. */
+  answer(seen: number, asked: number): void;
 }
 
 /** One instanced draw in the pools. */
@@ -245,16 +249,20 @@ export class InstanceOcclusion implements InstanceCullerHost {
   /** Copy rows' draws by cameras other than the view (shadow maps) in this frame, and in the last one. */
   private readonly otherDraws = { now: 0, last: 0 };
   private readonly dispatches: CullDispatches;
-  /** This frame's dispatches ran (a pass draws indirect only after its list was written). */
+  /** The dispatches of the picture drawn now ran (a pass draws indirect only after its list was written). */
   private ranEarly = false;
   private ranLate = false;
-  /** This frame's late dispatch where it never ran before (null: none): run after the pyramid's pass ({@link runFresh}). */
+  /** Its late dispatch where it never ran before (null: none): run after the pyramid's pass ({@link runFresh}). */
   private freshLate: N | null = null;
-  /** This frame is drawn whole: a program of its tests, or of its pyramid, is still being built ({@link begin}). */
+  /** It is drawn whole: a program of its tests, or of its pyramid, is still being built ({@link begin}). */
   private whole = false;
+  /** The cameras the frame is drawn from, and the views (bits) whose late dispatch ran in it. */
+  private cameras: THREE.Camera[] = [];
+  private tested = 0;
   /** The frame's stamp and how late copies are drawn (`lateCopies.mode`: the page's `?lateCopies=`). */
   readonly lateCopies: LateCopiesFrame;
   private frames = 0;
+  /** A read-back is asked for, or on its way. */
   private reading = false;
   read = { tested: 0, drawn1: 0, drawn2: 0, pass1Left: 0, whole: { tested: 0, second: 0, culled: 0 }, terrain: { tested: 0, culled: 0 }, copies: { drawn: 0, coverDrawn: 0 } };
   /** Where the read-back lands (made again when the arguments grow). */
@@ -264,8 +272,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private failed: string | null = null;
   /** What was refused places past the pools' limit (each named once). */
   private readonly refusals: PoolRefusals;
-  /** This frame's pyramid's finest level as culled draws drawn after it read it (null: none built yet). */
+  /** The picture's pyramid's finest level as culled draws drawn after it read it (null: none built yet), and those of the sizes met. */
   private frameDepth: CulledDepth | null = null;
+  private depths: CulledDepth[] = [];
 
   constructor(
     private readonly renderer: WebGPURenderer,
@@ -621,7 +630,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /**
-   * Once a frame, after the view's culling (for the view's `camera`): the
+   * Once a frame, after the view's culling (for the view's `camera`, or all those of `view`): the
    * draws in the scene (`meshes`: the scene's drawables) are adopted, given ranges, copied where their
    * drawn buffers changed, and listed in the table the dispatches read.
    */
@@ -630,11 +639,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.copyRows.drawTable.retireOldBuffers();
     this.otherDraws.last = this.otherDraws.now;
     this.otherDraws.now = 0;
-    this.lateCopies.next(camera);
-    this.ranEarly = false;
-    this.ranLate = false;
-    this.freshLate = null;
-    this.whole = false;
+    if (camera !== null && view !== null) view.camerasInto(this.cameras);
+    else this.cameras = camera === null ? [] : [camera];
+    this.lateCopies.next(this.cameras);
+    this.beginPicture();
+    this.tested = 0;
     this.frameRows.length = 0;
     this.mergedDraws.beginFrame();
     for (const o of meshes) {
@@ -648,11 +657,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
         d = this.draws.get(handle as CullableCopies);
         if (d === undefined) continue;
       }
-      this.list(d, camera);
+      this.list(d);
     }
     // Draws below the scene's drawables (a voxel world's kit pieces, inside its chunk view) are no occludees of the
     // scene's own: they were adopted at their first draw and are listed while they are in the scene and shown.
-    for (const d of this.draws.values()) if (d.handle.nested === true && d.seen !== this.lateCopies.stamp && shownInScene(d.handle.mesh)) this.list(d, camera);
+    for (const d of this.draws.values()) if (d.handle.nested === true && d.seen !== this.lateCopies.stamp && shownInScene(d.handle.mesh)) this.list(d);
     // Draws gone from the scene give their ranges back (their marks stay: they may come back).
     for (const d of this.draws.values()) {
       if (d.seen === this.lateCopies.stamp || d.base < 0) continue;
@@ -710,11 +719,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /** One draw in this frame's table, if the view's copies of it are worth testing (else drawn whole this frame). */
-  private list(d: Draw, camera: THREE.Camera | null): void {
+  private list(d: Draw): void {
     d.seen = this.lateCopies.stamp;
     d.row = -1;
     const m = d.handle.mesh;
-    if (camera === null || !occlusionMayTest(m, camera)) return;
+    if (!occlusionMayTestFor(m, this.cameras)) return;
     const vd = d.handle.viewDraw();
     // Too few triangles in view to win back the draw's second encode and upkeep: drawn whole this frame.
     // A draw whose cost is its fragments is listed even with none in view (it draws none then, not all).
@@ -736,11 +745,20 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.frameRows.push(d);
   }
 
+  /** Nothing of the picture drawn next has run. */
+  private beginPicture(): void {
+    this.ranEarly = this.ranLate = this.whole = false;
+    this.freshLate = null;
+  }
+
   /**
-   * Whether this frame's copies are tested against `pyramid` (`built`: it can be built in this frame): asked before the
-   * first pass. The dispatches the frame's rows take are asked for; while one is being built the frame is drawn whole.
+   * The picture `camera` sees is drawn from here on; whether the copies are tested against its `pyramid` (`built`: it can
+   * be built in this frame): asked before its first pass. The dispatches the frame's rows take are asked for; while one
+   * is being built the picture is drawn whole.
    */
   begin(pyramid: DepthPyramid, camera: THREE.Camera, built: boolean): boolean {
+    this.beginPicture();
+    this.lateCopies.enter(camera);
     let tests = built;
     this.guard(() => {
       if (!this.disposed && this.frameRows.length > 0 && !this.dispatches.ready(pyramid, camera, this.rowTests())) tests = false;
@@ -752,18 +770,18 @@ export class InstanceOcclusion implements InstanceCullerHost {
   /** What the frame's rows are tested by: boxes only where a row has them (the sphere-only dispatch is lighter), the far draws' depth mapping only where one is drawn in it. */
   private rowTests(): RowTests {
     const boxes = this.frameRows.some((d) => d.whole === true || (d.copy !== true && d.box));
-    return { first: this.anyFirst(), boxes, farDepth: boxes && this.frameRows.some((d) => d.whole !== true && d.copy !== true && d.box && d.handle.farDepth === true) };
+    return { first: this.anyFirst(), boxes, farDepth: boxes && this.frameRows.some((d) => d.whole !== true && d.copy !== true && d.box && d.handle.farDepth === true), several: this.cameras.length > 1 };
   }
 
   /**
-   * Before the first pass: every draw's first list (the copies visible last
+   * Before the first pass of `camera`'s picture (absent: the frame's one): every draw's first list (the copies visible last
    * frame). A dispatch that fails (its build threw) turns the culling of
    * copies off for good, reported once: the frame is drawn whole instead of
    * not at all (the scene pass restores the renderer's targets only when its
    * render returns).
    */
-  runEarly(): void {
-    this.guard(() => this.early_());
+  runEarly(camera: THREE.Camera | null = null): void {
+    this.guard(() => this.early_(camera));
   }
 
   /**
@@ -807,12 +825,12 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   /** Whether a row has a first list: only draws the first pass draws do (cut-out scatter and cover are drawn in the second only). */
   private anyFirst(): boolean {
-    return this.frameRows.some((d) => d.firstPass && d.whole !== true && !(d.copy === true && d.otherOnly));
+    return this.frameRows.some((d) => d.whole !== true && d.firstPass && !(d.copy === true && d.otherOnly));
   }
 
-  private early_(): void {
+  private early_(camera: THREE.Camera | null): void {
     if (this.disposed || !this.anyFirst()) return;
-    this.dispatches.runEarly();
+    this.dispatches.runEarly(camera);
     this.ranEarly = true;
   }
 
@@ -822,18 +840,24 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const level = pyramid.layout()!.levels[0]!;
     const storage = pyramid.storage()!;
     const { reversed } = pyramid;
-    const fd = this.frameDepth;
-    // One object while it holds (a culled draw's refresh compares it), a new one when the pyramid changes.
-    if (fd === null || fd.storage !== storage || fd.width !== level.width || fd.height !== level.height || fd.reversed !== reversed) this.frameDepth = { storage, width: level.width, height: level.height, reversed };
+    // One object while it holds (a culled draw's refresh compares it), a new one when the pyramid changes (each picture's of its size).
+    if (this.depths[0] !== undefined && (this.depths[0].storage !== storage || this.depths[0].reversed !== reversed)) this.depths = [];
+    let depth = this.depths.find((d) => d.width === level.width && d.height === level.height);
+    if (depth === undefined) this.depths = [(depth = { storage, width: level.width, height: level.height, reversed }), ...this.depths].slice(0, MOST_VIEWS);
+    this.frameDepth = depth;
     this.freshLate = late.fresh ? late.node : null;
     this.ranLate = true;
-    this.lateCopies.lateRan();
     for (const d of this.frameRows) if (d.whole !== true) d.fresh = false;
-    this.frames += 1;
-    // Read after this frame's dispatch (queued once the pyramid's pass is submitted): every frame it can while draws
+    // (The frame's first picture that is tested; its table says fresh of what is new for all of them.)
+    if (this.tested === 0) this.frames += 1;
+    this.tested |= this.lateCopies.bit;
+    // Read after this frame's dispatches (queued: its last picture is submitted by then): every frame it can while draws
     // tested whole wait for their answers (they pick their pass by it), else now and then for the diagnostics.
     const wholes = this.frameRows.at(-1)!.whole === true;
-    if (!this.reading && (wholes || this.frames % READBACK_FRAMES === 0)) queueMicrotask(() => this.readBack());
+    if (!this.reading && (wholes || this.frames % READBACK_FRAMES === 0)) {
+      this.reading = true;
+      queueMicrotask(() => this.readBack());
+    }
     return late.fresh ? null : late.node;
   }
 
@@ -1047,7 +1071,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
         v0 = d.base;
         v1 = 1;
         v2 = 1;
-        v3 = FLAG_WHOLE | FLAG_BOX | (d.firstPass ? FLAG_FIRST_PASS : 0);
+        v3 = FLAG_WHOLE | FLAG_BOX;
         v4 = d.count;
         v5 = d.first;
         v6 = this.wholeCopies.get(d.base) ?? 0;
@@ -1120,19 +1144,23 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   /**
    * The last frame's drawn counts and answers, read back from the GPU (one read at a time, into one buffer): the
-   * diagnostics' counts, and each draw tested whole told whether it was seen.
+   * diagnostics' counts (of the picture drawn last, a frame's first), and each draw tested whole told whether it was seen.
    */
   private readBack(): void {
+    const asked = this.tested;
+    const last = this.lateCopies.bit;
     // A first-pass row tested as spheres (a list's owner for copy sets): its late list is what `copies.late` counts.
     const rows: { whole: WholeRow | null; n: number; first: boolean; terrain: boolean; copy: boolean; owner: boolean; cover: boolean; late: boolean }[] = this.frameRows.map((d) =>
-      d.whole === true ? { whole: d, n: 1, first: d.firstPass, terrain: false, copy: false, owner: false, cover: false, late: false } : d.copy === true ? { whole: null, n: 0, first: d.firstPass, terrain: false, copy: true, owner: d.owner && !d.otherOnly, cover: d.output.cover, late: d.firstPass && d.owner && !d.otherOnly } : { whole: null, n: d.n, first: d.firstPass, terrain: d.handle.mesh.userData[OCCLUDEE_KIND_KEY] === 'terrain', copy: false, owner: false, cover: false, late: d.firstPass && !d.box },
+      d.whole === true ? { whole: d, n: 1, first: (d.second & last) === 0, terrain: false, copy: false, owner: false, cover: false, late: false } : d.copy === true ? { whole: null, n: 0, first: d.firstPass, terrain: false, copy: true, owner: d.owner && !d.otherOnly, cover: d.output.cover, late: d.firstPass && d.owner && !d.otherOnly } : { whole: null, n: d.n, first: d.firstPass, terrain: d.handle.mesh.userData[OCCLUDEE_KIND_KEY] === 'terrain', copy: false, owner: false, cover: false, late: d.firstPass && !d.box },
     );
-    if (rows.length === 0) return;
+    if (rows.length === 0 || this.disposed) {
+      this.reading = false;
+      return;
+    }
     const args = this.args;
     const bytes = rows.length * ARGS_STRIDE * 4;
     this.readback ??= new ReadbackBuffer(this.rows * ARGS_STRIDE * 4);
     const target = this.readback;
-    this.reading = true;
     void readbackOwner('occlusion', () => this.renderer.getArrayBufferAsync(args as never, target as never, 0, bytes))
       .then(() => {
         if (target.buffer === null) return;
@@ -1148,13 +1176,13 @@ export class InstanceOcclusion implements InstanceCullerHost {
         let late = 0;
         rows.forEach((r, i) => {
           if (r.whole !== null) {
-            const seen = a[i * ARGS_STRIDE + 1]! !== 0;
+            const seen = a[i * ARGS_STRIDE + 1]!;
             whole.tested += 1;
             if (!r.first) {
               whole.second += 1;
-              if (!seen) whole.culled += 1;
+              if ((seen & last) === 0) whole.culled += 1;
             }
-            r.whole.answer(seen);
+            r.whole.answer(seen, asked);
             return;
           }
           const n1 = r.first ? a[i * ARGS_STRIDE + 1]! : 0;

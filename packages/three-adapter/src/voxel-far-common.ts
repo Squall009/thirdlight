@@ -8,15 +8,18 @@
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
-import { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin, type NearCoverWire } from '@thirdlight/voxel';
+import { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin, type NearCoverWire, type ViewPartWire } from '@thirdlight/voxel';
 
 import type { N } from './effects-tsl';
 import { farClipZOf, farNdcDepthOf, pushedClipZ } from './far-depth';
 import { freshTexture, uploadTextureRegion, type RegionUploadRenderer } from './region-texture';
 import { texelTexture3D } from './texel-texture-node';
+import { MOST_VIEWS } from './view-cull';
+import { viewNumberOf } from './view-hidden';
+import { NearParts } from './voxel-near-parts';
 
 const TSL: N = TSLTyped;
-const { Fn, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, min, positionView, positionWorld, select, step, uniform, vec2, vec3, vec4 } = TSL;
+const { Fn, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, min, positionView, positionWorld, renderGroup, select, step, uniform, vec2, vec3, vec4 } = TSL;
 
 /** The camera's own normalized depth (NDC z) of a distance `x` along the view axis (standard, reversed and either range alike). */
 function cameraNdc(x: N): N {
@@ -121,6 +124,94 @@ const COVER_TEXEL_BYTES = 2;
 /** The cover's texture is made in whole steps of this many chunks a side: a cover a chunk longer than the last still fits. */
 const COVER_ROOM_CHUNKS = 8;
 
+/** Where one near field draws: the whole world's, or a view's part of it. */
+class OwnCover {
+  /**
+   * Whether it has been sent yet. Before that it answers "nothing drawn here" everywhere, which is not a mask: read as
+   * one, every stamped model and plant would be first seen with no place and fade in once the first cover came.
+   */
+  sent = false;
+  /** Its corner (world chunks) and its size (chunks). */
+  min: readonly [number, number, number] = [0, 0, 0];
+  size: readonly [number, number, number] = [1, 1, 1];
+  /** Its chunks as sent (the CPU's copy), and the level each is drawn at (`NearCoverWire.levels`). */
+  cells: Uint8Array = new Uint8Array(1);
+  levels: Uint8Array = Uint8Array.of(NEAR_LEVEL_NONE);
+  /** The chunks it hides the far field in, and its edge ring's. */
+  covered = 0;
+  edge = 0;
+  /** Its texels' slices in the texture: the first, and how many it has room for. */
+  slice = 0;
+  slices = 1;
+  /** As a program reads it: its corner (metres) with its first slice, and its size (none before it is sent, so its slices are not read). */
+  readonly at = new THREE.Vector4();
+  readonly box = new THREE.Vector3();
+
+  /** `view`: whose part it is (null: everything there is). */
+  constructor(readonly view: string | null) {}
+
+  take(c: NearCoverWire): void {
+    this.sent = true;
+    this.min = [c.min[0], c.min[1], c.min[2]];
+    this.size = [c.size[0], c.size[1], c.size[2]];
+    this.cells = c.cells;
+    this.levels = c.levels;
+    this.box.set(c.size[0], c.size[1], c.size[2]);
+    this.covered = this.edge = 0;
+    for (let i = 0; i < c.cells.length; i++) {
+      const cell = c.cells[i];
+      if (cell === NEAR_COVER_HIDDEN) this.covered++;
+      else if (cell === NEAR_COVER_EDGE) this.edge++;
+    }
+  }
+
+  /** Its corner in metres from `origin`'s (a chunk is `edge` cells). */
+  place(origin: { readonly x: number; readonly y: number; readonly z: number }, edge: number): void {
+    this.at.set((this.min[0] * edge - origin.x) * VOXEL_SIZE_M, (this.min[1] * edge - origin.y) * VOXEL_SIZE_M, (this.min[2] * edge - origin.z) * VOXEL_SIZE_M, this.slice);
+  }
+
+  hides(lo: ArrayLike<number>, hi: ArrayLike<number>, chunkM: number): boolean {
+    if (this.covered === 0) return false;
+    const { size } = this;
+    const from = [0, 0, 0];
+    const to = [0, 0, 0];
+    const origin = [this.at.x, this.at.y, this.at.z];
+    for (let a = 0; a < 3; a++) {
+      from[a] = Math.floor((lo[a]! - origin[a]!) / chunkM);
+      // A box ending on a chunk's face reaches no further.
+      to[a] = Math.ceil((hi[a]! - origin[a]!) / chunkM) - 1;
+      if (from[a]! < 0 || to[a]! >= size[a]! || to[a]! < from[a]!) return false;
+    }
+    for (let z = from[2]!; z <= to[2]!; z++) for (let y = from[1]!; y <= to[1]!; y++) for (let x = from[0]!; x <= to[0]!; x++) if (this.cells[x + size[0] * (y + size[1] * z)] !== NEAR_COVER_HIDDEN) return false;
+    return true;
+  }
+
+  reachFrom(x: number, y: number, z: number, chunkM: number): number | null {
+    if (this.covered === 0 && this.edge === 0) return null;
+    const { at, size } = this;
+    const far = (p: number, lo: number, n: number): number => Math.max(Math.abs(p - lo), Math.abs(p - (lo + n * chunkM)));
+    return Math.hypot(far(x, at.x, size[0]), far(y, at.y, size[1]), far(z, at.z, size[2]));
+  }
+
+  levelAt(x: number, y: number, z: number, chunkM: number): number | null {
+    const { at, size } = this;
+    const cx = Math.floor((x - at.x) / chunkM);
+    const cy = Math.floor((y - at.y) / chunkM);
+    const cz = Math.floor((z - at.z) / chunkM);
+    if (cx < 0 || cy < 0 || cz < 0 || cx >= size[0] || cy >= size[1] || cz >= size[2]) return null;
+    const v = this.levels[cx + size[0] * (cy + size[1] * cz)]!;
+    return v === NEAR_LEVEL_NONE ? null : v;
+  }
+}
+
+/** Nothing is drawn near: what a picture reads whose view has no part of the near field yet. */
+const NOTHING_NEAR = new OwnCover(null);
+
+/** What three hands a node's update of the render it is for. */
+interface Frame {
+  readonly camera: THREE.Camera;
+}
+
 /**
  * The near cover (where the near field draws, by storage chunk: hidden
  * inside, its edge ring apart): a small 3D texture and its corner and
@@ -131,146 +222,199 @@ const COVER_ROOM_CHUNKS = 8;
  * would have every program that reads it bound anew each time. It has room
  * for more chunks than the cover; what lies past the cover's size is an
  * earlier one's and is never read.
+ *
+ * Each picture of a split screen shows its view's part of the near field
+ * ({@link NearParts}), and the far field gives way to that alone. So there is
+ * a cover for each part, all in the one texture, each a run of its slices,
+ * and a program reads the one of the picture it draws.
  */
 export class FarCover {
-  /** By chunk from the cover's corner: red what is hidden there (1, the edge ring ½), green 1 where level 0 draws (its liquid with it). */
+  /** By chunk from a cover's corner: red what is hidden there (1, the edge ring ½), green 1 where level 0 draws (its liquid with it). */
   private texture = coverTexture([1, 1, 1]);
-  /** One node for every draw that tests the cover (its texture is the cover's). */
+  /** One node for every draw that tests the cover (its texture is the covers'). */
   private readonly node: N = texelTexture3D(this.texture);
-  /** The cover's texels as last written, packed to its size (kept for the next cover). */
+  /** A cover's texels as last written, packed to its size (kept for the next one written). */
   private texels = new Uint8Array(COVER_TEXEL_BYTES);
-  /** The cover's corner (world chunks). */
-  private min: [number, number, number] = [0, 0, 0];
-  private readonly at = uniform(new THREE.Vector3(0, 0, 0));
-  private readonly size = uniform(new THREE.Vector3(1, 1, 1));
-  /** The cover now: its corner and size (chunks), the chunks it hides the far field in, and its edge ring's. */
-  state = { min: [0, 0, 0] as number[], size: [1, 1, 1] as number[], covered: 0, edge: 0 };
-  /** The cover's chunks as sent (the CPU's copy, for {@link hides}). */
-  private cells: Uint8Array = new Uint8Array(1);
-  /** The level each of its chunks is drawn at as sent (`NearCoverWire.levels`: the CPU's copy, for {@link levelAt}). */
-  private levels: Uint8Array = Uint8Array.of(NEAR_LEVEL_NONE);
-  /** Changes when the cover or its place changes (what {@link hides} answers may have). */
+  /** The cover of everything, or one for each part told, in their order. */
+  private covers: readonly OwnCover[] = [new OwnCover(null)];
+  private readonly at: N = uniform(this.covers[0]!.at).setGroup(renderGroup).onRenderUpdate((f: Frame) => this.seenBy(f.camera).at);
+  private readonly size: N = uniform(this.covers[0]!.box).setGroup(renderGroup).onRenderUpdate((f: Frame) => this.seenBy(f.camera).box);
+  /** Changes when a cover or its place changes, or another picture reads it (what {@link hides} answers may have). */
   version = 0;
-  /**
-   * Whether a cover has been sent yet. Before the first, the cover answers "nothing drawn here" everywhere, which is
-   * not a mask: read as one, every stamped model and plant would be first seen with no place and fade in once the
-   * first cover came.
-   */
-  sent = false;
+  /** Moved when the texture was replaced by a larger one: a draw binds it when it is refreshed in full. */
+  revision = 0;
 
-  /** `renderer`: what the cover's texture is written through (absent: a cover only the CPU asks). */
+  /** `renderer`: what the texture is written through (absent: a cover only the CPU asks). `parts`: which of the parts each picture shows. */
   constructor(
     private readonly grid: ChunkGrid,
     private readonly origin: FloatingOrigin,
     private readonly renderer?: RegionUploadRenderer,
+    private readonly parts: NearParts = new NearParts(),
   ) {}
 
+  /** The near field draws here from now on, and every picture shows all of it. */
   set(c: NearCoverWire): void {
-    this.min = [c.min[0], c.min[1], c.min[2]];
-    this.sent = true;
-    this.cells = c.cells;
-    this.levels = c.levels;
-    const n = c.cells.length;
-    if (this.texels.length < n * COVER_TEXEL_BYTES) this.texels = new Uint8Array(n * COVER_TEXEL_BYTES);
-    let covered = 0;
-    let edge = 0;
-    for (let i = 0; i < n; i++) {
-      const cell = c.cells[i];
-      if (cell === NEAR_COVER_HIDDEN) covered++;
-      else if (cell === NEAR_COVER_EDGE) edge++;
-      // Read normalized: 255 is 1 and 128 is ½.
-      this.texels[i * COVER_TEXEL_BYTES] = cell === NEAR_COVER_HIDDEN ? 255 : cell === NEAR_COVER_EDGE ? 128 : 0;
-      this.texels[i * COVER_TEXEL_BYTES + 1] = c.levels[i] === 0 ? 255 : 0;
-    }
-    if (this.renderer !== undefined) this.write(this.renderer, c.size);
-    this.state = { min: [...c.min], size: [...c.size], covered, edge };
-    (this.size.value as THREE.Vector3).set(c.size[0], c.size[1], c.size[2]);
-    this.place();
-  }
-
-  /** The texels of a cover of `size` chunks sent, into a larger texture first where they outgrow it. */
-  private write(renderer: RegionUploadRenderer, size: readonly [number, number, number]): void {
-    const room = this.texture.image as { readonly width: number; readonly height: number; readonly depth: number };
-    if (size[0] > room.width || size[1] > room.height || size[2] > room.depth) {
-      const grown = (has: number, needs: number): number => Math.max(has, Math.ceil(needs / COVER_ROOM_CHUNKS) * COVER_ROOM_CHUNKS);
-      const old = this.texture;
-      this.texture = coverTexture([grown(room.width, size[0]), grown(room.height, size[1]), grown(room.depth, size[2])]);
-      (this.node as unknown as { value: THREE.Texture }).value = this.texture;
-      old.dispose();
-    }
-    uploadTextureRegion(renderer, this.texture, this.texels, { x: 0, y: 0, z: 0, width: size[0], height: size[1], depth: size[2] }, COVER_TEXEL_BYTES);
-  }
-
-  /** After a floating-origin re-base: the cover's corner again. */
-  place(): void {
-    const o = this.origin.origin;
-    const e = this.grid.edge;
-    (this.at.value as THREE.Vector3).set((this.min[0] * e - o.x) * VOXEL_SIZE_M, (this.min[1] * e - o.y) * VOXEL_SIZE_M, (this.min[2] * e - o.z) * VOXEL_SIZE_M);
+    if (this.covers.length !== 1 || this.covers[0]!.view !== null) this.covers = [new OwnCover(null)];
+    this.write(this.covers[0]!, c);
     this.version++;
   }
 
-  /**
-   * Whether a world box (metres, min xyz and max xyz) lies wholly in chunks where the near field hides the far
-   * field: every far fragment of a node in it would be discarded there (the CPU twin of {@link covered}).
-   */
-  hides(lo: ArrayLike<number>, hi: ArrayLike<number>): boolean {
-    if (this.state.covered === 0) return false;
-    const at = this.at.value as THREE.Vector3;
-    const chunkM = this.grid.edge * VOXEL_SIZE_M;
-    const size = this.state.size;
-    const from = [0, 0, 0];
-    const to = [0, 0, 0];
-    const origin = [at.x, at.y, at.z];
-    for (let a = 0; a < 3; a++) {
-      from[a] = Math.floor((lo[a]! - origin[a]!) / chunkM);
-      // A box ending on a chunk's face reaches no further.
-      to[a] = Math.ceil((hi[a]! - origin[a]!) / chunkM) - 1;
-      if (from[a]! < 0 || to[a]! >= size[a]! || to[a]! < from[a]!) return false;
+  /** The views' parts of the near field from now on, in the order {@link NearParts} was told them, each with where it draws if that changed. */
+  setParts(parts: readonly ViewPartWire[]): void {
+    this.covers = parts.map((p) => this.covers.find((c) => c.view === p.view) ?? new OwnCover(p.view));
+    parts.forEach((p, i) => p.nearCover !== undefined && this.write(this.covers[i]!, p.nearCover));
+    this.version++;
+  }
+
+  /** Other pictures show the world from now on, or other parts of it. */
+  seated(): void {
+    this.version++;
+  }
+
+  /** What picture `slot` reads. */
+  private seen(slot: number): OwnCover {
+    const part = this.parts.of(slot);
+    return part === null ? NOTHING_NEAR : (this.covers[part] ?? NOTHING_NEAR);
+  }
+
+  private seenBy(camera: THREE.Camera): OwnCover {
+    return this.seen(viewNumberOf(camera));
+  }
+
+  /** Whether where the near field draws has been told, for one view at least. */
+  get sent(): boolean {
+    return this.covers.some((c) => c.sent);
+  }
+
+  /** Whether it has been told for every view that has a part: the last of a near field's draws came with it. */
+  get whole(): boolean {
+    return this.covers.every((c) => c.sent);
+  }
+
+  /** Whether every picture has the near field round its own view: one just added has none at first. (A structure grid's is only ever of the views it is near.) */
+  get everywhere(): boolean {
+    return this.whole && this.parts.complete;
+  }
+
+  /** The first cover now: its corner and size (chunks), the chunks it hides the far field in, and its edge ring's. */
+  get state(): { readonly min: readonly number[]; readonly size: readonly number[]; readonly covered: number; readonly edge: number } {
+    const { min, size, covered, edge } = this.covers[0] ?? NOTHING_NEAR;
+    return { min, size, covered, edge };
+  }
+
+  private write(cover: OwnCover, c: NearCoverWire): void {
+    cover.take(c);
+    if (this.renderer !== undefined) {
+      const room = this.texture.image as { readonly width: number; readonly height: number };
+      if (c.size[0] > room.width || c.size[1] > room.height || c.size[2] > cover.slices || !this.held(cover)) this.layOut(this.renderer);
+      else this.upload(this.renderer, cover);
     }
-    for (let z = from[2]!; z <= to[2]!; z++) for (let y = from[1]!; y <= to[1]!; y++) for (let x = from[0]!; x <= to[0]!; x++) if (this.cells[x + size[0]! * (y + size[1]! * z)] !== NEAR_COVER_HIDDEN) return false;
-    return true;
+    cover.place(this.origin.origin, this.grid.edge);
+  }
+
+  /** Whether the texture has slices that are `cover`'s own. */
+  private held(cover: OwnCover): boolean {
+    const { depth } = this.texture.image as { readonly depth: number };
+    return cover.slice + cover.slices <= depth && this.covers.every((c) => c === cover || c.slice + c.slices <= cover.slice || cover.slice + cover.slices <= c.slice);
+  }
+
+  /** Every cover's slices given out again, in a larger texture where they need one, and all of their texels sent. */
+  private layOut(renderer: RegionUploadRenderer): void {
+    const room = this.texture.image as { readonly width: number; readonly height: number; readonly depth: number };
+    const rounded = (n: number): number => Math.ceil(n / COVER_ROOM_CHUNKS) * COVER_ROOM_CHUNKS;
+    let depth = 0;
+    for (const c of this.covers) {
+      c.slice = depth;
+      c.slices = rounded(c.size[2]);
+      depth += c.slices;
+      c.place(this.origin.origin, this.grid.edge);
+    }
+    const widest = (axis: 0 | 1): number => this.covers.reduce((n, c) => Math.max(n, rounded(c.size[axis])), 0);
+    const [width, height] = [widest(0), widest(1)];
+    if (width > room.width || height > room.height || depth > room.depth) {
+      const old = this.texture;
+      this.texture = coverTexture([Math.max(room.width, width), Math.max(room.height, height), Math.max(room.depth, depth)]);
+      (this.node as unknown as { value: THREE.Texture }).value = this.texture;
+      this.revision++;
+      old.dispose();
+    }
+    for (const c of this.covers) this.upload(renderer, c);
+  }
+
+  private upload(renderer: RegionUploadRenderer, { cells, levels, size, slice }: OwnCover): void {
+    const n = cells.length;
+    if (this.texels.length < n * COVER_TEXEL_BYTES) this.texels = new Uint8Array(n * COVER_TEXEL_BYTES);
+    for (let i = 0; i < n; i++) {
+      // Read normalized: 255 is 1 and 128 is ½.
+      this.texels[i * COVER_TEXEL_BYTES] = cells[i] === NEAR_COVER_HIDDEN ? 255 : cells[i] === NEAR_COVER_EDGE ? 128 : 0;
+      this.texels[i * COVER_TEXEL_BYTES + 1] = levels[i] === 0 ? 255 : 0;
+    }
+    uploadTextureRegion(renderer, this.texture, this.texels, { x: 0, y: 0, z: slice, width: size[0], height: size[1], depth: size[2] }, COVER_TEXEL_BYTES);
+  }
+
+  /** After a floating-origin re-base: the covers' corners again. */
+  place(): void {
+    for (const c of this.covers) c.place(this.origin.origin, this.grid.edge);
+    this.version++;
+  }
+
+  private get chunkM(): number {
+    return this.grid.edge * VOXEL_SIZE_M;
   }
 
   /**
-   * The farthest the near field draws from a position in the cover's own frame (metres; its view's, which for a
-   * structure grid is the grid's, not the page's): the cover's farthest corner from it; null before a cover with
-   * chunks in it is sent.
+   * The pictures (bits by their numbers) in which a world box (metres, min xyz and max xyz) lies wholly in chunks where
+   * the near field hides the far field: every far fragment of a node in it would be discarded there (the CPU twin of
+   * {@link covered}). {@link EVERY_VIEW}: in all there are.
    */
-  reachFrom(x: number, y: number, z: number): number | null {
-    if (this.state.covered === 0 && this.state.edge === 0) return null;
-    const at = this.at.value as THREE.Vector3;
-    const chunkM = this.grid.edge * VOXEL_SIZE_M;
-    const size = this.state.size;
-    const far = (p: number, lo: number, n: number): number => Math.max(Math.abs(p - lo), Math.abs(p - (lo + n * chunkM)));
-    return Math.hypot(far(x, at.x, size[0]!), far(y, at.y, size[1]!), far(z, at.z, size[2]!));
+  hides(lo: ArrayLike<number>, hi: ArrayLike<number>): number {
+    let parts = 0;
+    for (let i = 0; i < this.covers.length; i++) if (this.covers[i]!.hides(lo, hi, this.chunkM)) parts |= 1 << i;
+    if (parts === 0) return 0;
+    let bits = this.parts.empty;
+    for (let slot = 0; slot < MOST_VIEWS; slot++) {
+      const part = this.parts.of(slot);
+      if (part !== null && (parts & (1 << part)) !== 0) bits |= 1 << slot;
+    }
+    return bits;
   }
 
   /**
-   * The level the near field draws the chunk at a page position (metres) at, as last sent: 0, 1, 2, …, or null where it
-   * draws none (outside its box, or a chunk the far field draws). The CPU twin of what {@link drawn} reads, for what is drawn
-   * instead of a chunk's cells (a stamped object's model).
+   * The farthest the near field a picture shows draws from a position in the cover's own frame (metres; its view's,
+   * which for a structure grid is the grid's, not the page's): the cover's farthest corner from it; null before a
+   * cover with chunks in it is sent.
    */
+  reachFrom(x: number, y: number, z: number, slot = 0): number | null {
+    return this.seen(slot).reachFrom(x, y, z, this.chunkM);
+  }
+
+  /**
+   * The level picture `slot` shows the chunk at a page position (metres) at, as last sent: 0, 1, 2, …, or null where it
+   * shows none (outside its box, or a chunk the far field draws). The CPU twin of what {@link drawn} reads.
+   */
+  levelIn(slot: number, x: number, y: number, z: number): number | null {
+    return this.seen(slot).levelAt(x, y, z, this.chunkM);
+  }
+
+  /** The finest level any picture shows the chunk there at ({@link levelIn}), for what is drawn instead of a chunk's cells: a stamped object's model. */
   levelAt(x: number, y: number, z: number): number | null {
-    const at = this.at.value as THREE.Vector3;
-    const chunkM = this.grid.edge * VOXEL_SIZE_M;
-    const size = this.state.size;
-    const cx = Math.floor((x - at.x) / chunkM);
-    const cy = Math.floor((y - at.y) / chunkM);
-    const cz = Math.floor((z - at.z) / chunkM);
-    if (cx < 0 || cy < 0 || cz < 0 || cx >= size[0]! || cy >= size[1]! || cz >= size[2]!) return null;
-    const v = this.levels[cx + size[0]! * (cy + size[1]! * cz)]!;
-    return v === NEAR_LEVEL_NONE ? null : v;
+    let least: number | null = null;
+    for (let i = 0; i < this.covers.length; i++) {
+      const v = this.covers[i]!.levelAt(x, y, z, this.chunkM);
+      if (v !== null && (least === null || v < least)) least = v;
+    }
+    return least;
   }
 
   /** A world position (metres) in chunks from the cover's corner. */
   private chunks(world: N): N {
-    return world.sub(this.at).div(float(this.grid.edge * VOXEL_SIZE_M));
+    return world.sub(this.at.xyz).div(float(this.chunkM));
   }
 
   /** The cover's texel of a chunk (whole numbers from its corner), the nearest one's outside it: red ½ in the edge ring and 1 where the far field is hidden, green 1 where level 0 draws. */
   private nearest(chunk: N): N {
     const at = clamp(chunk, vec3(0), this.size.sub(1));
-    return this.node.load(ivec3(int(at.x), int(at.y), int(at.z))).rg;
+    return this.node.load(ivec3(int(at.x), int(at.y), int(at.z.add(this.at.w)))).rg;
   }
 
   /** The cover's texel at a place in chunks from its corner ({@link nearest}), 0 outside it. */
@@ -292,8 +436,7 @@ export class FarCover {
 
   /** Whether a piece of ground (metres, its corners' world x and z) reaches into the cover's box (a bool node). */
   meets(lo: N, hi: N): N {
-    const chunkM = float(this.grid.edge * VOXEL_SIZE_M);
-    const end = this.at.add(this.size.mul(chunkM));
+    const end = this.at.xyz.add(this.size.mul(float(this.chunkM)));
     return hi.x.greaterThan(this.at.x).and(hi.y.greaterThan(this.at.z)).and(lo.x.lessThan(end.x)).and(lo.y.lessThan(end.z));
   }
 

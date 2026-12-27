@@ -13,8 +13,8 @@
  * than a day moves) still restarts what it reaches: the caller tells the two apart by their rate
  * ({@link volumeLightStep}, {@link volumeSkyStep}).
  */
-import { VOLUME_HISTORY_SHARE, VOLUME_WINDOW_BRICKS, volumeCellM } from './voxel-light-volume-layout';
-import { brickGap, type RefineBrick } from './voxel-light-volume-refine';
+import { VOLUME_HISTORY_SHARE, VOLUME_WINDOW_BRICKS } from './voxel-light-volume-layout';
+import { behindEye, brickGap3, eyeBricks, nearestEye, type RefineBrick } from './voxel-light-volume-refine';
 import { VOLUME_STEP_SCALE, volumeJumpScale, type VolumeLightTerms } from './voxel-light-volume-start';
 
 /** A brick as the follow reads and writes it: its updates and the frame of its last one. */
@@ -35,8 +35,6 @@ const FOLLOW_BEHIND = 2;
 const FOLLOW_LOOKAHEAD = 4;
 /** Buckets of the order's priority (a brick's age over its period, in quarters). */
 const FOLLOW_BUCKETS = 256;
-
-const BRICK_M = volumeCellM(0) * 4;
 
 /** How many frames apart a brick at level-0 brick gap `gap` from the eye is refreshed, against one at the eye. */
 export function followPeriod(gap: number, behind: boolean): number {
@@ -188,9 +186,9 @@ export class VolumeFollow<B extends FollowBrick> {
   /**
    * Up to `count` bricks refreshed this frame into `list`: of `bricks`, those `may` allows (with a slot, not stale, not
    * listed already), longest waiting first against their period ({@link followPeriod}: near the eye and in front of it
-   * shorter), so each is refreshed in turn and the near ones more often.
+   * shorter), so each is refreshed in turn and the near ones more often. `eyes`, `forwards`: three numbers an eye.
    */
-  take(bricks: () => Iterable<B>, may: (b: B) => boolean, eye: readonly number[], forward: readonly number[], frame: number, count: number, list: B[]): void {
+  take(bricks: () => Iterable<B>, may: (b: B) => boolean, eyes: readonly number[], forwards: readonly number[], frame: number, count: number, list: B[]): void {
     if (!this.active || count <= 0) return;
     let left = count;
     const taken = new Set<B>();
@@ -203,24 +201,23 @@ export class VolumeFollow<B extends FollowBrick> {
         left--;
       }
       if (left === 0) return;
-      this.queue = this.order(bricks(), may, eye, forward, frame, FOLLOW_LOOKAHEAD * count);
+      this.queue = this.order(bricks(), may, eyes, forwards, frame, FOLLOW_LOOKAHEAD * count);
       this.at = 0;
       if (this.queue.length === 0) return;
     }
   }
 
   /** Up to `want` bricks by their wait over their period, longest first. */
-  private order(bricks: Iterable<B>, may: (b: B) => boolean, eye: readonly number[], fw: readonly number[], frame: number, want: number): B[] {
-    const e = eye.map((v) => Math.floor(v / BRICK_M));
+  private order(bricks: Iterable<B>, may: (b: B) => boolean, eyes: readonly number[], forwards: readonly number[], frame: number, want: number): B[] {
+    const e = eyeBricks(eyes);
     const buckets: B[][] = [];
     const reach = Math.max(...VOLUME_WINDOW_BRICKS);
     for (const b of bricks) {
       if (!may(b)) continue;
-      const n = 1 << b.level;
-      const g = Math.min(reach, brickGap(b, e));
-      const behind = ((b.bx + 0.5) * n - e[0]! - 0.5) * fw[0]! + ((b.by + 0.5) * n - e[1]! - 0.5) * fw[1]! + ((b.bz + 0.5) * n - e[2]! - 0.5) * fw[2]! < -n;
+      const k = nearestEye(b, e);
+      const g = Math.min(reach, brickGap3(b, e[k]!, e[k + 1]!, e[k + 2]!));
       const age = Number.isFinite(b.seen) ? frame - b.seen : 1e6;
-      const key = FOLLOW_BUCKETS - 1 - Math.min(FOLLOW_BUCKETS - 1, Math.floor((4 * age) / followPeriod(g, behind)));
+      const key = FOLLOW_BUCKETS - 1 - Math.min(FOLLOW_BUCKETS - 1, Math.floor((4 * age) / followPeriod(g, behindEye(b, e, forwards, k))));
       (buckets[key] ??= []).push(b);
     }
     const out: B[] = [];

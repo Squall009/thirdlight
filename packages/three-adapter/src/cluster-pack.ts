@@ -97,7 +97,7 @@ export interface ClusterPackResult {
   /** Rows of the texture (a change: the whole texture is uploaded). */
   rows: number;
   grew: boolean;
-  /** Texels written, records and lists (the upload range when the texture did not grow). */
+  /** Where the texels written end, records and lists (the upload range from the first texel on, when the texture did not grow). */
   texels: number;
   /** The first header's word (the records end there). */
   listWord: number;
@@ -229,20 +229,27 @@ export class ClusterTextures {
     this.listWord = 0;
   }
 
-  /** Write `build`'s records, `shadows`' records (the first texels `lights.shadow` names), headers and lists. */
-  pack(build: ClusterBuild, lights: ClusterLights, shadows: ClusterShadows = NO_SHADOWS): ClusterPackResult {
+  /**
+   * Write `build`'s records, `shadows`' records (the first texels `lights.shadow` names), headers and lists; `after`:
+   * behind the lists another camera's pack ended at (its `texels`), whose lights' and records' numbers go on from there,
+   * so one buffer holds them all and a shader reads each by its own grid and first header.
+   */
+  pack(build: ClusterBuild, lights: ClusterLights, shadows: ClusterShadows = NO_SHADOWS, after = 0): ClusterPackResult {
     const clusters = build.grid.clusters;
     const counts = build.counts;
     // A long list's count word comes before its list.
     const listWords = clusters + build.entries + build.longLists;
     if (listWords > CLUSTER_INDEX_WORDS) throw new Error(`cluster lists: ${listWords} words past the ${CLUSTER_INDEX_MIB} MiB ceiling (the build's budget was not the pack's)`);
-    const shadowTexel = build.packed * CLUSTER_LIGHT_TEXELS;
-    const base = build.packed * RECORD_WORDS + shadows.texels * CLUSTER_TEXEL_WORDS;
+    // The first light's number: the records are read by it.
+    const first = Math.ceil(after / CLUSTER_LIGHT_TEXELS);
+    const start = first * RECORD_WORDS;
+    const shadowTexel = (first + build.packed) * CLUSTER_LIGHT_TEXELS;
+    const base = start + build.packed * RECORD_WORDS + shadows.texels * CLUSTER_TEXEL_WORDS;
     const texels = Math.ceil((base + listWords) / CLUSTER_TEXEL_WORDS);
     const grew = this.grow(texels);
     this.listWord = base;
-    this.writeRecords(build, lights, shadowTexel);
-    this.writeShadows(build.view, shadows, build.packed * RECORD_WORDS);
+    this.writeRecords(build, lights, shadowTexel, start);
+    this.writeShadows(build.view, shadows, start + build.packed * RECORD_WORDS);
     const data = this.data;
     // Headers (each cell's offset and count) and where each list's next index goes, in one pass.
     const cursor = this.cursorFor(clusters);
@@ -266,7 +273,7 @@ export class ClusterTextures {
       const end = build.entryEnd[s]!;
       for (; e < end; e += 1) {
         const c = build.entryCluster[e]!;
-        data[cursor[c]!] = s;
+        data[cursor[c]!] = first + s;
         cursor[c] = cursor[c]! + 1;
       }
     }
@@ -313,13 +320,13 @@ export class ClusterTextures {
   private readonly inverse = new Float64Array(16);
   private readonly viewTurn = new Float64Array(4);
 
-  private writeRecords(build: ClusterBuild, lights: ClusterLights, shadowTexel: number): void {
+  private writeRecords(build: ClusterBuild, lights: ClusterLights, shadowTexel: number, start: number): void {
     const V = build.view;
     const out = this.floats;
     const viewTurn = turnOf(V, this.viewTurn);
     for (let s = 0; s < build.packed; s += 1) {
       const i = build.order[s]!;
-      const o = s * RECORD_WORDS;
+      const o = start + s * RECORD_WORDS;
       const wx = lights.position[i * 3]!;
       const wy = lights.position[i * 3 + 1]!;
       const wz = lights.position[i * 3 + 2]!;

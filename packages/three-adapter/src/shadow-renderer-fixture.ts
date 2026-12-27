@@ -86,3 +86,12 @@ export function recordingRenderer() {
   };
   return { renderer, drawn, renders };
 }
+
+/**
+ * What a key light's shadow node (`cached-shadow.ts`) is made of, for the tests that look at its maps: the static map of
+ * its first square and the dynamic map, as they are when read.
+ */
+export function shadowInside<T>(node: object): T {
+  const n = node as { readonly shared: Record<string, unknown>; readonly first: Record<string, unknown> };
+  return new Proxy(n.first, { get: (first, key) => (Object.hasOwn(n.shared, key) ? n.shared[key as string] : first[key as string]) }) as T;
+}

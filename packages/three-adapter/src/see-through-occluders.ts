@@ -294,3 +294,115 @@ export function sphereMeetsBox(c: THREE.Vector3, r: number, min: THREE.Vector3, 
   const dz = Math.max(min.z - c.z, 0, c.z - max.z);
   return dx * dx + dy * dy + dz * dz < r * r;
 }
+
+/** Metres a draw's bounds are grown by for the test (a wind or a vertex offset past them). */
+export const BOUNDS_MARGIN = 0.5;
+const _sphere = new THREE.Sphere();
+
+/** A draw's culling bounds in world space (null: it has none, {@link drawBounds}); one shared sphere, valid until the next call. */
+export function drawSphere(o: THREE.Object3D): THREE.Sphere | null {
+  const b = drawBounds(o);
+  return b === null ? null : _sphere.copy(b).applyMatrix4(o.matrixWorld);
+}
+
+/** The bounds a draw is culled by, when they are its geometry's (null: an instanced, batched or skinned draw, or one never culled). */
+function drawBounds(o: THREE.Object3D): THREE.Sphere | null {
+  const m = o as THREE.Mesh & { isInstancedMesh?: boolean; isBatchedMesh?: boolean; isSkinnedMesh?: boolean };
+  if (m.isMesh !== true || m.frustumCulled === false || m.isInstancedMesh === true || m.isBatchedMesh === true || m.isSkinnedMesh === true) return null;
+  const g = m.geometry;
+  if (g === undefined || g === null) return null;
+  if (g.boundingSphere === null) g.computeBoundingSphere();
+  const b = g.boundingSphere;
+  return b !== null && Number.isFinite(b.radius) ? b : null;
+}
+
+/** A draw's members' world bounds as read ({@link readMemberBounds}), and what they were read for. */
+interface MemberBounds {
+  members: SeeThroughMembers;
+  stamp: unknown;
+  frame: number;
+  readonly matrix: THREE.Matrix4;
+  count: number;
+  bounds: Float64Array;
+  /** The draw's own bounds (world; radius −1: none), tested first. */
+  readonly sphere: THREE.Sphere;
+}
+
+/** Frames a draw of many members stays searched after it was last drawn. */
+const MEMBER_DRAW_FRAMES = 30;
+
+/** The draws of many members some picture drew lately: every picture's search goes through them all. */
+export class MemberDraws {
+  /** By the frame they were last drawn in. */
+  private readonly draws = new Map<THREE.Object3D, number>();
+  private readonly bounds = new WeakMap<THREE.Object3D, MemberBounds>();
+  /** One came, went or moved its members since the last search. */
+  changed = false;
+
+  /** Some picture draws one in this frame. */
+  drawn(draw: THREE.Object3D, frame: number): void {
+    if (!this.draws.has(draw)) this.changed = true;
+    this.draws.set(draw, frame);
+  }
+
+  /** Before a frame's searches: those not drawn for a while go (unloaded, or out of view), and those that moved tell. */
+  begin(frame: number): void {
+    for (const [draw, at] of this.draws) {
+      if (frame - at <= MEMBER_DRAW_FRAMES) continue;
+      this.draws.delete(draw);
+      this.changed = true;
+    }
+    if (!this.changed) this.changed = this.moved();
+  }
+
+  /**
+   * Whether a draw's members moved since the search read them (its stamp, or the draw itself): they are searched again
+   * though the camera and the subjects stand still (a script moving instances). A draw without a stamp is read again
+   * with each search only.
+   */
+  private moved(): boolean {
+    for (const draw of this.draws.keys()) {
+      const m = this.bounds.get(draw);
+      const members = draw.userData[SEE_THROUGH_MEMBERS_KEY] as SeeThroughMembers | undefined;
+      if (m === undefined || members === undefined || m.stamp === undefined) continue;
+      if (m.members !== members || m.stamp !== members.stamp?.() || !m.matrix.equals(draw.matrixWorld)) return true;
+    }
+    return false;
+  }
+
+  /** Off: hold none (an unloaded instanced draw is let go now, not when see-through comes back on). */
+  forget(): void {
+    if (this.draws.size === 0) return;
+    this.draws.clear();
+    this.changed = true;
+  }
+
+  /** Appends the members that meet a subject's volume. */
+  find(vol: SubjectVolume, frame: number, out: OccluderBox[]): void {
+    for (const draw of this.draws.keys()) {
+      const members = draw.userData[SEE_THROUGH_MEMBERS_KEY] as SeeThroughMembers | undefined;
+      if (members === undefined) continue;
+      const m = this.boundsOf(draw, members, frame);
+      if (m.sphere.radius >= 0 && !vol.meetsSphere(m.sphere.center, m.sphere.radius + BOUNDS_MARGIN)) continue;
+      memberOccluders(draw, m.bounds, m.count, vol, out);
+    }
+  }
+
+  /** A draw's members' bounds, read again only when its stamp or world matrix changed (without a stamp: once a frame). */
+  private boundsOf(draw: THREE.Object3D, members: SeeThroughMembers, frame: number): MemberBounds {
+    const stamp = members.stamp?.();
+    let m = this.bounds.get(draw);
+    if (m !== undefined && m.members === members && (stamp === undefined ? m.frame === frame : m.stamp === stamp && m.matrix.equals(draw.matrixWorld))) return m;
+    if (m === undefined) this.bounds.set(draw, (m = { members, stamp, frame, matrix: draw.matrixWorld.clone(), count: 0, bounds: new Float64Array(0), sphere: new THREE.Sphere() }));
+    m.members = members;
+    m.stamp = stamp;
+    m.frame = frame;
+    m.matrix.copy(draw.matrixWorld);
+    m.count = members.count();
+    m.bounds = readMemberBounds(members, m.bounds);
+    const sphere = drawSphere(draw);
+    if (sphere === null) m.sphere.radius = -1;
+    else m.sphere.copy(sphere);
+    return m;
+  }
+}

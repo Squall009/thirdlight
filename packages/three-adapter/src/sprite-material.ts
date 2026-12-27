@@ -124,11 +124,11 @@ function vertexStage(rows: SpriteRows): N {
     const batch = buildHasInstanceColumns(builder);
     const column = (i: number): N => (batch ? (instanceColumn(i) as N) : TSL.modelWorldMatrix.element(i));
     const [x, y, place] = [0, 1, 3].map((i) => column(i).xyz.toVar()) as [N, N, N];
-    const row = rows.nodes(batch ? column(1).w : ownRow);
+    const shadow = isShadow(builder);
+    const row = rows.nodes(batch ? column(1).w : ownRow, shadow);
     const facing = standOf.facing(row.stand).toVar();
     const corner = positionGeometry.xy;
     const at = row.at.xy.add(corner.mul(row.at.zw)).toVar();
-    const shadow = isShadow(builder);
     const camera = TSL.cameraWorldMatrix;
     const turned = shadow ? turnedTo(towardLight(TSL.cameraProjectionMatrix, camera, TSL.cameraPosition, place), WORLD_UP, row.runs, isWhole(facing)) : turnedToView(facing, camera.element(0).xyz, camera.element(1).xyz);
     const { right, up } = pictureAxes(facing, turned, x, y);

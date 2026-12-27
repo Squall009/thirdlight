@@ -24,6 +24,7 @@ import { programKeyOf, ProgramWarmer, shadowKeyOf, WARM_SET_SHADOW_GROUP_DRAWS, 
 import { shadowSourceCounts, shadowSourceKind, shadowSourceOf } from './shadow-source';
 import { StaticShadowRevision } from './shadow-casters';
 import type { ModelInstance } from './visual';
+import { shadowInside } from './shadow-renderer-fixture';
 
 const COPIES = 8;
 
@@ -128,7 +129,7 @@ async function stage() {
   const node = new CachedShadowNode(light, revision, { mapSize: 256, halfExtent: 30, near: 0.5, far: 200, distance: 100, bias: 0, normalBias: 0, turnDegrees: 0.25 });
   const builder = { renderer: live.renderer, camera: { coordinateSystem: WebGPUCoordinateSystem }, createRenderTarget: (w: number, h: number) => new RenderTarget(w, h) };
   node.setup(builder);
-  (node as unknown as { dynamicNode: { ensureTarget(b: unknown): void } }).dynamicNode.ensureTarget(builder);
+  shadowInside<{ dynamicNode: { ensureTarget(b: unknown): void } }>(node).dynamicNode.ensureTarget(builder);
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 500);
   camera.position.set(0, 3, 10);
   camera.lookAt(0, 0, 0);

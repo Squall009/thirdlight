@@ -7,7 +7,7 @@ const TABLE = { materials: [], dressings: [] } as unknown as VoxelCoverTable;
 
 /** The adapter's plants as the page sees them: where it says each world is seen from, and what it was handed. */
 function fakeDraw() {
-  let watcher: ((world: string, x: number, z: number, reach: number | null) => void) | null = null;
+  let watcher: Parameters<PagePlantsDraw['watch']>[0] = null;
   const tiles: string[] = [];
   const draw: PagePlantsDraw = {
     setTable: () => undefined,
@@ -18,7 +18,7 @@ function fakeDraw() {
     watch: (fn) => void (watcher = fn),
     close: (world) => void tiles.push(`${world}:closed`),
   };
-  return { draw, tiles, see: (world: string, x: number, z: number, reach: number | null) => watcher?.(world, x, z, reach) };
+  return { draw, tiles, see: (world: string, x: number, z: number, reach: number | null) => watcher?.(world, [[x, z]], reach) };
 }
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

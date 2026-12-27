@@ -3,7 +3,7 @@
  * surface's row says, when a surface draws on its own again, and what is left of one whose bodies are drawn carved.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { MATERIAL_BITS, NO_RELIEF, RELIEF_PATCH_WORDS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 import type { WebGPURenderer } from 'three/webgpu';
 
@@ -14,7 +14,7 @@ import { markRefused } from './node-builds';
 import { attachProjectedDecals, decalBoxesSince, decalReaches, decalReachStamp, drawsDecals, ProjectedDecals, type DecalHitBox } from './projected-decals';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
-import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
+import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView, hideInViews, seesAsView } from './view-hidden';
 import { GROUND_RENDER_ORDER, groundPoolsOf, VoxelGroundPool, type OwnDraws } from './voxel-ground-pool';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { VoxelReliefDraw } from './voxel-relief-draw';
@@ -126,6 +126,53 @@ describe('the voxel ground pool', () => {
     expect([s.draws().length, groundPoolsOf(s.scene).size, s.pool.stats().bytes]).toEqual([0, 0, 0]);
   });
 
+  it('draws for each picture of a split screen what that one sees; what one must draw as objects of their own, all do', () => {
+    const s = setup();
+    s.add(0, -10, 1);
+    s.add(0, -40, 2);
+    s.add(0, 60, 3);
+    const other = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+    other.position.set(0, 0, -50);
+    other.rotation.y = Math.PI;
+    const frame = (own: OwnDraws | null = null): void => {
+      for (const c of [s.camera, other]) c.updateMatrixWorld();
+      s.culler.update([s.camera, other]);
+      s.pool.update(s.culler.view, own);
+    };
+    frame();
+    expect([s.slots(s.camera), s.slots(other), s.slots(new THREE.OrthographicCamera()).length]).toEqual([[1, 2], [2, 1, 3], 3]);
+    const lone = s.root.children[1]!.children[0]!;
+    frame({ any: () => true, of: (o, c) => o === lone && c === other, stamp: () => null, changedSince: () => null });
+    expect([s.slots(s.camera), s.slots(other), hiddenFromView(lone, HIDDEN_BY_POOL)]).toEqual([[1], [1, 3], false]);
+    // One picture again.
+    s.frame();
+    expect([s.slots(s.camera), s.slots(other).length]).toEqual([[1, 2], 3]);
+  });
+
+  it('leaves ground out of a picture whose player it is far land to, though it lies in view; the others and every other camera draw it', () => {
+    const s = setup();
+    const [near, , mine] = [s.add(0, -10, 1), s.add(0, -20, 2), s.add(0, -30, 3)];
+    const other = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+    seesAsView(s.camera, 0);
+    seesAsView(other, 1);
+    const frame = (): number[][] => {
+      for (const c of [s.camera, other]) c.updateMatrixWorld();
+      s.culler.update([s.camera, other]);
+      s.pool.update(s.culler.view, null);
+      return [s.slots(s.camera), s.slots(other), s.slots(new THREE.OrthographicCamera()).sort()];
+    };
+    expect(frame()).toEqual([[1, 2, 3], [1, 2, 3], [1, 2, 3]]);
+    hideInViews(near, 0b10);
+    hideInViews(mine, 0b01);
+    s.pool.listAgain();
+    expect(frame()).toEqual([[1, 2], [2, 3], [1, 2, 3]]);
+    // It stays in the shared draw: nothing draws it on its own for the picture that shows it.
+    expect([near, mine].map((m) => hiddenFromView(m, HIDDEN_BY_POOL))).toEqual([true, true]);
+    for (const m of [near, mine]) hideInViews(m, 0);
+    s.pool.listAgain();
+    expect(frame()).toEqual([[1, 2, 3], [1, 2, 3], [1, 2, 3]]);
+  });
+
   it('pools nothing before its programs are built', () => {
     const s = setup();
     s.pool.ready = false;
@@ -206,10 +253,11 @@ describe('near surfaces whose bodies are drawn carved', () => {
     relief.built = true;
     s.pool.carveWith(relief);
     // It runs nothing, and its compute programs count as built.
-    const renderer = { compute: () => undefined } as unknown as WebGPURenderer;
+    const renderer = { compute: vi.fn() } as unknown as WebGPURenderer & { compute: Mock };
     return {
       ...s,
       relief,
+      renderer,
       /** The chunk (cx, 0, cz), its bodies as `patches` patches (null: they have not come). */
       chunk: (cx: number, cz: number, slot: number, patches: number | null = 1, bodyIndices = 24) =>
         s.add(cx * 16, cz * 16, slot, { at: [cx, 0, cz], part: patches === null ? null : { patches: new Uint32Array(patches * RELIEF_PATCH_WORDS), bodyIndices } }),
@@ -217,7 +265,7 @@ describe('near surfaces whose bodies are drawn carved', () => {
       frames: () => {
         for (let i = 0; i < 2; i += 1) {
           s.frame();
-          s.pool.carve(renderer, s.culler.view, 1080);
+          s.pool.carve(renderer, s.culler.view, [{ lines: 1080 }]);
         }
       },
       /** The surfaces the shared draws hold for `c`: slot, indices. */
@@ -254,6 +302,45 @@ describe('near surfaces whose bodies are drawn carved', () => {
     s.frames();
     expect(s.drawn(s.camera)).toEqual([[1, 36], [2, 36], [3, 36]]);
     expect([s.relief.mesh.visible, s.relief.stats().surfaces, s.relief.stats().pages]).toEqual([false, 0, 0]);
+  });
+
+  it('are carved for each picture of a split screen by its own lists, near whichever eye they are', () => {
+    const s = carved();
+    s.chunk(0, -1, 1);
+    s.chunk(0, -4, 2);
+    const theirs = s.chunk(0, -6, 3);
+    const other = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+    other.position.set(0, 0, -100);
+    other.rotation.y = Math.PI;
+    seesAsView(s.camera, 0);
+    seesAsView(other, 1);
+    /** The splits of a frame, and what the shared draws and the carved one then hold for both pictures. */
+    const frames = (): [number, [number, number][], [number, number][], number[][]] => {
+      for (let i = 0; i < 2; i += 1) {
+        for (const c of [s.camera, other]) c.updateMatrixWorld();
+        s.culler.update([s.camera, other]);
+        s.pool.update(s.culler.view, null);
+        s.renderer.compute.mockClear();
+        s.pool.carve(s.renderer, s.culler.view, [{ lines: 1080 }, { lines: 540 }]);
+      }
+      const { mesh } = s.relief;
+      const lists = [s.camera, other, new THREE.OrthographicCamera()].map((c) => {
+        mesh.onBeforeRender(null as never, s.scene, c, mesh.geometry, mesh.material as THREE.Material, null as never);
+        return (mesh.geometry as unknown as { indirectOffset: number[] }).indirectOffset;
+      });
+      return [s.renderer.compute.mock.calls.length, s.drawn(s.camera), s.drawn(other), lists];
+    };
+    const [splits, mine, others, lists] = frames();
+    // The second chunk is far from both eyes.
+    expect([splits, mine, others]).toEqual([2, [[1, 12], [2, 36], [3, 12]], [[3, 12], [2, 36], [1, 12]]]);
+    expect([new Set(lists.flat()).size, lists.map((l) => l.length)]).toEqual([2 * lists[0]!.length, [lists[0]!.length, lists[0]!.length, 0]]);
+    // A picture that shows none of it, for the ground is far land to its player or lies behind them, has nothing split.
+    hideInViews(theirs, 0b01);
+    s.pool.listAgain();
+    expect(frames().slice(0, 3)).toEqual([2, [[1, 12], [2, 36]], [[3, 12], [2, 36], [1, 12]]]);
+    other.rotation.y = 0;
+    const [once, , none, last] = frames();
+    expect([once, none, last.map((l) => l.length)]).toEqual([1, [], [lists[0]!.length, 0, 0]]);
   });
 
   it('stay whole where they draw themselves or their patches have not come, and the carving beside them is told so', () => {

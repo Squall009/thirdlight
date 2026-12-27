@@ -3,6 +3,8 @@
  * view cannot show, picks how finely each edge and the inside is split by how much of the picture they take and how
  * deep their material is (voxel-relief-shape.ts), and lists the lattices to draw, by level, for one indirect draw
  * (voxel-relief-draw.ts). A second, one-workgroup pass turns the counts into the draw's arguments.
+ *
+ * Each picture of a split screen has a run, a stretch of the lists and arguments of its own.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -12,7 +14,7 @@ import { IndirectStorageBufferAttribute, StorageBufferAttribute, type WebGPURend
 import { dropPass, passesReady, type ComputePass } from './compute-passes';
 import { liveRenderers, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
-import type { CullView } from './view-cull';
+import { MOST_VIEWS, PLANES, type CullView } from './view-cull';
 import { GROUND_ROWS, type GroundRows } from './voxel-ground-rows';
 import type { ReliefLattices } from './voxel-relief-lattice';
 import { cellDepth, faceOf, LATTICE_PATCH_BITS, packLattice, TSL_RELIEF_OPS as o, type FaceNodes, type ReliefViewNodes } from './voxel-relief-nodes';
@@ -26,8 +28,9 @@ const { Fn, If, Loop, float, select, uint, vec3 } = TSL;
 const WORKGROUP = 64;
 const LEVELS = RELIEF_MESH_LEVEL + 1;
 /**
- * Lattices the lists have room for, by level. A face past them is not drawn, so they hold far more than a view does: the
- * coarse ones the faces in view of every surface in reach, the fine ones many times the triangles a frame can afford.
+ * Lattices the lists have room for, by level: the pictures' together, which show no more between them than one as large
+ * as they are. A face past them is not drawn, so they hold far more than a view does: the coarse ones the faces in view
+ * of every surface in reach, the fine ones many times the triangles a frame can afford.
  */
 const LIST_ROOM = [131072, 65536, 65536, 32768, 16384, 16384] as const;
 const LIST_START = LIST_ROOM.map((_, k) => LIST_ROOM.slice(0, k).reduce((a, b) => a + b, 0));
@@ -75,19 +78,23 @@ function levelsOf(s: VoxelSurfaceShader, face: FaceNodes, slot: N, view: ReliefV
 }
 
 export class ReliefPass {
-  /** The lattices to draw (two words each), and the arguments that draw them, a level after another. */
+  /** The lattices to draw (two words each), and the arguments that draw them: a picture's after another's, a level after another. */
   readonly lattices = new StorageBufferAttribute(new Uint32Array(LISTED * 2), 2);
   readonly args: IndirectStorageBufferAttribute;
-  /** Where each level's arguments start (bytes). */
-  readonly offsets: number[] = LIST_ROOM.map((_, k) => k * ARGS * Uint32Array.BYTES_PER_ELEMENT);
-  private readonly pages = new StorageBufferAttribute(new Uint32Array(RELIEF_PAGES), 1);
+  /** Where each level's arguments start (bytes), by picture. */
+  readonly offsets: readonly number[][] = Array.from({ length: MOST_VIEWS }, (_, k) => LIST_ROOM.map((_room, level) => (k * LEVELS + level) * ARGS * Uint32Array.BYTES_PER_ELEMENT));
+  private readonly pages = new StorageBufferAttribute(new Uint32Array(MOST_VIEWS * RELIEF_PAGES), 1);
   private readonly tally = new StorageBufferAttribute(new Uint32Array(LEVELS), 1);
+  /** The picture the run is for, and how many there are. */
+  private readonly picture = TSL.uniform(0, 'uint');
+  private readonly pictures = TSL.uniform(1, 'uint');
   private readonly planes = TSL.uniformArray(Array.from({ length: 6 }, () => new THREE.Vector4()));
   /** How far behind its plane the eye may be and still see into a face's joints (no end without perspective: every face is tried). */
   private readonly behind = TSL.uniform(0);
   private readonly split: ComputePass & { dispatchSize: number[] };
   private readonly write: ComputePass;
-  private count = 0;
+  /** The pages each picture has to look at. */
+  private readonly counts: number[] = [];
 
   constructor(
     surface: VoxelSurfaceShader,
@@ -96,23 +103,32 @@ export class ReliefPass {
     private readonly view: ReliefViewNodes,
     meshes: ReliefLattices,
   ) {
-    this.args = new IndirectStorageBufferAttribute(new Uint32Array(meshes.levels.flatMap((m, k) => [m.indexCount, 0, m.firstIndex, m.baseVertex, LIST_START[k]!])), 1);
+    this.args = new IndirectStorageBufferAttribute(new Uint32Array(this.offsets.flatMap(() => meshes.levels.flatMap((m) => [m.indexCount, 0, m.firstIndex, m.baseVertex, 0]))), 1);
     this.split = this.splitPass(surface, rows);
     this.write = this.writePass();
   }
 
-  /** Which surfaces' faces to split from now on: their patches, and the rows they are drawn by. */
-  list(surfaces: ReadonlyArray<{ readonly lease: ReliefLease; readonly row: number }>): void {
+  /** Which surfaces' faces to split for each picture from now on: their patches, and the rows they are drawn by. */
+  list(pictures: ReadonlyArray<ReadonlyArray<{ readonly lease: ReliefLease | null; readonly row: number }>>): void {
     const t = this.pages.array as Uint32Array;
-    let n = 0;
-    for (const { lease, row } of surfaces) lease.pages.forEach((page, k) => {
-      const held = Math.min(RELIEF_PAGE_PATCHES, lease.patches - k * RELIEF_PAGE_PATCHES);
-      t[n++] = (page | (row << PAGE_BITS) | ((held - 1) << (PAGE_BITS + ROW_BITS))) >>> 0;
+    this.counts.length = 0;
+    pictures.forEach((surfaces, picture) => {
+      const from = picture * RELIEF_PAGES;
+      let n = 0;
+      for (const { lease, row } of surfaces) lease?.pages.forEach((page, k) => {
+        const held = Math.min(RELIEF_PAGE_PATCHES, lease.patches - k * RELIEF_PAGE_PATCHES);
+        t[from + n++] = (page | (row << PAGE_BITS) | ((held - 1) << (PAGE_BITS + ROW_BITS))) >>> 0;
+      });
+      this.counts.push(n);
+      if (n === 0) return;
+      this.pages.addUpdateRange(from, n);
+      this.pages.needsUpdate = true;
     });
-    this.count = n;
-    if (n === 0) return;
-    this.pages.addUpdateRange(0, n);
-    this.pages.needsUpdate = true;
+  }
+
+  /** Whether picture `k` has anything to draw. */
+  draws(k: number): boolean {
+    return (this.counts[k] ?? 0) > 0;
   }
 
   /** Whether both programs are built; if not they are being, beside the frames. */
@@ -120,11 +136,15 @@ export class ReliefPass {
     return passesReady(renderer, [this.split, this.write]);
   }
 
-  /** Split for `view`; `root`: what the surfaces hang below, `eye`: the eye there, as the program was told it. Nothing is listed: nothing is drawn, nor done here. */
-  run(renderer: WebGPURenderer, view: CullView, root: THREE.Object3D, eye: THREE.Vector3): void {
-    if (this.count === 0) return;
+  /** Split for picture `k` of `view`, as the program is told of it; `root`: what the surfaces hang below. Nothing is listed: nothing is drawn, nor done here. */
+  run(renderer: WebGPURenderer, view: CullView, k: number, root: THREE.Object3D): void {
+    if (!this.draws(k)) return;
+    this.view.show(k);
+    this.picture.value = k;
+    this.pictures.value = this.counts.length;
+    const eye = this.view.eye.value as THREE.Vector3;
     const m = root.matrixWorld.elements;
-    const { planes } = view;
+    const planes = view.planes.subarray(k * PLANES, (k + 1) * PLANES);
     const out = this.planes.array as THREE.Vector4[];
     const x = m[0]! * eye.x + m[4]! * eye.y + m[8]! * eye.z + m[12]!;
     const y = m[1]! * eye.x + m[5]! * eye.y + m[9]! * eye.z + m[13]!;
@@ -134,9 +154,9 @@ export class ReliefPass {
       // Turned into the surfaces' frame and measured from the eye.
       out[i]!.set(m[0]! * a + m[1]! * b + m[2]! * c, m[4]! * a + m[5]! * b + m[6]! * c, m[8]! * a + m[9]! * b + m[10]! * c, a * x + b * y + c * z + d);
     }
-    const perspective = view.camera?.projectionMatrix.elements[11] !== 0;
+    const perspective = view.cameraOf(k)?.projectionMatrix.elements[11] !== 0;
     this.behind.value = perspective ? (this.view.deepest.value as number) : 1e9;
-    this.split.dispatchSize = [(this.count * RELIEF_PAGE_PATCHES) / WORKGROUP, 1, 1];
+    this.split.dispatchSize = [(this.counts[k]! * RELIEF_PAGE_PATCHES) / WORKGROUP, 1, 1];
     void renderer.compute([this.split, this.write] as Parameters<WebGPURenderer['compute']>[0]);
   }
 
@@ -150,9 +170,15 @@ export class ReliefPass {
     for (const r of liveRenderers()) releaseStorage(r, [this.lattices, this.args, this.pages, this.tally]);
   }
 
+  /** The room a picture has in a level's list, and where it starts. */
+  private stretch(level: N): { readonly room: N; readonly start: N } {
+    const room = byLevel(level, LIST_ROOM).div(this.pictures).toVar();
+    return { room, start: byLevel(level, LIST_START).add(this.picture.mul(room)).toVar() };
+  }
+
   private splitPass(surface: VoxelSurfaceShader, rows: GroundRows): ComputePass & { dispatchSize: number[] } {
     const patches: N = TSL.storage(this.store.buffer, 'uvec2', this.store.buffer.count).toReadOnly();
-    const pages: N = TSL.storage(this.pages, 'uint', RELIEF_PAGES).toReadOnly();
+    const pages: N = TSL.storage(this.pages, 'uint', this.pages.count).toReadOnly();
     const lattices: N = TSL.storage(this.lattices, 'uvec2', LISTED);
     const tally: N = TSL.storage(this.tally, 'uint', LEVELS).toAtomic();
     const { view } = this;
@@ -169,7 +195,7 @@ export class ReliefPass {
 
     return Fn(() => {
       const at = TSL.workgroupId.x.mul(WORKGROUP).add(TSL.localId.x).toVar();
-      const page = pages.element(at.div(uint(RELIEF_PAGE_PATCHES))).toVar();
+      const page = pages.element(this.picture.mul(uint(RELIEF_PAGES)).add(at.div(uint(RELIEF_PAGE_PATCHES)))).toVar();
       const k = at.mod(uint(RELIEF_PAGE_PATCHES)).toVar();
       If(k.lessThanEqual(page.shiftRight(uint(PAGE_BITS + ROW_BITS))), () => {
         const patch = page.bitAnd(uint(RELIEF_PAGES - 1)).mul(uint(RELIEF_PAGE_PATCHES)).add(k).toVar();
@@ -191,6 +217,7 @@ export class ReliefPass {
           });
           const level = uint(own).toVar();
           const mesh = TSL.min(level, uint(RELIEF_MESH_LEVEL)).toVar();
+          const { room, start } = this.stretch(mesh);
           /** The face's lattices along each axis: one, or as many as a level past the finest mesh needs. */
           const n = uint(1).shiftLeft(level.sub(mesh)).toVar();
           const size = float(VOXEL_SIZE_M).div(float(n)).toVar();
@@ -201,8 +228,8 @@ export class ReliefPass {
             const centre = corner.add(u.mul(float(i).add(0.5).mul(size))).add(v.mul(float(j).add(0.5).mul(size)));
             If(n.equal(uint(1)).or(inView(centre, radius)), () => {
               const to = TSL.atomicAdd(tally.element(mesh), uint(1)).toVar();
-              If(to.lessThan(byLevel(mesh, LIST_ROOM)), () => {
-                lattices.element(byLevel(mesh, LIST_START).add(to)).assign(packLattice(patch, row, level, edges, i, j));
+              If(to.lessThan(room), () => {
+                lattices.element(start.add(to)).assign(packLattice(patch, row, level, edges, i, j));
               });
             });
           });
@@ -217,7 +244,10 @@ export class ReliefPass {
     return Fn(() => {
       const level = TSL.instanceIndex;
       If(level.lessThan(uint(LEVELS)), () => {
-        args.element(level.mul(uint(ARGS)).add(uint(1))).assign(TSL.min(TSL.atomicLoad(tally.element(level)), byLevel(level, LIST_ROOM)));
+        const { room, start } = this.stretch(level);
+        const at = this.picture.mul(uint(LEVELS)).add(level).mul(uint(ARGS)).toVar();
+        args.element(at.add(uint(1))).assign(TSL.min(TSL.atomicLoad(tally.element(level)), room));
+        args.element(at.add(uint(4))).assign(start);
         TSL.atomicStore(tally.element(level), uint(0));
       });
     })().compute([1, 1, 1], [LEVELS]);

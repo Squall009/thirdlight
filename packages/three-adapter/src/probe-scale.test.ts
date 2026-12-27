@@ -147,6 +147,9 @@ describe('probe residency', () => {
     expect(near.beyond).toBe(15);
     const there = pickResidentProbeTiles(listed, [1550, 5, 50], 50, new Set(), 0);
     expect([...there.wanted].sort()).toEqual(['k13', 'k14', 'k15', 'k16', 'k17']);
+    // Seen from two places: what is nearest either of them.
+    const both = pickResidentProbeTiles(listed, [50, 5, 50, 1550, 5, 50], 50, new Set(), 0);
+    expect([...both.wanted].sort()).toEqual(['k0', 'k1', 'k14', 'k15', 'k16']);
     // Within the hysteresis the resident set stays.
     const stay = pickResidentProbeTiles(listed, [1560, 5, 50], 50, there.wanted, 50);
     expect(stay.wanted).toEqual(there.wanted);
@@ -197,18 +200,18 @@ describe('probe tile store', () => {
     const host = createProbeLightingHost(new THREE.Scene(), createResourceManager({ schedule: (f) => queueMicrotask(f) }), async () => file);
     host.setBakes({ world: { probes: { grids: [grid!], createdAt: '2026-10-07T00:00:00.000Z' } } });
     host.follow(['world']);
-    const camera = new THREE.Object3D();
+    const eyes = [0, 0, 0];
     const first = recordingRenderer(false);
-    host.beforeFrame(first, camera);
+    host.beforeFrame(first, eyes);
     await vi.waitFor(() => expect(host.observe()!.loaded).toBe(1));
-    host.beforeFrame(first, camera);
-    host.beforeFrame(first, camera);
+    host.beforeFrame(first, eyes);
+    host.beforeFrame(first, eyes);
     expect(first.writes).toHaveLength(1);
     // Nothing moved and no tile arrived: the renderer alone is another.
     const second = recordingRenderer(false);
     const revision = host.light()!.store.revision;
-    host.beforeFrame(second, camera);
-    host.beforeFrame(second, camera);
+    host.beforeFrame(second, eyes);
+    host.beforeFrame(second, eyes);
     expect(second.writes).toEqual(first.writes);
     expect(host.light()!.store.revision).toBeGreaterThan(revision);
     expect(host.observe()).toMatchObject({ sampled: 1, unplaced: 0 });
@@ -240,7 +243,7 @@ describe('a 2 km world of probe tiles (synthetic)', () => {
     host.setBakes({ world: { probes: { grids, createdAt: '2026-10-07T00:00:00.000Z' } } });
     host.follow(['world']);
     const renderer = recordingRenderer(false);
-    const camera = new THREE.Object3D();
+    let eyes = [0, 0, 0];
     // Until every wanted tile arrived (the reads and inflates are asynchronous).
     const settle = async (): Promise<void> => {
       for (let i = 0; i < 2000; i++) {
@@ -250,9 +253,9 @@ describe('a 2 km world of probe tiles (synthetic)', () => {
       }
     };
     const t0 = performance.now();
-    host.beforeFrame(renderer, camera);
+    host.beforeFrame(renderer, eyes);
     await settle();
-    host.beforeFrame(renderer, camera);
+    host.beforeFrame(renderer, eyes);
     const loadMs = performance.now() - t0;
     const o = host.observe()!;
     expect(o.tiles).toBe(512);
@@ -270,17 +273,16 @@ describe('a 2 km world of probe tiles (synthetic)', () => {
     // A frame without movement costs no pick, no upload.
     const writes = renderer.writes.length;
     const f0 = performance.now();
-    for (let i = 0; i < 1000; i++) host.beforeFrame(renderer, camera);
+    for (let i = 0; i < 1000; i++) host.beforeFrame(renderer, eyes);
     const idleUs = ((performance.now() - f0) / 1000) * 1000;
     expect(renderer.writes).toHaveLength(writes);
     // Walk to a corner: the tiles there come in, the ones behind go; each arrival uploads once.
     const p0 = performance.now();
-    camera.position.set(900, 2, 900);
-    camera.updateMatrixWorld();
-    host.beforeFrame(renderer, camera);
+    eyes = [900, 2, 900];
+    host.beforeFrame(renderer, eyes);
     const pickMs = performance.now() - p0;
     await settle();
-    host.beforeFrame(renderer, camera);
+    host.beforeFrame(renderer, eyes);
     expect(probeRowAt(light.store.indexOf, light.store.boxes, new THREE.Vector3(1000, 1, 1000))).toBeGreaterThanOrEqual(0);
     expect(probeRowAt(light.store.indexOf, light.store.boxes, new THREE.Vector3(0, 1, 0))).toBe(-1);
     const after = host.observe()!;

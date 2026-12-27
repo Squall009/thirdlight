@@ -28,8 +28,8 @@ export const NO_FIXED_NODES_KEY = '_tlNoFixedNodes';
 
 /** Tracks custom node inputs for a static node material's draw. */
 export interface FixedNodesTracker {
-  /** Returns true (and updates `state`) when any tracked custom node input for `object` changed since the last refresh. */
-  changed(object: THREE.Object3D, state: unknown[]): boolean;
+  /** Returns true (and updates `state`) when any tracked custom node input for `object` as `camera` draws it changed since the last refresh. */
+  changed(object: THREE.Object3D, state: unknown[], camera: THREE.Camera): boolean;
 }
 
 /** What an observer's `needsRefresh` is asked about: one render object (an object drawn by a camera). */
@@ -45,7 +45,7 @@ export type NeedsRefresh = (renderObject: RefreshDraw, frame: unknown) => number
 export type RefreshRule = (needs: NeedsRefresh, builder: NodeBuilder, material: THREE.Material) => NeedsRefresh | null;
 
 /** The rules' order, innermost first. */
-const RULE_ORDER = ['static-draws', 'node-inputs', 'culled-copies', 'skin-palettes', 'gpu-copies', 'copy-rows', 'surface-table', 'projected-decals', 'see-through'] as const;
+const RULE_ORDER = ['static-draws', 'node-inputs', 'sun-field', 'light-volume', 'culled-copies', 'skin-palettes', 'gpu-copies', 'copy-rows', 'surface-table', 'projected-decals', 'see-through'] as const;
 
 const rules: (RefreshRule | undefined)[] = RULE_ORDER.map(() => undefined);
 /** Whether three's observer step was there to hook (null: not looked yet). */
@@ -73,6 +73,21 @@ export function refreshOnReplaced(needs: NeedsRefresh, owner: { readonly revisio
     const refresh = needs(renderObject, frame);
     if (seen.get(renderObject) === owner.revision) return refresh;
     seen.set(renderObject, owner.revision);
+    return RenderObjectRefreshType.FULL;
+  };
+}
+
+/**
+ * `needs`, and one full refresh of each draw once its program is to bind another of several than the draw was last given:
+ * `owner.shown` is the number of the one there now (0: the first, which every draw is given to begin with). With one
+ * (`owner.further` false) no draw is looked at.
+ */
+export function refreshOnShown(needs: NeedsRefresh, owner: { readonly shown: number; readonly further: boolean }): NeedsRefresh {
+  const given = new WeakMap<object, number>();
+  return (renderObject, frame) => {
+    const refresh = needs(renderObject, frame);
+    if (!owner.further || (given.get(renderObject) ?? 0) === owner.shown) return refresh;
+    given.set(renderObject, owner.shown);
     return RenderObjectRefreshType.FULL;
   };
 }

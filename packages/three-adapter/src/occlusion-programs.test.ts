@@ -9,6 +9,7 @@ import { buildsBeside, computeTestRenderer, settled } from './compute-device-fix
 import type { InstanceOcclusion, WholeRow } from './occlusion-instances';
 import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
 import { threeStandIn, twoPassScene } from './two-pass-fixture';
+import { CullView } from './view-cull';
 
 const depthOf = (width: number, height: number, samples = 0): PyramidSource => ({ depth: new THREE.DepthTexture(width, height), width, height, samples });
 
@@ -44,6 +45,27 @@ describe('the depth pyramid', () => {
     expect(p.ready(depthOf(640, 360, 4))).toBe(true);
     // Back again: its program is kept.
     expect(p.ready(first)).toBe(true);
+    p.dispose();
+  });
+
+  it('serves the pictures of a frame one after another, each at its size: told before its first pass (the stand-ins record by it), in buffers made once', async () => {
+    const r = computeTestRenderer();
+    const p = new DepthPyramid(r as never);
+    const pictures = [depthOf(960, 1080), depthOf(960, 540)];
+    p.ready(pictures[0]!);
+    await r.built();
+    const { width0, height0 } = (p as unknown as { size: Record<'width0' | 'height0', { value: number }> }).size;
+    const frame = (): unknown[] => pictures.map((of) => {
+      const ready = p.ready(of);
+      const told = [width0.value, height0.value];
+      p.build(of);
+      return [ready, told, p.layout()?.sourceHeight, p.generation];
+    });
+    const generation = p.generation;
+    const drawn = [[true, [480, 540], 1080, generation], [true, [480, 270], 540, generation]];
+    expect(frame()).toEqual(drawn);
+    expect(frame()).toEqual(drawn);
+    expect(new Set(r.ran.flat()).size, 'by the same two programs').toBe(2);
     p.dispose();
   });
 
@@ -116,9 +138,57 @@ describe('a two-pass frame', () => {
     occ.dispose();
   });
 
+  it('of a split screen draws its pictures one after another, each with its own first lists, pyramid and test, by one set of programs; the frame counts once', async () => {
+    const { occ, frame, s, camera, programs, renderer } = stage();
+    const beside = camera.clone();
+    beside.rotation.y = 1;
+    beside.updateMatrixWorld();
+    const view = new CullView();
+    const sources = [depthOf(640, 360), depthOf(640, 180)];
+    // The views' bits as each picture's dispatches went off, with what hides in its first pass.
+    const told: unknown[] = [];
+    const { compute } = renderer;
+    Object.assign(renderer, { compute: (passes: never) => (told.push([occ.lateCopies.view.value, occ.lateCopies.hides.value]), compute(passes)) });
+    const draw = (...cameras: THREE.PerspectiveCamera[]): number[][] => {
+      view.set(cameras);
+      occ.update([], camera, undefined, view);
+      told.length = programs.ran.length = 0;
+      return cameras.map((c, i) => {
+        const three = threeStandIn(renderer, frame);
+        const { depth, width, height } = sources[i]!;
+        frame.draw(three.render, s, c, { depthTexture: depth, width, height, samples: 0 } as unknown as THREE.RenderTarget);
+        return [three.drawn[1].length, three.drawn[2].length];
+      });
+    };
+    const whole = [50, 2];
+    const tested = [50, 52];
+    expect(draw(camera)).toEqual([whole]);
+    await programs.built();
+    expect(draw(camera)).toEqual([tested]);
+    const frames = frame.frames;
+    // A second player: the first lists go by the program there is while the one that leaves out what the other sees is built.
+    expect(draw(camera, beside)).toEqual([tested, tested]);
+    const [plain] = programs.ran[0]!;
+    expect(programs.ran.map((passes) => passes.length)).toEqual([1, 3, 1, 3]);
+    expect(programs.ran[2]).toEqual([plain]);
+    // (`same`: no cut hides nothing of the frame before.) One bit a view, told before each of its dispatches.
+    expect(told).toEqual([[1, 1], [1, 1], [2, 2], [2, 2]]);
+    await programs.built();
+    expect(draw(camera, beside)).toEqual([tested, tested]);
+    expect(programs.ran[0]![0]).not.toBe(plain);
+    expect(programs.ran[2]).toEqual(programs.ran[0]);
+    expect(programs.ran[3], 'one pyramid and one test for both').toEqual(programs.ran[1]);
+    expect(frame.frames).toBe(frames + 2);
+    // Alone again: the lighter one.
+    expect(draw(camera)).toEqual([tested]);
+    expect(programs.ran[0]).toEqual([plain]);
+    frame.dispose();
+    occ.dispose();
+  });
+
   it('is tested by a program that tests more while the one for just its rows is built', async () => {
     const { occ, frame, programs, draw } = stage();
-    const whole: WholeRow = { whole: true, base: 0, firstPass: true, count: 3, first: 0, row: -1, answer: () => undefined };
+    const whole: WholeRow = { whole: true, base: 0, second: 0, count: 3, first: 0, row: -1, answer: () => undefined };
     const boxes = (host: InstanceOcclusion): void => host.addWhole(whole);
     draw(boxes);
     await programs.built();

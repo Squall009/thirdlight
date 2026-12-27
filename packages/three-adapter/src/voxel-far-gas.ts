@@ -360,17 +360,21 @@ export class FarGasView {
     return 0;
   };
 
+  /** The picture drawn next has its density window at `win` (world metres; null: no window, every box drawn whole). */
+  outside(win: FarGasWindowBox | null): void {
+    this.winOn.value = win === null ? 0 : 1;
+    if (win === null) return;
+    this.winLo.value.set(...win.lo);
+    this.winHi.value.set(...win.hi);
+  }
+
   /**
    * Before a frame: the density window's box (world metres; null: no window, every box drawn whole), and the material
    * table's upload count. A new one makes every group again only where a drawn gas's own look changed: a table is sent
    * for every texture that arrives, which says nothing of the fog.
    */
   frame(win: FarGasWindowBox | null, tableUploads: number): void {
-    this.winOn.value = win === null ? 0 : 1;
-    if (win !== null) {
-      this.winLo.value.set(...win.lo);
-      this.winHi.value.set(...win.hi);
-    }
+    this.outside(win);
     if (tableUploads !== this.tableUploads) {
       this.tableUploads = tableUploads;
       if (![...this.drawnLooks].some(([id, words]) => lookWords(this.lookOf(id)) !== words)) return;

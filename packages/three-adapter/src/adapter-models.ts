@@ -20,7 +20,7 @@ import { carriedIn, carrierOf, strayOf, type Carrier } from './carried-body';
 import { modelRefsOf } from './entity-refs';
 import type { AdapterError } from './errors';
 import type { CopyBandEnd } from './copies-gpu';
-import { HangingCloth, HangingPicture, springAmountsOf, type HangingCounts, type HangingDeps } from './hanging-cloth';
+import { HangingCloth, springAmountsOf, type HangingCounts, type HangingDeps } from './hanging-cloth';
 import type { MaterialLibrary } from './material-library';
 import { rigSkeletonOf } from './model-parts';
 import { createModelsRealization, type ModelsRealization, type ModelsSettledResult } from './models';
@@ -30,6 +30,7 @@ import type { WarmDraw } from './program-warmer';
 import type { RenderGraph } from './render-graph';
 import type { SkinPalettes } from './skin-palettes';
 import { SpringBones, type SpringView } from './spring-bones';
+import type { EyeList } from './view-eyes';
 import type { ModelInstance } from './visual';
 
 const _world = new THREE.Matrix4();
@@ -114,7 +115,7 @@ export class AdapterModels {
   /** The characters whose poses this frame skipped. */
   readonly skipped = new Set<string>();
   /** What swings on models no animator plays (null: spring joints are off). */
-  private readonly hanging: HangingPicture | null;
+  private readonly hanging: HangingCloth | null;
   /** Whose hierarchies this frame leaves as they are: the skipped characters', and the cloth's that hangs still. */
   readonly asBefore: Pick<ReadonlySet<string>, 'has'> = { has: (id) => this.skipped.has(id) || this.hanging?.rests(id) === true };
   /** Characters whose drawn pose is older than the runtime's (skipped since): a reader of their bones poses them first. */
@@ -132,7 +133,7 @@ export class AdapterModels {
   constructor(private readonly opts: SceneAdapterOptions, host: AdapterModelsHost) {
     this.partWrites = new PartWritesSync(opts.partProblem ?? null);
     this.seen = opts.poseSkip === false ? null : new PoseSeen();
-    this.hanging = opts.springs === false ? null : new HangingPicture(opts.cloth ?? new HangingCloth(), { graph: host.graph, pressing: host.pressing, astray: (id, out) => this.astray(id, out) });
+    this.hanging = opts.springs === false ? null : new HangingCloth({ graph: host.graph, pressing: host.pressing, astray: (id, out) => this.astray(id, out) });
     if (opts.models === undefined) return;
     // Structural reads over the (deep-frozen, runtime-validated) snapshot — never re-validated.
     const { models: modelEntities, pieces: modelPieces, lods: modelLods, parts: modelParts, animations: modelAnimationEntities, instances: instanceEntities, paints: modelPaint } = modelRefsOf(opts.snapshot.scene.entities);
@@ -201,14 +202,9 @@ export class AdapterModels {
     }
   }
 
-  /** Where the view's eye is this frame: the instance sets loaded by tile follow it. */
-  focusSets(eye: THREE.Vector3): void {
-    this.realization?.focusSets?.(eye.x, eye.y, eye.z, typeof performance !== 'undefined' ? performance.now() : 0);
-  }
-
-  /** Whether instance sets whose models arrived are still to be attached. */
-  get setsWait(): boolean {
-    return (this.realization?.pendingSetCount?.() ?? 0) > 0;
+  /** Where the views' eyes are this frame: the instance sets loaded by tile follow them. */
+  focusSets(eyes: EyeList): void {
+    this.realization?.focusSets?.(eyes, typeof performance !== 'undefined' ? performance.now() : 0);
   }
 
   /** Instance sets whose models arrived are attached: all of them before the first picture, or as frames have time for it (`goesOn`: a picture does, which none may hold up). */
@@ -377,7 +373,7 @@ export class AdapterModels {
     return this.swung;
   }
 
-  /** The hanging cloth of this picture (null: spring joints are off). */
+  /** The hanging cloth of the scene (null: spring joints are off). */
   hangingCounts(): HangingCounts | null {
     return this.hanging?.counts() ?? null;
   }

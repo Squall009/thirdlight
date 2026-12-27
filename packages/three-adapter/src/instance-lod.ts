@@ -18,7 +18,7 @@
 import { LOD_REFERENCE_FOV_DEG } from '@thirdlight/project-model';
 
 import { lodSwitchesOf, pickLodLevel, type LodSwitch, type LodTuning } from './lod-switch';
-import { maxScaleOf, type CullView } from './view-cull';
+import { EYE, maxScaleOf, MOST_VIEWS, type CullView } from './view-cull';
 import type { InstanceFilter } from './attribute-instancing';
 import type { PreparedPickStats } from './instance-prepare';
 
@@ -62,7 +62,7 @@ export class ChunkLodPicker {
   private readonly switches: readonly (readonly LodSwitch[])[];
   private readonly world = new Float64Array(16).fill(Number.NaN);
   /** The eye and zoom the picks were last made at, and how far the eye may move before they are made again (squared). */
-  private readonly pickedEye = new Float64Array(3).fill(Number.NaN);
+  private readonly picked = { eyes: new Float64Array(EYE * MOST_VIEWS), count: 0 };
   private pickedZoom = Number.NaN;
   private moveSq = 0;
   /** Every slot, ascending (a draw at the chunk's level draws all of them). */
@@ -179,15 +179,11 @@ export class ChunkLodPicker {
     this.view = view;
     this.stamp = view.stamp;
     // Picks hang on the eye's distance only: a view that turned, or moved within the margin, keeps them.
-    if (worldSame && revision === this.revision && view.zoom === this.pickedZoom) {
-      const dx = view.eye[0]! - this.pickedEye[0]!;
-      const dy = view.eye[1]! - this.pickedEye[1]!;
-      const dz = view.eye[2]! - this.pickedEye[2]!;
-      if (dx * dx + dy * dy + dz * dz <= this.moveSq) return this.version;
-    }
+    if (worldSame && revision === this.revision && view.zoom === this.pickedZoom && view.movedSq(this.picked) <= this.moveSq) return this.version;
     this.revision = revision;
     if (!worldSame) for (let k = 0; k < 16; k += 1) world[k] = w[k]!;
-    this.pickedEye.set(view.eye);
+    this.picked.eyes.set(view.eyes);
+    this.picked.count = view.eyeCount;
     this.pickedZoom = view.zoom;
     if (this.pick(view, w)) this.version += 1;
     return this.version;
@@ -200,7 +196,7 @@ export class ChunkLodPicker {
     const ws = maxScaleOf(w);
     const toDistance = 1 / (view.zoom * tuning.bias);
     const hys = tuning.hysteresis;
-    const cd = Math.hypot(view.eye[0]! - w[12]!, view.eye[1]! - w[13]!, view.eye[2]! - w[14]!);
+    const cd = Math.sqrt(view.nearSq(w[12]!, w[13]!, w[14]!));
     const nearWorld = Math.max(0, cd - this.reach * ws);
     const near = nearWorld * toDistance;
     this.moveSq = (nearWorld * REPICK_MOVE_FRACTION) ** 2;

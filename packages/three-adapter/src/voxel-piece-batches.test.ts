@@ -313,6 +313,47 @@ describe('kit pieces drawn across chunks', () => {
     v.dispose();
   });
 
+  it('of several pictures: what any of them sees comes first, whichever is drawn; one that leaves takes its chunks along', () => {
+    const { v, table } = view();
+    const d = derive(world(), table);
+    for (let cx = 0; cx < 10; cx++) draw(v, d, cx);
+    const scene = new THREE.Scene();
+    scene.add(v.root);
+    scene.updateMatrixWorld(true);
+    const [mesh] = draws(v);
+    const total = countOf(mesh!);
+    // Two narrow views down −z, at chunks 2 and 3 (x 32 … 64 m) and at 7 and 8.
+    const [here, there] = [48, 128].map((x) => {
+      const cam = new THREE.PerspectiveCamera(20, 1, 0.5, 200);
+      cam.position.set(x, 3, 60);
+      cam.lookAt(x, 3, 8);
+      cam.updateMatrixWorld(true);
+      return cam;
+    });
+    const pass = (camera: THREE.Camera): number => {
+      mesh!.onBeforeRender({} as never, scene, camera, mesh!.geometry, mesh!.material as THREE.Material, null as never);
+      const n = countOf(mesh!);
+      mesh!.onAfterRender({} as never, scene, camera, mesh!.geometry, mesh!.material as THREE.Material, null as never);
+      return n;
+    };
+    const around = (n: number, x: number): number => xs(mesh!, n).filter((at) => Math.abs(at - x) < 24).length;
+    v.pieces.look([here!, there!]);
+    // Asked before the first pass (the GPU culler does), or by either picture's: the same copies, those of both.
+    const both = pass(here!);
+    expect(both).toBeLessThan(total);
+    expect(pass(there!)).toBe(both);
+    expect([around(both, 48) > 0, around(both, 128) > 0]).toEqual([true, true]);
+    // A camera nobody named (a probe's) is no picture: it draws everything, and the pictures' copies stay.
+    expect(pass(here!.clone())).toBe(total);
+    expect(pass(there!)).toBe(both);
+    // The second leaves.
+    v.pieces.look([here!]);
+    const one = pass(here!);
+    expect(one).toBeLessThan(both);
+    expect([around(one, 48), around(one, 128)]).toEqual([around(both, 48), 0]);
+    v.dispose();
+  });
+
   it("the view's copies go to the GPU culler: adopted at their first draw, listed with their spheres while shown, read through its list in the vertex stage", () => {
     // Pieces of 432 triangles: the copies in view draw enough to be worth testing one by one.
     const { v, table } = view(undefined, 6);

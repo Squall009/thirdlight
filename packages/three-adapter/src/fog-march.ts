@@ -79,6 +79,7 @@ import { fogLight, fogLitNode, gasLitColour, type FogLightTerms } from './fog-li
 import { FogPresence } from './fog-presence';
 import { gpuPassHides } from './gpu-pass-hides';
 import type { InteractionField } from './interaction-field';
+import { PerGroup } from './picture-groups';
 import { drawInPart, partTexture, type PictureRooms } from './picture-part';
 
 const TSL: N = TSLTyped;
@@ -411,6 +412,8 @@ export interface FogExpects {
 export interface FogMarchSource {
   /** The density window (null: none: no gas). */
   readonly window: FogDensityWindow | null;
+  /** The one round the eye of the picture `camera` sees (absent: one serves all pictures). */
+  windowOf?(camera: THREE.Camera): FogDensityWindow | null;
   /** The view's root: the window's box and bounds are in its frame. */
   readonly root: THREE.Object3D;
   /** The view's floating origin in metres (the detail noise is laid on the world's grid). */
@@ -451,7 +454,7 @@ export interface FogMarchStage {
   /** The march's tier row it was built for (the stack is built again when it changes). */
   readonly key: string;
   build(input: FogMarchInput): FogMarchBuilt;
-  /** Before a frame: the window's uniforms, the slots' looks and the sun's direction (`keyLight`: away from the sun). */
+  /** Before `camera`'s picture is drawn: its window's uniforms, the slots' looks and the sun's direction (`keyLight`: away from the sun). */
   update(camera: THREE.Camera, keyLight: readonly [number, number, number] | null): void;
 }
 
@@ -505,6 +508,12 @@ function blankWindow(): THREE.Data3DTexture {
   return t;
 }
 
+/** The window of `s` drawn in the picture `camera` sees (absent: the first's). */
+const drawnWindow = (s: FogMarchSource, camera?: THREE.Camera): FogDensityWindow | null => {
+  const w = camera === undefined ? s.window : (s.windowOf?.(camera) ?? s.window);
+  return w === null || w.texture === null ? null : w;
+};
+
 /**
  * The march and the views that hand it their gas: the views register as sources ({@link watch}), the post stack takes
  * the stage while one's window holds gas ({@link included}). One window is drawn: the first source's that holds gas
@@ -512,8 +521,11 @@ function blankWindow(): THREE.Data3DTexture {
  */
 export class FogMarch {
   private readonly sources = new Map<() => Iterable<FogMarchSource>, FogExpects>();
-  /** Frames the stage was updated for at rest since its nodes were made: past {@link IDLE_DRAWS} its target is not drawn. */
-  private idleFrames = 0;
+  /**
+   * Of each picture, by its camera: its frames marched, and those at rest since a stage's nodes were last made (past
+   * {@link IDLE_DRAWS} its target is not drawn).
+   */
+  private counts = new WeakMap<THREE.Camera, { marched: number; idle: number }>();
   /** The targets of the stages built and not disposed. */
   private readonly targets = new Set<N>();
   readonly u = new FogMarchUniforms();
@@ -522,9 +534,8 @@ export class FogMarch {
   private readonly windowTex: N = texture3D(this.blank);
   /** Held at rest for a GPU measurement (the `fog` category's hide): the stage stays in the stack, its body skipped. */
   hidden = false;
-  /** Where movers cleared interactive fog (null: no interaction field on this page, WebGL 2's). */
-  readonly presence: FogPresence | null;
-  private frames = 0;
+  /** Where movers cleared interactive fog, round each group of pictures near each other: the march reads them through the first (null: no interaction field on this page, WebGL 2's). */
+  private readonly presences: PerGroup<FogPresence> | null;
   private readonly sun = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
   private readonly offGpu: () => void;
@@ -534,9 +545,10 @@ export class FogMarch {
     /** The tier's fog row now. */
     private readonly terms: () => FogTierSettings,
     private readonly changed: () => void = () => undefined,
-    interaction: InteractionField | null = null,
+    private readonly interactions: PerGroup<InteractionField> | null = null,
   ) {
-    this.presence = interaction === null ? null : new FogPresence(interaction, (p) => this.regrowRateNode(p));
+    const presence = (): FogPresence => new FogPresence(interactions!.first, (p) => this.regrowRateNode(p));
+    this.presences = interactions === null ? null : new PerGroup(presence(), presence, (field) => field.dispose());
     this.offGpu = gpuPassHides.register({
       category: 'fog',
       name: 'voxel fog march',
@@ -551,10 +563,15 @@ export class FogMarch {
       name: 'fog presence field',
       present: () => this.presence?.isLive() === true,
       hide: (h) => {
-        if (this.presence !== null) this.presence.hidden = h;
+        for (const field of this.presences?.all ?? []) field.hidden = h;
         this.changed();
       },
     });
+  }
+
+  /** The presence field the march reads (null: none on this page). */
+  get presence(): FogPresence | null {
+    return this.presences?.first ?? null;
   }
 
   /** A page's views hand their gas to the march from now on (`views`: those drawing now); returns the release. */
@@ -599,12 +616,12 @@ export class FogMarch {
   }
 
   /**
-   * The longest regrow time (s) of the interactive gases the drawn window holds (0: none, or the tier runs no
-   * interactive fog).
+   * The longest regrow time (s) of the interactive gases the window drawn for `camera`'s picture (absent: the first's)
+   * holds (0: none, or the tier runs no interactive fog).
    */
-  longestRegrow(t: FogTierSettings = this.terms()): number {
+  longestRegrow(t: FogTierSettings = this.terms(), camera?: THREE.Camera): number {
     const s = t.interactive ? this.current() : null;
-    const w = s?.window ?? null;
+    const w = s === null ? null : drawnWindow(s, camera);
     if (s === null || w === null) return 0;
     let most = 0;
     for (let slot = 1; slot <= GAS_WINDOW_SLOTS; slot++) {
@@ -623,15 +640,26 @@ export class FogMarch {
   }
 
   /**
-   * The frame's step of the presence field, after the interaction field's pass (`now` seconds, its clock; `wind` the
-   * global wind's velocity, m/s x and z): it runs only while the drawn window holds interactive gas.
+   * The frame's step of the presence field, after the interaction field's pass, for pictures seen by `cameras` (`now`
+   * seconds, its clock; `wind` the global wind's velocity, m/s x and z): it runs only while the window drawn there holds
+   * interactive gas.
    */
-  presenceFrame(renderer: Parameters<FogPresence['update']>[0], eye: readonly [number, number, number], now: number, wind: readonly [number, number]): void {
-    const p = this.presence;
-    if (p === null) return;
-    const longest = this.longestRegrow();
-    if (longest <= 0) p.rest();
-    else if (p.update(renderer, eye, now, wind, longest)) this.changed();
+  presenceFrame(renderer: Parameters<FogPresence['update']>[0], cameras: readonly THREE.Camera[], now: number, wind: readonly [number, number]): void {
+    const { presences, interactions } = this;
+    if (presences === null) return;
+    presences.follow(cameras, presences.first.window.side / 2, 0, (field, from) => field.startFrom(renderer, from));
+    presences.each((field, { middle, cameras: of }) => {
+      const longest = this.longestRegrow(this.terms(), of[0]);
+      if (longest <= 0) return field.rest();
+      // Its pass reads the gases' regrow rates where movers cleared them.
+      this.aim(of[0]!);
+      if (field.update(renderer, [middle.x, middle.y, middle.z], now, wind, longest, interactions!.of(of[0]!))) this.changed();
+    }, (field) => field.rest());
+  }
+
+  /** The picture `camera` sees is drawn next: the march reads what was cleared round it. */
+  enter(camera: THREE.Camera): void {
+    this.presence?.show(this.presences!.of(camera));
   }
 
   /** The regrow rate (1/s; 0: none or not interactive) of the gas the drawn window holds at a world point (vec3), in a shader. */
@@ -644,24 +672,40 @@ export class FogMarch {
     return select(inBox.and(u.active.greaterThan(0.5)).and(regrow.greaterThan(0)), float(1).div(max(regrow, 1e-3)), float(0));
   }
 
-  /** Before a frame: the drawn window's uniforms and texture, its slots' looks, the sun. */
+  /** Before a picture is drawn: its window's uniforms and texture, its slots' looks, the sun. */
   update(camera: THREE.Camera, keyLight: readonly [number, number, number] | null): void {
     const u = this.u;
-    const s = this.current();
-    const w = s?.window ?? null;
-    if (s === null || w === null) {
-      u.active.value = 0;
+    const s = this.aim(camera);
+    const count = this.counts.get(camera) ?? { marched: 0, idle: 0 };
+    this.counts.set(camera, count);
+    if (s === null) {
       // At rest the march's pass is not drawn once its programs were made: the picture's composite does not read it.
-      this.idleFrames += 1;
-      this.setDrawn(this.idleFrames <= IDLE_DRAWS);
-      // The window's texture is disposed with it: a program still in the stack reads the blank one.
-      if (this.windowTex.value !== this.blank) this.windowTex.value = this.blank;
+      count.idle += 1;
+      this.setDrawn(count.idle <= IDLE_DRAWS);
       return;
     }
     this.setDrawn(true);
     s.frame?.(camera);
-    u.active.value = this.hidden ? 0 : 1;
     u.overlay.value = s.overlay ? 1 : 0;
+    const o = s.originM();
+    (u.originM.value as THREE.Vector3).set(o[0], o[1], o[2]);
+    const sun = keyLight === null ? this.sun.set(0, 1, 0) : this.sun.set(-keyLight[0], -keyLight[1], -keyLight[2]);
+    (u.sunDir.value as THREE.Vector3).copy(sun.transformDirection(this.m));
+    u.frame.value = count.marched = (count.marched + 1) % 1024;
+  }
+
+  /** What reads the window reads the one round `camera`'s eye from here on: its place, its texture and its slots' looks. Returns whose it is (null: no gas is drawn there). */
+  private aim(camera: THREE.Camera): FogMarchSource | null {
+    const u = this.u;
+    const s = this.current();
+    const w = s === null ? null : drawnWindow(s, camera);
+    if (s === null || w === null) {
+      u.active.value = 0;
+      // The window's texture is disposed with it: a program still in the stack reads the blank one.
+      if (this.windowTex.value !== this.blank) this.windowTex.value = this.blank;
+      return null;
+    }
+    u.active.value = this.hidden ? 0 : 1;
     if (this.windowTex.value !== w.texture) this.windowTex.value = w.texture;
     const box = w.box.value as THREE.Vector4;
     const phase = w.phase.value as THREE.Vector4;
@@ -673,11 +717,6 @@ export class FogMarch {
     (u.hi.value as THREE.Vector3).set(b.hi[0], b.hi[1], b.hi[2]);
     s.root.updateWorldMatrix(true, false);
     (u.toRoot.value as THREE.Matrix4).copy(this.m.copy(s.root.matrixWorld).invert());
-    const o = s.originM();
-    (u.originM.value as THREE.Vector3).set(o[0], o[1], o[2]);
-    const sun = keyLight === null ? this.sun.set(0, 1, 0) : this.sun.set(-keyLight[0], -keyLight[1], -keyLight[2]);
-    (u.sunDir.value as THREE.Vector3).copy(sun.transformDirection(this.m));
-    u.frame.value = this.frames = (this.frames + 1) % 1024;
     const looks = u.looks.array as THREE.Vector4[];
     const lights = u.lights.array as THREE.Vector4[];
     for (let slot = 1; slot <= GAS_WINDOW_SLOTS; slot++) {
@@ -687,6 +726,7 @@ export class FogMarch {
       looks[slot]!.set(g.colour[0], g.colour[1], g.colour[2], g.perMetre);
       lights[slot]!.set(g.lit, g.glow, g.noiseMetres, g.regrowSeconds);
     }
+    return s;
   }
 
   private setDrawn(on: boolean): void {
@@ -709,7 +749,7 @@ export class FogMarch {
     const marched: N = part !== null ? partTexture(drawnInto.texture, part, target) : target;
     const ends: N = part !== null ? partTexture(endTexture, part, target) : texture(endTexture);
     this.targets.add(target);
-    this.idleFrames = 0;
+    this.counts = new WeakMap();
     const u = this.u;
     const base = input.color;
     const node = Fn(() => {
@@ -878,7 +918,7 @@ export class FogMarch {
   dispose(): void {
     this.offGpu();
     this.offPresenceGpu();
-    this.presence?.dispose();
+    for (const field of this.presences?.all ?? []) field.dispose();
     this.blank.dispose();
   }
 }

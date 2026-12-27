@@ -72,4 +72,23 @@ describe('the Scene view\'s grid under a floor', () => {
     expect(overlay.children.map((c) => c.position.y)).toEqual([-viewGroundDrop(1, 1, FOCAL_PX), -viewGroundDrop(1, 1, FOCAL_PX)]);
     g.dispose();
   });
+
+  it('puts no ground square over land, which goes deeper than that, and keeps the grid', () => {
+    const overlay = new THREE.Group();
+    const g = new ViewGround(overlay);
+    const shown = (): boolean[] => overlay.children.map((c) => c.visible);
+    const [square, grid] = [0, 1];
+    expect([overlay.children[square]!.type, overlay.children[grid]!.type]).toEqual(['Mesh', 'GridHelper']);
+    expect(shown()).toEqual([true, true]);
+    g.land(true);
+    expect(shown()).toEqual([false, true]);
+    g.show(false);
+    g.show(true);
+    expect(shown()).toEqual([false, true]);
+    g.land(false);
+    expect(shown()).toEqual([true, true]);
+    g.show(false);
+    expect(shown()).toEqual([false, false]);
+    g.dispose();
+  });
 });

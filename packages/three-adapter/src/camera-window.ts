@@ -76,8 +76,10 @@ export class CameraWindow {
   readonly layers: number;
   originY = NaN;
   movedY = 0;
-  /** For shaders: [origin x, origin z, 1 / side, 1 when the window holds something to read]. */
-  readonly rect: N = TSL.uniform(new THREE.Vector4()).setGroup(TSL.renderGroup);
+  /** What shaders are told of the window: [origin x, origin z, 1 / side, 1 when it holds something to read]. */
+  private readonly told = new THREE.Vector4();
+  /** For shaders: the same of the window they read now ({@link show}). */
+  readonly rect: N = TSL.uniform(this.told).setGroup(TSL.renderGroup);
 
   constructor(spec: CameraWindowSpec) {
     this.texels = spec.texels;
@@ -121,7 +123,7 @@ export class CameraWindow {
     this.originX = x0;
     this.originZ = z0;
     this.originY = y0;
-    const r = this.rect.value as THREE.Vector4;
+    const r = this.told;
     r.x = x0;
     r.y = z0;
     r.z = 1 / this.side;
@@ -130,11 +132,24 @@ export class CameraWindow {
 
   /** Whether shaders read the window (off: they take their fallback). */
   setOn(on: boolean): void {
-    (this.rect.value as THREE.Vector4).w = on ? 1 : 0;
+    this.told.w = on ? 1 : 0;
   }
 
   on(): boolean {
-    return (this.rect.value as THREE.Vector4).w > 0;
+    return this.told.w > 0;
+  }
+
+  /** The shaders built with this window read `window` from here on: this one, or one like it that lies elsewhere (another picture's). */
+  show(window: CameraWindow): void {
+    this.rect.value = window.told;
+  }
+
+  /** Lie where `window` lies, to go on from there (what holds its state is copied beside it). */
+  startFrom(window: CameraWindow): void {
+    this.originX = window.originX;
+    this.originZ = window.originZ;
+    this.originY = window.originY;
+    this.told.copy(window.told);
   }
 
   /** The window's centre (world x, z). */
@@ -171,12 +186,6 @@ export class CameraWindow {
   /** Texels inside the nearest edge at `uv` (negative outside), in a shader. */
   edgeNode(uv: N): N {
     return windowEdgeSteps(TSL_SCALAR_OPS, uv.x, uv.y, this.texels);
-  }
-
-  /** A texel's centre (vec2 world x, z) from its integer coordinates (uvec2 or ivec2), in a shader. */
-  texelCentreNode(texel: N): N {
-    const r = this.rect;
-    return TSL.vec2(r.x, r.y).add(TSL.vec2(texel).add(0.5).mul(this.cellM));
   }
 }
 
@@ -234,6 +243,13 @@ export class WindowTargets {
   commit(renderer: { copyTextureToTexture(src: THREE.Texture, dst: THREE.Texture): void }): void {
     this.used = true;
     for (let k = 0; k < this.count; k++) renderer.copyTextureToTexture(this.write[k]!, this.read[k]!);
+  }
+
+  /** Hold what `targets` (of the same size) holds. */
+  startFrom(renderer: { copyTextureToTexture(src: THREE.Texture, dst: THREE.Texture): void }, targets: WindowTargets): void {
+    if (!targets.used && !this.used) return;
+    this.used = true;
+    for (let k = 0; k < this.count; k++) renderer.copyTextureToTexture(targets.read[k]!, this.read[k]!);
   }
 
   /** GPU bytes held once used (0 before the first pass). */

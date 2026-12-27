@@ -24,6 +24,7 @@ import { createQualityControl } from './quality-control';
 import { heldDraw, qualityGroups, rebuildPrograms } from './quality-programs';
 import { createRenderControl } from './render-control';
 import { StaticShadowRevision } from './shadow-casters';
+import { shadowInside } from './shadow-renderer-fixture';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -135,7 +136,7 @@ describe('a quality change without a program storm', () => {
     expect(shading.n).toBe(before);
     expect(litKey([sun])).toBe(key);
     // The stand-ins' maps sized again (three's pass sets its target's size from these at the next draw).
-    const stand = node as unknown as { dynamicLight: { shadow: THREE.LightShadow }; staticLight: { shadow: THREE.LightShadow }; schedule: { pending: boolean } };
+    const stand = shadowInside<{ dynamicLight: { shadow: THREE.LightShadow }; staticLight: { shadow: THREE.LightShadow }; schedule: { pending: boolean } }>(node);
     expect(stand.dynamicLight.shadow.mapSize.x).toBe(4096);
     expect(stand.staticLight.shadow.mapSize.x).toBe(staticShadowSize({ mapSize: 4096, halfExtent: 1 }).mapSize);
     expect(stand.schedule.pending).toBe(true);

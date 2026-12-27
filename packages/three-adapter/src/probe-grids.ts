@@ -19,6 +19,7 @@ import { type ResourceManager } from '@thirdlight/runtime';
 import { probeCount, probeGridGpuBytes, type ProbeGridRecord } from '@thirdlight/project-model';
 import { FrameSpending } from '@thirdlight/shared';
 
+import { eyesMoved, type EyePlaces } from './eye-places';
 import { decodeProbeSamples } from './probe-artifact';
 import { PROBE_PACK_MAX_EDGE, type ProbeTileForGpu, type ProbeUploadRenderer } from './probe-atlas';
 import { ProbeBrickKeeper, type BrickSource } from './probe-brick-keeper';
@@ -221,8 +222,8 @@ export interface ProbeLightingHost {
   setBakes(bakes: Readonly<Record<string, { probes?: ProbeBakeLike } | undefined>> | null): void;
   /** Follow the realized scenes. */
   follow(sceneIds: Iterable<string>): void;
-  /** Before a frame: pick the resident tiles around the camera and put what arrived on the GPU. */
-  beforeFrame(renderer: ProbeUploadRenderer, camera: THREE.Object3D): void;
+  /** Before a frame: pick the resident tiles around the eyes it is seen from and put what arrived on the GPU. */
+  beforeFrame(renderer: ProbeUploadRenderer, eyes: EyePlaces): void;
   /**
    * Bricks (the surface cache's live probes, on a page that lights live, or
    * its saved light's) stand in for the bakes' tiles while set, put on the
@@ -254,7 +255,7 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
   let light: ProbeLighting | null = null;
   let following: string[] = [];
   /** The residency is picked again when the tiles followed change or the camera moved this far. */
-  let pickedAt: [number, number, number] | null = null;
+  let pickedAt: readonly number[] | null = null;
   let entriesSeen: readonly ProbeTileEntry[] | null = null;
   let shape = { columnWidth: 1, depth: 1, step: 1, hysteresis: 0 };
   let beyond = 0;
@@ -347,7 +348,7 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
       }
       lightNow();
       set = createProbeGridSet(Object.fromEntries(withProbes.map(([id, b]) => [id, b!.probes])), loadBytes!, resources, changed, failed);
-      // Nothing loads before the first frame picks the tiles around the camera.
+      // Nothing loads before the first frame picks the tiles around the eyes.
       set.want(new Set());
       set.follow(following);
       tilesChanged = true;
@@ -356,7 +357,7 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
       following = [...sceneIds];
       set?.follow(following);
     },
-    beforeFrame(renderer, camera) {
+    beforeFrame(renderer, eyes) {
       if (renderer !== drawnBy) {
         // The tiles go to this one as they went to the first.
         if (drawnBy !== null) {
@@ -371,18 +372,16 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
         return;
       }
       if (set === null || light === null) return;
-      const e = camera.matrixWorld.elements;
-      const at: [number, number, number] = [e[12]!, e[13]!, e[14]!];
       const entries = set.entries();
       if (entries !== entriesSeen) {
         entriesSeen = entries;
         shape = shapeOf(entries);
         pickedAt = null;
       }
-      if (pickedAt === null || Math.hypot(at[0] - pickedAt[0], at[1] - pickedAt[1], at[2] - pickedAt[2]) >= shape.step) {
-        pickedAt = at;
+      if (pickedAt === null || eyesMoved(eyes, pickedAt) >= shape.step) {
+        pickedAt = Array.from(eyes);
         const tiles = entries.map((t) => ({ key: t.key, min: t.grid.min, max: t.grid.max, bytes: shape.columnWidth * t.grid.resolution[1] * shape.depth * PROBE_TEXEL_BYTES }));
-        const pick = pickResidentProbeTiles(tiles, at, budget, set.wanted(), shape.hysteresis);
+        const pick = pickResidentProbeTiles(tiles, eyes, budget, set.wanted(), shape.hysteresis);
         beyond = pick.beyond;
         set.want(pick.wanted);
         if (beyond > 0) tell('probe_budget', `${beyond} of ${entries.length} probe tiles do not fit the probe memory budget (${Math.round(budget / 1048576)} MB): the ones farthest from the camera get the flat ambient light until the camera comes near`);

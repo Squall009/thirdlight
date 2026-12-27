@@ -22,6 +22,7 @@ import * as THREE from 'three';
 
 import { pageSearch, type AnyRenderer } from './renderer-factory';
 import type { EntityDoc } from './adapter-entities';
+import type { EyePlaces } from './eye-places';
 import { SurfaceLights } from './adapter-surface-cache';
 import type { SceneLights } from './lights-shadows';
 import type { RenderGraph } from './render-graph';
@@ -199,14 +200,14 @@ export class AdapterSurfaceLight {
    * `arriving`: nothing was drawn yet and the start's content is still coming in: surfaces are made resident, none is
    * lit (what comes next changes it again, and the lighting would take the time the arrivals need).
    */
-  beforeFrame(renderer: AnyRenderer, sceneLights: SceneLights, eye: ArrayLike<number>, arriving = false): void {
+  beforeFrame(renderer: AnyRenderer, sceneLights: SceneLights, eyes: EyePlaces, arriving = false): void {
     this.worn.frame();
     const all = this.lights.now(sceneLights);
     this.allLights = all;
     const lights = this.part === null ? all : savedLights(all, this.part);
     if (this.read()) {
       this.host.setLights(lights, this.lights.drawnSuns);
-      this.host.update(eye, performance.now(), !arriving);
+      this.host.update(eyes, performance.now(), !arriving);
     } else this.host.rest();
     const gpu = deviceOf(renderer);
     const device = this.host.relightBudgetMs > 0 && this.startsOn(gpu) ? gpu : null;

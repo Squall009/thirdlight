@@ -185,7 +185,7 @@ async function page(shape: Shape, o: { readonly refuse?: (width: number) => bool
   const frame = async (ms = 200, drawn: () => void = () => undefined): Promise<{ sent: number; whole: number }> => {
     Object.assign(fake.frame, { sent: 0, whole: 0 });
     clock += ms;
-    streamer.update(scene, camera, 720, false, undefined, fake.renderer);
+    streamer.update(scene, [{ camera, lines: 720 }], false, undefined, fake.renderer);
     for (const t of drawnMaps) fake.renderer.initTexture(t);
     drawn();
     for (let i = 0; i < 12; i++) await Promise.resolve();

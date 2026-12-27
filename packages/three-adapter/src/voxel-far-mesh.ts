@@ -46,7 +46,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode, type NearCoverWire } from '@thirdlight/voxel';
+import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
 import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
 import { markOwnMatrices } from './scene-matrices';
@@ -74,6 +74,7 @@ import { meshWarmDraw, type WarmDraw } from './program-warmer';
 import { FineBrickBuilder, fineDeviceOf, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import type { VoxelSurface } from './voxel-surface';
+import type { NearParts } from './voxel-near-parts';
 
 const TSL: N = TSLTyped;
 const RECOLOUR_SPAN = threadProfiler.span('far bricks recoloured', 'voxelApply');
@@ -110,6 +111,8 @@ interface FarGroup {
 
 export interface VoxelFarViewOptions {
   readonly grid: ChunkGrid;
+  /** Which part of the near field each picture shows, and so where the far field gives way in it (absent: all of it, in every picture). */
+  readonly parts?: NearParts;
   /** Where each draw made is handed for its programs ahead, and the program keys built (absent or null: none). */
   readonly warm?: () => { readonly sink: (d: WarmDraw) => void; readonly built: Set<string> } | null;
   readonly origin: FloatingOrigin;
@@ -291,7 +294,7 @@ export class VoxelFarView {
     this.root.raycast = () => false;
     this.palette = new FarBrickPalette(opts.surface, opts.glows, opts.looks);
     const { grid, origin, liquids } = opts;
-    this.cover = new FarCover(grid, origin, opts.renderer);
+    this.cover = new FarCover(grid, origin, opts.renderer, opts.parts);
     // Handed before its first frame, as the far draws are: its programs are built ahead.
     const fresh = (mesh: THREE.Mesh, alive: () => boolean): void => {
       const warm = opts.warm?.() ?? null;
@@ -385,9 +388,8 @@ export class VoxelFarView {
     return null;
   }
 
-  /** A batch's near cover and its far changes, applied in this task (a far change with fine nodes once they are built). */
-  apply(far: FarDrawWire | undefined, cover: NearCoverWire | undefined): void {
-    if (cover !== undefined) this.cover.set(cover);
+  /** A batch's far changes, applied in this task (a change with fine nodes once they are built). */
+  apply(far: FarDrawWire | undefined): void {
     if (far === undefined) return;
     // The sea past the far nodes needs no node: drawn as it comes, not held for fine builds.
     if (far.sea !== undefined) this.media.sea?.apply(far.sea);
@@ -614,7 +616,7 @@ export class VoxelFarView {
       if (this.opts.onSeen !== undefined) {
         const feedback = (this.feedback = new FarFeedback((r) => this.seenRound(r), (brick) => this.textures!.hitRegion(brick)));
         const atlas = this.atlas!;
-        this.vis.onPass = (r, target) => feedback.frame(r as unknown as FarFeedbackRenderer, target, { dims: atlas.distance.regionDims, version: this.owners.version, farSeq: this.farSeq, regionOf: (b) => atlas.regionOfHit(b) });
+        this.vis.onPass = (r, target, of) => feedback.frame(r as unknown as FarFeedbackRenderer, target, { dims: atlas.distance.regionDims, version: this.owners.version, farSeq: this.farSeq, regionOf: (b) => atlas.regionOfHit(b) }, of);
       }
     } else {
       this.vis!.shade.removeFromParent();

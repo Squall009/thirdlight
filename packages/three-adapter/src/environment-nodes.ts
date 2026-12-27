@@ -89,7 +89,6 @@ import { TSL_SCALAR_OPS } from './field-ops';
 import { fogLitNode, gasLitColour } from './fog-light';
 import { fogPixelJitter, fogStepShare, TSL_FOG_OPS } from './fog-march';
 import { fogVolumeLampStep, fogVolumeOptical, fogVolumeSpan } from './fog-volume-ray';
-import { inSeat, seatNow } from './renderer-seats';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy); values stay three objects. */
 type N = any;
@@ -453,6 +452,8 @@ function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THRE
   const { aoLight, contactLight, reflectionsLight } = lights;
   const stages: (AmbientOcclusionStage | ContactShadowsStage | ReflectionsStage)[] = [];
   const world = worldPicture(scenePass);
+  // What they keep from frame to frame is this picture's.
+  for (const l of [reflectionsLight, aoLight, contactLight]) l?.of(camera);
   // The contact shadows first: the occlusion's history draws them when it carries them.
   const contact = contactLight !== null ? buildContactShadows(renderer, world, scene, contactLight, rooms, plan.pictures === true) : null;
   const occlusion = aoLight !== null && plan.ao !== null ? buildAmbientOcclusion(renderer, plan.ao.kind, world, camera, aoLight, plan.ao, contact?.carried ?? null, rooms) : null;
@@ -1165,15 +1166,11 @@ function compilePass(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE
   const mrt0 = r.getMRT();
   let held = true;
   let last = performance.now();
-  // Released in a task of its own: the renderer may have another picture's values on it by then.
-  const seat = seatNow(renderer);
   const release = (): void => {
     if (!held) return;
     held = false;
-    inSeat(renderer, seat, () => {
-      r.setRenderTarget(target0);
-      r.setMRT(mrt0);
-    });
+    r.setRenderTarget(target0);
+    r.setMRT(mrt0);
   };
   r.setRenderTarget(target);
   r.setMRT(mrt);

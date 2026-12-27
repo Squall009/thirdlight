@@ -272,9 +272,11 @@ describe('the march in the post stack', () => {
     // Its target holds the fog and, beside it, how far each texel marched.
     const { textures } = built.target.renderTarget as THREE.RenderTarget;
     expect(textures.map((t) => [t.format, t.type])).toEqual([[THREE.RGBAFormat, THREE.HalfFloatType], [THREE.RedFormat, THREE.HalfFloatType]]);
-    const drawn = Array.from({ length: 8 }, () => (march.update(new THREE.PerspectiveCamera(), null), built.target.autoUpdate as boolean));
-    expect(drawn[0]).toBe(true);
-    expect(drawn.at(-1)).toBe(false);
+    // Each picture's few of its own (a target is drawn in the picture that was updated last).
+    const eyes = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
+    const drawn = (frames: number, of = eyes): boolean[][] => Array.from({ length: frames }, () => of.map((camera) => (march.update(camera, null), built.target.autoUpdate as boolean)));
+    expect(drawn(4, eyes.slice(0, 1)).flat()).toEqual([true, true, true, true]);
+    expect(drawn(5)).toEqual([...Array.from({ length: 4 }, () => [false, true]), [false, false]]);
     built.dispose();
     march.dispose();
   });

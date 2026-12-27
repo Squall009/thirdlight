@@ -33,6 +33,8 @@ function page(quality: 'low' | 'medium') {
     ground: () => null,
     store: (t) => (store = t.tierOn && t.webgpu ? 'volume' : 'off'),
     volumeMade: () => undefined,
+    further: () => [],
+    enter: () => undefined,
   });
   lights.link();
   const volumes = (): THREE.Object3D[] => scene.children.filter((o) => o.name === 'voxel light volume');

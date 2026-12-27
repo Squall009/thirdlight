@@ -37,6 +37,7 @@ import type { AdapterSurfaceLight } from './adapter-surface-light';
 import type { SurfaceCacheHost } from './surface-cache-host';
 import type { AnyRenderer } from './renderer-factory';
 import type { ViewCuller } from './view-cull';
+import type { ScenePictures } from './scene-picture';
 import type { SkinPalettes } from './skin-palettes';
 import type { GpuLoad } from './gpu-headroom';
 import type { HeldObjects } from './held-objects';
@@ -46,7 +47,7 @@ export interface AdapterState {
   disposed: boolean;
   /** The baked lightmaps (replaced when an editing host applies new bakes). */
   lightmaps: LightmapSet | null;
-  /** The view's camera, posed every frame from the camera brain (null after dispose). */
+  /** The first picture's camera (null after dispose). */
   camera: AimedCamera | null;
   /** Entities the runtime hides (`ctx.game.setVisible`, a collected collectible), with their children. */
   hiddenIds: ReadonlySet<string>;
@@ -65,6 +66,8 @@ export interface AdapterParts {
   readonly scenes: AdapterScenes;
   readonly models: AdapterModels;
   readonly renderer: AdapterRenderer;
+  /** What the scene is seen in: one picture, or a split screen's. */
+  readonly pictures: ScenePictures;
   readonly environment: AdapterEnvironment;
   /** What else asks for the environment renderer and is set on it each frame. */
   readonly environmentFrame: EnvironmentFrameHost;

@@ -42,7 +42,7 @@ export function createStageClusters(scene: THREE.Scene): StageClusters {
     drawAgain: () => undefined,
   });
   return {
-    frame: (renderer, camera) => clusters.frame(renderer as ClusterUploadRenderer, camera),
+    frame: (renderer, camera) => clusters.frame(renderer as ClusterUploadRenderer, [camera]),
     diagnostics: () => clusters.diagnostics(),
     dispose: () => clusters.dispose(),
   };

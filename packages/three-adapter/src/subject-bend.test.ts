@@ -155,15 +155,15 @@ describe('the view: easing and recovery', () => {
   it('runs on a WebGL 2 renderer only, for the subjects alone; WebGPU stamps the field instead', () => {
     const lib = createMaterialLibrary({ loadTexture: async () => null });
     const gl = { backend: { isWebGLBackend: true }, compute: () => undefined, copyTextureToTexture: () => undefined };
-    const view = new InteractorView(world().deps, lib.interaction);
-    for (let i = 0; i <= 70; i++) view.update(gl, camera, i * 16.7);
+    const view = new InteractorView(world().deps, lib.interactions);
+    for (let i = 0; i <= 70; i++) view.update(gl, [camera], i * 16.7);
     expect(view.objects()).toEqual([{ id: 'walker', ease: 1 }]);
     expect(lib.interaction.subjects!.isLive()).toBe(true);
     expect(lib.interaction.reach(0.8, 0)).toBe(0.8);
     expect(lib.interaction.isLive()).toBe(false);
     const gpu = new InteractorView(world().deps, null);
     const webgpu = { backend: { isWebGLBackend: false }, compute: () => undefined, copyTextureToTexture: () => undefined };
-    for (let i = 0; i <= 3; i++) gpu.update(webgpu, camera, i * 16.7);
+    for (let i = 0; i <= 3; i++) gpu.update(webgpu, [camera], i * 16.7);
     // The subject and the object that only carries the component both stamp there.
     expect(gpu.stamps().count).toBe(2);
     lib.dispose();

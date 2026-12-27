@@ -241,7 +241,7 @@ describe('a scene\'s programs warmed at its load', () => {
     }
     // A far node drawn as a mesh, made after the view was handed over.
     const tri: FarNodeDraw = { level: 2, nx: 1, ny: 1, nz: 0, mesh: { vertexCount: 3, vertices: new Uint8Array(3 * FAR_VERTEX_BYTES).map((_, i) => (i % FAR_VERTEX_BYTES === 0 ? 40 + i : 0)), indices: new Uint16Array([0, 1, 2]), skirtTriangles: 0 } };
-    v.far.apply({ added: [tri], removed: [] }, undefined);
+    v.far.apply({ added: [tri], removed: [] });
     await p.settleAll();
     const handed = p.warmer.stats().handed;
     const kinds: WarmKind[] = ['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'far'];

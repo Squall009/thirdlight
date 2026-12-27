@@ -4,7 +4,7 @@
  * (a resident tile, a terrain ring patch) is stale when it came in, when its
  * texels moved, or when a change marked it (`surface-changes.ts` turns edits,
  * lights and the sun into marks). Each frame `plan` hands out stale texels
- * nearest the eye first, as many as the frame's budget holds, and a unit
+ * nearest an eye first, as many as the frame's budget holds, and a unit
  * waiting long is moved forward (its distance halves every `RELIGHT_AGING_FRAMES`
  * frames), so a far one is never starved by near ones marked again and again.
  *
@@ -14,6 +14,7 @@
  *
  * Pure (no three.js, no device).
  */
+import { boxDistance, type EyePlaces } from './eye-places';
 
 /** Texels a frame takes before any cost is measured (a 32k dispatch kept the Iris Xe within budget in the door room). */
 export const RELIGHT_START_TEXELS = 32768;
@@ -115,15 +116,6 @@ function sink(heap: UnitState[], i: number, n: number): void {
     i = below;
   }
   heap[i] = s;
-}
-
-export function boxDistance(min: readonly number[], max: readonly number[], p: readonly number[]): number {
-  let s = 0;
-  for (let a = 0; a < 3; a += 1) {
-    const d = Math.max(min[a]! - p[a]!, 0, p[a]! - max[a]!);
-    s += d * d;
-  }
-  return Math.sqrt(s);
 }
 
 /** Whether a flat unit's plane has the point behind it (a small margin keeps a light on the plane). */
@@ -353,20 +345,20 @@ export class SurfaceRelight {
     return this.units.get(key)?.stale === true;
   }
 
-  /** Stale unit keys, in the order `plan` would take them from `eye`. */
-  order(eye: readonly number[]): string[] {
-    const heap = this.heaped(eye);
+  /** Stale unit keys, in the order `plan` would take them from `eyes`. */
+  order(eyes: EyePlaces): string[] {
+    const heap = this.heaped(eyes);
     const out: string[] = [];
     for (let n = heap.length; n > 0; ) out.push(this.first(heap, n--).unit.key);
     return out;
   }
 
   /** The stale units as a heap: a frame takes a few of what may be thousands, so only those are put in order. */
-  private heaped(eye: readonly number[]): UnitState[] {
+  private heaped(eyes: EyePlaces): UnitState[] {
     const heap: UnitState[] = [];
     for (const s of this.units.values()) {
       if (!s.stale) continue;
-      s.rank = boxDistance(s.unit.min, s.unit.max, eye) / 2 ** ((this.frame - s.since) / RELIGHT_AGING_FRAMES);
+      s.rank = boxDistance(s.unit.min, s.unit.max, eyes) / 2 ** ((this.frame - s.since) / RELIGHT_AGING_FRAMES);
       heap.push(s);
     }
     for (let i = (heap.length >> 1) - 1; i >= 0; i -= 1) sink(heap, i, heap.length);
@@ -382,11 +374,11 @@ export class SurfaceRelight {
   }
 
   /**
-   * This frame's work: stale texels nearest `eye` first, up to the frame's
+   * This frame's work: stale texels nearest `eyes` first, up to the frame's
    * texel count. `now` (ms) times how long a change takes to settle. Empty
    * when settled or not live.
    */
-  plan(eye: readonly number[], now: number): RelightSlice[] {
+  plan(eyes: EyePlaces, now: number): RelightSlice[] {
     this.frame += 1;
     if (this.settling !== null && this.settling.ms < 0) this.settling.ms = now;
     if (this.staleCount === 0) {
@@ -396,7 +388,7 @@ export class SurfaceRelight {
     if (!this.live) return [];
     const out: RelightSlice[] = [];
     let left = this.texelsPerFrame;
-    const heap = this.heaped(eye);
+    const heap = this.heaped(eyes);
     for (let n = heap.length; n > 0 && left > 0; ) {
       const s = this.first(heap, n--);
       const take = Math.min(left, s.unit.texels - s.cursor);

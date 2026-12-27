@@ -126,7 +126,7 @@ export interface ChunkSwapWire {
 
 /**
  * One picture's part of the near field, in a batch of a world several views look at (view-parts.ts): from this batch on
- * the picture draws the chunks, nodes, seams, walk blocks and columns of cover in it.
+ * the picture shows the chunks, nodes and seams in it, and the far field where it ends.
  */
 export interface ViewPartWire extends ViewPart {
   /** Where the part's near field draws, when that changed (as {@link ChunkDrawBatch.nearCover}). */
@@ -169,7 +169,7 @@ export interface ChunkDrawBatch {
   readonly sky?: readonly SkyColumnWire[];
   /** Where the near field draws changed (with the last of its draws, where they come in more than one batch); with {@link parts} each has its own. */
   readonly nearCover?: NearCoverWire;
-  /** The pictures' parts of the near field, all of them, when one changed. Until the first are told a picture draws all of it. */
+  /** The pictures' parts of the near field, all of them, when one changed. Until the first are told every picture shows all of it. */
   readonly parts?: readonly ViewPartWire[];
   /** The rooms the page's focus points stand in, when they changed ({@link ChunkDrawBatcher.setFocus}). */
   readonly rooms?: FocusRoomsWire;

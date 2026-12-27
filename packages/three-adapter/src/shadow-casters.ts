@@ -272,6 +272,11 @@ export class StaticShadowRevision {
   /** Monotonic stamp bumped whenever the cached static shadow map's drawn caster set updates. */
   drawnStamp = 0;
   private drawnCheck: ((o: THREE.Object3D) => boolean) | null = null;
+  /** Whether that map reaches an object (null: not asked, it is the only map). */
+  private reachCheck: ((o: THREE.Object3D) => boolean) | null = null;
+  /** The looks of further static maps at the same changes ({@link beside}), and the one this is a further look of. */
+  private readonly others: StaticShadowRevision[] = [];
+  private of: StaticShadowRevision | null = null;
   /** World bounds of the changes reported where they happened, since the last `drain` (the first `used`). */
   private readonly spheres: THREE.Sphere[] = [];
   private readonly sources: StaticChangeSource[] = [];
@@ -297,20 +302,53 @@ export class StaticShadowRevision {
   /** `now`: the clock arrivals and a set's stillness are timed by (ms). */
   constructor(readonly now: () => number = () => performance.now()) {}
 
-  /** Register (or clear with null) the live static map's drawn-caster lookup. */
-  setDrawnCheck(check: ((o: THREE.Object3D) => boolean) | null): void {
+  /**
+   * A further look at the same changes, for a second static map drawn of the scene: what is reported here is reported
+   * there too, and each takes and forgets it on its own. {@link end} lets go of it.
+   */
+  beside(): StaticShadowRevision {
+    const r = new StaticShadowRevision(this.now);
+    r.of = this;
+    // The shadow atlas reads the changes here alone.
+    r.localAll = true;
+    r.holds = this.holds - (this.arriving ? 1 : 0);
+    this.others.push(r);
+    return r;
+  }
+
+  /** Nothing is reported to this further look any more. */
+  end(): void {
+    const { of } = this;
+    if (of === null) return;
+    of.others.splice(of.others.indexOf(this), 1);
+    of.drawnStamp += 1;
+    this.of = null;
+  }
+
+  /** Register (or clear with null) the live static map's drawn-caster lookup, and what the map reaches. */
+  setDrawnCheck(check: ((o: THREE.Object3D) => boolean) | null, reach: ((o: THREE.Object3D) => boolean) | null = null): void {
     this.drawnCheck = check;
-    this.drawnStamp += 1;
+    this.reachCheck = reach;
+    this.markDrawnUpdated();
   }
 
   /** Signal that the static shadow map's drawn caster set changed. */
   markDrawnUpdated(): void {
     this.drawnStamp += 1;
+    if (this.of !== null) this.of.drawnStamp += 1;
   }
 
-  /** Whether `o` is currently drawn into and held by the live cached static shadow map. */
+  /** Whether `o` is currently drawn into and held by the live cached static shadow map: by every one of them that reaches it, where there are several. */
   holdsInStaticMap(o: THREE.Object3D): boolean {
-    return this.drawnCheck !== null && this.drawnCheck(o);
+    if (this.others.length === 0) return this.drawnCheck !== null && this.drawnCheck(o);
+    let held = false;
+    for (let i = -1; i < this.others.length; i += 1) {
+      const r = i < 0 ? this : this.others[i]!;
+      if (r.drawnCheck === null) continue;
+      if (r.drawnCheck(o)) held = true;
+      else if (r.reachCheck?.(o) !== false) return false;
+    }
+    return held;
   }
 
   /**
@@ -321,6 +359,11 @@ export class StaticShadowRevision {
    * frames, so the map is drawn once, not once a frame.
    */
   hold(on: boolean): void {
+    this.held(on);
+    for (const r of this.others) r.held(on);
+  }
+
+  private held(on: boolean): void {
     this.holds = Math.max(0, this.holds + (on ? 1 : -1));
   }
 
@@ -334,6 +377,7 @@ export class StaticShadowRevision {
    * redraws ({@link settle}) until arrivals have been quiet a while, or until the map is drawn for another cause.
    */
   arrived(x: number, y: number, z: number, radius: number): void {
+    for (const r of this.others) r.arrived(x, y, z, radius);
     this.changeCount += 1;
     this.keepLocal(x, y, z, radius);
     if (this.arrivals.length >= CHANGES_KEPT * 4) this.arrivals.length = 0;
@@ -363,14 +407,14 @@ export class StaticShadowRevision {
     for (let i = 0; i < a.length && !hit; i += 4) hit = reach(scratchSphere.set(scratchCentre.set(a[i]!, a[i + 1]!, a[i + 2]!), a[i + 3]!), null);
     a.length = 0;
     if (hit) {
-      if (!this.arriving) this.hold(true);
+      if (!this.arriving) this.held(true);
       this.arriving = true;
       this.arrivedAt = now;
       return false;
     }
     if (!this.arriving || now - this.arrivedAt < quietMs) return false;
     this.arriving = false;
-    this.hold(false);
+    this.held(false);
     return true;
   }
 
@@ -380,7 +424,7 @@ export class StaticShadowRevision {
     this.arrivals.length = 0;
     if (!this.arriving) return;
     this.arriving = false;
-    this.hold(false);
+    this.held(false);
   }
 
   /**
@@ -418,12 +462,18 @@ export class StaticShadowRevision {
 
   /** A change anywhere. */
   bump(): void {
+    this.bumped();
+    for (const r of this.others) r.bumped();
+  }
+
+  private bumped(): void {
     this.value += 1;
     this.changeCount += 1;
   }
 
   /** `o` entered or left the scene where it stands (its world matrix is current); without bounds it counts as anywhere. */
   touched(o: THREE.Object3D, source: StaticChangeSource = 'mesh'): void {
+    for (const r of this.others) r.touched(o, source);
     const m = o as THREE.Mesh & { isInstancedMesh?: boolean; boundingSphere?: THREE.Sphere | null; computeBoundingSphere?: () => void };
     let local: THREE.Sphere | null | undefined;
     if (m.isInstancedMesh === true) {
@@ -434,13 +484,13 @@ export class StaticShadowRevision {
       local = m.geometry.boundingSphere;
     }
     if (local === null || local === undefined) {
-      this.bump();
+      this.bumped();
       return;
     }
     const s = this.slot(source);
     // Its radius scaled by the largest axis scale (three's own bound for a transformed sphere).
     s.copy(local).applyMatrix4(o.matrixWorld);
-    if (!Number.isFinite(s.radius) || !Number.isFinite(s.center.x + s.center.y + s.center.z)) this.bump();
+    if (!Number.isFinite(s.radius) || !Number.isFinite(s.center.x + s.center.y + s.center.z)) this.bumped();
     else this.keepLocal(s.center.x, s.center.y, s.center.z, s.radius);
   }
 
@@ -449,11 +499,12 @@ export class StaticShadowRevision {
    * there. With `box` (copied), the change also lies within it (a voxel draw's cells: the map's reach tests the box).
    */
   changedWithin(x: number, y: number, z: number, radius: number, source: StaticChangeSource = 'other', box?: THREE.Box3): void {
+    for (const r of this.others) r.changedWithin(x, y, z, radius, source, box);
     this.keepLocal(x, y, z, radius);
     // Changes nothing drains (no cached map to draw) are not kept without end: past a few thousand, anywhere.
     if (this.used >= CHANGES_KEPT) {
       this.used = 0;
-      this.bump();
+      this.bumped();
       return;
     }
     const s = this.slot(source, box);
@@ -561,8 +612,8 @@ export interface SceneShadowLink {
   readonly revision: StaticShadowRevision | null;
   /** The height (world metres) of the ground under (x, z), set by whoever knows it (null: the scene's plane, y = 0). */
   ground: ((x: number, z: number) => number | null) | null;
-  /** The sun heights the key light's march reads past its map, following the camera (set by the voxel draws; absent: none). */
-  sunField?: { follow(x: number, z: number, dir: { x: number; y: number; z: number }, farFrom: number): void } | null;
+  /** The sun heights the key light's march reads past its map, following the cameras of the frame's pictures (set by the voxel draws; absent: none). */
+  sunField?: { follow(cameras: readonly THREE.Camera[], dir: THREE.Vector3, farFrom: number): void } | null;
 }
 
 const shadowLinks = new WeakMap<object, SceneShadowLink>();

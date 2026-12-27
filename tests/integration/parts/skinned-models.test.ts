@@ -154,7 +154,7 @@ async function page(placed: Placed[]): Promise<Page> {
 
 function viewsOf(camera: THREE.PerspectiveCamera): PoseViews {
   const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  return { frustum, keyCover: KEY, lights: [], lens: { camera, lines: 1080 } };
+  return { frustums: [frustum], keyCover: KEY, lights: [], lenses: [{ camera, lines: 1080 }] };
 }
 
 /** One frame at `t` as the adapter's: the world placed, the poses, the levels, the batches, the palettes, the view. */

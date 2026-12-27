@@ -13,7 +13,7 @@ import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 import { createAttributeInstancedMesh, installAttributeInstancing } from './attribute-instancing';
 import { cameraRelative, cameraRelativeModelView } from './camera-relative';
 import { buildGpuCopySet, type GpuCopySetOptions } from './copies-gpu';
-import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
+import { installMotionVectors, MOTION_TARGET, motionFrameBegins } from './motion-vectors';
 import { NO_FIXED_NODES_KEY } from './observer-refresh';
 import { decalVariant, DECAL_LAYERS_KEY, ProjectedDecals } from './projected-decals';
 import { SKIN_DRAW_KEY } from './skin-draw';
@@ -79,6 +79,7 @@ function stage(material: THREE.Material, opts: { motion?: boolean; own?: boolean
     /** One frame of one pass: how many of the set's draws were refreshed fully. */
     pass(): number {
       staticDrawsFrame(renderer);
+      motionFrameBegins();
       renderId += 1;
       let full = 0;
       for (const d of draws) if (d.observer.needsRefresh(d.renderObject, { renderer, renderId }) === FULL) full += 1;
@@ -353,7 +354,10 @@ describe('static set draws', () => {
 
     let renderId = 0;
     const runPass = (kind: 'color' | 'shadow', renderer: object, tickFrame = true): number[] => {
-      if (tickFrame) staticDrawsFrame(renderer);
+      if (tickFrame) {
+        staticDrawsFrame(renderer);
+        motionFrameBegins();
+      }
       renderId += 1;
       return batches.map((b) => b[kind].observer.needsRefresh(b[kind].renderObject, { renderer, renderId }));
     };

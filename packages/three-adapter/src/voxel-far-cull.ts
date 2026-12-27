@@ -27,8 +27,9 @@
 import * as THREE from 'three';
 
 import { CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, type CullableCopies, type InstanceCullerHost, type InstanceIndirect, type InstanceViewDraw } from './attribute-instancing';
-import { COPY_BOX_FLOAT, COPY_FLOATS } from './occlusion-instances-rule';
+import { COPY_BOX_FLOAT, COPY_FLOATS, COPY_LEFT_OUT_FLOAT } from './occlusion-instances-rule';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
+import { EVERY_VIEW } from './view-hidden';
 import type { FarCover } from './voxel-far-common';
 
 /** Floats a far node takes in its group's instance buffer (the culler's copy layout). */
@@ -94,7 +95,7 @@ export class FarNodeCopies implements CullableCopies {
     /** Each node's box, metres from the group's corner (min xyz, max xyz). */
     private readonly local: Float32Array,
     readonly capacity: number,
-    /** Where the near field hides the far field (a node wholly inside is never drawn by the view). */
+    /** Where the near field hides the far field (a node wholly inside is never drawn by the view, or by the pictures that show that near field). */
     private readonly cover: Pick<FarCover, 'hides' | 'version'> | null = null,
   ) {
     this.spheres = new Float32Array(capacity * 4);
@@ -150,7 +151,8 @@ export class FarNodeCopies implements CullableCopies {
 
   /**
    * The nodes' world boxes into their floats (the culler's; the draw never reads them, so nothing is uploaded) and
-   * their spheres; the nodes the near field hides whole go last, out of the view's count.
+   * their spheres; the nodes the near field hides whole in every picture go last, out of the view's count, and one it
+   * hides in some says which (the culler leaves it out of those: occlusion-dispatches.ts).
    */
   private pack(): void {
     this.packedFor = this.version;
@@ -184,8 +186,9 @@ export class FarNodeCopies implements CullableCopies {
     let last = this.capacity;
     for (let p = 0; p < this.capacity; p++) {
       const o = p * FAR_NODE_FLOATS + COPY_BOX_FLOAT;
-      const hidden = this.cover !== null && this.cover.hides(d.subarray(o, o + 3), d.subarray(o + 4, o + 7));
-      const place = hidden ? --last : n++;
+      const leftOut = this.cover?.hides(d.subarray(o, o + 3), d.subarray(o + 4, o + 7)) ?? 0;
+      d[p * FAR_NODE_FLOATS + COPY_LEFT_OUT_FLOAT] = leftOut;
+      const place = leftOut === EVERY_VIEW ? --last : n++;
       this.order[place] = p;
       this.drawn.set(d.subarray(p * FAR_NODE_FLOATS, (p + 1) * FAR_NODE_FLOATS), place * FAR_NODE_FLOATS);
     }

@@ -127,9 +127,14 @@ the others. **Line** and **Line color** draw the line between them.
 - **The world.** A block world is loaded and drawn in full detail round every
   player, however far apart they are, within the one memory limit of its
   [quality level](performance.md).
-- **What it costs.** Every picture is drawn on its own, with its own shadows
-  and light: two take about twice the graphics memory of one, and more time a
-  frame than one picture of the whole screen. Try a game at the number of
+- **What it costs.** All pictures show one scene: its objects and textures,
+  the shadows, the light, the effects and the block world are there once, for
+  everybody. A picture adds the search for what it shows and what is hidden
+  behind something, its own draws, and the pixels of its part with their image
+  effects. Players far from each other cost more than players side by side, as
+  each has the ground and the shadows round them. The profiler's memory table
+  then counts the shade of far land, the fog and the ripples once for each of
+  them, so those rows can stand over their budget. Try a game at the number of
   players it takes.
 
 ### One picture that splits
