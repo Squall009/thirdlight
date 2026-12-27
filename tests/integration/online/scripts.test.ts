@@ -254,14 +254,14 @@ describe('a game\'s scripts and playing together', () => {
         gun: does(`if (input.pressed('jump')) input.setTriggerClick('left', 0.25, 0.5, 1);`),
       },
     });
-    /** What the gamepads at a machine are asked to do from now on. */
+    /** What the gamepads at a machine are asked to do from now on (said of whom, if it is not who sits there). */
     const felt = (m: Machine): string[] => {
       const all: string[] = [];
       const take = m.rt.takePadRequests.bind(m.rt);
       m.rt.takePadRequests = () => {
         const taken = take();
         for (const { op, player, strong, weak, side, effect } of taken.requests as Any[]) {
-          if (op !== 'newRun') all.push([op, ...(op === 'rumble' ? [strong, weak] : [side, effect.kind]), ...(player === null ? [] : [`of ${player}`])].join(' '));
+          if (op !== 'newRun') all.push([op, ...(op === 'rumble' ? [strong, weak] : [side, effect.kind]), ...(player === null || player === m.rt.players.here()[0] ? [] : [`of ${player}`])].join(' '));
         }
         return taken;
       };

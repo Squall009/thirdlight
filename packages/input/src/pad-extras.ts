@@ -74,8 +74,9 @@ const motorsOf = (pad: Gamepad | null): PadActuator | null => {
 
 export function createPadExtras(host: PadExtrasHost, links: ReturnType<typeof createPadLinks>) {
   let polled: ArrayLike<Gamepad | null> = [];
-  /** The first player's number (null: a game of one player, or nobody plays here). */
-  let first: number | null = null;
+  /** A game of one player: every gamepad is theirs, whatever their number. */
+  let alone = true;
+  /** By the player's number (null: the only one there is, or who comes first). */
   const asked = new Map<number | null, Asked>();
   /** The gamepads told to do something, by slot. */
   const driven = new Map<number, { readonly id: string; readonly motors: ReturnType<typeof createMotors> }>();
@@ -90,7 +91,7 @@ export function createPadExtras(host: PadExtrasHost, links: ReturnType<typeof cr
     return pad === null || pad.connected === false ? null : pad;
   };
   const askedOf = (player: number | null): Asked => {
-    const whose = player ?? first;
+    const whose = alone ? null : player;
     let a = asked.get(whose);
     if (a === undefined) asked.set(whose, (a = { mix: createRumbleMix(), left: null, right: null }));
     return a;
@@ -98,6 +99,7 @@ export function createPadExtras(host: PadExtrasHost, links: ReturnType<typeof cr
   const take = (r: PadRequest): void => {
     if (r.op === 'touchpad' || (r.op === 'trigger' && r.effect !== null)) links.want();
     if (r.op === 'newRun') asked.clear();
+    else if (r.op === 'gone') asked.delete(r.player);
     else if (r.op === 'rumble') askedOf(r.player).mix.add(r.strong, r.weak, r.seconds);
     else if (r.op === 'stopRumble') askedOf(r.player).mix.clear();
     else if (r.op === 'trigger') {
@@ -167,16 +169,14 @@ export function createPadExtras(host: PadExtrasHost, links: ReturnType<typeof cr
     },
     /** The slots gamepads are in. */
     slots: (): readonly number[] => Array.from(polled, (_, slot) => slot).filter((slot) => padAt(slot)?.mapping === 'standard'),
-    /** Who plays here now, by number, the first of them first (null: a game of one player). What was asked for somebody who left goes with them. */
+    /** Who plays here now, by number, the first of them first (null: a game of one player). */
     here(slots: readonly number[] | null): void {
-      const now = slots?.[0] ?? null;
-      const alone = asked.get(null);
-      if (now !== null && alone !== undefined) {
-        asked.delete(null);
-        asked.set(now, alone);
-      }
-      first = now;
-      for (const player of [...asked.keys()]) if (player !== null && slots?.includes(player) !== true) asked.delete(player);
+      alone = slots === null;
+      const first = slots?.[0];
+      const forFirst = asked.get(null);
+      if (first === undefined || forFirst === undefined) return;
+      asked.delete(null);
+      if (!asked.has(first)) asked.set(first, forFirst);
     },
     /** Once per host frame: what scripts asked for since the last one (`still`: the game stands still). */
     play(requests: readonly PadRequest[], still: boolean): void {

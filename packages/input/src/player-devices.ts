@@ -175,26 +175,31 @@ export function createPlayerDevices(given: InputConfigLike) {
     },
     /** The first player's slot (null: nobody plays here). */
     first,
-    /** Who plays here now (null: a game of one player, every device is theirs). Called every frame; the same object again changes nothing. */
-    set(next: LocalPlayers | null): void {
-      if (next === players) return;
+    /**
+     * Who plays here now (null: a game of one player, every device is theirs). Called every frame; the same object again changes nothing.
+     * Returns what another player goes on playing on who is the first one now (null: nobody is, or they have nothing yet).
+     */
+    set(next: LocalPlayers | null): PlayerDevice | null {
+      if (next === players) return null;
       const nobody = first() === null;
+      let theirs: PlayerDevice | null = null;
       players = next;
       const [lead, ...rest] = next?.slots ?? [];
       if (nobody && lead !== undefined) {
         // They play on what they joined with; what they hold of it is let go first.
-        const device = asked.shift()?.device ?? null;
-        settle(device);
-        free(device);
+        theirs = asked.shift()?.device ?? null;
+        settle(theirs);
+        free(theirs);
       }
       for (const o of [...others.values()]) {
         if (rest.includes(o.slot)) continue;
         others.delete(o.slot);
         // Who is the first now goes on playing on their device.
-        if (o.slot === lead) settle(o.device);
+        if (o.slot === lead) settle((theirs = o.device));
         else free(o.device);
       }
       for (const slot of rest) if (!others.has(slot)) others.set(slot, { slot, device: asked.shift()?.device ?? null, evaluator: newcomer(), press: null });
+      return theirs;
     },
     /** The first player uses a device (told at every look at it while they do). */
     firstPlaysOn(device: PlayerDevice, now: number): void {

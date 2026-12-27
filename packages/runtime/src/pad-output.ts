@@ -42,10 +42,12 @@ export type PadOutput =
   | { readonly op: 'trigger'; readonly side: PadTriggerSide; readonly effect: PadTriggerEffect | null }
   /** A script reads the fingers on the touchpad (not every gamepad tells of them unasked). */
   | { readonly op: 'touchpad' }
+  /** The player left the game: nothing is asked of their gamepad, nor of that of whoever gets their number. */
+  | { readonly op: 'gone' }
   /** Another run began: nothing is asked of any gamepad. */
   | { readonly op: 'newRun' };
 
-/** A request and whose gamepad it is for (null: the first player's at this machine). */
+/** A request and whose gamepad it is for (null: nobody plays at this machine, whoever comes first is meant). */
 export type PadRequest = PadOutput & { readonly player: number | null };
 
 /** The longest one rumble goes on (s). */
@@ -211,16 +213,16 @@ export const gamepadOf = (frame: ActionFrame, ask: (output: PadOutput) => void):
 export class PadRequests {
   private queue: PadRequest[] = [];
   private dropped = 0;
-  /** The effect asked for last on a player's trigger, and in which step: a script may ask for it at every one. */
-  private readonly effects = new Map<string, { readonly text: string; readonly step: number }>();
+  /** The effect asked for last on each trigger of a player, and in which step: a script may ask for it at every one. */
+  private readonly effects = new Map<number | null, Partial<Record<'left' | 'right', { readonly text: string; readonly step: number }>>>();
   private readonly touchpads = new Set<number | null>();
   /** What carries a request out (an online game: at the machine of the player it is for). */
   carry: (request: PadRequest) => void = (request) => this.push(request);
 
   constructor(
     private readonly step: () => number,
-    /** The number of the first player at this machine. */
-    private readonly firstHere: () => number,
+    /** The number of the first player at this machine (null: nobody plays here). */
+    private readonly firstHere: () => number | null,
   ) {}
 
   /** A script asks something of a player's gamepad. */
@@ -234,20 +236,32 @@ export class PadRequests {
   private isNews(player: number | null, side: PadTriggerSide, effect: PadTriggerEffect | null): boolean {
     const step = this.step();
     const text = JSON.stringify(effect);
+    const theirs = this.effects.get(player) ?? {};
+    this.effects.set(player, theirs);
     let news = false;
     for (const one of side === 'both' ? (['left', 'right'] as const) : [side]) {
-      const last = this.effects.get(`${player}/${one}`);
+      const last = theirs[one];
       if (last !== undefined && last.text === text && step - last.step < REPEAT_STEPS) continue;
-      this.effects.set(`${player}/${one}`, { text, step });
+      theirs[one] = { text, step };
       news = true;
     }
     return news;
   }
 
-  /** A request for a player at this machine waits for the host. */
+  /** A request for a player at this machine (null: the first one) waits for the host. */
   push(request: PadRequest): void {
     if (this.queue.length >= PAD_REQUESTS_MAX) this.dropped += 1;
-    else this.queue.push(request.player === this.firstHere() ? { ...request, player: null } : request);
+    else this.queue.push(request.player === null ? { ...request, player: this.firstHere() } : request);
+  }
+
+  /** These players left: whoever gets their numbers begins with a gamepad at rest, and what is asked for them is news. */
+  forget(slots: ReadonlySet<number>): void {
+    for (const player of slots) {
+      this.queue.push({ op: 'gone', player });
+      this.effects.delete(player);
+    }
+    // The first one here may be somebody else now.
+    this.effects.delete(null);
   }
 
   /** What waits, and how many were dropped (nothing does any more). */

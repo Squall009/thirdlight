@@ -17,35 +17,38 @@ interface Run {
   input(slot: number | null, frame?: ActionFrame): BehaviorInputView;
 }
 
-/** A run in which player 1 is the first one here. */
-function run(): Run {
-  const requests = new PadRequests(() => r.step, () => 1);
+/** A run in which player 1 is the first one here (or somebody else: null, nobody). */
+function run(first: number | null = 1): Run {
+  const requests = new PadRequests(() => r.step, () => first);
   const status = new RuntimeInputStatus(requests);
   const r: Run = { step: 0, requests, input: (slot, frame = { stepIndex: 0 }) => inputView(frame, undefined, slot === null ? status.view : status.viewOf(slot)) };
   return r;
 }
 
 describe('a gamepad a script shakes', () => {
-  it('is that of the player whose input it is; whoever is first here is the machine\'s own', () => {
+  it('is that of the player whose input it is, for a script of nobody\'s that of the first one here', () => {
     const r = run();
     r.input(null).rumble(1, 0.5, 0.2);
     r.input(1).rumble(0.25, 0, 1);
     r.input(3).stopRumble();
     expect(r.requests.take()).toEqual({
       requests: [
-        { op: 'rumble', strong: 1, weak: 0.5, seconds: 0.2, player: null },
-        { op: 'rumble', strong: 0.25, weak: 0, seconds: 1, player: null },
+        { op: 'rumble', strong: 1, weak: 0.5, seconds: 0.2, player: 1 },
+        { op: 'rumble', strong: 0.25, weak: 0, seconds: 1, player: 1 },
         { op: 'stopRumble', player: 3 },
       ],
       dropped: 0,
     });
     expect(r.requests.take()).toEqual({ requests: [], dropped: 0 });
+    const empty = run(null);
+    empty.input(null).stopRumble();
+    expect(empty.requests.take().requests).toEqual([{ op: 'stopRumble', player: null }]);
   });
 
   it('keeps to what a motor can do; what is no number is the script\'s mistake', () => {
     const r = run();
     r.input(null).rumble(7, -1, 3600);
-    expect(r.requests.take().requests).toEqual([{ op: 'rumble', strong: 1, weak: 0, seconds: 10, player: null }]);
+    expect(r.requests.take().requests).toEqual([{ op: 'rumble', strong: 1, weak: 0, seconds: 10, player: 1 }]);
     expect(() => r.input(null).rumble(Number.NaN, 0, 1)).toThrow(/the strong rumble is a number from 0 to 1 \(got "NaN"\)/);
     expect(() => r.input(null).rumble(1, 1, undefined as never)).toThrow(/seconds/);
     expect(r.requests.take().requests).toEqual([]);
@@ -91,6 +94,19 @@ describe('a trigger a script stiffens', () => {
     expect(r.requests.take().requests).toHaveLength(0);
   });
 
+  it('is loose again for whoever gets the number of somebody who left, and what is asked for them then is news', () => {
+    const r = run();
+    const stiffen = (): void => [null, 2, 3].forEach((player) => r.input(player).setTriggerResistance('right', 0.2, 1));
+    stiffen();
+    r.requests.forget(new Set([2]));
+    stiffen();
+    expect(r.requests.take().requests.map((x) => [x.op, x.player])).toEqual([['trigger', 1], ['trigger', 2], ['trigger', 3], ['gone', 2], ['trigger', 1], ['trigger', 2]]);
+    // However much is asked for: that somebody left is told.
+    for (let i = 0; i < PAD_REQUESTS_MAX; i += 1) r.input(2).stopRumble();
+    r.requests.forget(new Set([2]));
+    expect(r.requests.take().requests.at(-1)).toEqual({ op: 'gone', player: 2 });
+  });
+
   it('is loose again in another run, whatever waited of the one before', () => {
     const r = run();
     r.input(null).setTriggerResistance('right', 0.2, 1);
@@ -109,7 +125,7 @@ describe('a request another machine sends', () => {
     r.input(4).setTriggerVibration('left', 0.4, 0.6, 10);
     r.input(4).clearTrigger('left');
     for (const sent of r.requests.take().requests) expect(padRequestOf(JSON.parse(JSON.stringify(sent)))).toEqual(sent);
-    for (const nonsense of [null, 7, {}, { op: 'rumble', player: 4 }, { op: 'rumble', strong: 1, weak: 1, seconds: 1 }, { op: 'stopRumble', player: 'all' }, { op: 'trigger', side: 'left', player: 1 }, { op: 'trigger', side: 'left', effect: { kind: 'spikes' }, player: 1 }, { op: 'newRun', player: null }]) expect(padRequestOf(nonsense)).toBeNull();
+    for (const nonsense of [null, 7, {}, { op: 'rumble', player: 4 }, { op: 'rumble', strong: 1, weak: 1, seconds: 1 }, { op: 'stopRumble', player: 'all' }, { op: 'trigger', side: 'left', player: 1 }, { op: 'trigger', side: 'left', effect: { kind: 'spikes' }, player: 1 }, { op: 'newRun', player: null }, { op: 'gone', player: 1 }]) expect(padRequestOf(nonsense)).toBeNull();
     // Out of range is brought into it here too.
     expect(padRequestOf({ op: 'rumble', strong: 99, weak: 0, seconds: 1e9, player: null, more: 'x' })).toEqual({ op: 'rumble', strong: 1, weak: 0, seconds: 10, player: null });
   });
@@ -125,7 +141,7 @@ describe('the fingers on a touchpad', () => {
     const input = r.input(1, f.frame);
     expect(input.touches()).toEqual([{ id: 7, x: 0.25, y: 0.5, dx: 0.01, dy: 0 }, { id: 8, x: 1, y: 0, dx: 0, dy: 0 }]);
     expect([input.touch()?.id, input.touch(1)?.id, input.touch(2), r.input(1).touch(), r.input(1).touches()]).toEqual([7, 8, null, null, []]);
-    expect(r.requests.take().requests).toEqual([{ op: 'touchpad', player: null }]);
+    expect(r.requests.take().requests).toEqual([{ op: 'touchpad', player: 1 }]);
     r.input(2).touches();
     expect(r.requests.take().requests).toEqual([{ op: 'touchpad', player: 2 }]);
   });

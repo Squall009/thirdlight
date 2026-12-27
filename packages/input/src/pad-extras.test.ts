@@ -227,16 +227,34 @@ describe('whose gamepad shakes', () => {
     p.input.setPlayers({ slots: [2, 5], room: 0, joinAction: null });
     p.pads[1]!.down.clear();
     p.frame();
-    p.frame([{ ...rumble(1, 0, 3) }, { ...rumble(0, 0.5, 3), player: 5 }]);
+    p.frame([{ ...rumble(1, 0, 3), player: 2 }, { ...rumble(0, 0.5, 3), player: 5 }]);
     expect(p.pads.map((x) => x.motors!.felt)).toEqual([[1, 0], [0, 0.5]]);
     expect(p.input.playerDevices()).toEqual([{ slot: 5, device: 'gamepad', gamepadId: 'Pad 1', pad: { rumble: true } }]);
     expect(p.input.padsNow().map((x) => [x.player, x.rumble])).toEqual([[2, { strong: 1, weak: 0 }], [5, { strong: 0, weak: 0.5 }]]);
-    p.input.setPlayers({ slots: [2], room: 1, joinAction: null });
-    p.frame();
-    expect(p.pads.map((x) => x.motors!.felt)).toEqual([[1, 0], [0, 0]]);
+    // One leaves, and somebody gets their number and gamepad at once.
+    p.frame([{ op: 'gone', player: 5 }]);
     p.input.setPlayers({ slots: [2, 5], room: 0, joinAction: null });
     p.use(1);
-    expect(p.pads[1]!.motors!.felt).toEqual([0, 0]);
+    expect(p.pads.map((x) => x.motors!.felt)).toEqual([[1, 0], [0, 0]]);
+    p.frame([{ ...rumble(0, 0.5, 3), player: 5 }]);
+    // The first one leaves: the other goes on with theirs, before they touch it again.
+    p.frame([{ op: 'gone', player: 2 }, { ...rumble(0.25, 0, 3), player: 5 }]);
+    p.input.setPlayers({ slots: [5], room: 1, joinAction: null });
+    p.frame();
+    expect(p.pads.map((x) => x.motors!.felt)).toEqual([[0, 0], [0.25, 0.5]]);
+    expect(p.input.activeDeviceInfo()).toMatchObject({ device: 'gamepad', gamepadId: 'Pad 1' });
+  });
+
+  it('what is asked for whoever comes first is felt on the gamepad at hand, and theirs once they are there', () => {
+    const p = page({ pads: 2 });
+    p.input.setPlayers({ slots: [], room: 2, joinAction: null });
+    p.frame([rumble(1, 0, 3)]);
+    expect(p.pads.map((x) => x.motors!.felt)).toEqual([[1, 0], [0, 0]]);
+    p.input.setPlayers({ slots: [1], room: 1, joinAction: null });
+    p.use(0);
+    expect(p.input.padsNow().map((x) => x.player)).toEqual([1]);
+    p.frame([{ op: 'gone', player: 1 }]);
+    expect(p.pads[0]!.motors!.felt).toEqual([0, 0]);
   });
 
   it('a virtual gamepad feels nothing: observers are told what it is made to do', () => {

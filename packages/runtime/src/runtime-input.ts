@@ -155,7 +155,7 @@ export class RuntimeInput {
     private readonly actions: ActionSource,
     private readonly host: InputHost,
   ) {
-    this.pads = new PadRequests(() => sim.stepIndex, () => host.players.here()[0] ?? 1);
+    this.pads = new PadRequests(() => sim.stepIndex, () => host.players.here()[0] ?? null);
     this.status = new RuntimeInputStatus(this.pads);
     this.debugCommands = new DebugCommands({
       emitSignal: (name) => this.host.blocks?.emit(name),
@@ -330,9 +330,10 @@ export class RuntimeInput {
     return this.heldPointers.get(this.first) ?? null;
   }
 
-  /** These players left: whoever gets their numbers has a pointer of their own, or none. */
+  /** These players left: whoever gets their numbers has a pointer of their own, or none, and a gamepad at rest. */
   forget(slots: ReadonlySet<number>): void {
     for (const slot of slots) this.heldPointers.delete(slot);
+    this.pads.forget(slots);
   }
 
   /** The cursor a script asked for (null: the active input map decides). */

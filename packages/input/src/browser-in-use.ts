@@ -7,6 +7,7 @@
 import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
 
 import type { PadAbilities } from './pad-extras';
+import type { PlayerDevice } from './player-devices';
 
 /** The device used last, and the gamepad's id (null: none was used yet). */
 export interface DeviceInUse {
@@ -57,6 +58,12 @@ export function createDeviceInUse(host: DeviceInUseHost) {
       if (at !== undefined || id !== gamepadId) slot = at ?? null;
       gamepadId = id;
       if (at !== undefined) host.playsOn(at);
+    },
+    /** Another is the first player now, and goes on playing on what they had (null: they had nothing yet). */
+    goesOnWith(theirs: PlayerDevice | null): void {
+      if (theirs === null) return;
+      device = theirs === 'keyboard' ? 'keyboard' : 'gamepad';
+      if (theirs !== 'keyboard') [slot, gamepadId] = [theirs, host.idAt(theirs)];
     },
     /** Somebody else asks to play on the keyboard: they are not on it. */
     notKeyboard(): void {

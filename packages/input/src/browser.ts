@@ -619,10 +619,12 @@ export function attachBrowserInput(
     },
     setPlayers(players: LocalPlayers | null): void {
       const was = devices.first();
-      devices.set(players);
+      const theirs = devices.set(players);
       extras.here(players?.slots ?? null);
+      if (devices.first() === was) return;
       // Whoever is the first now has only just taken these devices: what is held on them is no press of theirs.
-      if (devices.first() !== was) freshActivation();
+      freshActivation();
+      inUse.goesOnWith(theirs);
     },
     takeJoins: devices.takeRequests,
     playerDevices: () =>

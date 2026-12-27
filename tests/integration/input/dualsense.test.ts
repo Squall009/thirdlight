@@ -50,6 +50,19 @@ const SNAPSHOT = {
   // The player chose to feel half of every rumble.
   saveSchema: { version: 1, slots: 1, sections: ['storage'], settings: [{ key: 'shake', type: 'number', default: 0.5, engine: 'rumble' }] },
 };
+/** Two play at the machine, each with their own gamepad; when somebody leaves, who is the first one now feels it in their left hand. */
+const FOR_TWO = { ...SNAPSHOT, players: { max: 3, local: 2, start: 2 } };
+const SCRIPT_FOR_TWO = `export default {
+  instantiate() { return {}; },
+  step(state, ctx) {
+    if (ctx.phase !== 'intent') return;
+    for (const { input } of ctx.players.list) if (input.pressed('fire')) {
+      input.rumble(1, 0.5, 9);
+      input.setTriggerResistance('right', 0.3, 1);
+    }
+    if (ctx.players.left.length > 0) ctx.players.local[0].input.setTriggerResistance('left', 0.3, 1);
+  },
+};`;
 
 let game: Harness | null = null;
 afterEach(async () => {
@@ -57,23 +70,27 @@ afterEach(async () => {
   game = null;
 });
 
-/** The game runs, with a DualSense its browser lets it use. */
-async function play(mode: Mode) {
-  const pad = new SoftDualSense();
-  const browser = machine('windows', [pad], { allowed: [pad] });
+/** The game runs, with DualSenses its browser lets it use. */
+async function start(mode: Mode, snapshot: object, script: string, pads: SoftDualSense[]) {
+  const browser = machine('windows', pads, { allowed: pads });
   const clock = { now: 0 };
   const page = gamepadPage({ list: browser.list, clock, config: CONFIG as never, navigator: browser.navigator });
-  const h = await startHarness(mode, { snapshot: SNAPSHOT, settings: { fixed_step_hz: HZ }, physics: null, input: page.input, behaviors: [behaviorModule('logic', SCRIPT)], storage: true, host: { inputConfig: CONFIG } });
+  const h = await startHarness(mode, { snapshot, settings: { fixed_step_hz: HZ }, physics: null, input: page.input, behaviors: [behaviorModule('logic', script)], storage: true, host: { inputConfig: CONFIG } });
   game = h;
   const frames = async (n: number): Promise<void> => {
     for (let i = 0; i < n; i += 1) {
       clock.now += 1000 / HZ;
-      pad.report();
+      for (const pad of pads) pad.report();
       await h.tick(clock.now / 1000);
     }
   };
   await frames(10);
-  return { pad, page, h, frames };
+  return { page, h, frames };
+}
+
+async function play(mode: Mode) {
+  const pad = new SoftDualSense();
+  return { pad, ...(await start(mode, SNAPSHOT, SCRIPT, [pad])) };
 }
 
 const halved = [expect.closeTo(0.5, 1), expect.closeTo(0.25, 1)];
@@ -111,5 +128,35 @@ describe.each(MODES)('a DualSense in a game (%s)', (mode) => {
     await frames(3);
     const { gas, dashes, fingers, triggers } = await h.storage();
     expect([gas, dashes, fingers, triggers]).toEqual([expect.closeTo(0.5, 1), 1, [[expect.closeTo(0.8, 2), expect.closeTo(0.5, 2)]], true]);
+  }, 60_000);
+
+  it('of two, one leaves and another gets their number at once: that one begins at rest, the other goes on', async () => {
+    const pads = [new SoftDualSense(), new SoftDualSense()];
+    const [one, two] = pads as [SoftDualSense, SoftDualSense];
+    const { h, frames } = await start(mode, FOR_TWO, SCRIPT_FOR_TWO, pads);
+    const fire = async (pad: SoftDualSense): Promise<void> => {
+      pad.held.buttons.add(BUTTON.cross);
+      // (Of two alike, which is which shows by what is pressed for a moment.)
+      await frames(10);
+      pad.held.buttons.clear();
+      await frames(4);
+    };
+    const felt = (pad: SoftDualSense): unknown[] => [pad.rumble, pad.finger('right', 0.6).push, pad.finger('left', 0.6).push];
+    await fire(one);
+    // (The first press on a gamepad says whose it is.)
+    await fire(two);
+    expect([felt(one), felt(two)]).toEqual([[halved, 1, 0], [[0, 0], 0, 0]]);
+    await fire(two);
+    expect([felt(one), felt(two)]).toEqual([[halved, 1, 0], [halved, 1, 0]]);
+
+    const { players } = h.rt;
+    expect([players!.queue({ op: 'leave', slot: 1 }), players!.queue({ op: 'join', slot: 1, id: 'new', name: '', local: true })]).toEqual([null, null]);
+    await frames(6);
+    expect([felt(one), felt(two)]).toEqual([[[0, 0], 0, 0], [halved, 1, 1]]);
+    // They take up the gamepad that was put down.
+    await fire(one);
+    expect([felt(one), felt(two)]).toEqual([[[0, 0], 0, 0], [halved, 1, 1]]);
+    await fire(one);
+    expect([felt(one), felt(two)]).toEqual([[halved, 1, 0], [halved, 1, 1]]);
   }, 60_000);
 });

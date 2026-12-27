@@ -141,11 +141,14 @@ button 17, which a DualShock 4 has too.
 Each of these is there for every player (`player.input`), on the gamepad
 they have in hand: who takes another one goes on with it there, and who plays
 on the keyboard feels nothing. While the game is paused or its page is hidden
-nothing is felt either. The visual script nodes are **Rumble**, **Stop
-rumble**, **Trigger resistance**, **Trigger click**, **Trigger vibration**,
-**Clear trigger** and **Touchpad finger**. A script cannot tell whether a
-gamepad shook: asked of one that cannot, nothing happens, and a recording
-plays the same with any gamepad.
+nothing is felt either. What was asked for a player ends when they leave the
+game: whoever gets their number begins with a gamepad at rest.
+
+The visual script nodes are **Rumble**, **Stop rumble**, **Trigger
+resistance**, **Trigger click**, **Trigger vibration**, **Clear trigger** and
+**Touchpad finger**. A script cannot tell whether a gamepad shook: asked of
+one that cannot, nothing happens, and a recording plays the same with any
+gamepad.
 
 ### Which gamepad does what
 
