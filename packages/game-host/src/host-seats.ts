@@ -51,11 +51,18 @@ export function pointedAt(x: number, y: number, area: PointerArea): readonly [nu
   return area === null ? [x, y] : [area[0] + x * area[2], area[1] + y * area[3]];
 }
 
-/** The pictures of a split screen as an observation has them: whose each is, where on the page (none while one shot shows for everybody and covers it), and what its camera shows. */
-export function viewsObservation(rt: Runtime, pictures: readonly PicturePart[] | null, page: PageSize): Pick<GameHostObservation, 'views'> {
-  if (pictures === null || pictures.length < 2) return {};
+/**
+ * What the cameras show, as an observation has it: the resolved camera, while the game has virtual cameras, and the
+ * pictures of a split screen: whose each is, where on the page (none while one shot shows for everybody and covers it),
+ * and what its camera shows.
+ */
+export function camerasObservation(rt: Runtime, pictures: readonly PicturePart[] | null, page: PageSize): Pick<GameHostObservation, 'camera' | 'views'> {
+  const first = rt.cameraView?.() ?? null;
+  const camera = first === null ? {} : { camera: first };
+  if (pictures === null || pictures.length < 2) return camera;
   const seats = rt.players?.views() ?? [];
   return {
+    ...camera,
     views: pictures.map(({ view, shown }) => {
       const camera = rt.cameraView?.(view) ?? null;
       return {

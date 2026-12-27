@@ -50,7 +50,6 @@ import {
   pacedIntervalMs,
   registerSimulationModule,
   type ActionSource,
-  type CameraViewInfo,
   type FramePacingStats,
   type SimulationModuleSpec,
   type GameplaySettings,
@@ -74,7 +73,7 @@ import { HostMaps } from './host-maps';
 import { createHostOnline, opensOnline } from './host-online';
 import { HostOverlays } from './host-overlays';
 import { createHostPlayers, playersObservation } from './host-players';
-import { asPointed, pointedAt, pointerAreaOf, viewsObservation, type PointerArea } from './host-seats';
+import { asPointed, camerasObservation, pointedAt, pointerAreaOf, type PointerArea } from './host-seats';
 import { createHostUi, HostPrompts, padKeyboardInput, type HostUi } from './host-ui';
 import type { OnlineMenu } from './online-menu';
 import { createInputBindings, createPadStyleHolder, type InputBindingsController } from './rebind';
@@ -454,12 +453,6 @@ function environmentObservation(rt: Runtime): { environment?: GameHostEnvironmen
   const weights: Record<string, number> = {};
   for (const [k, w] of v.weights) weights[k] = w;
   return { environment: { target: v.target, progress: v.progress, weights, ...(v.scene !== undefined ? { scene: { ...v.scene } } : {}) } };
-}
-
-/** The resolved camera, while the game has virtual cameras. */
-function cameraObservation(rt: Runtime): { camera?: CameraViewInfo } {
-  const c = rt.cameraView?.() ?? null;
-  return c === null ? {} : { camera: c };
 }
 
 function countersAndHealth(rt: Runtime): Pick<GameHostObservation, 'counters' | 'health'> {
@@ -1081,8 +1074,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...playersObservation(snap, runtime),
         ...scenesObservation(runtime, config.scenes),
         ...(hostAudio.hasLoops() && config.audio.loops !== undefined ? { loops: config.audio.loops() } : {}),
-        ...cameraObservation(runtime),
-        ...viewsObservation(runtime, adapter?.pictureParts?.() ?? null, pageUiView()),
+        ...camerasObservation(runtime, adapter?.pictureParts?.() ?? null, pageUiView()),
         ...environmentObservation(runtime),
         ...audioObservation(),
         ...socketsObservation(runtime, config.snapshot.scene.entities as readonly { id: string; parentId?: string }[]),
