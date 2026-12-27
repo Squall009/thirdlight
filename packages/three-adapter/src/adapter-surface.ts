@@ -186,8 +186,10 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
       // In front: the point's depth in camera space is negative (cameras look down −Z).
       const front = projectScratch2.copy(v).applyMatrix4(camera.matrixWorldInverse).z < 0;
       v.project(camera);
-      out[0] = (v.x + 1) / 2;
-      out[1] = (1 - v.y) / 2;
+      // A place behind the camera projects mirrored: turned back, it is on the side one turns to for seeing it.
+      const side = front ? 1 : -1;
+      out[0] = (1 + side * v.x) / 2;
+      out[1] = (1 - side * v.y) / 2;
       out[2] = front ? 1 : 0;
       return true;
     },

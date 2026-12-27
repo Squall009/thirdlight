@@ -41,7 +41,10 @@ import { applyScroll, boxOf, cutBox, isScroller, nudgeIntoView, pointerRecs, vie
 
 /** The DOM surface the layer uses (real elements have it; optional members degrade in a headless page). */
 
-/** Project a world target through the rendered camera: out = [x 0–1 from the left, y 0–1 from the top, 1 in front / 0 behind]. */
+/**
+ * Project a world target through the rendered camera: out = [x 0–1 from the left, y 0–1 from the top, 1 in front / 0
+ * behind (x and y then lie on the side one turns to for seeing it)].
+ */
 export type UiProjector = (target: { readonly entityId?: string; readonly point?: readonly number[]; readonly offset?: readonly number[] }, out: number[]) => boolean;
 
 /** A part of the page (CSS px), and the size of the whole. */
@@ -1729,11 +1732,6 @@ class LayerImpl implements UiLayer {
             let clamped = false;
             let angle = 0;
             if (!inside) {
-              // Behind the camera the projection mirrors: point the other way.
-              if (!front) {
-                x = 1 - x;
-                y = 1 - y;
-              }
               let dx = x - 0.5;
               let dy = y - 0.5;
               if (dx === 0 && dy === 0) dy = 1;

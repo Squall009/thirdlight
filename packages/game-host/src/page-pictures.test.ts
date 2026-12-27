@@ -17,17 +17,25 @@ type Any = any;
 /** Just enough of a page: elements in order, their style as text. */
 function page(width = 1284, height = 720) {
   const body: Any[] = [];
+  const made: Any[] = [];
   const el = (tag: string): Any => {
+    const g: Any = {
+      fillRect: (...at: number[]) => e.drawn.push([g.fillStyle, ...at]),
+      drawImage: (c: Any, ...at: number[]) => e.drawn.push([c.name ?? c.tag, ...at]),
+      getImageData: () => ({ data: [1, 2, 3, 255] }),
+    };
     const e: Any = {
-      tag, ownerDocument: doc, children: [], drawn: [],
+      tag, ownerDocument: doc, children: [], drawn: [], attrs: {},
+      setAttribute: (k: string, v: string) => void (e.attrs[k] = v),
       style: { cssText: '', set visibility(v: string) { this.cssText += `visibility:${v};`; } },
       appendChild: (c: Any) => e.children.push(c),
       before: (c: Any) => body.splice(body.indexOf(e), 0, c),
       after: (c: Any) => body.splice(body.indexOf(e) + 1, 0, c),
       remove: () => void (body.includes(e) && body.splice(body.indexOf(e), 1)),
-      getContext: () => ({ fillRect() {}, drawImage: (c: Any, ...at: number[]) => e.drawn.push([c.name ?? c.tag, ...at]), getImageData: () => ({ data: [1, 2, 3, 255] }) }),
+      getContext: () => g,
       toDataURL: () => `data:image/png;base64,${'A'.repeat(8)}`,
     };
+    made.push(e);
     return e;
   };
   const doc: Any = { documentElement: { clientWidth: width, clientHeight: height }, createElement: el };
@@ -35,7 +43,7 @@ function page(width = 1284, height = 720) {
   canvas.name = 'first';
   canvas.style.cssText = 'width:100%';
   body.push(canvas);
-  return { doc, body, canvas };
+  return { doc, body, canvas, made };
 }
 /** Where an element lies (null: it is not seen), read from its style. */
 function placeOf(e: Any): number[] | null {
@@ -225,12 +233,44 @@ describe('a picture for each player at the machine', () => {
     expect(s.adapters.get('first').heard.at(-1)).toEqual(['ready', false]);
   });
 
-  it('a place in the world is told where the first player\'s picture has it on the whole screen', () => {
+  it('a place in the world is told where a player\'s picture has it on the page: the first one\'s, or the one asked for', () => {
     const s = split({ players: 2 });
     s.frame();
-    const out = [0, 0, 0];
-    expect(s.adapter.projectToScreen!({ entityId: 'a' }, out)).toBe(true);
-    expect(out).toEqual([320 / 1284, 0.25, 1]);
+    const at = (view?: string): number[] | null => {
+      const out = [0, 0, 0];
+      return s.adapter.projectToScreen!({ entityId: 'a' }, out, view) ? out : null;
+    };
+    expect(at()).toEqual([320 / 1284, 0.25, 1]);
+    expect(at(DEFAULT_VIEW_ID)).toEqual(at());
+    expect(at('player-2')).toEqual([(644 + 320) / 1284, 0.25, 1]);
+    expect(at('player-9')).toBeNull();
+    // They all look at one picture over the whole page.
+    s.views[DEFAULT_VIEW_ID] = { ...SHOT };
+    s.views['player-2'] = { ...SHOT };
+    s.frame();
+    expect([at(), at('player-2')]).toEqual([[0.5, 0.25, 1], [0.5, 0.25, 1]]);
+  });
+
+  it('says whose part of the page is where, and where their pictures are now', () => {
+    const [left, right, whole] = [LEFT, RIGHT, [0, 0, 1284, 720]].map(([x, y, w, h]) => ({ left: x, top: y, width: w, height: h }));
+    const s = split({ born: (a) => Object.assign(a, { comes: true }) });
+    s.frame();
+    const alone = s.adapter.pictureParts!();
+    expect(alone).toEqual([{ view: DEFAULT_VIEW_ID, part: whole, shown: whole }]);
+    s.frame();
+    expect(s.adapter.pictureParts!()).toBe(alone);
+    // Who joins has a part once their picture is there.
+    s.seat(1, 2);
+    s.frame();
+    expect(s.adapter.pictureParts!()).toEqual(alone);
+    s.adapters.get('player-2').comes = false;
+    s.frame();
+    expect(s.adapter.pictureParts!()).toEqual([{ view: DEFAULT_VIEW_ID, part: left, shown: left }, { view: 'player-2', part: right, shown: right }]);
+    // One shot for everybody: their parts are still theirs.
+    s.views[DEFAULT_VIEW_ID] = { ...SHOT };
+    s.views['player-2'] = { ...SHOT };
+    s.frame();
+    expect(s.adapter.pictureParts!()).toEqual([{ view: DEFAULT_VIEW_ID, part: left, shown: whole }, { view: 'player-2', part: right, shown: null }]);
   });
 
   it('a screenshot is of the whole screen', () => {
@@ -244,6 +284,17 @@ describe('a picture for each player at the machine', () => {
     s.seat(1);
     s.frame();
     expect(s.adapter.captureScreenshot(4096)).toMatchObject({ result: { dataUrl: 'its own' } });
+    // Each picture where it lies, the line between them, and what of the page nobody has.
+    const three = split({ players: 3, screen: { three: 'quarters', line: 4, lineColor: '#ff0000' } });
+    three.frame();
+    three.adapter.captureScreenshot(4096);
+    expect(three.made.find((e) => e.drawn.length > 1)?.drawn).toEqual([
+      ['#ff0000', 0, 0, 2568, 1440],
+      ['first', 0, 0, 1280, 716],
+      ['player-2', 1288, 0, 1280, 716],
+      ['player-3', 0, 724, 1280, 716],
+      ['#000000', 1288, 724, 1280, 716],
+    ]);
     vi.unstubAllGlobals();
   });
 
@@ -255,6 +306,7 @@ describe('a picture for each player at the machine', () => {
     s.seat(1, 2, 3);
     expect(s.frame()).toEqual(['first']);
     expect(s.problems).toEqual(['split_screen_unavailable']);
+    expect(s.adapter.pictureParts!()).toBeNull();
   });
 
   it('a picture that fails is told as the frame\'s failure, and the page\'s end takes them all', () => {

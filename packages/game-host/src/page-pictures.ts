@@ -19,8 +19,9 @@ import { PROGRAMS_STATES, type GameView, type ProgramsState, type Runtime } from
 import { frameArbiter } from '@thirdlight/shared';
 import { createFrameCapture, type RendererHandle, type SceneAdapter } from '@thirdlight/three-adapter';
 
+import type { HostRenderAdapter, PicturePart } from './host-types';
 import { askedOf, PictureFeeds } from './picture-feeds';
-import { PictureStage, type StagePicture } from './picture-stage';
+import { PictureStage, type PagePart, type StagePicture } from './picture-stage';
 
 /** How a further picture is drawn beside the first. */
 export interface FurtherPicture {
@@ -41,8 +42,11 @@ export interface PagePicturesOptions {
   readonly onProblem?: (code: string, message: string) => void;
 }
 
+/** The page's scene adapter, which says too whose part of the page each picture has. */
+type PageAdapter = Omit<SceneAdapter, 'projectToScreen'> & Pick<HostRenderAdapter, 'projectToScreen' | 'pictureParts'>;
+
 /** The page's scene adapter: of one picture, or of all of a split screen. */
-export function pagePictures(o: PagePicturesOptions): SceneAdapter {
+export function pagePictures(o: PagePicturesOptions): PageAdapter {
   return o.screen.mode === 'split' && o.runtime.players !== undefined ? new SplitScreen(o).adapter : o.make(o.canvas, o.runtime, null);
 }
 
@@ -65,7 +69,7 @@ type Lighting = ReturnType<NonNullable<SceneAdapter['lightingState']>>;
 
 class SplitScreen {
   /** What the page has: the first picture's adapter, answering for all. */
-  readonly adapter: SceneAdapter;
+  readonly adapter: PageAdapter;
   /** The first picture's own answers. */
   private readonly first: SceneAdapter;
   private readonly stage: PictureStage;
@@ -81,6 +85,8 @@ class SplitScreen {
   private readonly told = new Map<string, (a: SceneAdapter) => void>();
   /** The render settings of each layer, all that were set. */
   private readonly settings = new Map<string, object>();
+  /** The players' parts of the page, as made for what the stage shows. */
+  private listed: { readonly shown: unknown; readonly parts: readonly PicturePart[] } = { shown: null, parts: [] };
 
   constructor(private readonly o: PagePicturesOptions) {
     this.stage = new PictureStage(o.canvas, o.screen);
@@ -95,7 +101,18 @@ class SplitScreen {
     return this.pictures.filter((p) => p.placed);
   }
 
-  private answers(): Partial<SceneAdapter> {
+  /** Whose part of the page is where, as the frame drew it. */
+  private parts(): readonly PicturePart[] | null {
+    const { shown } = this.stage;
+    if (this.refused) return null;
+    if (shown === this.listed.shown) return this.listed.parts;
+    const views = [DEFAULT_VIEW_ID, ...this.beside.map((p) => p.view)];
+    const all = this.stage.partsFor(views.length);
+    this.listed = { shown, parts: views.map((view, i) => ({ view, part: all[i]!, shown: shown[i]?.part ?? null })) };
+    return this.listed.parts;
+  }
+
+  private answers(): Partial<PageAdapter> {
     const { first, stage } = this;
     const all = <T>(ask: (a: SceneAdapter) => T | undefined): T[] => [first, ...this.beside.map((p) => p.adapter)].map(ask).filter((x) => x !== undefined);
     const captured = (): ReturnType<typeof createFrameCapture> => {
@@ -126,14 +143,18 @@ class SplitScreen {
         const made = [first, ...this.pictures.map((p) => p.adapter)].map((a) => a.prepareScene!(...of));
         return { ready: Promise.all(made.map((m) => m.ready)).then(() => undefined), release: () => made.forEach((m) => m.release()) };
       },
-      projectToScreen: (target, out) => {
-        if (!first.projectToScreen!(target, out)) return false;
-        const { part } = stage.shown[0] ?? { part: null };
+      // (Shot for everybody, they all look at the first one's.)
+      projectToScreen: (target, out, view) => {
+        const at = view === undefined || stage.shown.length < 2 ? 0 : (this.parts()?.findIndex((p) => p.view === view) ?? -1);
+        const drawn = at === 0 ? first : this.pictures.find((p) => at > 0 && p.view === view)?.adapter;
+        if (drawn === undefined || !drawn.projectToScreen!(target, out)) return false;
+        const { part } = stage.shown[at] ?? { part: null };
         if (part === null) return true;
         out[0] = (part.left + out[0]! * part.width) / stage.width;
         out[1] = (part.top + out[1]! * part.height) / stage.height;
         return true;
       },
+      pictureParts: () => this.parts(),
       dispose: () => {
         for (const p of this.pictures) this.end(p);
         this.pictures = [];
@@ -242,7 +263,7 @@ class SplitScreen {
   private drawOn(sheet: HTMLCanvasElement): FrameResult {
     const r = this.frame(true);
     if (!r.ok) return r;
-    const { shown, width, height } = this.stage;
+    const { shown, unused, width, height } = this.stage;
     const { canvas, part } = shown[0]!;
     const k = canvas.width / part.width;
     sheet.width = Math.round(width * k);
@@ -251,7 +272,10 @@ class SplitScreen {
     if (g === null) return r;
     g.fillStyle = this.o.screen.lineColor;
     g.fillRect(0, 0, sheet.width, sheet.height);
-    for (const s of shown) g.drawImage(s.canvas, s.part.left * k, s.part.top * k, s.part.width * k, s.part.height * k);
+    const on = (p: PagePart): [number, number, number, number] => [p.left * k, p.top * k, p.width * k, p.height * k];
+    for (const s of shown) g.drawImage(s.canvas, ...on(s.part));
+    g.fillStyle = '#000000';
+    if (unused !== null) g.fillRect(...on(unused));
     return r;
   }
 }

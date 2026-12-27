@@ -23,6 +23,9 @@ export interface ShownPicture {
   readonly part: PagePart;
 }
 
+/** Marks what lies under the pictures and is part of none of the page's own layers (a screenshot draws it with the pictures). */
+export const STAGE_ATTRIBUTE = 'data-tl-stage';
+
 /** The quarter nobody has when three players have one each. */
 const EMPTY_QUARTER = screenPartsOf({ two: 'sideBySide', three: 'quarters', four: 'quarters' }, 4)[3]!;
 
@@ -31,6 +34,8 @@ const at = (p: PagePart): string => `position:fixed;inset:auto;left:${p.left}px;
 export class PictureStage {
   /** The pictures seen now, the first player's first. */
   shown: readonly ShownPicture[] = [];
+  /** The part of the page nobody has now (black). */
+  unused: PagePart | null = null;
   /** The page's size as they were laid out. */
   width = 1;
   height = 1;
@@ -49,6 +54,7 @@ export class PictureStage {
     this.doc = first.ownerDocument;
     this.own = first.style.cssText;
     this.line = this.doc.createElement('div');
+    this.line.setAttribute(STAGE_ATTRIBUTE, '');
     this.empty = this.doc.createElement('div');
     this.line.appendChild(this.empty);
     first.before(this.line);
@@ -86,7 +92,8 @@ export class PictureStage {
     const split = there.length > 0;
     this.first.style.cssText = split ? `${this.own};${at(parts[0]!)}` : this.own;
     this.line.style.cssText = `position:fixed;inset:0;pointer-events:none;background:${this.screen.lineColor};${split ? '' : 'display:none;'}`;
-    this.empty.style.cssText = `background:#000;${there.length === 2 && this.screen.three === 'quarters' ? at(px(EMPTY_QUARTER)) : 'display:none;'}`;
+    this.unused = there.length === 2 && this.screen.three === 'quarters' ? px(EMPTY_QUARTER) : null;
+    this.empty.style.cssText = `background:#000;${this.unused !== null ? at(this.unused) : 'display:none;'}`;
     const coming = screenPartsOf(this.screen, 1 + further.length);
     further.forEach((p, i) => {
       const seen = there.indexOf(p);

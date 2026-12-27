@@ -1104,7 +1104,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
         return o.ok && o.observation.resources !== undefined ? o.observation.resources : resources.observe();
       },
       audio: () => audio.report?.() ?? null,
-      withOverlay: (frame) => composeOverlay({ container: o.container as unknown as HTMLElement, canvas: o.canvas, frame, fontCss: () => host.uiFontRules?.() ?? Promise.resolve('') }),
+      withOverlay: (frame) => composeOverlay({ container: o.container as unknown as HTMLElement, frame, fontCss: () => host.uiFontRules?.() ?? Promise.resolve('') }),
       // The host disposes its runtime (in worker mode the mirror, which ends the worker);
       // then the physics port, the audio owner, the input and the page listeners; the resources last.
       dispose: () => releaseAll(),

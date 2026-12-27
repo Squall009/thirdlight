@@ -644,8 +644,9 @@ export interface SceneAdapter {
    * Project an entity's world position (or a world point), plus
    * a world offset, through the camera of the last rendered frame: `out` =
    * [x 0 (left)–1 (right), y 0 (top)–1 (bottom), 1 in front of the camera /
-   * 0 behind]. False without a camera or for an unknown entity. The game
-   * host places world-anchored UI widgets with it.
+   * 0 behind (x and y then lie on the side one turns to for seeing it)].
+   * False without a camera or for an unknown entity. The game host places
+   * world-anchored UI widgets with it.
    */
   projectToScreen?(target: { readonly entityId?: string; readonly point?: readonly number[]; readonly offset?: readonly number[] }, out: number[]): boolean;
   /** The place of the camera of the last rendered frame (world metres; null: none yet): what streams by distance from the eye reads it. */

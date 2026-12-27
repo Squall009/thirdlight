@@ -97,7 +97,7 @@ export interface HostInputOwner {
   setActiveMaps?(maps: readonly string[] | null, player?: number): void;
   /** The cursor the game wants (free / locked); the owner locks, releases and hides it. */
   applyCursor?(mode: 'free' | 'locked'): void;
-  /** The UI hit test (x, y fractions of the view): the owner reports the pointer over the UI (`overUi`) and leaves presses there to the UI. */
+  /** The UI hit test (x, y as the owner measures the pointer): the owner reports the pointer over the UI (`overUi`) and leaves presses there to the UI. */
   setUiHitTest?(hit: ((x: number, y: number) => boolean) | null): void;
   /** The cursor as it is (observers). */
   cursorState?(): { mode: 'free' | 'locked'; locked: boolean; hidden: boolean };
@@ -559,14 +559,15 @@ export interface GameHost {
   /**
    * Where a pointer press goes to the UI instead of
    * the game (the engine pause panel, then the project UI's buttons, inputs,
-   * drag sources, drop targets and modal backdrops), topmost first — the pointer's UI hit test.
+   * drag sources, drop targets and modal backdrops), topmost first — the pointer's UI hit test. Their places are told as
+   * the pointer is measured: in fractions of the view, in a split screen of the first player's picture.
    */
   uiHitTargets?(): readonly UiHitTarget[];
   /** Click the UI target with this key (a relayed pointer click); false when it is gone. */
   clickUi?(key: string): boolean;
   /** An input exercise's typed text into the focused text input of the project UI (false: none focused, nothing typed). */
   typeUi?(text: string): boolean;
-  /** A relayed pointer's press, move or release that went to the project UI (fractions of the view): drags and drops. */
+  /** A relayed pointer's press, move or release that went to the project UI (measured as `uiHitTargets` is): drags and drops. */
   pointerUi?(phase: 'down' | 'move' | 'up', x: number, y: number): void;
   /** The shown UI widgets with their rectangles (tl_game_observe). */
   uiElements?(max?: number): UiElementObservation[];

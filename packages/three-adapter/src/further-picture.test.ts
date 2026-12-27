@@ -99,4 +99,28 @@ describe("a picture drawn with another one's renderer", () => {
     first.dispose();
     runtime.dispose();
   });
+
+  it('says where a place is in the picture it drew, and to which side one turns for what lies behind', async () => {
+    const { runtime, first, second } = pictures();
+    for (let i = 0; i < 6; i += 1) {
+      first.renderFrame();
+      await task();
+    }
+    const at = (target: { entityId?: string; point?: number[]; offset?: number[] }): number[] | null => {
+      const out = [0, 0, 0];
+      return first.projectToScreen!(target, out) ? out : null;
+    };
+    const box = [0.5, 0.5, 0];
+    const ahead = at({ entityId: 'box-0001' })!;
+    expect([ahead[0]! > 0.5, ahead[2]]).toEqual([true, 1]);
+    expect(at({ point: box })).toEqual(ahead);
+    expect(at({ point: box, offset: [0, 0.5, 0] })![1]).toBeLessThan(ahead[1]!);
+    // The same way off behind the camera: on the other side, left for right and up for down.
+    const opposite = first.cameraEye!()!.map((v, i) => 2 * v - box[i]!);
+    expect(at({ point: opposite })).toEqual([expect.closeTo(1 - ahead[0]!, 6), expect.closeTo(1 - ahead[1]!, 6), 0]);
+    expect([at({ entityId: 'no-such-one' }), at({ point: [Number.NaN, 0, 0] })]).toEqual([null, null]);
+    second.dispose();
+    first.dispose();
+    runtime.dispose();
+  });
 });

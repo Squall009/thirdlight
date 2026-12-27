@@ -45,6 +45,8 @@ export interface PlayerUiDeps {
   readonly page: () => { readonly width: number; readonly height: number };
   /** One player's device, input maps and button pictures. */
   readonly of: (slot: number) => SeatDeps;
+  /** What `$flow` holds for one player in place of everybody's: the names of their device's buttons (the same object until one changes). */
+  readonly flow: (slot: number) => Flow;
 }
 
 /** Project a world target through a view's camera (`UiProjector`; the view's picture, in fractions of the page). */
@@ -56,6 +58,8 @@ export type PlayerUiLayer = Omit<UiLayer, 'updateAnchors'> & { updateAnchors(pro
 type Model = Readonly<Record<string, unknown>>;
 type Flow = Readonly<Record<string, unknown>>;
 
+const NOTHING: readonly never[] = Object.freeze([]);
+
 interface Seat {
   at: UiSeat;
   readonly box: HostDomNode;
@@ -65,7 +69,7 @@ interface Seat {
   shown: readonly UiShownDocument[];
 }
 
-const NOTHING: readonly never[] = Object.freeze([]);
+const NO_FLOW: Flow = Object.freeze({});
 const boxCss = (p: PagePart): string => `position:absolute;left:${p.left}px;top:${p.top}px;width:${p.width}px;height:${p.height}px;overflow:hidden;pointer-events:none;`;
 
 class Layers implements PlayerUiLayer {
@@ -74,14 +78,18 @@ class Layers implements PlayerUiLayer {
   /** Under it: the players' parts. */
   private readonly parts: HostDomNode;
   private seats: Seat[] = [];
-  private seatsSeen: readonly UiSeat[] | null = null;
+  private seatsSeen: readonly UiSeat[] = NOTHING;
+  /** The views whose pictures the seats have. */
+  private views: readonly string[] = NOTHING;
   private ui: UiStateView = { model: {}, shown: [] };
   /** The models the documents over the whole screen read: the players' own at this machine, the others', everybody's. */
   private models: readonly Model[] = [];
   private hud: readonly string[] = [];
   /** Where a relayed pointer went down. */
   private pressed: UiLayer | null = null;
-  private flow: { key: string; whole: Flow; readonly own: Map<number | null, Flow> } = { key: '', whole: {}, own: new Map() };
+  private flow: { key: string; named: readonly Flow[]; whole: Flow; readonly own: Map<number | null, Flow> } = { key: '', named: NOTHING, whole: {}, own: new Map() };
+  /** Whose menu button the whole screen's documents handle now (null: the first player's, or the mouse is at work). */
+  private presses: number | null = null;
   /** Each character's player, as last read. */
   private characters: readonly PlayerView[] = [];
 
@@ -94,7 +102,12 @@ class Layers implements PlayerUiLayer {
     styleNode(this.parts, 'position:fixed;inset:0;pointer-events:none;z-index:6;');
     deps.container.appendChild(this.parts);
     this.readModels();
-    this.whole = createUiLayer({ ...deps, values: (path) => readUiOver(this.models, path), flowValues: () => this.flow.whole });
+    this.whole = createUiLayer({
+      ...deps,
+      queueEvent: (e) => deps.queueEvent(this.presses === null ? e : { ...e, player: this.presses }),
+      values: (path) => readUiOver(this.models, path),
+      flowValues: () => this.flow.whole,
+    });
   }
 
   // ---- the players' parts ---------------------------------------------------------------
@@ -103,7 +116,8 @@ class Layers implements PlayerUiLayer {
     const seats = this.o.seats();
     if (seats === this.seatsSeen) return;
     this.seatsSeen = seats;
-    const next = seats.map((at) => {
+    this.views = [...new Set(seats.map((s) => s.view))];
+    const next = (this.o.perPlayer.size === 0 ? NOTHING : seats).map((at: UiSeat) => {
       const have = this.seats.find((s) => s.at.slot === at.slot);
       if (have === undefined) return this.begin(at);
       if (JSON.stringify(have.at.part) !== JSON.stringify(at.part)) styleNode(have.box, boxCss(at.part));
@@ -121,10 +135,10 @@ class Layers implements PlayerUiLayer {
     box.setAttribute?.('data-tl-ui-player', String(slot ?? ''));
     styleNode(box, boxCss(at.part));
     this.parts.appendChild(box);
-    const { setActiveMaps: _whole, ...shared } = deps;
+    const { setActiveMaps: _everybodys, viewport: _pages, ...shared } = deps;
     const layer = createUiLayer({
       ...shared,
-      ...(slot !== null ? { ...this.o.of(slot), queueEvent: (e) => deps.queueEvent({ ...e, player: slot }) } : {}),
+      ...(slot !== null ? { ...this.o.of(slot), queueEvent: (e) => deps.queueEvent({ ...e, player: slot, own: true }) } : {}),
       container: box,
       part: () => ({ ...seat.at.part, page: this.o.page() }),
       values: (path) => readUiOver(seat.models, path),
@@ -190,22 +204,24 @@ class Layers implements PlayerUiLayer {
     s.layer.applyOutput({ ...(all ? { reset: true as const } : {}), set, ...(same ? {} : { shown }), commands });
   }
 
-  /** `$flow` for everybody and for each player: who plays (`players`), and who this is (`player`). */
+  /** `$flow` for everybody and for each player: who plays (`players`), who this is (`player`), and what is named as on their device. */
   private readFlow(): void {
     const values = this.deps.flowValues?.() ?? {};
     const list = this.o.players();
-    const key = `${JSON.stringify(values)}${JSON.stringify(list)}${this.seats.map((s) => s.at.slot).join()}`;
-    if (key === this.flow.key) return;
+    const slots = this.seats.map((s) => s.at.slot);
+    const named = slots.map((slot) => (slot === null ? NO_FLOW : this.o.flow(slot)));
+    const key = `${JSON.stringify(values)}${slots.join()}`;
+    if (key === this.flow.key && list === this.characters && named.every((f, i) => f === this.flow.named[i])) return;
     this.characters = list;
     const health = (values['health'] ?? {}) as Readonly<Record<string, unknown>>;
     const players = list.map((p) => ({ player: p.slot, name: p.name, local: p.local, entity: p.entityId, health: (p.entityId !== null ? health[p.entityId] : undefined) ?? null }));
     const whole = { ...values, players, player: players.find((p) => p.local) ?? null };
-    const own = this.seats.map(({ at }): [number | null, Flow] => {
-      const player = players.find((p) => p.player === at.slot) ?? null;
+    const own = slots.map((slot, i): [number | null, Flow] => {
+      const player = players.find((p) => p.player === slot) ?? null;
       const theirs = player === null || player.health === null ? health : { ...health, ...Object.fromEntries(players.flatMap((p) => (p.entity === null ? [] : [[p.entity, player.health]]))) };
-      return [at.slot, { ...whole, player, health: theirs }];
+      return [slot, { ...whole, ...named[i], player, health: theirs }];
     });
-    this.flow = { key, whole, own: new Map(own) };
+    this.flow = { key, named, whole, own: new Map(own) };
   }
 
   // ---- what the host asks of its layer --------------------------------------------------------
@@ -225,11 +241,6 @@ class Layers implements PlayerUiLayer {
     return this.whole.view();
   }
 
-  /** The size of each player's part, as their scripts read it (`ctx.ui.view()`). */
-  views(): readonly { readonly slot: number; readonly view: UiView }[] {
-    return this.seats.flatMap((s) => (s.at.slot === null ? [] : [{ slot: s.at.slot, view: s.layer.view() }]));
-  }
-
   showScreen(docId: string | null): void {
     this.whole.showScreen(docId);
   }
@@ -246,7 +257,12 @@ class Layers implements PlayerUiLayer {
   }
 
   handleEdges(edges: UiEdges): UiEdges {
-    if (this.whole.hasFocus()) return this.whole.handleEdges(edges);
+    if (this.whole.hasFocus()) {
+      this.presses = edges.player ?? null;
+      const left = this.whole.handleEdges(edges);
+      this.presses = null;
+      return left;
+    }
     const slot = edges.player ?? this.o.players().find((p) => p.local)?.slot ?? null;
     const own = this.seats.find((s) => s.at.slot === slot)?.layer;
     return own?.hasFocus() === true ? own.handleEdges(edges) : edges;
@@ -258,9 +274,8 @@ class Layers implements PlayerUiLayer {
    */
   updateAnchors(project: ViewProjector): void {
     const { width, height } = this.o.page();
-    const views = this.seats.map((s) => s.at.view);
     this.whole.updateAnchors((target, out) => {
-      for (const view of views.length > 1 ? views : NOTHING) if (project(target, out, view) && out[2]! > 0 && out[0]! >= 0 && out[0]! <= 1 && out[1]! >= 0 && out[1]! <= 1) return true;
+      for (const view of this.views.length > 1 ? this.views : NOTHING) if (project(target, out, view) && out[2]! > 0 && out[0]! >= 0 && out[0]! <= 1 && out[1]! >= 0 && out[1]! <= 1) return true;
       return project(target, out);
     });
     for (const { at, layer } of this.seats) {

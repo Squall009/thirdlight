@@ -7,65 +7,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type { UiDocument, UiEventRecord, UiOutput } from '@thirdlight/runtime';
+import { El, elementsOf as find, fakeDom, widgetOf as widget } from './test-dom';
 import { createUiLayer } from './ui-layer';
 import { orderPick, spatialPick } from './ui-nav';
 import { parseRichText, uiValueText } from './ui-text';
 import { regionBackground } from './ui-image';
 import { placementProps, rotationOrigin, scaleBox, slicedImageProps, styleDeclarations, tweenKeyframes } from './ui-css';
-
-class El {
-  children: El[] = [];
-  attrs: Record<string, string> = {};
-  style: Record<string, string> = {};
-  textContent = '';
-  value = '';
-  parent: El | null = null;
-  listeners = new Map<string, ((e?: unknown) => void)[]>();
-  constructor(readonly tag: string) {}
-  appendChild(c: El): void {
-    c.parent?.children.splice(c.parent.children.indexOf(c), 1);
-    c.parent = this;
-    this.children.push(c);
-  }
-  insertBefore(c: El, ref: El | null): void {
-    c.parent?.children.splice(c.parent.children.indexOf(c), 1);
-    c.parent = this;
-    const at = ref === null ? -1 : this.children.indexOf(ref);
-    if (at < 0) this.children.push(c);
-    else this.children.splice(at, 0, c);
-  }
-  remove(): void {
-    if (this.parent !== null) this.parent.children.splice(this.parent.children.indexOf(this), 1);
-    this.parent = null;
-  }
-  setAttribute(k: string, v: string): void {
-    this.attrs[k] = v;
-  }
-  getAttribute(k: string): string | null {
-    return this.attrs[k] ?? null;
-  }
-  removeAttribute(k: string): void {
-    delete this.attrs[k];
-  }
-  addEventListener(t: string, h: (e?: unknown) => void): void {
-    this.listeners.set(t, [...(this.listeners.get(t) ?? []), h]);
-  }
-  removeEventListener(t: string, h: (e?: unknown) => void): void {
-    this.listeners.set(t, (this.listeners.get(t) ?? []).filter((x) => x !== h));
-  }
-  fire(t: string): void {
-    for (const h of this.listeners.get(t) ?? []) h({ preventDefault() {} });
-  }
-  all(): El[] {
-    return [this, ...this.children.flatMap((c) => c.all())];
-  }
-  text(): string {
-    return this.textContent + this.children.map((c) => c.text()).join('');
-  }
-}
-const fakeDom = { createElement: (t: string) => new El(t) };
-const find = (root: El, pred: (e: El) => boolean): El[] => root.all().filter(pred);
-const widget = (root: El, id: string): El => find(root, (e) => e.attrs['data-widget'] === id)[0]!;
 
 const DOC: UiDocument = {
   uiDocumentId: 'shop',
