@@ -107,6 +107,19 @@ small game to take apart, whose rules are scripts of the project made from it:
   template's shoves, throws a firecracker and lets the barrels go. The
   animals, houses, pictures and sounds are made by
   `templates/starter-street/tools/build-template.mts` with the setup.
+- `templates/starter-coop` ("Co-op starter"): a short course for one to four
+  friends, at [one machine](../guides/co-op.md) or
+  [online](../guides/online-coop.md). **Start** on a free gamepad joins and
+  **Select** leaves; one picture shows everybody and splits when they part. A
+  gate and two bridges stay open while somebody stands on a plate of their
+  color, two stones go to and fro, a lift waits for all, and each one's coins
+  are counted in their own corner of the screen. Plates, gate, bridges and
+  stones are triggers and movers without a script. Four small scripts of the
+  template's do the rest: who is on the lift and when everybody is at the
+  goal; the glow of a plate, which stays down for somebody who plays alone;
+  the signs, each read by whoever is near; and what a character does besides
+  walking (its color, back to where it stood after a fall, leaving). All of it
+  is written by `templates/starter-coop/tools/build-template.mts`.
 - `templates/starter-shooter` ("Shooter starter"): a training course played in
   the first person ([how it is made](../guides/first-person-shooter.md)): a
   range of steel targets, a low opening and a crawl way, a doorway to lean

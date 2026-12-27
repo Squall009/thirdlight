@@ -547,6 +547,32 @@ describe('the 3D starters', () => {
     await expectReady('starter-climb', 'cl');
   }, 120000);
 
+  it('the co-op starter: its setup makes a course for several players at one machine or online, plates that hold open what has their color, and a HUD in each one\'s corner', async () => {
+    const { listed, content, entities, asset, named } = await madeFrom('starter-coop', 'co');
+    expect(listed).toMatchObject({ name: 'Co-op starter', packs: [] });
+    expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
+    expect(content['players']).toMatchObject({ max: 4, joinAction: 'join', character: 'player', screen: { mode: 'dynamic' } });
+    expect(content['online']).toBeDefined();
+    const player = named('Player');
+    expect(player.components['behavior']).toMatchObject({ behaviorId: 'player' });
+    expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: player.id });
+    expect(byName((content['animators'][0] as Graph).states.flatMap(({ motion }) => (motion.clip !== undefined ? [motion.clip] : motion.children!.map((c) => c.clip)))).map((c) => c.assetId)).toEqual(Array(6).fill(asset('starter-character')['assetId']));
+    // What a plate sends is what the things of its color start and return on, and nothing else asks for either.
+    const colorOf = (e: { components: Record<string, any> }): string => e.components['materials']['*'];
+    const plates = entities.filter((e) => e.components['behavior']?.behaviorId === 'plate');
+    const moved = entities.filter((e) => e.components['mover']?.returnOn !== undefined && e.name !== 'Lift');
+    expect([...new Set(plates.map(colorOf))].sort()).toEqual(moved.map(colorOf).sort());
+    for (const e of plates) expect(e.components['trigger'], e.name).toMatchObject({ mode: 'stay', signal: colorOf(e), exitSignal: `${colorOf(e)}-off` });
+    for (const e of moved) expect(e.components['mover'], e.name).toMatchObject({ mode: 'once', startOn: colorOf(e), returnOn: `${colorOf(e)}-off` });
+    const documents = content['uiDocuments'] as { uiDocumentId: string; perPlayer?: boolean; mirror?: boolean; root: unknown }[];
+    expect(documents.find((d) => d.uiDocumentId === 'mine')).toMatchObject({ perPlayer: true, mirror: true });
+    // As many as it says can be collected are there.
+    const all = entities.filter((e) => e.components['collectible'] !== undefined).length;
+    for (const id of ['ours', 'done']) expect(JSON.stringify(documents.find((d) => d.uiDocumentId === id)), id).toMatch(new RegExp(`\\{team\\.\\w+\\} of ${all}\\D`));
+    await expectScripts('starter-coop', 'co', content);
+    await expectReady('starter-coop', 'co');
+  }, 120000);
+
   it('the shooter starter: its setup brings weapons held in the view with every movement their scripts ask for, its rules as scripts, and targets, guns and guards as copies of prefabs', async () => {
     const { listed, content, entities, named } = await madeFrom('starter-shooter', 'sh');
     expect(listed).toMatchObject({ name: 'Shooter starter', packs: [] });

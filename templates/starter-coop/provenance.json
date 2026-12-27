@@ -1,0 +1,6 @@
+{
+  "template": "starter-coop",
+  "generatedBy": "templates/starter-coop/tools/build-template.mts",
+  "note": "The floor picture, the three sounds, the course and the setup are made by the script above; the character is the 2D starter's (templates/starter/provenance.json).",
+  "assets": []
+}

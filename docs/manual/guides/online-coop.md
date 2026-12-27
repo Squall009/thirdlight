@@ -7,6 +7,9 @@ Everything about it: [Playing together online](../features/playing-online.md).
 Everybody runs the game itself; the server is a program without a picture that
 all of them join. You export both from the same project, at the same time.
 
+**To try it first:** a new project from the **Co-op starter** is set up for
+it. Go on with step 3.
+
 ## In the editor
 
 1. **Several players first.** [Local co-op players](co-op.md), steps 1 and 2:

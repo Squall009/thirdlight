@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { testTempBase } from '@thirdlight/backend/testing';
 import type { HeadlessGame } from '@thirdlight/game-host';
 import { openGameFolder, runGame } from '@thirdlight/game-server';
-import type { ActionFrame, NetEventRecord, PlayerInput, ServerRules, SessionPort } from '@thirdlight/runtime';
+import type { ActionFrame, NetEventRecord, PlayerInput, ServerRules, SessionPort, UiEventRecord } from '@thirdlight/runtime';
 
 import { writeGameFolder, type GameFolderSource } from '../../support/game-folder';
 
@@ -133,6 +133,8 @@ export class Machine {
   hold: Record<string, Any> = {};
   /** The other players' at this machine, by slot. */
   others: Record<string, Record<string, Any>> = {};
+  /** What somebody here just did in a document (it goes with the next frame). */
+  did: UiEventRecord[] = [];
   /** The frames it ran on. */
   readonly frames: ActionFrame[] = [];
   readonly problems: string[] = [];
@@ -182,9 +184,11 @@ export class Party {
     this.dir = mkdtempSync(join(testTempBase(), 'tl-online-'));
   }
 
-  static async of(source: GameFolderSource, latency = 40): Promise<Party> {
+  /** The build they all have: made of `source`, or what a build writes into a folder. */
+  static async of(source: GameFolderSource | ((dir: string) => void), latency = 40): Promise<Party> {
     const party = new Party(latency);
-    await writeGameFolder(party.dir, source);
+    if (typeof source === 'function') source(party.dir);
+    else await writeGameFolder(party.dir, source);
     return party;
   }
 
@@ -194,7 +198,9 @@ export class Party {
     const live = {
       sample: (stepIndex: number): ActionFrame => {
         const players: Record<string, PlayerInput> = Object.fromEntries(Object.entries(m.others).map(([slot, actions]) => [slot, { actions }]));
-        return { stepIndex, actions: { ...m.hold }, ...(Object.keys(players).length > 0 ? { players } : {}) } as ActionFrame;
+        const { did } = m;
+        m.did = [];
+        return { stepIndex, actions: { ...m.hold }, ...(Object.keys(players).length > 0 ? { players } : {}), ...(did.length > 0 ? { ui: did } : {}) } as ActionFrame;
       },
       record: (frame: ActionFrame) => void m.frames.push(frame),
     };

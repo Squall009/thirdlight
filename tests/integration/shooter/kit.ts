@@ -14,6 +14,7 @@ import { openRuntimeContent, prepareSceneCatalog } from '@thirdlight/game-host';
 import { audioDurationsFromAssetRows, effectParametersOf, physics3DConfigOf, resolveSnapshotHierarchy, uiDocumentsForRuntime } from '@thirdlight/runtime';
 import { sha256Hex } from '@thirdlight/shared';
 
+import { writeClosure } from '../../support/game-folder';
 import type { ContentRoute } from '../../support/publish-script';
 
 export type Any = any;
@@ -26,6 +27,8 @@ export interface Game {
   readonly config: Any;
   /** The objects of its scene as the game has them. */
   readonly objects: readonly Any[];
+  /** Its files, as an export has them. */
+  write(dir: string): void;
   dispose(): void;
 }
 
@@ -85,21 +88,23 @@ async function opened(c: Any): Promise<Game> {
     materialIds: m.materials.map((x: Any) => x.materialId),
     effectParameters: effectParametersOf(m.effects),
     environmentPresets: (m.environment?.presets ?? []).map((x: Any) => x.presetId),
-    uiDocuments: uiDocumentsForRuntime(m.uiDocuments),
+    uiDocuments: uiDocumentsForRuntime(m.uiDocuments, m.players),
     audioDurations: audioDurationsFromAssetRows(open.facts as never),
     ...(m.rigs !== undefined ? { rigs: m.rigs } : {}),
+    ...(m.players !== undefined ? { players: m.players } : {}),
   } as never) as Any;
   return {
     config: {
       snapshot,
       settings: m.settings,
-      physics: physics3DConfigOf(snapshot.scene.entities, m.settings, { layers: m.collisionLayers ?? [], required: true }),
+      physics: physics3DConfigOf(snapshot.scene.entities, m.settings, { layers: m.collisionLayers ?? [], required: true, ...(m.players !== undefined ? { players: m.players } : {}) }),
       modules: m.modules.map((x: Any) => x.id),
       behaviors: m.behaviors.map((row: Any) => ({ row, url: pathToFileURL(join(dir, row.path)).href })),
       enginePins: m.enginePins,
       loadScene: catalog.loadScene,
     },
     objects: snapshot.scene.entities,
+    write: (to) => writeClosure(to, c),
     dispose: () => rmSync(dir, { recursive: true, force: true }),
   };
 }
