@@ -126,7 +126,7 @@ describe('voxel worlds lit without the volume', () => {
       expect(standIn()).toBe(0);
     }
     // A world drawn (its sun field made): the stand-in wherever the volume is not the store.
-    (draws.lights as { sun: unknown }).sun = { dispose: () => undefined, setTier: () => undefined, field: { frame: () => undefined } };
+    (draws.lights as { sun: unknown }).sun = { dispose: () => undefined, setTier: () => undefined, frame: () => undefined };
     for (const [l, store] of cases) {
       level = l;
       frame();

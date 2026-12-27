@@ -346,7 +346,7 @@ export class ShownLights {
 
   /**
    * The sun's squares onto the ground under the cameras, snapped to its shadow texels (its maps and the sun march's
-   * hand-over follow them), and the scene's sun heights onto the first camera. `shades`: its shadow is in the picture;
+   * hand-over follow them), and the scene's sun heights onto the cameras. `shades`: its shadow is in the picture;
    * `comes`: the maps for the sun that is on are being drawn.
    */
   private placeSun(cameras: readonly THREE.Camera[], direction: THREE.Vector3, maps: ShadowMaps, shades: boolean, comes: boolean): void {
@@ -384,8 +384,7 @@ export class ShownLights {
       };
     }
     // The map holds casters as far toward the sun as its near plane, which lies this far across from its centre.
-    const { x, z } = cameras[0]!.position;
-    sceneShadowsOf(scene)?.sunField?.follow(x, z, direction, (maps.distance - maps.near) * Math.hypot(direction.x, direction.z));
+    sceneShadowsOf(scene)?.sunField?.follow(cameras, direction, (maps.distance - maps.near) * Math.hypot(direction.x, direction.z));
   }
 
   /** The sun's light objects and their shades stand before square `n` from here on, for `maps`. */

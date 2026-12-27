@@ -1195,7 +1195,7 @@ export class VoxelWorldDraws {
       let k = this.skies.get(b.world);
       if (k === undefined) this.skies.set(b.world, (k = new SkyColumns(b.edge)));
       k.apply(b.sky);
-      this.lights.sun?.field.skyChanged(b.sky);
+      this.lights.sun?.skyChanged(b.sky);
     }
     const t1 = performance.now();
     const done = q.stage.commit();

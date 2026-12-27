@@ -67,6 +67,7 @@ import type { StaticShiftMode } from './cached-shadow-shift';
 import { castFilter, sameMaps, ShadowSquare, type ShadowMaps, type ShadowSquareOptions, type SharedShadow, type StaticReachMode } from './cached-shadow-square';
 import type { N } from './effects-tsl';
 import { buildingAhead } from './node-builds';
+import { KEPT_FRAMES } from './picture-groups';
 import { isPreCompiling, type StaticShadowRevision } from './shadow-casters';
 import { shadowSourceCounts, type ShadowSourceCounts } from './shadow-source';
 import { CastersAlone } from './shadow-warm';
@@ -77,9 +78,6 @@ export { meetsSquare, STATIC_SHADOW_STEP, staticShadowSize, type ShadowMaps, typ
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
 const { Fn, NodeUpdateType } = TSL;
-
-/** Frames a further square's maps are kept once no picture reads it (its players may go off again). */
-const SQUARE_KEPT_FRAMES = 600;
 
 /**
  * The page flag for when the static map is drawn again (diagnostic comparisons): `?staticReach=sphere` a change whose
@@ -284,7 +282,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       f.square.cameras = [];
       this.used = this.used.filter((q) => q !== f.square);
       if (this.on === f.square) this.on = this.first;
-    } else if ((f.idle += 1) > SQUARE_KEPT_FRAMES) this.drop(number, f);
+    } else if ((f.idle += 1) > KEPT_FRAMES) this.drop(number, f);
   }
 
   /** The picture drawn next reads square `number` (0: the first). */

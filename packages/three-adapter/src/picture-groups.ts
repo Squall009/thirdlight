@@ -18,6 +18,9 @@ import { MOST_VIEWS } from './view-cull';
 export const PART = 0.25;
 export const JOIN = 0.2;
 
+/** A further one that nobody has is kept this many frames: players who part and meet do not have it made anew each time. */
+export const KEPT_FRAMES = 600;
+
 /** A picture of the frame: its camera, the place it is seen from as the square measures it, and the group it is in. */
 export interface SeenPicture {
   readonly camera: THREE.Camera;
@@ -136,11 +139,15 @@ export class PictureGroups {
  */
 export class PerGroup<W> {
   readonly groups = new PictureGroups();
-  private readonly made: W[];
+  private readonly made: (W | null)[];
+  /** For how many frames nobody has had each. */
+  private readonly idle: number[] = [];
 
   constructor(
     readonly first: W,
     private readonly make: () => W,
+    /** Lets one go that nobody has had for {@link KEPT_FRAMES} frames (absent: it is kept, for what holds little). */
+    private readonly drop?: (one: W) => void,
   ) {
     this.made = [first];
   }
@@ -149,10 +156,22 @@ export class PerGroup<W> {
   follow(cameras: readonly THREE.Camera[], half: number, up: number, begin: (one: W, from: W) => void): void {
     this.groups.follow(cameras, half, up);
     this.groups.groups.forEach((g, n) => {
-      if (g.from < 0 || g.cameras.length === 0) return;
-      while (this.made.length <= n) this.made.push(this.make());
-      begin(this.made[n]!, this.made[g.from]!);
+      if (g.cameras.length === 0) {
+        this.rest(n);
+        return;
+      }
+      this.idle[n] = 0;
+      if (g.from >= 0) begin((this.made[n] ??= this.make()), this.made[g.from]!);
     });
+  }
+
+  private rest(n: number): void {
+    const one = this.made[n];
+    if (this.drop === undefined || one === null || one === undefined) return;
+    this.idle[n] = (this.idle[n] ?? 0) + 1;
+    if (this.idle[n]! <= KEPT_FRAMES) return;
+    this.made[n] = null;
+    this.drop(one);
   }
 
   /** The one that `camera`'s picture has. */
@@ -163,6 +182,7 @@ export class PerGroup<W> {
   /** Each that some picture has, with its group; `rest`: each that nobody has now. */
   each(step: (one: W, group: PictureGroup) => void, rest?: (one: W) => void): void {
     this.made.forEach((one, n) => {
+      if (one === null) return;
       const group = this.groups.groups[n]!;
       if (group.cameras.length > 0) step(one, group);
       else rest?.(one);
@@ -171,11 +191,6 @@ export class PerGroup<W> {
 
   /** All that were made, in use or not. */
   get all(): readonly W[] {
-    return this.made;
-  }
-
-  /** The further ones are let go (`drop`); the first stays. */
-  alone(drop: (one: W) => void): void {
-    for (const one of this.made.splice(1)) drop(one);
+    return this.made.filter((one) => one !== null);
   }
 }

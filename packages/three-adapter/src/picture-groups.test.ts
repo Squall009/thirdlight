@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { eyesAt, moveEye } from './eyes-fixture';
-import { JOIN, PART, PerGroup, PictureGroups } from './picture-groups';
+import { JOIN, KEPT_FRAMES, PART, PerGroup, PictureGroups } from './picture-groups';
 
 const HALF = 32;
 
@@ -90,8 +90,30 @@ describe('PerGroup', () => {
     each.of(b!).from = null;
     expect(frame()).toEqual([[0, 1], [1, 1]]);
     expect([made, each.all.length, each.of(b!).from]).toEqual([1, 2, 0]);
+  });
+
+  it('lets a further one go that nobody has had for a while, and makes another when they part again', () => {
+    let made = 0;
     const gone: number[] = [];
-    each.alone((one) => gone.push(one.n));
-    expect([gone, each.all.length]).toEqual([[1], 1]);
+    const each = new PerGroup<number>(0, () => (made += 1), (one) => gone.push(one));
+    const [a, b] = eyesAt([0, 0, 0], [100, 0, 0]);
+    const frame = (): number => {
+      each.follow([a!, b!], HALF, 0, () => undefined);
+      return each.of(b!);
+    };
+    expect(frame()).toBe(1);
+    moveEye(b!, 1);
+    for (let i = 0; i < KEPT_FRAMES; i += 1) expect(frame()).toBe(0);
+    expect([gone, each.all]).toEqual([[], [0, 1]]);
+    // They part before it is let go: it is the same one, and its time begins anew.
+    moveEye(b!, 100);
+    expect(frame()).toBe(1);
+    moveEye(b!, 1);
+    for (let i = 0; i < KEPT_FRAMES; i += 1) frame();
+    expect([gone, each.all]).toEqual([[], [0, 1]]);
+    frame();
+    expect([gone, each.all]).toEqual([[1], [0]]);
+    moveEye(b!, 100);
+    expect([frame(), each.all]).toEqual([2, [0, 2]]);
   });
 });

@@ -120,7 +120,7 @@ export class WindField {
   /** The second layer's size and speed shares. */
   private readonly octave = uniform(new THREE.Vector2(WIND_DEFAULTS.octave.scale, WIND_DEFAULTS.octave.speed)).setGroup(TSL.renderGroup);
   /** The map round each group of pictures, and what the programs read: the first's window and these, which take the map of the picture drawn. */
-  private readonly maps = new PerGroup(new WindMap(), () => new WindMap());
+  private readonly maps = new PerGroup(new WindMap(), () => new WindMap(), (map) => map.dispose());
   private readonly window = this.maps.first.window;
   private readonly mapA: N = untransformedTexture(this.maps.first.a);
   private readonly mapB: N = untransformedTexture(this.maps.first.b);

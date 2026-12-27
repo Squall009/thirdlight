@@ -69,14 +69,13 @@ export class VoxelWorldLights {
   private sunFrame(): void {
     const sun = this.sun;
     if (sun === null) return;
-    const { residency, renderer } = this.deps.opts;
-    const level = residency?.level() ?? null;
+    const level = this.deps.opts.residency?.level() ?? null;
     sun.setTier(level === null ? 0 : levelLighting(level).voxelSunSteps);
     threadProfiler.begin(VOXEL_SUN_SPAN);
-    const due = sun.field.due;
+    const { due } = sun;
     const slice = due ? frameArbiter.grant('surfacePrepare') : 0;
     const t0 = performance.now();
-    sun.field.frame(() => performance.now() - t0 < slice, renderer() as unknown as SunFieldRenderer | null);
+    sun.frame(() => performance.now() - t0 < slice);
     if (due) frameArbiter.took('surfacePrepare', performance.now() - t0);
     threadProfiler.end(VOXEL_SUN_SPAN);
   }
@@ -126,7 +125,7 @@ export class VoxelWorldLights {
   private sunHost(scene: THREE.Scene, link: SceneShadowLink | null, edge: number): boolean {
     const webgpu = (this.deps.opts.renderer() as { backend?: { isWebGPUBackend?: boolean } } | null)?.backend?.isWebGPUBackend === true;
     if (this.sun !== null || !webgpu || link === null || edge !== SUN_TILE_TEXELS || !voxelSunFromUrl(pageSearch())) return false;
-    this.sun = new SunFieldHost(scene, link, edge, VOXEL_SIZE_M, () => this.deps.skies(), {
+    this.sun = new SunFieldHost(scene, link, edge, VOXEL_SIZE_M, () => this.deps.skies(), () => this.deps.opts.renderer() as unknown as SunFieldRenderer | null, {
       // Its march sits inside every sun-lit program: the measurement's hide skips it there.
       hide: (h) => gpuPassHides.register({ category: 'shadows', name: 'voxel sun march', present: () => (this.sun?.steps ?? 0) > 0, hide: h }),
       bytes: (page, gpu) => {
@@ -153,7 +152,10 @@ export class VoxelWorldLights {
     if (link === null || this.disposed) return;
     this.unlink?.();
     const before = (): void => this.beforePrograms(link);
-    const enter = (camera: THREE.Camera): void => this.deps.enter(camera);
+    const enter = (camera: THREE.Camera): void => {
+      this.sun?.enter(camera);
+      this.deps.enter(camera);
+    };
     link.beforePrograms = before;
     link.enter = enter;
     this.unlink = () => {

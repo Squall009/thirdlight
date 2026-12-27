@@ -504,7 +504,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   const holds: TextureHolds = textureHolds(options.resources, options.loadTexture);
   /** What presses into foliage round the camera. */
   const interaction = new InteractionField(new SubjectBend());
-  const interactions = new PerGroup(interaction, () => new InteractionField());
+  const interactions = new PerGroup(interaction, () => new InteractionField(), (field) => field.dispose());
   /** The wind every foliage vertex and graph wind node reads (the global wind, the zones' map, the gust pattern). */
   const windField = new WindField(nodeGlobals.windTime, (id) => holds.get(id, 'wind'), () => holds.releaseHolder('wind'), () => options.onChange?.());
   const clock = clockMethods(nodeGlobals, windField, () => options.onChange?.());

@@ -546,7 +546,7 @@ export class FogMarch {
     private readonly interactions: PerGroup<InteractionField> | null = null,
   ) {
     const presence = (): FogPresence => new FogPresence(interactions!.first, (p) => this.regrowRateNode(p));
-    this.presences = interactions === null ? null : new PerGroup(presence(), presence);
+    this.presences = interactions === null ? null : new PerGroup(presence(), presence, (field) => field.dispose());
     this.offGpu = gpuPassHides.register({
       category: 'fog',
       name: 'voxel fog march',

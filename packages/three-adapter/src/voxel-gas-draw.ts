@@ -185,7 +185,7 @@ export class VoxelGasDraws implements FogMarchSource {
       const listed = this.grids;
       const make = (): FogDensityWindow => new FogDensityWindow(shape, { chunkEdge: this.opts.grid.edge, part: (cx, cy, cz) => this.part(cx, cy, cz), ...(listed !== null ? { grids: listed } : {}) });
       const first = make();
-      this.windows = new PerGroup(first, make);
+      this.windows = new PerGroup(first, make, (w) => w.dispose());
       for (const c of this.touched.values()) first.touch(c[0], c[1], c[2]);
       // Every grid's box is read: its texels hold its gas (or none), never the world's.
       for (const g of grids) first.touchGrid(g.id);

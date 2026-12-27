@@ -123,7 +123,7 @@ export class LibraryFluids {
     const fogRows = Object.fromEntries(LIGHTING_TIERS.map((t) => [t, interactive === null ? LIGHTING_TIER_SETTINGS[t].fog : { ...LIGHTING_TIER_SETTINGS[t].fog, interactive }])) as Record<LightingTier, FogTierSettings>;
     this.fogMarch = new FogMarch(() => fogRows[this.tier], () => this.changed(), env.interactions ?? null);
     env.ripples.resize(this.terms().rippleTexels);
-    this.rippleFields = new PerGroup(env.ripples, () => env.ripples.another());
+    this.rippleFields = new PerGroup(env.ripples, () => env.ripples.another(), (field) => field.dispose());
     this.offBytes = residentBytes.register('fluidRipples', () => this.rippleFields.all.reduce((n, f) => n + f.bytes(), 0));
     // Hidden with the liquid draws (voxel-world-draws.ts registers those): the ripples held still, the underwater stage at
     // rest (its body skipped, the post output's program unchanged).
