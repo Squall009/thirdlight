@@ -143,6 +143,8 @@ export function createHostUi(o: HostUiDeps): HostUi {
       ? null
       : createHostSeats({ runtime: () => runtime, adapter: o.adapter, screen: resolvePlayerScreen(snapshot.players.screen), page: () => pageUiView() });
 
+  const perPlayer = new Set((snapshot.uiDocuments ?? []).flatMap((d) => (d.perPlayer === true ? [d.uiDocumentId] : [])));
+
   /** What names a device, as each player reads it (undefined: everybody). */
   const named = new Map<number | undefined, { readonly key: string; readonly value: Readonly<Record<string, unknown>> }>();
   const inputFlow = (player?: number): Readonly<Record<string, unknown>> => {
@@ -176,7 +178,7 @@ export function createHostUi(o: HostUiDeps): HostUi {
     };
     if (seats === null) return createUiLayer(deps);
     return createPlayerUiLayers(deps, {
-      perPlayer: new Set((snapshot.uiDocuments ?? []).flatMap((d) => (d.perPlayer === true ? [d.uiDocumentId] : []))),
+      perPlayer,
       players: () => runtime.players?.view() ?? [],
       seats,
       page: () => pageUiView(),
@@ -215,7 +217,9 @@ export function createHostUi(o: HostUiDeps): HostUi {
     // (Who comes again is told again.)
     if (parts !== toldOf) for (const slot of [...told.keys()]) if (slot !== undefined && !parts.some((p) => p.slot === slot)) told.delete(slot);
     toldOf = parts;
-    for (const { slot, part } of parts) if (slot !== null) tell(part.width, part.height, v.pixelRatio, slot);
+    // Where everybody looks at one picture with one interface over it, that is the view of each of them.
+    const own = perPlayer.size > 0 || parts.some((p) => p.view !== parts[0]!.view);
+    for (const { slot, part } of parts) if (slot !== null) tell(own ? part.width : v.width, own ? part.height : v.height, v.pixelRatio, slot);
   };
 
   return {

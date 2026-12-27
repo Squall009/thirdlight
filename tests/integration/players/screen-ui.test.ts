@@ -35,11 +35,13 @@ const DOCUMENTS: readonly UiDocument[] = [
   { uiDocumentId: 'bag', name: 'Bag', perPlayer: true, modal: true, actionMap: 'ui', root: { type: 'panel', children: [{ id: 'sword', type: 'button', text: 'Sword', onClick: { do: 'event', name: 'take', value: 'sword' } }] } },
 ];
 const PLAYERS = { max: 4, start: 2, screen: { mode: 'split' as const } };
+/** One picture for both, and nothing in the interface that is one player's alone. */
+const SHARED = { players: { ...PLAYERS, screen: { mode: 'shared' as const } }, documents: DOCUMENTS.filter((d) => d.perPlayer !== true) };
 const LEFT = { left: 0, top: 0, width: 638, height: 720 };
 const RIGHT = { left: 642, top: 0, width: 638, height: 720 };
 const NONE = { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
 
-function screen() {
+function screen({ players, documents }: { readonly players: Any; readonly documents: readonly UiDocument[] } = { players: PLAYERS, documents: DOCUMENTS }) {
   const container = new El('div');
   const maps: unknown[] = [];
   const now = { others: {} as Any, edges: NONE as Any };
@@ -51,17 +53,17 @@ function screen() {
     setActiveMaps: (names: readonly string[] | null, player?: number) => void maps.push([names, player]),
     dispose: () => undefined,
   };
-  const adapter = { renderFrame: () => ({ ok: true }), dispose: () => ({ ok: true }), pictureParts: () => parts };
+  const adapter = { renderFrame: () => ({ ok: true }), dispose: () => ({ ok: true }), pictureParts: () => (players.screen.mode === 'split' ? parts : null) };
   const parts = [{ view: 'main', part: LEFT, shown: LEFT }, { view: 'player-2', part: RIGHT, shown: RIGHT }];
   const game: Level = {
     entities: [
       ...level().map((e) => (e.components.controller !== undefined ? { ...e, components: { ...e.components, behavior: { behaviorId: 'hero', values: {} } } } : e)),
       { id: 'watcher', components: { transform: { position: [0, 0, 5], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, behavior: { behaviorId: 'level', values: {} } } },
     ],
-    players: PLAYERS,
+    players,
     scripts: { hero: HERO, level: LEVEL },
-    snapshot: { uiDocuments: uiDocumentsForRuntime(DOCUMENTS, PLAYERS) },
-    harness: { input, host: { container, document: fakeDom, ui: { documents: DOCUMENTS }, adapter: () => adapter } },
+    snapshot: { uiDocuments: uiDocumentsForRuntime(documents, players) },
+    harness: { input, host: { container, document: fakeDom, ui: { documents }, adapter: () => adapter } },
   };
   /** What a player's part shows of a widget (null: nothing). */
   const says = (slot: number, id: string): string | null => {
@@ -121,4 +123,18 @@ describe('the interface of two players at one machine', () => {
       }
       expect(s.container.children).toEqual([]);
     }, 60_000);
+
+  it('without a part of their own, each one\'s script reads the size of the one view', async () => {
+    const wide = async (o?: Parameters<typeof screen>[0]): Promise<unknown[]> => {
+      const h = await start('worker', screen(o).game);
+      try {
+        for (let at = 10; at < 12; at += DT) await h.tick(at);
+        return (h.rt as Any).uiView().players.map((p: Any) => p.model.hud.wide);
+      } finally {
+        await h.dispose();
+      }
+    };
+    expect(await wide()).toEqual([638, 638]);
+    expect(await wide(SHARED)).toEqual([1280, 1280]);
+  }, 60_000);
 });
