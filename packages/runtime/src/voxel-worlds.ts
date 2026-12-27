@@ -357,6 +357,7 @@ export class RuntimeVoxels {
       materialOf: (id: number) => this.materials.get(id) ?? null,
       set: (...a: Parameters<BehaviorVoxelWorld['set']>) => first()?.set(...a) ?? NO_WORLD,
       dig: (...a: Parameters<BehaviorVoxelWorld['dig']>) => first()?.dig(...a) ?? NO_WORLD,
+      damage: (...a: Parameters<BehaviorVoxelWorld['damage']>) => first()?.damage(...a) ?? NO_WORLD,
       paint: (...a: Parameters<BehaviorVoxelWorld['paint']>) => first()?.paint(...a) ?? NO_WORLD,
       isResident: (...a: Parameters<BehaviorVoxelWorld['isResident']>) => first()?.isResident(...a) ?? false,
       whenResident: (...a: Parameters<BehaviorVoxelWorld['whenResident']>) => {
@@ -909,7 +910,7 @@ export class RuntimeVoxels {
     this.remove(new Set(this.worldOf.keys()));
   }
 
-  /** The loaded worlds' hosts (diagnostics, and the presentation that draws them). */
+  /** The loaded worlds' hosts (diagnostics, the presentation that draws them, and online play, which tells them what another machine changed). */
   hosts(): readonly VoxelWorldHost[] {
     return [...this.worlds.values()].map((h) => h.host);
   }

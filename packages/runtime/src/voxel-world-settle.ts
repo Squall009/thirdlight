@@ -64,6 +64,11 @@ export class WorldSettle {
     }
   }
 
+  /** Cells of the world grid written one by one (x, y, z each): the liquid beside each wakes. */
+  wrote(cells: ArrayLike<number>): void {
+    for (let i = 0; i < cells.length; i += 3) this.settle.wakeAround(cells[i]!, cells[i + 1]!, cells[i + 2]!);
+  }
+
   /** A save restored: every cell its entries changed in the world grid wakes with its neighbours. */
   restored(chunks: readonly { readonly grid: number; readonly cx: number; readonly cy: number; readonly cz: number }[]): void {
     const g = this.streamer.grid;

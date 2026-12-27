@@ -1,8 +1,27 @@
-# Types (StairFacing to VoxelKitSheetLayout)
+# Types (SpriteStepRow to VoxelKitImage)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-sprite-step-row"></a>
+### SpriteStepRow
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+/** A step as stored: its milliseconds, then the names of the events it sends as it starts. */
+type SpriteStepRow = [ms: number, ...events: string[]];
+```
+
+<a id="type-sprite-turn"></a>
+### SpriteTurn
+
+Declared in `packages/project-model/src/sprite.ts`.
+
+```ts
+type SpriteTurn = (typeof SPRITE_TURNS)[number];
+```
 
 <a id="type-stair-facing"></a>
 ### StairFacing
@@ -1292,6 +1311,39 @@ Declared in `packages/project-model/src/voxel-materials.ts`.
 const VOXEL_TEXTURE_MAPS: readonly ["albedo", "normal", "orm"];
 ```
 
+<a id="type-voxel-damage"></a>
+### VoxelDamage
+
+Declared in `packages/project-model/src/voxel-damage.ts`.
+
+```ts
+interface VoxelDamage {
+  /** The highest integrity that shows cracks, above the first look's (absent: 14; 0: none). Read with `looks`: without any, its kit's stages show. */
+  cracks?: number;
+  /** What its cells are drawn in as they break, in order, at most {@link VOXEL_DAMAGE_LIMITS.looksMax}. */
+  looks?: VoxelDamageLook[];
+  /** The highest integrity drawn as a hole, below the last look's (absent or 0: none). Read with `looks`. */
+  hole?: number;
+  /** What it leaves when it breaks (absent: nothing). */
+  rubble?: VoxelRubble;
+}
+```
+
+<a id="type-voxel-damage-look"></a>
+### VoxelDamageLook
+
+Declared in `packages/project-model/src/voxel-damage.ts`.
+
+```ts
+/** One look of a damaged cell: the material it is drawn in from integrity `from` down. */
+interface VoxelDamageLook {
+  /** A materialId of the project (one with a voxel part). */
+  material: string;
+  /** The highest integrity that wears it, 1–14: below the look before it. */
+  from: number;
+}
+```
+
 <a id="type-voxel-edit-command"></a>
 ### VoxelEditCommand
 
@@ -1411,50 +1463,5 @@ Declared in `packages/project-model/src/voxel-kit.ts`.
 interface VoxelKitImage {
   assetId: string;
   digest: string;
-}
-```
-
-<a id="type-voxel-kit-json"></a>
-### VoxelKitJson
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** A kit's game data (opaque JSON, `game-data.ts`). */
-type VoxelKitJson = GameDataJson;
-```
-
-<a id="type-voxel-kit-mesh"></a>
-### VoxelKitMesh
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** One authored mesh: a model asset, the digest of the GLB version it was made from, optionally one node of it. */
-interface VoxelKitMesh {
-  assetId: string;
-  /** SHA-256 (64 lowercase hex) of the GLB bytes: the asset version's source digest. */
-  digest: string;
-  /** The node drawn when the file holds several pieces (absent: the whole model). */
-  node?: string;
-}
-```
-
-<a id="type-voxel-kit-sheet-layout"></a>
-### VoxelKitSheetLayout
-
-Declared in `packages/project-model/src/voxel-trim-layout.ts`.
-
-```ts
-/**
- * A sheet layout a kit declares for its own sheet (kit field `sheetLayout`): the authored sheet's side and density
- * and its regions, as a named layout holds them.
- */
-interface VoxelKitSheetLayout {
-  /** Authored sheet side, pixels. */
-  size: number;
-  /** Authored pixels a metre. */
-  pxPerMetre: number;
-  regions: Array<{ id: string; kind: TrimRegion['kind']; metres: number; y: [number, number]; x?: [number, number] }>;
 }
 ```

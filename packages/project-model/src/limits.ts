@@ -67,6 +67,7 @@ export { SPRITE_COMPONENT_LIMITS, SPRITE_DEFAULTS, SPRITE_FACINGS, SPRITE_LOOK_F
 export { SPRITE_DIRECTION_SETS, SPRITE_DIRECTIONS, SPRITE_LIMITS, SPRITE_SHEET_FORMAT } from './sprite-sheet';
 // The material model's ranges and the engine's physical profiles.
 export { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
+export { VOXEL_DAMAGE_LIMITS } from './voxel-damage';
 export { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES } from './voxel-materials';
 export { LIGHT_LAYER_COUNT, LIGHT_LAYERS_ALL, MAX_LIGHT_LAYER_NAME, lightLayerLabel } from './light-layers';
 export { DECAL_CELL_BUDGET, DECAL_LAYER_COUNT, DECAL_LAYERS_ALL, DECAL_LIMITS, DECAL_TRANSIENT_BUDGET, DECAL_TRANSIENT_FADE_SECONDS } from './decals';

@@ -1056,7 +1056,7 @@ canvas.tl-viewport[data-lent="look"] { pointer-events: none; }
 .tl-world-layers__pick { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; background: none; border: 0; color: inherit; text-align: left; padding: 2px; cursor: pointer; }
 .tl-world-layers__pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The Dressing card of a voxel material: its species entries, a range's three fields in a row, a set's ticks. */
-.tl-dressing { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; }
+.tl-dressing, .tl-breaking { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; }
 .tl-dressing__species { border-left: 2px solid var(--border); margin: 4px 0; padding-left: 6px; }
 .tl-dressing__range { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .tl-dressing__range .tl-input--num { width: 4.4em; min-width: 0; }

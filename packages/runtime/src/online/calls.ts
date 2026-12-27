@@ -38,6 +38,7 @@ import { isPlainObject } from '@thirdlight/shared';
 import type { BehaviorSpawnControl } from '../types';
 import { padRequestOf, type PadRequest } from '../pad-output';
 import type { PrimitiveEventRecord } from '../types-behavior';
+import { hitRefused } from '../voxel-damage';
 import { EVENT, type OnlineGame } from './game';
 import { MACHINES_MAX, serialOf } from './numbers';
 import type { OnlineObjects } from './objects';
@@ -142,7 +143,8 @@ const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   pads: { play: screen({ answer: undefined }), hold: screen({ answer: undefined, stays: (a) => `trigger/${(a[0] as Extract<PadRequest, { op: 'trigger' }>).side}` }) },
   modes: { switch: stays('mode') },
   dialogue: { start: screen(), stop: screen(), advance: screen(), choose: screen(), resume: screen(), set: game() },
-  voxel: { set: edit, dig: edit, paint: edit, restore: edit },
+  // (`write`: what a hit left, as the server tells it; no script makes one.)
+  voxel: { set: edit, dig: edit, paint: edit, damage: edit, write: edit, restore: edit },
   app: { quit: { of: 'machine', arg: -1, answer: Object.freeze({ ok: true }) } },
 };
 /** What each player at a machine has for themselves on its screen. */
@@ -194,6 +196,8 @@ const NOWHERE = -1;
 
 /** What a player's machine answers a script that puts a save in place of a world's changes. */
 const SERVER_RESTORES = Object.freeze({ ok: false, reason: 'invalid', message: 'in an online game the server restores the world, and everybody gets it from there' });
+/** What a player's machine answers a hit on a voxel world: the server makes it. */
+const SERVER_HITS = Object.freeze({ ok: true, edit: 0, cells: 0, damaged: 0, broken: 0 });
 /** Who asked for a change passes it on at most this often: objects change hands while it is on its way. */
 const PASSED_MAX = 3;
 /** Numbers of what other machines started, and of what was started here for them, kept at most. */
@@ -486,14 +490,23 @@ export class OnlineCalls {
     return made;
   }
 
-  /** A voxel world is changed: here at once, and on every machine in the order the server makes the changes. */
+  /**
+   * A voxel world is changed: here at once, and on every machine in the order the server makes the changes. A hit takes
+   * from what is there, so made here and once more when it is told it would take twice: the server alone makes it, and
+   * tells the cells as it left them.
+   */
   private edit(table: Replica, call: Call, alike: Alike, passed: number): unknown {
     const server = table.machine === SERVER;
     const { worlds } = this.host;
+    const hits = call.method === 'damage';
     const tell = (answer: unknown): unknown => {
-      if (isPlainObject(answer) && answer['ok'] === true && answer['cells'] !== 0) table.tell(EVENT.call, { ...pack(call), w: 1 }, EVERYBODY);
+      if (!isPlainObject(answer) || answer['ok'] !== true || answer['cells'] === 0) return answer;
+      if (!hits) table.tell(EVENT.call, { ...pack(call), w: 1 }, EVERYBODY);
+      else for (const left of worlds.hit(String(call.args[0]), answer['edit'] as number)) table.tell(EVENT.call, { c: 'voxel.write', a: [call.args[0], left.region, left.cells], w: 1 }, EVERYBODY);
       return answer;
     };
+    // Only the server tells what a hit left.
+    if (call.method === 'write') return false;
     if (call.method === 'restore') {
       if (!server || passed > 0) return SERVER_RESTORES;
       const made = call.make();
@@ -503,6 +516,11 @@ export class OnlineCalls {
     // What a player's machine asks for waits where its cells are not loaded here; a script is told so, and asks again.
     if (passed > 0) return void worlds.edit(editOf(call), tell);
     if (server) return tell(call.make());
+    if (hits) {
+      const wrong = hitRefused(call.args[1], call.args[2]);
+      if (wrong === null && alike !== null) this.ask(table, SERVER, call, passed);
+      return wrong ?? SERVER_HITS;
+    }
     const made = call.make();
     if (alike !== null && isPlainObject(made) && made['ok'] === true && made['cells'] !== 0) this.ask(table, SERVER, call, passed);
     return made;
@@ -639,6 +657,7 @@ export class OnlineCalls {
     if (api === 'animator') return on((fields['animators']?.value as { of(id: unknown): unknown } | undefined)?.of(first), rest);
     if (api === 'sprite') return on((fields['animators']?.value as { sprite(id: unknown): unknown } | undefined)?.sprite(first), rest);
     if (api === 'entity') return on((fields['entities']?.value as { handle(writer: string, id: unknown): unknown } | undefined)?.handle(WRITER, first), rest);
+    if (api === 'voxel' && method === 'write') return this.host.worlds.write(String(first), rest[1]);
     if (api === 'voxel') return on((fields['voxels']?.value as { world(name: unknown): unknown } | undefined)?.world(first), rest);
     if (api === 'pads') {
       const request = padRequestOf(first);

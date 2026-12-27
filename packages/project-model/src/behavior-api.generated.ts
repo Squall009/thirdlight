@@ -461,6 +461,7 @@ export const BEHAVIOR_API_SKIPPED: readonly { path: string; reason: string }[] =
   {"path":"voxels.materialOf","reason":"a material record is an object, which a graph output cannot take yet"},
   {"path":"voxels.set","reason":"a region is a point, a box or a ball, which a graph input cannot take yet"},
   {"path":"voxels.dig","reason":"a region is a point, a box or a ball, which a graph input cannot take yet"},
+  {"path":"voxels.damage","reason":"a region is a point, a box or a ball, which a graph input cannot take yet"},
   {"path":"voxels.paint","reason":"a region is a point, a box or a ball, which a graph input cannot take yet"},
   {"path":"voxels.isResident","reason":"a region is a point, a box or a ball, which a graph input cannot take yet"},
   {"path":"voxels.whenResident","reason":"a region is a point, a box or a ball, which a graph input cannot take yet"},

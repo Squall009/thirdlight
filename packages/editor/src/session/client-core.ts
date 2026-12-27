@@ -762,7 +762,7 @@ export class SessionClientCore extends SessionProjectState {
         void this.fullResync().then(() => this.cb.onSceneChanged());
         return;
       }
-      // A material's voxel id, use or kit binds it to a kit's pieces: the piece table changes with them.
+      // A material's voxel id, use or kit binds it to a kit's pieces, and what it breaks into is drawn by the same table.
       // And a dressing, or which one a material names, changes what grows on the worlds' ground (read with the kits).
       const kitsLeft = change.type === 'deleteResources' && change.removed.some((r) => r.kind === 'voxelkit' || r.kind === 'dressing' || r.kind === 'material');
       if (kitsLeft || change.type === 'setVoxelKit' || change.type === 'setSettings' || change.type === 'setDressing' || (change.type === 'setMaterial' && voxelBindingKey(change.previous) !== voxelBindingKey(change.next))) this.cb.onVoxelKitsChanged?.();
@@ -1123,9 +1123,9 @@ function bringsUnread(change: unknown): boolean {
   return c?.type === 'importResources' || (c?.type === 'deleteResources' && (c.restored ?? []).length > 0);
 }
 
-/** What of a material binds voxel pieces (its voxel id, use and kit; '' for none). */
-function voxelBindingKey(m: { voxel?: { id: number; use?: string; kit?: string; dressing?: string }; instanceOf?: string } | null): string {
+/** What of a material decides voxel pieces (its voxel id, use, kit and what it breaks into; '' for none). */
+function voxelBindingKey(m: { voxel?: { id: number; use?: string; kit?: string; dressing?: string; damage?: unknown }; instanceOf?: string } | null): string {
   const v = m?.voxel;
-  // An instance names its parent's kit and dressing where it names none of its own.
-  return v === undefined ? '' : `${v.id}|${v.use ?? ''}|${v.kit ?? ''}|${v.dressing ?? ''}|${m?.instanceOf ?? ''}`;
+  // An instance takes its parent's kit, dressing and damage where it says none of its own.
+  return v === undefined ? '' : `${v.id}|${v.use ?? ''}|${v.kit ?? ''}|${v.dressing ?? ''}|${JSON.stringify(v.damage ?? null)}|${m?.instanceOf ?? ''}`;
 }

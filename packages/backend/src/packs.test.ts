@@ -204,6 +204,30 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect({ objects: now().objects, tags: tags(), buttons: buttons() }).toEqual(before);
   });
 
+  it('adds Breakable Concrete: a wall whose looks and rubble are the voxel materials it brings, each with an id of its own; one undo takes it out', async () => {
+    interface Voxel { id: number; use: string; damage?: { looks: { material: string; from: number }[]; rubble: { material: string } } }
+    const materials = (): { materialId: string; voxel?: Voxel }[] => {
+      const read = tb.backend._test.service.readCapturedV3(P);
+      if (!read.ok) throw new Error('no project');
+      return ((read.read.content as unknown as { materials?: { materialId: string; voxel?: Voxel }[] }).materials ?? []);
+    };
+    const ours = (): { materialId: string; voxel?: Voxel }[] => materials().filter((m) => m.materialId.startsWith('breakable-concrete'));
+    const r = await post(`/api/v1/projects/${P}/packs/breakable-concrete`, { origin: { kind: 'mcp', clientId: 'packs-test' } });
+    expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
+    expect(r.json['skipped']).toBeUndefined();
+    expect(Object.fromEntries(ours().map((m) => [m.materialId, m.voxel?.use]))).toEqual({
+      'breakable-concrete': 'construction', 'breakable-concrete-broken': 'construction', 'breakable-concrete-shattered': 'construction', 'breakable-concrete-rubble': 'terrain',
+    });
+    const damage = ours().find((m) => m.materialId === 'breakable-concrete')!.voxel!.damage!;
+    expect(damage.looks.map((l) => l.material)).toEqual(['breakable-concrete-broken', 'breakable-concrete-shattered']);
+    expect(damage.rubble.material).toBe('breakable-concrete-rubble');
+    const ids = materials().flatMap((m) => (m.voxel !== undefined ? [m.voxel.id] : []));
+    expect(new Set(ids).size).toBe(ids.length);
+    const u = await post(`/api/v1/projects/${P}/commands`, { op: 'undo', projectId: P, expectedRevision: r.json['revision'], requestId: `req-${'cd'.repeat(16)}`, args: {} });
+    expect(u.status, JSON.stringify(u.json).slice(0, 300)).toBe(200);
+    expect(ours()).toEqual([]);
+  });
+
   it("makes the commands of one editor action one undo step: only when nothing ran between them, only the caller's own, and an undo that stops part way says so", async () => {
     const graph = (graphId: string): Record<string, unknown> => ({ graph: { graphId, kind: 'material-function', name: graphId, graph: { nodes: [], edges: [] } } });
     const graphsNow = (): string[] => {

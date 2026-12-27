@@ -30,18 +30,18 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (acknowledgeBehaviorTrust to renameVoxelWorld)](ops-detail-a-r.md) | 68 sections |
 | [Command op arguments (revertPrefabOverrides to writeKitTestScene)](ops-detail-r-w.md) | 53 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 98 sections |
-| [Types (FLUID_FIELDS to PaintVerticesArgs)](types-f-p.md) | 97 sections |
-| [Types (PartialTransformArgs to SpriteTurn)](types-p-s.md) | 98 sections |
-| [Types (StairFacing to VoxelKitSheetLayout)](types-s-v.md) | 70 sections |
-| [Types (VoxelKitSlot to WindOctave)](types-v-w.md) | 9 sections |
+| [Types (FLUID_FIELDS to PaintVec3)](types-f-p.md) | 96 sections |
+| [Types (PaintVerticesArgs to SpriteSheetPatch)](types-p-s.md) | 97 sections |
+| [Types (SpriteStepRow to VoxelKitImage)](types-s-v.md) | 71 sections |
+| [Types (VoxelKitJson to WindOctave)](types-v-w.md) | 13 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
 | [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 17 sections |
 | [Script API types (from `BehaviorDisplay`)](script-types-behavior-display.md) | 53 sections |
 | [Script API types (from `InputDeviceStatus`)](script-types-input-device-status.md) | 50 sections |
-| [Script API types (from `BehaviorCameraState`)](script-types-behavior-camera-state.md) | 81 sections |
-| [Script API types (from `VoxelPaint`)](script-types-voxel-paint.md) | 52 sections |
+| [Script API types (from `BehaviorCameraState`)](script-types-behavior-camera-state.md) | 80 sections |
+| [Script API types (from `VoxelEditResult`)](script-types-voxel-edit-result.md) | 56 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -72,12 +72,12 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: project-model (part 1, from `animation-range.ts`)](limits-project-model-1.md) | 32 sections |
 | [Limits and defaults: project-model (part 2, from `impact-fields.ts`)](limits-project-model-2.md) | 28 sections |
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
-| [Limits and defaults: project-model (part 4, from `voxel-kit.ts`)](limits-project-model-4.md) | `voxel-kit.ts`, `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `walker.ts`, `water-body.ts`, `wind.ts` |
+| [Limits and defaults: project-model (part 4, from `voxel-fluid.ts`)](limits-project-model-4.md) | `voxel-fluid.ts`, `voxel-kit.ts`, `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `walker.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | 13 sections |
 | [Limits and defaults: runtime](limits-runtime.md) | 35 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
-| [MCP tools (part 2, from tl_command: Models, bulk creation, deleting, asset options, imports, labels, addresses, files)](mcp-tools-2.md) | 14 sections |
-| [MCP tools (part 3, from tl_command: People, animals and cameras that notice others: sight, hearing, memory (senses))](mcp-tools-3.md) | 15 sections |
+| [MCP tools (part 2, from tl_command: Models, bulk creation, deleting, asset options, imports, labels, addresses, files)](mcp-tools-2.md) | 13 sections |
+| [MCP tools (part 3, from tl_command: People and animals that walk to places by themselves (walker))](mcp-tools-3.md) | 16 sections |
 | [MCP tools (part 4, from tl_command: Voxel worlds: createVoxelWorld, importHeightmap, renameVoxelWorld, deleteVoxelWorld, editVoxels, writeKitTestScene, one undo)](mcp-tools-4.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
 | [MCP tools (part 5, from tl_game_observe)](mcp-tools-5.md) | `tl_game_observe`, `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer`, `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions`, `tl_studio` |
 

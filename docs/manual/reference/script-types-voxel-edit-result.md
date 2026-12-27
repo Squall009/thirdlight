@@ -1,8 +1,46 @@
-# Script API types (from `VoxelPaint`)
+# Script API types (from `VoxelEditResult`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-voxel-edit-result"></a>
+## `VoxelEditResult`
+
+```ts
+/** A change's answer: its id (named again by its entry in `changes`) and the cells it changed (0: it changed nothing). */
+export type VoxelEditResult = { readonly ok: true; readonly edit: number; readonly cells: number } | VoxelRefused;
+```
+
+<a id="script-type-voxel-hit"></a>
+## `VoxelHit`
+
+```ts
+/** A hit on what is built (`damage`). */
+export interface VoxelHit {
+  /**
+   * The integrity it takes from a built voxel, more than 0: 15 breaks a whole one at once, 4 takes four hits. More
+   * than 15 in a ball with a falloff breaks farther out: 30 breaks to half the radius.
+   */
+  readonly amount: number;
+  /** In a ball: how much weaker it is at the rim than in the middle, 0 (as strong) to 1 (nothing left; the default). */
+  readonly falloff?: number;
+  /** Whether what breaks leaves the rubble its material names (default true). */
+  readonly rubble?: boolean;
+}
+```
+
+<a id="script-type-voxel-damage-result"></a>
+## `VoxelDamageResult`
+
+```ts
+/**
+ * A hit's answer: a change's, and how many built voxels lost integrity and still stand (those worn at the rim of a
+ * hole too) and how many broke. `cells` counts the rubble's too. On a player's machine in an online game a hit is the
+ * server's to make: the answer names no edit and no cells, and what it did comes from there a moment later.
+ */
+export type VoxelDamageResult = { readonly ok: true; readonly edit: number; readonly cells: number; readonly damaged: number; readonly broken: number } | VoxelRefused;
+```
 
 <a id="script-type-voxel-paint"></a>
 ## `VoxelPaint`
@@ -526,6 +564,23 @@ export interface ClimbMark {
   walls?: boolean;
   /** A character jumps over it where it is low enough (absent: true). */
   vault?: boolean;
+}
+```
+
+<a id="script-type-voxel-damage-info"></a>
+## `VoxelDamageInfo`
+
+```ts
+/** A damage part as the runtime and the piece table read it: voxel ids for the materials it names, what it leaves out filled in. */
+export interface VoxelDamageInfo {
+  /** The highest integrity that shows cracks (0: none). */
+  readonly cracks: number;
+  /** What its cells are drawn in as they break: voxel material ids, each from an integrity down. Empty: its kit's stages show. */
+  readonly looks: readonly { readonly material: number; readonly from: number }[];
+  /** The highest integrity drawn as a hole (0: none). */
+  readonly hole: number;
+  /** What it leaves when it breaks: a voxel material id and the share of the broken volume (null: nothing). */
+  readonly rubble: { readonly material: number; readonly share: number } | null;
 }
 ```
 

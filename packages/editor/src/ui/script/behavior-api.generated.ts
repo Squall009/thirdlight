@@ -3960,6 +3960,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Empty every cell of a region to air: the world's own cells and every structure's whose centres lie in it (a dig through a house's wall into the ground opens both)."
     },
     {
+      "name": "damage",
+      "kind": "method",
+      "detail": "(region: VoxelRegion, hit: VoxelHit): VoxelDamageResult",
+      "doc": "Hit what is built in a region: every built voxel there loses integrity and shows its material's next look (cracks, then what it breaks through), one with none left is gone, the voxels round it are worn too, and its rubble falls to the groun"
+    },
+    {
       "name": "paint",
       "kind": "method",
       "detail": "(region: VoxelRegion, paint: VoxelPaint): VoxelEditResult",
@@ -4136,6 +4142,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(region: VoxelRegion): VoxelEditResult",
       "doc": "Empty every cell of a region to air: the world's own cells and every structure's whose centres lie in it (a dig through a house's wall into the ground opens both)."
+    },
+    {
+      "name": "damage",
+      "kind": "method",
+      "detail": "(region: VoxelRegion, hit: VoxelHit): VoxelDamageResult",
+      "doc": "Hit what is built in a region: every built voxel there loses integrity and shows its material's next look (cracks, then what it breaks through), one with none left is gone, the voxels round it are worn too, and its rubble falls to the groun"
     },
     {
       "name": "paint",
@@ -5945,6 +5957,45 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "readonly [number, number, number]"
     }
   ],
+  "VoxelDamageInfo": [
+    {
+      "name": "cracks",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The highest integrity that shows cracks (0: none)."
+    },
+    {
+      "name": "looks",
+      "kind": "property",
+      "detail": "readonly { readonly material: number; readonly from: number; }[]",
+      "doc": "What its cells are drawn in as they break: voxel material ids, each from an integrity down. Empty: its kit's stages show."
+    },
+    {
+      "name": "hole",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The highest integrity drawn as a hole (0: none)."
+    },
+    {
+      "name": "rubble",
+      "kind": "property",
+      "detail": "{ readonly material: number; readonly share: number; } | null",
+      "type": "VoxelDamageInfo.rubble",
+      "doc": "What it leaves when it breaks: a voxel material id and the share of the broken volume (null: nothing)."
+    }
+  ],
+  "VoxelDamageInfo.rubble": [
+    {
+      "name": "material",
+      "kind": "property",
+      "detail": "number"
+    },
+    {
+      "name": "share",
+      "kind": "property",
+      "detail": "number"
+    }
+  ],
   "VoxelMaterialInfo": [
     {
       "name": "id",
@@ -5991,6 +6042,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "Readonly<Required<ClimbMark>> | null",
       "type": "Readonly<Required<ClimbMark>>",
       "doc": "What a character may hold of its cells (null: not marked)."
+    },
+    {
+      "name": "damage",
+      "kind": "property",
+      "detail": "VoxelDamageInfo | null",
+      "type": "VoxelDamageInfo",
+      "doc": "What its built cells turn into as they break, in voxel material ids (null: it says nothing)."
     }
   ],
   "VoxelRayHit": [
@@ -6350,7 +6408,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "shape",
       "kind": "property",
       "detail": "number",
-      "doc": "Fill level, 0 (empty) to 15 (full)."
+      "doc": "Fill level, 0 (empty) to 15 (full); of a built voxel (a wall, a floor, a roof …) its integrity, 15 intact."
     },
     {
       "name": "wetness",

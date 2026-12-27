@@ -163,6 +163,7 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
       { key: 'biome', label: 'Biome', defaultName: 'New biome' },
       // The engine's ready-made packs: their materials, models, dressings, effects, scripts and prefabs become the project's own items.
       { key: 'pack:basic-kit', label: 'Basic Kit (ready-made)', defaultName: 'Basic Kit', immediate: true },
+      { key: 'pack:breakable-concrete', label: 'Breakable Concrete: a voxel wall that breaks in layers (ready-made)', defaultName: 'Breakable Concrete', immediate: true },
       { key: 'pack:flocks', label: 'Flocks: birds and fish (ready-made)', defaultName: 'Flocks', immediate: true },
       { key: 'pack:guards', label: 'Guards: opponents and allies who fight from cover (ready-made)', defaultName: 'Guards', immediate: true },
       { key: 'pack:townspeople', label: 'Townspeople: people with a day of their own (ready-made)', defaultName: 'Townspeople', immediate: true },

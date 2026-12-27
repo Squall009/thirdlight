@@ -17,6 +17,8 @@ terrain and generated architecture: [the migration note](../migration.md#retired
    roof edges, damage, the kit check and the kit test scene.
 4. [Make a voxel kit and a material set](make-a-kit.md): the Blender
    templates, the slot sheets and the sample kit.
+   [Walls that break in layers](breaking.md): cracks, broken materials, a
+   hole and its rubble, and the script call that hits them.
 5. [Create a world](creating.md): a large world from a heightmap (the
    first step for one), `createVoxelWorld` and the `voxelWorld` component
    that puts a world in a scene.

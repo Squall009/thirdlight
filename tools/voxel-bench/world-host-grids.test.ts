@@ -641,6 +641,46 @@ describe('ctx.voxels in a world with structure grids', () => {
     expect(read.front?.voxel?.material).toBe(OTHER);
   }, 120_000);
 
+  it('a hit on a turned house takes from its wall, wears the rim of the hole it makes and leaves its rubble in the room and on the street, as one change', async () => {
+    const RUBBLE = 13;
+    const material = (materialId: string, voxel: object): object => ({ materialId, name: materialId, shader: 'standard', params: {}, textures: {}, voxel });
+    const materials = [
+      material('stone', { id: STONE, use: 'construction', damage: { looks: [{ material: 'broken', from: 10 }], rubble: { material: 'gravel', share: 1 } } }),
+      material('broken', { id: 12, use: 'construction' }),
+      material('gravel', { id: RUBBLE, use: 'terrain' }),
+    ];
+    const g = await game(ALL, [], { wrap: (ports) => ({ ...ports, materials: materials as never }) });
+    await g.inStep(ready, 'the houses loaded and derived');
+    const wall = cellAt(2, 3, 2, 0);
+    const weak = await g.inStep((v) => ({ hit: v.damage({ at: wall }, { amount: 3 }), now: v.get(...wall), wrong: v.damage({ at: wall }, { amount: 0 }) }), 'the weak hit');
+    expect(weak.hit).toMatchObject({ ok: true, cells: 1, damaged: 1, broken: 0 });
+    // It is stone still, of less integrity: what it looks like is its material's to say.
+    expect(weak.now).toMatchObject({ material: STONE, role: VOXEL_ROLE.wall, shape: 12 });
+    expect(weak.wrong).toMatchObject({ ok: false, reason: 'invalid' });
+
+    const hole = await g.inStep((v) => v.damage({ center: wall, radius: 1.1 }, { amount: 40 }), 'the hit');
+    if (!hole.ok) throw new Error(hole.message);
+    expect(hole.broken).toBeGreaterThan(4);
+    const f = frameOf(2);
+    const read = await g.inStep((v) => {
+      const at = (x: number, y: number, z: number) => v.get(...cellAt(2, x, y, z))!;
+      const floor = [1, 2, 3].flatMap((z) => [0, 1, 2, 3, 4, 5, 6].map((x) => at(x, 1, z)));
+      const street = [-0.75, -1.25].flatMap((z) => [0.5, 1, 1.5, 2, 2.5, 3].map((x) => v.get(...f.toWorld(x, 0.25, z))!));
+      const broken = (x: number, y: number): boolean => x >= 0 && y >= 1 && ([VOXEL_ROLE.air, VOXEL_ROLE.terrain] as number[]).includes(at(x, y, 0).role);
+      const rim: number[] = [];
+      for (let x = 0; x <= 4; x++) for (let y = 1; y <= 6; y++) if (!broken(x, y) && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => broken(x + dx, y + dy)))) rim.push(at(x, y, 0).shape);
+      return { middle: at(3, 2, 0), floor, street, rim };
+    }, 'the reads');
+    expect(read.middle.role).not.toBe(VOXEL_ROLE.wall);
+    expect(read.rim.length).toBeGreaterThan(6);
+    for (const shape of read.rim) expect(shape).toBeLessThanOrEqual(10);
+    for (const heap of [read.floor, read.street]) expect(heap.filter((v) => v.material === RUBBLE && v.role === VOXEL_ROLE.terrain && v.shape > 0).length).toBeGreaterThan(0);
+    const change = await g.inStep(() => g.changes.find((c) => c.edit === hole.edit), 'the hit swapped in');
+    // The house's chunk (a turned box) and the street's, in one change.
+    expect(change.chunks.length).toBeGreaterThanOrEqual(2);
+    expect(change.shaderOnly).toBe(false);
+  }, 120_000);
+
   it('a save keeps a turned house’s dug wall (each grid chunk against its shipped hash) and a fresh run of the same files brings the hole back', async () => {
     const g = await game(ALL);
     await g.inStep(ready, 'the houses loaded and derived');

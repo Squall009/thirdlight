@@ -509,6 +509,20 @@ for stages 2 and 3, a stage set to null is not used, an integrity in no stage dr
   reads it).
 - **Near only.** A level-1 cell made of damaged cells counts as intact. Terrain has no damage (its shape is its fill).
 
+**A material may break in layers of its own** (owner 2026-12-27; `voxel.damage` on the material record,
+`project-model` `voxel-damage.ts`; how to use it: `manual/features/voxel/breaking.md`). Its ranges then stand over its
+kit's:
+
+- **cracks** from integrity 14 (`cracks`) down to its first look, the stage 1 above;
+- **looks:** one to four other voxel materials, each from an integrity down. The cell is **drawn in** that material and
+  stays its own: its record, what a script reads, its collision and its mending are as before. It is a whole block without edge
+  pieces, blended into its neighbours as two voxel materials are, by weight and height (a face of the whole wall stands
+  over the broken stone beside it), with no crack overlay on it: its material has cracks of its own;
+- **a hole** only where it says so (`hole`); left out, the last look stays until the cell is air;
+- **rubble:** what a script's hit breaks (`ctx.voxels.damage`) falls and lies as ground of the material it names.
+
+The rim of a break always wears at least the last look: the call sets it, the drawing does not add it.
+
 #### `damage-stage-2` · slot
 
 - **Placed by:** the damage rule, several a face, on an intact face opening toward a hole at stage 2

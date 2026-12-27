@@ -985,6 +985,14 @@ page in the same commit.
   palettes and cells read whole only when the project loads or the pairs change, in a pass that yields to the backend's
   other work, and after a stroke only its changed chunks and those round them; nothing read while no two seam kits
   could meet).
+- **Breaking in layers** (`voxel.damage` on a material, `voxel-damage.ts`; `voxel-role-spec.md` §7): a built cell that
+  loses integrity shows cracks, then is **drawn in** other voxel materials (the derive writes the look's material into the
+  near shader data; the surface shader blends it as any), then is gone. `ctx.voxels.damage` (runtime `voxel-damage.ts`)
+  works a hit out once, over the world's grid and every structure's: what each cell loses, the rim of a break worn to
+  the last look, and the rubble (`voxel-rubble.ts`): grains thrown out to the open sides of what breaks, laid one by one
+  as ground down each column and off to the lowest beside it. The cell of ground under it takes its material too, since a
+  layer thinner than half a cell is drawn mostly in what it lies on. It writes cells and their values; online the server
+  alone works it out and tells those. The pack `packs/breakable-concrete` is the example set.
 - **Near surfaces drawn as one** (`voxel-ground-pool.ts`, `voxel-ground-rows.ts`): every chunk, mip node and seam stays
   a mesh of its own (picking, decals, shadows, occlusion), but the view draws them from shared geometry buffers, one
   draw a program and buffer: a list of indirect draws, nearest first, each surface's own values in a storage row its

@@ -1370,7 +1370,7 @@ export class SectionDerives {
         radius,
         apron: a,
         ...(keeping ? { parts: partial } : rules === undefined ? {} : { rules: rulesRef(rules) }),
-        ...(keeping || rules === undefined || pieces === null ? {} : { pieces: pieces.bytes }),
+        ...(pieces === null || (keeping ? (partial & DERIVED_PART.shader) === 0 || pieces.damaged.size === 0 : rules === undefined) ? {} : { pieces: pieces.bytes }),
         ...(keeping || rules === undefined || pass === undefined ? {} : { pass }),
         ...(relief == null ? {} : { relief }),
         ...(flow === null ? {} : { flow }),

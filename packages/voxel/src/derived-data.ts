@@ -341,8 +341,14 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * apart from the drawn cells' and counted (`undrawnBoxes`, the full run's
  * last), so a wall and a barrier beside it no longer share a box. Every other
  * output is v46's.
+ *
+ * v48: a damaged cell of a material with damaged looks (damage-stages.ts) is
+ * drawn whole, without edge pieces, and its shader entry holds the look's
+ * material. A built face stays drawn where ground ends against it
+ * (base-surface.ts): it was left out behind the last cell of a heap, whose
+ * surface is lower than its cells, and the world showed through.
  */
-export const DERIVED_FORMAT_VERSION = 47;
+export const DERIVED_FORMAT_VERSION = 48;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
@@ -786,7 +792,7 @@ function uniformCollision(e: number, u: UniformRegion): CollisionOut {
   return { boxes, fullBoxes: boxes.length / 6, ramps: emptySurface() };
 }
 
-function uniformDerived(n: Neighbourhood, rules: AssemblyRuleSet, u: UniformRegion, level: number, times?: DeriveTimes): DerivedData {
+function uniformDerived(n: Neighbourhood, rules: AssemblyRuleSet, u: UniformRegion, level: number, table: PieceTable | null, times?: DeriveTimes): DerivedData {
   const e = n.edge;
   const { k0, k, s0 } = u;
   const cells = e * e * e;
@@ -813,7 +819,7 @@ function uniformDerived(n: Neighbourhood, rules: AssemblyRuleSet, u: UniformRegi
     ground: empty,
     base: { ...empty, vertices: new Uint8Array(0), indices: new Uint16Array(0) },
     instances: { count: 0, data: new Uint8Array(0) },
-    shader: shaderOfNeighbourhood(n),
+    shader: shaderOfNeighbourhood(n, table),
     counts: { wall: count(ASSEMBLY_CLASS.wall), ground: count(ASSEMBLY_CLASS.ground), groundPartial: k === ASSEMBLY_CLASS.ground && s0 < 255 ? cells : 0, beam: 0, rail: 0, liquid: count(ASSEMBLY_CLASS.liquid) },
     regions: regionsOf(n, occupancy, level, times),
   };
@@ -965,7 +971,7 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   const ev = evaluateUnit(n, rules, classes, level, table);
   if (ev.uniform !== null) {
     if (times !== undefined) times.evaluateUs += (performance.now() - t0) * 1000;
-    const u = uniformDerived(n, rules, ev.uniform, level, times);
+    const u = uniformDerived(n, rules, ev.uniform, level, table, times);
     return liquid === null && gas === null ? u : { ...u, ...media };
   }
   const { cases, forms } = ev;
@@ -1001,7 +1007,7 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
     ground,
     base,
     instances,
-    shader: shaderOfNeighbourhood(n),
+    shader: shaderOfNeighbourhood(n, table),
     counts: countsOf(n, classes),
     ...(reliefPart === undefined ? {} : { relief: reliefPart }),
     ...media,

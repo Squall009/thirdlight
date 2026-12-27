@@ -667,6 +667,7 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       // A texture asset list to warm before first draw (script-only presentation hint).
       'ui.preloadImages',
       // A region (point, box or ball) and a world handle are not graph types yet (brushes bring region inputs).
+      'voxels.damage',
       'voxels.dig',
       // A path's points and its ends are points (no graph input or list output yet); its answer comes at a later step.
       'voxels.findPath',
