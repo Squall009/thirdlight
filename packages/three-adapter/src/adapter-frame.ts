@@ -246,12 +246,7 @@ export class AdapterFrame {
       out.result = { ok: false, error: err };
       return null;
     }
-    const handle = renderer.handle;
-    if (handle === null) {
-      // A further picture of a renderer that is not there yet.
-      this.skipped = true;
-      return null;
-    }
+    const handle = renderer.handle!;
     this.skipped = false;
     const hInfo = handle.info();
     renderer.lastInfo = hInfo;
@@ -272,10 +267,6 @@ export class AdapterFrame {
       this.skipped = true;
       return null;
     }
-    if (renderer.shares && !takesSeats(live)) {
-      out.result = { ok: false, error: adapterError('render_unsupported', 'this renderer draws one picture only (several need WebGPU)') };
-      return null;
-    }
     renderer.adopt(handle, live);
     return live;
   }
@@ -289,12 +280,7 @@ export class AdapterFrame {
   }
 
   /** The start's content is still on its way: the first present waits for it. */
-  private readonly startHeld = (): boolean => !this.p.models.startIn || this.p.level.clipped?.holdsStart() === true || this.p.sprites?.holdsStart === true || (this.p.renderer.shares && (!this.p.scenes.whole || this.p.models.setsWait));
-
-  /** A picture goes on that this frame must not hold up: this one's, or those it comes beside. */
-  private get goesOn(): boolean {
-    return this.drawn || this.p.renderer.joins;
-  }
+  private readonly startHeld = (): boolean => !this.p.models.startIn || this.p.level.clipped?.holdsStart() === true || this.p.sprites?.holdsStart === true;
 
   /**
    * One frame; `force`: drawn even while a precompile runs (a capture needs this frame's picture). Whatever throws in
@@ -302,27 +288,16 @@ export class AdapterFrame {
    */
   draw(force: boolean): FrameResult {
     try {
-      return this.p.renderer.inPicture(() => this.drawNow(force));
+      return this.drawNow(force);
     } catch (e) {
       return this.failed(e);
     }
   }
 
-  /** A frame but for its picture (`SceneAdapter.keepUp`). */
-  keepUp(exposure: number | null): void {
-    try {
-      this.p.renderer.inPicture(() => this.drawNow(false, true));
-      if (exposure !== null) this.p.environment.renderer?.exposeFrom(exposure);
-    } catch (e) {
-      this.failed(e);
-    }
-  }
-
-  private drawNow(force: boolean, unseen = false): FrameResult {
+  private drawNow(force: boolean): FrameResult {
     const p = this.p;
     if (p.state.disposed) return { ok: false, error: adapterError('adapter_disposed', 'adapter is disposed') };
-    // A frame with further pictures began with the first of them.
-    const frameStart = frameArbiter.startedAt ?? performance.now();
+    const frameStart = performance.now();
     motionFrameBegins();
     const renderStart = p.opts.onFrameDrawn !== undefined ? frameStart : 0;
     if (this.firstRenderCallAt === null) this.firstRenderCallAt = renderStart;
@@ -332,12 +307,11 @@ export class AdapterFrame {
     p.afterReady.follow(renderer as unknown as object);
     // While a precompile runs, a skipped frame does none of the frame's work (the transform
     // sync, the batches): the compile gets the main thread, and the frame after it starts from now.
-    // What is built between frames waits for those of the renderer's own adapter: a further picture that is held holds no other.
-    const pacer = p.renderer.shares ? null : buildPacerOf(renderer as unknown as object);
+    const pacer = buildPacerOf(renderer as unknown as object);
     if (!force && p.precompile.running(performance.now())) {
       this.skipped = true;
       frameArbiter.held();
-      pacer?.quiet();
+      pacer.quiet();
       return { ok: true };
     }
     frameArbiter.beginFrame(frameStart);
@@ -376,14 +350,13 @@ export class AdapterFrame {
       // are skipped meanwhile (the last picture stays). A capture draws regardless.
       // Held draws' shadow programs are built by the key light's and the lamps' shadow passes over them alone. Before
       // the first picture their pipelines are made at once: nothing is seen to stand still, and it has its shadows.
-      // (One can begin in a task of its own, after the last one's end: the renderer is in its first picture's hands then.)
-      const shadows = (objects: readonly THREE.Object3D[]): Precompile => p.renderer.inPicture(() => {
-        const pipelines: Promise<void>[] | null = this.goesOn && webgpu ? [] : null;
+      const shadows = (objects: readonly THREE.Object3D[]): Precompile => {
+        const pipelines: Promise<void>[] | null = this.drawn && webgpu ? [] : null;
         p.lights.warmShadowCasters(renderer, p.scene, objects, pipelines);
         p.clusters.warmShadowCasters(renderer, objects, pipelines);
         return pipelines === null || pipelines.length === 0 ? SETTLED_PRECOMPILE : { ...SETTLED_PRECOMPILE, pipelines: Promise.allSettled(pipelines) };
-      });
-      const chainPrecompile = this.goesOn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
+      };
+      const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
       // The lights a named voxel world brings join before this frame's programs are built.
       voxelWorldDecalsOf(p.scene)?.beforePrograms?.();
       const heldByPrecompile =
@@ -392,7 +365,7 @@ export class AdapterFrame {
           this.startHeld,
           p.state.camera === null
             ? null
-            : (objects, reason) => p.renderer.inPicture(() => {
+            : (objects, reason) => {
                 // The next picture has all its programs, built for its lights: none goes on under those gone, or with what no
                 // lamp needs now, and the light of its sky is there.
                 if (reason === 'start' || reason === 'scene' || reason === 'quality') {
@@ -408,12 +381,11 @@ export class AdapterFrame {
                         return deduped.length > 0 ? deduped : undefined;
                       })()
                     : objects;
-                const sync = !this.drawn && reason !== 'background' && pacer !== null;
+                const sync = !this.drawn && reason !== 'background';
                 const target = renderer as unknown as object;
                 if (!sync) {
                   this.syncCompileJob = null;
-                  // (A further picture leaves it as the renderer's own adapter has it.)
-                  if (pacer !== null) setPrecompileSyncBuild(target, false);
+                  setPrecompileSyncBuild(target, false);
                   return p.compileFrame(renderer, targetObjects);
                 }
                 setPrecompileSyncBuild(target, true);
@@ -433,7 +405,7 @@ export class AdapterFrame {
                 };
                 void job.done.then(clearSync, clearSync);
                 return job;
-              }),
+              },
           shadows,
           chainPrecompile,
         ) || this.copiesHold(performance.now()));
@@ -445,18 +417,14 @@ export class AdapterFrame {
         if (probing) p.lights.probeAgain();
         this.skipped = true;
         frameArbiter.held();
-        pacer?.quiet();
-        return { ok: true };
-      }
-      if (unseen) {
-        if (probing) p.lights.probeAgain();
+        pacer.quiet();
         return { ok: true };
       }
       P.begin(FS.draw);
       if (!force) p.precompile.presented();
       // A capture shows the look as it is now, not the one the frames go on with until the next is ready.
       else p.environment.renderer?.atOnce();
-      this.live = force || !webgpu ? null : { pending, shadows: this.goesOn };
+      this.live = force || !webgpu ? null : { pending, shadows: this.drawn };
       try {
         return this.drawLive(renderer, camera, () => this.present(renderer, camera, probing, frameStart, renderStart));
       } finally {
@@ -467,10 +435,8 @@ export class AdapterFrame {
           // A running game: what works beside the drawing shares what the next frames have left.
           if (p.opts.slicedScenes === true) frameArbiter.shown(performance.now());
           // Programs being built ahead go on in what this frame leaves.
-          if (pacer !== null) {
-            pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
-            ktx2FrameDrawn(pacer);
-          }
+          pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
+          ktx2FrameDrawn(pacer);
         }
       }
     } finally {
@@ -517,7 +483,7 @@ export class AdapterFrame {
     const { shown, eyes } = p.pictures;
     P.begin(FS.animation);
     p.models.focusSets(eyes);
-    p.models.attachSets(this.goesOn);
+    p.models.attachSets(this.drawn);
     const { frustums } = this;
     frustums.length = shown.length;
     shown.forEach(({ camera }, i) => {
@@ -575,7 +541,7 @@ export class AdapterFrame {
     // The static surfaces' light resident round the eyes, and what of it the lights' changes since the last frame
     // made stale.
     P.begin(FS.surfaceLight);
-    this.p.surfaceLight?.beforeFrame(renderer, this.p.lights, p.pictures.places, !this.goesOn && p.precompile.startWaits(this.startHeld));
+    this.p.surfaceLight?.beforeFrame(renderer, this.p.lights, p.pictures.places, !this.drawn && p.precompile.startWaits(this.startHeld));
     P.end(FS.surfaceLight);
     // Clipped decals follow their surfaces (chunks made, objects realized) and themselves.
     P.begin(FS.decals);
@@ -852,7 +818,7 @@ export class AdapterFrame {
     p.batcher?.drawn();
     p.renderer.gpuErrors.frameDrawn(this.frames);
     p.probes.frameDrawn();
-    if (!p.renderer.shares) p.gpuTiming.afterFrame(renderer);
+    p.gpuTiming.afterFrame(renderer);
     const drawnAt = performance.now();
     p.gpuLoad.presented(drawnAt, renderer);
     p.renderControl.frameDrawn(env(), drawnAt, drawnAt - frameStart, p.gpuTiming);

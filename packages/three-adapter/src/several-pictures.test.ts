@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
+import type { ScreenAim } from '@thirdlight/project-model';
 import { createSimulationRegistry, instantiateRuntime, type RuntimeSnapshot } from '@thirdlight/runtime';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,6 +29,8 @@ interface Drawn {
   readonly sees: string[];
   /** The middle (x) of what the sun's shadow maps cover for it (null: no sun). */
   readonly sunAt: number | null;
+  /** The box of the canvas that is drawn: its left edge, upper edge, width and height (null: all of it). */
+  readonly cut: number[] | null;
 }
 
 const SUN = { id: 'sun', name: 'Sun', components: { transform: { position: [0, 20, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, light: { type: 'directional', color: '#ffffff', intensity: 1, direction: [0.3, -1, 0.2], castShadow: true } } };
@@ -60,7 +63,7 @@ async function setup({ webgpu = true, stack = false, sun = false } = {}) {
           if (id !== null) sees.add(id);
         });
         const light = scene.children.find((c) => (c as THREE.DirectionalLight).isDirectionalLight === true) as THREE.DirectionalLight | undefined;
-        drawn.push({ on: (r.domElement as unknown as { name: string }).name, camera, at: camera.position.toArray(), sees: [...sees].sort(), sunAt: light === undefined ? null : Math.round(light.target.position.x) });
+        drawn.push({ on: (r.domElement as unknown as { name: string }).name, camera, at: camera.position.toArray(), sees: [...sees].sort(), sunAt: light === undefined ? null : Math.round(light.target.position.x), cut: r.getScissorTest() ? r.getScissor(new THREE.Vector4()).toArray() : null });
       },
       compileAsync: async () => undefined,
       _destroyCanvasTarget: () => undefined,
@@ -69,14 +72,14 @@ async function setup({ webgpu = true, stack = false, sun = false } = {}) {
   };
   const device = { lost: new Promise(() => undefined), destroy() {} };
   const adapter = createSceneAdapter(left, { runtime, snapshot, renderer: { preference: 'webgpu', source: 'url', deps: { gpu: () => ({}) as never, secureContext: () => true, probe: async () => ({ ok: true, device, info: {} }) as never, createNode } }, ...(stack ? {} : { occlusion: 'off' as const, render: { sharpPixels: true } }) });
-  /** One more picture, seen from (x, 2, 9) towards the boxes; `hidden`: what its view does not show. */
+  /** One more picture, seen from (x, 2, 9) towards the boxes; `hidden`: what its view does not show; `aim`: how much of it is seen, and where its middle is. */
   const add = (name: string, x: number, width?: number) => {
-    const view = { x, hidden: new Set<string>() as ReadonlySet<string>, told: [] as string[] };
+    const view = { x, hidden: new Set<string>() as ReadonlySet<string>, told: [] as string[], aim: undefined as ScreenAim | undefined };
     const picture = adapter.addPicture!(canvasOf(name, width), {
       readCameraView: (p, r) => {
         [view.x, 2, 9].forEach((v, i) => (p[i] = v));
         [0, 0, 0, 1].forEach((v, i) => (r[i] = v));
-        return { fovY: 50, near: 0.1, far: 200, between: 1 } as never;
+        return { fovY: 50, near: 0.1, far: 200, between: 1, aim: view.aim } as never;
       },
       setCameraViewport: (w, h) => (view.told.push(`${w}x${h}`), true),
       hiddenEntities: () => view.hidden,
@@ -164,16 +167,29 @@ describe('several pictures of one scene', () => {
     runtime.dispose();
   });
 
+  it('are drawn on their canvas no further than what is seen of them, and the first goes by its own', async () => {
+    const { adapter, runtime, add, frame } = await setup();
+    const b = add('right', 0);
+    for (let i = 0; i < 30 && b.picture.frames === 0; i += 1) await frame();
+    const cuts = async (seen?: ScreenAim['seen']): Promise<unknown[]> => {
+      b.view.aim = seen === undefined ? undefined : { x: 0.25, y: 0, wide: 1, seen };
+      return (await frame()).map((d) => [d.on, d.cut]);
+    };
+    const whole = [['right', null], ['left', null]];
+    expect(await cuts()).toEqual(whole);
+    // Of 64 pixels: the right half, and some round it.
+    expect(await cuts([[0.5, 0], [1, 0], [1, 1], [0.5, 1]])).toEqual([['right', [25, 0, 39, 64]], ['left', null]]);
+    expect(await cuts()).toEqual(whole);
+    adapter.dispose();
+    runtime.dispose();
+  });
+
   it('each say where a place is in them', async () => {
     const { adapter, runtime, add, frame } = await setup();
     const b = add('right', 0);
     for (let i = 0; i < 30 && b.picture.frames === 0; i += 1) await frame();
-    const at = (x: number): number[] => {
-      b.view.x = x;
-      return [];
-    };
     const where = async (x: number): Promise<number[]> => {
-      at(x);
+      b.view.x = x;
       await frame();
       const out = [0, 0, 0];
       expect(b.picture.projectToScreen({ point: [0, 2, 0] }, out)).toBe(true);
@@ -182,7 +198,15 @@ describe('several pictures of one scene', () => {
     expect(await where(0)).toEqual([0.5, 0.5, 1]);
     expect((await where(2))[0]).toBeLessThan(0.5);
     expect(b.picture.cameraEye()).toEqual([2, 2, 9]);
-    expect(b.picture.projectToScreen({ entityId: 'nobody' }, [0, 0, 0])).toBe(false);
+    // Something behind it: on the side one turns to for seeing it, as far off as what lies the same way ahead.
+    const at = (target: Parameters<typeof b.picture.projectToScreen>[0]): number[] => {
+      const out = [0, 0, 0];
+      return b.picture.projectToScreen(target, out) ? out : [];
+    };
+    const ahead = at({ point: [0, 3, 0] });
+    expect(at({ point: [4, 1, 18] })).toEqual([expect.closeTo(1 - ahead[0]!, 6), expect.closeTo(1 - ahead[1]!, 6), 0]);
+    expect(at({ point: [0, 2, 0], offset: [0, 1, 0] })).toEqual(ahead);
+    expect([at({ entityId: 'nobody' }), at({ point: [Number.NaN, 0, 0] })]).toEqual([[], []]);
     adapter.dispose();
     runtime.dispose();
   });

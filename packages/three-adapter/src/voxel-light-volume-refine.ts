@@ -8,7 +8,7 @@
  * Several players look at one volume: what goes by the eye here and in the other orders goes by the eye nearest to a
  * brick ({@link nearestEye}). Eyes and the ways they look are lists of three numbers an eye.
  */
-import { VOLUME_WINDOW_BRICKS, volumeCellM } from './voxel-light-volume-layout';
+import { volumeCellM } from './voxel-light-volume-layout';
 
 /** A brick as the refining reads it. */
 export interface RefineBrick {

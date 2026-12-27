@@ -298,7 +298,8 @@ describe('a look with other picture effects', () => {
       const look: ExposureLook = { auto: 1, min: 0.125, max: 8, compensation: 0, brighten: 1, darken: 1, center: 0 };
       p.join(0);
       for (const of of [undefined, camera]) p.env.setExposure(look, true, of);
-      p.env.exposeFrom(2, camera);
+      p.env.exposeNear(2, 1, camera);
+      p.env.exposeNear(null, 0, camera);
       p.frame(SMAA);
       expect([stacks[0]!.exposures, stacks[1]!.exposures]).toEqual([[1], [2]]);
       expect([p.env.adaptedExposure(), p.env.adaptedExposure(camera)]).toEqual([1, 2]);

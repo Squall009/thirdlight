@@ -366,9 +366,8 @@ export interface EnvironmentRenderer {
    * `camera`: the picture's (absent: the first one's), here and below.
    */
   setExposure(look: ExposureLook | null, loaded: boolean, camera?: THREE.Camera): void;
-  /** The adapted exposure drawn with last (null: none adapts), and to go on from another picture's of the same view. */
+  /** The adapted exposure drawn with last (null: none adapts). */
   adaptedExposure(camera?: THREE.Camera): number | null;
-  exposeFrom(value: number, camera?: THREE.Camera): void;
   /** Draw so near (0-1) to another picture's exposure (null: it has none). */
   exposeNear(value: number | null, share: number, camera?: THREE.Camera): void;
   /** Where the target of the camera on screen is (null: it has none): what a look whose depth of field follows it is focused on. */
@@ -575,7 +574,6 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       exposureOf(camera).set(look, loaded);
     },
     adaptedExposure: (camera) => exposureOf(camera).adapted,
-    exposeFrom: (value, camera) => exposureOf(camera).goOnFrom(value),
     exposeNear: (value, share, camera) => exposureOf(camera).near(value, share),
     setFocus: (focus, camera) => post.setFocus(camera, focus),
     samples: () => post.samples,

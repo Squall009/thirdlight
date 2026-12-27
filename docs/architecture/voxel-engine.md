@@ -1529,6 +1529,32 @@ views, the sky and fog domes) compile first in groups while the last picture sta
 `PRECOMPILE_STALL_MS` the cap, `qualityHolds`/`qualityHoldsOver`), and the rest of the scene, hidden through the warmer,
 in background groups a frame while frames present.
 
+**Several pictures of one scene** (owner 2026-12-27). However many players a split screen has, its page has one scene
+adapter and one scene (`SceneAdapter.addPicture`, `adapter-pictures.ts`; on the page `page-pictures.ts` and
+`picture-stage.ts` of `game-host`). What a frame works out for the scene it works out once: transforms, poses, levels of
+detail, batches, texture levels, decals, effects, the lamps' shadow maps, the light and the probes, the voxel worlds'
+draws, and what all of these send. A picture adds a camera (`scene-picture.ts`), the tests on the GPU of what that one
+sees and what hides behind something, with lists of its own in the buffers of all, the lamps of its cells
+(`cluster-frame.ts`), its draws, and its image effects with their history and exposure (`environment-post.ts`). A frame
+draws the further pictures first and the first player's last, always (`adapter-frame.ts` `drawPictures`): what is left
+set between frames is the first one's, so with one player no value is sent twice. What the scene has once:
+
+- *by the nearest eye*, one store and one budget for all: levels, copies, cover, plants and voxel ground
+  (`view-eyes.ts`), the surface light, the probes and the voxel light volume (`eye-places.ts`);
+- *by the players of one place*: a texture that lies in a square round the eye (wind, the interaction field, ripples,
+  fog's density and presence, the sun's shadow maps, the sun field) serves all who are near each other, and one who
+  walks off gets another that begins with what the shared one held (`picture-groups.ts`). The programs are built with
+  the first one's nodes; before a picture is drawn `enter` puts its group's textures and numbers on them;
+- *for each picture*: an object that one view hides, one's own body in first person or what another player holds in
+  their hands, is left out by the cameras' layers and still throws its shadow (`view-hidden.ts`); see-through opens
+  round that picture's player; a sprite shows the side its camera sees, from a copy of what differs of its row
+  (`sprite-rows.ts`), and particles that blend are sorted again (`effects-views.ts`); being under water is its eye's.
+
+The renderer rests in the first picture's seat; a further one has it for as long as it draws, with a canvas and a
+brightness of its own (`renderer-seats.ts`). three's records of what a draw was last given are each picture's own, the
+programs everybody's. A lamp held in one player's view lights the scene for all, and an object held in two views at once
+stands where the first has it. WebGL 2 draws the first picture only.
+
 ## 7. What is planned on top (see the roadmap)
 
 Water and the other fluids are liquid-role voxels with their material's fluid block, drawn, moved, settled, queried and swum in, and carry loose bodies, as §2 and §3 *Fluids* say; fluid mixing, a sea past the far nodes and caustics under shallow water seen from above are noted for after the merge. Fog is the `gas` role with the shape bits as density

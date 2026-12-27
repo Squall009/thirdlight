@@ -191,11 +191,6 @@ export class AdapterModels {
     this.realization?.focusSets?.(eyes, typeof performance !== 'undefined' ? performance.now() : 0);
   }
 
-  /** Whether instance sets whose models arrived are still to be attached. */
-  get setsWait(): boolean {
-    return (this.realization?.pendingSetCount?.() ?? 0) > 0;
-  }
-
   /** Instance sets whose models arrived are attached: all of them before the first picture, or as frames have time for it (`goesOn`: a picture does, which none may hold up). */
   attachSets(goesOn: boolean): void {
     const r = this.realization;

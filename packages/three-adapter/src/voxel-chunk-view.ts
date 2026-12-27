@@ -77,8 +77,6 @@ import {
   type GasPart,
   type LiquidPart,
   type FarGlowPalette,
-  type NearCoverWire,
-  type ViewPartWire,
 } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import { awaitedWarmDraw } from './decal-programs';

@@ -5,7 +5,6 @@
  * objects. The vertex stage's WGSL builds.
  */
 import * as THREE from 'three';
-import * as TSL from 'three/tsl';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { bakeCoverPoints, coverPointAt, type ScatterRule } from '@thirdlight/project-model';

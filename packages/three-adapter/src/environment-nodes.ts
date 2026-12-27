@@ -89,7 +89,6 @@ import { TSL_SCALAR_OPS } from './field-ops';
 import { fogLitNode, gasLitColour } from './fog-light';
 import { fogPixelJitter, fogStepShare, TSL_FOG_OPS } from './fog-march';
 import { fogVolumeLampStep, fogVolumeOptical, fogVolumeSpan } from './fog-volume-ray';
-import { inSeat, seatNow } from './renderer-seats';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy); values stay three objects. */
 type N = any;
@@ -1167,15 +1166,11 @@ function compilePass(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE
   const mrt0 = r.getMRT();
   let held = true;
   let last = performance.now();
-  // Released in a task of its own: the renderer may have another picture's values on it by then.
-  const seat = seatNow(renderer);
   const release = (): void => {
     if (!held) return;
     held = false;
-    inSeat(renderer, seat, () => {
-      r.setRenderTarget(target0);
-      r.setMRT(mrt0);
-    });
+    r.setRenderTarget(target0);
+    r.setMRT(mrt0);
   };
   r.setRenderTarget(target);
   r.setMRT(mrt);

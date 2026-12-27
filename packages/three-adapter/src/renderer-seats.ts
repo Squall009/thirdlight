@@ -1,47 +1,35 @@
 /**
- * One renderer that draws several pictures (a split screen's views), each on a canvas of its own: textures, models and
- * programs are on the graphics card once, whatever number of pictures shows them.
+ * One renderer that draws several pictures of one scene (a split screen's views), each on a canvas of its own and
+ * through a camera of its own: textures, models, programs and light are there once, whatever number of pictures shows
+ * them.
  *
- * three draws on one canvas at a time, and an adapter leaves values of its picture on the renderer between its frames
- * (its tone mapping, what its programs are built with, the target of a compile under way). So each picture has a seat,
- * which keeps them while another picture is drawn.
- *
- * The renderer rests in its first picture's seat. Whatever knows nothing of seats (that picture's own adapter, a
- * texture sent ahead, a measurement) finds it as if it drew that picture alone. A further picture takes its seat for as
- * long as it draws and gives the renderer back ({@link inSeat}); each piece of a compile, which runs in a task of its
- * own, is built in the seat of the picture that asked for it.
+ * three draws on one canvas at a time, and an adapter leaves values on the renderer between its frames (its tone
+ * mapping, what its programs are built with, the target of a compile under way). The renderer rests in its first
+ * picture's seat: whatever knows nothing of seats (a compile, a texture sent ahead, a measurement) finds it as if it
+ * drew that picture alone. A further picture takes its seat for as long as it draws and gives the renderer back
+ * ({@link inSeat}). It is drawn as the first one is; its canvas and how bright it is are its own.
  *
  * Private fields of the pinned three version, guarded: where they are missing there is no further picture.
  */
 import * as THREE from 'three/webgpu';
-import * as TSL from 'three/tsl';
 
 /** The renderer's values that are its picture's (three r187): what it shows, builds its programs with and draws into. */
 const PICTURE_VALUES = ['toneMapping', 'toneMappingExposure', 'contextNode', '_renderTarget', '_activeCubeFace', '_activeMipmapLevel', '_mrt'] as const;
 type PictureValues = { [K in (typeof PICTURE_VALUES)[number]]: unknown };
 
-/** The picture a compile is for, on its state: three copies a compile's state for each of its draws, and this with it. */
-const PICTURE = Symbol('picture');
-interface CompileState {
-  [PICTURE]?: unknown;
-}
-
 type RenderObjectsLike = { get(object: unknown, material: unknown, scene: unknown, camera: THREE.Camera, lights: unknown, context: unknown, clipping: unknown, pass?: string | null): unknown };
 
 interface SeatedRenderer extends PictureValues {
+  toneMappingExposure: number;
   _objects?: RenderObjectsLike | null;
-  _precompilationState?: CompileState | null;
-  _beginPreCompile(state: CompileState): unknown;
-  _finishPreCompile(): unknown;
   getCanvasTarget(): THREE.CanvasTarget;
   setCanvasTarget(target: THREE.CanvasTarget): void;
 }
 
 interface Seat {
   readonly target: THREE.CanvasTarget;
-  values: PictureValues;
-  /** The camera of a picture that shows the first one's scene (null: a scene of its own). */
-  readonly camera: THREE.Camera | null;
+  /** How bright a further picture is drawn. */
+  exposure: number;
 }
 
 const valuesOf = (r: SeatedRenderer): PictureValues => Object.fromEntries(PICTURE_VALUES.map((k) => [k, r[k]])) as PictureValues;
@@ -89,12 +77,14 @@ class RendererSeats {
   private readonly seats = new Map<unknown, Seat>();
   private readonly first: Seat;
   private at: Seat;
+  /** The renderer's values as it left the first picture's seat. */
+  private left: PictureValues;
   private objects: CameraObjects | null = null;
 
   constructor(private readonly r: SeatedRenderer) {
-    this.first = this.at = { target: r.getCanvasTarget(), values: valuesOf(r), camera: null };
+    this.first = this.at = { target: r.getCanvasTarget(), exposure: r.toneMappingExposure };
+    this.left = valuesOf(r);
     this.seats.set(this.canvas, this.first);
-    this.seatCompiles();
   }
 
   /** The canvas drawn on now. */
@@ -102,15 +92,11 @@ class RendererSeats {
     return this.at.target.domElement;
   }
 
-  /**
-   * A seat for the picture on `canvas` (once): of the first one's scene through `camera`, whose programs it draws with;
-   * of another scene (null), which builds its own with a context of its own.
-   */
-  add(canvas: unknown, camera: THREE.Camera | null): void {
+  /** A seat for the picture on `canvas` (once), seen through `camera`. */
+  add(canvas: unknown, camera: THREE.Camera): void {
     if (this.seats.has(canvas)) return;
-    if (camera !== null && this.r._objects != null) (this.objects ??= new CameraObjects(this.r._objects)).add(camera);
-    const values: PictureValues = { toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, contextNode: TSL.context(), ...ON_CANVAS };
-    this.seats.set(canvas, { target: new THREE.CanvasTarget(canvas as HTMLCanvasElement), values, camera });
+    if (this.r._objects != null) (this.objects ??= new CameraObjects(this.r._objects)).add(camera);
+    this.seats.set(canvas, { target: new THREE.CanvasTarget(canvas as HTMLCanvasElement), exposure: 1 });
   }
 
   /** The picture on `canvas` is gone: what the graphics card holds for its canvas goes too. */
@@ -122,34 +108,15 @@ class RendererSeats {
     seat.target.dispose();
   }
 
-  /** From here on the renderer draws the picture on `canvas` (one that is gone: the first), with the values it left there. */
+  /** From here on the renderer draws the picture on `canvas` (one that is gone: the first), as bright as it was left there. */
   enter(canvas: unknown): void {
     const seat = this.seats.get(canvas) ?? this.first;
     if (seat === this.at) return;
-    this.at.values = valuesOf(this.r);
+    if (this.at === this.first) this.left = valuesOf(this.r);
+    else this.at.exposure = this.r.toneMappingExposure;
     this.r.setCanvasTarget(seat.target);
-    // One of the first's scene is drawn as that is; how bright it is goes by what it shows.
-    Object.assign(this.r, seat.camera === null ? seat.values : { ...this.first.values, ...ON_CANVAS, toneMappingExposure: seat.values.toneMappingExposure });
+    Object.assign(this.r, this.left, seat === this.first ? null : { ...ON_CANVAS, toneMappingExposure: seat.exposure });
     this.at = seat;
-  }
-
-  private seatCompiles(): void {
-    const { r } = this;
-    const before = new WeakMap<CompileState, unknown>();
-    const begin = r._beginPreCompile.bind(r);
-    const finish = r._finishPreCompile.bind(r);
-    r._beginPreCompile = (state) => {
-      before.set(state, this.canvas);
-      if (state[PICTURE] === undefined) state[PICTURE] = this.canvas;
-      else this.enter(state[PICTURE]);
-      return begin(state);
-    };
-    r._finishPreCompile = () => {
-      const state = r._precompilationState ?? null;
-      const result = finish();
-      if (state !== null && before.has(state)) this.enter(before.get(state));
-      return result;
-    };
   }
 }
 
@@ -158,11 +125,11 @@ const seatsOf = new WeakMap<object, RendererSeats>();
 /** Whether `renderer` can draw further pictures: a renderer of the pinned three version, on WebGPU (WebGL 2 draws on the one canvas it was made for). */
 export function takesSeats(renderer: object): boolean {
   const r = renderer as Partial<SeatedRenderer> & { backend?: { isWebGPUBackend?: boolean } };
-  return r.backend?.isWebGPUBackend === true && typeof r.setCanvasTarget === 'function' && typeof r._beginPreCompile === 'function' && typeof r._finishPreCompile === 'function' && PICTURE_VALUES.every((k) => k in r);
+  return r.backend?.isWebGPUBackend === true && typeof r.setCanvasTarget === 'function' && PICTURE_VALUES.every((k) => k in r);
 }
 
-/** Give the picture on `canvas` a seat at `renderer` ({@link takesSeats}), beside the first one's: that one's scene, seen through `camera` (none: a scene of its own). */
-export function addSeat(renderer: object, canvas: unknown, camera: THREE.Camera | null = null): void {
+/** Give the picture on `canvas` a seat at `renderer` ({@link takesSeats}), beside the first one's: the same scene, seen through `camera`. */
+export function addSeat(renderer: object, canvas: unknown, camera: THREE.Camera): void {
   let seats = seatsOf.get(renderer);
   if (seats === undefined) seatsOf.set(renderer, (seats = new RendererSeats(renderer as SeatedRenderer)));
   seats.add(canvas, camera);
@@ -172,9 +139,6 @@ export function addSeat(renderer: object, canvas: unknown, camera: THREE.Camera 
 export function removeSeat(renderer: object, canvas: unknown): void {
   seatsOf.get(renderer)?.remove(canvas);
 }
-
-/** The seat the renderer is in, by its canvas (null: it draws one picture): for what is put back later ({@link inSeat}). */
-export const seatNow = (renderer: object): unknown => seatsOf.get(renderer)?.canvas ?? null;
 
 /** Do something to the renderer as the picture on `canvas` has it, which then gives it back. */
 export function inSeat<T>(renderer: object, canvas: unknown, act: () => T): T {

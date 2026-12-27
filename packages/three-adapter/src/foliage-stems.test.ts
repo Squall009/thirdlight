@@ -4,7 +4,6 @@
  * Without them a plant is pressed vertex by vertex, and its flowers are torn apart.
  */
 import * as THREE from 'three';
-import * as TSL from 'three/tsl';
 import { StorageBufferAttribute } from 'three/webgpu';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { INSTANCE_FLOATS, type ScatterRule } from '@thirdlight/project-model';
