@@ -1,8 +1,185 @@
-# Graph: Visual script (part 6, from Set camera rig (`api.camera.set`))
+# Graph: Visual script (part 6, from Look at a point (`api.senses.look`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-senses-look"></a>
+### Look at a point (`api.senses.look`)
+
+Somebody looks at a point (world metres), as far as they turn their head (75° to each side), until they are told to look at another one; without a point they look where they face again. Their model does not turn its head by itself: an animator's look-at does. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `at` (vector)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-senses-crouch"></a>
+### Be as tall as (`api.senses.crouch`)
+
+Any object, with the component or not, is so tall just now (m; without a height as tall as its body again): who crouches or lies shows less of themselves, and sees from lower down. A player's height is known by itself. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `height` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-senses-visible"></a>
+### Be easy to notice (`api.senses.visible`)
+
+How easily any object is noticed (0 to 10, 1 at first): in the dark or in a bush less, in a bright light more. At 0 nobody sees it. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `ease` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `ease` | ease | number | `0` | -1000000000 – 1000000000 |
+
+<a id="graph-behavior--camera"></a>
+## Camera
+
+- Activate camera (`api.camera.activate`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+- Deactivate camera (`api.camera.deactivate`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+- Set camera priority (`api.camera.setPriority`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+- Set camera target (`api.camera.setTarget`): Point a camera at another target entity ('' for none). An empty entity means this object.
+- Set camera rig (`api.camera.set`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its
+- Turn camera (`api.camera.turn`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
+- Shake camera (`api.camera.shake`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
+- Kick camera (`api.camera.kick`): Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `
+- Set see-through (`api.camera.setSeeThrough`): Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as ma
+- Live camera (`api.camera.live`): The live virtual camera, or null while none is (the view holds the default pose).
+- Camera blending (`api.camera.blending`): A blend between two cameras is in progress.
+- Camera state (`api.camera.get`): A virtual camera's live rig values, or null when there is no such camera.
+- World to screen (`api.camera.worldToScreen`): Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
+- Screen to ray (`api.camera.screenToRay`): The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
+
+<a id="node-behavior--api-camera-activate"></a>
+### Activate camera (`api.camera.activate`)
+
+Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `time` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
+
+<a id="node-behavior--api-camera-deactivate"></a>
+### Deactivate camera (`api.camera.deactivate`)
+
+Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `time` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
+
+<a id="node-behavior--api-camera-set-priority"></a>
+### Set camera priority (`api.camera.setPriority`)
+
+Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `priority` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `priority` | priority | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-camera-set-target"></a>
+### Set camera target (`api.camera.setTarget`)
+
+Point a camera at another target entity ('' for none). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `entityId` "target" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
+| `entityId` | target | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-camera-set"></a>
 ### Set camera rig (`api.camera.set`)
@@ -1239,227 +1416,3 @@ Fields:
 | `name` | name | string | `""` | ≤ 256 chars |
 | `password` | password | string | `""` | ≤ 256 chars |
 | `continue` | continue | boolean | `false` |  |
-
-<a id="node-behavior--api-online-hosted"></a>
-### Hosted game (`api.online.hosted`)
-
-The game this machine hosts (null: none).
-
-Outputs:
-
-- `state` (string)
-- `port` (number)
-- `message` (string)
-- `found` (boolean)
-
-<a id="node-behavior--api-online-find"></a>
-### Look for games (`api.online.find`)
-
-Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `on` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `on` | on | boolean | `true` |  |
-
-<a id="node-behavior--api-online-show-to"></a>
-### Show to player (`api.online.showTo`)
-
-What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. Where several play at that machine, the interface's values, the documents each of them has and the camera are this player's alone. False: nobody has that number, and it is for nobody. In a game on on
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `slot` "player" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `slot` | player | number | `1` | -1000000000 – 1000000000 |
-
-<a id="graph-behavior--ui"></a>
-## UI
-
-- Set UI value (`api.ui.set`): Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
-- UI value (`api.ui.get`): The published value at a path (null when there is none).
-- Clear UI value (`api.ui.clear`): Remove a path from the view model (`false` when it was not there).
-- Show UI (`api.ui.show`): Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
-- Hide UI (`api.ui.hide`): Hide a shown UI document (`false` when it was not shown).
-- UI shown (`api.ui.isShown`): The document is shown.
-- Play UI tween (`api.ui.play`): Play a tween of a document (on a widget, or the whole document). Presentation only.
-- Focus UI widget (`api.ui.focus`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
-- Set UI input text (`api.ui.setText`): Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
-- UI view (`api.ui.view`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
-- UI events (`api.ui.events`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order. One of a player's own document has their number as `player`; the scripts of the other players' characters do not get it.
-- UI event (`api.ui.event`): The first UI event of this step with this name (a button's or an input's event), or null.
-
-<a id="node-behavior--api-ui-set"></a>
-### Set UI value (`api.ui.set`)
-
-Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `path` (string)
-- `value` (number): type from field `value_type`
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `path` | path | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-| `value` | value | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-get"></a>
-### UI value (`api.ui.get`)
-
-The published value at a path (null when there is none).
-
-Inputs:
-
-- `path` (string)
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `path` | path | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-
-<a id="node-behavior--api-ui-clear"></a>
-### Clear UI value (`api.ui.clear`)
-
-Remove a path from the view model (`false` when it was not there).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `path` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `path` | path | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-show"></a>
-### Show UI (`api.ui.show`)
-
-Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-- `layer` (number)
-- `modal` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-| `modal` | modal | boolean | `false` |  |
-
-<a id="node-behavior--api-ui-hide"></a>
-### Hide UI (`api.ui.hide`)
-
-Hide a shown UI document (`false` when it was not shown).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-is-shown"></a>
-### UI shown (`api.ui.isShown`)
-
-The document is shown.
-
-Inputs:
-
-- `docId` "document" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-play"></a>
-### Play UI tween (`api.ui.play`)
-
-Play a tween of a document (on a widget, or the whole document). Presentation only.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-- `tween` (string)
-- `widgetId` "widget" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-| `tween` | tween | string | `""` | ≤ 256 chars |
-| `widgetId` | widget | string | `""` | ≤ 256 chars |

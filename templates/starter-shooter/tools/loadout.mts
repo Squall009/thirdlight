@@ -50,7 +50,7 @@ const WEAPONS: readonly Weapon[] = [
   {
     id: 'rifle', name: 'Rifle', carried: 'guard-rifle', hip: [0.125, -0.138, 0.37],
     moments: [['Reload', 0.42, 'magazineOut'], ['Reload', 1.2, 'magazineIn'], ['ReloadEmpty', 0.42, 'magazineOut'], ['ReloadEmpty', 1.2, 'magazineIn'], ['ReloadEmpty', 1.76, 'bolt'], ['Strike', 0.19, 'lands']],
-    values: { title: 'Rifle', slot: 1, works: 'automatic', muzzle: MUZZLES.rifle },
+    values: { title: 'Rifle', slot: 1, works: 'automatic', muzzle: MUZZLES.rifle, pull: 0.5, shake: 0.45 },
   },
   {
     id: 'pistol', name: 'Pistol', carried: 'pistol-carried', hip: [0.09, -0.1, 0.42],
@@ -58,13 +58,13 @@ const WEAPONS: readonly Weapon[] = [
     values: {
       title: 'Pistol', slot: 2, works: 'single', muzzle: MUZZLES.pistol, port: [0.012, 0.035, 0.03], damage: 30, rate: 420, range: 80, magazine: 15, spare: 45,
       aim_place: [0, -0.0515, 0.36], aim_time: 0.15, aim_view: 48, spread_hip: 1.1, spread_aimed: 0.12, spread_moving: 1.1, spread_shot: 0.9, spread_most: 4, kick: 1.3, climb: 0.35, drift: 0.4,
-      strike_damage: 45, strike_reach: 1.6, shot_sound: 'pistol-shot', bolt_sound: 'slide',
+      strike_damage: 45, strike_reach: 1.6, shot_sound: 'pistol-shot', bolt_sound: 'slide', pull: 0.8, shake: 0.7,
     },
   },
   {
     id: 'knife', name: 'Knife', carried: 'knife-carried', hip: [0.12, -0.12, 0.3],
     moments: [['Strike', 0.16, 'lands'], ['StrikeBack', 0.16, 'lands']],
-    values: { title: 'Knife', slot: 3, works: 'blade', magazine: 1, spare: 0, strike_damage: 75, strike_reach: 1.9, strike_sound: 'strike-blade' },
+    values: { title: 'Knife', slot: 3, works: 'blade', magazine: 1, spare: 0, strike_damage: 75, strike_reach: 1.9, strike_sound: 'strike-blade', pull: 0, shake: 0.4 },
   },
 ];
 

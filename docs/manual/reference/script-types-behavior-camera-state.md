@@ -1,8 +1,125 @@
-# Script API types (from `NetConnection`)
+# Script API types (from `BehaviorCameraState`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-camera-state"></a>
+## `BehaviorCameraState`
+
+```ts
+/** A virtual camera's live rig values (`ctx.camera.get`). */
+export interface BehaviorCameraState {
+  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail' | 'track' | 'firstPerson';
+  readonly enabled: boolean;
+  readonly priority: number;
+  /** It is the live camera. */
+  readonly live: boolean;
+  /** The target entity ('' for none). */
+  readonly target: string;
+  readonly distance: number;
+  /** Degrees (a snapped rig: the step it turns to). */
+  readonly yaw: number;
+  readonly pitch: number;
+  /** A rail camera's place along its path (0–1). */
+  readonly progress: number;
+  readonly railSpeed: number;
+  readonly fovY: number;
+  readonly letterbox: number;
+  /** A first person camera: how far it leans now, −1 (left) to 1 (right), as walls leave room. */
+  readonly lean?: number;
+}
+```
+
+<a id="script-type-save-meta"></a>
+## `SaveMeta`
+
+```ts
+/** What a save shows in the slot list (`ctx.saves.save(slot, meta)`). */
+export interface SaveMeta {
+  /** A title for the slot (up to 128 characters). */
+  title?: string;
+  /** The chapter (up to 128 characters). */
+  chapter?: string;
+  /** The location (up to 128 characters). */
+  location?: string;
+  /** Keep a small picture of the view with the slot. */
+  thumbnail?: boolean;
+  /** The game's own fields for the slot card (at most 8 names → texts of up to 128 characters), returned by `slots()`. */
+  meta?: Readonly<Record<string, string>>;
+}
+```
+
+<a id="script-type-save-slot-info"></a>
+## `SaveSlotInfo`
+
+```ts
+/** One used slot as the slot list shows it (`ctx.saves.slots()`). */
+export interface SaveSlotInfo {
+  /** The slot number (1 – the project's slot count). */
+  readonly slot: number;
+  /** The texts the game gave when it saved (empty when none). */
+  readonly title: string;
+  readonly chapter: string;
+  readonly location: string;
+  /** Play time in seconds when it was saved. */
+  readonly playSeconds: number;
+  /** When it was saved (ISO 8601, the player's clock). */
+  readonly savedAt: string;
+  /** The save document's schema version. */
+  readonly version: number;
+  /** The size of the stored document (bytes of JSON). */
+  readonly bytes: number;
+  /** Whether the slot has a picture of the view. */
+  readonly thumbnail: boolean;
+  /** The game's own fields the save gave (`meta`: names → texts within `SAVE_LIMITS.metaBytes`; {} when none). */
+  readonly meta: Readonly<Record<string, string>>;
+  /** Set when the stored slot cannot be read (it is never loaded). */
+  readonly damaged?: string;
+}
+```
+
+<a id="script-type-save-result"></a>
+## `SaveResult`
+
+```ts
+/** The outcome of one save, load or delete, or a settings document storage refused (`ctx.saves.results()`). */
+export interface SaveResult {
+  readonly op: 'save' | 'load' | 'delete' | 'settings';
+  /** The slot (0: a document given at the start, e.g. by `tl_play_start`, and the settings document). */
+  readonly slot: number;
+  readonly ok: boolean;
+  /** Why it failed. */
+  readonly reason?: string;
+  /** Set when the player's storage refused it. */
+  readonly code?: SaveStorageCode;
+}
+```
+
+<a id="script-type-save-storage-info"></a>
+## `SaveStorageInfo`
+
+```ts
+/**
+ * The player's storage as the browser reports it (`ctx.saves.storage()`):
+ * whether it keeps the game's data under disk pressure (asked for at the
+ * first save), and the site's usage and quota in bytes. Null where unknown
+ * (no storage manager, or not answered yet).
+ */
+export interface SaveStorageInfo {
+  readonly persisted: boolean | null;
+  readonly usage: number | null;
+  readonly quota: number | null;
+}
+```
+
+<a id="script-type-asset-handle-state"></a>
+## `AssetHandleState`
+
+```ts
+/** A handle's state as a script reads it. */
+export type AssetHandleState = 'loading' | 'ready' | 'failed';
+```
 
 <a id="script-type-net-connection"></a>
 ## `NetConnection`
@@ -861,6 +978,24 @@ export interface CharacterParkourState {
 }
 ```
 
+<a id="script-type-behavior-touch"></a>
+## `BehaviorTouch`
+
+```ts
+/** A finger on the player's gamepad's touchpad as a script reads it (`ctx.input.touches()`). */
+export interface BehaviorTouch {
+  /** The same for as long as the finger stays down. */
+  readonly id: number;
+  /** 0 (left) – 1 (right) of the touchpad. */
+  readonly x: number;
+  /** 0 (top) – 1 (bottom) of the touchpad. */
+  readonly y: number;
+  /** Movement since the last step, as shares of the touchpad's width / height (y down). */
+  readonly dx: number;
+  readonly dy: number;
+}
+```
+
 <a id="script-type-gamepad-family"></a>
 ## `GamepadFamily`
 
@@ -1219,119 +1354,4 @@ export interface VoxelWrite {
 ```ts
 /** A change's answer: its id (named again by its entry in `changes`) and the cells it changed (0: it changed nothing). */
 export type VoxelEditResult = { readonly ok: true; readonly edit: number; readonly cells: number } | VoxelRefused;
-```
-
-<a id="script-type-voxel-paint"></a>
-## `VoxelPaint`
-
-```ts
-/** What `paint` changes: material and wetness only (shader data; meshes and colliders stand). */
-export interface VoxelPaint {
-  readonly material?: number;
-  readonly wetness?: number;
-}
-```
-
-<a id="script-type-voxel-field"></a>
-## `VoxelField`
-
-```ts
-/** A field of a voxel (what a save keeps of a change is chosen by field). */
-export type VoxelField = 'material' | 'role' | 'shape' | 'wetness';
-```
-
-<a id="script-type-voxel-rings"></a>
-## `VoxelRings`
-
-```ts
-/** The distances a world streams with now (metres, after the quality level), the level they are for and its memory budget. */
-export interface VoxelRings {
-  readonly ring: { readonly loadRadius: number; readonly unloadRadius: number; readonly loadHeight: number; readonly unloadHeight: number };
-  readonly collision: { readonly radius: number; readonly height: number };
-  readonly levels: { readonly level0: number; readonly level1: number; readonly relief: number };
-  /** The quality level (null: the page has not reported one yet; the scene's own distances apply). */
-  readonly quality: string | null;
-  /** The stream memory budget in bytes (null: the host's). */
-  readonly budgetBytes: number | null;
-  /** Relief lattice steps a cell within `levels.relief` (the quality level's; 0: no relief). */
-  readonly reliefSteps: number;
-}
-```
-
-<a id="script-type-voxel-ring-change"></a>
-## `VoxelRingChange`
-
-```ts
-/** A change to a world's distances in metres (each group and field optional; what is left out stays). */
-export interface VoxelRingChange {
-  /** Where chunks load (`loadRadius`, `loadHeight`) and how far past it they stay (`unloadRadius`, `unloadHeight`). */
-  readonly ring?: { readonly loadRadius?: number; readonly unloadRadius?: number; readonly loadHeight?: number; readonly unloadHeight?: number };
-  /** Where loaded chunks have colliders round a focus. */
-  readonly collision?: { readonly radius?: number; readonly height?: number };
-  /** Where level 0 (full detail, with the kit pieces) and level 1 are drawn, past level 1 level 2; within `relief` (0: none) surfaces are drawn with relief. */
-  readonly levels?: { readonly level0?: number; readonly level1?: number; readonly relief?: number };
-}
-```
-
-<a id="script-type-voxel-rings-result"></a>
-## `VoxelRingsResult`
-
-```ts
-/** A ring change's answer: the distances now in use, or why nothing changed. */
-export type VoxelRingsResult = { readonly ok: true; readonly rings: VoxelRings } | VoxelRefused;
-```
-
-<a id="script-type-voxel-mismatch-choice"></a>
-## `VoxelMismatchChoice`
-
-```ts
-/**
- * What wins where a save was made on other world files than the running
- * game's (a re-exported world changed the chunk): the player's changed
- * cells over the new files (`save`), or the new files alone (`base`).
- */
-export type VoxelMismatchChoice = 'save' | 'base';
-```
-
-<a id="script-type-voxel-restore-result"></a>
-## `VoxelRestoreResult`
-
-```ts
-/** A restore's answer: its id (named again in `changes` once the loaded pieces it changed are swapped in) and the save's changed pieces. */
-export type VoxelRestoreResult = { readonly ok: true; readonly edit: number; readonly chunks: number } | VoxelRefused;
-```
-
-<a id="script-type-voxel-change-kind"></a>
-## `VoxelChangeKind`
-
-```ts
-/**
- * What a change is: a change of the game's swapped in (`edit`), or pieces of the world arriving round the focus
- * (`loaded`: their cells read and take changes, `isResident` is true there) or leaving it (`unloaded`) as the rings move.
- */
-export type VoxelChangeKind = 'edit' | 'loaded' | 'unloaded';
-```
-
-<a id="script-type-voxel-box"></a>
-## `VoxelBox`
-
-```ts
-/** A box in world metres. */
-export interface VoxelBox {
-  readonly min: readonly [number, number, number];
-  readonly max: readonly [number, number, number];
-}
-```
-
-<a id="script-type-voxel-path-status"></a>
-## `VoxelPathStatus`
-
-```ts
-/**
- * How a path query ended: `found` (the cheapest way, or within a few per cent of it on a long path), `partial` (its
- * `maxNodes` was spent: the way to where it got closest), `unreachable` (every way out of the start is known and none
- * reaches the end), `unknown` (it ran into chunks not loaded yet: the way to where the known world ends nearest the
- * end, or no world loaded).
- */
-export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
 ```

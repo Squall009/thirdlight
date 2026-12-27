@@ -1,8 +1,236 @@
-# Graph: Visual script (part 5, from Look)
+# Graph: Visual script (part 5, from Character impulse (`api.character.impulse`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-character-impulse"></a>
+### Character impulse (`api.character.impulse`)
+
+Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: this script's own character, else the first player's) — a push, a launch, a knock back or a bounce; its own acceleration then brings it back to what the input asks. A positive y lifts it off the ground. Impulses in one step add up. False without that character or for a An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `velocity` (vector)
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `velocity` | velocity | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-let-go"></a>
+### Let go of ledge (`api.character.letGo`)
+
+Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: this script's own character, else the first player's): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-place"></a>
+### Place character at (`api.character.place`)
+
+Put a player character at `position` [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's) from rest, facing `facing` degrees about +Y (0 faces +Z, 90 faces +X; absent: it keeps its way) — a `character_place` after this step's intent phase (called in a later phase: the next step's). It ends a walk under way. False without that character or for a bad point. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `position` (vector)
+- `facing` (number)
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-walk-to"></a>
+### Walk character to (`api.character.walkTo`)
+
+Have a player character's own controller walk it to `position` (its acceleration, collisions, slopes and animator speed as with the player's input; the player's input does not move it meanwhile): on the ground plane (the mark's height is where the ground is). It slows down near the mark and arrives within `arrive` m (absent: 0.1), then turns to `facing` degrees if given. A walk that gets no closer An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `position` (vector)
+- `run` (boolean)
+- `arrive` (number)
+- `facing` (number)
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `run` | run | boolean | `false` |  |
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-walk-state"></a>
+### Character walk state (`api.character.walkState`)
+
+A walk's state: walking, arrived, blocked (it got no closer), stopped (a new walk, a placement, `stop` or the end of its scene), or null for an unknown handle.
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-character-stop"></a>
+### Stop character walk (`api.character.stop`)
+
+Stop a player character's walk where it is. False when it was not walking. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-turn"></a>
+### Turn character (`api.character.turn`)
+
+Turn a player character to `facing` degrees about +Y (0 faces +Z, 90 faces +X) at its controller's turn speed. False without that character. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `facing` (number)
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `facing` | facing | number | `0` | -1000000000 – 1000000000 |
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-set-enabled"></a>
+### Enable character control (`api.character.setEnabled`)
+
+Switch a player character's controller off (it stays where it is: no input, no gravity — a cutscene, a dialogue) or back on; a `character_enable`. Lasts until changed or the run restarts. False without that character. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `enabled` (boolean)
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `enabled` | enabled | boolean | `false` |  |
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-set-stance"></a>
+### Set character stance (`api.character.setStance`)
+
+Put a player character in a stance its controller has — standing, crouched or lying down — as if its input had switched it on: it lasts until its stance keys, a jump or another call changes it (a stance key held meanwhile counts again once it was let go). It gets up only where it has room; until then it stays low and keeps trying. `ctx.physics.characterState` reads its stance and height. False wit An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `stance` | stance | enum | `"stand"` | `stand`, `crouch`, `prone` |
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-set-plane"></a>
+### Set character plane (`api.character.setPlane`)
+
+Lock a player character (`entityId`, absent or null: this script's own character, else the first player's) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its objec An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "player" (string)
+- `origin` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | player | string | `""` | ≤ 256 chars |
+| `axis` | axis | enum | `"z"` | `x`, `z`, `none` |
+| `origin` | origin | number | `0` | -1000000000 – 1000000000 |
 
 <a id="graph-behavior--look"></a>
 ## Look
@@ -1205,180 +1433,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `other` | other | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-senses-look"></a>
-### Look at a point (`api.senses.look`)
-
-Somebody looks at a point (world metres), as far as they turn their head (75° to each side), until they are told to look at another one; without a point they look where they face again. Their model does not turn its head by itself: an animator's look-at does. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `at` (vector)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-senses-crouch"></a>
-### Be as tall as (`api.senses.crouch`)
-
-Any object, with the component or not, is so tall just now (m; without a height as tall as its body again): who crouches or lies shows less of themselves, and sees from lower down. A player's height is known by itself. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `height` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-senses-visible"></a>
-### Be easy to notice (`api.senses.visible`)
-
-How easily any object is noticed (0 to 10, 1 at first): in the dark or in a bush less, in a bright light more. At 0 nobody sees it. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `ease` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `ease` | ease | number | `0` | -1000000000 – 1000000000 |
-
-<a id="graph-behavior--camera"></a>
-## Camera
-
-- Activate camera (`api.camera.activate`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-- Deactivate camera (`api.camera.deactivate`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-- Set camera priority (`api.camera.setPriority`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-- Set camera target (`api.camera.setTarget`): Point a camera at another target entity ('' for none). An empty entity means this object.
-- Set camera rig (`api.camera.set`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its
-- Turn camera (`api.camera.turn`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
-- Shake camera (`api.camera.shake`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
-- Kick camera (`api.camera.kick`): Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `
-- Set see-through (`api.camera.setSeeThrough`): Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as ma
-- Live camera (`api.camera.live`): The live virtual camera, or null while none is (the view holds the default pose).
-- Camera blending (`api.camera.blending`): A blend between two cameras is in progress.
-- Camera state (`api.camera.get`): A virtual camera's live rig values, or null when there is no such camera.
-- World to screen (`api.camera.worldToScreen`): Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
-- Screen to ray (`api.camera.screenToRay`): The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
-
-<a id="node-behavior--api-camera-activate"></a>
-### Activate camera (`api.camera.activate`)
-
-Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `time` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
-
-<a id="node-behavior--api-camera-deactivate"></a>
-### Deactivate camera (`api.camera.deactivate`)
-
-Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `time` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
-
-<a id="node-behavior--api-camera-set-priority"></a>
-### Set camera priority (`api.camera.setPriority`)
-
-Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `priority` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `priority` | priority | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-camera-set-target"></a>
-### Set camera target (`api.camera.setTarget`)
-
-Point a camera at another target entity ('' for none). An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `entityId` "target" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `entityId` | target | string | `""` | ≤ 256 chars |

@@ -13,14 +13,15 @@ guards, machines in the shape of people, who fight together.
 |---|---|---|
 | W A S D, mouse | sticks | walk, look |
 | Left Shift, Space | left stick pressed, A | run, jump |
-| Left button, right button | right trigger, left trigger | fire, aim |
+| Left button, right button | right trigger (half way), left trigger | fire, aim |
 | R | X | reload |
 | F | right stick pressed | strike with what is in the hands |
-| 1 2 3, wheel | Y | rifle, pistol, knife |
+| 1 2 3, wheel | Y, or a swipe over a DualSense's touchpad | rifle, pistol, knife |
 | C, Z | B, down | crouch, lie down (again: up) |
 | Q, E | | lean by hand |
 | right button, held behind cover | left trigger | over it or round it, and back |
 | N | View | skip to the next part |
+| Esc | Start | pause: go on, sound, the gamepad |
 
 ## The way through the course
 
@@ -78,6 +79,14 @@ much as the aim is open. The streak and the light start at the muzzle, the
 hole and the dust where the ray ends, and what was hit gets the message
 `shot` with the damage as its value: a script on any object that listens for
 it can be shot. A strike sends `blow` in the same way.
+
+**On a gamepad** each weapon feels like itself: the script **Weapon** has the
+fields **Pull** (how hard the trigger is) and **Shake** (a shot, a strike that
+lands). On a DualSense the right trigger gives way half way, where the shot
+breaks, hammers while the rifle fires, and is slack when the magazine is
+empty. A wound shakes too. In a browser choose **Use the gamepad's triggers
+and touchpad** in the pause once; how strong both are is set there as well
+([what works where](../features/input.md#which-gamepad-does-what)).
 
 **Your body** is the model of **Player**. In the first person only its shadow
 is seen: it stands, crouches, crawls and leans with you, and holds the weapon

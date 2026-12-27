@@ -1219,7 +1219,7 @@ Declared in `packages/project-model/src/save-schema.ts`.
 
 ```ts
 /** Engine settings a settings field may drive (the host applies them). */
-const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution", "sharpPixels", "master", "voice", "padStyle", "textureMemory"];
+const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution", "sharpPixels", "master", "voice", "padStyle", "textureMemory", "rumble", "triggerEffects"];
 ```
 
 <a id="type-settings-engine-binding"></a>
@@ -1252,7 +1252,8 @@ interface SettingsField {
    * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown; textureMemory: a number
    * within 1–`MEMORY_SCALE_MAX`, the scale of the cache-like GPU budgets: it lowers the machine's, and raises it only
    * where the figure the GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none),
-   * a shared GPU's system memory. Raise it only on a card that has the memory: past it a game may slow down, not fail).
+   * a shared GPU's system memory. Raise it only on a card that has the memory: past it a game may slow down, not fail;
+   * rumble, triggerEffects: a bool, or a number 0–1, how strongly the gamepad answers).
    */
   engine?: SettingsEngineBinding;
 }

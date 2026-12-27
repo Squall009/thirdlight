@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { validateActionFrame } from './actions';
 import { inputView } from './behavior';
 import { mergeInputStatus, RuntimeInputStatus, validateInputStatus, type InputStatusEntry } from './input-status';
+import { PadRequests } from './pad-output';
 
 const ENTRY: InputStatusEntry = {
   device: { kind: 'gamepad', id: 'pad', family: 'xbox' },
@@ -65,7 +66,7 @@ describe('the input entry of a frame', () => {
 
 describe('ctx.input: device, bindings, glyphs, rebind requests', () => {
   it('each player reads their own device and its labels, everything else as the first does', () => {
-    const st = new RuntimeInputStatus();
+    const st = new RuntimeInputStatus(new PadRequests(() => 0, () => 1));
     const frame = { stepIndex: 0 };
     const crossed = ENTRY.actions!.map((a) => (a.name === 'jump' ? { ...a, bindings: [a.bindings[0]!, { ...a.bindings[1]!, label: 'Cross' }] } : a));
     st.apply({ ...ENTRY, players: { '2': { device: { kind: 'gamepad', family: 'playstation' }, actions: crossed }, '3': { device: { kind: 'gamepad', family: 'xbox', missing: true } } } });
@@ -81,7 +82,7 @@ describe('ctx.input: device, bindings, glyphs, rebind requests', () => {
   });
 
   it('reads what the host sent (kept until it changes; events for one step) and queues requests (8 a step)', () => {
-    const st = new RuntimeInputStatus();
+    const st = new RuntimeInputStatus(new PadRequests(() => 0, () => 1));
     const frame = { stepIndex: 0, moveX: 0, jump: 'none' as const };
     const view = inputView(frame, undefined, st.view);
     expect(view.device()).toEqual({ kind: 'keyboardMouse' });

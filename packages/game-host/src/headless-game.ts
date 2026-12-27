@@ -240,6 +240,7 @@ class Running implements HeadlessGame {
     rt.takeMaterialChanges?.();
     rt.takeUiOutput?.();
     rt.takeBindingRequests?.();
+    rt.takePadRequests?.();
   }
 
   private async giveScene(sceneId: string): Promise<void> {

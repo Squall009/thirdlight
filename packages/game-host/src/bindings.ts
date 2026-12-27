@@ -51,12 +51,6 @@ export function keyLabel(code: string): string {
   return code;
 }
 
-/** The standard-mapping names of the pad buttons (other indices: "button n"). */
-const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'left stick press', 'right stick press', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'Home'];
-export function padButtonLabel(button: number): string {
-  return PAD_NAMES[button] ?? `button ${button}`;
-}
-
 /**
  * An input action's name as words for a prompt — camelCase and
  * `_` split (`moveX` → "move x", `open_door` → "open door").

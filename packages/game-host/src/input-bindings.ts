@@ -13,7 +13,7 @@
  *
  * No DOM, no input owner.
  */
-import { MAX_INPUT_BINDINGS, PAD_BINDING_KINDS, POINTER_UNITS, UNIT_BINDING_KINDS, type InputBindingConflict, type InputBindingPart, type InputDeviceKind, type RebindConflictPolicy } from '@thirdlight/runtime';
+import { BINDING_FITS, MAX_INPUT_BINDINGS, PAD_BINDING_KINDS, POINTER_UNITS, SWIPE_DIRECTIONS, UNIT_BINDING_KINDS, type InputBindingConflict, type InputBindingPart, type InputDeviceKind, type RebindConflictPolicy } from '@thirdlight/runtime';
 
 import { bindingDevice } from './glyphs';
 
@@ -57,12 +57,7 @@ const COMPOSITE_PARTS: Readonly<Record<string, readonly InputBindingPart[]>> = {
 const HOLDABLE = new Set(['key', 'gamepadButton', 'pointerButton']);
 const PADDED = new Set<string>(PAD_BINDING_KINDS);
 const MEASURED = new Set<string>(UNIT_BINDING_KINDS);
-/** Which bindings fit which action type (project-model's rule). */
-const FITS: Readonly<Record<string, readonly string[]>> = {
-  button: ['key', 'gamepadButton', 'pointerButton'],
-  axis1d: ['keys1d', 'gamepadButtons1d', 'gamepadAxis', 'key', 'gamepadButton', 'pointerAxis', 'pointerButton'],
-  axis2d: ['keys2d', 'gamepadStick', 'pointerPosition', 'pointerDelta'],
-};
+const FITS: Readonly<Record<string, readonly string[]>> = BINDING_FITS;
 
 const asBinding = (b: unknown): BindingData | null => (typeof b === 'object' && b !== null && typeof (b as { kind?: unknown }).kind === 'string' ? (b as BindingData) : null);
 
@@ -131,6 +126,10 @@ export function inputIds(b: BindingData): { id: string; part?: InputBindingPart 
       return (['up', 'down', 'left', 'right'] as const).map((p) => ({ id: `key:${String(b[p])}`, part: p }));
     case 'gamepadButtons1d':
       return [{ id: `pad:${Number(b['negative'])}`, part: 'negative' }, { id: `pad:${Number(b['positive'])}`, part: 'positive' }];
+    case 'gamepadSwipe':
+      return [{ id: `swipe:${String(b['direction'])}` }];
+    case 'gamepadTouchMove':
+      return [{ id: 'touchpad' }];
     case 'pointerButton':
       return [{ id: `mouse:${String(b['button'])}` }];
     case 'pointerAxis':
@@ -308,6 +307,8 @@ export function validBinding(raw: unknown, type: string): boolean {
     pointerAxis: (o) => ['x', 'y', 'wheel'].includes(o['axis'] as string),
     pointerPosition: () => true,
     pointerDelta: () => true,
+    gamepadSwipe: (o) => (SWIPE_DIRECTIONS as readonly unknown[]).includes(o['direction']),
+    gamepadTouchMove: () => true,
   };
   const ok = (fields[b.kind]?.(b) ?? false) && (b['unit'] === undefined || (MEASURED.has(b.kind) && (POINTER_UNITS as readonly unknown[]).includes(b['unit'])));
   const hold = b['hold'];

@@ -45,6 +45,9 @@ export const properties = {
   strike_damage: property.number(60, { min: 0, group: 'Strike' }),
   strike_reach: property.number(1.7, { min: 0.2, max: 10, group: 'Strike', tooltip: 'Metres.' }),
 
+  pull: property.number(0.5, { min: 0, max: 1, group: 'Gamepad', tooltip: 'How hard its trigger is to pull on a gamepad whose triggers push back.' }),
+  shake: property.number(0.5, { min: 0, max: 1, group: 'Gamepad', tooltip: 'How strongly a shot, or a strike that lands, shakes the gamepad.' }),
+
   draw_sound: property.assetRef('draw', { group: 'Sounds' }),
   shot_sound: property.assetRef('guard-shot', { group: 'Sounds' }),
   dry_sound: property.assetRef('guard-dry', { group: 'Sounds', tooltip: 'The trigger without a round.' }),
@@ -131,6 +134,7 @@ export default {
 
     const spread = Math.min(p.spread_most, (mix(p.spread_hip, p.spread_aimed, smooth(s.aim)) + p.spread_moving * clamp(speed / 3, 0, 2) * mix(1, 0.35, s.aim) + s.open * mix(1, 0.45, s.aim) + (walker.grounded ? 0 : 2)) * (walker.stance === 'stand' ? 1 : walker.stance === 'crouch' ? 0.7 : 0.5));
     if (s.hand === 'ready' && walker.enabled) hands(s, ctx, p, now, lowered, spread);
+    if (s.hand !== 'stowing') trigger(s, ctx, p);
     place(s, ctx, p, speed, lowered, walker.stance);
     show(s, ctx, p, spread);
   },
@@ -223,6 +227,18 @@ function hands(s: State, ctx: BehaviorContext, p: Record<string, any>, now: numb
   fire(s, ctx, p, spread);
 }
 
+/**
+ * What the gamepad's trigger does under the finger: it gives way where the
+ * shot breaks (`fire` counts as pressed from half way on), hammers while an
+ * automatic fires, and is slack without a round. Asked for at every step:
+ * the engine tells the gamepad only what is new.
+ */
+function trigger(s: State, ctx: BehaviorContext, p: Record<string, any>): void {
+  if (p.works === 'blade' || p.pull === 0 || s.rounds === 0) ctx.input.clearTrigger('right');
+  else if (p.works === 'automatic' && s.hand === 'ready' && ctx.input.held('fire')) ctx.input.setTriggerVibration('right', 0.3, p.pull, p.rate / 60);
+  else ctx.input.setTriggerClick('right', 0.3, 0.5, p.pull);
+}
+
 function reload(s: State, ctx: BehaviorContext, now: number): void {
   const empty = s.rounds === 0;
   s.hand = 'reloading';
@@ -258,6 +274,7 @@ function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, spread: nu
   const side = ctx.random.range(-1, 1) * p.drift * steady;
   ctx.camera.kick(p.kick * steady, side, 0.2, side * 0.6);
   ctx.camera.set(p.eyes, { pitch: view.pitch - p.climb * steady, yaw: view.yaw - side * 0.3 });
+  ctx.input.rumble(p.shake, p.shake * 0.6, 0.07);
   s.open += p.spread_shot;
   s.back = 1;
 }
@@ -269,6 +286,7 @@ function land(ctx: BehaviorContext, p: Record<string, any>): void {
   sound(ctx, p.strike_sound, 0.8);
   ctx.senses.noise(origin, STRIKE_HEARD, 'strike', p.player);
   ctx.camera.kick(-0.6, 0.5, 0.18);
+  ctx.input.rumble(p.shake, p.shake * 0.3, 0.12);
 }
 
 /** Where it is in the view: between the hip and the eye, swinging with the steps, late after the turning view, out of the way of walls. */

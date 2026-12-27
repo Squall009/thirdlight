@@ -92,6 +92,22 @@ The Deck takes the Linux build.
 Steam's **Exit game** quits the game properly: its saves are written
 first. The on-screen keyboard is Steam's.
 
+## A DualSense
+
+A desktop build uses a DualSense (or DualSense Edge) directly, by cable or
+Bluetooth, without asking anybody: its triggers push back, its touchpad is
+read, and it rumbles on Windows too, when the game
+[uses any of that](../features/input.md#past-the-buttons).
+
+- **In Steam, switch Steam Input off for the game**: right-click it in the
+  library, **Properties → Controller**, and under **Override for** the game
+  choose **Disable Steam Input**. With Steam Input on, Steam hands the
+  gamepad to the game as an Xbox one. The game then leaves the DualSense
+  itself to Steam, as it would get every press twice: rumble works, the
+  triggers and the touchpad do not.
+- **On Linux without Steam** the system has to let programs open the
+  gamepad: [the line for it](../features/input.md#which-gamepad-does-what).
+
 ## Playing a build
 
 - **Window**: the game starts fullscreen. **F11** or **Alt+Enter**

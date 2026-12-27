@@ -99,7 +99,7 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       },
     },
     scenes: { load: rec('scenes.load'), unload: rec('scenes.unload'), reload: rec('scenes.reload'), status: rec('scenes.status', 'loaded'), loaded: rec('scenes.loaded', () => ['scene-main']), ready: rec('scenes.ready', true), loading: rec('scenes.loading', () => []), transition: rec('scenes.transition', null), active: rec('scenes.active', 'scene-main'), setActive: rec('scenes.setActive') },
-    input: { value: rec('input.value', 1), vector: rec('input.vector', () => [1, 0]), pressed: rec('input.pressed', true), released: rec('input.released', true), held: rec('input.held', true), pointer: rec('input.pointer', () => ({ x: 0.5, y: 0.5, dx: 0, dy: 0, wheel: 0, over: true, entered: false, left: false, locked: false })), pointerPressed: rec('input.pointerPressed', true), pointerReleased: rec('input.pointerReleased', false), pointerHeld: rec('input.pointerHeld', true), anyPressed: rec('input.anyPressed', () => ({ device: 'keyboard', code: 'KeyK' })), setCursor: rec('input.setCursor'), usingGamepad: rec('input.usingGamepad', true), glyphLabel: rec('input.glyphLabel', 'A'), glyphIcon: rec('input.glyphIcon', 'pad-south'), rebinding: rec('input.rebinding', () => ({ action: 'jump', index: 0 })), cancelRebind: rec('input.cancelRebind'), resetBindings: rec('input.resetBindings'), useBindingProfile: rec('input.useBindingProfile'), bindingProfile: rec('input.bindingProfile', 'default'), pageHidden: rec('input.pageHidden', false) },
+    input: { value: rec('input.value', 1), vector: rec('input.vector', () => [1, 0]), pressed: rec('input.pressed', true), released: rec('input.released', true), held: rec('input.held', true), pointer: rec('input.pointer', () => ({ x: 0.5, y: 0.5, dx: 0, dy: 0, wheel: 0, over: true, entered: false, left: false, locked: false })), pointerPressed: rec('input.pointerPressed', true), pointerReleased: rec('input.pointerReleased', false), pointerHeld: rec('input.pointerHeld', true), anyPressed: rec('input.anyPressed', () => ({ device: 'keyboard', code: 'KeyK' })), setCursor: rec('input.setCursor'), usingGamepad: rec('input.usingGamepad', true), glyphLabel: rec('input.glyphLabel', 'A'), glyphIcon: rec('input.glyphIcon', 'pad-south'), rebinding: rec('input.rebinding', () => ({ action: 'jump', index: 0 })), cancelRebind: rec('input.cancelRebind'), resetBindings: rec('input.resetBindings'), useBindingProfile: rec('input.useBindingProfile'), bindingProfile: rec('input.bindingProfile', 'default'), pageHidden: rec('input.pageHidden', false), rumble: rec('input.rumble'), stopRumble: rec('input.stopRumble'), setTriggerResistance: rec('input.setTriggerResistance'), setTriggerClick: rec('input.setTriggerClick'), setTriggerVibration: rec('input.setTriggerVibration'), clearTrigger: rec('input.clearTrigger'), touch: rec('input.touch', () => ({ id: 1, x: 0.5, y: 0.5, dx: 0, dy: 0 })) },
     animator: (id: string) => {
       calls.push('animator');
       // Per-instance speed and morph weights.
@@ -558,7 +558,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
     // Pick (a list's random item is Seeded random integer + Get item) and the
     // script-only rotation forms of the intents (the nodes keep their inputs).
     // Debug commands are declared and received in code (a typed spec, an optional handler).
-    // The bindings list, the device record, the glyph object, rebind (an options object) and its events are read in code.
+    // The bindings list, the device record, the glyph object, rebind (an options object) and its events, and the list of
+    // fingers on a touchpad are read in code.
     expect(BEHAVIOR_API_SKIPPED.map((s) => s.path).sort()).toEqual([
       // The answers to asset loads arrive with the input (scripts read a handle with ctx.assets.state).
       'action.assets',
@@ -582,6 +583,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'action.saves',
       // What the other machines of a game sent arrives with the input; a script sees its effect.
       'action.session',
+      // The fingers on a gamepad's touchpad are read with ctx.input.touches; a graph has Touchpad finger.
+      'action.touch',
       // A frame's UI events are read with ctx.ui.events / ctx.ui.event.
       'action.ui',
       // Quit returns a result union the graph cannot represent.
@@ -616,6 +619,7 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'input.glyph',
       'input.rebind',
       'input.rebindEvents',
+      'input.touches',
       // Whose fields the step's merged intents are (several controllers) is read in code.
       'intents.controller',
       'log',

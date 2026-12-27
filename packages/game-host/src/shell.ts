@@ -15,14 +15,15 @@
  *
  * The values it gives UI documents (`$flow.shell`): the screen, the listed
  * scene, whether Continue has a save, each slot's state, the last note, the
- * volumes, the quality and the frame-rate cap.
+ * volumes, the quality, the frame-rate cap and how strongly the gamepad answers.
  */
-import { DEFAULT_QUALITY_LEVELS, FRAME_RATE_CAPS, SETTINGS_VOLUME_BINDINGS, frameRateCapOf, isVolumeBinding, type SettingsVolumeBinding, type UiAction } from '@thirdlight/runtime';
+import { DEFAULT_QUALITY_LEVELS, FRAME_RATE_CAPS, SETTINGS_PAD_BINDINGS, SETTINGS_VOLUME_BINDINGS, frameRateCapOf, isPadBinding, isVolumeBinding, padStrengthOf, type SettingsPadBinding, type SettingsVolumeBinding, type UiAction } from '@thirdlight/runtime';
 
 import { PAD_STYLES, padStyleOf, type PadStyle } from '@thirdlight/project-model';
 
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
+import type { HostPads } from './host-pads';
 import type { PadStyleHolder } from './rebind';
 import { writeStored, type SaveStorage } from './storage';
 
@@ -94,7 +95,9 @@ export interface ShellDeps {
   readonly setFrameRateCap?: (fps: number | null) => void;
   /** The player's pad button style (the labels pad glyphs show). */
   readonly padStyle?: Pick<PadStyleHolder, 'now' | 'set'>;
-  /** Where the volumes, quality, frame-rate cap and pad style the player set are kept (absent: this session only). */
+  /** How strongly the gamepads answer (their rumble, their triggers). */
+  readonly pads?: Pick<HostPads, 'strength' | 'setStrength'>;
+  /** Where what the player set is kept (absent: this session only). */
   readonly storage?: SaveStorage;
   readonly namespace: string;
   /** The generated input prompts (the debug status line). */
@@ -156,10 +159,16 @@ export function createShellController(deps: ShellDeps): ShellController {
     chosenPadStyle = style;
     deps.padStyle?.set(style);
   };
+  /** How strongly the player wants the gamepad to answer (none: as the game set it). */
+  const chosenPads: Partial<Record<SettingsPadBinding, number>> = {};
+  const choosePad = (of: SettingsPadBinding, strength: number): void => {
+    chosenPads[of] = strength;
+    deps.pads?.setStrength(of, strength);
+  };
   try {
     const raw = deps.storage?.get(settingsKey) ?? null;
     if (raw !== null && raw.length < 4096) {
-      const v = JSON.parse(raw) as { volumes?: Record<string, unknown>; quality?: unknown; frameRateCap?: unknown; padStyle?: unknown };
+      const v = JSON.parse(raw) as { volumes?: Record<string, unknown>; quality?: unknown; frameRateCap?: unknown; padStyle?: unknown; pads?: Record<string, unknown> };
       for (const k of SETTINGS_VOLUME_BINDINGS) {
         const x = v.volumes?.[k];
         if (typeof x === 'number' && x >= 0 && x <= 1) {
@@ -178,6 +187,10 @@ export function createShellController(deps: ShellDeps): ShellController {
       }
       const style = padStyleOf(v.padStyle);
       if (style !== undefined) choosePadStyle(style);
+      for (const of of SETTINGS_PAD_BINDINGS) {
+        const strength = padStrengthOf(v.pads?.[of]);
+        if (strength !== undefined) choosePad(of, strength);
+      }
     }
   } catch {
     // a damaged record: the defaults
@@ -185,7 +198,7 @@ export function createShellController(deps: ShellDeps): ShellController {
   const keepSettings = (): void => {
     if (deps.storage === undefined) return;
     // Refused (full, or no storage): the settings still apply for this session.
-    const refused = writeStored(deps.storage, settingsKey, JSON.stringify({ volumes, ...(chosenQuality !== null ? { quality: chosenQuality } : {}), ...(frameRateCap !== undefined ? { frameRateCap } : {}), ...(chosenPadStyle !== null ? { padStyle: chosenPadStyle } : {}) }));
+    const refused = writeStored(deps.storage, settingsKey, JSON.stringify({ volumes, ...(chosenQuality !== null ? { quality: chosenQuality } : {}), ...(frameRateCap !== undefined ? { frameRateCap } : {}), ...(chosenPadStyle !== null ? { padStyle: chosenPadStyle } : {}), ...(Object.keys(chosenPads).length > 0 ? { pads: chosenPads } : {}) }));
     if (refused !== null) deps.log(`the shell settings were not kept (${refused.code}): ${refused.reason}`);
   };
 
@@ -305,8 +318,10 @@ export function createShellController(deps: ShellDeps): ShellController {
     if (problem === null) note = `Saving to slot ${slot}…`;
     else stored(problem);
   };
+  /** A setting from 0 to 1: the value an action gives it, else a tenth up or down from where it is. */
+  const share = (a: { readonly value?: number | string; readonly step?: number }, now: number): number => Math.round(Math.min(1, Math.max(0, typeof a.value === 'number' ? a.value : now + (a.step ?? 1) * 0.1)) * 100) / 100;
   const setVolume = (k: SettingsVolumeBinding, v: number): void => {
-    volumes = { ...volumes, [k]: Math.round(Math.min(1, Math.max(0, v)) * 100) / 100 };
+    volumes = { ...volumes, [k]: v };
     deps.setVolume?.(k, volumes[k]);
     keepSettings();
   };
@@ -397,8 +412,11 @@ export function createShellController(deps: ShellDeps): ShellController {
         }
         case 'setSetting': {
           const k = a.setting;
-          if (isVolumeBinding(k)) setVolume(k, typeof a.value === 'number' ? a.value : volumes[k] + (a.step ?? 1) * 0.1);
-          else if (k === 'quality') {
+          if (isVolumeBinding(k)) setVolume(k, share(a, volumes[k]));
+          else if (isPadBinding(k)) {
+            choosePad(k, share(a, deps.pads?.strength(k) ?? chosenPads[k] ?? 1));
+            keepSettings();
+          } else if (k === 'quality') {
             const was = qualityNow();
             const n = qualities.length;
             const quality = typeof a.value === 'string' && qualities.includes(a.value) ? a.value : qualities[(Math.max(0, qualities.indexOf(was)) + ((a.step ?? 1) < 0 ? n - 1 : 1)) % n]!;
@@ -473,6 +491,8 @@ export function createShellController(deps: ShellDeps): ShellController {
         // The cap in effect (the player's, else the game's): 30, 60, 120 or none.
         frameRateCap: (deps.frameRateCap !== undefined ? deps.frameRateCap() : (frameRateCap ?? null)) ?? 'none',
         padStyle: deps.padStyle?.now() ?? chosenPadStyle ?? 'auto',
+        // How strongly the gamepad answers (0: not at all).
+        ...Object.fromEntries(SETTINGS_PAD_BINDINGS.map((of) => [of, deps.pads?.strength(of) ?? chosenPads[of] ?? 1])),
       };
     },
     observe(): ShellObservation {

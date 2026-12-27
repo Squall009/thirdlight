@@ -834,6 +834,13 @@ Fields:
 - Reset bindings (`api.input.resetBindings`): Reset one action's bindings (or all, without a name) to the project's defaults.
 - Use binding profile (`api.input.useBindingProfile`): Use another player profile's saved bindings (a name of 1–32 letters, digits, _ or -; 'default' first).
 - Binding profile (`api.input.bindingProfile`): The player profile whose bindings are in effect.
+- Rumble (`api.input.rumble`): Shake the player's gamepad — the strong motor (slow and heavy) and the weak one (fast and fine), 0–1 each, for some seconds (at most 10). Rumbles that overlap do not add up: the strongest is felt. Nothing happens while the player uses the keyboard, or with a gamepad that cannot shake (`device().rumble`); how strongly it shakes at most is the player's setting.
+- Stop rumble (`api.input.stopRumble`): Stop shaking the player's gamepad.
+- Trigger resistance (`api.input.setTriggerResistance`): Have a trigger push back against the finger from a place on (0: not pulled, 1: pulled all the way), 0–1 strong. An effect stays until the next one, `clearTrigger` or a new run. Only a gamepad with adaptive triggers has them (`device().triggers`).
+- Trigger click (`api.input.setTriggerClick`): Have a trigger push back between two places and then give way, as a gun's does (0–1: how far it is pulled, how strong). Stays as `setTriggerResistance` does.
+- Trigger vibration (`api.input.setTriggerVibration`): Have a trigger shake under the finger from a place on, so many times a second (at most 200). Stays as `setTriggerResistance` does.
+- Clear trigger (`api.input.clearTrigger`): Let a trigger move freely again.
+- Touchpad finger (`api.input.touch`): One finger on the touchpad of the player's gamepad — where it is (x, y 0–1 from the top left) and how far it moved since the last step; null while it is not there. 0 (or nothing) is the finger put down first, 1 the second.
 
 <a id="node-behavior--api-input-value"></a>
 ### Input value (`api.input.value`)
@@ -1154,204 +1161,155 @@ Outputs:
 
 - `value` (string)
 
-<a id="graph-behavior--animator"></a>
-## Animator
+<a id="node-behavior--api-input-rumble"></a>
+### Rumble (`api.input.rumble`)
 
-- Set animator parameter (`api.animator.set`): Set a float/int/bool parameter; false for an unknown name or a wrong type. An empty entity means this object.
-- Set animator trigger (`api.animator.trigger`): Set a trigger (it resets when a transition uses it). An empty entity means this object.
-- Animator parameter (`api.animator.get`): A parameter's value (undefined for an unknown name). An empty entity means this object.
-- Animator state (`api.animator.state`): The current state's name (of the base layer, or of override layer `layer` — 1 is the first). An empty entity means this object.
-- Play animator state (`api.animator.play`): Go to a state by name over `fade` seconds (0: at once; a sprite's states always change at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0. An empty entity means this object.
-- Set look target (`api.animator.setLookTarget`): The object the look-at constraint turns the head toward (its origin), or null for nothing (the head turns back at its turn speed). False when the animator has no look-at. An empty entity means this object.
-- Set look point (`api.animator.setLookPoint`): A world point [x, y, z] the look-at constraint turns the head toward (in place of a target object). False when the animator has no look-at or the point is not three finite numbers. An empty entity means this object.
-- Set look weight (`api.animator.setLookWeight`): The look-at constraint's weight (0–1; 0: the clip pose alone — the head turns back at its turn speed). False when the animator has no look-at or the weight is outside 0–1. An empty entity means this object.
-- Set animation speed (`api.animator.setSpeed`): Set this animator's playback speed (× every clip and crossfade; 1 as authored, 0.5 half speed, 0 holds the pose; 0–10). False for a value outside 0–10. An empty entity means this object.
-- Animation speed (`api.animator.speed`): This animator's playback speed. An empty entity means this object.
-- Set morph weight (`api.animator.setMorph`): Set a morph target's weight (0–1) by its name in the model (over the controller's parameter binding of that target, if any). An empty entity means this object.
-- Morph weight (`api.animator.morph`): A morph target's weight now (0 when nothing sets it). An empty entity means this object.
-
-<a id="node-behavior--api-animator-set"></a>
-### Set animator parameter (`api.animator.set`)
-
-Set a float/int/bool parameter; false for an unknown name or a wrong type. An empty entity means this object.
+Shake the player's gamepad — the strong motor (slow and heavy) and the weak one (fast and fine), 0–1 each, for some seconds (at most 10). Rumbles that overlap do not add up: the strongest is felt. Nothing happens while the player uses the keyboard, or with a gamepad that cannot shake (`device().rumble`); how strongly it shakes at most is the player's setting.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `name` "parameter" (string)
-- `value` (number): type from field `value_type`
+- `strong` (number)
+- `weak` (number)
+- `seconds` (number)
 
 Outputs:
 
 - `then` "" (exec): one wire
-- `value` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `name` | parameter | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean` |
-| `value` | value | string | `""` | ≤ 256 chars |
+| `strong` | strong | number | `1` | -1000000000 – 1000000000 |
+| `weak` | weak | number | `1` | -1000000000 – 1000000000 |
+| `seconds` | seconds | number | `0.2` | -1000000000 – 1000000000 |
 
-<a id="node-behavior--api-animator-trigger"></a>
-### Set animator trigger (`api.animator.trigger`)
+<a id="node-behavior--api-input-stop-rumble"></a>
+### Stop rumble (`api.input.stopRumble`)
 
-Set a trigger (it resets when a transition uses it). An empty entity means this object.
+Stop shaking the player's gamepad.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `name` "trigger" (string)
 
 Outputs:
 
 - `then` "" (exec): one wire
-- `value` (boolean)
 
-Fields:
+<a id="node-behavior--api-input-set-trigger-resistance"></a>
+### Trigger resistance (`api.input.setTriggerResistance`)
 
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `name` | trigger | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-animator-get"></a>
-### Animator parameter (`api.animator.get`)
-
-A parameter's value (undefined for an unknown name). An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-- `name` "parameter" (string)
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `name` | parameter | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean` |
-
-<a id="node-behavior--api-animator-state"></a>
-### Animator state (`api.animator.state`)
-
-The current state's name (of the base layer, or of override layer `layer` — 1 is the first). An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-- `layer` (number)
-
-Outputs:
-
-- `value` (string)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-animator-play"></a>
-### Play animator state (`api.animator.play`)
-
-Go to a state by name over `fade` seconds (0: at once; a sprite's states always change at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0. An empty entity means this object.
+Have a trigger push back against the finger from a place on (0: not pulled, 1: pulled all the way), 0–1 strong. An effect stays until the next one, `clearTrigger` or a new run. Only a gamepad with adaptive triggers has them (`device().triggers`).
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `state` (string)
-- `fade` (number)
-- `layer` (number)
-- `time` (number)
+- `from` (number)
+- `strength` (number)
 
 Outputs:
 
 - `then` "" (exec): one wire
-- `value` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `state` | state | string | `""` | ≤ 256 chars |
+| `side` | side | enum | `"right"` | `left`, `right`, `both` |
+| `from` | from | number | `0.3` | -1000000000 – 1000000000 |
+| `strength` | strength | number | `0.5` | -1000000000 – 1000000000 |
 
-<a id="node-behavior--api-animator-set-look-target"></a>
-### Set look target (`api.animator.setLookTarget`)
+<a id="node-behavior--api-input-set-trigger-click"></a>
+### Trigger click (`api.input.setTriggerClick`)
 
-The object the look-at constraint turns the head toward (its origin), or null for nothing (the head turns back at its turn speed). False when the animator has no look-at. An empty entity means this object.
+Have a trigger push back between two places and then give way, as a gun's does (0–1: how far it is pulled, how strong). Stays as `setTriggerResistance` does.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `targetId` "target" (string)
+- `from` (number)
+- `to` (number)
+- `strength` (number)
 
 Outputs:
 
 - `then` "" (exec): one wire
-- `value` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `targetId` | target | string | `""` | ≤ 256 chars |
+| `side` | side | enum | `"right"` | `left`, `right`, `both` |
+| `from` | from | number | `0.4` | -1000000000 – 1000000000 |
+| `to` | to | number | `0.6` | -1000000000 – 1000000000 |
+| `strength` | strength | number | `0.8` | -1000000000 – 1000000000 |
 
-<a id="node-behavior--api-animator-set-look-point"></a>
-### Set look point (`api.animator.setLookPoint`)
+<a id="node-behavior--api-input-set-trigger-vibration"></a>
+### Trigger vibration (`api.input.setTriggerVibration`)
 
-A world point [x, y, z] the look-at constraint turns the head toward (in place of a target object). False when the animator has no look-at or the point is not three finite numbers. An empty entity means this object.
+Have a trigger shake under the finger from a place on, so many times a second (at most 200). Stays as `setTriggerResistance` does.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `point` (vector)
+- `from` (number)
+- `strength` (number)
+- `frequency` (number)
 
 Outputs:
 
 - `then` "" (exec): one wire
-- `value` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `point` | point | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `side` | side | enum | `"right"` | `left`, `right`, `both` |
+| `from` | from | number | `0.2` | -1000000000 – 1000000000 |
+| `strength` | strength | number | `0.5` | -1000000000 – 1000000000 |
+| `frequency` | frequency | number | `20` | -1000000000 – 1000000000 |
 
-<a id="node-behavior--api-animator-set-look-weight"></a>
-### Set look weight (`api.animator.setLookWeight`)
+<a id="node-behavior--api-input-clear-trigger"></a>
+### Clear trigger (`api.input.clearTrigger`)
 
-The look-at constraint's weight (0–1; 0: the clip pose alone — the head turns back at its turn speed). False when the animator has no look-at or the weight is outside 0–1. An empty entity means this object.
+Let a trigger move freely again.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `weight` (number)
 
 Outputs:
 
 - `then` "" (exec): one wire
-- `value` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `weight` | weight | number | `1` | -1000000000 – 1000000000 |
+| `side` | side | enum | `"both"` | `left`, `right`, `both` |
+
+<a id="node-behavior--api-input-touch"></a>
+### Touchpad finger (`api.input.touch`)
+
+One finger on the touchpad of the player's gamepad — where it is (x, y 0–1 from the top left) and how far it moved since the last step; null while it is not there. 0 (or nothing) is the finger put down first, 1 the second.
+
+Inputs:
+
+- `finger` (number)
+
+Outputs:
+
+- `id` (number)
+- `x` (number)
+- `y` (number)
+- `dx` (number)
+- `dy` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `finger` | finger | number | `0` | -1000000000 – 1000000000 |

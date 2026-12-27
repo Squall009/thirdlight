@@ -8,7 +8,7 @@
  * and the menu edges it gives. The pad
  * starts at rest and is at rest in every step whose frame has none (gaps
  * stay neutral). Each pad step carries the button that went down
- * (`anyPressed`) and whether the pad was in use (the last-used device); a
+ * (`anyPressed`), the fingers on the touchpad and whether the pad was in use (the last-used device); a
  * frame's typed text rides on its first step. Every player has a pad of their
  * own, and each drives the menus. Frames without a pad pass through unchanged.
  */
@@ -83,6 +83,7 @@ export function resolveRelayFrames(frames: readonly IncomingRelayFrame[], config
           ...(Object.keys(r.actions).length > 0 ? { padActions: r.actions } : {}),
           ...(input.pointer !== undefined ? { pointer: input.pointer } : {}),
           ...(r.press !== null ? { press: r.press } : {}),
+          ...(r.touch !== undefined ? { touch: r.touch } : {}),
           ...(r.used ? { pad: true } : {}),
         };
       };

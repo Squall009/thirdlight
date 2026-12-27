@@ -27,6 +27,9 @@ import {
   POINTER_AXES,
   POINTER_UNITS,
   POINTER_BUTTONS,
+  PAD_BINDING_KINDS,
+  PAD_BUTTON_NAMES,
+  SWIPE_DIRECTIONS,
 } from './input';
 import { EFFECT_DEFAULTS, EFFECT_LIMITS, EFFECT_PARAMETER_TYPES } from './effects';
 import { UI_LIMITS } from './ui-documents';
@@ -244,7 +247,7 @@ const ENVIRONMENT: FieldDescriptor = obj('environment', 'Environment', 'The qual
 export const SCENE_ENVIRONMENT: ObjectFieldDescriptor = obj('environment', 'Scene environment', 'This scene\'s sky, fog, height fog, post-processing, wind and wetness.', [SKY, FOG, HEIGHT_FOG, POST, WIND, WETNESS]);
 
 const KEY_CODE = { format: 'keyCode' as const, minLength: 1, maxLength: 32 };
-const BINDING_KINDS = ['key', 'gamepadButton', 'gamepadAxis', 'keys1d', 'keys2d', 'gamepadButtons1d', 'gamepadStick', 'pointerButton', 'pointerPosition', 'pointerDelta', 'pointerAxis'] as const;
+const BINDING_KINDS = ['key', 'gamepadButton', 'gamepadAxis', 'keys1d', 'keys2d', 'gamepadButtons1d', 'gamepadStick', 'gamepadSwipe', 'gamepadTouchMove', 'pointerButton', 'pointerPosition', 'pointerDelta', 'pointerAxis'] as const;
 const INPUT: FieldDescriptor = obj('input', 'Input', 'The game\'s actions and their keys and gamepad bindings (absent: the default actions).', [
   list('actions', 'Actions', 'The named actions (as many as the game needs).', obj('*', 'Action', 'A named action and its bindings.', [
     str('name', 'Name', 'The action name scripts and blocks read (a letter or _, then letters, digits or _).', { required: true, format: 'identifier', minLength: 1, maxLength: 32 }),
@@ -252,9 +255,9 @@ const INPUT: FieldDescriptor = obj('input', 'Input', 'The game\'s actions and th
     // Gameplay, ui or one of the project's own maps (game modes activate maps).
     ref('map', 'Map', 'Read by the game (gameplay), the menus (ui) or one of the project\'s maps.', 'inputMap', { required: true, default: 'gameplay' }),
     list('bindings', 'Bindings', `Up to ${MAX_INPUT_BINDINGS} keys, buttons, axes or composites.`, obj('*', 'Binding', 'One binding (it must fit the action type).', [
-      enm('kind', 'Kind', 'What is bound.', BINDING_KINDS, { required: true, default: 'key', labels: { gamepadButton: 'Gamepad button', gamepadAxis: 'Gamepad axis', keys1d: 'Two keys (1D)', keys2d: 'Four keys (2D)', gamepadButtons1d: 'Two gamepad buttons (1D)', gamepadStick: 'Gamepad stick', pointerButton: 'Pointer button', pointerPosition: 'Pointer position (2D)', pointerDelta: 'Pointer movement (2D)', pointerAxis: 'Pointer axis (1D)' } }),
+      enm('kind', 'Kind', 'What is bound.', BINDING_KINDS, { required: true, default: 'key', labels: { gamepadButton: 'Gamepad button', gamepadAxis: 'Gamepad axis', keys1d: 'Two keys (1D)', keys2d: 'Four keys (2D)', gamepadButtons1d: 'Two gamepad buttons (1D)', gamepadStick: 'Gamepad stick', gamepadSwipe: 'Touchpad swipe', gamepadTouchMove: 'Touchpad movement (2D)', pointerButton: 'Pointer button', pointerPosition: 'Pointer position (2D)', pointerDelta: 'Pointer movement (2D)', pointerAxis: 'Pointer axis (1D)' } }),
       str('code', 'Key', 'A keyboard key (KeyboardEvent.code).', { ...KEY_CODE, required: true, when: when('kind', 'key') }),
-      int('button', 'Button', 'A standard gamepad button index.', { required: true, when: when('kind', 'gamepadButton'), min: 0, max: 31 }),
+      int('button', 'Button', `A gamepad button by its index in the standard layout: ${PAD_BUTTON_NAMES.map((name, i) => `${i} ${name}`).join(', ')}.`, { required: true, when: when('kind', 'gamepadButton'), min: 0, max: 31 }),
       int('axis', 'Axis', 'A standard gamepad axis index.', { required: true, when: when('kind', 'gamepadAxis'), min: 0, max: 7 }),
       str('negative', 'Negative key', 'The key for −1.', { ...KEY_CODE, required: true, when: when('kind', 'keys1d') }),
       str('positive', 'Positive key', 'The key for +1.', { ...KEY_CODE, required: true, when: when('kind', 'keys1d') }),
@@ -266,14 +269,15 @@ const INPUT: FieldDescriptor = obj('input', 'Input', 'The game\'s actions and th
       str('right', 'Right', 'The key for right.', { ...KEY_CODE, required: true, when: when('kind', 'keys2d') }),
       int('x', 'X axis', 'The stick\'s horizontal axis index.', { required: true, when: when('kind', 'gamepadStick'), min: 0, max: 7 }),
       int('y', 'Y axis', 'The stick\'s vertical axis index.', { required: true, when: when('kind', 'gamepadStick'), min: 0, max: 7 }),
+      enm('direction', 'Swipe', 'The way a finger swipes over the gamepad\'s touchpad (up: away from the player); the action is pressed for one step. Only a gamepad with a touchpad that the game uses directly tells of it.', SWIPE_DIRECTIONS, { required: true, when: when('kind', 'gamepadSwipe'), default: 'up' }),
       enm('button', 'Pointer button', 'The mouse (or pen/touch) button.', POINTER_BUTTONS, { required: true, when: when('kind', 'pointerButton'), default: 'left' }),
       enm('axis', 'Pointer axis', 'The pointer\'s movement along x or y (up positive; percent of the view per step), or the wheel (notches, positive towards the user).', POINTER_AXES, { required: true, when: when('kind', 'pointerAxis'), default: 'x' }),
       enm('unit', 'Counts in', 'What a movement counts in: percent of the view (dragging, pointing), or hundreds of pixels (looking around: the same movement of the hand turns as far in a window of any size; a locked cursor then reads the mouse without pointer acceleration).', POINTER_UNITS, { when: when('kind', 'pointerDelta', 'pointerAxis'), default: 'view', labels: { view: 'Percent of the view', pixels: 'Pixels' } }),
       // Absent = a tap counts at once; 0.5 s is a deliberate hold most players read as "hold" (a starting value the designer tunes).
       num('hold', 'Hold', 'Hold instead of tap: the binding counts only after it has been held this long.', { when: when('kind', 'key', 'gamepadButton', 'pointerButton'), min: INPUT_HOLD_MIN, max: INPUT_HOLD_MAX, step: 0.05, unit: 's', default: 0.5 }),
       // Absent = the pad the player used last (a one-player game); a co-op game binds each player's actions to their own pad.
-      int('pad', 'Pad', 'Only this gamepad (its slot, 0 for the first connected): each player of a local co-op game on a pad of their own. Absent: the pad used last.', { when: when('kind', 'gamepadButton', 'gamepadAxis', 'gamepadButtons1d', 'gamepadStick'), min: 0, max: INPUT_PAD_SLOTS - 1 }),
-    ], { rules: ['A button takes keys, buttons and pointer buttons; a 1D axis also two-key, two-button, axis and pointer-axis bindings; a 2D axis four keys, a stick, the pointer position or the pointer movement.'] }), { required: true, maxItems: MAX_INPUT_BINDINGS }),
+      int('pad', 'Pad', 'Only this gamepad (its slot, 0 for the first connected): each player of a local co-op game on a pad of their own. Absent: the pad used last.', { when: when('kind', ...PAD_BINDING_KINDS), min: 0, max: INPUT_PAD_SLOTS - 1 }),
+    ], { rules: ['A button takes keys, buttons, touchpad swipes and pointer buttons; a 1D axis keys, buttons (a gamepad\'s trigger gives how far it is pulled), pointer buttons, and two-key, two-button, axis and pointer-axis bindings; a 2D axis four keys, a stick, the movement on a touchpad, the pointer position or the pointer movement.'] }), { required: true, maxItems: MAX_INPUT_BINDINGS }),
     num('deadZone', 'Dead zone', 'Axis values within this count as 0 (then rescaled).', { min: 0, max: 1, maxExclusive: true, step: 0.05, default: 0.2 }),
     bool('invert', 'Invert', 'Flip the axis.', { default: false }),
     num('scale', 'Scale', 'Multiply the value.', { min: 0, minExclusive: true, max: 10, step: 0.1, unit: '×', default: 1 }),

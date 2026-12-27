@@ -58,6 +58,19 @@ describe('TickInputSource', () => {
     expect(src.sample(3).press).toEqual({ device: 'keyboard', code: 'KeyL' });
   });
 
+  it('the fingers on a touchpad rest on a further step; what they moved in a tick without a step counts in the next', () => {
+    const src = new TickInputSource();
+    src.push({ stepIndex: 0, touch: [{ id: 3, x: 0.5, y: 0.5, dx: 0.1, dy: -0.1 }], players: { '2': { touch: [{ id: 9, x: 0.2, y: 0.2, dx: 0.2 }] } } });
+    expect(src.sample(0).touch).toEqual([{ id: 3, x: 0.5, y: 0.5, dx: 0.1, dy: -0.1 }]);
+    expect([src.sample(1).touch, src.sample(2).players!['2']!.touch]).toEqual([[{ id: 3, x: 0.5, y: 0.5 }], [{ id: 9, x: 0.2, y: 0.2 }]]);
+    src.push({ stepIndex: 3, touch: [{ id: 3, x: 0.6, y: 0.5, dx: 0.1 }, { id: 4, x: 0.9, y: 0.9, dx: 0 }] });
+    src.push({ stepIndex: 3, touch: [{ id: 3, x: 0.8, y: 0.4, dx: 0.2, dy: -0.1 }, { id: 5, x: 0.1, y: 0.1, dx: 0 }] });
+    expect(src.sample(3).touch).toEqual([{ id: 3, x: 0.8, y: 0.4, dx: 0.3, dy: -0.1 }, { id: 5, x: 0.1, y: 0.1, dx: 0 }]);
+    // Lifted: there is none any more.
+    src.push({ stepIndex: 4 });
+    expect(src.sample(4).touch).toBeUndefined();
+  });
+
   it('goes for every player on their own: edges, holds and what a tick without a step still owes them', () => {
     const src = new TickInputSource();
     const jump = (p: 'pressed' | 'held' | 'released' | 'none') => ({ actions: { jump: { v: p === 'pressed' || p === 'held' ? 1 : 0, p } } });

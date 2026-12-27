@@ -80,6 +80,14 @@ describe('relay frames with a virtual gamepad', () => {
     expect(out[3]).toEqual({ stepOffset: 4, players: { '2': { actions: { fire: { v: 1, p: 'held' } } } } });
   });
 
+  it('a pad\'s fingers go along step by step, each player\'s own: where a frame has them elsewhere, they moved', () => {
+    const at = (x: number) => ({ touches: [{ x, y: 0.5 }] });
+    const out = resolveRelayFrames([{ stepOffset: 0, steps: 2, gamepad: at(0.2), players: { '2': { gamepad: at(0.9) } } }, { stepOffset: 2, gamepad: at(0.3), players: { '2': { gamepad: {} } } }], CONFIG, 120);
+    const finger = (x: number, dx: number) => [{ id: 0, x, y: 0.5, dx, dy: 0 }];
+    expect(out.map((f) => f.touch)).toEqual([finger(0.2, 0), finger(0.2, 0), finger(0.3, 0.1)]);
+    expect(out.map((f) => f.players!['2']!.touch)).toEqual([finger(0.9, 0), finger(0.9, 0), undefined]);
+  });
+
   it('a pad step carries its fresh button (anyPressed) and its use (the device in use)', () => {
     const frames = resolveRelayFrames([{ stepOffset: 0, steps: 2, gamepad: { buttons: [1] } }, { stepOffset: 3, gamepad: { axes: [0.9, 0] } }], CONFIG, 120);
     expect(frames.map((f) => [f.stepOffset, f.press?.code ?? null, f.pad === true])).toEqual([

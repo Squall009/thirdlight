@@ -97,6 +97,7 @@ function health(s: State, ctx: BehaviorContext, p: Record<string, any>, now: num
     s.pain = Math.min(1, s.pain + e.amount / 40);
     ctx.audio.play(p.hurt_sound, { volume: 0.6, pitch: ctx.random.range(0.94, 1.06) });
     ctx.camera.kick(ctx.random.range(0.6, 1.4), ctx.random.range(-1.2, 1.2), 0.3, ctx.random.range(-1, 1));
+    ctx.input.rumble(Math.min(1, 0.35 + e.amount / 40), 0.4, 0.25);
   }
   if (mine.current <= 0 && s.over === 0) {
     s.over = now + DARK;

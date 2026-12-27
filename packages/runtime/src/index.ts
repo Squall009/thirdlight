@@ -55,6 +55,8 @@ export {
   validateInputPress,
   type InputPress,
   type PointerSample,
+  type TouchSample,
+  MAX_TOUCHES,
   // Debug commands on input frames.
   validateDebugCommands,
   validateDebugCommandCall,
@@ -105,6 +107,9 @@ export {
   type PlayerDeviceStatus,
   type RebindConflictPolicy,
 } from './input-status';
+export { PAD_FLAGS } from './input-status';
+// The player's gamepad past its buttons and sticks: what scripts have it do, the fingers on its touchpad.
+export { padOutputs, padRequestOf, PAD_REQUESTS_MAX, RUMBLE_SECONDS_MAX, TRIGGER_FREQUENCY_MAX, type BehaviorGamepad, type BehaviorTouch, type PadOutput, type PadRequest, type PadTriggerEffect, type PadTriggerSide } from './pad-output';
 export {
   type CharacterMoveResultFailure,
   type PhysicsBoundOverrun,
@@ -415,7 +420,7 @@ export { HiddenFloor, hiddenCatchUpSeconds, threadTimers, type FloorTimers } fro
 // Project save documents (ctx.saves).
 export { MAX_FRAME_SAVE_EVENTS, PROJECT_SAVE_FORMAT, PROJECT_SAVE_FORMAT_VERSION, SAVE_REQUESTS_PER_STEP, SAVE_STORAGE_CODES, SAVE_WORLD_DEPRECATED, type SaveStorageCode, type SaveStorageInfo, projectSaveFileProblem, worldSaveProblem, validateSaveEvents, type BehaviorSaves, type ProjectSaveFile, type WorldSave, type SaveEvent, type SaveMeta, type SaveRequest, type SaveResult, type SaveSlotInfo } from './project-saves';
 // (the save schema's limits and settings rules, for hosts that do not depend on project-model)
-export { SAVE_LIMITS, SAVE_THUMBNAIL_DEFAULT, SETTINGS_VOLUME_BINDINGS, isVolumeBinding, saveSlotMetaProblem, settingsDocumentOf, type SaveSchema, type SettingsEngineBinding, type SettingsFieldValue, type SettingsVolumeBinding } from '@thirdlight/project-model';
+export { SAVE_LIMITS, SAVE_THUMBNAIL_DEFAULT, SETTINGS_PAD_BINDINGS, SETTINGS_VOLUME_BINDINGS, isPadBinding, isVolumeBinding, padStrengthOf, saveSlotMetaProblem, settingsDocumentOf, type SaveSchema, type SettingsEngineBinding, type SettingsFieldValue, type SettingsPadBinding, type SettingsVolumeBinding } from '@thirdlight/project-model';
 // The runtime content a game page reads: the manifest's versions and buildId inputs, the catalog's shape and parts (v5).
 export {
   catalogRootProblem,
@@ -436,9 +441,11 @@ export {
   AUDIO_MAX_LATE_MS_DEFAULT,
   AUDIO_VOICE_CAP,
   AUDIO_VOICES_DEFAULT,
+  BINDING_FITS,
   MAX_INPUT_BINDINGS,
   PAD_BINDING_KINDS,
   POINTER_UNITS,
+  SWIPE_DIRECTIONS,
   UNIT_BINDING_KINDS,
   DECAL_LIMITS,
   decalNormalFade,

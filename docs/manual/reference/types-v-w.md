@@ -1,8 +1,23 @@
-# Types (VoxelKitSlotMesh to WindOctave)
+# Types (VoxelKitSlot to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-voxel-kit-slot"></a>
+### VoxelKitSlot
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** One filled slot: its meshes, and the game's data for it. */
+interface VoxelKitSlot {
+  /** One or more meshes (an empty slot is not stored: leave the slot out). */
+  meshes: VoxelKitSlotMesh[];
+  /** The game's own data for this slot (break, sound, physics …), never read by the engine. */
+  gameData?: VoxelKitJson;
+}
+```
 
 <a id="type-voxel-kit-slot-mesh"></a>
 ### VoxelKitSlotMesh

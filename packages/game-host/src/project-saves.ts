@@ -23,7 +23,7 @@
  * involved: an exported game keeps its saves in the player's browser.
  */
 import { utf8LengthPairingHigh } from '@thirdlight/shared';
-import { SAVE_LIMITS, SAVE_THUMBNAIL_DEFAULT, SETTINGS_VOLUME_BINDINGS, saveSlotMetaProblem, settingsDocumentOf, type SaveSchema, type SettingsEngineBinding, type SettingsFieldValue, projectSaveFileProblem, type ProjectSaveFile, type SaveEvent, type SaveRequest, type SaveSlotInfo, type SaveStorageCode, type SaveStorageInfo } from '@thirdlight/runtime';
+import { SAVE_LIMITS, SAVE_THUMBNAIL_DEFAULT, SETTINGS_PAD_BINDINGS, SETTINGS_VOLUME_BINDINGS, saveSlotMetaProblem, settingsDocumentOf, type SaveSchema, type SettingsEngineBinding, type SettingsFieldValue, projectSaveFileProblem, type ProjectSaveFile, type SaveEvent, type SaveRequest, type SaveSlotInfo, type SaveStorageCode, type SaveStorageInfo } from '@thirdlight/runtime';
 
 import { saveChecksum, storageErrorCode, StorageUnavailableError, writeStored, type SaveStorage } from './storage';
 
@@ -169,11 +169,11 @@ function readStoredSettings(storage: SaveStorage | undefined, namespace: string)
 }
 
 /**
- * Bindings whose field default applies at start (the volumes, the frame-rate cap, the pad style). The quality and
+ * Bindings whose field default applies at start (the volumes, the frame-rate cap, what is about the gamepad). The quality and
  * the render bindings have the project's quality level and render settings under them, which a
  * field's default must not hide: only a value the player set overrides those.
  */
-const DEFAULT_APPLIES: ReadonlySet<SettingsEngineBinding> = new Set([...SETTINGS_VOLUME_BINDINGS, 'frameRateCap', 'padStyle']);
+const DEFAULT_APPLIES: ReadonlySet<SettingsEngineBinding> = new Set([...SETTINGS_VOLUME_BINDINGS, ...SETTINGS_PAD_BINDINGS, 'frameRateCap', 'padStyle']);
 
 function slotOf(m: StoredMeta): ProjectSlotObservation {
   return { slot: m.slot, title: m.title, chapter: m.chapter, location: m.location, playSeconds: m.playSeconds, savedAt: m.savedAt, version: m.version, bytes: m.bytes, meta: { ...(m.meta ?? {}) }, ...(m.thumbnail !== undefined ? { thumbnail: m.thumbnail } : {}) };

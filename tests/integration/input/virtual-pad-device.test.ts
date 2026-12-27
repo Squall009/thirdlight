@@ -56,9 +56,10 @@ describe('a virtual pad as a real pad', () => {
     // The game's frame says the pad is the device in use once; the page was told once.
     expect(played.map((f) => f.input?.device ?? null)).toEqual([{ kind: 'gamepad', id: VIRTUAL_PAD_ID, family: 'generic' }, null]);
     expect(effects).toEqual([{ kind: 'ui', edges: ['submit'] }, { kind: 'virtualPad' }]);
-    expect(browser.activeDeviceInfo()).toEqual({ device: 'gamepad', gamepadId: VIRTUAL_PAD_ID });
+    // (It can do all a gamepad can: what a game asks of it is shown to who plays the exercise.)
+    expect(browser.activeDeviceInfo()).toEqual({ device: 'gamepad', gamepadId: VIRTUAL_PAD_ID, pad: { rumble: true, triggers: true, touchpad: true } });
     bindings.tick();
-    expect(bindings.device()).toEqual({ kind: 'gamepad', id: VIRTUAL_PAD_ID, family: 'generic' });
+    expect(bindings.device()).toEqual({ kind: 'gamepad', id: VIRTUAL_PAD_ID, family: 'generic', rumble: true, triggers: true, touchpad: true });
     expect(bindings.glyph('jump')).toMatchObject({ icon: 'pad-south' });
     expect(bindings.observe().glyphs['jump']).toMatchObject({ icon: 'pad-south' });
     // As with a real pad, a key makes the keyboard the device again.

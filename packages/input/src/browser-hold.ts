@@ -4,11 +4,10 @@
  * other pads play on, or type on a keyboard of their own (each player at a machine may have one open). When a hold ends,
  * a button or stick still down stays at rest until it is let go (the button that closed the keyboard must not jump).
  */
+import { letGo, type PadState } from './actions';
 import { PAD_IN_USE_AXIS } from './virtual-pad';
 
-type PadState = { readonly buttons: readonly boolean[]; readonly axes: readonly number[] };
-
-const atRest = (p: PadState): PadState => ({ buttons: p.buttons.map(() => false), axes: p.axes.map(() => 0) });
+const atRest = ({ touch: _touch, ...pad }: PadState): PadState => ({ ...letGo(pad, () => true), axes: pad.axes.map(() => 0) });
 
 export function createPadHold() {
   /** The held pads, by their poll slot. */
@@ -25,7 +24,7 @@ export function createPadHold() {
     a.buttons = a.buttons.map((m, i) => m && p.buttons[i] === true);
     a.axes = a.axes.map((m, i) => m && Math.abs(p.axes[i] ?? 0) > PAD_IN_USE_AXIS);
     if (!a.buttons.includes(true) && !a.axes.includes(true)) after.delete(slot);
-    return { buttons: p.buttons.map((b, i) => b && a.buttons[i] !== true), axes: p.axes.map((v, i) => (a.axes[i] === true ? 0 : v)) };
+    return { ...letGo(p, (button) => a.buttons[button] === true), axes: p.axes.map((v, i) => (a.axes[i] === true ? 0 : v)) };
   };
 
   return {
@@ -48,7 +47,7 @@ export function createPadHold() {
     /** The pad is held (its presses are not the frame's). */
     holds: (slot: number): boolean => held.has(slot),
     /** The pads as the frame sees them (called once per sample, after the poll). */
-    apply<P extends PadState>(pads: readonly (P | null)[]): (PadState | null)[] {
+    apply(pads: readonly (PadState | null)[]): (PadState | null)[] {
       for (const slot of [...after.keys()]) if ((pads[slot] ?? null) === null) after.delete(slot);
       return pads.map((p, i) => (p === null ? null : held.has(i) ? atRest(p) : freed(i, p)));
     },

@@ -1,8 +1,115 @@
-# Script API types (from `InputRebindOptions`)
+# Script API types (from `InputDeviceStatus`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-input-device-status"></a>
+## `InputDeviceStatus`
+
+```ts
+/** The device the player used last (a key, the mouse, or a gamepad button or stick). */
+export interface InputDeviceStatus {
+  readonly kind: InputDeviceKind;
+  /** The gamepad's id as the browser reports it (clipped to 64 characters); absent for the keyboard and mouse. */
+  readonly id?: string;
+  /** The gamepad family its labels show: the player's pad style when one is chosen, else the detected one (absent for the keyboard and mouse). */
+  readonly family?: GamepadFamily;
+  /** The family detected from the pad's id, while the player's pad style forces another one's labels (a gamepad only). */
+  readonly detectedFamily?: GamepadFamily;
+  /** No gamepad is there for this player now: theirs was unplugged, or they have pressed nothing on one yet (the next free gamepad a button is pressed on is theirs). */
+  readonly missing?: true;
+  /** What the gamepad can do past its buttons and sticks: shake (`ctx.input.rumble`), push back with its triggers (`setTriggerResistance`, …), tell of the fingers on its touchpad (`touches`). */
+  readonly rumble?: true;
+  readonly triggers?: true;
+  readonly touchpad?: true;
+  /** It could do more than it does: the game may use it directly once the player allows it (a button with the engine action `connectPad`). */
+  readonly connectable?: true;
+  /** The browser is about to ask the player for it, or waits for a click or a key to do so (a gamepad's button is neither). */
+  readonly connecting?: true;
+  /** It could not be used directly the last time that was tried. */
+  readonly connectFailed?: true;
+}
+```
+
+<a id="script-type-input-action-status"></a>
+## `InputActionStatus`
+
+```ts
+/** One project action with the player's current bindings. */
+export interface InputActionStatus {
+  readonly name: string;
+  readonly type: 'button' | 'axis1d' | 'axis2d';
+  /** gameplay, ui or one of the project's own input maps. */
+  readonly map: string;
+  readonly bindings: readonly InputBindingStatus[];
+  /** The player changed this action's bindings (they differ from the project's). */
+  readonly changed?: boolean;
+}
+```
+
+<a id="script-type-input-device-kind"></a>
+## `InputDeviceKind`
+
+```ts
+/** The device the player used last: keyboard and mouse are one device. */
+export type InputDeviceKind = 'keyboardMouse' | 'gamepad';
+```
+
+<a id="script-type-input-glyph"></a>
+## `InputGlyph`
+
+```ts
+/**
+ * What to show for a binding: a label a player reads ("Space", "A", "Cross",
+ * "Left button"), an icon id of the engine's generic glyph set (`key`,
+ * `pad-south`, `mouse-left`, …) and the project's own image when it has one.
+ * A composite binding (two or four keys) also lists its parts.
+ */
+export interface InputGlyph {
+  readonly label: string;
+  readonly icon: string;
+  readonly image?: string;
+  readonly parts?: readonly InputGlyphPart[];
+}
+```
+
+<a id="script-type-input-rebind-event"></a>
+## `InputRebindEvent`
+
+```ts
+/**
+ * What became of a binding request: a rebind `started` (listening),
+ * `rebound`, `cancelled` (the cancel key), `timeout`, `refused` (it does not
+ * fit the action, or it conflicts under the refuse policy — `conflicts` says
+ * with what), `reset`, or the player `profile` changed.
+ */
+export interface InputRebindEvent {
+  readonly type: 'started' | 'rebound' | 'cancelled' | 'timeout' | 'refused' | 'reset' | 'profile';
+  readonly action?: string;
+  readonly index?: number;
+  readonly part?: InputBindingPart;
+  /** The new binding's label (rebound). */
+  readonly label?: string;
+  readonly reason?: string;
+  readonly conflicts?: readonly InputBindingConflict[];
+  /** The bindings of these actions moved to make room (swap policy). */
+  readonly swapped?: readonly string[];
+  readonly profile?: string;
+}
+```
+
+<a id="script-type-input-rebind-target"></a>
+## `InputRebindTarget`
+
+```ts
+/** A rebind's target: an action, which of its bindings and (composites) which part. */
+export interface InputRebindTarget {
+  readonly action: string;
+  readonly index: number;
+  readonly part?: InputBindingPart;
+}
+```
 
 <a id="script-type-input-rebind-options"></a>
 ## `InputRebindOptions`
@@ -1083,121 +1190,4 @@ export interface CameraBlendOptions {
   /** Seconds (0–30). */
   time?: number;
 }
-```
-
-<a id="script-type-behavior-camera-state"></a>
-## `BehaviorCameraState`
-
-```ts
-/** A virtual camera's live rig values (`ctx.camera.get`). */
-export interface BehaviorCameraState {
-  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail' | 'track' | 'firstPerson';
-  readonly enabled: boolean;
-  readonly priority: number;
-  /** It is the live camera. */
-  readonly live: boolean;
-  /** The target entity ('' for none). */
-  readonly target: string;
-  readonly distance: number;
-  /** Degrees (a snapped rig: the step it turns to). */
-  readonly yaw: number;
-  readonly pitch: number;
-  /** A rail camera's place along its path (0–1). */
-  readonly progress: number;
-  readonly railSpeed: number;
-  readonly fovY: number;
-  readonly letterbox: number;
-  /** A first person camera: how far it leans now, −1 (left) to 1 (right), as walls leave room. */
-  readonly lean?: number;
-}
-```
-
-<a id="script-type-save-meta"></a>
-## `SaveMeta`
-
-```ts
-/** What a save shows in the slot list (`ctx.saves.save(slot, meta)`). */
-export interface SaveMeta {
-  /** A title for the slot (up to 128 characters). */
-  title?: string;
-  /** The chapter (up to 128 characters). */
-  chapter?: string;
-  /** The location (up to 128 characters). */
-  location?: string;
-  /** Keep a small picture of the view with the slot. */
-  thumbnail?: boolean;
-  /** The game's own fields for the slot card (at most 8 names → texts of up to 128 characters), returned by `slots()`. */
-  meta?: Readonly<Record<string, string>>;
-}
-```
-
-<a id="script-type-save-slot-info"></a>
-## `SaveSlotInfo`
-
-```ts
-/** One used slot as the slot list shows it (`ctx.saves.slots()`). */
-export interface SaveSlotInfo {
-  /** The slot number (1 – the project's slot count). */
-  readonly slot: number;
-  /** The texts the game gave when it saved (empty when none). */
-  readonly title: string;
-  readonly chapter: string;
-  readonly location: string;
-  /** Play time in seconds when it was saved. */
-  readonly playSeconds: number;
-  /** When it was saved (ISO 8601, the player's clock). */
-  readonly savedAt: string;
-  /** The save document's schema version. */
-  readonly version: number;
-  /** The size of the stored document (bytes of JSON). */
-  readonly bytes: number;
-  /** Whether the slot has a picture of the view. */
-  readonly thumbnail: boolean;
-  /** The game's own fields the save gave (`meta`: names → texts within `SAVE_LIMITS.metaBytes`; {} when none). */
-  readonly meta: Readonly<Record<string, string>>;
-  /** Set when the stored slot cannot be read (it is never loaded). */
-  readonly damaged?: string;
-}
-```
-
-<a id="script-type-save-result"></a>
-## `SaveResult`
-
-```ts
-/** The outcome of one save, load or delete, or a settings document storage refused (`ctx.saves.results()`). */
-export interface SaveResult {
-  readonly op: 'save' | 'load' | 'delete' | 'settings';
-  /** The slot (0: a document given at the start, e.g. by `tl_play_start`, and the settings document). */
-  readonly slot: number;
-  readonly ok: boolean;
-  /** Why it failed. */
-  readonly reason?: string;
-  /** Set when the player's storage refused it. */
-  readonly code?: SaveStorageCode;
-}
-```
-
-<a id="script-type-save-storage-info"></a>
-## `SaveStorageInfo`
-
-```ts
-/**
- * The player's storage as the browser reports it (`ctx.saves.storage()`):
- * whether it keeps the game's data under disk pressure (asked for at the
- * first save), and the site's usage and quota in bytes. Null where unknown
- * (no storage manager, or not answered yet).
- */
-export interface SaveStorageInfo {
-  readonly persisted: boolean | null;
-  readonly usage: number | null;
-  readonly quota: number | null;
-}
-```
-
-<a id="script-type-asset-handle-state"></a>
-## `AssetHandleState`
-
-```ts
-/** A handle's state as a script reads it. */
-export type AssetHandleState = 'loading' | 'ready' | 'failed';
 ```

@@ -32,16 +32,16 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 98 sections |
 | [Types (FLUID_FIELDS to PaintVerticesArgs)](types-f-p.md) | 97 sections |
 | [Types (PartialTransformArgs to SpriteTurn)](types-p-s.md) | 98 sections |
-| [Types (StairFacing to VoxelKitSlot)](types-s-v.md) | 69 sections |
-| [Types (VoxelKitSlotMesh to WindOctave)](types-v-w.md) | 8 sections |
+| [Types (StairFacing to VoxelKitSheetLayout)](types-s-v.md) | 70 sections |
+| [Types (VoxelKitSlot to WindOctave)](types-v-w.md) | 9 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
 | [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 17 sections |
-| [Script API types (from `BehaviorDisplay`)](script-types-behavior-display.md) | 57 sections |
-| [Script API types (from `InputRebindOptions`)](script-types-input-rebind-options.md) | 50 sections |
-| [Script API types (from `NetConnection`)](script-types-net-connection.md) | 84 sections |
-| [Script API types (from `NavPathStatus`)](script-types-nav-path-status.md) | 42 sections |
+| [Script API types (from `BehaviorDisplay`)](script-types-behavior-display.md) | 53 sections |
+| [Script API types (from `InputDeviceStatus`)](script-types-input-device-status.md) | 50 sections |
+| [Script API types (from `BehaviorCameraState`)](script-types-behavior-camera-state.md) | 81 sections |
+| [Script API types (from `VoxelPaint`)](script-types-voxel-paint.md) | 52 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -49,14 +49,15 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Blend tree](graph-animator-blend.md) | Blend tree, Blend |
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors |
 | [Graph: Visual script (part 2, from Cross product (`vec.cross`))](graph-behavior-2.md) | Lists, Maps, Random, Debug, Script, Action, Intents, Settings |
-| [Graph: Visual script (part 3, from Physics)](graph-behavior-3.md) | Physics, Tags, World, Scenes, Input, Animator |
-| [Graph: Visual script (part 4, from Set animation speed (`api.animator.setSpeed`))](graph-behavior-4.md) | Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character |
-| [Graph: Visual script (part 5, from Look)](graph-behavior-5.md) | Look, Audio, Effects, Decals, Save, Splines, Voxels, Navigation, Walker, Senses, Camera |
-| [Graph: Visual script (part 6, from Set camera rig (`api.camera.set`))](graph-behavior-6.md) | Sockets, Materials, Parts, Saves, Assets, Players, Online, UI |
-| [Graph: Visual script (part 7, from Focus UI widget (`api.ui.focus`))](graph-behavior-7.md) | Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 3, from Physics)](graph-behavior-3.md) | Physics, Tags, World, Scenes, Input |
+| [Graph: Visual script (part 4, from Animator)](graph-behavior-4.md) | Animator, Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character |
+| [Graph: Visual script (part 5, from Character impulse (`api.character.impulse`))](graph-behavior-5.md) | Look, Audio, Effects, Decals, Save, Splines, Voxels, Navigation, Walker, Senses |
+| [Graph: Visual script (part 6, from Look at a point (`api.senses.look`))](graph-behavior-6.md) | Camera, Sockets, Materials, Parts, Saves, Assets, Players, Online |
+| [Graph: Visual script (part 7, from Hosted game (`api.online.hosted`))](graph-behavior-7.md) | UI, Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity |
+| [Graph: Visual script (part 8, from Set component (`api.entity.set`))](graph-behavior-8.md) | Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
-| [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 24 sections |
-| [Graph: Script function (part 3, from Camera)](graph-behavior-function-3.md) | 21 sections |
+| [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 23 sections |
+| [Graph: Script function (part 3, from Senses)](graph-behavior-function-3.md) | 22 sections |
 | [Graph: Shared script function (part 1, from Shared script function)](graph-behavior-library-1.md) | 21 sections |
 | [Graph: Shared script function (part 2, from Input)](graph-behavior-library-2.md) | 23 sections |
 | [Graph: Shared script function (part 3, from Camera)](graph-behavior-library-3.md) | 21 sections |
@@ -73,7 +74,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
 | [Limits and defaults: project-model (part 4, from `voxel-kit.ts`)](limits-project-model-4.md) | `voxel-kit.ts`, `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `walker.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | 13 sections |
-| [Limits and defaults: runtime](limits-runtime.md) | 34 sections |
+| [Limits and defaults: runtime](limits-runtime.md) | 35 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
 | [MCP tools (part 2, from tl_command: Models, bulk creation, deleting, asset options, imports, labels, addresses, files)](mcp-tools-2.md) | 14 sections |
 | [MCP tools (part 3, from tl_command: People, animals and cameras that notice others: sight, hearing, memory (senses))](mcp-tools-3.md) | 15 sections |

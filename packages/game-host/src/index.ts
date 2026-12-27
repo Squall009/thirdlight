@@ -175,7 +175,7 @@ export { PLAY_RECORDING_MAX_STEPS, PlayRecorder, type PlayRecording, type PlayRe
 // The pointer's UI hit test and the observation's element rectangles.
 export { hitUiTargets, type UiHitTarget } from './ui-hit';
 export type { UiElementObservation } from './ui-layer';
-export { actionPrompts, actionWords, keyBindingLabel, keyLabel, padButtonLabel, resolveCursorMode, type ActionPrompt, type InputConfigLike } from './bindings';
+export { actionPrompts, actionWords, keyBindingLabel, keyLabel, resolveCursorMode, type ActionPrompt, type InputConfigLike } from './bindings';
 // Project save documents (the page owns the slots: IndexedDB; the settings document: localStorage).
 export { browserDeviceStorage, browserProjectSaveBackend, createProjectSaveService, memoryProjectSaveBackend, unavailableProjectSaveBackend, type DeviceStorage, readProjectSettings, type ProjectSaveBackend, type ProjectSaveService, type ProjectSlotObservation, type SaveStorageKind, type SaveThumbnailInfo, type ThumbnailCapture } from './project-saves';
 export type { ProjectSavesObservation } from './host';

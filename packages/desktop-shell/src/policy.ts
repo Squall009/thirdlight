@@ -2,11 +2,12 @@
  * What the desktop window lets through. The game is a page from one fixed origin; it never navigates elsewhere,
  * opens windows or embeds webviews, and the only network it reaches is its own `wss://` sockets (a game played online:
  * `ws://` ones too, for the servers people run for each other). Permissions are
- * the two a game asks for (fullscreen and pointer lock; gamepads need none). Pure, so each rule is tested in Node;
+ * the two a game asks for (fullscreen and pointer lock; a gamepad's buttons and sticks need none), and of the
+ * machine's devices it may use a few gamepads directly. Pure, so each rule is tested in Node;
  * the shell's main module only hands Electron's events to these functions.
  */
 
-import { GAME_HOST, GAME_SCHEME, GAME_URL, machineMemoryQuery, PROFILE_CAPTURE_QUERY, shellPageFlag } from '@thirdlight/shared';
+import { GAME_HOST, GAME_SCHEME, GAME_URL, isDirectGamepad, machineMemoryQuery, PROFILE_CAPTURE_QUERY, shellPageFlag, type GamepadModel } from '@thirdlight/shared';
 
 export { GAME_HOST, GAME_SCHEME, GAME_URL };
 
@@ -52,6 +53,23 @@ const ALLOWED_PERMISSIONS: readonly string[] = ['fullscreen', 'pointerLock'];
 /** Is a permission request (or check) granted? */
 export function allowPermission(permission: string): boolean {
   return ALLOWED_PERMISSIONS.includes(permission);
+}
+
+/** The variable Steam starts a game with to name the gamepads it hands on as pads of its own (`0x054c/0x0ce6,…`). */
+export const STEAM_PADS_VARIABLE = 'SDL_GAMECONTROLLER_IGNORE_DEVICES';
+
+/**
+ * May the page use a device of the machine directly (`deviceType` `hid`: WebHID)? The gamepads a game knows more of
+ * than their buttons, without a question, and nothing else. Not one Steam hands on (`steamPads`, the value of
+ * {@link STEAM_PADS_VARIABLE}): the game has it already, as Steam's own pad, and would get every press twice.
+ */
+export function allowDevice(details: { readonly deviceType: string; readonly origin: string; readonly device: Partial<GamepadModel> }, steamPads: string | undefined): boolean {
+  const { vendorId, productId } = details.device;
+  if (details.deviceType !== 'hid' || !allowNavigation(details.origin) || !isDirectGamepad(details.device)) return false;
+  return !(steamPads ?? '').split(',').some((entry) => {
+    const [vendor, product] = entry.split('/').map(Number);
+    return vendor === vendorId && product === productId;
+  });
 }
 
 const DENIED_SCHEMES: readonly string[] = ['http', 'https', 'ws', 'file', 'ftp'];

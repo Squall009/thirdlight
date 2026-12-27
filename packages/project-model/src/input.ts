@@ -5,7 +5,7 @@
  * `attack`, `interact`, `pause`, `submit`, `cancel` (buttons), `navigate`
  * (a 2D axis) and any the project adds. Each action lists its bindings —
  * keyboard keys (`KeyboardEvent.code`), standard-mapped gamepad buttons and
- * axes, and composites (two keys → a 1D axis, four → a 2D axis) — and
+ * axes, a gamepad's touchpad, the pointer, and composites (two keys → a 1D axis, four → a 2D axis) — and
  * optional processors (dead zone, invert, scale). Actions belong to a map:
  * `gameplay` (read by the game) or `ui` (menus).
  */
@@ -48,7 +48,13 @@ export type InputBinding =
   | { kind: 'pointerButton'; button: PointerButtonName; hold?: number }
   | { kind: 'pointerPosition' }
   | { kind: 'pointerDelta'; unit?: PointerUnit }
-  | { kind: 'pointerAxis'; axis: PointerAxisName; unit?: PointerUnit };
+  | { kind: 'pointerAxis'; axis: PointerAxisName; unit?: PointerUnit }
+  // The touchpad of a gamepad that tells of the fingers on it. A swipe over it
+  // (down for the one step it is made in), or how far the finger put down
+  // first moved this step (a 2D axis, up positive, in percent of the
+  // touchpad's width along both axes).
+  | { kind: 'gamepadSwipe'; direction: SwipeDirection; pad?: number }
+  | { kind: 'gamepadTouchMove'; pad?: number };
 
 /**
  * What a movement of the pointer counts in. `view` (absent): percent of the
@@ -82,6 +88,15 @@ export const POINTER_BUTTONS = ['left', 'right', 'middle'] as const;
 /** One axis of the pointer's movement (x, y) or the wheel. */
 export type PointerAxisName = 'x' | 'y' | 'wheel';
 export const POINTER_AXES = ['x', 'y', 'wheel'] as const;
+/**
+ * A gamepad's buttons by their index in the standard layout, in the words of
+ * the gamepad most PC games print; the last is past that layout: a
+ * PlayStation's touchpad pressed down (other gamepads have another button there).
+ */
+export const PAD_BUTTON_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'left stick press', 'right stick press', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'Home', 'touchpad press'] as const;
+/** The way a finger swipes over a gamepad's touchpad. */
+export const SWIPE_DIRECTIONS = ['up', 'down', 'left', 'right'] as const;
+export type SwipeDirection = (typeof SWIPE_DIRECTIONS)[number];
 /** The cursor while a map is active — free (visible, moves) or locked (hidden, held in the view; the movement still counts). */
 export type CursorMode = 'free' | 'locked';
 export const CURSOR_MODES = ['free', 'locked'] as const;
@@ -161,7 +176,9 @@ export const INPUT_HOLD_MAX = 10;
 /** The binding kinds that take the hold modifier (the single on/off ones). */
 export const HOLD_BINDING_KINDS = ['key', 'gamepadButton', 'pointerButton'] as const;
 /** The binding kinds that may name one pad (`pad`) instead of the one used last. */
-export const PAD_BINDING_KINDS = ['gamepadButton', 'gamepadAxis', 'gamepadButtons1d', 'gamepadStick'] as const;
+export const PAD_BINDING_KINDS = ['gamepadButton', 'gamepadAxis', 'gamepadButtons1d', 'gamepadStick', 'gamepadSwipe', 'gamepadTouchMove'] as const;
+/** The binding kinds that read a gamepad's touchpad: only a gamepad the game uses directly tells of it. */
+export const TOUCHPAD_BINDING_KINDS = ['gamepadSwipe', 'gamepadTouchMove'] as const;
 /**
  * The pad slots a binding may name — `navigator.getGamepads()` indexes
  * (the browsers keep four slots: the standard's four players), so each
@@ -240,14 +257,22 @@ const BINDING_KEYS: Record<InputBinding['kind'], readonly string[]> = {
   pointerPosition: [],
   pointerDelta: [],
   pointerAxis: ['axis'],
+  gamepadSwipe: ['direction'],
+  gamepadTouchMove: [],
+};
+/** The binding kinds whose field is one name of a list. */
+const NAMED: { readonly [kind in InputBinding['kind']]?: { readonly names: readonly string[]; readonly what: string } } = {
+  pointerButton: { names: POINTER_BUTTONS, what: 'a pointer button: left, right or middle' },
+  pointerAxis: { names: POINTER_AXES, what: 'a pointer axis: x, y or wheel' },
+  gamepadSwipe: { names: SWIPE_DIRECTIONS, what: 'a swipe goes up, down, left or right' },
 };
 /** The binding kinds whose movement counts in a unit ({@link POINTER_UNITS}). */
 export const UNIT_BINDING_KINDS = ['pointerDelta', 'pointerAxis'] as const;
 /** Which bindings fit which action type. */
-const FITS: Record<InputActionType, readonly InputBinding['kind'][]> = {
-  button: ['key', 'gamepadButton', 'pointerButton'],
+export const BINDING_FITS: Readonly<Record<InputActionType, readonly InputBinding['kind'][]>> = {
+  button: ['key', 'gamepadButton', 'pointerButton', 'gamepadSwipe'],
   axis1d: ['keys1d', 'gamepadButtons1d', 'gamepadAxis', 'key', 'gamepadButton', 'pointerAxis', 'pointerButton'],
-  axis2d: ['keys2d', 'gamepadStick', 'pointerPosition', 'pointerDelta'],
+  axis2d: ['keys2d', 'gamepadStick', 'pointerPosition', 'pointerDelta', 'gamepadTouchMove'],
 };
 
 export function validateInput(value: unknown, path: string, errors: ModelErrorV2[]): void {
@@ -310,8 +335,8 @@ export function validateInput(value: unknown, path: string, errors: ModelErrorV2
       if (!isPlainObject(b)) return err(errors, 'field_type', bp, 'a binding is an object', b);
       const kind = b['kind'] as InputBinding['kind'];
       const keys = BINDING_KEYS[kind];
-      if (keys === undefined) return err(errors, 'field_value', `${bp}/kind`, 'kind is key, gamepadButton, gamepadAxis, keys1d, keys2d, gamepadButtons1d, gamepadStick, pointerButton, pointerPosition, pointerDelta or pointerAxis', kind);
-      if (!FITS[type].includes(kind)) return err(errors, 'field_value', `${bp}/kind`, `a ${kind} binding does not fit a ${type} action`, kind);
+      if (keys === undefined) return err(errors, 'field_value', `${bp}/kind`, `kind is one of ${Object.keys(BINDING_KEYS).join(', ')}`, kind);
+      if (!BINDING_FITS[type].includes(kind)) return err(errors, 'field_value', `${bp}/kind`, `a ${kind} binding does not fit a ${type} action`, kind);
       const holdable = (HOLD_BINDING_KINDS as readonly string[]).includes(kind);
       const padded = (PAD_BINDING_KINDS as readonly string[]).includes(kind);
       const measured = (UNIT_BINDING_KINDS as readonly string[]).includes(kind);
@@ -319,10 +344,10 @@ export function validateInput(value: unknown, path: string, errors: ModelErrorV2
       if (b['unit'] !== undefined && measured && !(POINTER_UNITS as readonly unknown[]).includes(b['unit'])) err(errors, 'field_value', `${bp}/unit`, `unit is one of ${POINTER_UNITS.join(', ')}`, b['unit']);
       if (b['pad'] !== undefined && padded && !(Number.isInteger(b['pad']) && (b['pad'] as number) >= 0 && (b['pad'] as number) < INPUT_PAD_SLOTS)) err(errors, 'field_value', `${bp}/pad`, `pad is a gamepad slot 0–${INPUT_PAD_SLOTS - 1}`, b['pad']);
       if (b['hold'] !== undefined && holdable && !(typeof b['hold'] === 'number' && Number.isFinite(b['hold']) && b['hold'] >= INPUT_HOLD_MIN && b['hold'] <= INPUT_HOLD_MAX)) err(errors, 'field_value', `${bp}/hold`, `hold is the seconds to hold, in [${INPUT_HOLD_MIN}, ${INPUT_HOLD_MAX}]`, b['hold']);
-      if (kind === 'pointerButton' || kind === 'pointerAxis') {
+      const named = NAMED[kind];
+      if (named !== undefined) {
         const v = b[keys[0]!];
-        const allowed: readonly unknown[] = kind === 'pointerButton' ? POINTER_BUTTONS : POINTER_AXES;
-        if (!allowed.includes(v)) err(errors, 'field_value', `${bp}/${keys[0]}`, kind === 'pointerButton' ? 'a pointer button: left, right or middle' : 'a pointer axis: x, y or wheel', v);
+        if (!(named.names as readonly unknown[]).includes(v)) err(errors, 'field_value', `${bp}/${keys[0]}`, named.what, v);
         return;
       }
       for (const k of keys) {

@@ -4,12 +4,14 @@
  * Pure apart from each action's previous "down" bit (for its phase), which
  * the evaluator keeps. Bindings never add up: an action takes the binding
  * with the largest magnitude. A 1D axis from
- * a stick gets a radial dead zone (default `GAMEPAD_DEAD_ZONE`) and is rescaled; 2D axes are
+ * a stick gets a radial dead zone (default `GAMEPAD_DEAD_ZONE`) and is rescaled, one from a
+ * gamepad's buttons follows how far they are pressed (a trigger's pull); 2D axes are
  * clipped to length 1. `invert` and `scale` apply last. A button — or an axis
  * past 0.5 — is "down"; its phase is pressed / held / released / none.
  */
-import { clampActionValue, DEFAULT_INPUT, DEFAULT_INPUT_3D } from '@thirdlight/project-model/input';
+import { clampActionValue, DEFAULT_INPUT, DEFAULT_INPUT_3D, TOUCHPAD_BINDING_KINDS } from '@thirdlight/project-model/input';
 import type { ActionValue, JumpPhase } from '@thirdlight/runtime';
+import type { PadTouch } from './touchpad';
 import { GAMEPAD_DEAD_ZONE } from './types';
 
 export interface InputBindingLike {
@@ -27,6 +29,8 @@ export interface InputBindingLike {
   readonly y?: number;
   /** Hold instead of tap — seconds a key/button binding must be held before it counts. */
   readonly hold?: number;
+  /** The way a finger swipes over a gamepad's touchpad. */
+  readonly direction?: string;
   /** What a pointer movement counts in: percent of the view (absent), or `pixels`: hundreds of them. */
   readonly unit?: string;
   /**
@@ -73,6 +77,23 @@ export interface RawPointerState {
   readonly pressed: number;
 }
 
+/** A standard-mapped gamepad as one sample reads it. */
+export interface PadState {
+  readonly buttons: readonly boolean[];
+  /** How far each button is pressed (0–1): a trigger's pull. Absent: each is up or down. */
+  readonly values?: readonly number[];
+  readonly axes: readonly number[];
+  /** What the fingers on its touchpad did since the last sample (absent: nothing, or it tells of none). */
+  readonly touch?: PadTouch;
+}
+
+/** A gamepad as if these buttons of it were let go. */
+export const letGo = (pad: PadState, which: (button: number) => boolean): PadState => ({
+  ...pad,
+  buttons: pad.buttons.map((down, i) => down && !which(i)),
+  ...(pad.values !== undefined ? { values: pad.values.map((v, i) => (which(i) ? 0 : v)) } : {}),
+});
+
 /** The raw state one sample reads (plain data). */
 export interface RawDeviceState {
   /** Keys held now (`KeyboardEvent.code`). */
@@ -80,9 +101,9 @@ export interface RawDeviceState {
   /** Keys that went down since the previous sample (a tap between samples still counts). */
   readonly pressedKeys: ReadonlySet<string>;
   /** The active standard-mapped pad, or null. */
-  readonly gamepad: { readonly buttons: readonly boolean[]; readonly axes: readonly number[] } | null;
+  readonly gamepad: PadState | null;
   /** Every standard-mapped pad by its slot (`navigator.getGamepads()` index; null: none there) — what a binding naming a `pad` reads. */
-  readonly pads?: readonly ({ readonly buttons: readonly boolean[]; readonly axes: readonly number[] } | null)[];
+  readonly pads?: readonly (PadState | null)[];
   /** The pointer (absent/null: none seen yet). */
   readonly pointer?: RawPointerState | null;
   /**
@@ -103,6 +124,9 @@ const POINTER_BUTTON_BIT: Readonly<Record<string, number>> = Object.freeze({ lef
 const POINTER_AXIS_PERCENT = 100;
 /** Pixels of pointer movement that make 1 in an action value of the unit `pixels`: a short move of the hand, about a stick's full push. */
 const POINTER_PIXELS = 100;
+
+/** The pull of a trigger an axis takes for none (an action's own `deadZone` goes before it): one at rest is not always at 0. */
+const TRIGGER_DEAD_ZONE = 0.05;
 
 function deadZone(v: number, dz: number): number {
   if (!Number.isFinite(v)) return 0;
@@ -177,6 +201,9 @@ export function createActionEvaluator(config: InputConfigLike): {
   const held = new Set<string>();
   const key = (raw: RawDeviceState, code: string | number | undefined): number => (typeof code === 'string' && (raw.keys.has(code) || raw.pressedKeys.has(code)) ? 1 : 0);
   const pad = (gp: RawDeviceState['gamepad'], button: number | string | undefined): number => (typeof button === 'number' && gp?.buttons[button] === true ? 1 : 0);
+  /** What a gamepad's button gives an action: an axis reads how far it is pressed, a button whether it is. */
+  const press = (gp: RawDeviceState['gamepad'], button: number | string | undefined, a: InputActionLike): number =>
+    a.type === 'axis1d' && typeof button === 'number' && gp?.values !== undefined ? deadZone(gp.values[button] ?? 0, a.deadZone ?? TRIGGER_DEAD_ZONE) : pad(gp, button);
   const axisOf = (gp: RawDeviceState['gamepad'], axis: number | undefined): number => {
     const v = typeof axis === 'number' ? gp?.axes[axis] : undefined;
     return typeof v === 'number' && Number.isFinite(v) ? v : 0;
@@ -218,6 +245,11 @@ export function createActionEvaluator(config: InputConfigLike): {
           amount = amountOf(b);
           x = clampActionValue(pointerAxis(raw, 'x', amount), amount);
           y = clampActionValue(pointerAxis(raw, 'y', amount), amount);
+        } else if (b.kind === 'gamepadTouchMove') {
+          amount = 1;
+          const { touch } = padOf(raw, b) ?? {};
+          x = clampActionValue(touch?.movedX ?? 0, amount);
+          y = clampActionValue(touch?.movedY ?? 0, amount);
         } else if (b.kind === 'keys2d') {
           x = key(raw, b.right) - key(raw, b.left);
           y = key(raw, b.up) - key(raw, b.down);
@@ -238,7 +270,7 @@ export function createActionEvaluator(config: InputConfigLike): {
       }
       let [x, y] = best;
       const len = Math.hypot(x, y);
-      if (len > 1 && bestKind !== 'pointerPosition' && bestKind !== 'pointerDelta') {
+      if (len > 1 && bestKind !== 'pointerPosition' && bestAmount === undefined) {
         x /= len;
         y /= len;
       }
@@ -263,9 +295,10 @@ export function createActionEvaluator(config: InputConfigLike): {
         }
         continue;
       } else if (b.kind === 'key') v = key(raw, b.code);
-      else if (b.kind === 'gamepadButton') v = pad(padOf(raw, b), b.button);
+      else if (b.kind === 'gamepadButton') v = press(padOf(raw, b), b.button, a);
+      else if (b.kind === 'gamepadSwipe') v = padOf(raw, b)?.touch?.swipes.some((way) => way === b.direction) === true ? 1 : 0;
       else if (b.kind === 'keys1d') v = key(raw, b.positive) - key(raw, b.negative);
-      else if (b.kind === 'gamepadButtons1d') v = pad(padOf(raw, b), b.positive) - pad(padOf(raw, b), b.negative);
+      else if (b.kind === 'gamepadButtons1d') v = press(padOf(raw, b), b.positive, a) - press(padOf(raw, b), b.negative, a);
       else if (b.kind === 'gamepadAxis') v = deadZone(axisOf(padOf(raw, b), typeof b.axis === 'number' ? b.axis : undefined), a.deadZone ?? GAMEPAD_DEAD_ZONE);
       if (Math.abs(v) > Math.abs(best)) {
         best = v;
@@ -341,6 +374,9 @@ export function bindsPointerButton(config: InputConfigLike, button: 'left' | 'ri
 export function bindsPixels(config: InputConfigLike): boolean {
   return config.actions.some((a) => a.bindings.some((b) => (b.kind === 'pointerDelta' || b.kind === 'pointerAxis') && b.unit === 'pixels'));
 }
+
+/** Whether an action reads a gamepad's touchpad (only one the page uses directly tells of it). */
+export const bindsTouchpad = (config: InputConfigLike): boolean => config.actions.some((a) => a.bindings.some((b) => (TOUCHPAD_BINDING_KINDS as readonly string[]).includes(b.kind)));
 
 /** Whether an action binds the wheel (the view then keeps the wheel from scrolling the page). */
 export function bindsWheel(config: InputConfigLike): boolean {

@@ -245,6 +245,12 @@ export interface SceneSetWire {
   readonly spawned: readonly { readonly k: number; readonly e?: SceneEntities[number] }[];
 }
 
+/** What scripts asked of their host in a frame, and how many of it were dropped over the limit. */
+export interface Requests<T> {
+  readonly requests: readonly T[];
+  readonly dropped: number;
+}
+
 /** Worker → main: the simulation's state after one frame (unchanged parts omitted). */
 export interface FrameState {
   readonly seq: number;
@@ -339,7 +345,9 @@ export interface FrameState {
   /** The pointer as of the last step (when it changed; observers). */
   readonly pointer?: PointerSample | null;
   /** The binding requests scripts made in this frame (and how many were dropped over the limit). */
-  readonly rb?: { readonly requests: readonly import('@thirdlight/runtime').InputBindingRequest[]; readonly dropped: number };
+  readonly rb?: Requests<import('@thirdlight/runtime').InputBindingRequest>;
+  /** What scripts asked of the players' gamepads in this frame. */
+  readonly pads?: Requests<import('@thirdlight/runtime').PadRequest>;
   readonly diag?: RuntimeDiagnostics;
   readonly digests?: readonly string[];
   /** Why the tick was refused; `ended`: the simulation stopped with it, and no step runs any more. */
