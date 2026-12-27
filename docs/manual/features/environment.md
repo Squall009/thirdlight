@@ -233,8 +233,9 @@ multiplier yet.
 One wind per scene: the scene's look holds the **global wind**
 (Environment window → *Wind*; `setEnvironment {sceneId, environment: {wind}}`)
 and **wind zones** change it locally. Foliage materials bend by it (every
-foliage mesh: ground cover, large plants and instance copies, placed models), and
-a graph's *Wind* node reads the same field.
+foliage mesh: ground cover, large plants and instance copies, placed models),
+a character's hair and cloak and [hanging cloth](animation.md#hanging-cloth)
+blow with it, and a graph's *Wind* node reads the same field.
 
 - `direction` [x, z], `strength` (base bend), `gust` (extra strength at the
   gust pattern's peaks), `turbulence` (small-scale variation).
@@ -322,7 +323,10 @@ nearly flat at most, never past). What was pressed stands up again over the
 object's recovery time; round one standing still the plants stay parted.
 The field is visual only: scripts and the simulation never read it. Water's
 ripples and interactive fog ([Walking through fog](voxel/fog.md#walking-through-fog))
-read the same field.
+read the same field. Curtains and other cloth that gives way
+([Hanging cloth](animation.md#hanging-cloth)) are pushed by the same objects,
+by their bodies themselves and not by the field: the `radius`, and how large a
+`strength` above 0 is, make no difference to them.
 
 - The `interactor` component (Inspector → *Add component* → *Interactor*)
   sets `radius` (metres; absent: the body's radius + 0.3 m), `strength`
@@ -342,7 +346,8 @@ read the same field.
   no field: foliage bends only round the view's subjects (at most the
   nearest four; an `interactor` component on a subject gives its radius,
   strength and recovery), with the same falloff, lean and recovery behind a
-  moving subject; other objects with the component do not press there.
+  moving subject; other objects with the component do not press there. (Cloth
+  gives way to all of them there too.)
 - `tl_diagnostics` `renderer.interaction` lists the objects pressing now
   (each with its ease in), the field's state (stamps, passes, centre,
   bytes) and `pageTime`: the field's stage on the page's thread as the

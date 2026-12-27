@@ -12,7 +12,9 @@
  * Foliage bends away from it there (by the vertex's bend weight, COLOR_0 R
  * squared, and its height above its plant's root; a scatter or cover rule's
  * `bendAway` scales how readily its plants give way). The field is visual
- * only: scripts and the simulation never read it.
+ * only: scripts and the simulation never read it. Hanging cloth gives way to
+ * the same objects (three-adapter `cloth-bodies.ts`), but by the bodies
+ * themselves: of these values only a `strength` of 0 counts there.
  *
  * Pure data. The component was called `foliageBend` before the field; the
  * schema 8 step `interactor` (`upgrade-interactor.ts`) renames it.
