@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { CameraViewInfo } from '@thirdlight/runtime';
+import { worldToScreen, type CameraViewInfo } from '@thirdlight/runtime';
 
 import { box, FRIEND, HZ, join, level, play, STAND_Y, stick, T, type Any, type Happens, type Level } from './kit';
 
@@ -161,6 +161,81 @@ describe('a screen that joins and splits', () => {
     expect([90, 250, 450].map((n) => t.at[n]!.open)).toEqual([0, 1, 0]);
     expect([t.at[250]!.main.live, t.at[250]!.second.live]).toEqual(['chase', 'tower-cam']);
     near(t.at[250]!.second.position, [0, 8, 20]);
+  }, 60_000);
+
+  it('decides anew at a cut for everybody: a cutscene is one picture at once, and what a wall hides splits as it comes back', async () => {
+    const wall = box('wall-1', [2, 1.5, -4.5], [0.25, 1.5, 3.5]);
+    const scene = `
+      export default {
+        instantiate() { return {}; },
+        step(_s, ctx) {
+          if (ctx.phase !== 'intent') return;
+          if (ctx.stepIndex === 420) ctx.camera.activate('scene-cam');
+          if (ctx.stepIndex === 480) ctx.camera.deactivate('scene-cam');
+        },
+      };`;
+    const cam = { id: 'scene-cam', components: { transform: T([0, 8, 20]), virtualCamera: { rig: 'fixed', priority: 5, enabled: false, blend: 'cut' } } };
+    const entities = [...two(4, [chase({ collision: true, occlusion: 'pullIn' }), wall, cam]), { id: 'world', components: { transform: T([0, -9, 0]), behavior: { behaviorId: 'scene', values: {} } } }];
+    const s = screen();
+    const run = await play('single', game(4, { entities, scripts: { scene } }), 560, (n) => (n >= 60 && n < 240 ? { others: { 2: walk(0, 1) } } : {}), s.look);
+    expect(run.errors).toEqual([]);
+    const cuts = s.at.flatMap((v, n) => (v !== undefined && s.at[n - 1] !== undefined && s.at[n - 1]!.main.live !== v.main.live ? [n] : []));
+    expect(cuts).toHaveLength(2);
+    const [begins, ends] = cuts as [number, number];
+    expect([begins - 1, begins, ends - 1, ends].map((n) => [s.at[n]!.main.live, s.at[n]!.open])).toEqual([['chase', 1], ['scene-cam', 0], ['scene-cam', 0], ['chase', 1]]);
+    expect(s.at[begins]!.second.position).toEqual([0, 8, 20]);
+  }, 60_000);
+
+  it('begins a restarted run as the first one, however it was split', async () => {
+    const again = `
+      export default {
+        instantiate() { return {}; },
+        step(_s, ctx) { if (ctx.phase === 'intent' && ctx.stepIndex === 400) ctx.lifecycle.restart(); },
+      };`;
+    // So far apart one picture still holds them, and a split one does not join yet.
+    const entities = [...two(8.3), { id: 'world', components: { transform: T([0, -9, 0]), behavior: { behaviorId: 'again', values: {} } } }];
+    const s = screen();
+    const run = await play('single', game(8.3, { entities, scripts: { again } }), 480, (n) => (n >= 60 && n < 300 ? { others: { 2: walk(1, 1) } } : {}), s.look);
+    expect(run.errors).toEqual([]);
+    expect([s.at[50]!.open, s.at[390]!.open]).toEqual([0, 1]);
+    expect(s.at[390]!.turn).not.toBe(s.at[50]!.turn);
+    const { open, turn, main, second } = s.at[450]!;
+    expect({ open, turn }).toEqual({ open: s.at[50]!.open, turn: s.at[50]!.turn });
+    near(main.position, s.at[50]!.main.position);
+    near(second.position, s.at[50]!.second.position);
+  }, 60_000);
+
+  it('keeps both in the picture on a narrow page too, through a lens as wide as they need; the game is the same', async () => {
+    const on = async (width: number, height: number): Promise<{ readonly digests: readonly string[]; readonly apart: number[]; readonly fov: number[]; readonly parts: number }> => {
+      const [apart, fov] = [[] as number[], [] as number[]];
+      let parts = Infinity;
+      const run = await play('single', game(2), 420, (n) => (n >= 60 ? { others: { 2: walk(1) } } : {}), (h, step) => {
+        const rt = h.rt as Any;
+        for (const v of rt.players.views()) rt.setCameraViewport(width, height, v.id);
+        const [position, rotation] = [[0, 0, 0], [0, 0, 0, 1]];
+        const lens = rt.readCameraView(position, rotation);
+        if (rt.cameraView() === null || step < 5) return;
+        if (lens.open > 0) parts = Math.min(parts, step);
+        if (step > parts) return;
+        const drawn = { position, rotation, ...lens, across: 0 } as Parameters<typeof worldToScreen>[0];
+        // How far out each stands, as a share of the way from the middle to the side.
+        apart.push(Math.max(...['hero-1', 'hero-2'].map((id) => Math.abs(worldToScreen(drawn, width / height, ...(rt.curr.get(id).position as [number, number, number])).x * 2 - 1))));
+        fov.push(lens.fovY);
+      });
+      expect(run.errors).toEqual([]);
+      return { digests: run.digests, apart, fov, parts };
+    };
+    const [wide, narrow, tall] = [await on(1280, 720), await on(820, 1180), await on(400, 800)];
+    for (const page of [narrow, tall]) {
+      expect(page.parts).toBe(wide.parts);
+      expect(page.digests).toEqual(wide.digests);
+      expect(Math.max(...page.apart)).toBeLessThan(0.9);
+      // It opens as they part and no further than that takes, without a jump.
+      expect(page.fov[0]).toBeCloseTo(wide.fov[0]!, 6);
+      expect(page.fov.at(-1)).toBeGreaterThan(wide.fov.at(-1)! + 10);
+      for (let n = 1; n < page.fov.length; n += 1) expect(Math.abs(page.fov[n]! - page.fov[n - 1]!)).toBeLessThan(0.5);
+    }
+    expect(new Set(wide.fov.map((v) => v.toFixed(6))).size).toBe(1);
   }, 60_000);
 
   it('turns the line with the way from the first player to the second, as far as the project lets it', async () => {
