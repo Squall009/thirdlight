@@ -23,6 +23,7 @@
  */
 import { type DialogueInputRecord, type ResourceManager } from '@thirdlight/runtime';
 import { UI_LIMITS, applyUiOutputToModel, readUiPath, uiImageRectProblem, uiPathSegments, uiViewOf, UI_DEFAULT_VIEW, type UiAction, type UiImageRect, type UiDocument, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStyle, type UiTheme, type UiTween, type UiView, type UiWidget } from '@thirdlight/runtime';
+import { anchorPlace, roomOfBox, type AnchorRoom } from './anchor-room';
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
 import { UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, placementProps, rotationOrigin, scaleBox, styleHasSlice, styleRules, tweenKeyframes } from './ui-css';
@@ -46,6 +47,14 @@ import { applyScroll, boxOf, cutBox, isScroller, nudgeIntoView, pointerRecs, vie
  * behind (x and y then lie on the side one turns to for seeing it)].
  */
 export type UiProjector = (target: { readonly entityId?: string; readonly point?: readonly number[]; readonly offset?: readonly number[] }, out: number[]) => boolean;
+
+/** Where the world-anchored widgets of a layer may be (absent: all over its view). */
+export interface AnchorsWithin {
+  /** What is seen of the picture they hang in (px of the layer's view). */
+  readonly room?: AnchorRoom;
+  /** Whether what is marked here (a widget and its target, as a key) is not marked in this picture already. */
+  readonly first?: (mark: string) => boolean;
+}
 
 /** A part of the page (CSS px), and the size of the whole. */
 export interface UiPart {
@@ -184,7 +193,7 @@ export interface UiLayer {
   /** A document with the focus is shown (its edges go to the UI). */
   hasFocus(): boolean;
   /** Place the world-anchored widgets (after the frame is rendered). */
-  updateAnchors(project: UiProjector): void;
+  updateAnchors(project: UiProjector, within?: AnchorsWithin): void;
   observe(): UiLayerObservation;
   /** The shown widgets with an id or that take the pointer, with their rectangles (at most `max`, document order, bottom document first). */
   elements(max?: number): UiElementObservation[];
@@ -1710,52 +1719,24 @@ class LayerImpl implements UiLayer {
 
   // --- world anchors ----------------------------------------------------------
 
-  updateAnchors(project: UiProjector): void {
+  updateAnchors(project: UiProjector, { room, first }: AnchorsWithin = {}): void {
     if (this.disposed) return;
     const vp = this.viewport();
+    const seen = room ?? roomOfBox(0, 0, vp.width, vp.height);
     for (const v of this.views()) {
       if (v.leaving) continue;
       v.walk((r) => {
         const a = r.w.worldAnchor;
         if (a === undefined || !r.visible) return;
         const target = a.point !== undefined ? { point: a.point, ...(a.offset !== undefined ? { offset: a.offset } : {}) } : r.anchorEntity !== null && r.anchorEntity !== undefined ? { entityId: r.anchorEntity, ...(a.offset !== undefined ? { offset: a.offset } : {}) } : null;
-        const ok = target !== null && project(target, PROJECTED);
-        let state: string;
-        if (!ok) state = 'offscreen';
-        else {
-          let x = PROJECTED[0]!;
-          let y = PROJECTED[1]!;
-          const front = PROJECTED[2]! > 0;
-          const inside = front && x >= 0 && x <= 1 && y >= 0 && y <= 1;
-          if (!inside && a.clamp !== true) state = 'offscreen';
-          else {
-            let clamped = false;
-            let angle = 0;
-            if (!inside) {
-              let dx = x - 0.5;
-              let dy = y - 0.5;
-              if (dx === 0 && dy === 0) dy = 1;
-              angle = Math.atan2(dy * vp.height, dx * vp.width);
-              const m = a.margin ?? 24;
-              const mx = Math.min(0.5, m / Math.max(1, vp.width));
-              const my = Math.min(0.5, m / Math.max(1, vp.height));
-              // Push along the ray from the centre to the edge rectangle.
-              const sx = dx !== 0 ? (0.5 - mx) / Math.abs(dx) : Infinity;
-              const sy = dy !== 0 ? (0.5 - my) / Math.abs(dy) : Infinity;
-              const k = Math.min(sx, sy);
-              dx *= k;
-              dy *= k;
-              x = 0.5 + dx;
-              y = 0.5 + dy;
-              clamped = true;
-            }
+        let state = 'offscreen';
+        if (target !== null && first?.(`${v.doc.uiDocumentId} ${r.w.id ?? ''} ${JSON.stringify(target)}`) !== false && project(target, PROJECTED)) {
+          state = anchorPlace(seen, PROJECTED[0]! * vp.width, PROJECTED[1]! * vp.height, PROJECTED[2]! > 0, a.clamp === true ? (a.margin ?? 24) : null, PLACED);
+          if (state !== 'offscreen') {
             const sc = v.scale;
-            const lx = (x * vp.width - sc.ox) / sc.s;
-            const ly = (y * vp.height - sc.oy) / sc.s;
-            setProp(r.el, 'left', `${Math.round(lx * 10) / 10}px`);
-            setProp(r.el, 'top', `${Math.round(ly * 10) / 10}px`);
-            if (clamped) setProp(r.el, '--tl-angle', `${Math.round(angle * 1000) / 1000}rad`);
-            state = clamped ? 'clamped' : 'on';
+            setProp(r.el, 'left', `${Math.round(((PLACED[0]! - sc.ox) / sc.s) * 10) / 10}px`);
+            setProp(r.el, 'top', `${Math.round(((PLACED[1]! - sc.oy) / sc.s) * 10) / 10}px`);
+            if (state === 'clamped') setProp(r.el, '--tl-angle', `${Math.round(PLACED[2]! * 1000) / 1000}rad`);
           }
         }
         if (state !== r.anchorState) {
@@ -1918,6 +1899,7 @@ class LayerImpl implements UiLayer {
 
 /** Where a world target was projected (read at once after each projection). */
 const PROJECTED: number[] = [0, 0, 0];
+const PLACED: number[] = [0, 0, 0];
 
 /** The widgets that take the pointer: buttons, inputs, and what drags or is dropped on. */
 const takesPointer = (r: Rec): boolean => r.w.type === 'button' || r.w.type === 'input' || r.w.draggable === true || r.w.dropTarget === true;

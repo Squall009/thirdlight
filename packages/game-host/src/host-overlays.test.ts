@@ -55,6 +55,17 @@ describe('what the host lays over the pictures', () => {
     // One shot for everybody has one pair again.
     now.pictures = [{ view: 'main', part: LEFT, shown: { left: 0, top: 0, width: 1284, height: 720 } }, { view: 'player-2', part: RIGHT, shown: null }];
     expect(bars().map(([top]) => top)).toEqual(['left:0;right:0;top:0;height:25%']);
+    // Of a picture a slanted line cuts, as much as is seen of it.
+    const window = { left: 0, top: 0, width: 1284, height: 720 };
+    now.screen = null;
+    now.pictures = [
+      { view: 'main', part: LEFT, shown: window, cut: { outline: [[1284, 0], [1284, 720], [0, 720]], window } },
+      { view: 'player-2', part: RIGHT, shown: window, cut: { outline: [[0, 0], [1284, 0], [0, 720]], window } },
+    ];
+    expect(bars()[1]).toEqual([
+      'left:0px;width:1284px;top:0px;height:72px;clip-path:polygon(0px 0px,1284px 0px,0px 720px)',
+      'left:0px;width:1284px;top:648px;height:72px;clip-path:polygon(0px -648px,1284px -648px,0px 72px)',
+    ]);
   });
 
   it('a timeline\'s fade lies over all of it', () => {

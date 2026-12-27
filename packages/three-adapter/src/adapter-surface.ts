@@ -120,6 +120,9 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
 
   const api: SceneAdapter = {
     renderFrame: (force) => frame.draw(force === true),
+    keepUp: (exposure) => frame.keepUp(exposure),
+    adaptedExposure: () => p.environment.renderer?.adaptedExposure() ?? null,
+    exposeNear: (exposure, share) => p.environment.renderer?.exposeNear(exposure, share),
     captureScreenshot,
     captureThumbnail,
     rendererStarting: (): boolean => !state.disposed && p.renderer.starting(),
@@ -186,10 +189,12 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
       // In front: the point's depth in camera space is negative (cameras look down −Z).
       const front = projectScratch2.copy(v).applyMatrix4(camera.matrixWorldInverse).z < 0;
       v.project(camera);
-      // A place behind the camera projects mirrored: turned back, it is on the side one turns to for seeing it.
+      // A place behind the camera projects mirrored through the middle of the view: turned back, it is on the side one
+      // turns to for seeing it.
       const side = front ? 1 : -1;
-      out[0] = (1 + side * v.x) / 2;
-      out[1] = (1 - side * v.y) / 2;
+      const { x: ax, y: ay } = camera.aim;
+      out[0] = 0.5 + ax + side * (v.x / 2 - ax);
+      out[1] = 0.5 - ay - side * (v.y / 2 - ay);
       out[2] = front ? 1 : 0;
       return true;
     },

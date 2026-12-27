@@ -568,6 +568,16 @@ export interface SceneAdapter {
    *  frame. Runs as the runtime's `onFrame` (step → sync → render).
    *  `force`: also while its programs are still built (a capture). */
   renderFrame(force?: boolean): { ok: true } | { ok: false; error: AdapterError };
+  /**
+   * A frame but for its picture: what is drawn round the eye (cover, copies, levels of detail, textures, light) and the
+   * programs it needs go along with the game. For a picture nobody sees now, as another shows the same view, that has to
+   * be all there when it is seen again. `exposure`: what that other one is drawn with ({@link adaptedExposure}).
+   */
+  keepUp?(exposure: number | null): void;
+  /** The exposure its frames are drawn with now, where the camera's look adapts it (null: none does). */
+  adaptedExposure?(): number | null;
+  /** Its next frames are drawn so near (`share`: 0-1) to `exposure`, another picture's ({@link adaptedExposure}): the two are on their way to one picture. */
+  exposeNear?(exposure: number | null, share: number): void;
   /** Capture a bounded PNG (width ≤ `maxWidth`, default 1024). */
   captureScreenshot(maxWidth?: number): { ok: true; result: ScreenshotResult } | { ok: false; error: AdapterError };
   /** A downscaled picture of a freshly drawn frame (a save slot's thumbnail); null when nothing is drawn. */

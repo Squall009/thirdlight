@@ -36,6 +36,9 @@ export class EnvironmentExposure {
   private target: number | null = null;
   private lastAt: number | null = null;
   private lastReading = 0;
+  /** Another picture's exposure, and how near to it this one is drawn. */
+  private beside: number | null = null;
+  private nearness = 0;
 
   /** The camera's look on screen (null: none adapts) and whether any loaded camera has auto-exposure. */
   set(look: ExposureLook | null, loaded: boolean): void {
@@ -73,15 +76,36 @@ export class EnvironmentExposure {
     }
     const from = this.current ?? fixed;
     this.current = adaptExposure(from, this.target ?? from, lo, hi, look.brighten, look.darken, dt);
-    renderer.toneMappingExposure = this.current;
+    const { beside, nearness } = this;
+    renderer.toneMappingExposure = beside === null || nearness === 0 ? this.current : this.current ** (1 - nearness) * beside ** nearness;
   }
 
-  /** After a frame drawn through the stack: meter its scene colour while a look adapts. */
+  /** Its own adapted exposure of the last frame (null: no look adapts). */
+  get adapted(): number | null {
+    return this.current;
+  }
+
+  /**
+   * From here on it is drawn so near (`share`: 0-1, in stops) to `value`, another picture's exposure: the two are on
+   * their way to one picture, and what each of them meters is no reason for a step where they meet.
+   */
+  near(value: number | null, share: number): void {
+    this.beside = value;
+    this.nearness = Math.min(1, Math.max(0, share));
+  }
+
+  /** It goes on from `value`, what another picture of the same view is drawn with, whatever this one metered before. */
+  goOnFrom(value: number): void {
+    this.current = value;
+    this.target = null;
+  }
+
   /** Whether a camera's look adapts now (the picture is metered after each frame). */
   get metering(): boolean {
     return this.look !== null && this.look.auto > 0;
   }
 
+  /** After a frame drawn through the stack: meter its scene colour while a look adapts. */
   afterFrame(renderer: unknown, source: () => MeterSource | null): void {
     if (this.look === null || !(this.look.auto > 0)) return;
     const s = source();

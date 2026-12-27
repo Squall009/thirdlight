@@ -40,6 +40,7 @@ import { MeshStandardNodeMaterial, NodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { DISTANCE_BRICK_CELLS, FAR_BRICK_LIP_CELLS, VOXEL_SIZE_M, type FloatingOrigin } from '@thirdlight/voxel';
 
+import { seenOf } from './aimed-camera';
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { cameraRelative, cameraRelativeModelView } from './camera-relative';
 import type { N } from './effects-tsl';
@@ -354,6 +355,7 @@ export class FarVisibility {
     this.room.width = made.width;
     this.room.height = made.height;
     this.target.setSize(w, h);
+    seenOf(camera)?.cut(this.target);
     this.sync();
     this.motion();
     this.follow(scene);

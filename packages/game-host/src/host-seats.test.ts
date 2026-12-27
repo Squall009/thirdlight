@@ -36,10 +36,19 @@ describe('where each player has their part of the page', () => {
     now.pictures = [{ view: DEFAULT_VIEW_ID, part: LEFT, shown: LEFT }, { view: 'player-5', part: RIGHT, shown: RIGHT }];
     const both = seats();
     expect(both).toEqual([{ slot: 2, view: DEFAULT_VIEW_ID, part: LEFT }, { slot: 5, view: 'player-5', part: RIGHT }]);
-    // The same list while they stay where they are, also during one shot for everybody.
-    now.pictures = [{ view: DEFAULT_VIEW_ID, part: LEFT, shown: WHOLE }, { view: 'player-5', part: RIGHT, shown: null }];
+    // The same list while they stay where they are.
+    now.pictures = [...now.pictures];
     now.everybody = [...now.everybody];
     expect(seats()).toBe(both);
+    // One shot for everybody: their parts are theirs, and each of them sees all of it.
+    now.pictures = [{ view: DEFAULT_VIEW_ID, part: LEFT, shown: WHOLE }, { view: 'player-5', part: RIGHT, shown: null }];
+    const seen = { middle: [642, 360], outline: [[0, 0], [1284, 0], [1284, 720], [0, 720]] };
+    expect(seats()).toEqual([{ slot: 2, view: DEFAULT_VIEW_ID, part: LEFT, seen }, { slot: 5, view: 'player-5', part: RIGHT, seen }]);
+    expect(seats()[0]!.seen).toBe(seats()[1]!.seen);
+    // The half a turned line gives the first of them, round the middle of their view.
+    const cut = { outline: [[1284, 0], [1284, 720], [0, 720]] as const, window: { left: 214, top: 120, width: 1284, height: 720 } };
+    now.pictures = [{ view: DEFAULT_VIEW_ID, part: LEFT, shown: WHOLE, cut }, { view: 'player-5', part: RIGHT, shown: WHOLE, cut: { ...cut, outline: [[0, 0], [1284, 0], [0, 720]] } }];
+    expect(seats().map((s) => s.seen)).toEqual([{ middle: [856, 480], outline: cut.outline }, { middle: [856, 480], outline: [[0, 0], [1284, 0], [0, 720]] }]);
     // The first left: the other is the first now.
     now.views = [{ id: DEFAULT_VIEW_ID, slot: 5 }];
     now.everybody = [player(1, false), player(5)];
@@ -49,7 +58,8 @@ describe('where each player has their part of the page', () => {
 
   it('shares one picture by how many play here, without a line; nobody has the whole of it', () => {
     const { now, seats } = game();
-    expect(seats()).toEqual([{ slot: 2, view: DEFAULT_VIEW_ID, part: { ...LEFT, width: 642 } }, { slot: 5, view: DEFAULT_VIEW_ID, part: { ...RIGHT, left: 642, width: 642 } }]);
+    const seen = { middle: [642, 360], outline: [[0, 0], [1284, 0], [1284, 720], [0, 720]] };
+    expect(seats()).toEqual([{ slot: 2, view: DEFAULT_VIEW_ID, part: { ...LEFT, width: 642 }, seen }, { slot: 5, view: DEFAULT_VIEW_ID, part: { ...RIGHT, left: 642, width: 642 }, seen }]);
     now.page = { width: 1000, height: 720 };
     expect(seats().map((s) => s.part.left)).toEqual([0, 500]);
     now.everybody = [player(1, false)];
@@ -82,6 +92,10 @@ describe('where each player has their part of the page', () => {
     expect(hitUiTargets(pointed, 0.9, 0.55)?.key).toBe('go');
     expect(hitUiTargets(pointed, 0.5, 0.55)).toBeNull();
     expect(pointedAt(0.9, 0.55, area)).toEqual([(0.9 * 640) / 1284, 0.55]);
+    // A picture as large as the page of which half is seen: from the middle of its view.
+    const cut = { outline: [[642, 0], [1284, 0], [1284, 720], [642, 720]] as const, window: { left: 321, top: 0, width: 1284, height: 720 } };
+    const half = pointerAreaOf([{ view: DEFAULT_VIEW_ID, part: LEFT, shown: RIGHT, cut }, { view: 'player-5', part: RIGHT, shown: LEFT }], page);
+    expect([pointedAt(0.5, 0.5, half), pointedAt(0.25, 0.5, half)]).toEqual([[0.75, 0.5], [0.5, 0.5]]);
     // One picture over the page (alone, or one shot for everybody): the same place.
     for (const pictures of [null, [{ view: DEFAULT_VIEW_ID, part: WHOLE, shown: WHOLE }], [{ view: DEFAULT_VIEW_ID, part: LEFT, shown: WHOLE }, { view: 'player-5', part: RIGHT, shown: null }]]) {
       const whole = pointerAreaOf(pictures, page);

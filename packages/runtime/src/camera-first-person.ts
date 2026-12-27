@@ -19,7 +19,7 @@ import { FIRST_PERSON_PITCH_DEFAULTS, VIRTUAL_CAMERA_DEFAULTS } from '@thirdligh
 
 import type { ActionFrame, ActionValue } from './actions';
 import type { CameraWorld, VirtualCameraData } from './camera-brain';
-import { clampNum, easeInOut, quatFromYawPitchRoll, type CameraPose, type V3 } from './camera-rig';
+import { clampNum, easeInOut, quatFromYawPitchRoll, wrapped, type CameraPose, type V3 } from './camera-rig';
 
 /** A character's capsule as it is now, over its object's position (m). */
 export interface EyeCapsule {
@@ -97,12 +97,6 @@ export function firstPersonPitch(d: VirtualCameraData): { readonly start: number
   const max = Math.max(min, num(d.pitchMax, F.pitchMax));
   return { start: clampNum(num(d.pitch, F.pitch), min, max), min, max };
 }
-
-/** Degrees in (−180, 180]. */
-const wrapped = (deg: number): number => {
-  const d = deg % 360;
-  return d > 180 ? d - 360 : d <= -180 ? d + 360 : d;
-};
 
 /** A camera's look speeds as its data has them. */
 export function lookSpeedsOf(d: VirtualCameraData): LookSpeeds {

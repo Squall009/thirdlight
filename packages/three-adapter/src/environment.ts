@@ -353,6 +353,11 @@ export interface EnvironmentRenderer {
    * has one (the stack then keeps the scene in a texture for the meter, so a camera switch builds nothing).
    */
   setExposure(look: ExposureLook | null, loaded: boolean): void;
+  /** The adapted exposure drawn with last (null: none adapts), and to go on from another picture's of the same view. */
+  adaptedExposure(): number | null;
+  exposeFrom(value: number): void;
+  /** Draw so near (0-1) to another picture's exposure (null: it has none). */
+  exposeNear(value: number | null, share: number): void;
   /** Where the target of the camera on screen is (null: it has none): what a look whose depth of field follows it is focused on. */
   setFocus(focus: CameraFocus | null): void;
   /** `samples` = the MSAA samples the scene is drawn with (0: none — a level without MSAA, or a post stack with its own anti-aliasing). */
@@ -531,6 +536,9 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       if (!disposed) sky.settle(performance.now());
     },
     setExposure: (look, loaded) => exposure.set(look, loaded),
+    adaptedExposure: () => exposure.adapted,
+    exposeFrom: (value) => exposure.goOnFrom(value),
+    exposeNear: (value, share) => exposure.near(value, share),
     setFocus(focus) {
       post.focus = focus;
     },

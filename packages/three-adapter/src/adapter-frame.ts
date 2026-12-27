@@ -17,6 +17,7 @@ import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { PRECOMPILE_STALL_MS } from './adapter-types';
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
+import { seenFrustum, seenOf } from './aimed-camera';
 import type { AutoBatcher } from './batching';
 import { buildPacerOf } from './build-pacer';
 import { CameraSteps } from './camera-steps';
@@ -37,6 +38,7 @@ import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, typ
 import type { MaterialMappingLike } from './material-swaps';
 import type { PartWritesLike } from './part-writes';
 import { takesSeats } from './renderer-seats';
+import type { SeenCorner } from './seen-part';
 import { movedAnything } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
@@ -87,7 +89,8 @@ type FrameRuntime = {
   entityLooks?: () => ReadonlyMap<string, EntityLook>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
   writtenVisuals?: () => SpritesWritten & { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride>; readonly parts?: PartWritesLike };
-  readCameraView?: (p: number[], r: number[]) => Pick<DrawnLens, 'fovY' | 'near' | 'far' | 'between'> | null;
+  /** (`aim`: where the middle of the view lies in the picture, and what is seen of it; absent: in its middle, all of it.) */
+  readCameraView?: (p: number[], r: number[]) => (Pick<DrawnLens, 'fovY' | 'near' | 'far' | 'between'> & { readonly aim?: { readonly x: number; readonly y: number; readonly seen?: readonly SeenCorner[] } }) | null;
   setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
   takeMaterialChanges?: () => MaterialRenderChangeLike[];
@@ -137,8 +140,9 @@ export class AdapterFrame {
   private readonly cameraSteps = new CameraSteps();
   /** The frame's view as the pose test reads it, and the shadowed local lights' reach (scratch). */
   private readonly poseFrustum = new THREE.Frustum();
+  /** What is seen of the picture (null: all of it). */
+  private outline: readonly SeenCorner[] | null = null;
   private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, eye: new THREE.Vector3(), tanHalf: 1, wind: null };
-  private readonly poseMatrix = new THREE.Matrix4();
   private readonly poseLights: number[] = [];
   private readonly cutDraws = new Map<string, ResolvedVoxelDraw | null>();
   private readonly cutCovers = new Map<string, number | null>();
@@ -235,6 +239,8 @@ export class AdapterFrame {
     camera.quaternion.set(viewRot[0]!, viewRot[1]!, viewRot[2]!, viewRot[3]!);
     camera.fov = lens.fovY;
     camera.near = lens.near;
+    camera.aim.set(lens.aim?.x ?? 0, lens.aim?.y ?? 0);
+    this.outline = lens.aim?.seen ?? null;
     this.farPlane.setLens(camera, lens.far);
     camera.far = lens.far;
     if (view !== null) this.cameraSteps.follow(camera, view, this.p.entities.docs, this.p.graph);
@@ -338,7 +344,17 @@ export class AdapterFrame {
     }
   }
 
-  private drawNow(force: boolean): FrameResult {
+  /** A frame but for its picture (`SceneAdapter.keepUp`). */
+  keepUp(exposure: number | null): void {
+    try {
+      this.p.renderer.inPicture(() => this.drawNow(false, true));
+      if (exposure !== null) this.p.environment.renderer?.exposeFrom(exposure);
+    } catch (e) {
+      this.failed(e);
+    }
+  }
+
+  private drawNow(force: boolean, unseen = false): FrameResult {
     const p = this.p;
     if (p.state.disposed) return { ok: false, error: adapterError('adapter_disposed', 'adapter is disposed') };
     // A frame with further pictures began with the first of them.
@@ -465,6 +481,10 @@ export class AdapterFrame {
         pacer?.quiet();
         return { ok: true };
       }
+      if (unseen) {
+        if (probing) p.lights.probeAgain();
+        return { ok: true };
+      }
       P.begin(FS.draw);
       if (!force) p.precompile.presented();
       // A capture shows the look as it is now, not the one the frames go on with until the next is ready.
@@ -530,7 +550,7 @@ export class AdapterFrame {
     p.models.focusSets(camera.position);
     p.models.attachSets(this.goesOn);
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
-    this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);
+    seenFrustum(camera, this.poseFrustum);
     const occlusion = p.occlusion;
     p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m), lens: { camera, lines } }, this.springView(camera));
     p.graph.poseAnimated(p.models.asBefore);
@@ -561,6 +581,9 @@ export class AdapterFrame {
     // pipelines), drawn as the game will draw it.
     const [w, h] = p.renderer.fit(renderer);
     camera.aspect = w / h;
+    const seen = seenOf(camera);
+    seen?.set(this.outline, camera.aspect);
+    seen?.cutCanvas(renderer as never);
     // A voxel world's near field is drawn to its cover's reach whatever the lens's far plane: the far field's depth is
     // the camera's own only up to its split (far-depth.ts), and a near surface past the split loses to the far hits behind it.
     const reach = p.opts.voxelLevels?.nearReach?.(camera.position.x, camera.position.y, camera.position.z) ?? null;

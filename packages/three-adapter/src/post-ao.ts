@@ -25,6 +25,7 @@ import { ssao } from 'three/examples/jsm/tsl/display/SSAONode.js';
 
 import { displayedInPart, type PictureRooms, type ScenePicture } from './picture-part';
 import { buildScreenHistory, scenePassViewZ, ScreenHistoryLight, screenHistoryAt, takesScreenHistory } from './screen-history';
+import { targetsOf } from './seen-part';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy). */
 type N = any;
@@ -88,6 +89,8 @@ export interface OcclusionNumbers {
 export interface AmbientOcclusionStage {
   /** The node that runs the AO and history passes each frame (built into the pipeline's output). */
   readonly passes: N;
+  /** What they draw into. */
+  readonly targets: readonly THREE.RenderTarget[];
   /** The scene pass's resolution scale (the AO follows it at its own share). */
   setScale(sceneScale: number): void;
   /** Other numbers (uniforms: nothing is built). */
@@ -123,6 +126,7 @@ export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKi
   const history = buildScreenHistory(renderer, light, occluded.r, scenePassViewZ(scenePass), AO_RESOLUTION_SCALE, carried, room);
   return {
     passes: history.passes,
+    targets: [...targetsOf(node), history.target],
     setScale(sceneScale) {
       // The cheaper kind blurs between two targets of its own, which it reads whole: under a scale that steps they
       // stay at the largest one's size.

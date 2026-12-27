@@ -120,6 +120,8 @@ export interface TaauInputs {
 export interface TaauStage {
   /** The picture at the screen's resolution (its alpha is the stage's own). */
   readonly output: N;
+  /** What its passes draw into. */
+  readonly targets: readonly THREE.RenderTarget[];
   /** Whether the last frame held its picture (diagnostics). */
   holding(): boolean;
   /** Whether a still camera may stop the jitter and hold the picture (not while something in view moves by itself, or the look changes). */
@@ -198,11 +200,14 @@ const blendFrames = (current: N, history: N, weight: N): N => {
   return current.mul(wc).add(history.mul(wh)).div(max(wc.add(wh), 1e-5));
 };
 
+/** Whether the last frame drew the place `was` of its screen (`alpha`: the history's there). */
+export const wasDrawn = (was: N, alpha: N): N => was.x.greaterThanEqual(0).and(was.y.greaterThanEqual(0)).and(was.x.lessThanEqual(1)).and(was.y.lessThanEqual(1)).and(alpha.lessThanEqual(1));
+
 /**
- * The share of this frame in a pixel: all of it where the pixel was off the last frame's screen, else the more the
+ * The share of this frame in a pixel: all of it where the last frame did not draw its place (`drawn`), else the more the
  * faster it moved (`moved`: 0-1), and no less than what the surface itself says is new (`fresh`: motion-vectors.ts).
  */
-export const currentShare = (onScreen: N, moved: N, fresh: N): N => select(onScreen, clamp(max(moved.add(TAAU_CURRENT_WEIGHT), fresh), 0, 1), float(1));
+export const currentShare = (drawn: N, moved: N, fresh: N): N => select(drawn, clamp(max(moved.add(TAAU_CURRENT_WEIGHT), fresh), 0, 1), float(1));
 
 /**
  * The least share of this frame in a pixel by what the last frame left it (`carried`): all of it where a moving picture
@@ -210,6 +215,9 @@ export const currentShare = (onScreen: N, moved: N, fresh: N): N => select(onScr
  * frames since. A picture (`picture`), and what lies beside one that still moves (`moves`), keep what they hold.
  */
 export const shareLeft = (carried: N, picture: N, moves: N): N => select(picture.or(moves), float(0), carried);
+
+/** What the history's alpha is where the last frame drew nothing, as nobody saw the place (seen-part.ts): its pixel starts over, whatever is drawn there now. */
+export const NOT_DRAWN = 2;
 
 /** What the history's alpha carries where a character is drawn that stands on the screen: it leaves its places once what is behind it moves (a camera that goes round it, or follows it). */
 const STANDS_THERE = -1;
@@ -272,6 +280,11 @@ class TemporalUpscaleNode extends Base {
     this.heldMaterial.name = 'TAAU.held';
   }
 
+  /** What it draws the picture into. */
+  get pictures(): readonly THREE.RenderTarget[] {
+    return [this._historyRenderTarget, this._resolveRenderTarget];
+  }
+
   override setViewOffset(w: number, h: number): void {
     // The frame drawn meanwhile moves the camera itself.
     if (inRehearsal()) return;
@@ -317,6 +330,7 @@ class TemporalUpscaleNode extends Base {
   private drawFrame(r: THREE.WebGPURenderer): void {
     r.getDrawingBufferSize(this.screen);
     const { x: width, y: height } = this.screen;
+    r.setClearColor(0x000000, NOT_DRAWN);
     // At a new size (and after a rehearsal, which drew nothing) the history starts as this frame's input stretched to
     // the screen: without it the first frames would fade in from black.
     const anew = this.rehearsed || this._historyRenderTarget.width !== width || this._historyRenderTarget.height !== height;
@@ -435,7 +449,7 @@ class TemporalUpscaleNode extends Base {
         hi.assign(max(hi, c.rgb));
       }
       const kept = history.sample(at).toVar();
-      const within = kept.rgb.greaterThanEqual(lo.sub(HOLD_SLACK)).all().and(kept.rgb.lessThanEqual(hi.add(HOLD_SLACK)).all());
+      const within = kept.rgb.greaterThanEqual(lo.sub(HOLD_SLACK)).all().and(kept.rgb.lessThanEqual(hi.add(HOLD_SLACK)).all()).and(kept.a.lessThanEqual(1));
       const out = vec4(0).toVar();
       If(valid.greaterThan(0.5).and(change.lessThanEqual(0)).and(within), () => {
         out.assign(kept);
@@ -502,14 +516,14 @@ class TemporalUpscaleNode extends Base {
       const spread = max(m2.div(taps.length).sub(mean.mul(mean)), vec3(0)).sqrt().mul(gamma).toVar();
       const held = history.sample(was).toVar();
       const kept = clipToBox(mean.sub(spread), mean.add(spread), held.rgb);
-      const onScreen = was.x.greaterThanEqual(0).and(was.y.greaterThanEqual(0)).and(was.x.lessThanEqual(1)).and(was.y.lessThanEqual(1));
+      const drawn = wasDrawn(was, held.a);
       const stirs = across.greaterThan(LEAVES_PX).toVar();
       const character = isCharacter(moving.z).toVar();
       const leaves = character.and(stirs);
       const moves = (pictures ? pictureMoves(mark).or(leaves) : leaves).toVar();
-      const left = shareLeft(carriedShare(held.a, stirs), pictures ? isPicture(moving.z).or(character) : character, moves).toVar();
+      const left = shareLeft(carriedShare(min(held.a, float(1)), stirs), pictures ? isPicture(moving.z).or(character) : character, moves).toVar();
       const fresh = pictures ? max(pictureFreshness(mark), left) : left;
-      return vec4(blendFrames(current, kept, currentShare(onScreen, moved, fresh)), alphaToLeave(left, moves, character, stirs));
+      return vec4(blendFrames(current, kept, currentShare(drawn, moved, fresh)), alphaToLeave(left, moves, character, stirs));
     })();
   }
 
@@ -526,6 +540,7 @@ export function buildTaau(inputs: TaauInputs): TaauStage {
   const node = new TemporalUpscaleNode(inputs);
   return {
     output: TSL.nodeObject(node),
+    targets: node.pictures,
     holding: () => node.holding && node.previousValid.value === 1,
     setHoldAllowed(allowed) {
       node.holdAllowed = allowed;

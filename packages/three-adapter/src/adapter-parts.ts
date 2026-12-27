@@ -6,6 +6,7 @@
  */
 import type * as THREE from 'three';
 
+import type { AimedCamera } from './aimed-camera';
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterClusters } from './cluster-frame';
 import type { AdapterEntities } from './adapter-entities';
@@ -46,7 +47,7 @@ export interface AdapterState {
   /** The baked lightmaps (replaced when an editing host applies new bakes). */
   lightmaps: LightmapSet | null;
   /** The view's camera, posed every frame from the camera brain (null after dispose). */
-  camera: THREE.PerspectiveCamera | null;
+  camera: AimedCamera | null;
   /** Entities the runtime hides (`ctx.game.setVisible`, a collected collectible), with their children. */
   hiddenIds: ReadonlySet<string>;
 }

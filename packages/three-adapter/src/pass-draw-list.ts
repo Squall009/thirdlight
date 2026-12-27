@@ -5,7 +5,7 @@
  * then handed a flat list of its own draws as the scene's children, for as long as three looks through them.
  *
  * Three stays the judge: it tests what it is handed again (visible, layers, frustum) and sorts it, so a list may
- * hold too much, never too little. What gives its children more than a place (a light, a level of detail, a group
+ * hold too much, never too little of what is seen. What gives its children more than a place (a light, a level of detail, a group
  * that orders or clips) is handed on whole.
  *
  * The scene is its own again at the render's first draw: a draw can render a shadow map, or run a hook that reads
@@ -16,6 +16,7 @@
  */
 import * as THREE from 'three';
 
+import { seenFrustum } from './aimed-camera';
 import { casterMeetsRegion, castsWithin } from './shadow-casters';
 
 type Drawable = THREE.Object3D & {
@@ -37,7 +38,6 @@ type Drawable = THREE.Object3D & {
 const NONE: THREE.Object3D[] = [];
 const PLANES = 6;
 const _frustum = new THREE.Frustum();
-const _projection = new THREE.Matrix4();
 const _sphere = new THREE.Sphere();
 
 /** The list of the frame being drawn, by scene. */
@@ -79,8 +79,7 @@ export class PassDrawList {
     // An array camera sees by its own cameras' frusta: three tests those.
     this.culls = (camera as THREE.ArrayCamera).isArrayCamera !== true;
     if (this.culls) {
-      _projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      _frustum.setFromProjectionMatrix(_projection, camera.coordinateSystem, camera.reversedDepth);
+      seenFrustum(camera, _frustum);
       for (let i = 0; i < PLANES; i += 1) {
         const { normal, constant } = _frustum.planes[i]!;
         this.planes[i * 4] = normal.x;

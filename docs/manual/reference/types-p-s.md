@@ -182,7 +182,7 @@ const PLAYER_JOIN_WAYS: readonly ["press", "script"];
 Declared in `packages/project-model/src/player-screens.ts`.
 
 ```ts
-const PLAYER_SCREEN_MODES: readonly ["shared", "split"];
+const PLAYER_SCREEN_MODES: readonly ["shared", "split", "dynamic"];
 ```
 
 <a id="type-player-unplayed-ways"></a>
@@ -246,6 +246,9 @@ interface PlayerScreen {
   four?: (typeof FOUR_PLAYER_LAYOUTS)[number];
   line?: number;
   lineColor?: string;
+  backAway?: number;
+  joinTime?: number;
+  lineTurns?: boolean;
 }
 ```
 

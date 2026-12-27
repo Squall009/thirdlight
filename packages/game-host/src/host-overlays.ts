@@ -15,7 +15,7 @@ import type { Runtime, SceneLoadingView } from '@thirdlight/runtime';
 
 import { styleNode, type HostDom, type HostDomNode } from './dom';
 import type { HostRenderAdapter, PicturePart } from './host-types';
-import type { PagePart } from './picture-stage';
+import type { PagePart, PictureCut } from './picture-stage';
 
 /** The two bars of one picture, or of the whole page. */
 interface Bars {
@@ -28,12 +28,14 @@ interface Bars {
 const share = (v: number | undefined): number => (v === undefined || !Number.isFinite(v) ? 0 : Math.max(0, Math.min(0.5, v)));
 const hundredths = (v: number): number => Math.round(v * 100) / 100;
 
-/** A bar at an edge of a part of the page (null: of all of it). */
-function barCss(edge: 'top' | 'bottom', part: PagePart | null, amount: number): string {
+/** A bar at an edge of a part of the page (null: of all of it); `cut`: the outline of what is seen there. */
+function barCss(edge: 'top' | 'bottom', part: PagePart | null, amount: number, cut?: PictureCut): string {
   let place = `left:0;right:0;${edge}:0;height:${hundredths(amount * 100)}%`;
   if (part !== null) {
     const height = hundredths(part.height * amount);
-    place = `left:${part.left}px;width:${part.width}px;top:${edge === 'top' ? part.top : hundredths(part.top + part.height - height)}px;height:${height}px`;
+    const top = edge === 'top' ? part.top : hundredths(part.top + part.height - height);
+    place = `left:${part.left}px;width:${part.width}px;top:${top}px;height:${height}px`;
+    if (cut !== undefined && amount > 0) place += `;clip-path:polygon(${cut.outline.map(([x, y]) => `${hundredths(x - part.left)}px ${hundredths(y - top)}px`).join(',')})`;
   }
   return `position:fixed;${place};background:#000;pointer-events:none;z-index:4;${amount > 0 ? '' : 'display:none;'}`;
 }
@@ -54,7 +56,7 @@ export class HostOverlays {
   private readonly bars: Bars[] = [];
   /** The pictures as last asked, and those of them that are seen. */
   private parts: readonly PicturePart[] | null = null;
-  private seen: readonly { readonly view: string; readonly shown: PagePart }[] = [];
+  private seen: readonly { readonly view: string; readonly shown: PagePart; readonly cut?: PictureCut }[] = [];
   private readonly position: number[] = [0, 0, 0];
   private readonly rotation: number[] = [0, 0, 0, 1];
   /** The fade's element (`data-tl-fade` carries the opacity). */
@@ -93,13 +95,13 @@ export class HostOverlays {
     const parts = this.o.adapter()?.pictureParts?.() ?? null;
     if (parts !== this.parts) {
       this.parts = parts;
-      this.seen = (parts ?? []).flatMap(({ view, shown }) => (shown === null ? [] : [{ view, shown }]));
+      this.seen = (parts ?? []).flatMap(({ view, shown, cut }) => (shown === null ? [] : [{ view, shown, ...(cut !== undefined ? { cut } : {}) }]));
     }
     const everybodys = share(rt.timelineView?.()?.screen.letterbox);
     const { length } = this.seen;
     if (length < 2) this.lay(0, null, Math.max(this.cameras(rt), everybodys));
     else {
-      for (let i = 0; i < length; i += 1) this.lay(i, this.seen[i]!.shown, this.cameras(rt, this.seen[i]!.view));
+      for (let i = 0; i < length; i += 1) this.lay(i, this.seen[i]!.shown, this.cameras(rt, this.seen[i]!.view), this.seen[i]!.cut);
       this.lay(length, null, everybodys);
     }
     for (let i = length < 2 ? 1 : length + 1; i < this.bars.length; i += 1) this.lay(i, null, 0);
@@ -109,18 +111,18 @@ export class HostOverlays {
     return share(rt.readCameraView?.(this.position, this.rotation, view)?.letterbox);
   }
 
-  private lay(index: number, part: PagePart | null, amount: number): void {
+  private lay(index: number, part: PagePart | null, amount: number, cut?: PictureCut): void {
     if (this.bars[index] === undefined) {
       const dom = this.o.dom();
       if (amount <= 0 || dom === null) return;
       while (this.bars.length <= index) this.bars.push(this.make(dom));
     }
     const bars = this.bars[index]!;
-    const top = barCss('top', part, amount);
+    const top = barCss('top', part, amount, cut);
     if (bars.shown === top) return;
     bars.shown = top;
     styleNode(bars.top, top);
-    styleNode(bars.bottom, barCss('bottom', part, amount));
+    styleNode(bars.bottom, barCss('bottom', part, amount, cut));
   }
 
   private make(dom: HostDom): Bars {
