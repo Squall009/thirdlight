@@ -26,6 +26,9 @@ sleeps: a wind zone with `strength` 0 and `gust` 0 over the house makes the air 
 **Beside what was asked.** Hands and feet push the cloth too, not only the body's capsule, or they came through it; a crate
 or a cart pushes with its real corners; two people who pass each other in a sheet do not wring it round.
 
+**WebGL 2.** The cloth swings and gives way there too, taking the bodies from the objects as you asked. But the engine
+shows no model with bones on WebGL 2, characters neither, and did not before this: only `?skinBatching=off` shows them.
+
 **Not in it.** Somebody who crouches is as tall for the cloth as when they stand. Copies of an instance set do not swing.
 Two people pressed against each other can show through the cloth between them for a frame or a few. Everything was tried
 in a browser with software graphics; no real graphics card yet.

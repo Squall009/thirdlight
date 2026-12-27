@@ -558,9 +558,9 @@ aside; it slides over or past them and swings back.
 
 - **Who.** Every object with an [`interactor`](environment.md#foliage-gives-way-to-interactors),
   and the view's subjects (the player the camera follows) without one: the
-  same that bend the grass, on WebGL 2 too. An interactor's `strength` 0
-  touches nothing; any other touches alike. Its `radius` is not used, since
-  that is wider than the body: cloth waits until somebody is there.
+  same that bend the grass. An interactor's `strength` 0 touches nothing; any
+  other touches alike. Its `radius` is not used, since that is wider than the
+  body: cloth waits until somebody is there.
 - **What of them.** An upright capsule from their feet to their top: their
   `controller`'s or `characterBody`'s (with its `length`, for a cow), else
   what fits their model. Hands and feet reach past it, further ahead and
@@ -614,6 +614,8 @@ strip hangs alone and they part (a strip door).
 - The set of one file swings, sleeps and wakes as one, so curtains that
   hang apart are models of their own. Objects marked static swing as well;
   the copies of an instance set (`instances`) do not.
+- On WebGL 2 the engine shows no model with bones, characters neither.
+  `?skinBatching=off` shows them one by one, and cloth gives way there too.
 
 **Cost.** Measured in a browser without a graphics card, page time a frame:
 a curtain of 10 strips of 6 joints about 0.6 ms while somebody goes through
