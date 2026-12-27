@@ -16,7 +16,7 @@
  * All of it is simulation state, decided for a screen of a fixed shape, so a replay on another screen splits at the same
  * steps.
  */
-import { aimAtHalf, aimAtPart, screenPartsOf, WHOLE_SCREEN_AIM, type ResolvedPlayerScreen } from '@thirdlight/project-model';
+import { aimShare, dynamicParts, type ResolvedPlayerScreen } from '@thirdlight/project-model';
 
 import type { ActionFrame } from './actions';
 import { CameraBrain, type BaseLens, type CameraWorld, type CamState, type ViewOwner } from './camera-brain';
@@ -325,15 +325,14 @@ export class JoinedViews {
   /** What every view shows from here on. */
   private show(cut: boolean): void {
     const { views, screen, brain } = this;
-    const parts = views.length > 2 ? screenPartsOf(screen, views.length) : null;
+    const parts = dynamicParts(screen, views.length, this.turn.now, SCREEN_ASPECT, 1);
     views.forEach((v, i) => {
       if (i > 0 && this.split === 0) {
         // One picture: whoever's, it is the main one.
         v.brain.leanTo(views[0]!.brain, 0, 1, cut);
         return;
       }
-      const aim = views.length < 2 ? WHOLE_SCREEN_AIM : parts !== null ? aimAtPart(parts[i]!) : aimAtHalf(this.turn.now, i === 1, SCREEN_ASPECT);
-      v.brain.leanTo(brain, easeInOut(v.own), aim.wide ** this.open.now, cut);
+      v.brain.leanTo(brain, easeInOut(v.own), aimShare(parts[i]!.aim, this.open.now).wide, cut);
     });
     if (this.together && brain.onAir !== null) for (const v of views) v.brain.standAs([brain.onAir]);
   }

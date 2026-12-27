@@ -12,6 +12,7 @@
  * programs being built, one shot of a cutscene shown to everybody) goes on with what is asked from then on: of the
  * effects started meanwhile it plays those that still go on.
  */
+import type { ScreenAim } from '@thirdlight/project-model';
 import type { InterpolatedVisitor, Runtime } from '@thirdlight/runtime';
 import type { EffectRequestLike, SceneAdapter } from '@thirdlight/three-adapter';
 
@@ -46,10 +47,12 @@ export class PictureFeeds {
   constructor(private readonly rt: Runtime) {}
 
   /**
-   * The game as one picture reads it. `view`: the view it is drawn from, asked each time (absent: the main one).
-   * `before`: what was asked before this picture joined (absent: it is there from the start).
+   * The game as one picture reads it. `view`: the view it is drawn from (absent: the main one); `aim`: where the middle
+   * of that lies in the picture (null: in its middle). `before`: what was asked before this picture joined (absent: it is
+   * there from the start).
    */
-  open(view?: () => string, before?: AskedBefore): { readonly runtime: Runtime; close(): void } {
+  open(of: { readonly view?: string; readonly aim?: () => ScreenAim | null } = {}, before?: AskedBefore): { readonly runtime: Runtime; close(): void } {
+    const { view, aim } = of;
     const { rt } = this;
     const reader: Reader = { waiting: { takeEffectRequests: [], takeDecalRequests: [], takeMaterialChanges: [] }, moved: null, behind: 0 };
     let joins = before;
@@ -69,12 +72,16 @@ export class PictureFeeds {
       };
     }
     if (rt.forEachMoved !== undefined) own['forEachMoved'] = (visit: InterpolatedVisitor) => this.moved(reader, visit);
+    own['readCameraView'] = (p: number[], r: number[]) => {
+      const lens = rt.readCameraView?.(p, r, view) ?? null;
+      const at = aim?.() ?? null;
+      return lens === null || at === null ? lens : { ...lens, aim: at };
+    };
     if (view !== undefined) {
       Object.assign(own, {
-        readCameraView: (p: number[], r: number[]) => rt.readCameraView?.(p, r, view()) ?? null,
-        cameraView: () => rt.cameraView?.(view()) ?? null,
-        hiddenEntities: () => rt.hiddenEntities!(view()),
-        setCameraViewport: (w: number, h: number) => rt.setCameraViewport?.(w, h, view()) ?? false,
+        cameraView: () => rt.cameraView?.(view) ?? null,
+        hiddenEntities: () => rt.hiddenEntities!(view),
+        setCameraViewport: (w: number, h: number) => rt.setCameraViewport?.(w, h, view) ?? false,
       });
     }
     // One that joins is handed nothing before its first frame: what still shows by then it is told with that.

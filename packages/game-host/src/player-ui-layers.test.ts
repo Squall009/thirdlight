@@ -20,6 +20,7 @@ const HUD: UiDocument = {
       { id: 'who', type: 'text', text: '{$flow.player.name} {$flow.health.ann.current}' },
       { id: 'jump', type: 'text', text: '{action:jump} {$flow.prompts}' },
       { id: 'tag', type: 'text', text: 'v', worldAnchor: { entity: 'ann' } },
+      { id: 'chest', type: 'text', text: 'opens', worldAnchor: { entity: 'chest' } },
     ],
   },
 };
@@ -197,30 +198,69 @@ describe('the interface of several players at one machine', () => {
     s.apply({ shown: shown('menu'), players: [1, 2].map((slot) => ({ slot, set: [], shown: shown('hud'), commands: [] })) });
     const asked: unknown[] = [];
     /** Where each view has a place on the page. */
-    const at: Record<string, [number, number, number]> = { main: [0.25, 0.5, 1], 'player-2': [0.75, 0.2, 1] };
+    const at: Record<string, [number, number, number, number]> = { main: [0.25, 0.5, 1, 1], 'player-2': [0.75, 0.2, 1, 1] };
     const project: ViewProjector = (target, out, view = 'main') => {
       asked.push([view, target.entityId ?? target.point]);
-      [out[0], out[1], out[2]] = at[view]!;
+      out.splice(0, 4, ...at[view]!);
       return true;
     };
     s.layers.updateAnchors(project);
     const place = (slot: number): string[] => ((e) => [e.style['left']!, e.style['top']!, e.attrs['data-anchor']!])(widgetOf(s.part(slot)!, 'tag'));
     // In a part of their own: px from its corner. Each part's marker is over its own player's character.
     expect([place(1), place(2)]).toEqual([['250px', '250px', 'on'], ['248px', '100px', 'on']]);
-    expect(asked).toEqual([['main', [1, 2, 3]], ['main', 'ann'], ['player-2', 'bob']]);
+    expect(asked.filter((a) => (a as unknown[])[1] !== 'chest')).toEqual([['main', [1, 2, 3]], ['main', 'ann'], ['player-2', 'bob']]);
     const mark = widgetOf(s.container, 'mark');
     expect([mark.style['left'], mark.style['top']]).toEqual(['250px', '250px']);
-    // The first of them turned away: the other sees it.
-    at['main'] = [0.25, 0.5, 0];
+    // The first of them turned away, or it is where the other's picture lies over theirs: the other sees it.
+    for (const away of [[0.25, 0.5, 0, 0], [0.8, 0.5, 1, 0]] as const) {
+      at['main'] = [...away];
+      s.layers.updateAnchors(project);
+      expect([mark.style['left'], mark.style['top'], place(1)[2]]).toEqual(['750px', '100px', 'offscreen']);
+    }
+  });
+
+  it('what hangs in the world leaves a player\'s part where their picture is not there: one for everybody, or a slanted half', () => {
+    const s = screen();
+    const hud = [1, 2].map((slot) => ({ slot, set: [], shown: shown('hud'), commands: [] }));
+    const everybodys = { middle: [500, 250], outline: [[0, 0], [1000, 0], [1000, 500], [0, 500]] } as const;
+    s.now.seats = [{ slot: 1, view: 'main', part: LEFT, seen: everybodys }, { slot: 2, view: 'player-2', part: RIGHT, seen: everybodys }];
+    s.apply({ players: hud });
+    /** Where a character is on the page. */
+    const at: Record<string, [number, number]> = { ann: [0.8, 0.5], bob: [0.1, 0.2] };
+    const project: ViewProjector = (target, out) => (out.splice(0, 4, ...(at[target.entityId ?? ''] ?? [0.5, 0.5]), 1, 1), true);
+    const place = (slot: number, id = 'tag'): string[] => ((e) => [e.style['left']!, e.style['top']!, e.attrs['data-anchor']!])(widgetOf(s.part(slot)!, id));
     s.layers.updateAnchors(project);
-    expect([mark.style['left'], mark.style['top'], place(1)[2]]).toEqual(['750px', '100px', 'offscreen']);
+    // (Px from the corner of the part the widget belongs to.)
+    expect([place(1), place(2)]).toEqual([['800px', '250px', 'on'], ['-402px', '100px', 'on']]);
+    // Seen all over the picture, and what is the player's part whatever is seen of it.
+    expect(s.part(2)!.style['cssText']).toContain("clip-path:path('M0 0L498 0L498 500L0 500ZM-502 0L498 0L498 500L-502 500Z');");
+    expect(s.part(2)!.style['cssText']).not.toContain('overflow');
+    // Both have the same over the same place of the one picture: it is there once.
+    expect([place(1, 'chest')[2], place(2, 'chest')[2]]).toEqual(['on', 'offscreen']);
+
+    // The line turned: the first one's picture is the lower right half now.
+    s.now.seats = [
+      { slot: 1, view: 'main', part: LEFT, seen: { middle: [667, 333], outline: [[1000, 0], [1000, 500], [0, 500]] } },
+      { slot: 2, view: 'player-2', part: RIGHT, seen: { middle: [333, 167], outline: [[0, 0], [1000, 0], [0, 500]] } },
+    ];
+    s.layers.updateAnchors(project);
+    expect([place(1), place(2)]).toEqual([['800px', '250px', 'on'], ['-402px', '100px', 'on']]);
+    expect(s.part(1)!.style['cssText']).toContain('M1000 0L1000 500L0 500Z');
+    expect([place(1, 'chest')[2], place(2, 'chest')[2]]).toEqual(['on', 'on']);
+    at['ann'] = [0.2, 0.2];
+    s.layers.updateAnchors(project);
+    expect(place(1)[2]).toBe('offscreen');
+    // Back in parts of their own, nothing leaves them.
+    s.now.seats = [{ slot: 1, view: 'main', part: LEFT }, { slot: 2, view: 'player-2', part: RIGHT }];
+    s.apply({});
+    expect(s.part(1)!.style['cssText']).toContain('overflow:hidden');
   });
 
   it('a game with nothing of each player\'s own has no parts, and what hangs in the world is still where one of them sees it', () => {
     const s = screen([]);
     s.apply({ shown: shown('menu', 'hud') });
     expect([s.part(1), s.part(2), s.says('who')]).toEqual([undefined, undefined, { all: 'Ann 9' }]);
-    s.layers.updateAnchors((_t, out, view) => (([out[0], out[1], out[2]] = view === 'player-2' ? [0.75, 0.2, 1] : [0, 0, 0]), true));
+    s.layers.updateAnchors((_t, out, view) => (out.splice(0, 4, ...(view === 'player-2' ? [0.75, 0.2, 1, 1] : [0, 0, 0, 0])), true));
     expect(widgetOf(s.container, 'mark').style['left']).toBe('750px');
     // (Its events say who pressed all the same.)
     s.layers.handleEdges({ ...NONE, submit: true, player: 2 });

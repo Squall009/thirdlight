@@ -13,9 +13,15 @@
  * In a player's part their own character stands for the one of any other
  * player that a document names, as it does in their view's cameras: a health
  * bar made for one player's character is each player's own.
+ *
+ * What hangs over a place in the world is where that player's picture shows
+ * the place, which is not always in their part: one picture may be
+ * everybody's (a shared view, players who are together on a screen that
+ * joins), or the half a turning line gives them.
  */
 import { applyUiOutput, readUiOver, type PlayerUiOutput, type PlayerView, type UiOutput, type UiShownDocument, type UiStateView, type UiView } from '@thirdlight/runtime';
 
+import { roomOfBox, type AnchorRoom } from './anchor-room';
 import { styleNode, type HostDomNode, type UiEdges } from './dom';
 import type { PagePart } from './picture-stage';
 import type { UiHitTarget } from './ui-hit';
@@ -29,6 +35,8 @@ export interface UiSeat {
   readonly view: string;
   /** Where it is on the page (CSS px). */
   readonly part: PagePart;
+  /** What is seen of their picture on the page, where that is not their part (the same object where players look at one picture). */
+  readonly seen?: AnchorRoom;
 }
 
 /** What differs from one player to the next, by their number. */
@@ -49,7 +57,10 @@ export interface PlayerUiDeps {
   readonly flow: (slot: number) => Flow;
 }
 
-/** Project a world target through a view's camera (`UiProjector`; the view's picture, in fractions of the page). */
+/**
+ * Project a world target through a view's camera (`UiProjector`; the view's picture, in fractions of the page). `out[3]`:
+ * 1 where the place is in what is seen of that picture, 0 where it is not.
+ */
 export type ViewProjector = (target: Parameters<UiProjector>[0], out: number[], view?: string) => boolean;
 
 /** `UiLayer` for the host of a game with several players. */
@@ -70,7 +81,15 @@ interface Seat {
 }
 
 const NO_FLOW: Flow = Object.freeze({});
-const boxCss = (p: PagePart): string => `position:absolute;left:${p.left}px;top:${p.top}px;width:${p.width}px;height:${p.height}px;overflow:hidden;pointer-events:none;`;
+const r1 = (v: number): number => Math.round(v * 10) / 10;
+
+/** A player's part of the page; what hangs in the world leaves it where their picture is not there alone. */
+function boxCss({ part: p, seen }: UiSeat): string {
+  const { left, top, width, height } = p;
+  const shape = (outline: AnchorRoom['outline']): string => `M${outline.map(([x, y]) => `${r1(x - left)} ${r1(y - top)}`).join('L')}Z`;
+  const cut = seen === undefined ? 'overflow:hidden;' : `clip-path:path('${shape(roomOfBox(left, top, width, height).outline)}${shape(seen.outline)}');`;
+  return `position:absolute;left:${left}px;top:${top}px;width:${width}px;height:${height}px;${cut}pointer-events:none;`;
+}
 
 class Layers implements PlayerUiLayer {
   /** What is there once. */
@@ -120,7 +139,7 @@ class Layers implements PlayerUiLayer {
     const next = (this.o.perPlayer.size === 0 ? NOTHING : seats).map((at: UiSeat) => {
       const have = this.seats.find((s) => s.at.slot === at.slot);
       if (have === undefined) return this.begin(at);
-      if (JSON.stringify(have.at.part) !== JSON.stringify(at.part)) styleNode(have.box, boxCss(at.part));
+      if (boxCss(have.at) !== boxCss(at)) styleNode(have.box, boxCss(at));
       have.at = at;
       return have;
     });
@@ -133,7 +152,7 @@ class Layers implements PlayerUiLayer {
     const { slot } = at;
     const box = deps.dom.createElement('div');
     box.setAttribute?.('data-tl-ui-player', String(slot ?? ''));
-    styleNode(box, boxCss(at.part));
+    styleNode(box, boxCss(at));
     this.parts.appendChild(box);
     const { setActiveMaps: _everybodys, viewport: _pages, ...shared } = deps;
     const layer = createUiLayer({
@@ -269,23 +288,36 @@ class Layers implements PlayerUiLayer {
   }
 
   /**
-   * In a player's part an anchor is seen in that player's picture. What is there once hangs over the picture of the first
-   * of them who sees its place (the first player's while nobody does).
+   * What a player has hanging in the world is seen in that player's picture; what several of them have over the same
+   * place of one picture shows once, as the first of them has it. What is there once hangs in the picture of the first of
+   * them who sees its place (the first player's while nobody does).
    */
   updateAnchors(project: ViewProjector): void {
+    // (The pictures were laid out for this frame since the last one of the interface.)
+    this.follow();
     const { width, height } = this.o.page();
     this.whole.updateAnchors((target, out) => {
-      for (const view of this.views.length > 1 ? this.views : NOTHING) if (project(target, out, view) && out[2]! > 0 && out[0]! >= 0 && out[0]! <= 1 && out[1]! >= 0 && out[1]! <= 1) return true;
+      for (const view of this.views.length > 1 ? this.views : NOTHING) if (project(target, out, view) && out[2]! > 0 && out[3] === 1) return true;
       return project(target, out);
     });
+    const marked = new Map<AnchorRoom, Set<string>>();
     for (const { at, layer } of this.seats) {
-      const { left, top, width: w, height: h } = at.part;
-      layer.updateAnchors((target, out) => {
-        if (!project(target, out, at.view)) return false;
-        out[0] = (out[0]! * width - left) / w;
-        out[1] = (out[1]! * height - top) / h;
+      const { part, seen, view } = at;
+      const placed: UiProjector = (target, out) => {
+        if (!project(target, out, view)) return false;
+        out[0] = (out[0]! * width - part.left) / part.width;
+        out[1] = (out[1]! * height - part.top) / part.height;
         return true;
-      });
+      };
+      if (seen === undefined) {
+        layer.updateAnchors(placed);
+        continue;
+      }
+      const there = marked.get(seen) ?? new Set<string>();
+      const own: string[] = [];
+      const inPart = ([x, y]: readonly [number, number]): readonly [number, number] => [x - part.left, y - part.top];
+      layer.updateAnchors(placed, { room: { middle: inPart(seen.middle), outline: seen.outline.map(inPart) }, first: (mark) => (own.push(mark), !there.has(mark)) });
+      marked.set(seen, new Set([...there, ...own]));
     }
   }
 

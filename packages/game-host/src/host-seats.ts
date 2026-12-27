@@ -4,10 +4,14 @@
  * Where each of them has a picture of their own it is that picture's part, from the moment the picture is seen (it keeps
  * its place while one shot shows for everybody). Where one picture is everybody's (a shared view, or a renderer that
  * draws only one) the parts are those the project's screen settings give that many players, without a line between them.
+ *
+ * What is seen of a player's picture may be more than their part, or lie elsewhere: everybody's one picture, or the half
+ * that the turning line of a screen that joins gives them.
  */
 import { DEFAULT_VIEW_ID, screenPartPx, screenPartsOf, type ResolvedPlayerScreen } from '@thirdlight/project-model';
 import type { GameView, PlayerView, Runtime } from '@thirdlight/runtime';
 
+import { roomOfBox, type AnchorRoom } from './anchor-room';
 import { r4 } from './audio-space';
 import type { GameHostObservation, HostRenderAdapter, PicturePart } from './host-types';
 import type { UiSeat } from './player-ui-layers';
@@ -20,11 +24,23 @@ interface PageSize {
 
 function seatsOf(views: readonly GameView[], here: readonly number[], pictures: readonly PicturePart[] | null, screen: ResolvedPlayerScreen, page: PageSize): readonly UiSeat[] {
   if (here.length === 0) return [{ slot: null, view: DEFAULT_VIEW_ID, part: { left: 0, top: 0, ...page } }];
-  if (pictures === null) return screenPartsOf(screen, here.length).map((p, i) => ({ slot: here[i]!, view: DEFAULT_VIEW_ID, part: screenPartPx(p, page.width, page.height, 0) }));
-  return pictures.flatMap(({ view, part }) => {
-    const slot = views.find((v) => v.id === view)?.slot ?? null;
-    return slot === null ? [] : [{ slot, view, part }];
+  if (pictures === null) {
+    const seen = here.length > 1 ? { seen: roomOfBox(0, 0, page.width, page.height) } : {};
+    return screenPartsOf(screen, here.length).map((p, i) => ({ slot: here[i]!, view: DEFAULT_VIEW_ID, part: screenPartPx(p, page.width, page.height, 0), ...seen }));
+  }
+  const first = pictures[0] === undefined ? null : seenOf(pictures[0]);
+  return pictures.flatMap((p, i) => {
+    const slot = views.find((v) => v.id === p.view)?.slot ?? null;
+    const seen = i === 0 || p.shown === null ? first : seenOf(p);
+    return slot === null ? [] : [{ slot, view: p.view, part: p.part, ...(seen !== null ? { seen } : {}) }];
   });
+}
+
+/** What is seen of a picture (null: its player's part, or nothing). */
+function seenOf({ part, shown, cut }: PicturePart): AnchorRoom | null {
+  if (cut !== undefined) return { middle: [cut.window.left + cut.window.width / 2, cut.window.top + cut.window.height / 2], outline: cut.outline };
+  if (shown === null || JSON.stringify(shown) === JSON.stringify(part)) return null;
+  return roomOfBox(shown.left, shown.top, shown.width, shown.height);
 }
 
 /**
@@ -34,8 +50,9 @@ function seatsOf(views: readonly GameView[], here: readonly number[], pictures: 
 export type PointerArea = readonly [number, number, number, number] | null;
 
 export function pointerAreaOf(pictures: readonly PicturePart[] | null, page: PageSize): PointerArea {
-  const p = pictures !== null && pictures.length > 1 ? pictures[0]!.shown : null;
-  if (p === null || (p.width === page.width && p.height === page.height)) return null;
+  const first = pictures !== null && pictures.length > 1 ? pictures[0]! : null;
+  const p = first?.cut?.window ?? first?.shown ?? null;
+  if (p === null || (p.left === 0 && p.top === 0 && p.width === page.width && p.height === page.height)) return null;
   return [p.left / page.width, p.top / page.height, p.width / page.width, p.height / page.height];
 }
 
