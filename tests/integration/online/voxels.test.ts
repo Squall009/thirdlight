@@ -159,6 +159,73 @@ describe('a voxel world everybody changes', () => {
     nothingWrong(server, ann, bob, cyd);
   }, 120_000);
 
+  it('is hit once by everybody, whoever hits, and its rubble lies in the same place for all', async () => {
+    const material = (materialId: string, voxel: object): object => ({ materialId, name: materialId, shader: 'standard', params: {}, textures: {}, voxel });
+    const materials = [
+      material('stone', { id: MAT.stone, use: 'construction', damage: { looks: [{ material: 'broken', from: 8 }], rubble: { material: 'gravel', share: 1 } } }),
+      material('broken', { id: MAT.brick, use: 'construction' }),
+      material('gravel', { id: MAT.gravel, use: 'terrain' }),
+    ];
+    /** Hits the wall that `builder` puts up, and says what it was answered. */
+    const hitter = {
+      owns: [],
+      text: `export default { instantiate() { return {}; }, step(state, ctx) {
+        if (ctx.phase !== 'intent') return;
+        if (ctx.input.pressed('fire')) ctx.ui.set('answer', JSON.stringify(ctx.voxels.damage({ at: [0.25, 1.25, -2.75] }, { amount: 4 })));
+        if (ctx.input.pressed('interact')) ctx.ui.set('answer', JSON.stringify(ctx.voxels.damage({ at: [0.25, 1.25, -2.75] }, { amount: -1 })));
+      } };\n`,
+    };
+    const builder = {
+      owns: [],
+      text: `export default { instantiate() { return {}; }, step(state, ctx) {
+        if (!state.built) state.built = ctx.voxels.set({ min: [-2, 0, -3], max: [2, 3, -2.5] }, { material: ${MAT.stone}, role: ${VOXEL_ROLE.wall} }).ok;
+      } };\n`,
+    };
+    party = await Party.of({
+      entities: [WORLD, START, { id: 'builder', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'builder', values: {} } } }],
+      settings: SETTINGS,
+      content: { players: { max: 4, character: 'friend' }, materials, prefabs: [{ ...DIGGER, entities: [{ localId: 'root', components: { transform: T([0, 0, 0]), controller: {}, behavior: { behaviorId: 'hitter', values: {} } } }] }] },
+      scripts: { hitter, builder },
+    });
+    const more = { voxelPorts: voxelPorts() };
+    const server = await party.serve({}, more);
+    const ann = await party.player('ann', more);
+    const bob = await party.player('bob', more);
+    const all = [server, ann, bob];
+    await party.gather(ann, bob);
+    const answered = (m: Machine): unknown => JSON.parse(String(m.rt.uiView().players?.find((p: Any) => p.slot === slotOf(m))?.model['answer'] ?? m.rt.uiView().model['answer']));
+    const shape = (m: Machine, p: readonly number[]): number | null => m.rt.entities.voxels.api.get(p[0], p[1], p[2])?.shape ?? null;
+    const target = [0.25, 1.25, -2.75];
+    const beside = [0.75, 1.25, -2.75];
+    await until('the wall stands', () => all.every((m) => shape(m, target) === SHAPE_FULL && shape(m, beside) === SHAPE_FULL));
+    // One after the other, and each hit takes its amount once: on the machine that asked for it too.
+    for (const [who, left] of [[ann, 11], [bob, 7], [ann, 3]] as const) {
+      await tap(who, 'fire');
+      await until(`it is at ${left} for everybody`, () => all.every((m) => shape(m, target) === left));
+      await party.run(0.3);
+      expect(all.map((m) => shape(m, target))).toEqual([left, left, left]);
+    }
+    expect(answered(ann)).toEqual({ ok: true, edit: 0, cells: 0, damaged: 0, broken: 0 });
+    // What is no hit is said so at once, and nobody else hears of it.
+    await tap(bob, 'interact');
+    expect(answered(bob)).toMatchObject({ ok: false, reason: 'invalid' });
+
+    // The last one breaks it: the hole, its rim and its rubble are the same cells for all.
+    await tap(bob, 'fire');
+    await until('it is gone for everybody', () => all.every((m) => at(m, target) === 0 && shape(m, beside) === 8));
+    const lies = (m: Machine): string => {
+      const out: string[] = [];
+      for (let x = -4; x < 4; x += 0.5) for (let y = -1; y < 2; y += 0.5) for (let z = -5; z < 0; z += 0.5) {
+        const v = m.rt.entities.voxels.api.get(x + 0.25, y + 0.25, z + 0.25);
+        if (v?.material === MAT.gravel) out.push(`${x},${y},${z}=${v.shape}`);
+      }
+      return out.join(' ');
+    };
+    await until('the rubble lies for everybody', () => all.every((m) => lies(m) !== ''));
+    expect([lies(ann), lies(bob)]).toEqual([lies(server), lies(server)]);
+    nothingWrong(...all);
+  }, 120_000);
+
   it('has water that things fall into with a splash and float in for everybody, lower with somebody on them', async () => {
     const sailor = {
       owns: [],

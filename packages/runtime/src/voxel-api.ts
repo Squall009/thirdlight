@@ -23,6 +23,14 @@
  * re-exported world), the game says what wins; each such chunk is reported
  * in `mismatches`.
  *
+ * Damage: a built voxel's shape is its integrity (15 intact, 0 broken), and
+ * its material says what it looks like on the way down
+ * (`MaterialDef.voxel.damage`). `damage` is a hit on what is built: it takes
+ * integrity from the built voxels of a region (less toward a ball's rim),
+ * wears the voxels round those that break, so a hole's rim is broken too,
+ * and lets a share of what breaks fall and lie as rubble, which is ground.
+ * Ground is dug, not damaged. A game mends by writing the voxel again (`set`).
+ *
  * Rings: where a world loads, collides and draws each detail level is its
  * `voxelWorld` object's (metres), scaled by the quality level the player
  * runs (the level's voxel ring scale, or the scene's own distances for that
@@ -44,8 +52,8 @@
  * lower grid id wins). Reads answer from the cells the point lies in; a ray
  * meets the world and every structure exactly (each in its own grid) and says
  * which it met (`grid`, 0: the world's own cells); a change over a region acts
- * on the cells whose centres lie in it: `dig` and `paint` on the world's and
- * every structure's, `set` on a structure's cells that are not air and on the
+ * on the cells whose centres lie in it: `dig`, `damage` and `paint` on the
+ * world's and every structure's, `set` on a structure's cells that are not air and on the
  * world's everywhere else (never a world cell inside a structure's solid
  * cell); a save keeps the changes to structures too.
  *
@@ -99,7 +107,7 @@ export interface VoxelValue {
   readonly material: number;
   /** Role (0: air): what the voxel is to meshing and collision (ground, wall, beam, …). */
   readonly role: number;
-  /** Fill level, 0 (empty) to 15 (full). */
+  /** Fill level, 0 (empty) to 15 (full); of a built voxel (a wall, a floor, a roof …) its integrity, 15 intact. */
   readonly shape: number;
   /** Wetness, 0 (dry) to 7. */
   readonly wetness: number;
@@ -117,6 +125,19 @@ export interface VoxelWrite {
 export interface VoxelPaint {
   readonly material?: number;
   readonly wetness?: number;
+}
+
+/** A hit on what is built (`damage`). */
+export interface VoxelHit {
+  /**
+   * The integrity it takes from a built voxel, more than 0: 15 breaks a whole one at once, 4 takes four hits. More
+   * than 15 in a ball with a falloff breaks farther out: 30 breaks to half the radius.
+   */
+  readonly amount: number;
+  /** In a ball: how much weaker it is at the rim than in the middle, 0 (as strong) to 1 (nothing left; the default). */
+  readonly falloff?: number;
+  /** Whether what breaks leaves the rubble its material names (default true). */
+  readonly rubble?: boolean;
 }
 
 /**
@@ -149,8 +170,17 @@ export interface VoxelRefused {
   readonly message: string;
 }
 
+export const refused = (reason: VoxelRefusal, message: string): VoxelRefused => Object.freeze({ ok: false, reason, message });
+
 /** A change's answer: its id (named again by its entry in `changes`) and the cells it changed (0: it changed nothing). */
 export type VoxelEditResult = { readonly ok: true; readonly edit: number; readonly cells: number } | VoxelRefused;
+
+/**
+ * A hit's answer: a change's, and how many built voxels lost integrity and still stand (those worn at the rim of a
+ * hole too) and how many broke. `cells` counts the rubble's too. On a player's machine in an online game a hit is the
+ * server's to make: the answer names no edit and no cells, and what it did comes from there a moment later.
+ */
+export type VoxelDamageResult = { readonly ok: true; readonly edit: number; readonly cells: number; readonly damaged: number; readonly broken: number } | VoxelRefused;
 
 /** A restore's answer: its id (named again in `changes` once the loaded pieces it changed are swapped in) and the save's changed pieces. */
 export type VoxelRestoreResult = { readonly ok: true; readonly edit: number; readonly chunks: number } | VoxelRefused;
@@ -581,6 +611,13 @@ export interface BehaviorVoxelWorld {
    */
   dig(region: VoxelRegion): VoxelEditResult;
   /**
+   * Hit what is built in a region: every built voxel there loses integrity and shows its material's next look
+   * (cracks, then what it breaks through), one with none left is gone, the voxels round it are worn too, and its
+   * rubble falls to the ground under it. Ground, water and openings are left as they are.
+   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
+   */
+  damage(region: VoxelRegion, hit: VoxelHit): VoxelDamageResult;
+  /**
    * Change the material or wetness of the non-air cells of a region (the world's and every structure's), keeping their
    * shape and role (only shader data changes).
    * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
@@ -707,6 +744,9 @@ const finite3 = (v: unknown): v is readonly [number, number, number] => Array.is
 const cellOf = (m: number): number => Math.floor(m / VOXEL_SIZE_M);
 /** The last cell a box edge at `m` touches (a box ending exactly on a cell face does not reach into the next cell). */
 const lastCellOf = (m: number): number => Math.ceil(m / VOXEL_SIZE_M) - 1;
+
+/** What a call is told whose region is not one. */
+export const REGION_IS = 'a region is { at: [x, y, z] }, { min, max } or { center, radius } in metres, inside the world';
 
 /** The cells of a region (null: malformed, or reaching outside the world). */
 export function regionCells(region: VoxelRegion): RegionCells | null {
