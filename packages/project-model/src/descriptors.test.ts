@@ -608,7 +608,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   cameraPath: [{ points: [[0, 0, 0], [4, 1, 0], [8, 0, 2]], closed: true, smooth: false }],
   light: LIGHTS,
   playerSpawn: [{ yaw: 90 }],
-  mover: [{ waypoints: [[1, 0, 0], [2, 1, 0]], speed: 2, mode: 'loop', wait: 0.5, easing: 'smooth', startOn: 'go', maxPush: 30, active: false, stopOn: 'halt', toggleOn: 'flip', reverseOn: 'back' }],
+  mover: [{ waypoints: [[1, 0, 0], [2, 1, 0]], speed: 2, mode: 'loop', wait: 0.5, easing: 'smooth', startOn: 'go', maxPush: 30, active: false, stopOn: 'halt', toggleOn: 'flip', reverseOn: 'back' }, { waypoints: [[0, 2, 0]], speed: 2, mode: 'once', startOn: 'go', returnOn: 'home' }],
   trigger: [
     { shape: 'box', size: [2, 2, 2], signal: 'enter', exitSignal: 'leave', mode: 'stay', once: true },
     { shape: 'circle', radius: 1.5, signal: 'enter' },
@@ -937,7 +937,7 @@ function runUiProbes(): void {
   const ui = DESCRIPTORS.ui!;
   const validate: Validate = (v) => errorsOf((e) => validateUiDocument(v, '', e));
   const doc = {
-    uiDocumentId: 'hud', name: 'HUD', theme: 'th-a', layer: 1, modal: true, focus: true, perPlayer: true, actionMap: 'ui', scale: { reference: [1280, 720], mode: 'fit' }, initialFocus: 'b1', onCancel: { do: 'hide', doc: 'hud' }, sounds: UI_SOUNDS,
+    uiDocumentId: 'hud', name: 'HUD', theme: 'th-a', layer: 1, modal: true, focus: true, perPlayer: true, mirror: true, actionMap: 'ui', scale: { reference: [1280, 720], mode: 'fit' }, initialFocus: 'b1', onCancel: { do: 'hide', doc: 'hud' }, sounds: UI_SOUNDS,
     styles: { s1: UI_STYLE }, icons: { i1: { asset: 'tex-a', rect: [1, 0, 8, 8] } }, tweens: { in: { kind: 'slide', duration: 0.2, delay: 0, easing: 'easeOut', from: 1, to: 0, direction: 'left', distance: 40 } },
     preloadImages: ['tex-a'],
     root: { type: 'panel', children: [{ id: 'b1', type: 'button' }] },

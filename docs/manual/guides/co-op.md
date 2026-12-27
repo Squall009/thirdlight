@@ -8,6 +8,12 @@ Everybody uses the game's one set of input actions, each on their own
 device, so a game made for one player needs no second set of keys and no
 second script.
 
+**To try it first:** make a new project from the **Co-op starter**, press
+▶ play, walk a few steps on the keyboard and press **Start** on a gamepad. It
+is a short course for up to four, with everything below in it: one picture
+that splits, plates that open the way for the others, a lift that waits for
+all, and each one's coins in their own corner of the screen.
+
 ## In the editor
 
 1. **File → Project Settings… → Players → Add players.** That is a game of
@@ -26,7 +32,7 @@ second script.
    while they are too far from each other
    ([how](../features/players.md#one-picture-that-splits)).
 4. **▶ play.** You are the first player, on the keyboard or a gamepad. Press
-   **Start** on another gamepad: the second player appears beside you, and a
+   **Start** on a free gamepad: the second player appears beside you, and a
    split screen is parted. With *One together, split apart* walk away from
    each other to see it part.
 5. With no second gamepad at hand, **Play from… → Players at this machine →
@@ -43,6 +49,26 @@ ask who plays:
 const here = ctx.players.list.filter((p) => p.entityId !== null && onPlate(p.entityId));
 if (here.length === ctx.players.count) ctx.signals.emit('door');
 ```
+
+## Doing something for each other
+
+Two things make a course one for friends, and neither needs a script:
+
+- **One holds the way open for the others.** A plate is a **Trigger** with
+  mode *stay*, a signal and an exit signal; the gate is a **Mover** that
+  starts on the first and has the other as its **Return on signal**. It is
+  open while anybody is on the plate. Several plates may send the same two
+  signals: a second plate behind the gate lets the first player follow. Two
+  ways that open each other part the players, and the picture with them.
+- **Everybody has their own.** Values a character's script publishes are its
+  player's, and a HUD document with **One per player** and
+  [**Mirror by its side**](../features/ui.md#several-players-at-one-machine)
+  shows them in each player's own corner.
+
+What asks for *all* of them does need one, and a short one: the Co-op
+starter's lift goes when everybody below is on it, and its goal is reached
+when everybody stands on it (its script `course`). Think of the one who plays
+alone: the starter's plates stay down for them (`ctx.players.count === 1`).
 
 ## Through the API
 

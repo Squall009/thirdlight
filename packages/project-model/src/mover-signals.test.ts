@@ -15,12 +15,14 @@ describe('the mover model (signal fields)', () => {
     expect(check({ startOn: 'a', reverseOn: 'a' })).toEqual([]);
     expect(check({ startOn: 'a', stopOn: 'a' }).map((e) => e.path)).toEqual(['/m/stopOn']);
     expect(check({ stopOn: 'a', toggleOn: 'a' }).map((e) => e.path)).toEqual(['/m/toggleOn']);
+    expect(check({ startOn: 'a', returnOn: 'b' })).toEqual([]);
+    expect(check({ startOn: 'a', returnOn: 'a' }).map((e) => e.path)).toEqual(['/m/returnOn']);
     expect(check({ stopOn: 'no spaces' }).map((e) => e.path)).toEqual(['/m/stopOn']);
     expect(check({ easing: 'bounce' }).map((e) => e.path)).toEqual(['/m/easing']);
   });
   it('the new fields come last in the canonical form (an existing mover keeps its bytes)', () => {
-    const c = canonicalMover({ reverseOn: 'r', toggleOn: 't', stopOn: 's', active: false, maxPush: 5, startOn: 'g', waypoints: [[1, 0, 0]], speed: 1, mode: 'once' } as MoverComponent);
-    expect(Object.keys(c)).toEqual(['waypoints', 'speed', 'mode', 'startOn', 'maxPush', 'active', 'stopOn', 'toggleOn', 'reverseOn']);
+    const c = canonicalMover({ returnOn: 'b', reverseOn: 'r', toggleOn: 't', stopOn: 's', active: false, maxPush: 5, startOn: 'g', waypoints: [[1, 0, 0]], speed: 1, mode: 'once' } as MoverComponent);
+    expect(Object.keys(c)).toEqual(['waypoints', 'speed', 'mode', 'startOn', 'maxPush', 'active', 'stopOn', 'toggleOn', 'reverseOn', 'returnOn']);
     expect(JSON.stringify(canonicalMover({ waypoints: [[1, 0, 0]], speed: 1, mode: 'once', startOn: 'g' }))).toBe('{"waypoints":[[1,0,0]],"speed":1,"mode":"once","startOn":"g"}');
   });
 });

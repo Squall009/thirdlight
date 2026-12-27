@@ -37,6 +37,11 @@ export const ENTRY_LEVEL_DEG = 10;
 /** The least part of the view's width or height a frame keeps free, however much the panels cover. */
 const FRAME_FREE_MIN = 0.25;
 
+/** A part of a level this many times as wide as all the others together is what they stand in, not what is to be seen. */
+const SURROUNDINGS_TIMES = 3;
+/** The least the others are wide for that (metres): one character on a plain is seen with the plain. */
+const SURROUNDED_WIDTH_MIN = 10;
+
 /** The parts (0–1) of the view's width (left, right) and height (top, bottom) that open panels cover. */
 export interface FrameInsets {
   readonly left: number;
@@ -167,4 +172,21 @@ export function unionBoxes(boxes: readonly (FrameBox | null)[]): FrameBox | null
   const min = [0, 1, 2].map((i) => Math.min(...some.map((b) => b.min[i]!)));
   const max = [0, 1, 2].map((i) => Math.max(...some.map((b) => b.max[i]!)));
   return { min, max };
+}
+
+/**
+ * The box to see a level by at first, from its parts' boxes (world metres;
+ * null: it has none). A sea or a plain that reaches far past everything on it
+ * is left out: seen whole with it, the level would be a speck in the middle.
+ */
+export function levelBox(parts: readonly FrameBox[]): FrameBox | null {
+  const width = (b: FrameBox): number => Math.max(b.max[0]! - b.min[0]!, b.max[2]! - b.min[2]!);
+  const under = (b: FrameBox, all: FrameBox): boolean => [0, 2].every((i) => b.min[i]! <= all.min[i]! && b.max[i]! >= all.max[i]!);
+  let left = [...parts].sort((a, b) => width(b) - width(a));
+  for (;;) {
+    const [largest, ...others] = left;
+    const rest = unionBoxes(others);
+    if (largest === undefined || rest === null || width(rest) < SURROUNDED_WIDTH_MIN || width(largest) < SURROUNDINGS_TIMES * width(rest) || !under(largest, rest)) return unionBoxes(left);
+    left = others;
+  }
 }

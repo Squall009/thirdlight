@@ -48,7 +48,7 @@ const WHOLE = { left: 0, top: 0, width: 1000, height: 500 };
 
 const who = (slot: number, name: string, entityId: string | null = name.toLowerCase()): PlayerView => ({ slot, id: name.toLowerCase(), name, local: true, entityId });
 
-function screen(perPlayer: readonly string[] = ['hud', 'bag']) {
+function screen(perPlayer: readonly string[] = ['hud', 'bag'], documents: readonly UiDocument[] = [HUD, BAG, MENU]) {
   const container = new El('div');
   const events: UiEventRecord[] = [];
   const maps: unknown[] = [];
@@ -62,7 +62,7 @@ function screen(perPlayer: readonly string[] = ['hud', 'bag']) {
     {
       dom: fakeDom as never,
       container: container as never,
-      documents: [HUD, BAG, MENU],
+      documents,
       readArtifact: async () => new ArrayBuffer(0),
       queueEvent: (e) => events.push(e),
       engineAction: () => undefined,
@@ -254,6 +254,87 @@ describe('the interface of several players at one machine', () => {
     s.now.seats = [{ slot: 1, view: 'main', part: LEFT }, { slot: 2, view: 'player-2', part: RIGHT }];
     s.apply({});
     expect([s.part(1)!.style['cssText']!.includes('overflow:hidden'), s.part(1)!.attrs['data-tl-ui-leaves']]).toEqual([true, '0']);
+  });
+
+  it('a mirrored HUD is in everybody\'s own corner, whoever comes or leaves', () => {
+    const text = (id: string, rest: object): UiDocument['root'] => ({ id, type: 'text', text: id, ...rest });
+    const doc: UiDocument = {
+      uiDocumentId: 'hud',
+      name: 'HUD',
+      mirror: true,
+      root: {
+        type: 'panel', stretch: 'both', margin: [1, 2, 3, 4], children: [
+          text('corner', { anchor: [0, 0], offset: [16, 8] }),
+          text('low', { anchor: [0.25, 1], pivot: [0, 1], offset: [{ bind: 'x' }, -8] }),
+          text('line', { stretch: 'x', margin: [10, 0, 30, 0], offset: [0, 5] }),
+          text('turned', { anchor: [0.5, 0], rotation: 30 }),
+          { id: 'piece', type: 'panel', size: [80, 20], anchor: [0, 0], offset: [4, 4], children: [text('inside', { anchor: [0, 0], offset: [3, 3] })] },
+          text('over', { worldAnchor: { entity: 'ann' } }),
+        ],
+      },
+    };
+    const s = screen(['hud'], [doc, { ...doc, uiDocumentId: 'plain', mirror: false }]);
+    /** From where it hangs: its place from the left or the right, from the top or the bottom, and what its pivot moves it by. */
+    const at = (slot: number, id: string): string => {
+      const { style } = widgetOf(s.part(slot)!, id);
+      const from = (side: string): string => (style[side] === undefined || style[side] === '' ? '' : `${side} ${style[side]}`);
+      return [...['left', 'right', 'top', 'bottom'].map(from), style['transform'] ?? '', style['transform-origin'] ?? ''].filter((x) => x !== '').join(', ').replaceAll('calc(0% + ', '(');
+    };
+    const all = ['corner', 'low', 'line', 'turned', 'piece', 'inside', 'over'];
+    s.apply({ set: [['x', 5]], players: [1, 2].map((slot) => ({ slot, set: [], shown: shown('hud'), commands: [] })) });
+    const ann = all.map((id) => at(1, id));
+    expect(ann.slice(0, 5)).toEqual([
+      'left (16px), top (8px), translate(0%, 0%)',
+      'left calc(25% + 5px), top calc(100% + -8px), translate(0%, -100%)',
+      'left 10px, right 30px, top (5px), translate(0px, 0%)',
+      'left calc(50% + 0px), top (0px), translate(-50%, 0%), 0px 0px',
+      'left (4px), top (4px), translate(0%, 0%)',
+    ]);
+    // Bob's part is at the right.
+    expect(all.map((id) => at(2, id))).toEqual([
+      'right (16px), top (8px), translate(0%, 0%)',
+      'right calc(25% + 5px), top calc(100% + -8px), translate(0%, -100%)',
+      'left 30px, right 10px, top (5px), translate(0px, 0%)',
+      'right calc(50% + 0px), top (0px), translate(50%, 0%), 100% 0px',
+      'right (4px), top (4px), translate(0%, 0%)',
+      ann[5], // a piece is the same inside
+      ann[6],
+    ]);
+    // Two more come: Bob's part is the one above at the right, and theirs are below.
+    const part = (left: number, top: number): UiSeat['part'] => ({ left, top, width: 498, height: 248 });
+    s.now.players = [who(1, 'Ann'), who(2, 'Bob'), who(3, 'Cid'), who(4, 'Dora')];
+    s.now.seats = [part(0, 0), part(502, 0), part(0, 252), part(502, 252)].map((p, i) => ({ slot: i + 1, view: i === 0 ? 'main' : `player-${i + 1}`, part: p }));
+    s.apply({ players: [3, 4].map((slot) => ({ slot, set: [['x', 7]], shown: shown('hud'), commands: [] })) });
+    expect([1, 2, 3, 4].map((slot) => at(slot, 'corner').replace(/, translate.*/, ''))).toEqual(['left (16px), top (8px)', 'right (16px), top (8px)', 'left (16px), bottom (8px)', 'right (16px), bottom (8px)']);
+    expect(at(4, 'low')).toBe('right calc(25% + 7px), bottom calc(100% + -8px), translate(0%, 100%)');
+    // Bob is alone with Ann again, below her: from the left once more, and from the bottom.
+    s.now.players = [who(1, 'Ann'), who(2, 'Bob')];
+    s.now.seats = [{ slot: 1, view: 'main', part: { left: 0, top: 0, width: 1000, height: 248 } }, { slot: 2, view: 'player-2', part: { left: 0, top: 252, width: 1000, height: 248 } }];
+    s.layers.updateAnchors(() => false);
+    expect(at(2, 'corner')).toBe('left (16px), bottom (8px), translate(0%, 0%)'); // in the frame in which they go
+    s.apply({ set: [['x', 6]] });
+    expect([at(1, 'corner'), at(2, 'corner'), at(2, 'low')]).toEqual([
+      ann[0],
+      'left (16px), bottom (8px), translate(0%, 0%)',
+      'left calc(25% + 6px), bottom calc(100% + -8px), translate(0%, 100%)',
+    ]);
+  });
+
+  it('each document looks as it says, whatever the ones in the other parts and over all of them look like', () => {
+    const styled = (uiDocumentId: string, css: { color?: string; fontSize?: number }): UiDocument => ({
+      uiDocumentId,
+      name: uiDocumentId,
+      styles: { big: { fontSize: 40 } },
+      root: { type: 'panel', children: [{ id: `${uiDocumentId}-own`, type: 'text', text: 'a', css }, { id: `${uiDocumentId}-named`, type: 'text', text: 'b', style: 'big' }] },
+    });
+    const { apply, container } = screen(['mine'], [styled('mine', { fontSize: 15 }), styled('ours', { color: '#ffdf6b' })]);
+    apply({ shown: shown('ours'), players: [1, 2].map((slot) => ({ slot, set: [], shown: shown('mine'), commands: [] })) });
+    // The page's stylesheets, one after the other: what each says of a class (a rule's own class is `.name`).
+    const sheets = elementsOf(container, (e) => e.tag === 'style').map((e) => new Set((e.textContent ?? '').match(/\.tl-[cs]-[\w-]+/g) ?? []));
+    const named = sheets.filter((s) => s.size > 0);
+    expect(named).toHaveLength(3); // Ann's, Bob's and everybody's
+    const all = named.flatMap((s) => [...s]);
+    expect(new Set(all).size).toBe(all.length);
   });
 
   it('a game with nothing of each player\'s own has no parts, and what hangs in the world is still where one of them sees it', () => {

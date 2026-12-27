@@ -224,6 +224,7 @@ const DOCUMENT: ObjectFieldDescriptor = obj('document', 'UI document', 'A HUD, m
   bool('modal', 'Modal', 'Blocks the documents under it and takes the focus.', { default: false }),
   bool('focus', 'Takes focus', 'Takes the keyboard/gamepad focus when shown (absent: when modal).'),
   bool('perPlayer', 'One per player', 'Each player at the machine has one in their own part of the screen, with their own values; off: one over the whole screen (absent: one each where every player has their own picture and nothing in it can be used, else one).'),
+  bool('mirror', 'Mirror by its side', 'With one per player: in a part at the right of the screen, what hangs from the left hangs from the right instead, and in one at the bottom, what hangs from the top hangs from the bottom. So a HUD made for the top left corner is in each player\'s own corner.', { default: false }),
   enm('actionMap', 'Action map', 'The input map active while it has the focus (absent: every map).', INPUT_MAPS, { labels: { ui: 'UI' } }),
   obj('scale', 'Scale', 'Draw at a reference size scaled to the view (absent: 1 CSS px per unit).', [
     vec2('reference', 'Reference size', 'The size the document is laid out at.', { required: true, min: 16, max: P, step: 1, unit: 'px', labels: ['w', 'h'], default: [1280, 720] }),

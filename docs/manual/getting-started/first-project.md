@@ -94,7 +94,8 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8501/api/v1/templates
 # Create the project from the 2D starter ("starter-3d" for the 3D starter,
 # "starter-sprites" for the sprite starter, "starter-motion" for the motion
 # starter, "starter-climb" for the climbing starter, "starter-street" for the
-# street starter, "starter-shooter" for the shooter starter).
+# street starter, "starter-shooter" for the shooter starter, "starter-coop"
+# for the co-op starter).
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"projectId": "my-first-game", "name": "My first game", "template": "starter"}' \
   http://127.0.0.1:8501/api/v1/admin/projects
