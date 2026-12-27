@@ -88,6 +88,26 @@ describe('the rig poser', () => {
     expect(nodeAt(poser, 'hand', pose([{ clip: 'slide', time: 1, weight: 1 }], layer(['base']))).t[0]).toBeCloseTo(1, 12);
   });
 
+  it('plays the clips of another model on the bones that have the same names', () => {
+    // The same arm on another trunk, with something else at its end.
+    const other: ModelRig = {
+      nodes: [
+        { name: 'trunk', parent: -1, t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        { name: 'arm', parent: 0, t: [0, 0.2, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        { name: 'claw', parent: 1, t: [0, 0, 1], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      ],
+      clips: [],
+    };
+    const asked: string[] = [];
+    const poser = new RigPoser(other, 'model-b', (asset) => (asked.push(asset), asset === 'model-a' ? RIG.clips : []));
+    expect(nodeAt(poser, 'claw', pose([{ clip: 'slide', time: 2, weight: 1 }])).t).toEqual([2, 1.5, 1]);
+    expect(nodeAt(poser, 'claw', pose([{ clip: 'spin', time: 1, weight: 1 }])).t).toEqual([1, 1.2, 0].map((v) => expect.closeTo(v, 6)));
+    expect(poser.channelsOf('model-a', 'slide')?.filter((c) => c !== undefined)).toHaveLength(1);
+    // A file nobody has leaves it at rest, and is asked for once.
+    for (let i = 0; i < 2; i += 1) expect(nodeAt(poser, 'claw', { state: 's', clips: [{ assetId: 'model-c', clip: 'slide', time: 2 + i, weight: 1 }] }).t).toEqual([0, 1.2, 1]);
+    expect(asked).toEqual(['model-a', 'model-c']);
+  });
+
   it('mixes a clip that plays at two times at once, each part on its own', () => {
     const poser = new RigPoser(RIG, 'model-a');
     const parts = (list: { time: number; weight: number; part?: number }[]): AnimatorPose => ({ state: 's', clips: list.map((c) => ({ assetId: 'model-a', clip: 'slide', ...c })) });

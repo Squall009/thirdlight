@@ -185,8 +185,9 @@ interface Contribution {
 export class RigPoser {
   private readonly parent: Int32Array;
   private readonly byName = new Map<string, number>();
-  /** By asset, then by name. */
+  /** By asset, then by name; and how many there are. */
   private readonly clips = new Map<string, Map<string, HeldClip>>();
+  private held = 0;
   private readonly scratchLocal = mat4();
   private readonly scratchOut = mat4();
   private readonly tmp: number[] = [0, 0, 0, 0];
@@ -199,21 +200,36 @@ export class RigPoser {
   constructor(
     readonly rig: ModelRig,
     private readonly ownAssetId: string,
+    /** The clips of a file that are not among the rig's: another model's, or made for one. They move the bones that have the same names here. */
+    private readonly others: (assetId: string) => readonly ModelRigClip[] = () => [],
   ) {
     this.parent = Int32Array.from(rig.nodes.map((n) => n.parent));
     rig.nodes.forEach((n, i) => {
       if (n.name !== '' && !this.byName.has(n.name)) this.byName.set(n.name, i);
     });
-    rig.clips.forEach((clip, order) => {
-      let byName = this.clips.get(clip.assetId);
-      if (byName === undefined) this.clips.set(clip.assetId, (byName = new Map()));
-      byName.set(clip.name, { clip, order: byName.get(clip.name)?.order ?? order, channels: null });
-    });
+    this.hold(rig.clips);
   }
 
-  /** A clip's channels by node and property (three to a node: translation, rotation, scale); null: the rig has no such clip. */
+  private hold(clips: readonly ModelRigClip[]): void {
+    for (const clip of clips) {
+      let byName = this.clips.get(clip.assetId);
+      if (byName === undefined) this.clips.set(clip.assetId, (byName = new Map()));
+      byName.set(clip.name, { clip, order: byName.get(clip.name)?.order ?? this.held, channels: null });
+      this.held += 1;
+    }
+  }
+
+  private heldOf(assetId: string, clip: string): HeldClip | undefined {
+    if (!this.clips.has(assetId)) {
+      this.clips.set(assetId, new Map());
+      this.hold(this.others(assetId));
+    }
+    return this.clips.get(assetId)!.get(clip);
+  }
+
+  /** A clip's channels by node and property (three to a node: translation, rotation, scale); null: there is no such clip. */
   channelsOf(assetId: string, clip: string): readonly (ModelRigChannel | undefined)[] | null {
-    const held = this.clips.get(assetId)?.get(clip);
+    const held = this.heldOf(assetId, clip);
     return held === undefined ? null : this.bound(held);
   }
 
@@ -312,7 +328,7 @@ export class RigPoser {
     const out: Contribution[] = [];
     const take = (layer: number, clips: AnimatorPose['clips']): void => {
       for (const c of clips) {
-        const held = this.clips.get(c.assetId)?.get(c.clip);
+        const held = this.heldOf(c.assetId, c.clip);
         if (held === undefined) continue;
         const have = out.find((m) => m.held === held && m.part === c.part && m.layer === layer);
         if (have === undefined) out.push({ held, part: c.part, layer, time: c.time, heaviest: c.weight, weight: c.weight });

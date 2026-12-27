@@ -83,7 +83,7 @@ export default {
     const g = guard(s, ctx);
     if (!s.begun) begin(g);
     if (s.group.hear(ctx)) ctx.signals.emit(`${s.group.name}-down`);
-    if (ctx.stepIndex === LOOKS && [...s.group.up].sort()[0] === ctx.entityId) checks(ctx);
+    if (ctx.stepIndex === LOOKS && [...s.group.up].sort()[0] === ctx.entityId) checks(g);
     if (s.doing === 'down') return lies(g);
     if (!lives(g)) return goesDown(g);
     if (s.doing === 'asleep') {
@@ -138,8 +138,14 @@ function begin(g: Guard): void {
 }
 
 /** One of a group says in the Console what keeps a first try from working. */
-function checks(ctx: BehaviorContext): void {
-  for (const id of playersOf(ctx)) if (ctx.health.get(id) === null && hunts(ctx, ctx.entityId, id)) ctx.log('warn', `the guards cannot hurt "${ctx.entity(id)?.get('object')?.name}": give it a Health component (+ Add component)`);
+function checks({ ctx, p }: Guard): void {
+  for (const id of playersOf(ctx)) {
+    if (!hunts(ctx, ctx.entityId, id)) continue;
+    const name = ctx.entity(id)?.get('object')?.name;
+    const life = ctx.health.get(id);
+    if (life === null) ctx.log('warn', `the guards cannot hurt "${name}": give it a Health component (+ Add component) with a Maximum of 100`);
+    else if (life.max <= p.damage) ctx.log('warn', `one bullet of the guards puts "${name}" down: its Health has a Maximum of ${life.max} and a bullet takes ${p.damage}. Set the Maximum to 100, or the guards' Damage lower`);
+  }
 }
 
 /** Takes what hit it since the last step; true when that was the end of it. */

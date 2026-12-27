@@ -135,7 +135,8 @@ player's.
   for a document each player has. One that is there once opens for everybody,
   whoever's script shows it.
 - **From anywhere.** `ctx.players.get(2)?.ui.set('hud.message', 'Behind you')`
-  is for one player.
+  is for one player. In a game without player settings the one player's `ui`
+  is `ctx.ui`, so a script that serves both kinds needs no two ways.
 - **Events** say who did it: `event.player` is a player's number. What a
   player does in a document of their own reaches the scripts on their
   character and those that are on nobody's; what anybody does in a document

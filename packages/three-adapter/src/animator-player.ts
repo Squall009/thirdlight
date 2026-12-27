@@ -12,9 +12,9 @@
  *   the layer's clips × L, where L is the layer's weight times how much of its
  *   state machine is playing (an `empty` state plays nothing). Later layers
  *   override earlier ones.
- * - Clips of another asset (an animation-only file marked "clips for" this
- *   model's asset) come from `clipsOf`; they bind to this model's bones by
- *   name. Until they are loaded the pose skips them.
+ * - Clips of another asset (an animation-only file, or another model) come
+ *   from `clipsOf`; they bind to this model's bones by name. Until they are
+ *   loaded the pose skips them.
  * - A matching state plays one clip at several times at once: each `part` of a
  *   clip is mixed in by itself.
  * - The bones a pose puts in their place (`placed`: a matching state's root bone

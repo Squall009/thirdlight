@@ -19,7 +19,7 @@
  * Pure (no three.js): the rig data comes with the snapshot, so the page, the
  * simulation worker and the export resolve identical poses.
  */
-import type { EntityV3, ModelRig } from '@thirdlight/project-model';
+import type { EntityV3, ModelRig, ModelRigClip } from '@thirdlight/project-model';
 
 import type { AnimatorPose } from './animator';
 import { composeMat4, decomposeMat4, invertMat4, mat4, mulMat4, type Mat4 } from '@thirdlight/shared';
@@ -453,11 +453,20 @@ export class SocketSystem {
     let p = this.posers.get(asset);
     if (p === undefined) {
       const rig = this.rigs.get(asset);
-      p = rig === undefined ? null : new RigPoser(rig, asset);
+      p = rig === undefined ? null : new RigPoser(rig, asset, (of) => this.clipsIn(of));
       if (rig?.truncated === true) this.warnOnce(`truncated:${asset}`, `socket: the rig of model "${asset}" carries only some of its clips (too much key data); nodes of the others rest`);
       this.posers.set(asset, p);
     }
     return p;
+  }
+
+  /** The clips of a file, which are listed with the rig they were made for. */
+  private clipsIn(asset: string): readonly ModelRigClip[] {
+    for (const rig of this.rigs.values()) {
+      const its = rig.clips.filter((c) => c.assetId === asset);
+      if (its.length > 0) return its;
+    }
+    return [];
   }
 
   private warnOnce(key: string, message: string): void {
