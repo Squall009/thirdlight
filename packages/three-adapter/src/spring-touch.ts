@@ -101,6 +101,9 @@ export class SpringTouch {
   private goZ = 0;
   private apart = 0;
 
+  /** How far the cloth reaches past its points (in the model's units): its thickness, and half of the way to a neighbour. */
+  readonly beside: number;
+
   /** `x`: the springs' points. */
   constructor(
     private readonly x: Float64Array,
@@ -111,6 +114,7 @@ export class SpringTouch {
     this.hit = new Int16Array(x.length / 3);
     this.gap = new Float64Array(x.length / 3);
     for (const l of links) for (const p of [l.a, l.b]) this.gap[p] = Math.max(this.gap[p]!, (l.rest * LINK_MOST) / 2);
+    this.beside = Math.max(0, ...strips.map((s) => s.thick)) + this.gap.reduce((most, g) => Math.max(most, g), 0);
   }
 
   /** Put the strips out of the bodies' way over one step, which goes from the share `from` of the frame to `to`. */
@@ -173,6 +177,10 @@ export class SpringTouch {
   carry(was: Float64Array, before: Float64Array, h: number): void {
     const { x, hit } = this;
     const slides = Math.exp(-RUB * h);
+    // Who stands throws nothing.
+    let throws = 0;
+    for (const b of this.bodies) throws = Math.max(throws, b.step.length());
+    throws = Math.min(throws, THROW * h);
     for (const s of this.strips) {
       for (let k = s.at + 1; k <= s.at + s.length.length; k += 1) {
         const i = k * 3;
@@ -186,7 +194,7 @@ export class SpringTouch {
           }
           dx = b.x + dx * slides; dy = b.y + dy * slides; dz = b.z + dz * slides;
         }
-        const most = Math.max((b === null ? 0 : b.length()) + THROW * h, Math.hypot(before[i]! - was[i]!, before[i + 1]! - was[i + 1]!, before[i + 2]! - was[i + 2]!));
+        const most = Math.max((b === null ? 0 : b.length()) + throws, Math.hypot(before[i]! - was[i]!, before[i + 1]! - was[i + 1]!, before[i + 2]! - was[i + 2]!));
         const less = Math.min(1, most / (Math.hypot(dx, dy, dz) || 1));
         was[i] = x[i]! - dx * less; was[i + 1] = x[i + 1]! - dy * less; was[i + 2] = x[i + 2]! - dz * less;
       }

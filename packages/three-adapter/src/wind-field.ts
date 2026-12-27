@@ -20,6 +20,7 @@
  *   simulation's waves read it); a change here is made there too.
  */
 import { fillWindMap, makeWindNoise, windAt, windGust, orderWindZones, placeWindZone, WIND_DEFAULTS, WIND_FLOW_PERIOD_S, WIND_FLOW_RESTART, WIND_LAYER_SHARE, WIND_MAP_CHANNELS, WIND_NOISE_TEXELS, WIND_SECOND_LAYER_SHIFT, WindScroll, windValues, type PlacedWindZone, type WindValues, type WindZoneComponent } from '@thirdlight/project-model';
+import { sameData } from '@thirdlight/shared';
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
@@ -121,6 +122,8 @@ export class WindField {
   private dirty = true;
   /** Fills of the map so far (the diagnostics' count, the tests'). */
   fills = 0;
+  /** Another number whenever the wind may be another somewhere. */
+  revision = 0;
   /** The noise texture asset in use (null: the engine's). */
   private noiseId: string | null = null;
   private noiseAsset: THREE.Texture | null = null;
@@ -142,6 +145,7 @@ export class WindField {
   /** The scene's wind (null: the engine's default breeze). */
   setGlobal(w: WindFieldWind | null): void {
     const v = windValues((w ?? { direction: [1, 0], strength: 0.5, gust: 0.4, gustFrequency: 0.3, turbulence: 0.3 }) as never);
+    if (!sameData(this.values, v)) this.revision += 1;
     this.values = v;
     this.octaveShares = { scale: w?.octave?.scale ?? WIND_DEFAULTS.octave.scale, speed: w?.octave?.speed ?? WIND_DEFAULTS.octave.speed };
     (this.globalA.value as THREE.Vector4).set(v.dirX, v.dirZ, v.strength, v.gust);
@@ -186,6 +190,7 @@ export class WindField {
     this.zones = list.map((z) => ({ key: z.key, zone: z.zone, matrix: Float64Array.from(z.matrix as ArrayLike<number>) }));
     this.placed = orderWindZones(this.zones.map((z) => placeWindZone(z.zone, z.key, z.matrix)));
     this.dirty = true;
+    this.revision += 1;
   }
 
   /** The camera's place this frame: the map follows it in steps, and is filled again when anything it holds changed. */
@@ -229,6 +234,12 @@ export class WindField {
     out.z = p.dirZ;
     out.amount = p.strength + p.gust * windGust(this.noiseBytes, WIND_NOISE_TEXELS, this.values, this.octaveShares, scroll, p, x, z, seconds);
     out.turbulence = p.turbulence;
+  }
+
+  /** The strongest the wind can be at a ground point, with full gusts (0: the air stands still there). */
+  most(x: number, z: number): number {
+    const { strength, gust } = windAt(this.values, this.placed, x, z);
+    return Math.max(0, strength) + Math.max(0, gust);
   }
 
   /** The largest wind a vertex may read now (strength and full gusts, any zone's): what bounds a draw's sway. */

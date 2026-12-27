@@ -29,7 +29,7 @@ import { subjectExtent, type SeeThroughEntities, type SubjectExtent } from './se
 import { SubjectBendView } from './subject-bend';
 
 /** An object that moved further than this in one frame jumped (a teleport): its sweep starts again where it is. */
-const JUMP_M = 8;
+export const INTERACTOR_JUMP_M = 8;
 
 /** Where the view finds what presses. */
 export interface InteractorDeps extends SeeThroughEntities {
@@ -76,10 +76,16 @@ export class InteractorView {
   gpuHidden = false;
 
   constructor(
-    private readonly d: InteractorDeps,
+    readonly deps: InteractorDeps,
     private readonly field: InteractionField | null,
   ) {
-    this.subjectBend = new SubjectBendView(d, field?.subjects ?? null);
+    this.subjectBend = new SubjectBendView(deps, field?.subjects ?? null);
+  }
+
+  /** The view's subjects now: those named for it, else the camera's target. */
+  subjects(): readonly string[] {
+    const target = this.deps.cameraTarget();
+    return this.deps.named() ?? (target !== null ? [target] : []);
   }
 
   /** The objects pressing now, with their ease (diagnostics; on WebGL 2 the subjects bent round). */
@@ -123,7 +129,7 @@ export class InteractorView {
     this.gather(dt);
     if (this.field === null || this.gpuHidden) return;
     const e = camera.matrixWorld.elements;
-    if (this.field.update(renderer, this.stamps(), [e[12]!, e[13]!, e[14]!], now / 1000, dt)) this.d.onChange?.();
+    if (this.field.update(renderer, this.stamps(), [e[12]!, e[13]!, e[14]!], now / 1000, dt)) this.deps.onChange?.();
   }
 
   /** Every pressing object's stamp into `packed`. */
@@ -131,33 +137,31 @@ export class InteractorView {
     this.frame += 1;
     this.count = 0;
     this.longest = 0;
-    const target = this.d.cameraTarget();
-    const subjects = this.d.named() ?? (target !== null ? [target] : []);
     const seen = new Set<string>();
-    for (const id of subjects) this.stamp(id, dt, seen);
-    for (const id of this.d.interactors()) this.stamp(id, dt, seen);
+    for (const id of this.subjects()) this.stamp(id, dt, seen);
+    for (const id of this.deps.interactors()) this.stamp(id, dt, seen);
     // One that stopped pressing leaves its press to the field; it eases in again if it comes back.
     for (const [id, p] of this.pressing) if (p.frame !== this.frame) this.pressing.delete(id);
   }
 
   private stamp(id: string, dt: number, seen: Set<string>): void {
-    if (seen.has(id) || !this.d.matrix(id, _m)) return;
+    if (seen.has(id) || !this.deps.matrix(id, _m)) return;
     seen.add(id);
-    const comps = this.d.components(id);
+    const comps = this.deps.components(id);
     let p = this.pressing.get(id);
     if (p === undefined) {
       p = { ease: 0, x: NaN, z: NaN, frame: 0, ext: { centre: new THREE.Vector3(), feet: 0, height: 0, radius: 0 } };
       this.pressing.set(id, p);
     }
     p.frame = this.frame;
-    subjectExtent(_m, this.d.drawn(id), comps, p.ext);
+    subjectExtent(_m, this.deps.drawn(id), comps, p.ext);
     const authored = (comps as { interactor?: object } | undefined)?.interactor;
-    const written = this.d.written?.(id);
+    const written = this.deps.written?.(id);
     const v = interactorOf(written === undefined ? authored : { ...authored, ...written }, p.ext.radius);
     p.ease = v.recovery > 0 ? Math.min(1, p.ease + dt / v.recovery) : 1;
     const x = p.ext.centre.x;
     const z = p.ext.centre.z;
-    const jumped = Number.isNaN(p.x) || Math.hypot(x - p.x, z - p.z) > JUMP_M;
+    const jumped = Number.isNaN(p.x) || Math.hypot(x - p.x, z - p.z) > INTERACTOR_JUMP_M;
     const fromX = jumped ? x : p.x;
     const fromZ = jumped ? z : p.z;
     const vx = jumped || dt <= 0 ? 0 : (x - p.x) / dt;

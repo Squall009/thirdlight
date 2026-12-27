@@ -293,6 +293,8 @@ export interface ModelsRealizationContext {
   readonly resources?: ResourceManager;
   /** A model instance (or an instance set) is attached to its entity (lightmaps and shadow flags go on here). */
   readonly onAttached?: (entityId: string, root: THREE.Object3D) => void;
+  /** A placed model is taken away (its instance is let go next). */
+  readonly onDetached?: (entityId: string) => void;
   /** The palette pool models with bones are drawn instanced from (absent: their skinned meshes draw alone). */
   readonly skinPalettes?: SkinPalettes | null;
   /** The batch a mesh is drawn through now (null: alone; absent: no batching), and whether one is in the scene now (absent: each is). */
@@ -394,7 +396,7 @@ export interface ModelsRealization {
   /** The models with bones on the palette pool (null: none are). */
   characterCounts(): PooledCharacterCounts | null;
   /** The palette pool's frame (after the batches were grouped): the batched characters' palettes written, but those in `skip` (not posed). */
-  paletteFrame(skip?: ReadonlySet<string>): void;
+  paletteFrame(skip?: Pick<ReadonlySet<string>, 'has'>): void;
   /** The entity's attached model instance (its asset id and root), or null. */
   instanceOf(entityId: string): { assetId: string; instance: ModelInstance } | null;
   /**
@@ -1393,6 +1395,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     previews.forget(rec.entityId);
     rec.undoPaint?.();
     rec.undoPaint = null;
+    ctx.onDetached?.(rec.entityId);
     parts.rigDetached(rec.entityId);
     pooled?.drop(rec.entityId);
     // A glow's own material copies go first (the material undo below restores the shared ones).

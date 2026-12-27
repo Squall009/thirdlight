@@ -137,7 +137,7 @@ export class AdapterFrame {
   private readonly cameraSteps = new CameraSteps();
   /** The frame's view as the pose test reads it, and the shadowed local lights' reach (scratch). */
   private readonly poseFrustum = new THREE.Frustum();
-  private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, eye: new THREE.Vector3(), tanHalf: 1, windAt: null };
+  private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, eye: new THREE.Vector3(), tanHalf: 1, wind: null };
   private readonly poseMatrix = new THREE.Matrix4();
   private readonly poseLights: number[] = [];
   private readonly cutDraws = new Map<string, ResolvedVoxelDraw | null>();
@@ -521,8 +521,8 @@ export class AdapterFrame {
 
   /**
    * The models' animation step for this frame's view, a picture of so many `lines`: the role controllers step, the
-   * characters some view or shadow draws are posed where it shows (pose-seen.ts) and their hierarchies composed (their
-   * bones and drawables follow the clips).
+   * characters some view or shadow draws are posed where it shows (pose-seen.ts), what hangs swings (hanging-cloth.ts),
+   * and the hierarchies of both are composed (their bones and drawables follow).
    */
   private animate(camera: THREE.PerspectiveCamera, lines: number): void {
     const p = this.p;
@@ -533,11 +533,11 @@ export class AdapterFrame {
     this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);
     const occlusion = p.occlusion;
     p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m), lens: { camera, lines } }, this.springView(camera));
-    p.graph.poseAnimated(p.models.skipped);
+    p.graph.poseAnimated(p.models.asBefore);
     P.end(FS.animation);
   }
 
-  /** What the characters' spring joints read of this frame: the clock (still while the game is paused), the view, the wind. */
+  /** What the spring joints read of this frame: the clock (still while the game is paused), the view, the wind. */
   private springView(camera: THREE.PerspectiveCamera): SpringView {
     const p = this.p;
     const v = this.springs;
@@ -547,7 +547,8 @@ export class AdapterFrame {
     v.seconds = seconds - v.held;
     v.eye.setFromMatrixPosition(camera.matrixWorld);
     v.tanHalf = Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1);
-    v.windAt = p.materials.library === null ? null : (x, z, out) => p.materials.library!.windAtPoint(x, z, seconds, out);
+    const { library } = p.materials;
+    v.wind = library === null ? null : { at: (x, z, out) => library.windAtPoint(x, z, seconds, out), most: (x, z) => library.windMostAt(x, z), revision: library.windRevision() };
     return v;
   }
 
@@ -705,7 +706,7 @@ export class AdapterFrame {
     }
     P.end(FS.batches);
     // The palettes of the characters a batch draws, from the bones as posed and moved.
-    p.models.realization?.paletteFrame(p.models.skipped);
+    p.models.realization?.paletteFrame(p.models.asBefore);
     if (batcher === null) {
       updateSceneMatrices(p.scene);
       if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
