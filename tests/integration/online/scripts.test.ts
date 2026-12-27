@@ -70,6 +70,27 @@ describe('a game\'s scripts and playing together', () => {
     nothingWrong(server, ann, bob);
   });
 
+  it('put the players\' characters somewhere from the server, each on the machine that moves it', async () => {
+    party = await Party.of({
+      entities: [FLOOR, START, object('usher', 'usher', SHARED)],
+      settings: SETTINGS,
+      content: PLAYERS,
+      scripts: { usher: does(`if (input.pressed('fire')) players.list.forEach((p, i) => note(String(character.place([6, ${STAND_Y}, 4 * i], 90, p.entityId))));`) },
+    });
+    const server = await party.serve();
+    const ann = await party.player('ann');
+    const bob = await party.player('bob');
+    await party.gather(ann, bob);
+    await tap(bob, 'fire');
+    await party.run(0.6);
+    for (const m of [server, ann, bob]) {
+      const there = [ann, bob].map((who) => m.at(m.character(slotOf(who))!)!.map((v) => Math.round(v)));
+      expect(there).toEqual([[6, 1, 0], [6, 1, 4]]);
+      expect(shown(m, 'usher')).toBe('true|true');
+    }
+    nothingWrong(server, ann, bob);
+  });
+
   it('read the server\'s options and its name, join it and leave it', async () => {
     party = await Party.of({
       entities: [FLOOR, START, object('menu', 'menu')],

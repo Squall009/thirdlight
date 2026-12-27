@@ -123,6 +123,8 @@ interface Directed {
   /** A placement for this step's channels (and its facing in degrees, null: it keeps its way). */
   place: readonly [number, number, number] | null;
   placeFacing: number | null;
+  /** A script asked for it: where another machine moves the character, it is sent there. A cutscene plays there as well and puts its people down itself. */
+  placeAsked: boolean;
   /** A turn under way (radians) and whether it turns at once. */
   facing: { yaw: number; instant: boolean } | null;
   enabled: boolean | null;
@@ -152,7 +154,7 @@ export class CharacterDirector {
   private of(id: string): Directed {
     let d = this.directed.get(id);
     if (d === undefined) {
-      d = { walk: null, place: null, placeFacing: null, facing: null, enabled: null, stance: null, holds: new Set() };
+      d = { walk: null, place: null, placeFacing: null, placeAsked: false, facing: null, enabled: null, stance: null, holds: new Set() };
       this.directed.set(id, d);
     }
     return d;
@@ -176,13 +178,14 @@ export class CharacterDirector {
 
   // ---- requests ----------------------------------------------------------------------
 
-  place(id: string, position: unknown, facing?: unknown): boolean {
+  place(id: string, position: unknown, facing?: unknown, asked = false): boolean {
     const at = this.point(position, facing);
     if (at === null || !this.host.canPlace(id)) return false;
     const d = this.of(id);
     this.endWalk(d, 'stopped');
     d.place = at.position;
     d.placeFacing = at.facing ?? null;
+    d.placeAsked = asked;
     d.facing = null;
     return true;
   }
@@ -311,6 +314,7 @@ export class CharacterDirector {
         continue;
       }
       if (this.host.elsewhere(id)) {
+        if (d.placeAsked && this.putDown(id, d)) changed = true;
         this.follow(id, d, t, held);
         continue;
       }
@@ -328,14 +332,7 @@ export class CharacterDirector {
         d.stance = null;
         changed = true;
       }
-      if (d.place !== null) {
-        c.characterPlace = { x: d.place[0], y: d.place[1], z: d.place[2] };
-        c.characterWriters.set('character_place', CHARACTER_DIRECTOR_ID);
-        this.host.placeFacing(id, d.placeFacing ?? undefined);
-        d.place = null;
-        d.placeFacing = null;
-        changed = true;
-      }
+      if (this.putDown(id, d)) changed = true;
       if (d.walk !== null) this.walkStep(id, d, t, c, held);
       else if (d.holds.size > 0) this.input(c, 0, 0, false);
       if (d.walk !== null || d.holds.size > 0) changed = true;
@@ -343,6 +340,18 @@ export class CharacterDirector {
       if (d.walk === null && d.holds.size === 0 && d.facing === null && d.enabled === null && d.stance === null) this.directed.delete(id);
     }
     if (changed) this.host.intentsChanged();
+  }
+
+  /** Its placement becomes this step's (`ControllerPlacements` carries it out, or has it done where the character is moved). */
+  private putDown(id: string, d: Directed): boolean {
+    if (d.place === null) return false;
+    const c = this.host.channels(id);
+    c.characterPlace = { x: d.place[0], y: d.place[1], z: d.place[2] };
+    c.characterWriters.set('character_place', CHARACTER_DIRECTOR_ID);
+    this.host.placeFacing(id, d.placeFacing ?? undefined);
+    d.place = null;
+    d.placeFacing = null;
+    return true;
   }
 
   /**
@@ -480,7 +489,7 @@ export class CharacterDirector {
     },
     place: (position: unknown, facing?: unknown, entityId?: unknown): boolean => {
       const id = this.resolve(entityId);
-      return id !== undefined && this.place(id, position, facing);
+      return id !== undefined && this.place(id, position, facing, true);
     },
     walkTo: (position: unknown, options?: unknown): number => {
       const o = (typeof options === 'object' && options !== null ? options : {}) as { run?: unknown; arrive?: unknown; facing?: unknown; entityId?: unknown };
