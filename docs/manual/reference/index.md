@@ -32,8 +32,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 98 sections |
 | [Types (FLUID_FIELDS to PaintVerticesArgs)](types-f-p.md) | 97 sections |
 | [Types (PartialTransformArgs to SpriteTurn)](types-p-s.md) | 98 sections |
-| [Types (StairFacing to VoxelKitSlotMesh)](types-s-v.md) | 70 sections |
-| [Types (VoxelLightMode to WindOctave)](types-v-w.md) | 7 sections |
+| [Types (StairFacing to VoxelKitSlot)](types-s-v.md) | 69 sections |
+| [Types (VoxelKitSlotMesh to WindOctave)](types-v-w.md) | 8 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
