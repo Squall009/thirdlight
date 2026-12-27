@@ -3,11 +3,11 @@
  *
  * - A body is an upright capsule from its feet to its top, as wide as the body itself. It goes along its path since the
  *   last step in strides of at most half its radius, so whoever runs, or drives, never skips through.
- * - Each stride the cloth's points, then the middles of its joints, are put out of the bodies the shortest way, and what
- *   hangs together is drawn back together: lengths, neighbours, no point further from its rail than the cloth is long.
- *   The pulls go both ways, so a strip that a body holds in front of itself comes tight over its shoulders and head and
- *   slides off behind it. A strip that hangs alone slides round a body; one of a ring is held in front by its neighbours.
- *   Both stay so far off that the flat cloth drawn between two neighbours clears the body as well.
+ * - Each stride the cloth's points, the middles of its joints and the flat pieces between two strips are put out of the
+ *   bodies the shortest way, and what hangs together is drawn back together: lengths, neighbours, no point further from
+ *   its rail than the cloth is long. The pulls go both ways, so a strip that a body holds in front of itself comes tight
+ *   over its shoulders and head and slides off behind it. A strip that hangs alone slides round a body; one of a ring is
+ *   held in front by its neighbours, and stays so far off that the flat piece beside it clears the body too.
  * - A body that is suddenly in the middle of the cloth (set down there, or the cloth was not looked at when it came)
  *   comes in from the side it stands on, else the strips of a sheet would go out of it on both sides. What hangs from a
  *   place inside the body (a giant under a low rail) cannot get out of it, and hangs there as if nobody were near.
@@ -49,6 +49,8 @@ const STRIDE = 0.5;
 const STRIDES_MOST = 16;
 /** Rounds after the last stride: with one more for each joint of the longest strip a pull has come from its end to its rail. */
 const ROUNDS = 4;
+/** Rounds while nobody is near: nothing pulls it far from how it hangs together. */
+const ALONE_ROUNDS = 2;
 /** Neighbours of a ring come no closer and get no further apart than this, in their distances at rest (as the springs hold them). */
 const LINK_LEAST = 0.6;
 const LINK_MOST = 1.2;
@@ -89,8 +91,15 @@ export class SpringTouch {
   /** Per point: the body that moved it last in this step, by index (-1: none). */
   private readonly hit: Int16Array;
   private by = -1;
-  /** Per point: half of how far its neighbours can be from it (in the model's units). */
+  /** Per point: half of how far its neighbours can be from it (in the model's units), and its strip, by index. */
   private readonly gap: Float64Array;
+  private readonly strip: Int16Array;
+  /** Per strip: whether it hangs from a place in the body asked about (1). */
+  private readonly held: Uint8Array;
+  /** The thickest strip (in the model's units). */
+  private readonly thick: number;
+  /** The middles of two neighbours' joints (scratch). */
+  private readonly middle = new Float64Array(6);
   private scale = 1;
   /** How far off a body the strip asked about stays: to its side, and over its round top. */
   private wide = 0;
@@ -113,8 +122,12 @@ export class SpringTouch {
     this.longest = Math.max(0, ...strips.map((s) => s.length.length));
     this.hit = new Int16Array(x.length / 3);
     this.gap = new Float64Array(x.length / 3);
+    this.strip = new Int16Array(x.length / 3);
+    strips.forEach((s, i) => this.strip.fill(i, s.at, s.at + s.length.length + 1));
+    this.held = new Uint8Array(strips.length);
     for (const l of links) for (const p of [l.a, l.b]) this.gap[p] = Math.max(this.gap[p]!, (l.rest * LINK_MOST) / 2);
-    this.beside = Math.max(0, ...strips.map((s) => s.thick)) + this.gap.reduce((most, g) => Math.max(most, g), 0);
+    this.thick = Math.max(0, ...strips.map((s) => s.thick));
+    this.beside = this.thick + this.gap.reduce((most, g) => Math.max(most, g), 0);
   }
 
   /** Put the strips out of the bodies' way over one step, which goes from the share `from` of the frame to `to`. */
@@ -137,7 +150,8 @@ export class SpringTouch {
       far = Math.max(far, (b.from.distanceTo(b.to) * (to - from) + Math.hypot(at.offX, at.offZ)) / b.radius);
     }
     const strides = Math.max(1, Math.min(STRIDES_MOST, Math.ceil(far / STRIDE)));
-    for (let n = 1; n <= strides + ROUNDS + this.longest; n += 1) {
+    const rounds = bodies.length > 0 ? strides + ROUNDS + this.longest : ALONE_ROUNDS;
+    for (let n = 1; n <= rounds; n += 1) {
       if (n <= strides) for (let i = 0; i < bodies.length; i += 1) this.place(bodies[i]!, this.bodies[i]!, from + ((to - from) * n) / strides, 1 - n / strides);
       this.out();
       this.hold();
@@ -257,8 +271,9 @@ export class SpringTouch {
   /** Joint `k` of a strip is what is asked about next: it stays off a body by its thickness, and so far that the flat cloth between it and its neighbours does not cut into the body. */
   private keep(at: Placed, s: TouchStrip, k: number): void {
     const gap = this.gap[s.at + k + 1]! * this.scale;
-    this.wide = Math.hypot(at.radius + s.thick * this.scale, gap);
-    this.tall = Math.hypot(at.dome + s.thick * this.scale, gap);
+    const wide = at.radius + s.thick * this.scale, tall = at.dome + s.thick * this.scale;
+    this.wide = Math.sqrt(wide * wide + gap * gap);
+    this.tall = Math.sqrt(tall * tall + gap * gap);
   }
 
   /** Out of the bodies. */
@@ -266,8 +281,9 @@ export class SpringTouch {
     const { x } = this;
     for (this.by = 0; this.by < this.bodies.length; this.by += 1) {
       const b = this.bodies[this.by]!;
-      for (const s of this.strips) {
-        if (this.fixedIn(b, s)) continue;
+      for (let n = 0; n < this.strips.length; n += 1) {
+        const s = this.strips[n]!;
+        if ((this.held[n] = this.fixedIn(b, s) ? 1 : 0) === 1) continue;
         const first = s.at * 3;
         for (let k = 0; k < s.length.length; k += 1) {
           const i = first + (k + 1) * 3;
@@ -283,7 +299,46 @@ export class SpringTouch {
           else this.lever(o, o + 3, t);
         }
       }
+      this.whole(b);
     }
+  }
+
+  /**
+   * The flat pieces between two strips go out of a body as well, at their joints and halfway up: a sheet that is pulled
+   * tight over somebody's head does not part there, its strips each on another side of it.
+   */
+  private whole(b: Placed): void {
+    const { x, middle } = this;
+    this.wide = b.radius + this.thick * this.scale;
+    this.tall = b.dome + this.thick * this.scale;
+    for (const { a, b: other } of this.links) {
+      const s = this.strip[a]!;
+      if (this.held[s] === 1 || this.held[this.strip[other]!] === 1) continue;
+      const o = a * 3, i = other * 3;
+      const t = this.over(b, o, i, x);
+      if (t >= 0) this.lever(o, i, t);
+      for (let c = 0; c < 3; c += 1) {
+        middle[c] = (x[o - 3 + c]! + x[o + c]!) / 2;
+        middle[3 + c] = (x[i - 3 + c]! + x[i + c]!) / 2;
+      }
+      const half = this.over(b, 0, 3, middle);
+      if (half < 0) continue;
+      this.lever(o, i, half);
+      if (a - 1 > this.strips[s]!.at) this.lever(o - 3, i - 3, half);
+    }
+  }
+
+  /** As {@link inside}, with the way out over a body's top where that is nearer. */
+  private over(b: Placed, o: number, i: number, x: Float64Array): number {
+    const t = this.inside(b, o, i, x);
+    if (t < 0) return t;
+    const dx = x[o]! + (x[i]! - x[o]!) * t - b.x, y = x[o + 1]! + (x[i + 1]! - x[o + 1]!) * t, dz = x[o + 2]! + (x[i + 2]! - x[o + 2]!) * t - b.z;
+    const up = b.neck + this.tall * Math.sqrt(Math.max(0, 1 - (dx * dx + dz * dz) / (this.wide * this.wide))) - y;
+    if (up < Math.hypot(this.goX, this.goY, this.goZ)) {
+      this.goX = this.goZ = 0;
+      this.goY = up;
+    }
+    return t;
   }
 
   /** What hangs together drawn together again: neighbours at about their distance, joints at their length. */
@@ -292,7 +347,7 @@ export class SpringTouch {
     for (const l of this.links) {
       const a = l.a * 3, b = l.b * 3;
       const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, dz = x[b + 2]! - x[a + 2]!;
-      const d = Math.hypot(dx, dy, dz);
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d < 1e-9) continue;
       const rest = l.rest * this.scale;
       const want = Math.min(rest * LINK_MOST, Math.max(rest * LINK_LEAST, d));
@@ -313,7 +368,7 @@ export class SpringTouch {
       const i = r + (k + 1) * 3;
       reach += length[k]!;
       const dx = x[i]! - x[r]!, dy = x[i + 1]! - x[r + 1]!, dz = x[i + 2]! - x[r + 2]!;
-      const d = Math.hypot(dx, dy, dz);
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d <= reach) continue;
       const less = reach / d;
       x[i] = x[r]! + dx * less; x[i + 1] = x[r + 1]! + dy * less; x[i + 2] = x[r + 2]! + dz * less;
@@ -321,7 +376,7 @@ export class SpringTouch {
     for (let k = 0; k < length.length; k += 1) {
       const o = r + k * 3, i = o + 3;
       const dx = x[i]! - x[o]!, dy = x[i + 1]! - x[o + 1]!, dz = x[i + 2]! - x[o + 2]!;
-      const d = Math.hypot(dx, dy, dz) || 1e-9;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9;
       const more = (length[k]! - d) / d;
       const end = k === 0 ? more : more / 2;
       x[i]! += dx * end; x[i + 1]! += dy * end; x[i + 2]! += dz * end;
@@ -349,8 +404,7 @@ export class SpringTouch {
    * Where the cloth from point `o` to point `i` lies in a body, as a share of the way (-1: it does not): the place on it
    * nearest to the body's middle line, which goes from its feet up to where its top is round. The way out is `go`.
    */
-  private inside(at: Placed, o: number, i: number): number {
-    const { x } = this;
+  private inside(at: Placed, o: number, i: number, x = this.x): number {
     const ax = x[o]! - at.x, ay = x[o + 1]!, az = x[o + 2]! - at.z;
     const ex = x[i]! - x[o]!, ey = x[i + 1]! - ay, ez = x[i + 2]! - x[o + 2]!;
     // What of it is above the feet, and of that what is beside the body and what is beside its round top.

@@ -88,7 +88,7 @@ export interface SpringChain {
   readonly air: number;
   /** How thick it is (m), for the colliders. */
   readonly radius: number;
-  /** The most a joint turns away from its pose (degrees). */
+  /** The most a joint turns away from its pose (degrees); one that gives way to somebody bends as far as they need. */
   readonly limit: number;
   /** The colliders it is kept out of, by index. */
   readonly colliders: readonly number[];
@@ -744,7 +744,7 @@ export class SpringBones {
   }
 
   /** A point put right: out of the body, not too far from its pose, at its length. */
-  private right(b: Bound, k: number, i: number, o: number): void {
+  private right(b: Bound, k: number, i: number, o: number, folds = false): void {
     const { x, aim } = this;
     const c = b.chain;
     const len = b.length[k]!;
@@ -764,7 +764,7 @@ export class SpringBones {
     dx /= l; dy /= l; dz /= l;
     const gx = aim[i]!, gy = aim[i + 1]!, gz = aim[i + 2]!;
     const cos = dx * gx + dy * gy + dz * gz;
-    if (cos < b.cosLimit) {
+    if (cos < b.cosLimit && !folds) {
       let sx = dx - gx * cos, sy = dy - gy * cos, sz = dz - gz * cos;
       const m = Math.hypot(sx, sy, sz);
       if (m > 1e-9) {
@@ -786,6 +786,8 @@ export class SpringBones {
     const { x, was, aim } = this;
     const { by, chains, before } = this.touched!;
     by.give(bodies, from, to, this.root.matrixWorld.getMaxScaleOnAxis());
+    // Over somebody it bends as sharply as it must, else it would hang into them.
+    const folds = bodies.length > 0;
     chains.forEach((b, s) => {
       if ((amounts[b.chain.kind] ?? 1) <= 0) return;
       _qw.slerpQuaternions(b.q0, b.q1, to);
@@ -793,8 +795,8 @@ export class SpringBones {
         const o = (b.at + k) * 3, i = o + 3;
         this.want(b, k);
         aim[i] = _g.x; aim[i + 1] = _g.y; aim[i + 2] = _g.z;
-        this.right(b, k, i, o);
-        for (let n = 0; n < TOUCH_TRIES && by.clear(s, k); n += 1) this.right(b, k, i, o);
+        this.right(b, k, i, o, folds);
+        for (let n = 0; n < TOUCH_TRIES && by.clear(s, k); n += 1) this.right(b, k, i, o, folds);
         _d.set(x[i]! - x[o]!, x[i + 1]! - x[o + 1]!, x[i + 2]! - x[o + 2]!).normalize();
         _u.set(was[i]! - was[o]!, was[i + 1]! - was[o + 1]!, was[i + 2]! - was[o + 2]!).normalize();
         const turns = _u.angleTo(_d);

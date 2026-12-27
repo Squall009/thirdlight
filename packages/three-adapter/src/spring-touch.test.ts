@@ -104,6 +104,24 @@ describe('cloth that gives way', () => {
     }
   });
 
+  it('stays whole over the head of whoever turns back under it, or runs into a wide one', () => {
+    const wide = { width: 3, rail: 2.4, length: 2.35 };
+    // Under it for two seconds, and back out the way they came: it folds over their head, further than the file lets it turn by itself.
+    const z = (t: number): number => Math.min(1.5 * t - 1.5, 0.93, Math.max(-1.5, 0.93 - 1.5 * (t - 4)));
+    const back = play(wide, 6, (t, before) => [somebody(-0.26, z(t), -0.26, z(before), 0.27, 1.73)]);
+    expect(back.deepest).toBeLessThan(0.02);
+    const run = (t: number): readonly [number, number] => [-0.24 + 0.57 * t, -2.5 + 6.1 * t];
+    const fast = play(wide, 1, (t, before) => [somebody(...run(t), ...run(before), 0.22, 1.86)]);
+    expect(fast.deepest).toBeLessThan(0.05);
+  });
+
+  it('lies still on the back of a long animal that stands in it', () => {
+    const at = (t: number, k: number): number => Math.min(0.1, 1.4 * t - 2.5) + 0.33 * k;
+    const p = play({}, 14, (t, before) => [-2, -1, 0, 1, 2].map((k) => somebody(0.07, at(t, k), 0.07, at(before, k), 0.35, 1.45)));
+    expect(p.deepest).toBeLessThan(0.02);
+    expect(p.last).toBeLessThan(0.02);
+  });
+
   it('goes to one side of whoever is suddenly in the middle of it, without a jump', () => {
     const p = play({}, 2, (t) => (t < 1 ? [] : [somebody(0.03, -0.02)]));
     expect(p.fastest).toBeLessThan(10);
