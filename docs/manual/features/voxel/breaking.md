@@ -180,7 +180,7 @@ that way, with the reason for each choice.
   do: farther off a damaged cell is drawn whole and a broken one is gone.
 - A ragged edge costs more than a square one: where a bomb went off, the
   16 m of world round it had three times the triangles, with bars four
-  times, and took about 5 ms longer to build in the background. What is only
+  times, and took about 8 ms longer to build in the background. What is only
   cracked costs nothing more.
 - A game's damage is kept in its [saves](scripting.md#save-and-restore)
   like every other change.

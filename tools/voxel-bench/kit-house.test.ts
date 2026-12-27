@@ -48,6 +48,7 @@ import {
   edgeYawOf,
   encodeDerived,
   cellOutputs,
+  CRACK_STRENGTH_MAX,
   crackStrengthOf,
   DAMAGE_SCATTER_REACH,
   deriveMipNode,
@@ -351,7 +352,7 @@ describe('damage drawn by stage', () => {
       expect(cell.light, `shape ${shape}`).toBe(integrityCoverage(shape));
       expect(cellOutputs(d, 5, 4, 8).light).toBe(255);
     }
-    expect(last).toBe(255);
+    expect(last).toBe(CRACK_STRENGTH_MAX);
   });
 
   it('a cracked cell at the wall\'s corner keeps its edge pieces: the same rim as intact', () => {
