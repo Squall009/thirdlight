@@ -64,7 +64,7 @@ const NO_INTENTS: ControllerIntents = Object.freeze({ move: null, jump: null });
  * actions; a further controller reads its intents under `intents.controllers`.
  * A player that arrives with a scene is added after them.
  */
-export function createCharacter3DModule(snapshot: RuntimeSnapshot, cfg: ModuleConfig): SimulationPhaseModule & { character3DStatus(id?: string): Character3DStatus | null } {
+export function createCharacter3DModule(snapshot: RuntimeSnapshot, cfg: ModuleConfig): SimulationPhaseModule & { character3DStatus(id?: string): Character3DStatus | null; character3DSteering(id: string): Steering | null } {
   if (!(cfg.fixedStepHz > 0) || !Number.isFinite(cfg.fixedStepHz)) throw new Error(`${CHARACTER_3D_MODULE_ID} requires a positive fixedStepHz`);
   const isPlayer = (id: string): boolean => all.some((one) => one.id === id);
   const all: ControllerOne[] = findControllers(snapshot.scene.entities).map((found) => controllerOf(found, cfg, isPlayer));
@@ -106,6 +106,9 @@ export function createCharacter3DModule(snapshot: RuntimeSnapshot, cfg: ModuleCo
     character3DStatus(id?: string): Character3DStatus | null {
       const one = id === undefined ? all[0] : all.find((x) => x.id === id);
       return one?.status() ?? null;
+    },
+    character3DSteering(id: string): Steering | null {
+      return all.find((x) => x.id === id)?.steering() ?? null;
     },
     dispose(): void {
       /* plain data only */
@@ -496,7 +499,8 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     controllerStep,
     transformStep,
     restart,
-    status: (): Character3DStatus => ({ enabled, climbing: ledge.climbing || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state(), parkourWay: parkour.way(), steering: steering() }),
+    status: (): Character3DStatus => ({ enabled, climbing: ledge.climbing || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state(), parkourWay: parkour.way() }),
+    steering,
   };
 }
 

@@ -98,4 +98,33 @@ describe.each(MODES)('a player comes to a running game (%s)', (mode) => {
     const notes = (await h.storage()) as Any;
     expect([notes['joined'], notes['left']]).toEqual([[[2, true]], [2]]);
   }, 60_000);
+
+  it('with the number the first gave back: who stayed goes on as the first, with the main view', async () => {
+    const d = devices();
+    const level1 = level([looker]);
+    const h = (running = await start(mode, { entities: level1, players: { max: 2, start: 2, screen: { mode: 'split' } }, scripts: { look: LOOK }, harness: { input: d.input, host: { inputConfig: INPUT } } }));
+    let now = 10;
+    const run = async (steps: number): Promise<void> => {
+      for (const until = stepOf(h) + steps; stepOf(h) < until; ) await h.tick((now += DT));
+    };
+    const players = (h.rt as Any).players;
+    const views = (): Any[] => players.views().map((v: Any) => [v.id, v.slot]);
+    await run(20);
+    expect([d.here!.slots, players.here(), views()]).toEqual([[1, 2], [1, 2], [['main', 1], ['player-2', 2]]]);
+    expect(players.queue({ op: 'leave', slot: 1 })).toBeNull();
+    await run(20);
+    expect([d.here!.slots, views()]).toEqual([[2], [['main', 2]]]);
+    const alone = players.here();
+    d.asks = 1;
+    await run(20);
+    expect([d.here!.slots, players.here(), views()]).toEqual([[2, 1], [2, 1], [['main', 2], ['player-1', 1]]]);
+    expect(players.view().map((p: Any) => [p.slot, p.entityId])).toEqual([[1, 'hero-1'], [2, 'hero-2']]);
+    expect(alone).toEqual([2]);
+    // Who sat down later walks by the gamepad they joined with, the first stands: their devices did not change hands.
+    const [x1, x2] = ((await h.storage()) as Any)['at'];
+    await run(60);
+    const [y1, y2] = ((await h.storage()) as Any)['at'];
+    expect(y1).toBeGreaterThan(x1 + 0.6);
+    expect(y2).toBeCloseTo(x2, 2);
+  }, 60_000);
 });

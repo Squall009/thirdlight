@@ -52,8 +52,6 @@ export interface Character3DStatus {
   readonly swimming: boolean;
   /** Radians about +Y, 0 facing +Z. */
   readonly yaw: number;
-  /** Null while its feet do not carry it by the input: it climbs, swims or is switched off. */
-  readonly steering: Steering | null;
   /** Standing, crouched or lying down (or on its way there). */
   readonly stance: ControllerStance;
   /** m: how tall its capsule is now. */
@@ -71,6 +69,8 @@ export interface ControllerOne {
   transformStep(ctx: StepContext): void;
   restart(): void;
   status(): Character3DStatus;
+  /** How it is steered (null while its feet do not carry it by the input: it climbs, swims or is switched off). Apart from its status, which many read in every step. */
+  steering(): Steering | null;
 }
 
 const TAU = Math.PI * 2;
@@ -116,15 +116,16 @@ export function speedsUp(vx: number, vz: number, tx: number, tz: number): boolea
 }
 
 /** What is left of the velocity (tx, tz) when the share `of` it (0–1) is gone that goes the way `to`, a unit vector. */
-function lessWay(tx: number, tz: number, [x, z]: readonly [number, number], of = 1): [number, number] {
-  const into = Math.max(0, tx * x + tz * z) * of;
-  return [tx - x * into, tz - z * into];
+function lessWay(tx: number, tz: number, to: readonly [number, number], of = 1): [number, number] {
+  const into = Math.max(0, tx * to[0] + tz * to[1]) * of;
+  return [tx - to[0] * into, tz - to[1] * into];
 }
 
 /** The way to the wall the last move ran into, as a unit vector (null: it ran into none). */
 export function wallOf(last: CharacterMoveResult3D | undefined): readonly [number, number] | null {
   if (last === undefined || !last.contacts.wall) return null;
-  const [x, z] = [last.requested.x - last.applied.x, last.requested.z - last.applied.z];
+  const x = last.requested.x - last.applied.x;
+  const z = last.requested.z - last.applied.z;
   const n = Math.hypot(x, z);
   return n < 1e-7 ? null : [x / n, z / n];
 }

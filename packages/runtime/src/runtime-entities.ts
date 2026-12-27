@@ -75,9 +75,11 @@ export interface EntityHost {
   /** The step's transform-intent bits per entity (an object that leaves takes its entry along). */
   intentAxes(): Map<string, number>;
   /** What an online game is told of the objects that come and go (null: a game that is played on one machine only). */
-  readonly online: Pick<RuntimeOnline, 'copyArrived' | 'gone'> | null;
+  readonly online: Pick<RuntimeOnline, 'copyArrived' | 'putBack' | 'gone'> | null;
   /** The loaded scene holding an object (undefined: none). */
   sceneOf(entityId: string): string | undefined;
+  /** A loaded object as its scene brought it. */
+  documentOf(entityId: string): EntityV3 | undefined;
   /** The scene set's view is stale (copies came or went). */
   sceneSetChanged(): void;
 }
@@ -305,6 +307,56 @@ export class RuntimeEntities {
     return true;
   }
 
+  /** Tell the phased modules (the behavior host) that entities go. */
+  private notifyUnloaded(ids: ReadonlySet<string>, what: string, how: 'unload' | 'reload'): void {
+    for (const entry of this.sim.entries) {
+      const instance = entry.instance as SimulationPhaseModule;
+      if (!entry.phased || typeof instance.sceneUnloaded !== 'function') continue;
+      try {
+        instance.sceneUnloaded(ids, how);
+      } catch (e) {
+        this.faults.record({ code: 'scene_load_failed', message: clipMessage(`module "${entry.id}" failed to release ${what}: ${messageOf(e)}`), stepIndex: this.sim.stepIndex, reason: 'unload', moduleId: entry.id });
+      }
+      // Owners that left ("@self" carriers) are released.
+      const owners = instance.transformOwners;
+      if (Array.isArray(owners)) entry.owners = owners.filter((id) => !ids.has(id));
+    }
+  }
+
+  /**
+   * A placed character whose player left (it is switched off by now) is with everything under it as its scene brought it
+   * again, where it is: a script on it is there as long as its player is, as on a copy, which goes with its player. The scripts
+   * hear that they leave, new ones wait with it for the next player. Returns false after a fail-stop.
+   */
+  putBack(characterId: string): boolean {
+    const { sim, host } = this;
+    const ids = this.withBelow(characterId);
+    const its = [...ids].flatMap((id) => host.documentOf(id) ?? []);
+    host.online?.putBack(ids);
+    this.notifyUnloaded(ids, `player "${characterId}"`, 'unload');
+    host.entityAccess.putBack(ids, characterId);
+    host.materials.reset(ids);
+    for (const id of ids) if (id !== characterId) Object.assign(sim.curr.get(id)!, cloneTransform(sim.entities.get(id)!.transform));
+    host.sockets.putBack(ids);
+    host.animators.remove(ids);
+    host.animators.add(its);
+    host.blocks?.remove(ids);
+    host.blocks?.add(its);
+    host.planes.forget(ids);
+    host.audio.entitiesGone(ids);
+    return this.notifyLoaded(its);
+  }
+
+  /** An object and everything under it (the game's order puts parents before children: one pass collects them). */
+  private withBelow(id: string): Set<string> {
+    const ids = new Set([id]);
+    for (const other of this.sim.order) {
+      const parent = this.sim.entities.get(other)?.parentId;
+      if (parent !== null && parent !== undefined && ids.has(parent)) ids.add(other);
+    }
+    return ids;
+  }
+
   /** Take entities out of the simulation and release what belongs to them (`what` names them in diagnostics). */
   detach(ids: ReadonlySet<string>, colliderIds: readonly string[], what: string, how: 'unload' | 'reload' = 'unload'): void {
     const sim = this.sim;
@@ -323,18 +375,7 @@ export class RuntimeEntities {
     host.senses.forget(ids);
     host.people.forget(ids);
     host.planes.forget(ids);
-    for (const entry of sim.entries) {
-      const instance = entry.instance as SimulationPhaseModule;
-      if (!entry.phased || typeof instance.sceneUnloaded !== 'function') continue;
-      try {
-        instance.sceneUnloaded(ids, how);
-      } catch (e) {
-        this.faults.record({ code: 'scene_load_failed', message: clipMessage(`module "${entry.id}" failed to release ${what}: ${messageOf(e)}`), stepIndex: sim.stepIndex, reason: 'unload', moduleId: entry.id });
-      }
-      // Owners that left ("@self" carriers) are released.
-      const owners = instance.transformOwners;
-      if (Array.isArray(owners)) entry.owners = owners.filter((id) => !ids.has(id));
-    }
+    this.notifyUnloaded(ids, what, how);
     // The unloaded level parts take their colliders along.
     const levelColliders = host.splines.remove(ids);
     this.voxels.remove(ids);
@@ -390,12 +431,7 @@ export class RuntimeEntities {
 
   /** Keep (or stop keeping) an object and everything under it (a script's write, at the end of the step). */
   setKept(id: string, keep: boolean): void {
-    const subtree = new Set([id]);
-    for (const other of this.sim.order) {
-      const p = this.sim.entities.get(other)?.parentId;
-      if (p !== null && p !== undefined && subtree.has(p)) subtree.add(other);
-    }
-    this.host.kept.set([...subtree], keep);
+    this.host.kept.set([...this.withBelow(id)], keep);
   }
 
   // ---- Spawned prefab copies ---------------------------------------------------

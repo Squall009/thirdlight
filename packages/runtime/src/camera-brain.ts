@@ -35,6 +35,7 @@ import {
   clampNum,
   copyPose,
   easeInOut,
+  fittedFov,
   lookAtQuat,
   newPose,
   orbitOffset,
@@ -581,6 +582,8 @@ export class CameraBrain {
   private readonly warned = new Set<string>();
   /** How many times its own distance a camera that stands off from what it follows sits at (the one picture of several players backs away to hold them all: joined-views.ts). */
   away = 1;
+  /** What its picture shows to either side at least (`CameraPose.across`: that one picture holds them all on a narrow page too). */
+  across = 0;
   /** What made the last step a cut: another shot (or the first of a run), a place (a pull-in past a wall, a target put somewhere else); null: it moved on. */
   cutBy: 'shot' | 'place' | null = null;
   /**
@@ -686,6 +689,7 @@ export class CameraBrain {
     this.occl.at = null;
     this.occl.leftOut.set(null, null);
     this.away = 1;
+    this.across = 0;
   }
 
   /**
@@ -1033,6 +1037,7 @@ export class CameraBrain {
       shakeTotal += amp;
     }
     this.lastShake = shakeTotal + this.impulses.apply(this.out);
+    this.out.across = this.across;
 
     // Commit: prev := curr (a cut: the new pose on both, so nothing streaks; a pull-in past a wall too, so no drawn frame is inside it).
     this.cutBy = cut ? 'shot' : this.occl.cut ? 'place' : null;
@@ -1461,9 +1466,12 @@ export class CameraBrain {
     return copyPose(s.pose, newPose());
   }
 
-  /** The resolved view between the last two steps (`alpha` 0–1) into `position`/`rotation`; its lens. */
+  /** The resolved view between the last two steps (`alpha` 0–1) into `position`/`rotation`; the lens it is drawn through in the viewport's shape. */
   readInterpolated(alpha: number, position: number[], rotation: number[]): DrawnLens {
-    return interpolateCameraPose(this.prev, this.curr, alpha, position, rotation, this.lensOut, scratch.tmpQ);
+    const { prev, curr } = this;
+    const lens = interpolateCameraPose(prev, curr, alpha, position, rotation, this.lensOut, scratch.tmpQ);
+    if (prev.across > 0 || curr.across > 0) lens.fovY = fittedFov(lens.fovY, prev.across + (curr.across - prev.across) * clampNum(alpha, 0, 1), this.aspect);
+    return lens;
   }
 
   /** Whether the brain has resolved a view yet (it has stepped once). */

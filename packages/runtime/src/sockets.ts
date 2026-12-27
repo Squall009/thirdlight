@@ -176,6 +176,16 @@ export class SocketSystem {
     for (const [id, s] of this.authored) if (s.attached !== false) this.attach(id);
   }
 
+  /** Objects that stay are as authored again: they ride where they did at first, and what a script put on them is let go where it is. */
+  putBack(ids: ReadonlySet<string>): void {
+    for (const [id, a] of this.live) {
+      const first = this.authored.get(id);
+      if (ids.has(id) || (ids.has(a.target) && (first?.target !== a.target || first.node !== a.node))) this.live.delete(id);
+    }
+    this.changed();
+    for (const [id, s] of this.authored) if (ids.has(id) && s.attached !== false) this.attach(id);
+  }
+
   /** The live attachments, in attach order (a stable array while nothing changes). */
   list(): readonly SocketAttachment[] {
     if (this.listCache === null) this.listCache = Object.freeze([...this.live.values()].map((a) => Object.freeze({ entityId: a.entityId, target: a.target, node: a.node })));

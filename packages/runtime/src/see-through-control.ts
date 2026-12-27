@@ -68,6 +68,11 @@ export class SeeThroughScript {
     return true;
   }
 
+  /** Begin as another one stands. */
+  startAs(other: SeeThroughScript): void {
+    this.state = other.state;
+  }
+
   /** The state a script left (null: no call yet this run). */
   current(): SeeThroughScriptState | null {
     return this.state;

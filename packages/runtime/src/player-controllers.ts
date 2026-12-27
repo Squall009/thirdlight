@@ -42,7 +42,7 @@ import {
 import type { BodyMeeting3D, CharacterPush3D, LedCharacter3D } from './ports-bodies';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { capsuleAtHeight, character3DOf, character3DPhysicsOf, playerCapsuleOf } from './scene-set';
-import { heldBack, REELS, yawOf, type Character3DStatus } from './character-moves';
+import { heldBack, REELS, yawOf, type Character3DStatus, type Steering } from './character-moves';
 import type { Doing, Going } from './motion-path';
 import type { PathPoint } from './path-point';
 import type { CapsuleControl, GameplaySettings, PlayerCapsule, SimulationPhase, TransformState } from './types';
@@ -165,8 +165,10 @@ export interface PlayerControllersHost {
   flushCollision(): void;
   /** One more physics step ran. */
   countStep(): void;
-  /** A controller's 3D module status (on, climbing, what it holds, its yaw, its stance, what it steers to), or null. */
+  /** A controller's 3D module status (on, climbing, what it holds, its yaw, its stance), or null. */
   status3D(id: string): Partial<Character3DStatus> | null;
+  /** How its input steers it (null: its feet do not carry it by it). */
+  steering3D(id: string): Steering | null;
   /** A controller's capsule changed (it crouches, lies down, gets up). */
   resized(id: string, capsule: PlayerCapsule): void;
   /** A controller was placed (its face-movement models forget their last position). */
@@ -502,7 +504,7 @@ export class PlayerControllers {
   going(id: string): Going {
     const c = this.byId.get(id);
     // One that another machine moves is steered there: here only the way its object goes tells.
-    const steering = c?.driven === false ? null : (this.host.status3D(id)?.steering ?? null);
+    const steering = c?.driven === false ? null : this.host.steering3D(id);
     const { reels, keptX, keptZ } = c ?? { reels: 0, keptX: 0, keptZ: 0 };
     const { hz } = this.host;
     return { steering: steering === null ? null : { ...heldBack(steering, keptX * hz, keptZ * hz), pushed: reels > REELS }, does: this.doing(id), carry: this.ride(id), turned: 0 };
@@ -620,7 +622,7 @@ export class PlayerControllers {
     for (const c of this.byId.values()) {
       if (c.impulse !== null || c.letGo) any = true;
       // It catches itself as it brakes.
-      if (c.reels > 0) c.reels = Math.max(0, c.reels - (this.host.status3D(c.id)?.steering?.deceleration ?? Infinity) / this.host.hz);
+      if (c.reels > 0) c.reels = Math.max(0, c.reels - (this.host.steering3D(c.id)?.deceleration ?? Infinity) / this.host.hz);
       if (c.impulse !== null) c.reels += Math.hypot(c.impulse[0], c.impulse[2]);
       c.impulse = null;
       c.letGo = false;
@@ -784,7 +786,7 @@ export class PlayerControllers {
     const { hz } = this.host;
     const by = this.ride(c.id);
     // Held up by the body its controller asks for less and less: where its input takes it counts, not what carries it.
-    const [x, z] = this.host.status3D(c.id)?.steering?.wish ?? [(move.x - by[0]) * hz, (move.z - by[2]) * hz];
+    const [x, z] = this.host.steering3D(c.id)?.wish ?? [(move.x - by[0]) * hz, (move.z - by[2]) * hz];
     const speed = Math.hypot(x, z);
     const on = speed < LEAN_SPEED ? null : this.host.bodyAhead(c.id, (x / speed) * LEAN_REACH, (z / speed) * LEAN_REACH, c.last3D?.groundEntityId ?? null);
     return on === null ? null : { on, x: shorter(x + by[0] * hz), z: shorter(z + by[2] * hz) };
