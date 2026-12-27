@@ -17,6 +17,7 @@ import type { ClusterGpu } from './cluster-gpu';
 import { drawWithAsyncPipelines, installBuildMarks, listenFrameBuilds, type FrameBuild } from './node-builds';
 import { AdapterShadowAtlas, type AtlasLight, type AtlasRenderer } from './shadow-atlas-draw';
 import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
+import { shadowInside } from './shadow-renderer-fixture';
 
 interface Drawn {
   readonly object: THREE.Object3D;
@@ -126,8 +127,8 @@ async function sunlit() {
   const node = new CachedShadowNode(new THREE.DirectionalLight(), revision, { mapSize: 256, halfExtent: 30, near: 0.5, far: 200, distance: 100, bias: 0, normalBias: 0, turnDegrees: 0.25 });
   const builder = { renderer: live.renderer, camera: { coordinateSystem: WebGPUCoordinateSystem }, createRenderTarget: (w: number, h: number) => new RenderTarget(w, h, { depthTexture: new THREE.DepthTexture(w, h) }) };
   node.setup(builder);
-  (node as unknown as { dynamicNode: { ensureTarget(b: unknown): void } }).dynamicNode.ensureTarget(builder);
-  const maps = node as unknown as Record<'staticNode' | 'dynamicNode', { shadowMap: THREE.RenderTarget }>;
+  shadowInside<{ dynamicNode: { ensureTarget(b: unknown): void } }>(node).dynamicNode.ensureTarget(builder);
+  const maps = shadowInside<Record<'staticNode' | 'dynamicNode', { shadowMap: THREE.RenderTarget }>>(node);
   // The casters stand in view: the sun's map of each frame takes only what shades what the view sees.
   const camera = new THREE.PerspectiveCamera();
   camera.position.z = 20;

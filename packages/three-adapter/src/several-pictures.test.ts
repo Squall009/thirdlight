@@ -26,12 +26,18 @@ interface Drawn {
   readonly at: number[];
   /** The ids of the objects some of whose meshes the camera sees. */
   readonly sees: string[];
+  /** The middle (x) of what the sun's shadow maps cover for it (null: no sun). */
+  readonly sunAt: number | null;
 }
 
-/** (`stack`: whether the frames go through image effects; else the scene is drawn straight on the canvas.) */
-async function setup({ webgpu = true, stack = false } = {}) {
+const SUN = { id: 'sun', name: 'Sun', components: { transform: { position: [0, 20, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, light: { type: 'directional', color: '#ffffff', intensity: 1, direction: [0.3, -1, 0.2], castShadow: true } } };
+
+/** (`stack`: whether the frames go through image effects; else the scene is drawn straight on the canvas; `sun`: one that casts is in the scene.) */
+async function setup({ webgpu = true, stack = false, sun = false } = {}) {
   (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class {};
-  const snapshot = snapshotOf(cloneJson(baseScene())) as RuntimeSnapshot;
+  const scene = cloneJson(baseScene());
+  if (sun) (scene as { entities: unknown[] }).entities.push(cloneJson(SUN));
+  const snapshot = snapshotOf(scene) as RuntimeSnapshot;
   const made = instantiateRuntime({ snapshot, registry: createSimulationRegistry(), driver: { kind: 'manual' }, clock: () => 0 });
   if (!made.ok) throw new Error('instantiate failed');
   const { runtime } = made;
@@ -53,7 +59,8 @@ async function setup({ webgpu = true, stack = false } = {}) {
           const id = (o as THREE.Mesh).isMesh === true && camera.layers.test(o.layers) ? adapter.entityOf!(o) : null;
           if (id !== null) sees.add(id);
         });
-        drawn.push({ on: (r.domElement as unknown as { name: string }).name, camera, at: camera.position.toArray(), sees: [...sees].sort() });
+        const light = scene.children.find((c) => (c as THREE.DirectionalLight).isDirectionalLight === true) as THREE.DirectionalLight | undefined;
+        drawn.push({ on: (r.domElement as unknown as { name: string }).name, camera, at: camera.position.toArray(), sees: [...sees].sort(), sunAt: light === undefined ? null : Math.round(light.target.position.x) });
       },
       compileAsync: async () => undefined,
       _destroyCanvasTarget: () => undefined,
@@ -109,6 +116,16 @@ describe('several pictures of one scene', () => {
     // Its player goes.
     b.picture.remove();
     expect((await frame()).map((d) => d.on)).toEqual(['right', 'left']);
+    adapter.dispose();
+    runtime.dispose();
+  });
+
+  it("far from each other have the sun's shadow round their own place, those of one place drawn one after another", async () => {
+    const { adapter, runtime, add, frame } = await setup({ sun: true });
+    const [b, c] = [add('middle', 4), add('right', 400)];
+    for (let i = 0; i < 30 && (b.picture.frames === 0 || c.picture.frames === 0); i += 1) await frame();
+    for (let i = 0; i < 80; i += 1) await frame();
+    expect((await frame()).map((d) => [d.on, d.sunAt])).toEqual([['right', 400], ['middle', 2], ['left', 2]]);
     adapter.dispose();
     runtime.dispose();
   });

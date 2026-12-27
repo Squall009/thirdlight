@@ -146,7 +146,7 @@ export class AdapterFrame {
   private syncCompileJob: Precompile | null = null;
   /** While a frame is drawn that programs are built beside: the pipelines it began, and whether shadows wait for theirs too. */
   private live: { readonly pending: Promise<void>[]; readonly shadows: boolean } | null = null;
-  private beside: { readonly of: readonly ScenePicture[]; readonly list: readonly PictureBeside[] } = { of: [], list: [] };
+  private beside: { readonly of: readonly ScenePicture[]; readonly list: PictureBeside[] } = { of: [], list: [] };
   /** Since when the first picture waits for its stored copies alone. */
   private copiesSince: number | null = null;
 
@@ -399,7 +399,7 @@ export class AdapterFrame {
                 if (reason === 'start' || reason === 'scene' || reason === 'quality') {
                   p.turns.cut();
                   p.environment.renderer?.settle();
-                  p.lights.followCamera(camera);
+                  p.lights.followCamera(p.pictures.cameras);
                   p.clusters.syncLight(true);
                 }
                 const targetObjects =
@@ -551,7 +551,7 @@ export class AdapterFrame {
     const { graph, level, viewCull } = p;
     const { first, shown } = p.pictures;
     const { camera } = first;
-    p.lights.followCamera(camera);
+    p.lights.followCamera(p.pictures.cameras);
     // The follow shadow and the size first — the shadow probe is a real frame (it compiles the scene's
     // pipelines), drawn as the game will draw it.
     for (const q of shown) this.seated(renderer, q, () => q.fit(renderer, p.opts.voxelLevels?.nearReach));
@@ -759,7 +759,9 @@ export class AdapterFrame {
       }));
       this.beside = { of: further, list };
     }
-    return this.beside.list;
+    // Those that read the same square of the sun's shadow one after another, with the first picture those of its own: each square's map is drawn once.
+    const { lights } = this.p;
+    return this.beside.list.sort((a, b) => lights.squareOf(b.camera) - lights.squareOf(a.camera));
   }
 
   /** Draw the pictures: the further ones, then the first. */
@@ -786,6 +788,7 @@ export class AdapterFrame {
   /** The picture `camera` sees is drawn next: what the scene has one of takes what it has for that picture. */
   private readonly enter = (camera: THREE.Camera): void => {
     this.p.clusters.enter(camera);
+    this.p.lights.enter(camera);
   };
 
   /** Do something to the renderer as `q`'s canvas has it. */

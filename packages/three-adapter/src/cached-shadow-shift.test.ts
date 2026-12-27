@@ -37,6 +37,7 @@ import type { ModelInstance } from './visual';
 import { casterMeetsRegion, setCasterBoundsTest, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { wgslRenderer } from './test-wgsl';
 import { VoxelPieceBatches } from './voxel-piece-batches';
+import { shadowInside } from './shadow-renderer-fixture';
 
 const SUN = new THREE.Vector3(0.4, -1, -0.3).normalize();
 const PARAMS = {
@@ -453,7 +454,7 @@ function stageNode(opts: { shift?: StaticShiftMode; withCasters?: THREE.Mesh[]; 
   const node = new CachedShadowNode(new THREE.DirectionalLight(), revision, PARAMS, { shift: opts.shift ?? 'on' });
   const builder = { renderer, camera: { coordinateSystem: WebGPUCoordinateSystem }, createRenderTarget: (w: number, h: number) => new RenderTarget(w, h) };
   node.setup(builder);
-  (node as unknown as { dynamicNode: { ensureTarget(b: unknown): void } }).dynamicNode.ensureTarget(builder);
+  shadowInside<{ dynamicNode: { ensureTarget(b: unknown): void } }>(node).dynamicNode.ensureTarget(builder);
   const camera = new THREE.PerspectiveCamera();
   const texel = (2 * PARAMS.halfExtent) / PARAMS.mapSize;
   const centre = new THREE.Vector3();
@@ -502,12 +503,12 @@ describe('CachedShadowNode shift behaviour in adapter frame order', () => {
     expect(d0.staticBy.shift).toBe(0);
     expect(d0.bytes).toBe(oneTargetBytes);
 
-    const priv = s.node as unknown as {
+    const priv = shadowInside<{
       staticNode: { shadowMap: RenderTarget; getSpareTarget(): RenderTarget | null; drawn: number };
       dynamicNode: { underlay: THREE.Mesh | null };
       underlay: { source: { value: THREE.DepthTexture } };
       shiftUnderlay: { source: { value: THREE.DepthTexture } } | null;
-    };
+    }>(s.node);
     const targetA = priv.staticNode.shadowMap;
     expect(priv.underlay.source.value).toBe(targetA.depthTexture);
     expect(priv.staticNode.getSpareTarget()).toBeNull();
@@ -956,7 +957,7 @@ describe('CachedShadowNode shift behaviour in adapter frame order', () => {
     // Pure-static scene (0 dynamic casters): underlay fallback still renders the underlay mesh into the dynamic map.
     const onlyStatic = staticBox(new THREE.Vector3(0, 0, 0));
     const sPure = stageNode({ withCasters: [onlyStatic] });
-    const purePriv = sPure.node as unknown as { dynamicNode: { underlay: THREE.Mesh | null; shadowMap: RenderTarget } };
+    const purePriv = shadowInside<{ dynamicNode: { underlay: THREE.Mesh | null; shadowMap: RenderTarget } }>(sPure.node);
     const pureR = sPure.renderer as unknown as { render: (sc: THREE.Scene, c: THREE.Camera) => void; getRenderTarget: () => THREE.RenderTarget | null };
     const origPureRender = pureR.render;
     let underlayRendered = false;
@@ -1031,10 +1032,10 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
   it('slices whole redraws over 4 frames at 60 Hz, keeps live target aligned, swaps atomically, and aborts cleanly on resize', () => {
     const caster = staticBox(new THREE.Vector3(0, 0, 0));
     const s = stageNode({ withCasters: [caster] });
-    const priv = s.node as unknown as {
+    const priv = shadowInside<{
       staticNode: { shadowMap: RenderTarget; drawnWith: { has(o: THREE.Object3D): boolean } };
       underlay: { offset: { value: THREE.Vector2 }; source: { value: THREE.DepthTexture } };
-    };
+    }>(s.node);
     try {
       frameArbiter.setInterval(1000 / 60);
       // First draw is immediate (no lastPlacement yet).
@@ -1061,14 +1062,15 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
       expect(priv.underlay.source.value).toBe(priv.staticNode.shadowMap.depthTexture);
 
       // Next frame stays idle even if a caster was seen as missed while the previous map was still live.
-      const dynPriv = s.node as unknown as { dynamicNode: { missed: boolean; underlay: THREE.Mesh | null }; staticNode: { drawn: number } };
-      dynPriv.dynamicNode.missed = true;
+      const dynPriv = shadowInside<{ dynamicNode: { underlay: THREE.Mesh | null }; staticNode: { drawn: number } }>(s.node);
+      const missed = (): void => void ((s.node as unknown as { first: { missed: boolean } }).first.missed = true);
+      missed();
       const turnedMid = turned.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(1)).normalize();
       frameArbiter.beginFrame(performance.now(), 1000 / 60);
       s.frame(new THREE.Vector3(0, 0, 0), turnedMid);
       expect(dynPriv.staticNode.drawn).toBeGreaterThan(0);
       expect(dynPriv.dynamicNode.underlay).not.toBeNull();
-      dynPriv.dynamicNode.missed = true;
+      missed();
       for (let i = 0; i < 3; i += 1) {
         frameArbiter.beginFrame(performance.now(), 1000 / 60);
         s.frame(new THREE.Vector3(0, 0, 0), turnedMid);
@@ -1101,10 +1103,10 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
     const { x, y } = lightAxes(SUN);
     const caster = staticBox(new THREE.Vector3(0, 0, 0));
     const s = stageNode({ withCasters: [caster] });
-    const priv = s.node as unknown as {
+    const priv = shadowInside<{
       staticNode: { shadowMap: RenderTarget };
       underlay: { source: { value: THREE.DepthTexture } };
-    };
+    }>(s.node);
     try {
       frameArbiter.setInterval(1000 / 60);
       frameArbiter.beginFrame(performance.now(), 1000 / 60);
@@ -1137,11 +1139,11 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
     const { x, y } = lightAxes(SUN);
     const keepCaster = staticBox(new THREE.Vector3(0, 0, 0));
     const s = stageNode({ withCasters: [keepCaster] });
-    const priv = s.node as unknown as {
+    const priv = shadowInside<{
       pendingSlice: { shiftPlan: StaticShiftPlan } | null;
       staticLight: { target: THREE.Object3D; shadow: { camera: THREE.OrthographicCamera } };
       staticNode: { drawnWith: { has(o: THREE.Object3D): boolean } };
-    };
+    }>(s.node);
     try {
       frameArbiter.setInterval(1000 / 60);
       frameArbiter.beginFrame(performance.now(), 1000 / 60);
@@ -1259,7 +1261,7 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
 /** A stage at 60 Hz whose map is drawn once: each `next` is a frame, answering how many of the four slices it drew and how many maps are done since. */
 function sliced(casters: THREE.Mesh[] = [staticBox(new THREE.Vector3(0, 0, 0))]) {
   const s = stageNode({ withCasters: casters });
-  const priv = s.node as unknown as { lastPlacement: { direction: THREE.Vector3 }; staticNode: { shadowMap: RenderTarget; spareTarget: RenderTarget | null; drawnWith: { has(o: THREE.Object3D): boolean } }; underlay: { source: { value: THREE.DepthTexture } } };
+  const priv = shadowInside<{ lastPlacement: { direction: THREE.Vector3 }; staticNode: { shadowMap: RenderTarget; spareTarget: RenderTarget | null; drawnWith: { has(o: THREE.Object3D): boolean } }; underlay: { source: { value: THREE.DepthTexture } } }>(s.node);
   frameArbiter.setInterval(1000 / 60);
   const run = (point: THREE.Vector3, dir: THREE.Vector3): number => {
     frameArbiter.beginFrame(performance.now(), 1000 / 60);
@@ -1380,10 +1382,10 @@ describe('the light becomes another', () => {
       expect(s.node.takes(PARAMS, other, true, false)).toBe(true);
       expect(s.node.changing).toBe(false);
       expect(s.map()).not.toBe(was);
-      expect(s.read()).toBe(s.map().depthTexture);
       expect(s.drawnAlong().angleTo(other)).toBeLessThan(1e-6);
       // Drawn already: the frame that shows it draws the moving casters alone, and so does the next.
       expect(s.next(HERE, other)).toEqual({ slices: 0, done: 1 });
+      expect(s.read()).toBe(s.map().depthTexture);
       expect(s.node.takes(PARAMS, other, true, false)).toBe(true);
       expect(s.next(HERE, other)).toEqual({ slices: 0, done: 1 });
     } finally {

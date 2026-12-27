@@ -84,13 +84,29 @@ export interface ShadowCover {
   readonly across: number;
   /** The farthest across the light (m) the map that draws moving casters reaches (absent: `across`). */
   readonly moving?: number;
+  /** The points of further maps that lie as far and along the same direction (of pictures seen from far off `point`; absent: none). */
+  readonly beside?: readonly (readonly [number, number, number])[];
 }
 
-/** How far across the light (m) the point (x, y, z) lies from the line through `cover`'s point along its direction. */
+const acrossSqFrom = (p: readonly [number, number, number], d: readonly [number, number, number], x: number, y: number, z: number): number => {
+  const px = x - p[0], py = y - p[1], pz = z - p[2];
+  const along = px * d[0] + py * d[1] + pz * d[2];
+  return Math.max(0, px * px + py * py + pz * pz - along * along);
+};
+
+/** How far across the light (m) the point (x, y, z) lies from the line through `cover`'s point along its direction (the nearest of its points). */
 export function acrossLight(cover: ShadowCover, x: number, y: number, z: number): number {
-  const px = x - cover.point[0], py = y - cover.point[1], pz = z - cover.point[2];
-  const along = px * cover.direction[0] + py * cover.direction[1] + pz * cover.direction[2];
-  return Math.sqrt(Math.max(0, px * px + py * py + pz * pz - along * along));
+  let least = acrossSqFrom(cover.point, cover.direction, x, y, z);
+  if (cover.beside !== undefined) for (const p of cover.beside) least = Math.min(least, acrossSqFrom(p, cover.direction, x, y, z));
+  return Math.sqrt(least);
+}
+
+/** How far the points of `now` lie from those of `was` at most (endless: there are more of them, or fewer). */
+function coverMoved(was: ShadowCover, now: ShadowCover): number {
+  const [a, b] = [was.beside ?? [], now.beside ?? []];
+  if (a.length !== b.length) return Number.POSITIVE_INFINITY;
+  const apart = (p: readonly number[], q: readonly number[]): number => Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!, p[2]! - q[2]!);
+  return a.reduce((most, p, i) => Math.max(most, apart(p, b[i]!)), apart(was.point, now.point));
 }
 
 /** Relative difference of a camera matrix entry below which the view counts as unchanged (far below a texel). */
@@ -198,7 +214,7 @@ export class CullView {
     this.shadowCover = cover;
     this.hasLocalShadows = hasLocalShadows;
     if (was === cover && !localChanged) return;
-    const same = was !== null && cover !== null && was.across === cover.across && [0, 1, 2].every((k) => was.point[k] === cover.point[k] && was.direction[k] === cover.direction[k]);
+    const same = was !== null && cover !== null && was.across === cover.across && coverMoved(was, cover) === 0 && [0, 1, 2].every((k) => was.direction[k] === cover.direction[k]);
     if (!same || localChanged) this.stamp += 1;
   }
 
@@ -440,7 +456,7 @@ export class GuardedView extends CullView {
 function coverHeld(was: ShadowCover | null, now: ShadowCover | null): boolean {
   if (was === null || now === null || was === now) return was === now;
   if (was.across !== now.across || was.moving !== now.moving) return false;
-  const p = Math.hypot(was.point[0] - now.point[0], was.point[1] - now.point[1], was.point[2] - now.point[2]);
+  const p = coverMoved(was, now);
   const d = Math.hypot(was.direction[0] - now.direction[0], was.direction[1] - now.direction[1], was.direction[2] - now.direction[2]);
   return p + d * was.across <= GUARD_M;
 }

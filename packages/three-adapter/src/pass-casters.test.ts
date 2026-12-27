@@ -12,7 +12,7 @@ import { createSceneLights } from './lights-shadows';
 import { castByPass, passCastersOf, type PassCasters } from './pass-casters';
 import { AdapterShadowAtlas, type AtlasLight } from './shadow-atlas-draw';
 import { casterMeetsRegion, StaticShadowRevision } from './shadow-casters';
-import { recordingRenderer } from './shadow-renderer-fixture';
+import { recordingRenderer, shadowInside } from './shadow-renderer-fixture';
 import { withShadowSources } from './shadow-source';
 
 type Place = readonly [x: number, z: number];
@@ -159,18 +159,19 @@ describe('a crowd spread wider than the maps', () => {
     camera.updateMatrixWorld();
     lights.followCamera(camera);
     const light = scene.children.find((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true)!;
-    interface KeyNode { inner?: KeyNode; staticDirty?: boolean; setup(b: unknown): unknown; roll(): void; updateBefore(f: unknown): void; dynamicNode: { shadowMap: THREE.RenderTarget | null; ensureTarget(b: unknown): unknown } }
+    interface KeyNode { inner?: KeyNode; setup(b: unknown): unknown; roll(): void; updateBefore(f: unknown): void }
     let node = light.shadow.shadowNode as unknown as KeyNode;
-    while (node.staticDirty === undefined && node.inner !== undefined) node = node.inner;
+    while (node.inner !== undefined) node = node.inner;
+    const maps = shadowInside<{ dynamicNode: { shadowMap: THREE.RenderTarget | null; ensureTarget(b: unknown): unknown } }>(node);
     const { renderer } = recordingRenderer();
     const casts = castsOf(renderer, casters);
     const builder = { renderer, camera, createRenderTarget: (w: number, h: number) => new THREE.RenderTarget(w, h) };
     node.setup(builder);
-    node.dynamicNode.ensureTarget(builder);
+    maps.dynamicNode.ensureTarget(builder);
     lights.followCamera(camera);
     node.roll();
     node.updateBefore({ renderer, scene, camera, frameId: 1 });
-    expect(casts.map((c) => c.target)).toEqual([node.dynamicNode.shadowMap]);
+    expect(casts.map((c) => c.target)).toEqual([maps.dynamicNode.shadowMap]);
     const { members } = casts[0]!;
     // Behind the camera nothing is read of the map: those ahead of it alone, and not all of them (the map's box).
     const ahead = SPREAD.filter(([, z]) => z < 0).length;

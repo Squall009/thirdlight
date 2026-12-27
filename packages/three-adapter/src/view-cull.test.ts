@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { BATCH_KEY, createAutoBatcher } from './batching';
 import { STATIC_KEY } from './static-merge';
-import { SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
+import { acrossLight, SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
 
 /** A camera at the origin looking down −Z. */
 const viewCamera = (): THREE.PerspectiveCamera => {
@@ -302,6 +302,25 @@ describe('the guarded view', () => {
     expect(frame(cover(0.7, 0))).toBe(taken);
     expect(frame(cover(0.3, 0.008))).toBe(taken);
     expect(frame(cover(0.7, 0.008))).not.toBe(taken);
+  });
+
+  it("asks of the nearest of the key light's maps, and is taken again when one of them moved past the band or came", () => {
+    const down: ShadowCover = { point: [0, 0, 0], direction: [0, -1, 0], across: 20, beside: [[100, 0, 0], [0, 0, 60]] };
+    expect([acrossLight(down, 3, 50, 4), acrossLight(down, 97, 0, 4), acrossLight(down, 0, -9, 70)]).toEqual([5, 5, 10]);
+    const culler = new ViewCuller();
+    const cam = viewCamera();
+    const frame = (beside?: ShadowCover['beside']): number => {
+      culler.view.setShadowCover({ point: [0, 0, 0], direction: [0, -1, 0], across: 20, ...(beside === undefined ? {} : { beside }) });
+      culler.update(cam);
+      return culler.view.guard!.stamp;
+    };
+    const alone = frame();
+    const came = frame([[100, 0, 0]]);
+    expect(came).not.toBe(alone);
+    expect(frame([[100.5, 0, 0]])).toBe(came);
+    const moved = frame([[102, 0, 0]]);
+    expect(moved).not.toBe(came);
+    expect(frame()).not.toBe(moved);
   });
 
   it('leaves a draw at rest to its turn while the camera walks within the band', () => {

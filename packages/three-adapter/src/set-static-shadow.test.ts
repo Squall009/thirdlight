@@ -24,6 +24,7 @@ import { MERGE_QUIET_MS, STATIC_KEY } from './static-merge';
 import { wgslRenderer } from './test-wgsl';
 import { STATIC_SHADOW_CAMERA_KEY, ViewCuller } from './view-cull';
 import type { ModelInstance } from './visual';
+import { shadowInside } from './shadow-renderer-fixture';
 
 const COPIES = 12;
 const MATERIAL = new MeshStandardNodeMaterial();
@@ -112,7 +113,7 @@ function stage(opts: { statics: boolean; sun?: THREE.Vector3 }) {
   const builder = { renderer, camera: { coordinateSystem: WebGPUCoordinateSystem }, createRenderTarget: (w: number, h: number) => new RenderTarget(w, h) };
   node.setup(builder);
   // The dynamic map's target, which a receiver's program build makes (none is built here).
-  (node as unknown as { dynamicNode: { ensureTarget(b: unknown): void } }).dynamicNode.ensureTarget(builder);
+  shadowInside<{ dynamicNode: { ensureTarget(b: unknown): void } }>(node).dynamicNode.ensureTarget(builder);
   const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 2000);
   // One LOD tuning for the scene's sets, as the realization's (a share's key holds it).
   const tuning = new LodTuning();

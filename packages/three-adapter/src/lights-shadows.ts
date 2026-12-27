@@ -183,9 +183,14 @@ export interface SceneLights {
   /**
    * The key light's shadow square follows the camera on the ground (its X and Z; Y is up), snapped to whole
    * shadow texels in the light's frame (no shimmer). The ground is the height its scene's shadow link knows under
-   * the camera (a voxel world's top solid cell there), else the plane y = 0.
+   * the camera (a voxel world's top solid cell there), else the plane y = 0. With several cameras (each picture's, the
+   * first picture's first) those near each other have one square, round the middle between them.
    */
-  followCamera(camera: THREE.Camera): void;
+  followCamera(of: THREE.Camera | readonly THREE.Camera[]): void;
+  /** The picture `camera` sees is drawn next: it reads the key light's shadow of its own square. */
+  enter(camera: THREE.Camera): void;
+  /** The number of that square: pictures of the same one are drawn one after another, those of the first picture's (0) last. */
+  squareOf(camera: THREE.Camera): number;
   /** Where the key light's shadow maps take casters from since the last {@link followCamera} (null: no key light shadow). */
   keyShadowCover(): ShadowCover | null;
   /**
@@ -494,7 +499,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       for (const [id, r] of switchable) cb(id, r.kind, r.light, suns.get(id)?.direction ?? null);
     },
 
-    followCamera(camera): void {
+    followCamera(of): void {
       if (needsStale) {
         needsStale = false;
         // On or not: a light that comes on finds its programs there.
@@ -502,8 +507,10 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
         on.castMaps = caster?.maps ?? null;
         on.needs = shownLightNeeds(switchable.values(), on.castMaps !== null);
       }
-      if (shown.follow(camera, on, performance.now())) o.shadingChanged();
+      if (shown.follow((of as THREE.Camera).isCamera === true ? [of as THREE.Camera] : (of as readonly THREE.Camera[]), on, performance.now())) o.shadingChanged();
     },
+    enter: (camera) => shown.enter(camera),
+    squareOf: (camera) => shown.squareOf(camera),
     keyShadowCover: () => shown.cover,
 
     beforeFrame(renderer): boolean {
