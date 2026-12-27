@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-behaviors.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-prefabs.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -353,7 +353,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-behaviors.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-prefabs.md#content-lighting).
 
 Arguments (`args`):
 
@@ -744,7 +744,7 @@ interface UpdateEntityArgs {
 <a id="op-updatePrefab"></a>
 ## updatePrefab
 
-Writes: [`content.prefabs`](content-blocks-behavior-groups.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-prefabs.md#content-prefabs).
 
 Arguments (`args`):
 

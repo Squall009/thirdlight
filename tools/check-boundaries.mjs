@@ -575,10 +575,10 @@ const BUNDLE_ENTRY_EDGES = {
     node: [],
   },
   'packages/game-host/src/picture-feeds.ts': {
-    packages: ['runtime', 'three-adapter'],
+    packages: ['runtime', 'three-adapter', 'project-model'],
     external: [],
     node: [],
-    typesOnly: { runtime: true, 'three-adapter': true },
+    typesOnly: { runtime: true, 'three-adapter': true, 'project-model': true },
   },
   'packages/game-host/src/picture-rooms.ts': {
     packages: ['three-adapter', 'voxel'],

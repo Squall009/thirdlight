@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-acknowledgeBehaviorTrust"></a>
 ## acknowledgeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-behaviors.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-prefabs.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -32,7 +32,7 @@ Arguments (`args`):
 <a id="op-applyPrefabOverrides"></a>
 ## applyPrefabOverrides
 
-Writes: [`content.prefabs`](content-blocks-behavior-groups.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-prefabs.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -160,7 +160,7 @@ interface CreateFolderArgs {
 <a id="op-createPrefab"></a>
 ## createPrefab
 
-Writes: [`content.prefabs`](content-blocks-behavior-groups.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-prefabs.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -179,7 +179,7 @@ interface CreatePrefabArgs {
 <a id="op-createPrefabVariant"></a>
 ## createPrefabVariant
 
-Writes: [`content.prefabs`](content-blocks-behavior-groups.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-prefabs.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -247,7 +247,7 @@ Arguments (`args`):
 <a id="op-deleteBehavior"></a>
 ## deleteBehavior
 
-Writes: [`content.behaviors`](content-blocks-behaviors.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-prefabs.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -385,7 +385,7 @@ Arguments (`args`):
 <a id="op-deletePrefab"></a>
 ## deletePrefab
 
-Writes: [`content.prefabs`](content-blocks-behavior-groups.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-prefabs.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -666,7 +666,7 @@ type ImportResourcesArgs = Record<string, never>;
 <a id="op-instantiatePrefab"></a>
 ## instantiatePrefab
 
-Writes: [`content.prefabs`](content-blocks-behavior-groups.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-prefabs.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -890,7 +890,7 @@ interface PublishAssetArgs {
 <a id="op-publishBehavior"></a>
 ## publishBehavior
 
-Writes: [`content.behaviors`](content-blocks-behaviors.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-prefabs.md#content-behaviors).
 
 Arguments (`args`):
 
