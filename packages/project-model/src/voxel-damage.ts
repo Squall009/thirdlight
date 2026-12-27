@@ -86,12 +86,19 @@ function materialId(v: unknown, path: string, errors: ModelErrorV2[]): boolean {
   return false;
 }
 
-/** A material's damage part, its shape (its ranges and what it names are checked with instances folded in: {@link voxelDamageProblems}, {@link voxelDamageRefs}). */
+/** A damaged integrity, or 0 where `from` says so (none). */
+function integrity(v: unknown, from: number, path: string, errors: ModelErrorV2[]): void {
+  const to = VOXEL_DAMAGE_LIMITS.integrityMax;
+  if (typeof v !== 'number') errors.push(fieldType(path, v, 'number'));
+  else if (!Number.isInteger(v) || v < from || v > to) errors.push(fieldValue(path, v, `${from}-${to}`, 'a damaged cell has a whole integrity: 15 is intact, 0 is gone'));
+}
+
+/** A material's damage part, field by field (how its integrities follow each other and what it names are checked with instances folded in: {@link voxelDamageProblems}, {@link voxelDamageRefs}). */
 export function validateVoxelDamage(value: unknown, path: string, errors: ModelErrorV2[]): void {
   if (!isPlainObjectStrict(value)) return void errors.push(fieldType(path, value, 'object { cracks?, looks?, hole?, rubble? }'));
   onlyFields(value, VOXEL_DAMAGE_FIELDS, path, errors);
   const { looks, rubble } = value;
-  for (const k of ['cracks', 'hole'] as const) if (value[k] !== undefined && typeof value[k] !== 'number') errors.push(fieldType(`${path}/${k}`, value[k], 'number'));
+  for (const k of ['cracks', 'hole'] as const) if (value[k] !== undefined) integrity(value[k], 0, `${path}/${k}`, errors);
   if (looks !== undefined) {
     if (!Array.isArray(looks)) return void errors.push(fieldType(`${path}/looks`, looks, 'array of { material, from }'));
     looks.forEach((l: unknown, i) => {
@@ -100,7 +107,7 @@ export function validateVoxelDamage(value: unknown, path: string, errors: ModelE
       onlyFields(l, LOOK_FIELDS, at, errors);
       materialId(l['material'], `${at}/material`, errors);
       if (l['from'] === undefined) errors.push(fieldMissing(`${at}/from`, 'from'));
-      else if (typeof l['from'] !== 'number') errors.push(fieldType(`${at}/from`, l['from'], 'number'));
+      else integrity(l['from'], VOXEL_DAMAGE_LIMITS.integrityMin, `${at}/from`, errors);
     });
   }
   if (rubble === undefined) return;
@@ -112,12 +119,12 @@ export function validateVoxelDamage(value: unknown, path: string, errors: ModelE
 }
 
 /**
- * What is wrong with a damage part's integrities, instances folded in (an
- * instance may give `cracks` alone over its parent's looks). The ranges are
- * the engine's rule: one place says what is a range.
+ * What is wrong with how a damage part's integrities follow each other,
+ * instances folded in (an instance may give `cracks` alone over its parent's
+ * looks): the engine's own rule.
  */
 export function voxelDamageProblems(d: VoxelDamage): string[] {
-  if (d.looks !== undefined) return damageLooksProblems({ looks: d.looks.map((l) => ({ material: VOXEL_DAMAGE_LIMITS.integrityMin, from: l.from })), ...(d.cracks !== undefined ? { cracks: d.cracks } : {}), ...(d.hole !== undefined ? { hole: d.hole } : {}) });
+  if (d.looks !== undefined) return damageLooksProblems({ ...d, looks: d.looks });
   return (['cracks', 'hole'] as const).filter((k) => d[k] !== undefined).map((k) => `${k} is read with looks: without any, the kit's stages show`);
 }
 

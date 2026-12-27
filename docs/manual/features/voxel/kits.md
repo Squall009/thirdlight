@@ -76,9 +76,14 @@ light passes it by its integrity (a cell at 5 lets two thirds through).
 Damage shows in the nearest ring only (1 m cells and coarser are intact),
 and terrain has none (its shape is its fill). How much damage a cell takes
 and when is the game's to decide
-([scripting it](scripting.md#change-set-dig-paint)); a smooth
+([`ctx.voxels.damage`](breaking.md#hit-it-from-a-script)); a smooth
 build stroke always places whole blocks, so damage is only ever written on
 purpose.
+
+**A material may break in layers of its own instead**: cracks, then other
+voxel materials (concrete with its steel bare, then shattered), then rubble
+on the ground. It then wears those in place of the hole and its pieces:
+[Walls that break in layers](breaking.md).
 
 A voxel kit is one project item (its own file under `assets/voxel-kits/`,
 a `voxelkit` in the project index) holding the detail pieces a material

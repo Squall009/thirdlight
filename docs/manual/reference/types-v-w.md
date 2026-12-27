@@ -1,8 +1,53 @@
-# Types (VoxelKitSlot to WindOctave)
+# Types (VoxelKitJson to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-voxel-kit-json"></a>
+### VoxelKitJson
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** A kit's game data (opaque JSON, `game-data.ts`). */
+type VoxelKitJson = GameDataJson;
+```
+
+<a id="type-voxel-kit-mesh"></a>
+### VoxelKitMesh
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** One authored mesh: a model asset, the digest of the GLB version it was made from, optionally one node of it. */
+interface VoxelKitMesh {
+  assetId: string;
+  /** SHA-256 (64 lowercase hex) of the GLB bytes: the asset version's source digest. */
+  digest: string;
+  /** The node drawn when the file holds several pieces (absent: the whole model). */
+  node?: string;
+}
+```
+
+<a id="type-voxel-kit-sheet-layout"></a>
+### VoxelKitSheetLayout
+
+Declared in `packages/project-model/src/voxel-trim-layout.ts`.
+
+```ts
+/**
+ * A sheet layout a kit declares for its own sheet (kit field `sheetLayout`): the authored sheet's side and density
+ * and its regions, as a named layout holds them.
+ */
+interface VoxelKitSheetLayout {
+  /** Authored sheet side, pixels. */
+  size: number;
+  /** Authored pixels a metre. */
+  pxPerMetre: number;
+  regions: Array<{ id: string; kind: TrimRegion['kind']; metres: number; y: [number, number]; x?: [number, number] }>;
+}
+```
 
 <a id="type-voxel-kit-slot"></a>
 ### VoxelKitSlot
@@ -56,6 +101,21 @@ Declared in `packages/project-model/src/voxel-materials.ts`.
 
 ```ts
 type VoxelMaterialUse = (typeof VOXEL_MATERIAL_USES)[number];
+```
+
+<a id="type-voxel-rubble"></a>
+### VoxelRubble
+
+Declared in `packages/project-model/src/voxel-damage.ts`.
+
+```ts
+/** What a broken cell leaves. */
+interface VoxelRubble {
+  /** A materialId of the project (one with a voxel part): what the rubble's ground is. */
+  material: string;
+  /** The share of the broken cell's volume that lies as rubble, 0–1 (absent: {@link VOXEL_DAMAGE_LIMITS.rubbleShareDefault}). */
+  share?: number;
+}
 ```
 
 <a id="type-voxel-surface"></a>

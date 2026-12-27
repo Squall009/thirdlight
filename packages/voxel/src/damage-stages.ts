@@ -173,7 +173,7 @@ export const DAMAGE_STAGES: DamageStages = (() => {
 })();
 
 /** What is wrong with a material's damaged looks (empty: nothing), each a line an author can act on. */
-export function damageLooksProblems(src: Pick<DamageLooksSource, 'looks' | 'cracks' | 'hole'>): string[] {
+export function damageLooksProblems(src: Pick<DamageLooksSource, 'cracks' | 'hole'> & { readonly looks: readonly Pick<DamageLook, 'from'>[] }): string[] {
   const whole = (v: number, lo: number, hi: number): boolean => Number.isInteger(v) && v >= lo && v <= hi;
   const top = SHAPE_FULL - 1;
   const { looks } = src;

@@ -51,19 +51,24 @@ at once. The answer arrives in `ctx.voxels.waits` at the start of a later
 step (that step only): `resident` true once every cell is loaded, false
 when the world unloaded first (or no world was loaded to ask).
 
-## Change: `set`, `dig`, `paint`
+## Change: `set`, `dig`, `damage`, `paint`
 
 - `set(region, {material, role, shape?, wetness?})` writes one voxel into
   every cell (shape absent: full; wetness absent: dry). Writing material 0
   or shape 0 is a dig. A gas (role 10) takes its density as its shape and
   no wetness (a wet gas is refused as `invalid`).
 - `dig(region)` empties every cell to air.
-- **Damage** is a building cell's shape: for walls, floors, roofs,
-  foundations, stairs and pillars the shape is their integrity (15 intact).
-  `set` the same material and role with shape 1–14 and the cell draws as
-  debris with broken rims round it, while it still collides, blocks light
-  and is walked on as a whole block; `dig` it when it breaks. How much damage
-  a cell takes, and when, is the game's.
+- `damage(region, {amount, falloff?, rubble?})` hits what is built there: for
+  walls, floors, roofs, foundations, stairs and pillars the shape is their
+  integrity (15 intact), and a hit takes `amount` of it from each, less
+  toward a ball's rim. The cell shows its material's next stage while it still
+  collides, blocks light and is walked on as a whole block; at 0 it is gone,
+  the cells round it are worn too and its rubble lies on the ground under it.
+  It answers `damaged` and `broken`, the cells that still stand and those that
+  do not. The whole of it, with examples:
+  [Walls that break in layers](breaking.md#hit-it-from-a-script). `set` the
+  same material and role with another shape to write an integrity yourself
+  (15 mends it).
 - `paint(region, {material?, wetness?})` changes only material (1 or more)
   and wetness of the solid cells, keeping their shape and role: only the
   surface's shading is rebuilt, no mesh or collider. A gas cell in the
@@ -403,7 +408,7 @@ answers `invalid`.
 The read calls are graph nodes (**Worlds**, **Voxel at**, **Light coverage
 at**, **Save voxel changes**, and the **changes**, **waits**, **saves** and
 **mismatches** lists), acting on the first world loaded. `set`, `dig`,
-`paint`, `isResident`, `whenResident`, `setSavedFields`, `restore` and
+`damage`, `paint`, `isResident`, `whenResident`, `setSavedFields`, `restore` and
 `world` are not nodes yet (a graph input cannot take a region or a save);
 call them from a TypeScript script.
 

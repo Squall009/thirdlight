@@ -273,10 +273,9 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-view-attach-limits"></a>`VIEW_ATTACH_LIMITS` | `{"offset":100,"scaleMin":0.001,"scaleMax":1000,"fovY":{"min":1,"max":179}}` | Engine limits: within 100 m of the camera (a cockpit's walls, a sign across the view; what is farther belongs to the scene); a scale as a socket's; a field of view as a camera's. |
 
-<a id="limits-project-model--voxel-fluid"></a>
-## `voxel-fluid.ts`
+<a id="limits-project-model--voxel-damage"></a>
+## `voxel-damage.ts`
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-fluid-defaults"></a>`FLUID_DEFAULTS` | `{"look":{"deepColor":"#1d5f8a","shallowColor":"#4fb3c9","absorption":0.15,"scattering":0.05,"roughness":0.1,"refraction":0.3,"normalScale":0.6,"normalTiling":2,"fresnel":3,"glow":true},"waves":{"amplitude":0.05,"wavelength":4,"steepness":0.3,"count":4,"windTurn":1,"windDrive":1},"flow":{"speedScale":1,"stretch":1,"drift":[0,0]},"foam":{"shoreWidth":1.5,"speedThreshold":1.5,"interaction":1},"caustics":{"on":true,"strength":0.5,"scale":2},"underwater":{"fogColor":"#0d3b4f","density":0.1,"tint":"#5aa0c0","muffle":0.7}}` | The engine's defaults, one table (a field's reason beside it). Where the `water` shader kind has the same quantity, its default is read from that kind's params, so mesh water and a fluid saying nothing look alike. No default names an asset: absent textures and sounds are the engine's own. |
-| <a id="limit-fluid-preset-max-length"></a>`FLUID_PRESET_MAX_LENGTH` | `64` | What a preset's name may be: a word or a few, as the editor names one. |
+| <a id="limit-voxel-damage-limits"></a>`VOXEL_DAMAGE_LIMITS` | `{"looksMax":4,"integrityMin":1,"integrityMax":14,"cracksDefault":14,"rubbleShareDefault":0.35}` |  |

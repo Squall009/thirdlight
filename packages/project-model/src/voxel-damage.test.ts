@@ -45,7 +45,7 @@ describe("a material's damage part", () => {
     expect(concreteOf(loaded(concrete({ rubble: { material: 'rubble' } }))).voxel!.damage).toEqual({ rubble: { material: 'rubble' } });
   });
 
-  it('is refused by its shape at the field, by its ranges at the part, and for what it names', () => {
+  it('is refused at a field for what it holds, at the part for how its integrities follow each other, and for what it names', () => {
     const at = '/materials/0/voxel/damage';
     const one = [{ material: 'broken', from: 11 }];
     const cases: [unknown, string, string][] = [
@@ -60,8 +60,11 @@ describe("a material's damage part", () => {
       [{ rubble: { share: 0.5 } }, 'field_missing', `${at}/rubble/material`],
       [{ rubble: { material: 'rubble', share: 1.01 } }, 'field_value', `${at}/rubble/share`],
       [{ rubble: { material: 'rubble', depth: 1 } }, 'field_unexpected', `${at}/rubble/depth`],
+      [{ looks: [{ material: 'broken', from: 15 }] }, 'field_value', `${at}/looks/0/from`],
+      [{ looks: [{ material: 'broken', from: 0 }] }, 'field_value', `${at}/looks/0/from`],
+      [{ looks: one, cracks: 15 }, 'field_value', `${at}/cracks`],
+      [{ looks: one, hole: 2.5 }, 'field_value', `${at}/hole`],
       [{ looks: [] }, 'field_value', at],
-      [{ looks: [{ material: 'broken', from: 15 }] }, 'field_value', at],
       [{ looks: [{ material: 'broken', from: 6 }, { material: 'bars', from: 11 }] }, 'field_value', at],
       [{ looks: one, cracks: 11 }, 'field_value', at],
       [{ looks: one, hole: 11 }, 'field_value', at],

@@ -2,7 +2,7 @@
  * A material's voxel use in the Inspector: whether and how the record is
  * also a voxel material (its voxel id, use, kit, tile and relief depth, a
  * gas's colour and full density, what a character may hold of it:
- * ClimbCard.tsx),
+ * ClimbCard.tsx, what it shows as it breaks: DamageCard.tsx),
  * the badges of what it can be used for, for ground and construction
  * the Dressing card (what grows on it: DressingCard.tsx), and for a liquid
  * the Fluid card (its preset, its fluid block, its look: FluidCard.tsx). Every change is one
@@ -25,6 +25,7 @@ import { materialBadges, VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, voxelGasLoo
 import { voxelUseTakesDressing } from '../../session/dressing-edits';
 import { RefPicker } from '../catalog/RefPicker';
 import { ClimbCard } from './ClimbCard';
+import { DamageCard } from './DamageCard';
 import { DressingCard } from './DressingCard';
 import { FluidCard } from './FluidCard';
 import { NumberField } from './NumberField';
@@ -147,7 +148,12 @@ export function MaterialVoxelSection(p: { material: MaterialDef; resolved: Mater
             <span className="tl-field__label">blend m</span>
             <NumberField aria="voxel blend metres" value={own.blendMetres} placeholder={inherited?.blendMetres !== undefined ? String(inherited.blendMetres) : 'world'} min={0} max={L.blendMetresMax} step={0.05} onCommit={(v) => set({ blendMetres: v })} />
           </label>
-          {(shownUse === undefined || voxelUseTakesKit(shownUse)) && <ClimbCard own={own.climb} inherited={inherited?.climb} onSet={(climb) => set({ climb })} />}
+          {(shownUse === undefined || voxelUseTakesKit(shownUse)) && (
+            <>
+              <ClimbCard own={own.climb} inherited={inherited?.climb} onSet={(climb) => set({ climb })} />
+              <DamageCard self={m.materialId} own={own.damage} inherited={inherited?.damage} materials={p.materials} onSet={(damage) => set({ damage })} />
+            </>
+          )}
           {shownUse === 'gas' && (
             <>
               <label className="tl-field">
