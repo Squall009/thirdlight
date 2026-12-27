@@ -177,6 +177,11 @@ describe('a picture for each player at the machine', () => {
     s.seat(3);
     expect(s.frame()).toEqual(['player-3 ends', 'first']);
     expect([s.places(), s.canvas.style.cssText]).toEqual([{ first: WHOLE }, 'width:100%']);
+    // Somebody who takes the first one's number comes beside them: the page's own picture stays with who is there.
+    s.seat(3, 1);
+    expect(s.frame()).toEqual(['player-1', 'first']);
+    expect(s.places()).toEqual({ first: LEFT, 'player-1': RIGHT });
+    expect(s.adapter.pictureParts!()!.map((p) => p.view)).toEqual([DEFAULT_VIEW_ID, 'player-1']);
   });
 
   it('waits unseen, at the size it will have, for its programs and the ground round its player, but not for ever', () => {

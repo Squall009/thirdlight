@@ -44,7 +44,7 @@ export interface ViewPlayers {
   readonly own: boolean;
   /** The screen, where those views are one picture while the players are together (null: they never are). */
   readonly joins: ResolvedPlayerScreen | null;
-  /** The numbers of the players at this machine, the first of them first (the same list until somebody comes or goes). */
+  /** The numbers of the players at this machine, who has been there longest first (the same list until somebody comes or goes). */
   here(): readonly number[];
   /** The step's frame with the input that turns a player's view (null: nobody's). */
   frameOf(slot: number | null): ActionFrame;
@@ -112,6 +112,8 @@ export class RuntimeViews {
   private listed: readonly GameView[] | null = null;
   private readonly basePosition = [...DEFAULT_VIEW_POSE.position];
   private readonly baseRotation = [...DEFAULT_VIEW_POSE.rotation];
+  /** See-through as scripts set it for every view: so it is in one that comes later. */
+  private readonly everybodys: SeeThroughScript;
   /** `ctx.camera`: a script on a player's character moves that player's view, any other every view. */
   readonly control: BehaviorCamera;
   private readonly controls = new Map<number, BehaviorCamera>();
@@ -124,6 +126,7 @@ export class RuntimeViews {
     /** The players (null: a game without player settings). */
     private readonly players: ViewPlayers | null = null,
   ) {
+    this.everybodys = new SeeThroughScript(seeThrough);
     this.seated = [this.newView()];
     this.joined = players?.joins ? new JoinedViews(players.joins, hz, lens, seeThrough.enabled, host) : null;
     this.control = this.buildControl(() => players?.calling());
@@ -161,6 +164,12 @@ export class RuntimeViews {
     return owner === undefined ? nobodys : owner !== null && owner === view.slot;
   }
 
+  /** These players left: their views are nobody's now. */
+  forget(slots: ReadonlySet<number>): void {
+    for (const v of this.seated) if (v.slot !== null && slots.has(v.slot)) v.slot = null;
+    this.here = this.here?.filter((slot) => !slots.has(slot)) ?? null;
+  }
+
   /**
    * Who plays at this machine changed (or not): the first of them has the main view, the others one of their own where
    * the game gives each a picture. A player who stays keeps their view; a new one starts as the main view stands.
@@ -169,6 +178,7 @@ export class RuntimeViews {
     const { players } = this;
     const here = players?.here() ?? null;
     if (players === null || here === null || here === this.here) return;
+    const stayed = this.here ?? [];
     this.here = here;
     const before = this.seated;
     const main = before[0]!;
@@ -180,7 +190,10 @@ export class RuntimeViews {
         view = this.newView();
         view.brain.startAs(main.brain);
         view.held.startAs(main.held);
+        view.seeThrough.startAs(this.everybodys);
       }
+      // The view of one who left may be somebody new's: they do not come from where that one was.
+      if (slot !== null && !stayed.includes(slot)) view.driven = false;
       view.slot = slot;
       view.id = i === 0 ? DEFAULT_VIEW_ID : `player-${slot}`;
       view.yaw = null;
@@ -235,6 +248,7 @@ export class RuntimeViews {
 
   /** A new run: every view back to the start. */
   reset(): void {
+    this.everybodys.reset();
     for (const v of this.seated) {
       v.brain.reset();
       v.seeThrough.reset();
@@ -332,7 +346,7 @@ export class RuntimeViews {
   private basePose(): CameraPose {
     const p = this.basePosition;
     const r = this.baseRotation;
-    return { position: [p[0]!, p[1]!, p[2]!], rotation: [r[0]!, r[1]!, r[2]!, r[3]!], fovY: this.lens.fovY, near: this.lens.near, far: this.lens.far, letterbox: 0 };
+    return { position: [p[0]!, p[1]!, p[2]!], rotation: [r[0]!, r[1]!, r[2]!, r[3]!], fovY: this.lens.fovY, near: this.lens.near, far: this.lens.far, letterbox: 0, across: 0 };
   }
 
   /** The ray from the view of the player whose script runs now (else the main one) through a point of its picture (0–1, 0,0 top left). */
@@ -458,7 +472,10 @@ export class RuntimeViews {
           return true;
         }),
       kick: (up: number, side?: number, seconds?: number, roll?: number): boolean => shaken((i) => i.kick(Number(up), side, seconds, roll)),
-      setSeeThrough: (patch: unknown): boolean => every((v) => v.seeThrough.set(patch)),
+      setSeeThrough: (patch: unknown): boolean => {
+        if (whose() === undefined) this.everybodys.set(patch);
+        return every((v) => v.seeThrough.set(patch));
+      },
       live: (): string | null => read().live(),
       blending: (): boolean => read().blending(),
       get: (cameraId: string) => read().get(String(cameraId)),

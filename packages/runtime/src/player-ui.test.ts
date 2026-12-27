@@ -17,7 +17,8 @@ const ROWS = [
 /** A game of these players; `as(slot)` runs a call as a script on that player's character makes it (null: any other script). */
 function game(slots: readonly number[]) {
   let calling: number | undefined;
-  const players = { list: slots.map((slot) => ({ slot, id: `local-${slot}` })), calling: () => calling };
+  let here = slots;
+  const players = { list: slots.map((slot) => ({ slot, id: `local-${slot}` })), here: () => here, calling: () => calling };
   const ui = new GameUi(ROWS, players);
   return {
     ui,
@@ -29,8 +30,14 @@ function game(slots: readonly number[]) {
         calling = undefined;
       }
     },
-    come: (slot: number, id = `local-${slot}`) => void (players.list = [...players.list, { slot, id }].sort((a, b) => a.slot - b.slot)),
-    go: (slot: number) => void (players.list = players.list.filter((p) => p.slot !== slot)),
+    come: (slot: number, id = `local-${slot}`) => {
+      players.list = [...players.list, { slot, id }].sort((a, b) => a.slot - b.slot);
+      here = [...here, slot];
+    },
+    go: (slot: number) => {
+      players.list = players.list.filter((p) => p.slot !== slot);
+      here = here.filter((s) => s !== slot);
+    },
   };
 }
 
@@ -172,6 +179,26 @@ describe('the UI of several players', () => {
     p.take(g.ui.takeOutput());
     expect([1, 2].map((s) => [p.shown(s), p.read(s, 'hud.hp'), p.read(s, 'hud.found')])).toEqual([[[], undefined, undefined], [[], undefined, undefined]]);
     expect(g.ui.takeOutput()).toBeNull();
+  });
+
+  it('is somebody new\'s from nothing, also where they have the number and the id of who left just now', () => {
+    const g = game([1, 2]);
+    const p = page();
+    g.as(null, (ui) => ui.show('hud'));
+    g.as(2, (ui) => (ui.set('hud.hp', 60), ui.show('hint')));
+    p.take(g.ui.takeOutput());
+    expect([p.read(2, 'hud.hp'), p.shown(2)]).toEqual([60, ['hud', 'hint']]);
+    g.ui.forget(new Set([2]));
+    expect(g.as(2, (ui) => ui.get('hud.hp'))).toBeNull();
+    p.take(g.ui.takeOutput());
+    expect([p.read(2, 'hud.hp'), p.shown(2)]).toEqual([undefined, ['hud']]);
+    // The first leaves and comes back with their number: a script of nobody's reads who is the first now.
+    g.go(1);
+    g.come(1);
+    g.as(1, (ui) => ui.set('hud.hp', 10));
+    expect(g.as(null, (ui) => ui.get('hud.hp'))).toBe(10);
+    g.as(2, (ui) => ui.set('hud.hp', 20));
+    expect(g.as(null, (ui) => ui.get('hud.hp'))).toBe(20);
   });
 
   it('merges several steps of one player as it merges everybody\'s', () => {

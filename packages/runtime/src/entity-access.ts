@@ -733,6 +733,20 @@ export class EntityAccess {
     this.queue = this.queue.filter((w) => !ids.has(w.id));
   }
 
+  /**
+   * Objects that stay are as authored again: what was written on them goes (what blocks keep of it, who is seen and how a
+   * mover goes, they put back themselves). `off` stays switched off.
+   */
+  putBack(ids: ReadonlySet<string>, off: string): void {
+    for (const id of ids) {
+      this.follow(id, {});
+      this.visibleWrites.delete(id);
+      this.moverWrites.delete(id);
+      if (id !== off) this.selfInactive.delete(id);
+    }
+    this.refreshInactive();
+  }
+
   /** A new run: every written field back as authored (the switched-off objects come back). */
   reset(): void {
     this.queue = [];

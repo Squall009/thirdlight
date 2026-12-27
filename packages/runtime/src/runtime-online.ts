@@ -291,7 +291,7 @@ export class RuntimeOnline implements OnlineControl {
     this.joined?.session.leave();
     this.joined = null;
     if (e.op === 'leave') return;
-    const names = ('names' in e ? e.names : undefined) ?? this.rt.players.view().filter((p) => p.local).map((p) => p.name);
+    const names = ('names' in e ? e.names : undefined) ?? this.rt.players.roster.local.map((p) => p.name);
     this.ended = null;
     this.joins += 1;
     this.local = local;
@@ -365,6 +365,11 @@ export class RuntimeOnline implements OnlineControl {
   /** A spawned copy came in. */
   copyArrived(objects: readonly EntityV3[], from: CopyOrigin): void {
     if (this.table !== null) this.objects.copyArrived(this.table, objects, from);
+  }
+
+  /** Objects stay without the player they were with, and begin anew. */
+  putBack(ids: ReadonlySet<string>): void {
+    if (this.table !== null) this.objects.putBack(this.table, ids);
   }
 
   /** Objects left the game. */
@@ -462,7 +467,8 @@ export class RuntimeOnline implements OnlineControl {
   /**
    * What this machine decides changed. An object it does not decide any more
    * stands still at once; one it decides from now on wakes at a step's start
-   * (`start`), when whoever left with it is out of the game too.
+   * (`start`), when whoever left with it is out of the game too and whoever
+   * plays it here has it: no script on it runs a step without its player.
    */
   private settle(start: boolean): void {
     if (this.changed.size === 0) return;
@@ -470,9 +476,11 @@ export class RuntimeOnline implements OnlineControl {
     const { curr, entities } = this.rt.sim;
     const away = new Set(this.away);
     let news = false;
-    for (const [id, here] of this.changed) {
-      if (here && !start) continue;
-      this.changed.delete(id);
+    for (const [id, decided] of this.changed) {
+      const taken = decided && entities.has(id) && this.joined?.isBeingTaken(id) === true;
+      if (taken ? away.has(id) : decided && !start) continue;
+      const here = decided && !taken;
+      if (!taken) this.changed.delete(id);
       if (!entities.has(id) || away.has(id) !== here) continue;
       news = true;
       if (here) away.delete(id);

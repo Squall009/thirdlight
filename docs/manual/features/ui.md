@@ -158,8 +158,10 @@ player's.
   there once.
 - **The engine's values** are each player's own as well: the button names in
   `$flow.prompts` are those of their gamepad, `$flow.view` is their part of
-  the screen, and a health bar made for one player's character shows each
-  player their own. `$flow.player` is who the part belongs to (`player`: their
+  the screen, and what is made for one player's character (a health bar, a
+  name over the head) shows each player their own. In a document over the
+  whole screen it is about that character, and nothing hangs over one whose
+  player is away. `$flow.player` is who the part belongs to (`player`: their
   number, `name`, `health`), and `$flow.players` everybody who plays.
 
 ### The UI document editor

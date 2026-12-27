@@ -407,6 +407,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       enabled = true;
       yaw = yawOf(rotation);
     },
-    status: () => ({ enabled, climbing: climbing !== null || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state(), parkourWay: parkour.way(), steering: steering() }),
+    status: () => ({ enabled, climbing: climbing !== null || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state(), parkourWay: parkour.way() }),
+    steering,
   };
 }

@@ -207,6 +207,28 @@ describe('several players at one machine', () => {
   const across = (f: Frame): (number | undefined)[] => [f.actions!['move']!.x, f.players![2]!.actions!['move']!.x];
   const jump = (f: Frame): (string | undefined)[] => [f.actions!['jump']!.p, f.players![2]!.actions!['jump']!.p];
 
+  it('the first leaves and somebody joins with their number: both walk by the gamepad they had', () => {
+    const p = two();
+    p.play([2]);
+    p.pads[0]!.stick = 0;
+    p.pads[1]!.stick = -1;
+    expect(p.frame().frame.actions!['move']!.x).toBe(-1);
+    p.pads[0]!.down.add(START);
+    expect(p.frame().joins).toBe(1);
+    // (The game lists who has been there longest first.)
+    p.play([2, 1]);
+    p.pads[0]!.down.clear();
+    p.frame();
+    p.pads[0]!.stick = 1;
+    const { frame } = p.frame();
+    expect([frame.actions!['move']!.x, frame.players![1]!.actions!['move']!.x]).toEqual([-1, 1]);
+    expect(p.input.playerDevices()).toEqual([{ slot: 1, device: 'gamepad', gamepadId: 'Pad 0' }]);
+    p.pads[1]!.down.add(DOWN);
+    expect(p.frame().ui).toEqual(['down']);
+    p.pads[0]!.down.add(DOWN);
+    expect(p.frame().ui).toEqual(['1 down']);
+  });
+
   it('one of them alone may have other input maps, and what they hold as theirs come back is no press', () => {
     const p = two();
     p.pads[1]!.stick = -1;

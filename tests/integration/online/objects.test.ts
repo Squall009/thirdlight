@@ -181,6 +181,68 @@ describe('what happens to objects in a game played together', () => {
     nothingWrong(server, ann, bob, cat);
   });
 
+  it('begins a character anew with whoever comes to play it, on every machine, and never runs its scripts without them', async () => {
+    const begins = (step: string): { text: string; owns: string[] } => ({
+      owns: [],
+      text: `export default {
+        instantiate() { return { began: false }; },
+        onDestroy(_s, ctx) { ctx.log('info', 'goes'); },
+        step(s, ctx) {
+          if (ctx.phase !== 'intent') return;
+          if (!s.began) ctx.log('info', 'plays ' + ctx.players.of(ctx.entityId)?.slot + ' ' + ctx.online.state);
+          s.began = true;
+          ${step}
+        },
+      };\n`,
+    });
+    party = await Party.of({
+      entities: [
+        FLOOR,
+        { id: 'hero-1', components: { transform: T([0, STAND_Y, 0]), controller: {}, health: { max: 5 }, ...scripted('hero') } },
+        { id: 'hat', parentId: 'hero-1', components: { transform: T([0, 1, 0]), light: { type: 'point', color: '#ffffff', intensity: 2, range: 4 }, ...scripted('hat') } },
+      ],
+      settings: SETTINGS,
+      content: PLAYERS,
+      scripts: {
+        player: begins(''),
+        hat: begins(''),
+        hero: begins(`
+          if (!ctx.input.pressed('interact')) return;
+          ctx.health.damage(ctx.entityId, 3);
+          ctx.entity('hat').set('light', { intensity: 7 });
+          ctx.entity('hat').set('object', { visible: false });
+        `),
+      },
+    });
+    const server = await party.serve();
+    const ann = await party.player('ann');
+    const bob = await party.player('bob');
+    /** What a script said while its machine was in the server's game. */
+    const said = (m: Machine, id: string): string[] => m.rt.getDiagnostics().diagnostics.errors.filter((e: Any) => e.code === 'behavior_log' && e.moduleId === `thirdlight.behavior:${id}`).map((e: Any) => e.message).filter((text: string) => !text.endsWith(' alone'));
+    const is = (m: Machine): Any[] => [m.rt.healthsView()['hero-1'].current, m.rt.lightOverrides().get('hat')?.intensity ?? 2, !m.rt.blocks.isHidden('hat')];
+    const worn = [2, 7, false];
+    const fresh = [5, 2, true];
+    await party.gather(ann, bob);
+    await tap(ann, 'interact');
+    await party.run(0.5);
+    expect([server, ann, bob].map(is)).toEqual([worn, worn, worn]);
+    expect([said(ann, 'hero'), said(ann, 'hat'), said(ann, 'player'), said(bob, 'hero'), said(bob, 'player')]).toEqual([['plays 1 in'], ['plays 1 in'], [], [], ['plays 2 in']]);
+    ann.rt.online.leave();
+    await party.run(0.5);
+    expect([server, bob].map(is)).toEqual([fresh, fresh]);
+    // The last word of its scripts is said once: by the server, which had it last.
+    expect([said(server, 'hero'), said(server, 'hat'), said(bob, 'hero')]).toEqual([['goes'], ['goes'], []]);
+    const eve = await party.player('eve');
+    await party.gather(eve);
+    await party.run(0.5);
+    expect([server, bob, eve].map((m) => [m.character(1), ...is(m)])).toEqual([server, bob, eve].map(() => ['hero-1', ...fresh]));
+    await tap(eve, 'interact');
+    await party.run(0.5);
+    expect([server, bob, eve].map(is)).toEqual([worn, worn, worn]);
+    expect(said(eve, 'hero')).toEqual(['plays 1 in']);
+    nothingWrong(server, ann, bob, eve);
+  });
+
   it('counts a hit once, as the player saw it, and gives a thing to the first who takes it', async () => {
     const sword = { ...PLAYER, entityCount: 2, depth: 2, entities: [{ localId: 'root', components: { ...PLAYER.entities[0]!.components, controller: { faceMovement: true } } }, { localId: 'sword', parentLocalId: 'root', components: { transform: T([0, 0, 1]), hitbox: { size: [0.4, 0.4, 1], damage: 1 } } }] };
     party = await Party.of({

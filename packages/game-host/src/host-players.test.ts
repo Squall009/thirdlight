@@ -8,14 +8,14 @@ import { resolvePlayers, type PlayersConfig } from '@thirdlight/project-model';
 import type { LocalPlayers } from '@thirdlight/input';
 import type { PlayersControl, PlayerView, Runtime, RuntimeSnapshot } from '@thirdlight/runtime';
 
-import { createHostPlayers, localPlayersOf, playersObservation, remotePlayers } from './host-players';
+import { createHostPlayers, localPlayersOf, placedCharacters, playersObservation, remotePlayers } from './host-players';
 import type { SimCommand } from './sim-protocol';
 import { ViewsShown } from './sim-views';
 
 const player = (slot: number, local = true): PlayerView => ({ slot, id: `p-${slot}`, name: '', local, entityId: null });
 
 describe('who may still come', () => {
-  const room = (config: PlayersConfig, view: readonly PlayerView[]): LocalPlayers => localPlayersOf(resolvePlayers(config)!, view);
+  const room = (config: PlayersConfig, view: readonly PlayerView[]): LocalPlayers => localPlayersOf(resolvePlayers(config)!, view.filter((p) => p.local).map((p) => p.slot), view.length);
 
   it('is what is left at this machine and in the game, the smaller', () => {
     expect(room({ max: 4 }, [player(1)])).toEqual({ slots: [1], room: 3, joinAction: null });
@@ -32,8 +32,8 @@ describe('who may still come', () => {
 
 describe('the host', () => {
   const setup = (players?: PlayersConfig) => {
-    const state = { view: [player(1)] as readonly PlayerView[], joined: 0, presses: 0, told: [] as (LocalPlayers | null)[], refuse: null as string | null };
-    const control = { view: () => state.view, join: () => ((state.joined += 1), state.refuse) } as unknown as PlayersControl;
+    const state = { view: [player(1)] as readonly PlayerView[], here: [1] as readonly number[], joined: 0, presses: 0, told: [] as (LocalPlayers | null)[], refuse: null as string | null };
+    const control = { view: () => state.view, here: () => state.here, join: () => ((state.joined += 1), state.refuse) } as unknown as PlayersControl;
     const frame = createHostPlayers({ ...(players !== undefined ? { players } : {}) } as RuntimeSnapshot, {
       setPlayers: (p) => void state.told.push(p),
       takeJoins: () => state.presses,
@@ -52,8 +52,14 @@ describe('the host', () => {
     expect(state.joined).toBe(2);
     state.presses = 0;
     state.view = [player(1), player(2)];
+    state.here = [1, 2];
     frame();
     expect(state.told.at(-1)).toEqual({ slots: [1, 2], room: 1, joinAction: null });
+    // Somebody took the number the first gave back: the first is who has been here longest.
+    state.view = [player(1), player(2)];
+    state.here = [2, 1];
+    frame();
+    expect(state.told.at(-1)).toMatchObject({ slots: [2, 1] });
   });
 
   it('says why somebody did not join', () => {
@@ -97,12 +103,40 @@ describe('what an observer sees of the players', () => {
   });
 });
 
+describe('the placed characters', () => {
+  const of = (id: string, slot?: number): object => ({ id, components: { controller: slot === undefined ? {} : { player: slot } } });
+  const setup = (players: PlayersConfig) => {
+    const now = { view: [{ ...player(2), entityId: 'two' }] as readonly PlayerView[], set: { batches: [{ entities: [of('one'), of('two', 2), of('three', 3), { id: 'cart', components: {} }] }] } };
+    const read = placedCharacters({ scene: { entities: [of('one')] }, players } as unknown as RuntimeSnapshot, { sceneSet: () => now.set, players: { view: () => now.view } } as unknown as Runtime);
+    return { now, read, lists: () => [[...read().players], [...read().away]] };
+  };
+
+  it('are the players\' own, and away while nobody plays them', () => {
+    const s = setup({ max: 4 });
+    expect(s.lists()).toEqual([['one', 'two', 'three'], ['one', 'three']]);
+    expect(s.read()).toBe(s.read());
+    // Somebody comes and drives a cart, somebody else drives the third.
+    s.now.view = [{ ...player(2), entityId: 'three' }, { ...player(1), entityId: 'cart' }];
+    expect(s.lists()).toEqual([['one', 'two', 'three'], []]);
+    s.now.set = { batches: [{ entities: [of('four', 4)] }] };
+    expect(s.lists()).toEqual([['one', 'four'], ['four']]);
+  });
+
+  it('one that stays in the game without a player is nobody\'s then', () => {
+    const s = setup({ max: 4, unplayed: 'stay' });
+    expect(s.lists()).toEqual([['two'], []]);
+    s.now.view = [player(1)];
+    expect(s.lists()).toEqual([['one'], []]);
+  });
+});
+
 it('a runtime in a worker is told what its own would be; what is wrong is said here', () => {
   const sent: SimCommand[] = [];
   let gone = false;
   const view = [player(1)];
-  const players = remotePlayers({ players: view, views: new ViewsShown() }, (c) => void sent.push(c), () => gone);
+  const players = remotePlayers({ players: view, here: [1], views: new ViewsShown() }, (c) => void sent.push(c), () => gone);
   expect(players.view()).toBe(view);
+  expect(players.here()).toEqual([1]);
   expect(players.views()).toEqual([{ id: 'main', slot: null }]);
   expect(players.queue({ op: 'leave', slot: 2 })).toBeNull();
   expect(players.join('Ana')).toBeNull();

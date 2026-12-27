@@ -6,6 +6,7 @@ import type { PlayerView, UiDocument, UiEventRecord, UiOutput } from '@thirdligh
 import { describe, expect, it } from 'vitest';
 
 import type { UiEdges } from './dom';
+import type { PlacedCharacters } from './host-players';
 import { createPlayerUiLayers, type UiSeat, type ViewProjector } from './player-ui-layers';
 import { El, elementsOf, fakeDom, lieAt, widgetOf } from './test-dom';
 import type { UiHitTarget } from './ui-hit';
@@ -54,6 +55,7 @@ function screen(perPlayer: readonly string[] = ['hud', 'bag'], documents: readon
   const maps: unknown[] = [];
   const now = {
     players: [who(1, 'Ann'), who(2, 'Bob')] as readonly PlayerView[],
+    placed: { players: new Set(['ann', 'bob']), away: new Set() } as PlacedCharacters,
     seats: [{ slot: 1, view: 'main', part: LEFT }, { slot: 2, view: 'player-2', part: RIGHT }] as readonly UiSeat[],
     flow: { health: { ann: { current: 9, max: 10 }, bob: { current: 3, max: 10 } }, prompts: 'Space jumps' } as Record<string, unknown>,
     named: new Map([[1, { prompts: 'Space jumps' }], [2, { prompts: 'A jumps' }]]) as Map<number, Record<string, unknown>>,
@@ -75,6 +77,7 @@ function screen(perPlayer: readonly string[] = ['hud', 'bag'], documents: readon
     {
       perPlayer: new Set(perPlayer),
       players: () => now.players,
+      placed: () => now.placed,
       seats: () => now.seats,
       page: () => ({ width: 1000, height: 500 }),
       of: (slot) => ({ glyph: () => ({ label: slot === 1 ? 'Space' : 'A', icon: '', url: '' }), setActiveMaps: (m) => maps.push([slot, m]) }),
@@ -137,6 +140,20 @@ describe('the interface of several players at one machine', () => {
     s.now.seats = [{ slot: 2, view: 'main', part: WHOLE }];
     s.apply({ players: [{ slot: 1, gone: true, set: [], commands: [] }] });
     expect([s.part(1), s.says('hp')]).toEqual([undefined, { 2: '2 of 5' }]);
+    // Somebody sits down with the number that is free: the one who stayed is the first now, and what is there once is about them.
+    s.now.players = [who(1, 'Cat'), who(2, 'Bob')];
+    s.now.seats = [{ slot: 2, view: 'main', part: LEFT }, { slot: 1, view: 'player-1', part: RIGHT }];
+    s.apply({ shown: shown('hud', 'menu'), players: [{ slot: 1, set: [['who', 'Cat'], ['hp', 7]], shown: shown('hud'), commands: [] }, { slot: 2, set: [['who', 'Bob']], commands: [] }] });
+    expect([s.says('hp'), s.says('go')]).toEqual([{ 1: '7 of 5', 2: '2 of 5' }, { all: 'Bob goes' }]);
+    expect(s.part(2)!.style['cssText']).toContain('left:0px;top:0px;width:498px');
+    // A press without a number is the first one's, and stays without (whoever hears it knows who that is); the other's says whose it is.
+    s.layers.handleEdges({ ...NONE, submit: true });
+    expect(s.events.at(-1)).toEqual({ kind: 'click', doc: 'menu', widget: 'go', name: 'go' });
+    s.layers.handleEdges({ ...NONE, submit: true, player: 1 });
+    expect(s.events.at(-1)).toMatchObject({ doc: 'menu', name: 'go', player: 1 });
+    s.now.players = [who(2, 'Bob')];
+    s.now.seats = [{ slot: 2, view: 'main', part: WHOLE }];
+    s.apply({ shown: shown('hud'), players: [{ slot: 1, gone: true, set: [], commands: [] }] });
     // Nobody: the screen is the next one's, with everybody's.
     s.now.players = [];
     s.now.seats = [{ slot: null, view: 'main', part: WHOLE }];
@@ -217,6 +234,30 @@ describe('the interface of several players at one machine', () => {
       s.layers.updateAnchors(project);
       expect([mark.style['left'], mark.style['top'], place(1)[2]]).toEqual(['750px', '100px', 'offscreen']);
     }
+  });
+
+  it('what is made for a character of a player who is away, or drives something else, is each other player\'s own all the same; nothing hangs on who is away', () => {
+    const name: UiDocument = { uiDocumentId: 'name', name: 'Name', root: { type: 'panel', children: [{ id: 'over', type: 'text', text: 'Ann', worldAnchor: { entity: 'ann' } }, { id: 'left', type: 'text', text: '{$flow.health.ann.current}' }] } };
+    const s = screen(['hud'], [HUD, name]);
+    const project: ViewProjector = (target, out) => (out.splice(0, 4, ...(({ ann: [0.1, 0.1], bob: [0.3, 0.6], cart: [0.7, 0.2] } as Record<string, number[]>)[target.entityId ?? ''] ?? [0, 0]), 1, 1), true);
+    const place = (id: string, of: El = s.container): string[] => ((e) => [e.style['left']!, e.style['top']!, e.attrs['data-anchor']!])(widgetOf(of, id));
+    s.now.seats = [{ slot: 2, view: 'main', part: WHOLE }];
+    s.now.players = [who(2, 'Bob')];
+    s.now.placed = { players: new Set(['ann', 'bob']), away: new Set(['ann']) };
+    s.apply({ shown: shown('name'), players: [{ slot: 2, set: [], shown: shown('hud'), commands: [] }] });
+    s.layers.updateAnchors(project);
+    expect([place('tag', s.part(2)), s.says('who')]).toEqual([['300px', '300px', 'on'], { 2: 'Bob 3' }]);
+    // (What is there once is about the character it names.)
+    expect([place('over')[2], s.says('left')]).toEqual(['offscreen', { all: '9' }]);
+    // Ann is back, in a cart: her character stands where she left it.
+    s.now.players = [who(2, 'Bob'), { ...who(1, 'Ann'), entityId: 'cart' }];
+    s.now.placed = { players: new Set(['ann', 'bob']), away: new Set() };
+    s.now.seats = [{ slot: 2, view: 'main', part: LEFT }, { slot: 1, view: 'player-1', part: RIGHT }];
+    s.apply({ players: [{ slot: 1, set: [], shown: shown('hud'), commands: [] }] });
+    s.layers.updateAnchors(project);
+    expect([place('tag', s.part(2)), place('tag', s.part(1)), place('over')]).toEqual([['300px', '300px', 'on'], ['198px', '100px', 'on'], ['100px', '50px', 'on']]);
+    // What somebody drives that is no character is itself for everybody.
+    expect(s.says('who')).toEqual({ 1: 'Ann 9', 2: 'Bob 3' });
   });
 
   it('what hangs in the world leaves a player\'s part where their picture is not there: one for everybody, or a slanted half', () => {

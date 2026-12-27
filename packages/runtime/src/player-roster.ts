@@ -7,6 +7,10 @@
  * A slot is a number from 1 that is the same on every machine of the game.
  * Nothing counts on slot 1 being there: on a client the player at the
  * machine may be the third, and a dedicated server has nobody at it.
+ *
+ * The first player at a machine is whoever has been there longest, whatever
+ * their number: the keyboard, the mouse and the page's own picture are
+ * theirs, and nobody who comes later (and may get a lower number) takes them.
  */
 import { controllerPlayerOf, localJoin, type ResolvedPlayers, type RosterEntry, type RosterJoinEntry } from '@thirdlight/project-model';
 
@@ -44,11 +48,14 @@ export function startingPlayers(players: ResolvedPlayers | null): readonly Roste
 }
 
 const NOBODY: readonly PlayerSeat[] = Object.freeze([]);
+const NO_SLOTS: readonly number[] = Object.freeze([]);
 
 export class PlayerRoster {
+  /** In the order they came: a seat that changes keeps its place in it. */
   private readonly bySlot = new Map<number, PlayerSeat>();
   private all: readonly PlayerSeat[] = NOBODY;
   private here: readonly PlayerSeat[] = NOBODY;
+  private slots: readonly number[] = NO_SLOTS;
 
   constructor(
     readonly limits: RosterLimits,
@@ -62,9 +69,14 @@ export class PlayerRoster {
     return this.all;
   }
 
-  /** Those who play on this machine, by slot. */
+  /** Those who play on this machine, who has been there longest first. */
   get local(): readonly PlayerSeat[] {
     return this.here;
+  }
+
+  /** Their slots, in that order (the same list until somebody comes or goes). */
+  get localSlots(): readonly number[] {
+    return this.slots;
   }
 
   /** The slot whose input a frame's own fields hold: the first local player's (null: nobody plays here). */
@@ -76,9 +88,9 @@ export class PlayerRoster {
     return this.bySlot.get(slot);
   }
 
-  /** Everybody, as the entries that bring them in. */
+  /** Everybody, as the entries that bring them in, in the order they came. */
   joins(): readonly RosterJoinEntry[] {
-    return this.all.map((s) => ({ op: 'join' as const, slot: s.slot, id: s.id, name: s.name, local: s.local, ...(s.given === true ? { character: 'given' as const } : {}) }));
+    return [...this.bySlot.values()].map((s) => ({ op: 'join' as const, slot: s.slot, id: s.id, name: s.name, local: s.local, ...(s.given === true ? { character: 'given' as const } : {}) }));
   }
 
   /** The lowest slot nobody has (null: the game is full). */
@@ -126,8 +138,10 @@ export class PlayerRoster {
   }
 
   private relist(): void {
-    this.all = Object.freeze([...this.bySlot.values()].sort((a, b) => a.slot - b.slot));
-    this.here = Object.freeze(this.all.filter((s) => s.local));
+    const came = [...this.bySlot.values()];
+    this.here = Object.freeze(came.filter((s) => s.local));
+    if (this.slots.join() !== this.here.map((s) => s.slot).join()) this.slots = Object.freeze(this.here.map((s) => s.slot));
+    this.all = Object.freeze(came.sort((a, b) => a.slot - b.slot));
   }
 }
 
