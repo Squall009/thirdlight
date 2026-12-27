@@ -14,7 +14,7 @@ Asked for by the owner. The page sent to Studio carries a picture of the concret
 6. A set is checked before it is delivered.
 7. The Studio guide says how to make one.
 
-Textures can be made now. **Hold back the damage settings until the owner says the engine’s side is merged**: an engine without it refuses a material that carries them. Two parts are on their way, the damaged looks and the ragged edges with bars.
+Textures and damage settings can both be made now: the engine’s side is merged since 27 December 2026 (pull requests 103 and 104). **A project needs an engine from that day or later**, because an older one refuses a material that carries damage settings.
 
 ## How a wall breaks in the engine
 
@@ -110,7 +110,6 @@ The damage settings sit on the whole wall and name the other materials. The othe
 
 - `blendMetres` is the same in whole, broken and shattered. Where two materials meet the smaller one counts, so a small value brings the square cells back.
 - A painted or tinted wall needs its own broken and shattered colour maps, with the paint only on the face that is left. It can share their normal and ORM.
-- `edge` and `inside` are built as this page describes them. They wait for the same go-ahead as the other damage settings.
 - Only the wall maps of the inside material are drawn, on broken faces that look every way. Give it no top and bottom, no joints and no large marks.
 
 ## Starting values by kind of wall
