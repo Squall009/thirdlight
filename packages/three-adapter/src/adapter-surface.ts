@@ -11,6 +11,8 @@ import { adapterDiagnostics } from './adapter-diagnostics';
 import type { AdapterFrame } from './adapter-frame';
 import type { LightingReport } from './adapter-lighting-views';
 import type { AdapterParts } from './adapter-parts';
+import { addPicture, eyeOf, placeInPicture } from './adapter-pictures';
+import type { CanvasFitHost } from './canvas-fit';
 import type { SceneAdapter } from './adapter-types';
 import { createFrameCapture } from './capture';
 import type { QualityLevel } from './environment';
@@ -30,6 +32,8 @@ export interface AdapterSurfaceExtras {
   lightmapSetOf(bakes: Readonly<Record<string, LightingBakeLike>> | null): LightmapSet | null;
   readonly unitBox: THREE.BufferGeometry;
   readonly preparations: ScenePreparations;
+  /** What the size of a picture's canvas goes by. */
+  readonly canvasFit: CanvasFitHost;
   /** The adapter's own resource manager (null: the page's, which the page releases). */
   readonly ownResources: { dispose(): void } | null;
 }
@@ -61,9 +65,6 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
   const { opts, graph, state, level, models, materials } = p;
   /** The paint tool's channel view (made the first time it is shown). */
   let channelView: PaintChannelView | null = null;
-  const projectScratch = new THREE.Vector3();
-  const projectWorld: number[] = [0, 0, 0];
-  const projectScratch2 = new THREE.Vector3();
   let measureTarget: GpuMeasureTargetLike | undefined;
   const { captureScreenshot, captureThumbnail } = createFrameCapture({ canvas: p.renderer.canvas, drawFrame: () => frame.draw(true), skipped: () => frame.skipped, gpuCheck: () => p.renderer.gpuErrors.captureCheck() });
 
@@ -168,36 +169,9 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     gpuPasses: () => p.gpuTiming.lastPasses(),
     gpuLoad: () => p.gpuLoad,
     gpuMeasure: () => (measureTarget ??= gpuMeasureTarget(p.gpuLoad, gpuPassHides, p.renderControl, () => p.renderer.current(), () => state.disposed || p.renderer.starting())),
-    cameraEye(): readonly number[] | null {
-      const camera = state.camera;
-      if (state.disposed || camera === null) return null;
-      const e = camera.matrixWorld.elements;
-      return [e[12]!, e[13]!, e[14]!];
-    },
-    projectToScreen(target, out): boolean {
-      const camera = state.camera;
-      if (state.disposed || camera === null) return false;
-      const v = projectScratch;
-      if (typeof target.entityId === 'string') {
-        if (!graph.world.position(target.entityId, projectWorld)) return false;
-        v.set(projectWorld[0]!, projectWorld[1]!, projectWorld[2]!);
-      } else if (target.point !== undefined && target.point.length === 3) v.set(target.point[0]!, target.point[1]!, target.point[2]!);
-      else return false;
-      if (target.offset !== undefined && target.offset.length === 3) v.set(v.x + target.offset[0]!, v.y + target.offset[1]!, v.z + target.offset[2]!);
-      if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) return false;
-      camera.updateMatrixWorld();
-      // In front: the point's depth in camera space is negative (cameras look down −Z).
-      const front = projectScratch2.copy(v).applyMatrix4(camera.matrixWorldInverse).z < 0;
-      v.project(camera);
-      // A place behind the camera projects mirrored through the middle of the view: turned back, it is on the side one
-      // turns to for seeing it.
-      const side = front ? 1 : -1;
-      const { x: ax, y: ay } = camera.aim;
-      out[0] = 0.5 + ax + side * (v.x / 2 - ax);
-      out[1] = 0.5 - ay - side * (v.y / 2 - ay);
-      out[2] = front ? 1 : 0;
-      return true;
-    },
+    cameraEye: () => (state.disposed || state.camera === null ? null : eyeOf(state.camera)),
+    projectToScreen: (target, out) => !state.disposed && placeInPicture(graph, p.pictures.first.camera, target, out),
+    addPicture: (canvas, view) => addPicture(p, x.canvasFit, canvas, view),
     previewEnvironmentBlend(view: EnvironmentBlendView | null, tagBits?: ReadonlyMap<string, number>): void {
       const look = p.environment.look;
       look.preview = view;

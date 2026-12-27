@@ -51,7 +51,7 @@ function page() {
     level.movers.update();
     level.warmer.frame();
     gate.holds(() => false, compile);
-    atlas.prepare(renderer as never, { setAtlas: () => undefined } as never, camera, [lamp], input);
+    atlas.prepare(renderer as never, { setAtlas: () => undefined } as never, [camera], [lamp], input);
     atlas.draw(renderer as never, scene, camera);
     await Promise.resolve();
     await Promise.resolve();

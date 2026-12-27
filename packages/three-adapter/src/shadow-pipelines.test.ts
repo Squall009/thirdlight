@@ -184,7 +184,7 @@ async function lamplit() {
   const tiles = (): void => {
     live.drawn.length = 0;
     live.frameBuilds.length = 0;
-    atlas.prepare(live.renderer as unknown as AtlasRenderer, { setAtlas: () => undefined } as unknown as ClusterGpu, view, lights, input);
+    atlas.prepare(live.renderer as unknown as AtlasRenderer, { setAtlas: () => undefined } as unknown as ClusterGpu, [view], lights, input);
     atlas.draw(live.renderer as unknown as AtlasRenderer, scene, view);
   };
   return {

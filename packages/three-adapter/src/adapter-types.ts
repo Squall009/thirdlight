@@ -658,7 +658,13 @@ export interface SceneAdapter {
    * False without a camera or for an unknown entity. The game host places
    * world-anchored UI widgets with it.
    */
-  projectToScreen?(target: { readonly entityId?: string; readonly point?: readonly number[]; readonly offset?: readonly number[] }, out: number[]): boolean;
+  projectToScreen?(target: import('./adapter-pictures').PlaceTarget, out: number[]): boolean;
+  /**
+   * One more picture of the scene, on `canvas` and as `view` has it (a split screen: one for each further player), drawn
+   * in every frame before the adapter's own. Everything there is to see is made and lit once for all pictures; each has
+   * its camera, what is hidden in it, its image effects and its exposure. Four pictures at most.
+   */
+  addPicture?(canvas: import('./canvas-fit').CanvasLike, view: import('./scene-picture').PictureRuntime): import('./adapter-pictures').FurtherPicture;
   /** The place of the camera of the last rendered frame (world metres; null: none yet): what streams by distance from the eye reads it. */
   cameraEye?(): readonly number[] | null;
   /**

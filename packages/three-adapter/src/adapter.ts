@@ -37,13 +37,13 @@ import { createResourceManager, type ResourceManager } from '@thirdlight/runtime
 import { AdapterEffects } from './adapter-effects';
 import { AdapterEntities, type EntityDoc } from './adapter-entities';
 import { AdapterEnvironment } from './adapter-environment';
-import { AdapterFrame, NO_HIDDEN } from './adapter-frame';
+import { AdapterFrame } from './adapter-frame';
 import { createAdapterLevel } from './adapter-level';
 import { AdapterMaterials } from './adapter-materials';
 import { AdapterModels } from './adapter-models';
 import type { AdapterParts, AdapterState } from './adapter-parts';
 import { AdapterRenderer } from './adapter-renderer';
-import type { CanvasLike } from './canvas-fit';
+import type { CanvasFitHost, CanvasLike } from './canvas-fit';
 import { AdapterScenes } from './adapter-scenes';
 import { AdapterSprites } from './adapter-sprites';
 import { createAdapterSurface } from './adapter-surface';
@@ -87,6 +87,7 @@ import { RenderGraph } from './render-graph';
 import { pageSearch, type AnyRenderer } from './renderer-factory';
 import { PROBES_URL_PARAM } from './probe-lighting';
 import { createScenePreparations } from './scene-preparation';
+import { NO_HIDDEN } from './pictures-hidden';
 import { ScenePicture, ScenePictures, type PictureRuntime } from './scene-picture';
 import { attachSceneShadows, isStaticCaster, StaticShadowRevision } from './shadow-casters';
 import { markStatic, staticScopeOf } from './static-merge';
@@ -297,9 +298,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   }, opts.materials?.textureRefs);
   let unlistenBuildReleased: (() => void) | null = null;
   // The renderer, made on the first frame (WebGPURenderer initialises asynchronously; set up once ready).
+  const canvasFit: CanvasFitHost = { pixelRatioCap: () => qualityControl.pixelRatioCap(), sharpPixels: () => renderControl.sharpPixels() };
   const renderer: AdapterRenderer = new AdapterRenderer(canvas as CanvasLike | null, opts, {
-    pixelRatioCap: () => qualityControl.pixelRatioCap(),
-    sharpPixels: () => renderControl.sharpPixels(),
+    ...canvasFit,
     dropRendererState: () => {
       unlistenBuildReleased?.();
       unlistenBuildReleased = null;
@@ -405,7 +406,10 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       renderControl, lodTuning: graph.lodTuning,
       setLightLimits: (limits) => lights.setLimits(limits),
       programsChanged: () => void rebuildPrograms(scene, precompile, level.warmer),
-      setPixelRatioCap: (cap) => renderer.setPixelRatioCap(cap),
+      setPixelRatioCap: (cap) => {
+        renderer.setPixelRatioCap(cap);
+        for (const q of pictures.further) q.canvas.setCap(cap);
+      },
       environment: () => environment.renderer,
       setShadowAtlas: (side: number) => clusters.setShadowAtlas(side),
       ...(opts.textureStreamer !== undefined ? { setTextureBudget: (bytes: number) => opts.textureStreamer!.setBudget(bytes) } : {}),
@@ -506,6 +510,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     compileFrame: (r: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!, objects) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT(), objects)),
   };
   const frame: AdapterFrame = new AdapterFrame(parts);
-  const surface: SceneAdapter = createAdapterSurface(parts, frame, { lightmapSetOf, unitBox, preparations, ownResources: opts.resources === undefined ? resources : null });
+  const surface: SceneAdapter = createAdapterSurface(parts, frame, { lightmapSetOf, unitBox, preparations, canvasFit, ownResources: opts.resources === undefined ? resources : null });
   return surface;
 }

@@ -338,8 +338,10 @@ export interface EnvironmentRenderer {
    * the stack draws it and one quad onto the canvas, nothing between them, and no exposure meter read (the exposure
    * held stays). A frame drawn with no stack is the same either way.
    * `beside`: the further pictures of the scene (the same list until one comes or goes), drawn before this one.
+   * `enter`: told the camera of each picture before it is drawn, this one's last: what the scene has one of, and each
+   * picture its own values for, takes that picture's.
    */
-  render(camera: THREE.Camera, withoutStack?: boolean, beside?: readonly PictureBeside[]): void;
+  render(camera: THREE.Camera, withoutStack?: boolean, beside?: readonly PictureBeside[], enter?: (camera: THREE.Camera) => void): void;
   /** Whether frames draw through a post stack now (what a `withoutStack` frame leaves out). */
   drawsStack(): boolean;
   /** Whether the look drawn now has post effects (its frames go through the stack whatever the render scale). */
@@ -528,13 +530,14 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       post.setRender(next);
     },
     needsPipeline: () => post.scales || (options.scenePasses?.(pictures?.camera ?? NO_CAMERA) ?? null) !== null,
-    render(camera, withoutStack = false, further = NONE_BESIDE) {
+    render(camera, withoutStack = false, further = NONE_BESIDE, enter) {
       if (disposed) return;
       const now = performance.now();
       const skyComes = sky.frame(now);
       if (sceneFog.frame(now) || skyComes) options.onChange?.();
       post.follow(camerasOf(camera, further));
       const picture = (of: THREE.Camera): void => {
+        enter?.(of);
         const own = exposureOf(of);
         own.apply(renderer, postNow()?.exposure ?? 1, now);
         const stack = post.stackOf(of);

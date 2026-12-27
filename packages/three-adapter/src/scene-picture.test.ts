@@ -10,6 +10,7 @@ import { HeldObjects } from './held-objects';
 import { RenderGraph } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
 import { ScenePicture, ScenePictures, type PictureRuntime } from './scene-picture';
+import { hideInViews } from './view-hidden';
 
 /** A view standing at (x, 1.6, 0) and the size its page was told. */
 function view(x: number) {
@@ -32,24 +33,28 @@ function pictures() {
   const make = (x: number, width = 640) => {
     const v = view(x);
     const fit = new CanvasFit({ clientWidth: width, clientHeight: 360, width: 0, height: 0 }, { pixelRatioCap: () => 2, sharpPixels: () => false });
-    return { ...v, picture: new ScenePicture(fit, () => v.runtime) };
+    return { ...v, fit, of: () => v.runtime };
   };
-  const first = make(0);
+  const v = make(0);
+  const first = { ...v, picture: new ScenePicture(v.fit, v.of) };
   const all = new ScenePictures(first.picture);
+  const add = (x: number, width?: number) => {
+    const more = make(x, width);
+    return { ...more, picture: all.add(more.fit, more.of) };
+  };
   const frame = (): number[][] => {
+    all.choose();
     all.follow({ docs: new Map() as never, graph, held });
     return all.shown.map((_, i) => [...all.eyes.eyes as ArrayLike<number> as Float64Array].slice(i * 3, i * 3 + 3));
   };
-  return { all, first, make, frame };
+  return { all, first, add, frame };
 }
 
 describe('the pictures of one scene', () => {
   it('are drawn as they come and go, the first one first; one that rests keeps its place', () => {
-    const { all, first, make, frame } = pictures();
+    const { all, first, add, frame } = pictures();
     expect([frame(), all.eyes.count, all.shown]).toEqual([[[0, 1.6, 0]], 1, [first.picture]]);
-    const [b, c] = [make(10), make(20)];
-    all.add(b.picture);
-    all.add(c.picture);
+    const [b, c] = [add(10), add(20)];
     expect([frame(), all.eyes.count]).toEqual([[[0, 1.6, 0], [10, 1.6, 0], [20, 1.6, 0]], 3]);
     expect(all.cameras).toEqual([first.picture.camera, b.picture.camera, c.picture.camera]);
     // The same lists as long as the same are drawn: what goes by them compares them.
@@ -64,15 +69,25 @@ describe('the pictures of one scene', () => {
   });
 
   it('are four at most', () => {
-    const { all, make } = pictures();
-    for (let i = 1; i < 4; i += 1) all.add(make(i).picture);
-    expect(() => all.add(make(4).picture)).toThrow(/4 pictures at most/);
+    const { all, first, add } = pictures();
+    const [b, c, d] = [add(1), add(2), add(3)];
+    expect(() => add(4)).toThrow(/4 pictures at most/);
+    const slots = (): number[] => [first.picture, ...all.further].map((q) => q.slot);
+    expect(slots()).toEqual([0, 1, 2, 3]);
+    // One that comes later has the number of one that is gone.
+    all.remove(c.picture);
+    expect([add(5).picture.slot, slots()]).toEqual([2, [0, 1, 3, 2]]);
+    // Each camera sees what is hidden from the others alone.
+    for (const q of [b, d]) {
+      const hidden = new THREE.Object3D();
+      hideInViews(hidden, 0b1111 & ~(1 << q.picture.slot));
+      expect([first.picture, ...all.further].filter((o) => o.camera.layers.test(hidden.layers))).toEqual([q.picture]);
+    }
   });
 
   it('are each as large as their canvas on the page, at the scale of the display, and tell their own view', () => {
-    const { all, first, make, frame } = pictures();
-    const b = make(10, 320);
-    all.add(b.picture);
+    const { all, first, add, frame } = pictures();
+    const b = add(10, 320);
     frame();
     const sizes: string[] = [];
     // A canvas the renderer draws on for the first time: as three makes it.

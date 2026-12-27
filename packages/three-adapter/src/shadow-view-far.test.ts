@@ -107,7 +107,7 @@ function atlasFrames(far: number) {
   const gpu = { setAtlas: () => undefined };
   const frames: unknown[] = [];
   for (let f = 0; f < 12; f += 1) {
-    atlas.prepare(renderer as never, gpu as never, camera, lamps, input);
+    atlas.prepare(renderer as never, gpu as never, [camera], lamps, input);
     const a = atlas as unknown as { requests: { key: { distance: number }; rank: number; fade: number; dirty: number; faces: number }[]; draws: { tile: { x: number; y: number; size: number } }[]; drawCount: number };
     frames.push({
       requests: a.requests.map((r) => ({ light: r.key.distance, rank: r.rank, fade: r.fade, dirty: r.dirty, faces: r.faces })),

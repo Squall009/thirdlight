@@ -201,7 +201,7 @@ describe('a crowd spread wider than the maps', () => {
     const slot = input.add({ kind: 'point', position: position.toArray(), color: [1, 1, 1], reach: 10 });
     const lamp: AtlasLight = { slot, key: {}, kind: 'point', spot: null, position, turn: null, reach: 10, range: 10, seen: true, casterMask: LIGHT_LAYERS_ALL, shadowed: true, cookie: false, twoSided: false };
     for (let f = 0; f < 8; f += 1) {
-      atlas.prepare(renderer as never, { setAtlas: () => undefined } as never, camera, [lamp], input);
+      atlas.prepare(renderer as never, { setAtlas: () => undefined } as never, [camera], [lamp], input);
       atlas.draw(renderer as never, scene, camera);
     }
     const faces = new Map(casts.map((c) => [c.tile, c.members]));

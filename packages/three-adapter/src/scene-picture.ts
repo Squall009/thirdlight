@@ -16,6 +16,7 @@ import type { AnyRenderer } from './renderer-factory';
 import type { SeenCorner } from './seen-part';
 import { EYE, MOST_VIEWS } from './view-cull';
 import type { EyeList } from './view-eyes';
+import { seesAsView } from './view-hidden';
 
 export type CameraView = Partial<CameraViewInfo>;
 
@@ -26,6 +27,8 @@ export interface PictureRuntime {
   setCameraViewport?: (w: number, h: number) => boolean;
   /** The view on screen: the live camera and what it follows, its auto-exposure and where its target is. */
   cameraView?: () => CameraView | null;
+  /** What the simulation hides from this view: with what it hides from all, what is held in another one. */
+  hiddenEntities?: () => ReadonlySet<string>;
 }
 
 /** What of the scene a view is placed by. */
@@ -46,6 +49,8 @@ export class ScenePicture {
   lines = 1;
   /** Nobody sees it now (a split screen shows one picture for everybody): it is not drawn, and keeps what it was drawn with. */
   rests = false;
+  /** Frames it was drawn in. */
+  drawn = 0;
   /** The canvas's far plane: the lens's, raised to hold the near field's reach. */
   private readonly farPlane = new ViewFarPlane();
   private readonly steps = new CameraSteps();
@@ -58,7 +63,16 @@ export class ScenePicture {
   constructor(
     readonly canvas: CanvasFit,
     private readonly rt: () => PictureRuntime,
-  ) {}
+    /** Its number: 0 for the first, up to {@link MOST_VIEWS} − 1 (another picture's, once it is gone). */
+    readonly slot = 0,
+  ) {
+    seesAsView(this.camera, slot);
+  }
+
+  /** What the simulation hides from this view. */
+  hidden(): ReadonlySet<string> | undefined {
+    return this.rt().hiddenEntities?.();
+  }
 
   /** The view as the runtime's camera brain resolved it (the engine owns the view), interpolated like every transform, and stepped where its camera asks for it. */
   follow(scene: PictureScene): void {
@@ -128,24 +142,33 @@ export class ScenePictures {
     this.cameras = [first.camera];
   }
 
-  add(picture: ScenePicture): void {
-    if (this.further.length + 1 >= MOST_VIEWS) throw new Error(`a scene is drawn in ${MOST_VIEWS} pictures at most`);
+  /** One more picture, on this canvas and as this view has it: drawn from the next frame on. */
+  add(canvas: CanvasFit, rt: () => PictureRuntime): ScenePicture {
+    let slot = 1;
+    while (this.further.some((q) => q.slot === slot)) slot += 1;
+    if (slot >= MOST_VIEWS) throw new Error(`a scene is drawn in ${MOST_VIEWS} pictures at most`);
+    const picture = new ScenePicture(canvas, rt, slot);
     this.further = [...this.further, picture];
+    return picture;
   }
 
   remove(picture: ScenePicture): void {
     this.further = this.further.filter((q) => q !== picture);
   }
 
-  /** A frame begins: which of them it draws, each through its view as the game has it now. */
+  /** A frame begins: which of them it draws. `several`: whether the renderer draws more than one. */
+  choose(several = true): void {
+    const now = [this.first, ...(several ? this.further.filter((q) => !q.rests) : [])];
+    if (now.length === this.shown.length && now.every((q, i) => q === this.shown[i])) return;
+    this.shown = now;
+    this.cameras = now.map((q) => q.camera);
+    this.eyes.count = now.length;
+  }
+
+  /** Each through its view as the game has it now. */
   follow(scene: PictureScene): void {
-    const now = [this.first, ...this.further.filter((q) => !q.rests)];
-    if (now.length !== this.shown.length || now.some((q, i) => q !== this.shown[i])) {
-      this.shown = now;
-      this.cameras = now.map((q) => q.camera);
-      this.eyes.count = now.length;
-    }
-    now.forEach((q, i) => {
+    scene.held.begin();
+    this.shown.forEach((q, i) => {
       q.follow(scene);
       q.camera.position.toArray(this.eyes.eyes as unknown as number[], i * EYE);
     });

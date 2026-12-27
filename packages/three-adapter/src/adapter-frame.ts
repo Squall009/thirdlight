@@ -28,6 +28,7 @@ import { WaitingRequests } from './adapter-scenes';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
 import { EntityLooks, type EntityLook } from './entity-looks';
+import type { PictureBeside } from './environment';
 import { SETTLED_PRECOMPILE, type Precompile } from './environment-nodes';
 import { ktx2FrameDrawn } from './ktx2';
 import type { LightValueOverride } from './lights-shadows';
@@ -35,6 +36,7 @@ import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, typ
 import type { MaterialMappingLike } from './material-swaps';
 import type { PartWritesLike } from './part-writes';
 import { addSeat, inSeat, takesSeats } from './renderer-seats';
+import { HiddenInPictures } from './pictures-hidden';
 import type { PictureRuntime, ScenePicture } from './scene-picture';
 import { movedAnything } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
@@ -68,8 +70,6 @@ const FS = Object.freeze({
 /** The interaction field's stage (what presses gathered, the field's pass, the ripples and fog presence that read it). */
 export const INTERACTION_SPAN = FS.interaction;
 
-/** The hidden set while the runtime hides nothing. */
-export const NO_HIDDEN: ReadonlySet<string> = new Set();
 /** No fog volume values written (a runtime that writes none). */
 const NO_FOG_OVERRIDES: ReadonlyMap<string, FogVolumeOverride> = new Map();
 const NO_INTERACTOR_OVERRIDES: ReadonlyMap<string, InteractorOverride> = new Map();
@@ -83,7 +83,6 @@ const STILL_AIR = Object.freeze({ dirX: 1, dirZ: 0, speed: 0 });
 
 /** What the runtime hands the frame beyond the interpolated state (each optional: a runtime may lack it). */
 type FrameRuntime = PictureRuntime & {
-  hiddenEntities?: () => ReadonlySet<string>;
   entityLooks?: () => ReadonlyMap<string, EntityLook>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
   writtenVisuals?: () => SpritesWritten & { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride>; readonly parts?: PartWritesLike };
@@ -96,8 +95,9 @@ type FrameRuntime = PictureRuntime & {
 };
 
 export class AdapterFrame {
-  /** The hidden set last derived from (the runtime hands out the same set while nothing changes). */
-  private hiddenSeen: { set: ReadonlySet<string> | null; size: number; revision: number } = { set: null, size: 0, revision: -1 };
+  /** What the simulation hides, from all pictures and from some, and the render graph's revision it was last hidden at. */
+  private readonly hidden = new HiddenInPictures();
+  private hiddenAt = -1;
   /** The scene set's `placed` at the last transform sync (a change: every transform is read again). */
   private syncedPlaces = -1;
   /** What scripts asked of objects that are still on their way. */
@@ -144,6 +144,9 @@ export class AdapterFrame {
   };
   private pendingPipelines = 0;
   private syncCompileJob: Precompile | null = null;
+  /** While a frame is drawn that programs are built beside: the pipelines it began, and whether shadows wait for theirs too. */
+  private live: { readonly pending: Promise<void>[]; readonly shadows: boolean } | null = null;
+  private beside: { readonly of: readonly ScenePicture[]; readonly list: readonly PictureBeside[] } = { of: [], list: [] };
   /** Since when the first picture waits for its stored copies alone. */
   private copiesSince: number | null = null;
 
@@ -194,15 +197,13 @@ export class AdapterFrame {
     return null;
   }
 
-  /** The objects the simulation hides disappear (and come back on a restart), with their children. */
+  /** The objects the simulation hides disappear (and come back on a restart), with their children. (What it hides from some pictures: `leftOut`.) */
   private syncHidden(): void {
-    const { graph, level, entities, lights } = this.p;
-    const hiddenOwn = this.rt.hiddenEntities?.() ?? NO_HIDDEN;
-    const seen = this.hiddenSeen;
-    if (hiddenOwn === seen.set && hiddenOwn.size === seen.size && graph.revision === seen.revision) return;
-    this.hiddenSeen = { set: hiddenOwn, size: hiddenOwn.size, revision: graph.revision };
+    const { graph, level, lights, pictures } = this.p;
+    if (!this.hidden.read(pictures.shown) && graph.revision === this.hiddenAt) return;
+    this.hiddenAt = graph.revision;
     const before = this.p.state.hiddenIds;
-    const hidden = (this.p.state.hiddenIds = graph.setHidden(hiddenOwn));
+    const hidden = (this.p.state.hiddenIds = graph.setHidden(this.hidden.all));
     for (const id of level.splines.ids()) level.splines.setHidden(id, hidden.has(id));
     level.scatter.cover.setMeshesHidden(hidden);
     let lightsTouched = false;
@@ -346,6 +347,7 @@ export class AdapterFrame {
     try {
       staticDrawsFrame(renderer);
       materialVariantsFrame(renderer);
+      p.pictures.choose(p.pictures.further.length > 0 && takesSeats(renderer));
       P.begin(FS.sync);
       const worldError = this.syncWorld();
       P.end(FS.sync);
@@ -455,10 +457,11 @@ export class AdapterFrame {
       if (!force) p.precompile.presented();
       // A capture shows the look as it is now, not the one the frames go on with until the next is ready.
       else p.environment.renderer?.atOnce();
-      const present = () => this.present(renderer, camera, probing, frameStart, renderStart);
+      this.live = force || !webgpu ? null : { pending, shadows: this.goesOn };
       try {
-        return force || !webgpu ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present, { shadows: this.goesOn });
+        return this.drawLive(renderer, camera, () => this.present(renderer, camera, probing, frameStart, renderStart));
       } finally {
+        this.live = null;
         P.end(FS.draw);
         if (!force) {
           p.turns.frameDrawn();
@@ -605,9 +608,9 @@ export class AdapterFrame {
     P.begin(FS.cull);
     this.cullViews(renderer);
     P.end(FS.cull);
-    // The local lights' lists for this camera (after the rooms' walk: a light in a room no portal shows is left out).
+    // The local lights' lists for these cameras (after the rooms' walk: a light in a room no portal shows is left out).
     P.begin(FS.lights);
-    p.clusters.frame(renderer as unknown as Parameters<typeof p.clusters.frame>[0], camera);
+    p.clusters.frame(renderer as unknown as Parameters<typeof p.clusters.frame>[0], p.pictures.cameras);
     P.end(FS.lights);
   }
 
@@ -670,7 +673,7 @@ export class AdapterFrame {
   private cullViews(renderer: AnyRenderer): void {
     const p = this.p;
     const { graph, level, viewCull, batcher } = p;
-    const { cameras } = p.pictures;
+    const { cameras, shown } = p.pictures;
     const { camera, view } = p.pictures.first;
     // Stamped objects past their world's detail reach leave the scene (their cells are drawn there), before the batches.
     this.cutStamped();
@@ -680,7 +683,7 @@ export class AdapterFrame {
     // Regroup the repeated objects and copy their matrices (after every transform and look change).
     p.isolation.beforeBatch();
     p.held.mark(view === null ? null : camera);
-    p.leftOut.beforeBatch(view?.leftOut);
+    p.leftOut.beforeBatch(shown, this.hidden.some);
     level.seeThrough.beforeBatch(camera);
     P.begin(FS.batches);
     if (batcher !== null) {
@@ -732,6 +735,59 @@ export class AdapterFrame {
     if (batcher?.pending() === true) p.opts.onChange?.();
   }
 
+  /** Draw what `camera` sees: programs that are missing yet are built beside the frames, where these go on (`live`). */
+  private drawLive<T>(renderer: AnyRenderer, camera: THREE.Camera, draw: () => T): T {
+    const { live } = this;
+    return live === null ? draw() : drawWithAsyncPipelines(renderer, this.p.scene, camera, live.pending, draw, live);
+  }
+
+  /** The further pictures as they are drawn beside the first (the same list until one comes or goes). */
+  private besides(): readonly PictureBeside[] {
+    const { pictures } = this.p;
+    const { further } = pictures;
+    if (this.beside.of !== further) {
+      const list = further.map((q) => ({
+        camera: q.camera,
+        get shown() {
+          return pictures.shown.includes(q);
+        },
+        draw: (draw: () => void) => {
+          const renderer = this.p.renderer.current()!;
+          this.seated(renderer, q, () => this.drawLive(renderer, q.camera, draw));
+          q.drawn += 1;
+        },
+      }));
+      this.beside = { of: further, list };
+    }
+    return this.beside.list;
+  }
+
+  /** Draw the pictures: the further ones, then the first. */
+  private drawPictures(renderer: AnyRenderer): void {
+    const p = this.p;
+    const { first } = p.pictures;
+    const further = p.pictures.further.length > 0 ? this.besides() : undefined;
+    const e = p.environment.renderer;
+    if (e !== null) {
+      e.render(first.camera, p.gpuLoad.bypassesPost, further, this.enter);
+      return;
+    }
+    for (const q of further ?? []) {
+      if (!q.shown) continue;
+      q.draw(() => {
+        this.enter(q.camera);
+        renderer.render(p.scene, q.camera);
+      });
+    }
+    this.enter(first.camera);
+    renderer.render(p.scene, first.camera);
+  }
+
+  /** The picture `camera` sees is drawn next: what the scene has one of takes what it has for that picture. */
+  private readonly enter = (camera: THREE.Camera): void => {
+    this.p.clusters.enter(camera);
+  };
+
   /** Do something to the renderer as `q`'s canvas has it. */
   private seated<T>(renderer: AnyRenderer, q: ScenePicture, act: () => T): T {
     if (q === this.p.pictures.first) return act();
@@ -758,12 +814,7 @@ export class AdapterFrame {
     // A capture during a precompile draws with the renderer's own target and outputs (the compile holds the pass's).
     const job = p.precompile.job();
     const draw = (): void => {
-      const render = (): void => {
-        const e = env();
-        if (e !== null) e.render(camera, p.gpuLoad.bypassesPost);
-        else renderer.render(p.scene, camera);
-      };
-      const whole = (): void => putBackOnThrow(renderer as unknown as OwnTargetRenderer, p.scene, render);
+      const whole = (): void => putBackOnThrow(renderer as unknown as OwnTargetRenderer, p.scene, () => this.drawPictures(renderer));
       if (job !== null) job.aside(whole);
       else whole();
     };
