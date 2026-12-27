@@ -265,7 +265,7 @@ Walks by itself: along waypoints, or straight ahead turning around at walls and 
 - On prefab objects: yes
 - Cannot share an object with [`controller`](components-physics.md#component-controller): the character moves by input, not by itself
 - Cannot share an object with [`mover`](#component-mover): a mover and a patrol would both move it
-- Cannot share an object with [`collider`](components-physics.md#component-collider): a patroller is not a physics body (give it a hitbox)
+- Cannot share an object with [`collider`](components-physics.md#component-collider): a patroller takes no collider along: give it a hitbox, or a Character body first
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): a patrol and its server would both move it
 - Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): a patrol and the view would both place it
 - Icon: patrol
@@ -407,7 +407,7 @@ The object (not a character: a patroller, an item) falls under the project's gra
 - On prefab objects: yes
 - Cannot share an object with [`controller`](components-physics.md#component-controller): the character falls under its own controller
 - Cannot share an object with [`mover`](#component-mover): a mover sets its position itself
-- Cannot share an object with [`collider`](components-physics.md#component-collider): a gravity body is not a physics body (give it a hitbox)
+- Cannot share an object with [`collider`](components-physics.md#component-collider): a gravity body takes no collider along: give it a hitbox, or a Character body first
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): its server sets its height
 - Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): a held object does not fall
 

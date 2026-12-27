@@ -11,8 +11,7 @@ import type { AnimatorClipRef } from '@thirdlight/project-model';
 import { clipsOf } from '../../starter-motion/tools/pieces.mts';
 import { SCENE, folder, object, script, type Command } from './commands.mts';
 import { START } from './level.mts';
-import { guardAnimator } from './depot.mts';
-import { bodyAnimator, carried } from './soldier.mts';
+import { CHARACTER, GUARDS, MOVEMENTS, bodyAnimator, carried } from './soldier.mts';
 import { clipsBy } from './states.mts';
 import { MUZZLES } from './weapons.mts';
 
@@ -38,6 +37,8 @@ function hands(id: string, name: string, clips: ReadonlyMap<string, AnimatorClip
 interface Weapon {
   readonly id: string;
   readonly name: string;
+  /** The same in few triangles, for the hand of the player's body. */
+  readonly carried: string;
   readonly hip: readonly number[];
   readonly moments: readonly Moment[];
   readonly values: Readonly<Record<string, unknown>>;
@@ -47,12 +48,12 @@ const HELD_VIEW = 50;
 
 const WEAPONS: readonly Weapon[] = [
   {
-    id: 'rifle', name: 'Rifle', hip: [0.125, -0.138, 0.37],
+    id: 'rifle', name: 'Rifle', carried: 'guard-rifle', hip: [0.125, -0.138, 0.37],
     moments: [['Reload', 0.42, 'magazineOut'], ['Reload', 1.2, 'magazineIn'], ['ReloadEmpty', 0.42, 'magazineOut'], ['ReloadEmpty', 1.2, 'magazineIn'], ['ReloadEmpty', 1.76, 'bolt'], ['Strike', 0.19, 'lands']],
     values: { title: 'Rifle', slot: 1, works: 'automatic', muzzle: MUZZLES.rifle, pull: 0.5, shake: 0.45 },
   },
   {
-    id: 'pistol', name: 'Pistol', hip: [0.09, -0.1, 0.42],
+    id: 'pistol', name: 'Pistol', carried: 'pistol-carried', hip: [0.09, -0.1, 0.42],
     moments: [['Reload', 0.1, 'magazineOut'], ['Reload', 0.96, 'magazineIn'], ['ReloadEmpty', 0.1, 'magazineOut'], ['ReloadEmpty', 0.96, 'magazineIn'], ['ReloadEmpty', 1.22, 'bolt'], ['Strike', 0.19, 'lands']],
     values: {
       title: 'Pistol', slot: 2, works: 'single', muzzle: MUZZLES.pistol, port: [0.012, 0.035, 0.03], damage: 30, rate: 420, range: 80, magazine: 15, spare: 45,
@@ -61,27 +62,25 @@ const WEAPONS: readonly Weapon[] = [
     },
   },
   {
-    id: 'knife', name: 'Knife', hip: [0.12, -0.12, 0.3],
+    id: 'knife', name: 'Knife', carried: 'knife-carried', hip: [0.12, -0.12, 0.3],
     moments: [['Strike', 0.16, 'lands'], ['StrikeBack', 0.16, 'lands']],
     values: { title: 'Knife', slot: 3, works: 'blade', magazine: 1, spare: 0, strike_damage: 75, strike_reach: 1.9, strike_sound: 'strike-blade', pull: 0, shake: 0.4 },
   },
 ];
 
-/** The weapons', the player's and the guards' clips, read from the files `build-assets.mts` made. */
+/** The player's clips and the weapons', read from the files of the Guards pack and from those `build-assets.mts` made. */
 export function animators(root: string): Command[] {
-  const read = (id: string, path: string): Map<string, AnimatorClipRef> => clipsOf(id, readFileSync(join(root, path)));
-  const figure = clipsBy(read('starter-character', 'assets/Character.glb'), read('figure', 'setup/assets/figure.glb'));
+  const read = (id: string, ...path: readonly string[]): Map<string, AnimatorClipRef> => clipsOf(id, readFileSync(join(...path)));
   return [
-    { op: 'setAssetOptions', args: { assetId: 'figure', clipsFor: 'starter-character' } },
-    bodyAnimator(figure), guardAnimator(figure),
-    ...WEAPONS.map((w) => hands(w.id, w.name, read(w.id, `setup/assets/${w.id}.glb`), w.moments)),
+    bodyAnimator(clipsBy(read(CHARACTER, GUARDS, 'Character.glb'), read(MOVEMENTS, GUARDS, 'movements.glb'))),
+    ...WEAPONS.map((w) => hands(w.id, w.name, read(w.id, root, 'setup', 'assets', `${w.id}.glb`), w.moments)),
   ];
 }
 
 /** The weapons in the player's hands. Its script shows the one that is out. */
-export const loadout = (root: string): Command[] => [
+export const loadout = (): Command[] => [
   folder('Weapons', 'weapons'),
-  ...carried(root, WEAPONS),
+  ...carried(WEAPONS),
   ...WEAPONS.flatMap((w): Command[] => [
     {
       op: 'createEntity',

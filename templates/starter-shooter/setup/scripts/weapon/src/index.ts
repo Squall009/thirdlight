@@ -49,13 +49,13 @@ export const properties = {
   shake: property.number(0.5, { min: 0, max: 1, group: 'Gamepad', tooltip: 'How strongly a shot, or a strike that lands, shakes the gamepad.' }),
 
   draw_sound: property.assetRef('draw', { group: 'Sounds' }),
-  shot_sound: property.assetRef('rifle-shot', { group: 'Sounds' }),
-  dry_sound: property.assetRef('dry', { group: 'Sounds', tooltip: 'The trigger without a round.' }),
-  out_sound: property.assetRef('magazine-out', { group: 'Sounds' }),
-  in_sound: property.assetRef('magazine-in', { group: 'Sounds' }),
+  shot_sound: property.assetRef('guard-shot', { group: 'Sounds' }),
+  dry_sound: property.assetRef('guard-dry', { group: 'Sounds', tooltip: 'The trigger without a round.' }),
+  out_sound: property.assetRef('guard-magazine-out', { group: 'Sounds' }),
+  in_sound: property.assetRef('guard-magazine-in', { group: 'Sounds' }),
   bolt_sound: property.assetRef('bolt', { group: 'Sounds' }),
-  swing_sound: property.assetRef('swoosh', { group: 'Sounds' }),
-  strike_sound: property.assetRef('strike-blunt', { group: 'Sounds' }),
+  swing_sound: property.assetRef('guard-swing', { group: 'Sounds' }),
+  strike_sound: property.assetRef('guard-strike', { group: 'Sounds' }),
 };
 
 type Hand = 'away' | 'drawing' | 'ready' | 'reloading' | 'striking' | 'stowing';
@@ -265,7 +265,9 @@ function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, spread: nu
   const port = seenAt(ctx, add(held, p.port), s.own, view.fovY);
   const feet = ctx.physics.characterState(p.player).position.y - 0.9;
   ctx.effects.play('case', { position: port, params: { velocity: throwOut, floor: [0, feet + 0.006 - port[1], 0] } });
-  shoot(ctx, { origin, way: scattered(direction, spread, ctx.random), damage: p.damage, range: p.range, muzzle: out, by: p.player });
+  const hit = shoot(ctx, { origin, way: scattered(direction, spread, ctx.random), damage: p.damage, range: p.range, muzzle: out, by: p.player });
+  // (A target counts the bullets it felt itself.)
+  if (hit?.hurt) ctx.messages.send(TELL.counted, 1);
   ctx.senses.noise(origin, p.loud, 'shot', p.player);
   ctx.messages.send(TELL.fired);
   const steady = mix(1, 0.62, s.aim);

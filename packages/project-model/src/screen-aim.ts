@@ -21,6 +21,8 @@ export interface ScreenAim {
   readonly y: number;
   /** How many times as much it shows from side to side as its lens says (1: as the lens says). */
   readonly wide: number;
+  /** What is seen of it: an outline's three or four corners in turn, clockwise, as shares of its width and height (absent: all of it). */
+  readonly seen?: readonly OutlinePoint[];
 }
 
 /** A corner of an outline, from the top left of the screen. */

@@ -159,10 +159,14 @@ spare.
   player, and the grass bends round each of them.
 - **The mouse.** The middle of a player's picture is straight ahead for them,
   in the one picture and in their own.
-- **What it costs.** Together as much as one picture; split, more than a
-  split screen that stays, because each picture is drawn as large as the
-  screen, whatever part of it shows. The memory of all of them is taken from
-  the start.
+- **Bright and dark.** A camera with **Auto exposure** goes by what its player
+  sees of the screen. By the time the pictures are one they are equally
+  bright.
+- **What it costs.** Together as much as one picture; split by an upright or
+  a flat line, about as much as a split screen that stays. The more the line
+  between two players lies aslant, the more of each picture is drawn: the box
+  round its part. Each picture takes the memory of one as large as the
+  screen, from the start.
 
 A camera in first person has no picture that holds everybody: with one the
 screen stays split.

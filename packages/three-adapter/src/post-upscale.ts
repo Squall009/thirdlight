@@ -23,6 +23,7 @@ import { rtt, select, uniform } from 'three/tsl';
 import { fsr1 } from 'three/examples/jsm/tsl/display/FSR1Node.js';
 
 import { drawInPart, partTexture, type TargetRoom } from './picture-part';
+import { targetsOf } from './seen-part';
 import { inRehearsal } from './stack-rehearsal';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy). */
@@ -68,13 +69,15 @@ export function scaledTexture(color: N, scale: number, room: Readonly<TargetRoom
 export interface UpscaleStage {
   /** The picture at the screen's resolution. */
   readonly output: N;
+  /** What its passes draw into. */
+  readonly targets: readonly THREE.RenderTarget[];
   setScale(scale: number): void;
   dispose(): void;
 }
 
 /** Upscale `low` (a texture node of the scaled picture) to the drawing buffer. */
 export function buildUpscale(low: N, filter: UpscaleFilter, scale: number): UpscaleStage {
-  if (filter === 'bilinear') return { output: low, setScale: () => undefined, dispose: () => undefined };
+  if (filter === 'bilinear') return { output: low, targets: [], setScale: () => undefined, dispose: () => undefined };
   const active = uniform(scale < 1 ? 1 : 0);
   const node: N = fsr1(low, uniform(FSR_SHARPNESS));
   // At scale 1 nothing is upscaled: its two passes are skipped (the output takes the picture as it is).
@@ -84,6 +87,7 @@ export function buildUpscale(low: N, filter: UpscaleFilter, scale: number): Upsc
   };
   return {
     output: select(active.greaterThan(0.5), node, low),
+    targets: targetsOf(node),
     setScale(s) {
       active.value = s < 1 ? 1 : 0;
     },

@@ -221,14 +221,35 @@ describe('somebody a loose object runs into', () => {
   });
 });
 
+describe('a ray at chest height', () => {
+  it('finds somebody with a collider, passes over them while they lie there, and finds them again', async () => {
+    const guard = person('npc', [0, STAND_Y, 0], {}, { collider: { shape: { type: 'capsule', radius: 0.3, height: 1.8 } } });
+    const shield = { id: 'shield', parentId: 'npc', components: { transform: T([-0.5, 0, 0]), collider: { shape: { type: 'box', hx: 0.05, hy: 0.4, hz: 0.4 } } } };
+    const script = onStep(`
+      if (s === 10) ctx.body.setActive('npc', false);
+      if (s === 20) ctx.body.setActive('npc', true);
+      const ray = (y) => ctx.physics.raycast([-5, y, 0], [1, 0, 0], 9)?.entityId ?? '-';
+      note('found', { ...(ctx.save.get('found') ?? {}), [s]: ray(${STAND_Y}) + ' ' + ray(${STAND_Y + 0.7}) });
+    `);
+    const r = await play('single', [guard, shield], 30, { script });
+    expect(r.errors).toEqual([]);
+    const found = r.notes.found as Record<string, string>;
+    const steps = Object.keys(found).map(Number).sort((a, b) => a - b);
+    const spans: [string, number][] = [];
+    for (const s of steps) if (spans.at(-1)?.[0] !== found[s]) spans.push([found[s]!, s]);
+    expect(spans).toEqual([['shield npc', steps[0]], ['- -', 11], ['shield npc', 21]]);
+    await r.h.dispose();
+  });
+});
+
 describe('people, loose objects and the run', () => {
   it('come out the same in the page and in the worker, and again when the run starts over', async () => {
-    // A street: walkers both ways, some who stand about, a cow and a guard, crates and balls between them, and an explosion.
+    // A street: walkers both ways, some who stand about, a cow and a guard, crates and balls between them, and an explosion; by then the guard lies on the ground.
     const street = (): Any[] => [
       walker([0, STAND_Y, 0]),
       person('back', [6, STAND_Y, 0.4], {}, { patrol: { mode: 'waypoints', waypoints: [[-6, 0, 0]], speed: 1.2 } }),
       ...[0, 1, 2, 3].map((i) => person(`by-${i}`, [2 + i, STAND_Y, (i % 2) * 1.1 - 0.9])),
-      person('guard', [3.4, STAND_Y, 1.1], { givesWay: false }),
+      person('guard', [3.4, STAND_Y, 1.1], { givesWay: false }, { collider: { shape: { type: 'capsule', radius: 0.3, height: 1.8 } } }),
       person('cow', [5, STAND_Y, 1.2], { capsule: { radius: 0.35, height: 1.4, offset: [0, -0.21] }, length: 2.3, weight: 600 }),
       ...[0, 1, 2, 3, 4].map((i) => crate(`crate-${i}`, [1.4 + i * 0.8, 0.3, (i % 3) * 0.3 - 0.2], [0.25, 0.3, 0.25], 20 + 30 * i)),
       ball('ball', [-2, 0.4, 0.1], 0.4, 80),
@@ -239,6 +260,7 @@ describe('people, loose objects and the run', () => {
       const run = ctx.save.get('runs') ?? 0;
       state.n += 1;
       if (state.n === 30) ctx.body.setVelocity('ball', [6, 0, 0]);
+      if (state.n === 100) ctx.body.setActive('guard', false);
       if (state.n === 200) ctx.body.blast([3.4, 0.2, 0], 2, 9);
       if (state.n === 90 || state.n === 330) note('run' + run + 'at' + state.n, ${JSON.stringify(ids)}.map((id) => at(id)));
       if (state.n === (run === 0 ? 150 : 350) && run < 2) { note('runs', run + 1); ctx.lifecycle.restart(); }

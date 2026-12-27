@@ -5,7 +5,7 @@ import type { Vec3 } from '../../starter-motion/tools/math.mts';
 import type { Command } from './commands.mts';
 import { SCENE, object, script } from './commands.mts';
 import { START } from './level.mts';
-import { LOOKS } from './soldier.mts';
+import { CHARACTER, LOOKS } from './soldier.mts';
 
 const key = (code: string): Record<string, unknown> => ({ kind: 'key', code });
 const pad = (button: number): Record<string, unknown> => ({ kind: 'gamepadButton', button });
@@ -50,7 +50,7 @@ export const player = (): Command[] => [
   {
     op: 'createEntity',
     args: {
-      sceneId: SCENE, kind: 'model', name: 'Player', tags: ['player'], model: { asset: { assetId: 'starter-character' } }, transform: { position: START },
+      sceneId: SCENE, kind: 'model', name: 'Player', model: { asset: { assetId: CHARACTER } }, transform: { position: START },
       components: { controller: { walkSpeed: 3, runSpeed: 5.6, acceleration: 22, deceleration: 26, faceView: true, crouch: true, crouchSpeed: 1.5, crouchToggle: true, prone: true, proneSpeed: 0.8, airControl: 0.3, jumpSpeed: 4.2 }, health: { max: 100 }, animator: { controller: 'player', lookAt: LOOKS } },
     },
     ref: 'player',

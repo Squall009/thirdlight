@@ -45,7 +45,8 @@ interface SceneBatchState {
   sceneId: string;
   start: boolean;
   entities: readonly EntityV3[];
-  ids: ReadonlySet<string>;
+  /** `entities` by id: scripts ask for an object's document many times a step. */
+  readonly byId: ReadonlyMap<string, EntityV3>;
   /** Everything its document has, in its order: also the kept objects that were in the game already. */
   readonly document: readonly EntityV3[];
   /** Where it was put (absent: where it was authored). */
@@ -55,6 +56,8 @@ interface SceneBatchState {
   /** It was ready since it was loaded (or reloaded): its worlds' near field and light are not waited for again. */
   readyOnce: boolean;
 }
+
+const byIdOf = (entities: readonly EntityV3[]): ReadonlyMap<string, EntityV3> => new Map(entities.map((e) => [e.id, e]));
 
 /** The objects of a list that put a collider in the physics world (the player's excluded). */
 function colliderIdsOf(entities: readonly EntityV3[]): string[] {
@@ -97,9 +100,9 @@ export interface SceneHost {
    * Whether the voxel worlds the objects `ids` name are ready round the players (true: they name none); `once`: the
    * scene was ready since its load, so the near field and the light round the camera are not waited for again.
    */
-  worldsReady(ids: ReadonlySet<string>, once: boolean): boolean;
+  worldsReady(ids: Pick<ReadonlySet<string>, 'has'>, once: boolean): boolean;
   /** What those worlds still wait for (empty: ready): a timeout names it. */
-  worldsWaiting(ids: ReadonlySet<string>, once: boolean): readonly string[];
+  worldsWaiting(ids: Pick<ReadonlySet<string>, 'has'>, once: boolean): readonly string[];
   /** Remove spawned copies (and what belongs to them). */
   removeSpawned(ids: ReadonlySet<string>): void;
   /** The spawned copies a scene's objects made (a reload removes them). */
@@ -168,7 +171,7 @@ export class RuntimeScenes {
     if (rows !== null) {
       for (const row of rows) this.status.set(row.sceneId, 'unloaded');
       for (const b of startBatches) {
-        this.batches.set(b.sceneId, { sceneId: b.sceneId, start: true, entities: Object.freeze(b.entities), document: b.entities, ids: new Set(b.entities.map((e) => e.id)), colliderIds: colliderIdsOf(b.entities), readyOnce: false });
+        this.batches.set(b.sceneId, { sceneId: b.sceneId, start: true, entities: Object.freeze(b.entities), document: b.entities, byId: byIdOf(b.entities), colliderIds: colliderIdsOf(b.entities), readyOnce: false });
         this.status.set(b.sceneId, 'loaded');
       }
       this.holdStartScenes();
@@ -234,15 +237,15 @@ export class RuntimeScenes {
 
   /** The loaded scene holding an object (undefined: none — a spawned copy). */
   sceneOf(entityId: string): string | undefined {
-    for (const b of this.batches.values()) if (b.ids.has(entityId)) return b.sceneId;
+    for (const b of this.batches.values()) if (b.byId.has(entityId)) return b.sceneId;
     return undefined;
   }
 
   /** A loaded entity's document (its components), or undefined. */
   entityDocument(id: string): EntityV3 | undefined {
     for (const b of this.batches.values()) {
-      if (!b.ids.has(id)) continue;
-      return b.entities.find((e) => e.id === id);
+      const entity = b.byId.get(id);
+      if (entity !== undefined) return entity;
     }
     return this.host.spawned().get(id) ?? this.host.kept.orphan(id);
   }
@@ -255,7 +258,7 @@ export class RuntimeScenes {
   ready(sceneId: string): boolean {
     const b = this.batches.get(sceneId);
     if (b === undefined) return false;
-    const ready = this.host.worldsReady(b.ids, b.readyOnce);
+    const ready = this.host.worldsReady(b.byId, b.readyOnce);
     if (ready) b.readyOnce = true;
     return ready;
   }
@@ -457,7 +460,7 @@ export class RuntimeScenes {
       if (this.batches.has(sceneId) && !this.ready(sceneId)) {
         if (this.sim.simTime - t.since < SCENE_READY_WAIT_S) continue;
         const b = this.batches.get(sceneId)!;
-        const waits = this.host.worldsWaiting(b.ids, b.readyOnce);
+        const waits = this.host.worldsWaiting(b.byId, b.readyOnce);
         const message = `scene "${sceneId}" was not ready ${SCENE_READY_WAIT_S} s after it loaded: its transition ended without it (ctx.scenes.ready still false; waiting for ${waits.length > 0 ? waits.join(', ') : 'its voxel worlds'})`;
         this.faults.log('thirdlight.runtime:scenes', 'warn', message);
         this.faults.problem('scene_ready_timeout', message);
@@ -707,15 +710,14 @@ export class RuntimeScenes {
       this.faults.failStop('physics_port_error', 'scene_colliders', added.failed, this.sim.stepIndex);
       return false;
     }
-    const ids = new Set(frozen.map((e) => e.id));
     host.kept.add(frozen);
     host.attach(frozen);
     // The scene's level parts (their colliders are built at the next flush).
     host.splines.add(frozen);
     // Its kept objects that waited scene-less belong to it again (a restart keeping the scene keeps them).
     const adopted = skipped.length > 0 ? host.kept.adopt(skipped) : [];
-    for (const e of adopted) ids.add(e.id);
-    this.batches.set(sceneId, { sceneId, start, entities: adopted.length > 0 ? Object.freeze([...frozen, ...adopted]) : frozen, document: all, ...(how.at !== undefined ? { at: how.at } : {}), ids, colliderIds: colliderIdsOf(frozen), readyOnce: false });
+    const its = adopted.length > 0 ? Object.freeze([...frozen, ...adopted]) : frozen;
+    this.batches.set(sceneId, { sceneId, start, entities: its, document: all, ...(how.at !== undefined ? { at: how.at } : {}), byId: byIdOf(its), colliderIds: colliderIdsOf(frozen), readyOnce: false });
     this.setStatus(sceneId, 'loaded');
     this.revision += 1;
     host.arrived(sceneId, all);

@@ -242,6 +242,8 @@ function traceNode(i: TraceInputs, raysNode: N): N {
 export interface ReflectionsStage {
   /** The node that draws the passes each frame (built into the pipeline's output). */
   readonly passes: N;
+  /** What they draw into. */
+  readonly targets: readonly THREE.RenderTarget[];
   setScale(sceneScale: number): void;
   beforeFrame(camera: THREE.Camera): void;
   afterFrame(camera: THREE.Camera): void;
@@ -542,6 +544,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: Scen
 
   return {
     passes: node,
+    targets: [traceTarget, resolveTarget],
     setScale(sceneScale) {
       share = REFLECTION_RESOLUTION_SCALE * sceneScale;
     },

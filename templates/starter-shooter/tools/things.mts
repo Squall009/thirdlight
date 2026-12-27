@@ -62,13 +62,6 @@ export function things(kit: Readonly<Record<string, Piece>>): Command[] {
       script('gun-head', 'sentry', { group: 'sentries', foot: '$ref:gun-foot', eye: '$ref:gun-eye' }),
     ]),
     ...half('board-left'), ...half('board-right'),
-    {
-      op: 'createEntity',
-      args: { sceneId: SCENE, kind: 'group', name: 'Bullet hole', transform: { position: ASIDE }, components: { decal: { size: [0.12, 0.12, 0.08], material: 'bullet-hole' } } },
-      ref: 'bullet-hole',
-    },
-    { op: 'createPrefab', args: { prefabId: 'bullet-hole', displayName: 'Bullet hole', sourceEntityId: '$ref:bullet-hole' } },
-    { op: 'deleteEntity', args: { entityId: '$ref:bullet-hole' } },
 
     // ---- 1: the range, and the gate out of it
     ...target('Target 1', 'range', [-11, 0, -8], 0, { group: 'range' }), ...target('Target 2', 'range', [-7, 0, -9.5], 0, { group: 'range' }),

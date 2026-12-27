@@ -22,6 +22,8 @@
  *
  * A pack is added once: a project that has any of its ids is refused (named),
  * so a second add never replaces what the project changed in its copies.
+ * What there is one of in a project, its tags and its input actions, a pack
+ * names (`needs`): the add puts those the project lacks beside its own.
  * An add is whole or nothing: checked first, and taken back when a command
  * is refused partway. The one exception: a command making a format the voxel
  * world retired is left out (with what names it) and listed as skipped.
@@ -41,6 +43,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { InputAction, InputConfig, TagDefinition } from '@thirdlight/project-model';
+import { defaultInputFor } from '@thirdlight/project-model/input';
 import { ID_RE } from '@thirdlight/project-model/limits';
 import { isVoxelWorldOp } from '@thirdlight/protocol';
 import { RETIRED_FORMAT_CODE, type CommandError, type MutationSuccess, type StructureCommandOutcome, type VoxelCommandResult, type WorkspaceService } from '@thirdlight/workspace';
@@ -86,6 +90,15 @@ export interface PackLibrary {
 const scriptFile = (s: PackScript, path: string): string => `scripts/${s.behaviorId}/${path}`;
 const libraryFile = (l: PackLibrary, path: string): string => `libraries/${l.libraryId}/${path}`;
 
+/**
+ * What a pack's objects and scripts go by that is one of a kind in a project: tags, and input actions. Those the
+ * project lacks are added to its own; one of the same name stays as the project has it.
+ */
+export interface PackNeeds {
+  tags?: string[];
+  actions?: InputAction[];
+}
+
 export interface Pack {
   format: 1;
   packId: string;
@@ -96,6 +109,7 @@ export interface Pack {
   assets: PackAsset[];
   libraries?: PackLibrary[];
   scripts?: PackScript[];
+  needs?: PackNeeds;
   /**
    * Run in order. `ref` names the object a `createEntity` makes (or the copy
    * an `instantiatePrefab` places), and a later argument `"$ref:<name>"`
@@ -248,6 +262,22 @@ function packIds(pack: Pack): { list: string; key: string; id: string }[] {
     if (k !== undefined && typeof id === 'string') out.push({ list: k[0], key: k[2], id });
   }
   return out;
+}
+
+/** The part of a project's content that `needed` adds to. */
+interface ProjectWide { readonly tags?: readonly TagDefinition[]; readonly input?: InputConfig }
+
+/** The commands that add to a project what a pack needs of it and it has not (`added`: their names). */
+function needed(needs: PackNeeds | undefined, content: ProjectWide, sideView: boolean): { op: string; args: Record<string, unknown>; added: string }[] {
+  const tags = content.tags ?? [];
+  const input = content.input ?? defaultInputFor(sideView);
+  // A tag is the same however it is written.
+  const newTags = (needs?.tags ?? []).filter((name) => !tags.some((t) => t.name.toLowerCase() === name.toLowerCase()));
+  const newActions = (needs?.actions ?? []).filter((a) => !input.actions.some((own) => own.name === a.name));
+  return [
+    ...(newTags.length > 0 ? [{ op: 'setTags', args: { tags: [...tags, ...newTags.map((name) => ({ name }))] }, added: newTags.join(', ') }] : []),
+    ...(newActions.length > 0 ? [{ op: 'setInput', args: { input: { ...input, actions: [...input.actions, ...newActions] } }, added: newActions.map((a) => a.name).join(', ') }] : []),
+  ];
 }
 
 export type PackAddResult =
@@ -420,6 +450,11 @@ export function createPackInstaller(deps: PackInstallerDeps) {
       applied(r.result, behaviorId);
       return null;
     };
+    const begins = (captured.read.scenes as readonly { sceneId: string; defaultPlane?: unknown }[] | undefined)?.find((sc) => sc.sceneId === scene);
+    for (const { op, args, added: names } of needed(pack.needs, captured.read.content as ProjectWide, begins?.defaultPlane !== undefined)) {
+      const stopped = run(op, args, names);
+      if (stopped !== null) return stopped;
+    }
     for (const { asset: a, ...p } of inspected) {
       const importedAt = new Date(deps.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
       const args = { mode: 'create', assetId: a.assetId, kind: a.kind, displayName: a.displayName, ...p, importedAt, folder: pack.folder };

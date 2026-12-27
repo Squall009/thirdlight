@@ -2,11 +2,12 @@
  * Which weapon the player has in hand: the number keys, the wheel, the
  * gamepad's button or a swipe over its touchpad choose it, and the weapons
  * (their `slot`) do the rest.
- * Shows a mark in the middle of the view when a shot or a strike counts.
+ * Shows a mark in the middle of the view when a shot or a strike counts:
+ * when it took health from somebody, or a target says so.
  */
 import type { BehaviorContext } from '@thirdlight/runtime';
 
-import { TELL, stepOf } from '@lib/combat';
+import { TELL, playerOf, stepOf } from '@lib/combat';
 
 export const properties = {
   first: property.number(1, { min: 1, max: 9, step: 1, tooltip: 'The slot in hand at the start.' }),
@@ -33,8 +34,9 @@ export default {
     }
     const fade = stepOf(ctx) / SEEN;
     [s.mark, s.down] = [Math.max(0, s.mark - fade), Math.max(0, s.down - fade)];
-    for (const m of ctx.messages.received(TELL.scored)) {
-      const down = m.value === true;
+    const mine = ctx.health.events().filter((e) => e.source === playerOf(ctx) && e.source !== e.entity);
+    const wounds = mine.filter((e) => e.type === 'damaged').map((e) => mine.some((d) => d.type === 'died' && d.entity === e.entity));
+    for (const down of [...wounds, ...ctx.messages.received(TELL.scored).map((m) => m.value === true)]) {
       s[down ? 'down' : 'mark'] = 1.4;
       ctx.audio.play(mark_sound, { volume: down ? 0.5 : 0.3, pitch: down ? 0.75 : 1 });
     }

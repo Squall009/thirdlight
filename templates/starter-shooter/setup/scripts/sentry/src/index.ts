@@ -100,7 +100,7 @@ function wounds(s: State, ctx: BehaviorContext, p: Record<string, any>): boolean
   s.sure = Math.max(s.sure, 0.6);
   if (s.health > 0) return false;
   ctx.messages.send(TELL.down, p.group);
-  ctx.effects.play('hit-metal', { entityId: ctx.entityId, position: [0, 0.14, 0], params: { out: [0, 1, 0] } });
+  ctx.effects.play('guard-sparks', { entityId: ctx.entityId, position: [0, 0.14, 0], params: { out: [0, 1, 0] } });
   ctx.audio.play(p.down_sound, { entityId: ctx.entityId, volume: 0.8, refDistance: 4, maxDistance: 50 });
   colour(s, ctx, p, DARK);
   return true;
@@ -147,7 +147,7 @@ function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, now: numbe
   const pose = ctx.world.worldTransform(ctx.entityId);
   const muzzle = add(pose.position, turned(pose.rotation, MUZZLE));
   const way = scattered(turned(pose.rotation, [0, 0, 1]), p.spread, ctx.random);
-  ctx.effects.play('gun-flash', { position: [...muzzle], params: { out: way } });
+  ctx.effects.play('guard-flash', { position: [...muzzle], params: { out: way } });
   ctx.audio.play(p.shot_sound, { entityId: ctx.entityId, volume: 0.8, pitch: ctx.random.range(0.95, 1.05), refDistance: 5, maxDistance: 70 });
   shoot(ctx, { origin: muzzle, way, damage: p.damage, range: 60, muzzle, by: ctx.entityId, past: [ctx.entityId, p.foot] });
 }

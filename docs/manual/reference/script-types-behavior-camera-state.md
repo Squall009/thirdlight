@@ -280,7 +280,7 @@ export interface BehaviorPlayer {
   readonly camera: BehaviorCamera;
   /**
    * The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads
-   * before everybody's values.
+   * before everybody's values. (In a game without player settings everybody's: the one player is everybody.)
    * @graphNode skip a script on a player's own character sets that player's UI as `ctx.ui`
    */
   readonly ui: BehaviorPlayerUi;

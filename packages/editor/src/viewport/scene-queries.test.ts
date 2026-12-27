@@ -78,6 +78,35 @@ describe('a model\'s bounds for "Fit to model"', () => {
   });
 });
 
+describe('an object whose models are on their way', () => {
+  /** A guard with a vest and a rifle on it and a lamp: what is drawn, what could not be read, what is switched off. */
+  function waits(drawn: readonly string[], failed: readonly string[] = [], off: readonly string[] = []): boolean {
+    const model = (id: string, parentId: string | null): ProjectedEntity => ({ id, kind: 'model', parentId, components: { model: { asset: { assetId: `asset-${id}` } } } }) as unknown as ProjectedEntity;
+    const all = [model('guard', null), model('vest', 'guard'), model('rifle', 'guard'), { id: 'lamp', kind: 'light', parentId: 'vest', components: { light: {} } } as unknown as ProjectedEntity, model('other', null)];
+    const nodes = new Map(drawn.map((id) => [id, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial())]));
+    const host = {
+      adapter: () => ({ entityObject: (id: string) => nodes.get(id) ?? null, modelFailures: () => new Map(failed.map((id) => [`asset-${id}`, { code: 'asset_corrupt', message: '' }])) }),
+      synced: new Map(all.map((e) => [e.id, e])),
+      projected: () => all,
+      flags: () => new Map(all.map((e) => [e.id, { active: !off.includes(e.id), locked: false }])),
+      overlay: new THREE.Group(),
+    } as unknown as SceneQueriesHost;
+    return new SceneQueries(host).awaitsModels('guard');
+  }
+
+  it('waits until each of them is here, its own and those of the objects under it', () => {
+    expect(waits([])).toBe(true);
+    expect(waits(['rifle'])).toBe(true);
+    expect(waits(['rifle', 'guard'])).toBe(true);
+    expect(waits(['rifle', 'guard', 'vest'])).toBe(false);
+  });
+
+  it('waits for none that could not be read, and for none switched off', () => {
+    expect(waits(['guard', 'vest'], ['rifle'])).toBe(false);
+    expect(waits(['guard', 'rifle'], [], ['vest'])).toBe(false);
+  });
+});
+
 describe('the Scene view\'s click pick', () => {
   type Flags = { active: boolean; locked: boolean };
   /** Boxes on the camera's axis, nearest first (1 m apart from 5 m out), each an entity's drawable. */

@@ -1154,7 +1154,7 @@ Fields:
 - Set body velocity (`api.body.setVelocity`): Give an object with a physics body a velocity [x, y, z] (m/s), and a spin (rad/s about each world axis; absent: it keeps its own) — a throw. False when it is no loose body, stands over ground that is not loaded, or for a bad vector. An empty entity means this object.
 - Place body at (`api.body.place`): Put an object with a physics body at `position` [x, y, z] (m, in the world), at rest, turned as `rotation` (a quaternion [x, y, z, w]; absent: as it is). False when it is no loose body or for a bad point. An empty entity means this object.
 - Blast (`api.body.blast`): Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body, people and animals with a character body, and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radius`, and lighter things fly faster, heavier ones slower. `lift` (0–1; absent: 0.3) is how much of the throw goes up, s
-- Set body active (`api.body.setActive`): Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, and it does not walk back to where it belongs) or on again. A saved game keeps it. False for an object without a character body. An empty entity means this object.
+- Set body active (`api.body.setActive`): Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, its collider is out of the way of rays from the next step on, and it does not walk back to where it belongs) or on again. A saved game keeps it. False for an object without a character body. An empty entity means this object.
 
 <a id="node-behavior--api-body-get"></a>
 ### Body motion (`api.body.get`)
@@ -1280,7 +1280,7 @@ Fields:
 <a id="node-behavior--api-body-set-active"></a>
 ### Set body active (`api.body.setActive`)
 
-Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, and it does not walk back to where it belongs) or on again. A saved game keeps it. False for an object without a character body. An empty entity means this object.
+Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, its collider is out of the way of rays from the next step on, and it does not walk back to where it belongs) or on again. A saved game keeps it. False for an object without a character body. An empty entity means this object.
 
 Inputs:
 

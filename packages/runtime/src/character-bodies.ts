@@ -89,6 +89,8 @@ export interface CharacterBodyHost {
   player(id: string): PlayerBody | null;
   /** Add to a player character's velocity (m/s) at its next move. */
   throwPlayer(id: string, velocity: readonly [number, number, number]): void;
+  /** Somebody lies or is carried now (nobody bumps into them), or stands again: their colliders go with it. */
+  lies(id: string, down: boolean): void;
   stepIndex(): number;
   /** The impacts of a step, in the order they happened. */
   impacts(list: readonly ImpactEventRecord[]): void;
@@ -226,7 +228,7 @@ export class CharacterBodySystem {
 
   private begin(b: BumpBody): void {
     b.firm = !b.settings.givesWay;
-    b.off = false;
+    this.lies(b, false);
     b.start(this.world);
     const saved = this.awaited.get(b.id);
     if (saved === undefined) return;
@@ -237,7 +239,13 @@ export class CharacterBodySystem {
   /** One of these as a save left it. */
   private wasLeft(b: BumpBody, saved: PushedBody): void {
     b.restore(this.world, saved.at ?? NOWHERE);
-    b.off = saved.off === true;
+    this.lies(b, saved.off === true);
+  }
+
+  private lies(b: BumpBody, down: boolean): void {
+    if (b.off === down) return;
+    b.off = down;
+    this.host.lies(b.id, down);
   }
 
   /** A step begins, and where the players are is known: who takes part in it is found out. */
@@ -580,7 +588,7 @@ export class CharacterBodySystem {
   /** Whether anybody bumps into one of these from now on (false: it is none). */
   setActive(id: string, on: boolean): boolean {
     const b = this.bodies.get(id);
-    if (b !== undefined) b.off = !on;
+    if (b !== undefined) this.lies(b, !on);
     return b !== undefined;
   }
 
