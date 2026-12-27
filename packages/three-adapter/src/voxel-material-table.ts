@@ -4,8 +4,9 @@
  *
  * A fragment stage samples only sixteen textures on the low tier's GPUs (`texture-units.ts`), and a lit voxel program
  * holds the light path's, the shadows', the screen-space histories' and the light volume's besides its own. The
- * table's texels are read by index only (a material's entries, never filtered) and the crack maps nearest-sampled
- * (a crack is a hard line): neither needs a sampler, so both live in a storage buffer, which takes no texture unit.
+ * table's texels are read by index only (a material's entries, never filtered), and the crack maps by the four texels
+ * round a pixel, each of which shows or not by the face's own strength (no sampler's filter could weigh that): neither
+ * needs a sampler, so both live in a storage buffer, which takes no texture unit.
  *
  * Layout, in 16-byte entries (`vec4<u32>`): the table's texels first, as the floats' bits (read back as floats), then
  * the crack layers (the engine's, then each kit's own), {@link CRACK_TEXELS}² bytes a layer, four to a word, row by
@@ -20,7 +21,7 @@ import type { N } from './effects-tsl';
 import { CRACK_TEXELS, engineCrackTexels } from './voxel-crack-texture';
 
 const TSL: N = TSLTyped;
-const { clamp, float, floor, fract, int, select, storage, uint, uintBitsToFloat } = TSL;
+const { float, floor, fract, int, mix, select, storage, uint, uintBitsToFloat } = TSL;
 
 /** Entries (16 bytes) a crack layer takes. */
 const CRACK_LAYER_ENTRIES = (CRACK_TEXELS * CRACK_TEXELS) / 16;
@@ -65,17 +66,27 @@ export class VoxelMaterialTable {
     return uintBitsToFloat(this.node.element(index));
   }
 
-  /** The crack layer `layer` (an int node) at `uv` (its tile's 0 … 1, repeating), nearest: 0 … 1. */
-  crack(uv: N, layer: N): N {
+  /**
+   * How much of the crack layer `layer` (an int node) round `uv` (its tile's 0 … 1, repeating) holds at least `from`
+   * (0 … 1, over 0): of its four texels there, the nearer ones more, 0 … 1. A line drawn where about half do runs
+   * smooth where the texels themselves are steps.
+   */
+  crackShown(uv: N, layer: N, from: N): N {
     const n = CRACK_TEXELS;
-    const x = clamp(int(floor(fract(uv.x).mul(n))), int(0), int(n - 1));
-    const y = clamp(int(floor(fract(uv.y).mul(n))), int(0), int(n - 1));
-    const at = y.mul(n).add(x).toVar();
+    const at = fract(uv).mul(n).sub(0.5).toVar();
+    const x = int(floor(at.x)).toVar(), y = int(floor(at.y)).toVar();
     // The table names layers the buffer holds (the surface clamps them as it writes them).
-    const entry = this.node.element(int(this.entries).add(layer.mul(CRACK_LAYER_ENTRIES)).add(at.shiftRight(int(4)))).toVar();
-    const c = at.shiftRight(int(2)).bitAnd(int(3));
-    const word = select(c.equal(0), entry.x, select(c.equal(1), entry.y, select(c.equal(2), entry.z, entry.w)));
-    return float(word.shiftRight(uint(at.bitAnd(int(3)).mul(8))).bitAnd(uint(255))).div(255);
+    const start = int(this.entries).add(layer.mul(CRACK_LAYER_ENTRIES)).toVar();
+    const shown = (dx: number, dy: number): N => {
+      // The side is a power of two: a texel past an edge is the one across.
+      const texel = y.add(int(dy)).bitAnd(int(n - 1)).mul(n).add(x.add(int(dx)).bitAnd(int(n - 1))).toVar();
+      const entry = this.node.element(start.add(texel.shiftRight(int(4)))).toVar();
+      const c = texel.shiftRight(int(2)).bitAnd(int(3));
+      const word = select(c.equal(0), entry.x, select(c.equal(1), entry.y, select(c.equal(2), entry.z, entry.w)));
+      return select(float(word.shiftRight(uint(texel.bitAnd(int(3)).mul(8))).bitAnd(uint(255))).div(255).greaterThanEqual(from), float(1), float(0));
+    };
+    const u = at.x.sub(floor(at.x)).toVar();
+    return mix(mix(shown(0, 0), shown(1, 0), u), mix(shown(0, 1), shown(1, 1), u), at.y.sub(floor(at.y)));
   }
 
   /**

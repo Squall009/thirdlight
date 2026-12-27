@@ -1,4 +1,4 @@
-# Types (SpriteStepRow to VoxelKitImage)
+# Types (SpriteStepRow to VoxelKit)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1322,8 +1322,12 @@ interface VoxelDamage {
   cracks?: number;
   /** What its cells are drawn in as they break, in order, at most {@link VOXEL_DAMAGE_LIMITS.looksMax}. */
   looks?: VoxelDamageLook[];
-  /** The highest integrity drawn as a hole, below the last look's (absent or 0: none). Read with `looks`. */
+  /** The highest integrity drawn as a hole, below the last look's (absent or 0: none); on a cut wall, the one from which hardly anything is left. Read with `looks`. */
   hole?: number;
+  /** How what is left of it ends round a hole (absent: `ragged` with looks, `square` without). */
+  edge?: DamageEdge;
+  /** What the broken faces of a cut wall show: a materialId of the project, one with a voxel part (absent: its first look, without looks itself). A square edge has none to show it on. */
+  inside?: string;
   /** What it leaves when it breaks (absent: nothing). */
   rubble?: VoxelRubble;
 }
@@ -1431,37 +1435,5 @@ interface VoxelKit {
   material?: string;
   /** The game's own data for the whole kit, never read by the engine. */
   gameData?: VoxelKitJson;
-}
-```
-
-<a id="type-voxel-kit-damage"></a>
-### VoxelKitDamage
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** A kit's damage stages (voxel damage-stages.ts; absent fields: the engine's). */
-interface VoxelKitDamage {
-  /** Cracks: the integrity range (1-14) whose block is drawn with the crack overlay (null: the kit has no crack stage). */
-  stage1?: DamageStageSpan | null;
-  /** A hole whose neighbour faces carry many pieces of the `damage-stage-2` slot (`pieces` a face). */
-  stage2?: DamageStageSpan | null;
-  /** A hole whose neighbour faces carry fewer pieces of the `damage-stage-3` slot. */
-  stage3?: DamageStageSpan | null;
-  /** The crack overlay's map (its red channel) over one 4 × 4 m construction tile, replacing the engine's. */
-  crackTexture?: VoxelKitImage;
-}
-```
-
-<a id="type-voxel-kit-image"></a>
-### VoxelKitImage
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** An image asset version: the asset and the SHA-256 of the image bytes it was made from. */
-interface VoxelKitImage {
-  assetId: string;
-  digest: string;
 }
 ```

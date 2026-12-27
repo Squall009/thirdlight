@@ -35,7 +35,8 @@
 import { MAX_TEXTURE_LAYERS } from './content-limits';
 import { FLAT_NORMAL_TEXEL, TEXTURE_ABSENT_VALUES } from './material-graph-kinds';
 import { fillLayerId, type TextureSlotSet } from './texture-slots';
-import { isVoxelMaterial, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, voxelSurfaceSet, type MaterialVoxel, type VoxelTextureMap, type VoxelTextureSet } from './voxel-materials';
+import { voxelBreakInsides } from './voxel-damage';
+import { isVoxelMaterial, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, voxelDamageInfos, voxelSurfaceSet, type MaterialVoxel, type VoxelTextureMap, type VoxelTextureSet } from './voxel-materials';
 
 /** A layer of the arrays: none (the surface draws its material's flat colour). */
 export const VOXEL_NO_LAYER = -1;
@@ -146,24 +147,38 @@ export function voxelSurfaceTextures(materials: readonly VoxelTexturedMaterial[]
   return { sets, layers, dropped };
 }
 
-/** A voxel id's wall, floor and ceiling sets (null: that side has none with an albedo: it draws flat). */
-export type VoxelMaterialFaces = readonly [VoxelTextureSet | null, VoxelTextureSet | null, VoxelTextureSet | null];
+/**
+ * A voxel id's wall, floor and ceiling sets (null: that side has none with an albedo: it draws flat), and, where its
+ * cells may be broken open, the wall set of what the break shows (drawn with it, but by the other id's own row).
+ */
+export type VoxelMaterialFaces = readonly [VoxelTextureSet | null, VoxelTextureSet | null, VoxelTextureSet | null, (VoxelTextureSet | null)?];
 
 /**
  * Each voxel id's wall, floor and ceiling sets as the material pool reads them (`materials` resolved; the first voxel
  * material naming an id decides for it): no layer list and no count bound, a set is its textures. Ids with no set
  * with an albedo are left out.
+ *
+ * A break's faces show another material than any cell round them is drawn in, so nothing else would ask for its
+ * textures: they come with the damaged looks a cut wall wears (no break lies out of reach of a cell wearing one), and
+ * with the wall itself where it has no looks. A whole wall asks for none of them.
  */
-export function voxelMaterialFaces(materials: readonly VoxelTexturedMaterial[]): ReadonlyMap<number, VoxelMaterialFaces> {
-  const out = new Map<number, VoxelMaterialFaces>();
+export function voxelMaterialFaces(materials: readonly (VoxelTexturedMaterial & { readonly materialId: string })[]): ReadonlyMap<number, VoxelMaterialFaces> {
+  const own = new Map<number, readonly [VoxelTextureSet | null, VoxelTextureSet | null, VoxelTextureSet | null]>();
   for (const m of materials) {
-    if (!isVoxelMaterial(m) || out.has(m.voxel!.id)) continue;
+    if (!isVoxelMaterial(m) || own.has(m.voxel!.id)) continue;
     const v = m.voxel!;
-    const per = VOXEL_SURFACES.map((surface) => {
+    own.set(v.id, VOXEL_SURFACES.map((surface) => {
       const s = voxelSurfaceSet(v, surface);
       return s === null || s.albedo === undefined ? null : s;
-    }) as unknown as VoxelMaterialFaces;
-    if (per.some((s) => s !== null)) out.set(v.id, per);
+    }) as unknown as [VoxelTextureSet | null, VoxelTextureSet | null, VoxelTextureSet | null]);
+  }
+  const damage = voxelDamageInfos(materials);
+  const insides = voxelBreakInsides(damage);
+  const out = new Map<number, VoxelMaterialFaces>();
+  for (const [id, sets] of own) {
+    const inside = (damage.get(id)?.looks.length ?? 0) > 0 ? undefined : own.get(insides.get(id) ?? id)?.[0];
+    const faces: VoxelMaterialFaces = inside == null || inside === sets[0] ? sets : [...sets, inside];
+    if (faces.some((s) => s != null)) out.set(id, faces);
   }
   return out;
 }

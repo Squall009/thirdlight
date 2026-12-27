@@ -7,7 +7,7 @@ import type { MaterialDef } from '@thirdlight/project-model';
 import { validateVoxelDamage, voxelDamageProblems, type VoxelDamage } from '@thirdlight/project-model/voxel-damage';
 import { describe, expect, it } from 'vitest';
 
-import { damageMaterials, lookFits, lookRange, withCracks, withHole, withLook, withLookFrom, withRubble, withRubbleShare } from './damage-edits';
+import { damageMaterials, edgeShown, lookFits, lookRange, withCracks, withEdge, withHole, withInside, withLook, withLookFrom, withRubble, withRubbleShare } from './damage-edits';
 
 /** The part as `setMaterial` takes it; fails on anything the rules refuse. */
 function sent(d: VoxelDamage | undefined, inherited?: VoxelDamage): VoxelDamage {
@@ -59,10 +59,10 @@ describe('the damage card: looks', () => {
     expect(sent(withCracks(undefined, WALL, 3), WALL)).toEqual({ cracks: 12 });
   });
 
-  it('cracks and a hole go with the last look; the rubble stays', () => {
-    const full = withRubble(withHole(withCracks(BROKEN, undefined, 13), 2), 'rubble');
-    expect(sent(full)).toEqual({ cracks: 13, looks: [{ material: 'broken', from: 11 }], hole: 2, rubble: { material: 'rubble' } });
-    expect(sent(withLook(full, undefined, 0, ''))).toEqual({ rubble: { material: 'rubble' } });
+  it('cracks and a hole go with the last look; how it breaks, what is inside and the rubble stay', () => {
+    const full = withRubble(withInside(withEdge(withHole(withCracks(BROKEN, undefined, 13), 2), 'rebar'), 'stone'), 'rubble');
+    expect(sent(full)).toEqual({ cracks: 13, looks: [{ material: 'broken', from: 11 }], hole: 2, edge: 'rebar', inside: 'stone', rubble: { material: 'rubble' } });
+    expect(sent(withLook(full, undefined, 0, ''))).toEqual({ edge: 'rebar', inside: 'stone', rubble: { material: 'rubble' } });
     expect(withLook(BROKEN, undefined, 0, '')).toBeUndefined();
   });
 
@@ -74,6 +74,23 @@ describe('the damage card: looks', () => {
     expect(sent(two, parent).looks!.map((l) => l.from)).toEqual([8, 6]);
     // Nothing fits between 6 and the parent's hole at 5.
     expect(lookFits(two, parent)).toBe(false);
+  });
+});
+
+describe('the damage card: the broken edge', () => {
+  it('shows its own, its parent\'s, or ragged once it shows looks; empty takes it back', () => {
+    expect([edgeShown(undefined, undefined), edgeShown(BROKEN, undefined), edgeShown(undefined, BROKEN)]).toEqual(['square', 'ragged', 'ragged']);
+    const steel = withEdge(BROKEN, 'rebar');
+    expect(sent(steel)).toEqual({ looks: [{ material: 'broken', from: 11 }], edge: 'rebar' });
+    expect([edgeShown(undefined, steel), edgeShown(withEdge(undefined, 'square'), steel)]).toEqual(['rebar', 'square']);
+    expect(withEdge(steel, undefined)).toEqual(BROKEN);
+    expect(withEdge(withEdge(undefined, 'ragged'), undefined)).toBeUndefined();
+  });
+
+  it('names what is inside, and nothing again', () => {
+    const stone = withInside(withEdge(undefined, 'ragged'), 'stone');
+    expect(sent(stone)).toEqual({ edge: 'ragged', inside: 'stone' });
+    expect(sent(withInside(stone, ''))).toEqual({ edge: 'ragged' });
   });
 });
 

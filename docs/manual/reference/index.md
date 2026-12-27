@@ -29,11 +29,11 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to renameVoxelWorld)](ops-detail-a-r.md) | 68 sections |
 | [Command op arguments (revertPrefabOverrides to writeKitTestScene)](ops-detail-r-w.md) | 53 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 98 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 100 sections |
 | [Types (FLUID_FIELDS to PaintVec3)](types-f-p.md) | 96 sections |
 | [Types (PaintVerticesArgs to SpriteSheetPatch)](types-p-s.md) | 97 sections |
-| [Types (SpriteStepRow to VoxelKitImage)](types-s-v.md) | 71 sections |
-| [Types (VoxelKitJson to WindOctave)](types-v-w.md) | 13 sections |
+| [Types (SpriteStepRow to VoxelKit)](types-s-v.md) | 69 sections |
+| [Types (VoxelKitDamage to WindOctave)](types-v-w.md) | 15 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
@@ -41,7 +41,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `BehaviorDisplay`)](script-types-behavior-display.md) | 53 sections |
 | [Script API types (from `InputDeviceStatus`)](script-types-input-device-status.md) | 50 sections |
 | [Script API types (from `BehaviorCameraState`)](script-types-behavior-camera-state.md) | 80 sections |
-| [Script API types (from `VoxelEditResult`)](script-types-voxel-edit-result.md) | 56 sections |
+| [Script API types (from `VoxelEditResult`)](script-types-voxel-edit-result.md) | 58 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

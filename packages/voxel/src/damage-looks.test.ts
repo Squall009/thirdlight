@@ -1,21 +1,23 @@
 /**
  * Damaged looks: a material's own ranges over its kit's, riding in the
- * piece table, and what a derive makes of a cell wearing one: drawn whole
- * with no trim, its shader entry the look's material, at level 0 only, the
- * same whether the shader data is derived alone or with everything else.
+ * piece table, with how its cells are cut round a hole, and what a derive
+ * makes of a cell wearing one where the material's edge is square (a cut
+ * one: carved-break.test.ts): drawn whole with no trim, its shader entry the
+ * look's material, at level 0 only, the same whether the shader data is
+ * derived alone or with everything else.
  */
 import { describe, expect, it } from 'vitest';
 import { buildApron } from './apron';
 import { jobRadius } from './assembly';
 import { chunkGrid } from './coords';
-import { DAMAGE_STAGE, DAMAGE_STAGES, damageLooksProblems, resolveDamageLooks, resolveDamageStages, type DamageLooksSource } from './damage-stages';
+import { CRACK_STRENGTH_MAX, DAMAGE_STAGE, DAMAGE_STAGES, damageEdgeOf, damageLooksProblems, resolveDamageLooks, resolveDamageStages, type DamageLooksSource } from './damage-stages';
 import { deriveFromStore, deriveSectionPartsWithApron, deriveWithApron, partsApronRadius } from './derive-assembly';
 import type { DerivedData } from './derived-data';
 import { INSTANCE_BYTES, SURFACE_VERTEX_BYTES, surfaceCrackOf } from './derived-mesh';
 import { SHADER_BORDER_CELLS, SHADER_CONSTRUCTION_BIT, shaderEntryAt, shaderMaterials, type ShaderOut } from './derived-shader';
 import { EDGE_CASE_CATALOGUE } from './kit-case-catalogue';
 import { createWorldStore, type PaletteStore } from './palette-store';
-import { brokenLookOf, buildPieceTable, cellDamageStages, crackStrengthOf, damageLookOf, damageStageOf, pieceTableChanges, pieceTableKitChanges, readPieceTable, type PieceKitSource, type PieceTable } from './piece-table';
+import { brokenCell, brokenLookOf, buildPieceTable, cellDamageStages, crackStrengthOf, cutOf, damageLookOf, damageStageOf, pieceTableChanges, pieceTableKitChanges, readPieceTable, type PieceKitSource, type PieceTable } from './piece-table';
 import { DERIVED_PART, materialSwap, SHAPE_FULL, valueOf, VOXEL_ROLE } from './record';
 import { WORLD_RULES } from './rule-registry';
 
@@ -24,8 +26,8 @@ const CONCRETE = 3;
 const BRICK = 4;
 const BROKEN = 40;
 const SHATTERED = 41;
-/** Cracks 12-14, broken 7-11, shattered 1-6. */
-const LOOKS: DamageLooksSource = { material: CONCRETE, looks: [{ material: BROKEN, from: 11 }, { material: SHATTERED, from: 6 }] };
+/** Cracks 12-14, broken 7-11, shattered 1-6; its cells stay square. */
+const LOOKS: DamageLooksSource = { material: CONCRETE, looks: [{ material: BROKEN, from: 11 }, { material: SHATTERED, from: 6 }], edge: 'square' };
 /** A kit filling every slot with one mesh. */
 const KIT: PieceKitSource = { voxelKitId: 'trim', materials: [CONCRETE, BRICK], slots: Object.fromEntries(EDGE_CASE_CATALOGUE.cases.map((c) => [c.id, { meshes: [{}] }])) };
 const table = (damaged: readonly DamageLooksSource[] = [LOOKS], kits: readonly PieceKitSource[] = [KIT]): PieceTable => {
@@ -41,7 +43,7 @@ describe("a material's damaged looks", () => {
     expect(problems).toEqual([]);
     expect([...stages.look]).toEqual([0, ...Array<number>(6).fill(SHATTERED), ...Array<number>(5).fill(BROKEN), 0, 0, 0, 0]);
     expect([...stages.stage]).toEqual([0, ...Array<number>(11).fill(S.none), S.crack, S.crack, S.crack, S.none]);
-    expect([14, 13, 12, 11, 1].map((v) => stages.crack[v])).toEqual([85, 170, 255, 0, 0]);
+    expect([14, 13, 12, 11, 1].map((v) => stages.crack[v])).toEqual([85, 170, 253, 0, 0]);
     const plain = resolveDamageLooks({ ...LOOKS, cracks: 0 }).stages;
     expect([...plain.crack].every((v) => v === 0)).toBe(true);
     expect([12, 13, 14].map((v) => [plain.stage[v], plain.look[v]])).toEqual([[0, 0], [0, 0], [0, 0]]);
@@ -92,6 +94,68 @@ describe("a material's damaged looks", () => {
     expect(r.problems.map((p) => p.split(':')[0])).toEqual([`material ${CONCRETE}`, 'material 5', 'material 6']);
     expect(r.table.damaged.size).toBe(1);
     expect(brokenLookOf(r.table, CONCRETE)).toBe(BROKEN);
+  });
+});
+
+describe("how a material's damaged cells are cut", () => {
+  const CUT: DamageLooksSource = { ...LOOKS, edge: 'ragged' };
+  const bare = (more: Partial<DamageLooksSource>): DamageLooksSource => ({ material: CONCRETE, looks: [], ...more });
+  /** The wholeness of a source's cells at some integrities. */
+  const wholeAt = (src: DamageLooksSource, at: readonly number[], kit = DAMAGE_STAGES): number[] => at.map((v) => Number(resolveDamageLooks(src, kit).stages.cut!.whole[v]!.toFixed(3)));
+
+  it('is ragged with looks and square without, unless it says', () => {
+    const { material, looks } = LOOKS;
+    expect([damageEdgeOf({ looks }), damageEdgeOf({ looks: [] }), damageEdgeOf({ looks, edge: 'square' }), damageEdgeOf({ looks: [], edge: 'rebar' })]).toEqual(['ragged', 'square', 'square', 'rebar']);
+    const cut = (src: DamageLooksSource) => resolveDamageLooks(src).stages.cut;
+    expect([cut({ material, looks })?.bars, cut({ material, looks, edge: 'rebar' })?.bars, cut(LOOKS)]).toEqual([false, true, null]);
+  });
+
+  it('leaves less of a cell the lower its integrity: chipped from its first look, open from its last, hardly anything at the end', () => {
+    expect(wholeAt(CUT, [15, 12, 11, 6, 1])).toEqual([1, 1, 0.82, 0.56, 0.1]);
+    const whole = resolveDamageLooks(CUT).stages.cut!.whole;
+    for (let v = 1; v < 11; v++) expect(whole[v]!).toBeLessThan(whole[v + 1]!);
+    // One look breaks open at once; a hole's integrity is where hardly anything is left, and its cells wear the last look down to air.
+    expect(wholeAt({ material: CONCRETE, looks: [{ material: BROKEN, from: 9 }] }, [10, 9, 1])).toEqual([1, 0.56, 0.1]);
+    expect(wholeAt({ ...CUT, hole: 3 }, [4, 3, 1])).toEqual([0.253, 0.1, 0.1]);
+    const { stage, look } = resolveDamageLooks({ ...CUT, hole: 3 }).stages;
+    expect([...stage.slice(1, 12)].every((s) => s === S.none)).toBe(true);
+    expect([...look.slice(1, 4)]).toEqual([SHATTERED, SHATTERED, SHATTERED]);
+  });
+
+  it("goes by its kit's holes where it wears no look, under the whole crack pattern there", () => {
+    const src = bare({ edge: 'ragged' });
+    const { stage, crack, look } = resolveDamageLooks(src).stages;
+    expect(wholeAt(src, [11, 10, 6, 1])).toEqual([1, 0.82, 0.56, 0.1]);
+    expect([14, 11, 10, 1].map((v) => crack[v])).toEqual([64, CRACK_STRENGTH_MAX, CRACK_STRENGTH_MAX, CRACK_STRENGTH_MAX]);
+    expect([14, 11, 10, 1].map((v) => stage[v])).toEqual([S.crack, S.crack, S.none, S.none]);
+    expect([...look].every((m) => m === 0)).toBe(true);
+    // A kit with one hole range opens at its top; one with none leaves nothing to cut by, and is drawn as ever.
+    const one = resolveDamageStages({ stage2: { min: 3, max: 8 }, stage3: null }).stages;
+    expect(wholeAt(src, [9, 8, 3, 1], one)).toEqual([1, 0.56, 0.1, 0.1]);
+    const none = resolveDamageStages({ stage2: null, stage3: null }).stages;
+    expect(resolveDamageLooks(src, none).stages).toBe(none);
+  });
+
+  it('names what is wrong with an edge', () => {
+    expect(damageLooksProblems({ looks: LOOKS.looks, edge: 'jagged' as 'ragged' })).toEqual(['edge is one of square, ragged, rebar']);
+    expect(damageLooksProblems({ looks: [], edge: 'ragged' })).toEqual([]);
+    expect(damageLooksProblems({ looks: [], edge: 'rebar', cracks: 12, hole: 2 }).map((p) => p.split(' ')[0])).toEqual(['cracks', 'hole']);
+    expect(damageLooksProblems({ looks: [], edge: 'square' })).toHaveLength(1);
+  });
+
+  it("rides in the piece table, and says which of its material's cells are broken", () => {
+    const made = table([{ ...LOOKS, edge: 'rebar' }, bare({ material: 9, edge: 'ragged' })]);
+    for (const t of [made, readPieceTable(made.bytes)]) {
+      expect(t.cuts).toBe(true);
+      expect([CONCRETE, 9, BRICK].map((m) => cutOf(t, wall(m, 5))?.bars)).toEqual([true, false, undefined]);
+      expect([SHAPE_FULL, 12, 11].map((v) => brokenCell(t, wall(CONCRETE, v)))).toEqual([false, false, true]);
+      expect([11, 10].map((v) => brokenCell(t, wall(9, v)))).toEqual([false, true]);
+      expect(brokenCell(t, wall(BRICK, 5))).toBe(false);
+    }
+    expect([table([LOOKS]).cuts, cutOf(table([LOOKS]), wall(CONCRETE, 5)), cutOf(null, wall(CONCRETE, 5))]).toEqual([false, null, null]);
+    // Another edge is another shape of its cells.
+    expect([...pieceTableChanges(table([LOOKS]), table([CUT]))!]).toEqual([CONCRETE]);
+    expect(pieceTableKitChanges(table([LOOKS, { ...CUT, material: BRICK }]), [materialSwap(CONCRETE, BRICK)])).toBe(true);
   });
 });
 

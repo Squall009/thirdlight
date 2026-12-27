@@ -131,9 +131,10 @@ the same record dresses a prop and a wall, so there is one oak, not an
   it says of its parent's. The moves:
   [Climbing and parkour](../climbing.md).
 - **`voxel.damage`** (not with liquid or gas): what its built cells turn
-  into as they break: `{cracks?, looks?, hole?, rubble?}`, cracks first, then
-  up to four other voxel materials it is drawn in one after the other, then a
-  hole and the rubble it leaves: [Walls that break in layers](breaking.md).
+  into as they break: `{cracks?, looks?, hole?, edge?, inside?, rubble?}`,
+  cracks first, then up to four other voxel materials it is drawn in one
+  after the other, then a hole with a ragged edge that shows the wall's
+  inside, and the rubble it leaves: [Walls that break in layers](breaking.md).
   Without it they show their kit's damage stages.
 
 Any material may also carry **`physical`** (a profile and the numbers it

@@ -24,10 +24,13 @@
  *   where nothing at all is known the walk passes as through air.
  * - **What stops it** (`stop`). `solid`, what a pick hits: a cell drawn as a
  *   body (the derived occupancy: a whole-box form, or ground at least half
- *   full). `light`, what blocks light: a solid cell whose light coverage is
- *   at least {@link LIGHT_STOP_COVERAGE} of 255 (half or more: ground by its
- *   fill, construction by its integrity once damaged); a coverage under it
- *   lets the ray on. Liquid, openings and air never stop either.
+ *   full); of a cell a break cuts (carved-break.ts) what is left of it, in
+ *   its points' own small boxes, so a ray goes on where the wall is open
+ *   (the CPU's walk alone: a mirrored block holds the cell whole). `light`,
+ *   what blocks light: a solid cell whose light coverage is at least
+ *   {@link LIGHT_STOP_COVERAGE} of 255 (half or more: ground by its fill,
+ *   construction by its integrity once damaged); a coverage under it lets
+ *   the ray on. Liquid, openings and air never stop either.
  * - **What a light ray keeps** (`trans`). A cell the light stop passes but
  *   that a body covers in part (a block's `partial` cells: construction
  *   damaged under half its integrity, props' and stamped structures' cells
@@ -43,6 +46,7 @@
 import { F32_SCALAR_OPS } from '@thirdlight/shared';
 
 import { BRICK_EDGE } from './brick-layout';
+import { BREAK_STEPS, cutCellAt, cutPointStands, type CutCells } from './carved-break';
 import { cellInWorld, VOXEL_SIZE_M } from './coords';
 import { OCCUPANCY } from './derived-data';
 import type { FarBricks } from './far-bricks';
@@ -104,6 +108,8 @@ export interface WalkBlockView {
    * `cell(i)` a cell's coverage byte (0: none; a stopping cell's is never read).
    */
   readonly partial?: WalkPartial;
+  /** What is left of the block's cut cells, which {@link cell} says stop the ray (absent: every cell that stops it is whole). */
+  readonly cut?: CutCells;
 }
 
 /** A block's partly covered cells, as {@link WalkBlockView.partial} reads them. */
@@ -296,6 +302,34 @@ const hitOf = (src: WalkSource, r: WalkRay, st: State): WalkHit => {
 };
 
 /**
+ * Where the ray meets what is left of the level-0 cell it is in (cell `i` of a block whose cut cells are `cut`): the
+ * time and the axis it goes into the first of the cell's points that stands by; null: it passes through a gap.
+ */
+function whatIsLeft(cut: CutCells, i: number, r: WalkRay, st: State): { readonly t: number; readonly axis: number } | null {
+  const k = cutCellAt(cut, i);
+  if (k < 0) return { t: st.t, axis: st.axis };
+  const small = VOXEL_SIZE_M / BREAK_STEPS;
+  let t = Math.max(0, st.t);
+  let axis = st.axis;
+  const q = [0, 0, 0];
+  const next = [Infinity, Infinity, Infinity];
+  for (let a = 0; a < 3; a++) {
+    const from = st.c[a]! * VOXEL_SIZE_M;
+    // It is in the cell: what rounding puts past a face lies at it.
+    q[a] = Math.max(0, Math.min(BREAK_STEPS - 1, Math.floor((r.origin[a]! + r.dir[a]! * t - from) / small)));
+    if (r.dir[a] !== 0) next[a] = (from + (q[a]! + (r.step[a]! > 0 ? 1 : 0)) * small - r.origin[a]!) / r.dir[a]!;
+  }
+  while (!cutPointStands(cut, k, q[0]!, q[1]!, q[2]!)) {
+    axis = next[0]! <= next[1]! && next[0]! <= next[2]! ? 0 : next[1]! <= next[2]! ? 1 : 2;
+    t = Math.max(t, next[axis]!);
+    q[axis]! += r.step[axis]!;
+    if (q[axis]! < 0 || q[axis]! >= BREAK_STEPS) return null;
+    next[axis]! += small / Math.abs(r.dir[axis]!);
+  }
+  return { t, axis };
+}
+
+/**
  * Walks `r` up to `maxT` metres through `src` (CPU). A ray starting inside a stopping cell is stopped there
  * (distance 0, normal 0).
  */
@@ -342,6 +376,12 @@ export function walkVoxels(src: WalkSource, r: WalkRay, maxT: number, opts: Walk
       else {
         const bf = view.brick(bi);
         box = bf === OCCUPANCY.empty ? BRICK_EDGE : bf === OCCUPANCY.solid ? -1 : view.cell(ci) ? -1 : 1;
+      }
+      if (box < 0 && view.cut !== undefined) {
+        const held = whatIsLeft(view.cut, ci, r, st);
+        if (held === null) box = 1;
+        else if (held.t > maxT) return { hit: null, end: 'distance', steps, farNodes, trans };
+        else Object.assign(st, held);
       }
       // A partly covered cell entered by a face takes its share of what the ray carries (the first cell is the ray's own).
       if (box === 1 && part !== null && st.axis >= 0) {

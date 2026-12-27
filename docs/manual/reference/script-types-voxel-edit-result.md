@@ -577,8 +577,12 @@ export interface VoxelDamageInfo {
   readonly cracks: number;
   /** What its cells are drawn in as they break: voxel material ids, each from an integrity down. Empty: its kit's stages show. */
   readonly looks: readonly { readonly material: number; readonly from: number }[];
-  /** The highest integrity drawn as a hole (0: none). */
+  /** The highest integrity drawn as a hole, or from which hardly anything is left of a cut wall (0: none). */
   readonly hole: number;
+  /** How what is left of it ends round a hole. */
+  readonly edge: DamageEdge;
+  /** The voxel material the broken faces of a cut wall show (0: a square edge has none). */
+  readonly inside: number;
   /** What it leaves when it breaks: a voxel material id and the share of the broken volume (null: nothing). */
   readonly rubble: { readonly material: number; readonly share: number } | null;
 }
@@ -677,10 +681,25 @@ export const VOXEL_MATERIAL_USES: readonly ["construction", "terrain", "liquid",
 export type GameDataJson = null | boolean | number | string | GameDataJson[] | { [key: string]: GameDataJson };
 ```
 
+<a id="script-type-damage-edge"></a>
+## `DamageEdge`
+
+```ts
+export type DamageEdge = (typeof DAMAGE_EDGES)[number];
+```
+
 <a id="script-type-voxel-refusal"></a>
 ## `VoxelRefusal`
 
 ```ts
 /** Why a change was not made (nothing was written). */
 export type VoxelRefusal = 'no_world' | 'not_resident' | 'invalid';
+```
+
+<a id="script-type-damage-edges"></a>
+## `DAMAGE_EDGES`
+
+```ts
+/** How a material's damaged cells end round a hole: as cubes, cut along ragged chunks, or that with steel bars left in the break. */
+export const DAMAGE_EDGES: readonly ["square", "ragged", "rebar"];
 ```

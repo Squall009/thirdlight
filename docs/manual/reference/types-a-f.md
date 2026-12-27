@@ -839,6 +839,25 @@ Declared in `packages/project-model/src/input.ts`.
 type CursorMode = 'free' | 'locked';
 ```
 
+<a id="type-damage-edges"></a>
+### DAMAGE_EDGES
+
+Declared in `packages/voxel/src/damage-stages.ts`.
+
+```ts
+/** How a material's damaged cells end round a hole: as cubes, cut along ragged chunks, or that with steel bars left in the break. */
+const DAMAGE_EDGES: readonly ["square", "ragged", "rebar"];
+```
+
+<a id="type-damage-edge"></a>
+### DamageEdge
+
+Declared in `packages/voxel/src/damage-stages.ts`.
+
+```ts
+type DamageEdge = (typeof DAMAGE_EDGES)[number];
+```
+
 <a id="type-damage-stage-span"></a>
 ### DamageStageSpan
 

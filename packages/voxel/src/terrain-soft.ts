@@ -8,13 +8,14 @@
  * take. The soft fit reads a blurred copy of the fill instead: the fill
  * filtered by (1, 2, 1) along each axis (a 3 × 3 × 3 tent), with cells of
  * other bodies (a wall, a footing) counted whole, so the ground's surface
- * closes into a building's foot rather than pulling back from it. A vertex
- * goes to the mean of the blurred field's crossings on its cube's edges
- * (where it crosses none there, the fill's own crossings), and its normal is
- * the blurred field's gradient, taken at the cube's corners by central
- * differences and blended to the vertex: a step of cells becomes a slope, a
- * dug tube a round wall, and two neighbouring vertices' normals differ only
- * by the ground's own curvature.
+ * closes into a building's foot rather than pulling back from it. A cell a
+ * break cuts counts by the share of it that stands: no bank is left where a
+ * wall was. A vertex goes to the mean of the blurred field's crossings on its
+ * cube's edges (where it crosses none there, the fill's own crossings), and
+ * its normal is the blurred field's gradient, taken at the cube's corners by
+ * central differences and blended to the vertex: a step of cells becomes a
+ * slope, a dug tube a round wall, and two neighbouring vertices' normals
+ * differ only by the ground's own curvature.
  *
  * Only where a vertex lies and which way it faces change; which cubes have
  * one and how the quads join them are the fill's (the cells' sign changes),

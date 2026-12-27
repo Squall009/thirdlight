@@ -159,7 +159,8 @@ lets light through by the share it leaves
 `maxDistance` metres, or gives null. It steps from cell face to cell face, so it
 never slips between two voxels that touch only by an edge. `options.stop` says
 what stops it: `'solid'` (the default: a voxel drawn as a body, what a click
-picks) or `'light'` (a voxel that blocks light: ground at least half full, a
+picks; of a wall [broken ragged](breaking.md#the-edge-of-a-hole) what is left of
+it) or `'light'` (a voxel that blocks light: ground at least half full, a
 wall unless damaged past half). Water, openings and air never stop it. The
 answer has `distance`, the `point` met, `at` (the centre of the voxel hit, for
 `get`, `dig` or `set`), the face's `normal`, the `voxel` and `far`: past the

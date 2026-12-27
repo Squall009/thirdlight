@@ -10,11 +10,13 @@
  * attributes are WebGPU/WebGL 2 vertex formats, then indices.
  * - position `uint16x4`: chunk-local, in 1/{@link POSITION_STEPS_PER_CELL}
  *   cell steps from one cell below the chunk's corner (so the surface's
- *   boundary vertices at −0.5 fit); w holds the crack overlay's strength
- *   (0 … 255: 0 none) of the face it belongs to, non-zero only on the faces
- *   of a cracked
- *   cell (damage stage 1, damage-stages.ts) in its low byte; its high byte
- *   is half of the vertex's **owner offset** (below);
+ *   boundary vertices at −0.5 fit); w's low byte is what damage does to the
+ *   face it belongs to: the crack overlay's strength (0 none …
+ *   {@link CRACK_STRENGTH_MAX}) of a cracked or broken cell's own faces
+ *   (damage-stages.ts), or, on the surface of a break (break-surface.ts),
+ *   {@link SURFACE_INSIDE} on the faces that show what the wall is made of
+ *   and {@link SURFACE_BAR} on the steel bars; its high byte is half of the
+ *   vertex's **owner offset** (below);
  * - normal `snorm8x4`, w the other half of the owner offset (0: none).
  * A vertex carries no material: the surface shader finds the materials
  * around each pixel in the chunk's shader data (derived-shader.ts) and
@@ -71,7 +73,7 @@
  */
 import { grownCapacity } from '@thirdlight/shared';
 import type { Neighbourhood } from './assembly';
-import { DAMAGE_PIECES_MAX } from './damage-stages';
+import { CRACK_STRENGTH_MAX, DAMAGE_PIECES_MAX } from './damage-stages';
 
 /** Position steps per cell (1/1024 cell ≈ 0.5 mm). */
 export const POSITION_STEPS_PER_CELL = 1024;
@@ -81,6 +83,11 @@ export const SURFACE_ISO = 128;
 
 /** Bytes a surface vertex takes: position `uint16x4` and normal `snorm8x4`. */
 export const SURFACE_VERTEX_BYTES = 12;
+
+/** The crack byte of a break's own faces: they show what the wall is made of, not the cell's outside. */
+export const SURFACE_INSIDE = CRACK_STRENGTH_MAX + 1;
+/** The crack byte of the steel bars left in a break. */
+export const SURFACE_BAR = CRACK_STRENGTH_MAX + 2;
 
 /** Owner offsets count in quarter cells (every lattice point of the roof mesher's faces is a whole quarter). */
 export const SURFACE_OWNER_STEPS_PER_CELL = 4;
@@ -106,7 +113,7 @@ export function writeSurfaceExtras(view: DataView, v: number, crack: number, own
   view.setInt8(o + 11, (dy << 1) | 1);
 }
 
-/** The crack strength (0 … 255) of the vertex at byte `o` of a surface buffer's view. */
+/** The crack byte of the vertex at byte `o` of a surface buffer's view: a strength, {@link SURFACE_INSIDE} or {@link SURFACE_BAR}. */
 export function surfaceCrackOf(view: DataView, o: number): number {
   return view.getUint16(o + 6, true) & 0xff;
 }

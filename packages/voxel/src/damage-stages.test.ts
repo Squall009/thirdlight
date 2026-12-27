@@ -17,7 +17,7 @@ describe('damage stages', () => {
     expect([...DAMAGE_STAGES.stage]).toEqual([0, S.few, S.few, S.few, S.few, S.few, S.many, S.many, S.many, S.many, S.many, S.crack, S.crack, S.crack, S.crack, 0]);
     expect([...DAMAGE_STAGES.pieces]).toEqual([0, 0, 6, 3]);
     const crack = [14, 13, 12, 11].map((v) => DAMAGE_STAGES.crack[v]!);
-    expect(crack).toEqual([64, 128, 191, 255]);
+    expect(crack).toEqual([64, 128, 191, 253]);
     for (let v = 0; v <= 10; v++) expect(DAMAGE_STAGES.crack[v]).toBe(0);
     expect(DAMAGE_STAGES.crack[SHAPE_FULL]).toBe(0);
   });
@@ -27,7 +27,7 @@ describe('damage stages', () => {
     expect(problems).toEqual([]);
     expect([...stages.stage]).toEqual([0, 0, 0, S.many, S.many, S.many, S.many, S.many, S.many, S.many, S.many, S.many, S.many, S.crack, S.crack, 0]);
     expect([...stages.pieces]).toEqual([0, 0, 9, 0]);
-    expect([stages.crack[14], stages.crack[13]]).toEqual([128, 255]);
+    expect([stages.crack[14], stages.crack[13]]).toEqual([128, 253]);
     // One stage only: stage 3 over 1-14, stages 1 and 2 left out; its count the default.
     const one = resolveDamageStages({ stage1: null, stage2: null, stage3: { min: 1, max: 14 } }).stages;
     expect(new Set(one.stage.subarray(1, 15))).toEqual(new Set([S.few]));

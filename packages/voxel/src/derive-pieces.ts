@@ -17,7 +17,8 @@
  *   kit (the `damage-stage-2` or `-3` slot, as many as its kit's stage
  *   says), each with its scatter index, so the renderer spreads them over
  *   the face. Edges round a hole take no piece; a cracked cell (stage 1)
- *   is an ordinary body with its edges.
+ *   is an ordinary body with its edges. A cell a break took something of
+ *   (case-forms.ts `FORM_CUT`) takes no piece and dresses none.
  *
  * Each pass is a finder (case-finders.ts) keyed to the case table's rows: a
  * row names its finder, and a finder places only the cases whose rows name
@@ -31,7 +32,7 @@
  * vary on their own and an edit elsewhere never moves them.
  */
 import type { Neighbourhood } from './assembly';
-import { FORM_HOLE } from './case-forms';
+import { FORM_CUT, FORM_HOLE } from './case-forms';
 import { tableFinders, type CaseFinderInputs } from './case-finders';
 import { dressingWord, type CellPiece } from './derived-mesh';
 import { blockNeighbour, DRESSING_FLUSH_SHIFT, SELF_BLOCK, type EdgeMasks } from './edge-cases';
@@ -89,13 +90,15 @@ export function cellPiecesRunner(p: PieceInputs): (i: number, x: number, y: numb
   let curX = 0;
   let curY = 0;
   let curZ = 0;
-  let curMat = 0;
   let curCell!: CellPiece;
   let curEmit!: () => void;
   const put = (caseIndex: number, yaw: number, place: number, flags: number, mirror = false, dressing = SELF_BLOCK, scatter = 0): void => {
     if (caseIndex < 0) return;
     const block = dressing & ((1 << DRESSING_FLUSH_SHIFT) - 1);
-    const m = block === SELF_BLOCK ? curMat : vals[blockNeighbour(p.n, curI, block)]! & MATERIAL_ID_MAX;
+    const by = block === SELF_BLOCK ? curI : blockNeighbour(p.n, curI, block);
+    // What a break took something of has lost its trim, whichever cell the piece is counted to.
+    if (forms[by] === FORM_CUT) return;
+    const m = vals[by]! & MATERIAL_ID_MAX;
     const piece = tablePiece(table, m, caseIndex);
     if (piece === NO_PIECE) return;
     curCell.piece = piece;
@@ -109,12 +112,11 @@ export function cellPiecesRunner(p: PieceInputs): (i: number, x: number, y: numb
   return (i, x, y, z, cell, emit) => {
     const v = vals[i]!;
     const mat = v & MATERIAL_ID_MAX;
-    if (mat === 0 || forms[i] === FORM_HOLE) return;
+    if (mat === 0 || forms[i] === FORM_HOLE || forms[i] === FORM_CUT) return;
     curI = i;
     curX = x;
     curY = y;
     curZ = z;
-    curMat = mat;
     curCell = cell;
     curEmit = emit;
     for (let k = 0; k < finders.length; k++) {
@@ -141,7 +143,9 @@ export function cellPieces(p: PieceInputs, i: number, x: number, y: number, z: n
   const put = (caseIndex: number, yaw: number, place: number, flags: number, mirror = false, dressing = SELF_BLOCK, scatter = 0): void => {
     if (caseIndex < 0) return;
     const block = dressing & ((1 << DRESSING_FLUSH_SHIFT) - 1);
-    const m = block === SELF_BLOCK ? mat : p.n.values[blockNeighbour(p.n, i, block)]! & MATERIAL_ID_MAX;
+    const by = block === SELF_BLOCK ? i : blockNeighbour(p.n, i, block);
+    if (p.forms[by] === FORM_CUT) return;
+    const m = p.n.values[by]! & MATERIAL_ID_MAX;
     const piece = tablePiece(table, m, caseIndex);
     if (piece === NO_PIECE) return;
     cell.piece = piece;
@@ -152,7 +156,7 @@ export function cellPieces(p: PieceInputs, i: number, x: number, y: number, z: n
     cell.dressing = dressingWord(block, dressing >>> DRESSING_FLUSH_SHIFT, scatter);
     emit();
   };
-  if (p.forms[i] === FORM_HOLE) return;
+  if (p.forms[i] === FORM_HOLE || p.forms[i] === FORM_CUT) return;
   const f: CaseFinderInputs = { n: p.n, forms: p.forms, table, roofs: p.roofs, edges: p.edges };
   for (const { finder, cases } of tableFinders(p.catalogue)) if (finder.run(f, i, cases, put)) return;
 }
