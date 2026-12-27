@@ -14,6 +14,8 @@ import { openRuntimeContent, prepareSceneCatalog } from '@thirdlight/game-host';
 import { audioDurationsFromAssetRows, effectParametersOf, physics3DConfigOf, resolveSnapshotHierarchy, uiDocumentsForRuntime } from '@thirdlight/runtime';
 import { sha256Hex } from '@thirdlight/shared';
 
+import type { ContentRoute } from '../../support/publish-script';
+
 export type Any = any;
 
 const TOKEN = 'shooter-test-token';
@@ -27,16 +29,16 @@ export interface Game {
   dispose(): void;
 }
 
-/** A project made from the template, and built. */
-export async function madeGame(template: string): Promise<Game> {
+/** A project made from the template, with what `edit` does to it as an editor would, and built. */
+export async function madeGame(template: string, edit?: (be: ContentRoute) => Promise<void>): Promise<Game> {
   const { backend, teardown } = await createTestBackend({ tokens: [{ token: TOKEN, scope: 'admin' }], authoringOrigins: [ORIGINS.authoringOrigin], ...ORIGINS, engineRoot: resolve(import.meta.dirname, '..', '..', '..') });
+  const origin = `http://127.0.0.1:${backend.portAuthoring}`;
+  const post = (path: string, body: Any): Promise<Response> =>
+    fetch(`${origin}/api/v1/${path}`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   try {
-    const made = await fetch(`http://127.0.0.1:${backend.portAuthoring}/api/v1/admin/projects`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ projectId: 'game', name: 'Game', template }),
-    });
+    const made = await post('admin/projects', { projectId: 'game', name: 'Game', template });
     if (made.status !== 201) throw new Error((await made.text()).slice(0, 2000));
+    await edit?.({ origin, token: TOKEN, projectId: 'game', command: async (body) => (await post('projects/game/commands', body)).json() as Any });
     const { service, textureSlots } = backend._test;
     const captured = service.readCapturedV3('game');
     if (!captured.ok) throw new Error('no project');

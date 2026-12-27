@@ -91,7 +91,8 @@ export function prefabs(palm: Vec3): Command[] {
       make('town-door', 'Front door', ASIDE, {}),
       make('town-door-leaf', 'Door', [-DOORWAY.wide / 2 + 0.01, 0.01, 0], things, { model: 'town-door-leaf', parent: 'town-door' }),
       make('town-door-shuts', 'Keeps others out', [0, DOORWAY.high / 2, 0], { collider: { shape: { type: 'box', hx: DOORWAY.wide / 2, hy: DOORWAY.high / 2, hz: 0.06 } } }, { parent: 'town-door' }),
-      script('town-door', 'town-door', { leaf: '$ref:town-door-leaf', shuts: '$ref:town-door-shuts' }),
+      { op: 'createEntity', args: { sceneId: '$ref:scene', kind: 'box', name: 'Dark', visible: false, parentId: '$ref:town-door', box: { size: [DOORWAY.wide, DOORWAY.high, 0.01] }, transform: { position: [0, DOORWAY.high / 2, 0.005] }, components: { materials: { '*': 'town-dark' } } }, ref: 'town-door-dark' },
+      script('town-door', 'town-door', { leaf: '$ref:town-door-leaf', shuts: '$ref:town-door-shuts', dark: '$ref:town-door-dark' }),
     ]),
   ];
 }

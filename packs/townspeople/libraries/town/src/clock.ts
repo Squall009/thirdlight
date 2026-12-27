@@ -1,7 +1,7 @@
 /**
  * The clock of the day. The script Day runs it, everybody reads it: it is two
- * counters of the game, so dialogues, visual scripts and the screen can read
- * it too.
+ * counters of the game, so visual scripts and the screen can read it too, and
+ * a saved game keeps it.
  */
 import type { BehaviorContext } from '@thirdlight/runtime';
 

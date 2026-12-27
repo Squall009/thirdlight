@@ -41,8 +41,8 @@ is the first step, before any sculpting.
      *Sprite starter* one with pixel-art figures, the *Motion starter* a yard
      to try recorded movement in, from steps to climbing and shoving people,
      the *Climbing starter* one to climb about,
-     the *Street starter* a street full of people to run into, the *Shooter
-     starter* a course to play in the first person.
+     the *Street starter* a street full of people who live there and can be
+     run into, the *Shooter starter* a course to play in the first person.
 3. Press **Create and open**. The editor opens on the new project.
 
 ## What you see

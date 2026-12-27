@@ -59,7 +59,7 @@ const HEARS: Readonly<Record<string, (g: Person, e: BehaviorMessage) => void>> =
     gets(g, String(e.value ?? ''));
   },
   [TELL.turn]: (g, e) => hearsTurn(g, String(e.value).split(' ')),
-  [TELL.opened]: opened,
+  [TELL.opened]: (g, e) => opened(g, e.value === true),
   [TELL.serves]: (g, e) => serves(g, e.from),
   [TELL.served]: served,
   [TELL.jumps]: atOnce,
@@ -72,7 +72,7 @@ const HEARS: Readonly<Record<string, (g: Person, e: BehaviorMessage) => void>> =
 export default {
   instantiate: (_prepared: unknown, it: { properties: Readonly<Record<string, unknown>> }): State => ({
     doing: 'starts', since: 0, until: Infinity, every: 1, turn: 0, town: '',
-    day: dayOf(String(it.properties.day)), late: 0, part: null, what: '', act: '', place: null, spot: null, serves: '', there: [], turned: 0, enough: Infinity, atOnce: false, hides: false, wasAt: null, stuck: 0, asked: -100, did: -1, door: '',
+    day: dayOf(String(it.properties.day)), late: 0, part: null, what: '', act: '', place: null, spot: null, serves: '', there: [], turned: 0, enough: Infinity, atOnce: false, hides: false, wasAt: null, stuck: 0, asked: -100, did: -1, door: '', room: true,
     looks: null, looksUntil: 0, glances: 0, greets: 0, tells: 0, bumps: 0, bumpedBy: '', bumpedAt: -10, complains: Infinity, wary: 0, waryOf: '',
     nerve: 0.5, danger: null, whose: '', calm: 0, search: -1, trouble: null, pushes: false,
   }),

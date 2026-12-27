@@ -21,8 +21,8 @@ const LATE = 0.75;
 const TRIES = 4;
 /** Metres: so near to where they stroll to they turn to the next. */
 const BY = 1.5;
-/** Metres behind the door. */
-const BEHIND = 0.7;
+/** Metres behind the door they are gone, or before the wall of a house that is solid behind it. */
+const [BEHIND, BEFORE] = [0.7, 0.3];
 
 // ---- the day ----------------------------------------------------------------------------------------
 
@@ -107,7 +107,7 @@ export function gets(g: Person, answer: string): void {
   if (!put) return walks(g);
   if (s.what === 'home') {
     s.door = id;
-    puts(g, { at: within(g), ahead: [-s.spot.ahead[0], 0, -s.spot.ahead[2]] });
+    puts(g, { at: within(g), ahead: left(s.spot.ahead, 180) });
     return isIn(g);
   }
   s.door = '';
@@ -191,26 +191,34 @@ function isThere(g: Person): void {
 
 // ---- behind doors -----------------------------------------------------------------------------------
 
-/** Where one stands behind the door, and where one gets to who comes out: beside whoever waits before it. */
-const within = ({ s }: Person): Vec3 => add(s.spot.at, s.spot.ahead, s.place.before + BEHIND);
-const outside = ({ s }: Person): Vec3 => add(s.spot.at, left(s.spot.ahead, s.nerve < 0.5 ? 90 : -90), 0.8);
-/** Metres they are past their spot before the door, towards it. */
+/** Metres past their spot before the door, towards it: where they are gone, and where they are. */
+const deep = ({ s }: Person): number => s.place.before + (s.room ? BEHIND : -BEFORE);
 const past = ({ s, at }: Person): number => dot(way(s.spot.at, at), s.spot.ahead) * far(s.spot.at, at);
+/** Where one stands behind the door, and where one gets to who comes out: beside whoever waits before it. */
+const within = (g: Person): Vec3 => add(g.s.spot.at, g.s.spot.ahead, deep(g));
+const outside = ({ s }: Person): Vec3 => add(s.spot.at, left(s.spot.ahead, s.nerve < 0.5 ? 90 : -90), 0.8);
 
-/** The door is open. */
-export function opened(g: Person): void {
+/** The door is open; `room`: there is some behind it, else they are gone on the doorstep and come from there. */
+export function opened(g: Person, room: boolean): void {
   const { s } = g;
+  s.room = room;
   if (s.doing === 'knocks') {
-    goes(g, within(g), 1.2, 0.2);
-    begins(g, 'enters', 3.5);
-  } else if (s.doing === 'leaves') goes(g, outside(g), 1.2, 0.3);
+    goes(g, within(g), 1.2, room ? 0.2 : 0.02);
+    begins(g, 'enters', room ? 3.5 : 1);
+  } else if (s.doing === 'leaves') {
+    if (past(g) > deep(g) + 0.1) puts(g, { at: within(g), ahead: left(s.spot.ahead, 180) });
+    goes(g, outside(g), 1.2, 0.3);
+  }
 }
 function knocks(g: Person): void {
   // Nobody opened, or it is only a place.
-  if (over(g)) opened(g);
+  if (over(g)) opened(g, true);
 }
 function enters(g: Person): void {
-  if (far(g.at, within(g)) < 0.3 || (over(g) && past(g) > g.s.place.before + 0.2)) isIn(g);
+  const { s, at } = g;
+  // On a doorstep it is as near to the wall as they get.
+  const isThere = s.room ? past(g) > deep(g) - (over(g) ? 0.5 : 0.3) : past(g) > deep(g) - 0.1 || (over(g) && far(at, s.spot.at) < 0.7);
+  if (isThere) isIn(g);
   // Somebody came the other way.
   else if (over(g)) walks(g);
 }

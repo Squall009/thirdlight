@@ -1554,6 +1554,21 @@
    "op": "setMaterial",
    "args": {
     "material": {
+     "materialId": "town-dark",
+     "name": "Dark doorway",
+     "shader": "standard",
+     "params": {
+      "color": "#07080a",
+      "roughness": 1
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
      "materialId": "town-flame",
      "name": "Flame",
      "shader": "standard",
@@ -2319,13 +2334,44 @@
    "ref": "town-door-shuts"
   },
   {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "box",
+    "name": "Dark",
+    "visible": false,
+    "parentId": "$ref:town-door",
+    "box": {
+     "size": [
+      1,
+      2.1,
+      0.01
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.05,
+      0.005
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "town-dark"
+     }
+    }
+   },
+   "ref": "town-door-dark"
+  },
+  {
    "op": "setBehaviorProperties",
    "args": {
     "entityId": "$ref:town-door",
     "behaviorId": "town-door",
     "values": {
      "leaf": "$ref:town-door-leaf",
-     "shuts": "$ref:town-door-shuts"
+     "shuts": "$ref:town-door-shuts",
+     "dark": "$ref:town-door-dark"
     }
    }
   },

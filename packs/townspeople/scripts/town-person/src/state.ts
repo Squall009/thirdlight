@@ -37,8 +37,9 @@ export interface State {
   enough: number;
   /** They are put there and do not walk. */
   atOnce: boolean;
-  /** The door they are behind, or on their way through ('': none). */
+  /** The door they are behind, or on their way through ('': none), and whether there is room behind it. */
   door: string;
+  room: boolean;
   /** They go home to hide. */
   hides: boolean;
   /** Where they last were a little further on, since when they have not left it, and when they last asked to be let through there. */

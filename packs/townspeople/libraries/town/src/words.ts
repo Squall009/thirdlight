@@ -16,7 +16,7 @@ export const TELL = {
   inside: 'town-inside',
   /** To a door: so many are behind it. */
   within: 'town-within',
-  /** To a door: somebody wants through. Back to them: it is open. To it again: they are through. */
+  /** To a door: somebody wants through. Back to them: it is open, and whether there is room behind it. To it again: they are through. */
   knocks: 'town-knocks',
   opened: 'town-opened',
   through: 'town-through',

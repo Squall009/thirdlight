@@ -65,6 +65,7 @@ async function main(): Promise<void> {
     SCREEN,
     plain('town-things', 'Things of the town', '#ffffff', {}, { map: 'town-things-picture' }),
     plain('town-glass', 'Lamp glass', '#f1ead8', { roughness: 0.35 }),
+    plain('town-dark', 'Dark doorway', '#07080a', { roughness: 1 }),
     plain('town-flame', 'Flame', '#ffcf8a', { emissive: '#ff9c3a', emissiveIntensity: 3 }),
     ...prefabs(rightPalm(skeletonOf(join(PACK, 'assets', 'Person.glb')))),
   ];

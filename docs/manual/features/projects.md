@@ -92,17 +92,21 @@ small game to take apart, whose rules are scripts of the project made from it:
   `templates/starter-climb/tools/build-clips.mts`, the setup by
   `build-template.mts` beside it.
 - `templates/starter-street` ("Street starter"): a street and a square full
-  of people and animals to [run into](../guides/street.md): walkers, groups
-  who talk, children, a guard, cows, dogs and hens, each with a
+  of people who [live there](../guides/townspeople.md) and can be
+  [run into](../guides/street.md): they work, shop, talk, sit, light the lamps
+  and go home at night, and run from a bang; with children, guards, cows, dogs
+  and hens, each with a
   [character body](physics.md#people-and-animals-you-bump-into) set to what
   they do; walls of crates, market stalls, and barrels to let go down a ramp.
-  The player, and whoever is on their way or run into, moves by
+  The people, their movements, doors, benches and lamps are copies from the
+  pack **Townspeople** (`packs/townspeople`, made by its `tools/`), which any
+  project can have (**create ▾** in the project window). The player, and
+  whoever is on their way or run into, moves by
   [motion matching](../guides/motion-matching.md) on the motion starter's
-  recorded walks, runs and pushes, to be credited as there; five clips made by
-  hand are for standing about, a complaint and the shove. A script of the
-  template's shoves and lets the barrels go. The animals, houses, pictures and
-  sounds are made by `templates/starter-street/tools/build-template.mts` with
-  the setup, the five clips by `build-clips.mts` beside it.
+  recorded walks, runs and pushes, to be credited as there. A script of the
+  template's shoves, throws a firecracker and lets the barrels go. The
+  animals, houses, pictures and sounds are made by
+  `templates/starter-street/tools/build-template.mts` with the setup.
 - `templates/starter-shooter` ("Shooter starter"): a training course played in
   the first person ([how it is made](../guides/first-person-shooter.md)): a
   range of steel targets, a low opening and a crawl way, a doorway to lean

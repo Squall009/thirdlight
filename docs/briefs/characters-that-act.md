@@ -34,9 +34,10 @@ and the samples' scripts are written to be read, changed and taken along.
    The engine spreads the rays over the steps.
 4. **Guards in the shooter sample.** Posts and rounds, alarm, cover, bursts in turns, flanking, falling back, a flinch
    and a fall when hit. The look and the movements are made (`first-person-shooter.md`, part 6).
-5. **People with a day** in a second sample: places to be and things to do there by the clock, who greets, makes way,
-   runs from danger and comes back. Then the scripts of 4 and 5 as a pack for any project. *Not begun: the owner stopped
-   the work after part 4, to save tokens (2026-12-26). What it still needs is at the end of this page.*
+5. **People with a day** in the street sample: places to be and things to do there by the clock, who greets, makes way,
+   runs from danger and comes back; as a pack, `packs/townspeople`, from which the street is put together and which any
+   project can have.
+6. **The guards' scripts as a pack** too, from which the shooter sample takes them.
 
 ## Rules it is built by
 
@@ -154,17 +155,31 @@ face (`velocityX`, `velocityZ`), so that who keeps the eyes on something steps a
 Tried and let go: aiming at where the player must be behind a wall (a row of guards who point their rifles at concrete),
 and the alarm outlasting the player (who starts again was met at the gate).
 
-### 5. What people with a day still need
+### 5. People with a day (2026-12-27)
 
-The engine's part is there: ways, legs, eyes, ears, places out of sight. Missing are, in the street sample:
+Five scripts and a library, `packs/townspeople`: the Day (the clock, the light by the hour, who is at which place, whose
+turn it is to talk, what is said), a person, a place, a front door, a street lamp. A person's day is a line of text,
+`7 work, 12 sits | talks, 13 work, 21 home`; a word is no more than the name of a kind of place and of the animator's
+state for it, so something new to do needs no script. Eighteen movements are made for it (`build-clips.mts`): sitting down,
+sitting, getting up, sweeping, lighting a lamp, working at a counter, shopping, handing over, looking, waiting, cowering,
+a start, a greeting, a complaint, a shove. How to use it: `docs/manual/guides/townspeople.md`.
 
-- a clock of the day that everybody reads, and one script that takes a person through a list of places by it: where, from
-  when, what they do there;
-- the movements for that: sitting, handing something over, working at a stall, greeting, cowering (talking, listening,
-  waiting and complaining are there);
-- what they do when something happens: greet who comes near, look at a noise, run from a shot to a place out of sight
-  (`findPlaces`), tell the others, come back when it is quiet;
-- people far away thinking less often, measured with the street's 68;
-- then the scripts of both samples as a pack for any project.
+The street is put together from it: 58 people with a home and a day each, 20 front doors, 3 stalls with their keepers,
+14 meeting points, 10 benches, 12 lamps and two who light them, two guards who relieve each other, five children who play
+tag, and the light of dawn, day, dusk and night.
 
-One pull request for the street, a small one for the pack.
+Played by a computer player and looked at in pictures and clips of the exported game, through a whole day and through a
+bang in the crowd: near it nearly everybody starts, many run into a house or out of its sight, some duck where they are,
+the guard comes and looks, and 40 seconds later nearly all are at what they did or on their way back to it. In a day
+played by jumps nobody gets stuck. A house may be solid: the open doorway is dark then, and the doorstep is as far as they
+get.
+
+| What | Measured in the simulation here (one CPU core of a build machine) |
+|---|---|
+| A step of the street, mean (before: 70 people who patrolled and stood about) | 3.9 ms (2.4 ms) |
+| Of its 58 people on their feet at a time by day; at home at half past nine in the evening | 20 to 34; 47 |
+| Making a project from the template (before the last step of this part) | 9 s (20 s) |
+
+What the engine lacked for it, each for anybody's use: a prefab's copy that gets its name and values in the command that
+places it, and objects made together that later commands of a pack can name. Found on the way: an object whose material
+glows from the start lost its textures.
