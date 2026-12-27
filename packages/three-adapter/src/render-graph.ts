@@ -633,7 +633,7 @@ export class RenderGraph {
    * Pose the animated hierarchies (after the animation step: their bones and drawables follow the clips), but those
    * of the entities in `skip` (not posed this frame: their drawables stay where their last pose left them).
    */
-  poseAnimated(skip?: ReadonlySet<string>): void {
+  poseAnimated(skip?: Pick<ReadonlySet<string>, 'has'>): void {
     let posed = 0;
     for (const node of this.posed.keys()) if (skip === undefined || !skip.has(node.entityId)) posed += this.poseNode(node);
     if (posed > 0) {

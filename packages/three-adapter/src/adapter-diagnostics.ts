@@ -72,6 +72,8 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   if (parts !== undefined) d.parts = parts;
   const characters = realization !== null && !disposed ? realization.characterCounts() : null;
   if (characters !== null && characters.characters > 0) d.characters = characters;
+  const cloth = disposed ? null : p.models.hangingCounts();
+  if (cloth !== null && cloth.objects > 0) d.cloth = cloth;
   const liveRenderer = handle !== null && !disposed ? handle.current() : null;
   if (liveRenderer !== null) d.gpu = rendererMemory(liveRenderer);
   const fx = disposed ? null : p.effects.diagnostics();

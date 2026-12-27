@@ -513,8 +513,10 @@ skirts and, a little, soft tissue that move by themselves after the clips
 pose the character (the spring bones of VRM and Unity's Dynamic Bone).
 They lag behind its steps, turns and stops, blow with the scene's wind and
 its wind zones (the wind that moves the plants around it), and stay outside
-capsules on its body. Thirdlight Studio writes them into its characters. An
-object needs an `animator`; nothing else has to be set.
+capsules on its body. Thirdlight Studio writes them into its characters.
+Nothing has to be set on the object. With an `animator` they swing after its
+clips; without one (a curtain, a banner) they swing from the model's pose at
+rest, and may give way to whoever walks into them: [Hanging cloth](#hanging-cloth).
 
 - The `model` component's **Swinging parts** turns each kind down or off for
   one object: `springs: {hair, cloth, body}` from 0 (off: as the clips say) to
@@ -527,17 +529,99 @@ object needs an `animator`; nothing else has to be set.
   (`--tl-page=springs=off` on a desktop build) turns it off, to compare its
   cost; the renderer's diagnostics count `springs` (characters) and
   `springJoints`.
-- The file's part is `extras.thirdlight.springs` on the skeleton's root node:
-  `version: 1`, `colliders` (capsules: `bone`, `a`, `b`, `ra`, `rb`),
+- The file's part is `extras.thirdlight.springs` on the skeleton's root node
+  (any node above the joints will do): `version: 1`, `touch`
+  ([Hanging cloth](#hanging-cloth)), `colliders` (capsules: `bone`, `a`, `b`, `ra`, `rb`),
   `chains` (`kind` hair, cloth or body; `joints` from the top down; `end`;
   `from` rest or clip; `upright`; `stiffness` in swings a second; `damping`;
   `gravity`; `air`; `radius`; `limit` in degrees; `colliders`; `out`, a skirt's ways outwards in
   its parent's frame, at most four: the strip then goes round its colliders,
   so a striding leg ends up under the cloth, and stays above the ground the
-  model stands on) and `rings` (chains side by side that keep
-  their distance, `closed` for a skirt). A part that does not hold is left
-  out and the model still loads.
+  model stands on; `touch`, in place of the set's own) and `rings` (chains
+  side by side that keep their distance, `closed` for a skirt). A part that
+  does not hold is left out and the model still loads.
 
 **Observing.** `tl_game_observe` (and `window.__thirdlightObserve()` in an
 export) reports `sockets: [{ entityId, target, node, position }]` (the
 drawn world position) while something rides on a socket.
+
+## Hanging cloth
+
+Curtains, banners, flags, strip doors and hanging plants swing by the same
+spring joints as a character's cloak (*Swinging parts* above). A model whose
+file has them swings from its pose at rest: its object needs no `animator`,
+and nothing has to be set on it.
+
+**Giving way.** With `touch: true` in the file, on the whole set or on a
+chain (whose own word counts), whoever walks through the cloth pushes it
+aside; it slides over or past them and swings back.
+
+- **Who.** Every object with an [`interactor`](environment.md#foliage-gives-way-to-interactors),
+  and the view's subjects (the player the camera follows) without one: the
+  same that bend the grass. An interactor's `strength` 0 touches nothing; any
+  other touches alike. Its `radius` is not used, since that is wider than the
+  body: cloth waits until somebody is there.
+- **What of them.** An upright capsule from their feet to their top: their
+  `controller`'s or `characterBody`'s (with its `length`, for a cow), else
+  what fits their model. Hands and feet reach past it, further ahead and
+  behind the faster somebody goes. What has no bones (a cart, a crate, the
+  leaf of a door) is the box it draws, or as round as it is; it needs no
+  physics body, so an object that a script moves pushes too. Everybody is
+  where they are drawn. Who crouches is as tall for the cloth as who stands.
+- Their whole way since the last frame counts, so nobody skips through at
+  a run or at few frames a second.
+- It is presentation only: it holds nobody up and hides nobody from a
+  [guard](senses.md), and scripts, saves and replays do not know of it. The
+  pictures of a [split screen](players.md) all show the same cloth.
+- On a character's cloak `touch` makes it give way to others; its own body it
+  keeps clear of by the file's `colliders`, as before.
+
+**Wind and rest.** Hanging cloth blows with the scene's wind and its
+[zones](environment.md#wind). A scene has a light breeze unless it says
+otherwise, and it blows indoors too: lay a wind zone with `strength` 0 and
+`gust` 0 over a house, or set `wind` 0 under an object's Swinging parts.
+Where the air is still and nobody is near, cloth that has come to rest sleeps
+and costs nothing until somebody comes into it, the wind reaches it or its
+object moves. What nobody sees waits. It gives way from about 2.5 % of the
+view's height on, and blows from 5 %.
+
+**Making one.** Chains of joints side by side from the rail down, each with
+the cloth's skin on it. A ring over them (`closed: false`) makes one sheet of
+them, which goes over whoever walks into it in one piece; without a ring each
+strip hangs alone and they part (a strip door).
+
+```json
+{ "thirdlight": { "springs": { "version": 1, "touch": true, "colliders": [], "chains": [
+  { "kind": "cloth", "joints": ["strip_01_a", "strip_01_b", "strip_01_c"], "end": [0, -0.33, 0], "from": "rest",
+    "stiffness": [0.25, 0.1], "damping": 4.5, "gravity": 9.8, "air": 1.5, "radius": 0.035, "limit": 80 },
+  { "kind": "cloth", "joints": ["strip_02_a", "strip_02_b", "strip_02_c"], "end": [0, -0.33, 0], "from": "rest",
+    "stiffness": [0.25, 0.1], "damping": 4.5, "gravity": 9.8, "air": 1.5, "radius": 0.035, "limit": 80 } ],
+  "rings": [{ "chains": [0, 1], "closed": false }] } } }
+```
+
+- These numbers are a curtain's or a banner's. A plastic strip door hangs
+  well with `stiffness` [0.6, 0.4], `damping` 3, `gravity` 9.8, `air` 1 and
+  `radius` 0.02. Stiffer cloth with less gravity stands out like a board;
+  more `air` lets a breeze lift it further. With less `damping` it swings for
+  longer, with much more it creeps back.
+- `radius` is how far it stays off a body: make it a little more than its
+  pleats are deep, or their folds cut into who is behind them.
+- Joints of up to about 0.35 m go well over a shoulder. Strips no further
+  apart than about 0.25 m follow a body closely; wider ones stay further off
+  it, as the cloth between two of them is flat.
+- `limit` (the most a joint turns from its pose) holds for the wind and
+  for swinging. Over somebody the cloth bends as sharply as it must.
+- The set of one file swings, sleeps and wakes as one, so curtains that
+  hang apart are models of their own. Objects marked static swing as well;
+  the copies of an instance set (`instances`) do not.
+- On WebGL 2 the engine shows no model with bones, characters neither.
+  `?skinBatching=off` shows them one by one, and cloth gives way there too.
+
+**Cost.** Measured in a browser without a graphics card, page time a frame:
+a curtain of 10 strips of 6 joints about 0.6 ms while somebody goes through
+it, 0.3 ms while it swings on alone. While everything sleeps a house with 20
+of them takes 0.03 ms, the same as one with a single curtain: that is the
+look at who might walk into one. All 20 are drawn in one call.
+`?springs=off` leaves everything hanging as it was made. `tl_diagnostics`
+`renderer.cloth` counts the `objects`, those `swinging` now with their
+`joints`, and those `touched`.

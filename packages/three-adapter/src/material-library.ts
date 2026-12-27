@@ -206,6 +206,9 @@ export interface MaterialLibrary {
   globalWind(): ReturnType<WindField['global']>;
   /** The wind at a ground point on the page, zones and gusts included (wind-field.ts `at`); still while the wind is held. */
   windAtPoint(x: number, z: number, seconds: number, out: Parameters<WindField['at']>[3]): void;
+  /** The strongest it can be there (`most`), and a number that is another whenever it may have changed somewhere. */
+  windMostAt(x: number, z: number): number;
+  windRevision(): number;
   /** What presses into foliage round the camera (the field every foliage material reads; the level's interactor view runs it each frame). */
   readonly interaction: InteractionField;
   /** The same field round each group of pictures near each other: the materials read them through the first. */
@@ -362,7 +365,7 @@ function createNodeGlobals() {
 }
 
 /** What follows the frame's pictures: their eyes, the wind (its zones, the global wind), and the fields round each eye, over the library's shared uniforms. */
-function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField, interactions: PerGroup<InteractionField>, fluids: LibraryFluids): Pick<MaterialLibrary, 'interaction' | 'interactions' | 'ripples' | 'fluidFrame' | 'splash' | 'enter' | 'setViewEyes' | 'setPictures' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'setWind' | 'windSample'> {
+function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField, interactions: PerGroup<InteractionField>, fluids: LibraryFluids): Pick<MaterialLibrary, 'interaction' | 'interactions' | 'ripples' | 'fluidFrame' | 'splash' | 'enter' | 'setViewEyes' | 'setPictures' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'windMostAt' | 'windRevision' | 'setWind' | 'windSample'> {
   return {
     interaction: interactions.first,
     interactions,
@@ -392,6 +395,8 @@ function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windFiel
     windAtPoint(x, z, seconds, out) {
       windField.at(x, z, seconds, out);
     },
+    windMostAt: (x, z) => windField.most(x, z),
+    windRevision: () => windField.revision,
     windSample: windField.sample,
     setWind(wind) {
       windField.setGlobal(wind);

@@ -379,6 +379,17 @@ describe('the objects that press', () => {
     expect(view.objects().some((o) => o.id === 'walker')).toBe(false);
   });
 
+  it('whoever another player\'s picture is about presses too, and is somebody cloth gives way to', () => {
+    const w = world();
+    w.at.set('second', new THREE.Vector3(4, 0, 0));
+    w.comps.set('second', { controller: {} });
+    const view = new InteractorView({ ...w.deps, beside: () => ['second', 'walker'] }, null);
+    expect([...new Set(view.subjects())]).toEqual(['walker', 'second']);
+    for (let i = 0; i < 30; i++) view.gather(1 / 60);
+    expect(view.objects().map((o) => o.id)).toEqual(['walker', 'second']);
+    expect(view.stamps().count).toBe(2);
+  });
+
   it('tells particles that keep away the middle of each body and how far it reaches from there; one that presses nothing is no one', () => {
     const w = world();
     w.at.set('ball', new THREE.Vector3(5, 0, -2));

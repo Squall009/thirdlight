@@ -126,7 +126,7 @@ export class AdapterFrame {
   private readonly passSize = new THREE.Vector2();
   /** What each picture sees as the pose test reads it, and the shadowed local lights' reach (scratch). */
   private readonly frustums: THREE.Frustum[] = [];
-  private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, lenses: [], windAt: null };
+  private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, lenses: [], wind: null };
   private readonly poseLights: number[] = [];
   private readonly cutDraws = new Map<string, ResolvedVoxelDraw | null>();
   private readonly cutCovers = new Map<string, number | null>();
@@ -475,8 +475,8 @@ export class AdapterFrame {
 
   /**
    * The models' animation step for this frame's pictures: the role controllers step, the characters some view or
-   * shadow draws are posed where it shows (pose-seen.ts) and their hierarchies composed (their bones and drawables
-   * follow the clips).
+   * shadow draws are posed where it shows (pose-seen.ts), what hangs swings (hanging-cloth.ts), and the hierarchies of
+   * both are composed (their bones and drawables follow).
    */
   private animate(): void {
     const p = this.p;
@@ -492,11 +492,11 @@ export class AdapterFrame {
     });
     const occlusion = p.occlusion;
     p.models.animate(p.graph, { frustums, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m), lenses: shown }, this.springView());
-    p.graph.poseAnimated(p.models.skipped);
+    p.graph.poseAnimated(p.models.asBefore);
     P.end(FS.animation);
   }
 
-  /** What the characters' spring joints read of this frame: the clock (still while the game is paused), the views, the wind. */
+  /** What the spring joints read of this frame: the clock (still while the game is paused), the views, the wind. */
   private springView(): SpringView {
     const p = this.p;
     const v = this.springs;
@@ -506,7 +506,8 @@ export class AdapterFrame {
     v.seconds = seconds - v.held;
     v.lenses.length = 0;
     for (const { camera } of p.pictures.shown) v.lenses.push(camera.position.x, camera.position.y, camera.position.z, Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1));
-    v.windAt = p.materials.library === null ? null : (x, z, out) => p.materials.library!.windAtPoint(x, z, seconds, out);
+    const { library } = p.materials;
+    v.wind = library === null ? null : { at: (x, z, out) => library.windAtPoint(x, z, seconds, out), most: (x, z) => library.windMostAt(x, z), revision: library.windRevision() };
     return v;
   }
 
@@ -659,7 +660,7 @@ export class AdapterFrame {
     }
     P.end(FS.batches);
     // The palettes of the characters a batch draws, from the bones as posed and moved.
-    p.models.realization?.paletteFrame(p.models.skipped);
+    p.models.realization?.paletteFrame(p.models.asBefore);
     if (batcher === null) {
       updateSceneMatrices(p.scene);
       if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();

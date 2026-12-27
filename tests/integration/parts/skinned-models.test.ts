@@ -142,6 +142,7 @@ async function page(placed: Placed[]): Promise<Page> {
     },
     skinPalettes: pool,
     drawOf: (m) => batcher.drawOf(m),
+    pressing: { subjects: () => [], deps: { matrix: () => false, drawn: () => [], components: () => undefined, interactors: () => [] } },
   });
   expect(await models.settled()).toMatchObject({ ok: true });
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 300);
@@ -153,7 +154,7 @@ async function page(placed: Placed[]): Promise<Page> {
 
 function viewsOf(camera: THREE.PerspectiveCamera): PoseViews {
   const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  return { frustum, keyCover: KEY, lights: [], lens: { camera, lines: 1080 } };
+  return { frustums: [frustum], keyCover: KEY, lights: [], lenses: [{ camera, lines: 1080 }] };
 }
 
 /** One frame at `t` as the adapter's: the world placed, the poses, the levels, the batches, the palettes, the view. */
@@ -166,10 +167,10 @@ function frame(p: Page, t: number): PooledCharacterCounts {
   }
   p.graph.update();
   p.models.animate(p.graph, viewsOf(p.camera));
-  p.graph.poseAnimated(p.models.skipped);
+  p.graph.poseAnimated(p.models.asBefore);
   p.graph.updateLods(p.camera);
   p.batcher.update(p.camera);
-  p.models.realization!.paletteFrame(p.models.skipped);
+  p.models.realization!.paletteFrame(p.models.asBefore);
   p.viewCull.update(p.camera);
   const counts = p.models.realization!.characterCounts()!;
   // Drawn: three uploads the ranges and clears them.

@@ -41,7 +41,7 @@ import type { AnyRenderer, RendererFactoryDeps, RendererInfo, RendererMemoryCoun
  * which answers the same calls without a simulation. Everything the adapter
  * reads beyond these is optional (cast where read).
  */
-export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<Runtime, 'getDiagnostics' | 'forEachInterpolated' | 'forEachMoved' | 'sceneSet' | 'hiddenEntities' | 'entityLooks' | 'readCameraView' | 'writtenVisuals' | 'drawnSeconds'>>;
+export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<Runtime, 'getDiagnostics' | 'forEachInterpolated' | 'forEachMoved' | 'sceneSet' | 'hiddenEntities' | 'entityLooks' | 'readCameraView' | 'writtenVisuals' | 'isPaused' | 'drawnSeconds'>>;
 
 /** The runtime instance driving this scene (frame source + camera). */
 export interface SceneAdapterOptions {
@@ -75,7 +75,7 @@ export interface SceneAdapterOptions {
   rowMerge?: boolean;
   /** Skip the poses of characters no view or shadow draws this frame (default true; `?poseSkip=off`: false, a diagnostic comparison). */
   poseSkip?: boolean;
-  /** Swing the spring joints of posed characters (default true; `?springs=off`: false, a diagnostic comparison). */
+  /** Swing the spring joints of posed characters and of what hangs (default true; `?springs=off`: false, a diagnostic comparison). */
   springs?: boolean;
   /** A problem for the game's author from occlusion culling (its setting on a renderer that cannot cull), once. */
   occlusionProblem?: (code: string, message: string) => void;
@@ -432,6 +432,11 @@ export interface SceneAdapterDiagnostics {
     readonly springs?: number;
     readonly springJoints?: number;
   };
+  /**
+   * What swings without an animator (curtains, banners: hanging-cloth.ts): the objects, those that swung in the last frame
+   * with their joints, and those somebody was in the way of; ABSENT while there is none.
+   */
+  cloth?: import('./hanging-cloth').HangingCounts;
   /** The renderer's live GPU resources (three's `renderer.info`); ABSENT
    *  until a renderer exists. Flat counts while a scene runs — growth means
    *  something is allocated per frame and never freed. */

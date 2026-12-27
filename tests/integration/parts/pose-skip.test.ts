@@ -120,6 +120,7 @@ async function page(skip: boolean, count = COUNT, { rig = RIG, worn = true }: { 
     repainted: () => undefined,
     attached: () => undefined,
     skinPalettes: null,
+    pressing: { subjects: () => [], deps: { matrix: () => false, drawn: () => [], components: () => undefined, interactors: () => [] } },
   });
   expect(await models.settled()).toMatchObject({ ok: true });
   for (let i = 0; i < 100 && models.realization!.partsCounters().loading > 0; i++) await new Promise((res) => setTimeout(res, 20));
@@ -150,7 +151,7 @@ function frame(p: Page, t: number, views: PoseViews | null, pose = poseAt(t, p.r
   }
   p.graph.update();
   p.models.animate(p.graph, views);
-  p.graph.poseAnimated(p.models.skipped);
+  p.graph.poseAnimated(p.models.asBefore);
 }
 
 /** A character's bones, their own world matrices as its last pose had them. */
