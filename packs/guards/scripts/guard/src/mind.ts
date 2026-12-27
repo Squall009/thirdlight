@@ -5,58 +5,76 @@
  *   post → wonder → startled → open ⇄ run → hide ⇄ out
  *                                 side ↗     ↘ waits → hunt → back → post
  *
- * It learns of the player from its senses, and half a second later whatever
- * another guard of its group sees.
+ * It learns of whom it is after (its foe) from its senses, and half a second
+ * later whatever another one of its group sees. One that goes along with a
+ * player (`along` in place of `post`) fights where they are: it does not go
+ * looking for anybody, and leaves a fight when they have gone on.
  */
 import type { NavAvoid, NavPlace, SensedOther } from '@thirdlight/runtime';
 
-import { TELL, add, clamp, dot, from, guardsOf, length, unit, type Vec3 } from '@lib/combat';
+import { TELL, add, clamp, dot, feetOf, from, unit, walled, type Vec3 } from '@lib/guards';
 
 import { EYES, KNEELING, STRIKE_AGAIN, aimsAt, fires, lowers, ready, reloads, says, swings } from './body';
-import { begins, type Doing, type Guard } from './state';
+import { begins, calm, type Doing, type Guard } from './state';
 
 /** Seconds between two looks at what the others see. */
 const RADIO = 0.5;
-/** Nobody of the group has seen the player for so long: they go and look. Sooner when a noise is all they know of. */
+/** Nobody of the group has seen their foe for so long: they go and look. Sooner when a noise is all they know of. */
 const LOST = 5;
 const HEARD = 1.8;
-/** So near a player is struck, not shot. */
+/** Somebody so near is struck, not shot. */
 const STRIKES = 1.9;
 /** Nearer than this it does not wait for its turn. */
 const CLOSE = 4.5;
 /** Seconds it stands and fires at one who is that near, and runs on before it does so again. */
 const STANDS = 1.3;
 const RUNS_ON = 1.2;
-/** Less health than this, and it falls back, once. */
-const WEAK = 38;
-/** Metres a player may move and still count as staying where they are, and how long they have to. */
+/** With less than this share of its health it falls back, once. */
+const WEAK = 0.38;
+/** Metres somebody may move and still count as staying where they are, and how long they have to. */
 const STAYS = 3;
 const STAYS_FOR = 5;
 /** Seconds it takes aim before the first round. */
 const AIMS = 0.35;
-/** Seconds without sight of the player after which it no longer keeps the rifle up. */
+/** Seconds without sight of its foe after which it no longer keeps the rifle up. */
 const BLIND = 2.5;
-/** Seconds after the player went down in which it notices nobody: who starts again is not met at the gate. */
+/** Seconds after the last one it knew of went down in which it notices nobody: a player who starts again is not met at the gate. */
 const RESTS = 4;
+/** Who goes along with a player has caught up with them this much nearer than where it leaves a fight (a share). */
+const CAUGHT_UP = 0.4;
 
 const over = ({ s, now }: Guard): boolean => now >= s.until;
 const lasts = ({ s, now }: Guard): number => now - s.since;
 
 // ---- what it knows --------------------------------------------------------------------------------
 
-/** Whom it has on its mind: the player as it last saw or heard them, as long as they are on their feet. */
+/** Whom it has on its mind, as it last saw or heard them: somebody who is on their feet. */
 function foeOf({ s, ctx, now }: Guard): SensedOther | null {
-  const foe = ctx.senses.best(ctx.entityId);
-  if (foe !== null && (ctx.health.get(foe.other)?.current ?? 1) <= 0) s.rests = now + RESTS;
-  if (now >= s.rests) return foe;
-  ctx.senses.forget(ctx.entityId);
-  return null;
+  const me = ctx.entityId;
+  if (now < s.rests || s.late) {
+    ctx.senses.forget(me);
+    return null;
+  }
+  for (;;) {
+    const foe = ctx.senses.best(me);
+    if (foe === null || (ctx.health.get(foe.other)?.current ?? 1) > 0) return foe;
+    ctx.senses.forget(me, foe.other);
+    if (ctx.senses.best(me) !== null) continue;
+    s.rests = now + RESTS;
+    return null;
+  }
+}
+/** Whether it is about to go down. */
+function weak({ ctx }: Guard): boolean {
+  const life = ctx.health.get(ctx.entityId);
+  return life !== null && life.current < life.max * WEAK;
 }
 const far = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const eyesOf = (foe: SensedOther): Vec3 => add(foe.at, [0, foe.height > 0 ? foe.height * 0.93 : EYES, 0]);
-/** What it aims at: what shows of the player, or where their chest was. */
+/** What it aims at: what shows of them, or where their chest was. */
 const markOf = (foe: SensedOther): Vec3 => (foe.seen ? foe.point : add(foe.at, [0, Math.max(0.4, (foe.height > 0 ? foe.height : 1.8) * 0.72), 0]));
-const calm = (doing: Doing): boolean => doing === 'post' || doing === 'back' || doing === 'wonder';
+/** It does not know of anybody for sure. */
+const unsure = (doing: Doing): boolean => calm(doing) || doing === 'wonder';
 
 /** Every step: what the others call out, what it heard, and what the level answered. */
 export function listens(g: Guard): void {
@@ -64,9 +82,9 @@ export function listens(g: Guard): void {
   const me = ctx.entityId;
   const foe = foeOf(g);
   const alarmed = ctx.messages.received(TELL.alarm).some((m) => m.value === s.group.name && m.from !== me);
-  if (alarmed && calm(s.doing)) s.told = Math.min(s.told, now + ctx.random.range(0.3, 0.9));
+  if (alarmed && unsure(s.doing)) s.told = Math.min(s.told, now + ctx.random.range(0.3, 0.9));
   // By radio: what one sees the others know a moment later.
-  if (now >= s.told || (!calm(s.doing) && (foe === null || !foe.seen) && ctx.stepIndex % Math.round(RADIO / g.dt) === 0)) {
+  if (now >= s.told || (!unsure(s.doing) && (foe === null || !foe.seen) && ctx.stepIndex % Math.round(RADIO / g.dt) === 0)) {
     s.told = Infinity;
     const seen = seenByOthers(g);
     if (seen !== null) ctx.senses.tell(me, seen.other, seen.at, 1);
@@ -79,12 +97,12 @@ export function listens(g: Guard): void {
   const { heard } = s;
   s.heard = null;
   if (foe?.seen) s.sawAt = now;
-  if (heard !== null && calm(s.doing) && now >= s.rests) {
+  if (heard !== null && unsure(s.doing) && now >= s.rests && !s.late) {
     if (heard.shot) startles(g, 0.4);
     else if (s.doing !== 'wonder') wonders(g, heard.at);
     else if (foe !== null) s.glance = add(heard.at, [0, 1.4, 0]);
   }
-  if (foe !== null && foe.sure >= 1 && calm(s.doing)) startles(g, s.doing === 'wonder' ? 0.22 : 0.42);
+  if (foe !== null && foe.sure >= 1 && unsure(s.doing)) startles(g, s.doing === 'wonder' ? 0.22 : 0.42);
   if (foe !== null && (s.still === null || far(foe.at, s.still) > STAYS)) {
     s.still = foe.at;
     s.stillAt = now;
@@ -109,16 +127,19 @@ export function startles(g: Guard, seconds: number): void {
   s.group.ask(ctx, 'look', false);
   s.glance = null;
   s.outs = 0;
-  if (seenByOthers(g) === null) says(g, foeOf(g)?.by === 'sight' ? 'Contact!' : 'Shots!', p.alarm_sound);
+  if (seenByOthers(g) === null) {
+    says(g, foeOf(g)?.by === 'sight' ? 'Contact!' : 'Shots!', p.alarm_sound);
+    ctx.signals.emit(`${p.group}-alarm`);
+  }
   ctx.messages.send(TELL.alarm, p.group);
 }
 
 function wonders(g: Guard, at: Vec3): void {
-  const { s, ctx } = g;
-  begins(g, 'wonder', 5);
+  const { s, ctx, p } = g;
+  begins(g, 'wonder', p.follows ? 2.5 : 5);
   ctx.walker.stop(ctx.entityId);
   s.glance = add(at, [0, 1.4, 0]);
-  s.group.ask(ctx, 'look');
+  if (!p.follows) s.group.ask(ctx, 'look');
   if (s.group.many('look') === 0) says(g, 'What was that?');
 }
 
@@ -126,13 +147,11 @@ function wonders(g: Guard, at: Vec3): void {
 
 /** Where the others of its group are, or are going. */
 function others({ s, ctx }: Guard): { at: Vec3; radius: number }[] {
-  return guardsOf(ctx).filter((id) => id !== ctx.entityId && s.group.up.has(id)).map((id) => {
-    const { position } = ctx.world.worldTransform(id);
-    return { at: ctx.walker.get(id)?.to ?? add(position, [0, -0.9, 0]), radius: 2.2 };
-  });
+  const places = [...s.group.up].filter((id) => id !== ctx.entityId).map((id) => ctx.walker.get(id)?.to ?? feetOf(ctx, id));
+  return places.filter((at) => at !== null).map((at) => ({ at, radius: 2.2 }));
 }
 
-/** The ground the player looks at: ways go round it. */
+/** The ground its foe looks at: ways go round it. */
 function watched(g: Guard, foe: SensedOther): NavAvoid[] {
   const ahead = unit(from(foe.at, g.at));
   return [5, 10].map((away) => ({ at: add(foe.at, ahead, away), radius: 4, cost: 2.5 }));
@@ -144,7 +163,7 @@ function asks(g: Guard, what: 'cover' | 'side' | 'corners', foe: SensedOther): v
   s.places = null;
   const [eyes, chest] = [eyesOf(foe), add(foe.at, [0, 1.2, 0])];
   const apart = [...others(g), { at: foe.at, radius: 5 }];
-  if (what === 'cover') s.search = ctx.nav.findPlaces(at, { within: s.health < WEAK || s.far ? 30 : 17, count: 10, gap: 1.5, hiddenFrom: [eyes], low: KNEELING, eyes: EYES, sees: [chest], apart, avoid: watched(g, foe) });
+  if (what === 'cover') s.search = ctx.nav.findPlaces(at, { within: weak(g) || s.far ? 30 : 17, count: 10, gap: 1.5, hiddenFrom: [eyes], low: KNEELING, eyes: EYES, sees: [chest], apart, avoid: watched(g, foe) });
   else if (what === 'side') {
     // Which side is shorter to it.
     const line = unit(from(foe.at, at));
@@ -162,25 +181,23 @@ function answered({ s }: Guard): readonly NavPlace[] | null {
   return places;
 }
 
-/** The best of several places to fire from: soon there, as far from the player as it likes, and not where it was just now. */
+/** The best of several places to fire from: soon there, as far from its foe as it likes, not where it was just now, and near the player it goes along with. */
 function pick(g: Guard, places: readonly NavPlace[], foe: SensedOther): NavPlace | null {
   const { s, p, ctx } = g;
-  const wished = s.health < WEAK ? p.distance + 8 : p.distance;
+  const wished = weak(g) ? p.distance + 8 : p.distance;
+  const leader = s.leader === null ? null : feetOf(ctx, s.leader);
   let best: { place: NavPlace; cost: number } | null = null;
   for (const place of places) {
     const again = s.cover !== null && far(s.cover.at, place.at) < 1.5 ? 9 : 0;
-    const cost = place.way + 1.3 * Math.abs(far(place.at, foe.at) - wished) + again + ctx.random.range(0, 2.5);
+    const away = leader === null ? 0 : Math.max(0, far(place.at, leader) - p.leash / 2);
+    const cost = place.way + 1.3 * Math.abs(far(place.at, foe.at) - wished) + again + 2 * away + ctx.random.range(0, 2.5);
     if (best === null || cost < best.cost) best = { place, cost };
   }
   return best?.place ?? null;
 }
 
-/** Whether a wall as high as the place needs stands between it and the player: else it kneels there. */
-function kneelsAt({ ctx }: Guard, place: NavPlace, foe: SensedOther): boolean {
-  const eyes = eyesOf(foe);
-  const line = from(eyes, add(place.at, [0, EYES, 0]));
-  return ctx.physics.raycast(eyes, unit(line), length(line)) === null;
-}
+/** Whether a wall as high as the place needs stands between it and its foe: else it kneels there. */
+const kneelsAt = ({ ctx }: Guard, place: NavPlace, foe: SensedOther): boolean => !walled(ctx, eyesOf(foe), add(place.at, [0, EYES, 0]));
 
 const goes = ({ ctx }: Guard, to: Vec3, speed: number, within = 0.12): boolean => ctx.walker.go(ctx.entityId, to, speed, within);
 
@@ -196,17 +213,43 @@ function regroups(g: Guard, foe: SensedOther): void {
 
 /** On its round, or where it was put. It looks to its sides now and then, and up when it glimpses something. */
 function post(g: Guard): void {
-  const { s, ctx, now, at } = g;
-  s.low = false;
+  g.s.low = false;
   lowers(g);
   const foe = foeOf(g);
   if (foe !== null && foe.sure > 0.25 && foe.sure < 1) return wonders(g, foe.at);
+  glances(g);
+}
+
+/** Now and then it looks to a side. */
+function glances({ s, ctx, now, at }: Guard): void {
   if (now < s.glanceAt) return;
   s.glanceAt = now + ctx.random.range(1.6, 4.2);
   const { rotation } = ctx.world.worldTransform(ctx.entityId);
   const turn = 2 * Math.atan2(rotation[1], rotation[3]) + ctx.random.pick([-1, 0, 0, 1]) * ctx.random.range(0.5, 1.1);
   s.glance = add(at, [Math.sin(turn) * 9, EYES - 0.1, Math.cos(turn) * 9]);
   ctx.senses.look(ctx.entityId, s.glance);
+}
+
+/** With a player: near them, on their heels when they go on, and on a knee when they crouch. */
+function along(g: Guard): void {
+  const { s, ctx, p, at } = g;
+  const me = ctx.entityId;
+  lowers(g);
+  if (s.leader === null || ctx.entity(s.leader) === null) s.leader = ctx.players.nearest(at)?.entityId ?? null;
+  const leader = s.leader === null ? null : feetOf(ctx, s.leader);
+  if (leader === null) return;
+  const them = ctx.physics.characterState(s.leader);
+  const pace = them === undefined ? 0 : Math.hypot(them.velocity.x, them.velocity.z);
+  const [away, status] = [far(at, leader), ctx.walker.get(me)?.status];
+  const near = away < p.leash * CAUGHT_UP;
+  // Where it cannot follow them it looks after itself.
+  s.late = status !== 'blocked' && (away > p.leash || (s.late && !near));
+  s.low = near && them !== undefined && them.stance !== 'stand';
+  // As fast as they go, and faster the more it has fallen behind.
+  if (away > p.stays_within + (pace > 0.3 ? 0 : 0.8) || status === 'walking') goes(g, leader, clamp(pace + (away - p.stays_within) * 0.9, 1.2, Math.max(p.run, pace)), p.stays_within);
+  const foe = foeOf(g);
+  if (foe !== null && foe.sure > 0.25 && foe.sure < 1) return wonders(g, foe.at);
+  glances(g);
 }
 
 /** It turns to what it heard; one of the group goes to see what it was. */
@@ -243,11 +286,12 @@ function startled(g: Guard): void {
 
 // ---- the fight ------------------------------------------------------------------------------------
 
-/** What goes before everything in a fight: a player close by is struck, one that is gone is looked for. True: it does something else now. */
+/** What goes before everything in a fight: somebody close by is struck; it ends when nobody is there any more, or when the player it goes along with has gone on. True: it does something else now. */
 function interrupted(g: Guard, foe: SensedOther | null): foe is null {
-  const { s, ctx, now, at } = g;
-  if (foe === null) {
-    // Nobody there any more, or the player is down.
+  const { s, ctx, p, now, at } = g;
+  const leader = s.leader === null ? null : feetOf(ctx, s.leader);
+  s.late = leader !== null && far(at, leader) > p.leash;
+  if (foe === null || s.late) {
     ctx.senses.forget(ctx.entityId);
     ends(g);
     return true;
@@ -255,7 +299,7 @@ function interrupted(g: Guard, foe: SensedOther | null): foe is null {
   if (foe.seen && far(at, foe.at) < STRIKES && now > s.struck + STRIKE_AGAIN && ready(g)) {
     s.low = false;
     aimsAt(g, markOf(foe));
-    swings(g);
+    swings(g, foe.other);
   }
   return false;
 }
@@ -272,9 +316,9 @@ function ends(g: Guard): void {
   returns(g);
 }
 
-/** Back to its round, or to where it stood. */
-function returns(g: Guard): void {
-  begins(g, g.ctx.patrol.setActive(g.ctx.entityId, true) ? 'post' : 'back');
+/** Back to the player it goes along with, to its round, or to where it stood. */
+export function returns(g: Guard): void {
+  begins(g, g.p.follows ? 'along' : g.ctx.patrol.setActive(g.ctx.entityId, true) ? 'post' : 'back');
 }
 
 /** Degrees its fire is wide at first, on its feet, and after a fright. */
@@ -286,7 +330,7 @@ function open(g: Guard): void {
   const foe = foeOf(g);
   if (interrupted(g, foe)) return;
   const near = far(at, foe.at);
-  // Who does not see the player leaves the turn to those who do.
+  // Who does not see them leaves the turn to those who do.
   s.group.ask(ctx, 'fire', foe.seen);
   const blind = g.now - s.sawAt > BLIND;
   if (blind) {
@@ -296,7 +340,7 @@ function open(g: Guard): void {
   // On one knee it is a smaller mark.
   s.low = !blind && lasts(g) > 0.5 && near > CLOSE && ctx.walker.get(ctx.entityId)?.status !== 'walking';
   if (foe.seen && g.now - s.aimedAt > AIMS && (near < CLOSE || s.group.turn(ctx, 'fire', g.p.at_once))) fires(g, wild(g) + 0.4);
-  // A player right before it is fired at before it turns away.
+  // Somebody right before it is fired at before it turns away.
   if (foe.seen && near < CLOSE && lasts(g) < STANDS) return;
   const places = answered(g);
   if (places !== null) {
@@ -312,8 +356,8 @@ function open(g: Guard): void {
       asks(g, 'cover', foe);
     }
   }
-  // The player is out of its sight: it comes nearer, two of the group all the way.
-  if (!foe.seen && s.far) {
+  // They are out of its sight: it comes nearer, two of the group all the way.
+  if (!foe.seen && s.far && !g.p.follows) {
     s.group.ask(ctx, 'hunt');
     const within = s.group.turn(ctx, 'hunt', 2) ? CLOSE : g.p.distance;
     if (near > within) goes(g, foe.at, 2.4, within);
@@ -333,7 +377,7 @@ function runs(g: Guard): void {
   begins(g, 'run', 9);
 }
 
-/** From cover to cover: a few steps with the rifle up and the eyes on the player, a longer way as fast as it can. */
+/** From cover to cover: a few steps with the rifle up and the eyes on its foe, a longer way as fast as it can. */
 function run(g: Guard): void {
   const { s, ctx } = g;
   const foe = foeOf(g);
@@ -355,9 +399,9 @@ function hides(g: Guard): void {
   const { s, ctx, p } = g;
   s.bare = 0;
   s.bursts = 0;
-  if (s.health < WEAK) s.fled = true;
+  if (weak(g)) s.fled = true;
   goes(g, s.cover!.at, 1.6);
-  begins(g, 'hide', p.hides * ctx.random.range(0.7, 1.3) * (1 + (1 - s.nerve) * 1.4) + (s.health < WEAK ? 1.2 : 0));
+  begins(g, 'hide', p.hides * ctx.random.range(0.7, 1.3) * (1 + (1 - s.nerve) * 1.4) + (weak(g) ? 1.2 : 0));
 }
 
 /** Behind cover: it reloads, waits for its turn, and sees to it that the cover is one. */
@@ -395,21 +439,21 @@ function out(g: Guard): void {
   if (interrupted(g, foe)) return;
   s.low = false;
   aimsAt(g, markOf(foe));
-  // What it does not see any more it keeps under fire for a while: that holds the player where they are.
+  // Whom it does not see any more it keeps under fire for a while: that holds them where they are.
   const there = ctx.walker.get(ctx.entityId)?.status !== 'walking';
   if (there && g.now - s.aimedAt > AIMS && (foe.seen || (foe.since < 2.5 && s.bursts < 1))) fires(g, wild(g));
   if (!over(g) && s.nerve > 0.3 && s.bursts < 2 && (foe.seen || lasts(g) < 1.8)) return;
   s.group.ask(ctx, 'fire', false);
   s.outs += 1;
   // Not twice from the same place, more or less.
-  if (s.outs >= 3 || (s.outs >= 2 && ctx.random.chance(0.5)) || (s.health < WEAK && !s.fled)) return regroups(g, foe);
+  if (s.outs >= 3 || (s.outs >= 2 && ctx.random.chance(0.5)) || (weak(g) && !s.fled)) return regroups(g, foe);
   hides(g);
 }
 
-/** A player who stays where they are is come at from the side, by one of the group at a time. */
+/** Somebody who stays where they are is come at from the side, by one of the group at a time. */
 function goesRound(g: Guard, foe: SensedOther): boolean {
   const { s, ctx, p, now } = g;
-  if (!p.flanks || s.group.up.size < 2 || s.nerve < 0.55 || s.health < WEAK || now - s.stillAt < STAYS_FOR) return false;
+  if (!p.flanks || s.group.up.size < 2 || s.nerve < 0.55 || weak(g) || now - s.stillAt < STAYS_FOR) return false;
   s.group.ask(ctx, 'side');
   if (!s.group.turn(ctx, 'side', 1)) return false;
   asks(g, 'side', foe);
@@ -454,9 +498,13 @@ function side(g: Guard): void {
 
 // ---- after it -------------------------------------------------------------------------------------
 
-/** Nobody of the group has seen the player for a while. */
+/** Nobody of the group has seen them for a while. */
 function loses(g: Guard): void {
-  const { s, ctx } = g;
+  const { s, ctx, p } = g;
+  if (p.follows) {
+    ctx.senses.forget(ctx.entityId);
+    return ends(g);
+  }
   s.group.ask(ctx, 'fire', false);
   s.group.ask(ctx, 'side', false);
   s.group.ask(ctx, 'hunt');
@@ -483,7 +531,7 @@ function waits(g: Guard): void {
   begins(g, 'hunt', 26);
 }
 
-/** To where the player was last, and then to where one could hide near there. */
+/** To where they were last, and then to where one could hide near there. */
 function hunt(g: Guard): void {
   const { s, ctx, at, now } = g;
   const foe = foeOf(g);
@@ -522,6 +570,9 @@ function back(g: Guard): void {
   begins(g, 'post');
 }
 
-const DOES: Readonly<Record<Doing, (g: Guard) => void>> = { asleep: () => {}, down: () => {}, post, wonder, startled, open, run, hide, out, side, waits, hunt, back };
+const DOES: Readonly<Record<Doing, (g: Guard) => void>> = {
+  asleep: () => {}, down: () => {}, rises: (g) => (over(g) ? returns(g) : undefined),
+  post, along, wonder, startled, open, run, hide, out, side, waits, hunt, back,
+};
 export const acts = (g: Guard): void => DOES[g.s.doing](g);
 

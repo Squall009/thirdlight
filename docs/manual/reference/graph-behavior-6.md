@@ -1,8 +1,41 @@
-# Graph: Visual script (part 6, from Turn camera (`api.camera.turn`))
+# Graph: Visual script (part 6, from Set camera rig (`api.camera.set`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-camera-set"></a>
+### Set camera rig (`api.camera.set`)
+
+Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `cameraId` "camera" (string)
+- `distance` (number)
+- `yaw` (number)
+- `pitch` (number)
+- `progress` (number)
+- `railSpeed` "rail speed" (number)
+- `fovY` "fov y" (number)
+- `letterbox` (number)
+- `point` (vector)
+- `targetOffset` "target offset" (vector)
+- `rotateSpeed` "rotate speed" (number)
+- `pointerSpeed` "pointer speed" (number)
+- `lean` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `cameraId` | camera | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-camera-turn"></a>
 ### Turn camera (`api.camera.turn`)
@@ -1429,28 +1462,4 @@ Fields:
 |---|---|---|---|---|
 | `docId` | document | string | `""` | ≤ 256 chars |
 | `tween` | tween | string | `""` | ≤ 256 chars |
-| `widgetId` | widget | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-focus"></a>
-### Focus UI widget (`api.ui.focus`)
-
-Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-- `widgetId` "widget" (string)
-- `index` "list item" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
 | `widgetId` | widget | string | `""` | ≤ 256 chars |

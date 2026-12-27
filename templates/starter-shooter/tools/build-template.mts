@@ -2,10 +2,11 @@
  * The shooter starter template: a training course played in the first
  * person, with a rifle, a pistol and a knife.
  *
- * What a new project gets comes from two places:
- * - `thirdlight/` and `assets/` (the project as a new one starts, in the current storage and schema versions; change it
- *   by opening a project made from the template and copying its files back): the first camera, the lights and the
- *   character (the 2D starter's file, `assets/Character.glb` links to it);
+ * What a new project gets comes from three places:
+ * - `thirdlight/` (the project as a new one starts, in the current storage and schema versions; change it by opening a
+ *   project made from the template and copying its files back): the first camera and the lights;
+ * - the Guards pack (`packs/guards`, named in `template.json`): the character, its movements with a weapon, the guards
+ *   and how a bullet flies;
  * - `setup/pack.json` (a pack of asset files, scripts and ordinary commands, run once the project exists): everything
  *   else. `build-assets.mts` makes the files, `setup/scripts/` and `setup/libraries/` are the game's rules.
  *
@@ -23,11 +24,10 @@ import { join, resolve } from 'node:path';
 import { type Command } from './commands.mts';
 import { depot } from './depot.mts';
 import { EFFECTS } from './effects.mts';
-import { guardPieces } from './guard.mts';
 import { kit } from './kit.mts';
 import { level } from './level.mts';
 import { animators, loadout } from './loadout.mts';
-import { HOLE, LOOK, MATERIALS, WEARS } from './look.mts';
+import { LOOK, MATERIALS, WEARS } from './look.mts';
 import { CONTROLS, player } from './player.mts';
 import { SCREEN } from './screen.mts';
 import { sounds } from './sounds.mts';
@@ -43,10 +43,10 @@ interface PackAsset { assetId: string; kind: Kind; displayName: string; file: st
 /** What the files are called in the editor; a picture's id says it is one where a material has its name. */
 const NAMES: Readonly<Record<string, string>> = {
   'concrete-picture': 'Concrete', 'concrete-normal': 'Concrete (normal map)', 'gravel-picture': 'Gravel', 'gravel-normal': 'Gravel (normal map)', 'wood-picture': 'Wood', 'wood-normal': 'Wood (normal map)',
-  'canvas-picture': 'Canvas', 'canvas-normal': 'Canvas (normal map)', 'bullet-hole-picture': 'Bullet hole', 'bullet-hole-normal': 'Bullet hole (normal map)', paintwork: 'Paintwork', 'muzzle-flash-picture': 'Muzzle flash', dust: 'Dust', glow: 'Glow', 'hurt-edges': 'Red edges',
-  rifle: 'Rifle', pistol: 'Pistol', knife: 'Knife', 'rifle-carried': 'Rifle (carried)', 'pistol-carried': 'Pistol (carried)', 'knife-carried': 'Knife (carried)', figure: 'Movements with a weapon', ground: 'Ground',
+  'canvas-picture': 'Canvas', 'canvas-normal': 'Canvas (normal map)', 'muzzle-flash-picture': 'Muzzle flash',
+  rifle: 'Rifle', pistol: 'Pistol', knife: 'Knife', 'pistol-carried': 'Pistol (carried)', 'knife-carried': 'Knife (carried)', ground: 'Ground',
 };
-const PICTURES = ['concrete', 'gravel', 'wood', 'canvas', 'bullet-hole', 'muzzle-flash'];
+const PICTURES = ['concrete', 'gravel', 'wood', 'canvas', 'muzzle-flash'];
 
 /** The material slots a model file has. */
 function slotsOf(glb: Uint8Array): string[] {
@@ -76,25 +76,26 @@ const sources = (kind: 'scripts' | 'libraries'): { id: string; files: string[] }
 };
 /** The scripts that move their own object. */
 const MOVE_THEMSELVES = ['target', 'sentry', 'dummy'];
-/** What objects are told apart by: what they are made of (sparks, dust, sounds), and who the player and the guards are. */
-const TAGS = ['player', 'guard', 'wood', 'metal', 'soft'];
+/** What things are made of: sparks, dust and sounds go by it. */
+const TAGS = ['wood', 'metal', 'soft'];
 /** The shots, what they hit, steps and the guns' own sounds, all at once. */
 const VOICES = 32;
 const title = (id: string): string => `${id[0]!.toUpperCase()}${id.slice(1).replaceAll('-', ' ')}`;
 
 async function main(): Promise<void> {
-  const pieces = { ...(await kit()), ...(await guardPieces()) };
+  const pieces = await kit();
   const listed = assets({ ...NAMES, ...Object.fromEntries([...Object.entries(pieces), ...Object.entries(sounds())].map(([id, p]) => [id, p.name])) });
   const commands: Command[] = [
-    CONTROLS, { op: 'setSettings', args: { settings: { audio_voices: VOICES } } }, { op: 'setTags', args: { tags: TAGS.map((name) => ({ name })) } },
-    ...MATERIALS, HOLE, ...LOOK, ...EFFECTS, ...SCREEN, ...animators(ROOT), ...level(pieces), ...player(), ...loadout(ROOT), ...things(pieces), ...depot(ROOT, pieces),
+    CONTROLS, { op: 'setSettings', args: { settings: { audio_voices: VOICES } } },
+    ...MATERIALS, ...LOOK, ...EFFECTS, ...SCREEN, ...animators(ROOT), ...level(pieces), ...player(), ...loadout(), ...things(pieces), ...depot(pieces),
   ];
   const pack = {
     format: 1,
     packId: TEMPLATE,
     name: 'Shooter starter setup',
-    description: 'What the shooter starter makes by commands once a project exists: the surfaces, the course with its targets and guards, the weapons with their movements, the effects and sounds, the controls, the screen and the scripts with the rules.',
+    description: 'What the shooter starter makes by commands once a project exists, beside the Guards pack: the surfaces, the course with its targets and guards, the weapons with their movements, the effects and sounds, the controls, the screen and the scripts with the rules.',
     folder: 'assets/shooter',
+    needs: { tags: TAGS },
     assets: listed,
     libraries: sources('libraries').map(({ id, files }) => ({ libraryId: id, name: title(id), files })),
     scripts: sources('scripts').map(({ id, files }) => ({ behaviorId: id, displayName: title(id), files, ...(MOVE_THEMSELVES.includes(id) ? { ownedTransforms: ['@self'] } : {}) })),

@@ -1,8 +1,32 @@
-# Graph: Visual script (part 7, from Set UI input text (`api.ui.setText`))
+# Graph: Visual script (part 7, from Focus UI widget (`api.ui.focus`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-ui-focus"></a>
+### Focus UI widget (`api.ui.focus`)
+
+Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `widgetId` "widget" (string)
+- `index` "list item" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-ui-set-text"></a>
 ### Set UI input text (`api.ui.setText`)

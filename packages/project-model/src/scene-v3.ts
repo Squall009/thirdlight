@@ -915,16 +915,18 @@ export function validateEntityComponentsV3(
     if (comps[name] !== undefined) BLOCK_COMPONENTS[name].validate(comps[name], `${path}/${name}`, errors as unknown as Parameters<(typeof BLOCK_COMPONENTS)[typeof name]["validate"]>[2]);
   }
   if (comps['mover'] !== undefined && comps['controller'] !== undefined) errors.push(collisionConflict(path, 'a mover cannot carry the player controller', ['mover', 'controller']));
+  // What a patrol or its fall moves takes a collider along only as somebody's: a character body's goes with it.
+  const left = comps['characterBody'] === undefined ? (['controller', 'mover', 'collider'] as const) : (['controller', 'mover'] as const);
   // A patroller moves itself (not by input, a mover or physics); the character is never collected.
   if (comps['patrol'] !== undefined) {
-    const clash = (['controller', 'mover', 'collider'] as const).filter((c) => comps[c] !== undefined);
-    if (clash.length > 0) errors.push(collisionConflict(path, `a patrol moves the object by itself: it cannot also carry ${clash.join(', ')}`, ['patrol', ...clash]));
+    const clash = left.filter((c) => comps[c] !== undefined);
+    if (clash.length > 0) errors.push(collisionConflict(path, `a patrol moves the object by itself: it cannot also carry ${clash.join(', ')}${clash.includes('collider') ? ' (a characterBody takes its collider along)' : ''}`, ['patrol', ...clash]));
   }
   if (comps['collectible'] !== undefined && comps['controller'] !== undefined) errors.push(collisionConflict(path, 'the character collects; it is not collected', ['collectible', 'controller']));
   // A gravity body falls by itself (not a character, a mover or a physics body; a waypoint patrol sets its height itself).
   if (comps['gravity'] !== undefined) {
-    const clash = (['controller', 'mover', 'collider'] as const).filter((c) => comps[c] !== undefined);
-    if (clash.length > 0) errors.push(collisionConflict(path, `a gravity body falls by itself: it cannot also carry ${clash.join(', ')}`, ['gravity', ...clash]));
+    const clash = left.filter((c) => comps[c] !== undefined);
+    if (clash.length > 0) errors.push(collisionConflict(path, `a gravity body falls by itself: it cannot also carry ${clash.join(', ')}${clash.includes('collider') ? ' (a characterBody takes its collider along)' : ''}`, ['gravity', ...clash]));
     const patrol = comps['patrol'];
     if (isPlainObject(patrol) && patrol['mode'] === 'waypoints') errors.push(collisionConflict(path, 'a waypoint patrol sets its own height: only an edge-to-edge patrol falls with gravity', ['gravity', 'patrol']));
   }

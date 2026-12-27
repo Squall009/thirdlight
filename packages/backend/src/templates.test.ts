@@ -547,9 +547,9 @@ describe('the 3D starters', () => {
     await expectReady('starter-climb', 'cl');
   }, 120000);
 
-  it('the shooter starter: its setup brings weapons held in the view with every movement their scripts ask for, its rules as scripts, and targets, guns and guards as copies of prefabs', async () => {
+  it('the shooter starter: its setup brings weapons held in the view with every movement their scripts ask for, its rules as scripts, targets and guns as copies of its prefabs, and guards as copies of the Guards pack\'s', async () => {
     const { listed, content, entities, named } = await madeFrom('starter-shooter', 'sh');
-    expect(listed).toMatchObject({ name: 'Shooter starter', packs: [] });
+    expect(listed).toMatchObject({ name: 'Shooter starter', packs: ['guards'] });
     expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
     const [player, eyes] = [named('Player'), named('Eyes')];
     expect(eyes.components['virtualCamera']).toMatchObject({ rig: 'firstPerson', target: player.id });
@@ -570,15 +570,17 @@ describe('the 3D starters', () => {
       expect([...new Set(hands.events.map((e) => e.name))].sort(), name).toEqual(name === 'Knife' ? ['lands'] : [...new Set(asked)].sort());
       for (const e of hands.events) expect(e.time, `${name} ${e.clip} ${e.name}`).toBeLessThan(drawn.find((c) => c.clip === e.clip)!.duration);
     }
-    // What is put down is copies of three prefabs, named and counted for their part of the course.
+    // What is put down is copies of prefabs, named and counted for their part of the course.
     const groups = (behaviorId: string): string[] => entities.filter((e) => e.components['behavior']?.behaviorId === behaviorId).map((e) => String(e.components['behavior'].values.group)).sort();
     expect(groups('target')).toEqual([...Array<string>(5).fill('range'), ...Array<string>(7).fill('yard')]);
     expect(groups('sentry')).toEqual(['sentries', 'sentries', 'yard', 'yard', 'yard']);
     expect(groups('guard')).toEqual(Array<string>(4).fill('guards'));
-    expect((content['prefabs'] as { prefabId: string }[]).map((p) => p.prefabId).sort()).toEqual(['board-left', 'board-right', 'bullet-hole', 'guard', 'target', 'training-gun']);
+    expect((content['prefabs'] as { prefabId: string }[]).map((p) => p.prefabId).sort()).toEqual(['board-left', 'board-right', 'guard', 'guard-ally', 'guard-gun', 'guard-hole', 'target', 'training-gun']);
     for (const name of ['Target 1', 'Target 5, moving', 'Pop-up 7', 'Training gun 5', 'Guard 4']) expect(named(name), name).toBeDefined();
-    expect((content['libraries'] ?? content['scriptLibraries']).map((l: Record<string, any>) => l['libraryId'])).toEqual(['combat']);
-    await expectScripts('starter-shooter', 'sh', content);
+    expect((content['libraries'] ?? content['scriptLibraries']).map((l: Record<string, any>) => l['libraryId'])).toEqual(['combat', 'guards']);
+    // Two of the guards walk a round, which their copies got here.
+    for (const [guard, points] of [['Guard 1', 2], ['Guard 2', 3], ['Guard 3', undefined]] as const) expect(named(guard).components['patrol']?.waypoints?.length, guard).toBe(points);
+    await expectScripts('starter-shooter', 'sh', content, ['guards']);
     await expectReady('starter-shooter', 'sh');
   }, 120000);
 

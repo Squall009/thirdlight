@@ -69,7 +69,7 @@ const STANDS: Frame['feet'] = [
 ];
 
 /** A turn as the degrees it nods, turns and leans. */
-function anglesOf(q: Quat): Vec3 {
+export function anglesOf(q: Quat): Vec3 {
   const ahead = rotate(q, [0, 0, 1]);
   return [Math.asin(Math.max(-1, Math.min(1, -ahead[1]))) / RAD, Math.atan2(ahead[0], ahead[2]) / RAD, Math.atan2(rotate(q, [1, 0, 0])[1], rotate(q, [0, 1, 0])[1]) / RAD];
 }
@@ -221,17 +221,14 @@ const crawl = move('Crawl', CRAWLED_M / CRAWLED_SPEED, true, (t) => {
   };
 });
 
-/** It shuts down: the knees give, it sinks onto its heels, and the head and the arms hang. */
-const AT_REST = 0.72;
-const down = move('Shut down', 1.3, false, (t) => {
-  const u = Math.min(1, t / AT_REST);
+/** It sinks onto its heels, and the head and the arms hang. `u`: how far down it is (0–1); `shivers`: the back and the head give a little on top of it. */
+function sunk(u: number, shivers: number): Frame {
   const at = <T extends Vec3>(...keys: (readonly [number, T])[]): Vec3 => places(keys)(u);
-  const settle = t > AT_REST ? Math.exp(-(t - AT_REST) * 14) * Math.sin((t - AT_REST) * 40) : 0;
   return {
     hips: at([0, [0, 0.94, 0]], [0.2, [0, 0.9, 0.02]], [0.55, [0, 0.52, -0.06]], [0.8, [0, 0.31, -0.2]], [1, [0, 0.28, -0.24]]),
     pelvis: at([0, [0, 0, 0]], [0.5, [10, 0, 0]], [1, [14, 0, 2]]),
-    back: add(at([0, [5, -14, 0]], [0.2, [-6, -8, 0]], [0.6, [14, -4, 2]], [1, [46, 0, 5]]), [3 * settle, 0, 0]),
-    head: add(at([0, [-3, 14, 0]], [0.25, [-12, 6, 0]], [0.6, [8, 0, 2]], [1, [38, 0, 6]]), [6 * settle, 0, 0]),
+    back: add(at([0, [5, -14, 0]], [0.2, [-6, -8, 0]], [0.6, [14, -4, 2]], [1, [46, 0, 5]]), [3 * shivers, 0, 0]),
+    head: add(at([0, [-3, 14, 0]], [0.25, [-12, 6, 0]], [0.6, [8, 0, 2]], [1, [38, 0, 6]]), [6 * shivers, 0, 0]),
     held: { at: at([0, CARRIED.at], [0.3, [-0.12, 1.12, 0.26]], [0.65, [-0.2, 0.6, 0.24]], [1, [-0.27, 0.17, 0.2]]), turn: at([0, CARRIED.turn], [0.4, [20, 36, 0]], [1, [12, 12, -70]]) },
     left: {
       at: at([0, on(CARRIED, FORE).at], [0.25, [0.12, 1.0, 0.3]], [0.65, [0.27, 0.55, 0.16]], [1, [0.29, 0.13, 0.12]]),
@@ -244,9 +241,18 @@ const down = move('Shut down', 1.3, false, (t) => {
       { at: at([0, STANDS[1].at], [0.35, [-0.13, 0.13, -0.12]], [0.7, [-0.14, 0.13, -0.44]], [1, [-0.14, 0.07, -0.49]]), turn: at([0, STANDS[1].turn], [0.35, [40, -8, 0]], [0.7, [76, -4, 0]], [1, [162, 0, 0]]), toes: numbers([[0, 0], [0.4, 36], [1, 0]])(u), knee: [-0.25, -0.1, 1] },
     ],
   };
+}
+/** It shuts down: the knees give, and once it is down it still rocks for a moment. */
+const AT_REST = 0.72;
+const down = move('Shut down', 1.3, false, (t) => sunk(Math.min(1, t / AT_REST), t > AT_REST ? Math.exp(-(t - AT_REST) * 14) * Math.sin((t - AT_REST) * 40) : 0));
+/** It starts up again: a shiver goes through it, and it gets up the way it sank down. */
+const [WAKES, IS_UP] = [0.3, 1.5];
+const up = move('Start up', IS_UP, false, (t) => {
+  const k = Math.max(0, (t - WAKES) / (IS_UP - WAKES));
+  return sunk(1 - k * k * (3 - 2 * k), t < WAKES ? 0.5 * Math.sin((Math.PI * t) / WAKES) * Math.sin(t * 60) : 0);
 });
 
-export const FIGURE: readonly BodyClip[] = [...carry, ...aim, fire, hit, reload, strike, ...small, ...smallAim, stab, crouch, crouchWalk, aside('Step left', 1), aside('Step right', -1), backward, prone, crawl, down];
+export const FIGURE: readonly BodyClip[] = [...carry, ...aim, fire, hit, reload, strike, ...small, ...smallAim, stab, crouch, crouchWalk, aside('Step left', 1), aside('Step right', -1), backward, prone, crawl, down, up];
 
 // ---- what rides on its bones -------------------------------------------------------------------
 
@@ -270,3 +276,12 @@ export const onBone = (bone: Hung, it: Hung): Hung => ({ at: rotate(inverse(bone
 /** The bone a weapon rides on, and where on it: every move holds it alike. */
 export const WEAPON_HAND = 'hand_R';
 export const inHand = (rig: BodyRig): Hung => onBone(bonesOf(rig, { body: body({ ...AIMING, held: AIMED }), origin: ORIGIN(0) }).get(WEAPON_HAND)!, { at: sub(AIMED.at, ORIGIN(0)), turn: [0, 0, 0, 1] });
+
+/** Rounded to what a project keeps of a number. */
+export const short = (values: readonly number[]): number[] => values.map((v) => Math.round(v * 1e5) / 1e5);
+/** Where a weapon rides on the hand, and where that is from the character's object at rest: the Scene view shows an object where it is by itself. */
+export function held(rig: BodyRig): { readonly on: Hung; readonly seen: Hung } {
+  const riding = inHand(rig);
+  const hand = bonesOf(rig).get(WEAPON_HAND)!;
+  return { on: riding, seen: { at: add(hand.at, rotate(hand.turn, riding.at)), turn: turns(hand.turn, riding.turn) } };
+}

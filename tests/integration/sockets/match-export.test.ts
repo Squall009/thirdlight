@@ -2,7 +2,8 @@
  * What a build ships for motion matching, over HTTP against a real backend
  * (in Node), real GLB files made in code: the simulation picks the frames, so
  * a game whose animator matches motion carries its models' skeletons with
- * the clips to pick from, those of a clip file on the skeleton it is for.
+ * the clips to pick from, those of a clip file on the skeleton it is for (or
+ * its own, when that model is not in the game: they then move another one).
  * The same game with a plain clip in that state carries none.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -33,7 +34,7 @@ beforeAll(async () => {
   await publishModel(tb, route, 'body', skinnedFigureGlb({ ...figure, seed: 1, clip: false }), BONES);
   await publishModel(tb, route, 'moves', skinnedFigureGlb({ ...figure, seed: 2, mesh: false, skin: false }), []);
   await mustCommand(route, 'setAssetOptions', { assetId: 'moves', clipsFor: 'body' });
-  await moveBy('match');
+  await moveBy('match', 'moves');
   const hero = String((await mustCommand(route, 'createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Hero', model: { asset: { assetId: 'body' } }, transform: { position: [0, 0, 0] } }))['createdId']);
   await mustCommand(route, 'setComponent', { entityId: hero, component: 'animator', value: { controller: 'walker' } });
 }, 60_000);
@@ -42,9 +43,9 @@ afterAll(async () => {
   rmSync(exportRoot, { recursive: true, force: true });
 });
 
-/** The animator's one state: it matches the clip file's motion, or plays it. */
-async function moveBy(kind: 'match' | 'clip'): Promise<void> {
-  const clip = { assetId: 'moves', clip: 'idle', duration: FIGURE_CLIP_SECONDS };
+/** The animator's one state: it matches a clip file's motion, or plays it. */
+async function moveBy(kind: 'match' | 'clip', assetId: string): Promise<void> {
+  const clip = { assetId, clip: 'idle', duration: FIGURE_CLIP_SECONDS };
   const motion = kind === 'match' ? { kind, clips: [clip], root: 'root', feet: ['foot_L', 'foot_R'] } : { kind, clip };
   await mustCommand(route, 'setAnimator', { controller: { controllerId: 'walker', name: 'Walker', parameters: [], states: [{ id: 'moving', name: 'Moving', motion, speed: 1, loop: true }], entry: 'moving', transitions: [], events: [] } });
 }
@@ -63,7 +64,16 @@ it('a game whose animator matches motion ships the skeleton it moves with the cl
   expect(clips.map((c) => [c.name, c.duration])).toEqual([['idle', FIGURE_CLIP_SECONDS]]);
 }, 120_000);
 
+it('the clips of a file made for a model that is not in the game come with the bones of that file', async () => {
+  await publishModel(tb, route, 'stranger', skinnedFigureGlb({ ...figure, seed: 3, clip: false }), BONES);
+  await publishModel(tb, route, 'steps', skinnedFigureGlb({ ...figure, seed: 4, mesh: false, skin: false }), []);
+  await mustCommand(route, 'setAssetOptions', { assetId: 'steps', clipsFor: 'stranger' });
+  await moveBy('match', 'steps');
+  const rigs = await exportedRigs();
+  expect(Object.fromEntries(Object.entries(rigs ?? {}).map(([id, rig]) => [id, rig.clips.map((c) => [c.assetId, c.name])]))).toEqual({ body: [], steps: [['steps', 'idle']] });
+}, 120_000);
+
 it('the same game playing the clip as it is ships none', async () => {
-  await moveBy('clip');
+  await moveBy('clip', 'moves');
   expect(await exportedRigs()).toBeUndefined();
 }, 120_000);

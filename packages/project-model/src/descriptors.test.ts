@@ -1353,6 +1353,13 @@ describe('descriptor registry', () => {
         expect(conflict.length > 0, `${a} + ${b} (+ ${ps.join(', ') || 'nothing'}): ${conflict.map((e) => e.message).join('; ') || 'accepted'}`).toBe(excluded(a, b));
       }
     }
+    // What a third component allows after all.
+    const allowed = DESCRIPTORS.components.flatMap((c) => c.excludes.filter((x) => x.unless !== undefined).map((x) => [c.name, x.component, x.unless!] as const));
+    expect(allowed).toContainEqual(['patrol', 'collider', 'characterBody']);
+    for (const all of allowed) {
+      const comps: Obj = { transform: T, ...Object.fromEntries(all.map((n) => [n, COMPONENT_BASES[n]![0]])) };
+      expect(sceneErrors({ schemaVersion: 4, sceneId: 'main', revision: 1, entities: [SPAWN, { id: 'subject-0001', components: comps }] }), all.join(' + ')).toEqual([]);
+    }
     for (const c of DESCRIPTORS.components) {
       if (c.requiresAnyOf === undefined || isRetiredComponent(c.name)) continue;
       const bare = { schemaVersion: 4, sceneId: 'main', revision: 1, entities: [SPAWN, { id: 'subject-0001', components: { transform: T, [c.name]: COMPONENT_BASES[c.name]![0] } }] };

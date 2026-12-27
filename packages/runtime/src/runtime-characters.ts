@@ -214,6 +214,7 @@ export class RuntimeCharacters {
       players,
       player: (id) => this.controllers.bodyOf(id),
       throwPlayer,
+      lies: (id, down) => this.colliders.lies(id, down),
       stepIndex: () => sim.stepIndex,
       impacts: (list) => this.impacts(list),
     });

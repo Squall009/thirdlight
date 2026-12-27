@@ -19,6 +19,7 @@ function world(entities: Ent[]) {
   const removed: string[] = [];
   const warnings: string[] = [];
   let owned: string[] = [];
+  const off = new Set<string>();
   const port = {
     addStaticColliders: (specs: readonly StaticColliderSpec3D[]) => void added.push(...specs),
     removeStaticColliders: (ids: readonly string[]) => void removed.push(...ids),
@@ -29,13 +30,13 @@ function world(entities: Ent[]) {
     physics3d: port,
     curr: () => curr,
     parentOf: (id) => (byId.has(id) ? (byId.get(id)!.parentId ?? null) : undefined),
-    inactive: () => new Set(),
+    inactive: () => off,
     ownedIds: () => owned,
     componentsOf: (id) => byId.get(id)?.components,
     warn: (m) => void warnings.push(m),
   });
   system.track(entities);
-  return { system, curr, added, removed, warnings, own: (ids: string[]) => void (owned = ids) };
+  return { system, curr, added, removed, warnings, off, own: (ids: string[]) => void (owned = ids) };
 }
 
 const box = { shape: { type: 'box', hx: 0.5, hy: 0.5, hz: 0.5 } };
@@ -77,5 +78,64 @@ describe('the collider system', () => {
     w.system.markDirty();
     w.system.sync();
     expect(w.warnings).toHaveLength(1);
+  });
+
+  describe('somebody who lies on the ground', () => {
+    /** A guard with a collider, a shield it holds and a ball it dribbles; what came into the world and left it since the last look. */
+    function lying() {
+      const w = world([
+        { id: 'guard', components: { transform: T([2, 0, 0]), characterBody: {}, collider: { shape: { type: 'capsule', radius: 0.3, halfHeight: 0.6 } } } },
+        { id: 'shield', parentId: 'guard', components: { transform: T([0, 0, 0.5]), collider: box } },
+        { id: 'ball', parentId: 'guard', components: { transform: T([0, 0, 2]), collider: box, physicsBody: {} } },
+        { id: 'rock', components: { transform: T([5, 0, 0]), collider: box } },
+      ]);
+      const turned = (): { came: string[]; went: string[] } => {
+        expect(w.system.sync()).toBeNull();
+        return { came: w.added.splice(0).map((s) => `${s.entityId}${s.kinematic === true ? ' moves' : ''}`), went: w.removed.splice(0) };
+      };
+      // Whoever may walk about has colliders that go with them.
+      expect(turned()).toEqual({ came: ['guard moves', 'shield moves'], went: ['guard', 'shield'] });
+      const posed = (): string[] => w.system.poses().map((p) => p.entityId);
+      return { ...w, turned, posed };
+    }
+
+    it('has no collider in the world until they stand again, where they are then', () => {
+      const w = lying();
+      w.system.lies('guard', true);
+      expect(w.system.needsSync).toBe(true);
+      expect(w.turned()).toEqual({ came: [], went: ['guard', 'shield'] });
+      expect(w.posed()).toEqual([]);
+      w.system.markDirty();
+      expect(w.turned()).toEqual({ came: [], went: [] });
+      w.curr.get('guard')!.position[0] = 7;
+      w.system.lies('guard', false);
+      expect(w.turned()).toEqual({ came: ['guard', 'shield', 'guard moves', 'shield moves'], went: ['guard', 'shield'] });
+      expect(w.system.poses().map((p) => [p.entityId, p.position])).toEqual([['guard', [7, 0, 0]], ['shield', [7, 0, 0.5]]]);
+    });
+
+    it('gets it back when a new run starts, and none by being switched off and on', () => {
+      const w = lying();
+      w.system.lies('guard', true);
+      w.turned();
+      w.off.add('guard').add('shield').add('ball');
+      expect(w.system.activeChanged(['guard', 'shield', 'ball'], [])).toBeNull();
+      expect(w.removed.splice(0)).toEqual(['ball']);
+      w.off.clear();
+      expect(w.system.activeChanged([], ['guard', 'shield', 'ball'])).toBeNull();
+      expect(w.turned()).toEqual({ came: ['ball'], went: [] });
+      expect(w.system.startRun()).toBeNull();
+      expect(w.posed()).toEqual(['guard', 'shield']);
+      // One who was switched off while they got up has it once they are back.
+      w.system.lies('guard', true);
+      w.turned();
+      w.off.add('guard').add('shield');
+      w.system.activeChanged(['guard', 'shield'], []);
+      w.system.lies('guard', false);
+      expect(w.turned()).toEqual({ came: [], went: [] });
+      w.off.clear();
+      w.system.activeChanged([], ['guard', 'shield']);
+      w.turned();
+      expect(w.posed()).toEqual(['guard', 'shield']);
+    });
   });
 });
