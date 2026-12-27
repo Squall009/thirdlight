@@ -139,20 +139,29 @@ interface DrawnAt {
   readonly last: THREE.Matrix4;
 }
 const drawnAt = new WeakMap<THREE.Object3D, DrawnAt>();
+/** What goes with whichever camera draws it (a sky round the eye), so that it stands elsewhere in each picture of a frame: where each had it. */
+const drawnFor = new WeakMap<THREE.Object3D, WeakMap<object, DrawnAt>>();
 
-function lastWorldOf(object: THREE.Object3D): THREE.Matrix4 {
-  const at = drawnAt.get(object);
-  if (at === undefined) {
-    const last = object.matrixWorld.clone();
-    drawnAt.set(object, { frame: frameNow, now: last.clone(), last });
-    return last;
-  }
-  if (at.frame !== frameNow) {
+function lastWorldOf(object: THREE.Object3D, camera: object): THREE.Matrix4 {
+  const each = drawnFor.get(object);
+  if (each !== undefined) return keptIn(each, camera, object.matrixWorld).last;
+  const at = keptIn(drawnAt, object, object.matrixWorld);
+  if (at.now.equals(object.matrixWorld)) return at.last;
+  const own = new WeakMap<object, DrawnAt>();
+  drawnFor.set(object, own);
+  return keptIn(own, camera, object.matrixWorld).last;
+}
+
+/** What `kept` holds for `key` in this frame, drawn at `world`. */
+function keptIn<K extends object>(kept: WeakMap<K, DrawnAt>, key: K, world: THREE.Matrix4): DrawnAt {
+  let at = kept.get(key);
+  if (at === undefined) kept.set(key, (at = { frame: frameNow, now: world.clone(), last: world.clone() }));
+  else if (at.frame !== frameNow) {
     at.frame = frameNow;
     at.last.copy(at.now);
-    at.now.copy(object.matrixWorld);
+    at.now.copy(world);
   }
-  return at.last;
+  return at;
 }
 
 /** Whether three gives a mesh's last places in its frame of now: its bones place it in the world, and it is brought back from there by its matrix of now. */
@@ -176,8 +185,8 @@ class ObjectMotionNode extends (THREE.Node as unknown as new (type: string) => {
     this.updateType = TSL.NodeUpdateType.OBJECT;
   }
 
-  update({ object }: { object: THREE.Object3D }): void {
-    const last = lastWorldOf(object);
+  update({ object, camera }: { object: THREE.Object3D; camera: THREE.Camera }): void {
+    const last = lastWorldOf(object, camera);
     const from = lastPlacesNow(object) ? object.matrixWorld : last;
     const to = this.lastModel.value as THREE.Matrix4;
     if (this.held) to.multiplyMatrices(lastView, from);
