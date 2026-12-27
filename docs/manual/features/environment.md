@@ -359,11 +359,10 @@ How hard an object presses, and how readily a plant gives way:
   *Gives way* slider) scales how readily its copies give way (0 for trees
   or rocks drawn with a foliage material).
 - The field is a WebGPU compute pass. On WebGL 2 (the fallback) there is
-  no field: foliage bends only round the view's subjects (at most the
-  nearest four; an `interactor` component on a subject gives its radius,
-  strength and recovery), a stem at a time too, straight away from them,
-  with the same falloff and recovery behind a moving subject; other objects
-  with the component do not press there.
+  no field: stems lean only straight away from the view's subjects (at most
+  the nearest four; an `interactor` component on one gives its radius,
+  strength and recovery), with the same falloff, lean and recovery behind a
+  moving subject; other objects with the component do not press there.
 - `tl_diagnostics` `renderer.interaction` lists the objects pressing now
   (each with its ease in), the field's state (stamps, passes, centre,
   bytes) and `pageTime`: the field's stage on the page's thread as the

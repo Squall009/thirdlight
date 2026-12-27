@@ -10,9 +10,9 @@
  * round its body, pressed by `strength`, carrying its velocity and its body's
  * feet-to-top span. What it pressed stands up again over `recovery` seconds.
  * Plants there are pushed on with it and out to its side, each stem as one
- * about its own foot (three-adapter `plant-stems.ts`; a scatter or cover
- * rule's `bendAway` scales how readily its plants give way). The field is
- * visual only: scripts and the simulation never read it.
+ * about its foot (three-adapter `plant-stems.ts`; a scatter or cover rule's
+ * `bendAway` scales how readily its plants give way). The field is visual
+ * only: scripts and the simulation never read it.
  *
  * Pure data. The component was called `foliageBend` before the field; the
  * schema 8 step `interactor` (`upgrade-interactor.ts`) renames it.
