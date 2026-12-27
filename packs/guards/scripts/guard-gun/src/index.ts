@@ -173,6 +173,7 @@ function shows(gun: Gun): void {
     s.told.set(path, value);
   };
   const share = (v: number): number => Math.round(v * 50) / 50;
+  const key = input.glyphLabel('reload');
   const life = ctx.health.get(who);
   const left = life === null ? 1 : life.current / life.max;
   put('health', share(left));
@@ -180,5 +181,5 @@ function shows(gun: Gun): void {
   put('dark', share(dark(gun)));
   put('dot', centred(gun));
   put('rounds', String(s.rounds));
-  put('hint', s.loads > now ? 'Reloading' : s.rounds <= p.magazine * 0.25 ? `${input.glyphLabel('reload')}: reload` : '');
+  put('hint', s.loads > now ? 'Reloading' : s.rounds > p.magazine * 0.25 ? '' : key === '' ? 'Reload' : `${key}: reload`);
 }

@@ -7,27 +7,16 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { mustCommand } from '../../support/commands';
 import type { ContentRoute } from '../../support/publish-script';
 import { startHarness } from '../m22-worker/harness';
-import { madeGame, type Any, type Game } from './kit';
+import { addGuards, madeGame, type Any, type Game } from './kit';
 import { Player, type Doing, type Vec3 } from './player';
 
-const SCENE = 'scene-main';
 const RATE = 120;
 const GUARDS = ['Guard A', 'Guard B'] as const;
 
 async function place(be: ContentRoute): Promise<void> {
-  const run = (op: string, args: Any): Promise<Any> => mustCommand(be, op, args, { clientId: null });
-  const added = await fetch(`${be.origin}/api/v1/projects/${be.projectId}/packs/guards`, { method: 'POST', headers: { authorization: `Bearer ${be.token}`, 'content-type': 'application/json' }, body: '{}' });
-  expect(added.status, await added.clone().text()).toBe(200);
-
-  const box = async (name: string, at: Vec3, size: Vec3, more: Any = {}): Promise<void> => {
-    const [hx, hy, hz] = size.map((v) => v / 2);
-    await run('createEntity', { sceneId: SCENE, kind: 'box', name, box: { size }, transform: { position: at }, components: { collider: { shape: { type: 'box', hx, hy, hz } }, ...more } });
-  };
-  const put = (prefabId: string, name: string, position: Vec3): Promise<Any> => run('instantiatePrefab', { prefabId, name, sceneId: SCENE, transform: { position } });
-
+  const { run, box, put } = await addGuards(be);
   await box('Floor', [0, -0.5, 0], [60, 1, 60]);
   for (const [i, [x, z, w]] of ([[-4, -8, 2], [4, -9, 2], [0, -12, 2.4], [-7, -14, 2], [7, -14, 2]] as const).entries()) await box(`Crate ${i + 1}`, [x, 0.61, z], [w, 1.22, 0.9]);
   await box('Gate', [0, 1, -24], [3, 2, 0.4], { mover: { waypoints: [[0, 3, 0]], speed: 3, mode: 'once', startOn: 'guards-down' } });

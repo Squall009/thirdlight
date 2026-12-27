@@ -70,6 +70,8 @@ export const properties = {
 const JOLT = 0.3;
 /** Seconds it takes to get up. */
 const RISES = 1.5;
+/** Seconds in which it notices nobody once the level can be seen: a player has to see where they are first. */
+const LOOKS_ROUND = 1;
 /** After so many steps everything of the level is there: then it is seen whether the players can be hurt. */
 const LOOKS = 30;
 
@@ -78,6 +80,8 @@ function guard(s: State, ctx: BehaviorContext): Guard {
   s.feet ??= from(position, feetOf(ctx, ctx.entityId) ?? position);
   return { s, ctx, p: ctx.properties as Record<string, any>, now: timeOf(ctx), dt: stepOf(ctx), at: add(position, s.feet) };
 }
+/** Whether the players see the level: a game goes on while its picture is still being made. */
+const shown = ({ scenes }: BehaviorContext): boolean => scenes === undefined || scenes.loaded().every((id) => scenes.ready(id));
 const lives = ({ ctx }: Guard): boolean => (ctx.health.get(ctx.entityId)?.current ?? 1) > 0;
 
 export default {
@@ -96,6 +100,7 @@ export default {
       returns(g);
       sounds(g, g.p.up_sound, 0.5);
     }
+    if (s.rests === Infinity && shown(ctx)) s.rests = g.now + LOOKS_ROUND;
     if (wounds(g)) return;
     s.nerve = toward(s.nerve, 1, g.dt / 5);
     listens(g);

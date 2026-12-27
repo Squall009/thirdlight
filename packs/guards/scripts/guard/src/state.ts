@@ -38,7 +38,7 @@ export interface State {
   search: number;
   places: readonly NavPlace[] | null;
   far: boolean;
-  /** When it last saw a foe itself, and until when it notices nobody. */
+  /** When it last saw a foe itself, and until when it notices nobody (at first: until the level can be seen). */
   sawAt: number;
   rests: number;
   /** Where it still has to look for a foe. */
@@ -76,7 +76,7 @@ export interface State {
 
 export const newState = (group: Group, rounds: number): State => ({
   begun: false, group, feet: null, beside: false, nerve: 1, rounds, doing: 'post', since: 0, until: Infinity, post: null, leader: null, late: false,
-  cover: null, outs: 0, bare: 0, search: -1, places: null, far: false, sawAt: -10, rests: 0, corners: [], still: null, stillAt: 0, fled: false,
+  cover: null, outs: 0, bare: 0, search: -1, places: null, far: false, sawAt: -10, rests: Infinity, corners: [], still: null, stillAt: 0, fled: false,
   low: false, aims: false, aimedAt: 0, mark: null, glance: null, glanceAt: 0, next: 0, left: 0, bursts: 0, reloads: 0, struck: -10, strikes: '', jolted: -10, walked: 0, colour: '',
   told: Infinity, heard: null, said: '', saidAt: 0,
 });
