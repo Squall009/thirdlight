@@ -745,9 +745,11 @@ export function gpuPassIdleBudgetMs(budget: FrameBudget, pass: GpuPassCategory):
  * readings hold it too). Plants are the voxel worlds' large plants drawn as
  * stored copies (their models and impostors), apart from the near surfaces
  * whose cells they stand on. Fog is the march through the gas density round the
- * camera, a pass of its own.
+ * camera, a pass of its own. Relief is what carving the nearest surfaces adds to
+ * drawing them flat, which is how they are drawn while it is hidden (near's
+ * reading holds it too).
  */
-export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids', 'plants', 'fog'] as const;
+export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids', 'plants', 'fog', 'relief'] as const;
 export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
 
 /**
@@ -756,7 +758,7 @@ export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
  * light, and the lighting choice is judged by both), the post stack is other,
  * the fluids and plants are drawn surfaces and the fog a drawn volume (render).
  */
-export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render', fog: 'render' });
+export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render', fog: 'render', relief: 'render' });
 
 /**
  * The draw rings a GPU measurement can read apart instead of by category (a

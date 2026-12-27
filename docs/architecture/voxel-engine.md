@@ -1274,7 +1274,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
 ## 5. Measuring
 
 - Always at the display's cap; GPU timestamps are not usable there (D544). **GPU ms per pass category** (near,
-  far, shadows, lighting, post, effects, fluids: a world's liquid near and far, the ripple pass, the underwater stage) come from the page's own measurement (game-host `gpu-measure.ts`, on
+  far, shadows, lighting, post, effects, fluids: a world's liquid near and far, the ripple pass, the underwater stage; relief: what carving the near walls adds to drawing them flat) come from the page's own measurement (game-host `gpu-measure.ts`, on
   WebGPU): ballast loads the frame past its cap, each category's registered passes (three-adapter
   `gpu-pass-hides.ts`; a pass registers how to hide itself) are hidden in windows interleaved with windows that
   hide nothing, frames are timed by the GPU's own completions, and each category is a median with its spread or

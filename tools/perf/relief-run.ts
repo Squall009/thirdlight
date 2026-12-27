@@ -9,7 +9,8 @@
  *   --viewport WxH    default 1920x1080
  *   --shots DIR       where the pictures go (default the run folder): <level>-<view>-on.png and -off.png
  *   --dir EXPORT      open this export instead of building one
- *   --gpu             the host's GPU instead of SwiftShader, and the GPU time of each view with the carving on and off
+ *   --gpu             the host's GPU instead of SwiftShader, and what the carving costs it in each view (the page's own
+ *                     GPU measurement, `relief`: about a minute a view)
  *   --keep            keep the project and the export under ~/.cache/thirdlight-perf/runs/
  *
  * The report goes to ~/.cache/thirdlight-perf/reports/relief-<time>.json.
@@ -23,8 +24,8 @@ import { VOXEL_RELIEF_URL_PARAM } from '@thirdlight/voxel';
 
 import { PERF_ROOT, REPO, startPerfBackend } from './backend';
 import { launch } from './browser';
-import { installFrameProbe, probeGpuPasses, probeSetGpuTiming, type GpuTimings } from './frame-probe';
 import { parseViewport, serveStatic, FRAME_VIEWPORT } from './frame-run';
+import { gpuMeasureOnPage, measureGpuOnPage } from './gpu-measure-page';
 import { faultsOf, groundIn, sleep } from './long-play-page';
 import { buildReliefGame, RELIEF_VIEWS, VIEW_COUNTER, VIEW_KEY } from './relief-game';
 
@@ -101,7 +102,8 @@ interface ViewResult {
   readonly carved: Carved | null;
   /** Triangles the carved faces took. */
   readonly triangles: number;
-  readonly gpu?: { readonly on: GpuTimings; readonly off: GpuTimings };
+  /** What the carving costs the GPU (ms a frame, with its spread; null: too little to tell), and the whole frame with it. */
+  readonly gpu?: { readonly ms: number | null; readonly spreadMs: number; readonly resolutionMs: number; readonly frameMs: number | null };
 }
 
 export async function runReliefCli(argv: readonly string[]): Promise<void> {
@@ -145,14 +147,12 @@ export async function runReliefCli(argv: readonly string[]): Promise<void> {
       try {
         const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
         await context.addInitScript(installFrameCount);
-        if (gpu) await context.addInitScript(installFrameProbe, { timestamps: true });
         const page = await context.newPage();
         const errors = faultsOf(page, (s) => log(`${level}: ${s}`));
         const t0 = Date.now();
         await page.goto(`${site.url}?renderer=webgpu&quality=${level}&dynamicResolution=off&${VOXEL_RELIEF_URL_PARAM}=${steps}`);
         await until('the game', async () => (await viewNow(page)) !== null);
         await page.locator('canvas').first().click();
-        if (gpu) await page.evaluate(probeSetGpuTiming, false);
         for (const [k, view] of RELIEF_VIEWS.entries()) {
           if (k > 0) {
             // Two frames each way: the game reads its keys once a frame, and misses one let go and pressed again in between.
@@ -165,25 +165,20 @@ export async function runReliefCli(argv: readonly string[]): Promise<void> {
           if (!views.includes(view.name)) continue;
           await groundRests(page);
           await until('the carving', async () => (await carvedNow(page))?.carved?.ready === true);
-          const timed = async (): Promise<GpuTimings> => {
-            await page.evaluate(probeSetGpuTiming, true);
-            const t = await page.evaluate(probeGpuPasses, 3000);
-            await page.evaluate(probeSetGpuTiming, false);
-            return t;
-          };
-          const shown = async (on: boolean): Promise<GpuTimings | null> => {
+          const shown = async (on: boolean): Promise<void> => {
             await page.evaluate((displace) => (window as unknown as Hooked).__tlVoxelPlay!.setRelief({ displace }), on);
             await framesPass(page, SETTLE_FRAMES);
             await page.screenshot({ path: join(shots, `${level}-${view.name}-${on ? 'on' : 'off'}.png`), timeout: WAIT_AT_MOST_MS });
-            return gpu ? timed() : null;
           };
-          const on = await shown(true);
+          await shown(false);
+          await shown(true);
           const carved = await carvedNow(page);
           const triangles = await page.evaluate(() => (window as unknown as Hooked).__tlVoxelPlay!.carvedTriangles());
-          const off = await shown(false);
-          await page.evaluate(() => (window as unknown as Hooked).__tlVoxelPlay!.setRelief({ displace: true }));
-          (results[level] ??= {})[view.name] = { carved, triangles, ...(on !== null && off !== null ? { gpu: { on, off } } : {}) };
-          log(`${level} ${view.name}: ${carved?.carved?.inView ?? 0} surfaces, ${carved?.carved?.patches ?? 0} faces, ${triangles} triangles${on !== null && off !== null ? `, GPU ${on.msPerFrame.toFixed(2)} ms on, ${off.msPerFrame.toFixed(2)} ms off` : ''} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+          const measured = gpu ? await measureGpuOnPage((call, options) => page.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), sleep, { only: ['relief'] }) : null;
+          const relief = measured?.categories.find((c) => c.category === 'relief');
+          const cost = measured === null || relief === undefined ? null : { ms: relief.ms, spreadMs: relief.spreadMs, resolutionMs: measured.resolutionMs, frameMs: measured.frameMs };
+          (results[level] ??= {})[view.name] = { carved, triangles, ...(cost !== null ? { gpu: cost } : {}) };
+          log(`${level} ${view.name}: ${carved?.carved?.inView ?? 0} surfaces, ${carved?.carved?.patches ?? 0} faces, ${triangles} triangles${cost === null ? '' : `, ${cost.ms === null ? `under ${cost.resolutionMs}` : cost.ms} ms of the GPU's ${String(cost.frameMs)} ms a frame`} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
         }
         if (errors.length > 0) process.exitCode = 1;
       } finally {

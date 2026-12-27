@@ -1,9 +1,11 @@
 /** When a game page makes and shows the batches of voxel draws the simulation sends (voxel-world-draws.ts). */
 import { frameArbiter } from '@thirdlight/shared';
-import type { ChunkDrawBatch } from '@thirdlight/voxel';
+import { type ChunkDrawBatch, NO_RELIEF } from '@thirdlight/voxel';
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { gpuPassHides } from './gpu-pass-hides';
+import { VoxelChunkView } from './voxel-chunk-view';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { VoxelWorldDraws } from './voxel-world-draws';
 
@@ -58,5 +60,22 @@ describe('voxel batches on a page whose frames are shown', () => {
     expect(draws.stats()).toMatchObject({ applied: 0, waiting: 1 });
     draws.receive(batch(true));
     expect(draws.stats()).toMatchObject({ applied: 2, waiting: 0 });
+  });
+
+  it('draws near walls flat while a GPU measurement takes the carving away, and after it as they were', () => {
+    const told = vi.spyOn(VoxelChunkView.prototype, 'setRelief');
+    const relief = { n: 4, radius: 48 };
+    const measured = (): void => {
+      gpuPassHides.set(['relief']);
+      expect(told).toHaveBeenLastCalledWith(NO_RELIEF);
+      gpuPassHides.showAll();
+    };
+    draws.receive({ ...batch(true), relief });
+    expect(told).toHaveBeenLastCalledWith(relief);
+    measured();
+    expect(told).toHaveBeenLastCalledWith(relief);
+    draws.setRelief({ displace: false });
+    measured();
+    expect(told).toHaveBeenLastCalledWith(NO_RELIEF);
   });
 });

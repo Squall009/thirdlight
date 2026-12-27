@@ -470,9 +470,10 @@ export class VoxelWorldDraws {
   private fluidRecords: readonly VoxelLookRecord[] = [];
   /**
    * A view's switches: whether near surfaces are carved where their worlds ask for relief (false: drawn flat), whether
-   * gas draws as the density overlay, and whether liquid is hidden (a GPU measurement's `fluids` hide).
+   * gas draws as the density overlay, and whether liquid or the carving is hidden (a GPU measurement's `fluids` and
+   * `relief` hides).
    */
-  private readonly shown = { displace: true, gasOverlay: false, noLiquid: false };
+  private readonly shown = { displace: true, gasOverlay: false, noLiquid: false, noRelief: false };
 
   /** The near and far draws' entries in the page's GPU measurement (taken out on dispose). */
   private readonly unregister: (() => void)[] = [];
@@ -534,6 +535,10 @@ export class VoxelWorldDraws {
       // The rings inside near and far, read apart only by a measurement by ring (each hides with its category too).
       ...voxelRingPasses(() => [...this.worlds.values()].map((w) => w.view), () => this.opts.applied?.()).map((p) => gpuPassHides.register(p)),
       gpuPassHides.register({ category: 'fluids', name: 'voxel liquid surfaces, near and far', present: () => [...this.worlds.values()].some((w) => w.view.liquids.triangles > 0 || (w.view.far.media.liquid?.quads ?? 0) > 0), hide: (h) => this.hideLiquid(h) }),
+      gpuPassHides.register({ category: 'relief', name: 'near voxel surfaces carved', present: () => [...this.worlds.values()].some((w) => (w.view.reliefStats()?.inView ?? 0) > 0), hide: (h) => {
+        this.shown.noRelief = h;
+        this.carveAll();
+      } }),
       // The walk's blocks are a share of the chunks drawn (a page a mixed block): the page's copy with the stream, the
       // GPU's against the walk's own row.
       residentBytes.register('voxelStream', () => {
@@ -575,6 +580,10 @@ export class VoxelWorldDraws {
   /** Every world's near surfaces are carved where it asks for relief (true, the default) or drawn flat (a view's switch: nothing is derived again). */
   setRelief(s: { readonly displace: boolean }): void {
     this.shown.displace = s.displace;
+    this.carveAll();
+  }
+
+  private carveAll(): void {
     for (const w of this.worlds.values()) this.carve(w);
     this.opts.applied?.();
   }
@@ -655,7 +664,7 @@ export class VoxelWorldDraws {
 
   /** A world's view carves its near surfaces as its relief was last told, unless this page draws them flat. */
   private carve(w: WorldDraw): void {
-    w.view.setRelief(this.shown.displace ? (w.relief ?? NO_RELIEF) : NO_RELIEF);
+    w.view.setRelief(this.shown.displace && !this.shown.noRelief ? (w.relief ?? NO_RELIEF) : NO_RELIEF);
   }
 
   /** Every world draws its kit pieces from `set` from now on (each view as {@link VoxelChunkView.setKits}); meshes arriving later draw a frame. */

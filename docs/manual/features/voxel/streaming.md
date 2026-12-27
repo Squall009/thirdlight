@@ -147,6 +147,9 @@ only ever recesses. It needs WebGPU.
   sets one), changed at run time with
   `ctx.voxels.setRings({ levels: { relief } })`. The carving fades out over the
   last 4 m, so it neither ends in a line nor pops.
+- **What it costs.** **Measure GPU** in the [profiler](../profiler.md) (also in
+  an exported game's overlay) reads it on the machine it runs on: `relief`, the
+  milliseconds a frame takes longer than with flat walls.
 - **Memory.** About 7 MB on the graphics card, whatever the world. Nothing is
   rebuilt or sent as the camera moves; a change to a wall sends that section's
   faces again. Where a dense town holds more faces than fit, the farthest
