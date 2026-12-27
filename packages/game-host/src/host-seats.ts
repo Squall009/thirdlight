@@ -8,7 +8,8 @@
 import { DEFAULT_VIEW_ID, screenPartPx, screenPartsOf, type ResolvedPlayerScreen } from '@thirdlight/project-model';
 import type { GameView, PlayerView, Runtime } from '@thirdlight/runtime';
 
-import type { HostRenderAdapter, PicturePart } from './host-types';
+import { r4 } from './audio-space';
+import type { GameHostObservation, HostRenderAdapter, PicturePart } from './host-types';
 import type { UiSeat } from './player-ui-layers';
 import type { UiHitTarget } from './ui-hit';
 
@@ -48,6 +49,23 @@ export function asPointed(targets: readonly UiHitTarget[], area: PointerArea): r
 /** A place of the pointer in fractions of the page. */
 export function pointedAt(x: number, y: number, area: PointerArea): readonly [number, number] {
   return area === null ? [x, y] : [area[0] + x * area[2], area[1] + y * area[3]];
+}
+
+/** The pictures of a split screen as an observation has them: whose each is, where on the page (none while one shot shows for everybody and covers it), and what its camera shows. */
+export function viewsObservation(rt: Runtime, pictures: readonly PicturePart[] | null, page: PageSize): Pick<GameHostObservation, 'views'> {
+  if (pictures === null || pictures.length < 2) return {};
+  const seats = rt.players?.views() ?? [];
+  return {
+    views: pictures.map(({ view, shown }) => {
+      const camera = rt.cameraView?.(view) ?? null;
+      return {
+        view,
+        player: seats.find((v) => v.id === view)?.slot ?? null,
+        ...(shown !== null ? { rect: [r4(shown.left / page.width), r4(shown.top / page.height), r4(shown.width / page.width), r4(shown.height / page.height)] as const } : {}),
+        ...(camera !== null ? { camera } : {}),
+      };
+    }),
+  };
 }
 
 /** The players' parts of the page, in their order (the same list until one of them changes). */

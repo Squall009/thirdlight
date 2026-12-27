@@ -6,7 +6,7 @@ import { DEFAULT_VIEW_ID, PLAYER_SCREEN_DEFAULTS } from '@thirdlight/project-mod
 import type { GameView, PlayerView, Runtime } from '@thirdlight/runtime';
 import { describe, expect, it } from 'vitest';
 
-import { asPointed, createHostSeats, pointedAt, pointerAreaOf } from './host-seats';
+import { asPointed, createHostSeats, pointedAt, pointerAreaOf, viewsObservation } from './host-seats';
 import type { HostRenderAdapter, PicturePart } from './host-types';
 import { hitUiTargets } from './ui-hit';
 
@@ -55,6 +55,21 @@ describe('where each player has their part of the page', () => {
     now.everybody = [player(1, false)];
     now.views = [{ id: DEFAULT_VIEW_ID, slot: null }];
     expect(seats()).toEqual([{ slot: null, view: DEFAULT_VIEW_ID, part: { left: 0, top: 0, width: 1000, height: 720 } }]);
+  });
+
+  it('tells a test whose picture is where and what its camera shows, while there are several', () => {
+    const { now } = game();
+    const runtime = { players: { views: () => now.views }, cameraView: (view: string) => (view === DEFAULT_VIEW_ID ? { live: 'chase' } : null) } as unknown as Runtime;
+    const seen = (...pictures: PicturePart[]) => viewsObservation(runtime, pictures.length > 0 ? pictures : null, now.page);
+    expect([seen(), seen({ view: DEFAULT_VIEW_ID, part: WHOLE, shown: WHOLE })]).toEqual([{}, {}]);
+    expect(seen({ view: DEFAULT_VIEW_ID, part: LEFT, shown: LEFT }, { view: 'player-5', part: RIGHT, shown: RIGHT })).toEqual({
+      views: [
+        { view: DEFAULT_VIEW_ID, player: 2, rect: [0, 0, 0.4984, 1], camera: { live: 'chase' } },
+        { view: 'player-5', player: 5, rect: [0.5016, 0, 0.4984, 1] },
+      ],
+    });
+    // One shot for everybody covers the page.
+    expect(seen({ view: DEFAULT_VIEW_ID, part: LEFT, shown: WHOLE }, { view: 'player-5', part: RIGHT, shown: null }).views!.map((v) => v.rect)).toEqual([[0, 0, 1, 1], undefined]);
   });
 
   it('the pointer is measured in the first one\'s picture, and finds what the interface has under it on the page', () => {

@@ -74,7 +74,7 @@ import { HostMaps } from './host-maps';
 import { createHostOnline, opensOnline } from './host-online';
 import { HostOverlays } from './host-overlays';
 import { createHostPlayers, playersObservation } from './host-players';
-import { asPointed, pointedAt, pointerAreaOf, type PointerArea } from './host-seats';
+import { asPointed, pointedAt, pointerAreaOf, viewsObservation, type PointerArea } from './host-seats';
 import { createHostUi, HostPrompts, padKeyboardInput, type HostUi } from './host-ui';
 import type { OnlineMenu } from './online-menu';
 import { createInputBindings, createPadStyleHolder, type InputBindingsController } from './rebind';
@@ -1082,6 +1082,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...scenesObservation(runtime, config.scenes),
         ...(hostAudio.hasLoops() && config.audio.loops !== undefined ? { loops: config.audio.loops() } : {}),
         ...cameraObservation(runtime),
+        ...viewsObservation(runtime, adapter?.pictureParts?.() ?? null, pageUiView()),
         ...environmentObservation(runtime),
         ...audioObservation(),
         ...socketsObservation(runtime, config.snapshot.scene.entities as readonly { id: string; parentId?: string }[]),

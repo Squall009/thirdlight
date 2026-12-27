@@ -273,6 +273,11 @@ export interface GameHostObservation {
   readonly loops?: Readonly<Record<string, number>>;
   /** The resolved camera while the game has virtual cameras (live camera, blend, pose, lens, letterbox). */
   readonly camera?: CameraViewInfo;
+  /**
+   * The pictures on the page while each player at this machine has their own, the first player's first: whose, where
+   * ([x, y, w, h] in fractions of the page; absent while one shot shows for everybody), and what its camera shows.
+   */
+  readonly views?: readonly { readonly view: string; readonly player: number | null; readonly rect?: readonly [number, number, number, number]; readonly camera?: CameraViewInfo }[];
   /** The environment preset blend once a script changed it (target, progress, weights by key; '' = the base look). */
   readonly environment?: GameHostEnvironmentObservation;
   /** The Web Audio graph (live voices with gain/pan/rate, music, buses, listener) once scripts used audio or a positional loop plays. */
