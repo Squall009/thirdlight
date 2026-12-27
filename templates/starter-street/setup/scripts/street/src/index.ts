@@ -7,7 +7,7 @@
  */
 import type { BehaviorContext, ImpactEventRecord } from '@thirdlight/runtime';
 
-import { TELL } from '@lib/town';
+import { TELL, startsOver } from '@lib/town';
 
 export const properties = {
   reach: property.number(1.5, { min: 0.5, max: 5, step: 0.1, group: 'Shove', tooltip: 'How far away who is shoved may be (m).' }),
@@ -17,6 +17,7 @@ export const properties = {
   throws: property.number(8, { min: 0, max: 30, step: 0.5, group: 'Firecracker', tooltip: 'How fast it leaves the hand (m/s).' }),
   fuse: property.number(1.4, { min: 0, max: 10, step: 0.1, group: 'Firecracker', tooltip: 'Seconds until it goes off.' }),
   blast: property.number(2.6, { min: 0, max: 20, step: 0.1, group: 'Firecracker', tooltip: 'How far it throws over who and what is near (m).' }),
+  bang: property.assetRef('bang', { group: 'Firecracker', tooltip: 'The sound of it.' }),
   barrel_speed: property.number(2.4, { min: 0, max: 20, step: 0.1, group: 'Barrels', tooltip: 'How fast the barrels set off on their platform (m/s); the ramp does the rest.' }),
 };
 
@@ -65,7 +66,7 @@ function shove(ctx: BehaviorContext): void {
 
 /** Out of the hand and ahead; a while later it goes off where it is by then. */
 function firecracker(state: State, ctx: BehaviorContext): void {
-  const { firecracker: id, throws, fuse, blast } = ctx.properties as { firecracker: string | null; throws: number; fuse: number; blast: number };
+  const { firecracker: id, throws, fuse, blast, bang } = ctx.properties as { firecracker: string | null; throws: number; fuse: number; blast: number; bang: string | null };
   if (id === null) return;
   if (state.fuse <= 0) {
     if (!ctx.input.pressed('throw')) return;
@@ -85,7 +86,7 @@ function firecracker(state: State, ctx: BehaviorContext): void {
   const at = ctx.world.transform(id, { space: 'world' })?.position;
   if (state.fuse > 0 || at === undefined) return;
   ctx.effects.play('firecracker', { position: at });
-  ctx.audio.play('bang', { position: at, volume: 1, refDistance: 7, maxDistance: 90 });
+  if (bang !== null) ctx.audio.play(bang, { position: at, volume: 1, refDistance: 7, maxDistance: 90 });
   ctx.senses.noise(at, BANG, 'bang', ctx.entityId);
   for (const other of ctx.tags.query(ctx.tags.mask('movable'))) {
     const there = ctx.world.transform(other, { space: 'world' })?.position;
@@ -139,7 +140,11 @@ export default {
         else ctx.body.place(id, home.position, home.rotation);
       }
     }
-    if (ctx.input.pressed('again')) ctx.scenes.reload('scene-main');
+    if (ctx.input.pressed('again')) {
+      // The day too: a scene that is loaded again goes on at the hour it is.
+      startsOver(ctx);
+      ctx.scenes.reload('scene-main');
+    }
     ctx.ui.set('barrelsDo', state.rolling ? 'bring the barrels back' : 'let the barrels go');
     for (const action of KEYS) ctx.ui.set(action, ctx.input.glyph(action)?.label ?? '');
   },

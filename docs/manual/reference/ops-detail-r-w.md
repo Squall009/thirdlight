@@ -1,8 +1,31 @@
-# Command op arguments (revokeBehaviorTrust to writeKitTestScene)
+# Command op arguments (revertPrefabOverrides to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-revertPrefabOverrides"></a>
+## revertPrefabOverrides
+
+Arguments (`args`):
+
+```ts
+/**
+ * Names the overrides of one copy: `entityId` is the copy (its root) or one
+ * of its parts. `part` names a part of the copy by its part path (a removed
+ * part has no object to name); `path` one field of that part (`name`,
+ * `tags`, `components/<component>[/<field>…]`). `all` names every override
+ * of the copy (and, to apply, the objects added to it). To apply, `entityId`
+ * may also name an object added to a copy, alone: it becomes a part of that
+ * copy's prefab (a linked copy added so nests in it).
+ */
+interface PrefabOverrideTargetArgs {
+  entityId: string;
+  part?: string;
+  path?: string;
+  all?: boolean;
+}
+```
 
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
@@ -589,7 +612,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-s-w.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-s-v.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform
@@ -622,7 +645,7 @@ Arguments (`args`):
 { document: UiDocument }
 ```
 
-Types: [`UiDocument`](types-s-w.md#type-ui-document).
+Types: [`UiDocument`](types-s-v.md#type-ui-document).
 
 <a id="op-setUiTheme"></a>
 ## setUiTheme
@@ -635,7 +658,7 @@ Arguments (`args`):
 { theme: UiTheme }
 ```
 
-Types: [`UiTheme`](types-s-w.md#type-ui-theme).
+Types: [`UiTheme`](types-s-v.md#type-ui-theme).
 
 <a id="op-setVoxelKit"></a>
 ## setVoxelKit
@@ -648,7 +671,7 @@ Arguments (`args`):
 { kit: VoxelKit }
 ```
 
-Types: [`VoxelKit`](types-s-w.md#type-voxel-kit).
+Types: [`VoxelKit`](types-s-v.md#type-voxel-kit).
 
 <a id="op-setVoxelLayer"></a>
 ## setVoxelLayer

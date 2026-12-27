@@ -363,12 +363,14 @@ describe('a pack that brings scripts', () => {
     ],
     commands: [
       { op: 'createEntity', args: { sceneId: 'scene-main', kind: 'group', name: 'Leader', transform: { position: [0, 0, 0] } }, ref: 'leader' },
-      { op: 'createEntity', args: { sceneId: 'scene-main', kind: 'group', name: 'Follower', transform: { position: [2, 0, 0] } }, ref: 'follower' },
+      // Two at once, one in the other: each has a name for what comes later.
+      { op: 'createEntities', args: { sceneId: 'scene-main', entities: [{ kind: 'group', name: 'Yard', ref: 'yard', transform: { position: [2, 0, 0] } }, { kind: 'group', name: 'Follower', parentId: 'yard', ref: 'follower' }] } },
       { op: 'setBehaviorProperties', args: { entityId: '$ref:follower', behaviorId: 'follow', values: { target: '$ref:leader', pace: 3 } } },
       { op: 'setBehaviorProperties', args: { entityId: '$ref:leader', behaviorId: 'watch', values: {} } },
       { op: 'createPrefab', args: { prefabId: 'leader', displayName: 'Leader', sourceEntityId: '$ref:leader' } },
       { op: 'instantiatePrefab', args: { prefabId: 'leader', sceneId: 'scene-main', transform: { position: [4, 0, 0] } }, ref: 'second' },
       { op: 'updateEntity', args: { entityId: '$ref:second', name: 'Second' } },
+      { op: 'updateEntity', args: { entityId: '$ref:yard', locked: true } },
     ],
   };
   let root = '';
@@ -450,7 +452,8 @@ describe('a pack that brings scripts', () => {
     expect(behaviors.map((b) => [b['behaviorId'], b['displayName'], b['source'] !== null])).toEqual([['follow', 'Follow', true], ['watch', 'Watch', true]]);
     // What the code declares is the script's declaration.
     expect((behaviors[0]!['declaration'] as { properties: { key: string }[] }).properties.map((p) => p.key).sort()).toEqual(['pace', 'target']);
-    expect(named('Follower')!.components['behavior']).toMatchObject({ behaviorId: 'follow', values: { target: named('Leader')!.id, pace: 3 } });
+    expect(named('Yard')).toMatchObject({ locked: true });
+    expect(named('Follower')).toMatchObject({ parentId: named('Yard')!.id, components: { behavior: { behaviorId: 'follow', values: { target: named('Leader')!.id, pace: 3 } } } });
     expect(named('Leader')!.components['behavior']).toMatchObject({ behaviorId: 'watch' });
     expect(named('Second')!.components['transform']).toMatchObject({ position: [4, 0, 0] });
     // A second add never replaces them.

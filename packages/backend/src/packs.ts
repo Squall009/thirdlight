@@ -99,7 +99,9 @@ export interface Pack {
   /**
    * Run in order. `ref` names the object a `createEntity` makes (or the copy
    * an `instantiatePrefab` places), and a later argument `"$ref:<name>"`
-   * stands for its id (a template's setup sculpts the terrain it made).
+   * stands for its id (a template's setup sculpts the terrain it made). So
+   * does the `ref` of each object a `createEntities` makes, which is many
+   * times quicker than as many commands.
    * `"$ref:scene"` is there from the start: the project's start scene, where
    * a pack makes the objects its prefabs are taken from (and deletes them).
    */
@@ -122,6 +124,12 @@ const REF_PREFIX = '$ref:';
 /** The name every pack may use before it has made anything: the project's start scene. */
 const SCENE_REF = 'scene';
 const startSceneOf = (content: Record<string, unknown>): string | undefined => (content['startScenes'] as string[] | undefined)?.[0] ?? (content['scenes'] as { sceneId: string }[] | undefined)?.[0]?.sceneId;
+
+/** The names later commands have for what a command makes, in the order it is made (undefined: none). */
+function namesMadeBy(c: PackCommand): (string | undefined)[] {
+  const { entities } = c.args as { entities?: { ref?: string }[] };
+  return c.op === 'createEntities' && Array.isArray(entities) ? entities.map((e) => e.ref) : [c.ref];
+}
 
 /** The names every `"$ref:<name>"` string in `value` stands for. */
 function refsIn(value: unknown): string[] {
@@ -328,7 +336,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     for (const c of pack.commands) {
       const unknown = refsIn(c.args).find((name) => !made.has(name));
       if (unknown !== undefined) return { ok: false, status: 400, code: 'pack_invalid', message: `pack "${pack.packId}": ${c.op} names "${REF_PREFIX}${unknown}", which no earlier command makes` };
-      if (c.ref !== undefined) made.add(c.ref);
+      for (const name of namesMadeBy(c)) if (name !== undefined) made.add(name);
     }
     return null;
   };
@@ -356,18 +364,21 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     const scene = startSceneOf(captured.read.content as unknown as Record<string, unknown>);
     if (scene !== undefined) refs.set(SCENE_REF, scene);
     let lastChange: unknown = null;
-    const applied = (r: MutationSuccess, id: string, ref?: string): void => {
+    const applied = (r: MutationSuccess, id: string, names: readonly (string | undefined)[] = []): void => {
       deps.onApplied(projectId, r, origin);
       revision = r.revision;
       lastChange = r.change;
       added.push({ op: r.op, id });
-      const made = r.createdId ?? (r.change.type === 'instantiatePrefab' ? r.change.rootId : undefined);
-      if (ref !== undefined && made !== undefined) refs.set(ref, made);
+      const { change } = r;
+      const made = change.type === 'pasteEntities' ? change.entities.map((e) => e.id) : [r.createdId ?? (change.type === 'instantiatePrefab' ? change.rootId : undefined)];
+      names.forEach((name, i) => {
+        if (name !== undefined && made[i] !== undefined) refs.set(name, made[i]);
+      });
     };
-    const run = (op: string, args: Record<string, unknown>, id: string, ref?: string): PackAddResult | null => {
+    const run = (op: string, args: Record<string, unknown>, id: string, names?: readonly (string | undefined)[]): PackAddResult | null => {
       const r = runCommandNow(service, projectId, op, withRefs(args, refs) as Record<string, unknown>, origin);
       if (!r.ok) return { ok: false, status: 400, code: r.code, message: `${op} ${id}: ${r.message}${firstReason(r.error)}`, added };
-      applied(r.result, id, ref);
+      applied(r.result, id, names);
       return null;
     };
     const envelope = (c: PackCommand): Record<string, unknown> => ({ op: c.op, projectId, requestId: `req-${randomBytes(16).toString('hex')}`, origin, args: withRefs(c.args, refs) });
@@ -377,7 +388,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
       if (running === undefined || running === null) return undefined;
       const { result, followed } = await running;
       if (!result.ok) return { ok: false, status: 400, code: result.error.code, message: `${c.op} ${id}: ${result.error.message ?? result.error.code}`, added };
-      applied(result, id, c.ref);
+      applied(result, id, namesMadeBy(c));
       // What the command brought with it (a stamped model's first materials) moved the revision too.
       for (const r of followed ?? []) if (r.ok) applied(r, id);
       return null;
@@ -449,7 +460,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
         continue;
       }
       const written = await runWithVoxels(c, id);
-      const stopped = written === undefined ? run(c.op, c.args, id, c.ref) : written;
+      const stopped = written === undefined ? run(c.op, c.args, id, namesMadeBy(c)) : written;
       if (stopped !== null && !stopped.ok && stopped.code === RETIRED_FORMAT_CODE) {
         skipped.push({ op: c.op, id });
         if (c.ref !== undefined) skippedRefs.add(c.ref);

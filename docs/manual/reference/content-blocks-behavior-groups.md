@@ -78,7 +78,7 @@ Named styles and icons UI documents share.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-s-w.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
+| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-s-v.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
 
 <a id="content-dialogues"></a>
 ## dialogues — Dialogues
@@ -126,7 +126,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-s-w.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-s-v.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
 
 <a id="content-graphs"></a>
 ## graphs — Graphs

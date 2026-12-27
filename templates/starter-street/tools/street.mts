@@ -8,14 +8,23 @@
  * its height higher.
  */
 import { BAY, DEEP, DOORWAY, doorOf, heightOf, solidOf, widthOf, type House } from './houses.mts';
+import { CHARACTER } from '../../../packs/townspeople/tools/pieces.mts';
 import { AS_RECORDED, box, object, turned, type Command, type Vec3 } from '../../starter-motion/tools/pieces.mts';
 
 export const SCENE = 'scene-main';
-/** The Townspeople pack's character. */
-export const CHARACTER = 'town-person';
 
 type Quat = ReturnType<typeof turned>;
 export const folder = (name: string, ref: string): Command => ({ op: 'createEntity', args: { sceneId: SCENE, kind: 'folder', name }, ref });
+/** Objects made by one command, which is many times quicker than one each; they name each other as they would then. */
+export function together(commands: readonly Command[]): Command {
+  const here = new Set(commands.map((c) => `$ref:${c.ref}`));
+  const entities = commands.map(({ args: { sceneId: _scene, parentId, ...args }, ref }) => ({
+    ...args,
+    ...(typeof parentId === 'string' ? { parentId: here.has(parentId) ? parentId.slice('$ref:'.length) : parentId } : {}),
+    ...(ref !== undefined ? { ref } : {}),
+  }));
+  return { op: 'createEntities', args: { sceneId: SCENE, entities } };
+}
 /** An object that others name, a model or an empty one. */
 export const piece = (name: string, { ref, parent, at, yaw = 0, model: assetId, components = {}, more = {} }: { ref: string; parent: string; at: Vec3; yaw?: number; model?: string; components?: Record<string, unknown>; more?: Record<string, unknown> }): Command => ({
   op: 'createEntity',
@@ -99,9 +108,9 @@ function ground(): Command[] {
 }
 
 /** The houses, and the front doors in them that lead somewhere (one is behind the ramp). */
-export function houses(): { readonly make: Command[]; readonly doors: readonly Door[] } {
+export function houses(): { readonly make: Command; readonly doors: readonly Door[] } {
   const doors: Door[] = [];
-  const make = [
+  const make = together([
     folder('Houses', 'houses'),
     ...row('left', [-FRONT, NEAR], [0, -1], 90, ['a', 'b', 'c', 'd', 'e'], doors),
     ...row('right', [FRONT, NEAR], [0, -1], -90, ['f', 'e', 'd', 'a', 'c'], doors),
@@ -111,7 +120,7 @@ export function houses(): { readonly make: Command[]; readonly doors: readonly D
     ...row('near', [-FRONT, NEAR], [1, 0], 180, ['d', 2, 'b'], doors),
     ...gate('Gate', GATE[0], FAR - 0.1),
     ...gate('Near gate', 0, NEAR + 0.1),
-  ];
+  ]);
   return { make, doors: doors.filter((d) => Math.abs(d.at[0] - RAMP.x) > 2.5 || d.at[2] > RAMP.foot) };
 }
 
@@ -251,10 +260,12 @@ const player = (): Command[] => [
     },
     ref: 'firecracker',
   },
-  { op: 'setBehaviorProperties', args: { entityId: '$ref:player', behaviorId: 'street', values: { firecracker: '$ref:firecracker' } } },
   object('Spawn', START, { playerSpawn: { yaw: 180 } }),
-  object('Follow camera', [START[0], 3, START[2] + 5], { virtualCamera: { rig: 'follow', target: '$ref:player', targetOffset: [0, 0.45, 0], distance: 5, minDistance: 1.5, maxDistance: 14, pitch: 17, yawAction: 'look', damping: 0.12, fovY: 52, priority: 10 } }),
 ];
 
 /** Every object of the street but its houses and its people. */
-export const street = (): Command[] => [...ground(), ...things(), ...animals(), ...player()];
+export const street = (): Command[] => [
+  together([...ground(), ...things(), ...animals(), ...player()]),
+  { op: 'setBehaviorProperties', args: { entityId: '$ref:player', behaviorId: 'street', values: { firecracker: '$ref:firecracker' } } },
+  object('Follow camera', [START[0], 3, START[2] + 5], { virtualCamera: { rig: 'follow', target: '$ref:player', targetOffset: [0, 0.45, 0], distance: 5, minDistance: 1.5, maxDistance: 14, pitch: 17, yawAction: 'look', damping: 0.12, fovY: 52, priority: 10 } }),
+];

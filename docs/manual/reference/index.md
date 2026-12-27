@@ -27,12 +27,13 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to revertPrefabOverrides)](ops-detail-a-r.md) | 69 sections |
-| [Command op arguments (revokeBehaviorTrust to writeKitTestScene)](ops-detail-r-w.md) | 52 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to renameVoxelWorld)](ops-detail-a-r.md) | 68 sections |
+| [Command op arguments (revertPrefabOverrides to writeKitTestScene)](ops-detail-r-w.md) | 53 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 98 sections |
 | [Types (FLUID_FIELDS to PartialTransformArgs)](types-f-p.md) | 97 sections |
-| [Types (PastedObject to StrokeSurfaceSample)](types-p-s.md) | 98 sections |
-| [Types (StructureOpening to WindOctave)](types-s-w.md) | 71 sections |
+| [Types (PastedObject to StoredVertexColors)](types-p-s.md) | 97 sections |
+| [Types (StrokeSurfaceSample to VoxelTextureSet)](types-s-v.md) | 70 sections |
+| [Types (WindConfig to WindOctave)](types-w-w.md) | 2 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |

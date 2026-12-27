@@ -6,7 +6,7 @@
  "folder": "assets/townspeople",
  "assets": [
   {
-   "assetId": "town-person",
+   "assetId": "town-character",
    "kind": "model",
    "displayName": "Person (Townspeople)",
    "file": "Person.glb",
@@ -54,10 +54,10 @@
    "bytes": 10280
   },
   {
-   "assetId": "town-lamp",
+   "assetId": "town-lamp-post",
    "kind": "model",
    "displayName": "Street lamp (Townspeople)",
-   "file": "lamp.glb",
+   "file": "lamp-post.glb",
    "sha256": "57507975973e6c9c23dbad005a8ebdf076065faca83798bc1760c7dbfb66e2aa",
    "bytes": 15156
   },
@@ -198,21 +198,21 @@
    "op": "setAssetOptions",
    "args": {
     "assetId": "town-movement",
-    "clipsFor": "town-person"
+    "clipsFor": "town-character"
    }
   },
   {
    "op": "setAssetOptions",
    "args": {
     "assetId": "town-pushes",
-    "clipsFor": "town-person"
+    "clipsFor": "town-character"
    }
   },
   {
    "op": "setAssetOptions",
    "args": {
     "assetId": "town-clips",
-    "clipsFor": "town-person"
+    "clipsFor": "town-character"
    }
   },
   {
@@ -240,7 +240,7 @@
        "motion": {
         "kind": "clip",
         "clip": {
-         "assetId": "town-person",
+         "assetId": "town-character",
          "clip": "Idle",
          "duration": 2
         }
@@ -855,7 +855,7 @@
           "use": "pushed"
          },
          {
-          "assetId": "town-person",
+          "assetId": "town-character",
           "clip": "Airborne",
           "duration": 0.800000011920929,
           "use": "air"
@@ -1614,7 +1614,7 @@
     "name": "Townsperson",
     "model": {
      "asset": {
-      "assetId": "town-person"
+      "assetId": "town-character"
      }
     },
     "transform": {
@@ -1693,7 +1693,7 @@
     "name": "Street sweeper",
     "model": {
      "asset": {
-      "assetId": "town-person"
+      "assetId": "town-character"
      }
     },
     "transform": {
@@ -1817,7 +1817,7 @@
     "name": "Lamplighter",
     "model": {
      "asset": {
-      "assetId": "town-person"
+      "assetId": "town-character"
      }
     },
     "transform": {
@@ -2139,7 +2139,7 @@
     "name": "Street lamp",
     "model": {
      "asset": {
-      "assetId": "town-lamp"
+      "assetId": "town-lamp-post"
      }
     },
     "transform": {

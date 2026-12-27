@@ -9,7 +9,8 @@ import { BENCH, BENCH_SHAPE, DOORWAY, LAMP } from './props.mts';
 
 type Json = Record<string, unknown>;
 
-/** The character's origin is its middle: this much over the ground it stands on. */
+/** Everybody's model. Its origin is its middle: this much over the ground it stands on. */
+export const CHARACTER = 'town-character';
 export const STANDS = 0.91;
 /** Their back and their head turn to what they look at. */
 const LOOKS = { chest: { bone: 'chest', yaw: 24, pitch: 30 }, head: { bone: 'head', yaw: 60, pitch: 25 }, turnSpeed: 300 };
@@ -40,12 +41,6 @@ export const PLACES = {
   stroll: { what: 'walks', people: 8, circle: true, gap: 0.6 },
 } as const;
 
-/** The script that is on each prefab's own object. */
-export const SCRIPT_OF: Readonly<Record<string, string>> = {
-  'town-day': 'town-day', 'town-person': 'town-person', 'town-sweeper': 'town-person', 'town-lamplighter': 'town-person',
-  'town-meeting': 'town-place', 'town-stroll': 'town-place', 'town-bench': 'town-place', 'town-lamp': 'town-lamp', 'town-door': 'town-door',
-};
-
 /** An object of the project's start scene: on its own, or under another one. */
 export const make = (ref: string, name: string, at: Vec3, components: Json, more: { model?: string; parent?: string; rotation?: readonly number[] } = {}): Command => ({
   op: 'createEntity',
@@ -73,7 +68,7 @@ export function prefabs(palm: Vec3): Command[] {
   const holds = inRightHand(palm);
   const place = (id: string, name: string, values: Json): Command[] => prefab(id, name, [make(id, name, ASIDE, {}), script(id, 'town-place', values)]);
   /** Somebody with something in their hand. */
-  const person = (id: string, name: string, values: Json = {}, inHand: readonly Command[] = []): Command[] => prefab(id, name, [make(id, name, [0, STANDS, 0], { ...PERSON }, { model: 'town-person' }), ...inHand, script(id, 'town-person', values)]);
+  const person = (id: string, name: string, values: Json = {}, inHand: readonly Command[] = []): Command[] => prefab(id, name, [make(id, name, [0, STANDS, 0], { ...PERSON }, { model: CHARACTER }), ...inHand, script(id, 'town-person', values)]);
   const held = (of: string, name: string, model: string): Command => make(`${of}-tool`, name, ASIDE, { ...things, socketAttach: { target: `$ref:${of}`, node: RIGHT_HAND, ...holds } }, { model, parent: of });
   return [
     ...prefab('town-day', 'Day of the town', [make('town-day', 'Day of the town', ASIDE, {}), script('town-day', 'town-day')]),
@@ -87,7 +82,7 @@ export function prefabs(palm: Vec3): Command[] {
     ...place('town-stroll', 'Stroll point', PLACES.stroll),
     ...prefab('town-bench', 'Bench', [make('town-bench', 'Bench', ASIDE, { ...things, collider: { shape: BENCH_SHAPE } }, { model: 'town-bench' }), script('town-bench', 'town-place', PLACES.bench)]),
     ...prefab('town-lamp', 'Street lamp', [
-      make('town-lamp', 'Street lamp', ASIDE, { ...things, collider: { shape: { type: 'cylinder', radius: LAMP.radius, height: LAMP.flame, center: [0, LAMP.flame / 2, 0] } } }, { model: 'town-lamp' }),
+      make('town-lamp', 'Street lamp', ASIDE, { ...things, collider: { shape: { type: 'cylinder', radius: LAMP.radius, height: LAMP.flame, center: [0, LAMP.flame / 2, 0] } } }, { model: 'town-lamp-post' }),
       make('town-lamp-glass', 'Glass', ASIDE, { materials: { '*': 'town-glass' } }, { model: 'town-lamp-glass', parent: 'town-lamp' }),
       make('town-lamp-light', 'Light', [0, LAMP.flame, 0], { light: { type: 'point', color: '#ffc88c', intensity: 0, range: 11, decay: 2 } }, { parent: 'town-lamp' }),
       script('town-lamp', 'town-lamp', { glass: '$ref:town-lamp-glass', light: '$ref:town-lamp-light' }),

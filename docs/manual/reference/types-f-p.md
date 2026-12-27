@@ -735,9 +735,11 @@ interface InstantiatePrefabArgs {
   prefabId: string;
   /** Existing entity ID or `null` (default `null`). */
   parentId?: string | null;
+  /** What the copy is called (absent: as the prefab's own object). */
+  name?: string;
   /** Partial transform applied to the instance root only. */
   transform?: PartialTransformArgs;
-  /** ≤ 64 `{ localId, key, value }`; `(localId, key)` unique. */
+  /** ≤ 64 `{ localId?, key, value }`; `(localId, key)` unique. */
   overrides?: readonly PropertyOverride[];
 }
 ```

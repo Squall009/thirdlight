@@ -1,4 +1,4 @@
-# Types (PastedObject to StrokeSurfaceSample)
+# Types (PastedObject to StoredVertexColors)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -448,7 +448,8 @@ Declared in `packages/commands/src/types.ts`.
 ```ts
 /** One declared-property override at instantiation. */
 interface PropertyOverride {
-  localId: string;
+  /** The part of the prefab (absent: its own object, the copy itself). */
+  localId?: string;
   key: string;
   value: PropertyValue;
 }
@@ -1569,14 +1570,4 @@ Declared in `packages/project-model/src/types-v3.ts`.
 ```ts
 /** A model's stored COLOR_0 setting (absent: data); see `AssetRecordV3.vertexColors`. */
 type StoredVertexColors = 'tint' | 'trim';
-```
-
-<a id="type-stroke-surface-sample"></a>
-### StrokeSurfaceSample
-
-Declared in `packages/project-model/src/instance-brush.ts`.
-
-```ts
-/** The surface under one candidate: its height and the normal's X and Z (Y follows); null: nothing there. */
-type StrokeSurfaceSample = [number, number, number] | null;
 ```

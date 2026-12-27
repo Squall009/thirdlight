@@ -446,15 +446,14 @@ describe('the 3D starters', () => {
       named: (n: string): { id: string; components: Record<string, any> } => entities.find((e) => e.name === n)!,
     };
   };
-  /** The scripts a template brings: published, their sources the readable files beside the setup, which compile and type-check. */
-  const expectScripts = async (template: string, projectId: string, content: Record<string, any>): Promise<void> => {
-    const setup = join(REPO_ROOT, 'templates', template, 'setup');
-    const there = readdirSync(join(setup, 'scripts')).sort();
-    const listed = readJson(join(setup, 'pack.json'))['scripts'] as { behaviorId: string; ownedTransforms?: string[] }[];
+  /** The scripts a template brings, its own and its packs': published, their sources the readable files beside the setup (or in the pack), which compile and type-check. */
+  const expectScripts = async (template: string, projectId: string, content: Record<string, any>, packs: readonly string[] = []): Promise<void> => {
+    const from = [join(REPO_ROOT, 'templates', template, 'setup'), ...packs.map((id) => join(REPO_ROOT, 'packs', id))];
+    const there = from.flatMap((folder) => readdirSync(join(folder, 'scripts')).map((behaviorId) => ({ behaviorId, source: join(folder, 'scripts', behaviorId, 'src') })));
+    const listed = from.flatMap((folder) => readJson(join(folder, 'pack.json'))['scripts'] as { behaviorId: string; ownedTransforms?: string[] }[]);
     const published = new Map((content['behaviors'] as Record<string, any>[]).map((b) => [b['behaviorId'] as string, b['source'] as { sourceDigest: string } | null]));
-    expect([...published.keys()].sort()).toEqual(there);
-    for (const behaviorId of there) {
-      const source = join(setup, 'scripts', behaviorId, 'src');
+    expect([...published.keys()].sort()).toEqual(there.map((s) => s.behaviorId).sort());
+    for (const { behaviorId, source } of there) {
       const files = readdirSync(source).sort().map((name) => ({ path: `src/${name}`, text: readFileSync(join(source, name), 'utf8') }));
       const ownedTransforms = listed.find((l) => l.behaviorId === behaviorId)?.ownedTransforms;
       const check = await fetch(`${base}/api/v1/projects/${projectId}/content/behaviors/source`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN }, body: JSON.stringify({ check: true, behaviorId, container: { files, ...(ownedTransforms !== undefined ? { ownedTransforms } : {}) } }) });
@@ -478,8 +477,9 @@ describe('the 3D starters', () => {
   type State = { id: string; timeParameter?: string; motion: Motion };
   type Graph = { controllerId: string; states: State[]; transitions: { conditions: { parameter: string; value?: number }[] }[]; layers?: { states: State[] }[] };
   const byName = (clips: Iterable<Clip>): Clip[] => [...clips].sort((a, b) => a.clip.localeCompare(b.clip));
+  const clipsOf = (assetId: string, ...path: string[]): Clip[] => clipsInGlb(readFileSync(join(REPO_ROOT, ...path))).map((c) => ({ assetId, ...c }));
   /** The clips of one of a starter's files, each as long as the file has it. */
-  const drawnIn = (template: string, assetId: string, file: string): Clip[] => clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', template, 'setup', 'assets', file))).map((c) => ({ assetId, ...c }));
+  const drawnIn = (template: string, assetId: string, file: string): Clip[] => clipsOf(assetId, 'templates', template, 'setup', 'assets', file);
   /** The clips of a file that animators play in states of their own (what a matching state plays from left out), each once. */
   const playedOf = (assetId: string, animators: readonly Graph[]): Clip[] => {
     const states = animators.flatMap((a) => [...a.states, ...(a.layers ?? []).flatMap((l) => l.states)]);
@@ -487,10 +487,10 @@ describe('the 3D starters', () => {
     return byName(new Map(played.filter((c) => c.assetId === assetId).map((c) => [c.clip, c])).values());
   };
   /** An animator's matching state plays from every clip of some files, and the character's own for a long fall; what all of them are for. */
-  const expectMatched = (animator: Graph, first: readonly Clip[], then: readonly Clip[] = []): string[] => {
+  const expectMatched = (animator: Graph, first: readonly Clip[], then: readonly Clip[] = [], character = 'starter-character'): string[] => {
     const motion = animator.states.find((s) => s.motion.kind === 'match')!.motion;
     expect(motion).toMatchObject({ root: 'root', feet: ['foot_L', 'foot_R'] });
-    expect(motion.clips!.map(({ use: _for, ...c }) => c)).toEqual([...first, expect.objectContaining({ assetId: 'starter-character', clip: 'Airborne' }), ...then]);
+    expect(motion.clips!.map(({ use: _for, ...c }) => c)).toEqual([...first, expect.objectContaining({ assetId: character, clip: 'Airborne' }), ...then]);
     return [...new Set(motion.clips!.map((c) => c.use ?? 'on foot'))].sort();
   };
 
@@ -582,28 +582,38 @@ describe('the 3D starters', () => {
     await expectReady('starter-shooter', 'sh');
   }, 120000);
 
-  it('the street starter: its setup brings people and animals to bump into with every movement they need, and what can be knocked about, all of it tagged for the player\'s shove', async () => {
+  it('the street starter: the Townspeople pack and its setup make a street where everybody has a home and a day, with animals and things that can be knocked about, all of it tagged for the player\'s shove', async () => {
     const { listed, content, entities, asset, named } = await madeFrom('starter-street', 'st');
-    expect(listed).toMatchObject({ name: 'Street starter', packs: [] });
+    expect(listed).toMatchObject({ name: 'Street starter', packs: ['townspeople'] });
     expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
-    for (const assetId of ['street-people', 'movement', 'pushes']) expect(asset(assetId)).toMatchObject({ clipsFor: 'starter-character' });
+    for (const assetId of ['town-movement', 'town-pushes', 'town-clips']) expect(asset(assetId)).toMatchObject({ clipsFor: 'town-character' });
     // The player, and everybody who is on their way or thrown off balance, is matched from every clip of the two files made for that.
     const animators = content['animators'] as Graph[];
-    const recorded = [...drawnIn('starter-street', 'movement', 'Movement.glb'), ...drawnIn('starter-street', 'pushes', 'Pushes.glb')];
-    for (const id of ['player', 'passer-by']) expect(expectMatched(animators.find((a) => a.controllerId === id)!, recorded), id).toEqual(['air', 'on foot', 'pushed']);
-    // What people do when they stand about, and all that animals do, is in states of its own: every movement of the four files.
-    for (const [assetId, file] of [['street-people', 'Street.glb'], ['cow', 'Cow.glb'], ['dog', 'Dog.glb'], ['hen', 'Hen.glb']] as const) expect(playedOf(assetId, animators), file).toEqual(byName(drawnIn('starter-street', assetId, file)));
+    const ofPeople = (assetId: string, file: string): Clip[] => clipsOf(assetId, 'packs', 'townspeople', 'assets', file);
+    const recorded = [...ofPeople('town-movement', 'Movement.glb'), ...ofPeople('town-pushes', 'Pushes.glb')];
+    for (const id of ['player', 'town-person']) expect(expectMatched(animators.find((a) => a.controllerId === id)!, recorded, [], 'town-character'), id).toEqual(['air', 'on foot', 'pushed']);
+    // What people do besides, and all that animals do, is in states of its own: every movement of the four files.
+    expect(playedOf('town-clips', animators)).toEqual(byName(ofPeople('town-clips', 'Townspeople.glb')));
+    for (const [assetId, file] of [['cow', 'Cow.glb'], ['dog', 'Dog.glb'], ['hen', 'Hen.glb']] as const) expect(playedOf(assetId, animators), file).toEqual(byName(drawnIn('starter-street', assetId, file)));
+    // Everybody has a day (their own, or their trade's) and a home behind one of the doors.
+    const scripted = (behaviorId: string): typeof entities => entities.filter((e) => e.components['behavior']?.behaviorId === behaviorId);
+    const [people, doors] = [scripted('town-person'), new Set(scripted('town-door').map((e) => e.id))];
+    expect([people.length > 50, doors.size]).toEqual([true, 20]);
+    for (const { name, components } of people) {
+      expect(components['behavior'].values.day, name).toMatch(/^\d+(:\d\d)? \w+/);
+      expect(doors.has(components['behavior'].values.home), name).toBe(true);
+    }
     // Whoever is walked into and whatever is run into can be shoved too.
-    const [bodies, loose] = ['characterBody', 'physicsBody'].map((c) => entities.filter((e) => e.components[c] !== undefined)) as [typeof entities, typeof entities];
+    const [bodies, loose] = ['characterBody', 'physicsBody'].map((c) => entities.filter((e) => e.components[c] !== undefined && e.name !== 'Firecracker')) as [typeof entities, typeof entities];
     expect([bodies.length, loose.length].map((n) => n > 25)).toEqual([true, true]);
     const tagged = (e: object, name: string): boolean => ((((e as { tags?: number }).tags ?? 0) >> (content['tags'] as { bit: number; name: string }[]).find((t) => t.name === name)!.bit) & 1) === 1;
     expect([...bodies, ...loose].filter((e) => !tagged(e, 'movable')).map((e) => e.name)).toEqual([]);
     expect(entities.filter((e) => tagged(e, 'ramp')).map((e) => [e.name, e.components['physicsBody']?.startAsleep])).toEqual(Array.from({ length: 5 }, () => ['Barrel', true]));
-    expect(named('Guard').components['characterBody']).toMatchObject({ givesWay: false });
+    for (const guard of ['Guard', 'Night guard']) expect(named(guard).components['characterBody'], guard).toMatchObject({ givesWay: false });
     const player = named('Player');
     expect(player.components['behavior']).toMatchObject({ behaviorId: 'street' });
     expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: player.id });
-    await expectScripts('starter-street', 'st', content);
+    await expectScripts('starter-street', 'st', content, listed.packs);
     await expectReady('starter-street', 'st');
   }, 120000);
 });

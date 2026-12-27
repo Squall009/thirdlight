@@ -139,7 +139,7 @@ interface MutationFailure {
 | [`renameFolder`](ops-detail-a-r.md#op-renameFolder) | RenameFolderArgs |  |
 | [`renameScene`](ops-detail-a-r.md#op-renameScene) | SceneIndexArgs | `scenes` |
 | [`renameVoxelWorld`](ops-detail-a-r.md#op-renameVoxelWorld) | { world: string; to: string } |  |
-| [`revertPrefabOverrides`](ops-detail-a-r.md#op-revertPrefabOverrides) | PrefabOverrideTargetArgs |  |
+| [`revertPrefabOverrides`](ops-detail-r-w.md#op-revertPrefabOverrides) | PrefabOverrideTargetArgs |  |
 | [`revokeBehaviorTrust`](ops-detail-r-w.md#op-revokeBehaviorTrust) | { sourceDigest: string } | `behaviorTrust` |
 | [`rewriteSplines`](ops-detail-r-w.md#op-rewriteSplines) | { world: string } |  |
 | [`setAddress`](ops-detail-r-w.md#op-setAddress) | SetAddressArgs | `loadable`, `assets` |

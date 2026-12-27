@@ -23,7 +23,10 @@ template's card —, `packs` — engine packs a new project gets, such as
 files (models, textures, sounds), scripts and commands run once the project
 exists (materials, sprite sheets, a voxel world and the buildings on it, the
 scene's look). A command's `ref` names the object it makes or the copy of a
-prefab it places: `"$ref:<name>"` in a later command stands for its id. Its scripts are TypeScript files under
+prefab it places: `"$ref:<name>"` in a later command stands for its id (so
+does the `ref` of each object a `createEntities` makes; objects made
+together take a fraction of the time that a command for each takes), and
+`"$ref:scene"` stands for the project's start scene. Its scripts are TypeScript files under
 `setup/scripts/<script id>/`, listed in the pack as
 `scripts: [{behaviorId, displayName, files, ownedTransforms?}]`, and are
 published before the commands, so those can put them on objects; the

@@ -38,9 +38,10 @@ import { FIRECRACKER } from './firecracker.mts';
 import { doorModel, houseModel, houses, housesGlow } from './houses.mts';
 import { ball, boards, crate, hides, setts, slabs, things } from './pictures.mts';
 import { ballKnock, bang, barrelKnock, crateKnock } from './sounds.mts';
-import { BALL, BARREL, CHARACTER, HOUSE_LIST, street } from './street.mts';
+import { BALL, BARREL, HOUSE_LIST, street } from './street.mts';
 import { ballModel, barrelModel, stall } from './things.mts';
 import { town } from './town.mts';
+import { CHARACTER } from '../../../packs/townspeople/tools/pieces.mts';
 import { clipsOf, packAsset, plain, upperBody, type Command, type PackAsset } from '../../starter-motion/tools/pieces.mts';
 
 // Bundled elsewhere, so the folders come from the working directory (the repo root).

@@ -22,6 +22,11 @@ export function putsOn(ctx: BehaviorContext, hours: number): void {
   if (days > 0) ctx.game.add(DAY, days);
 }
 
+/** Puts the clock back to before the first day: the Day starts it again at its hour as soon as its scene is loaded anew. */
+export function startsOver(ctx: BehaviorContext): void {
+  for (const counter of [HOUR, DAY]) ctx.game.add(counter, -ctx.game.counter(counter));
+}
+
 /** "8" or "8:30" in hours (null: it is neither). */
 export function hourIn(words: string): number | null {
   const [, hours, minutes = '0'] = /^(\d{1,2})(?::(\d{2}))?$/.exec(words.trim()) ?? [];

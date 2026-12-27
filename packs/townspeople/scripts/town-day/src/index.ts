@@ -131,6 +131,8 @@ function begin(s: State, ctx: BehaviorContext): void {
 // ---- the clock and the light ------------------------------------------------------------------------
 
 function goesOn(s: State, ctx: BehaviorContext): void {
+  // It was put back (`startsOver`): this scene is about to be loaded again, and its Day begins then.
+  if (hourOf(ctx) === null) return;
   const minutes = Number(ctx.properties.minutes);
   if (minutes > 0) putsOn(ctx, (stepOf(ctx) * 24) / (minutes * 60));
   if (!everySo(ctx, 30)) return;

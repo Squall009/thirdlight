@@ -22,7 +22,7 @@ import { clipsOf, packAsset, plain, upperBody, type Command, type PackAsset } fr
 import { thump } from '../../../templates/starter-street/tools/sounds.mts';
 import { personAnimator } from './animator.mts';
 import { rightPalm } from './clips.mts';
-import { prefabs } from './pieces.mts';
+import { CHARACTER, prefabs } from './pieces.mts';
 import { bench, broom, doorLeaf, flame, lamp, lampGlass, pole, thingsPicture } from './props.mts';
 import { SCREEN } from './screen.mts';
 import { cry, door, lampLit } from './sounds.mts';
@@ -49,18 +49,18 @@ async function main(): Promise<void> {
   };
   const found = (assetId: string, name: string, file: string): Uint8Array => listed(assetId, 'model', name, file, readFileSync(join(PACK, 'assets', file)));
 
-  const character = found('town-person', 'Person', 'Person.glb');
-  const people: MatchedClips = { own: clipsOf('town-person', character), movement: clipsOf('town-movement', found('town-movement', 'Movement', 'Movement.glb')), pushes: clipsOf('town-pushes', found('town-pushes', 'Pushes', 'Pushes.glb')) };
+  const character = found(CHARACTER, 'Person', 'Person.glb');
+  const people: MatchedClips = { own: clipsOf(CHARACTER, character), movement: clipsOf('town-movement', found('town-movement', 'Movement', 'Movement.glb')), pushes: clipsOf('town-pushes', found('town-pushes', 'Pushes', 'Pushes.glb')) };
   const clips = clipsOf('town-clips', found('town-clips', 'What people do', 'Townspeople.glb'));
   add('town-things-picture', 'texture', 'Things', 'things.ktx2', await thingsPicture());
   for (const [id, name, bytes] of [
-    ['town-bench', 'Bench', bench()], ['town-lamp', 'Street lamp', lamp()], ['town-lamp-glass', 'Lamp glass', lampGlass()], ['town-door-leaf', 'Door', doorLeaf()], ['town-broom', 'Broom', broom()], ['town-pole', 'Pole', pole()], ['town-flame', 'Flame', flame()],
+    ['town-bench', 'Bench', bench()], ['town-lamp-post', 'Street lamp', lamp()], ['town-lamp-glass', 'Lamp glass', lampGlass()], ['town-door-leaf', 'Door', doorLeaf()], ['town-broom', 'Broom', broom()], ['town-pole', 'Pole', pole()], ['town-flame', 'Flame', flame()],
   ] as const) add(id, 'model', name, `${id.slice('town-'.length)}.glb`, bytes);
   for (const [id, name, bytes] of [['town-door-sound', 'Door', door()], ['town-lamp-sound', 'Lamp', lampLit()], ['town-scream', 'Cry', cry()], ['town-bump', 'Bump', thump()]] as const) add(id, 'audio', name, `${id.slice('town-'.length)}.wav`, bytes);
 
   const upper = upperBody(character);
   const commands: Command[] = [
-    ...['town-movement', 'town-pushes', 'town-clips'].map((assetId) => ({ op: 'setAssetOptions', args: { assetId, clipsFor: 'town-person' } })),
+    ...['town-movement', 'town-pushes', 'town-clips'].map((assetId) => ({ op: 'setAssetOptions', args: { assetId, clipsFor: CHARACTER } })),
     personAnimator(people, clips, upper, upper.filter((bone) => /^(shoulder|upperarm|lowerarm|hand).*_R$/.test(bone))),
     SCREEN,
     plain('town-things', 'Things of the town', '#ffffff', {}, { map: 'town-things-picture' }),
