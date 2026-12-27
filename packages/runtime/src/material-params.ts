@@ -389,16 +389,17 @@ export class RuntimeMaterials {
     if (!this.stepBefore.has(k)) this.stepBefore.set(k, this.state.get(entityId)?.get(materialId)?.values.get(key));
   }
 
-  /** A new run: every object back to its authored values (the renderer is told). */
-  reset(): void {
+  /** A new run: every object back to its authored values (`only`: these begin anew; the renderer is told). */
+  reset(only?: ReadonlySet<string>): void {
     this.stepBefore.clear();
     for (const [entityId, byMaterial] of this.state) {
+      if (only?.has(entityId) === false) continue;
       for (const [materialId, s] of byMaterial) {
         for (const key of s.values.keys()) this.mark('clear', entityId, materialId, key);
         for (const key of s.data.keys()) this.mark('data', entityId, materialId, key);
       }
+      this.state.delete(entityId);
     }
-    this.state.clear();
   }
 
   /** The changes since the last call (one per changed parameter). */

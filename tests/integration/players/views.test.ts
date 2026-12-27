@@ -56,21 +56,21 @@ describe('a view for each player at the machine', () => {
     expect(Math.abs(end['player-2']!.position[0]! - later['player-2']!.position[0]!)).toBeGreaterThan(1);
   }, 60_000);
 
-  it('comes and goes with its player; who stays keeps theirs, and the first of them has the main one', async () => {
+  it('comes and goes with its player; who stays keeps theirs, and who has been here longest has the main one', async () => {
     const look = lookAt([40, 80, 160, 220, 280]);
     const at = (s: number): Happens =>
       s === 50 ? { roster: [join(2)] } : s === 120 ? { roster: [leave(1)] } : s === 170 ? { roster: [join(1)] } : s === 230 ? { roster: [leave(1), leave(2)] } : s >= 60 && s < 110 ? { others: { 2: { turn: stick(1) } } } : {};
     const run = await play('single', game({ players: { ...SPLIT, start: 1 } }), 280, at, look.look);
     expect(run.errors).toEqual([]);
-    expect([40, 80, 160, 220, 280].map((n) => look.at[n]!.seats)).toEqual([[['main', 1]], [['main', 1], ['player-2', 2]], [['main', 2]], [['main', 1], ['player-2', 2]], [['main', null]]]);
+    expect([40, 80, 160, 220, 280].map((n) => look.at[n]!.seats)).toEqual([[['main', 1]], [['main', 1], ['player-2', 2]], [['main', 2]], [['main', 2], ['player-1', 1]], [['main', null]]]);
     // The second's view is the main one once the first has gone, turned as the second had it.
     const mine = look.at[160]!.views['main']!;
     expect(mine.target).toBe('hero-2');
     expect(mine.rotation).not.toEqual(look.at[40]!.views['main']!.rotation);
-    // Who comes back looks the way the picture that is there does, at their own character.
-    expect(look.at[220]!.views['player-2']!.rotation).toEqual(mine.rotation);
-    expect(look.at[220]!.views['main']!.rotation).toEqual(mine.rotation);
-    expect(look.at[220]!.views['main']!.target).toBe('hero-1');
+    // Whoever takes the free number takes nothing else from them, and looks the way their picture does, at their own character.
+    const both = look.at[220]!.views;
+    expect(both['main']).toMatchObject({ target: 'hero-2', rotation: mine.rotation, position: mine.position });
+    expect(both['player-1']).toMatchObject({ target: 'hero-1', rotation: mine.rotation });
     // The worker sends the page every one of them.
     const there = lookAt([40, 80, 160, 220]);
     const worker = await play('worker', game({ players: { ...SPLIT, start: 1 } }), 280, at, there.look);
@@ -128,6 +128,28 @@ describe('a view for each player at the machine', () => {
     expect(a.fovY).not.toBe(30);
     // Named by a script of nobody's: everybody's camera on their own character again.
     expect([look.at[140]!.views['main']!.target, look.at[140]!.views['player-2']!.target]).toEqual(['hero-1', 'hero-2']);
+  }, 60_000);
+
+  it('sees through what a script opened for everybody before it came, and not what another player\'s own script did', async () => {
+    const opens = `
+      export default {
+        instantiate() { return {}; },
+        step(_s, ctx) {
+          if (ctx.phase !== 'intent' || ctx.stepIndex !== 30) return;
+          const own = ctx.players.of(ctx.entityId) !== null;
+          ctx.camera.setSeeThrough(own ? { padding: 1.1 } : { enabled: true, depthMargin: 0.4 });
+        },
+      };`;
+    const by: Any = { behavior: { behaviorId: 'opens', values: {} } };
+    // (The first player's own script runs after nobody's, as its object comes later.)
+    const entities = [{ id: 'world', components: { transform: T([0, -9, 0]), ...by } }, ...level([chase()]).map((e) => (e.id === 'hero-1' ? { ...e, components: { ...e.components, ...by } } : e))];
+    const look = lookAt([80]);
+    const run = await play('single', game({ entities, scripts: { opens }, players: { ...SPLIT, start: 1 } }), 80, (s) => (s === 50 ? { roster: [join(2)] } : {}), look.look);
+    expect(run.errors).toEqual([]);
+    const { main, 'player-2': second } = look.at[80]!.views;
+    expect(main!.seeThrough).toMatchObject({ enabled: true, settings: { padding: 1.1, depthMargin: 0.4 } });
+    expect(second!.seeThrough).toMatchObject({ enabled: true, settings: { depthMargin: 0.4 } });
+    expect(second!.seeThrough!.settings.padding).not.toBe(1.1);
   }, 60_000);
 
   it('shows the camera on that player\'s character and what they hold, and nobody else\'s', async () => {

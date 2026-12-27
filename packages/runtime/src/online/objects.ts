@@ -41,7 +41,7 @@ export class OnlineObjects {
   private readonly refs = new Map<string, number>();
   private readonly prefabs = new Map<string, PrefabSharing | null>();
   private came: Came[] = [];
-  /** The networked objects that left the game just now: who decided each, and the steps since. */
+  /** The networked objects that left the game, or their player, just now: who decided each, and the steps since. */
   private readonly left = new Map<string, { readonly machine: number; steps: number }>();
   /** The copy being brought in from another machine. */
   private bringing: CopyNews | null = null;
@@ -85,11 +85,18 @@ export class OnlineObjects {
     else this.came.push({ objects, from });
   }
 
-  /** Objects leave the game. */
-  gone(table: Replica, ids: ReadonlySet<string>): void {
+  /** Objects stay without the player they were with, and begin anew: their scripts have a last word, as if they left. */
+  putBack(table: Replica, ids: ReadonlySet<string>): void {
     for (const id of ids) {
       const machine = table.ownerOf(id);
       if (machine !== null) this.left.set(id, { machine, steps: 0 });
+    }
+  }
+
+  /** Objects leave the game. */
+  gone(table: Replica, ids: ReadonlySet<string>): void {
+    this.putBack(table, ids);
+    for (const id of ids) {
       this.keptRefs.delete(id);
       this.playable.delete(id);
       this.refs.delete(id);

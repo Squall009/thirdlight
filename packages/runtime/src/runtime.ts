@@ -378,6 +378,7 @@ export class RuntimeInstance implements Runtime {
       get online() { return rt.online; },
       intentAxes: () => rt.phases.intents.axes,
       sceneOf: (id) => rt.scenes.sceneOf(id),
+      documentOf: (id) => rt.scenes.entityDocument(id),
       sceneSetChanged: () => rt.scenes.changed(),
     }, args.prefabs, runtimeVoxels(args, {
       get views() { return rt.views; },
@@ -477,7 +478,7 @@ export class RuntimeInstance implements Runtime {
         const ms = durations[id];
         return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms / 1000 : null;
       },
-      () => rt.players.firstHere,
+      () => rt.players.here()[0] ?? 1,
     );
     // The game modes (inert without modes) — the first run begins in the start mode.
     this.modes = new ModeState(args.modes, this.sim.hz, {

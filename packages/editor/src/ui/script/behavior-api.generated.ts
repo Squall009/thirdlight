@@ -2562,7 +2562,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "local",
       "kind": "property",
       "detail": "readonly BehaviorPlayer[]",
-      "doc": "The players at this machine, by number (none on a dedicated server)."
+      "doc": "The players at this machine, who has been here longest first (none on a dedicated server). So `local[0]` is the first player: the keyboard and the mouse are theirs, and a script on nobody's character reads their input."
     },
     {
       "name": "count",
@@ -3159,7 +3159,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(state: State, ctx: BehaviorContext): void",
       "optional": true,
-      "doc": "The object left the game (destroyed, or its scene unloaded) — in the step it left, after `onDisable`; the object is already gone (`ctx.entity(ctx.entityId)` is null). Not called when a run restarts."
+      "doc": "The object left the game (destroyed, its scene unloaded, or a placed character's player left) — in the step it left, after `onDisable`; the object is already gone (`ctx.entity(ctx.entityId)` is null), but for a placed character, which waits"
     },
     {
       "name": "onTriggerEnter",

@@ -66,6 +66,7 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     switchNow: (ids, active) => rt.entityAccess.switchNow(ids, active),
     enter: (entity) => physical(() => void enterPlayer(entity, parts())),
     exit: (id) => void physical(() => leavePlayer(id, parts())),
+    putBack: (id) => rt.entities.putBack(id),
     place: (id, position, yaw) => {
       if (rt.online?.placedElsewhere(id, position, yaw) === true) return;
       // At once (who comes beside them looks for a free place in this very boundary), and as a respawn, which starts its controller from rest.
@@ -77,6 +78,9 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     isOneWay: (entityId) => rt.blocks?.isOneWay(entityId) === true,
     copy: (prefabId, slot, position, yaw) => rt.entities.addPlayerCopy(prefabId, slot, position, yaw),
     remove: (rootId) => rt.entities.removeSpawned(rootId),
+    went: (slots) => {
+      for (const part of [rt.views, rt.ui, rt.input]) part.forget(slots);
+    },
     failed: () => sim.stateName === 'failed',
     grounded: ([x, y, z]) => rt.entities.voxels.ground.loadedAt(x, z, y),
     spawnPlace: () => chars.spawnPlace(),

@@ -494,7 +494,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     config: config.inputConfig as InputConfigLike | undefined,
     // A session goes on under a menu: what is pressed there is not for the game.
     held: () => onlineMenu !== null && (onlineMenu.open || (scenePaused && onlineMenu.playing)),
-    first: () => runtime?.players?.view().find((p) => p.local)?.slot ?? null,
+    first: () => runtime?.players?.here()[0] ?? null,
   });
   const prompts = new HostPrompts({ config: () => promptInput, bindings: () => bindings, input: config.input, maps });
   /** What the host loads from assets (glyph images, sounds) and the resource manager it is held in. */

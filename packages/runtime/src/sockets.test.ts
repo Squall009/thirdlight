@@ -232,6 +232,22 @@ describe('the socket system', () => {
     expect(sys.attachedTo('item')).toEqual({ entityId: 'item', target: 'tt', node: 'hand' });
   });
 
+  it('puts back some objects that stay: they ride as authored, and only what a script put on them is let go', () => {
+    const w = world([{ id: 'tt', kinds: ['transform', 'model'] }, { id: 'uu', kinds: ['transform', 'model'] }, { id: 'hat', t: [1, 0, 0] }, { id: 'sword' }, { id: 'found' }, { id: 'other' }]);
+    const sys = new SocketSystem({ 'model-a': RIG }, w.host);
+    sys.add([entity('tt', MODEL), entity('uu', MODEL), entity('hat', { socketAttach: { target: 'tt', node: 'arm' } }), entity('sword', { socketAttach: { target: 'tt', node: 'hand' } }), entity('found', {}), entity('other', {})]);
+    // A script put the hat away, something it found into the hand, and something else on another character.
+    sys.detach('hat');
+    sys.attach('found', 'tt', 'hand');
+    sys.attach('other', 'uu', 'hand');
+    sys.resolve();
+    const at = [...w.curr.get('found')!.position];
+    sys.putBack(new Set(['tt', 'hat']));
+    sys.resolve();
+    expect(sys.list().map((a) => [a.entityId, a.target, a.node]).sort()).toEqual([['hat', 'tt', 'arm'], ['other', 'uu', 'hand'], ['sword', 'tt', 'hand']]);
+    expect(w.curr.get('found')!.position).toEqual(at);
+  });
+
   it('refuses unknown nodes, loops, physics bodies and a target without a rig, with a warning', () => {
     const w = world([
       { id: 'tt', kinds: ['transform', 'model'] },

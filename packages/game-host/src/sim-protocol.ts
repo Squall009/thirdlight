@@ -336,6 +336,8 @@ export interface FrameState {
   readonly mode?: ModeView | null;
   /** Who plays and what each drives (when that changed). */
   readonly players?: readonly PlayerView[];
+  /** With them: who plays at this machine, who has been there longest first. */
+  readonly here?: readonly number[];
   /** Where the game stands online (when that changed). */
   readonly online?: OnlineView;
   /** The cursor a script asked for (when it changed; null: the input map decides). */

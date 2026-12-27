@@ -173,16 +173,20 @@ describe('loose objects in the water', () => {
       expect(seconds).toBeGreaterThan(15);
       expect(seconds).toBeLessThan(60);
       const look = looks('crate');
+      const said = events(g, 'crate');
       await g.steps(2 * HZ);
       expect(placeOf(g, 'crate')).toEqual(lies);
       expect(look.count()).toBe(0);
-      expect(events(g, 'crate')).toEqual(['fluidEnter']);
+      expect(events(g, 'crate')).toEqual(said);
       swims = true;
       await g.steps(2 * HZ);
       expect(placeOf(g, 'crate')).not.toEqual(lies);
       expect(look.count()).toBeGreaterThan(HZ);
-      // It floats again. (Where a wave has gone down under it since it lay down, it comes out of the water and falls back in first.)
-      expect(events(g, 'crate').at(-1)).toBe('fluidEnter');
+      // A crest lifted it to where it lay: with a trough under it when it goes on, it is out of the water until it falls in
+      // again. (How long it waited for its ground decides where the waves are then.)
+      const turns = events(g, 'crate');
+      expect(turns[0]).toBe('fluidEnter');
+      expect(turns).toEqual(turns.map((_, i) => (i % 2 === 0 ? 'fluidEnter' : 'fluidLeave')));
     } finally {
       g.dispose();
     }

@@ -28,7 +28,7 @@ describe('PlayerRoster', () => {
   it('lists everybody by slot and those at this machine apart, whichever slots they have', () => {
     const r = new PlayerRoster({ max: 8, local: 2 });
     expect(r.firstLocal).toBeNull();
-    for (const e of [localJoin(5, 'Ann'), remote(1, 'steam:7'), localJoin(3)]) expect(r.apply(e)).toBeNull();
+    for (const e of [localJoin(3, 'Ann'), remote(1, 'steam:7'), localJoin(5)]) expect(r.apply(e)).toBeNull();
     expect(r.list.map((s) => s.slot)).toEqual([1, 3, 5]);
     expect(r.local.map((s) => s.slot)).toEqual([3, 5]);
     expect(r.firstLocal).toBe(3);
@@ -36,6 +36,27 @@ describe('PlayerRoster', () => {
     expect(r.apply({ op: 'leave', slot: 3 })).toBeNull();
     expect(r.firstLocal).toBe(5);
     expect(r.freeSlot()).toBe(2);
+  });
+
+  it('has the one who has been at this machine longest first, whatever their number, also once it is read back', () => {
+    const r = new PlayerRoster({ max: 8, local: 3 }, [localJoin(1), localJoin(2)]);
+    r.apply({ op: 'leave', slot: 1 });
+    const alone = r.localSlots;
+    expect(alone).toEqual([2]);
+    // Whoever sits down now gets the number that is free, and is not the first.
+    r.apply(localJoin(1));
+    expect([r.firstLocal, r.localSlots]).toEqual([2, [2, 1]]);
+    expect(r.list.map((s) => s.slot)).toEqual([1, 2]);
+    // What they drive, or a name that changed, does not make them somebody who just came.
+    const both = r.localSlots;
+    r.apply({ op: 'drive', slot: 2, entityId: 'boat' });
+    r.apply(localJoin(2, 'Ann'));
+    r.apply(remote(7, 'far'));
+    expect(r.localSlots).toBe(both);
+    // The entries that bring everybody in keep it, so a recording that begins here has the same first.
+    const again = new PlayerRoster(r.limits, r.joins());
+    expect(again.localSlots).toEqual([2, 1]);
+    expect(again.list.map((s) => s.name)).toEqual(['', 'Ann', 'far']);
   });
 
   it('refuses what the settings do not allow and says why, changing nothing', () => {

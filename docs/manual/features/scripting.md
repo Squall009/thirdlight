@@ -160,8 +160,9 @@ starts `after("close", 4)`, which shows it again.
   have callbacks: `onEnable(state, ctx)` (the object is in the game and on:
   its first step, a scene load, a spawned copy, and each time it is switched
   on again), `onDisable` (switched off, itself or an object above it, or
-  leaving), `onDestroy` (it left the game: destroyed or its scene unloaded;
-  the object is already gone; not on a restart), and with the event as the
+  leaving), `onDestroy` (it left the game: destroyed, its scene unloaded, or
+  [its player left](players.md#who-drives-which-character); not on a restart),
+  and with the event as the
   second argument `onTriggerEnter`/`onTriggerExit` (triggers the script owns),
   `onContact` (its hitboxes: `type` contact or separate), `onImpact` (a
   [loose object](physics.md#loose-objects-crates-barrels-balls) hit

@@ -439,7 +439,10 @@ export class FrameEncoder {
       this.modeSent = mode;
     }
     const players = rt.players?.view();
-    if (players !== undefined && players !== this.playersSent) out.players = this.playersSent = players;
+    if (players !== undefined && players !== this.playersSent) {
+      out.players = this.playersSent = players;
+      out.here = rt.players!.here();
+    }
     const online = rt.online?.view();
     if (online !== undefined && online !== this.onlineSent) out.online = this.onlineSent = online;
     // The cursor a script asked for, and the pointer state (each when it changed).
@@ -654,6 +657,8 @@ export class FrameMirror {
   mode: ModeView | null = null;
   /** Who plays and what each drives. */
   players: readonly PlayerView[] = Object.freeze([]);
+  /** Who plays at this machine, who has been there longest first. */
+  here: readonly number[] = Object.freeze([]);
   /** Where the game stands online (null: it was not said yet). */
   online: OnlineView | null = null;
   /** The objects riding on sockets. */
@@ -911,6 +916,7 @@ export class FrameMirror {
     }
     this.views.apply(s);
     if (s.players !== undefined) this.players = s.players;
+    if (s.here !== undefined) this.here = s.here;
     if (s.online !== undefined) this.online = s.online;
     if (s.env !== undefined) this.env = s.env;
     if (s.saveReq !== undefined) for (const r of s.saveReq) this.saveReq.push(r);

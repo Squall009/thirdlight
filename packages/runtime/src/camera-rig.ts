@@ -27,6 +27,8 @@ export interface CameraPose {
   far: number;
   /** Each letterbox bar's share of the view height (0–0.5). */
   letterbox: number;
+  /** What the picture shows to either side of its middle at least, as the tangent of that angle: one too narrow for it is drawn through a wider lens (0: what its shape gives). */
+  across: number;
 }
 
 const DEG = Math.PI / 180;
@@ -44,6 +46,11 @@ export function wrapped(deg: number): number {
 /** The field of view (degrees) that shows `wide` times as much from side to side. */
 export function widened(fov: number, wide: number): number {
   return (2 * Math.atan(Math.tan((fov * DEG) / 2) * wide)) / DEG;
+}
+
+/** The field of view (degrees) a picture of this shape is drawn with: `fov`, or as much more as it takes to show `across` to either side. */
+export function fittedFov(fov: number, across: number, aspect: number): number {
+  return across > Math.tan((fov * DEG) / 2) * aspect ? (2 * Math.atan(across / aspect)) / DEG : fov;
 }
 
 /** `smoothstep` ease (0 → 0, 1 → 1, zero slope at both ends). */
@@ -177,7 +184,7 @@ export function slerp(a: readonly number[], b: readonly number[], t: number, out
 }
 
 export function newPose(): CameraPose {
-  return { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0 };
+  return { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0, across: 0 };
 }
 
 export function copyPose(from: CameraPose, to: CameraPose): CameraPose {
@@ -192,6 +199,7 @@ export function copyPose(from: CameraPose, to: CameraPose): CameraPose {
   to.near = from.near;
   to.far = from.far;
   to.letterbox = from.letterbox;
+  to.across = from.across;
   return to;
 }
 
@@ -203,6 +211,7 @@ export function blendPoses(a: CameraPose, b: CameraPose, w: number, out: CameraP
   out.near = a.near + (b.near - a.near) * w;
   out.far = a.far + (b.far - a.far) * w;
   out.letterbox = a.letterbox + (b.letterbox - a.letterbox) * w;
+  out.across = a.across + (b.across - a.across) * w;
   return out;
 }
 
@@ -353,7 +362,7 @@ export function worldToScreen(pose: CameraPose, aspect: number, px: number, py: 
   const inv: Q4 = [-r[0], -r[1], -r[2], r[3]];
   const v = rotateVec(inv, px - pose.position[0], py - pose.position[1], pz - pose.position[2]);
   const depth = -v[2];
-  const t = Math.tan((pose.fovY * DEG) / 2);
+  const t = Math.tan((fittedFov(pose.fovY, pose.across, aspect) * DEG) / 2);
   if (!(depth > 1e-9)) return { x: 0.5, y: 0.5, depth, onScreen: false };
   const nx = v[0] / depth / (t * aspect);
   const ny = v[1] / depth / t;
@@ -364,7 +373,7 @@ export function worldToScreen(pose: CameraPose, aspect: number, px: number, py: 
 
 /** The ray from the camera through a screen point (normalized coordinates, 0,0 top-left). */
 export function screenToRay(pose: CameraPose, aspect: number, x: number, y: number): { origin: V3; direction: V3 } {
-  const t = Math.tan((pose.fovY * DEG) / 2);
+  const t = Math.tan((fittedFov(pose.fovY, pose.across, aspect) * DEG) / 2);
   const nx = x * 2 - 1;
   const ny = 1 - y * 2;
   const dx = nx * t * aspect;

@@ -52,6 +52,11 @@ export interface PlayerView {
 export interface PlayersControl {
   /** Everybody in the game, by slot (the same list until something about them changed). */
   view(): readonly PlayerView[];
+  /**
+   * The slots of those who play at this machine, who has been there longest first: the first has the keyboard, the
+   * mouse and the page's own picture (the same list until somebody comes or goes).
+   */
+  here(): readonly number[];
   /** The pictures the players at this machine look at, the main one first (one, unless the game gives each their own; the same list until somebody comes or goes). */
   views(): readonly GameView[];
   /** Somebody joins, leaves or drives something from the step after the next sampled one on (why it is refused; null: queued). */
@@ -87,6 +92,8 @@ export interface PlayersHost {
   enter(entity: EntityV3): boolean;
   /** A placed character leaves the game (its object stays in its scene). */
   exit(id: string): void;
+  /** A placed character that left, switched off, is as its scene brought it again; false after a fail-stop. */
+  putBack(id: string): boolean;
   /** Put a character somewhere as a respawn does (from rest, in this step), facing a yaw (radians; absent: as it is). */
   place(id: string, position: readonly [number, number, number], yaw?: number): void;
   /** Where a character is about to be put and the yaw it gets there (null: as it is); null: it stays where it is. */
@@ -99,6 +106,8 @@ export interface PlayersHost {
   copy(prefabId: string, slot: number, position: readonly [number, number, number], yaw: number): string | null;
   /** Take a copy out of the game, now. */
   remove(rootId: string): void;
+  /** These players left the game: what was theirs alone (their view, their UI, their pointer) is not for whoever gets their number. */
+  went(slots: ReadonlySet<number>): void;
   /** A failure on the way stopped the game. */
   failed(): boolean;
   /** The ground under a place has its collision (a voxel world's comes after its objects). */
@@ -154,8 +163,8 @@ export class RuntimePlayers implements PlayersControl {
   private left: readonly BehaviorPlayer[] = NO_PLAYERS;
   /** What the characters were worked out from: the roster, the objects and the switched-off set. */
   private seen: { list: readonly PlayerSeat[]; order: readonly string[] | null; inactive: ReadonlySet<string> | null } = { list: Object.freeze([]), order: null, inactive: null };
-  /** Somebody has no character and could get one. */
-  private short = false;
+  /** Who has no character and could get one: there was no place to come to yet, or a scene is on its way. */
+  private short: readonly number[] = [];
   private readonly arrivals: PlayerArrivals;
   /** The character copies stand by: whose it is, and its object. */
   private lead: { readonly slot: number; readonly id: string } | null = null;
@@ -235,9 +244,8 @@ export class RuntimePlayers implements PlayersControl {
     if (entries !== undefined) this.pending.push(...entries);
   }
 
-  /** The number of the first player at this machine: whose the interface's events and the conversations are. */
-  get firstHere(): number {
-    return this.roster.firstLocal ?? 1;
+  here(): readonly number[] {
+    return this.roster.localSlots;
   }
 
   /** The players now, by slot (the same list until something about them changed). */
@@ -252,7 +260,9 @@ export class RuntimePlayers implements PlayersControl {
   asAtStart(): readonly RosterEntry[] {
     if (this.config === null) return [];
     const then = new PlayerRoster(this.roster.limits, this.first);
-    const other = (slot: number): boolean => then.get(slot)?.id !== this.roster.get(slot)?.id;
+    // (Who is the first at this machine counts too: with another one everybody sits down again.)
+    const alike = then.localSlots.join() === this.roster.localSlots.join();
+    const other = (slot: number): boolean => !alike || then.get(slot)?.id !== this.roster.get(slot)?.id;
     return [...this.roster.list.filter((s) => other(s.slot)).map((s) => ({ op: 'leave' as const, slot: s.slot })), ...this.first.filter((e) => other(e.slot))];
   }
 
@@ -281,18 +291,32 @@ export class RuntimePlayers implements PlayersControl {
     const entries = this.pending;
     this.pending = [];
     const before = [...this.seats.values()].map((s) => s.script);
-    const came: number[] = [];
+    let came: number[] = [];
+    const gone = new Set<number>();
+    /** Those of them whose characters are still in the game. */
+    const going = new Set<number>();
     for (const e of entries) {
+      // Somebody takes a number given back in this very step: who had it goes first, with all that was theirs.
+      if (e.op === 'join' && going.has(e.slot)) {
+        this.work(came);
+        going.clear();
+      }
       const was = this.roster.get(e.slot);
       const problem = this.enterEntry(e);
       if (problem !== null) this.host.warn(`${e.op === 'join' ? 'a player did not join' : e.op === 'leave' ? 'a player did not leave' : 'a player does not drive that'}: ${problem}`);
       else if (e.op === 'join' && was === undefined) came.push(e.slot);
+      else if (e.op === 'leave') {
+        came = came.filter((slot) => slot !== e.slot);
+        gone.add(e.slot);
+        going.add(e.slot);
+      }
     }
+    if (gone.size > 0) this.host.went(gone);
     if (this.stale()) this.work(came);
     const now = (slot: number): BehaviorPlayer[] => [this.seats.get(slot)?.script].filter((p) => p !== undefined);
     if (came.length > 0) this.joined = Object.freeze(came.flatMap(now));
-    const gone = before.filter((p) => this.roster.get(p.slot)?.id !== p.id);
-    if (gone.length > 0) this.left = Object.freeze(gone);
+    const left = before.filter((p) => gone.has(p.slot));
+    if (left.length > 0) this.left = Object.freeze(left);
   }
 
   /** One roster entry takes effect (why it could not; null: it did). */
@@ -359,7 +383,7 @@ export class RuntimePlayers implements PlayersControl {
   private stale(): boolean {
     const { seen, host } = this;
     if (seen.list !== this.roster.list || seen.order !== host.order() || seen.inactive !== host.inactive()) return true;
-    return this.short || (this.config !== null && host.leftBySave().length > 0);
+    return this.short.length > 0 || (this.config !== null && host.leftBySave().length > 0);
   }
 
   /** Everybody's character worked out again (`joining`: who came in this step). */
@@ -369,7 +393,9 @@ export class RuntimePlayers implements PlayersControl {
       const unsaved = this.host.leftBySave();
       // Whatever switched them on (a new run, a loaded save), who waits is not there.
       this.host.switchNow([...this.waiting.keys()], false);
-      this.changeOver(c, joining);
+      const late = this.short.filter((slot) => !joining.includes(slot));
+      this.short = [];
+      this.changeOver(c, [...late, ...joining]);
       this.followLead();
       this.makeCopies(c, joining);
       const { first } = this.host.controllers;
@@ -386,8 +412,13 @@ export class RuntimePlayers implements PlayersControl {
     for (const [id, entity] of [...this.waiting]) {
       const controller = (entity.components as { controller?: unknown }).controller;
       if (awaitsPlayer(id, controller, c, roster)) continue;
-      this.waiting.delete(id);
       const seat = roster.get(controllerPlayerOf(controller));
+      // On the way to another scene everybody else is about to be put there: they come once it is in, to where the others are then.
+      if (seat !== undefined && host.loading()) {
+        this.short = [...this.short, seat.slot];
+        continue;
+      }
+      this.waiting.delete(id);
       const beside = seat !== undefined && joining.includes(seat.slot) ? this.arrivalPlace(c, seat, joining) : null;
       host.switchNow([id], true);
       if (!host.enter(entity)) return;
@@ -411,6 +442,8 @@ export class RuntimePlayers implements PlayersControl {
         this.waiting.set(id, entity);
         host.exit(id);
         host.switchNow([id], false);
+        // The next one begins with it as with a copy made for them.
+        if (!host.putBack(id)) return;
       }
     }
   }
@@ -471,7 +504,6 @@ export class RuntimePlayers implements PlayersControl {
 
   /** A copy of the project's character prefab for everybody who has no character of their own. */
   private makeCopies(c: ResolvedPlayers, joining: readonly number[]): void {
-    this.short = false;
     if (c.character === null) return;
     for (const seat of this.roster.list) {
       // Who was handed something to drive (or nothing) needs none until that is gone.
@@ -479,7 +511,7 @@ export class RuntimePlayers implements PlayersControl {
       const place = this.host.loading() ? null : this.arrivalPlace(c, seat, joining);
       // No player and no spawn to come to yet (a title screen): they get their character when there is.
       if (place === null) {
-        this.short = true;
+        if (!this.short.includes(seat.slot)) this.short = [...this.short, seat.slot];
         continue;
       }
       const root = this.host.copy(c.character, seat.slot, place.at, this.anchorYaw(seat.slot) ?? 0);
@@ -578,10 +610,12 @@ export class RuntimePlayers implements PlayersControl {
     if (!changed) return;
     const seats = roster.list.map((s) => this.seats.get(s.slot)!);
     this.lists.script = Object.freeze(seats.map((s) => s.script));
-    this.lists.local = Object.freeze(this.lists.script.filter((p) => p.local));
+    this.lists.local = Object.freeze(roster.local.map((s) => this.seats.get(s.slot)!.script));
     this.lists.host = Object.freeze(seats.map((s) => s.host));
+    if (config === null) return;
     // A call that names no character means the first local player's, else the first anybody has.
-    if (config !== null) host.controllers.setFirst([...this.lists.local, ...this.lists.script].find((p) => p.entityId !== null && host.controllers.has(p.entityId))?.entityId ?? undefined);
+    const has = [...roster.local, ...roster.list].map((s) => this.seats.get(s.slot)!.host.entityId);
+    host.controllers.setFirst(has.find((id) => id !== null && host.controllers.has(id)) ?? undefined);
   }
 
   private seatViews(seat: PlayerSeat, entityId: string | null): { readonly script: BehaviorPlayer; readonly host: PlayerView } {

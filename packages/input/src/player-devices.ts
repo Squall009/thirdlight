@@ -1,9 +1,11 @@
 /**
  * What each player at this machine plays with.
  *
- * The first of them has the keyboard, the mouse and one gamepad, the first
- * they use (every gamepad, in a game nobody else is in or may join: it plays
- * on whatever is at hand). Every other one has a single device of their own:
+ * The first of them, who has been here longest, has the keyboard, the mouse
+ * and one gamepad, the first they use (every gamepad, in a game nobody else
+ * is in or may join: it plays on whatever is at hand). Once they leave, the
+ * next one is the first, and goes on playing on what they had until they use
+ * something else. Every other one has a single device of their own:
  * the gamepad (or the keyboard and mouse) they joined with. A press of the
  * join input on a device that is not the first player's asks the game for
  * another player, and that device waits for them. Whoever is in the game
@@ -33,7 +35,7 @@ export type PlayerDevice = number | 'keyboard';
 
 /** Who plays at this machine, as the game says. */
 export interface LocalPlayers {
-  /** Their slots, by number (none: nobody plays here yet). */
+  /** Their slots, who has been here longest first (none: nobody plays here yet). */
   readonly slots: readonly number[];
   /** How many more a press may let in now. */
   readonly room: number;

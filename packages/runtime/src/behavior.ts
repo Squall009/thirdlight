@@ -447,8 +447,9 @@ export interface BehaviorSpec<State = unknown, Prepared = unknown> {
   /** The object was switched off (itself or an object above it), or it is leaving the game. */
   onDisable?(state: State, ctx: BehaviorContext): void;
   /**
-   * The object left the game (destroyed, or its scene unloaded) — in the step it left, after
-   * `onDisable`; the object is already gone (`ctx.entity(ctx.entityId)` is null). Not called when a run restarts.
+   * The object left the game (destroyed, its scene unloaded, or a placed character's player left) — in the step it
+   * left, after `onDisable`; the object is already gone (`ctx.entity(ctx.entityId)` is null), but for a placed
+   * character, which waits for its next player and begins anew with them. Not called when a run restarts.
    */
   onDestroy?(state: State, ctx: BehaviorContext): void;
   /** The player entered a trigger this script owns (on its object, below it, or named by one of its object properties) in the last step. */
