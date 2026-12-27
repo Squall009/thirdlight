@@ -17,7 +17,7 @@ describe('ambient water sound', () => {
   it('pools a kind of a liquid by grid cell at the middle of what it pools; the nearest to the bound; only liquids naming a sound', () => {
     const falls = [fall([1, 4, 1], 3), fall([3, 4, 1], 3), fall([20, 4, 1], 0.5), fall([1, 4, 30], 3, 6), fall([1, 4, 60], 3, 7)];
     const surfaces = [surface([2, 0, 2], 'flowing'), surface([4, 0, 2], 'flowing'), surface([2, 0, 3], 'shore'), surface([2, 0, 4], 'shore', 6)];
-    const e = poolAmbient([0, 0, 0], falls, surfaces, SOUNDS);
+    const e = poolAmbient([[0, 0, 0]], falls, surfaces, SOUNDS);
     // Nearest first (a tie in the order pooled: falls, then surfaces as found): the flowing pair, the shore, two water
     // falls in one cell (their middle), lava's fall (its own set); the lava's shore (no `still` in its set), a fall
     // under the least drop and a liquid naming no sound: none.
@@ -30,15 +30,15 @@ describe('ambient water sound', () => {
     expect(AMBIENT_MIN_DROP_M).toBeGreaterThan(0.5);
     // Many pools: the nearest AMBIENT_MAX_EMITTERS, nearest first.
     const many = Array.from({ length: 20 }, (_, i) => surface([i * AMBIENT_POOL_M + 1, 0, 1], 'shore'));
-    const near = poolAmbient([0, 0, 0], [], many, SOUNDS);
+    const near = poolAmbient([[0, 0, 0]], [], many, SOUNDS);
     expect(near.map((x) => x.at[0])).toEqual(Array.from({ length: AMBIENT_MAX_EMITTERS }, (_, i) => i * AMBIENT_POOL_M + 1));
   });
 
   it('starts a loop for each chosen emitter and stops those no longer chosen, with engine handles outside the scripts\' audio state', () => {
     const mixer = new AudioMixer(60, {}, () => 0);
-    let listener: number[] | null = [0, 0, 0];
+    let listeners: number[][] = [[0, 0, 0]];
     let found: SurfaceSoundPoint[] = [surface([2, 0, 2], 'shore'), surface([12, 0, 2], 'flowing')];
-    const a = new FluidAmbience({ listener: () => listener, fallsIn: () => [], surfacesIn: (box) => (box.minY === box.maxY && box.minY === 0 ? found : []), sounds: SOUNDS, anySound: true });
+    const a = new FluidAmbience({ listeners: () => listeners, fallsIn: () => [], surfacesIn: (box) => (box.minY === box.maxY && box.minY === 0 ? found : []), sounds: SOUNDS, anySound: true });
     const sweep = (): void => {
       for (let i = 0; i < 49; i++) a.step(mixer);
     };
@@ -54,10 +54,10 @@ describe('ambient water sound', () => {
     sweep();
     expect(mixer.take().map((c) => [c.op, (c as { handle: number }).handle])).toEqual([['stop', -1]]);
     // No listener: everything stops; a new run stops what plays.
-    listener = null;
+    listeners = [];
     a.step(mixer);
     expect(mixer.take().map((c) => [c.op, (c as { handle: number }).handle])).toEqual([['stop', -2]]);
-    listener = [0, 0, 0];
+    listeners = [[0, 0, 0]];
     sweep();
     expect(a.emitters()).toHaveLength(1);
     mixer.take();
@@ -67,10 +67,23 @@ describe('ambient water sound', () => {
     expect(mixer.play('click')).toBe(1);
   });
 
+  it('sounds round every player with a view of their own, what lies round two of them once', () => {
+    const mixer = new AudioMixer(60, {}, () => 0);
+    // The brook runs past both; the shore is by the second alone.
+    const all = [surface([2, 0, 2], 'flowing'), surface([42, 0, 2], 'shore')];
+    const inside = (b: { readonly minX: number; readonly maxX: number }, x: number): boolean => x >= b.minX * 0.5 && x < (b.maxX + 1) * 0.5;
+    const a = new FluidAmbience({ listeners: () => [[0, 0, 0], [20, 0, 0]], fallsIn: () => [], surfacesIn: (box) => (box.minY === 0 ? all.filter((s) => inside(box, s.at[0])) : []), sounds: SOUNDS, anySound: true });
+    for (let i = 0; i < 2 * 49; i++) a.step(mixer);
+    expect(a.emitters().map((e) => [e.kind, e.at[0], e.count])).toEqual([
+      ['flowing', 2, 1],
+      ['shore', 42, 1],
+    ]);
+  });
+
   it('sweeps no cells when no liquid of the build names a sound, and a row a step when one does', () => {
     const mixer = new AudioMixer(60, {}, () => 0);
     const rows = { falls: 0, surfaces: 0 };
-    const source = (anySound: boolean) => ({ listener: () => [0, 0, 0], fallsIn: () => (rows.falls++, []), surfacesIn: () => (rows.surfaces++, []), sounds: SOUNDS, anySound });
+    const source = (anySound: boolean) => ({ listeners: () => [[0, 0, 0]], fallsIn: () => (rows.falls++, []), surfacesIn: () => (rows.surfaces++, []), sounds: SOUNDS, anySound });
     const silent = new FluidAmbience(source(false));
     for (let i = 0; i < 100; i++) silent.step(mixer);
     expect(rows).toEqual({ falls: 0, surfaces: 0 });

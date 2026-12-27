@@ -56,10 +56,11 @@
  */
 
 import { AUDIO_MAX_LATE_MS_DEFAULT, AUDIO_MIX_BUS_NAMES, clipMessage, createResourceManager, type AudioBusName, type AudioMixBusName, type ResourceManager } from '@thirdlight/runtime';
-import { AUDIO_VOICE_CAP, AUDIO_VOICES_DEFAULT, distanceGain, listenerRelative } from '@thirdlight/runtime';
+import { AUDIO_VOICE_CAP, AUDIO_VOICES_DEFAULT } from '@thirdlight/runtime';
 
 import { makeMixerGraph, type MixerGraph } from './audio-buses';
 import { createAudioLoader, type AudioAssetSource, type AudioLoadType, type LoaderContextLike, type MediaElementLike, type Playable, type StreamValue } from './audio-loading';
+import { AudioSpace, AUDIO_PANNING_MODEL, r4, UNHEARD, type ListeningView, type PlacedSound } from './audio-space';
 
 export type { AudioAssetSource, AudioLoadType, MediaElementLike } from './audio-loading';
 
@@ -206,14 +207,6 @@ export interface AudioContextLike {
 /** The mixer buses (`ui`, the menu sounds; `voice`, dialogue) and the master over them. */
 export type AudioBus = AudioMixBusName;
 
-/**
- * The panning model of every positional sound. Equal-power:
- * the same on every browser (HRTF's impulse responses differ per browser),
- * cheap enough for every voice at once, and right on speakers as well as
- * headphones.
- */
-export const AUDIO_PANNING_MODEL = 'equalpower';
-
 /** Voices listed in the audio observation (a tl_game_observe document stays within 16 KiB). */
 export const AUDIO_OBSERVED_VOICES = 24;
 
@@ -257,6 +250,8 @@ export interface AudioVoiceInfo {
   readonly distanceGain?: number;
   readonly distance?: number;
   readonly position?: readonly [number, number, number];
+  /** Positional, where each player has a view of their own: the view that hears it (the nearest). */
+  readonly heardBy?: string;
 }
 
 /** The audio observation (voices, music, buses, listener). */
@@ -270,7 +265,10 @@ export interface AudioObservation {
   readonly sfxDuck: number;
   /** Each bus gain node's value (the player's volume × the scripts' mix; the master's 0 while muted). */
   readonly buses: Readonly<Record<AudioMixBusName, number>>;
+  /** The view the game is heard from (the first player's; null: none yet). */
   readonly listener: { readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] } | null;
+  /** Every view the game is heard from, where each player has their own (absent: there is one). */
+  readonly listeners?: readonly { readonly view: string; readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] }[];
   readonly panningModel: string;
   /** The owner's newest diagnostics (at most 3, each ≤ 256 chars, log-safe). */
   readonly diagnostics: readonly string[];
@@ -453,11 +451,13 @@ export interface GameAudioOwner {
    */
   command?(c: AudioCommandLike): void;
   /**
-   * Once per frame — the listener (the active camera's pose; null:
-   * unchanged) and where each positional voice's entity is now (null: gone,
-   * the voice stays where it was). Also starts voices waiting for bytes.
+   * Once per frame — the views the game is heard from (each player's own,
+   * the first player's first; none: unchanged; a positional sound is heard
+   * by the one it is nearest to) and where each positional voice's entity is
+   * now (null: gone, the voice stays where it was). Also starts voices
+   * waiting for bytes.
    */
-  spatialFrame?(listener: { readonly position: readonly number[]; readonly rotation: readonly number[] } | null, positionOf: (entityId: string) => readonly number[] | null): void;
+  spatialFrame?(views: readonly ListeningView[], positionOf: (entityId: string) => readonly number[] | null): void;
   /** The listener's fluid's muffle (its `underwater.muffle`; null: the listener is in none): the sfx and voice buses' low-pass. */
   setMuffle?(muffle: number | null): void;
   /** A positional loop (an audio source in the panner model) — `setLoop` with a place. */
@@ -677,10 +677,10 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   const loopVoices = new Map<string, { assetId: string; source: PlaySource; gain: GainNodeLike }>();
   const loopGains = new Map<string, number>();
   /** Positional loops' panners and places (key → ...). */
-  const loopSpatial = new Map<string, { panner: PannerNodeLike | null; position: [number, number, number]; spatial: AudioSpatialLike }>();
+  const loopSpatial = new Map<string, PlacedSound & { position: [number, number, number]; spatial: AudioSpatialLike }>();
 
   // ---- Script sounds by handle ----------------------------------
-  interface HandleVoice {
+  interface HandleVoice extends PlacedSound {
     readonly handle: number;
     readonly assetId: string;
     readonly bus: AudioBusName;
@@ -692,7 +692,6 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     fadeIn: number;
     source: PlaySource | null;
     gain: GainNodeLike | null;
-    panner: PannerNodeLike | null;
     readonly entityId: string | null;
     /** The offset from the entity, or the world position. */
     readonly offset: readonly [number, number, number] | null;
@@ -708,7 +707,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   }
   const handleVoices = new Map<number, HandleVoice>();
   let audioUsed = false;
-  let listenerPose: { position: [number, number, number]; rotation: [number, number, number, number] } | null = null;
+  const space = new AudioSpace();
   const late = { started: 0, dropped: 0, recent: [] as AudioLateOutcome[] };
   const noteLate = (o: AudioLateOutcome): void => {
     if (o.outcome === 'started') late.started += 1;
@@ -718,47 +717,6 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   };
 
   const clamp01 = (v: number): number => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
-
-  function setParam(p: AudioParamLike | undefined, v: number): boolean {
-    if (p === undefined) return false;
-    p.value = v;
-    return true;
-  }
-
-  function placePanner(panner: PannerNodeLike, at: readonly number[]): void {
-    const ok = setParam(panner.positionX, at[0]!) && setParam(panner.positionY, at[1]!) && setParam(panner.positionZ, at[2]!);
-    if (!ok) panner.setPosition?.(at[0]!, at[1]!, at[2]!);
-  }
-
-  function makePanner(ctx: AudioContextLike, spatial: AudioSpatialLike, at: readonly number[]): PannerNodeLike | null {
-    if (ctx.createPanner === undefined) return null;
-    const p = ctx.createPanner();
-    p.panningModel = AUDIO_PANNING_MODEL;
-    p.distanceModel = spatial.distanceModel;
-    p.refDistance = spatial.refDistance;
-    p.maxDistance = spatial.maxDistance;
-    p.rolloffFactor = spatial.rolloff;
-    placePanner(p, at);
-    return p;
-  }
-
-  function applyListener(ctx: AudioContextLike): void {
-    const l = ctx.listener;
-    if (l === undefined || listenerPose === null) return;
-    const [px, py, pz] = listenerPose.position;
-    const [x, y, z, w] = listenerPose.rotation;
-    // Forward = q·(0, 0, −1), up = q·(0, 1, 0) (a camera looks down −Z).
-    const fx = -(2 * (x * z + w * y));
-    const fy = -(2 * (y * z - w * x));
-    const fz = -(1 - 2 * (x * x + y * y));
-    const ux = 2 * (x * y - w * z);
-    const uy = 1 - 2 * (x * x + z * z);
-    const uz = 2 * (y * z + w * x);
-    const posOk = setParam(l.positionX, px) && setParam(l.positionY, py) && setParam(l.positionZ, pz);
-    if (!posOk) l.setPosition?.(px, py, pz);
-    const oriOk = setParam(l.forwardX, fx) && setParam(l.forwardY, fy) && setParam(l.forwardZ, fz) && setParam(l.upX, ux) && setParam(l.upY, uy) && setParam(l.upZ, uz);
-    if (!oriOk) l.setOrientation?.(fx, fy, fz, ux, uy, uz);
-  }
 
   function startedHandleVoices(): number {
     let n = 0;
@@ -787,10 +745,10 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     source.node.connect(gain);
     let out: AudioNodeLike = gain;
     if (v.spatial !== null && v.world !== null) {
-      v.panner = makePanner(ctx, v.spatial, v.world);
-      if (v.panner !== null) {
-        gain.connect(v.panner);
-        out = v.panner;
+      const panner = space.pannerFor(v, ctx, v.spatial, v.world);
+      if (panner !== null) {
+        gain.connect(panner);
+        out = panner;
       }
     }
     out.connect(ensureBuses(ctx)[v.bus]);
@@ -900,6 +858,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
           source: null,
           gain: null,
           panner: null,
+          by: UNHEARD,
           entityId: positional && c.entityId !== undefined ? c.entityId : null,
           offset,
           spatial: c.spatial ?? null,
@@ -979,20 +938,6 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     }
   }
 
-  const r4 = (x: number): number => Math.round(x * 10000) / 10000;
-
-  function pannerPosition(p: PannerNodeLike | null): [number, number, number] | null {
-    if (p === null || p.positionX === undefined || p.positionY === undefined || p.positionZ === undefined) return null;
-    return [p.positionX.value, p.positionY.value, p.positionZ.value];
-  }
-
-  /** The pan and distance gain the panner gives a source at `at` for the listener (computed from the graph's parameters). */
-  function spatialInfo(spatial: AudioSpatialLike, panner: PannerNodeLike | null, at: readonly [number, number, number]): { pan: number; distanceGain: number; distance: number; position: readonly [number, number, number] } {
-    const s: AudioSpatialLike = panner !== null ? { distanceModel: panner.distanceModel as AudioSpatialLike['distanceModel'], refDistance: panner.refDistance, maxDistance: panner.maxDistance, rolloff: panner.rolloffFactor } : spatial;
-    const rel = listenerRelative(listenerPose?.position ?? [0, 0, 0], listenerPose?.rotation ?? [0, 0, 0, 1], at);
-    return { pan: r4(rel.pan), distanceGain: r4(distanceGain(s, rel.distance)), distance: r4(rel.distance), position: [r4(at[0]), r4(at[1]), r4(at[2])] };
-  }
-
   function voiceInfo(v: HandleVoice): AudioVoiceInfo {
     const base = {
       handle: v.handle,
@@ -1004,9 +949,8 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       rate: r4(v.source !== null ? v.source.rate : v.pitch),
       ...(v.source !== null && v.lateMs > 0 ? { lateMs: v.lateMs } : {}),
     };
-    const at = pannerPosition(v.panner) ?? v.world;
-    if (v.spatial === null || at === null) return base;
-    return { ...base, ...spatialInfo(v.spatial, v.panner, at) };
+    if (v.spatial === null || v.world === null) return base;
+    return { ...base, ...space.infoOf(v, v.spatial, v.world) };
   }
 
   function stopLoop(key: string): void {
@@ -1503,10 +1447,10 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       // A positional loop (the panner model) goes through its panner.
       const sp = loopSpatial.get(key);
       if (sp !== undefined) {
-        sp.panner = makePanner(ctx, sp.spatial, sp.position);
-        if (sp.panner !== null) {
-          gainNode.connect(sp.panner);
-          sp.panner.connect(ensureBuses(ctx).sfx);
+        const panner = space.pannerFor(sp, ctx, sp.spatial, sp.position);
+        if (panner !== null) {
+          gainNode.connect(panner);
+          panner.connect(ensureBuses(ctx).sfx);
         } else gainNode.connect(ensureBuses(ctx).sfx);
       } else gainNode.connect(ensureBuses(ctx).sfx);
       source.start();
@@ -1522,17 +1466,12 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       }
       const at: [number, number, number] = [position[0] ?? 0, position[1] ?? 0, position[2] ?? 0];
       const sp = loopSpatial.get(key);
-      if (sp === undefined) loopSpatial.set(key, { panner: null, position: at, spatial });
+      if (sp === undefined) loopSpatial.set(key, { panner: null, by: UNHEARD, position: at, spatial });
       else {
         sp.position = at;
         sp.spatial = spatial;
-        if (sp.panner !== null) {
-          placePanner(sp.panner, at);
-          sp.panner.distanceModel = spatial.distanceModel;
-          sp.panner.refDistance = spatial.refDistance;
-          sp.panner.maxDistance = spatial.maxDistance;
-          sp.panner.rolloffFactor = spatial.rolloff;
-        }
+        space.put(sp, at);
+        if (sp.panner !== null) space.fade(sp.panner, spatial);
       }
       this.setLoop!(key, assetId, gain);
     },
@@ -1546,21 +1485,14 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       muffle = m;
       mixer?.setMuffle(m);
     },
-    spatialFrame(listener, positionOf) {
+    spatialFrame(views, positionOf) {
       if (disposed) return;
-      if (listener !== null) {
-        listenerPose = {
-          position: [listener.position[0] ?? 0, listener.position[1] ?? 0, listener.position[2] ?? 0],
-          rotation: [listener.rotation[0] ?? 0, listener.rotation[1] ?? 0, listener.rotation[2] ?? 0, listener.rotation[3] ?? 1],
-        };
-        if (context !== null) applyListener(context);
-      }
+      space.listen(views, context);
       for (const v of handleVoices.values()) {
-        if (v.entityId === null || v.offset === null) continue;
-        const p = positionOf(v.entityId);
-        if (p === null) continue;
-        v.world = [p[0]! + v.offset[0], p[1]! + v.offset[1], p[2]! + v.offset[2]];
-        if (v.panner !== null) placePanner(v.panner, v.world);
+        if (v.world === null || v.offset === null) continue;
+        const p = v.entityId === null ? null : positionOf(v.entityId);
+        if (p !== null) v.world = [p[0]! + v.offset[0], p[1]! + v.offset[1], p[2]! + v.offset[2]];
+        space.put(v, v.world);
       }
       pumpPending();
       // A script's track that waited for its file.
@@ -1582,7 +1514,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
           loop: true,
           gain: r4(live.gain.gain.value),
           rate: r4(live.source.rate),
-          ...spatialInfo(sp.spatial, sp.panner, pannerPosition(sp.panner) ?? sp.position),
+          ...space.infoOf(sp, sp.spatial, sp.position),
         });
       }
       const b = buses;
@@ -1592,7 +1524,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
         music: { owner: scriptMusic !== undefined ? 'script' : 'host', assetId: wantedMusic, playing: track !== null && track.assetId === wantedMusic, duck: r4(duckNode !== null ? duckNode.gain.value : duckLevel) },
         sfxDuck: r4(sfxDuckLevel),
         buses: Object.fromEntries(AUDIO_MIX_BUS_NAMES.map((n) => [n, r4(b !== null ? b[n].gain.value : n === 'master' ? masterGain() : busGain(n))])) as Record<AudioMixBusName, number>,
-        listener: listenerPose === null ? null : { position: [r4(listenerPose.position[0]), r4(listenerPose.position[1]), r4(listenerPose.position[2])], rotation: [r4(listenerPose.rotation[0]), r4(listenerPose.rotation[1]), r4(listenerPose.rotation[2]), r4(listenerPose.rotation[3])] },
+        ...space.observe(),
         panningModel: AUDIO_PANNING_MODEL,
         // The newest bounded diagnostics (a sound that stays pending says why).
         diagnostics: diagnostics.slice(-3).map((d) => `${d.code}: ${d.message}`),

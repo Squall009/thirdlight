@@ -242,6 +242,13 @@ export type BehaviorLogLevel = 'info' | 'warn' | 'error';
  * The projection uses normalized screen coordinates — x 0 (left) to 1
  * (right), y 0 (top) to 1 (bottom) — and the viewport aspect the host
  * reports.
+ *
+ * Where each player at the machine has their own picture
+ * (`content.players.screen`), a script on a player's character (or anything
+ * under it) changes and reads that player's view, and the coordinates are
+ * those of their part of the screen; every other script changes all of them
+ * and reads the first player's. `ctx.players.get(2).camera` is one player's
+ * from anywhere.
  */
 export interface BehaviorCamera {
   /**
@@ -734,9 +741,11 @@ export interface BehaviorNet {
  * A script on a player's character (or on anything under it) reads that
  * player's input as `ctx.input`, and a call of it that names no player
  * (`ctx.character.impulse(v)`, `ctx.lifecycle.respawn()`) means that
- * character: a character's script needs no word about who plays it. Every
- * other script reads the first local player's input and means the first
- * player's character.
+ * character, its `ctx.camera` is the view that player looks through and its
+ * `ctx.ui` what that player sees: a character's script needs no word about
+ * who plays it. Every other script reads the first local player's input,
+ * means the first player's character, moves every player's view and tells
+ * everybody what it publishes.
  */
 export interface BehaviorPlayers {
   /**
@@ -805,7 +814,7 @@ export interface BehaviorPlayers {
   leave(slot: number): boolean;
   /**
    * A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has
-   * that number. A script on the object then reads that player's input.
+   * that number. A script on the object then reads that player's input, and a camera that follows a player follows it.
    * @graphNode Drive object
    * @graphLabel slot player
    * @graphDefault slot 1
@@ -896,8 +905,9 @@ export interface BehaviorOnline {
   readonly games: readonly OnlineGameFound[];
   /**
    * What this script puts on the screen or plays from here on, until its next step, is for this player's machine only
-   * (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number,
-   * and it is for nobody. In a game on one machine it changes nothing.
+   * (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. Where several play at that
+   * machine, the interface's values, the documents each of them has and the camera are this player's alone. False: nobody
+   * has that number, and it is for nobody. In a game on one machine it changes nothing.
    * @graphNode Show to player
    * @graphLabel slot player
    * @graphDefault slot 1
@@ -910,6 +920,21 @@ export interface BehaviorOnline {
 ## `BehaviorUi`
 
 ```ts
+/**
+ * `ctx.ui` — the project UI. Scripts publish view-model values
+ * that UI documents bind to (`{ "bind": "hud.hp" }`, `{hud.hp}` in a text),
+ * show and hide documents, and read the UI events of the step (clicks,
+ * submits, focus changes: part of the input frame, so replays hold). The
+ * game host draws the documents; the view model and the shown documents are
+ * simulation state.
+ *
+ * In a game with several players a script on a player's character (or on
+ * anything under it) publishes for that player alone, and shows and hides
+ * what each player has in their own part of the screen (a document's
+ * `perPlayer`) for them alone. Every other script does it for everybody, in
+ * place of what any of them had there. A player without a value of their own
+ * sees everybody's; `player.ui` is one player's from any script.
+ */
 export interface BehaviorUi {
   /**
    * Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
@@ -980,7 +1005,7 @@ export interface BehaviorUi {
    */
   view(): BehaviorUiView;
   /**
-   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order. One of a player's own document has their number as `player`; the scripts of the other players' characters do not get it.
    * @graphPure
    * @graphNode UI events
    */
@@ -1048,51 +1073,5 @@ export interface BehaviorStats {
    * @graphNode skip connections are read from code
    */
   readonly net: readonly NetLinkStats[];
-}
-```
-
-<a id="script-type-behavior-display"></a>
-## `BehaviorDisplay`
-
-```ts
-/**
- * `ctx.display`: the frame-rate cap — the most frames per second the page
- * draws, so a game that needs no more than 30 or 60 does not drain a phone's
- * battery at the display's 120 Hz. Game time is unaffected (the simulation
- * keeps its fixed step). Presentation, not simulation state: not in the
- * digest or a save; a game keeps a player's choice in its settings document
- * (a settings field bound to `frameRateCap`). Starts at the project's
- * `frame_rate_cap` setting.
- */
-export interface BehaviorDisplay {
-  /**
-   * The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
-   * @graphNode Frame-rate cap
-   */
-  readonly frameRateCap: number | null;
-  /**
-   * Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
-   * @graphNode Set frame-rate cap
-   */
-  setFrameRateCap(fps: number | null): boolean;
-}
-```
-
-<a id="script-type-system-families"></a>
-## `SystemFamilies`
-
-```ts
-/** The browser and operating-system families a game runs on. */
-export interface SystemFamilies {
-  /**
-   * `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`.
-   * @graphNode Browser
-   */
-  readonly browser: SystemBrowser;
-  /**
-   * `'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`.
-   * @graphNode Operating system
-   */
-  readonly os: SystemOs;
 }
 ```

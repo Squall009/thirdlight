@@ -219,11 +219,11 @@ describe('many structure grids in one world', () => {
     );
     const at: [number, number, number] = [55, 12, 35];
     const stats = (): NonNullable<ReturnType<VoxelWorldHost['stats']>['grids']> => host.stats().grids!;
-    const until = async (what: string, ok: () => boolean, ms = 40_000): Promise<void> => {
+    const until = async (what: string, ok: () => boolean, views: readonly (readonly [number, number, number])[] = [at], ms = 40_000): Promise<void> => {
       const t0 = performance.now();
       while (!ok()) {
         if (performance.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
-        host.step({ stream: at, collide: [] });
+        host.step({ stream: views, collide: [] });
         await new Promise((d) => setTimeout(d, 5));
       }
     };
@@ -236,16 +236,16 @@ describe('many structure grids in one world', () => {
     await until('every grid quiet', () => [...byGrid.values()].every((s) => s.idle(true)));
     const was = stats();
     const farActivity = far.counters.activity;
-    for (let i = 0; i < 300; i++) host.step({ stream: at, collide: [] });
+    for (let i = 0; i < 300; i++) host.step({ stream: [at], collide: [] });
     const now = stats();
     expect(now.updates).toBe(was.updates);
     expect(now.skipped - was.skipped).toBe(900);
     // The far grid read nothing and was looked at once (its first step), never since.
     expect([far.metrics().resident, far.metrics().reading, far.counters.activity]).toEqual([0, 0, farActivity]);
     // A step that moves the focus less than a cell runs nothing; a body walking up to a house runs that house's grid.
-    host.step({ stream: [at[0] + 0.2, at[1], at[2]], collide: [] });
+    host.step({ stream: [[at[0] + 0.2, at[1], at[2]]], collide: [] });
     expect(stats().updates).toBe(now.updates);
-    host.step({ stream: at, collide: [[36, 9, 44]] });
+    host.step({ stream: [at], collide: [[36, 9, 44]] });
     expect(stats().updates - now.updates).toBe(1);
     // One budget: the world grid's share is it less what the grids hold (it evicted down to that), a grid's is it less
     // the other grids', and together they hold no more than it (one chunk over at most, the one landing).
@@ -267,7 +267,7 @@ describe('many structure grids in one world', () => {
       const p: [number, number, number] = [10 + (k % 6) * 23, 12, 70 + Math.floor(k / 6) * 19];
       // A fresh array a step, as the runtime's foci are: the grid host remembers the one it last looked from.
       for (let i = 0; i < 2000 && (i < 4 || ![...byGrid.values()].every((s) => s.idle(true))); i++) {
-        host.step({ stream: [...p], collide: [] });
+        host.step({ stream: [[...p]], collide: [] });
         if (i >= 3) await new Promise((d) => setTimeout(d, 5));
       }
       for (const g of near) {
@@ -279,11 +279,24 @@ describe('many structure grids in one world', () => {
     const { p, s: still, m } = found!;
     const planned = still.planMs.count;
     const steps = Math.floor((m - 0.5) / 0.25);
-    for (let i = 1; i <= steps; i++) host.step({ stream: [p[0] + i * 0.25, p[1], p[2]], collide: [] });
+    for (let i = 1; i <= steps; i++) host.step({ stream: [[p[0] + i * 0.25, p[1], p[2]]], collide: [] });
     expect(steps).toBeGreaterThan(8);
     expect(still.planMs.count).toBe(planned);
-    for (let i = 1; i <= 200; i++) host.step({ stream: [p[0] + i, p[1], p[2] + i], collide: [] });
+    for (let i = 1; i <= 200; i++) host.step({ stream: [[p[0] + i, p[1], p[2] + i]], collide: [] });
     expect(still.planMs.count).toBeGreaterThan(planned);
+    // A second view (another player's, on a split screen) at the far house: it is read and drawn round that view as
+    // round the only one, and the two houses at the first stay as they are.
+    const there: [number, number, number] = [5012, 12, 5030];
+    const allQuiet = (): boolean => [...byGrid.values()].every((s) => s.idle(true));
+    await until('the houses at both views drawn', () => lod(1).drawn(0, 0, 0, 0) && lod(3).drawn(0, 0, 0, 0) && allQuiet(), [at, there]);
+    // The second walks about its house: only that one is planned again.
+    const plans = (): number[] => [1, 2, 3].map((id) => byGrid.get(id)!.planMs.count);
+    const [first, second, third] = plans();
+    for (let i = 1; i <= 80; i++) host.step({ stream: [at, [there[0] + i * 0.25, there[1], there[2]]], collide: [] });
+    expect(plans()).toEqual([first, second, expect.toSatisfy((n: number) => n > third!)]);
+    // It leaves: its house lets go of everything, the first view's keep theirs.
+    await until('the far house let go', () => far.metrics().resident === 0 && allQuiet());
+    expect(lod(1).drawn(0, 0, 0, 0)).toBe(true);
     host.dispose();
     pool.close();
   }, 90_000);

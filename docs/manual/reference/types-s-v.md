@@ -1,8 +1,52 @@
-# Types (StrokeSurfaceSample to VoxelTextureSet)
+# Types (StairFacing to VoxelKitSlotMesh)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-stair-facing"></a>
+### StairFacing
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+/** Which way a stair climbs. */
+type StairFacing = '+x' | '-x' | '+z' | '-z';
+```
+
+<a id="type-stamp-edit"></a>
+### StampEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * A voxelized mesh placed with a transform: world = origin + scale × yaw(local),
+ * yaw about the vertical axis given as [cos, sin] (resolved by the tool).
+ * `stamp.hash` names the exact shape (stampShapeHash), so a changed stamp
+ * asset is refused rather than silently giving different voxels.
+ */
+interface StampEdit extends EditBase, PaintOnly {
+  readonly kind: 'stamp';
+  readonly stamp: { readonly id: string; readonly hash: string };
+  readonly origin: readonly [number, number, number];
+  readonly yaw: readonly [number, number];
+  readonly scale: number;
+  readonly mode: EditMode;
+  readonly voxel?: EditVoxel;
+  readonly smooth: boolean;
+}
+```
+
+<a id="type-stored-vertex-colors"></a>
+### StoredVertexColors
+
+Declared in `packages/project-model/src/types-v3.ts`.
+
+```ts
+/** A model's stored COLOR_0 setting (absent: data); see `AssetRecordV3.vertexColors`. */
+type StoredVertexColors = 'tint' | 'trim';
+```
 
 <a id="type-stroke-surface-sample"></a>
 ### StrokeSurfaceSample
@@ -119,6 +163,16 @@ Declared in `packages/commands/src/change-types.ts`.
 ```ts
 /** The three built-in surface-preset names. */
 type SurfacePresetName = 'matte-ground' | 'signal-red' | 'emissive-accent';
+```
+
+<a id="type-three-player-layouts"></a>
+### THREE_PLAYER_LAYOUTS
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+/** Three players' parts: the first player's over the whole width with the others' under it, a quarter each (one stays empty), all in a row or in a column. */
+const THREE_PLAYER_LAYOUTS: readonly ["firstWide", "quarters", "sideBySide", "stacked"];
 ```
 
 <a id="type-timeline-easings"></a>
@@ -413,6 +467,16 @@ interface TrimSheet {
 }
 ```
 
+<a id="type-two-player-layouts"></a>
+### TWO_PLAYER_LAYOUTS
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+/** Two players' parts. */
+const TWO_PLAYER_LAYOUTS: readonly ["sideBySide", "stacked"];
+```
+
 <a id="type-ui-action"></a>
 ### UiAction
 
@@ -500,6 +564,12 @@ interface UiDocument {
   modal?: boolean;
   /** Take the keyboard/gamepad focus when shown (absent: `modal`). */
   focus?: boolean;
+  /**
+   * One for each player at the machine, in their part of the screen and with
+   * their own values (false: one, over the whole screen; absent: see
+   * `uiDocumentPerPlayer`). A game for one player shows every document once.
+   */
+  perPlayer?: boolean;
   /** The input action map active while it has the focus (absent: every map stays active). */
   actionMap?: string;
   theme?: string;
@@ -1395,50 +1465,4 @@ interface VoxelKitSlotMesh {
    */
   mirror?: boolean;
 }
-```
-
-<a id="type-voxel-light-mode"></a>
-### VoxelLightMode
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
-```
-
-<a id="type-voxel-material-use"></a>
-### VoxelMaterialUse
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-type VoxelMaterialUse = (typeof VOXEL_MATERIAL_USES)[number];
-```
-
-<a id="type-voxel-surface"></a>
-### VoxelSurface
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-type VoxelSurface = (typeof VOXEL_SURFACES)[number];
-```
-
-<a id="type-voxel-texture-map"></a>
-### VoxelTextureMap
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-type VoxelTextureMap = (typeof VOXEL_TEXTURE_MAPS)[number];
-```
-
-<a id="type-voxel-texture-set"></a>
-### VoxelTextureSet
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-/** One texture set: a texture asset per map (a map left out: the engine's flat stand-in). */
-type VoxelTextureSet = Partial<Record<VoxelTextureMap, string>>;
 ```

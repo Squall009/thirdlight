@@ -46,6 +46,8 @@ export const GAME_OBSERVATION_SECTIONS = [
   'scenes',
   'loops',
   'camera',
+  // Each player's own picture at this machine (a split screen): whose, where on the page, its camera.
+  'views',
   'environment',
   'audio',
   'sockets',

@@ -41,7 +41,6 @@ export {
   type BufferSourceLike,
   type AudioContextLike,
   type AudioBus,
-  AUDIO_PANNING_MODEL,
   type AudioCommandLike,
   type AudioListenerLike,
   type AudioObservation,
@@ -50,6 +49,7 @@ export {
   type AudioVoiceInfo,
   type PannerNodeLike,
 } from './audio';
+export { AUDIO_PANNING_MODEL, type ListeningView } from './audio-space';
 // The player's settings storage (localStorage in the browser): bindings per profile, the shell's and the project's settings.
 export { browserSaveStorage, createSettingsStore, saveChecksum, SAVE_MAX_BYTES, type SaveStorage, type SettingsStore } from './storage';
 export type { FlowUiEdges, HostDom, HostDomNode, UiEdges } from './dom';

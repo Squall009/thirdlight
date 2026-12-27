@@ -1,8 +1,54 @@
-# Types (WindConfig to WindOctave)
+# Types (VoxelLightMode to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-voxel-light-mode"></a>
+### VoxelLightMode
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
+```
+
+<a id="type-voxel-material-use"></a>
+### VoxelMaterialUse
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+type VoxelMaterialUse = (typeof VOXEL_MATERIAL_USES)[number];
+```
+
+<a id="type-voxel-surface"></a>
+### VoxelSurface
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+type VoxelSurface = (typeof VOXEL_SURFACES)[number];
+```
+
+<a id="type-voxel-texture-map"></a>
+### VoxelTextureMap
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+type VoxelTextureMap = (typeof VOXEL_TEXTURE_MAPS)[number];
+```
+
+<a id="type-voxel-texture-set"></a>
+### VoxelTextureSet
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+/** One texture set: a texture asset per map (a map left out: the engine's flat stand-in). */
+type VoxelTextureSet = Partial<Record<VoxelTextureMap, string>>;
+```
 
 <a id="type-wind-config"></a>
 ### WindConfig

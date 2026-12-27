@@ -17,7 +17,7 @@ interface Thing {
 }
 
 /** A stream along +x (m/s) with things in it, those a script or a player moves and loose bodies; the camera at the origin. */
-function stream(flow: number, things: { readonly followed?: Record<string, Thing>; readonly loose?: Record<string, Thing> }) {
+function stream(flow: number, things: { readonly followed?: Record<string, Thing>; readonly loose?: Record<string, Thing> }, cameras: readonly (readonly number[])[] = [[0, 0, 0]]) {
   const { followed = {}, loose = {} } = things;
   const of = (id: string): Thing | undefined => followed[id] ?? loose[id];
   const effects = new FluidEffects({
@@ -27,7 +27,7 @@ function stream(flow: number, things: { readonly followed?: Record<string, Thing
     positionOf: (id) => of(id)?.at,
     velocityOf: (id) => of(id)?.speed ?? [0, 0, 0],
     at: (x, _y, z) => ({ surfaceY: 0, depth: Object.values(followed).find((t) => t.at[0] === x && t.at[2] === z)?.depth ?? 0.1, flow: [flow, 0, 0] }) as never,
-    camera: () => [0, 0, 0],
+    cameras: () => cameras,
     fallsIn: () => [],
   });
   const puffs: FluidEffectRequest[] = [];
@@ -76,5 +76,13 @@ describe('wakes', () => {
     expect(from.filter((z) => z < 500)).toEqual(Array.from({ length: WAKE_MAX_ADRIFT }, (_, i) => i + 1));
     expect(from.filter((z) => z >= 500)).toHaveLength(20);
     expect(puffs).toHaveLength((WAKE_MAX_ADRIFT + 20) * puffsIn(1));
+  });
+
+  it('with a camera for each player, come from the loose bodies nearest to either', () => {
+    const many: Record<string, Thing> = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`o${i}`, { at: [0, 0, i], speed: [1, 0, 0] } as Thing]));
+    const s = stream(0, { loose: many }, [[0, 0, 0], [0, 0, 99]]);
+    const from = [...new Set(s.run(1).map((p) => p.position[2]!))].sort((a, b) => a - b);
+    const half = WAKE_MAX_ADRIFT / 2;
+    expect(from).toEqual([...Array.from({ length: half }, (_, i) => i), ...Array.from({ length: half }, (_, i) => 100 - half + i)]);
   });
 });

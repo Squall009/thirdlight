@@ -61,7 +61,7 @@ import * as TSLTyped from 'three/tsl';
 import TAAUNode from 'three/examples/jsm/tsl/display/TAAUNode.js';
 
 import type { N } from './effects-tsl';
-import { isCharacter, isPicture, motionFrameSeconds, pictureFreshness, pictureMoves, setMotionCamera, shownPixel } from './motion-vectors';
+import { isCharacter, isPicture, MotionCamera, motionFrameSeconds, pictureFreshness, pictureMoves, shownPixel } from './motion-vectors';
 import { drawIntoOwnTarget } from './own-target-draw';
 import { drawInPart, type TargetRoom } from './picture-part';
 import type { ScaledTexture } from './post-upscale';
@@ -231,6 +231,8 @@ class TemporalUpscaleNode extends Base {
   holdAllowed = true;
   /** 1 while `previous` holds the last frame's input. */
   readonly previousValid: N = uniform(0);
+  /** 1 where the history is the last frame's, 0 where it was filled from this one: nothing in that has moved since. */
+  readonly sinceLast: N = uniform(1);
   /** The last frame's input (only kept while holding). */
   readonly previous = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private readonly previousNode: N = texture(this.previous.texture);
@@ -241,6 +243,7 @@ class TemporalUpscaleNode extends Base {
   private readonly lastSize = new THREE.Vector2();
   private readonly lastWorld = new THREE.Matrix4();
   private readonly lastProjection = new THREE.Matrix4();
+  private readonly seenThrough = new MotionCamera();
   private lastTime = -1;
   private warmed = false;
   private rehearsed = false;
@@ -283,7 +286,7 @@ class TemporalUpscaleNode extends Base {
       this.lastWorld.copy(cam.matrixWorld);
       this.lastProjection.copy(cam.projectionMatrix);
     }
-    setMotionCamera(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.seenThrough.frame(cam.projectionMatrix, cam.matrixWorldInverse);
     // Another size or what forbids the hold has the picture drawn anew: the history fills with that first, as after a move.
     const anew = moved || !this.holdAllowed || w !== this.lastSize.x || h !== this.lastSize.y;
     this.lastSize.set(w, h);
@@ -316,7 +319,9 @@ class TemporalUpscaleNode extends Base {
     const { x: width, y: height } = this.screen;
     // At a new size (and after a rehearsal, which drew nothing) the history starts as this frame's input stretched to
     // the screen: without it the first frames would fade in from black.
-    if (this.rehearsed || this._historyRenderTarget.width !== width || this._historyRenderTarget.height !== height) {
+    const anew = this.rehearsed || this._historyRenderTarget.width !== width || this._historyRenderTarget.height !== height;
+    this.sinceLast.value = anew ? 0 : 1;
+    if (anew) {
       this._historyRenderTarget.setSize(width, height);
       this._resolveRenderTarget.setSize(width, height);
       this.drawInto(r, this._historyRenderTarget, this._seedMaterial, 'TAAU.seed');
@@ -472,7 +477,7 @@ class TemporalUpscaleNode extends Base {
       const moving = motion.load(nearest).toVar();
       const mark = moving.z.toVar();
       if (pictures) for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) mark.assign(max(mark, motion.load(tapAt(x, y)).z));
-      const was = at.sub(moving.xy.mul(vec2(0.5, -0.5))).toVar();
+      const was = at.sub(moving.xy.mul(vec2(0.5, -0.5)).mul(this.sinceLast)).toVar();
       // The new frame here: the taps weighed by a Gaussian fit of Blackman-Harris at their jittered places, and their
       // colours' mean and spread for the clip (rgb: the picture's alpha is the nearest sample's).
       const sum = vec3(0).toVar();

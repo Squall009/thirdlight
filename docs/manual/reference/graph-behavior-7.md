@@ -1,8 +1,34 @@
-# Graph: Visual script (part 7, from UI view (`api.ui.view`))
+# Graph: Visual script (part 7, from Set UI input text (`api.ui.setText`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-ui-set-text"></a>
+### Set UI input text (`api.ui.setText`)
+
+Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `widgetId` "widget" (string)
+- `text` (string)
+- `index` "list item" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
+| `text` | text | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-ui-view"></a>
 ### UI view (`api.ui.view`)
@@ -19,7 +45,7 @@ Outputs:
 <a id="node-behavior--api-ui-events"></a>
 ### UI events (`api.ui.events`)
 
-The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order. One of a player's own document has their number as `player`; the scripts of the other players' characters do not get it.
 
 Outputs:
 
@@ -47,6 +73,7 @@ Outputs:
 - `index` (number)
 - `from_widget` "from widget" (string)
 - `from_index` "from index" (number)
+- `own` (boolean)
 - `found` (boolean)
 
 Fields:

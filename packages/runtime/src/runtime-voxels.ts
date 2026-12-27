@@ -34,12 +34,8 @@ export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): Runtim
   // The project's voxel worker cap: the pools of the worlds this thread opens lease from its budget.
   if (args.voxels !== undefined) pageVoxelWorkers.setLimit(voxelWorkersOf(args.settings));
   return new RuntimeVoxels(args.voxels ?? null, args.physics3d, {
-    // Worlds stream around where the camera looks (its target, else itself), else around their objects.
-    camera: () => {
-      const { main } = rt.views;
-      if (!main.hasView() || main.live() === null) return null;
-      return (main.follows !== null ? rt.sim.curr.get(main.follows)?.position : undefined) ?? main.pose.position;
-    },
+    // Worlds stream around where the first player's camera looks (its target, else itself), else around their objects.
+    cameras: () => rt.views.looks((id) => rt.sim.curr.get(id)?.position),
     positionOf: (id) => rt.sim.curr.get(id)?.position,
     characters: () => rt.controllers.ids,
     // Every player goes where they like, whoever the camera follows. What other machines' players stand on is loaded there, and on the server.

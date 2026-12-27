@@ -60,7 +60,8 @@ import { onlineApi } from './online/api';
 import { RuntimePhases } from './runtime-phases';
 import { ScriptContext } from './script-context';
 import { blockControls, saveStoreControl, socketControlOf, timelineControlOf } from './script-controls';
-import { UiState, type UiEventRecord, type UiOutput, type UiStateView } from './ui';
+import { GameUi } from './player-ui';
+import type { UiEventRecord, UiOutput, UiStateView } from './ui';
 import { EngineStatsHolder } from './engine-stats';
 import type { FramePacingStats } from './frame-pacing';
 import type { GpuNeeds } from './steady-rate';
@@ -186,7 +187,7 @@ export class RuntimeInstance implements Runtime {
   /** Sockets (entities riding on model nodes) and the script API over them. */
   private readonly sockets: SocketSystem;
   // ---- The project UI (view model, shown documents, UI events) ----
-  private readonly ui: UiState;
+  private readonly ui: GameUi;
   /** The dialogue runner (inert without conversations) and dialogue inputs waiting for the next sampled step. */
   private readonly dialogue: DialogueRunner;
   private readonly engineStats = new EngineStatsHolder(() => this.sim.stepIndex);
@@ -301,6 +302,8 @@ export class RuntimeInstance implements Runtime {
       get entityAccess() { return rt.entityAccess; },
       get blocks() { return rt.blocks; },
       get input() { return rt.input; },
+      get views() { return rt.views; },
+      get ui() { return rt.ui; },
       get online() { return rt.online; },
     }));
     this.phases = new RuntimePhases(this.sim, {
@@ -460,7 +463,7 @@ export class RuntimeInstance implements Runtime {
     }, seeThroughSettingsOfProject(args.settings), this.players.sight);
     this.views.add(args.initialEntities);
     // The project UI (inert until a script or a frame uses it).
-    this.ui = new UiState(args.uiDocuments);
+    this.ui = new GameUi(args.uiDocuments, args.players === null ? null : this.players);
     // Conversations (the view model under `dialogue.`, voice through the audio intent log).
     const ui = this.ui;
     const durations = args.audioDurations;
@@ -480,7 +483,7 @@ export class RuntimeInstance implements Runtime {
       showUi: (doc) => void this.ui.show(doc),
       hideUi: (doc) => void this.ui.hide(doc),
       isShown: (doc) => this.ui.isShown(doc),
-      setCamera: (id, blend) => this.views.main.setOverride(id, blend),
+      setCamera: (id, blend) => this.views.every((b) => b.setOverride(id, blend)),
       warn: (message) => this.faults.log('thirdlight.runtime:modes', 'warn', message),
     });
     this.modes.setStartMode(args.startMode);
@@ -847,11 +850,11 @@ export class RuntimeInstance implements Runtime {
   /**
    * Entities hidden (collected collectibles, ctx.game.setVisible; the renderer hides them).
    * With the objects scripts switched off (and their children) and those held in a view that is not on screen, which
-   * are not drawn either.
+   * are not drawn either; `view`: in that view's picture, where what is held in another one is not to be seen.
    */
-  hiddenEntities(): ReadonlySet<string> {
-    const off = this.views.held.hiddenWith(this.entityAccess.inactive());
-    return this.blocks?.hiddenWith(off) ?? off;
+  hiddenEntities(view?: string): ReadonlySet<string> {
+    const off = this.entityAccess.inactive();
+    return this.views.hiddenWith(this.blocks?.hiddenWith(off) ?? off, view);
   }
 
   /** The objects scripts switched off, with their children (not drawn, no collision, no triggers, no ticking; audio sources silent). */
@@ -1237,6 +1240,7 @@ export class RuntimeInstance implements Runtime {
     this.chars.placement.atBoundary();
     // Who joined and left, and everybody's character.
     if (!this.players.boundary()) return false;
+    this.views.seat();
     // A restart asked for, then the game mode's step start.
     if (this.run.restartDue && !this.restartRun(this.sim.stepIndex + 1)) return false;
     if (this.run.startDue && !this.startRun()) return false;
@@ -1398,6 +1402,7 @@ export class RuntimeInstance implements Runtime {
     if (!this.entities.netSpawns.boundary()) return false;
     // Who joined and left last step, and everybody's character: the objects it depends on are all in or gone now.
     if (!this.players.boundary()) return false;
+    this.views.seat();
     // A restart asked for last step, then the game mode's step start
     // (last step's events end; a script's switch applies now).
     if (this.run.restartDue && !this.restartRun(ordinal)) return false;
@@ -1565,9 +1570,9 @@ export class RuntimeInstance implements Runtime {
     return true;
   }
 
-  /** The view the host draws the UI over (`ctx.ui.view()`; false: not a view). */
-  setUiView(width: number, height: number, pixelRatio: number): boolean {
-    return this.sim.stateName !== 'disposed' && this.ui.setScreenView(width, height, pixelRatio);
+  /** The view the host draws the UI over (`ctx.ui.view()`; false: not a view), or one player's part of it. */
+  setUiView(width: number, height: number, pixelRatio: number, player?: number): boolean {
+    return this.sim.stateName !== 'disposed' && this.ui.setScreenView(width, height, pixelRatio, player);
   }
 
   /** The page's frame statistics (`ctx.stats`; false: not stats). */

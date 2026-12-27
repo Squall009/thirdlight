@@ -1,8 +1,27 @@
-# Types (PastedObject to StoredVertexColors)
+# Types (PartialTransformArgs to SpriteTurn)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-partial-transform-args"></a>
+### PartialTransformArgs
+
+Declared in `packages/commands/src/entity-types.ts`.
+
+```ts
+/**
+ * Partial transform args: any non-empty subset; a present field replaces the
+ * whole field (arrays are never merged component-wise). Element values
+ * (length, finiteness, ranges, quaternion norm) are re-checked by the
+ * project-model validation of the resulting scene.
+ */
+interface PartialTransformArgs {
+  position?: readonly number[];
+  rotation?: readonly number[];
+  scale?: readonly number[];
+}
+```
 
 <a id="type-pasted-object"></a>
 ### PastedObject
@@ -157,6 +176,15 @@ Declared in `packages/project-model/src/players.ts`.
 const PLAYER_JOIN_WAYS: readonly ["press", "script"];
 ```
 
+<a id="type-player-screen-modes"></a>
+### PLAYER_SCREEN_MODES
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+const PLAYER_SCREEN_MODES: readonly ["shared", "split"];
+```
+
 <a id="type-player-unplayed-ways"></a>
 ### PLAYER_UNPLAYED_WAYS
 
@@ -201,7 +229,33 @@ interface PlayersConfig {
   character?: string;
   arrive?: PlayerArrivePlace;
   unplayed?: PlayerUnplayed;
+  screen?: PlayerScreen;
 }
+```
+
+<a id="type-player-screen"></a>
+### PlayerScreen
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+interface PlayerScreen {
+  mode?: PlayerScreenMode;
+  two?: (typeof TWO_PLAYER_LAYOUTS)[number];
+  three?: (typeof THREE_PLAYER_LAYOUTS)[number];
+  four?: (typeof FOUR_PLAYER_LAYOUTS)[number];
+  line?: number;
+  lineColor?: string;
+}
+```
+
+<a id="type-player-screen-mode"></a>
+### PlayerScreenMode
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+type PlayerScreenMode = (typeof PLAYER_SCREEN_MODES)[number];
 ```
 
 <a id="type-player-unplayed"></a>
@@ -1526,48 +1580,4 @@ Declared in `packages/project-model/src/sprite.ts`.
 
 ```ts
 type SpriteTurn = (typeof SPRITE_TURNS)[number];
-```
-
-<a id="type-stair-facing"></a>
-### StairFacing
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-/** Which way a stair climbs. */
-type StairFacing = '+x' | '-x' | '+z' | '-z';
-```
-
-<a id="type-stamp-edit"></a>
-### StampEdit
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/**
- * A voxelized mesh placed with a transform: world = origin + scale × yaw(local),
- * yaw about the vertical axis given as [cos, sin] (resolved by the tool).
- * `stamp.hash` names the exact shape (stampShapeHash), so a changed stamp
- * asset is refused rather than silently giving different voxels.
- */
-interface StampEdit extends EditBase, PaintOnly {
-  readonly kind: 'stamp';
-  readonly stamp: { readonly id: string; readonly hash: string };
-  readonly origin: readonly [number, number, number];
-  readonly yaw: readonly [number, number];
-  readonly scale: number;
-  readonly mode: EditMode;
-  readonly voxel?: EditVoxel;
-  readonly smooth: boolean;
-}
-```
-
-<a id="type-stored-vertex-colors"></a>
-### StoredVertexColors
-
-Declared in `packages/project-model/src/types-v3.ts`.
-
-```ts
-/** A model's stored COLOR_0 setting (absent: data); see `AssetRecordV3.vertexColors`. */
-type StoredVertexColors = 'tint' | 'trim';
 ```

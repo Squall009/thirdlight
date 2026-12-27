@@ -1156,11 +1156,20 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   far field.
 - **At speed:** no level 0 is built, stale queued work is dropped, the far field carries the view; level 0
   returns from the camera outward when the focus stops.
-- **Players apart** (`VoxelStreamer.setFocus`'s `round`, `StreamReadPlan.keep`): what a player's character touches
-  (the collision ring's keep bounds and two chunks) stays loaded wherever the focus is: read by the nearest of the
+- **Several views** (a split screen has one a player: `VoxelStreamer.setViews`, `stream-reads.ts`): each view has the
+  load ring, the levels, the lead point and the narrowing at speed it would have alone. A chunk is read, a level drawn
+  and a far node chosen for the nearest of them; the budget is one, and drops what is farthest from all. Each picture
+  draws its own view's part of the near field (`view-parts.ts`: the draws whose ground comes within that view's ring,
+  the centre following it in steps of 8 m) and the far field past it, so its near draws, near cover and light cost
+  what one player's do, however far the others are. The batches go to the page once and say whose part is where, each
+  with its near cover (`ViewPartWire`, told once several views look); the page gives each picture the changes in its
+  part and, from the draws it holds, what came into it (`drawn-worlds.ts`, `PictureWorlds`). The part of a view that
+  jumped grows from its centre over a few updates. The far field is one selection for every eye, drawn by each picture.
+- **Players apart** (`VoxelStreamer.setViews`'s `round`, `StreamReadPlan.keep`): what a player's character touches
+  (the collision ring's keep bounds and two chunks) stays loaded wherever the views are: read by the nearest of the
   points, unloaded past all of them. The host names the characters somebody plays (`VoxelWorldsView.keepsRound`: on a
-  player's machine in an online game its own, on the server everybody's); one in the inner half of the focus's ring
-  adds nothing, and nobody else's character does. The levels drawn stay round the one focus.
+  player's machine in an online game its own, on the server everybody's); one in the inner half of a view's ring
+  adds nothing, and nobody else's character does. The levels drawn stay round the views.
 - **Online** (`runtime` `online/worlds.ts`): a change is made at once where a script asked for it, asked of the
   server, and told by it to everybody, whoever asked too, so all make the same changes in one order; one whose cells
   are not loaded waits for them, and later ones on the same cells behind it. A machine whose world comes in asks for

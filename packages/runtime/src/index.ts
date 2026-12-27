@@ -71,13 +71,13 @@ export { localJoin, localPlayerId, playerNameProblem, validateRoster, validateRo
 export { controllersAtStart, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
 export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
 export type { PlayersControl, PlayerView } from './runtime-players';
+export type { BehaviorPlayer, BehaviorPlayers, BehaviorPlayerUi, PlayerJoinOptions } from './types-players';
 // Online play: what a host gives the runtime (sockets, a server's rules) and asks of it.
 export { ONLINE_ALONE, type HostingPort, type JoinOptions, type OnlineControl, type OnlineSetup, type OnlineState, type OnlineView } from './online/setup';
 export { onlineApi } from './online/api';
 export { nobodyAnswers, SESSION_CONNECT_MS, SESSION_NOT_TRIED, type OnlineSeat, type ServerRules, type SessionPort } from './online/session';
 export { ONLINE_PATH, type Refusal, type RefusalCode } from './online/messages';
 export { ONLINE_ADDRESS_MAX } from './online/entries';
-export type { BehaviorPlayer, BehaviorPlayers, PlayerJoinOptions } from './types-players';
 export type { BehaviorOnline, OnlineGameFound, OnlineHosted, OnlineHostOptions, OnlineJoinOptions, OnlineOptionValue } from './types-online';
 // The player's bindings, the device in use and rebinding (the frame's input entry, scripts' requests).
 export {
@@ -210,6 +210,7 @@ export {
 } from './registry';
 export { interpolateTransformInto } from './interp';
 export { cameraBlendOf, interpolateCameraPose, type CameraPoseLike, type DrawnLens } from './camera-brain';
+export type { GameView } from './views';
 export { DECAL_SPAWN_LIMITS, EFFECT_LIVE_HANDLES, PRESENTATION_MAX_REQUESTS_PER_STEP, effectParametersOf, effectParametersProblem, prefabDecal, type RuntimeEffectParameter, type RuntimeEffectParameters } from './presentation-requests';
 export { catchUpSteps, DROP_THROUGH_STEPS, EFFECT_MAX_QUEUED_REQUESTS, MAX_CATCHUP_SECONDS, SETTLE_PREROLL_STEPS, engineTimingSteps } from './runtime';
 export { instantiateRuntime } from './runtime-instantiate';
@@ -466,7 +467,7 @@ export { MATERIAL_EXTRA_LAYERS_MAX } from '@thirdlight/project-model';
 export { placeInWorld, pointInParent } from '@thirdlight/project-model';
 export { SEE_THROUGH_DEFAULTS, seeThroughSettingsOfProject, type SeeThroughSettings } from '@thirdlight/project-model';
 // The audio intent log (script sound handles, music, duck) and the positional maths the host shares.
-export { AUDIO_BUS_NAMES, AUDIO_MIX_BUS_NAMES, AUDIO_MAX_HANDLES, AUDIO_MAX_QUEUED_COMMANDS, AUDIO_MAX_PLAYS_PER_STEP, AUDIO_PITCH_MAX, AUDIO_PITCH_MIN, AUDIO_SPATIAL_DEFAULTS, AudioMixer, STINGER_DEFAULTS, distanceGain, lateBoundOf, listenerRelative, ownerModeOf, spatialOf, type AudioOwner, type AudioOwnerMode, type AudioBusName, type AudioMixBusName, type AudioCommand, type AudioDistanceModel, type AudioSpatial } from './audio-mixer';
+export { AUDIO_BUS_NAMES, AUDIO_MIX_BUS_NAMES, AUDIO_MAX_HANDLES, AUDIO_MAX_QUEUED_COMMANDS, AUDIO_MAX_PLAYS_PER_STEP, AUDIO_PITCH_MAX, AUDIO_PITCH_MIN, AUDIO_SPATIAL_DEFAULTS, AudioMixer, STINGER_DEFAULTS, distanceGain, lateBoundOf, listenerPlace, listenerRelative, ownerModeOf, spatialOf, type AudioOwner, type AudioOwnerMode, type AudioBusName, type AudioMixBusName, type AudioCommand, type AudioDistanceModel, type AudioSpatial } from './audio-mixer';
 // Graph-material parameters per object — ctx.materials, the catalogue and the renderer's changes.
 export { MATERIAL_WRITES_PER_STEP, RuntimeMaterials, materialCatalogOf, materialCatalogProblem, materialChangeKey, type BehaviorMaterials, type MaterialSaveEntry, type MaterialParamValue, type MaterialRenderChange, type RuntimeMaterialCatalog, type RuntimeMaterialParameter, type RuntimeMaterialParameterType } from './material-params';
 // The project UI — ctx.ui, the UI events of an input frame, the view-model diff the host draws from.
@@ -494,6 +495,7 @@ export {
   UI_MAX_SHOWN,
   UI_MODEL_MAX_BYTES,
   UiState,
+  applyUiOutput,
   applyUiOutputToModel,
   mergeUiOutput,
   readUiPath,
@@ -505,13 +507,16 @@ export {
   type UiDragSource,
   type UiEventKind,
   type UiEventRecord,
+  type HeardUiEvent,
   type UiOutput,
   type UiShownDocument,
+  type PlayerUiOutput,
   type UiStateView,
   type UiView,
 } from './ui';
+export { readUiOver } from './player-ui';
 // The document types the game host draws (project-model's; the host reads them through the runtime).
-export { UI_LIMITS, uiDocumentsForRuntime, uiImageRectProblem, type UiImageRect } from '@thirdlight/project-model';
+export { UI_LIMITS, uiDocumentPerPlayer, uiDocumentsForRuntime, uiImageRectProblem, type UiImageRect } from '@thirdlight/project-model';
 export type { UiAction, UiDocument, UiScaleMode, UiStyle, UiStyleValues, UiTheme, UiTween, UiWidget } from '@thirdlight/project-model';
 // Dialogue — ctx.dialogue, the runner, the dialogue inputs of an input frame, and the data/UI helpers hosts share.
 export { DIALOGUE_INPUT_KINDS, DialogueRunner, validateDialogueInput, validateDialogueInputs, type DialogueAudioPort, type DialogueInputKind, type DialogueInputRecord, type DialogueSaveState, type DialogueUiPort } from './dialogue';

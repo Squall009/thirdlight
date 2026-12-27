@@ -127,12 +127,18 @@ export class DrawnLevels implements LevelSelection {
   }
 }
 
+/** A point the levels are chosen round (cells). */
+export interface LevelFocus extends Focus {
+  /** Level 0 is held back round it (a view at speed): its level-0 ring counts as nothing. */
+  readonly held?: boolean;
+}
+
 export interface LevelChoice {
   readonly grid: ChunkGrid;
   readonly maxLevel: number;
   readonly rings: LevelRings;
   /** Focus points (cells); a node's distance is to the nearest. */
-  readonly foci: readonly Focus[];
+  readonly foci: readonly LevelFocus[];
   /** The nodes of the top level to cover (those over loaded chunks). */
   readonly roots: Iterable<LevelNode>;
   /** Whether a node can be drawn now. */
@@ -165,21 +171,25 @@ const inWorldAt = (grid: ChunkGrid, level: number, nx: number, ny: number, nz: n
 
 const child = (n: LevelNode, o: number): LevelNode => ({ level: n.level - 1, nx: 2 * n.nx + (o & 1), ny: 2 * n.ny + ((o >> 1) & 1), nz: 2 * n.nz + ((o >> 2) & 1) });
 
-function nodeDist(grid: ChunkGrid, foci: readonly Focus[], level: number, nx: number, nz: number): number {
+/** Horizontal box distance (cells) from the nearest focus to a node, one with level 0 held back counted `held` further off. */
+function nodeDist(grid: ChunkGrid, foci: readonly LevelFocus[], level: number, nx: number, nz: number, held = 0): number {
   const size = grid.edge << level;
   const x0 = nx * size;
   const x1 = x0 + size;
   const z0 = nz * size;
   const z1 = z0 + size;
   let best = Infinity;
+  let bestHeld = Infinity;
   for (let i = 0; i < foci.length; i++) {
     const f = foci[i]!;
     const dx = f.x < x0 ? x0 - f.x : f.x > x1 ? f.x - x1 : 0;
     const dz = f.z < z0 ? z0 - f.z : f.z > z1 ? f.z - z1 : 0;
     const d2 = dx * dx + dz * dz;
-    if (d2 < best) best = d2;
+    if (held > 0 && f.held === true) {
+      if (d2 < bestHeld) bestHeld = d2;
+    } else if (d2 < best) best = d2;
   }
-  return Math.sqrt(best);
+  return Math.min(Math.sqrt(best), Math.sqrt(bestHeld) + held);
 }
 
 /** Horizontal box distance (cells) from the nearest focus to a node. */
@@ -194,7 +204,8 @@ export function chooseLevels(c: LevelChoice): { readonly drawn: DrawnLevels; rea
   const out = new DrawnLevels(g, c.maxLevel);
   const foci = c.foci;
   const hasFoci = foci.length > 0;
-  const dist = (level: number, nx: number, nz: number): number => (hasFoci ? nodeDist(g, foci, level, nx, nz) : Infinity);
+  // Against level `ring`'s radius: what holds level 0 back is as far off as if its level-0 ring were nothing.
+  const dist = (level: number, nx: number, nz: number, ring: number): number => (hasFoci ? nodeDist(g, foci, level, nx, nz, ring === 0 ? c.rings.radii[0]! : 0) : Infinity);
   const ready = (n: LevelNode): boolean => c.ready(n.level, n.nx, n.ny, n.nz);
   const e = c.extent ?? null;
   const outside = (level: number, nx: number, ny: number, nz: number): boolean => {
@@ -204,7 +215,7 @@ export function chooseLevels(c: LevelChoice): { readonly drawn: DrawnLevels; rea
   const standIn = (level: number, nx: number, ny: number, nz: number): boolean => {
     if (level >= c.maxLevel) return true;
     const kept = c.previous?.drawn(level, nx, ny, nz) === true ? c.rings.hysteresis : 0;
-    return dist(level, nx, nz) < c.rings.radii[level]! + (g.edge << (level + 1)) + kept;
+    return dist(level, nx, nz, level) < c.rings.radii[level]! + (g.edge << (level + 1)) + kept;
   };
 
   /** Covers node (level, nx, ny, nz) into `list`; true when every part of it is covered. */
@@ -216,7 +227,7 @@ export function chooseLevels(c: LevelChoice): { readonly drawn: DrawnLevels; rea
       return true;
     }
     const r = c.rings.radii[level - 1]! + (c.previous?.wasSplit(level, nx, ny, nz) === true ? c.rings.hysteresis : 0);
-    const split = dist(level, nx, nz) < r;
+    const split = dist(level, nx, nz, level - 1) < r;
     if (split) out.markSplitAt(level, nx, ny, nz);
     const mark = list.length;
     let all = true;

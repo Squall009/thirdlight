@@ -235,7 +235,7 @@ export function measureFarSelection(cacheDir: string, eyes: ReadonlyArray<readon
     const sel = new FarSelection();
     const nearBox = near === null ? null : { min: [eye[0] - near.half, eye[1] - near.height, eye[2] - near.half] as const, max: [eye[0] + near.half, eye[1] + near.height, eye[2] + near.half] as const };
     const t0 = performance.now();
-    const s: FarSelected = sel.select(index, { eye, pixelsPerRadian: PIXELS_PER_RADIAN_720P, errorPixels, near: nearBox });
+    const s: FarSelected = sel.select(index, { eyes: [eye], pixelsPerRadian: PIXELS_PER_RADIAN_720P, errorPixels, near: nearBox });
     const ms = performance.now() - t0;
     const perLevel: Record<string, number> = {};
     const perBand = [0, 0, 0, 0, 0];

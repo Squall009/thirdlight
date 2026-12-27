@@ -99,8 +99,8 @@ export class OnlineGuest {
       const news = session.due ? this.inputs.take(slot) : null;
       if (news !== null) table.tell(EVENT.input, news, SERVER);
     }
+    for (const click of InputsTold.clicks(game.ui.events())) table.tell(EVENT.click, click, SERVER);
     const first = game.players.firstHere;
-    for (const e of InputsTold.clicks(game.ui.events())) table.tell(EVENT.click, [first, e], SERVER);
     for (const { player: _, conversation: _number, ...e } of game.dialogue.api.events()) table.tell(EVENT.talk, [first, e], SERVER);
   }
 

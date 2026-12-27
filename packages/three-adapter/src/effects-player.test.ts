@@ -162,6 +162,49 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     p.dispose();
   });
 
+  it('tells which of the scripts\' plays go on until they are stopped, as the requests that start them again where they are now', () => {
+    const scene = new THREE.Scene();
+    const p = createEffectsPlayer({ scene, defs: [BURST, FOUNTAIN], loadTexture: async () => null });
+    p.setRenderer(stubRenderer().r, 'webgl2');
+    const cam = camera();
+    const lamp = new THREE.Object3D();
+    const inEffect = { ...play('fountain', 2), entityId: 'lamp', position: [0, 1, 0] as [number, number, number], params: { count: 3 } };
+    p.request({ ...play('fountain', 1), position: [4, 0, 2] }, () => undefined);
+    p.request(inEffect, () => lamp);
+    p.request(play('burst', 3), () => undefined);
+    p.request(play('fountain', 4), () => undefined);
+    p.update(1 / 30, cam);
+    p.request({ op: 'stop', effectId: '', handle: 4, entityId: null, position: [0, 0, 0], params: null, source: 'script' }, () => undefined);
+    // The one-shot plays to its end by itself, the stopped one runs out.
+    expect(p.asked()).toEqual([{ ...play('fountain', 1), position: [4, 0, 2] }, inEffect]);
+    p.request({ op: 'set', effectId: 'fountain', handle: 1, entityId: null, position: [0, 0, 0], params: { count: 9 }, source: 'script' }, () => undefined);
+    expect(p.asked()![0]!.params).toEqual({ count: 9 });
+    // Objects' own effects: only what a signal changed is told (one hidden for now goes on).
+    const other = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BURST, FOUNTAIN], loadTexture: async () => null });
+    other.setRenderer(stubRenderer().r, 'webgl2');
+    const signal = (op: 'play' | 'stop', entityId: string) => ({ op, effectId: op === 'play' ? 'fountain' : '', handle: 0, entityId, position: [0, 0, 0], params: null, source: 'component' });
+    for (const q of [p, other]) {
+      q.attach('burns', new THREE.Object3D(), { effectId: 'fountain' }, true);
+      q.attach('put-out', new THREE.Object3D(), { effectId: 'fountain' }, true);
+      q.attach('away', new THREE.Object3D(), { effectId: 'fountain' }, true);
+      q.attach('lit', new THREE.Object3D(), { effectId: 'fountain', playOnStart: false }, false);
+      q.attach('dark', new THREE.Object3D(), { effectId: 'fountain', playOnStart: false }, false);
+      q.update(1 / 30, cam);
+    }
+    p.request(signal('stop', 'put-out'), () => undefined);
+    p.request(signal('play', 'lit'), () => undefined);
+    p.setAttachedActive('away', false);
+    p.update(1 / 30, cam);
+    const asked = p.asked()!;
+    expect(asked.slice(2).map((r) => [r.op, r.entityId, r.source]).sort()).toEqual([['play', 'lit', 'component'], ['stop', 'put-out', 'component']]);
+    // Another picture's player that begins with them shows the same.
+    for (const req of asked) other.request(req, () => lamp);
+    other.update(1 / 30, cam);
+    expect(other.asked()!.map((r) => JSON.stringify(r)).sort()).toEqual(asked.map((r) => JSON.stringify(r)).sort());
+    p.dispose();
+    other.dispose();
+  });
+
   it('pools a finished one-shot and reuses it for the next play of that effect', () => {
     const scene = new THREE.Scene();
     const p = createEffectsPlayer({ scene, defs: [BURST], loadTexture: async () => null });

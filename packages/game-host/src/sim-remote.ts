@@ -30,7 +30,7 @@
  */
 import { DrawClock } from './draw-clock';
 import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
-import { cameraBlendOf, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type DrawnLens, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
+import { drawnSecondsAt, engineStatsReportOf, fixedStepHzOf, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
 import type {
   UiEventRecord,
   UiOutput,
@@ -55,7 +55,7 @@ import type { GameControlError } from './host';
 import { remotePlayers } from './host-players';
 import { answerHosting, remoteOnline } from './online-wire';
 import { FrameMirror } from './sim-state';
-import { CAMERA_POSE_FLOATS, type FrameState, type MainToWorker, type SceneEntities, type SimCommand, type SimInitMessage, type SimQuery, type SimWorkerHandle, type WorkerToMain } from './sim-protocol';
+import { type FrameState, type MainToWorker, type SceneEntities, type SimCommand, type SimInitMessage, type SimQuery, type SimWorkerHandle, type WorkerToMain } from './sim-protocol';
 import type { RelayPage, SimAccess } from './sim-access';
 import type { UiHitTarget } from './ui-hit';
 import type { RunDigests, RunNow } from './run-probe';
@@ -156,16 +156,6 @@ function pipelineOf(stats: { frames: number; blockedMs: number; blockedMaxMs: nu
   };
 }
 
-/** A camera step pose read from a frame's pose array. */
-interface CameraPoseScratch {
-  position: number[];
-  rotation: number[];
-  fovY: number;
-  near: number;
-  far: number;
-  letterbox: number;
-}
-
 /** The objects of the last frame as the runtime's readers give them: at the draw alpha, and the last finished step. */
 function drawnRows(mirror: FrameMirror, gone: () => boolean): Pick<Runtime, 'getInterpolatedState' | 'forEachInterpolated' | 'forEachCommitted' | 'forEachMoved' | 'readInterpolated'> {
   const position: number[] = [0, 0, 0];
@@ -227,16 +217,6 @@ function countDraw(stats: { draws: number; drawSum: number; drawMax: number }, m
   stats.draws += 1;
   stats.drawSum += ms;
   stats.drawMax = Math.max(stats.drawMax, ms);
-}
-
-/** Fills `out` from the frame's pose array at `o`. */
-function camPose(out: CameraPoseScratch, pose: readonly number[], o: number): void {
-  for (let k = 0; k < 3; k += 1) out.position[k] = pose[o + k]!;
-  for (let k = 0; k < 4; k += 1) out.rotation[k] = pose[o + 3 + k]!;
-  out.fovY = pose[o + 7]!;
-  out.near = pose[o + 8]!;
-  out.far = pose[o + 9]!;
-  out.letterbox = pose[o + 10]!;
 }
 
 /** Start the worker's simulation; resolves with the mirror once the worker has composed it. */
@@ -548,10 +528,6 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
 
   // ---- the mirror runtime ------------------------------------------------------
 
-  const camLens: DrawnLens = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
-  /** The camera's two step poses (scratch, filled from the frame's pose array). */
-  const camA: CameraPoseScratch = { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0 };
-  const camB: CameraPoseScratch = { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0 };
   const gone = (): boolean => disposed || mirror.state === 'disposed';
   const NO_LOADING: import('@thirdlight/runtime').SceneLoadingView = Object.freeze({ loading: Object.freeze([]), transition: null, swap: null });
   const emptySet: SceneSetView = Object.freeze({ revision: 0, batches: Object.freeze([]), status: Object.freeze({}), spawned: Object.freeze([]) }) as unknown as SceneSetView;
@@ -598,7 +574,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     // A step watcher runs per step, in the worker: the page cannot install one (the debugger runs there; see `access`).
     setStepWatcher: () => undefined,
     behaviorDebug: () => [],
-    hiddenEntities: () => mirror.hidden,
+    hiddenEntities: (view?: string) => mirror.views.hiddenIn(view) ?? mirror.hidden,
     // The switched-off objects, and the light and fog volume values, swaps and looks (ctx.look) scripts wrote.
     inactiveEntities: () => mirror.inactive,
     lightOverrides: () => mirror.lights,
@@ -662,16 +638,9 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       command({ op: 'requestSave', slot, ...(meta !== undefined ? { meta } : {}) });
       return { ok: true };
     },
-    // The worker's resolved camera (interpolated there with the frame's alpha).
-    readCameraView: (p: number[], r: number[]) => {
-      const c = mirror.cam;
-      if (gone() || c === null) return null;
-      // Between the two steps by the page's clock, as the transforms.
-      camPose(camA, c.pose, 0);
-      camPose(camB, c.pose, CAMERA_POSE_FLOATS);
-      return interpolateCameraPose(camA, camB, cameraBlendOf(mirror.alpha), p, r, camLens);
-    },
-    cameraView: () => (gone() ? null : (mirror.cam?.view ?? null)),
+    // The worker's resolved cameras (between the two steps by the page's clock, as the transforms).
+    readCameraView: (p: number[], r: number[], view?: string) => (gone() ? null : mirror.views.read(mirror.alpha, p, r, view)),
+    cameraView: (view?: string) => (gone() ? null : mirror.views.info(view)),
     // The objects riding on sockets (the worker's list).
     socketAttachments: () => mirror.sockets,
     // The worker's timeline view (screen overlay, plays, last events).
@@ -699,10 +668,10 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       mirror.ui = null;
       return out;
     },
-    uiView: (): UiStateView => ({ model: mirror.uiModel, shown: mirror.uiShown }),
+    uiView: (): UiStateView => mirror.uiView,
     // The game modes and the players as the worker's last frame had them.
     modeView: () => (gone() ? null : mirror.mode),
-    players: remotePlayers(() => mirror.players, command, gone),
+    players: remotePlayers(mirror, command, gone),
     online: opts.init.online === undefined ? null : remoteOnline(() => mirror.online, (what) => command({ op: 'online', what }), gone),
     // The worker's cursor request and pointer (the host applies the cursor; observers read the pointer).
     cursorRequest: () => (gone() ? null : mirror.cursor),
@@ -713,16 +682,16 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       return out;
     },
     readPointer: () => (gone() ? null : mirror.pointer),
-    setCameraViewport: (width: number, height: number): boolean => {
+    setCameraViewport: (width: number, height: number, view?: string): boolean => {
       if (gone()) return false;
       const valid = typeof width === 'number' && typeof height === 'number' && Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && width <= 16384 && height <= 16384;
       if (!valid) return false;
-      command({ op: 'setCameraViewport', width, height });
+      command({ op: 'setCameraViewport', width, height, ...(view !== undefined ? { view } : {}) });
       return true;
     },
-    setUiView: (width: number, height: number, pixelRatio: number): boolean => {
+    setUiView: (width: number, height: number, pixelRatio: number, player?: number): boolean => {
       if (gone() || uiViewOf(width, height, pixelRatio) === null) return false;
-      command({ op: 'setUiView', width, height, pixelRatio });
+      command({ op: 'setUiView', width, height, pixelRatio, ...(player !== undefined ? { player } : {}) });
       return true;
     },
     // The frame-rate cap: paced here, held for scripts by the worker's runtime (a change goes there; a level's cap only paces).

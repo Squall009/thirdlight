@@ -198,7 +198,7 @@ export interface FarFineHost {
   readonly cells: ChunkCells;
   /**
    * Whether the near field draws a chunk now (a drawn level covers it). Where it and every chunk round it are drawn the
-   * near cover hides the far field (chunk-batch.ts `NearCoverWire`) and no fine node is opened; in the cover's edge
+   * near cover hides the far field (near-cover.ts `NearCoverWire`) and no fine node is opened; in the cover's edge
    * ring the far field draws behind the near field, so fine nodes open there.
    */
   nearDrawn(cx: number, cy: number, cz: number): boolean;

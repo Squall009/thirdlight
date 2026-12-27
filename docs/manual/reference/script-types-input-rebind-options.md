@@ -1,8 +1,63 @@
-# Script API types (from `CollectEventRecord`)
+# Script API types (from `InputRebindOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-input-rebind-options"></a>
+## `InputRebindOptions`
+
+```ts
+/** Options of a listen-for-input rebind (`ctx.input.rebind`). */
+export interface InputRebindOptions {
+  /** Which of the action's bindings (its index in `bindings()`); absent: the first one of the device. */
+  readonly index?: number;
+  /** A composite binding's part (negative/positive, up/down/left/right). */
+  readonly part?: InputBindingPart;
+  /** The device to listen to (absent: the device used last). Keyboard and mouse listen together. */
+  readonly device?: InputDeviceKind;
+  /** When the input is already used in the same map: swap (default), refuse or allow. */
+  readonly policy?: RebindConflictPolicy;
+  /** The key that cancels listening (a KeyboardEvent.code; default Escape). */
+  readonly cancelKey?: string;
+  /** Seconds to listen before giving up (default 10; 1–60). */
+  readonly timeout?: number;
+}
+```
+
+<a id="script-type-health-event-record"></a>
+## `HealthEventRecord`
+
+```ts
+/** A change of an object's health (seen in the step after it happened). */
+export interface HealthEventRecord {
+  readonly type: 'damaged' | 'healed' | 'died';
+  /** The object whose health changed. */
+  readonly entity: string;
+  /** damaged/healed: how much it changed (died: 0). */
+  readonly amount: number;
+  /** Its health after the change. */
+  readonly current: number;
+  /** What caused it (an object id, or any text a script passed; '' when none). */
+  readonly source: string;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-patrol-event-record"></a>
+## `PatrolEventRecord`
+
+```ts
+/** A patroller turned around (at a wall, a ledge, the end of its waypoints, or by a script). */
+export interface PatrolEventRecord {
+  readonly type: 'turned';
+  readonly entity: string;
+  readonly reason: 'wall' | 'ledge' | 'end' | 'script';
+  /** The direction it walks in now (a unit vector). */
+  readonly direction: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
 
 <a id="script-type-collect-event-record"></a>
 ## `CollectEventRecord`
@@ -1145,71 +1200,4 @@ export interface SaveStorageInfo {
 ```ts
 /** A handle's state as a script reads it. */
 export type AssetHandleState = 'loading' | 'ready' | 'failed';
-```
-
-<a id="script-type-net-connection"></a>
-## `NetConnection`
-
-```ts
-/** A connection a script opened. */
-export interface NetConnection {
-  /** The connection's number (unique for the play). */
-  readonly id: number;
-  /** The endpoint id it was opened by. */
-  readonly endpoint: string;
-  /** 'connecting', 'open', 'closing' or 'closed'. */
-  readonly state: NetConnectionState;
-  /**
-   * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
-   * the connection is not open, the message is too long, the step's sends would pass the connection's buffer
-   * (1 MiB) or the step already made 1,024 sends. `secret` marks a message a recording keeps only the length of
-   * (a password).
-   */
-  send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
-  /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
-  close(code?: number, reason?: string): void;
-}
-```
-
-<a id="script-type-net-event"></a>
-## `NetEvent`
-
-```ts
-/** One event as a script reads it. */
-export interface NetEvent {
-  /** The endpoint id of its connection. */
-  readonly endpoint: string;
-  /** 'open', 'message', 'close' or 'error'. */
-  readonly kind: NetEventKind;
-  /** When it arrived (ms on the host's clock). */
-  readonly time: number;
-  /** A message's bytes (null for the other kinds). */
-  readonly data: Uint8Array | null;
-  /** A close's code (0 for the other kinds). */
-  readonly code: number;
-  /** A close's reason or an error's message ('' when none). */
-  readonly reason: string;
-}
-```
-
-<a id="script-type-behavior-net-time"></a>
-## `BehaviorNetTime`
-
-```ts
-/** `ctx.net.time` — the local clock and the samples of the game's own ping and pong. */
-export interface BehaviorNetTime {
-  /**
-   * This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection
-   * was opened.
-   * @graphNode skip the clock is fed from code
-   */
-  now(): number | null;
-  /**
-   * One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its
-   * answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False
-   * (said in the play log) for numbers that are not a round trip.
-   * @graphNode skip the clock is fed from code
-   */
-  sample(endpoint: string, sent: number, server: number, received?: number): boolean;
-}
 ```

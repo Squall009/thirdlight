@@ -43,7 +43,8 @@ import { PROGRAMS_WAIT, programsWait, type NearLightReport } from './engine-stat
 import { VoxelGround } from './voxel-ground';
 import { worldWaitAround } from './voxel-ready';
 import { StreamRounds } from './voxel-stream-rounds';
-import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
+import { VoxelWorldHost, type VoxelFoci, type VoxelWorldPorts } from './voxel-world-host';
+import type { ViewLook } from './views';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
 import type { TurnedBox } from './prop-light-shape';
@@ -58,8 +59,8 @@ import { observeWorlds, RecentPaths, type VoxelWorldObservation } from './voxel-
 
 /** What the worlds read of the running game each step (world metres). */
 export interface VoxelWorldsView {
-  /** Where the active camera looks (its target, else itself), or null without a live camera. */
-  camera(): readonly number[] | null;
+  /** Where each view's camera looks (its target, else itself), the first player's first; none without a live camera. */
+  cameras(): readonly ViewLook[];
   /** An object's position (undefined: not loaded). */
   positionOf(entityId: string): readonly number[] | undefined;
   /** The characters' objects (the player controllers). */
@@ -284,6 +285,13 @@ export class RuntimeVoxels {
       seen: (...body) => this.water.seen(...body),
       ashore: (id) => this.water.ashore(id),
     });
+    // Where the game is seen and heard from: the views, else the first character.
+    const looks = (): readonly (readonly number[])[] => {
+      const all = view.cameras().map((c) => c.at);
+      const [first] = view.characters();
+      const at = all.length > 0 || first === undefined ? undefined : view.positionOf(first);
+      return at === undefined ? all : [at];
+    };
     this.fluidEffects = new FluidEffects({
       events: () => this.water.events(),
       inside: () => this.water.insideNow(),
@@ -291,12 +299,12 @@ export class RuntimeVoxels {
       positionOf: (id) => view.positionOf(id),
       velocityOf: fluidVelocity,
       at: (x, y, z) => this.water.at(x, y, z),
-      camera: () => view.camera() ?? (view.characters().length > 0 ? (view.positionOf(view.characters()[0]!) ?? null) : null),
+      cameras: looks,
       fallsIn: (box) => this.fallsIn(box),
     });
     const sounds = fluidSoundsById((ports?.materials ?? []) as Parameters<typeof fluidSoundsById>[0]);
     this.ambience = new FluidAmbience({
-      listener: () => view.camera() ?? (view.characters().length > 0 ? (view.positionOf(view.characters()[0]!) ?? null) : null),
+      listeners: looks,
       fallsIn: (box) => this.fallsIn(box),
       surfacesIn: (box, stride) => this.surfacesIn(box, stride),
       sounds: (id) => sounds.get(id),
@@ -585,13 +593,14 @@ export class RuntimeVoxels {
     this.feedPasses();
     this.feedFlow();
     this.feedWater();
-    const camera = v.camera();
+    const looks = v.cameras();
+    const seen: Pick<VoxelFoci, 'stream' | 'views'> | null = looks.length === 0 ? null : { stream: looks.map(({ at }) => [at[0]!, at[1]!, at[2]!]), views: looks.map((l) => l.view) };
     const rounds = this.rounds;
     rounds?.step();
     const later = rounds === null ? undefined : (round: () => void): void => rounds.add(round);
     for (const held of this.worlds.values()) {
-      const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
-      held.host.step({ stream: [at[0]!, at[1]!, at[2]!], collide: characters, collideVelocity: velocities, collideKeep: keep }, later);
+      const own = v.positionOf(held.objects[0]!) ?? [0, 0, 0];
+      held.host.step({ ...(seen ?? { stream: [[own[0]!, own[1]!, own[2]!]] }), collide: characters, collideVelocity: velocities, collideKeep: keep }, later);
     }
   }
 
@@ -782,7 +791,7 @@ export class RuntimeVoxels {
       const p = v.positionOf(id);
       if (p !== undefined) characters.push([p[0]!, p[1]!, p[2]!]);
     }
-    const camera = v.camera();
+    const cameras = v.cameras().map((c) => c.at);
     const waits = new Set<string>();
     // The latest report count at which a paged world was found drawn (-1: no page draws these worlds).
     let since = -1;
@@ -791,8 +800,8 @@ export class RuntimeVoxels {
     for (const held of this.worlds.values()) {
       if (!held.objects.some((o) => ids.has(o))) continue;
       if (held.host.stream?.far?.building === true) farBuilding = true;
-      const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
-      const wait = held.awaited === true ? 'its changes from the server' : worldWaitAround(held.host, at, characters, !once);
+      const views = cameras.length > 0 ? cameras : [v.positionOf(held.objects[0]!) ?? [0, 0, 0]];
+      const wait = held.awaited === true ? 'its changes from the server' : worldWaitAround(held.host, views, characters, !once);
       if (wait !== null) {
         held.drawnAt = null;
         waits.add(wait);

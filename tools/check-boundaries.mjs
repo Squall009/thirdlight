@@ -567,6 +567,29 @@ const BUNDLE_ENTRY_EDGES = {
     node: [],
     computedDynamicImport: 'locator',
   },
+  // The parts of the game page that have a file of their own (only game-page.ts links them): the pictures of a split
+  // screen, what each of them reads of the game, and the page's voxel worlds with the rooms of all pictures.
+  'packages/game-host/src/page-pictures.ts': {
+    packages: ['runtime', 'three-adapter', 'project-model'],
+    external: [],
+    node: [],
+  },
+  'packages/game-host/src/picture-feeds.ts': {
+    packages: ['runtime', 'three-adapter'],
+    external: [],
+    node: [],
+    typesOnly: { runtime: true, 'three-adapter': true },
+  },
+  'packages/game-host/src/picture-rooms.ts': {
+    packages: ['three-adapter', 'voxel'],
+    external: [],
+    node: [],
+  },
+  'packages/game-host/src/page-voxel-worlds.ts': {
+    packages: ['runtime', 'three-adapter', 'project-model', 'voxel'],
+    external: [],
+    node: [],
+  },
   // What a build's simulation is made of, shared by the game page and the headless game: it reads the shapes of the
   // manifest's materials, effects and looks where three-adapter defines them, and never its code.
   'packages/game-host/src/game-content.ts': {

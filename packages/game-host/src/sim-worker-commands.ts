@@ -29,10 +29,10 @@ export function applySimCommand(rt: Runtime, c: SimCommand): CommandResult {
       r = rt.requestArrival?.(c.sceneId, c.to) ?? { ok: false, error: { code: 'scene_invalid', message: 'this runtime has no scene set' } };
       break;
     case 'setCameraViewport':
-      rt.setCameraViewport?.(c.width, c.height);
+      rt.setCameraViewport?.(c.width, c.height, c.view);
       break;
     case 'setUiView':
-      rt.setUiView?.(c.width, c.height, c.pixelRatio);
+      rt.setUiView?.(c.width, c.height, c.pixelRatio, c.player);
       break;
     case 'setStats':
       rt.setStats?.(c.stats);

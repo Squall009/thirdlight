@@ -112,6 +112,13 @@ export class HeldInView {
   private readonly mPlace = mat4();
   private readonly mWorld = mat4();
 
+  /** A further view: it could hold whatever another one could, and none of it is in its picture yet. */
+  startAs(other: HeldInView): void {
+    this.objects.clear();
+    for (const [id, o] of other.objects) this.objects.set(id, { authored: o.authored, written: undefined, now: heldPlaceOf(o.authored), fovY: o.authored.fovY, shown: null });
+    this.refresh();
+  }
+
   /** Loaded objects (the start set, a loaded scene, a spawned copy): out of the picture until the next step. */
   add(entities: readonly { id: string; components: unknown }[]): void {
     let any = false;

@@ -140,7 +140,7 @@ export interface SectionHost {
   /** Lane and distance² for a chunk's work outside an edit. */
   lane(cx: number, cy: number, cz: number): JobLane;
   distance2(cx: number, cy: number, cz: number): number;
-  /** Monotonic token that bumps whenever the streaming chunk distance order may have changed. */
+  /** Monotonic token that bumps whenever the streaming chunk distance order may have changed ({@link OrderStamp}). */
   restOrderStamp?(): number;
   setPart(cx: number, cy: number, cz: number, part: string, bytes: number): boolean;
   emit(e: SectionEvent): void;
@@ -266,6 +266,23 @@ function reliefWire(list: readonly Section[], of: (s: Section) => ReliefOptions 
 
 function cloneApron(a: Apron): Apron {
   return { edge: a.edge, radius: a.radius, dense: a.dense.slice(), uniform: a.uniform.slice(), offsets: a.offsets.slice(), values: a.values.slice() };
+}
+
+/** A number that changes whenever one of the numbers it is told does: what is ordered by them is ordered again only then. */
+export class OrderStamp {
+  private stamp = 0;
+  private was: readonly number[] = [];
+
+  of(now: readonly number[]): number {
+    if (now.length !== this.was.length || now.some((v, i) => !Object.is(v, this.was[i]))) this.stamp++;
+    this.was = now;
+    return this.stamp;
+  }
+
+  /** A new number whatever the last one was told. */
+  next(): number {
+    return ++this.stamp;
+  }
 }
 
 interface RestEntry {

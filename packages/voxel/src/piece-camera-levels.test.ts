@@ -64,10 +64,10 @@ describe('level 0 round a swinging camera', () => {
           const k = i / frames;
           const mid = { x: from.x + (to.x - from.x) * (k - 0.5 / frames), y: 40, z: 29 };
           const at = { x: from.x + (to.x - from.x) * k, y: 40, z: 29 };
-          plan.moved(mid, t);
-          plan.moved(at, t + 0.2);
-          plan.update(at, t + 0.2);
-          if (plan.detailHeld || plan.detailFast) held++;
+          plan.moved([mid], t);
+          plan.moved([at], t + 0.2);
+          plan.update(t + 0.2);
+          if (plan.first.detailHeld || plan.first.detailFast) held++;
           t += 1000 / 60;
         }
       }

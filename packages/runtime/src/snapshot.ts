@@ -30,6 +30,7 @@ export { deepFreeze } from '@thirdlight/shared';
 
 const WRAPPER_FIELDS = new Set(['snapshotId', 'projectId', 'revision', 'scene', 'tags', 'scenes', 'animators', 'sprites', 'prefabs', 'modelBounds', 'rigs', 'modelColliders', 'materialCatalog', 'effectParameters', 'materialIds', 'partRigs', 'uiDocuments', 'modes', 'saveSchema', 'audioDurations', 'timelines', 'eventCues', 'sceneList', 'environmentPresets', 'dialogue', 'players']);
 const SCENE_ID_RE = ID_RE;
+const UI_ROW_KEYS: readonly string[] = ['uiDocumentId', 'layer', 'modal', 'perPlayer'] satisfies (keyof RuntimeUiDocumentRow)[];
 
 /**
  * Validate the runtime snapshot. Returns the normalized
@@ -358,7 +359,7 @@ export function validateRuntimeSnapshot(
     }
     environmentPresets = ids as string[];
   }
-  // The optional v4 UI document rows (id, layer, modal) scripts show and hide.
+  // The optional v4 UI document rows (id, layer, modal, one for each player) scripts show and hide.
   let uiDocuments: readonly RuntimeUiDocumentRow[] = [];
   if (snap.uiDocuments !== undefined) {
     const bad = (message: string): { error: RuntimeError } => ({ error: { code: 'snapshot_invalid', reason: 'shape', path: '/uiDocuments', message } });
@@ -368,11 +369,11 @@ export function validateRuntimeSnapshot(
     const seen = new Set<string>();
     for (const r of rows as unknown[]) {
       const row = r as Record<string, unknown> | null;
-      if (typeof row !== 'object' || row === null || Array.isArray(row) || Object.keys(row).some((k) => k !== 'uiDocumentId' && k !== 'layer' && k !== 'modal')) return bad('a UI document row is { uiDocumentId, layer, modal }');
+      if (typeof row !== 'object' || row === null || Array.isArray(row) || Object.keys(row).some((k) => !UI_ROW_KEYS.includes(k))) return bad(`a UI document row is { ${UI_ROW_KEYS.join(', ')} }`);
       const id = row['uiDocumentId'];
       if (typeof id !== 'string' || !SCENE_ID_RE.test(id) || seen.has(id)) return bad('a UI document row names a unique uiDocumentId');
       seen.add(id);
-      if (typeof row['layer'] !== 'number' || !Number.isInteger(row['layer']) || Math.abs(row['layer']) > 100 || typeof row['modal'] !== 'boolean') return bad(`UI document row "${id}": layer is an integer −100–100, modal true/false`);
+      if (typeof row['layer'] !== 'number' || !Number.isInteger(row['layer']) || Math.abs(row['layer']) > 100 || typeof row['modal'] !== 'boolean' || (row['perPlayer'] !== undefined && row['perPlayer'] !== true)) return bad(`UI document row "${id}": layer is an integer −100–100, modal true/false, perPlayer true or absent`);
     }
     uiDocuments = rows as RuntimeUiDocumentRow[];
   }

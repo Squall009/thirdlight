@@ -213,7 +213,7 @@ The servers the game may connect to. A script opens a connection by the id (ctx.
 <a id="content-players"></a>
 ## players — Players
 
-How many people play the game together and how they come in. Every player reads the same input actions on their own device and drives the character placed for them (its Player number) or a copy of the Character prefab. Absent: a game of one player.
+How many people play the game together and how they come in. Every player reads the same input actions on their own device, drives the character placed for them (its Player number) or a copy of the Character prefab and, with a split screen, looks through a view of their own. Absent: a game of one player.
 
 - In every project: no
 - Written by: [`setPlayers`](ops-detail-r-w.md#op-setPlayers)
@@ -228,6 +228,13 @@ How many people play the game together and how they come in. Every player reads 
 | `character` | prefab id |  |  | **Character.** The prefab a joining player plays as when no character is placed for them (its root has a player controller). |
 | `arrive` | enum: `beside`, `spawn` | `"beside"` |  | **Appears.** Where a player who joins appears: beside a player who is already there, or at the active player spawn. (choices: `beside` = Beside another player, `spawn` = At the player spawn) |
 | `unplayed` | enum: `away`, `stay` | `"away"` |  | **Nobody plays it.** What a placed character does while its player is not in the game: it is not there either, or it stands where it is and scripts can move it (a companion the game plays until a friend joins). (choices: `away` = It is not in the game, `stay` = It stays, scripts can move it) |
+| `screen` | object |  |  | **Screen.** How the players of one machine share its screen (absent: one picture for all of them). |
+| `screen.mode` | enum: `shared`, `split` | `"shared"` |  | **Pictures.** One picture for everybody at the machine, which follows the first player, or a picture for each player through their own camera: a camera that follows a player's character follows each one's own. (choices: `shared` = One for everybody, `split` = Split screen, one each) |
+| `screen.two` | enum: `sideBySide`, `stacked` | `"sideBySide"` |  | **Two players.** How the screen is parted for two players. Each one's HUD is drawn in their part, whether they share a picture or not. (choices: `sideBySide` = Side by side, `stacked` = One above the other) |
+| `screen.three` | enum: `firstWide`, `quarters`, `sideBySide`, `stacked` | `"firstWide"` |  | **Three players.** How the screen is parted for three players (with a quarter each, the last quarter stays empty). (choices: `firstWide` = The first on top, the others below, `quarters` = A quarter each, `sideBySide` = Side by side, `stacked` = One above the other) |
+| `screen.four` | enum: `quarters`, `sideBySide`, `stacked` | `"quarters"` |  | **Four players.** How the screen is parted for four players. (choices: `quarters` = A quarter each, `sideBySide` = Side by side, `stacked` = One above the other) |
+| `screen.line` | int | `4` | 0 – 64, step 1, px | **Line.** The width of the line between two pictures (0: none). |
+| `screen.lineColor` | color | `"#000000"` |  | **Line color.** The color of the line between the pictures. |
 
 <a id="content-online"></a>
 ## online — Online play

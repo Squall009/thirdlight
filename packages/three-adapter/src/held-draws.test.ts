@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { HELD_DEPTH, heldVariant, installHeldDraws, worldPicture } from './held-draws';
 import { setHeldSight } from './held-sight';
 import { variantSource } from './material-variant';
-import { heldMotion, motionVectorOutput, objectMotion, setMotionCamera } from './motion-vectors';
+import { heldMotion, MotionCamera, motionVectorOutput, objectMotion } from './motion-vectors';
 import { PicturePart, partTexture } from './picture-part';
 import { drawnBeforeOf, fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 
@@ -176,6 +176,7 @@ describe('the motion of what is held', () => {
 
   it('is none while it goes with the camera, however far from the world\'s origin', () => {
     const cam = new THREE.PerspectiveCamera(60, 1.6, 0.1, 400);
+    const seenThrough = new MotionCamera();
     const tool = new THREE.Mesh();
     const inView = new THREE.Matrix4().makeTranslation(0.2, -0.1, -0.5);
     const frame = (x: number, yaw: number): void => {
@@ -183,7 +184,7 @@ describe('the motion of what is held', () => {
       cam.rotation.set(0, yaw, 0);
       cam.updateMatrixWorld();
       tool.matrixWorld.multiplyMatrices(cam.matrixWorld, inView);
-      setMotionCamera(cam.projectionMatrix, cam.matrixWorldInverse);
+      seenThrough.frame(cam.projectionMatrix, cam.matrixWorldInverse);
     };
     const tip = new THREE.Vector3(0, 0, 0.3);
     frame(8000, 0.4);

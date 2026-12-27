@@ -64,7 +64,7 @@ describe('the audio report', () => {
     clock = 100;
     await owner.unlock();
     await flush();
-    owner.spatialFrame?.(null, () => null);
+    owner.spatialFrame?.([], () => null);
     owner.command!(play(3, 'line', { bus: 'voice' }));
     r = owner.report!();
     expect(r.unlock).toEqual({ state: 'unlocked', context: 'running', muted: false, hidden: false });

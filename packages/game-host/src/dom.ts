@@ -42,6 +42,8 @@ export interface UiEdges {
   /** The pad's left and top face buttons (X and Y on an Xbox pad): the pad keyboard's shift and space. */
   readonly west?: boolean;
   readonly north?: boolean;
+  /** Whose edge it is, by the player's number (absent: the first player's at this machine). */
+  readonly player?: number;
 }
 
 /** The earlier name of `UiEdges` (the public subpaths keep it for their consumers). */

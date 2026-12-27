@@ -266,7 +266,7 @@ describe('a sound played before it is ready', () => {
       [2, 'pending', undefined],
     ]);
     s.setNow(150);
-    s.owner.spatialFrame!(null, () => null);
+    s.owner.spatialFrame!([], () => null);
     obs = s.owner.observeAudio!()!;
     expect(obs.voices.map((v) => v.handle)).toEqual([1]);
     expect(obs.late).toEqual({
@@ -296,10 +296,10 @@ describe('a sound played before it is ready', () => {
     s.owner.command!(play(3, 'a', { loop: true, maxLateMs: 10 }));
     await flush();
     s.setNow(499);
-    s.owner.spatialFrame!(null, () => null);
+    s.owner.spatialFrame!([], () => null);
     expect(s.owner.observeAudio!()!.voices.map((v) => v.handle)).toEqual([2, 3]);
     s.setNow(501);
-    s.owner.spatialFrame!(null, () => null);
+    s.owner.spatialFrame!([], () => null);
     expect(s.owner.observeAudio!()!.voices.map((v) => v.handle)).toEqual([3]);
     s.setNow(5000);
     s.gates.get('a')!();
@@ -311,7 +311,7 @@ describe('a sound played before it is ready', () => {
     const s = setup({ a: { loadType: 'decode-on-load' } });
     s.owner.command!(play(1, 'a', { maxLateMs: 200 }));
     s.setNow(300);
-    s.owner.spatialFrame!(null, () => null);
+    s.owner.spatialFrame!([], () => null);
     expect(s.owner.observeAudio!()!.late.recent).toEqual([{ handle: 1, assetId: 'a', outcome: 'dropped', lateMs: 300, maxLateMs: 200, waitedFor: 'unlock' }]);
   });
 });

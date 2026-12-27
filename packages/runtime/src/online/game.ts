@@ -15,7 +15,7 @@ import type { RuntimePlayers } from '../runtime-players';
 import type { RuntimeScenes } from '../runtime-scenes';
 import type { RuntimeSim } from '../runtime-sim';
 import type { SocketSystem } from '../sockets';
-import type { UiState } from '../ui';
+import type { GameUi } from '../player-ui';
 import type { RuntimeViews } from '../views';
 
 /** Where a copy that came into the game comes from. */
@@ -44,7 +44,7 @@ export interface OnlineGame {
   readonly materials: RuntimeMaterials;
   readonly animators: AnimatorSystem;
   readonly dialogue: DialogueRunner;
-  readonly ui: UiState;
+  readonly ui: GameUi;
   /** What the game keeps under names (`ctx.save`). */
   readonly saveStore: Map<string, unknown>;
   /** The gameplay blocks (null: not made yet). */

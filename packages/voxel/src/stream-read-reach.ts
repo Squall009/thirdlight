@@ -1,10 +1,10 @@
 /**
- * How far a streamer reads its voxels round the focus: the load ring as a
+ * How far a streamer reads its voxels round its views: the load ring as a
  * scene sets it, ended at the detail ring's reach where the world's fine far
- * levels are baked down to the level drawn past the detail ring (nothing
- * past the detail ring and the collision ring reads a voxel there), and
- * where a bake is still under way the ring as set. Looked at again as the
- * focus moves into another chunk.
+ * levels are baked down to the level drawn past the detail ring round every
+ * one of them (nothing past the detail ring and the collision ring reads a
+ * voxel there), and where a bake is still under way the ring as set. Looked
+ * at again as a view moves into another chunk.
  */
 import type { ChunkGrid } from './coords';
 import type { FarNodeSource } from './far-field';
@@ -17,17 +17,18 @@ export interface StreamReadReachHost {
   far(): FarNodeSource | null;
   /** The detail ring's reach in cells (null: no level rings). */
   detailReach(): number | null;
-  focus(): Focus;
+  /** Where the world is seen from. */
+  views(): readonly { readonly at: Focus }[];
   /** The ring read now changed (a narrower one applies at the next update, a wider one once the speed allows). */
   setBase(ring: StreamRing): void;
-  /** Whether the bake round the focus is complete changed ({@link StreamReadReach.complete}). */
+  /** Whether the bake round the views is complete changed ({@link StreamReadReach.complete}). */
   completeChanged?(): void;
 }
 
 export class StreamReadReach {
   /** The load ring as set. */
   private scene: StreamRing;
-  /** Cells the voxels are read to round the focus (null: the ring as set). */
+  /** Cells the voxels are read to round a view (null: the ring as set). */
   private reach: number | null = null;
   /** The fine far level baked past the detail ring the reach follows (null: none). */
   private baked: number | null = null;
@@ -49,7 +50,7 @@ export class StreamReadReach {
     return this.reach;
   }
 
-  /** Whether every column of the baked level within the ring as set round the focus is baked (the reach ends the ring). */
+  /** Whether every column of the baked level within the ring as set round each view is baked (the reach ends the ring). */
   get complete(): boolean {
     return this.reach !== null;
   }
@@ -60,13 +61,13 @@ export class StreamReadReach {
     return readRing(ring, this.reach);
   }
 
-  /** The fine far level baked past the detail ring (null: none): where every column of it within the ring as set round the focus is baked, the reach ends the ring. */
+  /** The fine far level baked past the detail ring (null: none): where every column of it within the ring as set round each view is baked, the reach ends the ring. */
   setBaked(level: number | null): void {
     this.baked = level;
     this.check();
   }
 
-  /** The focus entered another chunk. */
+  /** A view entered another chunk. */
   moved(): void {
     if (this.baked !== null) this.check();
   }
@@ -77,17 +78,18 @@ export class StreamReadReach {
     const detail = this.host.detailReach();
     if (far === null || level === null || detail === null || far.fineBaked === undefined) return this.set(null);
     const g = this.host.grid;
-    const f = this.host.focus();
     const r = this.scene.loadRadius;
-    const x0 = Math.floor((f.x - r) / g.edge), x1 = Math.floor((f.x + r) / g.edge);
-    const z0 = Math.floor((f.z - r) / g.edge), z1 = Math.floor((f.z + r) / g.edge);
     const seen = new Set<string>();
-    for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
-      const n = { level, nx: cx >> level, ny: 0, nz: cz >> level };
-      const k = `${n.nx},${n.nz}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      if (!far.fineBaked(n)) return this.set(null);
+    for (const { at: f } of this.host.views()) {
+      const x0 = Math.floor((f.x - r) / g.edge), x1 = Math.floor((f.x + r) / g.edge);
+      const z0 = Math.floor((f.z - r) / g.edge), z1 = Math.floor((f.z + r) / g.edge);
+      for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+        const n = { level, nx: cx >> level, ny: 0, nz: cz >> level };
+        const k = `${n.nx},${n.nz}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (!far.fineBaked(n)) return this.set(null);
+      }
     }
     this.set(detail);
   }

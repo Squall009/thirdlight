@@ -164,6 +164,23 @@ describe('the decal host changing in place', () => {
     h.dispose();
   });
 
+  it('tells the spawns that are to stay, oldest first, each with what is left of its time', async () => {
+    const { h, tick } = await host();
+    h.beforeFrame(renderer, [spawnAt(1, 0), spawnAt(2, 2, { lifetime: 3 }), spawnAt(3, 4)]);
+    tick(0.25);
+    h.beforeFrame(renderer, [{ ...spawnAt(3, 0), op: 'remove' }]);
+    const asked = h.asked();
+    expect(asked.map((r) => [r.handle, r.position[0]])).toEqual([[1, 0], [2, 2]]);
+    expect(asked[0]!.lifetime).toBe(0);
+    expect(asked[1]!.lifetime).toBeCloseTo(2.75, 5);
+    // Another picture's decals that begin with them.
+    const other = (await host()).h;
+    other.beforeFrame(renderer, asked);
+    expect(other.asked()).toEqual(asked);
+    h.dispose();
+    other.dispose();
+  });
+
   it('a lifetime fades a spawn out at its end; a removal fades it now; a pause stops the clock', async () => {
     const { h, tick } = await host();
     h.beforeFrame(renderer, [spawnAt(1, 0, { lifetime: 3 }), spawnAt(2, 2)]);

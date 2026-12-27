@@ -13,7 +13,7 @@ import { isPlainObject } from '@thirdlight/shared';
 import type { ActionFrame } from '../actions';
 import { MAX_FRAME_ACTIONS, validateActionValues, validateInputPress, type ActionValue, type InputPress, type JumpPhase } from '../input-values';
 import type { PlayerInput } from '../player-input';
-import { validateUiEvent, type UiEventKind, type UiEventRecord } from '../ui';
+import { validateUiEvent, type HeardUiEvent, type UiEventKind, type UiEventRecord } from '../ui';
 
 /** Values are told to a hundredth: a stick at rest never is quite still. */
 const FINENESS = 100;
@@ -104,12 +104,13 @@ export class InputsTold {
     return any ? [slot, news, press] : null;
   }
 
-  /** The step's interface events the server's scripts may want, as they travel. */
-  static clicks(events: readonly (UiEventRecord & { readonly player: number })[]): UiEventRecord[] {
-    return events.filter((e) => !OWN_EVENTS.has(e.kind)).map(({ player: _, ...e }) => {
-      if (e.secret === undefined) return e;
+  /** The step's interface events the server's scripts may want, as they travel: who did it, and what (which it says again where it was in their own part of the screen). */
+  static clicks(events: readonly HeardUiEvent[]): (readonly [number, UiEventRecord])[] {
+    return events.filter((e) => !OWN_EVENTS.has(e.kind)).map(({ player, ...at }) => {
+      const e: UiEventRecord = at.own === true ? { ...at, player } : at;
+      if (e.secret === undefined) return [player, e];
       const { value, ...rest } = e;
-      return { ...rest, secret: typeof e.secret === 'number' ? e.secret : String(value ?? '').length };
+      return [player, { ...rest, secret: typeof e.secret === 'number' ? e.secret : String(value ?? '').length }];
     });
   }
 }
