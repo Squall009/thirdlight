@@ -38,8 +38,8 @@ import { BottomDock } from './BottomDock';
 import { InspectorDock } from './InspectorDock';
 import { onPrefabStage } from './usePrefabStage';
 import type { BottomTab } from './dock-tabs';
+import { riseTo } from './rise-to';
 import type { EditorModel } from './useEditorModel';
-import { waitFor } from '../wait-for';
 import { WorldMapPanel } from '../map/WorldMapPanel';
 import { FindBox } from '../find/FindBox';
 import { StudioContext } from '../studio/studio-context';
@@ -117,11 +117,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
           const prefabId = ev.dataTransfer.getData(PREFAB_DRAG_TYPE);
           const at = viewportRef.current?.dropPoint(ev.clientX, ev.clientY);
           // What the copy draws rests on the surface, as an asset dropped does: its lowest point where it was dropped.
-          const rest = async (rootId: string): Promise<number | null> => {
-            const box = await waitFor(() => viewportRef.current?.worldBoxOf(rootId) ?? null);
-            return box === null || at === undefined ? null : at[1] - box.min[1]!;
-          };
-          if (prefabId !== '' && at !== undefined) void m.prefab.placeAt(prefabId, at, rest);
+          if (prefabId !== '' && at !== undefined) void m.prefab.placeAt(prefabId, at, (rootId) => riseTo(() => viewportRef.current, rootId, at[1]));
           return;
         }
         if (centerTab === 'scene' && ev.dataTransfer.types.includes(SPRITE_SHEET_DRAG_TYPE)) {

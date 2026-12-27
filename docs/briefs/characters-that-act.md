@@ -183,3 +183,25 @@ get.
 What the engine lacked for it, each for anybody's use: a prefab's copy that gets its name and values in the command that
 places it, and objects made together that later commands of a pack can name. Found on the way: an object whose material
 glows from the start lost its textures.
+
+### 6. The guards as a pack (2026-12-27)
+
+`packs/guards`: the guard's script and a library out of the shooter sample, made to stand on their own. Whom a guard is
+after its Senses say, so the same script is an enemy, somebody on the player's side who goes along with them, one of two
+gangs, or a guard of the town. What takes a guard's Health hurts it: any weapon of any game. For a game without one the
+pack has a gun for the player, with their health, its rounds and another start. The rifle, the armour, the 26 movements,
+the sounds and the lines on the screen came along; the sample takes all of them from the pack and adds only where its
+guards stand. How to use it: `docs/manual/guides/guards.md`.
+
+Tried in the 3D starter, set up as its guide says, by a computer player and in pictures: the player's own character holds
+the gun, two guards are beaten and a gate opens, an ally comes along, fights, falls and gets up; with two players at one
+machine; and online, where the guards think on the server and each gun works on its player's machine.
+
+| What | Measured in the simulation here (one CPU core of a build machine) |
+|---|---|
+| A step with 12 guards in a fight, before and after what was found on the way | 2.1 ms; 1.4 ms |
+| 12 at their posts; 12 who wait for their signal | about 1.4 ms; about 1.1 ms (without them 0.2 to 0.6) |
+
+What the engine lacked for it, each for anybody's use: a pack that brings the tags and the buttons it needs, clips that
+play on every model with the same bones, somebody with a collider who walks a round, and one player's screen in a game
+without player settings. Found on the way: D2545 to D2549.

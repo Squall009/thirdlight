@@ -11,12 +11,14 @@
  * added the same way. A pack's scripts are published and trusted before its
  * commands, so those put them on objects and hand them each other; the
  * library they share is there before them, and a pack brings sounds too.
+ * The tags and input actions it needs come beside the project's own.
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-import type { DressingDef, EffectDef, MaterialDef } from '@thirdlight/project-model';
+import type { DressingDef, EffectDef, InputAction, InputConfig, MaterialDef } from '@thirdlight/project-model';
+import { defaultInputFor } from '@thirdlight/project-model/input';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { runCommandNow } from './asset-files';
@@ -169,6 +171,37 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     const u = await post(`/api/v1/projects/${P}/commands`, { op: 'undo', projectId: P, expectedRevision: r.json['revision'], requestId: `req-${'9'.repeat(32)}`, args: {} });
     expect(u.status, JSON.stringify(u.json).slice(0, 300)).toBe(200);
     expect([ofTown('assets', 'assetId'), ofTown('prefabs', 'prefabId'), ofTown('behaviors', 'behaviorId'), now().objects]).toEqual([[], [], [], before]);
+  });
+
+  it('adds Guards: people with rifles who are complete in themselves, the tags and buttons they need beside those that are there, and nothing in the scene; one undo takes it out', async () => {
+    const now = (): { content: Record<string, any>; objects: string[] } => {
+      const read = tb.backend._test.service.readCapturedV3(P);
+      if (!read.ok) throw new Error('no project');
+      return { content: read.read.content as never, objects: (read.read.scene as unknown as { entities: { id: string }[] }).entities.map((e) => e.id) };
+    };
+    const ofGuards = (list: string, key: string): string[] => ((now().content[list] ?? []) as Record<string, any>[]).map((r) => String(r[key])).filter((id) => id.startsWith('guard')).sort();
+    const tags = (): string[] => ((now().content['tags'] ?? []) as { name: string }[]).map((t) => t.name);
+    const buttons = (): string[] => ((now().content['input']?.actions ?? []) as { name: string }[]).map((a) => a.name);
+    const before = { objects: now().objects, tags: tags(), buttons: buttons() };
+    const r = await post(`/api/v1/projects/${P}/packs/guards`, { origin: { kind: 'mcp', clientId: 'packs-test' } });
+    expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
+    expect(r.json['skipped']).toBeUndefined();
+    expect(now().objects).toEqual(before.objects);
+    expect(ofGuards('behaviors', 'behaviorId')).toEqual(['guard', 'guard-gun']);
+    expect([ofGuards('scriptLibraries', 'libraryId'), ofGuards('animators', 'controllerId'), ofGuards('uiDocuments', 'uiDocumentId')]).toEqual([['guards'], ['guard-figure'], ['guard-gun', 'guards']]);
+    expect(ofGuards('prefabs', 'prefabId')).toEqual(['guard', 'guard-ally', 'guard-gun', 'guard-hole']);
+    expect(tags()).toEqual([...before.tags, 'foe', 'ally']);
+    // A project that has said nothing of its input keeps what it had by that: walking, jumping.
+    expect(buttons()).toEqual(expect.arrayContaining(['move', 'jump', 'fire', 'reload']));
+    // The script moves nobody by itself: a guard's legs are its walker, so a patrol sends it round and a push is a push.
+    const guard = (now().content['prefabs'] as { prefabId: string; rootLocalId?: string; entities: { localId: string; components: Record<string, any> }[] }[]).find((p) => p.prefabId === 'guard')!;
+    const own = guard.entities.find((e) => e.localId === (guard.rootLocalId ?? guard.entities[0]!.localId))!.components;
+    expect(Object.keys(own).sort()).toEqual(['animator', 'behavior', 'characterBody', 'collider', 'health', 'model', 'senses', 'transform', 'walker']);
+    expect(guard.entities.length).toBe(5);
+    const u = await post(`/api/v1/projects/${P}/commands`, { op: 'undo', projectId: P, expectedRevision: r.json['revision'], requestId: `req-${'ab'.repeat(16)}`, args: {} });
+    expect(u.status, JSON.stringify(u.json).slice(0, 300)).toBe(200);
+    expect([ofGuards('assets', 'assetId'), ofGuards('prefabs', 'prefabId'), ofGuards('behaviors', 'behaviorId')]).toEqual([[], [], []]);
+    expect({ objects: now().objects, tags: tags(), buttons: buttons() }).toEqual(before);
   });
 
   it("makes the commands of one editor action one undo step: only when nothing ran between them, only the caller's own, and an undo that stops part way says so", async () => {
@@ -407,6 +440,53 @@ describe('a pack that brings scripts', () => {
     const content = read.read.content as unknown as Record<string, Record<string, any>[] | undefined>;
     return { revision: read.read.revision, behaviors: content['behaviors'] ?? [], libraries: content['scriptLibraries'] ?? [], sounds: (content['assets'] ?? []).filter((a) => a['kind'] === 'audio'), named: (name) => entities.find((e) => e.name === name) };
   };
+
+  it('adds the tags and input actions it needs to those of the project, which stay as they are, and takes them out again with it', async () => {
+    const service = tb.backend._test.service;
+    const installer = createPackInstaller({ service, engineRoot: root, now: () => Date.now(), onApplied: () => undefined });
+    const origin = { kind: 'admin' as const, clientId: 'packs-test' };
+    const fire: InputAction = { name: 'fire', type: 'button', map: 'gameplay', bindings: [{ kind: 'pointerButton', button: 'left' }] };
+    const reload: InputAction = { name: 'reload', type: 'button', map: 'gameplay', bindings: [{ kind: 'key', code: 'KeyR' }] };
+    const pack: Pack = { ...PACK_WITH_SCRIPTS, needs: { tags: ['foe', 'ally'], actions: [fire, reload] }, assets: [], libraries: [], scripts: [], commands: [{ op: 'createEntity', args: { sceneId: '$ref:scene', kind: 'group', name: 'Guard', transform: { position: [0, 0, 0] } } }] };
+    const wide = (id: string): { tags: string[]; input: InputConfig | undefined } => {
+      const read = service.readCapturedV3(id);
+      if (!read.ok) throw new Error('no project');
+      const { tags, input } = read.read.content as unknown as { tags?: { name: string }[]; input?: InputConfig };
+      return { tags: (tags ?? []).map((t) => t.name), input };
+    };
+    const run = (id: string, op: string, args: Record<string, unknown>): void => {
+      const r = runCommandNow(service, id, op, args, origin);
+      expect(r.ok, r.ok ? '' : r.message).toBe(true);
+    };
+    const install = async (id: string): Promise<void> => {
+      const r = await installer.install(id, pack, new Map(), origin);
+      expect(r.ok, r.ok ? '' : r.message).toBe(true);
+    };
+    const undo = async (id: string, n: string): Promise<void> => {
+      const read = service.readCapturedV3(id);
+      const r = await api(`${tb.authUrl}/api/v1/projects/${id}/commands`, { body: { op: 'undo', projectId: id, expectedRevision: read.ok ? read.read.revision : -1, requestId: `req-${n.repeat(32)}`, args: {} }, token: tb.adminToken, origin: null });
+      expect(r.status, JSON.stringify(r.json).slice(0, 300)).toBe(200);
+    };
+    // A project of its own mind: a tag written another way, a button that fires already.
+    service.createProject('needs-0001', 'Its own');
+    const own: InputConfig = { actions: [{ ...fire, bindings: [{ kind: 'key', code: 'KeyF' }] }] };
+    run('needs-0001', 'setTags', { tags: [{ name: 'Player' }, { name: 'Foe' }] });
+    run('needs-0001', 'setInput', { input: own });
+    await install('needs-0001');
+    expect(wide('needs-0001')).toEqual({ tags: ['Player', 'Foe', 'ally'], input: { actions: [...own.actions, reload] } });
+    await undo('needs-0001', 'b');
+    expect(wide('needs-0001')).toEqual({ tags: ['Player', 'Foe'], input: own });
+    // A project that says nothing plays by the engine's defaults: those stay, in a side view its own.
+    for (const plane of [null, { axis: 'z', origin: 0 }]) {
+      const id = plane === null ? 'needs-0002' : 'needs-0003';
+      service.createProject(id, 'Nothing said');
+      if (plane !== null) run(id, 'setScenePlane', { sceneId: 'scene-main', plane });
+      await install(id);
+      expect(wide(id)).toEqual({ tags: ['foe', 'ally'], input: { actions: [...defaultInputFor(plane !== null).actions, fire, reload] } });
+      await undo(id, plane === null ? 'c' : 'd');
+      expect(wide(id)).toEqual({ tags: [], input: undefined });
+    }
+  });
 
   it('is refused before anything runs when a file of a script or a library is missing, and taken back whole when a script does not compile', async () => {
     const before = project().revision;

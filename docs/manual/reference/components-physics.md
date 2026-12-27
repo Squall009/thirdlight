@@ -17,8 +17,8 @@ A solid shape the player stands on and bumps into (a box, a sphere, a capsule, a
 - Cannot share an object with [`controller`](#component-controller): the player controller has its own capsule
 - Cannot share an object with [`playerSpawn`](components-gameplay.md#component-playerSpawn): a player spawn is a marker
 - Cannot share an object with [`instances`](components-rendering-1.md#component-instances): an instance set is scenery without its own body
-- Cannot share an object with [`patrol`](components-gameplay.md#component-patrol): a patroller is not a physics body (give it a hitbox)
-- Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): a gravity body is not a physics body (give it a hitbox)
+- Cannot share an object with [`patrol`](components-gameplay.md#component-patrol): a patroller takes no collider along: give it a hitbox, or a Character body first
+- Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): a gravity body takes no collider along: give it a hitbox, or a Character body first
 - Rule: A collider takes any rotation and the scale its shape can (a sphere, capsule or cylinder a uniform one); the player controller stays at unit scale and upright; the player controller and a mover are root objects; a collider on a child follows its parent.
 
 | Field | Type | Default | Range | Description |

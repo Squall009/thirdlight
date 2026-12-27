@@ -288,6 +288,11 @@ export class ViewFraming {
     return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
   }
 
+  /** Whether the object, or one under it, still waits for its model: its box is not the whole one before. */
+  awaitsModels(id: string): boolean {
+    return this.host.queries.awaitsModels(id);
+  }
+
   /** The box in world metres of all that these objects and those under them draw (null: nothing). */
   worldBoxOfAll(ids: readonly string[]): { min: number[]; max: number[] } | null {
     const { adapter, queries } = this.host;

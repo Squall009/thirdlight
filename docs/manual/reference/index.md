@@ -50,10 +50,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors |
 | [Graph: Visual script (part 2, from Cross product (`vec.cross`))](graph-behavior-2.md) | Lists, Maps, Random, Debug, Script, Action, Intents, Settings |
 | [Graph: Visual script (part 3, from Physics)](graph-behavior-3.md) | Physics, Tags, World, Scenes, Input, Animator |
-| [Graph: Visual script (part 4, from Set animation speed (`api.animator.setSpeed`))](graph-behavior-4.md) | Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look |
-| [Graph: Visual script (part 5, from Set look (`api.look.set`))](graph-behavior-5.md) | Audio, Effects, Decals, Save, Splines, Voxels, Navigation, Walker, Senses, Camera |
-| [Graph: Visual script (part 6, from Turn camera (`api.camera.turn`))](graph-behavior-6.md) | Sockets, Materials, Parts, Saves, Assets, Players, Online, UI |
-| [Graph: Visual script (part 7, from Set UI input text (`api.ui.setText`))](graph-behavior-7.md) | Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 4, from Set animation speed (`api.animator.setSpeed`))](graph-behavior-4.md) | Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character |
+| [Graph: Visual script (part 5, from Look)](graph-behavior-5.md) | Look, Audio, Effects, Decals, Save, Splines, Voxels, Navigation, Walker, Senses, Camera |
+| [Graph: Visual script (part 6, from Set camera rig (`api.camera.set`))](graph-behavior-6.md) | Sockets, Materials, Parts, Saves, Assets, Players, Online, UI |
+| [Graph: Visual script (part 7, from Focus UI widget (`api.ui.focus`))](graph-behavior-7.md) | Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 24 sections |
 | [Graph: Script function (part 3, from Camera)](graph-behavior-function-3.md) | 21 sections |

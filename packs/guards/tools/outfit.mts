@@ -1,31 +1,28 @@
 /**
- * What makes a guard of the character: a vest, a helmet with a lit visor and
- * a rifle, each a model that rides on one of its bones. The vest and the
- * helmet are made round the character as it stands at rest, their origin
- * where its is, so its bones' places at rest are all it takes to hang them.
+ * What makes a guard of the character: a vest and a helmet with a lit visor,
+ * each a model that rides on one of its bones. They are made round the
+ * character as it stands at rest, their origin where its is, so its bones'
+ * places at rest are all it takes to hang them.
  */
-import type { Vec3 } from '../../starter-motion/tools/math.mts';
-import type { BodyRig } from '../../starter-climb/tools/body.mts';
-import { WEAPON_HAND, bonesOf, inHand, onBone, type Hung } from './figure.mts';
-import type { Piece } from './kit.mts';
-import { SIZES } from './kit.mts';
-import { skinned } from './model.mts';
-import { block, placed, plate, rod, rounded, type Solid } from './solids.mts';
-import { lighter, rounded as roundedRod, surface, together, without, worn, type Shape } from './soft.mts';
+import type { BodyRig } from '../../../templates/starter-climb/tools/body.mts';
+import type { Vec3 } from '../../../templates/starter-motion/tools/math.mts';
+import { bonesOf, onBone, type Hung } from '../../../templates/starter-shooter/tools/figure.mts';
+import { SIZES, type Piece } from '../../../templates/starter-shooter/tools/kit.mts';
+import { skinned } from '../../../templates/starter-shooter/tools/model.mts';
+import { lighter, rounded as roundedRod, surface, together, without, worn, type Shape } from '../../../templates/starter-shooter/tools/soft.mts';
+import { block, placed, plate, rod, rounded, type Solid } from '../../../templates/starter-shooter/tools/solids.mts';
 
 const flat = (...solids: Solid[]): Solid => solids.flat();
 
 // ---- where things hang -----------------------------------------------------------------------
 
-/** Where the vest, the helmet and the rifle ride: the bone, and their place on it. */
-export function hangs(rig: BodyRig): Readonly<Record<'vest' | 'helmet' | 'rifle', Hung & { readonly bone: string }>> {
+/** Where the vest and the helmet ride: the bone, and their place on it. */
+export function hangs(rig: BodyRig): Readonly<Record<'vest' | 'helmet', Hung & { readonly bone: string }>> {
   const rest = bonesOf(rig);
   const middle: Hung = { at: [0, 0, 0], turn: [0, 0, 0, 1] };
   return {
     vest: { bone: 'chest', ...onBone(rest.get('chest')!, middle) },
     helmet: { bone: 'head', ...onBone(rest.get('head')!, middle) },
-    // The rifle is the asset the player's body carries too, `rifle-carried`.
-    rifle: { bone: WEAPON_HAND, ...inHand(rig) },
   };
 }
 
@@ -103,8 +100,13 @@ async function visor(): Promise<Piece> {
   return { name: '', skins: worn(await lighter(surface(strip, [-0.11, 0.73, 0.03], [0.11, 0.79, 0.13], 0.004), 0.08, 0.0012), () => 'lamp'), boxes: [] };
 }
 
-export const guardPieces = async (): Promise<Record<string, Piece>> => ({
-  'kit-guard-vest': { ...(await vest()), name: 'Guard vest' },
-  'kit-guard-helmet': { ...(await helmet()), name: 'Guard helmet' },
-  'kit-guard-visor': { ...(await visor()), name: 'Guard visor' },
+/** The streak of a bullet that flies along +Z. Its size is 1: the effect says how large. */
+const streak = (): Piece => ({ name: '', skins: skinned(rod([[-1, 0.001], [-0.2, 0.006], [0, 0.003]], 5, 'streak'), SIZES), boxes: [] });
+
+/** Every piece by the name of its file. */
+export const outfit = async (): Promise<Record<string, Piece>> => ({
+  vest: { ...(await vest()), name: 'Guard vest' },
+  helmet: { ...(await helmet()), name: 'Guard helmet' },
+  visor: { ...(await visor()), name: 'Guard visor' },
+  streak: { ...streak(), name: 'Streak of light' },
 });

@@ -453,7 +453,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "setActive",
       "kind": "method",
       "detail": "(entityId: string, active: boolean): boolean",
-      "doc": "Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, and it does not walk back to where it belongs) or on again. A saved game keeps it. False for an object without a c"
+      "doc": "Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, its collider is out of the way of rays from the next step on, and it does not walk back to where it belongs) or on"
     }
   ],
   "BehaviorCamera": [
@@ -2423,7 +2423,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "BehaviorPlayerUi",
       "type": "BehaviorPlayerUi",
-      "doc": "The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads before everybody's values."
+      "doc": "The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads before everybody's values. (In a game without player settings everybody's: the one player is everybody.)"
     }
   ],
   "BehaviorPlayerUi": [

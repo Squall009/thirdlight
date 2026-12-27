@@ -29,6 +29,7 @@
     {"path": "tools/voxel-bench/relief.test.ts", "s": 22},
     {"path": "tools/voxel-bench/walk.test.ts", "s": 22},
     {"path": "tests/integration/street/townspeople.test.ts", "s": 18},
+    {"path": "tests/integration/shooter/guards-pack.test.ts", "s": 17},
     {"path": "packages/three-adapter/src/voxel-light-volume-reference.test.ts", "s": 17},
     {"path": "tools/voxel-bench/relief-ring.test.ts", "s": 16},
     {"path": "tools/voxel-bench/kit-cases.test.ts", "s": 14},

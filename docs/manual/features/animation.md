@@ -135,7 +135,11 @@ that [character parts](#character-parts) are worn on. Choose it in the project w
 to the model it animates: its clips then appear in the Animator's clip lists
 for that model (as `clip · file`) and play on it, matched by bone names (the
 field reports animated bones the rig does not have; those stay still). MCP:
-`setAssetOptions {assetId, clipsFor: rigAssetId | null}`. Clips that move a face
+`setAssetOptions {assetId, clipsFor: rigAssetId | null}`. An animator's clips
+play on every model whose bones have the same names, not only on the one they
+were made for: the animator of a ready-made pack goes on a character of your
+own. Bones only one of the two has stay still, and as clips also hold where
+bones are, the two should be built alike. Clips that move a face
 (morph targets) come in a file with that head in it, marked the same way, and
 find the model's by the name of its mesh, also where only one of the two files
 has levels of detail (`Head`, `Head_LOD0`).

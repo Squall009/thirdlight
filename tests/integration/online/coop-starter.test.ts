@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { mustCommand } from '../../support/commands';
-import { madeGame, type Game } from '../shooter/kit';
+import { builtGame } from '../shooter/kit';
 import { Party, stick, type Any, type Machine } from './kit';
 
 /** What a machine's screen says to a player at a path: what is theirs, else what is everybody's. */
@@ -19,19 +19,19 @@ const shown = (m: Machine): string[] => m.rt.uiView().shown.map((d: Any) => d.do
 
 /** A server and two friends in its game, who start at `from`. */
 async function friends(from: readonly number[], play: (o: { party: Party; server: Machine; ann: Machine; bob: Machine; id: (name: string) => string }) => Promise<void>): Promise<void> {
-  const game: Game = await madeGame('starter-coop', async (be) => {
+  const build = await builtGame('starter-coop', async (be) => {
     for (const entityId of ['model-000001', 'spawn-000001']) await mustCommand(be, 'setTransform', { entityId, transform: { position: from } });
   });
-  const party = await Party.of((dir) => game.write(dir));
+  const { entities } = JSON.parse(new TextDecoder().decode(build.sceneBytes)) as { entities: { id: string; name: string }[] };
+  const party = Party.ofBuild(build);
   try {
     const server = await party.serve();
     const [ann, bob] = [await party.player('ann-000001'), await party.player('bob-000001')];
     await party.gather(ann, bob);
-    await play({ party, server, ann, bob, id: (name) => game.objects.find((e) => e.name === name)!.id });
+    await play({ party, server, ann, bob, id: (name) => entities.find((e) => e.name === name)!.id });
     expect([server, ann, bob].flatMap((m) => m.errors())).toEqual([]);
   } finally {
     await party.end();
-    game.dispose();
   }
 }
 

@@ -52,8 +52,8 @@ in the Inspector:
   [held in the view](../features/scenes-and-cameras.md#an-object-held-in-the-view);
 - health, effects, decals, sounds and the screen.
 
-What makes it a shooter is in twelve scripts of the project, in the Project
-window, yours to read and change:
+What makes it a shooter is in eleven scripts of the project and those of the
+pack [Guards](guards.md), all in the Project window, yours to read and change:
 
 | Script | On | Does |
 |---|---|---|
@@ -64,13 +64,14 @@ window, yours to read and change:
 | Soldier | Player | Wounds and healing, back on your feet, steps; your body leans and looks where you do |
 | Sentry | the head of a training gun | Sees you, takes a moment, fires bursts |
 | Target | the plate of a target | Falls, gets up, lies in wait |
-| Guard | Guard 1 to Guard 4 | Walks a round, notices you, fights with the others |
+| Guard (of the pack) | Guard 1 to Guard 4 | Walks a round, notices you, fights with the others |
 | Board, Dummy, Ammunition | those objects | Break; rock; refill |
 | Course | Course | What to do where, the gates, time, result |
 
-The library **Combat** holds what they share: how a bullet flies, what it
-meets of a body, how much of the player can be seen from somewhere, who of a
-group has its turn, and the names of the messages they send each other.
+They share two libraries. **Guards**, the pack's, says how a bullet flies,
+what it meets of a body and who of a group has its turn, and names the
+messages between a weapon and what it hits. **Combat** adds the course's own:
+how much of the player can be seen from somewhere, and what counts as a hit.
 
 **A shot** is a ray from the eye through the middle of the view, off it by as
 much as the aim is open. The streak and the light start at the muzzle, the
@@ -84,44 +85,23 @@ that is out. With any other camera it is what is seen. (The Scene view shows
 the pistol and the knife at its belt; in the game each is in the hand while
 it is out.) Its animator **Player** walks in the base layer; the layer
 **Hands** over it carries, aims, reloads and strikes. The movements are the
-asset *Movements with a weapon*, made for the bones of the starters'
+pack's *Movements with a weapon*, made for the bones of the starters'
 character: another character on [bones of its own](animator.md) needs clips
 of its own there.
 
 ## The guards
 
-Nothing in the depot is laid out for them: no marks for cover, no routes for
-the fight, no script of who does what when. What they know and can do comes
-from three things of the engine, and the script **Guard** decides with it:
+The four in the depot are copies of the prefab **Guard** from the pack
+**Guards**. Nothing there is laid out for them: no marks for cover, no routes
+for the fight, no script of who does what when. What they do, what they see
+and hear, every field they have, and how to put them into any other game:
+[enemies and allies who fight from cover](guards.md).
 
-- **Senses** ([seeing and hearing](../features/senses.md)): they see ahead of
-  them, less of you when you are crouched behind something, and it takes them
-  a moment to be sure. They hear steps from 6 m, running from 18 m, crouched
-  from 1.5 m, and a shot from 45 m; through a wall half as far.
-- **Ways and places** ([finding a way](../features/navigation.md)): the level
-  itself says where one can walk and which places are hidden from where you
-  are. A guard asks for a few and takes the one that is soon reached and lies
-  at the distance it likes.
-- **Walker** ([walking](../features/walkers.md)): legs that go there, round
-  each other and round you.
-
-What a guard does, and what leads on to the next:
-
-| It | Until |
-|---|---|
-| walks its round or stands at its post (green visor) | it hears a step or glimpses somebody |
-| turns there and goes to look (amber) | it is sure, or finds nobody |
-| is startled for a moment and calls out (red); the others know within a second | |
-| fires where it stands while it looks for cover, then runs there | it is behind it |
-| hides, on one knee where the cover is low; reloads | it is its turn: two of a group are out at a time |
-| comes up or a step aside, fires a burst or two, and goes back; after two or three times it takes another place | you stay where you are for five seconds |
-| goes round your side, one of the group at a time | it has you before it |
-| comes to look for you when nobody has seen you for five seconds, two at a time | it finds you, or gives up and goes back |
-
-A near miss makes them duck for longer, a hit makes them stagger, and one
-with little health left falls back once. Who comes within two metres is
-struck. One that knows of nobody goes down with a single strike from behind.
-When you are down they let you go and return to their places.
+The course adds little to it. Two of them have a **Patrol**, which is their
+round. They wake with the gate of the yard (**Wakes** `yard-down`), and the
+finish counts once their **Group** `guards` is down. Their own marks of
+bullets are off: here **Surfaces** does that, by what was hit. When you are
+down they let you go and return to their places.
 
 ## Make it yours
 
@@ -131,12 +111,11 @@ When you are down they let you go and return to their places.
    course counts by itself how many there are. **Wake** makes a target lie
    flat until you are that near, **Again** lets it get up.
 2. **Another guard.** Drag the prefab **Guard** in and turn it the way it
-   should face. A [patrol](../features/gameplay.md#gameplay-blocks) on it is its
-   round. Those with the same **Group** help each other, and `guards` must be
-   down before the finish counts. **Fire at once**, **Distance**, **Flanks**,
-   **Hides** and the damage of a round make a group easier or harder; how far
-   it sees and how fast it is sure are fields of its **Senses**. A guard
-   finds its way and its cover in any level with a floor and colliders.
+   should face; a [patrol](../features/gameplay.md#gameplay-blocks) on it is
+   its round. With **Group** `guards` it fights along with the others and has
+   to be down before the finish counts; leave **Wakes** empty and it is awake
+   from the start. An **Ally** from the same pack goes along with you.
+   [Everything else about them](guards.md).
 3. **Another feel.** Select **Rifle** in the Hierarchy. Rounds a minute,
    damage, magazine, how far the aim opens, how a shot kicks and climbs are
    fields of its script. Where it hangs in the view is the **Place** of *Held
@@ -199,11 +178,8 @@ an override names the part of it that carries the script.
   shot meets them; another character needs the same.
 - **The finish does nothing.** A guard still stands: the number under the clock
   says how many. (**Last** on **Course** names the group that has to be down.)
-- **A guard stays in the open.** It found no place within 30 m that is hidden
-  from you and has you in view a step beside it or on its feet. Give it things
-  to hide behind, 1.2 m high or from 1.8 m, with room to stand next to them.
-- **A guard does not come out.** It waits for its turn (**Fire at once**), or
-  another guard stands in its line of fire.
+- **A guard stays in the open, or does not come out.**
+  [What is wrong with a guard](guards.md#pitfalls).
 - **A weapon is seen twice or not at all.** Only the one whose **Slot** is out
   shows; two with the same slot come out together.
 - **The shadow holds no weapon.** Two weapons name the same object in **On the
@@ -211,7 +187,7 @@ an override names the part of it that carries the script.
 - **A sound is missing in the export.** Name it in a sound field, not as text
   in the code: the build takes along what fields name.
 
-Related: [cameras](cameras.md), [the animator](animator.md),
-[seeing and hearing](../features/senses.md),
+Related: [enemies and allies](guards.md), [cameras](cameras.md),
+[the animator](animator.md), [seeing and hearing](../features/senses.md),
 [effects](effects.md), [write a script and a shared library](scripts.md),
 [game flow belongs to your game](../concepts/game-flow.md).

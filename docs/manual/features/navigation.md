@@ -7,6 +7,10 @@ or baked for it. An object that is to walk there by itself needs no script for
 that: give it a [Walker](walkers.md), and send it. Every call here: [`ctx.nav`](../reference/script-api.md#ctx-nav)
 and its types [`BehaviorNav`](../reference/script-types-behavior-nav.md#script-type-behavior-nav).
 
+Characters who use it, with their scripts to read: the packs
+[Guards](../guides/guards.md) (places to hide, ways round the side) and
+[Townspeople](../guides/townspeople.md).
+
 ## Ask, and read the answer some steps later
 
 ```ts

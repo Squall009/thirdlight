@@ -1,7 +1,8 @@
 /**
  * What the screen shows over the game: the reticle that opens as the aim
  * does, the mark of a hit, the weapon's rounds, health, what to do next,
- * and the result at the end. The scripts give the values by name.
+ * and the result at the end. The scripts give the values by name. (What the
+ * guards call to each other is on a screen of their pack.)
  */
 import type { Command } from './commands.mts';
 
@@ -27,7 +28,7 @@ const HUD = {
   root: {
     type: 'panel', stretch: 'both',
     children: [
-      { type: 'image', stretch: 'both', image: 'hurt-edges', fit: 'stretch', opacity: bind('player.hurt') },
+      { type: 'image', stretch: 'both', image: 'guard-hurt-edges', fit: 'stretch', opacity: bind('player.hurt') },
       {
         type: 'panel', anchor: [0.5, 0.5], pivot: [0.5, 0.5], size: [1, 1], opacity: bind('aim.shown'),
         children: [
@@ -42,8 +43,6 @@ const HUD = {
       },
       text(bind('weapon.hint'), { fontSize: 15, align: 'center' }, { anchor: [0.5, 0.5], pivot: [0.5, 0], offset: [0, 104] }),
       text(bind('course.note'), { fontSize: 17, bold: true, align: 'center' }, { anchor: [0.5, 0.18], pivot: [0.5, 0.5] }),
-      // What the guards call to each other.
-      { type: 'stack', anchor: [0.5, 1], pivot: [0.5, 1], offset: [0, -92], visible: bind('guards.word'), css: { ...CORNER.css, padding: [5, 12, 6, 12] }, children: [text('Guard: {guards.word}', { fontSize: 16 }, { wrap: false })] },
       // What to do here, the time and what is left to put down.
       {
         type: 'stack', anchor: [0, 0], offset: [22, 20], size: [350, null], gap: 5, visible: bind('course.title'), ...CORNER,

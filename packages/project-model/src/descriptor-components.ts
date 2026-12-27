@@ -63,6 +63,8 @@ const V3_LIMIT = MAX_ABS_V3;
 
 const PHYSICS_RULES = ['A collider takes any rotation and the scale its shape can (a sphere, capsule or cylinder a uniform one); the player controller stays at unit scale and upright; the player controller and a mover are root objects; a collider on a child follows its parent.'];
 const MARKER_RULES = ['A zone or player spawn is a root object at unit scale with no rotation.'];
+/** Why something that moves by itself and a collider do not go together, on an object without a character body. */
+const TAKES_NONE = (what: string): string => `${what} takes no collider along: give it a hitbox, or a Character body first`;
 
 export const transform: ComponentDescriptor = {
   name: 'transform',
@@ -288,8 +290,8 @@ export const collider: ComponentDescriptor = {
     { component: 'controller', reason: 'the player controller has its own capsule' },
     { component: 'playerSpawn', reason: 'a player spawn is a marker' },
     { component: 'instances', reason: 'an instance set is scenery without its own body' },
-    { component: 'patrol', reason: 'a patroller is not a physics body (give it a hitbox)' },
-    { component: 'gravity', reason: 'a gravity body is not a physics body (give it a hitbox)' },
+    { component: 'patrol', reason: TAKES_NONE('a patroller'), unless: 'characterBody' },
+    { component: 'gravity', reason: TAKES_NONE('a gravity body'), unless: 'characterBody' },
   ],
   prefab: true,
   rules: PHYSICS_RULES,
@@ -1173,7 +1175,7 @@ export const patrol: ComponentDescriptor = {
   excludes: [
     { component: 'controller', reason: 'the character moves by input, not by itself' },
     { component: 'mover', reason: 'a mover and a patrol would both move it' },
-    { component: 'collider', reason: 'a patroller is not a physics body (give it a hitbox)' },
+    { component: 'collider', reason: TAKES_NONE('a patroller'), unless: 'characterBody' },
     { component: 'netTransform', reason: 'a patrol and its server would both move it' },
     heldInViewExcludes('patrol'),
   ],
@@ -1217,7 +1219,7 @@ export const gravityC: ComponentDescriptor = {
   excludes: [
     { component: 'controller', reason: 'the character falls under its own controller' },
     { component: 'mover', reason: 'a mover sets its position itself' },
-    { component: 'collider', reason: 'a gravity body is not a physics body (give it a hitbox)' },
+    { component: 'collider', reason: TAKES_NONE('a gravity body'), unless: 'characterBody' },
     { component: 'netTransform', reason: 'its server sets its height' },
     heldInViewExcludes('gravity'),
   ],

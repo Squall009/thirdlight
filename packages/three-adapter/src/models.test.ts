@@ -762,6 +762,11 @@ describe('models in the resource manager', () => {
     r.clipsOf('asset-clips', 'asset-courier', 'a1');
     expect(acquireSpy).toHaveBeenCalledTimes(3); // model + clip
 
+    // Another model asks for the same file: it may have bones of the same names. A file that is none gives nothing.
+    expect(r.clipsOf('asset-clips', 'asset-stranger', 'a1')).not.toBeNull();
+    expect(r.clipsOf('asset-nowhere', 'asset-courier', 'a1')).toBeNull();
+    expect(acquireSpy).toHaveBeenCalledTimes(3);
+
     // Bumping the clip asset version under liveRows re-acquires the new version.
     clipVersion = 2;
     r.clipsOf('asset-clips', 'asset-courier', 'a1');

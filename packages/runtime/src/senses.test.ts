@@ -95,7 +95,7 @@ function game(player: V3 | null, objects: Record<string, Some>, boxes: Record<st
     facing: () => null, planeOf: () => null, followsServer: () => false,
     players: () => (player === null ? [] : ['player']),
     player: () => ({ weight: 80, strength: 80, radius: 0.3, x: 0, z: 0, bottom: 0, top: size.tall, speedX: 0, speedZ: 0 }),
-    throwPlayer: () => undefined, impacts: () => undefined,
+    throwPlayer: () => undefined, lies: () => undefined, impacts: () => undefined,
   });
   const sight = new Sight({ physics3d: port, seenThrough: (id) => glass.has(id), parentOf: live.parentOf, lit: () => null });
   const senses = new SensesSystem({

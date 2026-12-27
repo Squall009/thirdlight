@@ -276,6 +276,10 @@ describe('+ Add component', () => {
     expect(byId['light:1']!.label).toBe('Light: Spot');
     expect(byId['surface']!.enabled).toBe(true);
     expect(byId['prefab']).toMatchObject({ enabled: false, reason: 'made by the instantiatePrefab' });
+    // Two that do not go together, but for a third.
+    const beside: DescriptorRegistry = { ...reg, components: reg.components.map((c) => (c.name === 'model' ? { ...c, excludes: [{ component: 'box', reason: 'one shape', unless: 'trigger' }] } : c)) };
+    const offered = (...present: string[]): boolean => addEntries(beside, new Set(present)).find((x) => x.id === 'model')!.enabled;
+    expect([offered('box'), offered('box', 'trigger')]).toEqual([false, true]);
     const empty = Object.fromEntries(addEntries(reg, new Set(['transform'])).map((x) => [x.id, x]));
     expect(empty['surface']!.reason).toContain('needs Box or Model');
     expect(empty['model']).toMatchObject({ enabled: true, pick: ['asset/assetId'] });
