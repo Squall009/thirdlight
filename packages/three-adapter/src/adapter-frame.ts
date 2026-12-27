@@ -684,7 +684,7 @@ export class AdapterFrame {
     p.isolation.beforeBatch();
     p.held.mark(view === null ? null : camera);
     p.leftOut.beforeBatch(shown, this.hidden.some);
-    level.seeThrough.beforeBatch(camera);
+    level.seeThrough.beforeBatch(shown);
     P.begin(FS.batches);
     if (batcher !== null) {
       batcher.update(camera);
@@ -716,7 +716,7 @@ export class AdapterFrame {
     // Then what is hidden behind what is in front of it (what the frustum, the rooms and isolation left drawn, and
     // the cover chosen for this view).
     p.occlusion.update();
-    level.seeThrough.update(renderer, camera);
+    level.seeThrough.update(renderer, shown);
     // The voxel worlds' surfaces drawn together, all but those a decal or a see-through subject has to find on their own.
     for (const pool of groundPoolsOf(p.scene)) pool.update(viewCull.view, this.ownDraws);
     // What presses into the interaction field, and its pass (after see-through has followed the scripts' subject list).

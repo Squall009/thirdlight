@@ -245,6 +245,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     qualityLevel: () => qualityControl.level(),
     machine: () => qualityControl.memory.machine(),
     precompile: () => precompile, startModelsIn: () => models.startIn, interactors: () => entities.interactorsNow(), interactorWrites: () => entities.interactorOverrides,
+    view: (slot) => pictures.shown.find((q) => q.slot === slot)?.view ?? null,
   });
   // An object a decal comes to reach keeps its own program until the one with decals is built.
   const buildAwaited = (kind: 'decals' | 'first-draw') => (object: THREE.Object3D, done: (tried: boolean) => void): void => {

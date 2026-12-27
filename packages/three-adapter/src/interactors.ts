@@ -5,7 +5,8 @@
  * Every object with an `interactor` component presses, however many there
  * are, and so does each of the view's subjects (the camera's target, or the
  * subjects a script names: see-through's list, whether see-through is on or
- * not) with the defaults when it has no component. An object's stamp is its
+ * not; every picture's of a split screen) with the defaults when it has no
+ * component. An object's stamp is its
  * body's footprint (a controller's capsule, else the bounds of what it
  * draws: `subjectExtent`) grown to its radius, swept from where it stood a
  * frame ago to where it stands now; its strength eases in over its recovery
@@ -36,6 +37,8 @@ export interface InteractorDeps extends SeeThroughEntities, ViewTargets {
   components(id: string): unknown;
   /** The subjects named for the view (see-through's list: a host's or a script's; null: whom it is about, pressing with the defaults). */
   named(): readonly string[] | null;
+  /** Whom the further pictures of the scene are about (absent: there is one picture). */
+  beside?(): readonly string[];
   /** Every object with an `interactor` component now. */
   interactors(): Iterable<string>;
   /** The values a running game's scripts wrote over an object's component (undefined: none). */
@@ -131,9 +134,9 @@ export class InteractorView {
     this.frame += 1;
     this.count = 0;
     this.longest = 0;
-    const subjects = viewSubjects(this.d, this.d.named());
     const seen = new Set<string>();
-    for (const id of subjects) this.stamp(id, dt, seen);
+    for (const id of viewSubjects(this.d, this.d.named())) this.stamp(id, dt, seen);
+    for (const id of this.d.beside?.() ?? []) this.stamp(id, dt, seen);
     for (const id of this.d.interactors()) this.stamp(id, dt, seen);
     // One that stopped pressing leaves its press to the field; it eases in again if it comes back.
     for (const [id, p] of this.pressing) if (p.frame !== this.frame) this.pressing.delete(id);
