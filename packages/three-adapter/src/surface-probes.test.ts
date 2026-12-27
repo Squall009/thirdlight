@@ -231,6 +231,40 @@ describe('the live probes as their scene changes', () => {
     expect(live.diagnostics().stale).toBe(live.count);
   });
 
+  it('an update takes the probes nearest any eye first, and orders them again once one of them is elsewhere', () => {
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('long', 40, 2));
+    const far = 40 * SIDE - 1;
+    const nearest = (eyes: readonly number[], i: number): number => {
+      const p = live.positions.subarray(i * 3, i * 3 + 3);
+      let least = Infinity;
+      for (let e = 0; e < eyes.length; e += 3) least = Math.min(least, Math.hypot(p[0]! - eyes[e]!, p[1]! - eyes[e + 1]!, p[2]! - eyes[e + 2]!));
+      return least;
+    };
+    let n = 0;
+    const planned = (eyes: readonly number[]): number[] => {
+      const taken = Array.from(live.plan(eyes, n));
+      n += 1;
+      expect(taken.length).toBeGreaterThan(0);
+      expect(taken.length).toBeLessThan(live.count);
+      // None left out is nearer than one taken.
+      const least = Math.max(...taken.map((i) => nearest(eyes, i)));
+      const out = Array.from({ length: live.count }, (_, i) => i).filter((i) => !taken.includes(i));
+      expect(Math.min(...out.map((i) => nearest(eyes, i)))).toBeGreaterThanOrEqual(least - 1e-4);
+      return taken;
+    };
+    const x = (i: number): number => live.positions[i * 3]!;
+    const alone = planned([1, 1, 1]);
+    expect(Math.max(...alone.map(x))).toBeLessThan(far / 2);
+    // A second player at the far end: probes round both, half of them each.
+    const both = planned([1, 1, 1, far, 1, 1]);
+    expect(both.some((i) => x(i) > far * 0.75)).toBe(true);
+    expect(both.some((i) => x(i) < far * 0.25)).toBe(true);
+    expect(both.every((i) => x(i) < far * 0.4 || x(i) > far * 0.6)).toBe(true);
+    // It walks to the middle: the next update goes by where it is now.
+    expect(planned([1, 1, 1, far / 2, 1, 1]).some((i) => Math.abs(x(i) - far / 2) < 2)).toBe(true);
+  });
+
   it('a frame marks a part of them: none is missed that was marked while others were, and until all are it is not settled', () => {
     const live = new LiveProbes(SPACING, 1);
     live.place(floor('wide', 24, 24));

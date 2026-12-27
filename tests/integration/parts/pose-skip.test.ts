@@ -138,7 +138,7 @@ function viewCamera(lookZ = -1): THREE.PerspectiveCamera {
 
 function viewsOf(camera: THREE.PerspectiveCamera, o: { lights?: number[]; hidden?: (m: THREE.Object3D) => boolean; lines?: number } = {}): PoseViews {
   const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  return { frustum, keyCover: KEY, lights: o.lights ?? [], ...(o.hidden !== undefined ? { hiddenWhole: o.hidden } : {}), ...(o.lines !== undefined ? { lens: { camera, lines: o.lines } } : {}) };
+  return { frustums: [frustum], keyCover: KEY, lights: o.lights ?? [], ...(o.hidden !== undefined ? { hiddenWhole: o.hidden } : {}), ...(o.lines !== undefined ? { lenses: [{ camera, lines: o.lines }] } : {}) };
 }
 
 /** One frame as the adapter's: everybody's pose (the one at `t`), the world placed, the poses for this frame's views, the hierarchies composed. */
@@ -475,5 +475,33 @@ describe('poses of characters far away in the view', () => {
     }
     expect(p.models.poseCounts()).toMatchObject({ posed: 1 });
     expect(most).toBeLessThan(TOLERANCE);
+  });
+
+  it('are those some picture shows, and may stay only where no picture shows the difference', async () => {
+    const p = await page(true);
+    const [ahead, behind] = [viewCamera(-1), viewCamera(1)];
+    const none = (v: PoseViews): PoseViews => ({ ...v, keyCover: null });
+    const alone = [ahead, behind].map((c) => {
+      frame(p, 0.1, none(viewsOf(c)));
+      return p.models.poseCounts()!.posed;
+    });
+    const views = (...cameras: THREE.PerspectiveCamera[]): PoseViews => none({ ...viewsOf(ahead), frustums: cameras.map((c) => viewsOf(c).frustums![0]!), lenses: cameras.map((camera) => ({ camera, lines: 1080 })) });
+    const posed = (t: number, ...cameras: THREE.PerspectiveCamera[]): number => {
+      frame(p, t, views(...cameras));
+      return p.models.poseCounts()!.posed;
+    };
+    expect(alone.every((n) => n > 0 && n < COUNT)).toBe(true);
+    frame(p, 0.2, none({ ...viewsOf(ahead), frustums: [ahead, behind].map((c) => viewsOf(c).frustums![0]!) }));
+    expect(p.models.poseCounts()!.posed).toBe(alone[0]! + alone[1]!);
+    // Seen from very far away nobody sees a hundredth of a second of a walk; from here one does.
+    const far = viewCamera(-1);
+    far.position.z = 250;
+    far.updateMatrixWorld();
+    posed(0.3, far, ahead);
+    const seenNear = posed(0.31, far, ahead);
+    posed(0.4, far);
+    const seenFar = posed(0.401, far);
+    expect(seenNear).toBeGreaterThanOrEqual(alone[0]!);
+    expect(seenFar).toBeLessThan(alone[0]!);
   });
 });

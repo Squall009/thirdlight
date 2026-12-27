@@ -60,9 +60,13 @@ function lamps(scene: THREE.Scene) {
   camera.position.set(0, 2, 20);
   camera.updateMatrixWorld(true);
   const lights: Lamp[] = [];
+  const cameras = [camera];
   return {
     atlas,
     changes,
+    cameras,
+    /** How large a lamp's tiles are (a share of the atlas). */
+    sizeOf: (lamp: Lamp): number => atlas.shadows.data[input.shadow[lamp.slot]! * 4 + 19]!,
     point(x: number, z: number, reach = 10, range = reach): Lamp {
       const position = new THREE.Vector3(x, 3, z);
       const slot = input.add({ kind: 'point', position: position.toArray(), color: [1, 1, 1], reach });
@@ -73,8 +77,8 @@ function lamps(scene: THREE.Scene) {
     /** One frame: its renders of the scene, a view of a lamp each. */
     frame() {
       renders.length = 0;
-      atlas.prepare(renderer as never, { setAtlas: () => undefined } as never, camera, lights, input);
-      atlas.draw(renderer as never, scene, camera);
+      atlas.prepare(renderer as never, { setAtlas: () => undefined } as never, cameras, lights, input);
+      atlas.draw(renderer as never, scene, cameras[0]!);
       return renders.filter((r) => r.scene === scene);
     },
     /** A lamp's shadow record as the light loop reads it: where its tiles were drawn from. */
@@ -202,6 +206,27 @@ describe('the shadow atlas drawn over frames', () => {
     }
     // Three views are left beside the other light's: six are due every second frame.
     expect([turns, waits]).toEqual([20, 20]);
+  });
+
+  it('gives a lamp the tiles that the nearest of several players needs, and none where nobody sees it', () => {
+    const scene = street();
+    const l = lamps(scene);
+    // Behind the first player, 30 m away.
+    const lamp = l.point(0, 50, 6);
+    l.settle();
+    expect(l.frame().length + l.atlas.diagnostics()!.tiled).toBe(0);
+    const near = new THREE.PerspectiveCamera(70, 0.5, 0.1, 200);
+    near.position.set(0, 2, 58);
+    near.updateMatrixWorld(true);
+    l.cameras.push(near);
+    l.settle();
+    expect(l.atlas.diagnostics()!.tiled).toBe(1);
+    // As large as the lamp has them for that player alone.
+    const size = l.sizeOf(lamp);
+    l.cameras.shift();
+    l.settle();
+    expect(size).toBeGreaterThan(0);
+    expect(l.sizeOf(lamp)).toBe(size);
   });
 
   it('draws nothing for a flame that flickers, and draws it again when it burns twice as bright', () => {

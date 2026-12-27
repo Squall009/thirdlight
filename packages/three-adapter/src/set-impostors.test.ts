@@ -20,6 +20,7 @@ import { createModelsRealization, type ModelsRealization } from './models';
 import { createScatterHost, type ScatterHost } from './scatter-host';
 import { buildGlb } from './test-glb';
 import { CullView, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
+import { eyeAt } from './view-eyes';
 
 const VIEWS = IMPOSTOR_FRAMES * IMPOSTOR_FRAMES;
 const DIGEST = 'd62fc659f569b42c0f828ebf08eac661b5afe4312f81266a178ea3d3e25678be';
@@ -198,7 +199,7 @@ describe('instance sets\' impostors from the page\'s one store', () => {
     const plant = (x: number): ShippedPlant => ({ dressing: 'woods', species: 0, at: [x, 0, 0], yaw: 0, scale: 1 });
     host.plants.setTable({ dressings: [{ dressingId: 'woods', species: [species] }], materials: [[3, 0]] });
     host.plants.setWorld('w', [plant(20), plant(300)]);
-    host.plants.update(0, 0, () => 1000);
+    host.plants.update(eyeAt(0, 0, 0), () => 1000);
     await added(['a', 'b']);
     frames(VIEWS + 8);
     const baked = store();
@@ -219,7 +220,7 @@ describe('instance sets\' impostors from the page\'s one store', () => {
     expect(store().held).toBe(2);
     r.removeEntities(new Set(['c']));
     host.plants.setTable(null);
-    host.plants.update(0, 0, () => 1000);
+    host.plants.update(eyeAt(0, 0, 0), () => 1000);
     frames(4);
     expect(store()).toMatchObject({ baked: 0, held: 0, bytes: 0 });
   });

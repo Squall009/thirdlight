@@ -14,9 +14,8 @@
  * change keeps the pool's arrays or fills larger ones beside them
  * (voxel-material-switch.ts): the surfaces always draw an array.
  *
- * The draws of several pictures on one renderer (a split screen's) draw with
- * the looks of the first ({@link WorldLooks.beside}): one pool, whose slots
- * go to what lies near any of their eyes.
+ * Where several pictures show the worlds (a split screen's), the pool's
+ * slots go to what lies near any of their eyes.
  */
 import { DEFAULT_LIGHTING_TIER, levelVoxels, memoryBudgetBytes, voxelPoolSlotEdge, type LightingTier, type QualityLevelConfig, type VoxelMaterialFaces, type VoxelTextureMap } from '@thirdlight/project-model';
 import { frameArbiter } from '@thirdlight/shared';
@@ -73,23 +72,15 @@ export function placedUse(u: ResidencyUse, root: { readonly position: THREE.Vect
   return { x: _placedAt.x, y: _placedAt.y, z: _placedAt.z, radius: u.radius, materials: u.materials };
 }
 
-/** Draws of the worlds, as the looks see them. */
-export interface LooksDraws {
-  /** The surfaces of the worlds drawn (a structure grid's is its world's: not listed). */
-  surfaces(): Iterable<VoxelSurface>;
-  /** The eye (the streaming focus, world metres) and the drawn surfaces' places and materials (null: nothing drawn yet). */
-  uses(): { readonly eye: readonly number[]; readonly uses: readonly ResidencyUse[] } | null;
-  /** The textures' means changed (the light volume's bounce colours follow them). */
-  meansGiven(): void;
-  /** Something drawn changed (a view drawing on demand draws a frame). */
-  applied(): void;
+/** What is drawn with the looks, and from where it is seen. */
+export interface LooksUses {
+  readonly eye: readonly number[];
+  readonly beside?: readonly (readonly number[])[];
+  readonly uses: readonly ResidencyUse[];
 }
 
-/** What draws ask of the looks they draw with, their own or those of the draws beside them. */
-export type DrawnLooks = Pick<WorldLooks, 'look' | 'setLooks' | 'load' | 'density' | 'frame' | 'bounceMeans' | 'ready' | 'stats' | 'give' | 'beside' | 'dispose'>;
-
 /** What the looks read of the page's draws. */
-export interface WorldLooksHost extends LooksDraws {
+export interface WorldLooksHost {
   readonly opts: {
     /** A texture's map file (absent: no texture sets drawn: every surface its flat colours). */
     mapFile?(map: VoxelTextureMap, texture: string): Promise<VoxelMapFile>;
@@ -104,12 +95,20 @@ export interface WorldLooksHost extends LooksDraws {
     decodeRgba?(ktx2: Uint8Array): Promise<DecodedLevels>;
     readonly residency?: VoxelTextureResidency;
   };
+  /** The surfaces of the worlds drawn (a structure grid's is its world's: not listed). */
+  surfaces(): Iterable<VoxelSurface>;
   /** The page's renderer (null: none yet: nothing is written). */
   renderer(): LevelCopyRenderer | null;
   /** The device's array layers (absent: {@link VOXEL_POOL_MAX_LAYERS}): the most slots either albedo class holds. */
   maxLayers?(): number;
+  /** The eye (the streaming focus, world metres; those of further pictures beside it) and the drawn surfaces' places and materials (null: nothing drawn yet). */
+  uses(): LooksUses | null;
+  /** The textures' means changed (the light volume's bounce colours follow them). */
+  meansGiven(): void;
   /** A Problems line (a texture refused a slot, once each; a full pool, once, with its count). */
   problem?(code: string, message: string): void;
+  /** Something drawn changed (a view drawing on demand draws a frame). */
+  applied(): void;
 }
 
 /** The pool's counts as the page reports them: `bytes` counts a pool filling for a quality change (`transientBytes`) too. */
@@ -136,68 +135,29 @@ export class WorldLooks {
   private meansAt = -Infinity;
   /** Refusals and the full pool already named in Problems. */
   private readonly told = new Set<string>();
-  /** Every picture's draws, the host's first; and what they show together, its entries kept for the next frame. */
-  private readonly draws: Set<LooksDraws>;
+  /** What several eyes see, its entries kept for the next frame. */
   private readonly shown: { x: number; y: number; z: number; radius: number; materials: ResidencyUse['materials'] }[] = [];
 
-  constructor(private readonly host: WorldLooksHost) {
-    this.draws = new Set([host]);
-  }
+  constructor(private readonly host: WorldLooksHost) {}
 
-  /**
-   * These looks for the draws of another picture on the same renderer: made, streamed and counted here; those draws
-   * leave with their `dispose`.
-   */
-  beside(draws: LooksDraws): DrawnLooks {
-    this.draws.add(draws);
-    const looks = this as WorldLooks;
-    return {
-      get look() {
-        return looks.look;
-      },
-      get density() {
-        return looks.density;
-      },
-      setLooks: () => false,
-      load: () => undefined,
-      frame: () => undefined,
-      bounceMeans: () => looks.bounceMeans(),
-      ready: () => looks.ready(),
-      stats: () => null,
-      give: (surface, materials) => looks.give(surface, materials),
-      beside: (more) => looks.beside(more),
-      dispose: () => void looks.draws.delete(draws),
-    };
-  }
-
-  private *surfaces(): Iterable<VoxelSurface> {
-    for (const d of this.draws) yield* d.surfaces();
-  }
-
-  /** What every picture's draws show, each surface as far from the first picture's eye as it is from its own. */
-  private uses(): ReturnType<LooksDraws['uses']> {
-    const first = this.host.uses();
-    if (first === null || this.draws.size === 1) return first;
-    let n = 0;
-    for (const d of this.draws) {
-      const at = d === this.host ? first : d.uses();
-      if (at === null) continue;
-      const [x, y, z] = [0, 1, 2].map((a) => first.eye[a]! - at.eye[a]!) as [number, number, number];
-      for (const u of at.uses) {
-        const e = (this.shown[n++] ??= { x: 0, y: 0, z: 0, radius: 0, materials: u.materials });
-        e.x = u.x + x;
-        e.y = u.y + y;
-        e.z = u.z + z;
-        e.radius = u.radius;
-        e.materials = u.materials;
-      }
-    }
-    this.shown.length = n;
-    return { eye: first.eye, uses: this.shown };
-  }
-
-  private applied(): void {
-    for (const d of this.draws) d.applied();
+  /** What is drawn, each surface as far from the first eye as it is from the one nearest to it. */
+  private uses(): LooksUses | null {
+    const at = this.host.uses();
+    if (at === null || at.beside === undefined || at.beside.length === 0) return at;
+    const { eye, uses } = at;
+    const eyes = [eye, ...at.beside];
+    uses.forEach((u, i) => {
+      const away = (e: readonly number[]): number => (u.x - e[0]!) ** 2 + (u.y - e[1]!) ** 2 + (u.z - e[2]!) ** 2;
+      const near = eyes.reduce((a, b) => (away(b) < away(a) ? b : a));
+      const s = (this.shown[i] ??= { x: 0, y: 0, z: 0, radius: 0, materials: u.materials });
+      s.x = u.x + eye[0]! - near[0]!;
+      s.y = u.y + eye[1]! - near[1]!;
+      s.z = u.z + eye[2]! - near[2]!;
+      s.radius = u.radius;
+      s.materials = u.materials;
+    });
+    this.shown.length = uses.length;
+    return { eye, uses: this.shown };
   }
 
   /** The worlds' tables from these records: every surface's table rewritten. False: the looks read the same, nothing changed. */
@@ -206,7 +166,7 @@ export class WorldLooks {
     if (key === this.looksKey) return false;
     this.looksKey = key;
     this.look = voxelRecordLooks(materials);
-    for (const s of this.surfaces()) s.setLooks(this.look);
+    for (const s of this.host.surfaces()) s.setLooks(this.look);
     return true;
   }
 
@@ -286,14 +246,14 @@ export class WorldLooks {
       // The filled pool took over: every surface given its arrays and every value at once (the old arrays are gone).
       this.pool!.takeDirty();
       this.pool!.changed = false;
-      for (const s of this.surfaces()) this.give(s);
-      this.applied();
+      for (const s of this.host.surfaces()) this.give(s);
+      this.host.applied();
     }
     const pool = this.pool!;
     if (pool.meansChanged && (pool.means.waiting === 0 || now - this.meansAt >= VOXEL_MEANS_GIVE_MS)) {
       pool.meansChanged = false;
       this.meansAt = now;
-      for (const d of this.draws) d.meansGiven();
+      this.host.meansGiven();
     }
     this.tell(pool);
     this.flush();
@@ -305,8 +265,8 @@ export class WorldLooks {
     if (p === null || !p.changed) return;
     p.changed = false;
     const dirty = p.takeDirty();
-    for (const s of this.surfaces()) this.give(s, dirty);
-    this.applied();
+    for (const s of this.host.surfaces()) this.give(s, dirty);
+    this.host.applied();
   }
 
   /** New refusals named, and a full pool once (a page's Problems; never a failure: those draw their mean colours). */

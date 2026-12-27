@@ -42,7 +42,7 @@ import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import { markOccludee } from './occludees';
 import type { N } from './effects-tsl';
-import { FLUID_BAND_KEY, FLUID_HELD_ATTRIBUTE, NO_FLUID_BAND_M, objectBandEnd, type FluidBandEnd } from './fluid-band';
+import { FLUID_BAND_KEY, FLUID_HELD_ATTRIBUTE, FluidBandEnds, objectBandEnd } from './fluid-band';
 import { applyFarFluidShader, farFluidGraphInputs, type FarFluidDraw } from './fluid-far-shader';
 import { applyFluidShader, FLUID_RENDER_ORDER, fluidGraphInputs, FluidUniforms, type FluidEnv, type FluidSurface } from './fluid-shader';
 import { recordGlow } from './material-glow';
@@ -53,6 +53,8 @@ import { geometryBytes } from './voxel-medium-geometry';
 import type { VoxelLookRecord } from './voxel-material-looks';
 import type { FarFluidLooks, FarFluidWear } from './voxel-far-liquid';
 import { NO_SCREEN_HISTORY_KEY } from './screen-history';
+import { MOST_VIEWS } from './view-cull';
+import { EVERY_VIEW, hideInViews, viewNumberOf } from './view-hidden';
 
 const TSL: N = TSLTyped;
 const { attribute, float, modelWorldMatrix, renderGroup, uniform, vec4 } = TSL;
@@ -306,8 +308,9 @@ export class VoxelFluidLooks implements FarFluidLooks {
   private readonly offTier: () => void;
   private readonly holder = `voxel-fluid:${Math.random().toString(36).slice(2)}`;
   private readonly changed = new Set<() => void>();
-  /** The eye near water gives way to far water round (world x and z; {@link setEye}). */
-  readonly eye: N = uniform(new THREE.Vector2()).setGroup(renderGroup);
+  /** The eyes near water gives way to far water round (world x and z), by picture number ({@link setEye}), and the drawn picture's as a program reads it. */
+  private readonly eyes: readonly THREE.Vector2[] = Array.from({ length: MOST_VIEWS }, () => new THREE.Vector2());
+  readonly eye: N = uniform(this.eyes[0]!).setGroup(renderGroup).onRenderUpdate(({ camera }: { camera: THREE.Camera }) => this.eyes[viewNumberOf(camera)]);
   /** Where each view draws these liquids. */
   private readonly views = new Set<FluidNear>();
   private terms: FluidTierSettings;
@@ -339,9 +342,9 @@ export class VoxelFluidLooks implements FarFluidLooks {
     return () => void this.changed.delete(listener);
   }
 
-  /** Before a frame: where the page's eye is (world x and z). */
-  setEye(x: number, z: number): void {
-    (this.eye.value as THREE.Vector2).set(x, z);
+  /** Before a frame: where picture `slot`'s eye is (world x and z). */
+  setEye(slot: number, x: number, z: number): void {
+    this.eyes[slot]!.set(x, z);
   }
 
   /** A view drawing these liquids, by where it draws them (the ripples rest while no view draws any in their reach); returns its leave. */
@@ -534,6 +537,8 @@ export interface LiquidHolder {
   liquid: THREE.Mesh | null;
   liquidPart: LiquidPart | null;
   bytes: number;
+  /** The pictures (bits by their numbers) that do not show the chunk. */
+  readonly leftOut: number;
 }
 
 /**
@@ -556,9 +561,10 @@ export class VoxelLiquidDraws {
   private nearest: THREE.Mesh | null = null;
   /** Hidden for a GPU measurement (the `fluids` category): the meshes kept, none drawn, new ones made hidden. */
   private hidden = false;
-  /** Where these meshes give way to the far water (voxel-fluid-handover.ts sets it; until then nowhere), and those with nothing left to draw. */
-  readonly band: FluidBandEnd = { endM: NO_FLUID_BAND_M };
-  private readonly resting = new WeakSet<THREE.Mesh>();
+  /** Where these meshes give way to the far water (voxel-fluid-handover.ts sets it; until then nowhere). */
+  readonly band = new FluidBandEnds();
+  /** The pictures (bits by their numbers) each mesh is left out of: those that do not show its chunk, and those it has nothing left to draw in. */
+  private readonly out = new WeakMap<THREE.Mesh, { chunk: number; resting: number }>();
 
   constructor(
     looks: VoxelFluidLooks | null,
@@ -567,6 +573,8 @@ export class VoxelLiquidDraws {
     private readonly find: (cx: number, cy: number, cz: number) => LiquidHolder | undefined,
     /** Told of a mesh drawing with a material no mesh of this view drew with before: its programs are built ahead of the turn that brings it into view. */
     private readonly fresh?: (mesh: THREE.Mesh) => void,
+    /** The numbers no picture has (bits). */
+    private readonly unused: () => number = () => EVERY_VIEW & ~1,
   ) {
     this.own = looks === null;
     this.looks = looks ?? new VoxelFluidLooks(null, () => 0x2a5fc0);
@@ -607,12 +615,32 @@ export class VoxelLiquidDraws {
     return this.live;
   }
 
-  /** Leaves a liquid mesh out of the frame while all of it has given way to the far water (or takes it in again). */
-  rest(mesh: THREE.Mesh, resting: boolean): void {
-    if (this.resting.has(mesh) === resting) return;
-    if (resting) this.resting.add(mesh);
-    else this.resting.delete(mesh);
-    mesh.visible = !this.hidden && !resting;
+  /** Leaves a liquid mesh out of the pictures (bits by their numbers) all of it has given way to the far water in, and of no others. */
+  rest(mesh: THREE.Mesh, pictures: number): void {
+    const out = this.outOf(mesh);
+    if (out.resting === pictures) return;
+    out.resting = pictures;
+    this.lay(mesh);
+  }
+
+  /** The pictures that do not show a chunk are these from now on (bits by their numbers), or which pictures there are changed. */
+  leave(mesh: THREE.Mesh, pictures: number): void {
+    this.outOf(mesh).chunk = pictures;
+    this.lay(mesh);
+  }
+
+  private outOf(mesh: THREE.Mesh): { chunk: number; resting: number } {
+    let out = this.out.get(mesh);
+    if (out === undefined) this.out.set(mesh, (out = { chunk: 0, resting: 0 }));
+    return out;
+  }
+
+  /** Puts a mesh into the pictures it is drawn in. One in no picture is no draw at all. */
+  private lay(mesh: THREE.Mesh): void {
+    const { chunk, resting } = this.outOf(mesh);
+    const nowhere = (chunk | resting | this.unused()) === EVERY_VIEW;
+    mesh.visible = !this.hidden && !nowhere;
+    if (!nowhere) hideInViews(mesh, chunk | resting);
   }
 
   /** What a chunk's draw keeps of a liquid part for the eye (null: liquid not drawn, or none). */
@@ -629,13 +657,13 @@ export class VoxelLiquidDraws {
   /** Hides or shows every liquid mesh (a GPU measurement's hide; nothing is rebuilt, what they hold stays). */
   setHidden(hidden: boolean): void {
     this.hidden = hidden;
-    for (const m of this.live) m.visible = !hidden && !this.resting.has(m);
+    for (const m of this.live) this.lay(m);
   }
 
-  /** A liquid mesh began to be drawn. */
-  shown(mesh: THREE.Mesh | null): void {
+  /** A chunk's liquid mesh began to be drawn, but in the pictures (bits by their numbers) that do not show the chunk. */
+  shown(mesh: THREE.Mesh | null, leftOut = 0): void {
     if (mesh === null) return;
-    mesh.visible = !this.hidden;
+    this.leave(mesh, leftOut);
     this.triangles += (mesh.geometry.index?.count ?? 0) / 3;
     this.quads += (mesh.userData['quads'] as number | undefined) ?? 0;
     this.live.add(mesh);
@@ -676,7 +704,7 @@ export class VoxelLiquidDraws {
     if (m.liquid !== null) {
       m.group.add(m.liquid);
       m.bytes += geometryBytes(m.liquid.geometry);
-      this.shown(m.liquid);
+      this.shown(m.liquid, m.leftOut);
     }
     return m.bytes;
   }

@@ -146,15 +146,15 @@ export class AdapterEffects {
   }
 
   /**
-   * The effect requests of the steps since the last frame (presentation only), then the effects step; the
-   * canvas reports the executor and what plays.
+   * The effect requests of the steps since the last frame (presentation only), then the effects step, once for the
+   * pictures of these cameras (none: no step); the canvas reports the executor and what plays.
    */
   frame(
     requests: readonly EffectRequestLike[],
     nodeFor: (entityId: string) => THREE.Object3D | undefined,
     hidden: ReadonlySet<string>,
     paused: boolean,
-    camera: THREE.Camera | null,
+    cameras: readonly THREE.Camera[],
     worldTime: (now: number) => number,
     canvas: MarkedCanvas | null,
   ): void {
@@ -165,7 +165,7 @@ export class AdapterEffects {
     const now = frameTimeMs();
     const frameSeconds = this.lastNow === null || paused ? 0 : Math.max(0, (now - this.lastNow) / 1000);
     this.lastNow = now;
-    if (camera !== null) effects.update(frameSeconds, camera, worldTime(now), () => this.interactors?.movers() ?? []);
+    if (cameras.length > 0) effects.update(frameSeconds, cameras, worldTime(now), () => this.interactors?.movers() ?? []);
     const d = effects.diagnostics();
     const mark = `${d.executor ?? 'none'}|${d.playing}|${d.particles}|${d.lights}`;
     if (mark !== this.mark && typeof canvas?.setAttribute === 'function') {
@@ -175,6 +175,11 @@ export class AdapterEffects {
       canvas.setAttribute('data-tl-effects-particles', String(d.particles));
       canvas.setAttribute('data-tl-effects-lights', String(d.lights));
     }
+  }
+
+  /** The picture `camera` sees is drawn next. */
+  enter(camera: THREE.Camera): void {
+    this.player?.enter(camera);
   }
 
   diagnostics(): EffectsDiagnostics | null {

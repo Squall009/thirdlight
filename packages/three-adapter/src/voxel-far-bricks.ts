@@ -402,10 +402,11 @@ export class FarBrickMaterial {
       markFixedNodes(m, {
         changed(_obj, state) {
           const tv = textures.version;
-          const cv = cover.version;
-          if (state.length === 2 && state[0] === tv && state[1] === cv) return false;
+          // (Where the near field draws is each render's own: only a new texture has to be bound.)
+          const cr = cover.revision;
+          if (state.length === 2 && state[0] === tv && state[1] === cr) return false;
           state[0] = tv;
-          state[1] = cv;
+          state[1] = cr;
           state.length = 2;
           return true;
         },

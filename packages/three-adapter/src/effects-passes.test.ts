@@ -102,7 +102,7 @@ async function stage(): Promise<Stage> {
     start: (handle) => player.request({ op: 'play', effectId: 'smoke', handle, entityId: null, position: [0, 0, 0], params: null, source: 'script' }, () => undefined),
     frame: (away = false) => {
       camera.rotation.y = away ? Math.PI : 0;
-      player.update(1 / 60, camera);
+      player.update(1 / 60, [camera]);
     },
     settle: async () => {
       for (let n = 0; n < 6; n += 1) await new Promise((go) => setTimeout(go, 0));

@@ -21,6 +21,7 @@ import { StoredScatter } from './stored-scatter';
 import { CullView, SphereSide, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
 import { VoxelPlants } from './voxel-plants-draw';
 import type { ModelInstance } from './visual';
+import { eyeAt } from './view-eyes';
 
 const VIEWS = IMPOSTOR_FRAMES * IMPOSTOR_FRAMES;
 
@@ -314,7 +315,7 @@ describe('a species\' impostor size on the copies\' levels', () => {
     const table: VoxelCoverTable = { dressings: [{ dressingId: 'woods', species: [species] }], materials: [[3, 0]] };
     plants.setTable(table);
     plants.setWorld('w', [...NEAR, ...FAR].map(plant));
-    plants.update(150, 100, () => 1000);
+    plants.update(eyeAt(150, 0, 100), () => 1000);
     const set = (): GpuCopySet => {
       const sets = new Set(stored.meshes().map((m) => (m.userData[GPU_COPIES_KEY] as { set: GpuCopySet }).set));
       expect(sets.size).toBe(1);
@@ -336,7 +337,7 @@ describe('a species\' impostor size on the copies\' levels', () => {
     /** The woods' one species as `s` now (its model swapped, say). */
     const swap = (s: DressingSpecies): void => {
       plants.setTable({ ...table, dressings: [{ dressingId: 'woods', species: [s] }] });
-      plants.update(150, 100, () => 1000);
+      plants.update(eyeAt(150, 0, 100), () => 1000);
     };
     return { stored, impostors, problems, levels, set, swap, dispose: () => (stored.dispose(), impostors.dispose()) };
   }

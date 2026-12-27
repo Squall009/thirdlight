@@ -1,7 +1,7 @@
 /**
- * Which probe tiles are resident: the ones nearest the camera, as many as
+ * Which probe tiles are resident: the ones nearest a camera, as many as
  * the probe memory budget holds. A world of any size streams its probes the
- * way it streams its scenes — the tiles around the camera are loaded and on
+ * way it streams its scenes — the tiles around the cameras are loaded and on
  * the GPU, the far ones are not and their surfaces get the flat ambient
  * light (fading over one probe spacing past the last resident tile). Never
  * by scene or record order: a later scene's tiles are as near as they are.
@@ -10,6 +10,7 @@
  * camera standing at the edge of the resident set does not load and drop the
  * same tiles over and over.
  */
+import { boxDistance, type EyePlaces } from './eye-places';
 
 /** The probe tiles' GPU budget (an entry of the memory budget table). */
 export { PROBE_RESIDENT_BYTES } from '@thirdlight/project-model';
@@ -35,27 +36,17 @@ export interface ProbeResidency {
   readonly beyond: number;
 }
 
-/** Distance from a point to a box (0 inside). */
-function boxDistance(t: ProbeResidencyTile, p: readonly number[]): number {
-  let s = 0;
-  for (let a = 0; a < 3; a++) {
-    const d = Math.max(t.min[a]! - p[a]!, 0, p[a]! - t.max[a]!);
-    s += d * d;
-  }
-  return Math.sqrt(s);
-}
-
 /**
- * The nearest tiles to `camera` whose bytes add up to at most `budget`
+ * The nearest tiles to `eyes` whose bytes add up to at most `budget`
  * (`tiles` in table order: equal distances keep it). Stops at the first
  * tile that does not fit, so every resident tile is nearer than every left
  * out one (`hysteresis` aside).
  */
-export function pickResidentProbeTiles(tiles: readonly ProbeResidencyTile[], camera: readonly number[], budget: number, resident: ReadonlySet<string>, hysteresis: number): ProbeResidency {
+export function pickResidentProbeTiles(tiles: readonly ProbeResidencyTile[], eyes: EyePlaces, budget: number, resident: ReadonlySet<string>, hysteresis: number): ProbeResidency {
   let total = 0;
   for (const t of tiles) total += t.bytes;
   if (total <= budget) return { wanted: new Set(tiles.map((t) => t.key)), beyond: 0 };
-  const order = tiles.map((t, i) => ({ t, i, d: boxDistance(t, camera) - (resident.has(t.key) ? hysteresis : 0) }));
+  const order = tiles.map((t, i) => ({ t, i, d: boxDistance(t.min, t.max, eyes) - (resident.has(t.key) ? hysteresis : 0) }));
   order.sort((a, b) => a.d - b.d || a.i - b.i);
   const wanted = new Set<string>();
   let used = 0;

@@ -5,6 +5,9 @@
  * - The simulation says what a sprite shows (`WrittenVisuals.pictures`), and this view which side of it: from where the
  *   figure faces and how the view looks over the ground. Where nothing is simulated a sprite shows the first picture of
  *   what it would play.
+ * - The pictures of a split screen draw the same sprites, each the side its own view has of them ({@link Side}). One
+ *   that lies on another page than the first picture's side has a draw there, for that picture alone. A sprite's
+ *   shadow, and what a ray meets of it, are of what the first picture shows.
  * - A row is written when something of it changed. A sprite that stands still, seen by a camera that does not turn,
  *   costs a comparison; a camera that turns asks for the sides again, and writes the rows of those that show another.
  * - What was drawn last counts from drawn frames: one that was prepared and held back changes nothing.
@@ -26,10 +29,12 @@ import type { RegionUploadRenderer } from './region-texture';
 import { FRESH_FRAMES, SpriteMaterials } from './sprite-material';
 import { angleInPicture, firstPicture, groundRight, rayHitsPicture, type PicturePlace, type ShownFrame } from './sprite-pictures';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY } from './shadow-casters';
+import { SUBJECT_DRAW_KEY } from './see-through';
 import { looksUpAside } from './shadow-view-footprint';
-import { FACING, SPRITE_ROW_KEY, SpriteRows, type SpriteLookValues } from './sprite-rows';
+import { drawForView, FACING, SPRITE_ROW_KEY, SpriteRows, type SpriteLookValues } from './sprite-rows';
 import { SpriteSheets, type SheetDraw, type SpritesOption } from './sprite-sheets';
 import { maxScaleOf } from './view-cull';
+import { viewNumberOf } from './view-hidden';
 
 /** What the simulation says of its sprites, by object. */
 export interface SpritesWritten {
@@ -37,12 +42,20 @@ export interface SpritesWritten {
   readonly pictures?: ReadonlyMap<string, SpritePicture>;
 }
 
-/** The view a frame draws. */
+/** A view a frame draws. */
 export interface SpriteView {
   readonly camera: THREE.Camera;
   readonly frustum: THREE.Frustum;
-  /** Objects that are not drawn now, their children included. */
-  readonly hidden: ReadonlySet<string>;
+}
+
+/** One of the views of a split screen's further pictures, from frame to frame. */
+interface FurtherView {
+  readonly number: number;
+  /** Its right on the ground, as last drawn. */
+  readonly right: [number, number];
+  frustum: THREE.Frustum;
+  /** It turned: every sprite is asked again for the side it has of it. */
+  turned: boolean;
 }
 
 export interface SpriteDrawDiagnostics {
@@ -98,11 +111,29 @@ function lookOf(c: SpriteComponent, over: SpriteLookOverride | undefined): Sprit
   return { tint: rgb(v.tint), flash: rgb(v.flash), flashAmount: v.flashAmount, cutoff: v.cutoff, lightWrap: v.lightWrap, paletteRow: v.paletteRow, inFocus: v.inFocus, facing: FACING[v.facing] };
 }
 
+/** What a further picture shows of a sprite. */
+interface Side {
+  /** From which side, by its place in `SPRITE_DIRECTIONS` (-1: from none yet). */
+  side: number;
+  shown: ShownFrame | null;
+  /** The page that is on, and whether it is another than the sprite's own draw has. */
+  page: THREE.Material | null;
+  apart: boolean;
+  /** The page of the side the view has of it has no images yet: it shows another meanwhile. */
+  waits: boolean;
+  /** The draw there for this picture alone (null: no side of it needed one yet). */
+  draw: THREE.Mesh | null;
+}
+
+const samePicture = (a: ShownFrame | null, b: ShownFrame | null): boolean => a !== null && b !== null && a.frame === b.frame && a.mirrored === b.mirrored;
+
 /** One sprite as it is drawn. */
 interface Drawn {
   readonly id: string;
   readonly mesh: THREE.Mesh;
   readonly component: SpriteComponent;
+  /** All its object's components. */
+  readonly components: unknown;
   readonly row: number;
   /** The sheet its picture names, and that sheet as drawn (null: the project has none of that name). */
   sheetId: string;
@@ -118,6 +149,8 @@ interface Drawn {
   waits: boolean;
   /** The picture on its mesh. */
   shown: ShownFrame | null;
+  /** What the further pictures show of it, by their numbers. */
+  readonly sides: (Side | undefined)[];
   /** The look last written, and the values of the script it came from (null: none was written yet). */
   look: SpriteLookValues | null;
   over: SpriteLookOverride | undefined;
@@ -143,6 +176,8 @@ export class AdapterSprites {
   /** The view's right on the ground, and its right and up, as last drawn. */
   private readonly right: [number, number] = [Number.NaN, 0];
   private readonly nextRight: [number, number] = [1, 0];
+  /** The further pictures of the frame prepared. */
+  private further: readonly FurtherView[] = [];
   private readonly boardRight: [number, number] = [1, 0];
   private readonly viewMatrix = new THREE.Matrix4();
   private readonly sphere = new THREE.Sphere();
@@ -165,7 +200,7 @@ export class AdapterSprites {
       materials: this.materials,
       arrived: (sheet) => {
         // Asked for again: the next frame finds the page here.
-        for (const s of this.drawnOnes.values()) if (s.waits && s.sheet === sheet) s.picture = null;
+        for (const s of this.drawnOnes.values()) if (s.sheet === sheet && (s.waits || s.sides.some((v) => v?.waits === true))) s.picture = null;
         host.changed();
       },
       ...(host.whole !== undefined ? { whole: (image: THREE.Texture) => host.whole!(image) } : {}),
@@ -187,7 +222,7 @@ export class AdapterSprites {
     mesh.userData[BATCH_KEY] = true;
     if (still) mesh.userData[STATIC_CASTER_KEY] = true;
     applyEntityRenderFlags(mesh, components);
-    const s: Drawn = { id: entityId, mesh, component, row, sheetId: component.sheet, sheet: null, worn: null, first: firstPicture(component, []), picture: null, side: -1, waits: false, shown: null, look: null, over: undefined, last: null, runs: -1, still, rest: REST_MS };
+    const s: Drawn = { id: entityId, mesh, component, components, row, sheetId: component.sheet, sheet: null, worn: null, first: firstPicture(component, []), picture: null, side: -1, waits: false, shown: null, sides: [], look: null, over: undefined, last: null, runs: -1, still, rest: REST_MS };
     mesh.raycast = (ray, hits) => this.hit(s, ray, hits);
     this.drawnOnes.set(entityId, s);
     this.open(s, component.sheet);
@@ -221,21 +256,22 @@ export class AdapterSprites {
     return age >= 0 && age < FRESH_FRAMES;
   }
 
-  /** What every sprite shows in the frame prepared now (its objects placed, its camera posed). */
-  frame(renderer: RegionUploadRenderer, view: SpriteView, written: SpritesWritten | undefined): void {
+  /**
+   * What every sprite shows in the frame prepared now (its objects placed, its cameras posed), in each of its `views`,
+   * the first picture's first. `hidden`: objects that are not drawn now, their children included.
+   */
+  frame(renderer: RegionUploadRenderer, views: readonly SpriteView[], hidden: ReadonlySet<string>, written: SpritesWritten | undefined): void {
     this.sheets.settle();
     this.placed.length = 0;
     this.rowBytes = 0;
     if (this.drawnOnes.size === 0) return;
-    const camera = view.camera.matrixWorld;
-    this.viewMatrix.copy(camera);
-    const [x, z] = groundRight(camera.elements, this.nextRight);
-    const turned = x !== this.right[0] || z !== this.right[1];
-    this.right[0] = x;
-    this.right[1] = z;
-    const some = view.hidden.size > 0;
+    const { camera, frustum } = views[0]!;
+    this.viewMatrix.copy(camera.matrixWorld);
+    const turned = this.turn(camera, this.right);
+    this.follow(views);
+    const some = hidden.size > 0;
     for (const s of this.drawnOnes.values()) {
-      if (some && view.hidden.has(s.id)) {
+      if (some && hidden.has(s.id)) {
         s.last = null;
         continue;
       }
@@ -256,13 +292,43 @@ export class AdapterSprites {
         this.rows.moved(s.row, s.last!);
         this.reshaped(s, false);
       }
-      if (!stays || turned || picture !== s.picture) this.pick(s, picture, back, view.frustum);
+      const asks = !stays || picture !== s.picture;
+      const [shown, page] = [s.shown, s.mesh.material];
+      if (asks || turned) this.pick(s, picture, back, frustum);
+      const other = asks || s.shown !== shown || s.mesh.material !== page;
+      for (const v of this.further) if (other || v.turned || s.sides[v.number] === undefined) this.pickFor(s, v, back);
     }
     if (this.restless.size > 0) this.settle();
     this.rowBytes = this.rows.upload(renderer);
     if (!this.joined) return;
     this.joined = false;
     this.host.changed();
+  }
+
+  /** The picture `camera` sees is drawn next. */
+  enter(camera: THREE.Camera): void {
+    this.rows.enter(viewNumberOf(camera));
+  }
+
+  /** How `camera` looks over the ground now, kept in `right`; whether that is another way than before. */
+  private turn(camera: THREE.Camera, right: [number, number]): boolean {
+    const [x, z] = groundRight(camera.matrixWorld.elements, this.nextRight);
+    if (x === right[0] && z === right[1]) return false;
+    [right[0], right[1]] = [x, z];
+    return true;
+  }
+
+  /** The further pictures of this frame. One that is not among them any more takes along what it had of its own. */
+  private follow(views: readonly SpriteView[]): void {
+    const before = this.further;
+    if (views.length === 1 && before.length === 0) return;
+    this.further = views.slice(1).map(({ camera, frustum }) => {
+      const number = viewNumberOf(camera);
+      const v = before.find((w) => w.number === number) ?? { number, right: [Number.NaN, 0], frustum, turned: true };
+      this.rows.hold(number + 1);
+      return Object.assign(v, { frustum, turned: this.turn(camera, v.right) });
+    });
+    for (const { number } of before) if (!this.further.some((v) => v.number === number)) for (const s of this.drawnOnes.values()) this.leave(s, number);
   }
 
   /** The frame prepared is on the screen. */
@@ -295,12 +361,12 @@ export class AdapterSprites {
     if (was !== null && (was.paletteRow !== now.paletteRow || Math.abs(now.flashAmount - was.flashAmount) >= BLINK)) this.rows.renew(s.row);
   }
 
-  /** The angle of the way `s` faces to its picture. */
-  private angleOf(s: Drawn, { direction }: SpritePicture): number {
+  /** The angle of the way `s` faces to its picture, for a view whose right on the ground this is. */
+  private angleOf(s: Drawn, { direction }: SpritePicture, right: readonly [number, number]): number {
     const e = s.mesh.matrixWorld.elements;
     const [x, z] = typeof direction === 'number' ? [Math.sin(direction), Math.cos(direction)] : [e[8]!, e[10]!];
     // A board does not turn: the side it shows is the one it is painted with.
-    return angleInPicture(x, z, s.look!.facing === FACING.fixed ? groundRight(e, this.boardRight) : this.right);
+    return angleInPicture(x, z, s.look!.facing === FACING.fixed ? groundRight(e, this.boardRight) : right);
   }
 
   /** The way `s`'s picture runs for a light follows the view, in steps; whether it took one. */
@@ -350,7 +416,7 @@ export class AdapterSprites {
     }
   }
 
-  /** What this view sees of `picture` (`back`: it was not in the last frame). */
+  /** What the first picture sees of `picture` (`back`: it was not in the last frame). */
   private pick(s: Drawn, picture: SpritePicture, back: boolean, frustum: THREE.Frustum): void {
     const pictures = s.sheet?.pictures;
     if (pictures === undefined) {
@@ -363,7 +429,7 @@ export class AdapterSprites {
     }
     // Only the way it runs is another: its shadow is told once, and kept as before.
     if (this.aim(s) && s.shown !== null && s.mesh.castShadow && s.mesh.parent !== null) this.host.shadowChanged(s.mesh, this.around(s));
-    const side = pictures.side(picture, this.angleOf(s, picture), s.side);
+    const side = pictures.side(picture, this.angleOf(s, picture, this.right), s.side);
     if (!back && side === s.side && picture === s.picture) return;
     s.side = side;
     s.picture = picture;
@@ -381,6 +447,70 @@ export class AdapterSprites {
     }
     if (was !== null && !same) this.reshaped(s);
     this.dress(s, page);
+  }
+
+  /** What further picture `v` sees of `s`, once the first one's is settled (`back`: it was not in the last frame). */
+  private pickFor(s: Drawn, v: FurtherView, back: boolean): void {
+    const seen = (s.sides[v.number] ??= { side: -1, shown: null, page: null, apart: false, waits: false, draw: null });
+    const page = s.shown === null ? null : (s.mesh.material as THREE.Material);
+    let [now, on] = [s.shown, page];
+    seen.waits = false;
+    // While the first picture still shows what was before, so does this one.
+    if (page !== null && !s.waits) {
+      const pictures = s.sheet!.pictures;
+      seen.side = pictures.side(s.picture!, this.angleOf(s, s.picture!, v.right), seen.side);
+      const own = pictures.show(s.picture!, seen.side);
+      const at = own === null ? null : (s.sheet!.pages[own.frame.page] ?? null);
+      seen.waits = at === null;
+      if (at !== null) [now, on] = [own, at];
+    }
+    // (What it showed stays while images are on their way, as long as its sheet is worn: not the first one's side for that while.)
+    if ((s.waits || seen.waits) && seen.shown !== null && s.worn!.pages.includes(seen.page)) [now, on] = [seen.shown, seen.page];
+    const apart = on !== page;
+    if (now === null ? seen.shown !== null : back || apart !== seen.apart || !samePicture(seen.shown, now)) {
+      this.rows.picture(s.row, now, v.number, apart);
+      if (now !== null && v.frustum.intersectsSphere(this.around(s))) this.changedIn = this.rows.now;
+    }
+    Object.assign(seen, { shown: now, page: on, apart });
+    if (apart) this.drawFor(s, v.number, seen, on!);
+    // A draw of a sheet that is worn no more: its page may go.
+    else if (seen.draw !== null && seen.draw.geometry !== s.worn?.geometry) this.undraw(seen);
+  }
+
+  /** `s` as further picture `view` shows it, from the page its own draw does not have. */
+  private drawFor(s: Drawn, view: number, seen: Side, page: THREE.Material): void {
+    const { geometry } = s.mesh;
+    if (seen.draw !== null) {
+      if (seen.draw.material === page && seen.draw.geometry === geometry) return;
+      Object.assign(seen.draw, { material: page, geometry });
+      return this.host.regroup(seen.draw);
+    }
+    const draw = (seen.draw = new THREE.Mesh(geometry, page));
+    draw.name = 'sprite';
+    draw.userData[SPRITE_ROW_KEY] = drawForView(s.row, view);
+    draw.userData[BATCH_KEY] = true;
+    // (What see-through is for is marked on the draws its object has when that begins.)
+    if (s.mesh.userData[SUBJECT_DRAW_KEY] === true) draw.userData[SUBJECT_DRAW_KEY] = true;
+    applyEntityRenderFlags(draw, s.components);
+    draw.castShadow = false;
+    draw.raycast = () => undefined;
+    draw.matrixWorld.copy(s.mesh.matrixWorld);
+    this.host.nodeFor(s.id)?.add(draw);
+    this.joined = true;
+  }
+
+  private undraw(seen: Side): void {
+    seen.draw?.removeFromParent();
+    seen.draw = null;
+  }
+
+  /** Further picture `view` is not drawn any more. */
+  private leave(s: Drawn, view: number): void {
+    const seen = s.sides[view];
+    if (seen === undefined) return;
+    this.undraw(seen);
+    this.rows.picture(s.row, null, view);
+    s.sides[view] = undefined;
   }
 
   /** Draw `s` with the material of the page its picture is on. */

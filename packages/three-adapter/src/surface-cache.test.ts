@@ -445,6 +445,34 @@ describe('surface cache: residency within the budget', () => {
     expect(cache.takeChanges().freed.length).toBeGreaterThan(0);
   });
 
+  it('two players far apart each have the tiles round them finest, decided again as one of them moves, comes or goes', () => {
+    const tiles = row(2000);
+    const budget = 6 * SURFACE_PAGE_BYTES;
+    const cache = new SurfaceCache(budget);
+    const levels = (x: number): (number | null)[] => [-1, 0, 1].map((k) => cache.levelOf(`t${Math.round(x / 14) + k}`));
+    cache.update([1400, 0, 0], tiles, true);
+    expect(levels(1400)).not.toContain(null);
+    expect(levels(24_000)).toEqual([null, null, null]);
+    expect(cache.isDue([1400, 0, 0], false)).toBe(false);
+    // The second comes: both have what is near them, as fine as the first had it.
+    const alone = levels(1400);
+    expect(cache.isDue([1400, 0, 0, 24_000, 0, 0], false)).toBe(true);
+    cache.update([1400, 0, 0, 24_000, 0, 0], tiles, false);
+    expect(levels(1400)).toEqual(alone);
+    expect(levels(24_000).map((l) => l !== null && l <= 1)).toEqual([true, true, true]);
+    expect(cache.diagnostics().usedBytes).toBeLessThanOrEqual(budget);
+    expectAtlasDisjoint(cache);
+    // Only the second moves.
+    expect(cache.isDue([1400, 0, 0, 24_000.1, 0, 0], false)).toBe(false);
+    cache.update([1400, 0, 0, 20_000, 0, 0], tiles, false);
+    expect(levels(1400)).toEqual(alone);
+    expect(levels(20_000)).not.toContain(null);
+    // And goes again: the tiles round it are nobody's.
+    cache.update([1400, 0, 0], tiles, false);
+    expect(levels(1400)).toEqual(alone);
+    expect(levels(20_000)).toEqual([null, null, null]);
+  });
+
   /** No time beyond what an update does whatever there is. */
   const NEVER = (): boolean => false;
 

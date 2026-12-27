@@ -1,13 +1,45 @@
 /** When a game page makes and shows the batches of voxel draws the simulation sends (voxel-world-draws.ts). */
 import { frameArbiter } from '@thirdlight/shared';
-import type { ChunkDrawBatch } from '@thirdlight/voxel';
+import { NEAR_COVER_HIDDEN, VOXEL_SIZE_M, type ChunkDrawBatch, type NearCoverWire } from '@thirdlight/voxel';
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { VoxelGridRenderer } from './voxel-grid-store';
-import { VoxelWorldDraws } from './voxel-world-draws';
+import { drawnLevelsOf, VoxelWorldDraws } from './voxel-world-draws';
 
 const FRAME_MS = 1000 / 60;
+
+describe('a page that shows its worlds in several pictures', () => {
+  /** A cover that hides the far field in the one chunk at `x`. */
+  const cover = (x: number): NearCoverWire => ({ min: [x, 0, 0], size: [1, 1, 1], cells: new Uint8Array(1).fill(NEAR_COVER_HIDDEN), levels: new Uint8Array(1) });
+  const batch = (extra: Partial<ChunkDrawBatch>, world = 'w'): ChunkDrawBatch => ({ world, edge: 32, chunks: [], swaps: [], sentAt: 0, joinMs: 0, ...extra });
+
+  it('has one just added wait for the ground round its own view, and shows each the level its own near ground is at', () => {
+    const scene = new THREE.Scene();
+    const renderer = { backend: { isWebGLBackend: true, get: () => ({}), copyTextureToTexture: () => undefined }, initTexture: () => undefined, copyTextureToTexture: () => undefined } as VoxelGridRenderer;
+    const draws = new VoxelWorldDraws({ scene: () => scene, renderer: () => renderer, report: () => undefined, eye: () => [1, 1, 1] });
+    const levels = drawnLevelsOf(draws);
+    const chunkM = 32 * VOXEL_SIZE_M;
+    const reach = (slot: number): number | null => levels.nearReach!(0, 0, 0, slot);
+    const main = { slot: 0, name: 'main', camera: new THREE.PerspectiveCamera() };
+    const second = { slot: 1, name: 'player-2', camera: new THREE.PerspectiveCamera() };
+    draws.receive(batch({ nearCover: cover(0) }));
+    // A structure grid beside the first player: it never hears of a view that is far from it.
+    draws.receive(batch({ place: { world: 'w', grid: 7, position: [4, 0, 2], yawRad: 0, box: { minX: 0, minY: 0, minZ: 0, maxX: 15, maxY: 15, maxZ: 15 } } }, 'w#7'));
+    levels.seen!([main]);
+    expect(draws.nearSettled()).toBe(true);
+    levels.seen!([main, second]);
+    expect(draws.nearSettled(), 'nobody has looked from there yet').toBe(false);
+    const part = { view: 'player-2', at: [600, 0], reach: 200 } as const;
+    draws.receive(batch({ parts: [{ view: 'main', at: [0, 0], reach: 200, nearCover: cover(0) }, part] }));
+    expect(draws.nearSettled(), 'its ground is still being read').toBe(false);
+    draws.receive(batch({ parts: [{ view: 'main', at: [0, 0], reach: 200 }, { ...part, nearCover: cover(20) }] }));
+    expect(draws.nearSettled()).toBe(true);
+    // The farthest corner of each one's own cover.
+    expect([reach(0), reach(1)]).toEqual([expect.closeTo(Math.hypot(1, 1, 1) * chunkM, 6), expect.closeTo(Math.hypot(21, 1, 1) * chunkM, 6)]);
+    draws.dispose();
+  });
+});
 
 describe('voxel batches on a page whose frames are shown', () => {
   const clock = { currentTime: 0 };

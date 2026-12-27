@@ -61,7 +61,7 @@ function orbit(steps: number, n: number, rule: boolean): { settledSteps: number;
     if (clock < 300) continue;
     staleMin = Math.min(staleMin, stale.size);
     if (stale.size === 0) emptySteps++;
-    if (stale.size === 0 || (rule && volumeFollowingOnly(stale, clock, moved, BOUND, () => ({ origin, dims: DIMS })))) settledSteps++;
+    if (stale.size === 0 || (rule && volumeFollowingOnly(stale, clock, moved, BOUND, (b) => volumeAtWindowEdge(b, { origin, dims: DIMS })))) settledSteps++;
   }
   return { settledSteps, emptySteps, staleMin };
 }
@@ -109,10 +109,11 @@ describe('the light volume under a moving eye', () => {
     expect(volumeAtWindowEdge(at(10 + DIMS[0]! - 1, 20, 0), box)).toBe(true);
     expect(volumeAtWindowEdge(at(10 + edge, 10 + edge, 0), box)).toBe(false);
     const rows = [at(10, 15, 90), at(33, 20, 95), at(20, 10, 99)];
-    expect(volumeFollowingOnly(rows, 100, 99, BOUND, () => box)).toBe(true);
-    expect(volumeFollowingOnly([...rows, at(22, 22, 99)], 100, 99, BOUND, () => box)).toBe(false);
-    expect(volumeFollowingOnly([...rows, at(10, 16, 100 - 5 * BOUND)], 100, 99, BOUND, () => box)).toBe(true);
-    expect(volumeFollowingOnly(rows, 100, 100 - BOUND, BOUND, () => box)).toBe(false);
+    const atEdge = (b: StaleBrick): boolean => volumeAtWindowEdge(b, box);
+    expect(volumeFollowingOnly(rows, 100, 99, BOUND, atEdge)).toBe(true);
+    expect(volumeFollowingOnly([...rows, at(22, 22, 99)], 100, 99, BOUND, atEdge)).toBe(false);
+    expect(volumeFollowingOnly([...rows, at(10, 16, 100 - 5 * BOUND)], 100, 99, BOUND, atEdge)).toBe(true);
+    expect(volumeFollowingOnly(rows, 100, 100 - BOUND, BOUND, atEdge)).toBe(false);
   });
 
   it('a start: every brick of the window stale at once, the bricks round the eye are lit first, not after the window', () => {

@@ -87,9 +87,11 @@ import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { KEEP_MATERIAL_KEY, MATERIAL_NO_SHADOW_KEY, SOURCE_MATERIAL_KEY } from './material-keys';
 import { TextureArrivals, texturesArrivingUnder } from './material-texture-arrivals';
 import { declareVertexReach } from './vertex-reach';
+import { EyeNodes, type EyeList } from './view-eyes';
 import { WindField, type WindFieldWind, type WindSample, type WindZoneLike } from './wind-field';
 import { InteractionField } from './interaction-field';
 import { RippleField } from './fluid-ripples';
+import { PerGroup } from './picture-groups';
 import { SubjectBend } from './subject-bend';
 import { installFoliage, isFoliage } from './foliage-nodes';
 import { giveStems } from './plant-stems';
@@ -209,23 +211,32 @@ export interface MaterialLibrary {
   windRevision(): number;
   /** What presses into foliage round the camera (the field every foliage material reads; the level's interactor view runs it each frame). */
   readonly interaction: InteractionField;
+  /** The same field round each group of pictures near each other: the materials read them through the first. */
+  readonly interactions: PerGroup<InteractionField>;
   /** What the fluid shader draws with: its clock and wind, the tier's terms, the clock's holds, textures, and graphs in place of its look. */
   readonly fluid: FluidLibrary;
   /** The ripples on the fluids round the camera (the interaction field's movers and the splashes); its pass runs from {@link MaterialLibrary.fluidFrame}. */
   readonly ripples: RippleField;
   /**
-   * The windows that read the interaction field, after its pass (`now` seconds, its clock): the ripple field's step while
-   * a fluid is drawn, and fog's presence field's while a density window holds interactive fog (drifting with the wind).
+   * The windows that read the interaction field, after its pass, for pictures seen by `cameras` (`now` seconds, its
+   * clock): the ripple field's step while a fluid is drawn, and fog's presence field's while a density window holds
+   * interactive fog (drifting with the wind).
    */
-  fluidFrame(renderer: Parameters<RippleField['update']>[0], eye: readonly [number, number, number], now: number): void;
+  fluidFrame(renderer: Parameters<RippleField['update']>[0], cameras: readonly THREE.Camera[], now: number): void;
+  /** A splash (world x, z; strength 0–1) on whatever fluid is drawn there. */
+  splash(x: number, z: number, strength: number): void;
   /**
    * The wind at a world ground point, as a node any shader or compute pass may read: `windSample(vec2(x, z))` is
    * vec4(direction x, direction z, strength with gusts, turbulence) — the global wind, the zones' map round the
    * view and the gust pattern, the same the foliage sways by.
    */
   readonly windSample: WindSample;
-  /** Where the view's camera is this frame (what reads distance in every pass: foliage's wind distance; the wind map follows it). */
-  setViewEye(x: number, y: number, z: number): void;
+  /** The eyes this frame is seen from (what reads distance in every pass: foliage's wind distance). */
+  setViewEyes(view: EyeList): void;
+  /** The frame's pictures are seen by `cameras` (the first picture's first): the wind zones' map follows them. */
+  setPictures(cameras: readonly THREE.Camera[]): void;
+  /** The picture `camera` sees is drawn next: what lies round the eye (the wind's zones, what is pressed, the ripples, what cleared the fog) is read as it lies round it. */
+  enter(camera: THREE.Camera): void;
   /** The scene's wetness (0–1) the Scene wetness node reads. */
   setWetness(wetness: number): void;
   /**
@@ -348,17 +359,29 @@ function createNodeGlobals() {
     gustFreq: TSL.uniform(DEFAULT_WIND_LIKE.gustFrequency).setGroup(TSL.renderGroup),
     turb: TSL.uniform(DEFAULT_WIND_LIKE.turbulence).setGroup(TSL.renderGroup),
     wetness: TSL.uniform(0).setGroup(TSL.renderGroup),
-    // The view's camera, the same in every pass (a shadow map's shapes then match the view's: wind only near it).
-    eye: TSL.uniform(new THREE.Vector3()).setGroup(TSL.renderGroup),
+    // The view's eyes, the same in every pass (a shadow map's shapes then match the view's: wind only near one).
+    eyes: new EyeNodes().shared(),
   };
 }
 
-/** The library's view and wind inputs (the eye, the zones, the global wind), over its shared uniforms and wind field. */
-function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField): Pick<MaterialLibrary, 'setViewEye' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'windMostAt' | 'windRevision' | 'setWind' | 'windSample'> {
+/** What follows the frame's pictures: their eyes, the wind (its zones, the global wind), and the fields round each eye, over the library's shared uniforms. */
+function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField, interactions: PerGroup<InteractionField>, fluids: LibraryFluids): Pick<MaterialLibrary, 'interaction' | 'interactions' | 'ripples' | 'fluidFrame' | 'splash' | 'enter' | 'setViewEyes' | 'setPictures' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'windMostAt' | 'windRevision' | 'setWind' | 'windSample'> {
   return {
-    setViewEye(x, y, z) {
-      (nodeGlobals.eye.value as THREE.Vector3).set(x, y, z);
-      windField.setEye(x, z);
+    interaction: interactions.first,
+    interactions,
+    ripples: fluids.ripples,
+    fluidFrame: (renderer, cameras, now) => fluids.fluidFrame(renderer, cameras, now),
+    splash: (x, z, strength) => fluids.splash(x, z, strength),
+    enter(camera) {
+      windField.enter(camera);
+      interactions.first.show(interactions.of(camera));
+      fluids.enter(camera);
+    },
+    setViewEyes(view) {
+      nodeGlobals.eyes.set(view);
+    },
+    setPictures(cameras) {
+      windField.follow(cameras);
     },
     setWindZones(zones) {
       windField.setZones(zones);
@@ -486,6 +509,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   const holds: TextureHolds = textureHolds(options.resources, options.loadTexture);
   /** What presses into foliage round the camera. */
   const interaction = new InteractionField(new SubjectBend());
+  const interactions = new PerGroup(interaction, () => new InteractionField(), (field) => field.dispose());
   /** The wind every foliage vertex and graph wind node reads (the global wind, the zones' map, the gust pattern). */
   const windField = new WindField(nodeGlobals.windTime, (id) => holds.get(id, 'wind'), () => holds.releaseHolder('wind'), () => options.onChange?.());
   const clock = clockMethods(nodeGlobals, windField, () => options.onChange?.());
@@ -585,7 +609,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   const nodeRefresh = new WeakMap<THREE.Material, () => void>();
   const refreshNodes = (m: THREE.Material): void => void nodeRefresh.get(m)?.();
   /** The fluid shader's side: its clock and the waves' wind, the tier, the clock's holds, the graphs fluid draws hold. */
-  const fluids = new LibraryFluids({ time: nodeGlobals.fluidTime, wind: windField.waveSample, ripples: new RippleField(interaction), interaction, windNow: () => windField.global() }, (id, holder) => texture(id, holder), (holder) => holds.releaseHolder(holder), () => options.onChange?.());
+  const fluids = new LibraryFluids({ time: nodeGlobals.fluidTime, wind: windField.waveSample, ripples: new RippleField(interaction), interactions, windNow: () => windField.global() }, (id, holder) => texture(id, holder), (holder) => holds.releaseHolder(holder), () => options.onChange?.());
 
   /** What a built material depends on: its definition, and a decal's trim sheet (its cell and textures are read from there). */
   const defKeyOf = (d: MaterialDefLike): string => {
@@ -822,7 +846,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
 
   function installFoliageNodes(m: THREE.MeshStandardMaterial, p: MaterialDefLike['params']): void {
     animatedCount += 1;
-    installFoliage(m, p, { time: nodeGlobals.windTime, timePrevious: nodeGlobals.windTimePrevious, eye: nodeGlobals.eye }, windField, interaction);
+    installFoliage(m, p, { time: nodeGlobals.windTime, timePrevious: nodeGlobals.windTimePrevious, eyes: nodeGlobals.eyes }, windField, interaction);
   }
 
   function installKitNodes(m: THREE.MeshStandardMaterial, def: MaterialDefLike): void {
@@ -1344,14 +1368,11 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       reassigned.add(listener);
       return () => void reassigned.delete(listener);
     },
-    interaction,
-    ripples: fluids.ripples,
-    fluidFrame: (renderer, eye, now) => fluids.fluidFrame(renderer, eye, now),
     fluid: fluids.library((materialId, inputs, draw) => {
       const def = defs.get(materialId);
       return disposed || def?.graph === undefined ? null : graphMaterial(def, undefined, { inputs, draw });
     }, (digest) => void (!usedDigests.has(digest) && (graphRefs.get(digest) ?? 0) <= 0 && dropGraph(digest))),
-    ...viewMethods(nodeGlobals, windField),
+    ...viewMethods(nodeGlobals, windField, interactions, fluids),
     ...clock.methods,
     animated(besidesFluids = false) {
       // A fluid draw moves with the clock (the Scene view's held wind too).
@@ -1423,7 +1444,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     dispose() {
       disposed = true;
       fluids.dispose();
-      for (const field of [windField, interaction]) field.dispose();
+      for (const field of [windField, ...interactions.all]) field.dispose();
       for (const b of built.values()) disposeBuilt(b.material);
       built.clear();
       builtRefs.clear();

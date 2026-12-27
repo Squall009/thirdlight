@@ -195,20 +195,4 @@ describe('cloth that gives way', () => {
     expect(touch(undefined, true)).toBe(true);
     expect(touch('yes', 1)).toBe(false);
   });
-
-  it('shows the same cloth on another instance of the same object, whichever is updated first', () => {
-    const a = curtain(), b = curtain();
-    const first = SpringBones.of(a.root)!;
-    const second = SpringBones.of(b.root, first)!;
-    for (let f = 0; f <= 80; f += 1) {
-      const near = through(1.4)(f / 60, Math.max(0, f - 1) / 60);
-      for (const s of f % 2 === 0 ? [first, second] : [second, first]) {
-        s.restore();
-        s.update(f / 60, {}, STILL, true, near);
-      }
-    }
-    const one = strandsOf(a).flat(), other = strandsOf(b).flat();
-    expect(Math.max(...one.map((p) => Math.abs(p.z)))).toBeGreaterThan(0.3);
-    one.forEach((p, i) => expect(p.distanceTo(other[i]!)).toBeLessThan(1e-9));
-  });
 });

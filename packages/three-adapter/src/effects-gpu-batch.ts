@@ -198,6 +198,8 @@ export interface GpuPlaySystem {
   /** The batch's particle buffers (every slot's) and this play's slot: its particles are `slot * capacity` on. */
   readonly buffers: GpuParticleBuffers;
   readonly slot: number;
+  /** Its particles are drawn in the order an eye sees them in, farthest first. */
+  readonly sorted: boolean;
   readonly draw: { posAge: N; velLife: N; color: N; sizeRot: N };
   readonly gather: N;
 }
@@ -223,6 +225,9 @@ export interface GpuExecutorOptions {
 }
 
 type EffectDef = import('@thirdlight/effects').EffectInstance['effect'];
+
+/** Where what has no order is seen from. */
+const NO_EYE = new THREE.Vector3();
 
 /** Plays of one effect definition in shared buffers: the slot table, the systems over every slot, the permutation table and the depth. */
 export class GpuEffectBatch {
@@ -385,8 +390,8 @@ export function batchOptionsKey(options: GpuExecutorOptions): string {
 export class GpuEffectBatches {
   private readonly byEffect = new Map<EffectDef, GpuEffectBatch[]>();
   private readonly gathers = new Set<N>();
-  /** The batches with a play to draw this frame. */
-  private readonly drawn = new Set<GpuEffectBatch>();
+  /** The batches with a play whose particles are to be sorted. */
+  private readonly unordered = new Set<GpuEffectBatch>();
 
   /** `single`: one slot a batch (a play of its own). */
   constructor(private readonly single = false) {}
@@ -413,7 +418,7 @@ export class GpuEffectBatches {
     const i = list.indexOf(batch);
     if (i >= 0) list.splice(i, 1);
     if (list.length === 0) this.byEffect.delete(batch.effect);
-    this.drawn.delete(batch);
+    this.unordered.delete(batch);
     batch.dispose(renderer);
   }
 
@@ -425,18 +430,20 @@ export class GpuEffectBatches {
     for (const b of batches) b.stepDone();
   }
 
-  /** A play's gathers (and its systems' sorts) for this frame's `flushDraw`. */
+  /** A play's gathers (and the sorts before them) for the next `flushDraw`. */
   requestDraw(batch: GpuEffectBatch, systems: readonly GpuPlaySystem[]): void {
-    this.drawn.add(batch);
-    for (const s of systems) this.gathers.add(s.gather);
+    for (const s of systems) {
+      if (s.sorted) this.unordered.add(batch);
+      this.gathers.add(s.gather);
+    }
   }
 
-  /** Sort the systems drawn this frame (back to front for this camera), then every requested gather: one compute call. */
+  /** Sort what was asked for that has an order (back to front for this camera), then every requested gather: one compute call. */
   flushDraw(renderer: THREE.WebGPURenderer, camera: THREE.Vector3): void {
-    const passes = [...this.drawn].flatMap((b) => b.sortPasses(camera));
+    const passes = [...this.unordered].flatMap((b) => b.sortPasses(camera));
     for (const g of this.gathers) passes.push(g);
     if (passes.length > 0) void renderer.compute(passes);
-    this.drawn.clear();
+    this.unordered.clear();
     this.gathers.clear();
   }
 
@@ -455,7 +462,7 @@ export class GpuEffectBatches {
     for (const list of this.byEffect.values()) for (const b of list) b.dispose(renderer);
     this.byEffect.clear();
     this.gathers.clear();
-    this.drawn.clear();
+    this.unordered.clear();
   }
 }
 
@@ -465,6 +472,9 @@ export class GpuEffectExecutor {
   readonly planner: EffectInstance;
   /** The systems run on the GPU (each knows its index: `program.index`). */
   readonly systems: GpuPlaySystem[];
+  /** Those whose particles have an order to be drawn in, and those whose have none. */
+  readonly blended: readonly GpuPlaySystem[];
+  private readonly unsorted: readonly GpuPlaySystem[];
   /** The systems (by index) simulated on the CPU beside them: `planner.systems[i]` holds their particles. */
   readonly cpuSystems: ReadonlySet<number>;
   private readonly batches: GpuEffectBatches;
@@ -501,8 +511,10 @@ export class GpuEffectExecutor {
     this.systems = batch.systems.map((s) => {
       const C = s.capacity;
       const draw = { posAge: instancedArray(C, 'vec4'), velLife: instancedArray(C, 'vec4'), color: instancedArray(C, 'vec4'), sizeRot: instancedArray(C, 'vec4') };
-      return { program: s.program, capacity: C, buffers: s.buffers, slot, draw, gather: s.gatherInto(draw, slot) };
+      return { program: s.program, capacity: C, buffers: s.buffers, slot, sorted: s.sorted, draw, gather: s.gatherInto(draw, slot) };
     });
+    this.blended = this.systems.filter((s) => s.sorted);
+    this.unsorted = this.systems.filter((s) => !s.sorted);
   }
 
   /** The camera the depth texture was drawn with (world → view → clip) and its size in pixels. */
@@ -566,12 +578,22 @@ export class GpuEffectExecutor {
     if (this.own) this.batches.flushStep(renderer);
   }
 
-  /** Before drawing: sort (alpha-blended outputs) and gather this play's particles into its draw buffers (with the frame's others). */
-  sort(renderer: THREE.WebGPURenderer, cameraPosition: THREE.Vector3): void {
+  /** Before a frame is drawn: gather this play's particles that have no order into their draw buffers (with the frame's others). */
+  gather(renderer: THREE.WebGPURenderer): void {
+    this.fill(renderer, this.unsorted, NO_EYE);
+  }
+
+  /** Before what `eye` sees is drawn: sort the particles that blend order-dependently for it, and gather them. */
+  sort(renderer: THREE.WebGPURenderer, eye: THREE.Vector3): void {
+    this.fill(renderer, this.blended, eye);
+  }
+
+  private fill(renderer: THREE.WebGPURenderer, systems: readonly GpuPlaySystem[], eye: THREE.Vector3): void {
     // Not stepped since it took its slot (a paused frame, the first one): the slot may still hold an earlier play's particles.
     if (this.needsReset) this.resetNow(renderer);
-    this.batches.requestDraw(this.batch, this.systems);
-    if (this.own) this.batches.flushDraw(renderer, cameraPosition);
+    if (systems.length === 0) return;
+    this.batches.requestDraw(this.batch, systems);
+    if (this.own) this.batches.flushDraw(renderer, eye);
   }
 
   /** Spawning is over (a finished one-shot or a stop): the player then asks the GPU whether particles remain. */

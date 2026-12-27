@@ -27,6 +27,7 @@ import type { CopyBandEnd, GpuCopySetHandle } from '../../../packages/three-adap
 import { chainMovesByItself, modelRefsOf } from '../../../packages/three-adapter/src/entity-refs';
 import { createGltfLoaderPort } from '../../../packages/three-adapter/src/gltf-loader';
 import { createModelsRealization, type ModelsRealization, type SceneAdapterModelAsset } from '../../../packages/three-adapter/src/models';
+import { eyeAt } from '../../../packages/three-adapter/src/view-eyes';
 import { rockGlb } from '../../../tools/voxel-bench/prop-stamp-models';
 import { mustCommand, type CommandRoute } from '../../support/commands';
 
@@ -253,7 +254,7 @@ describe('instance sets loaded by tile, on a project on disk', () => {
     // Tile (1, 1) is 300 m off: past any boxed model's reach (at most 8 m × 1.5 × 20 + 32), within the band's end + 32.
     const eye = { x: 0, y: 30, z: 100 };
     expect(modelReads.size).toBe(new Set(whole.map((id) => sets.get(id)!.assetId)).size);
-    r.focusSets!(eye.x, eye.y, eye.z, 0);
+    r.focusSets!(eyeAt(eye.x, eye.y, eye.z), 0);
     const want = tiled.filter((id) => tileHeld(rule.get(id)!.tiles, eye.x, eye.z, rule.get(id)!.end, false));
     // The last model's sets (no box) reach to the band's end; the rest by their size.
     const far = want.filter((id) => rule.get(id)!.tiles.some(([tx, tz]) => tx === 1 && tz === 1));
@@ -291,7 +292,7 @@ describe('instance sets loaded by tile, on a project on disk', () => {
           stays.set(id, (stays.get(id) ?? 0) + 1);
         } else if (!keep && was) expected.delete(id);
       }
-      r.focusSets!(eye.x, eye.y, eye.z, now);
+      r.focusSets!(eyeAt(eye.x, eye.y, eye.z), now);
       expect([...r.heldSetIds!()].sort(), `at z ${z}`).toEqual([...expected].sort());
       if (expected.size > before) rose += 1;
       if (expected.size < before) fell += 1;
@@ -337,11 +338,11 @@ describe('instance sets loaded by tile, on a project on disk', () => {
     let open: () => void = () => undefined;
     gates.set(digest, new Promise<void>((res) => (open = res)));
     const reads = bufferReads.get(digest) ?? 0;
-    r.focusSets!(128, 30, 128, 1_000_000);
+    r.focusSets!(eyeAt(128, 30, 128), 1_000_000);
     expect(r.heldSetIds!().has(id)).toBe(true);
     expect(bufferReads.get(digest)).toBe(reads + 1);
     // Gone 5 km before it answers.
-    r.focusSets!(128, 30, 5128, 1_000_000 + FRAME_MS);
+    r.focusSets!(eyeAt(128, 30, 5128), 1_000_000 + FRAME_MS);
     expect(r.heldSetIds!().has(id)).toBe(false);
     open();
     await flush();
@@ -350,7 +351,7 @@ describe('instance sets loaded by tile, on a project on disk', () => {
   }, 60_000);
 
   it('the scene unloaded: the sets, their models and their bytes read 0', async () => {
-    r.focusSets!(128, 30, 128, 2_000_000);
+    r.focusSets!(eyeAt(128, 30, 128), 2_000_000);
     await flush(() => r.heldSetIds!().size > 0 && [...r.heldSetIds!()].every((id) => r.instanceSet(id) !== null));
     expect(reading()).toBeGreaterThan(0);
     r.removeEntities(new Set(docs.map((d) => d.id)));

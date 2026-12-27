@@ -170,6 +170,20 @@ describe('surface relight: many units', () => {
     expect(planned).toEqual(next.slice(0, planned.length));
   });
 
+  it('go by the nearest of several eyes', () => {
+    const relight = new SurfaceRelight(1.5);
+    const units = strewn(300, 9);
+    for (const u of units) relight.add(u);
+    const eyes = [[-50, 2, -50], [55, 2, 48]];
+    const at = new Map(units.map((u) => [u.key, Math.min(...eyes.map((e) => between(u, e)))]));
+    const order = relight.order(eyes.flat());
+    expect(order).toHaveLength(units.length);
+    for (let i = 1; i < order.length; i += 1) expect(at.get(order[i - 1]!)!).toBeLessThanOrEqual(at.get(order[i]!)! + 1e-9);
+    // Some of what comes first is round the one, some round the other.
+    const first = order.slice(0, 20).map((k) => units.find((u) => u.key === k)!);
+    expect(eyes.map((e, i) => first.some((u) => between(u, e) < between(u, eyes[1 - i]!)))).toEqual([true, true]);
+  });
+
   it('changed together: marked as each change alone would mark them, and told of once', () => {
     const r = mulberry32(23);
     const units = strewn(400, 9);

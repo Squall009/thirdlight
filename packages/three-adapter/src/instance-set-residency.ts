@@ -19,6 +19,8 @@ import { objectDrawEndOfBand, type InstanceBounds } from '@thirdlight/project-mo
 import { FocusMotion, forEachPlantTileWithin, PLANT_TILE_M, plantTileKeyInt, plantTileOf, STREAM_PREFETCH_SECONDS, tileHeld, tileHoldReach } from '@thirdlight/voxel';
 
 import type { CopyBandEnd } from './copies-gpu';
+import { EYE } from './view-cull';
+import type { EyeList } from './view-eyes';
 
 /** What the residency asks of the realization. */
 export interface InstanceResidencyHost {
@@ -69,6 +71,34 @@ interface TiledSet {
 /** A step of the eye longer than this (m) is a jump, not motion: the lead point resets. */
 const JUMP_M = PLANT_TILE_M;
 
+type Place = { x: number; y: number; z: number };
+
+/** One of the eyes as the residency follows it: where it is, and where it is going. */
+class FollowedEye {
+  at: Place = { x: 0, y: 0, z: 0 };
+  /** (The motion keeps the last place it was told: the two take turns.) */
+  private other: Place = { x: 0, y: 0, z: 0 };
+  lead: Place = this.at;
+  private readonly motion = new FocusMotion(JUMP_M);
+
+  move(x: number, y: number, z: number, now: number): void {
+    const at = this.other;
+    this.other = this.at;
+    at.x = x;
+    at.y = y;
+    at.z = z;
+    this.at = at;
+    this.motion.move(at, now);
+    this.lead = this.motion.lead(at, now, STREAM_PREFETCH_SECONDS, PLANT_TILE_M);
+  }
+
+  /** Whether something on `tiles` is held for it. */
+  holds(tiles: Iterable<readonly [number, number]>, end: number, was: boolean): boolean {
+    const { at, lead } = this;
+    return tileHeld(tiles, at.x, at.z, end, was) || (lead !== at && tileHeld(tiles, lead.x, lead.z, end, was));
+  }
+}
+
 export class InstanceSetResidency {
   private readonly tiled = new Map<string, TiledSet>();
   private readonly whole = new Set<string>();
@@ -79,11 +109,9 @@ export class InstanceSetResidency {
   private readonly visitSet = new Set<string>();
   private readonly releaseList: string[] = [];
   private readonly holdList: string[] = [];
-  private readonly eyeBufA = { x: 0, y: 0, z: 0 };
-  private readonly eyeBufB = { x: 0, y: 0, z: 0 };
-  private eyeParity = false;
-  private readonly motion = new FocusMotion(JUMP_M);
-  private eye: { x: number; y: number; z: number } | null = null;
+  /** The eyes of the last frame, and those of a frame that had more. */
+  private readonly eyes: FollowedEye[] = [];
+  private seen = 0;
   private maxReach = 0;
   private reachDirty = false;
   private lastEndVersion = Number.NaN;
@@ -149,18 +177,12 @@ export class InstanceSetResidency {
   }
 
   /**
-   * The eye this frame (world metres) at `now` (ms): sets whose holder moved are placed again, sets that came within
-   * their hold reach of the eye or its lead point are held, sets past it from both let go.
+   * The eyes this frame (world metres) at `now` (ms): sets whose holder moved are placed again, sets that came within
+   * their hold reach of an eye or its lead point are held, sets past it from all of them let go.
    */
-  focus(x: number, y: number, z: number, now: number): void {
-    this.eyeParity = !this.eyeParity;
-    const eye = this.eyeParity ? this.eyeBufA : this.eyeBufB;
-    eye.x = x;
-    eye.y = y;
-    eye.z = z;
-    this.eye = eye;
-    this.motion.move(eye, now);
-    const lead = this.motion.lead(eye, now, STREAM_PREFETCH_SECONDS, PLANT_TILE_M);
+  focus(eyes: EyeList, now: number): void {
+    this.seen = eyes.count;
+    for (let i = 0; i < eyes.count; i += 1) (this.eyes[i] ??= new FollowedEye()).move(eyes.eyes[i * EYE]!, eyes.eyes[i * EYE + 1]!, eyes.eyes[i * EYE + 2]!, now);
 
     const endVer = this.host.endVersion?.() ?? Number.NaN;
     const refreshEnds = this.reachDirty || Number.isNaN(endVer) || endVer !== this.lastEndVersion;
@@ -210,8 +232,11 @@ export class InstanceSetResidency {
     for (const id of this.held) visit.add(id);
     const within = tileHoldReach(this.maxReach, false) ?? 0;
     if (within >= 0 && this.index.size > 0) {
-      this.collectPoint(eye.x, eye.z, within, visit);
-      if (lead !== eye) this.collectPoint(lead.x, lead.z, within, visit);
+      for (let i = 0; i < this.seen; i += 1) {
+        const { at, lead } = this.eyes[i]!;
+        this.collectPoint(at.x, at.z, within, visit);
+        if (lead !== at) this.collectPoint(lead.x, lead.z, within, visit);
+      }
     }
 
     const release = this.releaseList;
@@ -222,7 +247,8 @@ export class InstanceSetResidency {
       const rec = this.tiled.get(id);
       if (rec === undefined || rec.end === null) continue;
       const was = this.held.has(id);
-      const keep = tileHeld(rec.tiles, eye.x, eye.z, rec.end, was) || (lead !== eye && tileHeld(rec.tiles, lead.x, lead.z, rec.end, was));
+      let keep = false;
+      for (let i = 0; i < this.seen && !keep; i += 1) keep = this.eyes[i]!.holds(rec.tiles, rec.end, was);
       if (keep && !was) hold.push(id);
       else if (!keep && was) release.push(id);
     }
@@ -249,16 +275,20 @@ export class InstanceSetResidency {
     });
   }
 
-  /** A tiled set was attached: counted late when the eye is already inside its end. */
+  /** A tiled set was attached: counted late when an eye is already inside its end. */
   attached(id: string): void {
     const rec = this.tiled.get(id);
-    const eye = this.eye;
-    if (rec === undefined || eye === null) return;
-    const end = rec.end;
+    const end = rec?.end ?? null;
+    if (rec === undefined || end === null) return;
     const [x0, z0, x1, z1] = rec.rect;
-    const dx = Math.max(x0 - eye.x, 0, eye.x - x1);
-    const dz = Math.max(z0 - eye.z, 0, eye.z - z1);
-    if (end !== null && dx * dx + dz * dz <= end * end) this.late += 1;
+    for (let i = 0; i < this.seen; i += 1) {
+      const { x, z } = this.eyes[i]!.at;
+      const dx = Math.max(x0 - x, 0, x - x1);
+      const dz = Math.max(z0 - z, 0, z - z1);
+      if (dx * dx + dz * dz > end * end) continue;
+      this.late += 1;
+      return;
+    }
   }
 
   counters(): InstanceResidencyCounters {

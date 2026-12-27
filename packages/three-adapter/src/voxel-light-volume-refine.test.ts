@@ -1,8 +1,8 @@
-/** The light volume's refining order and its index's first-update rule (voxel-light-volume-refine.ts). */
+/** The light volume's refining order (voxel-light-volume-refine.ts). */
 import { describe, expect, it } from 'vitest';
 import { LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
 
-import { VolumeIndexRows, VolumeRefiner } from './voxel-light-volume-refine';
+import { VolumeRefiner } from './voxel-light-volume-refine';
 
 /** Updates a brick is refined to (the low tier's). */
 const VOLUME_HISTORY_UPDATES = LIGHTING_TIER_SETTINGS.low.voxelLightVolume.historyUpdates;
@@ -14,10 +14,9 @@ interface B {
   bz: number;
   slot: number;
   updates: number;
-  published: boolean;
 }
 
-const brick = (bx: number, bz: number, updates = 8): B => ({ level: 0, bx, by: 0, bz, slot: bx * 100 + bz + 1, updates, published: false });
+const brick = (bx: number, bz: number, updates = 8): B => ({ level: 0, bx, by: 0, bz, slot: bx * 100 + bz + 1, updates });
 
 describe('the refining', () => {
   it('takes the bricks in front of the eye before those behind, the near before the far, each to its history, then stops until a change', () => {
@@ -56,23 +55,15 @@ describe('the refining', () => {
     // Taken once a call however the order is made again within it.
     expect(new Set(again).size).toBe(again.length);
   });
-});
 
-describe("the volume's index", () => {
-  it('puts a brick in at the publish after its first update, never before; a brick forgotten never goes in', () => {
-    const ix = new VolumeIndexRows<B>();
-    const a = brick(1, 2, 0);
-    const b = brick(3, 4, 0);
-    ix.firstUpdate(a);
-    ix.firstUpdate(b);
-    const at = (x: B): number => ix.words[ix.place(x.level, x.bx, x.by, x.bz)]!;
-    expect([at(a), at(b)]).toEqual([0, 0]);
-    ix.forget(b);
-    ix.publish();
-    expect([at(a), at(b)]).toEqual([a.slot + 1, 0]);
-    expect(a.published).toBe(true);
-    const rows: number[] = [];
-    ix.flush((_, r) => rows.push(...r));
-    expect(rows.length).toBe(1);
+  it('of several eyes takes the nearest one to each brick, and in front of whom it lies', () => {
+    const bricks = Array.from({ length: 101 }, (_, i) => brick(0, i));
+    const taken: B[] = [];
+    // One at brick 10 looking along −z, another at brick 90 looking along +z.
+    new VolumeRefiner<B>().take(() => bricks, () => true, [0.5, 0.5, 21, 0.5, 0.5, 181], [0, 0, -1, 0, 0, 1], 6, taken, VOLUME_HISTORY_UPDATES);
+    expect(taken.map((b) => b.bz).sort((a, b) => a - b)).toEqual([9, 10, 11, 89, 90, 91]);
+    const next: B[] = [];
+    new VolumeRefiner<B>().take(() => bricks, (b) => !taken.includes(b), [0.5, 0.5, 21, 0.5, 0.5, 181], [0, 0, -1, 0, 0, 1], 2, next, VOLUME_HISTORY_UPDATES);
+    expect(next.map((b) => b.bz).sort((a, b) => a - b)).toEqual([8, 92]);
   });
 });

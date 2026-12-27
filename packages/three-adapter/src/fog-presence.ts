@@ -131,6 +131,12 @@ export class PresenceDrift {
     return cells;
   }
 
+  /** Go on from where `drift` is. */
+  startFrom(drift: PresenceDrift): void {
+    this.carry[0] = drift.carry[0];
+    this.carry[1] = drift.carry[1];
+  }
+
   reset(): void {
     this.carry[0] = 0;
     this.carry[1] = 0;
@@ -194,11 +200,16 @@ export type PresenceRateNode = (world: N) => N;
 export class FogPresence {
   readonly window = new CameraWindow({ texels: INTERACTION_TEXELS, cellM: INTERACTION_CELL_M });
   private readonly targets = new WindowTargets(INTERACTION_TEXELS, 1);
-  /** What the march samples: cleared, ×feet, ×top, ×rate. */
+  /** What the march samples: cleared, ×feet, ×top, ×rate, of the field shown now ({@link show}). */
   private readonly held: N = untransformedTexture(this.targets.read[0]!);
-  /** 1 while the field holds something (the march reads it); the base height (metres). */
+  /** 1 while the field shown holds something (the march reads it); its base height (metres). */
   readonly live: N = TSL.uniform(0).setGroup(TSL.renderGroup);
   readonly base: N = TSL.uniform(0).setGroup(TSL.renderGroup);
+  /** This field holds something. */
+  private holds = false;
+  /** What presses, as the pass reads it: the interaction field round the same place. */
+  private readonly motion: N;
+  private readonly span: N;
   private readonly u = {
     moved: TSL.uniform(new THREE.Vector2()),
     dt: TSL.uniform(0),
@@ -227,24 +238,54 @@ export class FogPresence {
     private readonly interaction: InteractionField,
     private readonly rateAt: PresenceRateNode,
   ) {
+    this.motion = untransformedTexture(interaction.motionTexture());
+    this.span = untransformedTexture(interaction.spanTexture());
     this.offBytes = residentBytes.register('fogPresence', () => this.bytes());
   }
 
   /** Whether the field holds something this frame (the march reads it). */
   isLive(): boolean {
-    return (this.live.value as number) > 0;
+    return this.holds;
+  }
+
+  /** The march reads `field` from here on: this one, or one beside it round another picture's eye. */
+  show(field: FogPresence): void {
+    this.window.show(field.window);
+    this.live.value = field.holds ? 1 : 0;
+    this.base.value = field.baseHeight ?? 0;
+    this.held.value = field.targets.read[0]!;
+  }
+
+  /** Hold what `field` holds, where it lies: pictures that went off from the rest have this one from now on. */
+  startFrom(renderer: FieldRenderer, field: FogPresence): void {
+    if (renderer.backend?.isWebGLBackend === true) return;
+    this.window.startFrom(field.window);
+    this.targets.startFrom(renderer, field.targets);
+    this.baseHeight = field.baseHeight;
+    this.holds = field.holds;
+    this.quietUntil = field.quietUntil;
+    this.lastNow = field.lastNow;
+    this.drift.startFrom(field.drift);
+    this.hidden = field.hidden;
+  }
+
+  /** It holds something from here on, or nothing. */
+  private hold(on: boolean): void {
+    this.holds = on;
+    this.window.setOn(on);
+    this.show(this);
   }
 
   /**
    * The frame's step, after the interaction field's pass: runs while something presses into it and for the
    * `longestRegrow` seconds (the window's interactive gases' slowest) after. `wind` the global wind's velocity (m/s,
-   * x and z). Returns whether it still changes.
+   * x and z); `interaction` the field round that eye. Returns whether it still changes.
    */
-  update(renderer: FieldRenderer, eye: readonly [number, number, number], now: number, wind: readonly [number, number], longestRegrow: number): boolean {
+  update(renderer: FieldRenderer, eye: readonly [number, number, number], now: number, wind: readonly [number, number], longestRegrow: number, interaction = this.interaction): boolean {
     const dt = this.lastNow === null ? 0 : Math.min(Math.max(now - this.lastNow, 0), MAX_DT_S);
     this.lastNow = now;
     if (renderer.backend?.isWebGLBackend === true || this.hidden) return false;
-    if (this.interaction.isLive() && this.interaction.changing(now)) this.quietUntil = now + longestRegrow + QUIET_MARGIN_S;
+    if (interaction.isLive() && interaction.changing(now)) this.quietUntil = now + longestRegrow + QUIET_MARGIN_S;
     if (now > this.quietUntil) {
       this.rest();
       return false;
@@ -259,19 +300,19 @@ export class FogPresence {
     const base = Math.round(eye[1]);
     this.u.shift.value = this.baseHeight === null ? 0 : this.baseHeight - base;
     this.baseHeight = base;
-    this.base.value = base;
     this.u.base.value = base;
     (this.u.origin.value as THREE.Vector2).set(this.window.originX, this.window.originZ);
-    this.u.shiftIn.value = (this.interaction.baseHeightM ?? base) - base;
-    const iw = this.interaction.window;
-    (this.u.press.value as THREE.Vector4).set(iw.originX, iw.originZ, 1 / iw.side, this.interaction.isLive() ? 1 : 0);
+    this.u.shiftIn.value = (interaction.baseHeightM ?? base) - base;
+    const iw = interaction.window;
+    (this.u.press.value as THREE.Vector4).set(iw.originX, iw.originZ, 1 / iw.side, interaction.isLive() ? 1 : 0);
+    this.motion.value = interaction.motionTexture();
+    this.span.value = interaction.spanTexture();
     this.u.dt.value = dt;
     this.renderer = renderer;
     void renderer.compute(this.pass);
     this.targets.commit(renderer);
     this.passes += 1;
-    this.live.value = 1;
-    this.window.setOn(true);
+    this.hold(true);
     return true;
   }
 
@@ -279,10 +320,7 @@ export class FogPresence {
   rest(): void {
     this.lastNow = null;
     this.drift.reset();
-    if (this.isLive()) {
-      this.live.value = 0;
-      this.window.setOn(false);
-    }
+    if (this.isLive()) this.hold(false);
   }
 
   /** How much the field thins interactive fog at world point `p` (vec3), in a shader: 0 off the field or while it rests. */
@@ -315,8 +353,7 @@ export class FogPresence {
     const T = INTERACTION_TEXELS;
     const read = untransformedTexture(this.targets.read[0]!);
     const write = this.targets.write[0]!;
-    const motion = untransformedTexture(this.interaction.motionTexture());
-    const span = untransformedTexture(this.interaction.spanTexture());
+    const { motion, span } = this;
     const { moved, dt, shift, shiftIn, press, origin, base } = this.u;
     return TSL.Fn(() => {
       const index = TSL.instanceIndex;

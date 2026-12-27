@@ -7,8 +7,8 @@
  * draws this frame is not posed: its clips are not mixed and its hierarchy is
  * not composed (render-graph.ts `poseAnimated`).
  *
- * A character is **seen** when its sphere meets the view's frustum, the key
- * light's dynamic shadow map's reach (the map that draws moving casters) or a
+ * A character is **seen** when its sphere meets a view's frustum (a split
+ * screen has several), the key light's dynamic shadow map's reach (the map that draws moving casters) or a
  * shadowed local light's reach. The sphere is pose-independent: the bind
  * bounds of every mesh of its model in its entity's frame, with the character
  * sphere's margin, placed by the entity's transform this frame. It is never
@@ -37,6 +37,7 @@ import { heldSightOf } from './held-sight';
 import { LOD_CULL_LEVEL_KEY } from './lod-switch';
 import { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 import { acrossLight, maxScaleOf, type ShadowCover } from './view-cull';
+import type { ViewLens } from './view-eyes';
 
 /** The page flag that turns pose skipping off (`?poseSkip=off`: every character posed every frame, a diagnostic comparison). */
 export const POSE_SKIP_URL_PARAM = 'poseSkip';
@@ -48,23 +49,23 @@ export function poseSkipFromUrl(search: string): boolean {
 
 /** What draws characters this frame. */
 export interface PoseViews {
-  /** The view's frustum this frame (null: no view, every character counts as seen). */
-  readonly frustum: THREE.Frustum | null;
+  /** The frustum of each view this frame (null: no view, every character counts as seen). */
+  readonly frustums: readonly THREE.Frustum[] | null;
   /** Where the key light's maps take casters from (null: no key light shadow). Its `moving` reach is the one used. */
   readonly keyCover: ShadowCover | null;
   /** The shadowed local lights: x, y, z and reach (m) per light. */
   readonly lights: ArrayLike<number>;
   /** Whether a mesh's view draw was hidden by occlusion at its last answer (counting only; absent: no occlusion). */
   readonly hiddenWhole?: (mesh: THREE.Object3D) => boolean;
-  /** The view's camera and how many lines its picture has (absent: every change is taken to be seen). */
-  readonly lens?: { readonly camera: THREE.PerspectiveCamera; readonly lines: number };
+  /** Each view's camera and how many lines its picture has (absent: every change is taken to be seen). */
+  readonly lenses?: readonly ViewLens<THREE.PerspectiveCamera>[];
 }
 
 /** What is asked of the render graph the characters are in. */
 export interface PosedGraph {
   /** Changes whenever what an object draws does. */
   readonly revision: number;
-  endsBefore(id: string, camera: THREE.PerspectiveCamera, nearer: number): boolean;
+  endsBefore(id: string, cameras: readonly THREE.PerspectiveCamera[], nearer: number): boolean;
 }
 
 /** How a character is seen: not at all, by the view, or only by a shadow. */
@@ -123,10 +124,10 @@ const between = (sphere: Float64Array, x: number, y: number, z: number): number 
 
 /** Whether a world sphere (x, y, z, r) is drawn by any of `views`, and by what. */
 export function seenBy(views: PoseViews, x: number, y: number, z: number, r: number): SeenBy {
-  if (views.frustum === null) return SeenBy.View;
+  if (views.frustums === null) return SeenBy.View;
   _sphere.center.set(x, y, z);
   _sphere.radius = r;
-  if (views.frustum.intersectsSphere(_sphere)) return SeenBy.View;
+  for (const f of views.frustums) if (f.intersectsSphere(_sphere)) return SeenBy.View;
   const cover = views.keyCover;
   if (cover !== null && acrossLight(cover, x, y, z) - r <= (cover.moving ?? cover.across)) return SeenBy.Shadow;
   const l = views.lights;
@@ -146,9 +147,9 @@ export class PoseSeen {
   private views: PoseViews | null = null;
   private graph: PosedGraph | null = null;
   private seconds = 0;
-  /** Where the view looks from, and the metres that may go unseen for each metre of distance. */
-  private readonly eye = new THREE.Vector3();
-  private unseen = 0;
+  /** The views' cameras, and of each where it looks from and the metres that may go unseen for each metre of distance. */
+  private readonly cameras: THREE.PerspectiveCamera[] = [];
+  private readonly eyes: number[] = [];
   private posed = 0;
   private skipped = 0;
   private kept = 0;
@@ -165,10 +166,20 @@ export class PoseSeen {
     this.skipped = 0;
     this.kept = 0;
     this.occluded = 0;
-    if (views?.lens === undefined) return;
-    const { camera, lines } = views.lens;
-    this.eye.setFromMatrixPosition(camera.matrixWorld);
-    this.unseen = (UNSEEN_PIXELS * 2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom * lines);
+    this.cameras.length = this.eyes.length = 0;
+    for (const { camera, lines } of views?.lenses ?? []) {
+      const e = camera.matrixWorld.elements;
+      this.cameras.push(camera);
+      this.eyes.push(e[12]!, e[13]!, e[14]!, (UNSEEN_PIXELS * 2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom * lines));
+    }
+  }
+
+  /** The metres a part of what fills the sphere `w` may move without anybody seeing it. */
+  private unseenIn(w: Float64Array): number {
+    const { eyes } = this;
+    let least = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < eyes.length; i += 4) least = Math.min(least, eyes[i + 3]! * (between(w, eyes[i]!, eyes[i + 1]!, eyes[i + 2]!) - w[3]!));
+    return least;
   }
 
   /** The frame's counts are final (after every pose of it). */
@@ -201,7 +212,7 @@ export class PoseSeen {
       this.skipped += 1;
       return false;
     }
-    if (views.lens !== undefined && this.keeps(id, node, b, w, by, views.lens.camera)) {
+    if (this.cameras.length > 0 && this.keeps(id, node, b, w, by)) {
       this.kept += 1;
       return false;
     }
@@ -210,12 +221,12 @@ export class PoseSeen {
   }
 
   /** Whether a character that is seen `by` a view or a shadow, its sphere `w` now, may stay as it was last posed: nobody could tell. */
-  private keeps(id: string, node: THREE.Object3D, b: Bound, w: Float64Array, by: SeenBy, camera: THREE.PerspectiveCamera): boolean {
+  private keeps(id: string, node: THREE.Object3D, b: Bound, w: Float64Array, by: SeenBy): boolean {
     const was = this.lastPosed.get(id);
     // (What was put on it since is nowhere yet, and another size is another distance to its levels of detail.)
     if (was === undefined || was.meshes !== b.meshes || Math.abs(w[3]! - was.sphere[3]!) > 1e-6 * w[3]!) return false;
     // How far something may move unseen, less what its limbs may have done. (The shadow of one out of the view may fall near.)
-    const unseen = by === SeenBy.View ? this.unseen * (between(w, this.eye.x, this.eye.y, this.eye.z) - w[3]!) : 0;
+    const unseen = by === SeenBy.View ? this.unseenIn(w) : 0;
     const passed = Math.abs(this.seconds - was.seconds);
     const swung = LIMBS * w[3]! * passed;
     if (swung >= unseen && !b.ends) return false;
@@ -225,7 +236,7 @@ export class PoseSeen {
     let turned = 0;
     for (let i = 0; i < 11; i += 4) turned += square(e[i]! - at[i]!) + square(e[i + 1]! - at[i + 1]!) + square(e[i + 2]! - at[i + 2]!);
     const moved = between(w, sphere[0]!, sphere[1]!, sphere[2]!) + b.radius * Math.sqrt(turned);
-    if (b.ends && this.graph!.endsBefore(id, camera, moved + w[3]!)) return true;
+    if (b.ends && this.graph!.endsBefore(id, this.cameras, moved + w[3]!)) return true;
     if (moved + swung >= unseen) return false;
     if (passed === 0) return true;
     // Its turns come as often as that takes, in powers of two a second, so that they stay its turns as it goes farther and nearer.

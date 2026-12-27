@@ -2,77 +2,59 @@
  * The pictures of a split screen: one for each player at the machine, each through that player's own camera, together on
  * the page and drawn in one frame.
  *
- * The page's scene adapter draws the first player's, on the game's own canvas. It has the renderer, and everything else
- * on the page asks it. Each further view of the simulation (its player joined) gets an adapter of its own, which reads
- * the same game (picture-feeds.ts), draws with that renderer on a canvas of its own (laid out by picture-stage.ts, or by
- * joining-stage.ts where the pictures are one while the players are together), and goes with its player. A picture that comes in a running game is made while the others go on, and has its part of the screen
- * from its first frame.
- *
- * To the page all of them are one adapter: what it is told every picture hears, and what it is asked (is the scene
- * ready, what did the frame draw, a screenshot) is answered for all.
+ * The page has one scene adapter, and the scene is there once: what there is to see is made, lit and animated for all
+ * players together. The first player's picture is the adapter's own, on the game's canvas. Each further view of the
+ * simulation (its player joined) is one more picture of that scene (`SceneAdapter.addPicture`) on a canvas of its own,
+ * laid out by picture-stage.ts, or by joining-stage.ts where the pictures are one while the players are together. A
+ * picture that comes in a running game has its part of the screen once all there is to see in it is there; the others go
+ * on until then.
  *
  * One shot for everybody (players who are together on a screen that joins; a cutscene's camera, a room's fixed one: every
- * player looks through the same) is drawn once, over the whole screen, by the first picture. The others rest: they go
- * along with the game now and then without drawing, so each is all there when the players part again.
+ * player looks through the same) is drawn once, over the whole screen, by the first picture. The others rest.
  */
 import { DEFAULT_VIEW_ID, type ResolvedPlayerScreen } from '@thirdlight/project-model';
-import { PROGRAMS_STATES, type GameView, type ProgramsState, type Runtime } from '@thirdlight/runtime';
-import { frameArbiter } from '@thirdlight/shared';
-import { createFrameCapture, type RendererHandle, type SceneAdapter } from '@thirdlight/three-adapter';
+import type { GameView, Runtime } from '@thirdlight/runtime';
+import { createFrameCapture, type FurtherPicture, type SceneAdapter } from '@thirdlight/three-adapter';
 
 import { inOutline } from './anchor-room';
 import type { HostRenderAdapter, PicturePart } from './host-types';
 import { JoiningStage } from './joining-stage';
-import { askedOf, PictureFeeds } from './picture-feeds';
 import { PictureStage, type ScreenSplit, type ScreenStage, type StagePicture } from './picture-stage';
-
-/** How a further picture is drawn beside the first. */
-export interface FurtherPicture {
-  readonly view: string;
-  /** The first picture's renderer (`renderer.shared`) and the scale it is drawn at (`render.follow`). */
-  readonly shared: () => RendererHandle | null;
-  readonly follow: () => number;
-  /** Told after each of its frames (`onFrameDrawn`). */
-  readonly drawn: () => void;
-}
+import { firstView, furtherView } from './picture-views';
 
 export interface PagePicturesOptions {
   readonly runtime: Runtime;
   readonly canvas: HTMLCanvasElement;
   readonly screen: ResolvedPlayerScreen;
-  /** A picture's scene adapter: on this canvas, of the game as the picture reads it (`further` null: the first player's). */
-  readonly make: (canvas: HTMLCanvasElement, runtime: Runtime, further: FurtherPicture | null) => SceneAdapter;
+  /** The page's scene adapter: on this canvas, of the game as the first player's picture reads it. */
+  readonly make: (canvas: HTMLCanvasElement, runtime: Runtime) => SceneAdapter;
   readonly onProblem?: (code: string, message: string) => void;
 }
 
 /** The page's scene adapter, which says too whose part of the page each picture has. */
 type PageAdapter = Omit<SceneAdapter, 'projectToScreen'> & Pick<HostRenderAdapter, 'projectToScreen' | 'pictureParts'>;
 
-/** The page's scene adapter: of one picture, or of all of a split screen. */
+/** The page's scene adapter: with one picture, or with those of a split screen. */
 export function pagePictures(o: PagePicturesOptions): PageAdapter {
-  return o.screen.mode !== 'shared' && o.runtime.players !== undefined ? new SplitScreen(o).adapter : o.make(o.canvas, o.runtime, null);
+  return o.screen.mode !== 'shared' && o.runtime.players !== undefined ? new SplitScreen(o).adapter : o.make(o.canvas, o.runtime);
 }
 
 interface Picture extends StagePicture {
   readonly view: string;
-  readonly adapter: SceneAdapter;
-  readonly close: () => void;
+  readonly drawn: FurtherPicture;
   placed: boolean;
   warm: boolean;
   /** Everybody looks at the first picture: this one is not drawn. */
   rests: boolean;
-  /** It was drawn once with all there is to see in it: from then on it may rest. */
+  /** It was drawn with all there is to see in it: from then on it may rest. */
   made: boolean;
-  /** The frames it drew since it last rested, and when it drew its first ever (ms). */
-  frames: number;
+  /** The frames it had been drawn in when it last rested, and when it was first drawn (ms). */
+  rested: number;
   drawnAt: number | null;
-  level: string | null;
 }
 
-/** After so many frames a picture that rested has all in it that comes a frame or two late. */
-const WARM_FRAMES = 3;
-/** One that rests goes along with the game in one frame of so many. */
-const KEPT_EVERY = 8;
+/** After so many frames a picture that rested has all in it that comes a frame or two late: the next one is seen. */
+const WARM_FRAMES = 2;
 
 /** How long after its first frame a picture may wait for what else there is to see in it (the ground round its player; ms). */
 const SETTLE_WAIT_MS = 6000;
@@ -82,12 +64,11 @@ type Lighting = ReturnType<NonNullable<SceneAdapter['lightingState']>>;
 type Eye = ReturnType<NonNullable<SceneAdapter['underwaterEye']>>;
 
 class SplitScreen {
-  /** What the page has: the first picture's adapter, answering for all. */
+  /** What the page has: the scene's adapter, answering for all of its pictures. */
   readonly adapter: PageAdapter;
-  /** The first picture's own answers. */
+  /** Its own answers: the first picture's. */
   private readonly first: SceneAdapter;
   private readonly stage: ScreenStage;
-  private readonly feeds: PictureFeeds;
   /** The further pictures, in the order of the views. */
   private pictures: Picture[] = [];
   private seats: readonly GameView[] | null = null;
@@ -95,12 +76,6 @@ class SplitScreen {
   private begun = false;
   /** This renderer draws one picture only. */
   private refused = false;
-  /** The page's frames with further pictures. */
-  private frames = 0;
-  /** What the page told its adapter that stands: a picture that comes later is told it too. */
-  private readonly stands = new Map<string, (a: SceneAdapter) => void>();
-  /** The render settings of each layer, all that were set. */
-  private readonly settings = new Map<string, object>();
   /** The players' parts of the page, as made for what the stage shows. */
   private listed: { readonly shown: unknown; readonly parts: readonly PicturePart[] } = { shown: null, parts: [] };
   /** How the screen is split where the simulation says it (null: a picture each, unless all of them are the same). */
@@ -110,8 +85,7 @@ class SplitScreen {
     const joins = o.screen.mode === 'dynamic';
     this.told = joins ? () => splitOf(o.runtime) : null;
     this.stage = joins ? new JoiningStage(o.canvas, o.screen) : new PictureStage(o.canvas, o.screen);
-    this.feeds = new PictureFeeds(o.runtime);
-    const a = o.make(o.canvas, this.feeds.open({ aim: () => this.stage.aimOf(o.canvas) }).runtime, null);
+    const a = o.make(o.canvas, firstView(o.runtime, () => this.stage.aimOf(o.canvas)));
     this.first = { ...a };
     this.adapter = Object.assign(a, this.answers());
   }
@@ -134,7 +108,6 @@ class SplitScreen {
 
   private answers(): Partial<PageAdapter> {
     const { first, stage } = this;
-    const all = <T>(ask: (a: SceneAdapter) => T | undefined): T[] => [first, ...this.beside.filter((p) => !p.rests).map((p) => p.adapter)].map(ask).filter((x) => x !== undefined);
     const captured = (): ReturnType<typeof createFrameCapture> => {
       const sheet = this.o.canvas.ownerDocument.createElement('canvas');
       return createFrameCapture({ canvas: sheet, drawFrame: () => this.drawOn(sheet), skipped: () => !this.begun && first.frameSkipped?.() === true, gpuCheck: () => first.captureCheck?.() ?? null });
@@ -143,32 +116,12 @@ class SplitScreen {
       renderFrame: (force) => this.frame(force === true),
       captureScreenshot: (maxWidth) => (this.beside.length === 0 ? first.captureScreenshot(maxWidth) : captured().captureScreenshot(maxWidth)),
       captureThumbnail: (...of) => (this.beside.length === 0 ? first.captureThumbnail(...of) : captured().captureThumbnail(...of)),
-      setRenderSettings: (settings, layer) => {
-        const key = `render ${layer ?? ''}`;
-        const merged = { ...(this.settings.get(key) ?? {}), ...settings };
-        this.settings.set(key, merged);
-        this.tell(key, (a) => a.setRenderSettings?.(merged, layer));
-      },
-      setTextureMemory: (scale) => this.tell('memory', (a) => a.setTextureMemory?.(scale)),
-      scenesReady: (ready) => this.tell('ready', (a) => a.scenesReady?.(ready)),
-      lightingState: () => together(all((a) => a.lightingState?.())),
-      presentedSceneRevision: () => Math.min(...all((a) => a.presentedSceneRevision?.())),
-      frameStats: () => {
-        const own = first.frameStats!();
-        const { frame } = own;
-        return frame === undefined ? own : { ...own, frame: summed(all((a) => a.frameStats?.().frame)) };
-      },
-      lastFrame: () => ({ ...first.lastFrame!(), ...summed(all((a) => a.lastFrame?.())) }),
-      underwaterEye: () => hearingBest(all((a) => a.underwaterEye?.() ?? null)),
-      prepareScene: (...of) => {
-        const made = [first, ...this.pictures.map((p) => p.adapter)].map((a) => a.prepareScene!(...of));
-        return { ready: Promise.all(made.map((m) => m.ready)).then(() => undefined), release: () => made.forEach((m) => m.release()) };
-      },
+      underwaterEye: () => hearingBest([first.underwaterEye?.() ?? null, ...this.beside.filter((p) => !p.rests).map((p) => p.drawn.underwaterEye())]),
       // (Shot for everybody, they all look at the first one's.)
       projectToScreen: (target, out, view) => {
         const at = view === undefined || stage.shown.length < 2 ? 0 : (this.parts()?.findIndex((p) => p.view === view) ?? -1);
-        const drawn = at === 0 ? first : this.pictures.find((p) => at > 0 && p.view === view)?.adapter;
-        if (drawn === undefined || !drawn.projectToScreen!(target, out)) return false;
+        const drawn = at === 0 ? first.projectToScreen : this.pictures.find((p) => at > 0 && p.view === view)?.drawn.projectToScreen;
+        if (drawn?.(target, out) !== true) return false;
         const picture = stage.shown[at];
         const [x, y] = [out[0]!, out[1]!];
         // (One that is as large as the page has its places on it already.)
@@ -190,85 +143,39 @@ class SplitScreen {
     };
   }
 
-  /** Tell every picture, and those that come later. */
-  private tell(what: string, to: (a: SceneAdapter) => void): void {
-    this.stands.set(what, to);
-    to(this.first);
-    for (const p of this.pictures) to(p.adapter);
-  }
-
   private frame(force: boolean): FrameResult {
     this.follow();
     const split = this.told?.() ?? { open: this.oneShot() ? 0 : 1, turn: 0 };
-    if (this.pictures.length === 0) {
-      this.stage.layOut(this.pictures, split);
-      return this.drawFirst(force);
+    for (const p of this.pictures) {
+      p.rests = split.open === 0 && p.made;
+      p.drawn.rest(p.rests);
+      p.drawn.exposeNear(1 - split.open);
+      if (p.rests) p.rested = p.drawn.frames;
+      p.warm = p.drawn.frames - p.rested >= WARM_FRAMES;
     }
-    return frameArbiter.pictures(performance.now(), () => {
-      const whole = split.open === 0;
-      this.frames += 1;
-      this.stage.layOut(this.pictures, split);
-      let failed: FrameResult | null = null;
-      this.pictures.forEach((p, i) => {
-        p.rests = whole && p.made;
-        if (p.rests) {
-          this.rest(p, i);
-          return;
-        }
-        p.adapter.exposeNear?.(this.first.adaptedExposure?.() ?? null, 1 - split.open);
-        const r = this.drawBeside(p, force);
-        if (!r.ok) failed ??= r;
-      });
-      if (this.refused) this.follow();
-      this.stage.layOut(this.pictures, split);
-      // Last, as what is measured of the frame is measured with this one's.
-      const r = this.drawFirst(force);
-      return r.ok && failed !== null ? failed : r;
-    });
-  }
-
-  private drawFirst(force: boolean): FrameResult {
+    // Laid out before all of them are drawn, so each is drawn as large as its part is from this frame on.
+    this.stage.layOut(this.pictures, split);
     const r = this.first.renderFrame(force);
     if (r.ok && this.first.frameSkipped?.() !== true) this.begun = true;
+    for (const p of this.pictures) this.wait(p);
     return r;
   }
 
-  /** The quality level is the page's, whoever chose it (its device, a player, the game). */
-  private levelled(p: Picture): SceneAdapter {
-    const level = this.first.qualityLevel?.() ?? null;
-    if (level !== p.level) {
-      p.level = level;
-      p.adapter.setQuality?.(level as never);
-    }
-    return p.adapter;
-  }
-
-  /** Nobody sees the `nth` further picture now (they take turns in going along). */
-  private rest(p: Picture, nth: number): void {
-    p.frames = 0;
-    p.warm = false;
-    if ((this.frames + nth) % KEPT_EVERY === 0) this.levelled(p).keepUp?.(this.first.adaptedExposure?.() ?? null);
-  }
-
-  private drawBeside(p: Picture, force: boolean): FrameResult {
-    const adapter = this.levelled(p);
-    const r = adapter.renderFrame(force);
-    if (!r.ok && r.error.code === 'render_unsupported') {
+  /** One that was not seen yet: all there is to see in it is there, or has been waited for long enough. */
+  private wait(p: Picture): void {
+    if (p.drawn.refused && !this.refused) {
       this.refused = true;
-      this.o.onProblem?.('split_screen_unavailable', `the players' own pictures cannot be drawn here, so the screen shows the first player's: ${r.error.message}`);
-      return { ok: true };
+      this.o.onProblem?.('split_screen_unavailable', "the players' own pictures cannot be drawn here (several need WebGPU), so the screen shows the first player's");
     }
-    p.warm = p.frames >= WARM_FRAMES;
-    if (p.made || p.frames === 0) return r;
+    if (p.made || p.drawn.frames === 0) return;
     p.drawnAt ??= performance.now();
-    if (settled(adapter.lightingState?.()) || performance.now() - p.drawnAt > SETTLE_WAIT_MS) p.made = p.placed = true;
-    return r;
+    if (settled(this.first.lightingState?.()) || performance.now() - p.drawnAt > SETTLE_WAIT_MS) p.made = p.placed = true;
   }
 
   /** The pictures of the players' views as the simulation has them now. */
   private follow(): void {
     const seats = this.o.runtime.players!.views();
-    if (seats === this.seats && !this.refused) return;
+    if (seats === this.seats && !(this.refused && this.pictures.length > 0)) return;
     this.seats = seats;
     const views = this.refused ? [] : seats.map((s) => s.id).filter((id) => id !== DEFAULT_VIEW_ID);
     for (const p of this.pictures) if (!views.includes(p.view)) this.end(p);
@@ -277,22 +184,13 @@ class SplitScreen {
 
   private begin(view: string): Picture {
     const canvas = this.stage.add();
-    const feed = this.feeds.open({ view, aim: () => this.stage.aimOf(canvas) }, askedOf(() => this.first));
-    const adapter = this.o.make(canvas, feed.runtime, {
-      view,
-      shared: () => this.first.rendererHandle?.() ?? null,
-      follow: () => this.first.renderScale?.() ?? 1,
-      drawn: () => void (picture.frames += 1),
-    });
+    const drawn = this.first.addPicture!(canvas, furtherView(this.o.runtime, view, () => this.stage.aimOf(canvas)));
     // The parts are the players' from the start; one that comes into a game that goes on has its own once it can be seen.
-    const picture: Picture = { view, canvas, adapter, close: feed.close, placed: !this.begun, warm: false, rests: false, made: false, frames: 0, drawnAt: null, level: null };
-    for (const tell of this.stands.values()) tell(adapter);
-    return picture;
+    return { view, canvas, drawn, placed: !this.begun, warm: false, rests: false, made: false, rested: 0, drawnAt: null };
   }
 
   private end(p: Picture): void {
-    p.close();
-    p.adapter.dispose();
+    p.drawn.remove();
     this.stage.remove(p.canvas);
   }
 
@@ -335,24 +233,9 @@ function shotOf(rt: Runtime, view: string): string | null {
 /** Whether a picture has all there is to see in it. */
 const settled = (l: Lighting | undefined): boolean => l === undefined || ((l.nearSettled ?? true) && l.programs !== 'waiting');
 
-/** The lighting of all the pictures: settled when each of them is. */
-function together(of: readonly Lighting[]): Lighting {
-  const programs = Math.max(...of.map((l) => PROGRAMS_STATES.indexOf(l.programs ?? 'settled')));
-  return { ...of[0]!, settled: of.every((l) => l.settled), nearSettled: of.every((l) => l.nearSettled ?? true), programs: PROGRAMS_STATES[programs] as ProgramsState };
-}
-
 /** Whose eye decides how muffled the one sound for everybody is: one out of every fluid, else the one in the clearest. */
 function hearingBest(eyes: readonly Eye[]): Eye {
   const under = eyes.filter((e) => e?.inside === true);
   if (under.length < eyes.length) return eyes.find((e) => e?.inside === false) ?? null;
   return under.reduce((a, b) => (b!.muffle < a!.muffle ? b : a));
-}
-
-function summed(of: readonly { readonly drawCalls: number; readonly triangles: number }[]): { drawCalls: number; triangles: number } {
-  let [drawCalls, triangles] = [0, 0];
-  for (const f of of) {
-    drawCalls += f.drawCalls;
-    triangles += f.triangles;
-  }
-  return { drawCalls, triangles };
 }

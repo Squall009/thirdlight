@@ -71,6 +71,7 @@ import { KEEP_MATERIAL_KEY } from './material-keys';
 import { setCopyBend, setCopyRoot } from './node-materials';
 import { PAINT_COPIES_KEY, PAINT_MESH_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { acrossLight, maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable, type ViewCullRest } from './view-cull';
+import { EyeNodes } from './view-eyes';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import { texelTexture } from './texel-texture-node';
 import type { ModelInstance } from './visual';
@@ -136,12 +137,12 @@ const listTexture: N = texelTexture(NO_LIST);
 const ZERO4 = new THREE.Vector4(0, 0, 0, 0);
 const IDENTITY = new THREE.Matrix4();
 /**
- * The view's eye (world xyz) and metres → level units (w: over its zoom and
- * the project's bias): one value for every draw of the frame, so a moving
- * view refreshes no draw's own bindings.
+ * The view's eyes and metres → level units (over its zoom and the project's
+ * bias): one value for every draw of the frame, so a moving view refreshes no
+ * draw's own bindings.
  */
-const viewEye = new THREE.Vector4(0, 0, 0, 1);
-const uEye: N = uniform(viewEye);
+const viewEyes = new EyeNodes();
+const uToDistance: N = uniform(1);
 
 /**
  * Whether the pass is a cached static shadow map's (1) or not (0); and on the
@@ -176,10 +177,10 @@ function copyNodes(): { kept: N; pos: N; quat: N; scale: N; paint: N; slot: N; b
   const t0 = copiesTexture.load(ivec2(col, row));
   const t1 = copiesTexture.load(ivec2(col.add(1), row));
   const t2 = copiesTexture.load(ivec2(col.add(2), row));
-  const world = modelWorldMatrix.mul(vec4(t0.xyz, 1)).xyz;
-  const metres = length(world.sub(uEye.xyz));
+  const world = modelWorldMatrix.mul(vec4(t0.xyz, 1)).xyz.toVar();
+  const metres = length(world.sub(viewEyes.nearest(world))).toVar();
   // Vars, so the copy's reads are made once before the level loop rather than in it.
-  const d = metres.mul(uEye.w).toVar();
+  const d = metres.mul(uToDistance).toVar();
   const s = max(max(abs(t2.x), abs(t2.y)), abs(t2.z)).mul(h0.z).toVar();
   const isStatic = uStatic.greaterThan(0.5);
   // The shared screen-size rule (`lodLevelStep`), switch by switch; this path keeps no level per copy (no hysteresis).
@@ -457,8 +458,8 @@ function listsMayHoldTooMuch(table: InstanceOcclusion | null, share: ModelShare 
 export class GpuCopySet {
   readonly group = new THREE.Group();
   readonly texture: THREE.DataTexture;
-  /** Eye (world xyz) and metres → level units; the density factors; copies per block; the world scale. */
-  readonly eye = new THREE.Vector4();
+  /** Metres → level units; the density factors; copies per block; the world scale. */
+  private toDistance = 1;
   readonly density = new THREE.Vector4(0, 0, 1, 0);
   readonly block: number;
   worldScale = 1;
@@ -1022,13 +1023,11 @@ export class GpuCopySet {
         }
       }
       const lit = view.shadowCover;
-      const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
       const litLimit = lit === null ? 0 : lit.across + atR;
-      const adx = atX - ex, ady = atY - ey, adz = atZ - ez;
       const reached =
         lit === null ||
         !hasAt ||
-        (litLimit >= 0 && adx * adx + ady * ady + adz * adz <= litLimit * litLimit) ||
+        (litLimit >= 0 && view.nearSq(atX, atY, atZ) <= litLimit * litLimit) ||
         acrossLight(lit, atX, atY, atZ) - atR <= lit.across;
       if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
         this.rest.dirty = true;
@@ -1045,9 +1044,10 @@ export class GpuCopySet {
     const staticStamp = this.share !== null ? this.share.staticDrawnStamp() : (this.cast?.drawnStamp ?? 0);
     const shareStatic = this.share !== null && this.share.castsStaticNow();
     const castStatic = this.cast?.static === true;
-    // The eye the programs read is this frame's, whichever view the lists were made for.
-    this.eye.set(exact.eye[0]!, exact.eye[1]!, exact.eye[2]!, 1 / (exact.zoom * this.tuning.bias));
-    viewEye.copy(this.eye);
+    // The eyes the programs read are this frame's, whichever view the lists were made for.
+    this.toDistance = 1 / (exact.zoom * this.tuning.bias);
+    viewEyes.set({ eyes: exact.eyes, count: exact.eyeCount });
+    uToDistance.value = this.toDistance;
     const same =
       !moved &&
       !this.rest.dirty &&
@@ -1079,7 +1079,6 @@ export class GpuCopySet {
     for (let k = 0; k < 16; k += 1) this.world[k] = w[k]!;
     const ws = this.cast !== null && !this.bounds.isEmpty() ? this.blocksCull.wholeScale : maxScaleOf(w);
     const toDistance = 1 / (view.zoom * this.tuning.bias);
-    const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
     const bl = this.prepared.blocks;
     const nb = bl.length / BLOCK_FLOATS;
     const groups = this.plan.groups;
@@ -1109,11 +1108,11 @@ export class GpuCopySet {
     const cover = view.shadowCover;
     const bs = this.blocksCull.spheresFor(w, ws);
     const whole = this.blocksCull.whole;
-    const sx = whole[0]! - ex, sy = whole[1]! - ey, sz = whole[2]! - ez, sr = whole[3]! + grow;
+    const sr = whole[3]! + grow;
     const allSeen = view.camera === null || side === SphereSide.Inside;
-    const allLit = cover === null || (cover.across >= sr && sx * sx + sy * sy + sz * sz <= (cover.across - sr) * (cover.across - sr));
+    const allLit = cover === null || (cover.across >= sr && view.nearSq(whole[0]!, whole[1]!, whole[2]!) <= (cover.across - sr) * (cover.across - sr));
     const endMin = end === null ? 0 : Math.min(end.max, end.min);
-    const noneEnded = end === null || !(end.perScale > 0) || (endMin >= sr && sx * sx + sz * sz <= (endMin - sr) * (endMin - sr));
+    const noneEnded = end === null || !(end.perScale > 0) || (endMin >= sr && view.acrossSq(whole[0]!, whole[2]!) <= (endMin - sr) * (endMin - sr));
     const fades = this.density.w > 0.5 && this.density.z <= 0;
     const singleRows =
       rows &&
@@ -1142,11 +1141,9 @@ export class GpuCopySet {
         const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, own = bs[b * 4 + 3]!, r = own + grow;
         const seen = allSeen || view.side(wx, wy, wz, own) !== SphereSide.Outside;
         if (!seen && !needLit) continue;
-        const dx = wx - ex, dy = wy - ey, dz = wz - ez;
-        const across = dx * dx + dz * dz;
         if (!noneEnded) {
           const endLimit = Math.min(end!.max, Math.max(end!.min, end!.perScale * maxScale * ws)) + r;
-          if (endLimit < 0 || across > endLimit * endLimit) continue;
+          if (endLimit < 0 || view.acrossSq(wx, wz) > endLimit * endLimit) continue;
         }
         if (seen) anySeen = true;
         if (needLit && !anyLit) {
@@ -1154,7 +1151,7 @@ export class GpuCopySet {
             anyLit = true;
           } else {
             const litLimit = cover!.across + r;
-            if ((litLimit >= 0 && across + dy * dy <= litLimit * litLimit) || acrossLight(cover!, wx, wy, wz) - r <= cover!.across) {
+            if ((litLimit >= 0 && view.nearSq(wx, wy, wz) <= litLimit * litLimit) || acrossLight(cover!, wx, wy, wz) - r <= cover!.across) {
               anyLit = true;
             }
           }
@@ -1194,15 +1191,13 @@ export class GpuCopySet {
           sc.lit[b] = 0;
           continue;
         }
-        const dx = wx - ex, dy = wy - ey, dz = wz - ez;
-        const across = dx * dx + dz * dz;
-        const dc = Math.sqrt(across + dy * dy);
+        const dc = Math.sqrt(view.nearSq(wx, wy, wz));
         const near = Math.max(0, dc - r);
         sc.near[b] = near;
         const lit = !anyListNeedsLit ? 0 : allLit || near <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
         sc.lit[b] = lit;
         if (rows && seen === 0 && lit === 0) continue;
-        sc.ended[b] = !noneEnded && Math.sqrt(across) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
+        sc.ended[b] = !noneEnded && Math.sqrt(view.acrossSq(wx, wz)) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
         if (!perCopy) {
           this.pickBlockLevel(b, dc * toDistance, ws);
           continue;
@@ -1404,10 +1399,8 @@ export class GpuCopySet {
     const whole = this.blocksCull.whole;
     const cx = whole[0]!, cy = whole[1]!, cz = whole[2]!, r = whole[3]! + view.guardM;
     const e = this.drawEnd.end;
-    const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
-    const dx = cx - ex, dz = cz - ez;
     const endMaxLimit = e === null ? 0 : e.max + r;
-    if (e !== null && e.perScale > 0 && (endMaxLimit < 0 || dx * dx + dz * dz > endMaxLimit * endMaxLimit)) return true;
+    if (e !== null && e.perScale > 0 && (endMaxLimit < 0 || view.acrossSq(cx, cz) > endMaxLimit * endMaxLimit)) return true;
     if (view.camera === null || side !== SphereSide.Outside) return false;
     const cover = view.shadowCover;
     let casts = false;
@@ -1419,9 +1412,8 @@ export class GpuCopySet {
       }
     }
     if (!casts) return true;
-    const dy = cy - ey;
     const coverLimit = cover === null ? 0 : cover.across + r;
-    return cover !== null && (coverLimit < 0 || dx * dx + dy * dy + dz * dz > coverLimit * coverLimit) && acrossLight(cover, cx, cy, cz) - r > cover.across;
+    return cover !== null && (coverLimit < 0 || view.nearSq(cx, cy, cz) > coverLimit * coverLimit) && acrossLight(cover, cx, cy, cz) - r > cover.across;
   }
 
   /** Write a list's header (its draws' constants: `LIST_FIXED_HEADER`, then its group's switch distances). */
@@ -1637,9 +1629,9 @@ export class GpuCopySet {
    */
   stats(): InstanceSetStats {
     const from = this.exact;
-    if (from !== null) this.eye.set(from.eye[0]!, from.eye[1]!, from.eye[2]!, 1 / (from.zoom * this.tuning.bias));
-    const at = this.eye;
-    const key = `${this.culled.count}|${this.revision}|${this.texture.version}|${this.tuningRevision}|${at.x},${at.y},${at.z},${at.w}|${this.exact?.stamp ?? 0}`;
+    if (from !== null) this.toDistance = 1 / (from.zoom * this.tuning.bias);
+    const nearOf = (x: number, y: number, z: number): number => Math.sqrt(from === null ? x * x + y * y + z * z : from.nearSq(x, y, z));
+    const key = `${this.culled.count}|${this.revision}|${this.texture.version}|${this.tuningRevision}|${from?.eyes.join() ?? ''}|${this.toDistance}|${from?.stamp ?? 0}`;
     if (this.statsCache !== null && this.statsCache.key === key) return this.statsCache.stats;
     const p = this.prepared;
     const g0 = this.plan.groups[0];
@@ -1653,7 +1645,7 @@ export class GpuCopySet {
     }
     const w = this.world;
     const ws = this.worldScale;
-    const toDistance = this.eye.w;
+    const { toDistance } = this;
     const d = this.density;
     const thins = d.w > 0.5;
     const dist = g0?.distances ?? [0];
@@ -1669,7 +1661,7 @@ export class GpuCopySet {
       for (let b = 0; b < seen.length; b += 1) {
         const size = p.blocks[b * BLOCK_FLOATS + 5]!;
         const x = bs[b * 4]!, y = bs[b * 4 + 1]!, z = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
-        const ended = e !== null && e.perScale > 0 && Math.hypot(x - at.x, z - at.z) - r > Math.min(e.max, Math.max(e.min, e.perScale * size * ws));
+        const ended = e !== null && e.perScale > 0 && Math.sqrt(view.acrossSq(x, z)) - r > Math.min(e.max, Math.max(e.min, e.perScale * size * ws));
         seen[b] = size > 0 && !ended && (view.camera === null || view.side(x, y, z, r) !== SphereSide.Outside) ? 1 : 0;
       }
     } else
@@ -1688,7 +1680,7 @@ export class GpuCopySet {
     for (let b = 0; b < bl.length / BLOCK_FLOATS; b += 1) {
       const o = b * BLOCK_FLOATS;
       const cx = bl[o]!, cy = bl[o + 1]!, cz = bl[o + 2]!;
-      const dc = Math.hypot(w[0]! * cx + w[4]! * cy + w[8]! * cz + w[12]! - this.eye.x, w[1]! * cx + w[5]! * cy + w[9]! * cz + w[13]! - this.eye.y, w[2]! * cx + w[6]! * cy + w[10]! * cz + w[14]! - this.eye.z);
+      const dc = nearOf(w[0]! * cx + w[4]! * cy + w[8]! * cz + w[12]!, w[1]! * cx + w[5]! * cy + w[9]! * cz + w[13]!, w[2]! * cx + w[6]! * cy + w[10]! * cz + w[14]!);
       const r = bl[o + 3]! * ws;
       const sLo = bl[o + 4]! * ws;
       const sHi = bl[o + 5]! * ws;
@@ -1703,7 +1695,7 @@ export class GpuCopySet {
       for (let slot = bl[o + 6]!; slot < bl[o + 6]! + bl[o + 7]!; slot += 1) {
         const t = slot * COPY_TEXEL_FLOATS;
         const x = p.texels[t]!, y = p.texels[t + 1]!, z = p.texels[t + 2]!;
-        const dd = Math.hypot(w[0]! * x + w[4]! * y + w[8]! * z + w[12]! - this.eye.x, w[1]! * x + w[5]! * y + w[9]! * z + w[13]! - this.eye.y, w[2]! * x + w[6]! * y + w[10]! * z + w[14]! - this.eye.z) * toDistance;
+        const dd = nearOf(w[0]! * x + w[4]! * y + w[8]! * z + w[12]!, w[1]! * x + w[5]! * y + w[9]! * z + w[13]!, w[2]! * x + w[6]! * y + w[10]! * z + w[14]!) * toDistance;
         const s = Math.max(Math.abs(p.texels[t + 8]!), Math.abs(p.texels[t + 9]!), Math.abs(p.texels[t + 10]!)) * ws;
         if (thins && p.texels[t + 3]! >= copyDensityAt(dd, d.x * s, d.y * s, d.z)) {
           thinned += 1;

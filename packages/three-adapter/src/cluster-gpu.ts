@@ -22,7 +22,8 @@
  * - **Uniforms.** The grid changes every frame (its slices follow the
  *   farthest light), and so does where the headers start (past the
  *   records): its shape, slice mapping and that start are uniforms, so a new
- *   grid builds nothing.
+ *   grid builds nothing. The lists of every picture of a frame are in the one
+ *   buffer, and each picture is drawn with its own uniforms (`take`).
  * - **The shadow atlas** (`shadow-atlas-draw.ts`) is the renderer's too: its
  *   depth texture and texel size ride here, so the light loop reads both
  *   from one place (a placeholder until the first shadowed light).
@@ -36,7 +37,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { ClusterGrid } from './cluster-build';
-import { CLUSTER_COUNT_BITS, CLUSTER_LIGHT_TEXELS, CLUSTER_LONG_LIST, CLUSTER_TEXEL_WORDS, type ClusterPackResult, type ClusterTextures } from './cluster-pack';
+import { CLUSTER_COUNT_BITS, CLUSTER_LIGHT_TEXELS, CLUSTER_LONG_LIST, CLUSTER_TEXEL_WORDS, type ClusterTextures } from './cluster-pack';
 import { ltcTablesTexture } from './cluster-area';
 import type { N } from './effects-tsl';
 import { targetTexture, texelTexture } from './texel-texture-node';
@@ -107,6 +108,14 @@ class ClusterBuffer {
   }
 }
 
+/** One camera's lists in the packed ones: its grid, where its headers start, and the matrices it was built with (unjittered; world to view). */
+export interface ClusterCameraLists {
+  readonly grid: ClusterGrid;
+  readonly listWord: number;
+  readonly projection: ArrayLike<number>;
+  readonly view: ArrayLike<number>;
+}
+
 /** The packed lists on one renderer, and the grid's uniforms, as the shader reads them. */
 export class ClusterGpu {
   readonly lists: ClusterBuffer;
@@ -136,15 +145,20 @@ export class ClusterGpu {
     this.atlas = this.placeholder.depthTexture as THREE.DepthTexture;
   }
 
-  /** This frame's grid and packed lists on the GPU; the bytes sent. */
-  upload(grid: ClusterGrid, textures: ClusterTextures, packed: ClusterPackResult, projection: ArrayLike<number>, view: ArrayLike<number>): number {
-    this.grid.set(grid.tilesX, grid.tilesY, grid.scale, grid.bias);
-    this.projection.fromArray(projection);
-    this.view.fromArray(view);
-    this.extent.set(grid.slices, grid.clusters, packed.listWord, 1 / Math.max(1, this.atlas.image.width ?? 1));
-    const a = this.lists.upload(textures.data, packed.texels);
+  /** The packed lists on the GPU, `texels` of them from the first on; the bytes sent. */
+  upload(textures: ClusterTextures, texels: number): number {
+    const a = this.lists.upload(textures.data, texels);
     if (a.remade) this.revision = ++gpuRevision;
     return a.bytes;
+  }
+
+  /** What is drawn from here on reads one camera's lists. */
+  take(of: ClusterCameraLists): void {
+    const { grid } = of;
+    this.grid.set(grid.tilesX, grid.tilesY, grid.scale, grid.bias);
+    this.projection.fromArray(of.projection);
+    this.view.fromArray(of.view);
+    this.extent.set(grid.slices, grid.clusters, of.listWord, 1 / Math.max(1, this.atlas.image.width ?? 1));
   }
 
   /** The renderer's shadow atlas from now on: its readers bind it. */

@@ -8,10 +8,11 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
+import { followCamera } from './environment-nodes';
 import { HELD_DEPTH, heldVariant, installHeldDraws, worldPicture } from './held-draws';
 import { setHeldSight } from './held-sight';
 import { variantSource } from './material-variant';
-import { heldMotion, MotionCamera, motionVectorOutput, objectMotion } from './motion-vectors';
+import { heldMotion, MotionCamera, motionFrameBegins, motionVectorOutput, objectMotion } from './motion-vectors';
 import { PicturePart, partTexture } from './picture-part';
 import { drawnBeforeOf, fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 
@@ -167,6 +168,49 @@ describe('the draws of held objects', () => {
   });
 });
 
+describe('the motion of what is drawn more than once in a frame', () => {
+  it('is measured from the last frame every time (the pictures of a split screen draw the same objects)', () => {
+    const o = new THREE.Mesh();
+    const at = (x: number): void => {
+      motionFrameBegins();
+      o.position.x = x;
+      o.updateMatrixWorld(true);
+    };
+    const last = (): number => {
+      objectMotion.update({ object: o });
+      return new THREE.Vector3().setFromMatrixPosition(objectMotion.lastModel.value as THREE.Matrix4).x;
+    };
+    at(1);
+    expect([last(), last()]).toEqual([1, 1]);
+    at(3);
+    expect([last(), last()]).toEqual([1, 1]);
+    at(3);
+    expect([last(), last()]).toEqual([3, 3]);
+  });
+
+  it('of what goes with whichever camera draws it (a sky round the eye) is measured from where that camera had it', () => {
+    const sky = followCamera(new THREE.Mesh());
+    const [a, b] = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
+    /** Where the sky was for each camera, each drawn at its place of now. */
+    const frame = (...at: [THREE.Camera, number][]): number[] => {
+      motionFrameBegins();
+      return at.map(([camera, x]) => {
+        camera.position.x = x;
+        camera.updateMatrixWorld();
+        sky.onBeforeRender(null as never, null as never, camera, null as never, null as never, null as never);
+        objectMotion.update({ object: sky, camera });
+        return new THREE.Vector3().setFromMatrixPosition(objectMotion.lastModel.value as THREE.Matrix4).x;
+      });
+    };
+    expect(frame([a, 0]), 'one picture').toEqual([0]);
+    // Another picture comes (its first frame has none before it to go by).
+    expect(frame([b, 50], [a, 1])).toEqual([0, 1]);
+    expect(frame([b, 51], [a, 2])).toEqual([51, 1]);
+    expect(frame([b, 51], [a, 4])).toEqual([51, 2]);
+    expect(frame([a, 4], [b, 53])).toEqual([4, 51]);
+  });
+});
+
 describe('the motion of what is held', () => {
   /** What the last place of `p` on `o` is, by the matrix a motion node gives its draw, on the last frame's screen. */
   const lastOn = (node: typeof heldMotion, o: THREE.Object3D, p: THREE.Vector3): THREE.Vector3 => {
@@ -180,6 +224,7 @@ describe('the motion of what is held', () => {
     const tool = new THREE.Mesh();
     const inView = new THREE.Matrix4().makeTranslation(0.2, -0.1, -0.5);
     const frame = (x: number, yaw: number): void => {
+      motionFrameBegins();
       cam.position.set(x, 2, -6000);
       cam.rotation.set(0, yaw, 0);
       cam.updateMatrixWorld();
@@ -207,6 +252,7 @@ describe('the motion of what is held', () => {
     mesh.add(bone);
     mesh.bind(new THREE.Skeleton([bone]));
     const at = (x: number): void => {
+      motionFrameBegins();
       mesh.position.x = x;
       mesh.updateMatrixWorld(true);
     };
@@ -223,6 +269,7 @@ describe('the motion of what is held', () => {
     plain.position.x = 3;
     plain.updateMatrixWorld();
     lastOn(objectMotion, plain, p);
+    motionFrameBegins();
     plain.position.x = 3.05;
     plain.updateMatrixWorld();
     expect(lastOn(objectMotion, plain, p).x).toBeCloseTo(3, 9);

@@ -5,7 +5,8 @@
  * Every object with an `interactor` component presses, however many there
  * are, and so does each of the view's subjects (the camera's target, or the
  * subjects a script names: see-through's list, whether see-through is on or
- * not) with the defaults when it has no component. An object's stamp is its
+ * not; every picture's of a split screen) with the defaults when it has no
+ * component. An object's stamp is its
  * body's footprint (a controller's capsule, else the bounds of what it
  * draws: `subjectExtent`) grown to its radius, swept from where it stood a
  * frame ago to where it stands now; its strength eases in over its recovery
@@ -25,6 +26,7 @@ import type { EffectMover } from '@thirdlight/effects';
 import { interactorOf, type InteractorOverride } from '@thirdlight/project-model';
 
 import { STAMP_FLOATS, type InteractionField, type InteractionStamps } from './interaction-field';
+import type { PerGroup } from './picture-groups';
 import { subjectExtent, viewSubjects, type SeeThroughEntities, type SubjectExtent, type ViewTargets } from './see-through';
 import { SubjectBendView } from './subject-bend';
 
@@ -36,6 +38,8 @@ export interface InteractorDeps extends SeeThroughEntities, ViewTargets {
   components(id: string): unknown;
   /** The subjects named for the view (see-through's list: a host's or a script's; null: whom it is about, pressing with the defaults). */
   named(): readonly string[] | null;
+  /** Whom the further pictures of the scene are about (absent: there is one picture). */
+  beside?(): readonly string[];
   /** Every object with an `interactor` component now. */
   interactors(): Iterable<string>;
   /** The values a running game's scripts wrote over an object's component (undefined: none). */
@@ -77,14 +81,15 @@ export class InteractorView {
 
   constructor(
     readonly deps: InteractorDeps,
-    private readonly field: InteractionField | null,
+    /** The field round each group of pictures near each other (null: nothing reads one). */
+    private readonly fields: PerGroup<InteractionField> | null,
   ) {
-    this.subjectBend = new SubjectBendView(deps, field?.subjects ?? null);
+    this.subjectBend = new SubjectBendView(deps, fields?.first.subjects ?? null);
   }
 
-  /** The view's subjects now: those named for it, else whom it is about. */
+  /** Whom the pictures are about now: those named for the first, else its own, and the further ones'. */
   subjects(): readonly string[] {
-    return viewSubjects(this.deps, this.deps.named());
+    return [...viewSubjects(this.deps, this.deps.named()), ...(this.deps.beside?.() ?? [])];
   }
 
   /** The objects pressing now, with their ease (diagnostics; on WebGL 2 the subjects bent round). */
@@ -94,7 +99,7 @@ export class InteractorView {
 
   /** Whether the field's pass runs (WebGPU, something read it). */
   fieldLive(): boolean {
-    return this.field?.isLive() === true;
+    return this.fields?.first.isLive() === true;
   }
 
   /** This frame's stamps (after `update`). */
@@ -117,18 +122,23 @@ export class InteractorView {
     return this.bodies;
   }
 
-  /** Before the frame's draw (world matrices current): gather the stamps and run the field's pass. */
-  update(renderer: FieldRenderer, camera: THREE.Camera, now: number = performance.now()): void {
+  /** Before the frame's draws (world matrices current; its pictures seen by `cameras`): gather the stamps and run the fields' passes. */
+  update(renderer: FieldRenderer, cameras: readonly THREE.Camera[], now: number = performance.now()): void {
     const dt = this.at === null ? 0 : Math.min(0.1, Math.max(0, (now - this.at) / 1000));
     this.at = now;
     if (renderer.backend?.isWebGLBackend === true) {
-      this.subjectBend.update(camera, now);
+      this.subjectBend.update(cameras[0]!, now);
       return;
     }
     this.gather(dt);
-    if (this.field === null || this.gpuHidden) return;
-    const e = camera.matrixWorld.elements;
-    if (this.field.update(renderer, this.stamps(), [e[12]!, e[13]!, e[14]!], now / 1000, dt)) this.deps.onChange?.();
+    const { fields } = this;
+    if (fields === null || this.gpuHidden) return;
+    fields.follow(cameras, fields.first.window.side / 2, 0, (field, from) => field.startFrom(renderer, from));
+    let changing = false;
+    fields.each((field, { middle }) => {
+      if (field.update(renderer, this.stamps(), [middle.x, middle.y, middle.z], now / 1000, dt)) changing = true;
+    });
+    if (changing) this.deps.onChange?.();
   }
 
   /** Every pressing object's stamp into `packed`. */

@@ -29,6 +29,7 @@ import { needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors'
 import type { InteractionField } from './interaction-field';
 import { copyBend, copyPoint, copyRoot, copySurface, ROOT_COLOUR_KEY } from './node-materials';
 import { FOLIAGE_FALLBACK_HEIGHT_M, PLANT_STEM_ATTRIBUTE } from './plant-stems';
+import type { EyeNodes } from './view-eyes';
 import type { WindField } from './wind-field';
 import { WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 
@@ -52,12 +53,12 @@ function meshSize(mesh: THREE.Mesh): { tall: number; across: number } {
   return { tall: Math.max(0, b.max.y - Math.min(0, b.min.y)) * Math.hypot(e[4]!, e[5]!, e[6]!), across: Math.hypot((b.max.x - b.min.x) * Math.hypot(e[0]!, e[1]!, e[2]!), (b.max.z - b.min.z) * Math.hypot(e[8]!, e[9]!, e[10]!)) / 2 };
 }
 
-/** The library's shared uniforms the foliage reads: the clock (and its value a frame ago) and the view's eye. */
+/** The library's shared uniforms the foliage reads: the clock (and its value a frame ago) and the view's eyes. */
 export interface FoliageGlobals {
   readonly time: N;
   /** The clock as the last frame drawn read it: the sway's previous place, for motion vectors. */
   readonly timePrevious: N;
-  readonly eye: N;
+  readonly eyes: EyeNodes;
 }
 
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -174,7 +175,7 @@ function foliageNodes(g: FoliageGlobals, windField: WindField, field: Interactio
     const still = (builder as unknown as { geometry: THREE.BufferGeometry }).geometry.hasAttribute(WIND_STILL_ATTRIBUTE);
     const previous = needsPreviousPlace(builder);
     const local = TSL.positionLocal;
-    const world = TSL.modelWorldMatrix.mul(TSL.vec4(local, 1)).xyz;
+    const world = TSL.modelWorldMatrix.mul(TSL.vec4(local, 1)).xyz.toVar();
     const root = TSL.modelWorldMatrix.mul(TSL.vec4(copyRoot(), 1)).xyz;
     const out = TSL.vec3(local).toVar();
     // What the vertex had moved by from its rest place on the last frame (object space).
@@ -183,7 +184,7 @@ function foliageNodes(g: FoliageGlobals, windField: WindField, field: Interactio
     const share = TSL.clamp(height.div(FOLIAGE_FALLBACK_HEIGHT_M), 0, 1);
     // How far the wind can bend the vertex (metres): its bend weight squared times its height above its root.
     const capacity = (weighted ? colour.r.mul(colour.r) : share.mul(share)).mul(height).toVar();
-    const away = TSL.length(g.eye.sub(world));
+    const away = TSL.length(g.eyes.nearest(world).sub(world)).toVar();
     if (!still) TSL.If(windDistance.lessThanEqual(0).or(away.lessThan(windDistance)), () => {
       const near = windDistance.lessThanEqual(0).select(TSL.float(1), TSL.float(1).sub(TSL.smoothstep(windDistance.mul(0.8), windDistance, away)));
       const tlBend = weighted ? capacity.mul(bend) : share.mul(share).mul(bend);

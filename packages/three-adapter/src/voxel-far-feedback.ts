@@ -12,11 +12,15 @@
  *   positive float orders as its bits). Per brick, not per node: the texel
  *   names the brick, and the region's node is known here, so the GPU needs
  *   no table of its own.
+ * - **A round is a frame.** The pictures of a split screen draw their far
+ *   fields one after the other into the one target, and each is reduced
+ *   into the same buffer before the next is drawn: a node's pixels are those
+ *   of all of them, its depth the nearest player's.
  * - **The readback.** The buffer is copied for reading in the same turn
  *   (three's `getArrayBufferAsync`: the copy is submitted when it is asked
  *   for, after the dispatches), and mapped whenever the GPU gets there; a
  *   round is made only while none is out, at most every
- *   {@link FAR_FEEDBACK_EVERY_FRAMES} passes. Nothing in the frame waits
+ *   {@link FAR_FEEDBACK_EVERY_FRAMES} frames. Nothing in the frame waits
  *   for it, nor for the passes' programs: no round is made before they are
  *   built, once for whatever target and size of the atlas come later.
  * - **Versions.** Regions change hands as nodes come and go. Each region's
@@ -36,11 +40,11 @@ import { releaseStorage } from './dispose';
 import { readbackOwner } from './frame-parts';
 import type { N } from './effects-tsl';
 import { texelTexture } from './texel-texture-node';
-import { FAR_VIS_FACE_SCALE } from './voxel-far-visibility';
+import { FAR_VIS_FACE_SCALE, type FramePass } from './voxel-far-visibility';
 
 const TSL: N = TSLTyped;
 
-/** Visibility passes between two rounds at most (at 30 Hz about 7 rounds a second, each a frame or two late). */
+/** Frames between two rounds at most (at 30 Hz about 7 rounds a second, each a frame or two late). */
 export const FAR_FEEDBACK_EVERY_FRAMES = 4;
 
 /**
@@ -75,12 +79,12 @@ export type FarHitRegion = (brick: number) => readonly [number, number, number] 
 /**
  * The reduction on the CPU (what the compute pass does, for tests and the in-page check): per brick region two
  * words, the hit texels counted (one a {@link FAR_FEEDBACK_PIXEL_STEP} a side) and the nearest view depth's bits.
- * `texels` RGBA floats, row by row from the top.
+ * `texels` RGBA floats, row by row from the top; `into` the words of the frame's pictures before it.
  */
-export function reduceFarVisibility(texels: Float32Array, width: number, height: number, dims: readonly [number, number, number], regionOf: FarHitRegion, step = FAR_FEEDBACK_PIXEL_STEP): Uint32Array {
+export function reduceFarVisibility(texels: Float32Array, width: number, height: number, dims: readonly [number, number, number], regionOf: FarHitRegion, step = FAR_FEEDBACK_PIXEL_STEP, into: Uint32Array | null = null): Uint32Array {
   const cap = dims[0] * dims[1] * dims[2];
-  const out = new Uint32Array(cap * 2);
-  for (let i = 0; i < cap; i++) out[i * 2 + 1] = FAR_FEEDBACK_NO_DEPTH;
+  const out = into ?? new Uint32Array(cap * 2);
+  if (into === null) for (let i = 0; i < cap; i++) out[i * 2 + 1] = FAR_FEEDBACK_NO_DEPTH;
   const bits = new Float32Array(1);
   const asUint = new Uint32Array(bits.buffer);
   for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) {
@@ -187,12 +191,23 @@ export interface FarFeedbackResult {
   readonly round: number;
   readonly data: Uint32Array;
   readonly atlas: FarFeedbackAtlas;
-  /** Passes drawn between the dispatch and the readback. */
+  /** Frames drawn between the dispatch and the readback. */
   readonly frames: number;
   readonly ms: number;
   /** The CPU's reduction of the same target (only when a check was asked for). */
   readonly cpu?: Uint32Array;
 }
+
+/** A round whose frame is still being drawn. */
+interface OpenRound {
+  readonly at: FarFeedbackAtlas;
+  readonly regions: number;
+  /** The targets reduced so far, read back beside it (null: no check was asked for). */
+  readonly targets: Promise<{ readonly texels: Float32Array; readonly width: number; readonly height: number }>[] | null;
+}
+
+/** A frame of one picture. */
+const WHOLE_FRAME: FramePass = { first: true, last: true };
 
 /** The reduction and its readback for one far view's visibility target. */
 export class FarFeedback {
@@ -205,7 +220,8 @@ export class FarFeedback {
   private reducePass: N = null;
   private readonly size = { width: TSL.uniform(1, 'uint'), height: TSL.uniform(1, 'uint'), dimX: TSL.uniform(1, 'uint'), dimY: TSL.uniform(1, 'uint'), regions: TSL.uniform(0, 'uint') };
   private out = false;
-  private passes = 0;
+  private open: OpenRound | null = null;
+  private frames = 0;
   private round = 0;
   /** Ask for the target's own pixels beside the next round (an e2e compares the GPU's reduction with the CPU's). */
   checkNext = false;
@@ -226,45 +242,70 @@ export class FarFeedback {
     return this.words * 4;
   }
 
-  /** After a visibility pass into `target` (its size the frame's): a round when one is due and none is out. */
-  frame(renderer: FarFeedbackRenderer, target: THREE.RenderTarget, atlas: FarFeedbackAtlas): void {
-    this.passes++;
-    if (this.out || this.passes % FAR_FEEDBACK_EVERY_FRAMES !== 0) return;
+  /** After a visibility pass into `target` (its size the picture's), which of its frame's: a round when one is due and none is out. */
+  frame(renderer: FarFeedbackRenderer, target: THREE.RenderTarget, atlas: FarFeedbackAtlas, of: FramePass = WHOLE_FRAME): void {
+    if (of.first) {
+      // (The last frame's last picture was not drawn: what the others saw is a round too.)
+      this.send(renderer);
+      this.frames++;
+      this.begin(renderer, target, atlas);
+    }
+    if (this.open === null) return;
+    this.reduce(renderer, target, this.open, of.first);
+    if (of.last) this.send(renderer);
+  }
+
+  /** A round for the frame that begins now, when one is due and may be made. */
+  private begin(renderer: FarFeedbackRenderer, target: THREE.RenderTarget, atlas: FarFeedbackAtlas): void {
+    if (this.out || this.frames % FAR_FEEDBACK_EVERY_FRAMES !== 0) return;
     const regions = atlas.dims[0] * atlas.dims[1] * atlas.dims[2];
     if (regions === 0) return;
     if (regions * 2 > this.words) this.allocate(renderer, regions * 2);
     if (this.reducePass === null) this.makePasses(target.texture);
-    this.seen.value = target.texture;
     if (!passesReady(renderer, [this.clearPass, this.reducePass])) return;
-    const buffer = this.buffer!;
-    const w = target.width;
-    const h = target.height;
-    this.size.width.value = w;
-    this.size.height.value = h;
     this.size.dimX.value = atlas.dims[0];
     this.size.dimY.value = atlas.dims[1];
     this.size.regions.value = regions;
     this.clearPass.dispatchSize = [Math.ceil((regions * 2) / CLEAR_GROUP), 1, 1];
-    this.reducePass.dispatchSize = [Math.ceil(Math.ceil(w / this.step) / GROUP_SIDE), Math.ceil(Math.ceil(h / this.step) / GROUP_SIDE), 1];
-    void renderer.compute([this.clearPass, this.reducePass]);
-    const round = ++this.round;
     const at = { dims: [atlas.dims[0], atlas.dims[1], atlas.dims[2]] as const, version: atlas.version, farSeq: atlas.farSeq, regionOf: atlas.regionOf };
+    this.open = { at, regions, targets: this.checkNext && renderer.readRenderTargetPixelsAsync !== undefined ? [] : null };
+    this.checkNext = false;
+  }
+
+  /** A picture's hits into the round (`clear`: its first). */
+  private reduce(renderer: FarFeedbackRenderer, target: THREE.RenderTarget, open: OpenRound, clear: boolean): void {
+    const { width, height } = target;
+    this.seen.value = target.texture;
+    this.size.width.value = width;
+    this.size.height.value = height;
+    this.reducePass.dispatchSize = [Math.ceil(Math.ceil(width / this.step) / GROUP_SIDE), Math.ceil(Math.ceil(height / this.step) / GROUP_SIDE), 1];
+    void renderer.compute(clear ? [this.clearPass, this.reducePass] : [this.reducePass]);
+    // (The copy is submitted now: the next picture is drawn over it.)
+    open.targets?.push(
+      readbackOwner('farFeedback', () => renderer.readRenderTargetPixelsAsync!(target, 0, 0, width, height)).then((px) => ({ texels: new Float32Array(px.buffer, px.byteOffset, width * height * 4), width, height })),
+    );
+  }
+
+  /** The frame's pictures are all in: the round is read back. */
+  private send(renderer: FarFeedbackRenderer): void {
+    if (this.open === null) return;
+    const { at, regions, targets } = this.open;
+    this.open = null;
+    const buffer = this.buffer!;
+    const round = ++this.round;
     const t0 = performance.now();
-    const p0 = this.passes;
+    const f0 = this.frames;
     this.out = true;
     this.stats.rounds++;
-    const check = this.checkNext && renderer.readRenderTargetPixelsAsync !== undefined;
-    this.checkNext = false;
-    // Both copies are submitted now, in the queue after the dispatches and before the next frame.
+    // The copy is submitted now, in the queue after the dispatches and before the next frame.
     const data = readbackOwner('farFeedback', () => renderer.getArrayBufferAsync(buffer, null, 0, regions * 2 * 4));
-    const pixels = check ? readbackOwner('farFeedback', () => renderer.readRenderTargetPixelsAsync!(target, 0, 0, w, h)) : Promise.resolve(null);
-    Promise.all([data, pixels]).then(
-      ([bytes, px]) => {
+    Promise.all([data, targets === null ? null : Promise.all(targets)]).then(
+      ([bytes, seen]) => {
         this.out = false;
         this.stats.readBack++;
-        this.stats.lastFrames = this.passes - p0;
+        this.stats.lastFrames = this.frames - f0;
         this.stats.lastMs = performance.now() - t0;
-        const cpu = px === null ? undefined : reduceFarVisibility(new Float32Array(px.buffer, px.byteOffset, w * h * 4), w, h, at.dims, atlas.regionOf, this.step);
+        const cpu = seen?.reduce<Uint32Array | null>((into, { texels, width, height }) => reduceFarVisibility(texels, width, height, at.dims, at.regionOf, this.step, into), null) ?? undefined;
         this.onResult({ round, data: new Uint32Array(bytes), atlas: at, frames: this.stats.lastFrames, ms: this.stats.lastMs, ...(cpu !== undefined ? { cpu } : {}) });
       },
       () => {
@@ -321,6 +362,7 @@ export class FarFeedback {
     if (this.buffer !== null) releaseStorage(renderer, [this.buffer]);
     this.buffer = null;
     this.words = 0;
+    this.open = null;
   }
 }
 

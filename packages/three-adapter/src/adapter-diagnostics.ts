@@ -46,7 +46,7 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   const d: SceneAdapterDiagnostics = {
     renderBackend: p.renderer.backend,
     rendererInfo: p.renderer.info,
-    canvasSize: p.renderer.canvasSize(),
+    canvasSize: p.renderer.fit.canvasSize(),
     pixelRatio: p.renderer.pixelRatio,
     shadows: lit.shadows,
   };

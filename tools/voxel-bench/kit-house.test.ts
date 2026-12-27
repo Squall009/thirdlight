@@ -610,7 +610,7 @@ describe('kit pieces drawn through the real chunk view', () => {
     for (const p of pieces) byCase.set(p.caseId, (byCase.get(p.caseId) ?? 0) + 1);
     const total = [...byCase.values()].reduce((a, b) => a + b, 0);
     expect(draws.reduce((n, m) => n + pieceDrawCopies(m), 0)).toBe(total);
-    expect(view.piecesDrawn.kit).toBe(total);
+    expect(view.instances).toBe(total);
     // One draw a piece kind, a mirrored one (the gable's second verge) its own.
     const kinds = new Set(pieces.map((p) => `${p.caseId}${p.mirror ? '*' : ''}`));
     expect(kinds.has('roof-gable*')).toBe(true);

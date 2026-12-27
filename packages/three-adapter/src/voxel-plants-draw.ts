@@ -50,6 +50,8 @@ import type { CopyBandEnd } from './copies-gpu';
 import { copyPresenceAt, copyPresenceWord } from './copy-rows-rule';
 import { modelDrawnAt, type VoxelDrawnLevels } from './stamped-draw-cut';
 import type { BandCopies, ScatterBand } from './stored-scatter';
+import { EYE } from './view-cull';
+import { KeptEyes, nearestAcross, type EyeList } from './view-eyes';
 
 /** The prefix of the stored scatter's sources voxel worlds' plants are (no object id starts with it). */
 export const VOXEL_PLANTS_SOURCE = 'voxel-plants|';
@@ -149,8 +151,10 @@ interface PlantTile {
 
 interface PlantWorld {
   readonly tiles: Map<string, PlantTile>;
-  /** Where the camera stood at the last update (x, z), the reach, the outer reach and the levels' mask version then (-1: none); null: to be worked out again. */
-  at: readonly [number, number, number, number, number] | null;
+  /** The reach, the outer reach and the levels' mask version of the last update (-1: none); null: to be worked out again. */
+  at: readonly [number, number, number] | null;
+  /** Where the eyes were then. */
+  readonly from: KeptEyes;
   /** When the next fade is done (seconds): a plant on its way out leaves the copies then. */
   expires: number;
 }
@@ -162,8 +166,17 @@ export interface PlantLevelMask {
   draw(world: string): Pick<ResolvedVoxelDraw, 'propCellsLevel' | 'bandEndM' | 'detailM' | 'pixelsPerRadian' | 'farErrorPixels' | 'fadeBandShare' | 'fadeS'> | null;
 }
 
-/** A move of the camera across the ground (m) that may change which plants are within the reach. */
+/** Told where a world is seen from (x, z, of each eye) and its reach there (null: no scene draws it). */
+export type PlantsWatcher = (world: string, seenFrom: readonly (readonly [number, number])[], reach: number | null) => void;
+
+/** A move of an eye across the ground (m) that may change which plants are within the reach. */
 const RECHECK_M = 0.25;
+
+/** Whether some of a tile is within `reach` metres of any of the eyes, across the ground. */
+function tileWithin(tile: readonly [number, number], { eyes, count }: EyeList, reach: number): boolean {
+  for (let i = 0; i < count * EYE; i += EYE) if (plantTileDistance(tile, eyes[i]!, eyes[i + 2]!) <= reach) return true;
+  return false;
+}
 
 /** The band a world's plants draw with (their end by size, the band's end, the dither's share). */
 function bandOf(draw: ReturnType<PlantLevelMask['draw']>): ScatterBand | null {
@@ -182,7 +195,7 @@ export class VoxelPlants {
   private counts: VoxelPlantsCounts = { worlds: 0, plants: 0, drawn: 0, cut: 0, leaving: 0, coming: 0, tilesSent: 0 };
   private sent = 0;
   /** Told where each world is seen from and its reach whenever that is worked out again (a tile reader follows it). */
-  private watcher: ((world: string, x: number, z: number, reach: number | null) => void) | null = null;
+  private watcher: PlantsWatcher | null = null;
   private hidden = false;
 
   /** Plants cut at the detail reach round the camera whatever the levels drawn (the page's `?propCells=level0`). */
@@ -247,10 +260,10 @@ export class VoxelPlants {
   }
 
   /**
-   * Where each world is seen from (x, z) and its reach there (null: no scene draws it), told whenever an update works
-   * it out again (the camera moved, the reach or the world's tiles changed): what reads the tiles in reach listens.
+   * Where each world is seen from and its reach there, told whenever an update works it out again (an eye moved, the
+   * reach or the world's tiles changed): what reads the tiles in reach listens.
    */
-  watch(fn: ((world: string, x: number, z: number, reach: number | null) => void) | null): void {
+  watch(fn: PlantsWatcher | null): void {
     this.watcher = fn;
     for (const w of this.worlds.values()) w.at = null;
   }
@@ -269,7 +282,7 @@ export class VoxelPlants {
 
   private world(name: string): PlantWorld {
     let w = this.worlds.get(name);
-    if (w === undefined) this.worlds.set(name, (w = { tiles: new Map(), at: null, expires: Infinity }));
+    if (w === undefined) this.worlds.set(name, (w = { tiles: new Map(), at: null, from: new KeptEyes(), expires: Infinity }));
     return w;
   }
 
@@ -277,11 +290,11 @@ export class VoxelPlants {
    * Once a frame: each world's plants drawn as models where the levels drawn leave their cells open (`mask`: the page's
    * one mask of the levels and each world's draw distances; a world it knows no level for, or under the bench switch,
    * within its detail reach, `reachOf`: metres at the quality level drawn, null: no scene draws the world, nothing
-   * drawn) of the camera at (x, z), out to the band's end; a plant whose cells take over or give way fades out or in
+   * drawn) of the eye nearest to it, out to the band's end; a plant whose cells take over or give way fades out or in
    * over the copies' fade time (`nowS`: the page's clock, seconds, as the copies' selection reads it). The tiles whose
    * drawn plants changed go to the path.
    */
-  update(camX: number, camZ: number, reachOf: (world: string) => number | null, mask: PlantLevelMask | null = null, nowS = performance.now() / 1000): void {
+  update(eyes: EyeList, reachOf: (world: string) => number | null, mask: PlantLevelMask | null = null, nowS = performance.now() / 1000): void {
     let plants = 0;
     let drawn = 0;
     let leaving = 0;
@@ -296,7 +309,7 @@ export class VoxelPlants {
       for (const t of w.tiles.values()) n += t.plants.length;
       plants += n;
       const at = w.at;
-      if (at !== null && at[2] === reach && at[3] === outer && at[4] === (version ?? -1) && Math.hypot(at[0] - camX, at[1] - camZ) < RECHECK_M && nowS < w.expires) {
+      if (at !== null && at[0] === reach && at[1] === outer && at[2] === (version ?? -1) && w.from.hold(eyes, RECHECK_M) && nowS < w.expires) {
         for (const t of w.tiles.values()) {
           drawn += t.drawn;
           leaving += t.leaving;
@@ -304,23 +317,24 @@ export class VoxelPlants {
         }
         continue;
       }
-      w.at = [camX, camZ, reach, outer, version ?? -1];
+      w.at = [reach, outer, version ?? -1];
+      w.from.keep(eyes);
       w.expires = Infinity;
       // What reads the tiles reads as far as anything is drawn.
-      this.watcher?.(name, camX, camZ, outer >= 0 ? outer : null);
+      this.watcher?.(name, Array.from({ length: eyes.count }, (_, i): [number, number] => [eyes.eyes[i * EYE]!, eyes.eyes[i * EYE + 2]!]), outer >= 0 ? outer : null);
       const changes: Array<readonly [string, ScatterCell | null]> = [];
       for (const [k, t] of w.tiles) {
         const keep = new Set<number>();
-        const inReach = outer >= 0 && plantTileDistance(t.tile, camX, camZ) <= outer;
+        const inReach = outer >= 0 && tileWithin(t.tile, eyes, outer);
         if (inReach) {
           for (let i = 0; i < t.plants.length; i++) {
             const p = t.plants[i]!.at;
-            const dist = Math.hypot(p[0] - camX, p[2] - camZ);
+            const dist = nearestAcross(eyes, p[0], p[2]);
             const model = draw === null ? dist <= reach : modelDrawnAt(mask!.levels.at(name, p[0], p[1], p[2]) ?? null, dist, draw.bandEndM, draw.propCellsLevel);
             if (model) keep.add(i);
           }
         }
-        // Without the mask (the cut by distance round the camera) a plant comes and goes whole, as before it.
+        // Without the mask (the cut by distance round the eyes) a plant comes and goes whole, as before it.
         const out = this.flip(t, inReach ? keep : null, nowS, draw?.fadeS ?? null);
         if (out.expires < w.expires) w.expires = out.expires;
         t.drawn = keep.size;

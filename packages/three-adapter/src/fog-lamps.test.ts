@@ -151,7 +151,9 @@ describe('the local lights at a fog point (CPU twin over real packs)', () => {
     const cam = camera([0, 2, 10], [0, 2, 0]);
     const build = new ClusterBuilder().build(lights, { view: cam.matrixWorldInverse.elements, projection: cam.projectionMatrix.elements, near: cam.near, far: cam.far }, CLUSTER_INDEX_WORDS);
     const tex = new ClusterTextures();
-    gpu.upload(build.grid, tex, tex.pack(build, lights), cam.projectionMatrix.elements, cam.matrixWorldInverse.elements);
+    const packed = tex.pack(build, lights);
+    gpu.upload(tex, packed.texels);
+    gpu.take({ grid: build.grid, listWord: packed.listWord, projection: cam.projectionMatrix.elements, view: cam.matrixWorldInverse.elements });
     expect(gpu.view.elements).toEqual(cam.matrixWorldInverse.elements);
     const clustered = new ClusteredLights(gpu);
     const t = fogClusterNodes(clustered);

@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { N } from './effects-tsl';
 import { fogInteractiveFromUrl } from './fog-presence';
-import { countingRenderer, gasSource, marchWith, walkThrough } from './fog-march-fixture';
+import { EYE, countingRenderer, gasSource, marchWith, walkThrough } from './fog-march-fixture';
 import type { FogSlotLook } from './fog-march';
 import { gpuPassHides } from './gpu-pass-hides';
 import { STAMP_FLOATS, type InteractionStamps } from './interaction-field';
@@ -38,7 +38,7 @@ describe("fog's presence field", () => {
 
     // An interactive gas, nothing pressing: nothing run, and the march's program reads the field already.
     const still = marchWith(MEDIUM, gasSource(new Map([[MIST, INTERACTIVE]])));
-    for (let k = 1; k <= 10; k++) still.march.presenceFrame(r as never, [0, 1.7, 0], k / 30, [0, 0]);
+    for (let k = 1; k <= 10; k++) still.march.presenceFrame(r as never, EYE, k / 30, [0, 0]);
     expect(still.march.presence!.passes).toBe(0);
     expect(still.march.stage().key).toBe(`${KEY}/presence`);
     still.march.dispose();
@@ -63,14 +63,14 @@ describe("fog's presence field", () => {
     // The walker gone: it runs on through the longest regrow (3 s) and a margin, then rests.
     t += 1;
     interaction.update(r as never, NONE, [0, 1.7, 0], t, 1 / 30);
-    march.presenceFrame(r as never, [0, 1.7, 0], t, [0, 0]);
+    march.presenceFrame(r as never, EYE, t, [0, 0]);
     expect(p.isLive()).toBe(true);
     t += 3.5;
     interaction.update(r as never, NONE, [0, 1.7, 0], t, 1 / 30);
-    march.presenceFrame(r as never, [0, 1.7, 0], t, [0, 0]);
+    march.presenceFrame(r as never, EYE, t, [0, 0]);
     expect(p.isLive()).toBe(false);
     const passes = p.passes;
-    march.presenceFrame(r as never, [0, 1.7, 0], t + 1 / 30, [0, 0]);
+    march.presenceFrame(r as never, EYE, t + 1 / 30, [0, 0]);
     expect(p.passes).toBe(passes);
     march.dispose();
 

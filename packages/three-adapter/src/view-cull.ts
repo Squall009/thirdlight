@@ -20,9 +20,10 @@
  * A draw is put in order again only when what is in view changed, so a still
  * camera writes nothing.
  *
- * The view is the camera the host draws the frame with; a camera that is not
- * it, or the same one moved since it was culled, draws everything (never too
- * little).
+ * The view is the camera the host draws the frame with (or the cameras: a split
+ * screen's pictures are drawn from the one scene, and what any of them sees
+ * leads the draw); a camera that is not one of them, or one moved since it was
+ * culled, draws everything (never too little).
  */
 import * as THREE from 'three';
 
@@ -83,34 +84,112 @@ export interface ShadowCover {
   readonly across: number;
   /** The farthest across the light (m) the map that draws moving casters reaches (absent: `across`). */
   readonly moving?: number;
+  /** The points of further maps that lie as far and along the same direction (of pictures seen from far off `point`; absent: none). */
+  readonly beside?: readonly (readonly [number, number, number])[];
 }
 
-/** How far across the light (m) the point (x, y, z) lies from the line through `cover`'s point along its direction. */
+const acrossSqFrom = (p: readonly [number, number, number], d: readonly [number, number, number], x: number, y: number, z: number): number => {
+  const px = x - p[0], py = y - p[1], pz = z - p[2];
+  const along = px * d[0] + py * d[1] + pz * d[2];
+  return Math.max(0, px * px + py * py + pz * pz - along * along);
+};
+
+/** How far across the light (m) the point (x, y, z) lies from the line through `cover`'s point along its direction (the nearest of its points). */
 export function acrossLight(cover: ShadowCover, x: number, y: number, z: number): number {
-  const px = x - cover.point[0], py = y - cover.point[1], pz = z - cover.point[2];
-  const along = px * cover.direction[0] + py * cover.direction[1] + pz * cover.direction[2];
-  return Math.sqrt(Math.max(0, px * px + py * py + pz * pz - along * along));
+  let least = acrossSqFrom(cover.point, cover.direction, x, y, z);
+  if (cover.beside !== undefined) for (const p of cover.beside) least = Math.min(least, acrossSqFrom(p, cover.direction, x, y, z));
+  return Math.sqrt(least);
+}
+
+/** How far the points of `now` lie from those of `was` at most (endless: there are more of them, or fewer). */
+function coverMoved(was: ShadowCover, now: ShadowCover): number {
+  const [a, b] = [was.beside ?? [], now.beside ?? []];
+  if (a.length !== b.length) return Number.POSITIVE_INFINITY;
+  const apart = (p: readonly number[], q: readonly number[]): number => Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!, p[2]! - q[2]!);
+  return a.reduce((most, p, i) => Math.max(most, apart(p, b[i]!)), apart(was.point, now.point));
 }
 
 /** Relative difference of a camera matrix entry below which the view counts as unchanged (far below a texel). */
 const VIEW_SAME_TOLERANCE = 1e-9;
 
+/** A frame draws the scene through so many cameras at most (one, or one for each picture of a split screen). */
+export const MOST_VIEWS = 4;
+/** The numbers of an eye (x, y, z), and of a camera's six planes. */
+export const EYE = 3;
+export const PLANES = 24;
+
 const _frustum = new THREE.Frustum();
 
-/** The view a frame is culled for: its camera, frustum planes and a stamp that changes with it. */
-export class CullView {
+/** One camera as it was culled for: its matrices, and where in its picture its view had its middle and what of it was seen. */
+class TakenCamera {
   camera: THREE.Camera | null = null;
+  /** The camera's matrices as culled (view and projection). */
+  readonly snap = new Float64Array(32);
+  private readonly aim = new THREE.Vector2();
+  /** What was seen of the picture ({@link SeenPart.stamp}). */
+  private part = 0;
+
+  take(camera: THREE.Camera): void {
+    this.camera = camera;
+    this.snap.set(camera.matrixWorldInverse.elements, 0);
+    this.snap.set(camera.projectionMatrix.elements, 16);
+    this.aim.copy(aimOf(camera));
+    this.part = seenOf(camera)?.stamp ?? 0;
+  }
+
+  /**
+   * The same view as culled, within {@link VIEW_SAME_TOLERANCE}: a camera blended between two equal steps
+   * comes out a rounding error apart every other frame (seen: 6e-17 on the village class's still camera), which
+   * must not cull everything again.
+   */
+  same(camera: THREE.Camera): boolean {
+    const v = camera.matrixWorldInverse.elements;
+    const s = this.snap;
+    for (let k = 0; k < 16; k += 1) if (Math.abs(s[k]! - v[k]!) > VIEW_SAME_TOLERANCE * (1 + Math.abs(v[k]!))) return false;
+    return this.sameLens(camera);
+  }
+
+  /** The same projection as culled, within the same tolerance. */
+  sameLens(camera: THREE.Camera): boolean {
+    const p = camera.projectionMatrix.elements;
+    const s = this.snap;
+    if (!this.aim.equals(aimOf(camera)) || this.part !== (seenOf(camera)?.stamp ?? 0)) return false;
+    // A view offset's shift (the temporal upscale's sub-pixel jitter, set only while the frame draws) is not a new view.
+    const shifted = (camera as THREE.PerspectiveCamera).view?.enabled === true;
+    for (let k = 0; k < 16; k += 1) {
+      if (shifted && (k === 8 || k === 9)) continue;
+      if (Math.abs(s[16 + k]! - p[k]!) > VIEW_SAME_TOLERANCE * (1 + Math.abs(p[k]!))) return false;
+    }
+    return true;
+  }
+
+  depth(x: number, y: number, z: number): number {
+    const m = this.snap;
+    return -(m[2]! * x + m[6]! * y + m[10]! * z + m[14]!);
+  }
+}
+
+/**
+ * What a frame is culled for: its camera, frustum planes and a stamp that changes with it.
+ *
+ * The pictures of a split screen are drawn from one scene, so what the draws hold is decided once for all of them: what
+ * any of the cameras sees is in view, and how near something is counts from the camera nearest to it. Each picture's own
+ * pass then leaves out what only the others see (a whole draw by its bounds, a copy on the graphics card).
+ */
+export class CullView {
+  /** The first of the cameras (null: no view, every draw draws all of its content). */
+  camera: THREE.Camera | null = null;
+  /** The cameras it was culled for. */
+  count = 0;
   /** Changes whenever the view changes (a draw culled at another stamp is out of date). */
   stamp = 0;
-  /** The six planes of what is seen (normal xyz, constant), pointing inwards (a compute pass tests copies against them too). */
-  readonly planes = new Float64Array(24);
-  /** The camera's matrices as culled (view and projection). */
-  protected readonly snap = new Float64Array(32);
-  /** Where in its picture its view had its middle, and what was seen of the picture ({@link SeenPart.stamp}). */
-  private readonly aim = new THREE.Vector2();
-  private part = 0;
-  /** The camera's world position and zoom as culled (levels of detail are picked from them). */
-  readonly eye = new Float64Array(3);
+  /** The six planes of what each camera sees (normal xyz, constant), pointing inwards (a compute pass tests copies against them too). */
+  readonly planes = new Float64Array(PLANES * MOST_VIEWS);
+  protected readonly taken = Array.from({ length: MOST_VIEWS }, () => new TakenCamera());
+  /** Each camera's world position as culled (levels of detail are picked from them), and how many there are (without a view: as of the last). */
+  readonly eyes = new Float64Array(EYE * MOST_VIEWS);
+  eyeCount = 1;
+  /** The largest zoom of the cameras' lenses. */
   zoom = 1;
   /** Where the key light's maps take casters this frame (null: no key light shadow: casters are not bounded by it). */
   shadowCover: ShadowCover | null = null;
@@ -125,7 +204,7 @@ export class CullView {
    * guard band and not on every frame it moves.
    */
   guard: GuardedView | null = null;
-  /** How far (metres) the eye may have moved since this view was taken: what is measured from its eye is grown by it. */
+  /** How far (metres) an eye may have moved since this view was taken: what is measured from the eyes is grown by it. */
   readonly guardM: number = 0;
 
   /** The key light's cover and local-shadow presence for this frame; a change makes every draw cull again (a new stamp). */
@@ -135,33 +214,44 @@ export class CullView {
     this.shadowCover = cover;
     this.hasLocalShadows = hasLocalShadows;
     if (was === cover && !localChanged) return;
-    const same = was !== null && cover !== null && was.across === cover.across && [0, 1, 2].every((k) => was.point[k] === cover.point[k] && was.direction[k] === cover.direction[k]);
+    const same = was !== null && cover !== null && was.across === cover.across && coverMoved(was, cover) === 0 && [0, 1, 2].every((k) => was.direction[k] === cover.direction[k]);
     if (!same || localChanged) this.stamp += 1;
   }
 
-  /** The frame's view is `camera` as it is now; true when that changed what is in view. */
-  set(camera: THREE.Camera): boolean {
-    if (camera === this.camera && this.same(camera)) return false;
-    this.camera = camera;
-    this.snap.set(camera.matrixWorldInverse.elements, 0);
-    this.snap.set(camera.projectionMatrix.elements, 16);
-    this.aim.copy(aimOf(camera));
-    this.part = seenOf(camera)?.stamp ?? 0;
+  /** The frame's view is `cameras` (one, or several) as they are now; true when that changed what is in view. */
+  set(cameras: THREE.Camera | readonly THREE.Camera[]): boolean {
+    const of = (cameras as THREE.Camera).isCamera === true ? null : (cameras as readonly THREE.Camera[]);
+    const count = of === null ? 1 : Math.min(MOST_VIEWS, of.length);
+    let same = count === this.count;
+    for (let i = 0; i < count && same; i += 1) {
+      const camera = of === null ? (cameras as THREE.Camera) : of[i]!;
+      same = camera === this.taken[i]!.camera && this.taken[i]!.same(camera);
+    }
+    if (same) return false;
+    this.count = count;
+    this.eyeCount = Math.max(1, count);
+    this.zoom = 0;
+    for (let i = 0; i < count; i += 1) this.take(i, of === null ? (cameras as THREE.Camera) : of[i]!);
+    for (let i = count; i < MOST_VIEWS; i += 1) this.taken[i]!.camera = null;
+    this.camera = this.taken[0]!.camera;
+    this.stamp += 1;
+    return true;
+  }
+
+  protected take(view: number, camera: THREE.Camera): void {
+    this.taken[view]!.take(camera);
     const w = camera.matrixWorld.elements;
-    this.eye[0] = w[12]!;
-    this.eye[1] = w[13]!;
-    this.eye[2] = w[14]!;
-    this.zoom = (camera as THREE.PerspectiveCamera).zoom ?? 1;
+    for (let k = 0; k < EYE; k += 1) this.eyes[view * EYE + k] = w[12 + k]!;
+    this.zoom = Math.max(this.zoom, (camera as THREE.PerspectiveCamera).zoom ?? 1);
     seenFrustum(camera, _frustum);
     for (let i = 0; i < 6; i += 1) {
       const p = _frustum.planes[i]!;
-      this.planes[i * 4] = p.normal.x;
-      this.planes[i * 4 + 1] = p.normal.y;
-      this.planes[i * 4 + 2] = p.normal.z;
-      this.planes[i * 4 + 3] = p.constant;
+      const at = view * PLANES + i * 4;
+      this.planes[at] = p.normal.x;
+      this.planes[at + 1] = p.normal.y;
+      this.planes[at + 2] = p.normal.z;
+      this.planes[at + 3] = p.constant;
     }
-    this.stamp += 1;
-    return true;
   }
 
   /** No view: every draw draws all of its content. */
@@ -169,51 +259,96 @@ export class CullView {
     this.now = 0;
     if (this.camera === null) return;
     this.camera = null;
+    this.count = 0;
+    for (const t of this.taken) t.camera = null;
     this.stamp += 1;
   }
 
-  /** Whether `camera`, as it is now, is the view the draws were culled for. */
+  /** The camera number `view` (null: there are not so many). */
+  cameraOf(view: number): THREE.Camera | null {
+    return this.taken[view]?.camera ?? null;
+  }
+
+  /** The cameras it was culled for, the first picture's first. */
+  camerasInto(out: THREE.Camera[]): THREE.Camera[] {
+    out.length = this.count;
+    for (let i = 0; i < this.count; i += 1) out[i] = this.taken[i]!.camera!;
+    return out;
+  }
+
+  /** Whether `camera`, as it is now, is one the draws were culled for. */
   is(camera: THREE.Camera): boolean {
-    return camera === this.camera && this.same(camera);
+    return this.viewOf(camera) >= 0;
   }
 
-  /**
-   * The same view as culled, within {@link VIEW_SAME_TOLERANCE}: a camera blended between two equal steps
-   * comes out a rounding error apart every other frame (seen: 6e-17 on the village class's still camera), which
-   * must not cull everything again.
-   */
-  private same(camera: THREE.Camera): boolean {
-    const v = camera.matrixWorldInverse.elements;
-    const s = this.snap;
-    for (let k = 0; k < 16; k += 1) if (Math.abs(s[k]! - v[k]!) > VIEW_SAME_TOLERANCE * (1 + Math.abs(v[k]!))) return false;
-    return this.sameLens(camera);
-  }
-
-  /** The same projection as culled, within the same tolerance. */
-  protected sameLens(camera: THREE.Camera): boolean {
-    const p = camera.projectionMatrix.elements;
-    const s = this.snap;
-    if (!this.aim.equals(aimOf(camera)) || this.part !== (seenOf(camera)?.stamp ?? 0)) return false;
-    // A view offset's shift (the temporal upscale's sub-pixel jitter, set only while the frame draws) is not a new view.
-    const shifted = (camera as THREE.PerspectiveCamera).view?.enabled === true;
-    for (let k = 0; k < 16; k += 1) {
-      if (shifted && (k === 8 || k === 9)) continue;
-      if (Math.abs(s[16 + k]! - p[k]!) > VIEW_SAME_TOLERANCE * (1 + Math.abs(p[k]!))) return false;
+  /** Which of the cameras it was culled for `camera`, as it is now, is (-1: none). */
+  viewOf(camera: THREE.Camera): number {
+    for (let i = 0; i < this.count; i += 1) {
+      const t = this.taken[i]!;
+      if (t.camera === camera) return t.same(camera) ? i : -1;
     }
-    return true;
+    return -1;
   }
 
-  /** How far ahead of the camera a world point is (view-space depth, metres). */
+  /** How far ahead of the camera a world point is (view-space depth, metres): of several cameras, the one it is least far ahead of. */
   depth(x: number, y: number, z: number): number {
-    const m = this.snap;
-    return -(m[2]! * x + m[6]! * y + m[10]! * z + m[14]!);
+    let least = this.taken[0]!.depth(x, y, z);
+    for (let i = 1; i < this.count; i += 1) {
+      const d = this.taken[i]!.depth(x, y, z);
+      // What is behind one camera is drawn by another's pass.
+      if (least < 0 ? d > least : d >= 0 && d < least) least = d;
+    }
+    return least;
   }
 
-  /** Where a world-space sphere stands against the view. */
+  /** How far (metres, squared) a world point is from the eye nearest to it. */
+  nearSq(x: number, y: number, z: number): number {
+    const e = this.eyes;
+    let least = Infinity;
+    for (let i = 0; i < this.eyeCount * EYE; i += EYE) {
+      const dx = x - e[i]!, dy = y - e[i + 1]!, dz = z - e[i + 2]!;
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d < least) least = d;
+    }
+    return least;
+  }
+
+  /** The farthest (metres, squared) an eye has moved from where `from` had it (`Infinity`: they are not as many). */
+  movedSq(from: { readonly eyes: Float64Array; readonly count: number }): number {
+    if (from.count !== this.eyeCount) return Infinity;
+    const e = this.eyes;
+    let most = 0;
+    for (let i = 0; i < this.eyeCount * EYE; i += EYE) {
+      const dx = e[i]! - from.eyes[i]!, dy = e[i + 1]! - from.eyes[i + 1]!, dz = e[i + 2]! - from.eyes[i + 2]!;
+      most = Math.max(most, dx * dx + dy * dy + dz * dz);
+    }
+    return most;
+  }
+
+  /** The square of how far `x z` is from the nearest eye across the ground (the height left out). */
+  acrossSq(x: number, z: number): number {
+    const e = this.eyes;
+    let least = Infinity;
+    for (let i = 0; i < this.eyeCount * EYE; i += EYE) {
+      const dx = x - e[i]!, dz = z - e[i + 2]!;
+      const d = dx * dx + dz * dz;
+      if (d < least) least = d;
+    }
+    return least;
+  }
+
+  /** Where a world-space sphere stands against the view: of several cameras, as the one that sees most of it. */
   side(x: number, y: number, z: number, r: number): SphereSide {
+    let most = this.sideOf(0, x, y, z, r);
+    for (let i = 1; i < this.count && most !== SphereSide.Inside; i += 1) most = Math.max(most, this.sideOf(i, x, y, z, r)) as SphereSide;
+    return most;
+  }
+
+  /** Where it stands against what the camera number `view` sees. */
+  sideOf(view: number, x: number, y: number, z: number, r: number): SphereSide {
     const pl = this.planes;
     let side: SphereSide = SphereSide.Inside;
-    for (let i = 0; i < 24; i += 4) {
+    for (let i = view * PLANES, end = i + PLANES; i < end; i += 4) {
       const d = pl[i]! * x + pl[i + 1]! * y + pl[i + 2]! * z + pl[i + 3]!;
       if (d < -r) return SphereSide.Outside;
       if (d < r) side = SphereSide.Crossing;
@@ -238,29 +373,29 @@ const FAR_PLANE = 16;
  * zoomed, its middle was moved in the picture, or another part of it is seen. A place's distance from a plane through the
  * eye changes by no more than that angle's share of how far away it is.
  */
-function planesTurned(was: ArrayLike<number>, now: ArrayLike<number>): number {
+function planesTurned(was: ArrayLike<number>, now: ArrayLike<number>, view: number): number {
   let least = 1;
-  for (let k = 0; k < 24; k += 4) least = Math.min(least, was[k]! * now[k]! + was[k + 1]! * now[k + 1]! + was[k + 2]! * now[k + 2]!);
+  for (let k = view * PLANES, end = k + PLANES; k < end; k += 4) least = Math.min(least, was[k]! * now[k]! + was[k + 1]! * now[k + 1]! + was[k + 2]! * now[k + 2]!);
   return Math.acos(least);
 }
 
 /**
- * The frame's view as it was when the camera last left the guard band round it: {@link side} is asked of spheres
+ * The frame's view as it was when a camera last left the guard band round it: {@link side} is asked of spheres
  * grown by what the camera may have moved and turned since, so nothing the view now sees is ever called outside, and
  * nothing it does not see wholly is called inside. For decisions that may err towards drawing (a table row the GPU
  * culls exactly); a draw whose own list is what the view sees reads the exact view.
  */
 export class GuardedView extends CullView {
   override readonly guardM = GUARD_M;
-  /** The camera's depth range when the view was taken. */
-  private near = Number.NaN;
-  private far = Number.NaN;
+  /** Each camera's depth range when the view was taken. */
+  private readonly ranges = new Float64Array(2 * MOST_VIEWS);
+  private readonly cameras: THREE.Camera[] = [];
 
   constructor(private readonly exact: CullView) {
     super();
   }
 
-  /** After the exact view was set for the frame: taken again when it left the guard band. */
+  /** After the exact view was set for the frame: taken again when one of its cameras left the guard band. */
   follow(): void {
     const e = this.exact;
     this.now = e.now;
@@ -269,47 +404,58 @@ export class GuardedView extends CullView {
       return;
     }
     if (!this.held()) {
-      this.set(e.camera);
+      this.cameras.length = 0;
+      for (let i = 0; i < e.count; i += 1) this.cameras.push(e.cameraOf(i)!);
+      this.set(this.cameras);
       this.setShadowCover(e.shadowCover, e.hasLocalShadows);
     }
   }
 
-  override set(camera: THREE.Camera): boolean {
-    if (!super.set(camera)) return false;
+  protected override take(view: number, camera: THREE.Camera): void {
+    super.take(view, camera);
     const { near, far } = camera as THREE.PerspectiveCamera;
-    this.near = near;
-    this.far = far;
-    this.planes[FAR_PLANE + 3]! += GUARD_FAR_M;
-    return true;
+    this.ranges[view * 2] = near;
+    this.ranges[view * 2 + 1] = far;
+    this.planes[view * PLANES + FAR_PLANE + 3]! += GUARD_FAR_M;
   }
 
-  override is(camera: THREE.Camera): boolean {
-    return this.exact.is(camera);
+  override viewOf(camera: THREE.Camera): number {
+    return this.exact.viewOf(camera);
   }
 
-  override side(x: number, y: number, z: number, r: number): SphereSide {
-    const dx = x - this.eye[0]!, dy = y - this.eye[1]!, dz = z - this.eye[2]!;
+  override sideOf(view: number, x: number, y: number, z: number, r: number): SphereSide {
+    const e = view * EYE;
+    const dx = x - this.eyes[e]!, dy = y - this.eyes[e + 1]!, dz = z - this.eyes[e + 2]!;
     const grown = r + GUARD_M + GUARD_RAD * Math.sqrt(dx * dx + dy * dy + dz * dz);
-    const side = super.side(x, y, z, grown);
+    const side = super.sideOf(view, x, y, z, grown);
     if (side !== SphereSide.Inside) return side;
     // The far plane is kept moved out by its part of the band; it may as well have come in by it.
     const pl = this.planes;
-    const beforeFar = pl[FAR_PLANE]! * x + pl[FAR_PLANE + 1]! * y + pl[FAR_PLANE + 2]! * z + pl[FAR_PLANE + 3]!;
+    const far = view * PLANES + FAR_PLANE;
+    const beforeFar = pl[far]! * x + pl[far + 1]! * y + pl[far + 2]! * z + pl[far + 3]!;
     return beforeFar < grown + 2 * GUARD_FAR_M ? SphereSide.Crossing : side;
   }
 
-  /** Whether the exact view is still within the band round this one (its lens and the key light's cover too). */
+  /** Whether every camera of the exact view is still within the band round this one (its lens and the key light's cover too). */
   private held(): boolean {
     const e = this.exact;
-    const camera = e.camera!;
-    if (camera !== this.camera || e.hasLocalShadows !== this.hasLocalShadows) return false;
+    if (e.count !== this.count || e.hasLocalShadows !== this.hasLocalShadows) return false;
+    for (let i = 0; i < e.count; i += 1) if (!this.holds(i)) return false;
+    return coverHeld(this.shadowCover, e.shadowCover);
+  }
+
+  private holds(view: number): boolean {
+    const e = this.exact;
+    const camera = e.cameraOf(view)!;
+    if (camera !== this.cameraOf(view)) return false;
     const { near, far } = camera as THREE.PerspectiveCamera;
-    if (near !== this.near || !(Math.abs(far - this.far) <= GUARD_FAR_M)) return false;
-    const dx = e.eye[0]! - this.eye[0]!, dy = e.eye[1]! - this.eye[1]!, dz = e.eye[2]! - this.eye[2]!;
+    if (near !== this.ranges[view * 2] || !(Math.abs(far - this.ranges[view * 2 + 1]!) <= GUARD_FAR_M)) return false;
+    const at = view * EYE;
+    const dx = e.eyes[at]! - this.eyes[at]!, dy = e.eyes[at + 1]! - this.eyes[at + 1]!, dz = e.eyes[at + 2]! - this.eyes[at + 2]!;
     if (dx * dx + dy * dy + dz * dz > GUARD_M * GUARD_M) return false;
     // (The sides of a view without a vanishing point do not go through its eye: another lens moves them without turning them.)
-    if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera !== true && !this.sameLens(camera)) return false;
-    return planesTurned(this.planes, e.planes) <= GUARD_RAD && coverHeld(this.shadowCover, e.shadowCover);
+    if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera !== true && !this.taken[view]!.sameLens(camera)) return false;
+    return planesTurned(this.planes, e.planes, view) <= GUARD_RAD;
   }
 }
 
@@ -317,7 +463,7 @@ export class GuardedView extends CullView {
 function coverHeld(was: ShadowCover | null, now: ShadowCover | null): boolean {
   if (was === null || now === null || was === now) return was === now;
   if (was.across !== now.across || was.moving !== now.moving) return false;
-  const p = Math.hypot(was.point[0] - now.point[0], was.point[1] - now.point[1], was.point[2] - now.point[2]);
+  const p = coverMoved(was, now);
   const d = Math.hypot(was.direction[0] - now.direction[0], was.direction[1] - now.direction[1], was.direction[2] - now.direction[2]);
   return p + d * was.across <= GUARD_M;
 }
@@ -404,11 +550,11 @@ export class ViewCuller implements BatchMembership {
     // Nothing kept of a drawable not in the scene.
   }
 
-  /** Cull every draw for the frame drawn with `camera` (after the world matrices and the batches are current). */
-  update(camera: THREE.Camera): void {
+  /** Cull every draw for the frame drawn with `cameras` (after the world matrices and the batches are current). */
+  update(cameras: THREE.Camera | readonly THREE.Camera[]): void {
     this.reorders = 0;
     this.view.now = performance.now();
-    this.view.set(camera);
+    this.view.set(cameras);
     this.view.guard = this.guarded;
     this.guarded.follow();
     const taken = this.guarded.stamp;

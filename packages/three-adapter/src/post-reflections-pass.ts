@@ -550,6 +550,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: Scen
     },
     beforeFrame(cam) {
       camera = cam;
+      light.of(cam);
       renderer.getDrawingBufferSize(buf);
       picture.width = Math.max(1, Math.floor(buf.x * share));
       picture.height = Math.max(1, Math.floor(buf.y * share));

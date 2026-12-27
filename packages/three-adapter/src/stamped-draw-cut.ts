@@ -44,7 +44,9 @@ import * as THREE from 'three';
 import { copyGoneSteps, copyPresenceAt, copyPresenceWord } from './copy-rows-rule';
 import type { SceneAdapterModels } from './models';
 import type { RenderGraph } from './render-graph';
+import { KeptEyes, nearestAcross, type EyeList } from './view-eyes';
 import type { CoverTint } from './voxel-cover-tint';
+import type { WorldPicture } from './voxel-near-parts';
 
 /** A realized object as the cut reads it: its id, its Static flag and its components. */
 export interface StampCandidateDoc {
@@ -66,8 +68,10 @@ export interface VoxelDrawnLevels {
    * the voxel materials' ground cover tints (absent: as they were; voxel-cover-tint.ts).
    */
   setDrawEnds?(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare' | 'coverReachM'> | null, coverTints?: ReadonlyMap<number, CoverTint>): void;
-  /** The farthest any world's near field draws from a page position (metres; its near cover's farthest corner), null where none draws. */
-  nearReach?(x: number, y: number, z: number): number | null;
+  /** The farthest any world's near field draws from a page position (metres; its near cover's farthest corner) in picture `slot` (the first), null where none draws. */
+  nearReach?(x: number, y: number, z: number, slot?: number): number | null;
+  /** The pictures the frame draws, the first one first, their cameras as they are drawn (before {@link nearReach} is asked for them): each shows the near ground of its own view. */
+  seen?(pictures: readonly WorldPicture[]): void;
 }
 
 /**
@@ -293,26 +297,24 @@ export class StampedDrawCut {
     }
   }
 
-  /** What {@link holds} last let through: the eye, when, the level, the levels' version and the objects'. */
-  private readonly asked = { x: Number.NaN, z: Number.NaN, at: Number.NaN, level: null as QualityLevelConfig | null, levels: null as VoxelDrawnLevels | null, drawn: 0, objects: -1 };
+  /** What {@link holds} last let through: the eyes, when, the level, the levels' version and the objects'. */
+  private readonly askedFrom = new KeptEyes();
+  private readonly asked = { at: Number.NaN, level: null as QualityLevelConfig | null, levels: null as VoxelDrawnLevels | null, drawn: 0, objects: -1 };
   /** Counts what changes who is stamped, or hides them. */
   private objects = 0;
 
   /**
-   * Whether the last update's answer still stands for a camera at (x, z): no fade runs, the levels drawn are the same
-   * and the camera is within a step of where it was asked. Asked again a few times a second at least (a model's size
+   * Whether the last update's answer still stands for these eyes: no fade runs, the levels drawn are the same
+   * and each is within a step of where it was asked. Asked again a few times a second at least (a model's size
    * or its row may have arrived). False: update now.
    */
-  holds(camX: number, camZ: number, level: QualityLevelConfig | null, levels: VoxelDrawnLevels | null, nowS: number): boolean {
+  holds(eyes: EyeList, level: QualityLevelConfig | null, levels: VoxelDrawnLevels | null, nowS: number): boolean {
     const a = this.asked;
     let drawn = 0;
     if (levels !== null) for (const m of this.worlds.values()) for (const c of m.values()) drawn = (Math.imul(drawn, 31) + (levels.version(c.world) ?? -1)) | 0;
-    const dx = camX - a.x;
-    const dz = camZ - a.z;
-    const same = a.objects === this.objects && a.level === level && a.levels === levels && a.drawn === drawn && this.fades.size === 0 && !this.fadesChanged && nowS >= a.at && nowS - a.at < HOLD_S && dx * dx + dz * dz <= HOLD_STEP_M * HOLD_STEP_M && !this.animating;
+    const same = a.objects === this.objects && a.level === level && a.levels === levels && a.drawn === drawn && this.fades.size === 0 && !this.fadesChanged && nowS >= a.at && nowS - a.at < HOLD_S && this.askedFrom.hold(eyes, HOLD_STEP_M) && !this.animating;
     if (same) return true;
-    a.x = camX;
-    a.z = camZ;
+    this.askedFrom.keep(eyes);
     a.at = nowS;
     a.level = level;
     a.levels = levels;
@@ -322,7 +324,7 @@ export class StampedDrawCut {
   }
 
   /**
-   * The objects cut for a camera at (x, z): each stamped one (its model's row says so, `stamped`) whose chunk the mask
+   * The objects cut for these eyes, by the one nearest to each: each stamped one (its model's row says so, `stamped`) whose chunk the mask
    * `levels` says draws its cells (or that is past its end inside the mesh rings), or, where no mask is known for its
    * world, that is farther than its world's detail ring at `level`. Returns the new set when it changed, else null.
    * `positionOf`: an object's world position (null: not placed yet, drawn); `sizeOf`: its model's size (metres, its box's largest extent;
@@ -330,7 +332,7 @@ export class StampedDrawCut {
    * objects thinned are {@link fades} after it (a new map when they changed), and those keeping their last level
    * {@link keepLast} (a new set when it changed).
    */
-  update(camX: number, camZ: number, level: QualityLevelConfig | null, stamped: (assetId: string) => boolean, positionOf: (id: string) => readonly number[] | null, levels: VoxelDrawnLevels | null = null, sizeOf: ((id: string) => number | null) | null = null, nowS = 0): ReadonlySet<string> | null {
+  update(eyes: EyeList, level: QualityLevelConfig | null, stamped: (assetId: string) => boolean, positionOf: (id: string) => readonly number[] | null, levels: VoxelDrawnLevels | null = null, sizeOf: ((id: string) => number | null) | null = null, nowS = 0): ReadonlySet<string> | null {
     const draws = new Map<string, { readonly world: string; readonly draw: ResolvedVoxelDraw } | null>();
     const drawOf = (sceneId: string): { readonly world: string; readonly draw: ResolvedVoxelDraw } | null => {
       let r = draws.get(sceneId);
@@ -353,7 +355,7 @@ export class StampedDrawCut {
       const p = positionOf(id);
       if (p === null) continue;
       placed.push(id);
-      const dist = Math.hypot(p[0]! - camX, p[2]! - camZ);
+      const dist = nearestAcross(eyes, p[0]!, p[2]!);
       const at = this.levelZeroCut || levels === null ? undefined : levels.at(w.world, p[0]!, p[1]!, p[2]!);
       const key = at === undefined ? 'unknown' : at === null ? 'none' : String(at);
       byLevel[key] = (byLevel[key] ?? 0) + 1;
@@ -418,20 +420,18 @@ export function nodeSize(node: THREE.Object3D | null | undefined): number {
 
 /**
  * A frame's cut: the stamped objects of `cut` whose cells the levels drawn (`levels`; null: none known, each world's
- * detail ring round `camera` at `level`) say are drawn, given the render graph when the set changed. Whether a model
+ * detail ring round the eye nearest to an object at `level`) say are drawn, given the render graph when the set changed. Whether a model
  * is stamped is its row's word (`stamped`): a row given at creation (Play and exports) or one `rowOf` answers (the
  * Scene view's live rows, rows a build's catalog found later). `again`: asked for one more frame while a fade runs (a
  * host drawing on demand).
  */
-export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'world' | 'node' | 'setCutAndFades' | 'setKeepLastLevel'>, models: SceneAdapterModels | undefined, level: QualityLevelConfig | null, camera: THREE.Camera, levels: VoxelDrawnLevels | null = null, nowS = performance.now() / 1000, again?: () => void): void {
+export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'world' | 'node' | 'setCutAndFades' | 'setKeepLastLevel'>, models: SceneAdapterModels | undefined, level: QualityLevelConfig | null, eyes: EyeList, levels: VoxelDrawnLevels | null = null, nowS = performance.now() / 1000, again?: () => void): void {
   if (models === undefined) return;
   const given = (cut.givenStamped ??= new Set(models.assets.filter((r) => r.stamped === true).map((r) => r.assetId)));
   const stamped = (assetId: string): boolean => given.has(assetId) || models.rowOf?.(assetId)?.stamped === true;
   const world = graph.world;
-  camera.updateMatrixWorld();
-  const eye = camera.matrixWorld.elements;
-  if (cut.holds(eye[12]!, eye[14]!, level, levels, nowS)) return;
-  const next = cut.update(eye[12]!, eye[14]!, level, stamped, (id) => {
+  if (cut.holds(eyes, level, levels, nowS)) return;
+  const next = cut.update(eyes, level, stamped, (id) => {
     const i = world.indexOf(id);
     return i === undefined ? null : [world.world[i * 16 + 12]!, world.world[i * 16 + 13]!, world.world[i * 16 + 14]!];
   }, levels, (id) => cut.sizeOf(id, () => graph.node(id)), nowS);

@@ -13,6 +13,12 @@ import { FogDensityWindow, type FogWindowRenderer } from './fog-density-window';
 function recorder(): { renderer: FogWindowRenderer; textures: Map<object, Uint8Array> } {
   const textures = new Map<object, Uint8Array>();
   const renderer = {
+    // As three copies: a texture with a depth needs its box said, else its first layer alone goes over.
+    copyTextureToTexture: (src: THREE.Texture, dst: THREE.Texture, region: THREE.Box3 | null) => {
+      const { width, height, depth } = src.image as { width: number; height: number; depth: number };
+      const all = textures.get(src) ?? new Uint8Array(width * height * depth * GAS_WINDOW_TEXEL_BYTES);
+      if (region !== null && region.max.equals({ x: width, y: height, z: depth } as THREE.Vector3)) textures.set(dst, all.slice());
+    },
     initTexture: () => undefined,
     backend: {
       get: (t: object) => ({ texture: t }),
@@ -78,6 +84,41 @@ describe("fog's density window's slots", () => {
     } finally {
       w.dispose();
     }
+  });
+
+  it('goes on from another window where players part: round the new eye it holds what a window made there would, and the other stays as it was', () => {
+    const parts = new Map<string, GasPart>();
+    const source = { chunkEdge: EDGE, part: (cx: number, cy: number, cz: number) => parts.get(`${cx},${cy},${cz}`) ?? null };
+    const [first, further, fresh] = [0, 1, 2].map(() => new FogDensityWindow(SHAPE, source)) as [FogDensityWindow, FogDensityWindow, FogDensityWindow];
+    const rec = recorder();
+    // Gas in a line of chunks across both places, each its own.
+    for (let cx = 0; cx < 30; cx++) parts.set(`${cx},8,8`, onePart(100 + cx));
+    const touch = (w: FogDensityWindow): void => { for (let cx = 0; cx < 30; cx++) w.touch(cx, 8, 8); };
+    touch(first);
+    first.frame(rec.renderer, [16, 16, 16], [0, 0, 0]);
+    // The further one was in use before, somewhere else.
+    touch(further);
+    further.frame(rec.renderer, [400, 16, 400], [0, 0, 0]);
+    further.startFrom(rec.renderer, first);
+    further.frame(rec.renderer, [36, 16, 16], [0, 0, 0]);
+    touch(fresh);
+    fresh.frame(rec.renderer, [36, 16, 16], [0, 0, 0]);
+    /** The gases a window holds, by the texel of the world they are in. */
+    const held = (w: FogDensityWindow): Record<string, number> => {
+      const m = rec.textures.get(w.texture!)!;
+      const { lo, hi } = w.windowBox();
+      const out: Record<string, number> = {};
+      const wrap = (t: number, a: number): number => ((t % w.size[a]!) + w.size[a]!) % w.size[a]!;
+      for (let z = lo[2]; z < hi[2]; z++) for (let y = lo[1]; y < hi[1]; y++) for (let x = lo[0]; x < hi[0]; x++) {
+        const slot = m[(wrap(x, 0) + w.size[0] * (wrap(y, 1) + w.size[1] * wrap(z, 2))) * GAS_WINDOW_TEXEL_BYTES + 1]!;
+        if (slot > 0) out[`${x},${y},${z}`] = w.slotMaterials[slot]!;
+      }
+      return out;
+    };
+    expect(Object.keys(held(fresh)).length).toBeGreaterThan(10);
+    expect(held(further)).toEqual(held(fresh));
+    expect(Object.values(held(first))).toContain(100);
+    for (const w of [first, further, fresh]) w.dispose();
   });
 
   it('draws gases past a byte held at once as the last slot, and counts them', () => {

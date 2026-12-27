@@ -139,7 +139,7 @@ export interface OcclusionCullerDeps {
   readonly renderer: () => OcclusionRenderer;
   /** The page flag's path (null: none). */
   readonly pinned: OcclusionPath | null;
-  /** The frame's view (`view-cull.ts`): only its camera draws the stand-ins and has instanced copies culled (absent: none). */
+  /** The frame's view (`view-cull.ts`; a split screen's has several cameras): only its cameras draw the stand-ins and have instanced copies culled (absent: none). */
   readonly view?: { is(camera: THREE.Camera): boolean; readonly camera?: THREE.Camera | null };
   /** The WebGPU renderer frames are drawn with (null: none, or WebGL 2): the depth pyramid's. */
   readonly gpu?: () => unknown;
@@ -185,6 +185,8 @@ export class OcclusionCuller implements OcclusionSwitch {
   /** The occludees culled copy by copy (instanced draws, terrain pages' nodes), and those culled whole (null: to be listed). */
   private instancedDraws: THREE.Object3D[] | null = null;
   private wholeDraws: Occludee[] = [];
+  /** The cameras the frame is drawn from (reused). */
+  private readonly cameras: THREE.Camera[] = [];
   private markPath = '';
   private markSize = -1;
   private markTested = -1;
@@ -320,7 +322,8 @@ export class OcclusionCuller implements OcclusionSwitch {
       table.attach(this.deps.scene);
       table.setAllDraws(path === 'hiz');
       // Off the pyramid's path only the copy sets' rows are listed (their levels, thinning and frustum in compute).
-      const wholes = path === 'hiz' && this.frame !== null ? this.frame.wholes.update(this.wholeDraws, camera, this.wholeOccluderFn) : undefined;
+      const cameras = view !== null ? view.camerasInto(this.cameras) : camera === null ? [] : [camera];
+      const wholes = path === 'hiz' && this.frame !== null ? this.frame.wholes.update(this.wholeDraws, cameras, this.wholeOccluderFn) : undefined;
       table.update(path === 'hiz' ? (this.instancedDraws ?? []) : [], camera, wholes, view);
     }
     const instances = path === 'hiz' && this.frame !== null ? table : null;
@@ -371,7 +374,7 @@ export class OcclusionCuller implements OcclusionSwitch {
     return { setting: this.deps.setting(), path: c.path, source: c.source, pinned: this.pinned, occludees: this.registry.size, byKind: this.registry.counts(), byRole: this.registry.roleCounts(), standins: this.counts.standins, tested: this.counts.tested, culled: this.counts.culled, pass1Culled: this.counts.pass1Culled, pass2Drawn: this.counts.pass2Drawn, instances, copies: all?.copies ?? null, gpuMs: gpuMs === null ? null : Math.round(gpuMs * 1000) / 1000, pyramid, ms: Math.round(this.counts.ms * 1000) / 1000, kept: this.kept?.size ?? 0, culledBoxes: this.overlay.on ? this.overlay.boxes : null };
   }
 
-  /** Whether a draw tested whole was answered hidden at its last read-back (false: seen, untested, or no pyramid path). */
+  /** Whether a draw tested whole was answered hidden at its last read-back in every picture (false: seen, untested, or no pyramid path). */
   answeredHidden(object: THREE.Object3D): boolean {
     return this.frame?.wholes.answeredHidden(object) ?? false;
   }

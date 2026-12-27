@@ -34,7 +34,7 @@ import { FAR_PAGES_MAX } from './voxel-far-brick-field';
 import { FAR_VIS_CELL_FROM, FAR_VIS_CELL_SPAN, FAR_VIS_CELL_STEPS, farHitBrick, farHitBrickOf, packFarVisibility, unpackFarVisibility } from './voxel-far-visibility';
 import { FAR_GLOW_TABLE_BYTES } from './voxel-far-glow';
 import { farProvisionalPalette, type FarLooks } from './voxel-far-palette';
-import { installMotionVectors, motionVectorOutput, MOTION_TARGET } from './motion-vectors';
+import { installMotionVectors, motionFrameBegins, motionVectorOutput, MOTION_TARGET } from './motion-vectors';
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { mrt, output } from 'three/tsl';
 import { residentBytes } from '@thirdlight/shared';
@@ -111,7 +111,7 @@ describe('the far view', () => {
     const v = view(r);
     const a = brickNode(0);
     const b = brickNode(1);
-    v.apply({ added: [a, b], removed: [] }, undefined);
+    v.apply({ added: [a, b], removed: [] });
     expect(v.draws).toBe(1);
     expect(v.nodes).toBe(2);
     expect(v.bricks).toBe(32);
@@ -156,18 +156,18 @@ describe('the far view', () => {
     }
     // Node b comes back as a mesh (the fallback switched on): it leaves the brick group for a mesh group, between the same two frames.
     const tri: FarNodeDraw = { level: 2, nx: 1, ny: 1, nz: 0, mesh: { vertexCount: 3, vertices: new Uint8Array(3 * FAR_VERTEX_BYTES).map((_, i) => (i % FAR_VERTEX_BYTES === 0 ? 40 + i : 0)), indices: new Uint16Array([0, 1, 2]), skirtTriangles: 0 } };
-    v.apply({ added: [tri], removed: [] }, undefined);
+    v.apply({ added: [tri], removed: [] });
     expect(v.draws).toBe(2);
     expect(v.bricks).toBe(16);
     expect(v.triangles).toBe(1);
     // Its regions and page are given back: a node arriving uploads into them, and the atlas does not grow.
     const c = brickNode(2);
     const before = r.uploads.length;
-    v.apply({ added: [c], removed: [] }, undefined);
+    v.apply({ added: [c], removed: [] });
     expect(r.uploads.length).toBe(before + 2 * 16 + 2);
     expect(v.bricks).toBe(32);
     expect(v.bytes - ATLAS_BYTES).toBeLessThan(ATLAS_BYTES);
-    v.apply({ added: [], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }, { level: 2, nx: 1, ny: 1, nz: 0 }, { level: 2, nx: 2, ny: 1, nz: 0 }] }, undefined);
+    v.apply({ added: [], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }, { level: 2, nx: 1, ny: 1, nz: 0 }, { level: 2, nx: 2, ny: 1, nz: 0 }] });
     expect(v.draws).toBe(0);
     expect(v.bricks).toBe(0);
     expect(v.bytes).toBe(ATLAS_BYTES);
@@ -178,7 +178,7 @@ describe('the far view', () => {
     const r = recorder();
     const v = view(r);
     const a = brickNode(0);
-    v.apply({ added: [a, brickNode(1)], removed: [] }, undefined);
+    v.apply({ added: [a, brickNode(1)], removed: [] });
     const mesh = v.root.children[0] as THREE.Mesh;
     const scene = litScene();
     const holder = new THREE.Group();
@@ -235,7 +235,7 @@ describe('the far view', () => {
     const storageIn = (w: string): number => (w.match(/var<storage/g) ?? []).length;
     expect(storageIn(fragmentWgslOf(wgslRenderer(), scene, mesh))).toBeGreaterThan(storageIn(whole));
     // A group made again (a batch's change) lets the culler go and is adopted anew; hidden, it is not listed.
-    v.apply({ added: [brickNode(2)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(2)], removed: [] });
     occ.update([], cam);
     expect(occ.diagnostics().draws).toBe(0);
     v.setVisible(false);
@@ -252,7 +252,7 @@ describe('the far view', () => {
 
   it('hides its coarse nodes or its fine ones apart (a GPU measurement by ring); a group made while hidden starts hidden', () => {
     const v = view(recorder());
-    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(0)], removed: [] });
     const groups = (): THREE.Mesh[] => [...v.root.children].filter((c): c is THREE.Mesh => c instanceof THREE.Mesh && typeof c.userData['voxelFar'] === 'string');
     expect([v.rings.drawn('coarse'), v.rings.drawn('fine')]).toEqual([true, false]);
     v.rings.hide('fine', true);
@@ -260,7 +260,7 @@ describe('the far view', () => {
     v.rings.hide('coarse', true);
     expect(groups().map((m) => m.visible)).toEqual([false]);
     // A change makes the group again: still hidden, still counted as drawn.
-    v.apply({ added: [brickNode(1)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(1)], removed: [] });
     expect(groups().map((m) => m.visible)).toEqual([false]);
     expect(v.rings.drawn('coarse')).toBe(true);
     v.rings.hide('coarse', false);
@@ -271,7 +271,7 @@ describe('the far view', () => {
 
   it('leaves nodes the near field hides whole out of the culled draw (kept resident), and back when the cover goes', () => {
     const v = view(recorder());
-    v.apply({ added: [brickNode(0), brickNode(1)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(0), brickNode(1)], removed: [] });
     const mesh = v.root.children[0] as THREE.Mesh;
     const scene = litScene();
     scene.add(v.root);
@@ -289,7 +289,7 @@ describe('the far view', () => {
     // lip reaches a metre into the chunks either side: x −1 … 4), not under node 1 (x 3 … 8).
     const size = [10, 8, 6] as const;
     const cells = new Uint8Array(size[0] * size[1] * size[2]).map((_, i) => (i % size[0] <= 5 ? 2 : 0));
-    v.apply(undefined, { min: [-1, 0, -1], size, cells, levels: new Uint8Array(cells.length).fill(NEAR_LEVEL_NONE) });
+    v.cover.set({ min: [-1, 0, -1], size, cells, levels: new Uint8Array(cells.length).fill(NEAR_LEVEL_NONE) });
     frame.instances.update([], cam);
     expect(copies.n, 'node 0 left out').toBe(1);
     expect(v.coveredNodes).toBe(1);
@@ -299,7 +299,7 @@ describe('the far view', () => {
     const slots = (frame.instances as unknown as { pools: { slots: THREE.BufferAttribute } }).pools.slots.array as Uint32Array;
     expect(pool[(copies.base + slots[copies.base]!) * FAR_NODE_FLOATS]).toBe(64);
     // An edge ring there (the far field drawn behind the near field) is no hiding.
-    v.apply(undefined, { min: [-1, 0, -1], size, cells: cells.map((c) => (c === 2 ? 1 : 0)), levels: new Uint8Array(cells.length).fill(NEAR_LEVEL_NONE) });
+    v.cover.set({ min: [-1, 0, -1], size, cells: cells.map((c) => (c === 2 ? 1 : 0)), levels: new Uint8Array(cells.length).fill(NEAR_LEVEL_NONE) });
     frame.instances.update([], cam);
     expect(copies.n).toBe(2);
     expect(v.coveredNodes).toBe(0);
@@ -350,7 +350,7 @@ describe('the far view', () => {
   it('on WebGPU marches into its visibility target and shades once a pixel: the brick draws move to the pass scene (unlit, the texel and its depth), the frame keeps one full-screen shade, lit, with its depth and the hit\'s own motion; WebGL 2 shades in the frame', () => {
     const r = gpuRecorder();
     const v = view(r);
-    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(0)], removed: [] });
     expect(v.brickPass).toBe('visibility');
     const bricks: THREE.Mesh[] = [];
     v.visibilityScene!.traverse((o) => {
@@ -377,7 +377,7 @@ describe('the far view', () => {
     expect(march).toContain('discard');
     const lit = fragmentWgslOf(wgslRenderer(), litScene(), (() => {
       const w = view(recorder());
-      w.apply({ added: [brickNode(0)], removed: [] }, undefined);
+      w.apply({ added: [brickNode(0)], removed: [] });
       return w.root.children[0] as THREE.Mesh;
     })());
     const samples = (w: string): number => (w.match(/textureSampleLevel/g) ?? []).length;
@@ -426,12 +426,12 @@ describe('the far view', () => {
     target.dispose();
     expect(v.brickPass).toBe('visibility');
     // Removed, the shade hides (nothing to march).
-    v.apply({ added: [], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }] }, undefined);
+    v.apply({ added: [], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }] });
     expect((v.root.children[0] as THREE.Mesh).visible).toBe(false);
     v.dispose();
     // WebGL 2 keeps the march shading itself in the frame.
     const w = view(recorder());
-    w.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    w.apply({ added: [brickNode(0)], removed: [] });
     expect(w.brickPass).toBe('direct');
     expect(w.visibilityScene).toBeNull();
     w.dispose();
@@ -440,7 +440,7 @@ describe('the far view', () => {
   it('draws the visibility pass from the shade inside the frame: into its own target at the frame target\'s size with no MRT, the culler and the clear set for it and put back; a hit\'s last place follows a floating-origin re-base', () => {
     const r = gpuRecorder();
     const v = view(r);
-    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(0)], removed: [] });
     const shade = v.root.children[0] as THREE.Mesh;
     const scene = new THREE.Scene();
     scene.add(v.root);
@@ -479,13 +479,18 @@ describe('the far view', () => {
     const origin = (v as unknown as { opts: { origin: FloatingOrigin } }).opts.origin;
     (origin as unknown as { ox: number }).ox += 32;
     v.rebase();
+    motionFrameBegins();
     shade.onBeforeRender(fake as never, scene, cam, shade.geometry, shade.material as THREE.Material, null as never);
     const m = ((v as unknown as { vis: { lastFromNow: { value: THREE.Matrix4 } } }).vis.lastFromNow.value);
-    const p = new THREE.Vector3(10, 20, 30).applyMatrix4(m);
-    expect(p.toArray()).toEqual([10 + 32 * VOXEL_SIZE_M, 20, 30]);
+    const last = (): number[] => new THREE.Vector3(10, 20, 30).applyMatrix4(m).toArray();
+    expect(last()).toEqual([10 + 32 * VOXEL_SIZE_M, 20, 30]);
+    // Another picture of the same frame has it from the same last frame.
+    shade.onBeforeRender(fake as never, scene, new THREE.PerspectiveCamera(), shade.geometry, shade.material as THREE.Material, null as never);
+    expect(last()).toEqual([10 + 32 * VOXEL_SIZE_M, 20, 30]);
     // Still on the next frame: no motion of its own.
+    motionFrameBegins();
     shade.onBeforeRender(fake as never, scene, cam, shade.geometry, shade.material as THREE.Material, null as never);
-    expect(new THREE.Vector3(10, 20, 30).applyMatrix4(m).toArray()).toEqual([10, 20, 30]);
+    expect(last()).toEqual([10, 20, 30]);
     frameTarget.dispose();
     v.dispose();
   });
@@ -497,7 +502,7 @@ describe('the far view', () => {
     scene.add(v.root);
     const culler = { adopt: () => undefined };
     scene.userData[INSTANCE_CULLER_KEY] = culler;
-    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(0)], removed: [] });
     const shade = v.root.children[0] as THREE.Mesh;
     expect(pyramidPathWanted(scene)).toBe(true);
     const bricks = handed.filter((d) => d.kind === 'far');
@@ -526,9 +531,45 @@ describe('the far view', () => {
     v.dispose();
   });
 
+  it('the pictures of a frame draw into one visibility target, made once for the largest of them; a smaller screen gives the room back a frame later', () => {
+    const v = view(gpuRecorder());
+    v.apply({ added: [brickNode(0)], removed: [] });
+    const shade = v.root.children[0] as THREE.Mesh;
+    const scene = new THREE.Scene();
+    scene.add(v.root);
+    let target: THREE.RenderTarget | null = null;
+    const into: THREE.RenderTarget[] = [];
+    const fake = {
+      autoClear: false, autoClearColor: true, autoClearDepth: true, autoClearStencil: true,
+      getRenderTarget: () => target, setRenderTarget: (t: THREE.RenderTarget | null) => void (target = t),
+      getMRT: () => null, setMRT: () => undefined, getDrawingBufferSize: (s: THREE.Vector2) => s.set(1, 1),
+      getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor: () => undefined,
+      render: () => void into.push(target!),
+    };
+    const pictures = [new THREE.RenderTarget(320, 400), new THREE.RenderTarget(640, 200)];
+    const frame = (): number[] => {
+      motionFrameBegins();
+      for (const p of pictures) {
+        target = p;
+        shade.onBeforeRender(fake as never, scene, new THREE.PerspectiveCamera(), shade.geometry, shade.material as THREE.Material, null as never);
+        expect([into.at(-1)!.width, into.at(-1)!.height]).toEqual([p.width, p.height]);
+      }
+      const { width, height } = into[0]!.texture.image as { width: number; height: number };
+      return [width, height];
+    };
+    expect(frame()).toEqual([640, 400]);
+    let made = 0;
+    into[0]!.addEventListener('dispose', () => (made += 1));
+    expect([frame(), frame(), made]).toEqual([[640, 400], [640, 400], 0]);
+    for (const p of pictures) p.setSize(300, 150);
+    expect([frame(), frame(), made]).toEqual([[640, 400], [300, 150], 1]);
+    expect(new Set(into).size).toBe(1);
+    v.dispose();
+  });
+
   it('a frame drawn into part of its textures (a lower render scale) keeps the visibility target\'s texture: only the picture in it is smaller', () => {
     const v = view(gpuRecorder());
-    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(0)], removed: [] });
     const shade = v.root.children[0] as THREE.Mesh;
     const scene = new THREE.Scene();
     scene.add(v.root);
@@ -573,18 +614,18 @@ describe('the far view', () => {
       return { ...n, nx };
     };
     // A window of 8 nodes slides 60 nodes along: each move one node in ahead, one out behind (a flight's turnover).
-    v.apply({ added: Array.from({ length: 8 }, (_, i) => node(i)), removed: [] }, undefined);
+    v.apply({ added: Array.from({ length: 8 }, (_, i) => node(i)), removed: [] });
     const held = v.atlasBytes;
-    for (let x = 0; x < 60; x++) v.apply({ added: [node(x + 8)], removed: [{ level: 2, nx: x, ny: 1, nz: 0 }] }, undefined);
+    for (let x = 0; x < 60; x++) v.apply({ added: [node(x + 8)], removed: [{ level: 2, nx: x, ny: 1, nz: 0 }] });
     // The regions the leaving nodes gave back were used again: the atlas held its size.
     expect(v.bricks).toBe(8 * 16);
     expect(v.atlasBytes).toBe(held);
     // 32 more at once grow it; the window and the last 28 going give its grown end back, the first 4 of the 32 (in
     // the space the window left and the first growths after it) drawn where they were.
-    v.apply({ added: Array.from({ length: 32 }, (_, i) => node(100 + i)), removed: [] }, undefined);
+    v.apply({ added: Array.from({ length: 32 }, (_, i) => node(100 + i)), removed: [] });
     const grown = v.atlasBytes;
     expect(grown).toBeGreaterThan(2 * held);
-    v.apply({ added: [], removed: [...Array.from({ length: 8 }, (_, i) => ({ level: 2, nx: 60 + i, ny: 1, nz: 0 })), ...Array.from({ length: 28 }, (_, i) => ({ level: 2, nx: 104 + i, ny: 1, nz: 0 }))] }, undefined);
+    v.apply({ added: [], removed: [...Array.from({ length: 8 }, (_, i) => ({ level: 2, nx: 60 + i, ny: 1, nz: 0 })), ...Array.from({ length: 28 }, (_, i) => ({ level: 2, nx: 104 + i, ny: 1, nz: 0 }))] });
     expect(v.bricks).toBe(4 * 16);
     // Nothing is given back while the field may still change; once it has rested, a little a frame.
     for (let i = 0; i < FAR_TRIM_REST_FRAMES; i++) expect(v.trimmer.frame(4096)).toBe(0);
@@ -593,7 +634,7 @@ describe('the far view', () => {
     expect(v.trimmer.trims).toBeGreaterThan(0);
     expect(v.atlasBytes).toBeLessThan(grown / 2);
     // Nodes added since come into the space kept (the store grows a step at most, not back to its old size).
-    v.apply({ added: Array.from({ length: 4 }, (_, i) => node(200 + i)), removed: [] }, undefined);
+    v.apply({ added: Array.from({ length: 4 }, (_, i) => node(200 + i)), removed: [] });
     expect(v.bricks).toBe(8 * 16);
     expect(v.atlasBytes).toBeLessThan(grown / 2);
     expect(farBricksGpuBytes(nodes.get(0)!.bricks!)).toBe(16 * FAR_BRICK_GPU_BYTES + 64 * FAR_BRICK_TABLE_GPU_BYTES);
@@ -605,7 +646,7 @@ describe('the far view', () => {
     // The change applied in one task, for the counts the staged one must match.
     const whole = recorder();
     const w = view(whole);
-    w.apply(far, undefined);
+    w.apply(far);
     const r = recorder();
     const v = view(r);
     // A slice spent at once: one node a step, nothing drawn yet.
@@ -619,7 +660,7 @@ describe('the far view', () => {
     expect(r.uploads.length).toBe(3 * oneNode);
     expect([v.draws, v.nodes, v.bricks]).toEqual([0, 0, 0]);
     // Applied: drawn as the whole change draws, with no upload of its own.
-    v.apply(far, undefined);
+    v.apply(far);
     expect(r.uploads.length).toBe(3 * oneNode);
     expect(whole.uploads.length).toBe(3 * oneNode);
     expect([v.draws, v.nodes, v.bricks]).toEqual([w.draws, w.nodes, w.bricks]);
@@ -643,37 +684,37 @@ describe('the far view', () => {
     const make = (): VoxelGridRenderer => ({ ...recorder(), copyTextureToTexture: (_s, _d, box, at) => void copies.push({ from: box!.min.toArray(), to: at!.toArray() }) });
     // What a view holding the jump's 4 nodes from the start keeps.
     const fresh = view(make());
-    fresh.apply({ added: Array.from({ length: 4 }, (_, i) => brickNode(i)), removed: [] }, undefined);
+    fresh.apply({ added: Array.from({ length: 4 }, (_, i) => brickNode(i)), removed: [] });
     const need = fresh.atlasBytes;
     fresh.dispose();
     const r = make();
     const v = view(r);
     const old = Array.from({ length: 40 }, (_, i) => ({ ...brickNode(i % 12), nx: i }));
-    v.apply({ added: old, removed: [] }, undefined);
+    v.apply({ added: old, removed: [] });
     // Nearly full, it has made itself room ahead of what may come.
     atRest(v);
     const before = v.atlasBytes;
     expect(before).toBeGreaterThan(6 * need);
     // A release (a flight's turnover): the regions are used again in place and nothing moves.
-    v.apply({ added: [{ ...brickNode(0), nx: 40 }], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }] }, undefined);
+    v.apply({ added: [{ ...brickNode(0), nx: 40 }], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }] });
     atRest(v);
     expect([v.atlasBytes, v.trimmer.moved.bricks, v.trimmer.moved.pages]).toEqual([before, 0, 0]);
     // The jump: the new view's 4 nodes arrive while the old are held (they land at the grown end), then the old go.
     const jump = Array.from({ length: 4 }, (_, i) => ({ ...brickNode(i), nx: 200 + i }));
-    v.apply({ added: jump, removed: [] }, undefined);
+    v.apply({ added: jump, removed: [] });
     const grown = v.atlasBytes;
     const heldBefore = { view: v.bytes, table: residentBytes.read().farGpu! };
     // An upload staged ahead holds regions the view cannot name yet: the trim moves nothing until it lands.
     const ahead = { added: [{ ...brickNode(5), nx: 300 }], removed: [] };
     v.staged.prepare(ahead, () => true);
     const gone = [...old.slice(1), { ...brickNode(0), nx: 40 }].map((n) => ({ level: 2, nx: n.nx, ny: 1, nz: 0 }));
-    v.apply({ added: [], removed: gone }, undefined);
+    v.apply({ added: [], removed: gone });
     atRest(v);
     expect(v.bricks).toBe(4 * 16);
     expect(v.trimmer.moved.bricks).toBe(0);
     expect(v.atlasBytes).toBe(grown);
-    v.apply(ahead, undefined);
-    v.apply({ added: [], removed: [{ level: 2, nx: 300, ny: 1, nz: 0 }] }, undefined);
+    v.apply(ahead);
+    v.apply({ added: [], removed: [{ level: 2, nx: 300, ny: 1, nz: 0 }] });
     copies.length = 0;
     atRest(v);
     // Landed and settled: the survivors moved, and the atlas holds what the 4 nodes need: a fresh view's atlas, but
@@ -705,7 +746,7 @@ describe('the far view', () => {
     }
     expect(seen.size).toBe(4 * 16);
     // The next view's nodes fill the kept part and grow it again from there.
-    v.apply({ added: old.slice(0, 8), removed: [] }, undefined);
+    v.apply({ added: old.slice(0, 8), removed: [] });
     expect(v.bricks).toBe(12 * 16);
     const held = residentBytes.read().farGpu ?? 0;
     const bytes = v.bytes;
@@ -723,7 +764,7 @@ describe('the far bricks before the first palette', () => {
     const v = view(r, looks);
     const a = brickNode(0);
     const provisional = farProvisionalPalette(looks);
-    v.apply({ added: [a], removed: [] }, undefined);
+    v.apply({ added: [a], removed: [] });
     // Distances, baked samples and two page stores (zero-glow uploads skipped while glow atlas is clean).
     expect(r.uploads.length).toBe(2 * 16 + 2);
     const early = colourUploads(r);
@@ -743,7 +784,7 @@ describe('the far bricks before the first palette', () => {
     const gpu = firstPalette(v);
     const from = r.uploads.length;
     await h.refreshPalette(h.palette);
-    v.apply(far, undefined);
+    v.apply(far);
     // Each brick of both nodes baked once more, from the drawn palette; zero-glow uploads skipped.
     const after = colourUploads(r, from);
     expect(after.length).toBe(32);
@@ -759,7 +800,7 @@ describe('the far bricks before the first palette', () => {
     expect(v.recolour.coarse).toBe(32);
     // A node arriving now bakes from the drawn palette, once.
     const c0 = r.uploads.length;
-    v.apply({ added: [brickNode(2)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(2)], removed: [] });
     expect(colourUploads(r, c0).length).toBe(16);
     expect(h.palette.provisionals).toBe(1);
     v.dispose();
@@ -783,7 +824,7 @@ describe('the far bricks before the first palette', () => {
   it('bakes again nearest the eye of the last far draw first, a node a step at least', async () => {
     const r = recorder();
     const v = view(r, looks);
-    v.apply({ added: [brickNode(0), brickNode(1), brickNode(2), brickNode(3)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(0), brickNode(1), brickNode(2), brickNode(3)], removed: [] });
     const h = v as unknown as PaletteHooks;
     // The eye over node 2's far side, nearer 3 than 1 (world cells; a level-2 node is 128 cells).
     v.recolour.eye = [2.9 * 128, 1.5 * 128, 0.5 * 128];
@@ -805,7 +846,7 @@ describe('the far bricks before the first palette', () => {
     const r = recorder();
     const v = view(r, looks);
     expect(v.paletteSettled).toBe('drawn');
-    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    v.apply({ added: [brickNode(0)], removed: [] });
     expect(v.paletteSettled).toBe('stale');
     const h = v as unknown as PaletteHooks;
     firstPalette(v);

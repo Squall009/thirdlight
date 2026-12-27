@@ -111,15 +111,12 @@ export interface DecalProjectors {
    * changed, draw view pages, attach the decals to the scene or detach them.
    */
   beforeFrame(renderer: THREE.Renderer, requests?: readonly DecalRequestLike[], objectOf?: (entityId: string) => THREE.Object3D | null, paused?: boolean): void;
-  /** The decals scripts spawned that are to stay for now, oldest first, as the requests that make them again. */
-  asked(): DecalRequestLike[];
   observe(): DecalProjectorsObservation;
   dispose(): void;
 }
 
 /** A decal a script spawned: where it sticks, its age and its fade. */
 interface Spawn {
-  readonly req: DecalRequestLike;
   readonly handle: number;
   /** The object it sticks to and its id (null: world space), and its box in that object's (or the world's) space. */
   readonly parent: THREE.Object3D | null;
@@ -131,9 +128,6 @@ interface Spawn {
   fading: number | null;
   fadeLength: number;
 }
-
-/** A spawned decal's request for what is left of its time (0: it has no end). */
-const askedAgain = ({ req, lifetime, age }: Spawn): DecalRequestLike => (lifetime > 0 ? { ...req, lifetime: Math.max(1e-3, lifetime - age) } : req);
 
 interface Entry {
   readonly id: string;
@@ -520,7 +514,7 @@ export function createDecalProjectors(o: {
       row: -1,
       alpha: 1,
       seq: seq++,
-      spawn: { req, handle: req.handle, parent, parentId: req.entityId, local, age: 0, lifetime: Math.max(0, num(req.lifetime, 0)), fading: null, fadeLength: DECAL_TRANSIENT_FADE_SECONDS },
+      spawn: { handle: req.handle, parent, parentId: req.entityId, local, age: 0, lifetime: Math.max(0, num(req.lifetime, 0)), fading: null, fadeLength: DECAL_TRANSIENT_FADE_SECONDS },
     };
     // In world space it stays where it was left: placed once (one on an object follows it as the frames age it).
     if (parent === null) node.matrixWorld.copy(local);
@@ -673,7 +667,6 @@ export function createDecalProjectors(o: {
         o.onProblem?.('decal_overlap', `${grid.droppedDecals} projected decal(s) left out where more than ${DECAL_CELL_BUDGET} overlap (the overlap budget): the lowest sort orders are not drawn there; spread them out or raise the sort order of the ones that matter`);
       }
     },
-    asked: () => spawnOrder.map((e) => askedAgain(e.spawn!)),
     observe() {
       const dataBytes = decals === null ? 0 : decals.data.array.byteLength;
       const spawned = spawns.size;

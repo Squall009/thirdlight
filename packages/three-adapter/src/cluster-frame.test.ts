@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityDoc } from './adapter-entities';
 import { ABILITY_KEPT_MS } from './light-abilities';
 import { AdapterClusters } from './cluster-frame';
+import { decodeClusterLight, decodeClusterList } from './cluster-pack';
 import { isClusteredLights, type ClusteredLights } from './cluster-lights';
 import { createSceneLights } from './lights-shadows';
 import { recordingRenderer } from './shadow-renderer-fixture';
@@ -55,7 +56,7 @@ function stage() {
     for (let i = 0; i < n; i += 1) {
       clock += FRAME_MS;
       scene.updateMatrixWorld(true);
-      clusters.frame(renderer as never, camera);
+      clusters.frame(renderer as never, [camera]);
       turns.shown = true;
       turns.stamp += 1;
       if (!turns.turning) turns.overAt = turns.stamp;
@@ -171,6 +172,52 @@ describe('the lists of a frame', () => {
       expect(sent.at(-1)).toEqual({ of: lists, type: 3, version: lists.version });
     }
     expect(new Set(sent.map((x) => x.version)).size, 'each frame new ones').toBe(3);
+  });
+});
+
+describe('the lists of several pictures', () => {
+  it('are gathered once, sent together, and read by each picture as its own', () => {
+    const s = stage();
+    s.add('lamp', LAMP);
+    s.turned();
+    const other = new THREE.PerspectiveCamera(60, 0.5, 0.1, 300);
+    other.position.set(3, 1, 14);
+    const gather = vi.spyOn(s.clusters as unknown as { gather(): void }, 'gather');
+    const cameras = [s.camera, other];
+    s.clusters.frame(s.renderer as never, cameras);
+    expect(gather).toHaveBeenCalledTimes(1);
+    const { gpu } = s.object()!;
+    const { version } = gpu.lists.attribute;
+    const taken = () => ({ first: gpu.extent.z, cells: gpu.extent.y, view: gpu.view.toArray(), projection: gpu.projection.toArray() });
+    const seen = (c: THREE.PerspectiveCamera) => ({ view: c.matrixWorldInverse.toArray(), projection: c.projectionMatrix.toArray() });
+    // Between frames it is the first one's.
+    const mine = taken();
+    expect(mine).toMatchObject(seen(s.camera));
+    s.clusters.enter(other);
+    const theirs = taken();
+    expect(theirs).toMatchObject(seen(other));
+    expect(theirs.first).toBeGreaterThan(mine.first + mine.cells);
+    s.clusters.enter(s.camera);
+    expect(taken()).toEqual(mine);
+    expect(gpu.lists.attribute.version, 'a picture entered sends nothing').toBe(version);
+    // The lamp in the lists of each stands where its camera has it.
+    const words = gpu.lists.attribute.array as Uint32Array;
+    for (const [c, at] of [[s.camera, mine], [other, theirs]] as const) {
+      const listed = new Set(Array.from({ length: at.cells }, (_, cell) => decodeClusterList(words, at.first, at.cells, cell)).flat());
+      expect(listed.size).toBe(1);
+      const lamp = new THREE.Vector3().applyMatrix4(c.matrixWorldInverse);
+      decodeClusterLight(words, [...listed][0]!).position.forEach((v, i) => expect(v).toBeCloseTo(lamp.getComponent(i), 4));
+    }
+    // One picture is gone: the lists are packed again for the one that stays, and no lamp is left in them once it goes out.
+    s.lights.release('lamp');
+    s.lights.select(() => 0, s.hidden);
+    s.clusters.frame(s.renderer as never, [s.camera]);
+    expect(gpu.lists.attribute.version).toBeGreaterThan(version);
+    const { version: last } = gpu.lists.attribute;
+    s.clusters.frame(s.renderer as never, [s.camera]);
+    expect(gpu.lists.attribute.version, 'none twice: nothing to send').toBe(last);
+    s.clusters.frame(s.renderer as never, cameras);
+    expect(gpu.lists.attribute.version).toBeGreaterThan(last);
   });
 });
 

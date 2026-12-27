@@ -16,6 +16,10 @@
  * those of a sun that jumped, or that was dark, are drawn beside the frames first ({@link CachedShadowNode.takes}).
  * Until they are there the sun stays as it was: the last one goes on shining, or it is dark still. A sun that gives no
  * light draws no map.
+ *
+ * Several pictures of the scene read the sun's maps where they are seen from: near each other of one square, else of
+ * one each (`sun-squares.ts`). The light and its shade stand before the square of the picture that is drawn
+ * ({@link ShownLights.enter}).
  */
 import * as THREE from 'three';
 import { shadow } from 'three/tsl';
@@ -32,6 +36,7 @@ import { isProbeHeld, markProbeHeld } from './probe-lighting';
 import { pageSearch } from './renderer-factory';
 import type { SceneLightKind } from './scene-lights';
 import { sceneShadowsOf, type StaticShadowRevision } from './shadow-casters';
+import { SunSquares } from './sun-squares';
 import type { ShadowCover } from './view-cull';
 import { shadowViewFromUrl } from './shadow-view-footprint';
 import { sunShadowed, type SunShadowed } from './voxel-sun-field';
@@ -160,8 +165,6 @@ const gives = (l: THREE.Light): boolean => l.intensity > 0 && l.color.r + l.colo
 const shapeOf = (layered: boolean, casts = false): string => `${layered ? 'layered' : 'plain'}${casts ? ' casting' : ''}`;
 
 const toward = new THREE.Vector3();
-const point = new THREE.Vector3();
-const centre = new THREE.Vector3();
 
 export class ShownLights {
   readonly abilities: LightAbilities<ShownLightAbility>;
@@ -174,6 +177,14 @@ export class ShownLights {
   /** The sun's maps, one pair for all its light objects (null: none casts, or no static map is kept). */
   private cached: CachedShadowNode | null = null;
   private turnDegrees = DEFAULT_STATIC_SHADOW_TURN_DEG;
+  /** Which pictures read its maps of the same square, where each picture is seen from on the ground, and each square's centre in whole shadow texels. */
+  private readonly squares = new SunSquares();
+  private readonly points: THREE.Vector3[] = [];
+  private readonly centres = this.squares.squares.map(() => new THREE.Vector3());
+  /** The square the light objects stand before, the maps they were last placed for (null: nowhere yet) and along what. */
+  private standing = 0;
+  private standsFor: ShadowMaps | null = null;
+  private readonly along = new THREE.Vector3();
   /** The sun as it is seen (intensity 0: dark), and whether it has its shade. */
   private readonly seen = { color: new THREE.Color(), intensity: 0, direction: new THREE.Vector3(0, -1, 0), masks: { lightMask: 0, shadowCasterMask: 0 }, maps: null as ShadowMaps | null, shades: false };
   /** Frames the sun has stayed as it was for the maps of the one that is on. */
@@ -200,18 +211,31 @@ export class ShownLights {
   }
 
   /**
-   * The lights of the frame about to be drawn from `camera` (before it is culled and drawn): they shine as `on` says.
-   * Whether the lit programs are to be others. Asked again within the frame once nothing is on the screen any more
-   * (`LightingTurns.cut`), everything is shown at once.
+   * The lights of the frame about to be drawn from `cameras` (each picture's, the first picture's first; before it is
+   * culled and drawn): they shine as `on` says. Whether the lit programs are to be others. Asked again within the frame
+   * once nothing is on the screen any more (`LightingTurns.cut`), everything is shown at once.
    */
-  follow(camera: THREE.Camera, on: LightsOn, now: number): boolean {
+  follow(cameras: readonly THREE.Camera[], on: LightsOn, now: number): boolean {
     const changed = this.abilities.follow(on.needs, now);
     if (changed) this.seat(on.castMaps);
     const { shown } = this.abilities;
-    this.followSun(camera, on.sun);
+    this.followSun(cameras, on.sun);
     this.followFlat(this.ambient, on.ambient, shown.ambient);
     this.followFlat(this.hemisphere, on.hemisphere, shown.hemisphere);
     return changed;
+  }
+
+  /** The number of the square whose shadow maps `camera`'s picture reads (0: the first picture's). */
+  squareOf(camera: THREE.Camera): number {
+    return this.squares.of(camera);
+  }
+
+  /** The picture `camera` sees is drawn next: the sun stands before its square. */
+  enter(camera: THREE.Camera): void {
+    const n = this.squares.of(camera);
+    if (n === this.standing || this.standsFor === null) return;
+    this.stand(n, this.standsFor);
+    this.cached?.enter(n);
   }
 
   /** Before the frame's draws: the static casters' changes go to the sun's cached map (none: they are forgotten). */
@@ -283,7 +307,7 @@ export class ShownLights {
     this.cached = null;
   }
 
-  private followSun(camera: THREE.Camera, on: SunValues | null): void {
+  private followSun(cameras: readonly THREE.Camera[], on: SunValues | null): void {
     const { seen, cached } = this;
     const { shown } = this.abilities;
     const lights = on !== null && shown.sun && gives(on.light);
@@ -311,7 +335,7 @@ export class ShownLights {
     this.cover = null;
     const lit = seen.intensity > 0;
     const maps = lit ? seen.maps : (on?.maps ?? null);
-    if (maps !== null) this.placeSun(camera, lit ? seen.direction : toward, maps, lit && seen.shades, shades && !ready && shown.sunShadow);
+    if (maps !== null) this.placeSun(cameras, lit ? seen.direction : toward, maps, lit && seen.shades, shades && !ready && shown.sunShadow);
     this.sun.each(({ light, shade }) => {
       light.color.copy(seen.color);
       light.intensity = seen.intensity;
@@ -321,15 +345,53 @@ export class ShownLights {
   }
 
   /**
-   * The sun's square onto the ground under the camera, snapped to its shadow texels (its maps and the sun march's
-   * hand-over follow it), and the scene's sun heights onto the camera. `shades`: its shadow is in the picture; `comes`:
-   * the maps for the sun that is on are being drawn.
+   * The sun's squares onto the ground under the cameras, snapped to its shadow texels (its maps and the sun march's
+   * hand-over follow them), and the scene's sun heights onto the cameras. `shades`: its shadow is in the picture;
+   * `comes`: the maps for the sun that is on are being drawn.
    */
-  private placeSun(camera: THREE.Camera, direction: THREE.Vector3, maps: ShadowMaps, shades: boolean, comes: boolean): void {
+  private placeSun(cameras: readonly THREE.Camera[], direction: THREE.Vector3, maps: ShadowMaps, shades: boolean, comes: boolean): void {
     const { scene } = this.d;
-    const { cached } = this;
-    groundUnder(scene, camera, point);
-    snapToLightGrid(point, direction, (2 * maps.halfExtent) / maps.mapSize, centre);
+    const { cached, centres, points } = this;
+    const { squares } = this.squares;
+    for (let i = 0; i < cameras.length; i += 1) groundUnder(scene, cameras[i]!, (points[i] ??= new THREE.Vector3()));
+    const drawn = shades || comes;
+    // A picture goes to another square once its maps are there; with maps that are not drawn, or for another sun, none does.
+    this.squares.follow(cameras, points, maps.halfExtent, cached === null ? () => true : drawn && !comes ? (n) => cached.comes(n, direction) : null);
+    for (let n = 0; n < squares.length; n += 1) {
+      const q = squares[n]!;
+      if (n > 0 && q.cameras.length === 0) cached?.leave(n);
+      else snapToLightGrid(q.point, direction, (2 * maps.halfExtent) / maps.mapSize, centres[n]!);
+    }
+    this.standsFor = maps;
+    this.along.copy(direction);
+    this.stand(0, maps);
+    if (drawn) {
+      const { point } = squares[0]!;
+      cached?.follow(point, centres[0]!, direction, squares[0]!.cameras);
+      let beside: (readonly [number, number, number])[] | undefined;
+      for (let n = 1; n < squares.length; n += 1) {
+        const q = squares[n]!;
+        if (q.cameras.length === 0) continue;
+        cached?.followFurther(n, q.point, centres[n]!, direction, q.cameras);
+        (beside ??= []).push(q.point.toArray());
+      }
+      // Square maps: their farthest texel across the light lies a half side times √2 from the followed point. While the
+      // map of another light is drawn beside the shown one, casters are taken from anywhere.
+      const across = cached === null ? maps.halfExtent : cached.changing ? Number.POSITIVE_INFINITY : cached.coverHalf();
+      this.cover = {
+        point: point.toArray(), direction: direction.toArray(), across: Math.SQRT2 * across, moving: shades ? Math.SQRT2 * maps.halfExtent : 0,
+        ...(beside !== undefined ? { beside } : {}),
+      };
+    }
+    // The map holds casters as far toward the sun as its near plane, which lies this far across from its centre.
+    sceneShadowsOf(scene)?.sunField?.follow(cameras, direction, (maps.distance - maps.near) * Math.hypot(direction.x, direction.z));
+  }
+
+  /** The sun's light objects and their shades stand before square `n` from here on, for `maps`. */
+  private stand(n: number, maps: ShadowMaps): void {
+    const direction = this.along;
+    const centre = this.centres[n]!;
+    this.standing = n;
     this.sun.each(({ light, shade }) => {
       light.target.position.copy(centre);
       light.position.copy(centre).addScaledVector(direction, -maps.distance);
@@ -340,15 +402,6 @@ export class ShownLights {
       sizeShadow(light.shadow, maps);
       shade.follow(centre, direction, maps.halfExtent, maps.distance);
     });
-    if (shades || comes) {
-      cached?.follow(point, centre, direction);
-      // Square maps: their farthest texel across the light lies a half side times √2 from the followed point. While the
-      // map of another light is drawn beside the shown one, casters are taken from anywhere.
-      const across = cached === null ? maps.halfExtent : cached.changing ? Number.POSITIVE_INFINITY : cached.coverHalf();
-      this.cover = { point: [point.x, point.y, point.z], direction: [direction.x, direction.y, direction.z], across: Math.SQRT2 * across, moving: shades ? Math.SQRT2 * maps.halfExtent : 0 };
-    }
-    // The map holds casters as far toward the sun as its near plane, which lies this far across from its centre.
-    sceneShadowsOf(scene)?.sunField?.follow(camera.position.x, camera.position.z, direction, (maps.distance - maps.near) * Math.hypot(direction.x, direction.z));
   }
 
   private followFlat(seat: FlatSeat, on: LayeredAmbientLight | LayeredHemisphereLight | null, shown: boolean): void {

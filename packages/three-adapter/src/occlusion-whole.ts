@@ -7,10 +7,10 @@
  * reach far past it), by the same dispatch, writing its indirect draw's
  * instance count 0 or 1.
  *
- * Each draw is encoded once a frame, in one of the two passes:
+ * Each draw is encoded once a picture, in one of the two passes:
  *
  * - in the first, drawn whole, when it fills the depth (an occluder) and the
- *   last answer read back said it was seen (or none came yet);
+ *   last answer read back said the picture's view saw it (or none came yet);
  * - else in the second, through its indirect draw: drawn when this frame's
  *   pyramid shows it may be seen.
  *
@@ -34,7 +34,8 @@ import type { Occludee } from './occludees';
 import type { InstanceOcclusion, WholeRow } from './occlusion-instances';
 import { mergedViewDrawOf } from './static-merge';
 import { vertexReachOf } from './vertex-reach';
-import { occlusionMayTest } from './view-hidden';
+import { MOST_VIEWS } from './view-cull';
+import { occlusionMayTestFor } from './view-hidden';
 
 /** The kinds tested whole here (instanced copies and terrain nodes are tested one by one; what is blended hides nothing and stays last). */
 const WHOLE_KINDS: ReadonlySet<OccludeeKind> = new Set(['merged', 'blocks', 'architecture', 'single']);
@@ -62,14 +63,14 @@ export function viewRangeOf(mesh: THREE.Mesh, camera: THREE.Camera): { count: nu
   return { count: Math.max(0, end - first), first };
 }
 
-/** A draw tested whole: its place in the pools, its row this frame and the last answer. */
+/** A draw tested whole: its place in the pools, its row this frame and the last answers. */
 interface Entry extends WholeRow {
   readonly mesh: THREE.Mesh;
-  firstPass: boolean;
+  second: number;
   count: number;
   first: number;
-  /** 1 seen, 0 hidden (by the last read-back), -1: no answer yet. */
-  seen: -1 | 0 | 1;
+  /** The views (bits) it was answered hidden for at their last read-back. */
+  hidden: number;
   stamp: number;
 }
 
@@ -130,11 +131,11 @@ function worldBoxOf(m: THREE.Mesh): WorldBox | null {
   return w;
 }
 
-const _view = new TestView();
+const _views = Array.from({ length: MOST_VIEWS }, () => new TestView());
 
 /**
- * Whether a draw culled whole is worth a test in `view` (its camera's), and
- * what it is tested by: its range as the view draws it (returned; null: not
+ * Whether a draw culled whole is worth a test in one of `views` (of `camera`, and of
+ * those drawn in the same frame), and what it is tested by: its range as the view draws it (returned; null: not
  * worth a test, or out of view), its world box written into `corners`
  * (min xyz, max xyz; a merged cell's over its members in view), grown by how
  * far its vertices may move (vertex-reach.ts). Worth a test: vertices with a
@@ -142,7 +143,7 @@ const _view = new TestView();
  * frustum, and not so large on screen that it is never hidden whole (the
  * runtime's `occludeeClassOf`).
  */
-export function wholeTestOf(o: Occludee, camera: THREE.Camera, view: TestView, corners: Float64Array): { count: number; first: number } | null {
+export function wholeTestOf(o: Occludee, camera: THREE.Camera, views: readonly TestView[], corners: Float64Array): { count: number; first: number } | null {
   const m = o.object;
   const range = viewRangeOf(m, camera);
   // Enough triangles to win back its test: asked first, it is the cheapest.
@@ -168,10 +169,16 @@ export function wholeTestOf(o: Occludee, camera: THREE.Camera, view: TestView, c
     }
     _sphere.radius += reach;
   }
-  if (!(_sphere.radius >= 0) || !view.frustum.intersectsSphere(_sphere)) return null;
-  const distance = _sphere.center.distanceTo(view.eye);
-  const screenShare = view.tanHalf > 0 ? occludeeScreenShare(_sphere.radius, distance, view.tanHalf) : Number.POSITIVE_INFINITY;
-  return occludeeClassOf({ kind: o.kind, triangles, items: 1, screenShare }) === 'whole' ? range : null;
+  if (!(_sphere.radius >= 0)) return null;
+  for (let i = 0; i < views.length; i += 1) if (worthInView(o.kind, triangles, _sphere, views[i]!)) return range;
+  return null;
+}
+
+/** Whether what lies in `sphere` is in the view, and not so large on its screen that it is never hidden whole. */
+function worthInView(kind: OccludeeKind, triangles: number, sphere: THREE.Sphere, view: TestView): boolean {
+  if (!view.frustum.intersectsSphere(sphere)) return false;
+  const screenShare = view.tanHalf > 0 ? occludeeScreenShare(sphere.radius, sphere.center.distanceTo(view.eye), view.tanHalf) : Number.POSITIVE_INFINITY;
+  return occludeeClassOf({ kind, triangles, items: 1, screenShare }) === 'whole';
 }
 
 const NO_WHOLE_UPDATE = (): void => undefined;
@@ -181,29 +188,33 @@ export class WholeOcclusion {
   private stamp = 0;
   /** The draws listed this frame (their rows are this frame's). */
   private listed = 0;
-  /** Draws moved to the second pass this frame. */
-  private secondCount = 0;
+  /** The views (bits) with draws moved to their second pass this frame. */
+  private moved = 0;
 
   constructor(private readonly instances: InstanceOcclusion) {}
 
   /**
-   * Once a frame, after the view's culling: the draws worth testing whole (of `occludees`, those the view draws
-   * now) are given their places and listed in the instanced copies' table, each in the pass its last answer
-   * says. `occluder(o)`: whether `o` fills the depth (the first pass may draw it).
+   * Once a frame, after the view's culling: the draws worth testing whole (of `occludees`, those the views of
+   * `cameras` draw now) are given their places and listed in the instanced copies' table, each for every view in the
+   * pass its last answer says. `occluder(o)`: whether `o` fills the depth (the first pass may draw it).
    */
-  update(occludees: readonly Occludee[], camera: THREE.Camera | null, occluder: (o: Occludee) => boolean): (host: InstanceOcclusion) => void {
+  update(occludees: readonly Occludee[], cameras: readonly THREE.Camera[], occluder: (o: Occludee) => boolean): (host: InstanceOcclusion) => void {
     this.stamp += 1;
     this.listed = 0;
-    this.secondCount = 0;
+    this.moved = 0;
     if (this.entries.size === 0 && occludees.length === 0) return NO_WHOLE_UPDATE;
     if (this.entries.size > 0) for (const e of this.entries.values()) e.row = -1;
     return (host) => {
-      if (camera === null) return;
-      _view.set(camera);
+      if (cameras.length === 0) return;
+      const views = _views.slice(0, cameras.length);
+      cameras.forEach((c, i) => views[i]!.set(c));
+      const { all, fresh } = this.instances.lateCopies;
+      // A view new in this frame has no answers yet (its bit was another's).
+      if (fresh !== 0) for (const e of this.entries.values()) e.hidden &= ~fresh;
       for (const o of occludees) {
         const m = o.object;
-        if (!occlusionMayTest(m, camera)) continue;
-        const range = wholeTestOf(o, camera, _view, _corners);
+        if (!occlusionMayTestFor(m, cameras)) continue;
+        const range = wholeTestOf(o, cameras[0]!, views, _corners);
         if (range === null) continue;
         let e = this.entries.get(m);
         if (e === undefined) {
@@ -216,8 +227,8 @@ export class WholeOcclusion {
         e.stamp = this.stamp;
         e.count = range.count;
         e.first = range.first;
-        e.firstPass = occluder(o) && e.seen !== 0;
-        if (!e.firstPass) this.secondCount += 1;
+        e.second = occluder(o) ? e.hidden & all : all;
+        this.moved |= e.second;
         host.wholeBox(e.base, _corners);
         host.addWhole(e);
         this.listed += 1;
@@ -231,11 +242,12 @@ export class WholeOcclusion {
     };
   }
 
-  /** Whether the view's draw of `object` is encoded in the second pass this frame (tested against this frame's pyramid). */
+  /** Whether the draw of `object` for the view drawn now is encoded in its second pass this frame (tested against its pyramid). */
   second(object: THREE.Object3D): boolean {
-    if (this.secondCount === 0) return false;
+    const view = this.moved & this.instances.lateCopies.bit;
+    if (view === 0) return false;
     const e = this.entries.get(object as THREE.Mesh);
-    return e !== undefined && e.row >= 0 && !e.firstPass;
+    return e !== undefined && e.row >= 0 && (e.second & view) !== 0;
   }
 
   /**
@@ -244,7 +256,7 @@ export class WholeOcclusion {
    */
   drawSecond(object: THREE.Object3D, geometry: THREE.BufferGeometry, draw: () => void): void {
     const e = this.entries.get(object as THREE.Mesh);
-    if (e === undefined || e.row < 0 || e.firstPass || !this.instances.secondListed) {
+    if (e === undefined || e.row < 0 || (e.second & this.instances.lateCopies.bit) === 0 || !this.instances.secondListed) {
       draw();
       return;
     }
@@ -261,14 +273,16 @@ export class WholeOcclusion {
     }
   }
 
-  /** The draws listed this frame whose last answer said hidden (the second pass draws them only if this frame's pyramid shows them). */
+  /** The draws listed this frame whose last answer said hidden in the view drawn now (its second pass draws them only if its pyramid shows them). */
   *hidden(): IterableIterator<THREE.Mesh> {
-    for (const e of this.entries.values()) if (e.row >= 0 && e.seen === 0) yield e.mesh;
+    const { bit } = this.instances.lateCopies;
+    for (const e of this.entries.values()) if (e.row >= 0 && (e.hidden & bit) !== 0) yield e.mesh;
   }
 
-  /** Whether the view's draw of `object` was answered hidden at its last read-back (false: seen, or never tested). */
+  /** Whether every view's draw of `object` was answered hidden at its last read-back (false: one saw it, or never tested it). */
   answeredHidden(object: THREE.Object3D): boolean {
-    return this.entries.get(object as THREE.Mesh)?.seen === 0;
+    const hidden = this.entries.get(object as THREE.Mesh)?.hidden ?? 0;
+    return hidden !== 0 && (this.instances.lateCopies.all & ~hidden) === 0;
   }
 
   /** Draws listed this frame. */
@@ -281,7 +295,7 @@ export class WholeOcclusion {
     for (const e of this.entries.values()) this.instances.releaseWhole(e.base);
     this.entries.clear();
     this.listed = 0;
-    this.secondCount = 0;
+    this.moved = 0;
   }
 
   private make(mesh: THREE.Mesh, base: number): Entry {
@@ -290,14 +304,14 @@ export class WholeOcclusion {
       whole: true,
       mesh,
       base,
-      firstPass: true,
+      second: 0,
       count: 0,
       first: 0,
       row: -1,
-      seen: -1,
+      hidden: 0,
       stamp: this.stamp,
-      answer(seen) {
-        if (entries.get(mesh) === e) e.seen = seen ? 1 : 0;
+      answer(seen, asked) {
+        if (entries.get(mesh) === e) e.hidden = (e.hidden & ~asked) | (asked & ~seen);
       },
     };
     return e;

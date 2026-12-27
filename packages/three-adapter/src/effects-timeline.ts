@@ -19,7 +19,7 @@ import type { EffectMesh } from '@thirdlight/effects';
 
 import { emitsLight, LightPool, type DrawContext } from './effects-draw';
 import { EffectShapes } from './effects-share';
-import { buildEffectPlay, chooseEffectExecutor, disposeEffectPlay, drawEffectPlay, effectMeshOf, type EffectDefLike, type EffectPlayParts, type EffectsPlayerOptions } from './effects-player';
+import { buildEffectPlay, chooseEffectExecutor, disposeEffectPlay, effectMeshOf, orderEffectPlay, prepareEffectPlay, type EffectDefLike, type EffectPlayParts, type EffectsPlayerOptions } from './effects-player';
 
 /** The preview's fixed simulation step (s): 60 Hz, the display rate most screens run at. */
 export const EFFECT_TIMELINE_STEP = 1 / 60;
@@ -195,7 +195,8 @@ export class EffectTimeline {
     this.eye.setFromMatrixPosition(camera.matrixWorld);
     this.lights.begin();
     // Back in time after a seek: what the draw counts by itself (a wing's beat) is again what it was at that time.
-    drawEffectPlay(this.parts, this.renderer, camera, this.origin, this.eye, true, (this.steps - this.drawnSteps) * this.step);
+    prepareEffectPlay(this.parts, this.renderer, this.origin, { visible: true, leftOut: 0 }, (this.steps - this.drawnSteps) * this.step);
+    orderEffectPlay(this.parts, this.renderer, this.origin, this.eye);
     this.drawnSteps = this.steps;
     this.lights.end();
   }

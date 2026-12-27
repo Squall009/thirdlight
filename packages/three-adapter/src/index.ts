@@ -15,6 +15,8 @@
  * @thirdlight/runtime, three.
  */
 export { createSceneAdapter, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions, type ScreenshotResult, type FrameDrawnInfo } from './adapter';
+export type { FurtherPicture } from './adapter-pictures';
+export type { PictureRuntime } from './scene-picture';
 // A sprite drawn on its own (the editor's previews), and what a view draws sprites from.
 export { SpriteStand, spriteSheetBox } from './sprite-stand';
 // On a sprite's mesh: its row puts its corners in place, so where it is drawn is its box, not its points.
@@ -430,7 +432,7 @@ export { OCCLUSION_SWITCH_KEY, OCCLUSION_URL_PARAM, occlusionFromUrl, occlusionP
 export { LATE_COPIES_URL_PARAM, lateCopiesFromUrl, ROW_MERGE_URL_PARAM, rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath, type LateCopies } from './occlusion-instances-rule';
 export { assertArgInstanceCount, assertArgsWithinCap, COPY_DRAW_STRIDE, CopyDrawTable, NO_COPY_ROW, STATIC_ARGS_STRIDE, type CopyDrawEntry, type CopyDrawWrite, type StaticIndirectArgs } from './copy-draw-table';
 export { SPRINGS_URL_PARAM, SpringBones, parseSprings, type SpringAir, type SpringAmounts, type SpringSet } from './spring-bones';
-export { HangingCloth, type HangingCounts } from './hanging-cloth';
+export type { HangingCounts } from './hanging-cloth';
 export { POSE_SKIP_URL_PARAM, poseSkipFromUrl, PoseSeen, seenBy, SeenBy, type PoseCounts, type PoseViews } from './pose-seen';
 // A page that draws its scene itself (the voxel world page) culls through the same culler.
 export { createOcclusionFrame, type OcclusionFrame, type OcclusionFrameOptions } from './occlusion-frame';
@@ -474,7 +476,7 @@ export { phaseTileMetres, voxelLooksKey, voxelRecordFaces, voxelRecordLooks, typ
 export { VoxelFocusRooms } from './voxel-focus-rooms';
 export { VOXEL_COVER_SOURCE, VoxelCover, type PointCoverPath, type VoxelCoverStats } from './voxel-cover';
 export { VOXEL_LEVEL_HYSTERESIS, VOXEL_POOL_MAX_LAYERS, VOXEL_POOL_NEAR_METRES, VOXEL_QUARTER_LEVELS } from './voxel-material-levels';
-export { placedUse, VOXEL_POOL_UPLOAD_BYTES, VOXEL_POOL_UPLOAD_BYTES_PER_MS, voxelPoolUploadBytes, WorldLooks, type DrawnLooks, type LooksDraws, type VoxelTextureResidency, type WorldLooksHost, type WorldLooksStats } from './voxel-world-looks';
+export { placedUse, VOXEL_POOL_UPLOAD_BYTES, VOXEL_POOL_UPLOAD_BYTES_PER_MS, voxelPoolUploadBytes, WorldLooks, type LooksUses, type VoxelTextureResidency, type WorldLooksHost, type WorldLooksStats } from './voxel-world-looks';
 export { VoxelMaterialPool, type VoxelMaterialPoolSource, type VoxelMaterialPoolStats, type VoxelRefusedTexture, type VoxelSlotValues } from './voxel-material-pool';
 export { MaterialResidency, type ResidencyUse } from './voxel-material-residency';
 export { MAP_FILE_UNLISTED, SLOT_FILE_WORDS, wholeFileSource, type DecodedLevels, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';

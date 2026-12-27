@@ -164,10 +164,14 @@ export class RippleField {
   private texels: number;
   window: CameraWindow;
   private targets: WindowTargets;
-  /** What the fluid shader samples: x the height. */
+  /** What the fluid shader samples: x the height, of the field shown now ({@link show}). */
   private heights: N;
-  /** 1 while the field holds ripples (readers read it), as a render-group uniform. */
+  /** 1 while the field shown holds ripples (readers read it), as a render-group uniform. */
   readonly live: N = TSL.uniform(0).setGroup(TSL.renderGroup);
+  /** This field holds ripples. */
+  private holds = false;
+  /** What presses, as the pass reads it: the interaction field round the same place. */
+  private readonly motion: N;
   private readonly u = {
     moved: TSL.uniform(new THREE.Vector2()),
     courant: TSL.uniform(0),
@@ -196,6 +200,31 @@ export class RippleField {
     this.window = new CameraWindow({ texels, cellM: RIPPLE_CELL_M });
     this.targets = new WindowTargets(texels, 1);
     this.heights = untransformedTexture(this.targets.read[0]!);
+    this.motion = untransformedTexture(interaction.motionTexture());
+  }
+
+  /** Another field of its size, for pictures seen from elsewhere. */
+  another(): RippleField {
+    return new RippleField(this.interaction, this.texels);
+  }
+
+  /** The programs built with this field read `field` from here on: this one, or one beside it round another picture's eye. */
+  show(field: RippleField): void {
+    this.window.show(field.window);
+    this.live.value = field.holds ? 1 : 0;
+    this.heights.value = field.targets.read[0]!;
+  }
+
+  /** Hold what `field` (of the same size) holds, where it lies: pictures that went off from the rest have this one from now on. */
+  startFrom(renderer: FieldRenderer, field: RippleField): void {
+    if (renderer.backend?.isWebGLBackend === true) return;
+    this.window.startFrom(field.window);
+    this.targets.startFrom(renderer, field.targets);
+    this.holds = field.holds;
+    this.quietUntil = field.quietUntil;
+    this.lastNow = field.lastNow;
+    this.pending = [...field.pending];
+    this.hidden = field.hidden;
   }
 
   /** Texels a side now. */
@@ -220,13 +249,21 @@ export class RippleField {
     this.window = new CameraWindow({ texels, cellM: RIPPLE_CELL_M });
     this.targets = new WindowTargets(texels, 1);
     this.heights = untransformedTexture(this.targets.read[0]!);
-    this.live.value = 0;
     this.lastNow = null;
+    this.holds = false;
+    this.show(this);
   }
 
   /** Whether the field holds ripples this frame (readers read it). */
   isLive(): boolean {
-    return (this.live.value as number) > 0;
+    return this.holds;
+  }
+
+  /** It holds ripples from here on, or none. */
+  private hold(on: boolean): void {
+    this.holds = on;
+    this.window.setOn(on);
+    this.show(this);
   }
 
   /** A splash to stamp at the next pass (world x, z; strength 0–1). */
@@ -236,9 +273,10 @@ export class RippleField {
 
   /**
    * The frame's step, after the interaction field's pass (`now` seconds; the eye in world space): runs while
-   * something presses or splashed in the last {@link RIPPLE_QUIET_S}. Returns whether it still changes.
+   * something presses or splashed in the last {@link RIPPLE_QUIET_S}. `interaction`: the field round that eye. Returns
+   * whether it still changes.
    */
-  update(renderer: FieldRenderer, eye: readonly [number, number, number], now: number): boolean {
+  update(renderer: FieldRenderer, eye: readonly [number, number, number], now: number, interaction = this.interaction): boolean {
     const dtRaw = this.lastNow === null ? 0 : now - this.lastNow;
     this.lastNow = now;
     if (renderer.backend?.isWebGLBackend === true) {
@@ -246,13 +284,10 @@ export class RippleField {
       return false;
     }
     if (this.hidden) return false;
-    const pressing = this.interaction.isLive() && this.interaction.changing(now);
+    const pressing = interaction.isLive() && interaction.changing(now);
     if (pressing || this.pending.length > 0) this.quietUntil = now + RIPPLE_QUIET_S;
     if (now > this.quietUntil) {
-      if (this.isLive()) {
-        this.live.value = 0;
-        this.window.setOn(false);
-      }
+      if (this.isLive()) this.hold(false);
       return false;
     }
     const work = this.work.fit(renderer, this.pending.length);
@@ -266,14 +301,14 @@ export class RippleField {
     this.u.courant.value = c.courant;
     this.u.keep.value = c.keep;
     this.u.dt.value = c.dt;
-    const iw = this.interaction.window;
-    (this.u.press.value as THREE.Vector4).set(iw.originX, iw.originZ, 1 / iw.side, this.interaction.isLive() ? 1 : 0);
+    const iw = interaction.window;
+    (this.u.press.value as THREE.Vector4).set(iw.originX, iw.originZ, 1 / iw.side, interaction.isLive() ? 1 : 0);
+    this.motion.value = interaction.motionTexture();
     this.upload(work.storage.value, this.pending.splice(0, work.capacity));
     void renderer.compute(work.pass);
     this.targets.commit(renderer);
     this.passes += 1;
-    this.live.value = 1;
-    this.window.setOn(true);
+    this.hold(true);
     return true;
   }
 
@@ -281,10 +316,7 @@ export class RippleField {
   idle(): void {
     this.pending = [];
     this.lastNow = null;
-    if (this.isLive()) {
-      this.live.value = 0;
-      this.window.setOn(false);
-    }
+    if (this.isLive()) this.hold(false);
   }
 
   /** The ripples' height (metres over the still surface) at a world ground point `p` (vec2 x, z), in a shader: 0 off the field. */
@@ -336,7 +368,7 @@ export class RippleField {
     const T = this.texels;
     const read = untransformedTexture(this.targets.read[0]!);
     const write = this.targets.write[0]!;
-    const motion = untransformedTexture(this.interaction.motionTexture());
+    const { motion } = this;
     const { moved, courant, keep, dt, press, origin } = this.u;
     const count = this.u.rings;
     return TSL.Fn(() => {

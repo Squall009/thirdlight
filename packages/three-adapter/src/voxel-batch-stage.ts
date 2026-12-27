@@ -123,7 +123,8 @@ export class VoxelBatchStage {
         if (s.kind === 'remove') view.removeSeam(s.level, s.nx, s.ny, s.nz, s.face);
         else view.setSeam(s.level, s.nx, s.ny, s.nz, s.face, s.pieces ?? null);
       }
-      view.far.apply(b.far, b.nearCover);
+      view.shown.tell(b.nearCover, b.parts);
+      view.far.apply(b.far);
       return { chunkBytes, coarseBytes: view.coarseBytes(), replaced, seams, farBytes: view.far.bytes };
     });
   }

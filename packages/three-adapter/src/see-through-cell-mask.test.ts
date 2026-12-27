@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type * as THREE from 'three/webgpu';
 import { SEE_THROUGH_SUBJECTS } from '@thirdlight/project-model';
-import { SEE_THROUGH_MASK_EDGE, type SeeThroughCut } from '@thirdlight/voxel';
+import { SEE_THROUGH_MASK_EDGE, VOXEL_SIZE_M, type SeeThroughCut } from '@thirdlight/voxel';
 
 import { SEE_THROUGH_CUT_EDGE, SeeThroughCellMask, type SeeThroughCellSet } from './see-through-cell-mask';
 
@@ -76,5 +76,29 @@ describe('see-through\'s cell mask on the GPU', () => {
     mask.upload(g.renderer);
     expect(mask.bytesUploaded - after).toBe(3 + E * E);
     expect(mask.bytesUploaded).toBeLessThan(whole / 50);
+  });
+
+  it('grows by whole slots: what the slots hold stays, the programs read the larger texture, each slot counts its own changes', () => {
+    const g = gpu();
+    const mask = new SeeThroughCellMask();
+    const first = mask.texture;
+    mask.write(1, cells([at(10, 20, 5)], columns(-4, 10, 6)));
+    const point = [10.5, 20.5, 5.5].map((v) => v * VOXEL_SIZE_M) as [number, number, number];
+    const held = mask.sampleAt(1, point, [0, 0, 1]);
+    expect(held[0]).toBeGreaterThan(0);
+    const [near, far] = [mask.version(0, SEE_THROUGH_SUBJECTS), mask.version(SEE_THROUGH_SUBJECTS, SEE_THROUGH_SUBJECTS)];
+    mask.grow(SEE_THROUGH_SUBJECTS);
+    expect([mask.texture === first, mask.revision]).toEqual([true, 0]);
+    mask.grow(2 * SEE_THROUGH_SUBJECTS);
+    expect([mask.texture === first, mask.revision]).toEqual([false, 1]);
+    expect(mask.texture.image.depth).toBe(2 * first.image.depth);
+    expect(mask.sampleAt(1, point, [0, 0, 1])).toEqual(held);
+    // A slot of the second half takes cells of its own.
+    mask.write(SEE_THROUGH_SUBJECTS + 1, cells([at(11, 20, 5)]));
+    expect(mask.counts(SEE_THROUGH_SUBJECTS + 1).see).toBe(1);
+    expect(mask.sampleAt(1, point, [0, 0, 1])).toEqual(held);
+    expect([mask.version(0, SEE_THROUGH_SUBJECTS), mask.version(SEE_THROUGH_SUBJECTS, SEE_THROUGH_SUBJECTS)]).toEqual([near, far + 1]);
+    mask.upload(g.renderer);
+    expect(g.bytesOf(mask.texture)).toEqual(mask.texture.image.data);
   });
 });

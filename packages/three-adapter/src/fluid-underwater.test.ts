@@ -43,17 +43,24 @@ describe('the view under a fluid', () => {
     expect(uw.present).toBe(false);
     drawing = true;
     expect(uw.present).toBe(true);
-    uw.update(cameraAt([-5, 5, 0]), [0, -1, 0]);
-    expect(uw.eye).toEqual({ inside: true, material: 5, surfaceY: 10, muffle: 0.5 });
+    const diver = cameraAt([-5, 5, 0]);
+    const inLake = { inside: true, material: 5, surfaceY: 10, muffle: 0.5 };
+    uw.update(diver, [0, -1, 0]);
+    expect(uw.eyeOf(diver)).toEqual(inLake);
     expect([uw.u.active.value, uw.u.inside.value, uw.u.level.value, uw.u.density.value, uw.u.caustics.value, uw.u.causticScale.value]).toEqual([1, 1, 10, 0.2, 0.8, 3]);
     expect((uw.u.fog.value as THREE.Color).getHexString()).toBe(new THREE.Color('#103040').getHexString());
     expect(uw.u.shafts.value).toBe(UNDERWATER_SHAFT_STRENGTH);
     // At noon the sun is straight up, behind a camera looking along the horizon: its shafts' share is nothing, full day.
     expect([uw.u.sunShare.value, uw.u.light.value]).toEqual([0, 1]);
     // Just over the pond (the lake's view answers nothing at x > 0): the eye over a surface, the pass on for the waterline.
-    uw.update(cameraAt([5, 4.5, 0]), [0, -1, 0]);
-    expect(uw.eye).toEqual({ inside: false, material: 9, surfaceY: 4, muffle: FLUID_DEFAULTS.underwater.muffle });
-    expect([uw.u.active.value, uw.u.inside.value]).toEqual([1, 0]);
+    const wader = cameraAt([5, 4.5, 0]);
+    uw.update(wader, [0, -1, 0]);
+    expect(uw.eyeOf(wader)).toEqual({ inside: false, material: 9, surfaceY: 4, muffle: FLUID_DEFAULTS.underwater.muffle });
+    expect([uw.u.active.value, uw.u.inside.value, uw.u.density.value]).toEqual([1, 0, FLUID_DEFAULTS.underwater.density]);
+    // The other player's picture, drawn next: its own eye and its own fluid's numbers again.
+    expect(uw.eyeOf(diver)).toEqual(inLake);
+    uw.update(diver, [0, -1, 0]);
+    expect([uw.u.inside.value, uw.u.level.value, uw.u.density.value]).toEqual([1, 10, 0.2]);
     // Under the lake at the low tier, the sun low ahead of the eye at dusk: no shafts at low, the light dimmer.
     tier = 'low';
     uw.update(cameraAt([-5, 8, 0]), [0, -0.1, 1]);
@@ -62,8 +69,10 @@ describe('the view under a fluid', () => {
     expect(uw.u.sunShare.value).toBeGreaterThan(0);
     expect(uw.u.light.value).toBeLessThan(1);
     // Far over every surface: no eye, the pass rests; the lake's view gone, the pond's alone (not drawing): not present.
-    uw.update(cameraAt([5, 40, 0]), [0, -1, 0]);
-    expect(uw.eye).toBeNull();
+    wader.position.y = 40;
+    wader.updateMatrixWorld();
+    uw.update(wader, [0, -1, 0]);
+    expect(uw.eyeOf(wader)).toBeNull();
     expect(uw.u.active.value).toBe(0);
     off();
     expect(uw.present).toBe(false);

@@ -1,8 +1,8 @@
 /**
  * The light clusters of a frame: the local lights gathered, one grid built
  * and packed per drawing camera (`cluster-build.ts`, `cluster-pack.ts`),
- * and the camera drawn now uploaded (`cluster-gpu.ts`), every frame, on
- * both renderers alike.
+ * and all of them uploaded (`cluster-gpu.ts`), every frame, on both
+ * renderers alike.
  *
  * - **The lights.** Every realized point and spot light that is on, and
  *   every area light of the realized entities, unless it is hidden, held by
@@ -27,8 +27,11 @@
  *   the frames. Until every program on the screen has it, a lamp waits: one
  *   whose layers cannot be tested yet, an area light, and every lamp while
  *   the light itself is new; a shadow or a cookie comes after its lamp.
- * - **One grid per camera**, its builder and packed data kept with it; the
- *   GPU textures (one pair a renderer) take the camera drawn now.
+ * - **One grid per camera** (a split screen's pictures have one each), its
+ *   builder kept with it; the packed lists of all of them are one buffer on
+ *   the GPU, sent once a frame, and a picture is drawn with its grid
+ *   (`enter`). A lamp's shadow is there once for all of them, as large as the
+ *   nearest one needs it.
  * - **A budget, not a count**: past `CLUSTER_INDEX_MIB` the lowest-ranked
  *   lights leave the cells that did not fit, and one console warning names
  *   the scenes it happened in.
@@ -48,8 +51,8 @@ import { DEFAULT_SHADOW_ATLAS, LIGHT_LAYERS_ALL, lightLayerMaskOf } from '@third
 
 import type { EntityDoc } from './adapter-entities';
 import { DOC_LIGHTS_MS } from './adapter-surface-cache';
-import { ClusterBuilder, ClusterLights, CLUSTER_SLICES, CLUSTER_TILES_X, clusterTilesY, type ClusterLightValue } from './cluster-build';
-import { ClusterGpu, type ClusterUploadRenderer } from './cluster-gpu';
+import { ClusterBuilder, ClusterLights, CLUSTER_SLICES, CLUSTER_TILES_X, clusterTilesY, type ClusterGrid, type ClusterLightValue } from './cluster-build';
+import { ClusterGpu, type ClusterCameraLists, type ClusterUploadRenderer } from './cluster-gpu';
 import { ClusterHeatLight } from './cluster-heat';
 import { ClusteredLights } from './cluster-lights';
 import { CookieAtlas, COOKIE_LTC_SHARE, type CookieRequest } from './cookie-atlas';
@@ -125,11 +128,18 @@ export interface AdapterClustersDeps {
   readonly drawAgain: () => void;
 }
 
+/** A camera the lamps are listed for. */
+export type ClusterCamera = THREE.Camera & { readonly near: number; readonly far: number };
+
+/** What a camera's lists are built with, and where they are in the packed ones (as {@link ClusterCameraLists}; `grid` null: nowhere yet). */
 interface ClusterView {
   readonly builder: ClusterBuilder;
-  readonly textures: ClusterTextures;
   /** Lights the last pack wrote (none twice: nothing to write or send). */
   packed: number;
+  grid: ClusterGrid | null;
+  listWord: number;
+  readonly projection: Float64Array;
+  readonly view: Float64Array;
 }
 
 /** An area light's document, as the gathering reads it. */
@@ -159,8 +169,11 @@ const _scale = new THREE.Vector3();
 export class AdapterClusters {
   private readonly input = new ClusterLights();
   private readonly views = new WeakMap<THREE.Camera, ClusterView>();
+  /** The packed lists of all pictures' cameras, and the cameras they were packed for. */
+  private readonly textures = new ClusterTextures();
+  private packedFor: readonly THREE.Camera[] = [];
   /** The lists on the renderer drawn last (made again for another renderer). */
-  private gpu = new ClusterGpu(new ClusterTextures());
+  private gpu = new ClusterGpu(this.textures);
   private gpuRenderer: unknown = null;
   /** The light whose node draws the clustered lights (null: none was needed yet; in the scene while its abilities say so). */
   private light: ClusteredLights | null = null;
@@ -331,8 +344,8 @@ export class AdapterClusters {
     return this.heat.light !== null ? this.last.packed : 0;
   }
 
-  /** Before the draw (after the view's cull and rooms): the lights gathered, `camera`'s lists built and on the GPU. */
-  frame(renderer: ClusterUploadRenderer, camera: THREE.Camera & { near: number; far: number }): void {
+  /** Before the draw (after the view's cull and rooms): the lights gathered, and the lists of each picture's camera built and on the GPU. */
+  frame(renderer: ClusterUploadRenderer, cameras: readonly ClusterCamera[]): void {
     const t0 = performance.now();
     if (this.gpuRenderer !== null && renderer !== this.gpuRenderer) this.dropGpu();
     if (t0 - this.areasAt >= DOC_LIGHTS_MS) {
@@ -344,31 +357,71 @@ export class AdapterClusters {
     if (this.follow()) this.d.shadingChanged();
     this.gather();
     const tg = performance.now();
-    let view = this.views.get(camera);
-    if (view === undefined) {
-      view = { builder: new ClusterBuilder(), textures: new ClusterTextures(), packed: -1 };
-      this.views.set(camera, view);
-    }
     const gpu = this.gpu;
     this.gpuRenderer = renderer;
-    camera.updateMatrixWorld();
-    this.viewInverse.copy(camera.matrixWorld).invert();
+    for (const camera of cameras) camera.updateMatrixWorld();
     const input = this.input;
-    // No light now nor at the last pack: the headers are all empty already.
-    let bytes = 0;
-    let t1 = tg;
     // The cookies' tiles (the light tables become the cookie atlas while there are any), then the shadowed lights'
     // tiles and records (their slots in `input`), before the pack writes them.
-    this.cookiesFor(renderer, camera, gpu);
-    this.atlas.prepare(renderer as unknown as AtlasRenderer, gpu, camera, this.shadowed, input);
-    if (input.count > 0 || view.packed !== 0) {
-      const build = view.builder.build(input, { view: this.viewInverse.elements, projection: camera.projectionMatrix.elements, near: camera.near, far: camera.far }, CLUSTER_INDEX_WORDS);
-      const packed = view.textures.pack(build, input, this.atlas.shadows);
-      view.packed = build.packed;
+    this.cookiesFor(renderer, cameras, gpu);
+    this.atlas.prepare(renderer as unknown as AtlasRenderer, gpu, cameras, this.shadowed, input);
+    let bytes = 0;
+    let t1 = tg;
+    if (input.count > 0 || !this.packedNothingFor(cameras)) {
+      const texels = this.pack(cameras);
       t1 = performance.now();
-      bytes = gpu.upload(build.grid, view.textures, packed, camera.projectionMatrix.elements, this.viewInverse.elements);
+      bytes = gpu.upload(this.textures, texels);
       // The lights are in the camera's space: with nothing drawn that moved, a draw would read those of another frame.
       sendStorage(renderer, gpu.lists.attribute);
+    } else {
+      t1 = performance.now();
+      const l = this.last;
+      l.lights = l.packed = l.indices = l.overflow = 0;
+    }
+    this.enter(cameras[0]!);
+    this.framed = true;
+    if (this.light !== null && this.light.gpu !== gpu) this.light.gpu = gpu;
+    this.light?.rebind();
+    this.syncHeat();
+    this.count(tg - t0, t1 - tg, performance.now() - t1, bytes);
+    // The tiles that need it drawn now, before the frame's render samples them.
+    this.atlas.draw(renderer as unknown as AtlasRenderer, this.d.scene, cameras[0]!);
+    this.writeAtlas();
+    if (this.atlas.moving() || this.abilities.coming) this.d.drawAgain();
+  }
+
+  /** The picture `camera` sees is drawn next: the lamps are read by its lists. */
+  enter(camera: THREE.Camera): void {
+    const view = this.views.get(camera);
+    if (view !== undefined && view.grid !== null) this.gpu.take(view as ClusterCameraLists);
+  }
+
+  /** No light at the last pack, for these cameras too: the headers are all empty already. */
+  private packedNothingFor(cameras: readonly THREE.Camera[]): boolean {
+    return this.packedFor.length === cameras.length && cameras.every((c, i) => c === this.packedFor[i] && this.views.get(c)?.packed === 0);
+  }
+
+  /** Every camera's lists, one behind the other; where they end (texels). The counts are the first picture's. */
+  private pack(cameras: readonly ClusterCamera[]): number {
+    const { input, textures } = this;
+    let texels = 0;
+    this.packedFor = cameras;
+    cameras.forEach((camera, i) => {
+      let view = this.views.get(camera);
+      if (view === undefined) {
+        view = { builder: new ClusterBuilder(), packed: -1, grid: null, listWord: 0, projection: new Float64Array(16), view: new Float64Array(16) };
+        this.views.set(camera, view);
+      }
+      this.viewInverse.copy(camera.matrixWorld).invert().toArray(view.view);
+      camera.projectionMatrix.toArray(view.projection);
+      const build = view.builder.build(input, { view: view.view, projection: view.projection, near: camera.near, far: camera.far }, CLUSTER_INDEX_WORDS);
+      const packed = textures.pack(build, input, this.atlas.shadows, texels);
+      texels = packed.texels;
+      view.packed = build.packed;
+      view.grid = build.grid;
+      view.listWord = packed.listWord;
+      if (build.overflow > 0) this.warnOverflow(build.overflow);
+      if (i > 0) return;
       const l = this.last;
       l.lights = build.lights;
       l.packed = build.packed;
@@ -376,21 +429,8 @@ export class AdapterClusters {
       l.overflow = build.overflow;
       l.rows = packed.rows;
       l.tilesY = build.grid.tilesY;
-      if (build.overflow > 0) this.warnOverflow(build.overflow);
-    } else {
-      t1 = performance.now();
-      const l = this.last;
-      l.lights = l.packed = l.indices = l.overflow = 0;
-    }
-    this.framed = true;
-    if (this.light !== null && this.light.gpu !== gpu) this.light.gpu = gpu;
-    this.light?.rebind();
-    this.syncHeat();
-    this.count(tg - t0, t1 - tg, performance.now() - t1, bytes);
-    // The tiles that need it drawn now, before the frame's render samples them.
-    this.atlas.draw(renderer as unknown as AtlasRenderer, this.d.scene, camera);
-    this.writeAtlas();
-    if (this.atlas.moving() || this.abilities.coming) this.d.drawAgain();
+    });
+    return texels;
   }
 
   /** The atlas's counts on the canvas when they change (pages without another diagnostics surface read them). */
@@ -453,19 +493,20 @@ export class AdapterClusters {
   /** A new renderer: the textures were the old one's (every camera's lists are sent whole to the new ones). */
   private dropGpu(): void {
     this.gpu.dispose();
-    this.gpu = new ClusterGpu(new ClusterTextures());
+    this.gpu = new ClusterGpu(this.textures);
     this.gpuRenderer = null;
+    this.packedFor = [];
   }
 
   /** The cookie spots' tiles this frame into `input` (best on screen first); the light tables follow the cookie atlas. */
-  private cookiesFor(renderer: ClusterUploadRenderer, camera: THREE.Camera, gpu: ClusterGpu): void {
+  private cookiesFor(renderer: ClusterUploadRenderer, cameras: readonly THREE.Camera[], gpu: ClusterGpu): void {
     const requests = this.cookieRequests;
     requests.length = 0;
-    const eye = camera.matrixWorld.elements;
     for (const c of this.cookieSpots) {
       const i = c.slot * 3;
       const p = this.input.position;
-      const dist = Math.hypot(p[i]! - eye[12]!, p[i + 1]! - eye[13]!, p[i + 2]! - eye[14]!);
+      let dist = Infinity;
+      for (const { matrixWorld: { elements: eye } } of cameras) dist = Math.min(dist, Math.hypot(p[i]! - eye[12]!, p[i + 1]! - eye[13]!, p[i + 2]! - eye[14]!));
       requests.push({ texture: c.texture, rank: shadowRank(this.input.reach[c.slot]!, dist, true).rank });
     }
     const atlas = this.cookieAtlas.frame(renderer, requests, this.cookieTiles);

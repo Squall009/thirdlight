@@ -247,16 +247,16 @@ export class ViewFootprint {
     return true;
   }
 
-  /** The corners in the map's clip space (x, y −1 … 1, y up) as triples into `out`; how many. */
-  clipCorners(out: Float32Array): number {
+  /** The corners in the map's clip space (x, y −1 … 1, y up) as triples into `out` from `at` on; how many. */
+  clipCorners(out: Float32Array, at = 0): number {
     const cx = this.square[0]!;
     const cy = this.square[1]!;
     const hx = this.square[2]!;
     const hy = this.square[3]!;
     for (let i = 0; i < this.count; i += 1) {
-      out[i * 3] = (this.corners[i * 2]! - cx) / hx;
-      out[i * 3 + 1] = (this.corners[i * 2 + 1]! - cy) / hy;
-      out[i * 3 + 2] = 0;
+      out[at + i * 3] = (this.corners[i * 2]! - cx) / hx;
+      out[at + i * 3 + 1] = (this.corners[i * 2 + 1]! - cy) / hy;
+      out[at + i * 3 + 2] = 0;
     }
     return this.count;
   }
