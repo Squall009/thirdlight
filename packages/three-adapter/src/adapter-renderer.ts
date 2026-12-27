@@ -8,38 +8,17 @@
  * Kept apart from the adapter so the renderer's lifetime is owned in one place.
  */
 import { frameArbiter } from '@thirdlight/shared';
-import * as THREE from 'three/webgpu';
 
+import { CanvasFit, type CanvasFitHost, type CanvasLike } from './canvas-fit';
 import { setDecalDepthMode } from './mesh-decals';
-import { renderPixelRatio, sharpFit } from './environment';
 import { adapterError, type AdapterError } from './errors';
 import { GpuErrorLog } from './gpu-errors';
 import { createRenderer, DEFAULT_RENDERER_PREFERENCE, type AnyRenderer, type RendererHandle, type RendererInfo } from './renderer-factory';
 import { addSeat, inSeat, removeSeat, takesSeats } from './renderer-seats';
 import type { SceneAdapterOptions } from './adapter-types';
 
-/** Structural canvas surface (duck-typed: the adapter never assumes a
- *  real HTMLCanvasElement, so Node unit tests can pass a stub). */
-export interface CanvasLike {
-  getContext?: (type: string, options?: unknown) => unknown;
-  toDataURL?: (type?: string) => string;
-  addEventListener?: (type: string, listener: (event: unknown) => void, options?: unknown) => void;
-  removeEventListener?: (type: string, listener: (event: unknown) => void, options?: unknown) => void;
-  clientWidth?: number;
-  clientHeight?: number;
-  width?: number;
-  height?: number;
-  setAttribute?: (name: string, value: string) => void;
-  getBoundingClientRect?: () => { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
-  readonly style?: { imageRendering: string };
-}
-
 /** What a (re)created renderer sets up in the rest of the adapter. */
-export interface AdapterRendererHost {
-  /** The quality level's pixel-ratio cap. */
-  pixelRatioCap(): number;
-  /** Whether frames are drawn with sharp pixels (render-control.ts). */
-  sharpPixels(): boolean;
+export interface AdapterRendererHost extends CanvasFitHost {
   /** Before set-up: what held the previous renderer (the environment renderer) goes. */
   dropRendererState(): void;
   /** After set-up: the parts that draw with it follow (effects, lights, the precompile). */
@@ -51,7 +30,8 @@ export class AdapterRenderer {
   handle: RendererHandle | null = null;
   backend: 'webgl2' | 'webgpu' | null = null;
   info: string | null = null;
-  pixelRatio = 1;
+  /** The size of the canvas' drawing buffer. */
+  readonly fit: CanvasFit;
   /** Creation was tried (a failure is not tried again). */
   attempted = false;
   /** The renderer choice as last seen (kept for diagnostics after dispose). */
@@ -65,9 +45,6 @@ export class AdapterRenderer {
   readonly gpuErrors: GpuErrorLog;
   /** Releases of the WebGL context listeners this adapter owns. */
   private readonly releases: Array<() => void> = [];
-  private readonly size = new THREE.Vector2();
-  /** The canvas' own `image-rendering` while sharp pixels have theirs on it (null: they have not). */
-  private rendering: string | null = null;
 
   constructor(
     readonly canvas: CanvasLike | null,
@@ -75,6 +52,7 @@ export class AdapterRenderer {
     private readonly host: AdapterRendererHost,
   ) {
     this.gpuErrors = new GpuErrorLog(opts.gpuErrorProblem);
+    this.fit = new CanvasFit(canvas, host);
     // Loss is reported as a structured `render_context_lost` (no render into a dead context); three.js
     // re-initializes its own GL state on restoration and this clears the flag. Exactly these two listeners are
     // owned, released in dispose().
@@ -122,65 +100,9 @@ export class AdapterRenderer {
     return r;
   }
 
-  canvasSize(): [number, number] {
-    const c = this.canvas;
-    const w = Math.max(1, Math.floor(c?.clientWidth ?? c?.width ?? 0));
-    const h = Math.max(1, Math.floor(c?.clientHeight ?? c?.height ?? 0));
-    return [w, h];
-  }
-
-  /**
-   * The canvas' size, with the drawing buffer made to fit it. Only a change makes it again: the environment renderer
-   * makes its whole post stack to its size.
-   */
-  fit(renderer: AnyRenderer): [number, number] {
-    const [w, h] = this.canvasSize();
-    if (this.host.sharpPixels()) {
-      this.fitSharp(renderer);
-      return [w, h];
-    }
-    if (this.rendering !== null) {
-      this.letSharpGo();
-      this.pixelRatio = renderPixelRatio(globalThis.window?.devicePixelRatio, this.host.pixelRatioCap());
-      renderer.setPixelRatio(this.pixelRatio);
-    }
-    const current = renderer.getSize(this.size);
-    if (current.x !== w || current.y !== h || this.canvas?.width !== Math.floor(w * renderer.getPixelRatio())) renderer.setSize(w, h, false);
-    return [w, h];
-  }
-
-  /**
-   * The drawing buffer for sharp pixels (`sharpFit`), which the browser enlarges in whole steps, without smoothing. The
-   * display's scale is asked every time: a window moved to another screen, or zoomed, has another.
-   */
-  private fitSharp(renderer: AnyRenderer): void {
-    const { canvas } = this;
-    if (this.rendering === null) {
-      this.rendering = canvas?.style?.imageRendering ?? '';
-      if (canvas?.style !== undefined) canvas.style.imageRendering = 'pixelated';
-    }
-    const dpr = globalThis.window?.devicePixelRatio ?? 1;
-    const [w, h] = this.displayPixels(dpr);
-    const fit = sharpFit(w, h, dpr, this.host.pixelRatioCap());
-    this.pixelRatio = fit.ratio;
-    if (canvas?.width === fit.width && canvas.height === fit.height && renderer.getPixelRatio() === fit.ratio) return;
-    // three takes a size in CSS pixels and rounds it down once it is multiplied: half a pixel more comes out as asked.
-    renderer.setDrawingBufferSize((fit.width + 0.5) / fit.ratio, (fit.height + 0.5) / fit.ratio, fit.ratio);
-  }
-
-  /** The display's own pixels under the canvas: a browser moves a box's edges to the nearest ones. */
-  private displayPixels(dpr: number): [number, number] {
-    const box = this.canvas?.getBoundingClientRect?.();
-    if (box === undefined) {
-      const [w, h] = this.canvasSize();
-      return [Math.round(w * dpr), Math.round(h * dpr)];
-    }
-    return [Math.max(1, Math.round(box.right * dpr) - Math.round(box.left * dpr)), Math.max(1, Math.round(box.bottom * dpr) - Math.round(box.top * dpr))];
-  }
-
-  private letSharpGo(): void {
-    if (this.rendering !== null && this.canvas?.style !== undefined) this.canvas.style.imageRendering = this.rendering;
-    this.rendering = null;
+  /** The scale the picture is drawn at (pixels of its canvas a CSS pixel). */
+  get pixelRatio(): number {
+    return this.fit.pixelRatio;
   }
 
   /** The canvas says something about the frame (an export has no other in-page diagnostics surface). */
@@ -221,7 +143,7 @@ export class AdapterRenderer {
       this.handle = handle;
       const onChange = opts.renderer?.onChange;
       if (onChange !== undefined) handle.onChange(() => onChange(handle.info()));
-      this.pixelRatio = renderPixelRatio(globalThis.window?.devicePixelRatio, this.host.pixelRatioCap());
+      this.fit.measure();
       // Set up when it is ready (adopt): WebGPURenderer initialises asynchronously.
       return null;
     } catch {
@@ -237,7 +159,7 @@ export class AdapterRenderer {
     if (handle.generation() === this.generation) return;
     this.generation = handle.generation();
     this.host.dropRendererState();
-    if (this.shares) this.pixelRatio = renderPixelRatio(globalThis.window?.devicePixelRatio, this.host.pixelRatioCap());
+    if (this.shares) this.fit.measure();
     r.setPixelRatio(this.pixelRatio);
     const inf = handle.info();
     this.backend = inf.api;
@@ -254,8 +176,7 @@ export class AdapterRenderer {
 
   /** The quality level's pixel-ratio cap changed (a sharp picture takes it with its next fit). */
   setPixelRatioCap(cap: number): void {
-    if (this.rendering !== null) return;
-    this.pixelRatio = renderPixelRatio(globalThis.window?.devicePixelRatio, cap);
+    if (!this.fit.setCap(cap)) return;
     const r = this.shares ? this.seated() : (this.handle?.current() ?? null);
     if (r !== null) this.inPicture(() => r.setPixelRatio(this.pixelRatio));
   }
@@ -286,7 +207,7 @@ export class AdapterRenderer {
     }
     this.releases.length = 0;
     this.contextLost = false;
-    this.letSharpGo();
+    this.fit.letSharpGo();
   }
 
   /** This picture is drawn no more: its renderer goes, or draws the others'. */

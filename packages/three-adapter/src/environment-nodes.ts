@@ -453,6 +453,8 @@ function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THRE
   const { aoLight, contactLight, reflectionsLight } = lights;
   const stages: (AmbientOcclusionStage | ContactShadowsStage | ReflectionsStage)[] = [];
   const world = worldPicture(scenePass);
+  // What they keep from frame to frame is this picture's.
+  for (const l of [reflectionsLight, aoLight, contactLight]) l?.of(camera);
   // The contact shadows first: the occlusion's history draws them when it carries them.
   const contact = contactLight !== null ? buildContactShadows(renderer, world, scene, contactLight, rooms, plan.pictures === true) : null;
   const occlusion = aoLight !== null && plan.ao !== null ? buildAmbientOcclusion(renderer, plan.ao.kind, world, camera, aoLight, plan.ao, contact?.carried ?? null, rooms) : null;

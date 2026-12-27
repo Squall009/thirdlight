@@ -4,11 +4,12 @@
  * then it takes over. three's pipeline needs a live renderer, so a recorder stands for it; which stack draws each
  * frame, when, and with which of the screen's lights is this engine's own.
  */
+import type { ExposureLook } from '@thirdlight/runtime';
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { PostLike } from './environment';
+import type { PictureBeside, PostLike } from './environment';
 import type { PostPlan, Precompile } from './environment-nodes';
 
 /** What happened, in order. */
@@ -18,6 +19,7 @@ interface Stack {
   /** Rehearsals until its passes have all their programs. */
   left: number;
   readonly tones: THREE.ToneMapping[];
+  readonly exposures: number[];
 }
 const stacks: Stack[] = [];
 /** Rehearsals the next stacks take. */
@@ -27,9 +29,9 @@ vi.mock('./environment-nodes', async (importOriginal) => {
   const real = await importOriginal<typeof import('./environment-nodes')>();
   return {
     ...real,
-    buildPostPipeline: (renderer: { toneMapping: THREE.ToneMapping }, scene: THREE.Scene, _camera: unknown, plan: PostPlan) => {
+    buildPostPipeline: (renderer: { toneMapping: THREE.ToneMapping; toneMappingExposure: number }, scene: THREE.Scene, _camera: unknown, plan: PostPlan) => {
       const n = stacks.length;
-      const s: Stack = { plan, left: rehearsals, tones: [] };
+      const s: Stack = { plan, left: rehearsals, tones: [], exposures: [] };
       stacks.push(s);
       events.push(`build ${n}`);
       return {
@@ -53,6 +55,7 @@ vi.mock('./environment-nodes', async (importOriginal) => {
         },
         render: () => {
           s.tones.push(renderer.toneMapping);
+          s.exposures.push(renderer.toneMappingExposure);
           events.push(`draw ${n} under ${lightsOf(scene)}`);
         },
         renderPlain: () => undefined,
@@ -104,7 +107,7 @@ function playing() {
     }
     return [...events];
   };
-  return { env, scene, camera, frame, compile, waiting, next, asked: () => asked };
+  return { env, scene, camera, frame, compile, waiting, next, asked: () => asked, shown: () => void (onScreen = true) };
 }
 
 const SMAA: PostLike = { antialias: 'smaa' };
@@ -212,5 +215,105 @@ describe('a look with other picture effects', () => {
     p.env.render(other);
     expect(events).toEqual(['rehearse 2', `draw 2 under ${lights}`, 'dispose 3']);
     p.env.dispose();
+  });
+
+  describe('with several pictures of the scene', () => {
+    const LIGHTS = 'ReflectionsLight+ContactShadowsLight';
+    /** A game with further pictures beside the first; `with(…)`: those there are from the next frame on. */
+    const beside = () => {
+      const p = playing();
+      const further = [0, 1].map((i) => ({ name: `picture ${i + 1}`, camera: new THREE.PerspectiveCamera(), shown: true }));
+      let list: PictureBeside[] = [];
+      const join = (...which: number[]): void => {
+        list = which.map((i) => {
+          const q = further[i]!;
+          return { camera: q.camera, get shown() { return q.shown; }, draw: (draw: () => void) => (events.push(q.name), draw()) };
+        });
+      };
+      const frame = (post?: PostLike): string[] => {
+        if (post !== undefined) p.env.set({ quality: 'high', post });
+        events.length = 0;
+        p.env.render(p.camera, false, list);
+        p.shown();
+        return [...events];
+      };
+      return { ...p, frame, join, further };
+    };
+
+    it('draws each through a stack of its own, with one set of lights for all: the first picture last', () => {
+      const p = beside();
+      p.join(0, 1);
+      expect(p.frame(SMAA)).toEqual(['build 0', 'build 1', 'build 2', 'picture 1', `draw 1 under ${LIGHTS}`, 'picture 2', `draw 2 under ${LIGHTS}`, `draw 0 under ${LIGHTS}`]);
+      expect(p.frame()).toEqual(['picture 1', `draw 1 under ${LIGHTS}`, 'picture 2', `draw 2 under ${LIGHTS}`, `draw 0 under ${LIGHTS}`]);
+      // One nobody sees rests, with its stack.
+      p.further[0]!.shown = false;
+      expect(p.frame()).toEqual(['picture 2', `draw 2 under ${LIGHTS}`, `draw 0 under ${LIGHTS}`]);
+      p.further[0]!.shown = true;
+      expect(p.frame()[0]).toBe('picture 1');
+      expect(stacks).toHaveLength(3);
+      p.env.dispose();
+      expect(p.scene.children.filter((o) => (o as THREE.Light).isLight)).toEqual([]);
+    });
+
+    it('draws one that joins once its stack has what it draws with; one that left takes its own along', () => {
+      const p = beside();
+      p.frame(SMAA);
+      p.join(0);
+      expect(p.frame()).toEqual(['build 1', 'rehearse 1', `draw 0 under ${LIGHTS}`]);
+      expect(p.frame()).toEqual(['rehearse 1', 'picture 1', `draw 1 under ${LIGHTS}`, `draw 0 under ${LIGHTS}`]);
+      p.join();
+      expect(p.frame()).toEqual([`draw 0 under ${LIGHTS}`, 'dispose 1']);
+      p.env.dispose();
+    });
+
+    it('goes over to another look in all of them with one frame', () => {
+      const p = beside();
+      p.join(0);
+      p.frame(SMAA);
+      const drawn = (e: string[]): string[] => e.filter((x) => x.startsWith('draw'));
+      const seen: string[][] = [drawn(p.frame(BLOOM))];
+      for (let i = 0; i < 4; i++) seen.push(drawn(p.frame()));
+      const before = [`draw 1 under ${LIGHTS}`, `draw 0 under ${LIGHTS}`];
+      const after = [`draw 3 under ${LIGHTS}`, `draw 2 under ${LIGHTS}`];
+      expect(seen).toEqual([before, before, after, after, after]);
+      p.env.dispose();
+    });
+
+    it('goes over with the light it is drawn in: compiled once for all, and no picture before the others', () => {
+      const p = beside();
+      p.join(0);
+      p.frame(SMAA);
+      p.frame(OCCLUDED);
+      while (p.waiting.length === 0) p.frame();
+      const compiled = p.compile().filter((e) => e.startsWith('compile'));
+      const lights = 'ReflectionsLight+ScreenSpaceOcclusion+ContactShadowsLight';
+      expect(compiled).toEqual([`compile 2: a b under ${lights}`]);
+      expect(p.frame().filter((e) => e.startsWith('draw'))).toEqual([`draw 3 under ${lights}`, `draw 2 under ${lights}`]);
+      p.env.dispose();
+    });
+
+    it('is as bright in each as what that one shows asks for', () => {
+      const p = beside();
+      const { camera } = p.further[0]!;
+      const look: ExposureLook = { auto: 1, min: 0.125, max: 8, compensation: 0, brighten: 1, darken: 1, center: 0 };
+      p.join(0);
+      for (const of of [undefined, camera]) p.env.setExposure(look, true, of);
+      p.env.exposeFrom(2, camera);
+      p.frame(SMAA);
+      expect([stacks[0]!.exposures, stacks[1]!.exposures]).toEqual([[1], [2]]);
+      expect([p.env.adaptedExposure(), p.env.adaptedExposure(camera)]).toEqual([1, 2]);
+      // On its way to one picture with the other, and back.
+      p.env.exposeNear(8, 0.5, camera);
+      p.frame();
+      expect(stacks[0]!.exposures[1]).toBe(1);
+      expect(stacks[1]!.exposures[1]).toBeCloseTo(4);
+      p.env.exposeNear(null, 0, camera);
+      // One whose view asks for none is as bright as the look.
+      p.env.setExposure(null, true);
+      p.frame();
+      expect([stacks[0]!.exposures[2], stacks[1]!.exposures[2]]).toEqual([1, 2]);
+      expect([p.env.adaptedExposure(), p.env.adaptedExposure(camera)]).toEqual([null, 2]);
+      p.env.dispose();
+    });
   });
 });

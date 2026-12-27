@@ -26,7 +26,10 @@ interface CompileState {
   [PICTURE]?: unknown;
 }
 
+type RenderObjectsLike = { get(object: unknown, material: unknown, scene: unknown, camera: THREE.Camera, lights: unknown, context: unknown, clipping: unknown, pass?: string | null): unknown };
+
 interface SeatedRenderer extends PictureValues {
+  _objects?: RenderObjectsLike | null;
   _precompilationState?: CompileState | null;
   _beginPreCompile(state: CompileState): unknown;
   _finishPreCompile(): unknown;
@@ -37,17 +40,59 @@ interface SeatedRenderer extends PictureValues {
 interface Seat {
   readonly target: THREE.CanvasTarget;
   values: PictureValues;
+  /** The camera of a picture that shows the first one's scene (null: a scene of its own). */
+  readonly camera: THREE.Camera | null;
 }
 
 const valuesOf = (r: SeatedRenderer): PictureValues => Object.fromEntries(PICTURE_VALUES.map((k) => [k, r[k]])) as PictureValues;
+
+/** Where a frame begins to draw: on the canvas, with what the scene's draws put out alone. */
+const ON_CANVAS: Pick<PictureValues, '_renderTarget' | '_activeCubeFace' | '_activeMipmapLevel' | '_mrt'> = { _renderTarget: null, _activeCubeFace: 0, _activeMipmapLevel: 0, _mrt: null };
+
+/**
+ * What three keeps of an object drawn (its bindings, what it was last refreshed with), of each camera's draws by
+ * themselves for the cameras given to {@link CameraObjects.add}: drawn for one picture and then for another, one record
+ * of it would be found out of date, and written again, twice every frame.
+ */
+class CameraObjects {
+  private readonly keys = new WeakMap<THREE.Camera, { readonly id: number; readonly of: Map<string, string> }>();
+  private made = 0;
+
+  constructor(objects: RenderObjectsLike) {
+    const get = objects.get;
+    const keyOf = (camera: THREE.Camera, pass: string | null | undefined): string | null | undefined => this.keyOf(camera, pass);
+    objects.get = function (object, material, scene, camera, lights, context, clipping, pass) {
+      return get.call(this, object, material, scene, camera, lights, context, clipping, keyOf(camera, pass));
+    };
+  }
+
+  add(camera: THREE.Camera): void {
+    if (!this.keys.has(camera)) this.keys.set(camera, { id: (this.made += 1), of: new Map() });
+  }
+
+  private keyOf(camera: THREE.Camera, pass: string | null | undefined): string | null | undefined {
+    const kept = this.keys.get(camera);
+    if (kept === undefined) return pass;
+    const name = pass ?? 'default';
+    let key = kept.of.get(name);
+    if (key === undefined) {
+      key = `${name}|picture ${kept.id}`;
+      kept.of.set(name, key);
+      // three asks again for one it has to make anew, with the name it was given.
+      kept.of.set(key, key);
+    }
+    return key;
+  }
+}
 
 class RendererSeats {
   private readonly seats = new Map<unknown, Seat>();
   private readonly first: Seat;
   private at: Seat;
+  private objects: CameraObjects | null = null;
 
   constructor(private readonly r: SeatedRenderer) {
-    this.first = this.at = { target: r.getCanvasTarget(), values: valuesOf(r) };
+    this.first = this.at = { target: r.getCanvasTarget(), values: valuesOf(r), camera: null };
     this.seats.set(this.canvas, this.first);
     this.seatCompiles();
   }
@@ -57,11 +102,15 @@ class RendererSeats {
     return this.at.target.domElement;
   }
 
-  /** A seat for the picture on `canvas` (once): its programs are built with a context of its own, as another's see-through is not in it. */
-  add(canvas: unknown): void {
+  /**
+   * A seat for the picture on `canvas` (once): of the first one's scene through `camera`, whose programs it draws with;
+   * of another scene (null), which builds its own with a context of its own.
+   */
+  add(canvas: unknown, camera: THREE.Camera | null): void {
     if (this.seats.has(canvas)) return;
-    const values: PictureValues = { toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, contextNode: TSL.context(), _renderTarget: null, _activeCubeFace: 0, _activeMipmapLevel: 0, _mrt: null };
-    this.seats.set(canvas, { target: new THREE.CanvasTarget(canvas as HTMLCanvasElement), values });
+    if (camera !== null && this.r._objects != null) (this.objects ??= new CameraObjects(this.r._objects)).add(camera);
+    const values: PictureValues = { toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, contextNode: TSL.context(), ...ON_CANVAS };
+    this.seats.set(canvas, { target: new THREE.CanvasTarget(canvas as HTMLCanvasElement), values, camera });
   }
 
   /** The picture on `canvas` is gone: what the graphics card holds for its canvas goes too. */
@@ -79,7 +128,8 @@ class RendererSeats {
     if (seat === this.at) return;
     this.at.values = valuesOf(this.r);
     this.r.setCanvasTarget(seat.target);
-    Object.assign(this.r, seat.values);
+    // One of the first's scene is drawn as that is; how bright it is goes by what it shows.
+    Object.assign(this.r, seat.camera === null ? seat.values : { ...this.first.values, ...ON_CANVAS, toneMappingExposure: seat.values.toneMappingExposure });
     this.at = seat;
   }
 
@@ -111,11 +161,11 @@ export function takesSeats(renderer: object): boolean {
   return r.backend?.isWebGPUBackend === true && typeof r.setCanvasTarget === 'function' && typeof r._beginPreCompile === 'function' && typeof r._finishPreCompile === 'function' && PICTURE_VALUES.every((k) => k in r);
 }
 
-/** Give the picture on `canvas` a seat at `renderer` ({@link takesSeats}), beside the first one's. */
-export function addSeat(renderer: object, canvas: unknown): void {
+/** Give the picture on `canvas` a seat at `renderer` ({@link takesSeats}), beside the first one's: that one's scene, seen through `camera` (none: a scene of its own). */
+export function addSeat(renderer: object, canvas: unknown, camera: THREE.Camera | null = null): void {
   let seats = seatsOf.get(renderer);
   if (seats === undefined) seatsOf.set(renderer, (seats = new RendererSeats(renderer as SeatedRenderer)));
-  seats.add(canvas);
+  seats.add(canvas, camera);
 }
 
 /** The picture on `canvas` is drawn no more. */

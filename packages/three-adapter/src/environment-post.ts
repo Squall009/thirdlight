@@ -203,6 +203,11 @@ class ScreenLights {
     for (const l of this.all) l.visible = on;
   }
 
+  /** The picture seen through `camera` is drawn no more. */
+  forget(camera: THREE.Camera): void {
+    for (const l of [this.reflections, this.ao, this.contact]) l?.forget(camera);
+  }
+
   dispose(): void {
     for (const l of this.all) {
       this.scene.remove(l);
@@ -289,13 +294,25 @@ interface PostNeed {
   readonly displayBackground: PostPlan['displayBackground'];
 }
 
+/** The stack one picture is drawn through. */
+interface PictureStack {
+  readonly stack: PostPipeline;
+  /** What it draws with is made (it need not be while the game is still loading: its first frame makes it). */
+  ready: boolean;
+  /** The colour table in it or on its way there. */
+  lut: string | null;
+}
+
 /** A way to draw the frame. */
 interface PostWay {
   readonly key: string;
+  readonly need: PostNeed;
   readonly plan: PostPlan | null;
-  /** The stack frames are drawn through (null: the scene goes straight to the canvas). */
-  stack: PostPipeline | null;
-  camera: THREE.Camera;
+  /** The stack of each picture, by its camera (none: the scene goes straight to the canvas). */
+  readonly stacks: Map<THREE.Camera, PictureStack>;
+  /** The pictures it is for, and those no stack could be built for. */
+  cameras: readonly THREE.Camera[];
+  readonly refused: Set<THREE.Camera>;
   /** The lights of the screen its stages feed. */
   readonly screen: ScreenLights;
   /** What its fog stages bind of the scene's lights (null: it has none). */
@@ -308,11 +325,15 @@ interface PostWay {
   tone: THREE.ToneMapping;
 }
 
+/**
+ * The stacks the frame's pictures are drawn through: one for each picture (what its passes keep from frame to frame is
+ * of what it shows), all built alike, and fed to the one set of screen lights that every picture's draws are lit by.
+ */
 export class EnvironmentPost {
   /** Why no stack is drawn though one is wanted (null: nothing went wrong). */
   fallback: string | null = null;
-  /** Where the view has its target (null: it has none). */
-  focus: CameraFocus | null = null;
+  /** Where a picture's view has its target, by its camera (null: it has none). */
+  private readonly focus = new WeakMap<THREE.Camera, CameraFocus>();
   /** The stages a measurement hides. */
   readonly stages: PostStageHides;
   private readonly turns: TurnsLike;
@@ -324,10 +345,9 @@ export class EnvironmentPost {
   private cut = false;
   /** The effects that stay in the stack. */
   private readonly kept: Record<RestingEffect, boolean> = { bloom: false, grading: false, dof: false, fogVolumes: false };
-  /** The stack before this one, until this one has drawn. */
-  private leaving: PostPipeline | null = null;
-  /** The colour table in the stack or on its way there, and the last one that was read. */
-  private lut: string | null = null;
+  /** The stacks before those there are, until these have drawn. */
+  private leaving: PostPipeline[] = [];
+  /** The colour table that was read last. */
   private lutRead: { readonly id: string; readonly image: THREE.Texture } | null = null;
   private volumes: readonly FogVolumeLike[] = [];
   /** The effects of the looks that may come, by their post at a level. */
@@ -342,14 +362,33 @@ export class EnvironmentPost {
     this.stages = new PostStageHides(() => this.stack?.passes ?? [], () => d.exposure.metering, () => this.atOnce());
   }
 
-  /** The stack frames are drawn through (null: the scene goes straight to the canvas). */
+  /** The stack the first picture is drawn through (null: the scene goes straight to the canvas). */
   get stack(): PostPipeline | null {
-    return this.way?.stack ?? null;
+    return this.stackOf(this.way?.cameras[0]);
+  }
+
+  /** The stack of the picture seen through `camera`. */
+  stackOf(camera: THREE.Camera | undefined): PostPipeline | null {
+    return camera === undefined ? null : (this.way?.stacks.get(camera)?.stack ?? null);
+  }
+
+  /**
+   * Whether the picture seen through `camera` can be drawn as the next frame stands: one that joined others waits for
+   * what its stack draws with, which is made beside their frames.
+   */
+  ready(camera: THREE.Camera): boolean {
+    return this.way?.stacks.get(camera)?.ready !== false;
+  }
+
+  /** Where the target of the view seen through `camera` is (null: it has none). */
+  setFocus(camera: THREE.Camera, focus: CameraFocus | null): void {
+    if (focus === null) this.focus.delete(camera);
+    else this.focus.set(camera, focus);
   }
 
   /** The MSAA samples of the frame path there is. */
   get samples(): number {
-    return this.way?.stack != null ? this.way.plan!.samples : this.d.renderer.samples;
+    return this.stack !== null ? this.way!.plan!.samples : this.d.renderer.samples;
   }
 
   /** What changes now is to be on the screen with the next frame: nothing goes on as it was meanwhile. */
@@ -361,7 +400,7 @@ export class EnvironmentPost {
     const was = this.render;
     this.render = { ...was, ...next };
     if (this.render.scale === was.scale && mostOf(this.render) === mostOf(was)) return;
-    for (const w of [this.way, this.coming]) w?.stack?.setScale(this.render.scale, mostOf(this.render));
+    for (const w of [this.way, this.coming]) for (const { stack } of w?.stacks.values() ?? []) stack.setScale(this.render.scale, mostOf(this.render));
   }
 
   /** Whether a frame goes through a stack for its scale, or may come to. */
@@ -380,50 +419,52 @@ export class EnvironmentPost {
 
   /** The passes the frame draws besides the plain picture's. */
   passes(): string[] {
-    return this.way?.stack != null && this.way.processes ? [...this.way.stack.passes] : [];
+    return this.stack !== null && this.way!.processes ? [...this.stack.passes] : [];
   }
 
   reflectionStats(): ReflectionStats | null {
     return this.way?.screen.reflections?.stats ?? null;
   }
 
-  /** The stack of the look as it is now, for the next frame of `camera`: another one only where it holds something else. */
-  follow(camera: THREE.Camera): void {
+  /** The stacks of the look as it is now, for the next frame of the pictures seen through `cameras` (the first one's first): others only where they hold something else. */
+  follow(cameras: readonly THREE.Camera[]): void {
     const now = this.wanted();
-    this.build(camera, now, this.held(now));
-    this.stack?.setParams(postNumbers(this.d.post(), now, this.focus));
+    this.build(cameras, now, this.held(now));
+    const post = this.d.post();
+    for (const [camera, { stack }] of this.way!.stacks) stack.setParams(postNumbers(post, now, this.focus.get(camera) ?? null));
     this.followLut();
   }
 
-  /** Before the stack draws a frame of `camera`. */
+  /** Before the stack of `camera`'s picture draws a frame. */
   update(camera: THREE.Camera, keyLight: readonly [number, number, number] | null): void {
-    this.stack?.update(camera, fogVolumeBoxes(this.volumes), keyLight);
+    this.stackOf(camera)?.update(camera, fogVolumeBoxes(this.volumes), keyLight);
   }
 
-  /** The frame drawn through the stack there is (`plain`: without its effects), in the tone it was built for: a look's own comes with its stack. */
-  draw(plain: boolean): void {
+  /** The frame of `camera`'s picture drawn through the stack it has (`plain`: without its effects), in the tone it was built for: a look's own comes with its stack. */
+  draw(camera: THREE.Camera, plain: boolean): void {
     const { renderer } = this.d;
-    const { stack, tone } = this.way!;
+    const { tone } = this.way!;
+    const stack = this.stackOf(camera)!;
     const { toneMapping } = renderer;
     renderer.toneMapping = tone;
     try {
-      if (plain) stack!.renderPlain();
-      else stack!.render();
+      if (plain) stack.renderPlain();
+      else stack.render();
     } finally {
       renderer.toneMapping = toneMapping;
     }
   }
 
-  /** The stack drew a frame: the one before it is not read any more. */
+  /** The stacks drew a frame: those before them are not read any more. */
   drawn(): void {
-    this.leaving?.dispose();
-    this.leaving = null;
+    for (const stack of this.leaving) stack.dispose();
+    this.leaving = [];
   }
 
   dispose(): void {
     this.forgo();
     this.drawn();
-    this.way?.stack?.dispose();
+    for (const { stack } of this.way?.stacks.values() ?? []) stack.dispose();
     this.way?.screen.dispose();
     this.way = null;
     this.stages.dispose();
@@ -494,9 +535,10 @@ export class EnvironmentPost {
     return fogLightKey(fogLightSources(postSceneLights(this.d.renderer, this.d.scene)));
   }
 
-  /** The stack that holds `w` where the look wants `now` of it. */
-  private build(camera: THREE.Camera, now: PostWanted, w: PostWanted): void {
-    const need = this.needOf(now, w);
+  /** The stacks that hold `w` where the look wants `now` of it. */
+  private build(cameras: readonly THREE.Camera[], now: PostWanted, w: PostWanted): void {
+    const camera = cameras[0]!;
+    const need = this.needOf(now, w, camera);
     const next = this.d.options.ahead?.next;
     const atOnce = this.cut || this.way === null || next === undefined || this.turns.over(Number.POSITIVE_INFINITY);
     this.cut = false;
@@ -505,7 +547,9 @@ export class EnvironmentPost {
     const fogs = now.fogVolumes || now.fogMarch !== null;
     if (way?.key === need.key) {
       this.forgo();
-      if (way.camera !== camera || (fogs && !this.fogHolds(way))) this.take(this.make(need, camera, way.screen));
+      if (fogs && !this.fogHolds(way)) return this.take(this.make(need, cameras, way.screen));
+      this.fill(way, cameras, atOnce);
+      this.makeReady(way);
       return;
     }
     if (this.coming?.key !== need.key) {
@@ -513,16 +557,19 @@ export class EnvironmentPost {
       const plan = this.planOf(need, camera);
       const kind = this.screenOf(need, camera);
       const same = way !== null && this.programsOf(plan, kind, camera) === way.programs;
-      const made = this.make(need, camera, same || (atOnce && way?.screen.key === kindKey(kind)) ? way.screen : null, plan);
+      const made = this.make(need, cameras, same || (atOnce && way?.screen.key === kindKey(kind)) ? way.screen : null, plan);
       if (atOnce) return this.take(made);
       this.bring(made, next);
     }
     const coming = this.coming!;
-    // Another camera, or other lights its fog reads: the same passes, made ready from their start.
-    if (coming.camera !== camera || (fogs && !this.fogHolds(coming))) this.remake(coming, camera);
+    // Other lights its fog reads: the same passes, made ready from their start. (Another picture: its own.)
+    if (fogs && !this.fogHolds(coming)) this.remake(coming, cameras);
+    else this.fill(coming, cameras, false);
     if (way !== null && !atOnce && !this.comes(coming, next)) {
       // What goes on being drawn follows as well.
-      if (way.camera !== camera || (way.fog !== null && fogs && !this.fogHolds(way))) this.remake(way, camera);
+      if (way.fog !== null && fogs && !this.fogHolds(way)) this.remake(way, cameras);
+      else this.fill(way, cameras, false);
+      this.makeReady(way);
       return this.d.options.onChange?.();
     }
     this.coming = null;
@@ -541,10 +588,11 @@ export class EnvironmentPost {
     this.coming = way;
     if (way.programs === this.way!.programs) return;
     way.screen.show(false);
+    const camera = (): THREE.Camera => way.cameras[0]!;
     next.begin({
       scene,
       get camera() {
-        return way.camera;
+        return camera();
       },
       lit: (take) => {
         const shown = this.way!.screen;
@@ -557,21 +605,31 @@ export class EnvironmentPost {
           shown.show(true);
         }
       },
-      compile: (objects) => (way.stack === null ? compileIntoTarget(renderer, scene, way.camera, renderer.getRenderTarget(), renderer.getMRT(), objects) : way.stack.compileAsync(way.camera, objects)),
+      // (Every picture draws with the same programs: the first one's are all of theirs.)
+      compile: (objects) => {
+        const stack = way.stacks.get(camera())?.stack;
+        return stack === undefined ? compileIntoTarget(renderer, scene, camera(), renderer.getRenderTarget(), renderer.getMRT(), objects) : stack.compileAsync(camera(), objects);
+      },
     });
   }
 
   /** Whether `way` can take over: its own passes have their programs, and everything in view is made for it. */
   private comes(way: PostWay, next: NextPictureLike): boolean {
-    if (way.stack !== null) {
+    return this.makeReady(way) && (way.programs === this.way!.programs || next.ready());
+  }
+
+  /** What the stacks of `way` draw with, made a little in each frame: whether all of it is there. */
+  private makeReady(way: PostWay): boolean {
+    for (const s of way.stacks.values()) {
+      if (s.ready) continue;
       const ms = frameArbiter.grant('postStack', frameArbiter.intervalMs ?? FRAME_MS);
       if (ms <= 0) return false;
       const t0 = performance.now();
-      const there = way.stack.rehearse(ms);
+      s.ready = s.stack.rehearse(ms);
       frameArbiter.took('postStack', performance.now() - t0);
-      if (!there) return false;
+      if (!s.ready) return false;
     }
-    return way.programs === this.way!.programs || next.ready();
+    return true;
   }
 
   /** What was to come does not. */
@@ -580,7 +638,7 @@ export class EnvironmentPost {
     if (coming === null) return;
     this.coming = null;
     this.d.options.ahead?.next?.cancel();
-    coming.stack?.dispose();
+    for (const { stack } of coming.stacks.values()) stack.dispose();
     if (coming.screen !== this.way?.screen) coming.screen.dispose();
   }
 
@@ -588,16 +646,17 @@ export class EnvironmentPost {
   private take(way: PostWay): void {
     const before = this.way;
     this.way = way;
-    this.lut = null;
+    for (const s of way.stacks.values()) s.ready = true;
     if (before === null) return;
     if (before.screen !== way.screen) before.screen.dispose();
     this.drawn();
-    if (way.stack === null) before.stack?.dispose();
-    else this.leaving = before.stack;
+    const stacks = [...before.stacks.values()].map((s) => s.stack);
+    if (way.stacks.size > 0) this.leaving = stacks;
+    else for (const stack of stacks) stack.dispose();
   }
 
   /** What the look, the level and the world come to where the stack is to hold `w`. */
-  private needOf(now: PostWanted, w: PostWanted): PostNeed {
+  private needOf(now: PostWanted, w: PostWanted, camera: THREE.Camera): PostNeed {
     const { render, stages } = this;
     const { renderer, scene, options } = this.d;
     const level = this.d.level();
@@ -608,7 +667,7 @@ export class EnvironmentPost {
     const looks = lookPost(now, post);
     // A render scale below 1 (or one dynamic resolution may lower) draws through the pipeline's upscale.
     const upscaling = this.scales;
-    const scenePasses = options.scenePasses?.() ?? null;
+    const scenePasses = options.scenePasses?.(camera) ?? null;
     // Without a post stack a colour or sRGB image background is exposed (fixed or adapted) but not tone mapped,
     // as the archived WebGL renderer drew it at exposure 1; WebGPURenderer tone maps the whole frame, so the
     // background is laid under the picture (and metered so, `meterSource`): a colour as a uniform (at any render
@@ -643,8 +702,8 @@ export class EnvironmentPost {
     if (!need.needed && !w.meter) return null;
     const kind = this.screenOf(need, camera);
     const perspective = camera instanceof THREE.PerspectiveCamera;
-    const n = postNumbers(this.d.post(), w, this.focus);
-    const scenePasses = options.scenePasses?.() ?? null;
+    const n = postNumbers(this.d.post(), w, this.focus.get(camera) ?? null);
+    const scenePasses = options.scenePasses?.(camera) ?? null;
     return {
       ao: n.ao !== null && perspective && render.ao !== 'off' ? { kind: render.ao, ...n.ao } : null,
       contactShadows: kind.contact,
@@ -674,58 +733,100 @@ export class EnvironmentPost {
   }
 
   /** The way to draw `need`: with the lights of the screen `screen`, else with its own. */
-  private make(need: PostNeed, camera: THREE.Camera, screen: ScreenLights | null, plan = this.planOf(need, camera)): PostWay {
-    const kind = this.screenOf(need, camera);
-    const way: PostWay = { key: need.key, plan, stack: null, camera, screen: screen ?? new ScreenLights(this.d.scene, kind), fog: null, programs: this.programsOf(plan, kind, camera), processes: anyPost(need.w), tone: this.d.renderer.toneMapping };
-    this.stackFor(way);
+  private make(need: PostNeed, cameras: readonly THREE.Camera[], screen: ScreenLights | null, plan = this.planOf(need, cameras[0]!)): PostWay {
+    const kind = this.screenOf(need, cameras[0]!);
+    const way: PostWay = { key: need.key, need, plan, stacks: new Map(), cameras, refused: new Set(), screen: screen ?? new ScreenLights(this.d.scene, kind), fog: this.fogOf(plan), programs: this.programsOf(plan, kind, cameras[0]!), processes: anyPost(need.w), tone: this.d.renderer.toneMapping };
+    perfMark(POST_STACK_MARK, { key: way.key, lights: way.fog });
+    this.fill(way, cameras, false);
     return way;
   }
 
-  /** `way` for another camera, or other lights its fog reads: the same stages again, and the scene's programs for them. */
-  private remake(way: PostWay, camera: THREE.Camera): void {
-    const before = way.stack;
-    way.camera = camera;
-    this.stackFor(way);
-    if (way !== this.way || way.stack === null) return void before?.dispose();
-    this.drawn();
-    this.leaving = before;
-    this.lut = null;
+  /** `way` for other lights its fog reads: the same stages again, and the scene's programs for them. */
+  private remake(way: PostWay, cameras: readonly THREE.Camera[]): void {
+    const before = [...way.stacks.values()];
+    way.stacks.clear();
+    way.refused.clear();
+    way.fog = this.fogOf(way.plan);
+    way.tone = this.d.renderer.toneMapping;
+    const drawn = way === this.way;
+    perfMark(POST_STACK_MARK, { key: way.key, lights: way.fog });
+    this.fill(way, cameras, drawn);
+    if (drawn) this.drawn();
+    for (const { stack } of before) {
+      if (drawn) this.leaving.push(stack);
+      else stack.dispose();
+    }
   }
 
-  private stackFor(way: PostWay): void {
-    const { renderer, scene } = this.d;
-    const { plan, screen } = way;
-    way.stack = null;
-    way.tone = renderer.toneMapping;
-    way.fog = plan !== null && (plan.fogVolumes || plan.fogMarch != null) ? this.lightKey() : null;
-    perfMark(POST_STACK_MARK, { key: way.key, lights: way.fog });
-    if (plan === null) return;
+  /**
+   * A stack for each of these pictures, and none for one that is gone. `atOnce`: a new one draws the next frame,
+   * whatever it has to make for it, as the first picture's always does (the canvas is never without one).
+   */
+  private fill(way: PostWay, cameras: readonly THREE.Camera[], atOnce: boolean): void {
+    if (way.cameras === cameras && way.stacks.size > 0) return;
+    way.cameras = cameras;
+    const drawn = way === this.way;
+    const gone: PostPipeline[] = [];
+    for (const [camera, { stack }] of way.stacks) {
+      if (cameras.includes(camera)) continue;
+      way.stacks.delete(camera);
+      gone.push(stack);
+      way.screen.forget(camera);
+    }
+    if (way.plan !== null) {
+      for (const camera of cameras) {
+        if (way.stacks.has(camera) || way.refused.has(camera)) continue;
+        const stack = this.stackFor(way, camera);
+        if (stack === null) way.refused.add(camera);
+        else way.stacks.set(camera, { stack, ready: atOnce || (drawn && camera === cameras[0]), lut: null });
+      }
+    }
+    // One that drew stays until the others have: they take the programs it was drawn with.
+    if (drawn) this.leaving.push(...gone);
+    else for (const stack of gone) stack.dispose();
+  }
+
+  private stackFor(way: PostWay, camera: THREE.Camera): PostPipeline | null {
+    const { renderer, scene, options } = this.d;
+    const { screen } = way;
+    // Each picture has passes of its own over the scene: what is hidden in one is not in the other.
+    const scenePasses = options.scenePasses?.(camera) ?? null;
+    const plan = { ...way.plan!, scenePasses, pyramidView: scenePasses?.view() ?? null };
     try {
-      const p = buildPostPipeline(renderer, scene, way.camera, this.stages.plan(plan), { aoLight: screen.ao, contactLight: screen.contact, reflectionsLight: screen.reflections });
-      way.stack = p;
+      const p = buildPostPipeline(renderer, scene, camera, this.stages.plan(plan), { aoLight: screen.ao, contactLight: screen.contact, reflectionsLight: screen.reflections });
       this.fallback = null;
+      return p;
     } catch (e) {
       this.fallback = `post-processing is off: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
+      return null;
     }
+  }
+
+  /** What the fog stages of `plan` bind of the scene's lights now (null: it has none). */
+  private fogOf(plan: PostPlan | null): string | null {
+    return plan !== null && (plan.fogVolumes || plan.fogMarch != null) ? this.lightKey() : null;
   }
 
   private fogHolds(way: PostWay): boolean {
     return way.fog !== null && fogLightHolds(way.fog, this.lightKey());
   }
 
-  /** The look's colour table into the stack: the one there stays until the next has been read. */
+  /** The look's colour table into the stacks: the one there stays until the next has been read. */
   private followLut(): void {
-    const { stack } = this;
     const id = this.d.post()?.grading?.lut ?? null;
-    if (stack === null || id === this.lut) return;
-    this.lut = id;
-    if (id === null) return stack.setLut(null);
-    if (this.lutRead?.id === id) return stack.setLut(lutTexture(this.lutRead.image));
-    void this.d.texture(id).then((image) => {
-      if (this.stack !== stack || this.lut !== id) return;
-      if (image !== null) this.lutRead = { id, image };
-      stack.setLut(image === null ? null : lutTexture(image));
-      this.d.options.onChange?.();
-    });
+    for (const [camera, s] of this.way!.stacks) {
+      if (id === s.lut) continue;
+      s.lut = id;
+      if (id === null) s.stack.setLut(null);
+      else if (this.lutRead?.id === id) s.stack.setLut(lutTexture(this.lutRead.image));
+      else {
+        void this.d.texture(id).then((image) => {
+          if (this.way?.stacks.get(camera) !== s || s.lut !== id) return;
+          if (image !== null) this.lutRead = { id, image };
+          s.stack.setLut(image === null ? null : lutTexture(image));
+          this.d.options.onChange?.();
+        });
+      }
+    }
   }
 }

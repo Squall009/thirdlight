@@ -11,16 +11,14 @@ import { frameTimeMs } from './frame-time';
 import type { SpringView } from './spring-bones';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
-import type { CameraViewInfo, DrawnLens } from '@thirdlight/runtime';
 import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { PRECOMPILE_STALL_MS } from './adapter-types';
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
-import { seenFrustum, seenOf } from './aimed-camera';
+import { seenFrustum } from './aimed-camera';
 import type { AutoBatcher } from './batching';
 import { buildPacerOf } from './build-pacer';
-import { CameraSteps } from './camera-steps';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
 import { dedupedSceneDrawables } from './program-warmer';
 import type { AdapterEffects } from './adapter-effects';
@@ -29,7 +27,6 @@ import type { AdapterSprites, SpritesWritten } from './adapter-sprites';
 import { WaitingRequests } from './adapter-scenes';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
-import { ViewFarPlane } from './far-depth';
 import { EntityLooks, type EntityLook } from './entity-looks';
 import { SETTLED_PRECOMPILE, type Precompile } from './environment-nodes';
 import { ktx2FrameDrawn } from './ktx2';
@@ -38,7 +35,7 @@ import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, typ
 import type { MaterialMappingLike } from './material-swaps';
 import type { PartWritesLike } from './part-writes';
 import { takesSeats } from './renderer-seats';
-import type { SeenCorner } from './seen-part';
+import type { CameraView, PictureRuntime } from './scene-picture';
 import { movedAnything } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
@@ -85,24 +82,18 @@ const THROWN_KEPT = 8;
 const STILL_AIR = Object.freeze({ dirX: 1, dirZ: 0, speed: 0 });
 
 /** What the runtime hands the frame beyond the interpolated state (each optional: a runtime may lack it). */
-type FrameRuntime = {
+type FrameRuntime = PictureRuntime & {
   hiddenEntities?: () => ReadonlySet<string>;
   entityLooks?: () => ReadonlyMap<string, EntityLook>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
   writtenVisuals?: () => SpritesWritten & { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride>; readonly parts?: PartWritesLike };
-  /** (`aim`: where the middle of the view lies in the picture, and what is seen of it; absent: in its middle, all of it.) */
-  readCameraView?: (p: number[], r: number[]) => (Pick<DrawnLens, 'fovY' | 'near' | 'far' | 'between'> & { readonly aim?: { readonly x: number; readonly y: number; readonly seen?: readonly SeenCorner[] } }) | null;
-  setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
   takeMaterialChanges?: () => MaterialRenderChangeLike[];
   materialSwaps?: () => ReadonlyMap<string, MaterialMappingLike>;
   isPaused?: boolean;
   /** The simulation's clock at the moment drawn (absent: no game runs, as in the editor's Scene view). */
   drawnSeconds?: number;
-  /** The view on screen: the live camera and what it follows, its auto-exposure and where its target is. */
-  cameraView?: () => CameraView | null;
 };
-type CameraView = Partial<CameraViewInfo>;
 
 export class AdapterFrame {
   /** The hidden set last derived from (the runtime hands out the same set while nothing changes). */
@@ -129,20 +120,12 @@ export class AdapterFrame {
   readonly counts = { drawCalls: 0, triangles: 0 };
   /** When the first render call began (for `onFrameDrawn`). */
   private firstRenderCallAt: number | null = null;
-  private readonly reportedViewport: [number, number] = [0, 0];
   private lightOverridesKey = '';
   /** The per-object look overrides shown (`ctx.look`). */
   private readonly looks: EntityLooks;
-  private readonly viewPos: number[] = [0, 0, 0];
-  private readonly viewRot: number[] = [0, 0, 0, 1];
   private readonly passSize = new THREE.Vector2();
-  /** The view's far plane: the lens's, raised to hold the near field's reach. */
-  private readonly farPlane = new ViewFarPlane();
-  private readonly cameraSteps = new CameraSteps();
   /** The frame's view as the pose test reads it, and the shadowed local lights' reach (scratch). */
   private readonly poseFrustum = new THREE.Frustum();
-  /** What is seen of the picture (null: all of it). */
-  private outline: readonly SeenCorner[] | null = null;
   private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, eye: new THREE.Vector3(), tanHalf: 1, windAt: null };
   private readonly poseLights: number[] = [];
   private readonly cutDraws = new Map<string, ResolvedVoxelDraw | null>();
@@ -227,26 +210,6 @@ export class AdapterFrame {
     for (const id of hidden) if (!before.has(id) && lights.has(id)) lightsTouched = true;
     // A light object hidden or switched off (or back) changes which lights are on.
     if (lightsTouched) this.p.selectLights();
-  }
-
-  /** The view as the runtime's camera brain resolved it (the engine owns the view), interpolated like every transform, and stepped where its camera asks for it. */
-  private applyResolvedCamera(view: CameraView | null): void {
-    const camera = this.p.state.camera;
-    if (camera === null) return;
-    const { viewPos, viewRot } = this;
-    const lens = this.rt.readCameraView?.(viewPos, viewRot) ?? null;
-    if (lens === null) return;
-    camera.position.set(viewPos[0]!, viewPos[1]!, viewPos[2]!);
-    camera.quaternion.set(viewRot[0]!, viewRot[1]!, viewRot[2]!, viewRot[3]!);
-    camera.fov = lens.fovY;
-    camera.near = lens.near;
-    camera.aim.set(lens.aim?.x ?? 0, lens.aim?.y ?? 0);
-    this.outline = lens.aim?.seen ?? null;
-    this.farPlane.setLens(camera, lens.far);
-    camera.far = lens.far;
-    if (view !== null) this.cameraSteps.follow(camera, view, this.p.entities.docs, this.p.graph);
-    // What is held in the view goes with this very camera (before anything asks where things stand).
-    this.p.held.place(camera, view?.held, lens.between ?? 1);
   }
 
   /**
@@ -387,10 +350,9 @@ export class AdapterFrame {
       const worldError = this.syncWorld();
       P.end(FS.sync);
       if (worldError !== null) return { ok: false, error: worldError };
-      const view = this.rt.cameraView?.() ?? null;
-      this.applyResolvedCamera(view);
+      for (const q of p.pictures.shown) q.follow({ docs: p.entities.docs, graph: p.graph, held: p.held });
       this.stepPresentation();
-      const camera = p.state.camera!;
+      const { camera, view } = p.pictures.first;
       this.prepareView(renderer, camera, view);
       // Shadows on before the draw (and before the precompile below, so the programs are built with
       // them); the first frame with the key light's shadow is its probe: if it throws, shadows go off
@@ -400,9 +362,11 @@ export class AdapterFrame {
       p.surfaceLight?.prepare(renderer);
       p.probes.beforeFrame(renderer as unknown as Parameters<typeof p.probes.beforeFrame>[0], camera);
       try {
-        p.environment.renderer?.setFocus(view?.focus ?? null);
         p.environment.beforeFrame(renderer, p.environmentFrame);
-        p.environment.renderer?.setExposure(view?.exposure ?? null, view?.autoExposureLoaded === true);
+        for (const q of p.pictures.shown) {
+          p.environment.renderer?.setFocus(q.view?.focus ?? null, q.camera);
+          p.environment.renderer?.setExposure(q.view?.exposure ?? null, q.view?.autoExposureLoaded === true, q === p.pictures.first ? undefined : q.camera);
+        }
       } finally {
         P.end(FS.lights);
       }
@@ -580,33 +544,20 @@ export class AdapterFrame {
     p.lights.followCamera(camera);
     // The follow shadow and the size first — the shadow probe is a real frame (it compiles the scene's
     // pipelines), drawn as the game will draw it.
-    const [w, h] = p.renderer.fit(renderer);
-    camera.aspect = w / h;
-    const seen = seenOf(camera);
-    seen?.set(this.outline, camera.aspect);
-    seen?.cutCanvas(renderer as never);
-    // A voxel world's near field is drawn to its cover's reach whatever the lens's far plane: the far field's depth is
-    // the camera's own only up to its split (far-depth.ts), and a near surface past the split loses to the far hits behind it.
-    const reach = p.opts.voxelLevels?.nearReach?.(camera.position.x, camera.position.y, camera.position.z) ?? null;
-    this.farPlane.apply(camera, reach);
-    camera.updateProjectionMatrix();
+    const picture = p.pictures.first;
+    picture.fit(renderer, p.opts.voxelLevels?.nearReach);
     // Posed once the view and the key light's maps are placed for this frame: what they draw decides who is posed.
-    this.animate(camera, h * renderer.getPixelRatio());
+    this.animate(camera, picture.lines);
     // What the camera sees decides which texture mips stream in or out (presentation only). Not while a GPU
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the
     // measured frames.
     P.begin(FS.textures);
-    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, camera, h * renderer.getPixelRatio(), false, graph.parkedObjects(), renderer);
+    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, camera, picture.lines, false, graph.parkedObjects(), renderer);
     P.end(FS.textures);
     P.begin(FS.decals);
     this.decalsBeforeFrame(renderer);
     P.end(FS.decals);
-    // The viewport the view is drawn in (screen↔world projection in scripts uses its aspect).
-    if (w !== this.reportedViewport[0] || h !== this.reportedViewport[1]) {
-      this.reportedViewport[0] = w;
-      this.reportedViewport[1] = h;
-      this.rt.setCameraViewport?.(w, h);
-    }
+    picture.report();
     P.begin(FS.level);
     // Splines released and not realized again go now (one realized again kept drawing until its new data is in).
     level.splines.update();

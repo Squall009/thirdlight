@@ -723,7 +723,7 @@ describe('environment renderer on WebGPURenderer', () => {
         env.render(camera);
         onScreen = true;
       };
-      return { env, draw, leave: () => void (onScreen = false) };
+      return { env, camera, draw, leave: () => void (onScreen = false) };
     };
 
     it('is drawn by the stack there is once that had them; with nothing on the screen a stack holds what is drawn', () => {
@@ -783,23 +783,23 @@ describe('environment renderer on WebGPURenderer', () => {
     });
 
     it('is focused where the view has its target, as far as it has one, by a number a frame', () => {
-      const { env, draw } = playing();
+      const { env, camera, draw } = playing();
       const focused = (): number | undefined => built[0]!.params.at(-1)?.dof?.focus;
       draw({ antialias: 'fxaa', dof: { ...dof, followTarget: true } });
       // Nothing is followed yet: the look's own distance.
       expect(built[0]!.plan.dof).toMatchObject({ focus: 12 });
-      env.setFocus({ distance: 6, share: 1 });
+      env.setFocus({ distance: 6, share: 1 }, camera);
       draw();
       expect(focused()).toBe(6);
       // Halfway through a blend to a camera that follows nothing.
-      env.setFocus({ distance: 6, share: 0.5 });
+      env.setFocus({ distance: 6, share: 0.5 }, camera);
       draw();
       expect(focused()).toBe(9);
-      env.setFocus(null);
+      env.setFocus(null, camera);
       draw();
       expect(focused()).toBe(12);
       // A look that does not ask for it keeps its own distance.
-      env.setFocus({ distance: 6, share: 1 });
+      env.setFocus({ distance: 6, share: 1 }, camera);
       draw({ antialias: 'fxaa', dof });
       expect(focused()).toBe(12);
       expect(built).toHaveLength(1);

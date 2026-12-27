@@ -43,10 +43,28 @@ export const HISTORY_DEPTH_TOLERANCE = 0.06;
 /** Metres of depth difference always taken (near the camera the tolerance's share is too thin to hold a still sample). */
 export const HISTORY_DEPTH_SLACK_M = 0.05;
 
+/** What the frames of one picture leave for its next. */
+interface KeptHistory {
+  readonly target: THREE.RenderTarget;
+  /** The view depth a light's own passes read back (null: it has none). */
+  readonly depth: THREE.RenderTarget | null;
+  /** The size of the texture, and the picture the last frame drew into it. */
+  readonly room: TargetRoom;
+  readonly drawn: TargetRoom;
+  /** How many times the texture was made: a new one holds no frame. */
+  made: number;
+}
+
 /**
  * The history's light. Its uniforms are per render: the stack drawing the
  * scene sets them before its scene pass and turns them off after, so any
  * other draw of the scene (a capture, a stack without the result) takes none.
+ *
+ * Several pictures of the scene (a split screen's) are lit by the one light,
+ * so by the same programs. Each has a history of its own, which the light
+ * reads while that picture is drawn ({@link ScreenHistoryLight.of}): what
+ * three keeps bound for an object it keeps for each camera
+ * (`renderer-seats.ts`), so no draw is bound anew for it.
  */
 export class ScreenHistoryLight extends THREE.Light {
   /** From this frame's view space to the last frame's view and clip space (the pixel's view position is at hand in every lit material). */
@@ -61,7 +79,7 @@ export class ScreenHistoryLight extends THREE.Light {
    * not two: `texture-units.ts`). With more than one layer that row is
    * layer 0 and the other layers are the light's own (the reflections'
    * colour). One
-   * target for the light's life, which every stack draws into: a texture node
+   * target for a picture's life, which every stack of it draws into: a texture node
    * whose texture is swapped for another after the lit programs bound it kept
    * reading the first one's destroyed GPU texture on WebGPU; a target's
    * resize is followed by three.
@@ -71,15 +89,16 @@ export class ScreenHistoryLight extends THREE.Light {
    * dynamic resolution binds nothing again in the lit draws, and the frame
    * after it still finds the last one's picture, whatever size that had.
    */
-  readonly historyTarget: THREE.RenderTarget;
+  get historyTarget(): THREE.RenderTarget {
+    return this.at.target;
+  }
   /** Read without three's texture transform (it would cost every lit draw a uniform and a matrix update). */
   readonly history: N;
   /** Where in the history's texture the last frame's picture is (`ready`). */
   readonly part = new PicturePart(true);
-  /** How many times the texture was made: a new one holds no frame. */
-  made = 0;
-  private readonly room: TargetRoom = { width: 0, height: 0 };
-  private readonly drawn: TargetRoom = { width: 1, height: 1 };
+  /** The history of each picture, by its camera; the one read now. */
+  private readonly kept = new Map<THREE.Camera, KeptHistory>();
+  private at: KeptHistory;
   /**
    * The texture's size, as a shadow map's: a new size is a new
    * GPU texture, and three refreshes the bindings of objects whose materials
@@ -105,9 +124,60 @@ export class ScreenHistoryLight extends THREE.Light {
     this.name = name;
     this.matrixAutoUpdate = false;
     this.matrixWorldAutoUpdate = false;
-    this.historyTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, depth: historyLayers });
-    drawInPart(this.historyTarget, this.room);
-    this.history = partTexture(this.historyTarget.texture, this.part);
+    this.at = this.make();
+    this.history = partTexture(this.at.target.texture, this.part);
+  }
+
+  /** How many times the history's texture was made: a new one holds no frame. */
+  get made(): number {
+    return this.at.made;
+  }
+
+  /** From here on it reads and keeps the history of the picture seen through `camera`. */
+  of(camera: THREE.Camera): void {
+    this.host?.of(camera);
+    let kept = this.kept.get(camera);
+    // (The first picture's is the one it was made with.)
+    if (kept === undefined) this.kept.set(camera, (kept = this.kept.size === 0 ? this.at : this.make()));
+    if (kept === this.at) return;
+    this.at = kept;
+    this.shadow.mapSize.set(kept.room.width, kept.room.height);
+    this.read(kept);
+  }
+
+  /** The picture seen through `camera` is drawn no more. */
+  forget(camera: THREE.Camera): void {
+    const kept = this.kept.get(camera);
+    if (kept === undefined || this.kept.size === 1) return;
+    this.kept.delete(camera);
+    if (kept === this.at) this.of(this.kept.keys().next().value!);
+    this.free(kept);
+  }
+
+  /** Whether it keeps the view depth beside its history ({@link KeptHistory.depth}). */
+  protected get keepsDepth(): boolean {
+    return false;
+  }
+
+  protected get depthTarget(): THREE.RenderTarget | null {
+    return this.at.depth;
+  }
+
+  /** The nodes that read a history read this one. */
+  protected read(kept: { readonly target: THREE.RenderTarget; readonly depth: THREE.RenderTarget | null }): void {
+    this.history.value = kept.target.texture;
+  }
+
+  private make(): KeptHistory {
+    const room: TargetRoom = { width: 0, height: 0 };
+    const target = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, depth: this.historyLayers });
+    drawInPart(target, room);
+    return { target, depth: this.keepsDepth ? new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }) : null, room, drawn: { width: 1, height: 1 }, made: 0 };
+  }
+
+  private free(kept: KeptHistory): void {
+    kept.target.dispose();
+    kept.depth?.dispose();
   }
 
   /**
@@ -116,27 +186,29 @@ export class ScreenHistoryLight extends THREE.Light {
    */
   ready(renderer: THREE.WebGPURenderer, room: Readonly<TargetRoom>): void {
     const { width, height } = room;
-    if (this.room.width !== width || this.room.height !== height) {
-      this.room.width = width;
-      this.room.height = height;
+    const { at } = this;
+    if (at.room.width !== width || at.room.height !== height) {
+      at.room.width = width;
+      at.room.height = height;
       this.historyTarget.setSize(width, height);
       this.shadow.mapSize.set(width, height);
       // Made as a render target now: a texture first made for sampling (the lit programs bind it before the
       // history pass first draws) is made again as an attachment, and the programs keep the destroyed one.
       renderer.initRenderTarget(this.historyTarget);
-      this.made += 1;
+      at.made += 1;
     }
-    this.part.set(this.drawn.width, this.drawn.height, this.room);
+    this.part.set(at.drawn.width, at.drawn.height, at.room);
   }
 
   /** After a frame: the picture it drew is the one the next reads. */
   keep(): void {
-    this.drawn.width = this.historyTarget.width;
-    this.drawn.height = this.historyTarget.height;
+    this.at.drawn.width = this.historyTarget.width;
+    this.at.drawn.height = this.historyTarget.height;
   }
 
   override dispose(): void {
-    this.historyTarget.dispose();
+    for (const kept of new Set([this.at, ...this.kept.values()])) this.free(kept);
+    this.kept.clear();
     super.dispose();
   }
 }
@@ -194,7 +266,7 @@ export interface ScreenHistoryStage {
   /** The history's share of the screen's resolution. */
   setShare(share: number): void;
   /**
-   * Before a frame is drawn with `camera`: the light reads the last frame's history, seen from the last frame's camera.
+   * Before a frame is drawn with `camera` (the one the stage was built for): the light reads the last frame's history, seen from the last frame's camera.
    * `wanted` false: this frame's result would be neutral everywhere, so it is not drawn and the next frame reads none.
    */
   beforeFrame(camera: THREE.Camera, wanted?: boolean): void;
@@ -208,7 +280,7 @@ export interface ScreenHistoryStage {
  * same share, read as channel z), each frame after the scene pass, at
  * `share` of the screen's resolution, into `light`'s history. `room`: the
  * size its texture is made at (null: the picture's own, made again when it
- * changes).
+ * changes). It is the history of the picture the light reads as it is built.
  */
 export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: ScreenHistoryLight, value: N, viewZ: N, share: number, carried: N | null = null, room: Readonly<TargetRoom> | null = null): ScreenHistoryStage {
   const history: N = rtt(vec4(value, viewZ, carried ?? float(0), 1), null, null, { type: THREE.HalfFloatType, resolutionScale: share });
@@ -235,6 +307,7 @@ export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: Screen
       history.setResolutionScale(share);
     },
     beforeFrame(cam, wanted = true) {
+      light.of(cam);
       // A rehearsed stack makes the program it draws with once it is wanted.
       history.autoUpdate = drawing = wanted || inRehearsal();
       if (room === null) {

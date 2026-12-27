@@ -92,6 +92,45 @@ describe('two pictures from one renderer', () => {
     expect(inSeat(r, second, () => inner.contextNode.value['mask'])).toBe('second');
   });
 
+  it('of one scene: a further one is drawn as the first is, onto its own canvas and as bright as it is itself', async () => {
+    const { r, inner, second } = await renderer();
+    addSeat(r, second, new THREE.PerspectiveCamera());
+    inner.contextNode.value['mask'] = 'first';
+    r.toneMapping = THREE.AgXToneMapping;
+    r.toneMappingExposure = 1.5;
+    r.setRenderTarget(new THREE.RenderTarget(8, 8));
+    const mine = found(r);
+    inSeat(r, second, () => {
+      expect([r.toneMapping, inner.contextNode.value['mask'], r.getRenderTarget(), r.domElement]).toEqual([THREE.AgXToneMapping, 'first', null, second]);
+      r.toneMappingExposure = 0.5;
+    });
+    expect(found(r)).toEqual(mine);
+    r.toneMapping = THREE.NeutralToneMapping;
+    expect(inSeat(r, second, () => [r.toneMapping, r.toneMappingExposure])).toEqual([THREE.NeutralToneMapping, 0.5]);
+  });
+
+  it('of one scene: three keeps what it knows of an object once for each camera, with one program for both', async () => {
+    const { r, second } = await renderer();
+    const camera = new THREE.PerspectiveCamera();
+    addSeat(r, second, camera);
+    const scene = new THREE.Scene();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new MeshBasicNodeMaterial());
+    const inside = r as unknown as { _objects: { get(...a: unknown[]): { getCacheKey(): number; dispose(): void; material: THREE.Material; version: number; initialCacheKey: number } }; _renderContexts: { get(...a: unknown[]): unknown }; lighting: { getNode(s: THREE.Scene): unknown } };
+    const lights = inside.lighting.getNode(scene);
+    const context = inside._renderContexts.get();
+    const of = (c: THREE.Camera, pass?: string | null) => inside._objects.get(mesh, mesh.material, scene, c, lights, context, null, pass);
+    const [first, further] = [of(new THREE.PerspectiveCamera()), of(camera)];
+    expect(further).not.toBe(first);
+    expect(further.getCacheKey()).toBe(first.getCacheKey());
+    // The same again for each, whichever of the first's cameras (a shadow's) draws; a pass by name is another record.
+    expect([of(new THREE.OrthographicCamera()) === first, of(camera) === further, of(camera, null) === further, of(camera, 'backSide') === further]).toEqual([true, true, true, false]);
+    // One that has to be made anew is found where it was asked for.
+    further.initialCacheKey += 1;
+    mesh.material.needsUpdate = true;
+    const anew = of(camera);
+    expect([anew === further, of(camera) === anew]).toEqual([false, true]);
+  });
+
   it('give the renderer back when a frame throws, also from within the other\'s', async () => {
     const { r, first, second } = await renderer();
     addSeat(r, second);

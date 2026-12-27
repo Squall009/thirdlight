@@ -34,7 +34,6 @@ import { resolveVoxelWorld, type QualityLevelConfig, type VoxelWorldComponent } 
 import { frameArbiter, pageFlagOn } from '@thirdlight/shared';
 import { createResourceManager, type ResourceManager } from '@thirdlight/runtime';
 
-import { AimedCamera } from './aimed-camera';
 import { AdapterEffects } from './adapter-effects';
 import { AdapterEntities, type EntityDoc } from './adapter-entities';
 import { AdapterEnvironment } from './adapter-environment';
@@ -43,7 +42,8 @@ import { createAdapterLevel } from './adapter-level';
 import { AdapterMaterials } from './adapter-materials';
 import { AdapterModels } from './adapter-models';
 import type { AdapterParts, AdapterState } from './adapter-parts';
-import { AdapterRenderer, type CanvasLike } from './adapter-renderer';
+import { AdapterRenderer } from './adapter-renderer';
+import type { CanvasLike } from './canvas-fit';
 import { AdapterScenes } from './adapter-scenes';
 import { AdapterSprites } from './adapter-sprites';
 import { createAdapterSurface } from './adapter-surface';
@@ -87,6 +87,7 @@ import { RenderGraph } from './render-graph';
 import { pageSearch, type AnyRenderer } from './renderer-factory';
 import { PROBES_URL_PARAM } from './probe-lighting';
 import { createScenePreparations } from './scene-preparation';
+import { ScenePicture, ScenePictures, type PictureRuntime } from './scene-picture';
 import { attachSceneShadows, isStaticCaster, StaticShadowRevision } from './shadow-casters';
 import { markStatic, staticScopeOf } from './static-merge';
 import { textureHolds } from './texture-holds';
@@ -279,9 +280,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     const own = (opts.snapshot.scene as { sceneId?: string }).sceneId ?? null;
     for (const e of opts.snapshot.scene.entities) entities.realize(e, sceneOf.get(e.id) ?? own);
   }
-  // The view's camera, posed every frame from the camera brain. Aspect is a viewport property, updated per frame.
-  state.camera = new AimedCamera(60, 1, 0.1, 100);
-  state.camera.position.set(startView[0], startView[1], startView[2]);
   materials.createSwaps({
     components: (id) => entityDocs.get(id)?.components,
     disposed: () => state.disposed,
@@ -319,6 +317,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       qualityControl.setDevice(deviceGpuInfoOf(r, api));
     },
   });
+  const pictures = new ScenePictures(new ScenePicture(renderer.fit, () => opts.runtime as unknown as PictureRuntime));
+  state.camera = pictures.first.camera;
+  state.camera.position.set(startView[0], startView[1], startView[2]);
   // Occlusion culling (occlusion.ts): the project's or quality level's setting, the renderer's path, the page's pin.
   const occlusion = new OcclusionCuller({ scene, setting: () => renderControl.occlusionCulling(), renderer: () => renderer.backend, pinned: opts.occlusion ?? null, showPyramid: opts.occlusionPyramid ?? null, lateCopies: opts.lateCopies ?? 'next', rowMerge: opts.rowMerge ?? true, view: viewCull.view, gpu: () => (renderer.backend === 'webgpu' ? renderer.current() : null), computeMs: () => gpuTiming.computeMs(), canvas: renderer.canvas, changed: () => opts.onChange?.(), keep: { scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), drawOf: (m) => batcher?.drawOf(m) ?? null }, fades: (o, c) => level.seeThrough.bitsFor(o, c) !== 0, ...(opts.occlusionProblem !== undefined ? { onProblem: opts.occlusionProblem } : {}) });
   /** Scenes prepared ahead of their load (released once realized). */
@@ -483,7 +484,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, held, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, pictures, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, held, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {
