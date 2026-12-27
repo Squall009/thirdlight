@@ -153,13 +153,18 @@ describe('swimming', () => {
     const g = await game([-18, -0.95, 0], {});
     try {
       await g.ready();
-      const from = g.log[g.log.length - 1]!;
-      await g.steps(120);
+      const from = g.log.length - 1;
+      const along = (): number => g.log[g.log.length - 1]!.p[0]! - g.log[from]!.p[0]!;
+      // (Where the ground ahead is not loaded yet it is held.)
+      for (let i = 0; i < 40 && along() <= 3; i += 1) await g.steps(15);
+      expect(along()).toBeGreaterThan(3);
       const to = g.log[g.log.length - 1]!;
       expect(to.swimming).toBe(true);
-      // About the guide's 2 m/s for 2 s (the turn to it takes a quarter of a second); across the flow it stays.
-      expect(to.p[0]! - from.p[0]!).toBeGreaterThan(3);
-      expect(Math.abs(to.p[2]! - from.p[2]!)).toBeLessThan(0.05);
+      // At about the guide's 2 m/s where it goes; across the flow it stays.
+      const speeds = g.log.slice(from + 1).map((b, i) => (b.p[0]! - g.log[from + i]!.p[0]!) * fixedStepHzOf({}));
+      expect(Math.max(...speeds)).toBeGreaterThan(1.9);
+      expect(Math.max(...speeds)).toBeLessThan(2.1);
+      expect(Math.abs(to.p[2]! - g.log[from]!.p[2]!)).toBeLessThan(0.05);
     } finally {
       g.dispose();
     }

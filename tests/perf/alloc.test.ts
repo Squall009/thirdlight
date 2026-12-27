@@ -12,7 +12,7 @@
  * MiB per step here); the bound — 64 KiB per step, 32 bytes per entity — fails as soon
  * as anything per entity comes back, while leaving room for the constant
  * remainder (the character's sweep and Rapier's JS glue, the camera, input,
- * script intents; about 58 KiB, up to 2 more on a loaded machine).
+ * script intents; about 54 KiB).
  */
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,6 +26,11 @@ import { generate } from '../../tools/perf/generate';
 import { runSimChild } from '../../tools/perf/sim-run';
 
 const BOUND_BYTES_PER_STEP = 64 * 1024;
+/**
+ * Steps before the measure. Until V8 has compiled what a step runs, every number it passes on is an object: 10 KiB more
+ * after 240 steps, and how much more depends on how busy the machine is.
+ */
+const WARM_UP_STEPS = 2400;
 
 describe('steady step allocations', () => {
   it(`the medium benchmark's steady step allocates under ${BOUND_BYTES_PER_STEP / 1024} KiB`, async () => {
@@ -38,7 +43,7 @@ describe('steady step allocations', () => {
       } finally {
         await be.stop();
       }
-      const sim = await runSimChild(join(root, 'data', 'projects', 'bench'), { warmup: 240, steps: 120, window: 60, windows: 12 });
+      const sim = await runSimChild(join(root, 'data', 'projects', 'bench'), { warmup: WARM_UP_STEPS, steps: 120, window: 60, windows: 12 });
       if (!sim.ok) throw new Error(`the simulation failed: ${sim.error}`);
       expect(sim.entities).toBe(CLASS_SPECS.medium.entities);
       expect(sim.state).toBe('running');
