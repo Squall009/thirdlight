@@ -117,6 +117,39 @@ exported games.
   in one 64 KiB command), a 64 KiB view model; as many documents and themes
   as the project needs.
 
+### Several players at one machine
+
+In a game of [several players](players.md) a document is there once, over the
+whole screen, or once for each player in their part of it. **One per player**
+(in the document's settings; `perPlayer`) says which. As long as nothing is
+set, a document whose buttons and fields somebody can use is there once, and
+on a split screen one that only shows something (a HUD, a prompt) is each
+player's.
+
+- **Values.** A script on a player's character publishes for that player
+  alone: `ctx.ui.set('hud.hp', hp)` in the character's script gives everybody
+  their own health bar, without a change. A script anywhere else publishes
+  for everybody. A player without a value of their own sees everybody's, and a
+  value set for everybody replaces the ones they had.
+- **Showing.** `show`, `hide`, `play`, `focus` and `setText` go the same way
+  for a document each player has. One that is there once opens for everybody,
+  whoever's script shows it.
+- **From anywhere.** `ctx.players.get(2)?.ui.set('hud.message', 'Behind you')`
+  is for one player.
+- **Events** say who did it: `event.player` is a player's number. What a
+  player does in a document of their own reaches the scripts on their
+  character and those that are on nobody's; what anybody does in a document
+  over the whole screen reaches all of them.
+- **Menu buttons.** Each player moves through their own documents on their
+  own device, so one can look through a bag while the others play on. A
+  document over the whole screen (the pause menu) comes first, and whoever
+  presses drives it.
+- **The engine's values** are each player's own as well: the button names in
+  `$flow.prompts` are those of their gamepad, `$flow.view` is their part of
+  the screen, and a health bar made for one player's character shows each
+  player their own. `$flow.player` is who the part belongs to (`player`: their
+  number, `name`, `health`), and `$flow.players` everybody who plays.
+
 ### The UI document editor
 
 - The project window lists the UI documents and themes (`t:ui`, `t:uitheme`):

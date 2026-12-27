@@ -8,7 +8,8 @@ character of their own, and can join while the game runs. Step by step:
 [the co-op guide](../guides/co-op.md).
 
 A project without player settings is a game of one player, and nothing on
-this page changes it. The players at one machine share its one view.
+this page changes it. The players at one machine look at one picture together
+or [each have their own](#the-screen).
 
 ## Player settings
 
@@ -33,6 +34,8 @@ where the second player joins with a press. The fields
   spawn.
 - **Nobody plays it**: what a placed character does while its player is not
   there (see below).
+- **Screen**: one picture for everybody at the machine, or a split screen
+  ([below](#the-screen)).
 
 ## Who drives which character
 
@@ -82,11 +85,48 @@ A gamepad binding that names a pad (pad 1–4) is for games without player
 settings. With them, name none: every binding then reads each player's own
 gamepad, while one that names a pad works only for whoever has that one.
 
+## The screen
+
+**Project Settings → Players → Screen** says what the players at one machine
+look at:
+
+- **One for everybody** (as long as nothing is set): one picture, which
+  follows the first player. For a game whose camera shows the whole place.
+- **Split screen, one each**: a picture for each player through their own
+  camera, in their own part of the screen. Whoever plays alone has all of it;
+  it is parted when somebody joins, and whole again when they leave.
+
+**Two**, **Three** and **Four players** say how it is parted: side by side,
+one above the other, a quarter each, or the first player on top and the
+others below. The parts go by the players' numbers. **Line** and **Line
+color** draw the line between them.
+
+- **Cameras.** One camera in the scene is enough for everybody: a camera that
+  follows a player's character follows each player's own in their picture,
+  and each turns it on their own device. A camera under a character is that
+  player's alone. While everybody looks through one standing camera (a
+  cutscene's shot), it is drawn once, over the whole screen.
+- **HUDs and menus.** A HUD is there for each player, in their part and with
+  their values; a menu is there once, over everything
+  ([details](ui.md#several-players-at-one-machine)).
+- **Sound.** There is one pair of speakers: a sound in the world is heard as
+  the player nearest to it hears it.
+- **The world.** A block world is loaded and drawn in full detail round every
+  player, however far apart they are, within the one memory limit of its
+  [quality level](performance.md).
+- **What it costs.** Every picture is drawn on its own, with its own shadows
+  and light: two take about twice the graphics memory of one, and more time a
+  frame than one picture of the whole screen. Try a game at the number of
+  players it takes.
+
 ## Scripts
 
 A script on a player's character, or on anything under it, is that player's:
 
 - `ctx.input` is their input, on their device.
+- `ctx.camera` is their view, and `ctx.ui` what they see: a shake, a lock-on
+  camera or a health value is for them alone. (With one picture for
+  everybody the camera is everybody's.)
 - A call that names no player means their character:
   `ctx.character.impulse([0, 6, 0])`, `ctx.lifecycle.respawn()`,
   `ctx.game.health()`, `ctx.physics.characterState()`, and the intents and
@@ -95,7 +135,9 @@ A script on a player's character, or on anything under it, is that player's:
 So a character's script written for one player works on everybody's
 character without a change. Every other script (a door, the game's rules)
 reads the first player's input at this machine and means the first player's
-character; it names another one with an object id.
+character; it names another one with an object id. What it does with
+`ctx.camera` and `ctx.ui` is for everybody, and `ctx.players.get(2)?.camera`
+and `.ui` are one player's from anywhere.
 
 [`ctx.players`](../reference/script-types-behavior-nav.md#script-type-behavior-players)
 says who plays:
@@ -114,8 +156,8 @@ const all = ctx.players.list.every((p) => p.input.held('interact')); // everybod
   when the machine or the game is full (the play log says which) and while the
   machine plays on a server. There `leave` sends that player's machine away.
 - A player has a `slot` (their number, the same on every machine), an `id`, a
-  `name`, `local` (at this machine), `entityId` (what they drive, or null) and
-  `input`.
+  `name`, `local` (at this machine), `entityId` (what they drive, or null),
+  `input`, `camera` and `ui`.
 
 Visual scripts have the same as nodes: **On player**, **Player count**,
 **Player**, **Player of object**, **Nearest player**, **Join player**,
@@ -149,6 +191,8 @@ entry when the game should offer it.
    { "stepOffset": 10, "steps": 60, "players": { "2": { "actions": { "move": { "v": 1, "p": "held" } } } } }]
   ```
 
-- `tl_game_observe` lists who plays as `playing` (number, name, object).
+- `tl_game_observe` lists who plays as `playing` (number, name, object) and,
+  on a split screen, every picture as `views`: whose it is, where it lies and
+  what its camera shows. `tl_screenshot` shows the whole screen.
 - A recorded run keeps who was there when it began, who came and went, and
   everybody's input, so it replays exactly.

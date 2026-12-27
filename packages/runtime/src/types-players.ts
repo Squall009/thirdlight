@@ -13,7 +13,7 @@ export interface BehaviorPlayer {
   readonly id: string;
   /** The name shown for them ('' for none). */
   readonly name: string;
-  /** They play on this machine. */
+  /** They play on this machine: their view is drawn here. */
   readonly local: boolean;
   /** The character (or other object) they drive now, or null. */
   readonly entityId: string | null;
@@ -122,7 +122,7 @@ export interface BehaviorPlayers {
   leave(slot: number): boolean;
   /**
    * A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has
-   * that number. A script on the object then reads that player's input.
+   * that number. A script on the object then reads that player's input, and a camera that follows a player follows it.
    * @graphNode Drive object
    * @graphLabel slot player
    * @graphDefault slot 1

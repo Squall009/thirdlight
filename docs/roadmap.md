@@ -570,10 +570,10 @@ lit fog volumes in the fog node, impostor atlases as asset data.
 
 Also future:
 - **Engine-hosted multiplayer** (owner, 2026-12-08; taken up 2026-12-26; each line in `docs/plan-phase-54.md` §10):
-  several players on one simulation (`manual/features/players.md`) and online co-op (`manual/features/playing-online.md`,
-  `docs/plan-online-coop.md`: the engine's own replication, a dedicated server, games a player hosts) are built. Next each
-  player's own part of the screen, joined while they are together (begun, waits). Left: Play with several players from
-  the editor, more news of what is near than of what is far, a server that decides movement too.
+  several players on one simulation, each with their own part of the screen (`manual/features/players.md`), and online
+  co-op (`manual/features/playing-online.md`, `docs/plan-online-coop.md`: the engine's own replication, a dedicated
+  server, games a player hosts) are built. Next the parts join while players are together. Left: Play with several
+  machines from the editor, more news of what is near than of what is far, a server that decides movement too.
 - **Bodies that interact** (owner, 2026-12-01 and 2026-12-26): crates, barrels and balls that fall, stack and are pushed,
   people and animals that give way, stagger and go back when they are bumped into, and the two together (they shove
   crates and go round them, barrels bowl them over) are in the engine (the `physicsBody` and `characterBody`

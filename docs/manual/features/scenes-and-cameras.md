@@ -1,6 +1,6 @@
 # Scenes and cameras
 
-The view and its cameras, kept objects, several players sharing the view,
+The view and its cameras, kept objects, several players' controllers,
 scenes and loading them while the game runs, and virtual cameras. The
 idea: [Projects and scenes](../concepts/projects-and-scenes.md) and
 [Game flow belongs to your game](../concepts/game-flow.md); step by step:
@@ -23,22 +23,25 @@ world's draw distances, not the far plane. With no camera live the view holds a 
 (1.6 m up, 6 m back along +Z, looking down −Z): Play and the export start
 anyway and write one Problems line ("no camera is live when the game
 starts"); the game's log warns whenever the view falls back to it.
-Every view read is keyed by a view (`readCameraView(…, view)`): there is one
-view today, so a second one (a split screen) is a new key.
+There is one view, or one for each player on a
+[split screen](players.md#the-screen). All of what is said here then holds
+for each of them on its own: every camera of the scene is there in every
+view, and one that follows a player's character follows each view's own
+player.
 
 Checked when the game starts (Play and the export), not per edit — each a
 Problems line: no camera live (warning), a player in a scene the game does
 not start with (warning: loading it is refused while the game runs), one id
 kept loaded in two scenes (refused), Keep loaded under an object that is not
-kept (warning). Any number of player controllers may start together; they
-share the view (see [Several player controllers](#several-player-controllers-local-co-op)).
+kept (warning). Any number of player controllers may start together
+(see [Several player controllers](#several-player-controllers-local-co-op)).
 
 ### Several player controllers (local co-op)
 
-A scene may hold several objects with a Character controller. They share the
-one view and each has its own physics body (they pass through each other and
-are never in the way of a ray or an overlap query), its own input and its
-own state.
+A scene may hold several objects with a Character controller. Each has its
+own physics body (they pass through each other and are never in the way of a
+ray or an overlap query), its own input and its own state. They share one
+view, unless the players have a [split screen](players.md#the-screen).
 
 **With [player settings](players.md)** (Project Settings → Players) each
 controller belongs to the player its **Player** number names: everybody reads

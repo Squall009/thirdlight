@@ -147,7 +147,7 @@ export interface BehaviorPlayer {
   readonly id: string;
   /** The name shown for them ('' for none). */
   readonly name: string;
-  /** They play on this machine. */
+  /** They play on this machine: their view is drawn here. */
   readonly local: boolean;
   /** The character (or other object) they drive now, or null. */
   readonly entityId: string | null;

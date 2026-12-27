@@ -122,7 +122,9 @@ the music over any other track until `releaseMusic(fade)`;
 `stinger(id, {duck, fade})` plays once over the music, ducked to 0.3 under it;
 `duck(level, seconds)` / `unduck` — the deepest duck alive wins. A sound with
 `entityId` or `position` is panned (equal-power) around the listener, the
-active camera, and fades by its distance model (defaults linear, 2–30 m).
+active camera, and fades by its distance model (defaults linear, 2–30 m). On a
+[split screen](players.md#the-screen) every player's camera listens, and each
+sound is heard as the one nearest to it hears it.
 The project setting **Audio sources** (`audio_spatial`: 0 automatic, 1 by X
 distance to the player, 2 panned) decides how audio sources are heard;
 automatic hears a game whose first start scene has a default plane by the
@@ -134,7 +136,9 @@ names its sounds through asset properties (the export carries only the
 assets objects and script properties reference). `tl_game_observe` and the
 export's `window.__thirdlightObserve()` report `audio`: live voices with
 gain, playback rate, pan and distance gain (the Web Audio graph's state, not
-heard sound), music owner and duck, bus gains and the listener. How it
+heard sound), music owner and duck, bus gains and the listener (on a split
+screen all of them as `listeners`, and with each voice whose `view` hears it
+as `heardBy`). How it
 sounds has not been checked by ear (unverified).
 
 ## Script sounds have an owner

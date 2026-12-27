@@ -2396,7 +2396,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "local",
       "kind": "property",
       "detail": "boolean",
-      "doc": "They play on this machine."
+      "doc": "They play on this machine: their view is drawn here."
     },
     {
       "name": "entityId",
@@ -2569,7 +2569,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "drive",
       "kind": "method",
       "detail": "(slot: number, entityId: string | null): boolean",
-      "doc": "A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input."
+      "doc": "A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input, and a camera that follows a player follows it."
     }
   ],
   "BehaviorPointer": [
