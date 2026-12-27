@@ -25,6 +25,7 @@ import { pageSearch } from './renderer-factory';
 import { recordGlow } from './material-glow';
 import type { CompiledMaterialGraph, GraphFluid } from './material-graph-types';
 import type { InteractionField } from './interaction-field';
+import { PerGroup } from './picture-groups';
 
 const TSL: N = TSLTyped;
 
@@ -102,13 +103,16 @@ export class LibraryFluids {
   readonly underwater: Underwater;
   /** Fog's march over the views' density windows (a post stage, as the underwater pass is). */
   readonly fogMarch: FogMarch;
-  /** The ripple field's GPU bytes counted against its row of the memory budget. */
+  /** The ripples round each group of pictures near each other: the fluids read them through the first. */
+  private readonly rippleFields: PerGroup<RippleField>;
+  private readonly eye: [number, number, number] = [0, 0, 0];
+  /** The ripple fields' GPU bytes counted against their row of the memory budget. */
   private readonly offBytes: () => void;
   /** The ripple pass and the underwater stage in the GPU measurement's `fluids` category. */
   private readonly offGpu: () => void;
 
   constructor(
-    readonly env: FluidEnv & { readonly ripples: RippleField; readonly interaction?: InteractionField; readonly windNow?: () => { readonly dirX: number; readonly dirZ: number; readonly speed: number } },
+    readonly env: FluidEnv & { readonly ripples: RippleField; readonly interactions?: PerGroup<InteractionField>; readonly windNow?: () => { readonly dirX: number; readonly dirZ: number; readonly speed: number } },
     private readonly loadTexture: (assetId: string, holder: string) => Promise<THREE.Texture | null>,
     private readonly releaseTextures: (holder: string) => void,
     private readonly changed: () => void,
@@ -117,9 +121,10 @@ export class LibraryFluids {
     // The page's flag may set interactive fog on or off at every tier (`?fogInteractive=`).
     const interactive = fogInteractiveFromUrl(pageSearch());
     const fogRows = Object.fromEntries(LIGHTING_TIERS.map((t) => [t, interactive === null ? LIGHTING_TIER_SETTINGS[t].fog : { ...LIGHTING_TIER_SETTINGS[t].fog, interactive }])) as Record<LightingTier, FogTierSettings>;
-    this.fogMarch = new FogMarch(() => fogRows[this.tier], () => this.changed(), env.interaction ?? null);
+    this.fogMarch = new FogMarch(() => fogRows[this.tier], () => this.changed(), env.interactions ?? null);
     env.ripples.resize(this.terms().rippleTexels);
-    this.offBytes = residentBytes.register('fluidRipples', () => env.ripples.bytes());
+    this.rippleFields = new PerGroup(env.ripples, () => env.ripples.another());
+    this.offBytes = residentBytes.register('fluidRipples', () => this.rippleFields.all.reduce((n, f) => n + f.bytes(), 0));
     // Hidden with the liquid draws (voxel-world-draws.ts registers those): the ripples held still, the underwater stage at
     // rest (its body skipped, the post output's program unchanged).
     this.offGpu = gpuPassHides.register({
@@ -127,7 +132,7 @@ export class LibraryFluids {
       name: 'fluid ripples and underwater stage',
       present: () => this.env.ripples.isLive() || this.underwater.included,
       hide: (h) => {
-        this.env.ripples.hidden = h;
+        for (const field of this.rippleFields.all) field.hidden = h;
         this.underwater.hidden = h;
         this.changed();
       },
@@ -151,16 +156,32 @@ export class LibraryFluids {
     return this.env.ripples;
   }
 
+  /** A splash (world x, z; strength 0–1): it ripples whatever water is drawn there. */
+  splash(x: number, z: number, strength: number): void {
+    for (const field of this.rippleFields.all) field.splash(x, z, strength);
+  }
+
   /**
-   * After the interaction field's pass: the ripple field's step while a fluid is drawn in its reach (none there:
-   * nothing reads it, splashes on no water are let go), and fog's presence field's, which runs only while a drawn
-   * density window holds interactive gas and something presses (drifting with the global wind).
+   * After the interaction field's pass, for pictures seen by `cameras`: the ripple field's step while a fluid is drawn
+   * in its reach (none there: nothing reads it, splashes on no water are let go), and fog's presence field's, which
+   * runs only while a drawn density window holds interactive gas and something presses (drifting with the global wind).
    */
-  fluidFrame(renderer: Parameters<RippleField['update']>[0], eye: readonly [number, number, number], now: number): void {
-    if (!this.near(eye)) this.env.ripples.idle();
-    else if (this.env.ripples.update(renderer, eye, now)) this.changed();
+  fluidFrame(renderer: Parameters<RippleField['update']>[0], cameras: readonly THREE.Camera[], now: number): void {
+    const { interactions } = this.env;
+    this.rippleFields.follow(cameras, this.ripples.reach, 0, (field, from) => field.startFrom(renderer, from));
+    this.rippleFields.each((field, group) => {
+      group.middle.toArray(this.eye);
+      if (!this.near(this.eye)) field.idle();
+      else if (field.update(renderer, this.eye, now, interactions?.of(group.cameras[0]!))) this.changed();
+    }, (field) => field.idle());
     const w = this.env.windNow?.();
-    this.fogMarch.presenceFrame(renderer, eye, now, w === undefined ? [0, 0] : [w.dirX * w.speed, w.dirZ * w.speed]);
+    this.fogMarch.presenceFrame(renderer, cameras, now, w === undefined ? [0, 0] : [w.dirX * w.speed, w.dirZ * w.speed]);
+  }
+
+  /** The picture `camera` sees is drawn next: the fluids read the ripples round it, fog's march what was cleared there. */
+  enter(camera: THREE.Camera): void {
+    this.ripples.show(this.rippleFields.of(camera));
+    this.fogMarch.enter(camera);
   }
 
   /** Whether a fluid draw holds compiled graph `digest`. */
@@ -235,7 +256,7 @@ export class LibraryFluids {
     if (tier === this.tier) return;
     this.tier = tier;
     // The field first: the programs made again below read its new targets.
-    this.env.ripples.resize(this.terms().rippleTexels);
+    for (const field of this.rippleFields.all) field.resize(this.terms().rippleTexels);
     for (const [m, refresh] of this.refresh) {
       refresh();
       m.needsUpdate = true;
@@ -274,7 +295,7 @@ export class LibraryFluids {
     this.offBytes();
     this.offGpu();
     this.fogMarch.dispose();
-    this.env.ripples.dispose();
+    for (const field of this.rippleFields.all) field.dispose();
     this.water?.release();
     this.water = null;
     this.refresh.clear();

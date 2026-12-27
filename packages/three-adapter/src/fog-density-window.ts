@@ -52,7 +52,7 @@ import { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet,
 
 import { CameraWindow } from './camera-window';
 import type { N } from './effects-tsl';
-import { freshTexture, uploadTextureRegion, type RegionUploadRenderer } from './region-texture';
+import { freshTexture, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
 
 const TSL: N = TSLTyped;
 
@@ -104,7 +104,11 @@ export interface FogWindowStats {
 }
 
 /** What an upload calls (three's renderer; a test's recorder). */
-export type FogWindowRenderer = RegionUploadRenderer;
+export type FogWindowRenderer = RegionTextureRenderer;
+
+const ORIGIN = new THREE.Vector3();
+const FAR_CORNER = new THREE.Vector3();
+const WHOLE = new THREE.Box3();
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const chunkKey = (cx: number, cy: number, cz: number): string => `${cx},${cy},${cz}`;
@@ -176,6 +180,28 @@ export class FogDensityWindow {
   /** Whether the window was made for this shape. */
   fits(shape: FogWindowShape): boolean {
     return shape.windowCellM === this.texelM && shape.windowCells[0] === this.size[0] && shape.windowCells[1] === this.size[1] && shape.windowCells[2] === this.size[2];
+  }
+
+  /** Hold what `from` (of this shape, over the same chunks) holds, where it lies: pictures that went off from the rest have this one from now on. */
+  startFrom(renderer: FogWindowRenderer, from: FogDensityWindow): void {
+    this.place.startFrom(from.place);
+    for (const [mine, theirs] of [[this.chunks, from.chunks], [this.dirty, from.dirty], [this.slots, from.slots], [this.gridBoxes, from.gridBoxes], [this.gridCells, from.gridCells]] as unknown as [Map<unknown, unknown>, Map<unknown, unknown>][]) {
+      mine.clear();
+      for (const [key, held] of theirs) mine.set(key, held);
+    }
+    this.gridsDue.clear();
+    for (const id of from.gridsDue) this.gridsDue.add(id);
+    this.slotMaterials.set(from.slotMaterials);
+    this.slotsVersion++;
+    if (from.texture === null) {
+      this.clearDue = this.written;
+      return;
+    }
+    // (Both lie at the same place, so a texel of the one is the same texel of the other.)
+    this.clearDue = from.clearDue;
+    this.written = from.written;
+    this.texture ??= makeTexture(this.size);
+    renderer.copyTextureToTexture(from.texture, this.texture, WHOLE.set(ORIGIN, FAR_CORNER.set(...this.size)), ORIGIN);
   }
 
   /** GPU bytes held (0 before the first upload). */

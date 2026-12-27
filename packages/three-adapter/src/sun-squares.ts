@@ -2,10 +2,8 @@
  * Which pictures of a frame read the sun's shadow of the same square.
  *
  * The sun's shadow maps cover a square round the place a picture is seen from. Players near each other see the same
- * casters, so they have one square, round the middle between them, and its maps are drawn once for all of them. A
- * player gives up a little of the square's reach on the side away from the others for that; before it is more than
- * {@link PART} of it, the one who went off gets a square of their own. The two become one again once they are
- * somewhat nearer than that ({@link JOIN}), so that players at the border do not change back and forth.
+ * casters, so they have one square, round the middle between them, and its maps are drawn once for all of them
+ * (`picture-groups.ts` says who shares).
  *
  * Another square needs another static map, which is drawn over a few frames: until it is there its pictures go on
  * reading the one they read. The first picture always reads the first square.
@@ -16,11 +14,9 @@
  */
 import * as THREE from 'three';
 
+import { JOIN, nextGroupChange, seenPictures, spread, type SeenPicture } from './picture-groups';
 import { MOST_VIEWS } from './view-cull';
 
-/** How far from the middle of its square a picture may be seen from (a share of the square's half side) before it gets another, and within how far two squares are one. */
-export const PART = 0.25;
-export const JOIN = 0.2;
 /** How far a square goes toward another middle in a frame (a share of its half side): about its static map's margin. */
 export const STEP = 0.004;
 
@@ -36,11 +32,8 @@ interface Way {
   count: number;
 }
 
-/** A picture of the frame: where it is seen from, the square it reads, and whether it waits for the one that comes. */
-interface Seen {
-  readonly camera: THREE.Camera;
-  readonly point: THREE.Vector3;
-  square: number;
+/** A picture of the frame (its group is the square it reads), and whether it waits for the one that comes. */
+interface Seen extends SeenPicture {
   goes: boolean;
 }
 
@@ -57,7 +50,7 @@ export class SunSquares {
 
   /** The number of the square that `camera`'s picture reads. */
   of(camera: THREE.Camera): number {
-    for (const p of this.seen) if (p.camera === camera) return p.square;
+    for (const p of this.seen) if (p.camera === camera) return p.group;
     return 0;
   }
 
@@ -67,11 +60,7 @@ export class SunSquares {
    * maps are being changed for another sun, and nobody goes to another square meanwhile).
    */
   follow(cameras: readonly THREE.Camera[], points: readonly THREE.Vector3[], half: number, ready: ((square: number) => boolean) | null): void {
-    const { seen } = this;
-    if (seen.length !== cameras.length || seen.some((p, i) => p.camera !== cameras[i])) {
-      // (One that is new reads the first square until it has its own.)
-      this.seen = cameras.map((camera) => seen.find((p) => p.camera === camera) ?? { camera, point: new THREE.Vector3(), square: 0, goes: false });
-    }
+    this.seen = seenPictures(this.seen, cameras, (camera) => ({ camera, point: new THREE.Vector3(), group: 0, goes: false }));
     for (let i = 0; i < this.seen.length; i += 1) this.seen[i]!.point.copy(points[i]!);
     if (ready !== null && this.seen.length > 1) this.arrange(half, ready);
     if (!this.seen.some((p) => p.goes)) this.coming = -1;
@@ -82,7 +71,7 @@ export class SunSquares {
       let first: THREE.Vector3 | null = null;
       let count = 0;
       for (const p of this.seen) {
-        if (n === this.coming ? !p.goes : p.square !== n) continue;
+        if (n === this.coming ? !p.goes : p.group !== n) continue;
         q.cameras.push(p.camera);
         first ??= p.point;
         // One that is off farther than the square reaches is left out: its middle would serve nobody.
@@ -117,41 +106,20 @@ export class SunSquares {
     const { seen } = this;
     const goer = seen.find((p) => p.goes);
     if (goer !== undefined) {
-      const back = this.spread(goer.square, goer.square) <= JOIN * half;
+      const back = spread(seen, goer.group) <= JOIN * half;
       if (!back && !ready(this.coming)) return;
       for (const p of seen) {
-        if (!back && p.goes) p.square = this.coming;
+        if (!back && p.goes) p.group = this.coming;
         p.goes = false;
       }
       return;
     }
-    for (let a = 0; a < MOST_VIEWS; a += 1) {
-      for (let b = a + 1; b < MOST_VIEWS; b += 1) {
-        if (!seen.some((p) => p.square === a) || !seen.some((p) => p.square === b) || this.spread(a, b) > JOIN * half) continue;
-        for (const p of seen) if (p.square === b) p.square = a;
-        return;
-      }
+    const change = nextGroupChange(seen, half);
+    if (change === null) return;
+    for (const p of change.goes) {
+      if (change.joins) p.group = change.to;
+      else p.goes = true;
     }
-    for (let n = 0; n < MOST_VIEWS; n += 1) {
-      if (this.spread(n, n) <= PART * half) continue;
-      // The one farthest from the first of them goes, and with it whoever is nearer to it.
-      const stays = seen.find((p) => p.square === n)!;
-      let far = stays;
-      for (const p of seen) if (p.square === n && p.point.distanceTo(stays.point) > far.point.distanceTo(stays.point)) far = p;
-      for (const p of seen) p.goes = p.square === n && p.point.distanceTo(far.point) < p.point.distanceTo(stays.point);
-      this.coming = this.squares.findIndex((_, free) => seen.every((p) => p.square !== free));
-      return;
-    }
-  }
-
-  /** How far from the middle between them the pictures of squares `a` and `b` are seen from at most (none, or one: 0). */
-  private spread(a: number, b: number): number {
-    const { seen, box, middle } = this;
-    box.makeEmpty();
-    for (const p of seen) if (p.square === a || p.square === b) box.expandByPoint(p.point);
-    box.getCenter(middle);
-    let most = 0;
-    for (const p of seen) if (p.square === a || p.square === b) most = Math.max(most, p.point.distanceTo(middle));
-    return most;
+    if (!change.joins) this.coming = change.to;
   }
 }

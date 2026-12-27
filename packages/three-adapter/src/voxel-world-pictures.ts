@@ -3,7 +3,7 @@
  * first, with their cameras as they are drawn. Every world is drawn once, its near ground put into the pictures it is
  * near in (voxel-near-parts.ts), and what goes by where somebody looks from goes by all of their eyes.
  */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 
 import type { VoxelChunkView } from './voxel-chunk-view';
 import type { PictureEye } from './voxel-fluid-handover';
@@ -11,7 +11,7 @@ import type { WorldPicture } from './voxel-near-parts';
 
 /** What is asked of a world's draws here (`shared`: a structure grid's, whose world has the ground round every view). */
 interface ShownWorld {
-  readonly view: Pick<VoxelChunkView, 'shown' | 'pieces' | 'far'>;
+  readonly view: Pick<VoxelChunkView, 'shown' | 'pieces' | 'far' | 'gases'>;
   readonly shared: boolean;
 }
 
@@ -19,6 +19,8 @@ export class WorldPictures {
   /** The pictures and their cameras (none: the page names none, and has the one its `eye` is of). */
   private now: readonly WorldPicture[] = [];
   private cameras: readonly THREE.Camera[] = [];
+  /** Stands where the first is seen from. */
+  private readonly first = new THREE.Camera();
 
   constructor(
     private readonly worlds: ReadonlyMap<string, ShownWorld>,
@@ -47,6 +49,20 @@ export class WorldPictures {
     const at = this.eye();
     if (at === null) return [];
     return [{ slot: 0, at }, ...this.now.slice(1).map(({ slot, camera }) => ({ slot, at: camera.position.toArray() }))];
+  }
+
+  /** Cameras that stand where the pictures are seen from (none: no camera yet), the first's first: the further ones' are their own. */
+  seats(): readonly THREE.Camera[] {
+    const at = this.eye();
+    if (at === null) return [];
+    this.first.position.set(at[0]!, at[1]!, at[2]!);
+    this.first.updateMatrixWorld();
+    return [this.first, ...this.cameras.slice(1)];
+  }
+
+  /** The picture `camera` sees is drawn next: the far fog begins where its own density window ends. */
+  enter(camera: THREE.Camera): void {
+    for (const w of this.worlds.values()) if (!w.shared) w.view.far.media.gas?.outside(w.view.gases.windowBox(camera));
   }
 
   /** Whether each has the ground round its own view: one just added has none at first. A picture alone waits for nothing. */

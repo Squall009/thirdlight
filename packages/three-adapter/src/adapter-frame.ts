@@ -130,7 +130,6 @@ export class AdapterFrame {
   private readonly poseLights: number[] = [];
   private readonly cutDraws = new Map<string, ResolvedVoxelDraw | null>();
   private readonly cutCovers = new Map<string, number | null>();
-  private readonly fluidEye: [number, number, number] = [0, 0, 0];
   /** The transform sync for `forEachInterpolated` (one function for the adapter's life): into the world table. */
   private readonly applyInterpolated = (id: string, position: readonly number[], rotation: readonly number[], scale: readonly number[]): void => {
     this.p.graph.world.setLocal(id, position, rotation, scale);
@@ -496,7 +495,7 @@ export class AdapterFrame {
       P.begin(FS.effects);
       const requests = this.waitingEffects.ready(rt.takeEffectRequests?.() ?? []);
       // A fluid's splash rings the ripple field too (whether or not the project has the splash's effect).
-      for (const r of requests) if (r.op === 'play' && r.fluid?.kind === 'splash') p.materials.library?.ripples.splash(r.position[0] ?? 0, r.position[2] ?? 0, r.fluid.strength);
+      for (const r of requests) if (r.op === 'play' && r.fluid?.kind === 'splash') p.materials.library?.splash(r.position[0] ?? 0, r.position[2] ?? 0, r.fluid.strength);
       p.effects.frame(requests, (id) => p.graph.nodeFor(id), p.state.hiddenIds, rt.isPaused === true, p.state.camera, (now) => (now - p.clockStart) / 1000, p.renderer.canvas);
       p.effects.prepare(p.afterReady.scenesReady && p.precompile.idle() && p.level.warmer.stats().waiting === 0 && rt.isPaused !== true);
       P.end(FS.effects);
@@ -713,6 +712,7 @@ export class AdapterFrame {
     // The wind zones where their objects stand now (the wind map round the eye is filled again only when they or the eye's square change).
     p.materials.library?.setWindZones(p.entities.windZonesNow());
     p.materials.library?.setViewEyes({ eyes: viewCull.view.eyes, count: viewCull.view.eyeCount });
+    p.materials.library?.setPictures(cameras);
     // The fluid programs draw the costly terms the view's lighting tier has (made again only when it changes).
     p.materials.library?.fluid.setTier(p.qualityControl.tier());
     // Then what is hidden behind what is in front of it (what the frustum, the rooms and isolation left drawn, and
@@ -723,13 +723,10 @@ export class AdapterFrame {
     for (const pool of groundPoolsOf(p.scene)) pool.update(viewCull.view, this.ownDraws);
     // What presses into the interaction field, and its pass (after see-through has followed the scripts' subject list).
     P.begin(FS.interaction);
-    level.interactors.update(renderer as never, camera);
+    level.interactors.update(renderer as never, cameras);
     // The ripples on the fluids, from what pressed and what splashed (on the interaction field's clock).
     // Fog's presence field too, from what pressed (only while a density window holds interactive fog).
-    this.fluidEye[0] = viewCull.view.eyes[0]!;
-    this.fluidEye[1] = viewCull.view.eyes[1]!;
-    this.fluidEye[2] = viewCull.view.eyes[2]!;
-    p.materials.library?.fluidFrame(renderer as never, this.fluidEye, frameTimeMs() / 1000);
+    p.materials.library?.fluidFrame(renderer as never, cameras, frameTimeMs() / 1000);
     P.end(FS.interaction);
     // Draws made hidden this frame are shown to the precompile below (after every view wrote its draws).
     level.warmer.frame();
@@ -791,6 +788,8 @@ export class AdapterFrame {
   private readonly enter = (camera: THREE.Camera): void => {
     this.p.clusters.enter(camera);
     this.p.lights.enter(camera);
+    this.p.materials.library?.enter(camera);
+    this.p.level.voxelDecals.enter?.(camera);
   };
 
   /** Do something to the renderer as `q`'s canvas has it. */

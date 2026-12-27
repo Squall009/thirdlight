@@ -12,6 +12,7 @@ import { fillWindMap, makeWindNoise, orderWindZones, placeWindZone, windAt, wind
 
 import { createMaterialLibrary } from './material-library';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
+import { eyesAt, moveEye } from './eyes-fixture';
 import { WIND_MAP_TEXEL_M, WIND_MAP_TEXELS, WindField, type WindZoneLike } from './wind-field';
 
 const GLOBAL = { direction: [1, 0] as [number, number], strength: 0.5, gust: 0.4, gustFrequency: 0.3, turbulence: 0.3 };
@@ -84,10 +85,10 @@ describe('the wind map', () => {
     const field = new WindField(TSL.uniform(0), async () => null, () => {}, () => {});
     field.setGlobal(GLOBAL);
     field.setZones(ZONES);
-    field.setEye(3, 4);
+    field.follow(eyesAt([3, 0, 4]));
     expect(field.state()).toMatchObject({ zones: 3, mapOn: true, fills: 1 });
     const read = (tex: 'mapA' | 'mapB', i: number, j: number): number[] => {
-      const data = ((field as unknown as Record<string, THREE.DataTexture>)[tex]!.image.data as Uint16Array).subarray((j * WIND_MAP_TEXELS + i) * 4, (j * WIND_MAP_TEXELS + i) * 4 + 4);
+      const data = ((field as unknown as Record<string, { value: THREE.DataTexture }>)[tex]!.value.image.data as Uint16Array).subarray((j * WIND_MAP_TEXELS + i) * 4, (j * WIND_MAP_TEXELS + i) * 4 + 4);
       return [...data].map((h) => THREE.DataUtils.fromHalfFloat(h));
     };
     const [cx, cz] = field.state().centre;
@@ -102,18 +103,41 @@ describe('the wind map', () => {
     }
     // The same zones (new arrays, same values) and an eye in the same square: no fill.
     field.setZones(ZONES.map((z) => ({ ...z, matrix: [...(z.matrix as number[])] })));
-    field.setEye(10, -5);
+    field.follow(eyesAt([10, 0, -5]));
     expect(field.state().fills).toBe(1);
     // A zone moved, the eye across a square, the wind changed: a fill each.
     field.setZones(ZONES.map((z, k) => (k === 0 ? { ...z, matrix: matrix(11, -6, 0.6) } : z)));
-    field.setEye(10, -5);
-    field.setEye(60, -5);
+    field.follow(eyesAt([10, 0, -5]));
+    field.follow(eyesAt([60, 0, -5]));
     field.setGlobal({ ...GLOBAL, strength: 1 });
-    field.setEye(60, -5);
+    field.follow(eyesAt([60, 0, -5]));
     expect(field.state().fills).toBe(4);
     // Far from every zone: the map is off (the shaders read the global wind alone) and not filled.
-    field.setEye(5000, 5000);
+    field.follow(eyesAt([5000, 0, 5000]));
     expect(field.state()).toMatchObject({ mapOn: false, fills: 4 });
+    field.dispose();
+  });
+
+  it('has a map round each player who is far from the others, and the programs read the one round the player whose picture is drawn', () => {
+    const field = new WindField(TSL.uniform(0), async () => null, () => {}, () => {});
+    field.setGlobal(GLOBAL);
+    const zone: WindZoneComponent = { shape: 'sphere', radius: 5, direction: [0, 1] };
+    field.setZones([{ key: 'z', zone, matrix: matrix(1000, 0) }]);
+    const read = field as unknown as { window: { rect: { value: THREE.Vector4 } }; mapA: { value: THREE.Texture } };
+    const at = (camera: THREE.Camera): [number, number, THREE.Texture] => {
+      field.enter(camera);
+      return [read.window.rect.value.x + (WIND_MAP_TEXELS * WIND_MAP_TEXEL_M) / 2, read.window.rect.value.w, read.mapA.value];
+    };
+    const [a, b] = eyesAt([0, 0, 0], [20, 0, 0]);
+    field.follow([a!, b!]);
+    expect(at(b!)).toEqual(at(a!));
+    moveEye(b!, 1000);
+    field.follow([a!, b!]);
+    // Only the second's is reached by the zone, and filled.
+    expect([at(a!).slice(0, 2), at(b!).slice(0, 2), field.fills]).toEqual([[0, 0], [992, 1], 1]);
+    expect(at(b!)[2]).not.toBe(at(a!)[2]);
+    field.follow([a!, b!]);
+    expect(field.fills).toBe(1);
     field.dispose();
   });
 
@@ -213,7 +237,7 @@ describe('the foliage shader with the wind field', () => {
     lib.apply(mesh, { '*': 'grass' });
     const zone: WindZoneComponent = { shape: 'sphere', radius: 5, direction: [0, 1] };
     lib.setWindZones([{ key: 'z', zone, matrix: matrix(0, 0) }]);
-    lib.setViewEyes({ eyes: [0, 1, 0], count: 1 });
+    lib.setPictures(eyesAt([0, 1, 0]));
     expect(lib.windState().mapOn).toBe(true);
     const scene = litScene();
     scene.add(mesh);

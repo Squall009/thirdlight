@@ -53,6 +53,14 @@ const MIST = BENCH_FOG_MATERIAL.voxel.id;
 const TIERS: LightingTier[] = ['low', 'medium', 'high'];
 const shapeOf = (tier: LightingTier): FogWindowShape => LIGHTING_TIER_SETTINGS[tier].fog;
 
+/** A frame's one picture, seen from `eye`. */
+function seenFrom(eye: THREE.Vector3): THREE.Camera[] {
+  const camera = new THREE.Camera();
+  camera.position.copy(eye);
+  camera.updateMatrixWorld();
+  return [camera];
+}
+
 /** The lot's ground (cells): grass to the surface at y 0, 8 m deep, round the bench hollow. */
 function lotGround(): PaletteStore {
   const s = createWorldStore(grid);
@@ -186,7 +194,7 @@ describe('fog\'s density window from real derive workers', () => {
 
   it('makes nothing for a world without gas: no window, no texture, no bytes counted', () => {
     expect(batches.flatMap((b) => b.chunks).filter((c) => c.kind === 'draw').length).toBeGreaterThan(8);
-    for (const tier of TIERS) view.gases.windowFrame(rec.renderer, eye, shapeOf(tier));
+    for (const tier of TIERS) view.gases.windowFrame(rec.renderer, seenFrom(eye), shapeOf(tier));
     expect(view.gases.window).toBeNull();
     expect(rec.textures.size).toBe(0);
     expect(residentBytes.read().fogWindow).toBeUndefined();
@@ -203,7 +211,7 @@ describe('fog\'s density window from real derive workers', () => {
     expect(batches.flatMap((b) => b.chunks).filter((c) => c.kind === 'gas' && c.gas !== undefined).length).toBeGreaterThan(2);
     const sizes: Record<string, number> = {};
     for (const tier of TIERS) {
-      view.gases.windowFrame(rec.renderer, eye, shapeOf(tier));
+      view.gases.windowFrame(rec.renderer, seenFrom(eye), shapeOf(tier));
       const w = view.gases.window!;
       expect(w.k).toBe(tier === 'low' ? 2 : 1);
       expect(w.size).toEqual(shapeOf(tier).windowCells);
@@ -228,7 +236,7 @@ describe('fog\'s density window from real derive workers', () => {
   });
 
   it('sends only the boxes of the chunks a gas-only edit changed, and holds the voxels after it', { timeout: 120_000 }, async () => {
-    view.gases.windowFrame(rec.renderer, eye, shapeOf('medium'));
+    view.gases.windowFrame(rec.renderer, seenFrom(eye), shapeOf('medium'));
     const w = view.gases.window!;
     const before = { ...w.stats };
     // A smoke of thinner mist laid over the bank's middle.
@@ -242,7 +250,7 @@ describe('fog\'s density window from real derive workers', () => {
     await Promise.resolve();
     const changed = new Set(batches.slice(from).flatMap((b) => b.chunks).filter((c) => c.kind === 'gas').map((c) => `${c.cx},${c.cy},${c.cz}`));
     expect(changed.size).toBeGreaterThan(0);
-    view.gases.windowFrame(rec.renderer, eye, shapeOf('medium'));
+    view.gases.windowFrame(rec.renderer, seenFrom(eye), shapeOf('medium'));
     let texels = 0;
     for (const key of changed) {
       const [cx, cy, cz] = key.split(',').map(Number) as [number, number, number];
@@ -259,7 +267,7 @@ describe('fog\'s density window from real derive workers', () => {
 
   it('reads only the slabs a move entered, across the texture\'s wrap, and holds the voxels after each', () => {
     for (const tier of ['low', 'medium'] as const) {
-      view.gases.windowFrame(rec.renderer, eye, shapeOf(tier));
+      view.gases.windowFrame(rec.renderer, seenFrom(eye), shapeOf(tier));
       const w = view.gases.window!;
       const [nx, ny, nz] = w.size;
       // A step along x, then along x and z at once, then up (the window holds the bank and stays), then all three: each a whole number of the window's steps.
@@ -269,7 +277,7 @@ describe('fog\'s density window from real derive workers', () => {
       for (const [dx, dy, dz] of moves) {
         const before = { ...w.stats };
         at.add(new THREE.Vector3(dx, dy, dz));
-        view.gases.windowFrame(rec.renderer, at, shapeOf(tier));
+        view.gases.windowFrame(rec.renderer, seenFrom(at), shapeOf(tier));
         // Across the ground the window follows the eye; up and down only as far as the gas under it lets it (the bank
         // here fits the window's height, so it stays): the slabs are the window's own move.
         const m = [Math.abs(w.place.moved[0]), Math.abs(w.place.movedY), Math.abs(w.place.moved[1])];
@@ -284,10 +292,10 @@ describe('fog\'s density window from real derive workers', () => {
       }
       // A jump past the window's size: one clear, every gas chunk read again.
       const before = { ...w.stats };
-      view.gases.windowFrame(rec.renderer, at.clone().add(new THREE.Vector3(300, 0, 0)), shapeOf(tier));
+      view.gases.windowFrame(rec.renderer, seenFrom(at.clone().add(new THREE.Vector3(300, 0, 0))), shapeOf(tier));
       expect(w.stats.clears - before.clears).toBe(1);
       expect(w.stats.slabs - before.slabs).toBe(0);
-      view.gases.windowFrame(rec.renderer, eye, shapeOf(tier));
+      view.gases.windowFrame(rec.renderer, seenFrom(eye), shapeOf(tier));
       expectVoxels(w, rec, truth, `${tier} back`);
     }
   });
@@ -334,7 +342,7 @@ describe('fog\'s density window from real derive workers', () => {
     }
     await s.settle();
     await Promise.resolve();
-    view.gases.windowFrame(rec.renderer, eye, shapeOf('medium'));
+    view.gases.windowFrame(rec.renderer, seenFrom(eye), shapeOf('medium'));
     expect(view.gases.window).toBeNull();
     expect(residentBytes.read().fogWindow).toBeUndefined();
   });

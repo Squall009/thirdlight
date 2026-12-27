@@ -12,6 +12,9 @@
  *   not in the post stack.
  * - **The density overlay** (an editor's switch) is the march's: each pixel
  *   coloured by the densest gas its ray crosses.
+ * - **Players far from each other** have a window each round their own eye
+ *   (`picture-groups.ts`), fed the same parts; the march draws a picture with
+ *   the one round its player.
  * - **Structure grids**: a grid's view keeps its chunks' gas and tells its
  *   world's view when it changes (`onChanged`); the world's window draws it
  *   inside the grid's box (fog-density-window.ts). A grid's view makes no
@@ -23,10 +26,14 @@ import * as THREE from 'three';
 import { GAS_DENSITY_FULL, gasRunAt, VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin, type GasPart } from '@thirdlight/voxel';
 import { FogDensityWindow, type FogWindowGrid, type FogWindowRenderer, type FogWindowShape } from './fog-density-window';
 import type { FogMarchSource, FogSlotLook } from './fog-march';
+import { PerGroup } from './picture-groups';
 import type { VoxelSurface } from './voxel-surface';
 
 /** How many chunks up or down a run is followed across chunk and section borders (far more than a detail ring is tall). */
 const GAS_RUN_STEPS = 64;
+
+const BOX_LO = new THREE.Vector3();
+const BOX_HI = new THREE.Vector3();
 
 /** The eye's gas: the run of its column it stands in (rows of the view's grid, a row past the last), its material and its cells' mean density (0 … 1). */
 export interface GasEyeRun {
@@ -63,8 +70,8 @@ export class VoxelGasDraws implements FogMarchSource {
   sets = 0;
   /** The run the eye stood in at the march's last frame (null: not in gas). */
   eyeRun: GasEyeRun | null = null;
-  /** Fog's density window (null: no gas drawn yet, or none left). */
-  window: FogDensityWindow | null = null;
+  /** Fog's density windows, one for each group of pictures near each other (null: no gas drawn yet, or none left). */
+  private windows: PerGroup<FogDensityWindow> | null = null;
   /** Whether the march draws this view's gas as the density overlay. */
   overlay = false;
   /** Chunks whose gas arrived, changed or left before the window was made (it reads them when it is). */
@@ -80,6 +87,16 @@ export class VoxelGasDraws implements FogMarchSource {
   private readonly at = new THREE.Vector3();
 
   constructor(private readonly opts: VoxelGasDrawsOptions) {}
+
+  /** The density window round the first picture's eye (null: no gas drawn yet, or none left). */
+  get window(): FogDensityWindow | null {
+    return this.windows?.first ?? null;
+  }
+
+  /** The one round the eye of the picture `camera` sees. */
+  windowOf(camera: THREE.Camera): FogDensityWindow | null {
+    return this.windows?.of(camera) ?? null;
+  }
 
   /** The view's root (the window's frame). */
   get root(): THREE.Object3D {
@@ -116,7 +133,7 @@ export class VoxelGasDraws implements FogMarchSource {
     // Read when asked ({@link gasChunks}): a chunk leaving may still be found until its draw is gone.
     this.held.set(key, [cx, cy, cz]);
     if (this.opts.onChanged !== undefined) return this.opts.onChanged(cx, cy, cz);
-    if (this.window !== null) this.window.touch(cx, cy, cz);
+    if (this.windows !== null) for (const w of this.windows.all) w.touch(cx, cy, cz);
     else this.touched.set(key, [cx, cy, cz]);
   }
 
@@ -140,23 +157,22 @@ export class VoxelGasDraws implements FogMarchSource {
 
   /** A structure grid's gas arrived, changed or left, or its place or box changed: its box's texels are read again. */
   gridChanged(id: number): void {
-    if (this.window !== null) this.window.touchGrid(id);
+    if (this.windows !== null) for (const w of this.windows.all) w.touchGrid(id);
     else this.gridsTouched.add(id);
   }
 
   /**
-   * The density window's frame: made (in `shape`) once a chunk the view draws holds gas, made again when the tier's
-   * shape changes, moved with the eye (`eye`, world metres), fed the chunks touched within the `fogWindow` slice
-   * (`now`: the page's clock; absent: all of them), and let go when no chunk holds gas.
+   * The density windows' frame: made (in `shape`) once a chunk the view draws holds gas, made again when the tier's
+   * shape changes, moved with the eyes (the cameras of the frame's pictures, the first's first), fed the chunks touched
+   * within the `fogWindow` slice (`now`: the page's clock; absent: all of them), and let go when no chunk holds gas.
    */
-  windowFrame(renderer: FogWindowRenderer | null, eye: THREE.Vector3, shape: FogWindowShape, now?: () => number): void {
+  windowFrame(renderer: FogWindowRenderer | null, cameras: readonly THREE.Camera[], shape: FogWindowShape, now?: () => number): void {
     if (this.opts.onChanged !== undefined) return;
     if (this.window !== null && !this.window.fits(shape)) {
       for (const c of this.window.known()) this.touched.set(`${c[0]},${c[1]},${c[2]}`, c);
-      this.window.dispose();
-      this.window = null;
+      this.dispose();
     }
-    if (this.window === null) {
+    if (this.windows === null) {
       let gas = false;
       for (const c of this.touched.values()) gas ||= (this.opts.find(c[0], c[1], c[2])?.gasPart ?? null) !== null;
       const grids = this.grids?.() ?? [];
@@ -167,20 +183,35 @@ export class VoxelGasDraws implements FogMarchSource {
         return;
       }
       const listed = this.grids;
-      this.window = new FogDensityWindow(shape, { chunkEdge: this.opts.grid.edge, part: (cx, cy, cz) => this.part(cx, cy, cz), ...(listed !== null ? { grids: listed } : {}) });
-      for (const c of this.touched.values()) this.window.touch(c[0], c[1], c[2]);
+      const make = (): FogDensityWindow => new FogDensityWindow(shape, { chunkEdge: this.opts.grid.edge, part: (cx, cy, cz) => this.part(cx, cy, cz), ...(listed !== null ? { grids: listed } : {}) });
+      const first = make();
+      this.windows = new PerGroup(first, make);
+      for (const c of this.touched.values()) first.touch(c[0], c[1], c[2]);
       // Every grid's box is read: its texels hold its gas (or none), never the world's.
-      for (const g of grids) this.window.touchGrid(g.id);
+      for (const g of grids) first.touchGrid(g.id);
       this.touched.clear();
       this.gridsTouched.clear();
     }
-    const p = this.opts.root.worldToLocal(this.at.copy(eye));
+    if (renderer === null) return;
+    const { windows } = this;
+    const { size, texelM } = windows.first;
+    windows.follow(cameras, (size[0] * texelM) / 2, size[0] / size[1], (window, from) => window.startFrom(renderer, from));
     const o = this.opts.origin.origin;
-    this.window.frame(renderer, [p.x / VOXEL_SIZE_M + o.x, p.y / VOXEL_SIZE_M + o.y, p.z / VOXEL_SIZE_M + o.z], [o.x, o.y, o.z], now);
-    if (this.window.empty) {
-      this.window.dispose();
-      this.window = null;
-    }
+    windows.each((window, { middle }) => {
+      const p = this.opts.root.worldToLocal(this.at.copy(middle));
+      window.frame(renderer, [p.x / VOXEL_SIZE_M + o.x, p.y / VOXEL_SIZE_M + o.y, p.z / VOXEL_SIZE_M + o.z], [o.x, o.y, o.z], now);
+    });
+    if (windows.first.empty) this.dispose();
+  }
+
+  /** The box (world metres) of the density window round the eye of the picture `camera` sees (absent: the first's): what stands in it the march draws (null: none). */
+  windowBox(camera?: THREE.Camera): { readonly lo: readonly [number, number, number]; readonly hi: readonly [number, number, number] } | null {
+    const w = camera === undefined ? this.window : this.windowOf(camera);
+    if (w === null) return null;
+    const b = w.box.value as THREE.Vector4;
+    const lo = this.opts.root.localToWorld(BOX_LO.set(b.x, b.y, b.z));
+    const hi = this.opts.root.localToWorld(BOX_HI.set(b.x + w.size[0] * w.texelM, b.y + w.size[1] * w.texelM, b.z + w.size[2] * w.texelM));
+    return { lo: [lo.x, lo.y, lo.z], hi: [hi.x, hi.y, hi.z] };
   }
 
   /** Gives a drawn chunk its new gas part (only its gas changed); its surfaces, pieces and liquid stay. Returns its draw's bytes (0: not drawn). */
@@ -237,7 +268,7 @@ export class VoxelGasDraws implements FogMarchSource {
   }
 
   dispose(): void {
-    this.window?.dispose();
-    this.window = null;
+    for (const w of this.windows?.all ?? []) w.dispose();
+    this.windows = null;
   }
 }

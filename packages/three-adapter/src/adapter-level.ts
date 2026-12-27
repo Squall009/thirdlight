@@ -173,7 +173,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   const st = opts.seeThrough;
   const seeThrough = new SeeThroughView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), ...own, further: (slot) => about(() => d.view(slot)), ...(st?.pinned !== undefined ? { pinned: st.pinned } : {}), ...(st?.pinnedCut !== undefined ? { pinnedCut: st.pinnedCut } : {}), ...(st?.rooms !== undefined ? { rooms: () => st.rooms ?? null } : {}), ...(st?.prebuild === true ? { prebuild: true } : {}), requestPrecompile: () => d.precompile().want(), onChange: changed, regroup: (o) => batcher?.touch(o), drawOf: (m) => batcher?.drawOf(m) ?? null, ...(st?.onProblem !== undefined ? { onProblem: st.onProblem } : {}) }, st?.settings);
   // Every object with an interactor presses into the interaction field, and so do the same subjects, see-through on or off.
-  const interactors = new InteractorView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), ...own, named: () => seeThrough.subjects(), beside: () => seeThrough.beside(), interactors: () => d.interactors(), written: (id) => d.interactorWrites().get(id), onChange: changed }, materialLibrary?.interaction ?? null);
+  const interactors = new InteractorView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), ...own, named: () => seeThrough.subjects(), beside: () => seeThrough.beside(), interactors: () => d.interactors(), written: (id) => d.interactorWrites().get(id), onChange: changed }, materialLibrary?.interactions ?? null);
   return {
     scatter, splines, movers, clipped, clipWorkers, voxelDecals, seeThrough, interactors, warmer, assetMaterials,
     diagnostics(out) {

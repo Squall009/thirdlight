@@ -41,6 +41,8 @@ export interface VoxelWorldLightsDeps {
   store(tier: { tierOn: boolean; webgpu: boolean }): VoxelLightStore;
   /** The volume was made: it is given the bounce colours. */
   volumeMade(): void;
+  /** The picture `camera` sees is drawn next: what else of the worlds lies round the eye is read as it lies round that picture's. */
+  enter(camera: THREE.Camera): void;
 }
 
 export class VoxelWorldLights {
@@ -151,9 +153,12 @@ export class VoxelWorldLights {
     if (link === null || this.disposed) return;
     this.unlink?.();
     const before = (): void => this.beforePrograms(link);
+    const enter = (camera: THREE.Camera): void => this.deps.enter(camera);
     link.beforePrograms = before;
+    link.enter = enter;
     this.unlink = () => {
       if (link.beforePrograms === before) link.beforePrograms = null;
+      if (link.enter === enter) link.enter = null;
     };
   }
 

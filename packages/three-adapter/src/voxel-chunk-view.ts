@@ -435,8 +435,6 @@ export interface VoxelChunkViewOptions {
 }
 
 /** Scratch for the window's corners in world metres. */
-const FAR_GAS_LO = new THREE.Vector3();
-const FAR_GAS_HI = new THREE.Vector3();
 
 /** The level-0 cell at the lowest corner of node (nx, ny, nz) of a level. */
 function levelZeroCell(grid: ChunkGrid, level: number, nx: number, ny: number, nz: number): [number, number, number] {
@@ -1173,17 +1171,7 @@ export class VoxelChunkView {
    * the gases' looks (made again when the material table was uploaded again).
    */
   farGasFrame(): void {
-    const gas = this.far.media.gas;
-    if (gas === null) return;
-    const w = this.gases.window;
-    const b = w?.box.value as THREE.Vector4 | undefined;
-    if (w === null || b === undefined) {
-      gas.frame(null, this.shading.tableUploads);
-      return;
-    }
-    const lo = this.root.localToWorld(FAR_GAS_LO.set(b.x, b.y, b.z));
-    const hi = this.root.localToWorld(FAR_GAS_HI.set(b.x + w.size[0] * w.texelM, b.y + w.size[1] * w.texelM, b.z + w.size[2] * w.texelM));
-    gas.frame({ lo: [lo.x, lo.y, lo.z], hi: [hi.x, hi.y, hi.z] }, this.shading.tableUploads);
+    this.far.media.gas?.frame(this.gases.windowBox(), this.shading.tableUploads);
   }
 
   /** Removes every chunk, node and seam; the stand-in pieces and the piece materials are disposed (the surface and a kit's pieces are their owners'). */

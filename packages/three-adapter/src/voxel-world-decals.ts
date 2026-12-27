@@ -14,6 +14,7 @@
  * A world named by several objects takes the first one's settings, as it
  * streams with the first one's (runtime voxel-worlds.ts).
  */
+import type * as THREE from 'three';
 import { voxelWorldBlendMetres } from '@thirdlight/project-model';
 import { decalLayersField } from './projected-decals';
 import type { VoxelDecalSurfaces } from './voxel-chunk-view';
@@ -29,6 +30,8 @@ export class VoxelWorldDecals {
 
   /** What the worlds' draws do before a frame's programs are built (null: no draws linked): their lights join the scene as soon as an object names a world. */
   beforePrograms: (() => void) | null = null;
+  /** What they do before the picture `camera` sees is drawn: what lies round the eye is read as it lies round that picture's. */
+  enter: ((camera: THREE.Camera) => void) | null = null;
 
   /** The world named first by an object of the scene (null: none names one). */
   get first(): string | null {

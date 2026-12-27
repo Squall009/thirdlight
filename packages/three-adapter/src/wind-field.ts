@@ -9,6 +9,8 @@
  *   only when a zone, the global wind or the camera's map square changes.
  *   Shaders read it with no per-zone uniform, so nothing caps the zones.
  *   Past the map (and where no zone reaches it) the global uniforms hold.
+ *   Players at one machine who are far from each other have a map each
+ *   (`picture-groups.ts`), and each picture reads its player's.
  * - The gust pattern is a tiling noise texture (the scene's, or the
  *   engine's neutral one, project-model `makeWindNoise`), read twice: at its size and at a
  *   finer second layer. Under the global wind it scrolls by offsets worked
@@ -24,12 +26,13 @@ import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
 import { CameraWindow } from './camera-window';
+import { PerGroup } from './picture-groups';
 import type { N } from './effects-tsl';
 import { untransformedTexture } from './texel-texture-node';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
-const { Fn, If, abs, clamp, float, floor, fract, length, max, mix, select, sqrt, texture, uniform, vec2, vec4 } = TSL;
+const { Fn, If, abs, clamp, float, floor, fract, length, max, mix, select, sqrt, uniform, vec2, vec4 } = TSL;
 
 /** Texels a side of the wind map (64 × 4 m: 256 m round the camera, far past where grass is drawn). */
 export const WIND_MAP_TEXELS = 64;
@@ -90,6 +93,21 @@ export type WindSample = (p: N) => N;
 /** A {@link WindSample} whose gusts swing by the share `gusts` (absent: whole; 0: their mean, as a place too far off to tell one from the next). */
 export type WaveWindSample = (p: N, gusts?: N) => N;
 
+/** The zones' winds round one place, baked. */
+class WindMap {
+  /** Where it lies (its rect is on when a zone reaches it). */
+  readonly window = new CameraWindow({ texels: WIND_MAP_TEXELS, cellM: WIND_MAP_TEXEL_M, stepCells: WIND_MAP_STEP_TEXELS });
+  readonly a = halfTexture(WIND_MAP_TEXELS);
+  readonly b = halfTexture(WIND_MAP_TEXELS);
+  /** The winds it was filled with (`WindField.revision`). */
+  filled = -1;
+
+  dispose(): void {
+    this.a.dispose();
+    this.b.dispose();
+  }
+}
+
 export class WindField {
   /** The global wind's values: [dirX, dirZ, strength, gust] and [speed, scale, turbulence, 0]. */
   private readonly globalA = uniform(new THREE.Vector4(1, 0, 0.5, 0.4)).setGroup(TSL.renderGroup);
@@ -101,10 +119,11 @@ export class WindField {
   private readonly waveTime = uniform(0).setGroup(TSL.renderGroup);
   /** The second layer's size and speed shares. */
   private readonly octave = uniform(new THREE.Vector2(WIND_DEFAULTS.octave.scale, WIND_DEFAULTS.octave.speed)).setGroup(TSL.renderGroup);
-  /** Where the map lies round the camera (its rect is on when a zone reaches it). */
-  private readonly window = new CameraWindow({ texels: WIND_MAP_TEXELS, cellM: WIND_MAP_TEXEL_M, stepCells: WIND_MAP_STEP_TEXELS });
-  private readonly mapA = halfTexture(WIND_MAP_TEXELS);
-  private readonly mapB = halfTexture(WIND_MAP_TEXELS);
+  /** The map round each group of pictures, and what the programs read: the first's window and these, which take the map of the picture drawn. */
+  private readonly maps = new PerGroup(new WindMap(), () => new WindMap());
+  private readonly window = this.maps.first.window;
+  private readonly mapA: N = untransformedTexture(this.maps.first.a);
+  private readonly mapB: N = untransformedTexture(this.maps.first.b);
   private readonly noiseBytes = makeWindNoise();
   /** The engine's pattern's mean (0 … 1): the gusts of a place too far off to tell one from the next. */
   private readonly gustMean = this.noiseBytes.reduce((n, v) => n + v, 0) / (255 * this.noiseBytes.length);
@@ -118,8 +137,9 @@ export class WindField {
   private octaveShares: { scale: number; speed: number } = { ...WIND_DEFAULTS.octave };
   private zones: { key: string; zone: WindZoneComponent; matrix: Float64Array }[] = [];
   private placed: PlacedWindZone[] = [];
-  private dirty = true;
-  /** Fills of the map so far (the diagnostics' count, the tests'). */
+  /** Counted up when a wind the maps hold changes: they are filled again. */
+  private revision = 0;
+  /** Fills of the maps so far (the diagnostics' count, the tests'). */
   fills = 0;
   /** The noise texture asset in use (null: the engine's). */
   private noiseId: string | null = null;
@@ -148,7 +168,7 @@ export class WindField {
     (this.globalB.value as THREE.Vector4).set(v.speed, v.scale, v.turbulence, 0);
     (this.octave.value as THREE.Vector2).set(this.octaveShares.scale, this.octaveShares.speed);
     this.setNoise(w?.noise ?? null);
-    this.dirty = true;
+    this.revision += 1;
   }
 
   private setNoise(id: string | null): void {
@@ -185,13 +205,23 @@ export class WindField {
     if (same) return;
     this.zones = list.map((z) => ({ key: z.key, zone: z.zone, matrix: Float64Array.from(z.matrix as ArrayLike<number>) }));
     this.placed = orderWindZones(this.zones.map((z) => placeWindZone(z.zone, z.key, z.matrix)));
-    this.dirty = true;
+    this.revision += 1;
   }
 
-  /** The camera's place this frame: the map follows it in steps, and is filled again when anything it holds changed. */
-  setEye(x: number, z: number): void {
-    if (this.window.follow(x, z)) this.dirty = true;
-    if (this.dirty) this.fill();
+  /** The frame's pictures are seen by `cameras`: a map follows each group of them in steps, and is filled again when anything it holds changed. */
+  follow(cameras: readonly THREE.Camera[]): void {
+    this.maps.follow(cameras, this.window.side / 2, 0, (map) => void (map.filled = -1));
+    this.maps.each((map, { middle }) => {
+      if (map.window.follow(middle.x, middle.z) || map.filled !== this.revision) this.fill(map);
+    });
+  }
+
+  /** The picture `camera` sees is drawn next: the programs read the map round it. */
+  enter(camera: THREE.Camera): void {
+    const map = this.maps.of(camera);
+    this.window.show(map.window);
+    this.mapA.value = map.a;
+    this.mapB.value = map.b;
   }
 
   /**
@@ -244,19 +274,19 @@ export class WindField {
     return { zones: this.placed.length, mapOn: this.window.on(), centre: this.window.centre(), fills: this.fills };
   }
 
-  private fill(): void {
-    this.dirty = false;
-    const { side, originX: x0, originZ: z0 } = this.window;
+  private fill(map: WindMap): void {
+    map.filled = this.revision;
+    const { side, originX: x0, originZ: z0 } = map.window;
     const reaching = this.placed.filter((z) => {
       const r = z.shape === 'sphere' ? z.radius : Math.hypot(z.halfX, z.halfZ);
       return z.x + r > x0 && z.x - r < x0 + side && z.z + r > z0 && z.z - r < z0 + side;
     });
-    this.window.setOn(reaching.length > 0);
+    map.window.setOn(reaching.length > 0);
     if (reaching.length === 0) return;
     this.fills += 1;
     fillWindMap(this.floats, this.values, reaching, x0, z0, WIND_MAP_TEXEL_M, WIND_MAP_TEXELS);
-    const a = this.mapA.image.data as Uint16Array;
-    const b = this.mapB.image.data as Uint16Array;
+    const a = map.a.image.data as Uint16Array;
+    const b = map.b.image.data as Uint16Array;
     const h = THREE.DataUtils.toHalfFloat;
     for (let k = 0; k < WIND_MAP_TEXELS * WIND_MAP_TEXELS; k += 1) {
       const o = k * WIND_MAP_CHANNELS;
@@ -270,8 +300,8 @@ export class WindField {
       b[k * 4 + 2] = h(f[o + 6]!);
       b[k * 4 + 3] = h(f[o + 7]!);
     }
-    this.mapA.needsUpdate = true;
-    this.mapB.needsUpdate = true;
+    map.a.needsUpdate = true;
+    map.b.needsUpdate = true;
   }
 
   /** The gust pattern at a ground point for a pattern moved `offset` metres, with the layers' reads shifted by `shift` (tile units). */
@@ -308,8 +338,8 @@ export class WindField {
       // The outermost texel fades back to the global wind, so the map's edge leaves no line.
       const inside = clamp(edge.sub(0.5), 0, 1);
       If(inside.greaterThan(0), () => {
-        a.assign(mix(this.globalA, texture(this.mapA, uv).level(0), inside));
-        b.assign(mix(this.globalB, texture(this.mapB, uv).level(0), inside));
+        a.assign(mix(this.globalA, this.mapA.sample(uv).level(0), inside));
+        b.assign(mix(this.globalB, this.mapB.sample(uv).level(0), inside));
       });
     });
     const len = length(a.xy);
@@ -347,8 +377,7 @@ export class WindField {
   }
 
   dispose(): void {
-    this.mapA.dispose();
-    this.mapB.dispose();
+    for (const map of this.maps.all) map.dispose();
     this.ownNoise.dispose();
     this.noiseAsset?.dispose();
     this.releaseNoise();

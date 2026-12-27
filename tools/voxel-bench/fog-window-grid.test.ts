@@ -48,6 +48,14 @@ import { RegionSet } from './regions';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO } from './stream-node';
 import { TEST_WORLD_ID } from './test-world-id';
 
+/** A frame's one picture, seen from `eye`. */
+function seenFrom(eye: THREE.Vector3): THREE.Camera[] {
+  const camera = new THREE.Camera();
+  camera.position.copy(eye);
+  camera.updateMatrixWorld();
+  return [camera];
+}
+
 const grid = chunkGrid(32);
 const E = grid.edge;
 const M = VOXEL_SIZE_M;
@@ -243,7 +251,7 @@ describe('a structure grid\'s own fog in the world\'s density window, from real 
   });
 
   it('gives the turned grid\'s box texels its own gas resampled in its frame, cuts the world\'s mist inside the box and keeps it outside', () => {
-    worldView.gases.windowFrame(rec.renderer, eye, SHAPE);
+    worldView.gases.windowFrame(rec.renderer, seenFrom(eye), SHAPE);
     const w = worldView.gases.window!;
     expect(w.k).toBe(2);
     const n = expectReference(w, rec, world, house, new GridFrame(place), 'placed');
@@ -264,7 +272,7 @@ describe('a structure grid\'s own fog in the world\'s density window, from real 
     gs.edit(cmd);
     applyEdit({ store: () => house }, cmd);
     await settle();
-    worldView.gases.windowFrame(rec.renderer, eye, SHAPE);
+    worldView.gases.windowFrame(rec.renderer, seenFrom(eye), SHAPE);
     const texels = gasWindowBoxTexels(gasBoxMeet(gridWindowBox(BOX, new GridFrame(place), w.k, M), w.windowBox()));
     expect(w.stats.chunkReads - before.chunkReads).toBe(0);
     expect(w.stats.slabs - before.slabs).toBe(0);
@@ -280,7 +288,7 @@ describe('a structure grid\'s own fog in the world\'s density window, from real 
     const was = gridWindowBox(BOX, new GridFrame(place), w.k, M);
     place = { gridId: GRID_ID, position: [-20.6, 0.5, 6.2], yawRad: (50 * Math.PI) / 180 };
     worldView.gases.gridChanged(GRID_ID);
-    worldView.gases.windowFrame(rec.renderer, eye, SHAPE);
+    worldView.gases.windowFrame(rec.renderer, seenFrom(eye), SHAPE);
     const now = gridWindowBox(BOX, new GridFrame(place), w.k, M);
     const texels = [was, now].reduce((t, b) => t + gasWindowBoxTexels(gasBoxMeet(b, w.windowBox())), 0);
     expect(w.stats.gridReads - before.gridReads).toBe(2);

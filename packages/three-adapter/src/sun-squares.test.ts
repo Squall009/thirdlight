@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { JOIN, PART, STEP, SunSquares } from './sun-squares';
+import { JOIN, PART } from './picture-groups';
+import { STEP, SunSquares } from './sun-squares';
 
 const HALF = 40;
 

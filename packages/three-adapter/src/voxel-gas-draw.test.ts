@@ -37,6 +37,7 @@ import {
 } from '@thirdlight/voxel';
 
 import { DEFAULT_LIGHTING_TIER, LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
+import { eyesAt, moveEye } from './eyes-fixture';
 import { fogWindowTexel, FOG_WINDOW_STEP_TEXELS } from './fog-density-window';
 import { FogMarch } from './fog-march';
 import { applyChunkDrawBatch } from './voxel-batch-stage';
@@ -123,7 +124,7 @@ const SHAPE = LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].fog;
 
 /** The view's window frame round a point (metres) with the page's clock absent: every touched chunk read. */
 function frame(view: VoxelChunkView, x: number, y: number, z: number): void {
-  view.gases.windowFrame(renderer(), new THREE.Vector3(x, y, z), SHAPE);
+  view.gases.windowFrame(renderer(), eyesAt([x, y, z]), SHAPE);
 }
 
 /** A march watching `view` alone. */
@@ -273,7 +274,7 @@ describe('a view\'s gas for the march', () => {
       emit(0, 2, 0);
       const tall = shape.windowCells[1] * shape.windowCellM;
       for (const eyeY of [3, 25, 28, tall + 12]) {
-        view.gases.windowFrame(renderer(), new THREE.Vector3(4, eyeY, 4), shape);
+        view.gases.windowFrame(renderer(), eyesAt([4, eyeY, 4]), shape);
         const w = view.gases.window!;
         const lo = (w.box.value as THREE.Vector4).y;
         const at = `${tier}, eye ${eyeY} m`;
@@ -288,7 +289,7 @@ describe('a view\'s gas for the march', () => {
         expect(b.hi[1], at).toBeGreaterThanOrEqual(3.5);
       }
       // Near the ground the window still follows the eye (centred on it, as before).
-      view.gases.windowFrame(renderer(), new THREE.Vector3(4, 3, 4), shape);
+      view.gases.windowFrame(renderer(), eyesAt([4, 3, 4]), shape);
       const lo = (view.gases.window!.box.value as THREE.Vector4).y;
       expect(Math.abs(lo + tall / 2 - 3)).toBeLessThanOrEqual(FOG_WINDOW_STEP_TEXELS * shape.windowCellM);
       view.dispose();
@@ -322,6 +323,40 @@ describe('a view\'s gas for the march', () => {
     expect(view.gases.window?.gasChunks).toBe(1);
     view.gases.frame(cameraAt(5.6, 0.9, 5.6));
     expect(view.gases.eyeRun).toEqual({ y0: 1, y1: 3, material: SMOKE, density: 1 });
+    view.dispose();
+  });
+
+  it('has a window round each player who is far from the others: the march draws each picture with its own, the far fog begins where that one ends', () => {
+    const s = world();
+    const { view, emit } = setup(s);
+    gas(s, 4, 9, 4, 6, 4, 9, 15);
+    emit(0, 0, 0);
+    const [a, b] = eyesAt([4, 3, 4], [6, 3, 4]);
+    const both = (): void => view.gases.windowFrame(renderer(), [a!, b!], SHAPE);
+    both();
+    expect(view.gases.windowOf(b!)).toBe(view.gases.window);
+    moveEye(b!, 400, 3, 4);
+    both();
+    const own = view.gases.windowOf(b!)!;
+    expect(own).not.toBe(view.gases.window);
+    const middle = (camera: THREE.Camera): number => {
+      const { lo, hi } = view.gases.windowBox(camera)!;
+      return (lo[0] + hi[0]) / 2;
+    };
+    const step = FOG_WINDOW_STEP_TEXELS * SHAPE.windowCellM;
+    expect(Math.abs(middle(a!) - 4)).toBeLessThanOrEqual(step);
+    expect(Math.abs(middle(b!) - 400)).toBeLessThanOrEqual(step);
+    const march = marchOf(view);
+    const read = march as unknown as { windowTex: { value: THREE.Texture } };
+    for (const [camera, w] of [[b!, own], [a!, view.gases.window!]] as const) {
+      march.update(camera, null);
+      expect([read.windowTex.value, (march.u.boxMin.value as THREE.Vector3).x]).toEqual([w.texture, (w.box.value as THREE.Vector4).x]);
+    }
+    // A chunk whose gas is gone is read again by both.
+    gas(s, 4, 9, 4, 6, 4, 9, 0);
+    emit(0, 0, 0, DERIVED_PART.gas);
+    both();
+    expect(view.gases.window).toBeNull();
     view.dispose();
   });
 

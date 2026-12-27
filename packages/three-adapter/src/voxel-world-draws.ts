@@ -386,7 +386,6 @@ function voxelRingPasses(views: () => readonly VoxelChunkView[], applied: () => 
 }
 
 /** Scratch for the eye handed to the fog windows. */
-const FOG_EYE = new THREE.Vector3();
 
 /** Where world `world`'s far field is solid at a page position (metres; null: the world is not drawn here, or nothing there). */
 export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: number, z: number): { level: number; inside: boolean } | null {
@@ -529,6 +528,7 @@ export class VoxelWorldDraws {
         return this.lightStore.current;
       },
       volumeMade: () => this.volumeBounce(),
+      enter: (camera) => this.pictures.enter(camera),
     });
     this.lightStore = new LightStoreChoice(opts.lighting === true ? voxelLightStoreFromUrl(pageSearch()) : null);
     if (this.lightStore.query !== null) this.setLightStore({ tierOn: false, webgpu: false });
@@ -791,15 +791,15 @@ export class VoxelWorldDraws {
     this.storesFrame();
     threadProfiler.end(VOXEL_GRIDS_SPAN);
     this.lights.frame();
-    // Fog's density windows: each world's round the eye, in the tier's shape, the chunks touched read within the
-    // arbiter's `fogWindow` slice. A structure grid's gas is in its world's window, inside the grid's box.
+    // Fog's density windows: each world's round the pictures' eyes, in the tier's shape, the chunks touched read within
+    // the arbiter's `fogWindow` slice. A structure grid's gas is in its world's window, inside the grid's box.
     const eyes = this.pictures.eyes();
-    const eye = eyes[0]?.at;
-    if (eye !== undefined) {
+    const seats = this.pictures.seats();
+    if (seats.length > 0) {
       const fog = levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).fog;
       const r = this.opts.renderer() as unknown as FogWindowRenderer | null;
       threadProfiler.begin(FOG_WINDOW_SPAN);
-      for (const w of this.worlds.values()) if (!w.shared) w.view.gases.windowFrame(r, FOG_EYE.set(eye[0]!, eye[1]!, eye[2]!), fog, wallClock);
+      for (const w of this.worlds.values()) if (!w.shared) w.view.gases.windowFrame(r, seats, fog, wallClock);
       threadProfiler.end(FOG_WINDOW_SPAN);
     }
     // The far fog is handed over at the window's edge as it stands now (none: every far box drawn whole).
