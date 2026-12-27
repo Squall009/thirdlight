@@ -33,8 +33,10 @@ published before the commands, so those can put them on objects; the
 [libraries](scripting.md#script-libraries-and-json-data) they share are
 beside them, under `setup/libraries/<library id>/`, listed as
 `libraries: [{libraryId, name, files}]`. Both come with the engine, so nobody
-is asked to trust them. A project made from a template starts with nothing to
-undo.
+is asked to trust them. What a project has one list of, its tags and its input
+actions, a pack names under `needs: {tags, actions}`: those the project lacks
+are added to its own, and one of the same name stays as the project has it. A
+project made from a template starts with nothing to undo.
 Seven ship. Six have no game rules; the seventh, the shooter starter, is a
 small game to take apart, whose rules are scripts of the project made from it:
 

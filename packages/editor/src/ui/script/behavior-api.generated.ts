@@ -453,7 +453,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "setActive",
       "kind": "method",
       "detail": "(entityId: string, active: boolean): boolean",
-      "doc": "Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, and it does not walk back to where it belongs) or on again. A saved game keeps it. False for an object without a c"
+      "doc": "Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, its collider is out of the way of rays from the next step on, and it does not walk back to where it belongs) or on"
     }
   ],
   "BehaviorCamera": [

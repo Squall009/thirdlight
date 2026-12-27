@@ -99,6 +99,9 @@ export class ColliderSystem {
   /** Loose bodies a timeline wrote since the last boundary, and those it holds in this step. */
   private written = new Set<string>();
   private held: ReadonlySet<string> = NONE;
+  /** Those who lie or are carried, whom nobody bumps into, and the colliders that are out of the world because of it. */
+  private readonly lying = new Set<string>();
+  private readonly laid = new Set<string>();
   /** The loose bodies nothing but physics moves, by id (null: to be listed again). */
   private looseNow: readonly string[] | null = null;
   private readonly reaches = new Map<string, number>();
@@ -203,7 +206,7 @@ export class ColliderSystem {
         if (!ids.has(body)) this.reshaped.add(body);
       }
       if (this.kinds.get(id) === 'body') this.looseNow = null;
-      for (const kept of [this.components, this.movers, this.netMoved, this.people, this.theirs, this.moving, this.timelineMoved, this.kinds, this.partsOf, this.reshaped, this.written, this.reaches]) kept.delete(id);
+      for (const kept of [this.components, this.movers, this.netMoved, this.people, this.theirs, this.moving, this.timelineMoved, this.kinds, this.partsOf, this.reshaped, this.written, this.reaches, this.lying, this.laid]) kept.delete(id);
     }
   }
 
@@ -304,7 +307,42 @@ export class ColliderSystem {
   /** A run starts: no timeline holds a body any more, and each collider is what it is in the step to come before the world is made anew, so the first run and every later one build the same world. */
   startRun(): string | null {
     this.written.clear();
+    this.lying.clear();
+    if (this.laid.size > 0) this.dirty = true;
     return this.needsSync ? this.sync() : null;
+  }
+
+  /**
+   * Somebody who can be bumped into lies on the ground or is carried, or stands again: from the next step on their
+   * colliders, which stand upright whatever they do, are out of the world, or back in it where they are then.
+   */
+  lies(id: string, down: boolean): void {
+    if (down) this.lying.add(id);
+    else this.lying.delete(id);
+    this.dirty = true;
+  }
+
+  /** Takes the colliders of those who lie out of the world and puts back those of who stands again. Returns an error message, or null. */
+  private layDown(port: PhysicsPort3D, off: ReadonlySet<string>): string | null {
+    if (this.lying.size === 0 && this.laid.size === 0) return null;
+    const lies = (id: string): boolean => this.upward(id, (x) => this.lying.has(x));
+    // What is loose falls and lies by itself, whoever carried it.
+    const stiff = (id: string): boolean => this.kinds.get(id) !== 'body' && !this.bodyOf.has(id);
+    const leaving = [...this.theirs].filter((id) => !this.laid.has(id) && !off.has(id) && stiff(id) && lies(id)).sort();
+    const coming = [...this.laid].filter((id) => !lies(id)).sort();
+    for (const id of leaving) {
+      this.moving.delete(id);
+      this.laid.add(id);
+    }
+    for (const id of coming) this.laid.delete(id);
+    try {
+      if (leaving.length > 0) port.removeStaticColliders?.(leaving);
+      const specs = coming.filter((id) => !off.has(id)).map((id) => this.specOf(id, false)).filter((x): x is StaticColliderSpec3D => x !== null);
+      if (specs.length > 0) port.addStaticColliders?.(specs);
+    } catch (e) {
+      return `switching the colliders of ${[...leaving, ...coming].slice(0, 4).join(', ')} failed: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    return null;
   }
 
   /** A module's owners changed, or objects came back: check which colliders move at the next boundary. */
@@ -347,10 +385,12 @@ export class ColliderSystem {
     this.written = new Set();
     const owned = new Set(this.host.ownedIds());
     const off = this.host.inactive();
+    const failed = this.layDown(port, off);
+    if (failed !== null) return failed;
     const away = this.host.away?.() ?? NONE;
     const add: StaticColliderSpec3D[] = [];
     for (const id of [...this.components.keys()].sort()) {
-      if (off.has(id) || this.components.get(id)!['mover'] !== undefined) continue;
+      if (off.has(id) || this.laid.has(id) || this.components.get(id)!['mover'] !== undefined) continue;
       const body = this.bodyOf.get(id);
       if (body !== undefined) {
         if (owned.has(id) || this.timelineMoved.has(id)) this.warnOnce(id, `the collider of "${id}" is part of the physics body "${body}" and stays where it was on it: give "${id}" a physics body of its own to move it by itself`);
@@ -414,6 +454,8 @@ export class ColliderSystem {
     const alone = (ids: readonly string[]): string[] => {
       const all = new Set(ids);
       return ids.filter((id) => {
+        // Who lies has none in the world, and gets none by coming back.
+        if (this.laid.has(id)) return false;
         const body = this.bodyOf.get(id);
         if (body !== undefined && !all.has(body)) this.reshaped.add(body);
         return body === undefined;

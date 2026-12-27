@@ -1,8 +1,15 @@
-# Graph: Visual script (part 5, from Set look (`api.look.set`))
+# Graph: Visual script (part 5, from Look)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--look"></a>
+## Look
+
+- Set look (`api.look.set`): Give an object (and every mesh under it) a look override — a glow (emissive colour and intensity) and/or a tint — replacing any it had, until cleared or a new run. False for an object not loaded or a bad value. An empty entity means this object.
+- Clear look (`api.look.clear`): Give an object its own look back. False when it had no override. An empty entity means this object.
+- Look of (`api.look.get`): The object's look override now, or null when it has none. An empty entity means this object.
 
 <a id="node-behavior--api-look-set"></a>
 ### Set look (`api.look.set`)
@@ -1375,36 +1382,3 @@ Fields:
 |---|---|---|---|---|
 | `cameraId` | camera | string | `""` | ≤ 256 chars |
 | `entityId` | target | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-camera-set"></a>
-### Set camera rig (`api.camera.set`)
-
-Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `distance` (number)
-- `yaw` (number)
-- `pitch` (number)
-- `progress` (number)
-- `railSpeed` "rail speed" (number)
-- `fovY` "fov y" (number)
-- `letterbox` (number)
-- `point` (vector)
-- `targetOffset` "target offset" (vector)
-- `rotateSpeed` "rotate speed" (number)
-- `pointerSpeed` "pointer speed" (number)
-- `lean` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
