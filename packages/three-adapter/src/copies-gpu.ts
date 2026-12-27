@@ -220,16 +220,13 @@ const safeScale = (s: N): N => select(abs(s).lessThan(1e-6), vec3(1), s);
 const copiesPlacement: CoverPlacement = {
   place: Fn((builder: NodeBuilder) => {
     const c = copyNodes();
-    setCopyRoot(builder, c.pos);
+    const point = (p: N): N => rotate(c.quat, uLocal.mul(vec4(p, 1)).xyz.mul(c.scale)).add(c.pos);
+    setCopyRoot(builder, c.pos, point);
     setCopyBend(builder, c.bend);
-    const p = uLocal.mul(vec4(positionLocal, 1)).xyz;
-    positionLocal.assign(select(c.kept, rotate(c.quat, p.mul(c.scale)).add(c.pos), c.pos));
+    positionLocal.assign(select(c.kept, point(positionLocal), c.pos));
     const b = builder as unknown as { needsPreviousData?: () => boolean; hasGeometryAttribute?: (name: string) => boolean };
     // Velocity passes: the copies stand still (their previous place is this one).
-    if (b.needsPreviousData?.() === true) {
-      const pp = uLocal.mul(vec4(positionPrevious, 1)).xyz;
-      positionPrevious.assign(select(c.kept, rotate(c.quat, pp.mul(c.scale)).add(c.pos), c.pos));
-    }
+    if (b.needsPreviousData?.() === true) positionPrevious.assign(select(c.kept, point(positionPrevious), c.pos));
     if (b.hasGeometryAttribute?.('normal') !== false) normalLocal.assign(normalize(rotate(c.quat, normalize(uLocal.mul(vec4(normalLocal, 0)).xyz).div(safeScale(c.scale)))));
     // A normal map's own frame turns with the copy.
     if (b.hasGeometryAttribute?.('tangent') === true) tangentLocal.assign(rotate(c.quat, uLocal.mul(vec4(tangentLocal, 0)).xyz.mul(c.scale)));

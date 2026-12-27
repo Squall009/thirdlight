@@ -91,7 +91,8 @@ import { WindField, type WindFieldWind, type WindSample, type WindZoneLike } fro
 import { InteractionField } from './interaction-field';
 import { RippleField } from './fluid-ripples';
 import { SubjectBend } from './subject-bend';
-import { installFoliage } from './foliage-nodes';
+import { installFoliage, isFoliage } from './foliage-nodes';
+import { giveStems } from './plant-stems';
 import type { FluidGraphDraw } from './fluid-shader';
 import { drawFluidGraph, LibraryFluids, type FluidLibrary } from './material-library-fluid';
 import type { GraphFluid } from './material-graph-types';
@@ -460,6 +461,18 @@ function markGraphMaterial(m: THREE.Material, c: CompiledMaterialGraph, sampled:
   // A clock-driven graph with an alpha (opacity or clip) cuts its shadow differently every frame: never cached.
   const sl = c.slots;
   mark(CHANGING_ALPHA_KEY, c.animated && (sl.opacity !== null || sl.alphaTest !== null || sl.litOpacity !== null || sl.litAlphaTest !== null) ? true : undefined);
+}
+
+/** The graph's "casts shadows" flag on a mesh that wears it (the object's own flag is kept to restore). */
+function wearNoShadow(mesh: THREE.Mesh, noShadow: boolean): void {
+  const data = mesh.userData;
+  if (noShadow && data[MATERIAL_NO_SHADOW_KEY] === undefined) {
+    data[MATERIAL_NO_SHADOW_KEY] = mesh.castShadow;
+    mesh.castShadow = false;
+  } else if (!noShadow && data[MATERIAL_NO_SHADOW_KEY] !== undefined) {
+    mesh.castShadow = data[MATERIAL_NO_SHADOW_KEY] === true;
+    delete data[MATERIAL_NO_SHADOW_KEY];
+  }
 }
 
 export function createMaterialLibrary(options: MaterialLibraryOptions): MaterialLibrary {
@@ -1240,14 +1253,8 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       const order = decalRenderOrder(changed ? next : list, decalOrderOffsetOf(mesh));
       if (order !== null) noShadow = true;
       setDecalOrder(mesh, order);
-      // The graph's "casts shadows" flag (the object's own flag is kept to restore).
-      if (noShadow && data[MATERIAL_NO_SHADOW_KEY] === undefined) {
-        data[MATERIAL_NO_SHADOW_KEY] = mesh.castShadow;
-        mesh.castShadow = false;
-      } else if (!noShadow && data[MATERIAL_NO_SHADOW_KEY] !== undefined) {
-        mesh.castShadow = data[MATERIAL_NO_SHADOW_KEY] === true;
-        delete data[MATERIAL_NO_SHADOW_KEY];
-      }
+      wearNoShadow(mesh, noShadow);
+      if (next.some(isFoliage)) giveStems(mesh.geometry);
       if (changed) {
         data[SOURCE_MATERIAL_KEY] = original;
         mesh.material = Array.isArray(original) ? next : (next[0] as THREE.Material);

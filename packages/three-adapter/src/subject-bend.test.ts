@@ -1,8 +1,8 @@
 /**
  * WebGL 2's foliage bend round the view's subjects (no interaction field
- * there): the analytic push against the numbers it was held to before the
- * field (radius falloff, strength, rule, weight², the lean under the plant's
- * height, the path's head and tail), the view's easing and recovery with an
+ * there): the analytic push (radius falloff, strength, rule, weight, a plant
+ * leaning as one and held under its height, the path's head and tail), the
+ * view's easing and recovery with an
  * `interactor` component on the subject, the InteractorView running it on a
  * WebGL 2 renderer only, and the program three builds for WebGL 2 reading
  * the subjects while WebGPU's reads the field.
@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
+import type { PlantVertex } from './interaction-field';
 import { InteractorView, type InteractorDeps } from './interactors';
 import { createMaterialLibrary } from './material-library';
 import { SubjectBend, SubjectBendView, subjectBendAt, SUBJECT_BEND_FLOATS } from './subject-bend';
@@ -21,53 +22,64 @@ function packed(x: number, z: number, r: number, k: number, tx = x, tz = z): Flo
 }
 
 const len = (v: readonly number[]): number => Math.hypot(v[0]!, v[2]!);
+/** The tip of a plant `h` metres tall, right over its foot. */
+const tip = (h: number): PlantVertex<number> => ({ x: 0, y: h, z: 0, weight: 1, stand: h });
 
-describe('the push on a vertex (the numbers WebGL 2 bent by before the field)', () => {
+describe('the push on a plant', () => {
   it('falls smoothly from the body to nothing at the radius, away from the subject', () => {
     const s = packed(0, 0, 1, 1);
-    const at = (d: number): [number, number, number] => subjectBendAt([d, 0.5, 0], 0.5, 1, s, 1);
-    const pushes = [0.1, 0.3, 0.5, 0.7, 0.9].map((d) => at(d)[0]);
+    const at = (d: number): [number, number, number] => subjectBendAt([d, 0, 0], tip(0.5), s, 1);
+    const pushes = [0.3, 0.5, 0.7, 0.9].map((d) => at(d)[0]);
     for (let i = 1; i < pushes.length; i++) expect(pushes[i]!).toBeLessThan(pushes[i - 1]!);
     expect(pushes.every((p) => p > 0)).toBe(true);
-    // (1 − q²)² of the capacity (weight² × height = 0.5 m) at q = d / r.
+    // (1 − q²)² of its height at q = d / r.
     expect(at(0.5)[0]).toBeCloseTo(0.5 * (1 - 0.25) ** 2, 5);
     expect(len(at(1))).toBe(0);
     expect(len(at(1.5))).toBe(0);
-    expect(subjectBendAt([-0.4, 0.5, 0], 0.5, 1, s, 1)[0]).toBeLessThan(0);
-    const diag = subjectBendAt([0.3, 0.5, 0.3], 0.5, 1, s, 1);
+    expect(subjectBendAt([-0.4, 0, 0], tip(0.5), s, 1)[0]).toBeLessThan(0);
+    const diag = subjectBendAt([0.3, 0, 0.3], tip(0.5), s, 1);
     expect(diag[0]).toBeCloseTo(diag[2], 6);
   });
 
-  it('scales with strength, the rule and the bend weight squared, and spares what is above the body or below its feet', () => {
-    const p: [number, number, number] = [0.4, 0.3, 0];
-    const one = subjectBendAt(p, 0.3, 1, packed(0, 0, 1, 0.5), 1)[0];
-    expect(subjectBendAt(p, 0.3, 1, packed(0, 0, 1, 0.25), 1)[0]).toBeCloseTo(one / 2, 6);
-    expect(subjectBendAt(p, 0.3, 1, packed(0, 0, 1, 0.5), 1, 0.5)[0]).toBeCloseTo(one / 2, 6);
-    expect(subjectBendAt(p, 0.3, 0.5, packed(0, 0, 1, 0.5), 1)[0]).toBeCloseTo(one / 4, 6);
-    expect(len(subjectBendAt(p, 0.3, 1, packed(0, 0, 1, 0.5), 1, 0))).toBe(0);
-    expect(len(subjectBendAt(p, 0.3, 0, packed(0, 0, 1, 0.5), 1))).toBe(0);
-    // A body 3 m up (a bridge): grass 0.3 m tall below it parts not at all.
-    expect(len(subjectBendAt(p, 0.3, 1, Float32Array.from([0, 3, 0, 1, 0, 4.8, 0, 1]), 1))).toBe(0);
-    // A mesh without weights: its height share of the first metre, squared.
-    expect(subjectBendAt(p, 0.3, null, packed(0, 0, 1, 0.5), 1)[0]).toBeCloseTo(one * 0.09, 6);
+  it('is the same for every part of a plant right under the body: its petals keep their places in the head', () => {
+    const s = packed(0.01, 0, 1, 1);
+    const petals = Array.from({ length: 6 }, (_, k) => ({ x: 0.07 * Math.cos(k), y: 0.5, z: 0.07 * Math.sin(k), weight: 1, stand: 0.5 }));
+    const at = petals.map((v) => subjectBendAt([0, 0, 0], v, s, 1).map((o, k) => o + [v.x, v.y, v.z][k]!));
+    for (let i = 1; i < petals.length; i++) {
+      const [a, b] = [petals[i]!, petals[i - 1]!];
+      expect(Math.hypot(at[i]![0]! - at[i - 1]![0]!, at[i]![1]! - at[i - 1]![1]!, at[i]![2]! - at[i - 1]![2]!)).toBeCloseTo(Math.hypot(a.x - b.x, a.z - b.z), 5);
+    }
   });
 
-  it('holds the lean under the plant height, keeps the vertex as far from its root, and two subjects cancel', () => {
+  it('scales with strength, the rule and the bend weight, and spares what is above the body or below its feet', () => {
+    const p: [number, number, number] = [0.4, 0, 0];
+    const half = packed(0, 0, 1, 0.5);
+    const one = subjectBendAt(p, tip(0.3), half, 1)[0];
+    expect(subjectBendAt(p, tip(0.3), packed(0, 0, 1, 0.25), 1)[0]).toBeCloseTo(one / 2, 6);
+    expect(subjectBendAt(p, tip(0.3), half, 1, 0.5)[0]).toBeCloseTo(one / 2, 6);
+    expect(subjectBendAt(p, { ...tip(0.3), weight: 0.5 }, half, 1)[0]).toBeCloseTo(one * 0.75, 6);
+    expect(len(subjectBendAt(p, tip(0.3), half, 1, 0))).toBe(0);
+    expect(len(subjectBendAt(p, { ...tip(0.3), weight: 0 }, half, 1))).toBe(0);
+    // A body 3 m up (a bridge): grass 0.3 m tall below it parts not at all.
+    expect(len(subjectBendAt(p, tip(0.3), Float32Array.from([0, 3, 0, 1, 0, 4.8, 0, 1]), 1))).toBe(0);
+  });
+
+  it('holds the lean under the plant height, keeps the tip as far from its foot, and two subjects cancel', () => {
     const h = 0.8;
-    const off = subjectBendAt([0.05, h, 0], h, 1, packed(0, 0, 1, 4), 1);
+    const off = subjectBendAt([0.05, 0, 0], tip(h), packed(0, 0, 1, 4), 1);
     expect(len(off)).toBeLessThanOrEqual(0.95 * h + 1e-6);
     expect(len(off)).toBeGreaterThan(0.9 * h);
     expect(Math.hypot(len(off), h + off[1])).toBeCloseTo(h, 5);
     const two = new Float32Array(2 * SUBJECT_BEND_FLOATS);
     two.set(packed(-0.3, 0, 1, 1), 0);
     two.set(packed(0.3, 0, 1, 1), SUBJECT_BEND_FLOATS);
-    expect(len(subjectBendAt([0, 0.5, 0], 0.5, 1, two, 2))).toBeCloseTo(0, 6);
+    expect(len(subjectBendAt([0, 0, 0], tip(0.5), two, 2))).toBeCloseTo(0, 6);
   });
 
   it('along the path: all of it at the head, none at the tail', () => {
     const s = packed(4, 0, 1, 1, 0, 0);
-    const near = (x: number): number => subjectBendAt([x, 0.5, 0.3], 0.5, 1, s, 1)[2];
-    expect(near(4)).toBeCloseTo(subjectBendAt([0, 0.5, 0.3], 0.5, 1, packed(0, 0, 1, 1), 1)[2], 6);
+    const near = (x: number): number => subjectBendAt([x, 0, 0.3], tip(0.5), s, 1)[2];
+    expect(near(4)).toBeCloseTo(subjectBendAt([0, 0, 0.3], tip(0.5), packed(0, 0, 1, 1), 1)[2], 6);
     expect(near(2)).toBeCloseTo(near(4) / 2, 6);
     expect(near(0)).toBeCloseTo(0, 6);
   });
@@ -111,7 +123,7 @@ describe('the view: easing and recovery', () => {
       w.at.x += 2 / 60;
       frame();
     }
-    const push = (x: number): number => subjectBendAt([x, 0.5, 0.3], 0.5, 1, view.packed, view.live())[2];
+    const push = (x: number): number => subjectBendAt([x, 0, 0.3], tip(0.5), view.packed, view.live())[2];
     expect(push(w.at.x - 0.5)).toBeGreaterThan(push(w.at.x) * 0.5);
     expect(push(w.at.x - 3)).toBe(0);
     const behind = push(w.at.x - 1);
@@ -147,7 +159,7 @@ describe('the view: easing and recovery', () => {
     for (let i = 0; i <= 70; i++) view.update(gl, camera, i * 16.7);
     expect(view.objects()).toEqual([{ id: 'walker', ease: 1 }]);
     expect(lib.interaction.subjects!.isLive()).toBe(true);
-    expect(lib.interaction.reach(0.8)).toBe(0.8);
+    expect(lib.interaction.reach(0.8, 0)).toBe(0.8);
     expect(lib.interaction.isLive()).toBe(false);
     const gpu = new InteractorView(world().deps, null);
     const webgpu = { backend: { isWebGLBackend: false }, compute: () => undefined, copyTextureToTexture: () => undefined };

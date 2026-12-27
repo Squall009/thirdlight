@@ -48,6 +48,8 @@ interface Pressing {
   ease: number;
   x: number;
   z: number;
+  /** How hard it pressed a frame ago. */
+  strength: number;
   /** The frame it was last gathered in. */
   frame: number;
   readonly ext: SubjectExtent;
@@ -143,7 +145,7 @@ export class InteractorView {
     const comps = this.d.components(id);
     let p = this.pressing.get(id);
     if (p === undefined) {
-      p = { ease: 0, x: NaN, z: NaN, frame: 0, ext: { centre: new THREE.Vector3(), feet: 0, height: 0, radius: 0 } };
+      p = { ease: 0, x: NaN, z: NaN, strength: 0, frame: 0, ext: { centre: new THREE.Vector3(), feet: 0, height: 0, radius: 0 } };
       this.pressing.set(id, p);
     }
     p.frame = this.frame;
@@ -162,6 +164,9 @@ export class InteractorView {
     p.x = x;
     p.z = z;
     const strength = v.strength * p.ease;
+    // Where it lands after a jump it pressed nothing before.
+    const before = jumped ? 0 : p.strength;
+    p.strength = strength;
     if (strength <= 0) return;
     if ((this.count + 1) * STAMP_FLOATS > this.packed.length) {
       const grown = new Float32Array(this.packed.length * 2);
@@ -170,7 +175,7 @@ export class InteractorView {
     }
     const at = this.count * STAMP_FLOATS;
     const rate = v.recovery > 0 ? 1 / v.recovery : 1e4;
-    this.packed.set([fromX, fromZ, x, z, p.ext.feet, p.ext.feet + p.ext.height, v.radius, strength, vx, vz, rate, 0], at);
+    this.packed.set([fromX, fromZ, x, z, p.ext.feet, p.ext.feet + p.ext.height, v.radius, strength, vx, vz, rate, before], at);
     this.count += 1;
     this.longest = Math.max(this.longest, v.recovery);
   }
