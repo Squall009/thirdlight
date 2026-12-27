@@ -3,6 +3,11 @@
  * often lies at y = 0: both sit under it so they never show through a floor
  * there; where nothing is built they show as before.
  *
+ * The square is the floor of a scene that has none. Land goes deeper than
+ * y = 0: over it the square would lie on every pit, pond and cellar near the
+ * origin like a black lid, so a scene with a voxel world shows the grid alone
+ * ({@link ViewGround.land}).
+ *
  * How far under depends on how far away the view looks at them from. A
  * line's pixels take their depth along the line, up to a pixel off the
  * pixel's own centre, and on a ground seen at a slant a pixel is a long way
@@ -39,6 +44,8 @@ export function viewGroundDrop(x: number, z: number, focalPx: number): number {
 export class ViewGround {
   private readonly ground: THREE.Mesh;
   private readonly grid: THREE.GridHelper;
+  private shown = true;
+  private hasLand = false;
 
   constructor(overlay: THREE.Object3D) {
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(VIEW_GROUND_SIZE, VIEW_GROUND_SIZE), new THREE.MeshLambertMaterial({ color: 0x1c1f27, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }));
@@ -51,8 +58,19 @@ export class ViewGround {
   }
 
   show(on: boolean): void {
-    this.grid.visible = on;
-    this.ground.visible = on;
+    this.shown = on;
+    this.apply();
+  }
+
+  /** Whether the scene has land of its own (a voxel world). */
+  land(there: boolean): void {
+    this.hasLand = there;
+    this.apply();
+  }
+
+  private apply(): void {
+    this.grid.visible = this.shown;
+    this.ground.visible = this.shown && !this.hasLand;
   }
 
   /** Before a frame: the drop for where `camera` looks from, in a view `heightPx` pixels high. */

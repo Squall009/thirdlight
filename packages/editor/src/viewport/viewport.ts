@@ -943,6 +943,7 @@ export class Viewport {
     }
     this.source.sync(entities, full ? null : changed);
     this.voxels.sync(entities);
+    this.ground.land(entities.some((e) => e.components.voxelWorld !== undefined));
     if (structural) this.isolation.follow();
     // Automatic lighting follows whether the scene has a light.
     this.look.applyLightingMode();
