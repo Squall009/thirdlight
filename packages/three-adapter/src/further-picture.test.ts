@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
+import type { ScreenAim } from '@thirdlight/project-model';
 import { createSimulationRegistry, instantiateRuntime, type RuntimeSnapshot } from '@thirdlight/runtime';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,14 +34,15 @@ function pictures() {
   (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class {};
   const { runtime, snapshot } = game();
   const [left, right] = [canvasOf('left'), canvasOf('right')];
-  const asked: { what: 'build' | 'draw'; scene: THREE.Object3D; on: string }[] = [];
+  /** (`cut`: the box of the canvas that is drawn, its left edge, upper edge, width and height; null: all of it.) */
+  const asked: { what: 'build' | 'draw'; scene: THREE.Object3D; on: string; cut: number[] | null }[] = [];
   const createNode = (): never => {
     const r = new WebGPURenderer({ canvas: left as unknown as HTMLCanvasElement });
     const on = (): string => (r.domElement as unknown as { name: string }).name;
     Object.assign(r.backend, { init: async () => undefined, renderer: r, hasFeature: () => false, hasCompatibility: () => true, updateSize: () => undefined, device: { limits: { maxUniformBufferBindingSize: 65536 }, destroy() {} } });
     Object.assign(r, {
-      render: (scene: THREE.Object3D) => void asked.push({ what: 'draw', scene, on: on() }),
-      compileAsync: async (objects: THREE.Object3D, _camera: THREE.Camera, of: THREE.Scene | null) => void asked.push({ what: 'build', scene: of ?? objects, on: on() }),
+      render: (scene: THREE.Object3D) => void asked.push({ what: 'draw', scene, on: on(), cut: r.getScissorTest() ? r.getScissor(new THREE.Vector4()).toArray() : null }),
+      compileAsync: async (objects: THREE.Object3D, _camera: THREE.Camera, of: THREE.Scene | null) => void asked.push({ what: 'build', scene: of ?? objects, on: on(), cut: null }),
       _destroyCanvasTarget: () => undefined,
     });
     return r as never;
@@ -95,6 +97,36 @@ describe("a picture drawn with another one's renderer", () => {
     const between = of(second).slice(before);
     expect(between.map((x) => x.what)).toContain('build');
     expect(new Set(between.map((x) => x.on))).toEqual(new Set(['right']));
+    second.dispose();
+    first.dispose();
+    runtime.dispose();
+  });
+
+  it('is drawn on its canvas no further than what is seen of it, and the other one goes by its own', async () => {
+    const { runtime, first, second, asked } = pictures();
+    const read = runtime.readCameraView!.bind(runtime);
+    let aim: ScreenAim | undefined;
+    runtime.readCameraView = (...to) => {
+      const lens = read(...to);
+      return lens === null || aim === undefined ? lens : { ...lens, aim };
+    };
+    const drawn = async (a: typeof first, seen?: ScreenAim['seen']): Promise<unknown[]> => {
+      aim = seen === undefined ? undefined : { x: 0.25, y: 0, wide: 1, seen };
+      const before = asked.length;
+      expect(a.renderFrame()).toEqual({ ok: true });
+      await task();
+      return [...new Set(asked.slice(before).filter((x) => x.what === 'draw').map((x) => JSON.stringify(x.cut)))].map((x) => JSON.parse(x));
+    };
+    const RIGHT = [[0.5, 0], [1, 0], [1, 1], [0.5, 1]] as const;
+    for (let i = 0; i < 8; i += 1) {
+      await drawn(first);
+      await drawn(second);
+    }
+    expect([await drawn(first), await drawn(second)]).toEqual([[null], [null]]);
+    // Of 64 pixels: the right half, and some round it.
+    expect(await drawn(second, RIGHT)).toEqual([[25, 0, 39, 64]]);
+    expect(await drawn(first)).toEqual([null]);
+    expect(await drawn(second)).toEqual([null]);
     second.dispose();
     first.dispose();
     runtime.dispose();

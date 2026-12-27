@@ -215,6 +215,7 @@ class SplitScreen {
           this.rest(p, i);
           return;
         }
+        p.adapter.exposeNear?.(this.first.adaptedExposure?.() ?? null, 1 - split.open);
         const r = this.drawBeside(p, force);
         if (!r.ok) failed ??= r;
       });

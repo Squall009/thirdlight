@@ -98,6 +98,7 @@ function split(o: { screen?: PlayerScreen; players?: number; born?: (a: Any) => 
       qualityLevel: () => a.level,
       keepUp: (exposure: number | null) => void log.push(`${view} goes along at ${exposure}`),
       adaptedExposure: () => a.exposure ?? null,
+      exposeNear: (exposure: number | null, share: number) => void (a.near = [exposure, share]),
       lightingState: () => a.lit,
       presentedSceneRevision: () => a.drew ?? 3,
       frameStats: () => ({ frame: { drawCalls: 10, triangles: 100 } }),
@@ -419,6 +420,54 @@ describe('a screen that is one picture while its players are together', () => {
     expect(out).toEqual([0.5, 0.25, 1, 1]);
     s.adapter.projectToScreen!({ entityId: 'a' }, out);
     expect(out).toEqual([0.5, 0.25, 1, 0]);
+  });
+
+  it('has each picture drawn no further than its part, and the first one whole while the others are about to be one with it', () => {
+    const at = { open: 0, turn: 0 };
+    const s = split({ players: 2, screen: { mode: 'dynamic' }, open: at });
+    const [LEFT_HALF, RIGHT_HALF] = [[[0, 0], [0.5, 0], [0.5, 1], [0, 1]], [[0.5, 0], [1, 0], [1, 1], [0.5, 1]]];
+    s.frame();
+    s.frame();
+    const aim = (view: string): Any => s.adapters.get(view).rt.readCameraView([], []).aim;
+    const seen = (): Any[] => ['first', 'player-2'].map((view) => aim(view).seen?.map((corner: number[]) => corner.map((v) => Math.round(v * 1e9) / 1e9)));
+    // One picture for everybody: none of it is left out, of the ones that go along either.
+    expect(seen()).toEqual([undefined, undefined]);
+    // The other one is drawn at its place, but not seen yet.
+    at.open = 0.05;
+    s.frame();
+    expect(seen()).toEqual([undefined, RIGHT_HALF]);
+    s.frame();
+    at.open = 1;
+    s.frame();
+    expect(seen()).toEqual([LEFT_HALF, RIGHT_HALF]);
+    // The same one until the line has turned.
+    const mine = aim('first').seen;
+    s.frame();
+    expect(aim('first').seen).toBe(mine);
+    at.turn = Math.PI / 2;
+    s.frame();
+    expect(seen()).toEqual([[[1, 0.5], [1, 1], [0, 1], [0, 0.5]], [[0, 0], [1, 0], [1, 0.5], [0, 0.5]]]);
+    // Closing: what the others hid is drawn again before it is seen.
+    at.turn = 0;
+    at.open = 0.4;
+    s.frame();
+    expect(seen()).toEqual([LEFT_HALF, RIGHT_HALF]);
+    at.open = 0.2;
+    s.frame();
+    expect(seen()).toEqual([undefined, RIGHT_HALF]);
+  });
+
+  it('has the pictures as bright as the first one by the time they are one', () => {
+    const at = { open: 1, turn: 0 };
+    const s = split({ players: 2, screen: { mode: 'dynamic' }, open: at });
+    s.adapters.get('first').exposure = 0.8;
+    s.frame();
+    const second = s.adapters.get('player-2');
+    expect(second.near).toEqual([0.8, 0]);
+    at.open = 0.25;
+    s.frame();
+    expect(second.near).toEqual([0.8, 0.75]);
+    expect(s.adapters.get('first').near).toBeUndefined();
   });
 
   it('parts in haste: a picture that is late is shown as it is; together again, one is left', () => {

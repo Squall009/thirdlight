@@ -74,7 +74,9 @@ import { buildReflections, type ReflectionsStage } from './post-reflections-pass
 import { collectingDraws, pipelinesLeft } from './node-builds';
 import type { ScenePasses } from './occlusion-passes';
 import { ownPassOf } from './own-target-draw';
+import { seenOf } from './aimed-camera';
 import { drawInPart, drawsInPart, type PicturePart, pictureOf, PictureRooms, type ScenePicture, type TargetRoom } from './picture-part';
+import { SeenTargets } from './seen-part';
 import { keepSprites } from './sprite-mark';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
 import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
@@ -798,6 +800,8 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   /** The frame without the stack (`renderPlain`), made on its first use: a frame that never hides the stack builds nothing for it. */
   let plainPipeline: RenderPipeline | null = null;
   const plain = (): RenderPipeline => (plainPipeline ??= plainFrame(renderer, sceneColor, bgColor));
+  // (What is to be freed with the stack is what keeps its targets.)
+  const seen = new SeenTargets(seenOf(camera), disposables);
 
   return {
     get passes() {
@@ -840,6 +844,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       scene: scenePass.getTexture('output') as THREE.Texture,
       background: bgPass !== null ? (bgPass.getTexture('output') as THREE.Texture) : bgColor !== null ? (bgColor.value as THREE.Color) : null,
       part,
+      seen: seenOf(camera),
     }),
     temporalHolding: () => taau?.holding() ?? null,
     setTemporalHold: (allowed) => taau?.setHoldAllowed(allowed),
@@ -851,6 +856,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     },
     render() {
       rooms?.follow();
+      seen.follow();
       screen.beforeFrame(camera);
       try {
         drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, pipeline);
@@ -860,6 +866,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     },
     renderPlain() {
       rooms?.follow();
+      seen.follow();
       drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, plain());
     },
     rehearse: (ms) => own.make(ms),
