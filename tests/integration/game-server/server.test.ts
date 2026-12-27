@@ -56,9 +56,10 @@ describe('a game server', () => {
   it('lets players in from anywhere, tells its owner who they are and does what they type', async () => {
     const { server, lines } = await serve('saves-1', () => ({ message: 'Be kind.', password: 'open sesame' }));
     const [ann, bob] = [await player('Ann'), await player('Bob')];
-    join_(ann, server, 'open sesame');
     join_(bob, server, 'guess');
-    await until('ann is in and bob is not', () => ann.playing && bob.view.ended !== null);
+    await until('bob is not let in', () => bob.view.ended !== null);
+    join_(ann, server, 'open sesame');
+    await until('ann is in', () => ann.playing);
     expect(bob.view.ended).toEqual({ code: 'password', message: 'That is not the password.' });
     expect(ann.view.server).toEqual({ name: 'Meadow', message: 'Be kind.' });
     join_(bob, server, 'open sesame');
