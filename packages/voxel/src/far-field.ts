@@ -1519,11 +1519,14 @@ function childDrawn(shown: ReadonlyMap<string, MipNode>, n: MipNode): boolean {
   return false;
 }
 
-/** Whether the near field draws every chunk of a node now (it lies inside its load cylinder round an eye). */
+/**
+ * Whether the near field draws every chunk of a node now, in every eye's picture: each draws what lies inside the load
+ * cylinder round its own eye (view-parts.ts), and the far field past it.
+ */
 function underNear(grid: ChunkGrid, n: MipNode, eyes: readonly FarEyeAt[]): boolean {
   const b = farNodeBox(grid, n);
-  const r = eyes.find((e) => e.near !== null && insideNearRing(b.min, b.max, e.at, e.near))?.near ?? null;
-  if (r === null) return false;
+  if (!eyes.every((e) => e.near !== null && insideNearRing(b.min, b.max, e.at, e.near))) return false;
+  const r = eyes[0]!.near!;
   const side = 1 << n.level;
   const x0 = n.nx * side, y0 = n.ny * side, z0 = n.nz * side;
   for (let x = x0; x < x0 + side; x++) for (let y = y0; y < y0 + side; y++) for (let z = z0; z < z0 + side; z++) if (!r.drawn(x, y, z)) return false;

@@ -89,6 +89,7 @@ import { chunkInWorld, chunkKey, chunkKeyOrNone, DEFAULT_SECTION_EDGE, type Cell
 import { createDenseChunk } from './dense-chunk';
 import { DirtyTracker } from './dirty-tracker';
 import type { ChunkBox } from './grid-place';
+import type { ViewPart } from './view-parts';
 import type { CollisionRingBounds } from './collision-ring';
 import { applyEdit, editBounds, editChunks, EditRefused, type ChunkUndo, type EditedChunk, type EditOutcome } from './edit-apply';
 import type { VoxelEditCommand } from './edit-command';
@@ -103,7 +104,7 @@ import type { LevelEvent } from './stream-lod';
 import type { SeamEvent } from './stream-seams';
 import type { LevelRings } from './lod-select';
 import { OrderStamp, SectionDerives, type DeriveView, type SectionEvent } from './stream-sections';
-import { STREAM_PREFETCH_SECONDS, StreamReadPlan, type KeptRound } from './stream-reads';
+import { STREAM_PREFETCH_SECONDS, StreamReadPlan, type KeptRound, type ViewPlace } from './stream-reads';
 import { checkRing, DEFAULT_LEVEL_RINGS, DEFAULT_STREAM_RING, mipRingsFor, type Focus, type MipRing, type StreamRing } from './stream-ring';
 import { chunkUndos, decodeUndoRecord } from './undo-store';
 import { FarField, type FarFieldOptions } from './far-field';
@@ -250,7 +251,9 @@ export type StreamEvent =
   | SeamEvent
   | LevelEvent
   | ReliefEvent
-  | CollisionEvent;
+  | CollisionEvent
+  /** What each view's picture draws of the near field changed (view-parts.ts; told once several views look). */
+  | { readonly type: 'parts'; readonly parts: readonly ViewPart[] };
 
 /** A refresh's edits for a chunk joined with what is already in flight: the same parts' boxes grow into one, a whole chunk swallows a box. */
 function joinEdits(into: RefreshEdit[], add: RefreshEdit): void {
@@ -818,7 +821,7 @@ export class VoxelStreamer {
    * round it as the only one would; the budget is one, and drops what is farthest from all of them. Planning happens
    * in the next {@link update}.
    */
-  setViews(places: readonly Focus[], round?: KeptRound): void {
+  setViews(places: readonly ViewPlace[], round?: KeptRound): void {
     this.plan.moved(places, performance.now());
     this.plan.keep(round);
   }
@@ -1006,6 +1009,7 @@ export class VoxelStreamer {
     this.tick++;
     const g = this.grid;
     const replanned = this.plan.update(t0);
+    if (this.plan.parts.follow(this.plan.views)) this.emit({ type: 'parts', parts: this.plan.parts.now });
     if (this.plan.detailChanged) {
       // Baked fine nodes are held back at speed as level 0 is, and come back with it.
       this.far?.fineNodes.residency();
@@ -1152,6 +1156,8 @@ export class VoxelStreamer {
     if (this.edits.pending) return false;
     // Under a map eye nothing is asked and nothing held: idle once the reads already out have come back.
     if (this.map !== null) return this.source.reads === 0 && this.chunks.size === 0;
+    // (An update more of what a view draws until it has it all.)
+    if (this.plan.parts.growing) return false;
     if (quiet) {
       // Quiet looks past work out (reads, decodes, jobs: each ends with a poke, moving `activity`) at what could be
       // asked for now: stored chunks held for the pool's room, sections, nodes and bodies' ground that could go out.

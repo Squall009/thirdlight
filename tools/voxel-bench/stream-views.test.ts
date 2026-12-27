@@ -4,11 +4,11 @@
  * is proven in stream.test.ts and stream-levels.test.ts; here only what a second view changes.
  */
 import { join } from 'node:path';
-import { chunkDistance2, chunkInWorld, chunkKey, createWorldStore, inLoadRing, jobRadius, levelNodeDistance, VoxelStreamer, WORLD_RULES, type Focus, type StreamRing } from '@thirdlight/voxel';
+import { chunkDistance2, ChunkDrawBatcher, chunkInWorld, chunkKey, createWorldStore, DrawnWorlds, inLoadRing, jobRadius, levelNodeDistance, NEAR_COVER_HIDDEN, VoxelStreamer, WORLD_RULES, type Focus, type NearCoverWire, type StreamRing } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 import { checkLevels } from './lod-checks';
 import { DiskRegions } from './stream-node';
-import { dir, disks, grid, HALF, oracle, pool, useStreamWorld } from './stream-fixture';
+import { dir, disks, grid, HALF, oracle, pool, sleep, useStreamWorld } from './stream-fixture';
 
 useStreamWorld();
 
@@ -79,6 +79,56 @@ describe('streamer round two views (workers, region files on disk)', () => {
     await s.settle();
     expect(drawn(HERE)).toEqual(first);
     for (const g of groundRound(THERE)) expect(s.isResident(g.cx, g.cy, g.cz)).toBe(false);
+  }, 60_000);
+
+  it('has each picture draw the ground round its own view as the only one would, and none of the other\'s', async () => {
+    /** The near draws and the cover each view's picture holds, the views where they are told to be and the stream at rest. */
+    const pictures = (views: Record<string, Focus>): Promise<Record<string, { near: Set<string>; cover: NearCoverWire }>> => {
+      const s = streamer(256 * 1024 * 1024);
+      const held = new DrawnWorlds();
+      const own = Object.keys(views).map((view) => ({ view, worlds: held.picture(view), near: new Set<string>(), cover: null as NearCoverWire | null }));
+      new ChunkDrawBatcher('w', s, 32, (b) => {
+        held.take(b);
+        for (const p of own) {
+          const mine = p.worlds.of(b);
+          for (const c of mine.chunks) {
+            const key = `${c.level ?? 0}:${c.cx},${c.cy},${c.cz}`;
+            if (c.kind === 'draw') p.near.add(key);
+            else if (c.kind === 'remove') p.near.delete(key);
+          }
+          p.cover = mine.nearCover ?? p.cover;
+        }
+      });
+      const all = Object.entries(views).map(([view, at]) => ({ ...at, view }));
+      // The second comes to a first who has their ground.
+      s.setViews(all.slice(0, 1));
+      return s.settle().then(async () => {
+        s.setViews(all);
+        await s.settle();
+        await sleep(20);
+        return Object.fromEntries(own.map((p) => [p.view, { near: p.near, cover: p.cover! }]));
+      });
+    };
+    const [{ main: alone }, both] = await Promise.all([pictures({ main: THERE }), pictures({ main: HERE, 'player-2': THERE })]);
+    const { main: first, 'player-2': second } = both;
+    expect(alone!.near.size).toBeGreaterThan(50);
+    expect([...alone!.near].filter((k) => !second!.near.has(k))).toEqual([]);
+    // Past the only view's: at most the coarse nodes of the other's ground that reach into its own.
+    const reach = RING.unloadRadius + 32;
+    const across = (key: string): number => {
+      const [level, at] = key.split(':') as [string, string];
+      const [nx, ny, nz] = at.split(',').map(Number) as [number, number, number];
+      return levelNodeDistance(grid, [THERE], { level: Number(level), nx, ny, nz });
+    };
+    expect([...second!.near].filter((k) => across(k) > reach)).toEqual([]);
+    expect([...second!.near].filter((k) => k.startsWith('0:')).sort()).toEqual([...alone!.near].filter((k) => k.startsWith('0:')).sort());
+    // Where the far field is left out for the only view it is for this one, and the first's ground is not in it.
+    const hidden = (c: NearCoverWire): Set<string> => new Set([...c.cells].flatMap((v, i) => (v !== NEAR_COVER_HIDDEN ? [] : [`${c.min[0] + (i % c.size[0])},${c.min[1] + (Math.floor(i / c.size[0]) % c.size[1])},${c.min[2] + Math.floor(i / (c.size[0] * c.size[1]))}`])));
+    const mine = hidden(second!.cover);
+    expect(hidden(alone!.cover).size).toBeGreaterThan(50);
+    expect([...hidden(alone!.cover)].filter((k) => !mine.has(k))).toEqual([]);
+    expect(first!.cover.min[0] + first!.cover.size[0]).toBeLessThan(8);
+    expect(first!.near.size).toBeGreaterThan(50);
   }, 60_000);
 
   it('drops what is farthest from both when the one budget is full: each keeps its near ground', async () => {

@@ -243,7 +243,7 @@ describe('a scene’s ready while the far cache is being built', () => {
 /** The runtime's worlds over one world a page draws (every chunk shown), the page's reports taken by the stats holder. */
 function pagedWorlds(far: FarNodeSource, inWorker = false, streamWork?: (run: (ms: number) => void) => void) {
   const pool = new WorkerPool({ size: 2, create: inThreadWorker, timeoutMs: 60_000, maxQueued: 256 });
-  const view: VoxelWorldsView = { cameras: () => [FOCUS], positionOf: () => FOCUS, characters: () => [], worldTransform: () => undefined, propShape: () => null, warn: () => undefined } as unknown as VoxelWorldsView;
+  const view: VoxelWorldsView = { cameras: () => [{ view: 'main', at: FOCUS }], positionOf: () => FOCUS, characters: () => [], worldTransform: () => undefined, propShape: () => null, warn: () => undefined } as unknown as VoxelWorldsView;
   const voxels = new RuntimeVoxels({ open: async () => ({ grid, worldId: WORLD_ID, source: air, pool, far, pageDrew: () => true }), ...(streamWork !== undefined ? { streamWork } : {}) } as never, undefined, view);
   voxels.add([{ id: 'world-o', components: { voxelWorld: { world: 'w', ring: { loadRadius: 16, loadHeight: 16 } } } } as never]);
   const stats = new EngineStatsHolder(() => 0);

@@ -27,6 +27,9 @@
  * and the seams rebuilt from it come in one task too, and the nodes an edit
  * changes on screen come in its swap's task, with its chunks.
  *
+ * Where several views look at the world (a split screen), every picture is sent the same batches, and they say what of
+ * the near field is whose ({@link ViewPartWire}).
+ *
  * A page that lost its graphics device lost with it all it kept only there
  * (the shader grids, the far bricks, the light): it lets go of every draw and
  * asks for them again ({@link ChunkDrawBatcher.again}). What is drawn then is
@@ -56,6 +59,8 @@ import { WalkBlockFeed, type WalkBlockWire } from './walk-pages';
 import type { OpenRegionInfo, OpenRegionStitch } from './open-region-stitch';
 import type { SkyColumnWire } from './sky-columns';
 import type { GridPlaceWire } from './grid-place';
+import { nearCoverOf, type NearCoverWire, type NearNode } from './near-cover';
+import { inViewPart, type ViewPart } from './view-parts';
 import type { ChunkCoverWire } from './cover-stream';
 
 /** Packing the walk's blocks a batch carries, as a span of the thread the world runs on. */
@@ -138,39 +143,13 @@ export interface ChunkReliefWire {
   readonly foci: readonly (readonly [number, number, number])[];
 }
 
-/** A {@link NearCoverWire} chunk the far field is hidden in. */
-export const NEAR_COVER_HIDDEN = 2;
-
-/** A {@link NearCoverWire} chunk of the near field's edge ring: the far field draws there, behind the near field. */
-export const NEAR_COVER_EDGE = 1;
-
-/** A {@link NearCoverWire.levels} chunk the near field draws at no level (the far field draws it, or nothing). */
-export const NEAR_LEVEL_NONE = 255;
-
 /**
- * Where the near field draws, for the far field to leave to it: a box of
- * storage chunks (`min`, `size` in chunks) and one byte a chunk (index
- * `x + size[0] * (y + size[1] * z)`): {@link NEAR_COVER_HIDDEN} where the
- * near field draws that chunk and every chunk round it (the far field is
- * not drawn there), {@link NEAR_COVER_EDGE} in the ring of drawn chunks
- * just inside its edge, 0 elsewhere. In the edge ring the far field
- * overlaps the near field by one chunk and closes any gap between the two
- * levels' surfaces, but its depth goes back to where the pixel's ray leaves
- * the chunks drawn near, so the near field wins wherever it has geometry,
- * even where the coarser far surface lies above it, and what stands past the
- * near field stays behind both.
+ * One picture's part of the near field, in a batch of a world several views look at (view-parts.ts): from this batch on
+ * the picture draws the chunks, nodes, seams, walk blocks and columns of cover in it.
  */
-export interface NearCoverWire {
-  readonly min: readonly [number, number, number];
-  readonly size: readonly [number, number, number];
-  readonly cells: Uint8Array;
-  /**
-   * The level the near field draws each chunk at (0, 1, 2, …; {@link NEAR_LEVEL_NONE} where it draws none), as `cells`
-   * is laid out, not eroded: the one mask of where each level is. Level 0 is where the liquid draws, so the far liquid
-   * surface leaves it there and draws over the coarser rings' ground, which draw no liquid; a stamped object's model
-   * draws where its chunk's level leaves its cells open, and its cells draw everywhere else.
-   */
-  readonly levels: Uint8Array;
+export interface ViewPartWire extends ViewPart {
+  /** Where the part's near field draws, when that changed (as {@link ChunkDrawBatch.nearCover}). */
+  readonly nearCover?: NearCoverWire;
 }
 
 /** The far field's change in a batch (far-field.ts): nodes drawn (or drawn again) and nodes no longer drawn. */
@@ -207,8 +186,10 @@ export interface ChunkDrawBatch {
   readonly walkFeed?: number;
   /** Chunk columns' sky heights changed or gone (sky-columns.ts), for lighting on the page. */
   readonly sky?: readonly SkyColumnWire[];
-  /** Where the near field draws changed (with the last of its draws, where they come in more than one batch). */
+  /** Where the near field draws changed (with the last of its draws, where they come in more than one batch); with {@link parts} each has its own. */
   readonly nearCover?: NearCoverWire;
+  /** The pictures' parts of the near field, all of them, when one changed. Until the first are told a picture draws all of it. */
+  readonly parts?: readonly ViewPartWire[];
   /** The rooms the page's focus points stand in, when they changed ({@link ChunkDrawBatcher.setFocus}). */
   readonly rooms?: FocusRoomsWire;
   /** A structure grid's shut openings that stop light, the whole set, when it changed ({@link ChunkDrawBatcher.setShut}). */
@@ -369,8 +350,10 @@ export function chunkDrawBatchTransfer(b: ChunkDrawBatch): ArrayBuffer[] {
     add(a.fine?.cells);
     add(a.fine?.words);
   }
-  add(b.nearCover?.cells);
-  add(b.nearCover?.levels);
+  for (const { nearCover } of [b, ...(b.parts ?? [])]) {
+    add(nearCover?.cells);
+    add(nearCover?.levels);
+  }
   for (const w of b.walk ?? []) {
     add(w.packed?.page ?? undefined);
     add(w.packed?.cover ?? undefined);
@@ -430,9 +413,13 @@ export class ChunkDrawBatcher {
   /** The sea source the last wire was made from, and the wire still to send (undefined: none due; null: the sea went). */
   private seaFrom: FarSeaSource | null = null;
   private seaDue: FarSeaWire | null | undefined = undefined;
-  /** The near field's draws changed since the cover last went (with a far field). */
+  /** The near field's draws or the views' parts changed since the cover last went. */
   private coverDirty = false;
-  private coverSent = '';
+  /** The covers last sent, a part's by its view (all of the near field's by none). */
+  private readonly coversSent = new Map<string, string>();
+  /** What each view draws (view-parts.ts; none until several look: the one picture draws all there is), and whether the page is to be told. */
+  private parts: readonly ViewPart[] = [];
+  private partsDue = false;
   private joinMs = 0;
   private queued = false;
   private closed = false;
@@ -535,7 +522,14 @@ export class ChunkDrawBatcher {
       this.coverDirty = true;
       this.queue();
     }
-    if (e.type === 'unloaded') {
+    if (e.type === 'parts') {
+      this.parts = e.parts;
+      this.partsDue = true;
+      // (A view that comes back has a new picture, which was told nothing.)
+      for (const view of this.coversSent.keys()) if (!e.parts.some((p) => p.view === view)) this.coversSent.delete(view);
+      this.coverDirty = true;
+      this.queue();
+    } else if (e.type === 'unloaded') {
       const key = chunkKey(this.grid, e.cx, e.cy, e.cz);
       this.reliefSent.delete(key);
       this.bare.delete(key);
@@ -836,7 +830,7 @@ export class ChunkDrawBatcher {
     const owing = this.owing;
     if (owing) this.queueLater();
     // The near field's cover waits for the last of its draws sent again: until then the far field draws there too.
-    const cover = this.coverDirty && !owing ? this.nearCover() : null;
+    const near = this.nearField(this.coverDirty && !owing);
     if (!owing) this.coverDirty = false;
     const sea = this.seaDue;
     this.seaDue = undefined;
@@ -860,8 +854,8 @@ export class ChunkDrawBatcher {
     this.covers.clear();
     const placeDue = this.placeDue;
     this.placeDue = false;
-    if (this.closed || (!placeDue && covers === null && this.chunks.length === 0 && this.seams.length === 0 && this.swaps.length === 0 && this.relief === null && far === null && cover === null && walk.length === 0 && sky.length === 0 && rooms === null && shut === null)) return;
-    const b: ChunkDrawBatch = { world: this.world, edge: this.grid.edge, ...(this.place !== undefined ? { place: this.place } : {}), chunks: this.chunks, ...(this.seams.length > 0 ? { seams: this.seams } : {}), swaps: this.swaps, ...(this.relief !== null ? { relief: this.relief } : {}), ...(far !== null ? { far } : {}), ...(cover !== null ? { nearCover: cover } : {}), ...(walk.length > 0 ? { walk, walkFeed: this.walkOn } : {}), ...(sky.length > 0 ? { sky } : {}), ...(rooms !== null ? { rooms } : {}), ...(shut !== null ? { shut } : {}), ...(covers !== null ? { cover: covers } : {}), sentAt: wallClock(), joinMs: this.joinMs };
+    if (this.closed || (!placeDue && covers === null && this.chunks.length === 0 && this.seams.length === 0 && this.swaps.length === 0 && this.relief === null && far === null && near.nearCover === undefined && near.parts === undefined && walk.length === 0 && sky.length === 0 && rooms === null && shut === null)) return;
+    const b: ChunkDrawBatch = { world: this.world, edge: this.grid.edge, ...(this.place !== undefined ? { place: this.place } : {}), chunks: this.chunks, ...(this.seams.length > 0 ? { seams: this.seams } : {}), swaps: this.swaps, ...(this.relief !== null ? { relief: this.relief } : {}), ...(far !== null ? { far } : {}), ...near, ...(walk.length > 0 ? { walk, walkFeed: this.walkOn } : {}), ...(sky.length > 0 ? { sky } : {}), ...(rooms !== null ? { rooms } : {}), ...(shut !== null ? { shut } : {}), ...(covers !== null ? { cover: covers } : {}), sentAt: wallClock(), joinMs: this.joinMs };
     this.farAdded = [];
     this.farRemoved = [];
     this.relief = null;
@@ -873,69 +867,46 @@ export class ChunkDrawBatcher {
     this.send(b);
   }
 
+  /** What a batch says of where the near field draws, and in which picture ({@link ViewPartWire}): nothing when that is as it was sent. `covers`: read where. */
+  private nearField(covers: boolean): Pick<ChunkDrawBatch, 'nearCover' | 'parts'> {
+    if (this.parts.length === 0) {
+      const nearCover = covers ? this.nearCover(null, '') : null;
+      return nearCover === null ? {} : { nearCover };
+    }
+    const due = this.partsDue;
+    this.partsDue = false;
+    const parts = this.parts.map((p): ViewPartWire => {
+      const nearCover = covers ? this.nearCover(p, p.view) : null;
+      return nearCover === null ? p : { ...p, nearCover };
+    });
+    return due || parts.some((p) => p.nearCover !== undefined) ? { parts } : {};
+  }
+
   /**
-   * Where the near field draws now, eroded by one chunk, and its edge ring ({@link NearCoverWire}),
-   * or null when it is what was sent last: the drawn levels' nodes (empty
-   * chunks included: the near field is what shows there), else the chunks
+   * Where the near field draws now in a view's part (null: everywhere), or null when it is what was sent last as
+   * `of`'s: the drawn levels' nodes (empty chunks included: the near field is what shows there), else the chunks
    * whose draws were sent.
    */
-  private nearCover(): NearCoverWire | null {
-    // Each box: its corner and side in chunks, and its level (a node of level L is 2^L chunks a side).
-    const boxes: Array<readonly [number, number, number, number, number]> = [];
-    const drawnNodes = this.feed.mips?.lod.drawn.nodes?.();
-    if (drawnNodes !== undefined) {
-      for (const n of drawnNodes) boxes.push([n.nx << n.level, n.ny << n.level, n.nz << n.level, 1 << n.level, n.level]);
-    } else {
+  private nearCover(part: ViewPart | null, of: string): NearCoverWire | null {
+    const nodes: NearNode[] = [];
+    const { edge } = this.grid;
+    const add = (x: number, y: number, z: number, level: number): void => {
+      const side = 1 << level;
+      if (inViewPart(part, x * side * edge, z * side * edge, side * edge)) nodes.push([x * side, y * side, z * side, side, level]);
+    };
+    const drawn = this.feed.mips?.lod.drawn.nodes?.();
+    if (drawn !== undefined) for (const n of drawn) add(n.nx, n.ny, n.nz, n.level);
+    else {
       const c = { cx: 0, cy: 0, cz: 0 };
       for (const key of this.sent) {
         chunkOfKey(this.grid, key, c);
-        boxes.push([c.cx, c.cy, c.cz, 1, 0]);
+        add(c.cx, c.cy, c.cz, 0);
       }
     }
-    let wire: NearCoverWire;
-    if (boxes.length === 0) wire = { min: [0, 0, 0], size: [1, 1, 1], cells: new Uint8Array(1), levels: new Uint8Array([NEAR_LEVEL_NONE]) };
-    else {
-      const lo = [Infinity, Infinity, Infinity];
-      const hi = [-Infinity, -Infinity, -Infinity];
-      for (const [x, y, z, s] of boxes) {
-        lo[0] = Math.min(lo[0]!, x);
-        lo[1] = Math.min(lo[1]!, y);
-        lo[2] = Math.min(lo[2]!, z);
-        hi[0] = Math.max(hi[0]!, x + s - 1);
-        hi[1] = Math.max(hi[1]!, y + s - 1);
-        hi[2] = Math.max(hi[2]!, z + s - 1);
-      }
-      const size: [number, number, number] = [hi[0]! - lo[0]! + 1, hi[1]! - lo[1]! + 1, hi[2]! - lo[2]! + 1];
-      const [sx, sy, sz] = size;
-      let cells = new Uint8Array(sx * sy * sz);
-      const levels = new Uint8Array(sx * sy * sz).fill(NEAR_LEVEL_NONE);
-      for (const [x, y, z, s, level] of boxes) {
-        for (let dz = 0; dz < s; dz++) for (let dy = 0; dy < s; dy++) {
-          const row = x - lo[0]! + sx * (y + dy - lo[1]! + sy * (z + dz - lo[2]!));
-          cells.fill(1, row, row + s);
-          levels.fill(level, row, row + s);
-        }
-      }
-      // Eroded by one chunk (a chunk counts when it and every chunk round it is drawn): a minimum over three
-      // along each axis in turn is the minimum over the 27. What erosion takes off is the edge ring.
-      const drawn = cells;
-      const strides = [1, sx, sx * sy];
-      for (let a = 0; a < 3; a++) {
-        const out = new Uint8Array(cells.length);
-        const st = strides[a]!;
-        const n = size[a]!;
-        for (let i = 0; i < cells.length; i++) {
-          const k = Math.floor(i / st) % n;
-          out[i] = k > 0 && k < n - 1 && cells[i]! !== 0 && cells[i - st]! !== 0 && cells[i + st]! !== 0 ? 1 : 0;
-        }
-        cells = out;
-      }
-      for (let i = 0; i < cells.length; i++) cells[i] = cells[i] !== 0 ? NEAR_COVER_HIDDEN : drawn[i] !== 0 ? NEAR_COVER_EDGE : 0;
-      wire = { min: [lo[0]!, lo[1]!, lo[2]!], size, cells, levels };
-    }
+    const wire = nearCoverOf(nodes);
     const sig = `${wire.min.join(',')}/${wire.size.join(',')}/${wire.cells.length}:${crc32(wire.cells)}:${crc32(wire.levels)}`;
-    if (sig === this.coverSent) return null;
-    this.coverSent = sig;
+    if (sig === this.coversSent.get(of)) return null;
+    this.coversSent.set(of, sig);
     return wire;
   }
 
@@ -1013,7 +984,8 @@ export class ChunkDrawBatcher {
     this.relief = this.reliefNow;
     this.placeDue = this.place !== undefined;
     this.shutDue = this.shutSent === '[]' ? null : (JSON.parse(this.shutSent) as ShutOpeningWire[]);
-    this.coverSent = '';
+    this.coversSent.clear();
+    this.partsDue = this.parts.length > 0;
     this.coverDirty = true;
     this.roomsSent = '';
     this.roomsAt = -1;

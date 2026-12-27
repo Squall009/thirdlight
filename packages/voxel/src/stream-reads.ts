@@ -17,6 +17,7 @@
  */
 import { chunkKeyOrNone, type ChunkGrid } from './coords';
 import type { ChunkBox } from './grid-place';
+import { ViewParts } from './view-parts';
 import { chunkDistance2, DEFAULT_STREAM_RING, inLoadRing, inNearRing, pastUnloadRing, speedRing, STREAM_DETAIL_SPEED, type Focus, type StreamRing } from './stream-ring';
 
 /** How far ahead of the focus's motion chunks are read (seconds of travel). */
@@ -334,6 +335,11 @@ function nearestDistance2(grid: ChunkGrid, views: readonly { readonly at: Focus 
 /** The page query that pins {@link StreamReadPlan.detailPinned} in every world it plays (`?voxelDetail=held`; a bench's switch). */
 export const VOXEL_DETAIL_URL_PARAM = 'voxelDetail';
 
+/** Where a view is (cells), and its name (absent: its place in the views' order). */
+export interface ViewPlace extends Focus {
+  readonly view?: string;
+}
+
 /** What the reads of every view go by: the ring as set, the seconds of travel read ahead, and level 0 held back whatever the speed. */
 interface ViewReadRules {
   readonly grid: ChunkGrid;
@@ -376,6 +382,8 @@ export class ViewReads implements ReadView {
     private readonly rules: ViewReadRules,
     /** Where the view is (cells). */
     public at: Focus,
+    /** Its name ({@link ViewPlace.view}). */
+    readonly view: string,
   ) {
     this.lead = at;
     this.ring = rules.baseRing;
@@ -536,6 +544,8 @@ export class StreamReadPlan<Held> implements ViewReadRules {
    * seen from a still camera).
    */
   detailPinned = false;
+  /** What each view's picture draws of the near field, where there are several. */
+  readonly parts = new ViewParts();
   /** Beside the views ({@link keep}): the read list, the unload bounds and the order of the work hold round them too. */
   kept: KeptFoci = NONE_KEPT;
   /** The rows the read list was built for round the kept points, and how many views it was built for. */
@@ -550,7 +560,7 @@ export class StreamReadPlan<Held> implements ViewReadRules {
     public baseRing: StreamRing,
     readonly prefetchSeconds: number,
   ) {
-    this.views = [new ViewReads(this, { x: 0, y: 0, z: 0 })];
+    this.views = [new ViewReads(this, { x: 0, y: 0, z: 0 }, '0')];
   }
 
   /** The stream's own view. */
@@ -610,10 +620,12 @@ export class StreamReadPlan<Held> implements ViewReadRules {
     for (const v of this.views) v.again();
   }
 
-  /** Where the views are now (cells; one at least), the stream's own first. */
-  moved(places: readonly Focus[], now: number): void {
-    places.forEach((at, i) => (this.views[i] ??= new ViewReads(this, at)).moved(at, now));
-    this.views.length = Math.max(1, places.length);
+  /** Where the views are now (one at least), the stream's own first. A view goes on by its name, in whatever place. */
+  moved(places: readonly ViewPlace[], now: number): void {
+    const were = new Map(this.views.map((v) => [v.view, v]));
+    const views = places.map((at, i) => were.get(at.view ?? `${i}`) ?? new ViewReads(this, at, at.view ?? `${i}`));
+    views.forEach((v, i) => v.moved(places[i]!, now));
+    if (views.length > 0) this.views.splice(0, this.views.length, ...views);
   }
 
   /**

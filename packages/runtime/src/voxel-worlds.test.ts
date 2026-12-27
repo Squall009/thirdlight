@@ -6,6 +6,7 @@ import { voxelPortalInfo, voxelRegionInfo, type VoxelChange } from './voxel-api'
 import { VoxelChanges } from './voxel-grid-access';
 import { VoxelWorldHost } from './voxel-world-host';
 import { RuntimeVoxels } from './voxel-worlds';
+import type { ViewLook } from './views';
 import type { WorldTransform } from './world-transform';
 
 describe('lit props stamped as they move', () => {
@@ -80,7 +81,7 @@ describe('where the worlds are seen from', () => {
   it('streams every world round each player\'s view, and round its own object while nobody looks', () => {
     const spy = vi.spyOn(VoxelWorldHost.prototype, 'step');
     try {
-      let cameras: readonly (readonly number[])[] = [];
+      let cameras: readonly ViewLook[] = [];
       const rv = new RuntimeVoxels(null, undefined, {
         cameras: () => cameras,
         positionOf: (id) => (id === 'wb' ? [40, 2, 0] : [0, 0, 0]),
@@ -90,17 +91,18 @@ describe('where the worlds are seen from', () => {
         warn: () => undefined,
       });
       rv.add([{ id: 'wa', components: { voxelWorld: { world: 'a' } } }, { id: 'wb', components: { voxelWorld: { world: 'b' } } }] as unknown as EntityV3[]);
-      /** Where each world was seen from in one step. */
-      const seen = (...at: readonly (readonly number[])[]): Record<string, unknown> => {
-        cameras = at;
+      /** Where each world was seen from in one step, and by which views. */
+      const seen = (...views: readonly ViewLook[]): Record<string, unknown> => {
+        cameras = views;
         spy.mockClear();
         rv.beginStep();
-        return Object.fromEntries(spy.mock.calls.map((c, i) => [(spy.mock.contexts[i] as VoxelWorldHost).name, c[0].stream]));
+        return Object.fromEntries(spy.mock.calls.map((c, i) => [(spy.mock.contexts[i] as VoxelWorldHost).name, [c[0].stream, c[0].views]]));
       };
-      expect(seen()).toEqual({ a: [[0, 0, 0]], b: [[40, 2, 0]] });
-      const [first, second] = [[1, 2, 3], [900, 5, 700]];
-      expect(seen(first!, second!)).toEqual({ a: [first, second], b: [first, second] });
-      expect(seen(first!)).toEqual({ a: [first], b: [first] });
+      expect(seen()).toEqual({ a: [[[0, 0, 0]], undefined], b: [[[40, 2, 0]], undefined] });
+      const [first, second] = [{ view: 'main', at: [1, 2, 3] }, { view: 'player-2', at: [900, 5, 700] }];
+      const both = [[first.at, second.at], ['main', 'player-2']];
+      expect(seen(first, second)).toEqual({ a: both, b: both });
+      expect(seen(first)).toEqual({ a: [[first.at], ['main']], b: [[first.at], ['main']] });
       rv.dispose();
     } finally {
       spy.mockRestore();

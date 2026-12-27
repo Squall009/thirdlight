@@ -933,7 +933,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(physics !== undefined ? { physics } : {}),
       ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}), ...(online !== null ? { online: online.host(remote === null) } : {}),
       adapter: (runtime) => {
-        const make: PagePicturesOptions['make'] = (canvas, runtime, further) => overVoxelWorlds(voxels, further === null ? null : runtime, (ground) => {
+        const make: PagePicturesOptions['make'] = (canvas, runtime, further) => overVoxelWorlds(voxels, further === null ? null : { view: further.view, runtime }, (ground) => {
           // What there is to say of the content, the first picture says for all.
           const problem = further === null ? o.onProblem : undefined;
           return createSceneAdapter(canvas, {

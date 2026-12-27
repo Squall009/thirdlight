@@ -9,7 +9,7 @@ import { pageVoxelWorlds } from '../packages/game-host/src/page-voxel-worlds';
 import type { SimWorkerHandle } from '../packages/game-host/src/sim-protocol';
 import type { VoxelCoverTable } from '../packages/runtime/src/index';
 import type { SceneAdapter, VoxelGridRenderer } from '../packages/three-adapter/src/index';
-import { buildApron, chunkGrid, createWorldStore, deriveSectionsWithApron, jobRadius, joinSectionsForDraw, PLACEHOLDER_RULES, shaderGridSide, VOXEL_ROLE, type ChunkDrawBatch, type FarSeenWire, type NearCoverWire } from '../packages/voxel/src/index';
+import { buildApron, chunkGrid, createWorldStore, deriveSectionsWithApron, jobRadius, joinSectionsForDraw, PLACEHOLDER_RULES, shaderGridSide, VOXEL_ROLE, type ChunkDrawBatch, type FarSeenWire, type NearCoverWire, type ViewPartWire } from '../packages/voxel/src/index';
 
 const GRID = chunkGrid(32);
 const SECTION = 16;
@@ -60,10 +60,10 @@ function page() {
     give: (more: Partial<ChunkDrawBatch>): void => deliver({ t: 'voxels', batch: { world: 'w', edge: GRID.edge, chunks: [], swaps: [], sentAt: 0, joinMs: 0, ...more } }),
     answer: (n: number): void => deliver({ t: 'voxels.again', n }),
     /** Somebody joins: a picture of their own. */
-    join() {
+    join(view = 'player-2') {
       const p = picture();
       let made: SceneAdapter | null = null;
-      const own = worlds.beside(() => made, () => [8, 0, 8]);
+      const own = worlds.beside(view, () => made, () => [8, 0, 8]);
       made = p.adapter;
       own.adapterReady();
       return { ...p, ...own };
@@ -94,7 +94,7 @@ describe('the voxel worlds in the pictures of a split screen', () => {
     p.worlds.dispose();
   });
 
-  it('count what they hold once for every picture', () => {
+  it('count what they hold in every picture that draws it', () => {
     const p = page();
     p.give({ chunks: [floor(0), floor(1)] });
     p.give({ chunks: [{ kind: 'remove', cx: 0, cy: 0, cz: 0 }] });
@@ -108,6 +108,37 @@ describe('the voxel worlds in the pictures of a split screen', () => {
     expect(last()).toEqual([5, 0, 0, 2 * one!]);
     friend.close();
     expect(last()).toEqual([1, 0, 0, one, 5, 0, 0, one]);
+    p.worlds.dispose();
+  });
+
+  it('draw each the ground round its own player, and hold no more of it than they draw', () => {
+    const p = page();
+    const near = (view: string, chunk: number, more = {}): ViewPartWire => ({ view, at: [chunk * 32 + 16, 16], reach: 40, ...more });
+    p.give({ chunks: [0, 1, 2, 3, 20, 21].map(floor), nearCover: NEAR });
+    const friend = p.join();
+    const held = (): unknown[] => [chunksOf(p.worlds.draws), chunksOf(friend.draws)];
+    expect(held()).toEqual([{ w: 6 }, { w: 6 }]);
+    /** The bytes last told of each chunk since `from`, in chunks' bytes. */
+    const one = (p.told('voxels.drawn')[0]!['bytes'] as number[])[3]!;
+    const bytes = (from: number): Record<string, number> => Object.fromEntries(p.told('voxels.drawn').slice(from).flatMap((m) => ((b) => Array.from({ length: b.length / 4 }, (_, i) => [b[4 * i], b[4 * i + 3]! / one]))(m['bytes'] as number[])));
+    expect(bytes(0)).toEqual({ 0: 2, 1: 2, 2: 2, 3: 2, 20: 2, 21: 2 });
+    let from = p.told('voxels.drawn').length;
+    p.give({ parts: [near('main', 0, { nearCover: NEAR }), near('player-2', 20, { nearCover: NEAR })] });
+    expect(held()).toEqual([{ w: 2 }, { w: 2 }]);
+    // (Two chunks neither draws stay loaded, for a character's feet: nothing of them is on the GPU.)
+    expect(bytes(from)).toEqual({ 0: 1, 1: 1, 2: 0, 3: 0, 20: 1, 21: 1 });
+    expect(friend.nearSettled()).toBe(true);
+    // The friend walks back to the first: what both see is drawn by both, given by the page alone.
+    from = p.told('voxels.drawn').length;
+    p.give({ parts: [near('main', 0), near('player-2', 1)] });
+    expect(held()).toEqual([{ w: 2 }, { w: 3 }]);
+    expect(bytes(from)).toEqual({ 0: 2, 1: 2, 2: 1, 20: 0, 21: 0 });
+    // What comes and goes there reaches who draws it.
+    p.give({ chunks: [{ kind: 'remove', cx: 0, cy: 0, cz: 0 }, floor(2)] });
+    expect(held()).toEqual([{ w: 1 }, { w: 2 }]);
+    // Somebody else joins, far off: their picture begins with the ground round them.
+    p.give({ parts: [near('main', 0), near('player-2', 1), near('player-3', 21)] });
+    expect(chunksOf(p.join('player-3').draws)).toEqual({ w: 2 });
     p.worlds.dispose();
   });
 
@@ -155,7 +186,7 @@ describe('the voxel worlds in the pictures of a split screen', () => {
     p.give({ world: 'ship#2', chunks: [floor(0)] });
     p.give({ nearCover: NEAR });
     let made: SceneAdapter | null = null;
-    const own = p.worlds.beside(() => made, () => null);
+    const own = p.worlds.beside('player-2', () => made, () => null);
     expect(own.nearSettled()).toBe(false);
     made = picture().adapter;
     own.adapterReady();

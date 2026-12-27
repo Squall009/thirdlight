@@ -4,12 +4,13 @@
  * stays resident takes its part with it.
  */
 import { describe, expect, it } from 'vitest';
-import { ChunkDrawBatcher, MESH_PART, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, type ChunkDrawBatch, type ChunkDrawFeed } from './chunk-batch';
+import { ChunkDrawBatcher, chunkDrawBatchTransfer, MESH_PART, type ChunkDrawBatch, type ChunkDrawFeed } from './chunk-batch';
 import type { JoinedDraw } from './chunk-join';
 import { chunkGrid } from './coords';
 import { ALL_DERIVED_PARTS } from './record';
 import type { StreamEvent } from './voxel-streamer';
 import type { FarEvent } from './far-field';
+import { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE } from './near-cover';
 import { packSeeThroughFocus } from './see-through-cells';
 import type { GridPlaceWire } from './grid-place';
 
@@ -120,6 +121,43 @@ describe('ChunkDrawBatcher', () => {
     expect([c.min, c.size]).toEqual([[0, 0, 0], [8, 4, 4]]);
     const at = (x: number, y: number, z: number): number => c.levels[x + c.size[0] * (y + c.size[1] * z)]!;
     expect([at(0, 0, 0), at(1, 0, 0), at(2, 1, 1), at(3, 0, 1), at(4, 3, 3), at(7, 0, 0), at(0, 1, 0), at(2, 2, 0)]).toEqual([0, 0, 1, 1, 2, 2, NEAR_LEVEL_NONE, NEAR_LEVEL_NONE]);
+  });
+
+  it("says each view's part of the near field and where that draws, once several look, and tells a view that comes back again", () => {
+    const f = feed();
+    const drawn = [0, 1, 2, 3, 20, 21, 22].flatMap((nx) => [0, 1, 2].flatMap((ny) => [0, 1, 2].map((nz) => ({ level: 0, nx, ny, nz }))));
+    const levels = { lod: { drawn: { drawn: () => true, nodes: () => drawn } }, derivedOf: () => null, seams: { seamOf: () => null }, gpuBytes: 0 };
+    const sent: ChunkDrawBatch[] = [];
+    let flush: () => void = () => {};
+    const b = new ChunkDrawBatcher('w', { ...f.feed, mips: levels }, 16, (x) => sent.push(x), (fn) => (flush = fn));
+    const after = (e: StreamEvent): ChunkDrawBatch => (f.emit(e), flush(), sent.at(-1)!);
+    const swap: StreamEvent = { type: 'levels', reason: 'swap', added: [], removed: [] };
+    // One view: the whole near field's, as ever.
+    const one = after(swap);
+    expect([one.nearCover!.size, one.parts]).toEqual([[23, 3, 3], undefined]);
+    // Two of them: each its own box, whatever lies between.
+    const main = { view: 'main', at: [48, 48], reach: 60 } as const;
+    const second = { view: 'player-2', at: [688, 48], reach: 60 } as const;
+    const two = after({ type: 'parts', parts: [main, second] });
+    expect([two.nearCover, two.parts!.map((p) => [p.view, p.at, p.reach, p.nearCover?.min, p.nearCover?.size])]).toEqual([undefined, [['main', [48, 48], 60, [0, 0, 0], [4, 3, 3]], ['player-2', [688, 48], 60, [20, 0, 0], [3, 3, 3]]]]);
+    // Nothing of them changed: nothing said. One changed: all the parts, with its cover alone.
+    f.emit(swap);
+    const before = sent.length;
+    flush();
+    expect(sent.length).toBe(before);
+    drawn.push({ level: 0, nx: 23, ny: 0, nz: 0 });
+    expect(after(swap).parts!.map((p) => [p.view, p.nearCover?.size])).toEqual([['main', undefined], ['player-2', [4, 3, 3]]]);
+    // A view steps: told where, and its cover only where that changed.
+    expect(after({ type: 'parts', parts: [{ ...main, at: [32, 48] }, second] }).parts!.map((p) => [p.at, p.nearCover?.size])).toEqual([[[32, 48], [3, 3, 3]], [[688, 48], undefined]]);
+    // The other leaves, and comes back where it was: its new picture knows nothing.
+    expect(after({ type: 'parts', parts: [main] }).parts!.map((p) => [p.view, p.nearCover?.size])).toEqual([['main', [4, 3, 3]]]);
+    expect(after({ type: 'parts', parts: [main, second] }).parts!.map((p) => [p.view, p.nearCover?.size])).toEqual([['main', undefined], ['player-2', [4, 3, 3]]]);
+    // A page that lost its graphics device is told all of it again.
+    const buffers = new Set(chunkDrawBatchTransfer(sent.at(-1)!));
+    expect([...buffers].length).toBe(2);
+    b.again();
+    flush();
+    expect(sent.at(-1)!.parts!.map((p) => [p.view, p.nearCover?.size])).toEqual([['main', [4, 3, 3]], ['player-2', [4, 3, 3]]]);
   });
 
   it("answers the rooms of the page's focus points from the regions as kept: once a change, again after the regions moved, never for nothing", () => {

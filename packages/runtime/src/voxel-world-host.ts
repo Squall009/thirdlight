@@ -322,6 +322,8 @@ export type VoxelMaterialSources = Parameters<typeof voxelMaterialInfos>[0];
 export interface VoxelFoci {
   /** Where the world is seen from: the views' places, the first local player's first (one at least). */
   readonly stream: readonly (readonly [number, number, number])[];
+  /** The views' names (`GameView.id`; by the same index; absent: their places in the list), by which each one's picture draws its own part of the near field. */
+  readonly views?: readonly string[];
   /** Where bodies are kept around (the characters). */
   readonly collide: readonly (readonly [number, number, number])[];
   /** Their velocities (m/s, by the same index; absent or short: still): their collision is asked for ahead of them too. */
@@ -758,7 +760,7 @@ export class VoxelWorldHost {
     if (building !== null) this.events.problem?.(VOXEL_FAR_CACHE_BUILDING_PROBLEM, `${building} — nothing is drawn past the near rings until it lands; the scene's ready does not wait for it`);
     // The pieces that arrived and left since the last step, in this step's `changes`.
     this.changes.reportResidency();
-    const views = foci.stream.map(toCells);
+    const views = foci.stream.map((p, i) => ({ ...toCells(p), view: foci.views?.[i] ?? `${i}` }));
     const bodies = foci.collide.map(toCells);
     s.setViews(views, keptRound(bodies, foci.collideKeep, collisionBoundsOf(this.settings), s.grid.edge));
     if (this.grids.length > 0) {

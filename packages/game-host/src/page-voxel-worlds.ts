@@ -5,16 +5,17 @@
  * chunk drawn before its kit's meshes are there builds those pieces when they arrive.
  *
  * Each picture of a split screen has draws of its own, in its own scene and round its own eye, fed by the same
- * batches; they draw with the first picture's materials. The simulation has one page to talk to: what the pictures
- * ask of it (the rooms their see-through subjects stand in) and tell it (the far nodes they saw, the bytes they hold)
- * goes as one. A picture that comes while the game runs is given the worlds as they are by the page
- * (`@thirdlight/voxel` drawn-worlds.ts), and the simulation never notices.
+ * batches, of which it draws its own part of the near ground (`@thirdlight/voxel` view-parts.ts); they draw with the
+ * first picture's materials. The simulation has one page to talk to: what the pictures ask of it (the rooms their
+ * see-through subjects stand in) and tell it (the far nodes they saw, the bytes they hold) goes as one. A picture that
+ * comes while the game runs is given the worlds as they are by the page (drawn-worlds.ts), and the simulation never
+ * notices.
  */
-import type { QualityLevelConfig, VoxelTextureMap } from '@thirdlight/project-model';
+import { DEFAULT_VIEW_ID, type QualityLevelConfig, type VoxelTextureMap } from '@thirdlight/project-model';
 import { qualityLevelOf, type Runtime, type VoxelCoverTable, type VoxelMaterialSources, type VoxelWorldPorts } from '@thirdlight/runtime';
 import { residentBytes } from '@thirdlight/shared';
 import { drawnLevelsOf, farSolidAt, fineBricksFromUrl, pageSearch, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, voxelKitImageRefs, VoxelKitMeshes, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type CoverTint, type GlbLoaderPort, type RendererInfo, type SceneAdapter, type VoxelDrawnLevels, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelKitTextures, type VoxelLightStore, type VoxelLookRecord, type VoxelMapFile, type VoxelWorldDrawsOptions, type WalkBenchKind, type WalkGpuRay } from '@thirdlight/three-adapter';
-import { DrawnWorlds, farSeenTogether, type ChunkDrawBatch, type FarSeenWire } from '@thirdlight/voxel';
+import { DrawnWorlds, farSeenTogether, type ChunkDrawBatch, type FarSeenWire, type PictureWorlds } from '@thirdlight/voxel';
 
 import { withNearLight } from './frame-stats';
 import { pageProfile } from './page-profile';
@@ -202,33 +203,66 @@ interface Fed {
   readonly draws: VoxelWorldDraws;
   readonly rooms: VoxelFocusRooms;
   readonly plants: PagePlants;
+  /** What of the worlds it draws (null: everything, on a page that never has another picture). */
+  readonly part: PictureWorlds | null;
 }
 
 /**
- * The bytes the worlds' draws hold, for their budgets where they run: the first picture's draws report theirs, and
- * every further picture holds as many again of all but the kits, which are the page's.
+ * The bytes the pictures' draws hold of the worlds, for the budgets where those run: each picture reports its own, and
+ * a chunk counts what all that draw it hold together. The kits are the page's, the same in every picture.
  */
 class DrawnBytes {
-  private pictures = 1;
-  private readonly worlds = new Map<string, { readonly chunks: Map<string, number[]>; coarse: number; kits: number }>();
+  /** By world and picture: the level-0 chunks it was given to draw, each with the bytes it said (0 until it has), and the rest summed. */
+  private readonly worlds = new Map<string, Map<Fed, { readonly chunks: Map<string, number>; coarse: number; kits: number }>>();
 
   constructor(private readonly send: (world: string, bytes: number[], coarse: number, kits: number) => void) {}
 
-  report(world: string, bytes: number[], coarse: number, kits: number): void {
-    let w = this.worlds.get(world);
-    if (w === undefined) this.worlds.set(world, (w = { chunks: new Map(), coarse, kits }));
-    w.coarse = coarse;
-    w.kits = kits;
-    for (let i = 0; i + 3 < bytes.length; i += 4) w.chunks.set(bytes.slice(i, i + 3).join(','), bytes.slice(i, i + 4));
-    this.tell(world, bytes, coarse, kits);
+  /** A picture is given a batch: what that takes away counts no more, though a report of it may still come. The chunks it took. */
+  given(to: Fed, b: ChunkDrawBatch): string[] {
+    if (b.closed === true) {
+      this.worlds.delete(b.world);
+      return [];
+    }
+    const { chunks } = this.of(b.world, to);
+    const gone: string[] = [];
+    for (const c of b.chunks) {
+      if ((c.level ?? 0) !== 0) continue;
+      const key = `${c.cx},${c.cy},${c.cz}`;
+      if (c.kind === 'draw') chunks.set(key, chunks.get(key) ?? 0);
+      else if (c.kind === 'remove' && chunks.delete(key)) gone.push(key);
+    }
+    return gone;
   }
 
-  /** What a batch takes away is reported no more. */
-  gone(b: ChunkDrawBatch): void {
-    if (b.closed === true) this.worlds.delete(b.world);
-    const w = this.worlds.get(b.world);
-    if (w === undefined) return;
-    for (const c of b.chunks) if (c.kind === 'remove' && (c.level ?? 0) === 0) w.chunks.delete(`${c.cx},${c.cy},${c.cz}`);
+  report(from: Fed, world: string, bytes: readonly number[], coarse: number, kits: number): void {
+    const own = this.of(world, from);
+    own.coarse = coarse;
+    own.kits = kits;
+    const told: string[] = [];
+    for (let i = 0; i + 3 < bytes.length; i += 4) {
+      const key = bytes.slice(i, i + 3).join(',');
+      if (!own.chunks.has(key)) continue;
+      own.chunks.set(key, bytes[i + 3]!);
+      told.push(key);
+    }
+    this.tell(world, told);
+  }
+
+  /** These chunks as the pictures hold them now, and the sums. */
+  tell(world: string, chunks: readonly string[]): void {
+    const all = [...(this.worlds.get(world)?.values() ?? [])];
+    const sum = (of: (p: (typeof all)[number]) => number): number => all.reduce((n, p) => n + of(p), 0);
+    this.send(world, chunks.flatMap((key) => [...key.split(',').map(Number), sum((p) => p.chunks.get(key) ?? 0)]), sum((p) => p.coarse), Math.max(0, ...all.map((p) => p.kits)));
+  }
+
+  /** A picture went, with all it held. */
+  left(p: Fed): void {
+    for (const [world, of] of this.worlds) {
+      const own = of.get(p);
+      if (own === undefined) continue;
+      of.delete(p);
+      this.tell(world, [...own.chunks.keys()]);
+    }
   }
 
   /** The worlds are drawn again from the start. */
@@ -236,15 +270,12 @@ class DrawnBytes {
     this.worlds.clear();
   }
 
-  setPictures(n: number): void {
-    if (n === this.pictures) return;
-    this.pictures = n;
-    for (const [world, w] of this.worlds) this.tell(world, [...w.chunks.values()].flat(), w.coarse, w.kits);
-  }
-
-  private tell(world: string, bytes: number[], coarse: number, kits: number): void {
-    const n = this.pictures;
-    this.send(world, n === 1 ? bytes : bytes.map((v, i) => (i % 4 === 3 ? v * n : v)), coarse * n, kits);
+  private of(world: string, p: Fed): { readonly chunks: Map<string, number>; coarse: number; kits: number } {
+    let of = this.worlds.get(world);
+    if (of === undefined) this.worlds.set(world, (of = new Map()));
+    let own = of.get(p);
+    if (own === undefined) of.set(p, (own = { chunks: new Map(), coarse: 0, kits: 0 }));
+    return own;
   }
 }
 
@@ -272,8 +303,11 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
   const kitSet = kitMeshes.world(kits.records, kits.seed);
   let coverTints: ReturnType<NonNullable<PageVoxelWorldsOptions['coverTints']>> | undefined;
   const levelsOf = (of: VoxelWorldDraws): VoxelDrawnLevels => drawnLevelsOf(of, (coverTints ??= o.coverTints?.()));
-  /** A picture's draws and plants, in the scene of `adapter`. */
-  const fedIn = (adapter: () => SceneAdapter | null, own: Pick<VoxelWorldDrawsOptions, 'report'> & Partial<VoxelWorldDrawsOptions>): Fed => {
+  /** The pictures beside the first, and what the next one is given: the worlds as drawn so far (null: none ever comes). */
+  const further = new Map<Fed, { readonly anew: () => void }>();
+  const drawn = o.split === true ? new DrawnWorlds() : null;
+  /** A picture's draws and plants, in the scene of `adapter`, and what of the worlds it draws. */
+  const fedIn = (part: PictureWorlds | null, adapter: () => SceneAdapter | null, own: Pick<VoxelWorldDrawsOptions, 'report'> & Partial<VoxelWorldDrawsOptions>): Fed => {
     const rooms = pictureRooms.make();
     const draws = new VoxelWorldDraws({
       // Play and exports draw voxel worlds with shadows: cast and received as static casters of the scene's cached maps.
@@ -300,11 +334,8 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
       ...own,
     });
     // A world's large plants are read once its draws arrive, and drawn by the adapter's plants.
-    return { draws, rooms, plants: pagePlants(voxels.plants, () => adapter()?.plants?.() ?? null, cover) };
+    return { draws, rooms, plants: pagePlants(voxels.plants, () => adapter()?.plants?.() ?? null, cover), part };
   };
-  /** The pictures beside the first, and what the next one is given: the worlds as drawn so far (null: none ever comes). */
-  const further = new Map<Fed, { readonly anew: () => void }>();
-  const drawn = o.split === true ? new DrawnWorlds() : null;
   const releases = drawn === null ? [] : [residentBytes.register('voxelStream', () => drawn.bytes)];
   const bytes = drawn === null ? null : new DrawnBytes((world, chunks, coarse, kitBytes) => report(world, chunks, coarse, kitBytes));
   // The newest round of what each picture saw of a world's far field: they go together.
@@ -318,12 +349,12 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
   };
   // The number the worlds were asked for by since the graphics device went (0: not yet; null: it draws them).
   let lostAs: number | null = null;
-  const first: Fed = fedIn(adapter, {
+  const first: Fed = fedIn(drawn?.picture(DEFAULT_VIEW_ID) ?? null, adapter, {
     // The voxel material pool streams the build's per-material map files by distance, sized by the level drawn.
     mapFile: textures.file,
     mapEdge: textures.edge,
     ...(onProblem !== undefined ? { onProblem } : {}),
-    report: (world, chunks, coarse, kitBytes) => (bytes === null ? report(world, chunks, coarse, kitBytes) : bytes.report(world, chunks, coarse, kitBytes)),
+    report: (world, chunks, coarse, kitBytes) => (bytes === null ? report(world, chunks, coarse, kitBytes) : bytes.report(first, world, chunks, coarse, kitBytes)),
     farSeen: (world, wire) => saw(first, world, wire),
     fineUnavailable: () => {
       if (fineOffSent) return;
@@ -349,10 +380,15 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
   const early: ChunkDrawBatch[] = [];
   const apply = (b: ChunkDrawBatch): void => {
     drawn?.take(b);
-    bytes?.gone(b);
     if (b.closed === true) seen.delete(b.world);
-    give(first, b);
-    for (const p of further.keys()) give(p, b);
+    const gone: string[] = [];
+    for (const p of [first, ...further.keys()]) {
+      const own = p.part?.of(b) ?? b;
+      if (bytes !== null) gone.push(...bytes.given(p, own));
+      give(p, own);
+    }
+    // What left a picture's part is still loaded, for another's.
+    if (b.parts !== undefined && gone.length > 0) bytes?.tell(b.world, [...new Set(gone)]);
   };
   const applyEarly = (): void => {
     for (const b of early.splice(0)) apply(b);
@@ -422,21 +458,21 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
     /** The levels the worlds are drawn at (the adapter's `voxelLevels`). */
     levels: (): VoxelDrawnLevels => levelsOf(draws),
     /**
-     * The worlds in a further picture, in the scene of `adapter`: given to it as they are once that is made (what lies
-     * round `eye` first), then by the same batches as the first's.
+     * The worlds in the further picture of a view, in the scene of `adapter`: given to it as they are once that is made
+     * (what lies round `eye` first), then by the same batches as the first's.
      */
-    beside(adapter: () => SceneAdapter | null, eye: () => readonly number[] | null): PictureVoxels {
-      const known = drawn;
-      if (known === null) throw new Error('voxel worlds: further pictures were not announced');
+    beside(view: string, adapter: () => SceneAdapter | null, eye: () => readonly number[] | null): PictureVoxels {
+      if (drawn === null || bytes === null) throw new Error('voxel worlds: further pictures were not announced');
+      const part = drawn.picture(view);
       let given = false;
       let asked = 0;
-      const fed: Fed = fedIn(adapter, {
+      const fed: Fed = fedIn(part, adapter, {
         looks: draws.looks,
-        report: () => undefined,
+        report: (world, chunks, coarse, kitBytes) => bytes.report(fed, world, chunks, coarse, kitBytes),
         farSeen: (world, wire) => saw(fed, world, wire),
         // The walk's blocks are the page's, given by whatever feed these draws count (with the worlds, where it is on by then).
         walkFeed: (feed) => {
-          if (given && feed !== 0) for (const b of known.walks(feed)) fed.draws.receive(b);
+          if (given && feed !== 0) for (const b of part.walks(feed)) fed.draws.receive(b);
         },
         // The first picture asks for the worlds a graphics device took, for all.
         again: (n) => (asked = n),
@@ -448,18 +484,20 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
         adapterReady(): void {
           given = true;
           fed.draws.lights.link();
-          for (const world of known.worlds()) fed.plants.seen(world);
+          for (const world of drawn.worlds()) fed.plants.seen(world);
           // Between two graphics devices it waits for the worlds as the others do.
           if (lostAs !== null) fed.draws.lost();
           if ((lostAs ?? 0) > 0) fed.draws.restored();
-          for (const b of known.batches(eye() ?? [0, 0, 0], fed.draws.walkFeed)) fed.draws.receive(b);
+          for (const b of part.whole(eye() ?? [0, 0, 0], fed.draws.walkFeed)) {
+            bytes.given(fed, b);
+            fed.draws.receive(b);
+          }
           further.set(fed, { anew: () => fed.draws.anew(asked) });
-          bytes?.setPictures(1 + further.size);
         },
-        nearSettled: () => given && known.covered().every((world) => fed.draws.farOf(world)?.cover.sent === true) && fed.draws.nearSettled(),
+        nearSettled: () => given && part.covered().every((world) => fed.draws.farOf(world)?.cover.sent === true) && fed.draws.nearSettled(),
         close(): void {
           further.delete(fed);
-          bytes?.setPictures(1 + further.size);
+          bytes.left(fed);
           pictureRooms.drop(fed.rooms);
           for (const of of seen.values()) of.delete(fed);
           fed.draws.dispose();
@@ -520,13 +558,14 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
 }
 
 /**
- * A picture's scene adapter with the voxel worlds in it: `make` is given the worlds it draws. `view`: the game as a
- * further picture of a split screen reads it (null: the page's first picture, whose worlds are the page's own).
+ * A picture's scene adapter with the voxel worlds in it: `make` is given the worlds it draws. `further`: a further
+ * picture of a split screen, its view's name and the game as it reads that (null: the page's first picture, whose
+ * worlds are the page's own).
  */
-export function overVoxelWorlds(worlds: PageVoxelWorlds | null, view: Runtime | null, make: (ground: PageVoxelWorlds | PictureVoxels | null) => SceneAdapter): SceneAdapter {
-  if (worlds === null || view === null) return withNearLight(make(worlds), worlds?.draws ?? null);
+export function overVoxelWorlds(worlds: PageVoxelWorlds | null, further: { readonly view: string; readonly runtime: Runtime } | null, make: (ground: PageVoxelWorlds | PictureVoxels | null) => SceneAdapter): SceneAdapter {
+  if (worlds === null || further === null) return withNearLight(make(worlds), worlds?.draws ?? null);
   let made: SceneAdapter | null = null;
-  const ground = worlds.beside(() => made, () => view.cameraView?.()?.position ?? null);
+  const ground = worlds.beside(further.view, () => made, () => further.runtime.cameraView?.()?.position ?? null);
   const picture = withNearLight(make(ground), ground);
   const { dispose } = picture;
   made = Object.assign(picture, {

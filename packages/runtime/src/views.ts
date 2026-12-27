@@ -60,6 +60,13 @@ export interface GameView {
   readonly slot: number | null;
 }
 
+/** Where a view looks (world metres). */
+export interface ViewLook {
+  /** Its key ({@link GameView.id}). */
+  readonly view: string;
+  readonly at: readonly number[];
+}
+
 interface SeatedView {
   id: string;
   slot: number | null;
@@ -280,8 +287,8 @@ export class RuntimeViews {
   }
 
   /** Where each view looks: at what its camera follows (`at`: where an object is), else from where it stands (none without a live camera). */
-  looks(at: (id: string) => readonly number[] | undefined): (readonly number[])[] {
-    return this.seated.flatMap(({ brain }) => (brain.hasView() && brain.live() !== null ? [(brain.follows !== null ? at(brain.follows) : undefined) ?? brain.pose.position] : []));
+  looks(at: (id: string) => readonly number[] | undefined): ViewLook[] {
+    return this.seated.flatMap(({ id, brain }) => (brain.hasView() && brain.live() !== null ? [{ view: id, at: (brain.follows !== null ? at(brain.follows) : undefined) ?? brain.pose.position }] : []));
   }
 
   /** The viewport a view is drawn in (its projection's aspect). */

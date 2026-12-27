@@ -151,6 +151,8 @@ const GRID_REFOCUS_SHARE = 1 / 8;
 
 /** A view as a grid sees it. */
 interface GridView {
+  /** Its name (`GameView.id`). */
+  readonly view: string;
   /** Where it is in the world, and in the grid's frame (metres; cells). */
   readonly world: readonly [number, number, number];
   readonly at: readonly [number, number, number];
@@ -163,6 +165,7 @@ interface GridView {
 
 /** Where a view was when a grid last looked (world metres), and how far (metres) it may move before the grid looks again. */
 interface GridSkip {
+  readonly view: string;
   readonly at: readonly [number, number, number];
   readonly m: number;
 }
@@ -340,11 +343,11 @@ export class VoxelGridHost {
   }
 
   /** A view in the grid's frame; `slack`: one chunk's diagonal (metres). */
-  private viewOf(world: readonly [number, number, number], slack: number): GridView {
+  private viewOf(view: string, world: readonly [number, number, number], slack: number): GridView {
     const at = this.frame.toGrid(world[0], world[1], world[2]);
     const gaps = this.gaps(at);
     const { unloadRadius, unloadHeight } = this.streamer.ring;
-    return { world, at, cells: toCells(at), gaps, out: Math.max(gaps[0] - (unloadRadius * VOXEL_SIZE_M + slack), gaps[1] - (unloadHeight * VOXEL_SIZE_M + slack)) };
+    return { view, world, at, cells: toCells(at), gaps, out: Math.max(gaps[0] - (unloadRadius * VOXEL_SIZE_M + slack), gaps[1] - (unloadHeight * VOXEL_SIZE_M + slack)) };
   }
 
   /**
@@ -353,9 +356,10 @@ export class VoxelGridHost {
    * quiet and nothing landed, each view may move its own way ({@link skips}) before the grid looks again, and a body is
    * looked at only once it comes within the grid's sphere and its collision's keep bounds.
    */
-  step({ stream, collide, collideVelocity: velocity, collideKeep }: VoxelFoci, settings: ResolvedVoxelWorld): void {
+  step({ stream, views: names, collide, collideVelocity: velocity, collideKeep }: VoxelFoci, settings: ResolvedVoxelWorld): void {
     if (this.disposed || this.box === null) return;
     const s = this.streamer;
+    const nameOf = (i: number): string => names?.[i] ?? `${i}`;
     if (this.boundsOf !== settings) {
       this.boundsOf = settings;
       this.bounds = this.collisionBounds(settings);
@@ -365,13 +369,13 @@ export class VoxelGridHost {
     if (this.quiet && s.counters.activity === this.steppedActivity && this.skips.length === stream.length && this.steppedFoci.length === 0) {
       const c = this.sphere!;
       const touch = (c.r + Math.max(cb.keepRadius, cb.keepHeight) * VOXEL_SIZE_M + slack) ** 2;
-      const held = this.skips.every(({ at, m }, i) => (stream[i]![0] - at[0]) ** 2 + (stream[i]![1] - at[1]) ** 2 + (stream[i]![2] - at[2]) ** 2 < m * m);
+      const held = this.skips.every(({ view, at, m }, i) => view === nameOf(i) && (stream[i]![0] - at[0]) ** 2 + (stream[i]![1] - at[1]) ** 2 + (stream[i]![2] - at[2]) ** 2 < m * m);
       if (held && collide.every((p) => (p[0]! - c.x) ** 2 + (p[1]! - c.y) ** 2 + (p[2]! - c.z) ** 2 >= touch)) {
         this.skipped++;
         return;
       }
     }
-    const views = stream.map((p) => this.viewOf(p, slack));
+    const views = stream.map((p, i) => this.viewOf(nameOf(i), p, slack));
     this.focusM = views.reduce((a, b) => (Math.hypot(...b.gaps) < Math.hypot(...a.gaps) ? b : a)).at;
     // In reach while any chunk it reads could be inside the unload bounds of a view.
     const inReach = views.some((w) => w.out < 0);
@@ -387,7 +391,7 @@ export class VoxelGridHost {
     });
     if (this.quiet && !inReach && !this.inReach && bodies.length === 0 && this.steppedFoci.length === 0) {
       // Out of reach and holding nothing: looked at again once a view may have come within reach.
-      this.skips = views.map((w) => ({ at: w.world, m: Math.max(VOXEL_SIZE_M, w.out) }));
+      this.skips = views.map((w) => ({ view: w.view, at: w.world, m: Math.max(VOXEL_SIZE_M, w.out) }));
       this.skipped++;
       return;
     }
@@ -397,15 +401,15 @@ export class VoxelGridHost {
     const most = (s.mips?.lod.levelRings.hysteresis ?? 2) / 2;
     const refocus = views.map((w, i) => Math.max(this.planHolds[i] ?? 0, Math.min(most, Math.max(1, (Math.hypot(...w.gaps) / VOXEL_SIZE_M) * GRID_REFOCUS_SHARE))));
     const last = this.steppedViews;
-    const viewsStill = last.length === views.length && views.every(({ cells: a }, i) => Math.hypot(a.x - last[i]!.cells.x, a.y - last[i]!.cells.y, a.z - last[i]!.cells.z) < refocus[i]!);
+    const viewsStill = last.length === views.length && views.every(({ view, cells: a }, i) => view === last[i]!.view && Math.hypot(a.x - last[i]!.cells.x, a.y - last[i]!.cells.y, a.z - last[i]!.cells.z) < refocus[i]!);
     const still = viewsStill && bodies.length === this.steppedFoci.length && bodies.every((b, i) => within(b, this.steppedFoci[i]!, 1));
     if (this.quiet && still && s.counters.activity === this.steppedActivity && inReach === this.inReach) {
       // Measured from where it was last told.
-      this.skips = last.map((w, i) => ({ at: w.world, m: refocus[i]! * VOXEL_SIZE_M }));
+      this.skips = last.map((w, i) => ({ view: w.view, at: w.world, m: refocus[i]! * VOXEL_SIZE_M }));
       this.skipped++;
       return;
     }
-    s.setViews(views.map((w) => w.cells), keptRound(bodies, collideKeep === undefined ? undefined : nearIndex.map((i) => collideKeep[i] === true), cb, s.grid.edge));
+    s.setViews(views.map((w) => ({ ...w.cells, view: w.view })), keptRound(bodies, collideKeep === undefined ? undefined : nearIndex.map((i) => collideKeep[i] === true), cb, s.grid.edge));
     s.mips?.lod.setFoci(bodies);
     const ahead = bodies.flatMap((b, k) => {
       const vel = velocity?.[nearIndex[k]!];
@@ -430,7 +434,7 @@ export class VoxelGridHost {
     // above: a house well inside a ring is not planned again as the camera moves about.
     const alone = this.quiet && bodies.length === 0 && this.extent !== null;
     this.planHolds = views.map((w, i) => Math.min(alone ? s.quietReach(this.extent!, grounded[i]! ? cb : undefined, i) : 0, Math.min(Math.abs(past(w.gaps)), Math.abs(w.out)) / VOXEL_SIZE_M));
-    this.skips = views.map((w, i) => ({ at: w.world, m: Math.max(refocus[i]!, this.planHolds[i]!) * VOXEL_SIZE_M }));
+    this.skips = views.map((w, i) => ({ view: w.view, at: w.world, m: Math.max(refocus[i]!, this.planHolds[i]!) * VOXEL_SIZE_M }));
   }
 
   /** The grid's share of its world's budget from now on (bytes; its streamer evicts down to it at its next update). */
