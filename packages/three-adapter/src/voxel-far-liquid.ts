@@ -363,9 +363,7 @@ export class FarLiquidView {
     geometry.setAttribute('position', quads.corners);
     geometry.setIndex(quads.index);
     for (const [name, array, size] of [[AREA_ATTRIBUTE, rects.area, 4], [DEPTH_ATTRIBUTE, rects.depth, 4], [LIE_ATTRIBUTE, rects.lie, 3]] as const) {
-      const a = new THREE.InstancedBufferAttribute(array, size, name === DEPTH_ATTRIBUTE);
-      a.setUsage(THREE.DynamicDrawUsage);
-      geometry.setAttribute(name, a);
+      geometry.setAttribute(name, new THREE.InstancedBufferAttribute(array, size, name === DEPTH_ATTRIBUTE));
     }
     geometry.instanceCount = 0;
     // Its corners are not its places: nothing is to measure it by them.

@@ -4,11 +4,11 @@ import type * as THREE from 'three';
 import { cpuRenderer, type CpuRenderer } from './region-renderer-fixture';
 import type { SpriteRows } from './sprite-rows';
 
-/** One row as the GPU holds it, 6 × 4 numbers, read from the texture the table's node reads. */
-export function rowOf(rows: SpriteRows, r: CpuRenderer, row: number): number[][] {
-  const t = (rows as unknown as { texture: THREE.DataTexture }).texture;
+/** One row as the GPU holds it, 6 × 4 numbers, read from the texture the table's node reads (`view`: in that picture's copy). */
+export function rowOf(rows: SpriteRows, r: CpuRenderer, row: number, view = 0): number[][] {
+  const { texture: t, lines } = rows as unknown as { texture: THREE.DataTexture; lines: number };
   const f = new Float32Array(r.texels(t).slice().buffer);
-  const at = (Math.floor(row / 256) * 1536 + (row % 256) * 6) * 4;
+  const at = ((view * lines + Math.floor(row / 256)) * 1536 + (row % 256) * 6) * 4;
   return [0, 1, 2, 3, 4, 5].map((i) => [...f.slice(at + i * 4, at + i * 4 + 4)]);
 }
 

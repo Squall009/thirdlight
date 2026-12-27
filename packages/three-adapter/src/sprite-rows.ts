@@ -10,6 +10,10 @@
  * shader compares them with the frame being drawn, so a row says "new" and "moved" for as long as that holds without
  * being written again. A frame that was prepared but not drawn (held for its programs) counts for nothing: the next one
  * prepared is the same frame.
+ *
+ * The pictures of a split screen see a sprite from several sides. What each sees is its own: every further one has a
+ * copy of the rows, of which its draws read the picture, where that stands and the frame it changed in; all else is
+ * read from the first one's. A shadow is of what the first picture sees, whichever picture it falls in.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -32,6 +36,7 @@ const FLOATS = 4;
 const TEXEL_BYTES = FLOATS * Float32Array.BYTES_PER_ELEMENT;
 /** Rows a line of the texture: 2,048 lines, the fewest any device allows, hold half a million sprites. */
 const ROWS_A_LINE = 256;
+const MOST_ROWS = 2048 * ROWS_A_LINE;
 const LINE_TEXELS = ROWS_A_LINE * ROW_TEXELS;
 /** Drawn frames are counted round (19 hours at 60 a second), far below where a float skips whole numbers. */
 const FRAMES_ROUND = 2 ** 22;
@@ -40,6 +45,13 @@ const NEVER = -FRAMES_ROUND;
 
 /** `mesh.userData[SPRITE_ROW_KEY]`: a sprite's row (a batch's copies carry theirs beside their matrices). */
 export const SPRITE_ROW_KEY = '__tlSpriteRow';
+
+/**
+ * What a draw carries for the row it reads where it is there for further picture `view` alone: the side that one sees
+ * may lie on another page than the sprite's own draw has. Which of the two a picture is drawn by, its row says there
+ * (`SpriteRows.picture`): in the other, and in every other picture, the quad is a point.
+ */
+export const drawForView = (row: number, view: number): number => row + view * MOST_ROWS;
 
 /** How a sprite's picture stands, as its row says it. */
 export const FACING = { upright: 0, camera: 1, fixed: 2 } as const;
@@ -92,7 +104,9 @@ export interface SpriteRowNodes {
 export class SpriteRows {
   /** The frame prepared now, counted in frames drawn. */
   now = 1;
+  /** Lines of rows, and the pictures there is a copy of them for. */
   private lines = 1;
+  private views = 1;
   private data = new Float32Array(LINE_TEXELS * FLOATS);
   private texture = this.make();
   /** By line: the texels changed since the last upload, from and to (none: from is past to). */
@@ -101,6 +115,9 @@ export class SpriteRows {
   private made = 0;
   private readonly table: N = texelTexture(this.texture);
   private readonly frame: N = TSL.uniform(1).setGroup(TSL.renderGroup);
+  /** The picture drawn, and the first line of its copy. */
+  private readonly view: N = TSL.uniform(0, 'int').setGroup(TSL.renderGroup);
+  private readonly line: N = TSL.uniform(0, 'int').setGroup(TSL.renderGroup);
 
   /** Rows sprites hold. */
   get size(): number {
@@ -108,7 +125,7 @@ export class SpriteRows {
   }
 
   private make(): THREE.DataTexture {
-    const t = new THREE.DataTexture(this.data, LINE_TEXELS, this.lines, THREE.RGBAFormat, THREE.FloatType);
+    const t = new THREE.DataTexture(this.data, LINE_TEXELS, this.lines * this.views, THREE.RGBAFormat, THREE.FloatType);
     t.name = 'sprite rows';
     return freshTexture(t);
   }
@@ -116,10 +133,11 @@ export class SpriteRows {
   /** A row for one sprite. */
   take(): number {
     const row = this.given.pop() ?? this.made++;
-    if (row >= this.lines * ROWS_A_LINE) this.grow();
-    // A row given back still says when its last sprite moved and changed.
+    if (row >= this.lines * ROWS_A_LINE) this.resize(this.lines * 2, this.views);
+    // A row given back still says when its last sprite moved and changed, and what the further pictures saw.
     this.write(row, 3, NEVER, 3);
     this.write(row, 4, NEVER, 3);
+    for (let view = 1; view < this.views; view += 1) this.picture(row, null, view);
     return row;
   }
 
@@ -127,22 +145,35 @@ export class SpriteRows {
     this.given.push(row);
   }
 
-  private grow(): void {
-    this.lines *= 2;
-    const data = new Float32Array(LINE_TEXELS * FLOATS * this.lines);
-    data.set(this.data);
-    this.data = data;
+  /** Room for what `views` pictures see (the first one's number is 0). */
+  hold(views: number): void {
+    if (views > this.views) this.resize(this.lines, views);
+  }
+
+  private resize(lines: number, views: number): void {
+    const [had, has] = [this.lines, lines].map((n) => n * LINE_TEXELS * FLOATS) as [number, number];
+    const data = new Float32Array(has * views);
+    for (let v = 0; v < this.views; v += 1) data.set(this.data.subarray(v * had, (v + 1) * had), v * has);
+    [this.data, this.lines, this.views] = [data, lines, views];
     const old = this.texture;
     this.texture = this.make();
     this.table.value = this.texture;
     old.dispose();
-    while (this.changed.length < this.lines) this.changed.push({ from: LINE_TEXELS, to: 0 });
+    this.enter(0);
+    while (this.changed.length < lines * views) this.changed.push({ from: LINE_TEXELS, to: 0 });
     // Made anew it is sent whole.
     for (const c of this.changed) [c.from, c.to] = [LINE_TEXELS, 0];
   }
 
-  private touch(row: number, texel: number): number {
-    const line = Math.floor(row / ROWS_A_LINE);
+  /** Picture number `view` is drawn next (between frames: the first). */
+  enter(view: number): void {
+    const held = view < this.views ? view : 0;
+    this.view.value = held;
+    this.line.value = held * this.lines;
+  }
+
+  private touch(row: number, texel: number, view = 0): number {
+    const line = Math.floor(row / ROWS_A_LINE) + view * this.lines;
     const x = (row % ROWS_A_LINE) * ROW_TEXELS + texel;
     const c = this.changed[line]!;
     c.from = Math.min(c.from, x);
@@ -150,22 +181,26 @@ export class SpriteRows {
     return (line * LINE_TEXELS + x) * FLOATS;
   }
 
-  private write(row: number, texel: number, v: number, part: number): void {
-    this.data[this.touch(row, texel) + part] = v;
+  private write(row: number, texel: number, v: number, part: number, view = 0): void {
+    this.data[this.touch(row, texel, view) + part] = v;
   }
 
-  /** The picture `row` shows from this frame on. */
-  picture(row: number, shown: ShownFrame): void {
-    const [x, y, w, h] = shown.frame.on;
-    const [left, bottom, width, height] = shown.frame.at;
-    this.data.set(shown.mirrored ? [x + w, y, -w, h] : [x, y, w, h], this.touch(row, 0));
-    this.data.set([shown.mirrored ? -(left + width) : left, bottom, width, height], this.touch(row, 1));
-    this.renew(row);
+  /**
+   * The picture `row` shows from this frame on in picture `view` (null: nothing). `apart`: by the draw that is there
+   * for that one alone ({@link drawForView}), its height below 0 saying so.
+   */
+  picture(row: number, shown: ShownFrame | null, view = 0, apart = false): void {
+    const [x, y, w, h] = shown?.frame.on ?? [0, 0, 0, 0];
+    const [left, bottom, width, height] = shown?.frame.at ?? [0, 0, 0, 0];
+    const mirrored = shown?.mirrored === true;
+    this.data.set(mirrored ? [x + w, y, -w, h] : [x, y, w, h], this.touch(row, 0, view));
+    this.data.set([mirrored ? -(left + width) : left, bottom, width, apart ? -height : height], this.touch(row, 1, view));
+    this.write(row, 3, this.now, 3, view);
   }
 
-  /** What `row` shows is new in this frame: nothing drawn before counts for it. */
+  /** What `row` shows is new in this frame, in every picture: nothing drawn before counts for it. */
   renew(row: number): void {
-    this.write(row, 3, this.now, 3);
+    for (let view = 0; view < this.views; view += 1) this.write(row, 3, this.now, 3, view);
   }
 
   look(row: number, v: SpriteLookValues): void {
@@ -209,23 +244,29 @@ export class SpriteRows {
     this.frame.value = this.now;
   }
 
-  /** The values of row `row` (a whole number as a float), vertex stage only. */
-  nodes(row: N): SpriteRowNodes {
-    const at = TSL.int(row.add(0.5)).toVar();
+  /** The values a draw reads by its number `draw` ({@link SPRITE_ROW_KEY}, a whole number as a float), vertex stage only; `shadow`: in a shadow pass. */
+  nodes(draw: N, shadow = false): SpriteRowNodes {
+    const id = TSL.int(draw.add(0.5)).toVar();
+    const at = id.mod(MOST_ROWS).toVar();
     const first = TSL.ivec2(at.mod(ROWS_A_LINE).mul(ROW_TEXELS), at.div(ROWS_A_LINE)).toVar();
     const texel = (i: number): N => this.table.load(first.add(TSL.ivec2(i, 0))).toVar();
-    const [on, place, look, x, y, last] = [0, 1, 2, 3, 4, 5].map(texel) as [N, N, N, N, N, N];
+    const [look, x, y, last] = [2, 3, 4, 5].map(texel) as [N, N, N, N];
+    // What the picture drawn sees of its own.
+    const seen = (i: number): N => (shadow ? texel(i) : this.table.load(first.add(TSL.ivec2(i, this.line))).toVar());
+    const [on, stands] = [seen(0), seen(1)];
+    const alone = id.div(MOST_ROWS);
+    const drawn = TSL.select(shadow ? alone.equal(0) : TSL.select(stands.w.lessThan(0), alone.equal(this.view), alone.equal(0)), 1, 0);
     /** Part `i` of three bytes packed in a float, 0-1. */
     const part = (packed: N, i: number): N => TSL.float(TSL.uint(packed).shiftRight(TSL.uint(16 - 8 * i)).bitAnd(TSL.uint(255))).div(255);
     const bytes = (packed: N): N => TSL.vec3(part(packed, 0), part(packed, 1), part(packed, 2));
     return {
       on,
-      at: place,
+      at: TSL.vec4(stands.xyz, TSL.abs(stands.w)).mul(drawn),
       tint: TSL.sRGBTransferEOTF(bytes(look.x)),
       flash: TSL.sRGBTransferEOTF(bytes(look.y)),
       shares: bytes(look.z),
       stand: look.w,
-      pictureAge: this.frame.sub(x.w),
+      pictureAge: this.frame.sub(seen(3).w),
       moved: y.w.equal(this.frame),
       lastX: x.xyz,
       lastY: y.xyz,

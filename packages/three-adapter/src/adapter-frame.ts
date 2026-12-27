@@ -598,9 +598,9 @@ export class AdapterFrame {
     p.models.syncParts(written?.parts, (id) => p.entities.docs.get(id)?.components);
     p.environment.applyBlend();
     P.end(FS.lights);
-    // The sprites' pictures for this view (before the batches: another picture may be another group).
+    // The sprites' pictures for these views (before the batches: another picture may be another group).
     P.begin(FS.sprites);
-    p.sprites?.frame(renderer as unknown as Parameters<AdapterSprites['frame']>[0], { camera, frustum: this.frustums[0]!, hidden: p.state.hiddenIds }, written);
+    p.sprites?.frame(renderer as unknown as Parameters<AdapterSprites['frame']>[0], p.pictures.cameras.map((c, i) => ({ camera: c, frustum: this.frustums[i]! })), p.state.hiddenIds, written);
     p.environment.renderer?.setAnimating(movedAnything(graph.writes) || p.materials.library?.animated() === true || p.sprites?.animating() === true);
     P.end(FS.sprites);
     P.begin(FS.materials);
@@ -791,6 +791,7 @@ export class AdapterFrame {
     this.p.materials.library?.enter(camera);
     this.p.level.voxelDecals.enter?.(camera);
     this.p.effects.enter(camera);
+    this.p.sprites?.enter(camera);
   };
 
   /** Do something to the renderer as `q`'s canvas has it. */

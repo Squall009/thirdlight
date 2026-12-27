@@ -103,4 +103,40 @@ describe.each([['WebGPU', false], ['WebGL 2', true]] as const)('the rows of spri
     rows.upload(r);
     expect([rowOf(rows, r, 5)[3]![3], rowOf(rows, r, 5)[4]![3]]).toEqual([-(2 ** 22), -(2 ** 22)]);
   });
+
+  it('hold what each further picture sees of its own beside what the first one does, however many rows come', () => {
+    const rows = new SpriteRows();
+    const r = rowsRenderer(webgl);
+    const a = rows.take();
+    rows.picture(a, WALK);
+    rows.look(a, LOOK);
+    rows.upload(r);
+    rows.drawn();
+    rows.hold(3);
+    rows.picture(a, { ...WALK, mirrored: true }, 2);
+    rows.upload(r);
+    const [on, at] = [[0.25, 0.5, 0.125, 0.5], [-1, 0, 3, 2]];
+    expect([0, 1, 2].map((v) => rowOf(rows, r, a, v).slice(0, 2))).toEqual([[on, at], [[0, 0, 0, 0], [0, 0, 0, 0]], [[0.375, 0.5, -0.125, 0.5], [-2, 0, 3, 2]]]);
+    // New in the picture it is new in, and in no other; a blink is new in all of them.
+    expect([rowOf(rows, r, a)[3]![3], rowOf(rows, r, a, 2)[3]![3]]).toEqual([1, 2]);
+    rows.drawn();
+    rows.renew(a);
+    rows.upload(r);
+    expect([0, 1, 2].map((v) => rowOf(rows, r, a, v)[3]![3])).toEqual([3, 3, 3]);
+    // Only the one written is sent.
+    rows.picture(a, WALK, 1, true);
+    expect(rows.upload(r)).toBe(4 * 16);
+    expect(rowOf(rows, r, a, 1)[1]).toEqual([-1, 0, 3, -2]);
+    // More rows than a line holds: every picture's go along.
+    const more = Array.from({ length: 600 }, () => rows.take());
+    rows.picture(more[599]!, WALK, 2);
+    rows.upload(r);
+    expect(rowOf(rows, r, a, 0).slice(0, 3)).toEqual([on, at, [0xff8000, 0x0000ff, 0xff8000, 7 * 8 + 4 + 1]]);
+    expect([rowOf(rows, r, a, 1)[1], rowOf(rows, r, a, 2)[0], rowOf(rows, r, more[599]!, 2)[1]]).toEqual([[-1, 0, 3, -2], [0.375, 0.5, -0.125, 0.5], at]);
+    // A row given to another sprite shows nothing yet in the further pictures.
+    rows.give(a);
+    expect(rows.take()).toBe(a);
+    rows.upload(r);
+    expect([1, 2].map((v) => rowOf(rows, r, a, v).slice(0, 2))).toEqual([[[0, 0, 0, 0], [0, 0, 0, 0]], [[0, 0, 0, 0], [0, 0, 0, 0]]]);
+  });
 });
