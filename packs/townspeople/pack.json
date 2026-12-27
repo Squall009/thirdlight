@@ -154,7 +154,8 @@
    "behaviorId": "town-day",
    "displayName": "Day of a town",
    "files": [
-    "src/index.ts"
+    "src/index.ts",
+    "src/check.ts"
    ]
   },
   {

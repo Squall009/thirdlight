@@ -72,7 +72,7 @@ function tells(g: Person, who: string): void {
   s.tells = now + ctx.random.range(9, 18);
   looks(g, who, 3);
   const about = LINES.about as Readonly<Record<string, readonly string[]>>;
-  says(g, about[s.doing === 'does' ? s.act : s.what] ?? about[s.what] ?? about.waits);
+  says(g, about[s.doing === 'does' ? s.act : s.what === 'home' ? 'home' : 'walks'] ?? about.waits);
 }
 
 function wary(g: Person, who: string): void {
@@ -81,6 +81,21 @@ function wary(g: Person, who: string): void {
   if (now < s.tells) return;
   s.tells = now + ctx.random.range(8, 16);
   says(g, LINES.wary);
+}
+
+/** Whoever stands before them is in their way. */
+export function asksRoom(g: Person): void {
+  const { ctx, at, me } = g;
+  const line = aheadOf(g);
+  const isThere = (id: string): boolean => {
+    const there = ctx.world.worldTransform(id)?.position;
+    return id !== me && there !== undefined && far(at, there) < 1.3 && dot(line, way(at, there)) > 0.3;
+  };
+  const [others, players] = [ctx.world.withComponent('walker').filter(isThere), playersOf(ctx).filter(isThere)];
+  if (others.length + players.length === 0) return;
+  says(g, LINES.room);
+  looks(g, [...players, ...others][0], 1.5);
+  for (const id of others) ctx.messages.send(TELL.room, true, id);
 }
 
 // ---- run into ---------------------------------------------------------------------------------------

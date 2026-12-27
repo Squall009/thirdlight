@@ -10349,7 +10349,7 @@
      "position": [
       -3.95,
       0.12,
-      -4.3
+      -3.6
      ],
      "rotation": [
       0,
@@ -10378,7 +10378,7 @@
      "position": [
       3.95,
       0.12,
-      -4.3
+      -6.4
      ],
      "rotation": [
       0,
@@ -10436,7 +10436,7 @@
      "position": [
       3.95,
       0.12,
-      -11
+      -11.4
      ],
      "rotation": [
       0,
@@ -10550,9 +10550,9 @@
     "parentId": "$ref:places",
     "transform": {
      "position": [
-      -7.4,
+      -7.7,
       0,
-      -14
+      -14.7
      ],
      "rotation": [
       0,
@@ -11736,7 +11736,7 @@
      "position": [
       -4.4,
       0,
-      -20.4
+      -19.8
      ],
      "rotation": [
       0,
@@ -14383,7 +14383,7 @@
      "position": [
       3.95,
       1.03,
-      -4.3
+      -6.4
      ],
      "rotation": [
       0,
@@ -14421,7 +14421,7 @@
     "entityId": "$ref:town-person-copy-118",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:right-4-door",
+     "home": "$ref:square-right-0-door",
      "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
      "changes": 60,
      "walks": 1.5
@@ -14476,7 +14476,7 @@
     "entityId": "$ref:town-person-copy-119",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-right-0-door",
+     "home": "$ref:square-right-2-door",
      "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
      "changes": 60,
      "walks": 1.5
@@ -14548,7 +14548,7 @@
      "position": [
       3.95,
       1.03,
-      -4.3
+      -6.4
      ],
      "rotation": [
       0,
@@ -14586,7 +14586,7 @@
     "entityId": "$ref:town-person-copy-121",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:left-1-door",
+     "home": "$ref:right-4-door",
      "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
      "changes": 60,
      "walks": 1.5
@@ -14641,7 +14641,7 @@
     "entityId": "$ref:town-person-copy-122",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-right-2-door",
+     "home": "$ref:far-3-door",
      "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
      "changes": 60,
      "walks": 1.5
@@ -14713,7 +14713,7 @@
      "position": [
       3.95,
       1.03,
-      -4.3
+      -6.4
      ],
      "rotation": [
       0,
@@ -14751,7 +14751,7 @@
     "entityId": "$ref:town-person-copy-124",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:right-2-door",
+     "home": "$ref:left-2-door",
      "day": "7 walks, 13 sits | walks, 16 walks | shops, 20 home",
      "changes": 60,
      "walks": 1.5
@@ -14806,7 +14806,7 @@
     "entityId": "$ref:town-person-copy-125",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:far-3-door",
+     "home": "$ref:square-right-1-door",
      "day": "6:30 walks, 12 walks | shops, 14 walks, 19:30 walks | looks, 21 home",
      "changes": 60,
      "walks": 1.5
@@ -15081,7 +15081,7 @@
     "entityId": "$ref:town-person-copy-130",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-right-1-door",
+     "home": "$ref:square-right-2-door",
      "day": "8 sits, 12 home, 14 sits | talks, 19 home",
      "walks": 1.05,
      "runs": 2.6
@@ -15501,7 +15501,7 @@
     "entityId": "$ref:town-person-copy-136",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:left-2-door",
+     "home": "$ref:left-1-door",
      "day": "7 work, 19:30 sits | talks, 20:30 home",
      "work": "$ref:stall-1"
     }
@@ -15555,7 +15555,7 @@
     "entityId": "$ref:town-person-copy-137",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:right-3-door",
+     "home": "$ref:right-2-door",
      "day": "7 work, 19:30 sits | talks, 20:30 home",
      "work": "$ref:stall-2"
     }
@@ -15746,7 +15746,7 @@
     "entityId": "$ref:town-person-copy-140",
     "behaviorId": "town-person",
     "values": {
-     "home": "$ref:square-right-2-door",
+     "home": "$ref:far-3-door",
      "day": "6 home, 20 work",
      "work": "$ref:gate-post",
      "helps": true,

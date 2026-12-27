@@ -8,7 +8,7 @@
  */
 import { TELL, add, far, left, over, way, ahead, type Spot, type Vec3 } from '@lib/town';
 
-import type { Person } from './state';
+import { toDay, type Person } from './state';
 
 /** The states everybody has: on their feet and moving, and just standing. */
 const ON_FOOT = 'On foot';
@@ -121,8 +121,8 @@ const dotAhead = (g: Person, point: Vec3): number => {
 export const eyesOf = ({ at, middle }: Person): Vec3 => over(at, middle * EYES);
 
 /** They say one of these. */
-export function says({ ctx }: Person, lines: readonly string[]): void {
-  ctx.messages.send(TELL.says, ctx.random.pick(lines) ?? '');
+export function says(g: Person, lines: readonly string[]): void {
+  toDay(g, TELL.says, g.ctx.random.pick(lines) ?? '');
 }
 export const sounds = ({ ctx, me }: Person, id: string, volume: number): void =>
   void ctx.audio.play(id, { entityId: me, volume, pitch: ctx.random.range(0.88, 1.14), refDistance: 3, maxDistance: 40 });

@@ -14,9 +14,11 @@ export interface State {
   /** When that began, and when it is over (seconds of the game). */
   since: number;
   until: number;
-  /** They think every so many steps, when the rest is this. */
+  /** They think every so many steps, not all in the same one. */
   every: number;
-  readonly rest: number;
+  turn: number;
+  /** The object with the script Day, as soon as it has answered. */
+  town: string;
 
   /** Their day, how much later than it says they are at everything (hours), and the part of it that is on. */
   readonly day: readonly Part[];
@@ -39,8 +41,10 @@ export interface State {
   door: string;
   /** They go home to hide. */
   hides: boolean;
-  /** Since when they get no nearer. */
+  /** Where they last were a little further on, since when they have not left it, and when they last asked to be let through there. */
+  wasAt: Vec3 | null;
   stuck: number;
+  asked: number;
   /** When they did there what they came for (−1: not yet). */
   did: number;
 
@@ -93,3 +97,6 @@ export function begins({ s, now }: Pick<Person, 's' | 'now'>, doing: Doing, seco
 }
 export const over = ({ s, now }: Person): boolean => now >= s.until;
 export const lasts = ({ s, now }: Person): number => now - s.since;
+
+/** Tells the script Day something; before it has ever answered everybody hears it. */
+export const toDay = ({ s, ctx }: Person, name: string, value: string | boolean = true): void => void ctx.messages.send(name, value, s.town === '' ? undefined : s.town);

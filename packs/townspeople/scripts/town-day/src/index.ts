@@ -7,9 +7,11 @@
 import type { BehaviorContext, BehaviorMessage } from '@thirdlight/runtime';
 
 import {
-  TELL, between, clockFace, dayOf, everySo, far, hourIn, hourOf, hoursTo, partAt, placeOf, placesOf, playersOf, putsOn, shareOf, sinceMidnight, stepOf, timeOf, withScript,
-  type Part, type Place,
+  TELL, add, between, clockFace, dayOf, dot, everySo, far, hourIn, hourOf, hoursTo, partAt, placeOf, placesOf, playersOf, putsOn, shareOf, sinceMidnight, stepOf, timeOf, way,
+  withScript, type Part, type Place, type Vec3,
 } from '@lib/town';
+
+import { checks } from './check';
 
 export const properties = {
   begins: property.number(10, { min: 0, max: 24, step: 0.25, group: 'Clock', label: 'Hour it begins' }),
@@ -47,6 +49,8 @@ interface State {
   begun: boolean;
   looks: readonly Part<string>[];
   places: Map<string, Known>;
+  /** How many of them were looked at (`check`). */
+  checked: number;
   /** Where somebody was before: they do not go there again at once. */
   was: Map<string, string>;
   indoors: Map<string, Indoors>;
@@ -67,6 +71,9 @@ const APART = 2;
 /** What people rather do where somebody is already, and what those who are at it do without turns. */
 const TOGETHER = ['talks', 'sits', 'plays'];
 const TAG = 'plays';
+/** Where nobody stands for long, and metres beside somebody's way within which others are in it. */
+const ON_THE_MOVE = ['walks', 'home', TAG];
+const BESIDE = 5;
 /** Seconds it takes to get dark for a jump, stays dark, and takes to get light again. */
 const [DIMS, DARK, CLEARS] = [0.35, 0.45, 0.7];
 
@@ -74,7 +81,7 @@ export default {
   instantiate: (_prepared: unknown, it: { properties: Readonly<Record<string, unknown>> }): State => ({
     begun: false,
     looks: dayOf(String(it.properties.looks)).map(({ from, does: [look] }) => ({ from, does: look === 'day' ? '' : look })),
-    places: new Map(), was: new Map(), indoors: new Map(), doors: new Map(),
+    places: new Map(), checked: 0, was: new Map(), indoors: new Map(), doors: new Map(),
     said: Array.from({ length: BUBBLES }, () => ({ who: '', until: 0 })),
     dark: -1, jumped: false,
   }),
@@ -86,6 +93,7 @@ export default {
     for (const place of s.places.values()) if (place.turn !== '' && place.what !== TAG && timeOf(ctx) >= place.until) passes(s, ctx, place, nextOf(place));
     if (!everySo(ctx, 10)) return;
     wakes(s, ctx);
+    checks(ctx, [...s.places.values()], (s.checked += 1) - 1);
     s.said.forEach((bubble, i) => bubble.who !== '' && timeOf(ctx) > bubble.until && shows(s, ctx, i, '', ''));
   },
 
@@ -112,8 +120,10 @@ function begin(s: State, ctx: BehaviorContext): void {
   for (const place of placesOf(ctx)) knows(s, place);
   for (const who of withScript(ctx, 'town-person')) ctx.entity(who)?.set('object', { active: true });
   s.said.forEach((_, i) => shows(s, ctx, i, '', ''));
-  ctx.ui.set('town.dark', 0);
   ctx.ui.show('town');
+  // Everybody is put where they are at this hour: that is behind a curtain, as after a jump.
+  s.dark = timeOf(ctx) - DIMS;
+  s.jumped = true;
 }
 
 // ---- the clock and the light ------------------------------------------------------------------------
@@ -184,8 +194,23 @@ function finds(s: State, ctx: BehaviorContext, who: string, wants: string): void
   const n = place === null ? -1 : freeAt(place);
   if (n < 0) return void ctx.messages.send(TELL.gets, '', who);
   place.guests[n] = { who, there: false };
-  const serves = place.needs === null ? '' : (thereAt(s.places.get(place.needs))[0] ?? '');
-  ctx.messages.send(TELL.gets, `${place.id} ${n} ${serves}`, who);
+  const serves = place.needs === null ? undefined : thereAt(s.places.get(place.needs))[0];
+  ctx.messages.send(TELL.gets, [place.id, n, serves ?? '-', ...onTheWay(s, ctx, who, place)].join(' '), who);
+}
+
+/** The places on somebody's way to another where others stand, the first ones first. */
+function onTheWay(s: State, ctx: BehaviorContext, who: string, to: Known): string[] {
+  const where = (id: string): Vec3 => ctx.world.worldTransform(id)?.position ?? [0, 0, 0];
+  const [from, goal] = [where(who), where(to.id)];
+  const [long, along] = [far(from, goal), way(from, goal)];
+  const found: { readonly id: string; readonly on: number }[] = [];
+  for (const place of s.places.values()) {
+    if (place === to || ON_THE_MOVE.includes(place.what) || !place.guests.some((g) => g !== null)) continue;
+    const here = where(place.id);
+    const on = Math.max(0, Math.min(long, dot(way(from, here), along) * far(from, here)));
+    if (far(here, add(from, along, on)) < BESIDE) found.push({ id: place.id, on });
+  }
+  return found.sort((a, b) => a.on - b.on).slice(0, 8).map(({ id }) => id);
 }
 
 function best(s: State, ctx: BehaviorContext, who: string, what: string): Known | null {

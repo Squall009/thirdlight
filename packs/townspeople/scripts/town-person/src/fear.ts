@@ -9,13 +9,13 @@
  */
 import type { HeardEventRecord } from '@thirdlight/runtime';
 
-import { LINES, TELL, add, dot, far, left, over as above, playersOf, pointed, way, type Vec3 } from '@lib/town';
+import { LINES, TELL, add, ahead, dot, far, left, over as above, playersOf, pointed, way, type Vec3 } from '@lib/town';
 
 import { eyesOf, faces, gestures, goes, holds, looks, rests, rises, says, sounds, steadies, stops } from './body';
 import { goesOn, walks } from './day';
 import { calls } from './help';
 import { calm } from './manners';
-import { begins, lasts, over, type Doing, type Person } from './state';
+import { begins, lasts, over, toDay, type Doing, type Person } from './state';
 
 /** So near to a danger somebody of little nerve cowers (metres). */
 const CLOSE = 5;
@@ -27,6 +27,9 @@ const HOME = 22;
 const NEAREST = 11;
 /** Metres at which who is behind it all counts as having done it. */
 const DID_IT = 6;
+
+/** Who does this stays where they are when somebody wants to get by. */
+const BUSY = ['sits', 'works', 'sweeps', 'lights'];
 
 const AFRAID: readonly Doing[] = ['startled', 'flees', 'cowers', 'hides', 'peeks'];
 const hidden = ({ s }: Person): boolean => s.doing === 'hides' || s.doing === 'cowers' || s.doing === 'peeks';
@@ -63,9 +66,10 @@ export function minds(g: Person, at: Vec3, whose: string): void {
   s.whose = whose;
   s.calm = now + p.quiet * ctx.random.range(0.8, 1.6);
   if (again && !(hidden(g) && near < NEAREST)) return;
-  if (!again) ctx.messages.send(TELL.away);
+  if (!again) toDay(g, TELL.away);
   s.hides = false;
   stops(g);
+  ctx.walker.avoid(g.me, []);
   // Who sits is up in no time.
   rises(g, 2);
   gestures(g, 'Starts', 0.05);
@@ -102,7 +106,7 @@ function flees(g: Person): void {
   if (home !== undefined && far(at, home) < HOME && far(home, s.danger) > NEAREST && dot(way(at, home), way(at, s.danger)) < 0.4) {
     s.hides = true;
     s.what = 'home';
-    ctx.messages.send(TELL.wants, `=${p.home}`);
+    toDay(g, TELL.wants, `=${p.home}`);
     return begins(g, 'asks', 1);
   }
   const out = add(at, left(way(s.danger, at), ctx.random.range(-35, 35)), 7);
@@ -181,12 +185,25 @@ function dodges(g: Person, e: HeardEventRecord): boolean {
   gestures(g, 'Starts', 0.05);
   looks(g, e.other, 1.5);
   if (ctx.random.chance(0.4)) says(g, LINES.aside);
-  if (s.doing !== 'goes') ctx.messages.send(TELL.away);
-  const side = left(line, beside > 0 ? 90 : -90);
-  goes(g, add(at, side, 1.35 - Math.abs(beside)), p.runs, 0.15);
-  faces(g, e.at);
-  begins(g, 'aside', 1.8);
+  makesWay(g, e.at, line, p.runs);
   return true;
+}
+/** Out of the way of somebody or something that is there and comes along `line`: to the side they are on already. */
+function makesWay(g: Person, from: Vec3, line: Vec3, speed: number): void {
+  const { s, at } = g;
+  const beside = (at[0] - from[0]) * line[2] - (at[2] - from[2]) * line[0];
+  if (s.doing !== 'goes') toDay(g, TELL.away);
+  goes(g, add(at, left(line, beside > 0 ? 90 : -90), 1.35 - Math.abs(beside)), speed, 0.15);
+  faces(g, from);
+  begins(g, 'aside', 1.8);
+}
+/** Somebody asks to be let through: who only stands there steps aside. */
+export function letsBy(g: Person, who: string): void {
+  const { s, ctx, p } = g;
+  const there = ctx.world.worldTransform(who);
+  if (there === undefined || !calm(g) || s.doing === 'goes' || BUSY.includes(s.act)) return;
+  looks(g, who, 1.5);
+  makesWay(g, there.position, ahead(there.rotation), p.walks);
 }
 function aside(g: Person): void {
   if (over(g) && (rests(g) || lasts(g) > 3)) returns(g);

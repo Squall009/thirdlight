@@ -26,8 +26,9 @@ interface State {
   /** Where the barrels lie on the platform, by id. */
   barrels: Record<string, { position: readonly [number, number, number]; rotation: readonly [number, number, number, number] }>;
   rolling: boolean;
-  /** Seconds until the firecracker goes off (0: it is put away). */
+  /** Seconds until the firecracker goes off (0: it is put away), and whether it has left the hand. */
   fuse: number;
+  flies: boolean;
 }
 
 /** The actions whose keys the screen names. */
@@ -66,16 +67,20 @@ function shove(ctx: BehaviorContext): void {
 function firecracker(state: State, ctx: BehaviorContext): void {
   const { firecracker: id, throws, fuse, blast } = ctx.properties as { firecracker: string | null; throws: number; fuse: number; blast: number };
   if (id === null) return;
-  const me = ctx.world.transform(ctx.entityId, { space: 'world' });
-  if (state.fuse <= 0 && ctx.input.pressed('throw') && me !== undefined) {
-    const [ax, az] = ahead(me.rotation);
+  if (state.fuse <= 0) {
+    if (!ctx.input.pressed('throw')) return;
     ctx.entity(id)?.set('object', { active: true });
-    ctx.body.place(id, [me.position[0]! + ax * 0.5, me.position[1]! + 0.6, me.position[2]! + az * 0.5], [0, 0, 0, 1]);
-    ctx.body.setVelocity(id, [ax * throws * 0.85, throws * 0.42, az * throws * 0.85], [9, 4, 2]);
-    state.fuse = fuse;
+    [state.fuse, state.flies] = [fuse, false];
     return;
   }
-  if (state.fuse <= 0) return;
+  const me = ctx.world.transform(ctx.entityId, { space: 'world' });
+  if (!state.flies && me !== undefined) {
+    // What is switched on can be moved from the next step on.
+    const [ax, az] = ahead(me.rotation);
+    state.flies = ctx.body.place(id, [me.position[0]! + ax * 0.5, me.position[1]! + 0.6, me.position[2]! + az * 0.5], [0, 0, 0, 1]);
+    if (state.flies) ctx.body.setVelocity(id, [ax * throws * 0.85, throws * 0.42, az * throws * 0.85], [9, 4, 2]);
+    return;
+  }
   state.fuse -= secondsOf(ctx);
   const at = ctx.world.transform(id, { space: 'world' })?.position;
   if (state.fuse > 0 || at === undefined) return;
@@ -106,7 +111,7 @@ function rumble(ctx: BehaviorContext, barrels: readonly string[]): void {
 
 export default {
   instantiate(): State {
-    return { placed: false, barrels: {}, rolling: false, fuse: 0 };
+    return { placed: false, barrels: {}, rolling: false, fuse: 0, flies: false };
   },
   step(state: State, ctx: BehaviorContext): void {
     if (ctx.phase !== 'intent') return;

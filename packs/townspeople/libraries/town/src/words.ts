@@ -2,7 +2,7 @@
 export const TELL = {
   /** To the day: somebody wants a place where one can do this, or one of their own (`=its id`). */
   wants: 'town-wants',
-  /** Back to them: the place, which of its spots, and who serves there (`bench-1 0 keeper-1`); empty when there is none. */
+  /** Back to them: the place, which of its spots, who serves there (`-`: nobody), and the places on their way where others are (`stall-1 0 keeper-1 corner-2 corner-5`); empty when there is none. */
   gets: 'town-gets',
   /** To the day: they are at their spot; they left it for a moment (it stays theirs); they give it back. */
   there: 'town-there',
@@ -31,6 +31,8 @@ export const TELL = {
   says: 'town-says',
   /** To everybody: time has jumped, all are where their day has them now. */
   jumps: 'town-jumps',
+  /** To who stands in somebody's way: let me through. */
+  room: 'town-room',
   /** To somebody: this one pushed or hurt them (your game's scripts may send it). */
   hurts: 'town-hurts',
   /** To everybody: they run from a danger (where it is, and whose doing: `3.2 0 -14 player-1`). */

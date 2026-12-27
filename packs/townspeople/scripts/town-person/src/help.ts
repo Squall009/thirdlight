@@ -9,7 +9,7 @@ import { LINES, TELL, far, over as above, playersOf, way, type Vec3 } from '@lib
 
 import { faces, gesture, gestures, goes, holds, looks, says, steadies, stops } from './body';
 import { goesOn, walks } from './day';
-import { begins, lasts, over, type Doing, type Person } from './state';
+import { begins, lasts, over, toDay, type Doing, type Person } from './state';
 
 /** Metres within which a call reaches them. */
 const REACH = 45;
@@ -28,8 +28,9 @@ export function calls(g: Person, at: Vec3, whose: string): void {
   if (s.doing === 'warns' || s.doing === 'helps') return;
   s.trouble = at;
   s.whose = playersOf(ctx).includes(whose) ? whose : '';
-  ctx.messages.send(TELL.away);
+  toDay(g, TELL.away);
   steadies(g);
+  ctx.walker.avoid(g.me, []);
   looks(g, above(at, 1), 2);
   begins(g, 'helps', 25);
 }

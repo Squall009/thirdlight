@@ -15,7 +15,7 @@ import { TELL, dayOf, over as above, pointIn, timeOf } from '@lib/town';
 
 import { carries } from './body';
 import { DAYS, atOnce, gets, hearsTurn, minds, opened, served, serves, wakes } from './day';
-import { FEARS, hears, hidesAt, told } from './fear';
+import { FEARS, hears, hidesAt, letsBy, told } from './fear';
 import { HELPS, calls } from './help';
 import { bumped, minds as manners, playerBy } from './manners';
 import type { Person, State } from './state';
@@ -52,10 +52,27 @@ const person = (s: State, ctx: BehaviorContext): Person => {
   return { s, ctx, p: ctx.properties as Record<string, any>, me: ctx.entityId, now: timeOf(ctx), at: above(position, -middle), middle };
 };
 
+/** What they do about what they are told. */
+const HEARS: Readonly<Record<string, (g: Person, e: BehaviorMessage) => void>> = {
+  [TELL.gets]: (g, e) => {
+    g.s.town = e.from;
+    gets(g, String(e.value ?? ''));
+  },
+  [TELL.turn]: (g, e) => hearsTurn(g, String(e.value).split(' ')),
+  [TELL.opened]: opened,
+  [TELL.serves]: (g, e) => serves(g, e.from),
+  [TELL.served]: served,
+  [TELL.jumps]: atOnce,
+  [TELL.room]: (g, e) => letsBy(g, e.from),
+  [TELL.hurts]: (g, e) => bumped(g, String(e.value)),
+  [TELL.danger]: (g, e) => e.from !== g.me && told(g, pointIn(e.value).at, pointIn(e.value).who, e.from),
+  [TELL.help]: (g, e) => g.p.helps && calls(g, pointIn(e.value).at, pointIn(e.value).who),
+};
+
 export default {
   instantiate: (_prepared: unknown, it: { properties: Readonly<Record<string, unknown>> }): State => ({
-    doing: 'starts', since: 0, until: Infinity, every: 1, rest: 0,
-    day: dayOf(String(it.properties.day)), late: 0, part: null, what: '', act: '', place: null, spot: null, serves: '', there: [], turned: 0, enough: Infinity, atOnce: false, hides: false, stuck: 0, did: -1, door: '',
+    doing: 'starts', since: 0, until: Infinity, every: 1, turn: 0, town: '',
+    day: dayOf(String(it.properties.day)), late: 0, part: null, what: '', act: '', place: null, spot: null, serves: '', there: [], turned: 0, enough: Infinity, atOnce: false, hides: false, wasAt: null, stuck: 0, asked: -100, did: -1, door: '',
     looks: null, looksUntil: 0, glances: 0, greets: 0, tells: 0, bumps: 0, bumpedBy: '', bumpedAt: -10, complains: Infinity, wary: 0, waryOf: '',
     nerve: 0.5, danger: null, whose: '', calm: 0, search: -1, trouble: null, pushes: false,
   }),
@@ -65,6 +82,7 @@ export default {
     if (s.doing === 'starts') {
       s.late = Number(ctx.properties.punctual) * ctx.random.range(-1, 1);
       s.nerve = ctx.random.next();
+      s.turn = Math.floor(ctx.random.range(0, 1000));
       s.greets = g.now + ctx.random.range(0, 3);
     }
     wakes(g);
@@ -75,7 +93,7 @@ export default {
       const answer = ctx.nav.places.find((a) => a.search === s.search);
       if (answer !== undefined) hidesAt(person(s, ctx), answer.places);
     }
-    if (ctx.stepIndex % s.every !== s.rest % s.every) return;
+    if (ctx.stepIndex % s.every !== s.turn % s.every) return;
     const g = person(s, ctx);
     const often = (playerBy(g)?.far ?? Infinity) < NEAR || FEARS[s.doing] !== undefined || HELPS[s.doing] !== undefined;
     s.every = Math.round((ctx.settings.fixed_step_hz ?? 120) / (often ? OFTEN : SELDOM));
@@ -86,16 +104,7 @@ export default {
   },
 
   onMessage(s: State, e: BehaviorMessage, ctx: BehaviorContext): void {
-    const g = person(s, ctx);
-    if (e.name === TELL.gets) gets(g, String(e.value ?? ''));
-    else if (e.name === TELL.turn) hearsTurn(g, String(e.value).split(' '));
-    else if (e.name === TELL.opened) opened(g);
-    else if (e.name === TELL.serves) serves(g, e.from);
-    else if (e.name === TELL.served) served(g);
-    else if (e.name === TELL.jumps) atOnce(g);
-    else if (e.name === TELL.hurts) bumped(g, String(e.value));
-    else if (e.name === TELL.danger && e.from !== ctx.entityId) told(g, pointIn(e.value).at, pointIn(e.value).who, e.from);
-    else if (e.name === TELL.help && g.p.helps) calls(g, pointIn(e.value).at, pointIn(e.value).who);
+    HEARS[e.name]?.(person(s, ctx), e);
   },
 
   onHear(s: State, e: HeardEventRecord, ctx: BehaviorContext): void {

@@ -30,7 +30,7 @@ import { cry, door, lampLit } from './sounds.mts';
 // Bundled elsewhere, so the folders come from the working directory (the repo root).
 const PACK = resolve('packs', 'townspeople');
 const SCRIPTS = [
-  { behaviorId: 'town-day', displayName: 'Day of a town', files: ['src/index.ts'] },
+  { behaviorId: 'town-day', displayName: 'Day of a town', files: ['src/index.ts', 'src/check.ts'] },
   { behaviorId: 'town-person', displayName: 'Townsperson', files: ['src/index.ts', 'src/body.ts', 'src/day.ts', 'src/fear.ts', 'src/help.ts', 'src/manners.ts', 'src/state.ts'] },
   { behaviorId: 'town-place', displayName: 'Place in a town', files: ['src/index.ts'] },
   { behaviorId: 'town-door', displayName: 'Front door', files: ['src/index.ts'] },

@@ -7,10 +7,11 @@
  * Their day says what; the script Day says where; here they go there and do
  * it. What stands in `DOES` has more to it than a pose.
  */
-import { LINES, TELL, add, dot, far, hourOf, hoursTo, left, partAt, placeOf, spotOf, way, type Part, type Vec3 } from '@lib/town';
+import { LINES, TELL, add, dot, far, groundOf, hourOf, hoursTo, left, partAt, placeOf, placesOf, spotOf, way, type Part, type Vec3 } from '@lib/town';
 
+import { asksRoom } from './manners';
 import { aheadOf, faces, gestures, goes, holds, looks, poseOf, puts, rests, rises, says, settles, steadies } from './body';
-import { begins, lasts, over, type Doing, type Person } from './state';
+import { begins, lasts, over, toDay, type Doing, type Person } from './state';
 
 /** What of all they do is their day's: another part of it ends it. */
 const DAILY: readonly Doing[] = ['idles', 'asks', 'goes', 'turns', 'does'];
@@ -84,26 +85,26 @@ function asks(g: Person): void {
   const { s, ctx, p } = g;
   steadies(g);
   const own = s.what === 'home' ? p.home : s.what === 'work' ? p.work : null;
-  ctx.messages.send(TELL.wants, own === null ? s.what : `=${own}`);
+  toDay(g, TELL.wants, own === null ? s.what : `=${own}`);
   begins(g, 'asks', 1);
 }
 
 /** The Day has found them a place (or none). */
 export function gets(g: Person, answer: string): void {
   const { s, ctx, p } = g;
-  const [id, n, serves = ''] = answer.split(' ');
+  const [id, n, serves, ...others] = answer.split(' ');
   // Something happened meanwhile.
-  if (s.doing !== 'asks') return void (id !== '' && ctx.messages.send(TELL.leaves));
+  if (s.doing !== 'asks') return void (id !== '' && toDay(g, TELL.leaves));
   s.place = id === '' ? null : placeOf(ctx, id);
   s.spot = s.place === null ? null : spotOf(ctx, s.place, Number(n));
   s.act = s.place?.what ?? s.what;
-  s.serves = serves;
+  s.serves = serves === '-' ? '' : serves;
+  passesBy(g, others);
   s.there = [];
   if (s.spot === null) return finds(g);
   const put = s.atOnce;
   s.atOnce = false;
-  // Who strolls sets out from where they are, unless that is behind a door.
-  if (!put || (s.what === 'walks' && s.door === '')) return walks(g);
+  if (!put) return walks(g);
   if (s.what === 'home') {
     s.door = id;
     puts(g, { at: within(g), ahead: [-s.spot.ahead[0], 0, -s.spot.ahead[2]] });
@@ -111,14 +112,20 @@ export function gets(g: Person, answer: string): void {
   }
   s.door = '';
   puts(g, s.spot);
+  // Who strolls sets out from there.
   if (s.what === 'walks') asks(g);
   else isThere(g);
+}
+
+/** They go round those who stand together at these places. */
+function passesBy({ ctx, me }: Person, places: readonly string[]): void {
+  const grounds = places.flatMap((id) => groundOf(ctx, placeOf(ctx, id)) ?? []);
+  ctx.walker.avoid(me, grounds.map((ground) => ({ ...ground, cost: 8 })));
 }
 
 /** Nothing free of that kind: they go for a walk, or wait. */
 function finds(g: Person): void {
   const { s, now, ctx } = g;
-  s.atOnce = false;
   if (s.what === 'walks') return begins(g, 'idles', ctx.random.range(3, 7));
   s.what = 'walks';
   s.enough = now + ctx.random.range(8, 16);
@@ -135,19 +142,29 @@ function idles(g: Person): void {
 export function walks(g: Person): void {
   const { s, p, now } = g;
   steadies(g);
-  s.stuck = now;
+  [s.wasAt, s.stuck] = [null, now];
   goes(g, s.spot.at, s.hides ? p.runs : p.walks * (0.92 + 0.16 * s.nerve), s.what === 'walks' ? BY / 2 : 0.1);
   begins(g, 'goes', 120);
 }
 
 function goesThere(g: Person): void {
-  const { s, ctx, now, me } = g;
-  const near = far(g.at, s.spot.at);
+  const { s, ctx, now, me, at } = g;
+  const near = far(at, s.spot.at);
   const status = ctx.walker.get(me)?.status;
   if (s.what === 'walks' && near < BY) return now < s.enough ? asks(g) : goesOn(g);
   if (status === 'arrived' || (status === 'blocked' && near < 0.8)) return arrives(g);
-  if (status !== 'blocked') s.stuck = now;
-  if (over(g) || now - s.stuck > TRIES) goesOn(g);
+  if (s.wasAt === null || far(at, s.wasAt) > 0.35) [s.wasAt, s.stuck] = [at, now];
+  if (over(g) || now - s.stuck > TRIES) return goesOn(g);
+  if (now - s.stuck > 1.2 && now - s.asked > TRIES) wantsBy(g);
+}
+
+/** Somebody is in their way, or a door that has shut before them: they ran into a house, and are to come out again. */
+function wantsBy(g: Person): void {
+  const { s, ctx, at, now } = g;
+  s.asked = now;
+  const door = placesOf(ctx).find((place) => place.opens && far(at, ctx.world.worldTransform(place.id)?.position ?? [Infinity, 0, 0]) < 1.6);
+  if (door === undefined) asksRoom(g);
+  else ctx.messages.send(TELL.knocks, 'out', door.id);
 }
 
 function arrives(g: Person): void {
@@ -167,7 +184,7 @@ function turns(g: Person): void {
 }
 function isThere(g: Person): void {
   const { s, ctx } = g;
-  ctx.messages.send(TELL.there);
+  toDay(g, TELL.there);
   s.did = -1;
   begins(g, 'does', ctx.random.range(5, 15));
 }
@@ -201,7 +218,7 @@ function enters(g: Person): void {
 function isIn(g: Person, seconds = g.s.hides ? g.p.quiet * g.ctx.random.range(1.2, 2) : 0): void {
   const { s, ctx } = g;
   ctx.messages.send(TELL.through, true, s.door);
-  ctx.messages.send(TELL.inside, `${seconds > 0 ? `+${seconds.toFixed(1)}` : untilNext(g).toFixed(3)} ${s.door}`);
+  toDay(g, TELL.inside, `${seconds > 0 ? `+${seconds.toFixed(1)}` : untilNext(g).toFixed(3)} ${s.door}`);
   begins(g, 'inside');
 }
 
@@ -317,7 +334,7 @@ function plays(g: Person): void {
   if (far(at, where(prey)) > 0.85) return goes(g, where(prey), p.runs, 0.5);
   gestures(g, 'Hands over', 0.1);
   says(g, LINES.tag);
-  ctx.messages.send(TELL.passes, prey);
+  toDay(g, TELL.passes, prey);
 }
 /** Of eight ways the one that leads furthest from somebody, and not out of the round they play in. */
 function awayFrom({ s, ctx, at }: Person, it: Vec3): Vec3 {

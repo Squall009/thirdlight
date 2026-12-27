@@ -50,10 +50,10 @@ const WINDOWS: readonly (readonly [x: number, z: number, yaw: number])[] = [
 ];
 /** Points of a stroll: along both pavements, down the road and round the square. */
 const STROLLS: readonly (readonly [x: number, z: number])[] = [
-  ...[19, 11.6, 3.4, -4.3, -11].flatMap((z): [number, number][] => [[-3.95, z], [3.95, z]]),
-  [0.55, 13], [0.55, 4], [0.55, -7], [-7.4, -14], [6.4, -15], [0.6, -20], [-8.4, -19.6], [7.6, -24.6], [-6.4, -28.6], [4.4, -28.4], [9.6, -30],
+  ...[[19, 19], [11.6, 11.6], [3.4, 3.4], [-3.6, -6.4], [-11, -11.4]].flatMap(([l, r]): [number, number][] => [[-3.95, l!], [3.95, r!]]),
+  [0.55, 13], [0.55, 4], [0.55, -7], [-7.7, -14.7], [6.4, -15], [0.6, -20], [-8.4, -19.6], [7.6, -24.6], [-6.4, -28.6], [4.4, -28.4], [9.6, -30],
 ];
-const SWEEPS: readonly (readonly [x: number, z: number, yaw: number])[] = [[-4.6, 13.6, 200], [-4.5, 0.2, 160], [4.6, 16.4, 180], [4.5, -7.2, 150], [-7.6, -17.4, 60], [8.4, -26.4, -120], [-4.4, -20.4, 0]];
+const SWEEPS: readonly (readonly [x: number, z: number, yaw: number])[] = [[-4.6, 13.6, 200], [-4.5, 0.2, 160], [4.6, 16.4, 180], [4.5, -7.2, 150], [-7.6, -17.4, 60], [8.4, -26.4, -120], [-4.4, -19.8, 0]];
 const WAITS: readonly (readonly [x: number, z: number, yaw: number])[] = [[-2.7, 9.2, 100], [2.75, 2.6, -80], [-5.6, 4.6, 90], [5.6, 8.9, -90], [-0.1, -15.2, 20], [9.6, -19.2, -120]];
 /** Lamps, and which way who lights them stands. */
 const LAMPS: readonly (readonly [x: number, z: number, yaw: number])[] = [

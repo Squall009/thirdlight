@@ -6,7 +6,7 @@
     "night": ["Still up at this hour?", "Good night!", "Dark tonight, isn't it?"]
   },
   "about": {
-    "work": ["Fresh this morning, all of it!", "Two for the price of one!", "Take your time and have a look."],
+    "works": ["Fresh this morning, all of it!", "Two for the price of one!", "Take your time and have a look."],
     "shops": ["I only want to see what there is.", "They have the best in town here."],
     "sits": ["I just sit here for a while.", "Sit down, there is room for two.", "My feet hurt."],
     "sweeps": ["Every day the same dust.", "Mind your step, I have just swept here."],
@@ -35,6 +35,7 @@
   "quiet": ["Is it over?", "I think it is safe now.", "What a fright!"],
   "wary": ["You again. Keep away from me!", "I saw what you did."],
   "aside": ["Look out!", "Whoa!"],
+  "room": ["Excuse me.", "May I?", "Let me through, please."],
   "guard": {
     "comes": ["What is going on here?", "Break it up!"],
     "warns": ["Leave them alone.", "I am watching you."],

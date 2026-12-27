@@ -51,16 +51,28 @@ export interface Spot {
   readonly ahead: Vec3;
 }
 
+/** How far from the middle those in a circle stand, so that neighbours are `gap` apart. */
+const outOf = ({ people, gap }: Place): number => (people < 2 ? 0 : gap / 2 / Math.sin(Math.PI / people));
+
 /** The spot with a number (from 0) of a place. */
 export function spotOf(ctx: BehaviorContext, place: Place, n: number): Spot | null {
   const here = ctx.world.worldTransform(place.id);
   if (here === undefined) return null;
   const faces = ahead(here.rotation);
   if (place.circle) {
-    // So far from the middle that neighbours are `gap` apart.
     const out = left(faces, (n * 360) / place.people);
-    return { at: add(here.position, out, place.people < 2 ? 0 : place.gap / 2 / Math.sin(Math.PI / place.people)), ahead: left(out, 180) };
+    return { at: add(here.position, out, outOf(place)), ahead: left(out, 180) };
   }
   const across = left(faces, 90);
   return { at: add(add(here.position, faces, place.before), across, (n - (place.people - 1) / 2) * place.gap), ahead: place.toward ? left(faces, 180) : faces };
 }
+
+/** The ground they take up at a place: who comes by rather goes round it. */
+export function groundOf(ctx: BehaviorContext, place: Place): { readonly at: Vec3; readonly radius: number } | null {
+  const here = ctx.world.worldTransform(place.id);
+  if (here === undefined) return null;
+  const out = place.circle ? outOf(place) : ((place.people - 1) * place.gap) / 2;
+  return { at: add(here.position, ahead(here.rotation), place.circle ? 0 : place.before), radius: out + ROOM };
+}
+/** Metres somebody who stands takes up, and somebody who goes by. */
+const ROOM = 0.65;
