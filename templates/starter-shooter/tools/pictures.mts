@@ -320,7 +320,7 @@ const glow = (): Picture => drawn(64, 64, (u, v) => {
 });
 
 /** A picture as a texture file with its smaller sizes: a colour, or (`plain`) numbers such as the way a surface faces. */
-export function textureFile(p: Picture, kind: 'color' | 'normal' = 'color'): Promise<Uint8Array> {
+function textureFile(p: Picture, kind: 'color' | 'normal' = 'color'): Promise<Uint8Array> {
   const color = kind === 'color';
   return ktx2.encodeToKTX2(new Uint8Array(0), { imageDecoder: async () => ({ width: p.width, height: p.height, data: p.data }), isUASTC: false, generateMipmap: true, isKTX2File: true, isNormalMap: !color, isPerceptual: color, isSetKTX2SRGBTransferFunc: color, qualityLevel: 255, enableDebug: false });
 }
@@ -339,21 +339,13 @@ export function edges(): Uint8Array {
   return pngBytes({ width, height, bitDepth: 8, colorType: 6, idat: deflateSync(lines, { level: 9 }) });
 }
 
-/** Every picture by the name of its file. */
-export function pictures(): Record<string, { readonly picture: Picture; readonly kind: 'color' | 'normal'; readonly name: string }> {
-  const out: Record<string, { picture: Picture; kind: 'color' | 'normal'; name: string }> = {};
-  const both = (file: string, name: string, p: { color: Picture; normal: Picture }): void => {
-    out[file] = { picture: p.color, kind: 'color', name };
-    out[`${file}-normal`] = { picture: p.normal, kind: 'normal', name: `${name} (normal map)` };
-  };
-  both('concrete', 'Concrete', concrete());
-  both('gravel', 'Gravel', gravel());
-  both('wood', 'Wood', wood());
-  both('canvas', 'Canvas', canvas());
-  both('bullet-hole', 'Bullet hole', hole());
-  out['paintwork'] = { picture: paintwork(), kind: 'color', name: 'Paintwork' };
-  out['muzzle-flash'] = { picture: flash(), kind: 'color', name: 'Muzzle flash' };
-  out['dust'] = { picture: puff(), kind: 'color', name: 'Dust' };
-  out['glow'] = { picture: glow(), kind: 'color', name: 'Glow' };
-  return out;
+/** Every picture by its name; one of a surface comes with the way that faces. */
+const DRAWS: Readonly<Record<string, () => Picture | { readonly color: Picture; readonly normal: Picture }>> = { concrete, gravel, wood, canvas, 'bullet-hole': hole, paintwork, 'muzzle-flash': flash, dust: puff, glow };
+export const PICTURES: readonly string[] = Object.keys(DRAWS);
+
+/** A picture's texture files by their names: itself and, for a surface, `<name>-normal`. */
+export async function pictureFiles(name: string): Promise<(readonly [file: string, bytes: Uint8Array])[]> {
+  const drawn = DRAWS[name]!();
+  if (!('color' in drawn)) return [[`${name}.ktx2`, await textureFile(drawn)]];
+  return [[`${name}.ktx2`, await textureFile(drawn.color)], [`${name}-normal.ktx2`, await textureFile(drawn.normal, 'normal')]];
 }

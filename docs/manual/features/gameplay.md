@@ -95,7 +95,8 @@ project's scripts' decision.
   probe distances; needs the physics world) or **Waypoints** (offsets from
   its start, back and forth or a **loop**), waiting **wait** seconds at each
   turn. With a [character body](physics.md#people-and-animals-you-bump-into) it is
-  somebody who can be bumped into, and that is its body. With a
+  somebody who can be bumped into, that is its body, and a collider goes with
+  it (without one a patroller has none). With a
   [Walker](walkers.md) on the same object the waypoints are where it goes, and
   it finds the way between them, round walls and people. Scripts: `ctx.patrol.get(id)` → `{direction, active}`,
   `ctx.patrol.setActive(id, on)`, `ctx.patrol.turn(id)`. The start
@@ -114,7 +115,8 @@ project's scripts' decision.
   one) rests on a collider below;
   it falls again when the floor goes. An edge patroller with gravity walks
   off nothing it did not before but follows the ground's height. Not with a
-  mover, a collider or a waypoint patrol. Saves keep its height and fall.
+  mover or a waypoint patrol, and with a collider only when it has a character
+  body too. Saves keep its height and fall.
 - **Climb volume** — a box (centred on the object, turned with
   it) the character climbs in: while its capsule's centre is inside, pushing
   up or down (the move action's up/down, or the controller's **Climb

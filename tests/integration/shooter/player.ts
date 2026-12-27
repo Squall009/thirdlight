@@ -7,7 +7,7 @@
  * What it does is written as generators: each `yield` is what it presses in
  * one step of the game.
  */
-import type { ActionFrame } from '@thirdlight/runtime';
+import { worldToScreen, type ActionFrame, type PointerSample } from '@thirdlight/runtime';
 
 import type { Any, Game } from './kit';
 
@@ -18,6 +18,8 @@ export interface Press {
   readonly turn?: readonly [right: number, down: number];
   readonly lean?: number;
   readonly held?: readonly string[];
+  /** Where the mouse points, in a game that shows it. */
+  readonly pointer?: PointerSample;
 }
 export type Doing = Generator<Press, void, void>;
 
@@ -133,6 +135,12 @@ export class Player {
     return [-short(deg(Math.atan2(-x, -z)) - yaw), -deg(Math.atan2(y, Math.hypot(x, z))) - pitch];
   }
 
+  /** The mouse on a point of the world, as the camera shows it. */
+  onto([x, y, z]: Vec3): PointerSample {
+    const at = worldToScreen(this.rt.cameraView(), 16 / 9, x, y, z);
+    return { x: at.x, y: at.y, over: true };
+  }
+
   /** Turns to a point as fast as a hand does. */
   *look(point: () => Vec3, held: readonly string[] = [], near = 0.15): Doing {
     for (;;) {
@@ -186,7 +194,7 @@ export class Player {
     for (const name of new Set([...held, ...this.down])) actions[name] = { v: held.has(name) ? 1 : 0, p: held.has(name) ? (this.down.has(name) ? 'held' : 'pressed') : 'released' };
     this.down.clear();
     for (const name of held) this.down.add(name);
-    const frame = { stepIndex, actions } as ActionFrame;
+    const frame = { stepIndex, actions, ...(press.pointer !== undefined ? { pointer: press.pointer } : {}) } as ActionFrame;
     this.frames.push(frame);
     return frame;
   };

@@ -14,6 +14,7 @@ import { openRuntimeContent, prepareSceneCatalog } from '@thirdlight/game-host';
 import { audioDurationsFromAssetRows, effectParametersOf, physics3DConfigOf, resolveSnapshotHierarchy, uiDocumentsForRuntime } from '@thirdlight/runtime';
 import { sha256Hex } from '@thirdlight/shared';
 
+import { mustCommand } from '../../support/commands';
 import type { ContentRoute } from '../../support/publish-script';
 
 export type Any = any;
@@ -29,8 +30,11 @@ export interface Game {
   dispose(): void;
 }
 
-/** A project made from the template, with what `edit` does to it as an editor would, and built. */
-export async function madeGame(template: string, edit?: (be: ContentRoute) => Promise<void>): Promise<Game> {
+/** A project made from the template, with what `edit` does to it as an editor would, built and ready to be played. */
+export const madeGame = async (template: string, edit?: (be: ContentRoute) => Promise<void>): Promise<Game> => opened(await builtGame(template, edit));
+
+/** The build of such a project: its content closure. */
+export async function builtGame(template: string, edit?: (be: ContentRoute) => Promise<void>): Promise<Any> {
   const { backend, teardown } = await createTestBackend({ tokens: [{ token: TOKEN, scope: 'admin' }], authoringOrigins: [ORIGINS.authoringOrigin], ...ORIGINS, engineRoot: resolve(import.meta.dirname, '..', '..', '..') });
   const origin = `http://127.0.0.1:${backend.portAuthoring}`;
   const post = (path: string, body: Any): Promise<Response> =>
@@ -47,10 +51,36 @@ export async function madeGame(template: string, edit?: (be: ContentRoute) => Pr
     const compiler = createBehaviorCompiler({}) as never;
     const built = await buildContentClosureM3({ service, compiler, textureSlots, projectId: 'game', revision: scene.revision, capturedAt: '2026-01-01T00:00:00Z', scene, content, scenes, startScenes });
     if (!built.ok) throw new Error(JSON.stringify(built.error).slice(0, 2000));
-    return await opened(built.closure);
+    return built.closure;
   } finally {
     await teardown();
   }
+}
+
+/** What a level with the Guards pack is built with. */
+export interface Builds {
+  /** A command, as the editor sends it. */
+  run(op: string, args: Any): Promise<Any>;
+  /** A box to stand on or hide behind. */
+  box(name: string, at: readonly number[], size: readonly number[], more?: Any): Promise<void>;
+  /** A copy of a prefab. */
+  put(prefabId: string, name: string, position: readonly number[], parentId?: string): Promise<void>;
+}
+
+/** Adds the Guards pack to a project, for a level in its first scene. */
+export async function addGuards(be: ContentRoute): Promise<Builds> {
+  const sceneId = 'scene-main';
+  const added = await fetch(`${be.origin}/api/v1/projects/${be.projectId}/packs/guards`, { method: 'POST', headers: { authorization: `Bearer ${be.token}`, 'content-type': 'application/json' }, body: '{}' });
+  if (added.status !== 200) throw new Error((await added.text()).slice(0, 2000));
+  const run = (op: string, args: Any): Promise<Any> => mustCommand(be, op, args, { clientId: null });
+  return {
+    run,
+    box: async (name, position, size, more = {}) => {
+      const [hx, hy, hz] = size.map((v) => v / 2);
+      await run('createEntity', { sceneId, kind: 'box', name, box: { size }, transform: { position }, components: { collider: { shape: { type: 'box', hx, hy, hz } }, ...more } });
+    },
+    put: async (prefabId, name, position, parentId) => void (await run('instantiatePrefab', { prefabId, name, sceneId, transform: { position }, ...(parentId !== undefined ? { parentId } : {}) })),
+  };
 }
 
 /** A build as a page opens it: the start snapshot with what its content files hold, and its scripts in a folder they are run from. */
@@ -85,15 +115,16 @@ async function opened(c: Any): Promise<Game> {
     materialIds: m.materials.map((x: Any) => x.materialId),
     effectParameters: effectParametersOf(m.effects),
     environmentPresets: (m.environment?.presets ?? []).map((x: Any) => x.presetId),
-    uiDocuments: uiDocumentsForRuntime(m.uiDocuments),
+    uiDocuments: uiDocumentsForRuntime(m.uiDocuments, m.players),
     audioDurations: audioDurationsFromAssetRows(open.facts as never),
     ...(m.rigs !== undefined ? { rigs: m.rigs } : {}),
+    ...(m.players !== undefined ? { players: m.players } : {}),
   } as never) as Any;
   return {
     config: {
       snapshot,
       settings: m.settings,
-      physics: physics3DConfigOf(snapshot.scene.entities, m.settings, { layers: m.collisionLayers ?? [], required: true }),
+      physics: physics3DConfigOf(snapshot.scene.entities, m.settings, { layers: m.collisionLayers ?? [], required: true, ...(m.players !== undefined ? { players: m.players } : {}) }),
       modules: m.modules.map((x: Any) => x.id),
       behaviors: m.behaviors.map((row: Any) => ({ row, url: pathToFileURL(join(dir, row.path)).href })),
       enginePins: m.enginePins,

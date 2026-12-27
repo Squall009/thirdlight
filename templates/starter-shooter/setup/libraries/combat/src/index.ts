@@ -1,24 +1,31 @@
 /**
- * What the scripts of this game share: the words they send each other
- * (`words`), how a bullet flies and a strike lands (`shots`), what they can
- * meet (`bodies`), who of a group does what (`group`), and arithmetic
- * (`vectors`).
+ * What the scripts of this game share. Most of it is the library of the
+ * Guards pack: how a bullet flies and a strike lands, what they can meet,
+ * the messages that say so, and arithmetic. This adds what the course and
+ * the player's weapons have between them.
  */
+import { TELL as SHARED, add, between, from, length, playersOf, sides, unit, type Body, type Quat, type Vec3 } from '@lib/guards';
 import type { BehaviorContext } from '@thirdlight/runtime';
 
-import { add, sides, type Quat, type Vec3 } from './vectors';
-import { TELL } from './words';
+export * from '@lib/guards';
 
-export * from './bodies';
-export * from './group';
-export * from './shots';
-export * from './vectors';
-export * from './words';
+/** The messages between the scripts: those of the guards (`TELL` there says what each carries), and the course's own. */
+export const TELL = {
+  ...SHARED,
+  /** To everyone: a shot or a strike did something to what is there to be hit (true: it finished it). */
+  scored: 'scored',
+  /** To everyone: so many bullets did something. */
+  counted: 'counted',
+  /** To everyone: the player fired a round. */
+  fired: 'fired',
+  /** To the weapons: the one of this number comes out, the others go away. */
+  take: 'take',
+  /** To the weapons: ammunition for all. */
+  refill: 'refill',
+} as const;
 
-/** How long a step of the game is, in seconds. */
-export const stepOf = (ctx: BehaviorContext): number => 1 / (ctx.settings.fixed_step_hz ?? 120);
-/** Seconds since the game began. */
-export const timeOf = (ctx: BehaviorContext): number => ctx.stepIndex * stepOf(ctx);
+/** Who plays. */
+export const playerOf = (ctx: BehaviorContext): string | undefined => playersOf(ctx)[0];
 
 // ---- being hit --------------------------------------------------------------------------------
 
@@ -29,7 +36,7 @@ export function hits(ctx: BehaviorContext): { readonly bullets: number; readonly
   return { bullets: shots.length, shot: sum(shots), blow: sum(blows) };
 }
 
-/** Says that a hit did something (`down`: it finished it), for the mark in the view and the count of the course. */
+/** Says that a hit did something (`down`: it finished it), for the mark in the view and the count of the course. Whoever has Health needs no such word. */
 export function score(ctx: BehaviorContext, down: boolean, bullets: number): void {
   ctx.messages.send(TELL.scored, down);
   if (bullets > 0) ctx.messages.send(TELL.counted, bullets);
@@ -47,3 +54,15 @@ export function seenAt(ctx: BehaviorContext, place: Vec3, own: number, view: num
 
 /** Turns a script's own object to `rotation` where it is (what it collides with turns along); only in the transform phase. */
 export const turnTo = (ctx: BehaviorContext, rotation: Quat): boolean => ctx.emit({ kind: 'pose', entityId: ctx.entityId, quaternion: rotation });
+
+/** How much of the player's body can be seen from `eye` (0 nothing, 1 all of it), and the best place to aim at. `past`: what does not stand in the way. */
+export function look(ctx: BehaviorContext, eye: Vec3, body: Body, past: readonly string[] = []): { readonly share: number; readonly at: Vec3 } {
+  const [head, torso, legs] = body;
+  const points = [between(torso.a, torso.b, 0.3), torso.b, head.a, torso.a, between(legs.a, legs.b, 0.7)];
+  const open = points.filter((p) => {
+    const line = from(eye, p);
+    const far = length(line);
+    return far < 0.1 || ctx.physics.raycast(eye, unit(line), far - 0.05, { exclude: past }) === null;
+  });
+  return { share: open.length / points.length, at: open[0] ?? head.a };
+}

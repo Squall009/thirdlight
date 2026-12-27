@@ -68,7 +68,7 @@ function game(objects: Record<string, Some>, solids: readonly StaticColliderSpec
     ...live, nearby, prev: () => prev, hz: HZ, gravityY: -19.62, physics3d: undefined,
     looseBodies: { state: () => undefined, weightOf: () => undefined, covers: () => false },
     facing: (id) => models.get(id) ?? null,
-    planeOf: () => null, followsServer: () => false, players: () => [], player: () => null, throwPlayer: () => undefined, impacts: () => undefined,
+    planeOf: () => null, followsServer: () => false, players: () => [], player: () => null, throwPlayer: () => undefined, lies: () => undefined, impacts: () => undefined,
   });
   const world = { ids: () => level.keys(), of: (id: string) => level.get(id) ?? null, at: (id: string) => level.get(id) ?? null, watch: (f: ((id: string) => void) | null) => void (changed = f) };
   const nav = new NavSystem({ solids: () => (solids === null ? undefined : world), hz: HZ, slopeDeg: 45, sight: { clear: () => true } });

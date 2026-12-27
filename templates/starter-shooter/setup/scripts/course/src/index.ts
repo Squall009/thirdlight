@@ -39,9 +39,10 @@ const PARTS: readonly (readonly [group: string, start: string, place: string])[]
 /** The groups whose fall opens a gate. */
 const GATES = ['range', 'yard'];
 
+/** Those of a group: everyone there is, and who of them is down. */
+interface Those { readonly there: Set<string>; readonly down: Set<string> }
 interface State {
-  /** How many of each group there are, and how many are down. */
-  groups: Map<string, { there: number; down: number }>;
+  groups: Map<string, Those>;
   /** How many of the parts lie behind. */
   part: number;
   begun: boolean;
@@ -64,17 +65,19 @@ export default {
       s.begun = true;
       ctx.ui.hide('result');
       ctx.ui.set('course.note', '');
-      ctx.ui.set('guards.word', '');
     }
-    const group = (name: string): { there: number; down: number } => {
-      if (!s.groups.has(name)) s.groups.set(name, { there: 0, down: 0 });
+    const group = (name: string): Those => {
+      if (!s.groups.has(name)) s.groups.set(name, { there: new Set(), down: new Set() });
       return s.groups.get(name);
     };
-    for (const m of ctx.messages.received(TELL.there)) group(String(m.value)).there += 1;
+    for (const m of ctx.messages.received(TELL.there)) {
+      group(String(m.value)).there.add(m.from);
+      group(String(m.value)).down.delete(m.from);
+    }
     for (const m of ctx.messages.received(TELL.down)) {
       const g = group(String(m.value));
-      g.down += 1;
-      if (g.down === g.there) falls(s, ctx, String(m.value));
+      g.down.add(m.from);
+      if (g.down.size === g.there.size) falls(s, ctx, String(m.value));
     }
     if (s.ended >= 0) {
       if (ctx.input.pressed('again')) ctx.scenes.reload('scene-main');
@@ -88,7 +91,7 @@ export default {
     if (ctx.input.pressed('skip')) skip(s, ctx);
     const guards = group(last);
     // In the first steps of a course nobody has said yet what there is to put down.
-    if (ctx.signals.on('at-finish') && guards.there > 0 && guards.down === guards.there) return finish(s, ctx, now);
+    if (ctx.signals.on('at-finish') && guards.there.size > 0 && guards.down.size === guards.there.size) return finish(s, ctx, now);
 
     const [title, text] = PLACES[s.place];
     ctx.ui.set('course.title', title);
@@ -96,18 +99,19 @@ export default {
     ctx.ui.set('course.time', clock(s.began < 0 ? 0 : now - s.began));
     ctx.ui.set('course.skip', s.part < PARTS.length ? `${ctx.input.glyphLabel('skip')}: skip to the next part` : '');
     const here = COUNTED[s.place] === undefined ? null : group(COUNTED[s.place]);
-    ctx.ui.set('course.left', here === null ? '' : here.down === here.there ? 'All down' : `${here.there - here.down} left`);
+    const left = here === null ? 0 : here.there.size - here.down.size;
+    ctx.ui.set('course.left', here === null ? '' : left === 0 ? 'All down' : `${left} left`);
   },
 };
 
 /** Whose fall is counted on the screen at which place. */
 const COUNTED: Readonly<Record<string, string>> = { start: 'range', 'at-doorway': 'sentries', 'at-yard': 'yard', 'yard-down': 'guards', 'at-depot': 'guards' };
 
-/** All of a group are down, or are left behind: the way on opens. */
+/** All of a part's group are down, or are left behind: the way on opens. (The guards send their signal themselves.) */
 function falls(s: State, ctx: BehaviorContext, group: string): void {
   const part = PARTS.findIndex(([name]) => name === group);
-  if (part >= 0 && part < s.part) return;
-  s.part = Math.max(s.part, part + 1);
+  if (part < s.part) return;
+  s.part = part + 1;
   ctx.signals.emit(`${group}-down`);
   if (GATES.includes(group)) ctx.audio.play(String(ctx.properties.gate_sound), { volume: 0.8 });
 }

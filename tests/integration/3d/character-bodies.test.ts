@@ -179,6 +179,33 @@ describe('what moves somebody by itself', () => {
     await r.h.dispose();
   });
 
+  it('takes their collider along, whether they go from edge to edge, between points or find their own way: a ray finds them where they are, and it never stands in their own', async () => {
+    const collider = { shape: { type: 'capsule', radius: 0.3, height: 1.8 } };
+    const three = [
+      // Half a metre over the floor at first.
+      person('edges', [0, STAND_Y + 0.5, 5], {}, { collider, gravity: {}, patrol: { mode: 'edges', speed: 1.2 } }),
+      person('points', [0, STAND_Y, 8], {}, { collider, ...patrol([[3, 0, 0]]) }),
+      person('feet', [0, STAND_Y, 11], {}, { collider, walker: {}, ...patrol([[3, 0, 0]]) }),
+    ];
+    const script = onStep(`
+      if (s % 40 !== 39) return;
+      const below = (id) => ctx.physics.raycast([at(id).position[0], 5, at(id).position[2]], [0, -1, 0], 9)?.entityId;
+      note('found', [...(ctx.save.get('found') ?? []), ['edges', 'points', 'feet'].map(below).join(' ')]);
+    `);
+    const r = await play('single', [block('wall', [4, 1, 5], [0.1, 1, 1]), ...three], 900, { watch: ['edges', 'points', 'feet'], script });
+    expect(r.errors).toEqual([]);
+    expect(r.notes.found).toHaveLength(22);
+    expect([...new Set(r.notes.found)]).toEqual(['edges points feet']);
+    const [edges, points, feet] = ['edges', 'points', 'feet'].map((id) => r.watched(id));
+    // To the wall, 0.3 m of them before it, and back.
+    expect(most(edges!, (s) => s.position[0]!)).toBeGreaterThan(3.5);
+    expect(most(edges!, (s) => s.position[0]!)).toBeLessThan(3.6);
+    expect(edges!.at(-1)!.position[1]).toBeCloseTo(0.9, 3);
+    for (const way of [points!, feet!]) expect(most(way, (s) => s.position[0]!)).toBeGreaterThan(2.9);
+    for (const way of [edges!, points!, feet!]) expect(Math.min(...way.slice(way.findIndex((s) => s.position[0]! > 2.9)).map((s) => s.position[0]!))).toBeLessThan(0.5);
+    await r.h.dispose();
+  });
+
   it('stands still beside a player who took their place, and is back in it once they are gone', async () => {
     // The player comes to stand over their place, and walks on after a few seconds.
     const replay = holdMove(880, 1, 0, (i) => (i >= 163 && i < 640 ? { moveX: 0 } : {}));

@@ -51,12 +51,16 @@ export async function writeGameFolder(dir: string, src: GameFolderSource): Promi
   const compiler: Any = { pinnedModules: {}, compile: async (input: { containerBytes: Uint8Array }) => ({ ok: true, outputBytes: input.containerBytes, outputDigest: sha256Hex(input.containerBytes) }) };
   const built = await buildContentClosureM3({ service, compiler, projectId: src.projectId ?? 'game-0001', revision: 1, capturedAt: '2026-01-01T00:00:00Z', scene: start, content, scenes, startScenes });
   if (!built.ok) throw new Error(`the game folder did not build: ${JSON.stringify(built.error).slice(0, 2000)}`);
-  const c = built.closure;
+  writeBuild(dir, built.closure);
+  return built.closure.buildId;
+}
+
+/** Write a build into `dir`: what a server reads of an exported game. (The files of block worlds are not in it.) */
+export function writeBuild(dir: string, c: Any): void {
   const files: [string, Uint8Array][] = [['manifest.json', c.manifestBytes], ['scene.json', c.sceneBytes]];
   for (const a of [...c.assetArtifacts, ...c.behaviorArtifacts, ...c.sceneArtifacts, ...c.bufferArtifacts, ...c.contentFileArtifacts, ...c.libraryArtifacts]) files.push([a.path, a.bytes]);
   for (const [path, bytes] of files) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), bytes);
   }
-  return c.buildId;
 }

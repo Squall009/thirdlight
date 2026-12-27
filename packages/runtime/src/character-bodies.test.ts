@@ -29,6 +29,7 @@ function game(objects: Record<string, Some>, player: readonly [number, number] =
   const planes = new Map<string, PhysicsPlane>();
   const impacts: ImpactEventRecord[] = [];
   const thrown: (readonly number[])[] = [];
+  const lying: string[] = [];
   const speed = { x: 0, z: 0 };
   let prev = new Map<string, TransformState>();
   let step = 0;
@@ -51,6 +52,7 @@ function game(objects: Record<string, Some>, player: readonly [number, number] =
     players: () => ['player'],
     player: () => ({ weight: 75, strength: 100, radius: 0.3, x: 0, z: 0, bottom: -0.9, top: 0.9, speedX: speed.x, speedZ: speed.z }),
     throwPlayer: (_id, v) => void thrown.push(v),
+    lies: (id, down) => void lying.push(`${id} ${down ? 'lies' : 'stands'}`),
     stepIndex: () => step,
     impacts: (list) => void impacts.push(...list),
   });
@@ -87,7 +89,7 @@ function game(objects: Record<string, Some>, player: readonly [number, number] =
   const run = (steps: number, vx = 0, vz = 0, writes?: () => void): void => {
     for (let i = 0; i < steps; i += 1) go(vx, vz, { ...(writes !== undefined ? { writes } : {}) });
   };
-  return { people, go, run, at, come, curr, inactive, suspended, servers, planes, impacts, thrown, stepIndex: () => step };
+  return { people, go, run, at, come, curr, inactive, suspended, servers, planes, impacts, thrown, lying, stepIndex: () => step };
 }
 
 const ADULT = {};
@@ -521,6 +523,9 @@ describe('what a save keeps', () => {
     expect(g.people.saveState()).toBeNull();
     g.run(60, 2);
     g.people.setActive('lies', false);
+    g.people.setActive('lies', false);
+    // Told once: their colliders leave the world.
+    expect(g.lying).toEqual(['lies lies']);
     const saved = JSON.parse(JSON.stringify(g.people.saveState())) as PushedSave;
     expect(Object.keys(saved)).toEqual(['lies', 'stays']);
     expect(saved['lies']).toEqual({ off: true });
@@ -538,11 +543,13 @@ describe('what a save keeps', () => {
     h.run(120);
     h.at('stays').forEach((x, k) => expect(x).toBeCloseTo(at[k]!, 9));
     expect(h.people.of('lies')!.off).toBe(true);
+    expect(h.lying).toEqual(['lies lies']);
     // A new run starts everybody afresh.
     h.curr.get('stays')!.position.splice(0, 3, 1, 0.9, 0);
     h.people.startRun();
     expect(h.people.saveState()).toBeNull();
     expect(h.people.of('lies')!.off).toBe(false);
+    expect(h.lying).toEqual(['lies lies', 'lies stands']);
   });
 
   it('a save without any puts everybody back where they belong', () => {

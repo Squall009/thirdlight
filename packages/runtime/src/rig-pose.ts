@@ -185,8 +185,9 @@ interface Contribution {
 export class RigPoser {
   private readonly parent: Int32Array;
   private readonly byName = new Map<string, number>();
-  /** By asset, then by name. */
+  /** By asset, then by name; and how many there are. */
   private readonly clips = new Map<string, Map<string, HeldClip>>();
+  private held = 0;
   private readonly scratchLocal = mat4();
   private readonly scratchOut = mat4();
   private readonly tmp: number[] = [0, 0, 0, 0];
@@ -195,25 +196,46 @@ export class RigPoser {
   private playing: Contribution[] = [];
   private influence: number[] = [];
   private readonly acc: number[] = [0, 0, 0, 0];
+  /** Where the nodes asked for so far stand in one pose (what hangs on somebody hangs on several, whose parents are the same), and in which reading each was found. */
+  private stoodIn: AnimatorPose | null | undefined = undefined;
+  private readonly stood: Mat4[] = [];
+  private readonly foundIn: Int32Array;
+  private reading = 0;
 
   constructor(
     readonly rig: ModelRig,
     private readonly ownAssetId: string,
+    /** The clips of a file that are not among the rig's: another model's, or made for one. They move the bones that have the same names here. */
+    private readonly others: (assetId: string) => readonly ModelRigClip[] = () => [],
   ) {
     this.parent = Int32Array.from(rig.nodes.map((n) => n.parent));
+    this.foundIn = new Int32Array(rig.nodes.length);
     rig.nodes.forEach((n, i) => {
       if (n.name !== '' && !this.byName.has(n.name)) this.byName.set(n.name, i);
     });
-    rig.clips.forEach((clip, order) => {
-      let byName = this.clips.get(clip.assetId);
-      if (byName === undefined) this.clips.set(clip.assetId, (byName = new Map()));
-      byName.set(clip.name, { clip, order: byName.get(clip.name)?.order ?? order, channels: null });
-    });
+    this.hold(rig.clips);
   }
 
-  /** A clip's channels by node and property (three to a node: translation, rotation, scale); null: the rig has no such clip. */
+  private hold(clips: readonly ModelRigClip[]): void {
+    for (const clip of clips) {
+      let byName = this.clips.get(clip.assetId);
+      if (byName === undefined) this.clips.set(clip.assetId, (byName = new Map()));
+      byName.set(clip.name, { clip, order: byName.get(clip.name)?.order ?? this.held, channels: null });
+      this.held += 1;
+    }
+  }
+
+  private heldOf(assetId: string, clip: string): HeldClip | undefined {
+    if (!this.clips.has(assetId)) {
+      this.clips.set(assetId, new Map());
+      this.hold(this.others(assetId));
+    }
+    return this.clips.get(assetId)!.get(clip);
+  }
+
+  /** A clip's channels by node and property (three to a node: translation, rotation, scale); null: there is no such clip. */
   channelsOf(assetId: string, clip: string): readonly (ModelRigChannel | undefined)[] | null {
-    const held = this.clips.get(assetId)?.get(clip);
+    const held = this.heldOf(assetId, clip);
     return held === undefined ? null : this.bound(held);
   }
 
@@ -246,14 +268,22 @@ export class RigPoser {
    * local transforms, parents first) into `out`. `pose` null: the rest pose.
    */
   nodeMatrix(node: number, pose: AnimatorPose | null, out: Mat4): Mat4 {
-    // The chain root → node.
+    if (pose !== this.stoodIn) {
+      this.stoodIn = pose;
+      this.reading += 1;
+    }
+    // The chain root → node, from the last one whose place in this pose is known.
     const chain: number[] = [];
-    for (let i = node, guard = 0; i >= 0 && guard < 4096; i = this.parent[i]!, guard += 1) chain.push(i);
-    out.fill(0);
-    out[0] = 1;
-    out[5] = 1;
-    out[10] = 1;
-    out[15] = 1;
+    let known = node;
+    for (let guard = 0; known >= 0 && this.foundIn[known] !== this.reading && guard < 4096; known = this.parent[known]!, guard += 1) chain.push(known);
+    if (known >= 0) out.set(this.stood[known]!);
+    else {
+      out.fill(0);
+      out[0] = 1;
+      out[5] = 1;
+      out[10] = 1;
+      out[15] = 1;
+    }
     const t: number[] = [0, 0, 0];
     let r: number[] = [0, 0, 0, 1];
     const s: number[] = [1, 1, 1];
@@ -273,6 +303,8 @@ export class RigPoser {
       composeMat4(this.scratchLocal, t, r, s);
       mulMat4(this.scratchOut, out, this.scratchLocal);
       out.set(this.scratchOut);
+      (this.stood[i] ??= mat4()).set(out);
+      this.foundIn[i] = this.reading;
     }
     return out;
   }
@@ -312,7 +344,7 @@ export class RigPoser {
     const out: Contribution[] = [];
     const take = (layer: number, clips: AnimatorPose['clips']): void => {
       for (const c of clips) {
-        const held = this.clips.get(c.assetId)?.get(c.clip);
+        const held = this.heldOf(c.assetId, c.clip);
         if (held === undefined) continue;
         const have = out.find((m) => m.held === held && m.part === c.part && m.layer === layer);
         if (have === undefined) out.push({ held, part: c.part, layer, time: c.time, heaviest: c.weight, weight: c.weight });

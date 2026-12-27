@@ -1,0 +1,6 @@
+{
+  "pack": "guards",
+  "generatedBy": "packs/guards/tools/build-guards.mts",
+  "note": "Everything is made by that script and by those of the shooter starter it takes from (templates/starter-shooter/tools): the movements set by hand (hips, hands and feet; the rest solved), no recording of anybody; the vest, helmet, visor and rifle built from numbers, copying no real make; the pictures drawn and the sounds, the guards' words among them, computed. The character is the 2D starter's (templates/starter/provenance.json). Nothing here is third-party content.",
+  "assets": []
+}

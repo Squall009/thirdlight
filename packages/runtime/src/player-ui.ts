@@ -274,11 +274,11 @@ export class GameUi implements UiSurface {
     return slot === undefined ? this : ((slot === null ? null : this.playerOf(slot)) ?? NOBODYS);
   }
 
-  /** A player's as scripts read it (`player.ui`). */
+  /** A player's as scripts read it (`player.ui`): everybody's in a game without player settings, whose one player is everybody. */
   controlOf(slot: number): BehaviorPlayerUi {
     let c = this.handles.get(slot);
     if (c === undefined) {
-      const { events: _events, event: _event, ...rest } = createUiControl(() => this.playerOf(slot) ?? NOBODYS, 'intent');
+      const { events: _events, event: _event, ...rest } = createUiControl(() => (this.players === null ? this : (this.playerOf(slot) ?? NOBODYS)), 'intent');
       this.handles.set(slot, (c = Object.freeze(rest)));
     }
     return c;

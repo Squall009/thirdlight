@@ -773,7 +773,7 @@ export class RuntimeVoxels {
    * built). `once`: the scene was ready since its load, so the near and far fields and the light are
    * not waited for again. True when they name none.
    */
-  readyFor(ids: ReadonlySet<string>, light: NearLightReport, once = false): boolean {
+  readyFor(ids: Pick<ReadonlySet<string>, 'has'>, light: NearLightReport, once = false): boolean {
     return this.waitsFor(ids, light, once, false).length === 0;
   }
 
@@ -784,7 +784,7 @@ export class RuntimeVoxels {
   }
 
   /** What {@link readyFor} still waits for (empty: ready); `all` names every world's wait, else it stops at the first. */
-  waitsFor(ids: ReadonlySet<string>, light: NearLightReport, once = false, all = true): string[] {
+  waitsFor(ids: Pick<ReadonlySet<string>, 'has'>, light: NearLightReport, once = false, all = true): string[] {
     const v = this.view;
     const characters: number[][] = [];
     for (const id of v.characters()) {

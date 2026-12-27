@@ -578,7 +578,7 @@ export function addEntries(reg: DescriptorRegistry, present: ReadonlySet<string>
     else if (c.add.kind === 'tool') reason = `made by the ${c.add.tool}`;
     else if (c.add.kind === 'never') reason = c.add.reason;
     else {
-      const clash = c.excludes.find((x) => present.has(x.component));
+      const clash = c.excludes.find((x) => present.has(x.component) && (x.unless === undefined || !present.has(x.unless)));
       if (clash !== undefined) reason = `${clash.reason} (it has ${labelOf(clash.component)})`;
       else if (c.requiresAnyOf !== undefined && !c.requiresAnyOf.components.some((n) => present.has(n))) reason = `needs ${c.requiresAnyOf.components.map(labelOf).join(' or ')}: ${c.requiresAnyOf.reason}`;
     }

@@ -9,7 +9,8 @@ opening may get away with it.
 
 It notices, and that is all. What it does about it is up to your script, which
 reads who was noticed, lost and heard, and sends it somewhere
-([Walkers](walkers.md)).
+([Walkers](walkers.md)). Ready-made ones who fight, or run away:
+[Guards](../guides/guards.md), [Townspeople](../guides/townspeople.md).
 
 Every call: [`ctx.senses`](../reference/script-api.md#ctx-senses) and its types
 [`BehaviorSenses`](../reference/script-types-behavior-nav.md#script-type-behavior-senses).
