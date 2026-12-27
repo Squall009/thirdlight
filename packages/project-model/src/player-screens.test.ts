@@ -28,6 +28,8 @@ describe('how the players of one machine share its screen', () => {
     expect(errorsOf({ mode: 'split', two: 'stacked', three: 'quarters', four: 'sideBySide', line: 0, lineColor: '#ffffff' })).toEqual([]);
     expect(errorsOf({ two: 'quarters', line: 65, lineColor: 'black', gap: 1 })).toEqual(['/players/screen/gap field_unexpected', '/players/screen/two field_value', '/players/screen/line field_value', '/players/screen/lineColor field_value']);
     expect(errorsOf([])).toEqual(['/players/screen field_type']);
+    expect(errorsOf({ mode: 'dynamic', backAway: 1, joinTime: 0, lineTurns: false })).toEqual([]);
+    expect(errorsOf({ backAway: 0.5, joinTime: '1', lineTurns: 1 })).toEqual(['/players/screen/backAway field_value', '/players/screen/joinTime field_value', '/players/screen/lineTurns field_type']);
   });
 
   it('gives one player the whole screen and each of several an equal place in it', () => {

@@ -36,7 +36,7 @@ import type { DeviceStorage, ProjectSaveBackend, ProjectSaveService } from './pr
 import type { ProjectSavesObservation } from './host-saves';
 import type { DebugConsole } from './debug-console';
 import type { StatsOverlay } from './stats-overlay';
-import type { PagePart } from './picture-stage';
+import type { PagePart, PictureCut } from './picture-stage';
 import type { ViewProjector } from './player-ui-layers';
 import type { UiElementObservation, UiLayerObservation } from './ui-layer';
 import type { UiHitTarget } from './ui-hit';
@@ -152,6 +152,8 @@ export interface PicturePart {
   readonly part: PagePart;
   /** Where the picture is now (null: it rests, as everybody looks at the first one's: one shot for all of them). */
   readonly shown: PagePart | null;
+  /** It is as large as the page, on a screen that joins and splits, and seen in part: the outline of that. */
+  readonly cut?: PictureCut;
 }
 
 /** The host's structural render-adapter surface (the three-adapter

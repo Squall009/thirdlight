@@ -27,7 +27,8 @@ There is one view, or one for each player on a
 [split screen](players.md#the-screen). All of what is said here then holds
 for each of them on its own: every camera of the scene is there in every
 view, and one that follows a player's character follows each view's own
-player.
+player. While a [screen that splits](players.md#one-picture-that-splits) is
+one picture, that camera follows the middle of all of them.
 
 Checked when the game starts (Play and the export), not per edit — each a
 Problems line: no camera live (warning), a player in a scene the game does

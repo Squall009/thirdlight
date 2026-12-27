@@ -25,18 +25,16 @@ import type { EffectMover } from '@thirdlight/effects';
 import { interactorOf, type InteractorOverride } from '@thirdlight/project-model';
 
 import { STAMP_FLOATS, type InteractionField, type InteractionStamps } from './interaction-field';
-import { subjectExtent, type SeeThroughEntities, type SubjectExtent } from './see-through';
+import { subjectExtent, viewSubjects, type SeeThroughEntities, type SubjectExtent, type ViewTargets } from './see-through';
 import { SubjectBendView } from './subject-bend';
 
 /** An object that moved further than this in one frame jumped (a teleport): its sweep starts again where it is. */
 const JUMP_M = 8;
 
 /** Where the view finds what presses. */
-export interface InteractorDeps extends SeeThroughEntities {
+export interface InteractorDeps extends SeeThroughEntities, ViewTargets {
   components(id: string): unknown;
-  /** The entity the camera follows (pressing with the defaults when no subject is named). */
-  cameraTarget(): string | null;
-  /** The subjects named for the view (see-through's list: a host's or a script's; null: the camera's target). */
+  /** The subjects named for the view (see-through's list: a host's or a script's; null: whom it is about, pressing with the defaults). */
   named(): readonly string[] | null;
   /** Every object with an `interactor` component now. */
   interactors(): Iterable<string>;
@@ -131,8 +129,7 @@ export class InteractorView {
     this.frame += 1;
     this.count = 0;
     this.longest = 0;
-    const target = this.d.cameraTarget();
-    const subjects = this.d.named() ?? (target !== null ? [target] : []);
+    const subjects = viewSubjects(this.d, this.d.named());
     const seen = new Set<string>();
     for (const id of subjects) this.stamp(id, dt, seen);
     for (const id of this.d.interactors()) this.stamp(id, dt, seen);

@@ -779,16 +779,29 @@ export interface SeeThroughEntities {
   drawn(id: string): readonly THREE.Object3D[];
 }
 
+/** Whom a view is about when nobody names its subjects. */
+export interface ViewTargets {
+  /** The entity the camera follows (null: none). */
+  cameraTarget(): string | null;
+  /** What the cameras of the others follow who look at the same picture (players who are together on one screen). */
+  targetsBeside?(): readonly string[];
+}
+
+/** A view's subjects: those named for it, else whom it is about. */
+export function viewSubjects(view: ViewTargets, named: readonly string[] | null): readonly string[] {
+  if (named !== null) return named;
+  const target = view.cameraTarget();
+  return [...(target !== null ? [target] : []), ...(view.targetsBeside?.() ?? [])];
+}
+
 /** The render graph's entities as a view's subjects (what the adapter hands its view). */
 export function seeThroughEntitiesOf(graph: RenderGraph): SeeThroughEntities {
   return { matrix: (id, out) => graph.worldMatrixOf(id, out), drawn: (id) => graph.subtreeNodes(id) };
 }
 
-export interface SeeThroughDeps extends SeeThroughEntities {
+export interface SeeThroughDeps extends SeeThroughEntities, ViewTargets {
   /** An entity's components (a controller's capsule sizes a character). */
   components(id: string): unknown;
-  /** The entity the camera follows (the subject when none is named). */
-  cameraTarget(): string | null;
   /** What the game's scripts set (null: nothing yet; the host's settings stand). */
   scripted?(): SeeThroughScripted | null;
   /** The occlusion mode of the camera on screen (null or absent: no camera's; the host's or a script's setting stands). */
@@ -1269,8 +1282,7 @@ export class SeeThroughView implements SeeThroughControl {
   private follow(camera: THREE.Camera | null): void {
     for (const sl of this.slots) if (sl !== null) sl.wanted = false;
     if (!this.s.enabled) return;
-    const target = this.d.cameraTarget();
-    const ids = this.named ?? (target !== null ? [target] : []);
+    const ids = viewSubjects(this.d, this.named);
     if (camera !== null) _eye.setFromMatrixPosition(camera.matrixWorld);
     else _eye.set(0, 0, 0);
     const found: { id: string; dist: number }[] = [];

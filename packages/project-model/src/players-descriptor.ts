@@ -1,19 +1,23 @@
 /** The descriptor of `content.players` (players.ts): the project's Players settings. */
-import { color, enm, int, obj, ref, str } from './descriptor-builders';
+import { bool, color, enm, int, num, obj, ref, str, when } from './descriptor-builders';
 import type { ContentBlockDescriptor } from './descriptor-types';
-import { FOUR_PLAYER_LAYOUTS, PLAYER_SCREEN_DEFAULTS, PLAYER_SCREEN_MODES, SCREEN_LINE_MAX_PX, THREE_PLAYER_LAYOUTS, TWO_PLAYER_LAYOUTS } from './player-screens';
+import { DYNAMIC_SCREEN_LIMITS, FOUR_PLAYER_LAYOUTS, PLAYER_SCREEN_DEFAULTS, PLAYER_SCREEN_MODES, SCREEN_LINE_MAX_PX, THREE_PLAYER_LAYOUTS, TWO_PLAYER_LAYOUTS } from './player-screens';
 import { MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS } from './players';
 
 const D = PLAYER_SCREEN_DEFAULTS;
+const DYNAMIC = when('mode', 'dynamic');
 const LAYOUTS = { sideBySide: 'Side by side', stacked: 'One above the other', quarters: 'A quarter each', firstWide: 'The first on top, the others below' };
 
 const screen = obj('screen', 'Screen', 'How the players of one machine share its screen (absent: one picture for all of them).', [
-  enm('mode', 'Pictures', "One picture for everybody at the machine, which follows the first player, or a picture for each player through their own camera: a camera that follows a player's character follows each one's own.", PLAYER_SCREEN_MODES, { default: D.mode, labels: { shared: 'One for everybody', split: 'Split screen, one each' } }),
+  enm('mode', 'Pictures', "One picture for everybody at the machine, which follows the first player; a picture for each player through their own camera (a camera that follows a player's character follows each one's own); or one picture that follows the middle of them while they are together and splits while they are apart.", PLAYER_SCREEN_MODES, { default: D.mode, labels: { shared: 'One for everybody', split: 'Split screen, one each', dynamic: 'One together, split apart' } }),
   enm('two', 'Two players', 'How the screen is parted for two players. Each one\'s HUD is drawn in their part, whether they share a picture or not.', TWO_PLAYER_LAYOUTS, { default: D.two, labels: { sideBySide: LAYOUTS.sideBySide, stacked: LAYOUTS.stacked } }),
   enm('three', 'Three players', 'How the screen is parted for three players (with a quarter each, the last quarter stays empty).', THREE_PLAYER_LAYOUTS, { default: D.three, labels: LAYOUTS }),
   enm('four', 'Four players', 'How the screen is parted for four players.', FOUR_PLAYER_LAYOUTS, { default: D.four, labels: { quarters: LAYOUTS.quarters, sideBySide: LAYOUTS.sideBySide, stacked: LAYOUTS.stacked } }),
   int('line', 'Line', 'The width of the line between two pictures (0: none).', { min: 0, max: SCREEN_LINE_MAX_PX, default: D.line, unit: 'px' }),
   color('lineColor', 'Line color', 'The color of the line between the pictures.', { default: D.lineColor }),
+  num('backAway', 'Backs away up to', 'How many times its own distance the camera stands back at most to keep everybody in the one picture. When that is not enough the screen splits.', { when: DYNAMIC, ...DYNAMIC_SCREEN_LIMITS.backAway, step: 0.1, unit: '×', default: D.backAway }),
+  num('joinTime', 'Splits in', 'How long the screen takes to split, and to join again.', { when: DYNAMIC, ...DYNAMIC_SCREEN_LIMITS.joinTime, step: 0.1, unit: 's', default: D.joinTime }),
+  bool('lineTurns', 'Line turns', 'With two players the line between the pictures lies across the way from one to the other, and turns with them. Off: it lies as set for two players.', { when: DYNAMIC, default: D.lineTurns }),
 ]);
 
 export const players: ContentBlockDescriptor = {

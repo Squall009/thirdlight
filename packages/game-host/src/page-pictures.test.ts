@@ -23,6 +23,9 @@ function page(width = 1284, height = 720) {
       fillRect: (...at: number[]) => e.drawn.push([g.fillStyle, ...at]),
       drawImage: (c: Any, ...at: number[]) => e.drawn.push([c.name ?? c.tag, ...at]),
       getImageData: () => ({ data: [1, 2, 3, 255] }),
+      get canvas(): Any { return e; },
+      ...Object.fromEntries(['save', 'restore', 'beginPath', 'closePath'].map((k) => [k, () => undefined])),
+      ...Object.fromEntries(['moveTo', 'lineTo', 'clip', 'translate', 'rotate'].map((k) => [k, (...at: number[]) => e.drawn.push([k, ...at.map((v) => Math.round(v * 100) / 100)])])),
     };
     const e: Any = {
       tag, ownerDocument: doc, children: [], drawn: [], attrs: {},
@@ -55,7 +58,7 @@ function placeOf(e: Any): number[] | null {
 
 const SHOT = { live: 'room', blend: null, position: [0, 2, 5], rotation: [0, 0, 0, 1], fovY: 60, near: 0.1, far: 100, letterbox: 0, shake: 0 };
 
-function split(o: { screen?: PlayerScreen; players?: number; born?: (a: Any) => void } = {}) {
+function split(o: { screen?: PlayerScreen; players?: number; born?: (a: Any) => void; open?: { open: number; turn: number } } = {}) {
   const p = page();
   const log: string[] = [];
   const problems: Any[] = [];
@@ -70,6 +73,7 @@ function split(o: { screen?: PlayerScreen; players?: number; born?: (a: Any) => 
   const runtime = {
     players: { views: () => list },
     cameraView: (view = DEFAULT_VIEW_ID) => views[view] ?? null,
+    ...(o.open !== undefined ? { readCameraView: () => ({ fovY: 60, near: 0.1, far: 100, ...o.open }) } : {}),
     hiddenEntities: () => new Set<string>(),
   } as unknown as Runtime;
   const make = (canvas: Any, rt: Runtime, further: FurtherPicture | null): SceneAdapter => {
@@ -92,6 +96,8 @@ function split(o: { screen?: PlayerScreen; players?: number; born?: (a: Any) => 
       scenesReady: (r: Any) => a.heard.push(['ready', r]),
       setQuality: (l: Any) => (a.heard.push(['quality', l]), true),
       qualityLevel: () => a.level,
+      keepUp: (exposure: number | null) => void log.push(`${view} goes along at ${exposure}`),
+      adaptedExposure: () => a.exposure ?? null,
       lightingState: () => a.lit,
       presentedSceneRevision: () => a.drew ?? 3,
       frameStats: () => ({ frame: { drawCalls: 10, triangles: 100 } }),
@@ -241,15 +247,21 @@ describe('a picture for each player at the machine', () => {
       const out = [0, 0, 0];
       return s.adapter.projectToScreen!({ entityId: 'a' }, out, view) ? out : null;
     };
-    expect(at()).toEqual([320 / 1284, 0.25, 1]);
+    expect(at()).toEqual([320 / 1284, 0.25, 1, 1]);
     expect(at(DEFAULT_VIEW_ID)).toEqual(at());
-    expect(at('player-2')).toEqual([(644 + 320) / 1284, 0.25, 1]);
+    expect(at('player-2')).toEqual([(644 + 320) / 1284, 0.25, 1, 1]);
     expect(at('player-9')).toBeNull();
+    // Out of that picture, though another lies there; behind its camera.
+    const second = s.adapters.get('player-2');
+    second.projectToScreen = (_t: Any, out: number[]) => (([out[0], out[1], out[2]] = [-0.5, 0.25, 1]), true);
+    expect(at('player-2')).toEqual([(644 - 320) / 1284, 0.25, 1, 0]);
+    second.projectToScreen = (_t: Any, out: number[]) => (([out[0], out[1], out[2]] = [0.5, 0.25, 0]), true);
+    expect(at('player-2')![3]).toBe(0);
     // They all look at one picture over the whole page.
     s.views[DEFAULT_VIEW_ID] = { ...SHOT };
     s.views['player-2'] = { ...SHOT };
     s.frame();
-    expect([at(), at('player-2')]).toEqual([[0.5, 0.25, 1], [0.5, 0.25, 1]]);
+    expect([at(), at('player-2')]).toEqual([[0.5, 0.25, 1, 1], [0.5, 0.25, 1, 1]]);
   });
 
   it('the one sound for everybody is muffled once all of them are under water, as little as any of them', () => {
@@ -283,6 +295,24 @@ describe('a picture for each player at the machine', () => {
     s.views['player-2'] = { ...SHOT };
     s.frame();
     expect(s.adapter.pictureParts!()).toEqual([{ view: DEFAULT_VIEW_ID, part: left, shown: whole }, { view: 'player-2', part: right, shown: null }]);
+  });
+
+  it('one that rests goes along with the game now and then, the first time once it was seen whole', () => {
+    // One shot for everybody from the start.
+    const s = split({ players: 3, born: (a) => Object.assign(a, { lit: { ...a.lit, programs: 'waiting' } }) });
+    for (const v of ['player-2', 'player-3', DEFAULT_VIEW_ID]) s.views[v] = { ...SHOT };
+    expect(s.frame()).toEqual(['player-2', 'player-3', 'first']);
+    expect(s.places()['player-2']).toBeNull();
+    // What is not drawn is not waited for.
+    expect(s.adapter.lightingState!().programs).toBe('waiting');
+    for (const v of ['player-2', 'player-3']) s.adapters.get(v).lit.programs = 'settled';
+    s.frame();
+    s.adapters.get('first').exposure = 1.5;
+    const drawn = Array.from({ length: 16 }, () => s.frame());
+    expect(drawn.every((f) => f.at(-1) === 'first' && f.length <= 2)).toBe(true);
+    expect(drawn.flatMap((f) => f.slice(0, -1)).sort()).toEqual(['player-2 goes along at 1.5', 'player-2 goes along at 1.5', 'player-3 goes along at 1.5', 'player-3 goes along at 1.5']);
+    s.adapters.get('player-2').lit.programs = 'waiting';
+    expect([s.adapter.lightingState!().programs, s.adapter.lastFrame!().drawCalls]).toEqual(['settled', 10]);
   });
 
   it('a screenshot is of the whole screen', () => {
@@ -330,5 +360,94 @@ describe('a picture for each player at the machine', () => {
     expect(s.adapter.dispose()).toEqual({ ok: true });
     expect(s.log).toEqual(['player-2 ends', 'first ends']);
     expect([s.body, s.canvas.style.cssText]).toEqual([[s.canvas], 'width:100%']);
+  });
+});
+
+describe('a screen that is one picture while its players are together', () => {
+  const clip = (e: Any): string | undefined => /clip-path:([^;]+)/.exec(e.style.cssText)?.[1];
+  const bars = (s: ReturnType<typeof split>): string[] => s.body.at(-1).children.map((c: Any) => c.style.cssText).filter((c: string) => c !== 'display:none;');
+
+  it('has the first one\'s picture all over it, and the next is there beforehand', () => {
+    const at = { open: 0, turn: 1 };
+    const s = split({ players: 2, screen: { mode: 'dynamic' }, open: at });
+    expect([s.frame(), s.frame()]).toEqual([['player-2', 'first'], ['first']]);
+    expect(s.places()).toEqual({ first: WHOLE, 'player-2': null });
+    expect(s.canvas.style.cssText).toBe('width:100%');
+    const parts = s.adapter.pictureParts!()!;
+    const page = { left: 0, top: 0, width: 1284, height: 720 };
+    expect(parts.map((p) => [p.part.left, p.shown])).toEqual([[0, page], [644, null]]);
+    expect(parts[0]!.cut).toEqual({ outline: [[0, 0], [1284, 0], [1284, 720], [0, 720]], window: page });
+    // Which way the line would lie changes nothing while there is none.
+    at.turn = 2;
+    s.frame();
+    expect(s.adapter.pictureParts!()).toBe(parts);
+    expect(bars(s)).toEqual([]);
+  });
+
+  it('opens along the line once the other picture is all there, each view\'s middle on its way to its half\'s', () => {
+    const at = { open: 0, turn: 0 };
+    const s = split({ players: 2, screen: { mode: 'dynamic', line: 4, lineColor: '#ff0000' }, open: at });
+    s.frame();
+    const [first, second] = ['first', 'player-2'].map((v) => s.adapters.get(v));
+    const aims = (): Any[] => [first, second].map((a) => a.rt.readCameraView([], []).aim).map(({ x, y }: Any) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
+    s.frame();
+    expect(aims()).toEqual([[0, 0], [0, 0]]);
+    at.open = 0.05;
+    s.frame();
+    s.frame();
+    // (Drawn at its place, not seen yet.)
+    expect([s.places()['player-2'], clip(second.canvas)]).toEqual([null, undefined]);
+    s.frame();
+    expect(s.places()).toEqual({ first: WHOLE, 'player-2': [0, 0, 1284, 720] });
+    expect(clip(second.canvas)).toBe('polygon(642px 0px,1284px 0px,1284px 720px,642px 720px)');
+    expect(bars(s)).toEqual([expect.stringMatching(/^position:absolute;left:641\.9px;.*width:0\.2px;.*background:#ff0000;transform:rotate\(0rad\);$/)]);
+    at.open = 1;
+    s.frame();
+    expect(aims()).toEqual([[-0.25, 0], [0.25, 0]]);
+    // A quarter turn up: the second one is above.
+    at.turn = Math.PI / 2;
+    s.frame();
+    expect(aims()).toEqual([[0, -0.25], [0, 0.25]]);
+    expect(clip(second.canvas)).toBe('polygon(0px 0px,1284px 0px,1284px 360px,0px 360px)');
+    const [mine, theirs] = s.adapter.pictureParts!()!;
+    // Their parts for what is theirs of the interface stay where they are.
+    const { window } = theirs!.cut!;
+    expect([mine!.part.left, theirs!.part.left, mine!.shown!.top, theirs!.shown!.top, window.left, window.top].map(Math.round)).toEqual([0, 644, 360, 0, 0, -180]);
+    // A place in the world is where that player's picture has it, all of which is the page's size.
+    const out = [0, 0, 0];
+    s.adapter.projectToScreen!({ entityId: 'a' }, out, 'player-2');
+    expect(out).toEqual([0.5, 0.25, 1, 1]);
+    s.adapter.projectToScreen!({ entityId: 'a' }, out);
+    expect(out).toEqual([0.5, 0.25, 1, 0]);
+  });
+
+  it('parts in haste: a picture that is late is shown as it is; together again, one is left', () => {
+    const at = { open: 0, turn: Math.PI };
+    const s = split({ players: 2, screen: { mode: 'dynamic' }, open: at });
+    s.frame();
+    s.frame();
+    at.open = 1;
+    s.frame();
+    expect(clip(s.adapters.get('player-2').canvas)).toBe('polygon(0px 0px,642px 0px,642px 720px,0px 720px)');
+    at.open = 0;
+    expect(s.frame().at(-1)).toBe('first');
+    expect([s.places()['player-2'], bars(s)]).toEqual([null, []]);
+    s.adapter.dispose();
+    expect([s.body, s.canvas.style.cssText]).toEqual([[s.canvas], 'width:100%']);
+  });
+
+  it('three have the parts of a split screen, with lines between them and nothing where nobody is', () => {
+    vi.stubGlobal('document', page().doc);
+    const s = split({ players: 3, screen: { mode: 'dynamic', three: 'quarters', line: 4, lineColor: '#ff0000' }, open: { open: 1, turn: 0 } });
+    s.frame();
+    expect(['player-2', 'player-3'].map((v) => clip(s.adapters.get(v).canvas))).toEqual(['polygon(642px 0px,1284px 0px,1284px 360px,642px 360px)', 'polygon(0px 360px,642px 360px,642px 720px,0px 720px)']);
+    expect(bars(s)[0]).toContain('left:642px;top:360px;width:642px;height:360px;background:#000;opacity:1;');
+    s.adapter.captureScreenshot(4096);
+    const drawn = s.made.find((e) => e.drawn.length > 1)!.drawn;
+    // The pictures one over the other, each further one cut to its part.
+    expect(drawn.filter(([what]: Any[]) => ['first', 'player-2', 'clip', 'player-3'].includes(what))).toEqual([['first', 0, 0, 2568, 1440], ['clip'], ['player-2', 0, 0, 2568, 1440], ['clip'], ['player-3', 0, 0, 2568, 1440]]);
+    expect(drawn.slice(1, 6)).toEqual([['moveTo', 1284, 0], ['lineTo', 2568, 0], ['lineTo', 2568, 720], ['lineTo', 1284, 720], ['clip']]);
+    expect(drawn.filter(([what]: Any[]) => what === '#ff0000').length).toBe(4);
+    vi.unstubAllGlobals();
   });
 });

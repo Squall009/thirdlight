@@ -227,7 +227,9 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-player-screen-defaults"></a>`PLAYER_SCREEN_DEFAULTS` | `{"mode":"shared","two":"sideBySide","three":"firstWide","four":"quarters","line":4,"lineColor":"#000000"}` |  |
+| <a id="limit-dynamic-screen-limits"></a>`DYNAMIC_SCREEN_LIMITS` | `{"backAway":{"min":1,"max":4},"joinTime":{"min":0,"max":5}}` | Engine limits of a dynamic screen: past four times its distance a camera shows the players too small to play, and a screen that takes longer than a few seconds to part leaves them without a picture of their own while they need it. |
+| <a id="limit-player-screen-defaults"></a>`PLAYER_SCREEN_DEFAULTS` | `{"mode":"shared","two":"sideBySide","three":"firstWide","four":"quarters","line":4,"lineColor":"#000000","backAway":1.5,"joinTime":0.6,"lineTurns":true}` |  |
+| <a id="limit-screen-line-max-px"></a>`SCREEN_LINE_MAX_PX` | `64` | Engine limit: the line between two pictures (px); past it the line would take a visible part of a quarter. |
 
 <a id="limits-project-model--players"></a>
 ## `players.ts`

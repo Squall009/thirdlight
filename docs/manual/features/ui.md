@@ -144,6 +144,11 @@ player's.
   own device, so one can look through a bag while the others play on. A
   document over the whole screen (the pause menu) comes first, and whoever
   presses drives it.
+- **On a screen that joins and splits** each player's documents stay in the
+  parts set for that many players, whether they share a picture or not. What
+  hangs over an object goes to the picture that shows the object; where
+  several players' documents show the same thing over it in one picture, it is
+  there once.
 - **The engine's values** are each player's own as well: the button names in
   `$flow.prompts` are those of their gamepad, `$flow.view` is their part of
   the screen, and a health bar made for one player's character shows each
