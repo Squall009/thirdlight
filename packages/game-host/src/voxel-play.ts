@@ -47,6 +47,7 @@
  * Scene view does); the ports say which worlds they stream (`streams`), so
  * a change of any other world is never sent. An export's ports have none.
  */
+import { voxelDamageLooks } from '@thirdlight/project-model/voxel-materials';
 import type { QualityLevelConfig, VoxelCoverTable, VoxelMaterialSources, VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
 import { readAgain } from '@thirdlight/shared';
 import { ChunkCoverStream, ChunkDrawBatcher, clearBoxesInFrame, GridFrame, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, VOXEL_DETAIL_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
@@ -103,7 +104,7 @@ export interface VoxelPresentation {
 /**
  * Wraps a play's world ports so each opened world sends its chunk draws through `send` and derives its pieces from
  * `kits` with the project's piece `seed`; `qualityLevels` the project's (absent: the engine's), `materials` the build's
- * voxel materials (absent: the ports'); `fineBricks` fine far bricks past the detail ring built in every world (the page's
+ * voxel materials (absent: the ports'; what they turn into as they break is part of the pieces' table); `fineBricks` fine far bricks past the detail ring built in every world (the page's
  * bench switch; false: each world's own `fineBuild`, until {@link VoxelPresentation.setFine} says otherwise); `walkFeed`
  * the page's walk feed to start with ({@link VoxelPresentation.setWalkFeed}; 0: off); `stampedModels` the models whose
  * static objects the worlds hold as prop cells (absent: the ports'); `detailHeld` every world's level 0 held back as at
@@ -176,7 +177,7 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
           },
           ...(detailHeld ? { detailHeld: true } : {}),
           ...(propCellsLevel !== undefined ? { propCellsLevel } : {}),
-          pieces: (table ??= worldPieceTable(kits, seed)),
+          pieces: (table ??= worldPieceTable(kits, seed, voxelDamageLooks(mats ?? []))),
           grids: placed.filter((g) => g !== null),
           ...(gridStamp !== undefined ? { gridStamp } : {}),
           presentGrid: (place, stream, sectionEdge) => {

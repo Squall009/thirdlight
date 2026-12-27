@@ -27,18 +27,21 @@ import { fineLevelsChanged, VoxelStreamer } from './voxel-streamer';
 import type { WorkerPool } from './worker-pool';
 import type { DirtyTracker } from './dirty-tracker';
 import type { ChunkBox } from './grid-place';
+import type { DamageLooksSource } from './damage-stages';
 import { buildPieceTable, type PieceKitSource, type PieceTable } from './piece-table';
 import { FAR_FIELD_BY_TIER, farViewOf, type FarFieldMode, type FarNodeSource } from './far-field';
 
 /**
  * The piece table a world streamed with the world rules draws `kits` with,
  * the project's piece `seed` deciding every mesh pick: the kits by their
- * test binding; every other material draws no pieces. Problems (a material
+ * test binding; every other material draws no pieces. `damaged`: what the
+ * materials are drawn in as they break (absent: none; whoever only draws
+ * the pieces needs none, they number alike). Problems (a material
  * two kits bind, an unknown slot) are the kit check's to report; the table
  * draws regardless.
  */
-export function worldPieceTable(kits: readonly PieceKitSource[], seed: number): PieceTable {
-  return buildPieceTable(kits, WORLD_RULES, seed).table;
+export function worldPieceTable(kits: readonly PieceKitSource[], seed: number, damaged: readonly DamageLooksSource[] = []): PieceTable {
+  return buildPieceTable(kits, WORLD_RULES, seed, damaged).table;
 }
 
 /** A world's ring in metres (a `voxelWorld` object's, resolved). */

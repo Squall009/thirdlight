@@ -73,13 +73,14 @@ export class StreamPieces {
    * shader-only change moves cells to another kit's pieces. `swaps` are the
    * change's material changes (`EditOutcome.materialSwaps`; empty: wetness
    * alone). Without them (a refresh whose caller does not know) a
-   * shader-only change counts as a material paint that may change kits.
+   * shader-only change counts as a material paint that may change kits, or
+   * the looks damaged cells are drawn in.
    */
   feeds(parts: number, swaps?: readonly number[]): number {
     if ((parts & DERIVED_PART.shader) === 0 || geometryParts(parts)) return parts;
     if (swaps !== undefined && swaps.length === 0) return parts;
     if (this.casesReadMaterial) return ALL_DERIVED_PARTS;
-    const moved = swaps === undefined ? pieceTableBindsKits(this.current) : pieceTableKitChanges(this.current, swaps);
+    const moved = swaps === undefined ? pieceTableBindsKits(this.current) || (this.current?.damaged.size ?? 0) > 0 : pieceTableKitChanges(this.current, swaps);
     return moved ? parts | PIECES_AT_CELLS : parts;
   }
 

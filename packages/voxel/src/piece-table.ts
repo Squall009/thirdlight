@@ -31,6 +31,9 @@
  * - **Damage stages.** Each kit carries its integrity ranges for the three
  *   damage stages and the pieces a face toward a hole carries
  *   (damage-stages.ts); a material without a kit takes the engine's.
+ * - **Damaged looks.** Each material that names what it is drawn in as it
+ *   breaks carries those looks (damage-stages.ts `resolveDamageLooks`), with
+ *   a kit or without; their ranges stand over its kit's.
  *
  * The table is versioned ({@link PIECE_TABLE_FORMAT}) and names the rule set
  * whose catalogue numbered its cases; a derive refuses a table of another
@@ -41,12 +44,12 @@ import { crc32, latticeHash4, utf8Decode, utf8Encode } from '@thirdlight/shared'
 import type { AssemblyRuleSet } from './assembly';
 import { CUBE_ROTATION_COUNT } from './cube-rotations';
 import type { CaseCatalogueDef } from './kit-cases';
-import { DAMAGE_PIECES_MAX, DAMAGE_STAGES, resolveDamageStages, type DamageStages, type DamageStageSpan, type DamageStagesSource } from './damage-stages';
+import { DAMAGE_LOOKS_MAX, DAMAGE_PIECES_MAX, DAMAGE_STAGES, damageLooksProblems, resolveDamageLooks, resolveDamageStages, type DamageLook, type DamageLooksSource, type DamageStages, type DamageStageSpan, type DamageStagesSource } from './damage-stages';
 import { PIECE_JITTER_DEFAULT, PIECE_JITTER_MAX } from './piece-placement';
 import { damagedIntegrity, MATERIAL_ID_MAX, SHAPE_FULL, swapFrom, swapTo } from './record';
 
-/** The table's byte layout version; a reader refuses any other (3: slots, the project's seed and each kit's jitter; 4: each kit's damage stages; 5: each kit's wall-top fill; 6: no wall-top fill, every roof closes onto its walls). */
-export const PIECE_TABLE_FORMAT = 6;
+/** The table's byte layout version; a reader refuses any other (3: slots, the project's seed and each kit's jitter; 4: each kit's damage stages; 5: each kit's wall-top fill; 6: no wall-top fill, every roof closes onto its walls; 7: the materials' damaged looks). */
+export const PIECE_TABLE_FORMAT = 7;
 
 /** No piece (an empty slot), and no kit (a material). */
 export const NO_PIECE = 0xffff;
@@ -130,6 +133,8 @@ export interface PieceTable {
   /** Per voxel material id: its kit's index in `kits`, or {@link NO_KIT}. */
   readonly materialKit: Uint16Array;
   readonly kits: readonly PieceTableKit[];
+  /** The materials with damaged looks, by voxel material id: their stages, and a hash of what they name (part of what decides their cells' pieces and faces). */
+  readonly damaged: ReadonlyMap<number, { readonly stages: DamageStages; readonly hash: number }>;
   /** The canonical bytes (what a derive job carries). */
   readonly bytes: Uint8Array;
   /** CRC-32 of the bytes. */
@@ -198,13 +203,36 @@ function checkSeed(seed: number): void {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError(`piece seed ${seed} is not a whole number 0-${0xffffffff}`);
 }
 
+/** Writes the materials' damaged looks, by material id: a malformed one, and a material named twice, are left out and named in `problems`. */
+function writeDamageLooks(w: Writer, sources: readonly DamageLooksSource[], problems: string[]): void {
+  const taken = new Map<number, DamageLooksSource>();
+  const isMaterial = (m: number): boolean => Number.isInteger(m) && m >= 1 && m <= MATERIAL_ID_MAX;
+  for (const d of sources) {
+    const wrong = [d.material, ...d.looks.map((l) => l.material)].filter((m) => !isMaterial(m)).map((m) => `${m} is not a voxel material id`).concat(damageLooksProblems(d));
+    if (wrong.length === 0 && taken.has(d.material)) wrong.push('its damaged looks are given twice; the first are drawn');
+    for (const p of wrong) problems.push(`material ${d.material}: ${p}`);
+    if (wrong.length === 0) taken.set(d.material, d);
+  }
+  w.u16(taken.size);
+  for (const [m, d] of [...taken].sort((a, b) => a[0] - b[0])) {
+    w.u16(m);
+    w.u16(d.cracks === undefined ? 0 : d.cracks + 1);
+    w.u16(d.hole ?? 0);
+    w.u16(d.looks.length);
+    for (const l of d.looks) {
+      w.u16(l.material);
+      w.u16(l.from);
+    }
+  }
+}
+
 /**
  * Builds the piece table of `kits` for a rule set with a case catalogue,
- * with the project's piece seed. A material two kits bind goes to the first
- * by kit id; that, the kits' unknown slots and a jitter or rotation out of
- * range are `problems` (the kit check's rows), never refusals.
+ * with the project's piece seed and the materials' damaged looks. A material two kits bind goes to the first
+ * by kit id; that, the kits' unknown slots, a jitter or rotation out of
+ * range and malformed looks are `problems` (the kit check's rows), never refusals.
  */
-export function buildPieceTable(kits: readonly PieceKitSource[], rules: AssemblyRuleSet, seed: number): { table: PieceTable; problems: string[] } {
+export function buildPieceTable(kits: readonly PieceKitSource[], rules: AssemblyRuleSet, seed: number, damaged: readonly DamageLooksSource[] = []): { table: PieceTable; problems: string[] } {
   const catalogue = rules.catalogue;
   if (catalogue === undefined) throw new RangeError(`rule set ${rules.id} has no case catalogue: no kit pieces`);
   checkSeed(seed);
@@ -258,6 +286,7 @@ export function buildPieceTable(kits: readonly PieceKitSource[], rules: Assembly
     w.u16(m);
     w.u16(slot);
   }
+  writeDamageLooks(w, damaged, problems);
   return { table: readPieceTable(w.done()), problems };
 }
 
@@ -343,8 +372,25 @@ export function readPieceTable(bytes: Uint8Array): PieceTable {
     if (m < 1 || m > MATERIAL_ID_MAX || slot >= kitCount) throw new RangeError(`piece table: material ${m} → kit ${slot} of ${kitCount}`);
     materialKit[m] = slot;
   }
+  const damaged = new Map<number, { readonly stages: DamageStages; readonly hash: number }>();
+  const broken = u16();
+  for (let i = 0; i < broken; i++) {
+    const start = o;
+    const m = u16();
+    const cracks = u16();
+    const hole = u16();
+    const count = u16();
+    if (count > DAMAGE_LOOKS_MAX) throw new RangeError(`piece table: material ${m} has ${count} damaged looks`);
+    const looks: DamageLook[] = [];
+    for (let k = 0; k < count; k++) looks.push({ material: u16(), from: u16() });
+    if (m < 1 || m > MATERIAL_ID_MAX || damaged.has(m) || looks.some((l) => l.material < 1 || l.material > MATERIAL_ID_MAX)) throw new RangeError(`piece table: damaged looks of material ${m}`);
+    const kit = materialKit[m]!;
+    const r = resolveDamageLooks({ material: m, looks, hole, ...(cracks === 0 ? {} : { cracks: cracks - 1 }) }, kit === NO_KIT ? DAMAGE_STAGES : kits[kit]!.damage);
+    if (r.problems.length > 0) throw new RangeError(`piece table: material ${m} damaged looks: ${r.problems.join('; ')}`);
+    damaged.set(m, { stages: r.stages, hash: crc32(bytes.subarray(start, o)) >>> 0 || 1 });
+  }
   if (o !== bytes.length) throw new RangeError(`piece table: ${bytes.length - o} bytes past its end`);
-  return { rules, caseCount, seed, materialKit, kits, bytes, hash: crc32(bytes) };
+  return { rules, caseCount, seed, materialKit, kits, damaged, bytes, hash: crc32(bytes) };
 }
 
 /** Whether a table binds any material to a kit (else no cell draws a piece, as without a table). */
@@ -357,22 +403,26 @@ export function pieceTableBindsKits(t: PieceTable | null): boolean {
 /**
  * Whether any of an edit's material changes ({@link materialSwap}s) moves
  * cells to another kit's pieces: the material it left and the one it took
- * are bound to different kits (no kit counts as one). A change within one
+ * are bound to different kits (no kit counts as one), or break in other
+ * looks (a damaged cell of one is drawn whole where the other's is a hole). A change within one
  * kit (oak to maple of the same timber kit) keeps every piece and mesh
  * pick: a cell's piece reads its material only through its kit, and its
  * pick hashes the cell and the seed, never the material.
  */
 export function pieceTableKitChanges(t: PieceTable | null, swaps: readonly number[]): boolean {
   if (t === null) return false;
-  for (const sw of swaps) if (t.materialKit[swapFrom(sw)] !== t.materialKit[swapTo(sw)]) return true;
+  for (const sw of swaps) {
+    const [from, to] = [swapFrom(sw), swapTo(sw)];
+    if (t.materialKit[from] !== t.materialKit[to] || (t.damaged.get(from)?.hash ?? 0) !== (t.damaged.get(to)?.hash ?? 0)) return true;
+  }
   return false;
 }
 
-/** What decides a material's pieces in a table: its kit's hash, or 0 when it has none. */
+/** What decides a material's pieces and damaged faces in a table: its kit's hash and its damaged looks', or 0 when it has neither. */
 function materialPrint(t: PieceTable | null, m: number): number {
   if (t === null) return 0;
   const k = t.materialKit[m]!;
-  return k === NO_KIT ? 0 : t.kits[k]!.hash;
+  return ((k === NO_KIT ? 0 : t.kits[k]!.hash) ^ (t.damaged.get(m)?.hash ?? 0)) >>> 0;
 }
 
 /**
@@ -412,9 +462,11 @@ export function pieceVariant(t: PieceTable, material: number, piece: number, lev
   return v;
 }
 
-/** The damage stages a cell of value `v` is shown by: its material's kit's, or the engine's (no kit, no table). */
+/** The damage stages a cell of value `v` is shown by: its material's own (one with damaged looks), its kit's, or the engine's (no kit, no table). */
 export function cellDamageStages(t: PieceTable | null, v: number): DamageStages {
   if (t === null) return DAMAGE_STAGES;
+  const own = t.damaged.size === 0 ? undefined : t.damaged.get(v & MATERIAL_ID_MAX);
+  if (own !== undefined) return own.stages;
   const k = t.materialKit[v & MATERIAL_ID_MAX]!;
   return k === NO_KIT ? DAMAGE_STAGES : t.kits[k]!.damage;
 }
@@ -429,6 +481,21 @@ export function damageStageOf(t: PieceTable | null, v: number): number {
 export function crackStrengthOf(t: PieceTable | null, v: number): number {
   const i = damagedIntegrity(v);
   return i === 0 ? 0 : cellDamageStages(t, v).crack[i]!;
+}
+
+/** The voxel material a damaged cell of value `v` is drawn in instead of its own (damage-stages.ts `DamageLook`); 0: its own. */
+export function damageLookOf(t: PieceTable | null, v: number): number {
+  if (t === null || t.damaged.size === 0) return 0;
+  const i = damagedIntegrity(v);
+  return i === 0 ? 0 : cellDamageStages(t, v).look[i]!;
+}
+
+/** The first of a material's damaged looks, what its inside looks like where it breaks open (0: it names none). */
+export function brokenLookOf(t: PieceTable | null, material: number): number {
+  const look = t?.damaged.get(material)?.stages.look;
+  if (look === undefined) return 0;
+  for (let i = SHAPE_FULL - 1; i > 0; i--) if (look[i] !== 0) return look[i]!;
+  return 0;
 }
 
 /** Tables a thread keeps decoded, by hash: the last few (a table changes only when a kit or the seed does). */

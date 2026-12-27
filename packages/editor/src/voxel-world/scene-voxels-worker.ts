@@ -48,7 +48,7 @@
  * (scene-voxels-grids.ts).
  */
 import { readAgain, UNREACHABLE_WAIT_MS, UnreachableError } from '@thirdlight/shared';
-import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, STAMP_CLASS, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type PlacedGrid, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, STAMP_CLASS, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type PlacedGrid, type PieceTable, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type FarView, type WorldChange } from './range-world';
 import { SceneOverlays, type OverlayWorld } from './scene-voxels-overlays';
 import { SceneRooms } from './scene-voxels-rooms';
@@ -72,9 +72,9 @@ interface Streamed {
   closed: boolean;
   /** Wakes the streaming loop (a focus move, a change). */
   kick: (() => void) | null;
-  /** The open message (what a grid streams with too) and the kits it derives with now. */
+  /** The open message (what a grid streams with too) and the piece table it derives with now. */
   open: Extract<SceneVoxelsIn, { t: 'open' }> | null;
-  pieces: { readonly kits: readonly PieceKitSource[]; readonly seed: number };
+  pieces: PieceTable;
   /** Where the page places the world's grids (by id), and those streamed (a grid opening is a promise until it is). */
   places: Map<number, PlacedGrid>;
   readonly grids: Map<number, SceneGridStream | Promise<SceneGridStream | null>>;
@@ -158,12 +158,15 @@ async function stream(w: Streamed, streamer: VoxelStreamer): Promise<void> {
   }
 }
 
+/** The piece table a message's kits, seed and damaged looks make: the page draws the pieces from the same kits and seed. */
+const tableOf = (m: Extract<SceneVoxelsIn, { t: 'open' | 'kits' }>): PieceTable => worldPieceTable(m.kits, m.pieceSeed, m.damaged);
+
 /** Opens grid `id` of `w` where it is placed (null: the world lists no files for it yet; a change naming them opens it). */
 async function openGrid(w: Streamed, place: PlacedGrid): Promise<SceneGridStream | null> {
   const world = w.world!;
   const opened = await world.openGrid(place.gridId);
   if (opened === null || opened.extent === null || w.closed || w.places.get(place.gridId) === undefined) return null;
-  const g = new SceneGridStream(world, w.name, w.places.get(place.gridId)!, opened.source, opened.extent, w.open!, { tracker: w.streamer!.tracker, pieces: worldPieceTable(w.pieces.kits, w.pieces.seed) }, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), () => postState(w), growing);
+  const g = new SceneGridStream(world, w.name, w.places.get(place.gridId)!, opened.source, opened.extent, w.open!, { tracker: w.streamer!.tracker, pieces: w.pieces }, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), () => postState(w), growing);
   if (focus !== null) g.focus(focus.m[0], focus.m[1], focus.m[2]);
   if (mapEye !== null) g.map(mapEye);
   return g;
@@ -223,7 +226,7 @@ async function change(w: Streamed, c: WorldChange): Promise<void> {
 }
 
 async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
-  const w: Streamed = { name: m.world, world: null, streamer: null, batcher: null, cover: null, resident: new Map(), early: [], relief: null, kits: null, closed: false, kick: null, open: m, pieces: { kits: m.kits, seed: m.pieceSeed }, places: new Map(), grids: new Map(), walk: null, far: null, rooms: null, settled: false };
+  const w: Streamed = { name: m.world, world: null, streamer: null, batcher: null, cover: null, resident: new Map(), early: [], relief: null, kits: null, closed: false, kick: null, open: m, pieces: tableOf(m), places: new Map(), grids: new Map(), walk: null, far: null, rooms: null, settled: false };
   worlds.set(m.world, w);
   let world: RangeWorld;
   const read = (): Promise<RangeWorld> =>
@@ -241,10 +244,9 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
     world.pool.close();
     return;
   }
-  // The project's kits and piece seed: the table the page draws the pieces from too.
-  const kits = w.kits ?? m;
-  w.pieces = { kits: kits.kits, seed: kits.pieceSeed };
-  const streamer = worldStreamer({ grid: world.grid, source: world.source, pool: world.pool, pieces: worldPieceTable(kits.kits, kits.pieceSeed), far: world.far }, m);
+  // Kits that changed while the world opened.
+  if (w.kits !== null) w.pieces = tableOf(w.kits);
+  const streamer = worldStreamer({ grid: world.grid, source: world.source, pool: world.pool, pieces: w.pieces, far: world.far }, m);
   w.world = world;
   world.streamedBy(streamer);
   const farView = (view: FarView): void => {
@@ -460,9 +462,9 @@ scope.onmessage = (e) => {
         post({ t: 'kits', world: m.world, group: 0 });
         break;
       }
-      const { group } = w.streamer.pieces.set(worldPieceTable(m.kits, m.pieceSeed));
-      w.pieces = { kits: m.kits, seed: m.pieceSeed };
-      for (const g of w.grids.values()) if (g instanceof SceneGridStream) g.setPieces(worldPieceTable(m.kits, m.pieceSeed));
+      w.pieces = tableOf(m);
+      const { group } = w.streamer.pieces.set(w.pieces);
+      for (const g of w.grids.values()) if (g instanceof SceneGridStream) g.setPieces(w.pieces);
       post({ t: 'kits', world: m.world, group });
       kick(w);
       break;

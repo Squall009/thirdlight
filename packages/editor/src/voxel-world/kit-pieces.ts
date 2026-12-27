@@ -13,10 +13,10 @@
 import { decodeTexture, resolveMaterialInstancesLike, setKtx2DecoderBase, VoxelKitMeshes, wholeFileSource, type CoverTintHost, type MaterialDefLike, type VoxelKitBytes, type VoxelKitRecordLike, type VoxelKitSet, type VoxelKitTextures } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { voxelPieceSeedOf } from '@thirdlight/project-model/voxel-world';
-import { boundVoxelKits } from '@thirdlight/project-model/voxel-materials';
+import { boundVoxelKits, voxelDamageLooks } from '@thirdlight/project-model/voxel-materials';
 import type { DressingDef, MaterialDef } from '@thirdlight/project-model';
 import { voxelCoverTable, type VoxelCoverTable } from '@thirdlight/project-model/voxel-cover';
-import { worldPieceTable, type PieceTable } from '@thirdlight/voxel';
+import { worldPieceTable, type DamageLooksSource, type PieceTable } from '@thirdlight/voxel';
 
 /** The project route (`/api/v1/projects/<id>`) and the headers it needs. */
 export interface KitRoute {
@@ -29,6 +29,8 @@ export interface KitRoute {
 export interface ProjectVoxelKits {
   readonly kits: readonly VoxelKitRecordLike[];
   readonly seed: number;
+  /** What the materials' damaged cells are drawn in (absent: their kits' stages). */
+  readonly damaged?: readonly DamageLooksSource[];
   /** The material records read with them (absent: not read). */
   readonly materials?: readonly MaterialDef[];
   /** What grows on the project's voxel ground: its dressings and the voxel materials that name them (absent: not read). */
@@ -42,7 +44,7 @@ export async function readVoxelKits(r: KitRoute): Promise<ProjectVoxelKits> {
   const body = (await res.json()) as { voxelKits?: VoxelKitRecordLike[]; materials?: MaterialDef[]; settings?: unknown; dressings?: DressingDef[] };
   const assets = await stampedModels(r, body.dressings ?? []);
   // Each kit with the material ids it binds: the material records' (voxel.kit), then its own test list for the rest.
-  return { kits: boundVoxelKits(body.voxelKits ?? [], body.materials ?? []), seed: voxelPieceSeedOf(body.settings), materials: body.materials ?? [], cover: voxelCoverTable({ materials: body.materials ?? [], dressings: body.dressings ?? [], assets }) };
+  return { kits: boundVoxelKits(body.voxelKits ?? [], body.materials ?? []), seed: voxelPieceSeedOf(body.settings), damaged: voxelDamageLooks(body.materials ?? []), materials: body.materials ?? [], cover: voxelCoverTable({ materials: body.materials ?? [], dressings: body.dressings ?? [], assets }) };
 }
 
 /**
@@ -140,7 +142,7 @@ export interface PageKitPieces {
  */
 export function pageKitPieces(r: KitRoute, project: ProjectVoxelKits | null, meshes: VoxelKitMeshes = new VoxelKitMeshes()): PageKitPieces {
   if (project === null) return { table: null, set: null, meshes, loaded: Promise.resolve('') };
-  const table = worldPieceTable(project.kits, project.seed);
+  const table = worldPieceTable(project.kits, project.seed, project.damaged);
   // A kit naming a project material draws its texture set (an instance as it draws, resolved against its parents).
   const materials = resolveMaterialInstancesLike((project.materials ?? []) as unknown as MaterialDefLike[]);
   const loaded = meshes.load(project.kits, backendKitBytes(r), createGltfLoaderPort(), undefined, backendKitTextures(r), materials).then((l) => (l.failed.length === 0 ? '' : `kit meshes not drawn: ${l.failed.join('; ')}`));

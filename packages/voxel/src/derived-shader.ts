@@ -15,6 +15,10 @@
  * wetness change re-derives the shader data of every chunk within the
  * border of the changed cells, and nothing else.
  *
+ * A damaged cell of a material that names what it is drawn in as it breaks
+ * (piece-table.ts `damageLookOf`) holds that material's id, at level 0 (a
+ * coarser level's construction is intact): the voxel keeps its own.
+ *
  * Cells are in the grid's local order (x · side + z) · side + y, y fastest,
  * grid cell g at chunk cell g − border. Each holds an id into a small
  * palette of (material, wetness, construction) entries, packed at the palette's width
@@ -27,6 +31,7 @@
 import { crc32, crc32Update } from '@thirdlight/shared';
 import type { Neighbourhood } from './assembly';
 import { packedWidth } from './packed-width';
+import { damageLookOf, type PieceTable } from './piece-table';
 import { isConstructionRole, MATERIAL_BITS, valueMaterial, valueRole, valueWetness, WETNESS_BITS, WETNESS_MAX } from './record';
 import { isCoverRole, isFarBodyRole, isMediumRole, propCellsOpenAt } from './role-traits';
 
@@ -118,9 +123,10 @@ const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
 /**
  * The shader data of a neighbourhood's chunk and its border (the
- * neighbourhood's pad must reach the border).
+ * neighbourhood's pad must reach the border). `table`: the piece table
+ * whose materials' damaged looks its cells wear (null: none).
  */
-export function shaderOfNeighbourhood(n: Neighbourhood): ShaderOut {
+export function shaderOfNeighbourhood(n: Neighbourhood, table: PieceTable | null = null): ShaderOut {
   const b = SHADER_BORDER_CELLS;
   if (n.pad < b) throw new RangeError(`shader data: a pad of ${n.pad} does not reach the ${b}-cell border`);
   const side = shaderGridSide(n.edge);
@@ -132,6 +138,7 @@ export function shaderOfNeighbourhood(n: Neighbourhood): ShaderOut {
   const vals = n.values;
   const lvl = n.level;
   const pcl = n.propCellsLevel;
+  const looks = lvl === 0 && table !== null && table.damaged.size > 0 ? table : null;
   const entries: number[] = [];
   let prev = -1;
   let prevId = 0;
@@ -143,7 +150,7 @@ export function shaderOfNeighbourhood(n: Neighbourhood): ShaderOut {
         const v = vals[row + y]!;
         // Runs of one value along y are common (ground, air): the palette lookup is skipped for them.
         if (v !== prev) {
-          const e = v === 0 ? 0 : shaderEntry(valueMaterial(v), valueWetness(v), valueRole(v), lvl, pcl);
+          const e = v === 0 ? 0 : shaderEntry((looks === null ? 0 : damageLookOf(looks, v)) || valueMaterial(v), valueWetness(v), valueRole(v), lvl, pcl);
           let id = entryLut[e]!;
           if (id < 0) {
             id = entries.length;

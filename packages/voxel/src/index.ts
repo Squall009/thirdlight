@@ -368,9 +368,11 @@ export { dressingWord, INSTANCE_BYTES, INSTANCE_DRESSING_OFFSET, instanceDressin
 export { applyCubeRotation, CUBE_ROTATION_COUNT, CUBE_ROTATION_X90, CUBE_ROTATION_ZM90, CUBE_ROTATIONS, cubeRotationIndex, mirrorAxisOf, type CubeRotation } from './cube-rotations';
 export { caseFlushFaces, cutFlush, DAMAGE_SCATTER_REACH, damageScatter, isDamagePieceCase, meshRunAxis, PIECE_FLUSH_INSET, PIECE_JITTER_DEFAULT, PIECE_JITTER_MAX, PIECE_STAGGER, PIECE_STAGGER_FRAMES, pieceHalfRun, pieceRunAxis, pieceStagger, roofPitch, type Affine34, type PieceStaggerFrame } from './piece-placement';
 export {
+  brokenLookOf,
   buildPieceTable,
   cellDamageStages,
   crackStrengthOf,
+  damageLookOf,
   damageStageOf,
   kitPieceList,
   NO_KIT,
@@ -437,7 +439,7 @@ export {
 export { EDGE_CASE_CATALOGUE } from './kit-case-catalogue';
 export { CASE_FINDERS, tableFinders, type CaseFinder, type CaseFinderInputs, type PutPiece, type TableFinders } from './case-finders';
 export { forEachSeam, SEAM_CASE_IDS, SEAM_KIND, SEAM_YAWS, seamFaceOpen, seamSides, type SeamCaseId, type SeamPlace } from './seam-cases';
-export { DAMAGE_PIECE_SLOTS, DAMAGE_PIECES_MAX, DAMAGE_STAGE, DAMAGE_STAGES, DAMAGE_STAGES_DEFAULT, integrityCoverage, resolveDamageStages, type DamageStages, type DamageStageSpan, type DamageStagesSource } from './damage-stages';
+export { DAMAGE_CRACKS_DEFAULT, DAMAGE_LOOKS_MAX, DAMAGE_PIECE_SLOTS, DAMAGE_PIECES_MAX, DAMAGE_STAGE, DAMAGE_STAGES, DAMAGE_STAGES_DEFAULT, damageLooksProblems, integrityCoverage, resolveDamageLooks, resolveDamageStages, type DamageLook, type DamageLooksSource, type DamageStages, type DamageStageSpan, type DamageStagesSource } from './damage-stages';
 export {
   CORNER_SLOTS,
   createEdgeMasks,
