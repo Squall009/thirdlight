@@ -11,8 +11,8 @@
  * 1. Before the first pass: every copy but those tested hidden in the frame
  *    before, in their order, makes the first pass's list (only for a draw the
  *    first pass draws, an occluder; a draw new to the pools counts every copy
- *    visible). What is kept for a copy is the frame it was last tested hidden
- *    in, so a copy not tested last frame (out of the view, new to a list, a
+ *    visible). What is kept for a copy names the frame it was last tested in,
+ *    so a copy not tested last frame (out of the view, new to a list, a
  *    frame without the test) is drawn whatever it held.
  * 2. After the pyramid: each copy's sphere is tested against this frame's
  *    pyramid; its answer is kept for the next frame, and the visible copies
@@ -23,7 +23,7 @@
  * frame is a hole in the world). Every other draw's late copies are drawn by
  * the next frame's first pass: a copy uncovered this frame shows one frame
  * late, and the second pass hands three only what draws after the pyramid.
- * A cut (another camera or projection, a long move, a sharp turn) draws every
+ * A cut (another camera or lens, a long move, a sharp turn) draws every
  * copy first; the late test grows each sphere by the camera's travel since the
  * last frame, so what it keeps leans to drawn.
  *
@@ -34,6 +34,12 @@
  * the vertex stage reads the slot at that place and the copy's 16 floats at
  * that slot as written, so its paint slot (the matrix's fourth row) travels
  * with it unchanged.
+ *
+ * The pictures of a split screen take these steps one after another, each
+ * against its own pyramid. A draw's `n` copies are then those in any of the
+ * pictures' views, so the first list holds what lies in the picture's own
+ * alone, and the answers are kept for each view: a bit of the one word a copy
+ * has ({@link hiddenBefore}, {@link keptAfter}).
  *
  * Depth is compared as the pyramid stores it (standard and logarithmic
  * depth: larger is farther; reversed Z: smaller), with a margin that only
@@ -46,6 +52,7 @@ import { INSTANCE_MATRIX_FLOATS } from './attribute-instancing';
 import { farNdcDepthCpu } from './far-depth';
 import { fartherDepth, type PyramidLayout } from './occlusion-pyramid-rule';
 import type { RangeAllocator } from './range-allocator';
+import { MOST_VIEWS } from './view-cull';
 
 /**
  * Whether an instanced draw is worth culling copy by copy: opaque, worth a
@@ -186,25 +193,27 @@ export const VIEW_CUT_MOVE_M = 16;
 /** A turn sharper than this since the last frame (degrees) is a cut too. */
 export const VIEW_CUT_TURN_DEG = 45;
 
-/** The kept answer a copy tested visible holds (a hidden one holds the frame's stamp, never this). */
-export const KEPT_VISIBLE = 0;
-/** What the first pass compares the kept answers with: no copy is hidden (`HIDDEN_NONE`), or any tested hidden at its last test (`same`). */
-export const HIDDEN_NONE = 0;
-export const HIDDEN_ANY = 0xffffffff;
+/**
+ * What is kept of a copy is one word: a bit for each view that tested it hidden in the last frame that tested it, a
+ * bit for each that had in the frame before that one (what the views drawn later in a frame go by), and above them
+ * that frame's stamp. A view whose bit is not set drew it, or did not test it: 0 is a copy never tested.
+ */
+export const KEPT_VIEWS = (1 << MOST_VIEWS) - 1;
+export const KEPT_STAMP_SHIFT = 2 * MOST_VIEWS;
+/** The stamps there are: they come round again after some days of frames, where an answer that old may count once. */
+export const KEPT_STAMPS = 2 ** (32 - KEPT_STAMP_SHIFT);
 
-/** Whether a copy whose kept answer is `kept` is left out of the first pass, when the pass hides those stamped `hiddenAt`. */
-export function keptHidden(kept: number, hiddenAt: number): boolean {
-  return kept !== KEPT_VISIBLE && (hiddenAt === HIDDEN_ANY || kept === hiddenAt);
+/** The views (bits) that tested a copy hidden in the frame before `stamp`, by the word kept of it. */
+export function hiddenBefore(kept: number, stamp: number): number {
+  const at = kept >>> KEPT_STAMP_SHIFT;
+  if (at === stamp) return (kept >>> MOST_VIEWS) & KEPT_VIEWS;
+  return at === (stamp + KEPT_STAMPS - 1) % KEPT_STAMPS ? kept & KEPT_VIEWS : 0;
 }
 
-/**
- * The stamp this frame's first pass hides (`stamp`: this frame's, counted from 1; `lastLate`: the stamp of the last
- * frame whose late test ran, 0: none): under `same` every copy last tested hidden; after a cut, or when the frame
- * before ran no late test, none; else those the frame before tested hidden.
- */
-export function hiddenStampOf(mode: LateCopies, stamp: number, lastLate: number, cut: boolean): number {
-  if (mode === 'same') return HIDDEN_ANY;
-  return cut || lastLate === 0 || lastLate !== stamp - 1 ? HIDDEN_NONE : lastLate;
+/** The word kept of a copy once the view of bit `view` has tested it in frame `stamp`. */
+export function keptAfter(kept: number, stamp: number, view: number, hidden: boolean): number {
+  const others = kept >>> KEPT_STAMP_SHIFT === stamp ? kept & ~view : (stamp << KEPT_STAMP_SHIFT) | (hiddenBefore(kept, stamp) << MOST_VIEWS);
+  return (others | (hidden ? view : 0)) >>> 0;
 }
 
 /** Whether this frame's second pass draws a first-pass row's late copies (else the next frame's first pass does). */
@@ -220,10 +229,14 @@ export interface ViewPose {
   readonly forward: readonly [number, number, number];
 }
 
-/** Whether `now` is a cut from `prev` (none: the first frame is one): another camera or projection, a long move or a sharp turn. */
+/**
+ * Whether `now` is a cut from `prev` (none: the first frame is one): another camera or lens, a long move or a sharp turn.
+ * Another depth range is none (the projection's third row: the far plane follows how far a world is seen, every frame
+ * of a walk): what it brings into view was not tested, so it is drawn first whatever it held.
+ */
 export function viewCut(prev: ViewPose | null, now: ViewPose): boolean {
   if (prev === null || prev.camera !== now.camera) return true;
-  for (let i = 0; i < 16; i += 1) if (prev.projection[i] !== now.projection[i]) return true;
+  for (let i = 0; i < 16; i += 1) if (i % 4 !== 2 && prev.projection[i] !== now.projection[i]) return true;
   if (Math.hypot(now.eye[0] - prev.eye[0], now.eye[1] - prev.eye[1], now.eye[2] - prev.eye[2]) > VIEW_CUT_MOVE_M) return true;
   const dot = now.forward[0] * prev.forward[0] + now.forward[1] * prev.forward[1] + now.forward[2] * prev.forward[2];
   return dot < Math.cos((VIEW_CUT_TURN_DEG * Math.PI) / 180);
@@ -245,35 +258,39 @@ export interface CopyStep {
   readonly fresh: boolean;
   /** Each tested copy's slot (its place in the draw's own slots), by its place in the order. */
   readonly slots: ArrayLike<number>;
-  /** The answer kept by slot: {@link KEPT_VISIBLE}, or the stamp of the frame that tested it hidden; written by {@link secondPassList}. */
+  /** The word kept by slot ({@link hiddenBefore}); written by {@link secondPassList}. */
   readonly visible: Uint32Array;
-  /** The stamp this frame's first pass hides ({@link hiddenStampOf}). */
-  readonly hiddenAt: number;
+  /** This frame's stamp, the view's bit, and whether its first pass leaves out what it tested hidden in the frame before (not after a cut). */
+  readonly stamp: number;
+  readonly view: number;
+  readonly hides: boolean;
+  /** Whether the copy at a place lies in the view, where the draw holds those of several (absent: it holds this view's alone). */
+  readonly inView?: (place: number) => boolean;
 }
 
-const drawnFirst = (s: CopyStep, slot: number): boolean => s.firstPass && (s.fresh || !keptHidden(s.visible[slot]!, s.hiddenAt));
+const drawnFirst = (s: CopyStep, slot: number): boolean => s.firstPass && (s.fresh || !s.hides || (hiddenBefore(s.visible[slot]!, s.stamp) & s.view) === 0);
 
-/** The first pass's list: the places, in order, of the copies not tested hidden in the frame it hides (none for a draw the first pass does not draw). */
+/** The first pass's list: the places, in order, of the copies in view that the frame before did not test hidden (none for a draw the first pass does not draw). */
 export function firstPassList(s: CopyStep): number[] {
   const out: number[] = [];
-  for (let p = 0; p < s.n; p += 1) if (drawnFirst(s, s.slots[p]!)) out.push(p);
+  for (let p = 0; p < s.n; p += 1) if (drawnFirst(s, s.slots[p]!) && s.inView?.(p) !== false) out.push(p);
   return out;
 }
 
 /**
  * The late list from this frame's test (`seen(p)`: copy at place p not hidden by the pyramid, `'off'` when its bounds
- * do not lie wholly on the screen: off it, or across its edge; `stamp`: this frame's): the visible copies the first
- * pass did not draw, in order. Keeps each tested copy's answer for the next frame. Bounds not wholly on the screen keep
- * no stamp: what of them a turn brings into view was never tested, so it is drawn first.
+ * do not lie wholly on the screen: off it, or across its edge): the visible copies the first pass did not draw, in
+ * order. Keeps each tested copy's answer for the next frame. Bounds not wholly on the screen are kept as not hidden:
+ * what of them a turn brings into view was never tested, so it is drawn first.
  */
-export function secondPassList(s: CopyStep, seen: (place: number) => boolean | 'off', stamp: number): number[] {
+export function secondPassList(s: CopyStep, seen: (place: number) => boolean | 'off'): number[] {
   const out: number[] = [];
   for (let p = 0; p < s.n; p += 1) {
     const slot = s.slots[p]!;
     const was = drawnFirst(s, slot);
     const answer = seen(p);
     const now = answer === true;
-    s.visible[slot] = now || answer === 'off' ? KEPT_VISIBLE : stamp;
+    s.visible[slot] = keptAfter(s.visible[slot]!, s.stamp, s.view, !now && answer !== 'off');
     if (now && !was) out.push(p);
   }
   return out;
@@ -369,13 +386,14 @@ export function boxMayShow(t: SphereTest, x0: number, y0: number, z0: number, x1
 /**
  * The test both bounds share: `corners` (view space) bound what may be drawn,
  * `nearest` is the view-space z of its nearest point (negative ahead). Hidden
- * when its projection lies wholly off the screen (the frustum's sides), or
- * when that point, moved a margin nearer, is past the pyramid's farthest
- * depth over every pixel the corners' projection covers.
+ * when its projection lies wholly off the screen (the frustum's sides) or all
+ * of it is behind the near plane, or when that point, moved a margin nearer, is
+ * past the pyramid's farthest depth over every pixel the corners' projection
+ * covers.
  */
 function rectMayShow(t: SphereTest, corners: readonly (readonly [number, number, number])[], nearest: number, farDepth = false): boolean {
   const nearZ = nearest + HIDDEN_NEAR_MARGIN_M - nearest * HIDDEN_NEAR_MARGIN_SHARE;
-  if (-nearZ <= t.near) return true;
+  if (-nearZ <= t.near) return corners.some(([, , z]) => -z > t.near);
   let x0 = Infinity;
   let x1 = -Infinity;
   let y0 = Infinity;

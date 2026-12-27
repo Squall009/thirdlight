@@ -134,3 +134,9 @@ export function occlusionMayTest(o: THREE.Object3D, camera: THREE.Camera): boole
   if (!o.visible || keptFromOcclusion(o) || hiddenFromView(o, HIDDEN_BEFORE_OCCLUSION)) return false;
   return hiddenFromView(o, HIDDEN_BY_OCCLUSION) || camera.layers.test(o.layers);
 }
+
+/** Whether it may be tested for one of `cameras` ({@link occlusionMayTest}). */
+export function occlusionMayTestFor(o: THREE.Object3D, cameras: readonly THREE.Camera[]): boolean {
+  for (let i = 0; i < cameras.length; i += 1) if (occlusionMayTest(o, cameras[i]!)) return true;
+  return false;
+}

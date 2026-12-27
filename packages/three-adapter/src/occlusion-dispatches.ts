@@ -5,20 +5,24 @@
  * writer share, is here with them.
  *
  * One is built for what its code is (the depth's direction and mapping, the camera's kind, whether any row is tested
- * as boxes or in the far draws' depth); the buffers it reads are bound. Their programs are built beside the frames:
- * {@link CullDispatches.ready} says whether a frame can run those its rows take.
+ * as boxes or in the far draws' depth, whether the rows hold the copies of several pictures' views); the buffers it
+ * reads are bound. Their programs are built beside the frames: {@link CullDispatches.ready} says whether a picture
+ * can run those its rows take. Each picture of a frame runs both for itself, over the same rows and into the same
+ * lists and arguments, which its two passes draw before the next picture's are written.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import type { IndirectStorageBufferAttribute, StorageBufferAttribute, WebGPURenderer } from 'three/webgpu';
 
+import { seenFrustum } from './aimed-camera';
 import { dropPass, passReady } from './compute-passes';
 import type { SelectTableLayout } from './copy-rows-select';
 import type { N } from './effects-tsl';
 import { farNdcDepthOf } from './far-depth';
-import { COPY_BOX_FLOAT, COPY_FLOATS, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE } from './occlusion-instances-rule';
+import { COPY_BOX_FLOAT, COPY_FLOATS, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_STAMP_SHIFT, KEPT_STAMPS, KEPT_VIEWS } from './occlusion-instances-rule';
 import type { LateCopiesFrame } from './occlusion-late';
 import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
+import { MOST_VIEWS } from './view-cull';
 
 /** TSL untyped (see effects-tsl.ts). */
 const TSL: N = TSLTyped;
@@ -127,12 +131,16 @@ export interface CullBuffers {
   readonly pools: CullPools;
 }
 
-/** What a frame's rows take of the dispatches: a first list, the box test, the far draws' depth mapping. */
+/** What a frame's rows take of the dispatches: a first list, the box test, the far draws' depth mapping; and whether they hold the copies in several pictures' views. */
 export interface RowTests {
   readonly first: boolean;
   readonly boxes: boolean;
   readonly farDepth: boolean;
+  readonly several: boolean;
 }
+
+/** What the dispatches are told of the frame's clock and of the view they run for (occlusion-late.ts). */
+export type ViewStamps = Pick<LateCopiesFrame, 'stampNow' | 'view' | 'hides' | 'travel'>;
 
 /**
  * A dispatch over the table, and the buffers it reads bound as they are now (a buffer made larger is swapped into the
@@ -141,6 +149,12 @@ export interface RowTests {
 interface TableKernel {
   readonly node: N;
   bind(pyramid: DepthPyramid | null): void;
+}
+
+/** What a copy's bounds are asked in a kernel (`off` is set where they do not lie wholly on the screen). */
+interface BoundsTests {
+  sphere(s: N, off: N): N;
+  box(lo: N, hi: N, farRow: N | null, off: N): N;
 }
 
 /** A dispatch after the pyramid: the depth and camera it is built for, the tests it makes, and whether it ran before. */
@@ -158,6 +172,11 @@ export class CullDispatches {
   private readonly near = TSL.uniform(0.1);
   private readonly far = TSL.uniform(1000);
   private readonly source = { width: TSL.uniform(1, 'uint'), height: TSL.uniform(1, 'uint'), levels: TSL.uniform(1, 'uint') };
+  /** The planes (inside: positive) of what is seen of the picture. */
+  private readonly planes: N[] = Array.from({ length: 6 }, () => TSL.uniform(new THREE.Vector4()));
+  private readonly frustum = new THREE.Frustum();
+  /** The dispatches before the first pass by what they are built for, and this picture's (null: none). */
+  private readonly earlies = new Map<string, TableKernel>();
   private early: TableKernel | null = null;
   /** The pyramid's dispatches by what they are built for (a frame with no boxes to test runs the lighter one), and this frame's (null: none). */
   private readonly lates = new Map<string, LateKernel>();
@@ -166,7 +185,7 @@ export class CullDispatches {
   constructor(
     private readonly renderer: WebGPURenderer,
     private readonly from: CullBuffers,
-    private readonly stamps: Pick<LateCopiesFrame, 'hiddenAt' | 'stampNow' | 'travel'>,
+    private readonly stamps: ViewStamps,
   ) {}
 
   /** Rows the table holds this frame (a workgroup each). */
@@ -174,12 +193,20 @@ export class CullDispatches {
     this.drawCount.value = n;
   }
 
-  /** Whether the programs the frame's rows take are there; those that are not are being built. */
+  /** Whether the programs the rows take for `camera`'s picture are there; those that are not are being built. */
   ready(pyramid: DepthPyramid, camera: THREE.Camera, tests: RowTests): boolean {
     if (pyramid.storage() === null) return false;
-    const early = !tests.first || passReady(this.renderer, this.earlyKernel().node);
+    this.early = tests.first ? this.earlyFor(tests) : null;
     this.late = this.lateFor(pyramid, camera, tests);
-    return early && this.late !== null;
+    return (!tests.first || this.early !== null) && this.late !== null;
+  }
+
+  /** The dispatch before the first pass; while the one that leaves the other pictures' copies out is being built, the one that lists them too. */
+  private earlyFor({ boxes, several }: RowTests): TableKernel | null {
+    const wanted = this.earlyKernel(several, several && boxes);
+    if (passReady(this.renderer, wanted.node)) return wanted;
+    const plain = this.earlies.get('');
+    return plain !== undefined && passReady(this.renderer, plain.node) ? plain : null;
   }
 
   /** The late dispatch rows are tested by: the one for just what they need, or, while that is being built, one that does more (null: neither is there). */
@@ -196,12 +223,23 @@ export class CullDispatches {
     return null;
   }
 
-  private earlyKernel(): TableKernel {
-    return (this.early ??= this.kernel('early', null, false, false, true));
+  private earlyKernel(several = false, boxes = false): TableKernel {
+    const key = several ? (boxes ? 'several|boxes' : 'several') : '';
+    let early = this.earlies.get(key);
+    if (early === undefined) this.earlies.set(key, (early = this.kernel('early', null, false, false, true, boxes, false, several)));
+    return early;
   }
 
-  runEarly(): void {
-    const early = this.earlyKernel();
+  /** The dispatch before the first pass of `camera`'s picture (null: any, the rows hold its copies alone). */
+  runEarly(camera: THREE.Camera | null = null): void {
+    const early = this.early ?? this.earlyKernel();
+    if (camera !== null) {
+      seenFrustum(camera, this.frustum);
+      for (let i = 0; i < this.planes.length; i += 1) {
+        const { normal, constant } = this.frustum.planes[i]!;
+        (this.planes[i]!.value as THREE.Vector4).set(normal.x, normal.y, normal.z, constant);
+      }
+    }
     early.bind(null);
     early.node.dispatchSize = this.size();
     void this.renderer.compute(early.node);
@@ -228,8 +266,8 @@ export class CullDispatches {
   }
 
   dispose(): void {
-    dropPass(this.early?.node ?? null);
-    for (const k of this.lates.values()) dropPass(k.node);
+    for (const k of [...this.earlies.values(), ...this.lates.values()]) dropPass(k.node);
+    this.earlies.clear();
     this.lates.clear();
     this.early = this.late = null;
   }
@@ -239,22 +277,22 @@ export class CullDispatches {
     return [Math.min(rows, DISPATCH_ROW), Math.ceil(rows / DISPATCH_ROW), 1];
   }
 
-  private kernel(phase: 'early' | 'late', pyramid: DepthPyramid | null, reversed: boolean, logarithmic: boolean, perspective: boolean, boxes = false, farDepth = false): TableKernel {
+  private kernel(phase: 'early' | 'late', pyramid: DepthPyramid | null, reversed: boolean, logarithmic: boolean, perspective: boolean, boxes = false, farDepth = false, several = false): TableKernel {
     const { table: tableNow, args: argsNow, pools: p } = this.from;
     const table: N = TSL.storage(tableNow, 'uint', tableNow.count).toReadOnly();
     const args: N = TSL.storage(argsNow, 'uint', argsNow.count);
     const slots: N = TSL.storage(p.slots, 'uint', p.slots.count).toReadOnly();
     const visible: N = TSL.storage(p.visible, 'uint', p.visible.count);
     const lists: N = TSL.storage(p.lists, 'uint', p.lists.count);
-    const spheres: N = phase === 'late' ? TSL.storage(p.spheres, 'vec4', p.spheres.count).toReadOnly() : null;
+    const spheres: N = phase === 'late' || several ? TSL.storage(p.spheres, 'vec4', p.spheres.count).toReadOnly() : null;
     // Boxes ride in the copies' floats (their vec4s from COPY_BOX_FLOAT / 4).
-    const copies: N = phase === 'late' && boxes ? TSL.storage(p.matrices, 'vec4', p.matrices.count).toReadOnly() : null;
+    const copies: N = boxes ? TSL.storage(p.matrices, 'vec4', p.matrices.count).toReadOnly() : null;
     const depthAttr = pyramid?.storage() ?? null;
     const levels: N = depthAttr === null ? null : TSL.storage(depthAttr, 'float', depthAttr.count).toReadOnly();
     const scan = TSL.workgroupArray('uint', WORKGROUP);
     const { drawCount } = this;
-    const { hiddenAt, stampNow } = this.stamps;
-    const bounds = phase === 'late' ? this.boundsTests(levels, reversed, logarithmic, perspective) : null;
+    const { stampNow, view, hides } = this.stamps;
+    const bounds = phase === 'late' ? this.boundsTests(levels, reversed, logarithmic, perspective) : several ? this.viewTests() : null;
     const bind = (pyramidNow: DepthPyramid | null): void => {
       const { table: tableOfNow, args: argsOfNow, pools: now } = this.from;
       table.value = tableOfNow;
@@ -272,8 +310,9 @@ export class CullDispatches {
       const lid = TSL.localId.x;
       // Uniform for the whole workgroup (a uniform and a read-only table): the barriers below stay in uniform control flow.
       // A row sharing the list of the row before it, or one only shadow cameras draw, has no list to compact.
+      // Nor has a draw tested whole a first one (its first arguments keep its answers).
       const rowFlags = table.element(TSL.min(d, drawCount.max(1).sub(1)).mul(TABLE_STRIDE).add(3));
-      TSL.If(d.lessThan(drawCount).and(rowFlags.bitAnd(FLAG_SHARER | FLAG_OTHER_ONLY).equal(0)), () => {
+      TSL.If(d.lessThan(drawCount).and(rowFlags.bitAnd(FLAG_SHARER | FLAG_OTHER_ONLY | (phase === 'early' ? FLAG_WHOLE : 0)).equal(0)), () => {
         const row = d.mul(TABLE_STRIDE);
         const base = table.element(row).toVar();
         const cap = table.element(row.add(2)).toVar();
@@ -282,9 +321,10 @@ export class CullDispatches {
         const n = table.element(row.add(1)).toVar();
         const spheresAt = table.element(row.add(ROW_COPIES)).toVar();
         const sharers = table.element(row.add(ROW_SHARERS)).toVar();
-        const firstPass = flags.bitAnd(FLAG_FIRST_PASS).notEqual(0);
-        const fresh = flags.bitAnd(FLAG_FRESH).notEqual(0);
         const whole = flags.bitAnd(FLAG_WHOLE).notEqual(0);
+        // Which pass draws a draw tested whole is each picture's own (occlusion-whole.ts): it is listed whenever it is seen.
+        const firstPass = flags.bitAnd(FLAG_FIRST_PASS).notEqual(0).and(whole.not());
+        const fresh = flags.bitAnd(FLAG_FRESH).notEqual(0);
         const boxed = flags.bitAnd(FLAG_BOX).notEqual(0);
         const farRow = farDepth ? flags.bitAnd(FLAG_FAR_DEPTH).notEqual(0) : null;
         const out = phase === 'early' ? base.mul(2).add(1).toVar() : base.mul(2).add(1).add(cap).toVar();
@@ -298,28 +338,39 @@ export class CullDispatches {
           const flag = TSL.uint(0).toVar();
           TSL.If(place.lessThan(n), () => {
             const slot = slots.element(base.add(place)).toVar();
-            // Left out of the first pass only when tested hidden in the frame it hides (keptHidden in the rule).
+            // Left out of the first pass only when this view tested it hidden in the frame before (hiddenBefore in the rule).
             const kept = visible.element(base.add(slot)).toVar();
-            const hidden = kept.notEqual(KEPT_VISIBLE).and(kept.equal(hiddenAt).or(hiddenAt.equal(HIDDEN_ANY)));
-            const was = firstPass.and(fresh.or(hidden.not()));
-            if (phase === 'early') flag.assign(TSL.select(was, TSL.uint(1), TSL.uint(0)));
-            else {
-              const now = TSL.bool(true).toVar();
-              // Bounds not wholly on the screen keep no stamp: what of them a turn brings in was never tested (drawn first).
-              const off = TSL.bool(false).toVar();
+            const at = kept.shiftRight(KEPT_STAMP_SHIFT).toVar();
+            const before = TSL.select(at.equal(stampNow), kept.shiftRight(MOST_VIEWS).bitAnd(KEPT_VIEWS), TSL.select(at.equal(stampNow.add(KEPT_STAMPS - 1).bitAnd(KEPT_STAMPS - 1)), kept.bitAnd(KEPT_VIEWS), TSL.uint(0))).toVar();
+            const was = firstPass.and(fresh.or(before.bitAnd(hides).equal(0)));
+            const now = TSL.bool(true).toVar();
+            // Bounds not wholly on the screen are kept as not hidden: what of them a turn brings in was never tested (drawn first).
+            const off = TSL.bool(false).toVar();
+            const test = (): void => {
+              if (bounds === null) return;
               if (boxes) {
                 TSL.If(boxed, () => {
                   const v = spheresAt.add(slot).mul(COPY_FLOATS / 4).add(COPY_BOX_FLOAT / 4);
-                  now.assign(bounds!.box(copies.element(v).xyz, copies.element(v.add(1)).xyz, farRow, off));
+                  now.assign(bounds.box(copies.element(v).xyz, copies.element(v.add(1)).xyz, farRow, off));
                 }).Else(() => {
-                  now.assign(bounds!.sphere(spheres.element(spheresAt.add(slot)), off));
+                  now.assign(bounds.sphere(spheres.element(spheresAt.add(slot)), off));
                 });
-              } else now.assign(bounds!.sphere(spheres.element(spheresAt.add(slot)), off));
-              visible.element(base.add(slot)).assign(TSL.select(now.or(off), TSL.uint(KEPT_VISIBLE), stampNow));
+              } else now.assign(bounds.sphere(spheres.element(spheresAt.add(slot)), off));
+            };
+            if (phase === 'early') {
+              // (Rows of several pictures: the copies in this one's view.)
+              if (bounds !== null) TSL.If(was, test);
+              flag.assign(TSL.select(was.and(now), TSL.uint(1), TSL.uint(0)));
+            } else {
+              test();
+              // The word kept: this view's answer beside the others' of this frame, and all views' of the one before (keptAfter in the rule).
+              const others = TSL.select(at.equal(stampNow), kept.bitAnd(view.bitNot()), stampNow.shiftLeft(KEPT_STAMP_SHIFT).bitOr(before.shiftLeft(MOST_VIEWS)));
+              visible.element(base.add(slot)).assign(others.bitOr(TSL.select(now.or(off), TSL.uint(0), view)));
               flag.assign(TSL.select(now.and(was.not()), TSL.uint(1), TSL.uint(0)));
-              // A draw tested whole is never drawn indirect by the first pass: its answer is kept there for the read-back.
+              // A draw tested whole is never drawn indirect by the first pass: each view's answer is kept there for the read-back.
               TSL.If(whole, () => {
-                args.element(d.mul(ARGS_STRIDE).add(1)).assign(TSL.select(now, TSL.uint(1), TSL.uint(0)));
+                const answers = args.element(d.mul(ARGS_STRIDE).add(1));
+                answers.assign(answers.bitAnd(view.bitNot()).bitOr(TSL.select(now, view, TSL.uint(0))));
               });
             }
           });
@@ -361,8 +412,22 @@ export class CullDispatches {
     return { node, bind };
   }
 
+  /** Whether a world sphere (vec4: centre, radius) or box (min, max) lies in the picture's view. */
+  private viewTests(): BoundsTests {
+    const { planes } = this;
+    const all = (of: (p: N) => N): N => planes.map(of).reduce((a, b) => a.and(b));
+    return {
+      sphere: (s: N): N => all((p) => TSL.dot(p.xyz, s.xyz).add(p.w).greaterThanEqual(s.w.negate())),
+      box: (lo: N, hi: N): N => {
+        const middle = lo.add(hi).mul(0.5).toVar();
+        const half = hi.sub(lo).mul(0.5).toVar();
+        return all((p) => TSL.dot(p.xyz, middle).add(p.w).greaterThanEqual(TSL.dot(TSL.abs(p.xyz), half).negate()));
+      },
+    };
+  }
+
   /** Whether a world sphere (vec4: centre, radius) or box (min, max) may show a pixel against the pyramid (the rule's `sphereMayShow` and `boxMayShow`, in TSL). */
-  private boundsTests(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): { sphere(s: N, off: N): N; box(lo: N, hi: N, farRow: N | null, off: N): N } {
+  private boundsTests(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): BoundsTests {
     const { viewMatrix } = this;
     const { travel } = this.stamps;
     const rect = this.rectTest(levels, reversed, logarithmic, perspective);
@@ -373,30 +438,30 @@ export class CullDispatches {
         const r = s.w.add(travel);
         const corners: N[] = [];
         for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) corners.push(vc.add(TSL.vec3(sx, sy, sz).mul(r)));
-        return rect(corners, vc.z.add(r), null, off);
+        return rect(corners, vc.z.add(r), vc.z.sub(r), null, off);
       },
       box: (lo: N, hi: N, farRow: N | null, off: N): N => {
         const corners: N[] = [];
         for (const x of [lo.x, hi.x]) for (const y of [lo.y, hi.y]) for (const z of [lo.z, hi.z]) corners.push(viewMatrix.mul(TSL.vec4(x, y, z, 1)).xyz.toVar());
-        let nearest: N = corners[0]!.z;
-        for (const c of corners.slice(1)) nearest = TSL.max(nearest, c.z);
-        return rect(corners, nearest, farRow, off);
+        const over = (pick: (a: N, b: N) => N): N => corners.map((c) => c.z).reduce(pick);
+        return rect(corners, over((a, b) => TSL.max(a, b)), over((a, b) => TSL.min(a, b)), farRow, off);
       },
     };
   }
 
   /**
-   * The rule's `rectMayShow` in TSL: `corners` (view space) bound what may be drawn, `nearest` is the view-space z of
-   * its nearest point; `off` is set when the bounds do not lie wholly on the screen (off it, or across its edge).
+   * The rule's `rectMayShow` in TSL: `corners` (view space) bound what may be drawn, `nearest` and `farthestZ` are
+   * the view-space z of its nearest and its farthest point; `off` is set when the bounds do not lie wholly on the
+   * screen (off it, behind the camera, or across its edge).
    */
-  private rectTest(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): (corners: N[], nearest: N, farRow: N | null, off: N) => N {
+  private rectTest(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): (corners: N[], nearest: N, farthestZ: N, farRow: N | null, off: N) => N {
     const { projection, near, far } = this;
     const { width: W, height: H, levels: levelCount } = this.source;
     const farther = reversed ? (a: N, b: N) => TSL.min(a, b) : (a: N, b: N) => TSL.max(a, b);
-    return (corners: N[], nearest: N, farRow: N | null, off: N): N => {
+    return (corners: N[], nearest: N, farthestZ: N, farRow: N | null, off: N): N => {
       const show = TSL.bool(true).toVar();
       const nearZ = TSL.float(nearest).add(HIDDEN_NEAR_MARGIN_M).sub(TSL.float(nearest).mul(HIDDEN_NEAR_MARGIN_SHARE)).toVar();
-      // Bounds reaching the near plane are kept; else every corner is ahead of the camera.
+      // Bounds across the near plane are kept, those behind it are in another picture's view alone; else every corner is ahead of the camera.
       TSL.If(nearZ.negate().greaterThan(near), () => {
         const x0 = TSL.float(1e9).toVar();
         const x1 = TSL.float(-1e9).toVar();
@@ -446,6 +511,9 @@ export class CullDispatches {
         const hidden = reversed ? depth.lessThan(farthest.sub(HIDDEN_DEPTH_MARGIN)) : depth.greaterThan(farthest.add(HIDDEN_DEPTH_MARGIN));
         show.assign(hidden.not().and(inside));
         off.assign(x0.greaterThanEqual(-1).and(x1.lessThanEqual(1)).and(y0.greaterThanEqual(-1)).and(y1.lessThanEqual(1)).not());
+      }).Else(() => {
+        off.assign(TSL.float(farthestZ).negate().lessThanEqual(near));
+        show.assign(off.not());
       });
       return show;
     };

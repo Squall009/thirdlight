@@ -269,6 +269,13 @@ export class CullView {
     return this.taken[view]?.camera ?? null;
   }
 
+  /** The cameras it was culled for, the first picture's first. */
+  camerasInto(out: THREE.Camera[]): THREE.Camera[] {
+    out.length = this.count;
+    for (let i = 0; i < this.count; i += 1) out[i] = this.taken[i]!.camera!;
+    return out;
+  }
+
   /** Whether `camera`, as it is now, is one the draws were culled for. */
   is(camera: THREE.Camera): boolean {
     return this.viewOf(camera) >= 0;

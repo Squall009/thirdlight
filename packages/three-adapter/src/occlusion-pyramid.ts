@@ -43,6 +43,7 @@ import { releaseStorage } from './dispose';
 import { readbackOwner } from './frame-parts';
 import type { N } from './effects-tsl';
 import { pyramidLayout, type PyramidLayout } from './occlusion-pyramid-rule';
+import { MOST_VIEWS } from './view-cull';
 
 /** TSL untyped (see effects-tsl.ts). */
 const TSL: N = TSLTyped;
@@ -116,9 +117,9 @@ function nearerOf(reversed: boolean): (a: N, b: N) => N {
 }
 
 export class DepthPyramid {
-  /** The layout of the last reduction (null before the first), and the last one asked for. */
+  /** The layout of the last reduction (null before the first), and those asked for lately (the pictures of a split screen may differ in size). */
   private current: PyramidLayout | null = null;
-  private asked: { readonly width: number; readonly height: number; readonly layout: PyramidLayout } | null = null;
+  private readonly layouts: PyramidLayout[] = [];
   /** Texels the buffer holds, and the level-0 size it was made for. */
   private capacity = 0;
   private capacityLevel0 = 0;
@@ -161,14 +162,26 @@ export class DepthPyramid {
   }
 
   /**
-   * Whether this frame can reduce `source` (asked before its first pass, so that a stand-in knows whether it draws). If
-   * not, the programs for it are being built: the frame has no pyramid and nothing is tested in it.
+   * Whether this frame can reduce `source` (asked before its first pass, so that a stand-in knows whether it draws, and
+   * for which size it records). If not, the programs for it are being built: the frame has no pyramid and nothing is
+   * tested in it.
    */
   ready(source: PyramidSource): boolean {
     if (this.disposed) return false;
     const layout = this.layoutFor(source);
     const l0 = layout.levels[0]!;
     if (layout.texels > this.capacity || l0.width * l0.height > this.capacityLevel0) this.allocate(layout);
+    this.size.width.value = layout.sourceWidth;
+    this.size.height.value = layout.sourceHeight;
+    this.size.width0.value = l0.width;
+    this.size.height0.value = l0.height;
+    this.tileLevels.forEach((u, k) => {
+      const lv = layout.levels[k];
+      u.width.value = lv?.width ?? 0;
+      u.height.value = lv?.height ?? 0;
+      u.offset.value = lv?.offset ?? 0;
+    });
+    this.levelCount.value = layout.levels.length;
     const samples = Math.max(1, source.samples);
     this.tail ??= this.makeTail();
     const wanted = this.tilesFor(source.depth, samples, this.standins !== null);
@@ -190,17 +203,6 @@ export class DepthPyramid {
     const layout = this.layoutFor(source);
     const l0 = layout.levels[0]!;
     tiles.bind(source.depth, this.standins);
-    this.size.width.value = layout.sourceWidth;
-    this.size.height.value = layout.sourceHeight;
-    this.size.width0.value = l0.width;
-    this.size.height0.value = l0.height;
-    this.tileLevels.forEach((u, k) => {
-      const lv = layout.levels[k];
-      u.width.value = lv?.width ?? 0;
-      u.height.value = lv?.height ?? 0;
-      u.offset.value = lv?.offset ?? 0;
-    });
-    this.levelCount.value = layout.levels.length;
     tiles.node.dispatchSize = [Math.ceil(l0.width / TILE), Math.ceil(l0.height / TILE), 1];
     const nodes: N[] = layout.levels.length > TILE_LEVELS ? [tiles.node, this.tail] : [tiles.node];
     this.current = layout;
@@ -268,11 +270,14 @@ export class DepthPyramid {
     this.capacityLevel0 = 0;
   }
 
-  /** The layout of a depth of `source`'s size (the last one while the size holds). */
+  /** The layout of a depth of `source`'s size (kept while a picture of that size is drawn). */
   private layoutFor(source: PyramidSource): PyramidLayout {
-    const { asked } = this;
-    if (asked === null || asked.width !== source.width || asked.height !== source.height) this.asked = { width: source.width, height: source.height, layout: pyramidLayout(source.width, source.height) };
-    return this.asked!.layout;
+    const known = this.layouts.find((l) => l.sourceWidth === source.width && l.sourceHeight === source.height);
+    if (known !== undefined) return known;
+    const made = pyramidLayout(source.width, source.height);
+    this.layouts.unshift(made);
+    this.layouts.length = Math.min(this.layouts.length, MOST_VIEWS);
+    return made;
   }
 
   private allocate(layout: PyramidLayout): void {

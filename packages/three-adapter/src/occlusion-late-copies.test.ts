@@ -47,18 +47,21 @@ describe('late copies', () => {
     occ.dispose();
   });
 
-  it('builds its tests on the kept stamp: the first list leaves out only the stamp it is told, the late test keeps this frame\'s stamp and grows each sphere by the travel', () => {
+  it('goes by the frame a kept answer is of: the first list leaves out what this view tested hidden in the frame before, the late test keeps its answer beside the other views\' and grows each sphere by the travel', () => {
     const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
     const kernel = kernelsOf(occ);
     const pyramid = { storage: () => new StorageBufferAttribute(new Float32Array(16), 1), generation: 0 };
     const early = computeWgsl(kernel('early', null, false, false, true).node);
     const late = computeWgsl(kernel('late', pyramid, false, false, true, false, false).node);
-    // Both lists ask the same of a kept answer: non-zero and equal to the stamp the pass hides, or any under `same`.
-    const hides = /!= 0u \) && \( \( \w+ == object\.(\w+) \) \|\| \( object\.\1 == 4294967295u \)/;
-    expect(early).toMatch(hides);
-    expect(late).toMatch(hides);
-    // The late test keeps 0 (visible, or off the screen) or this frame's stamp (a uniform), no longer 1 or 0.
-    expect(late).toMatch(/if \( \( \w+ \|\| \w+ \) \) \{\s*(\w+) = 0u;\s*\}\s*else\s*\{\s*\1 = object\.\w+;\s*\}\s*\w+\.value\[[^\]]+\] = \1;/);
+    // Both lists read a kept word alike: of this frame, the bits put by; of the frame before (the stamps come round), its own; else none.
+    const before = /(\w+) = \( (\w+) >> 8u \);\s*if \( \( \1 == object\.(\w+) \) \) \{\s*(\w+) = \( \( \2 >> 4u \) & 15u \);\s*\} else \{\s*if \( \( \1 == \( \( object\.\3 \+ 16777215u \) & 16777215u \) \) \) \{\s*(\w+) = \( \2 & 15u \);\s*\} else \{\s*\5 = 0u;\s*\}\s*\4 = \5;\s*\}\s*(\w+) = \4;/;
+    for (const program of [early, late]) {
+      const bits = before.exec(program)![6]!;
+      // A copy is drawn first unless a bit the pass hides is among them.
+      expect(program).toMatch(new RegExp(`\\( ${bits} & object\\.\\w+ \\) == 0u`));
+    }
+    // The late test keeps the others' answers of this frame or puts the last frame's by, and adds this view's bit where it is hidden (not seen, and wholly on the screen).
+    expect(late).toMatch(/if \( \( \w+ == object\.\w+ \) \) \{\s*(\w+) = \( \w+ & \( ~ object\.(\w+) \) \);\s*\} else \{\s*\1 = \( \( object\.\w+ << 8u \) \| \( \w+ << 4u \) \);\s*\}\s*if \( \( \w+ \|\| \w+ \) \) \{\s*(\w+) = 0u;\s*\} else \{\s*\3 = object\.\2;\s*\}\s*\w+\.value\[[^\]]+\] = \( \1 \| \3 \);/);
     // The sphere's radius grows by the travel (a uniform) before its corners are taken.
     expect(late).toMatch(/\]\.w \+ object\.\w+ \)/);
     occ.dispose();
