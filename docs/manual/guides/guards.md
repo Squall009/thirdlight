@@ -35,9 +35,8 @@ From the **3D starter**, or in any project with a character:
    side of them too.
 5. **Guards.** Drag in **Guard**, two or three of them, some 15 m from the
    player. Each looks where its blue arrow points. For one that walks a
-   round choose **+ Add component → Patrol**, set its **Mode** to *Waypoints*
-   and drag the points of its path in the Scene view (the small grey ones add
-   a point).
+   round choose **+ Add component → Patrol: Waypoints** and drag the points
+   of its path in the Scene view (the small grey ones add a point).
 6. **A friend.** Drag in **Ally** near the player.
 7. **▶ play.** The left mouse button (right trigger) fires at what the
    pointer is on, **R** (X) reloads.
