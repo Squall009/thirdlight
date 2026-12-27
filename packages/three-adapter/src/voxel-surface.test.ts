@@ -16,7 +16,7 @@ import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { createVoxelSurface, FULL_PATH, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfacePath } from './voxel-surface';
 import type { VoxelSlotValues } from './voxel-material-pool';
-import { gridPhases, gridUv, PHASE_CELLS, tileUv, type ProjectionOps } from './voxel-surface-projection';
+import { gridNormal, gridPhases, gridUv, PHASE_CELLS, tileUv, type ProjectionOps } from './voxel-surface-projection';
 import { FarFineShade } from './voxel-far-fine-shade';
 import { CRACK_TEXELS, engineCrackTexels } from './voxel-crack-texture';
 import { occludeeKindOf } from './occludees';
@@ -309,6 +309,23 @@ const sameInTile = (a: number, b: number): boolean => Math.min(Math.abs(inTile(a
 const corner = (cell: readonly number[]): number[] => cell.map((c) => Math.floor(c / 32) * 32);
 
 describe('the grid projection of construction', () => {
+  it('lays by a face\'s own normal on walls, floors and both roofs\' slopes, and as on the floor under it where ground covers a built cell, however that tilts', () => {
+    const faces = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [1, 2, 0], [-1, 2, 0], [0, 2, 1], [0, 2, -1]];
+    for (const f of faces) {
+      const n = snorm(f);
+      expect(gridNormal(NUM, n).map((c, a) => Math.abs(c - n[a]!)).every((d) => d < 1e-9), f.join()).toBe(true);
+    }
+    // Far from the phase's origin, where a degree of tilt would move V by metres.
+    const world = [211.3, 0.4, 187.9];
+    const [u, v] = uvAt(world, [0, 1, 0], corner([422, 0, 375]));
+    for (const tilt of [[0.02, 1, 0.01], [0.1, 1, -0.3], [-0.5, 1, 0.2], [0.05, 1, 0.8]]) {
+      const laid = uvAt(world, gridNormal(NUM, snorm(tilt)), corner([422, 0, 375]));
+      expect(sameInTile(laid[0], u) && sameInTile(laid[1], v), tilt.join()).toBe(true);
+    }
+    expect(gridNormal(NUM, snorm([0.9, 0.2, -0.3])).map((c) => c + 0)).toEqual([1, 0, 0]);
+    expect(gridNormal(NUM, snorm([0.2, -0.3, -0.9])).map((c) => c + 0)).toEqual([0, 0, -1]);
+  });
+
   it('lays the crack map with the material\'s 4 m tile: neighbouring cells of a wall read one continuous map, the base texture\'s coordinate, whichever chunk draws them', () => {
     const t = engineCrackTexels();
     const texel = (uv: readonly number[]): [number, number] => uv.map((c) => Math.floor(inTile(c * T) / T * CRACK_TEXELS) % CRACK_TEXELS) as [number, number];

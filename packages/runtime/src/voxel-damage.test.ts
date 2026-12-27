@@ -50,7 +50,11 @@ class Cells implements HitGrid {
 }
 
 const cellsOf = (w: GridWrites): [number, number, number][] => Array.from(w.values, (_, i) => [w.cells[3 * i]!, w.cells[3 * i + 1]!, w.cells[3 * i + 2]!]);
-const grains = (hit: HitOutcome): number => hit.rubble.reduce((n, w) => n + w.values.reduce((m, v) => m + valueShape(v), 0), 0);
+/** The grains a hit laid: what the cells of its rubble hold over the ground that was there. */
+const grains = (hit: HitOutcome, before: readonly Cells[]): number => {
+  const held = (v: number): number => (v > 0 && valueRole(v) === TERRAIN ? valueShape(v) : 0);
+  return hit.rubble.reduce((n, w) => n + cellsOf(w).reduce((m, c, i) => m + held(w.values[i]!) - held(before.find((g) => g.id === w.grid)!.value(...c)), 0), 0);
+};
 /** Hits the cells of a box of one grid as hard everywhere. */
 function hit(grids: readonly Cells[], lo: readonly [number, number, number], hi: readonly [number, number, number], amount: number, rubble = true): HitOutcome {
   const cells: number[] = [];
@@ -121,8 +125,7 @@ describe('the rubble of a wall', () => {
     const g = wallOnEarth();
     const out = hit([g], [-1, 0, 0], [1, 2, 0], 15);
     expect(out.broken).toBe(9);
-    // The ground was full: the rubble lies in the cells over it.
-    expect(grains(out)).toBe(9 * SHAPE_FULL);
+    expect(grains(out, [g])).toBe(9 * SHAPE_FULL);
     g.take(...out.built, ...out.rubble);
     for (const w of out.rubble) for (const [x, y, z] of cellsOf(w)) {
       const v = g.value(x, y, z);
@@ -148,7 +151,7 @@ describe('the rubble of a wall', () => {
   it('falls from a hole high up and leaves its ledge bare', () => {
     const g = wallOnEarth();
     const out = hit([g], [-1, 5, 0], [1, 6, 0], 15);
-    expect(grains(out)).toBe(6 * SHAPE_FULL);
+    expect(grains(out, [g])).toBe(6 * SHAPE_FULL);
     for (const w of out.rubble) for (const [, y, z] of cellsOf(w)) {
       expect(y).toBeLessThan(2);
       expect(z).not.toBe(0);
@@ -158,10 +161,27 @@ describe('the rubble of a wall', () => {
   it('lies on ground that is part full, which turns to rubble and stays as wet', () => {
     const g = new Cells().fill([-6, -2, -6], [6, -2, 6], EARTH, TERRAIN).fill([-6, -1, -6], [6, -1, 6], EARTH, TERRAIN, 10, 5).fill([0, 2, 0], [0, 2, 0], CONCRETE, WALL);
     const out = hit([g], [0, 2, 0], [0, 2, 0], 15);
+    expect(grains(out, [g])).toBe(SHAPE_FULL);
     g.take(...out.rubble);
-    expect(grains(out) - out.rubble[0]!.values.length * 10).toBeLessThanOrEqual(SHAPE_FULL);
     expect(g.shape(0, -1, 0)).toBeGreaterThan(10);
     expect([valueMaterial(g.value(0, -1, 0)), valueWetness(g.value(0, -1, 0))]).toEqual([RUBBLE, 5]);
+  });
+
+  it('turns the ground right under it to rubble, no deeper and nowhere else: a thin layer over other ground is drawn as that', () => {
+    const g = wallOnEarth().fill([-12, -1, -12], [12, -1, 12], EARTH, TERRAIN, SHAPE_FULL, 3);
+    const out = hit([g], [0, 3, 0], [0, 4, 0], 15);
+    g.take(...out.built, ...out.rubble);
+    let columns = 0;
+    for (let x = -12; x <= 12; x++) for (let z = -12; z <= 12; z++) {
+      const covered = valueMaterial(g.value(x, 0, z)) === RUBBLE;
+      if (covered) columns += 1;
+      expect(g.value(x, -1, z), `${x},${z}`).toBe(recordValue(covered ? RUBBLE : EARTH, TERRAIN, SHAPE_FULL, 3));
+      expect(valueMaterial(g.value(x, -2, z))).toBe(EARTH);
+    }
+    expect(columns).toBeGreaterThan(2);
+    // More of it later finds rubble there and writes only what it adds.
+    const more = hit([g], [0, 5, 0], [0, 5, 0], 15);
+    for (const [x, y, z] of more.rubble.flatMap(cellsOf)) if (y < 0) expect(valueMaterial(g.value(x, y, z))).toBe(EARTH);
   });
 
   it('is seen on a built floor, where a thin layer would not be', () => {
@@ -173,7 +193,7 @@ describe('the rubble of a wall', () => {
       const { cells, values } = out.rubble[0]!;
       for (const [i, v] of values.entries()) if (cells[3 * i + 1] === 0) expect(valueShape(v)).toBeGreaterThanOrEqual(8);
       // The layers are made of what falls, not beside it.
-      expect(Math.abs(grains(out) - out.broken * SHAPE_FULL)).toBeLessThan(8);
+      expect(Math.abs(grains(out, [g]) - out.broken * SHAPE_FULL)).toBeLessThan(8);
     }
   });
 
@@ -188,7 +208,7 @@ describe('the rubble of a wall', () => {
     // A doorway one cell deep: what falls into it rolls out on either side.
     const door = lies(over((g) => g.fill([-1, 0, 0], [1, 1, 0], WATER, OPENING)));
     expect(door.length).toBeGreaterThan(0);
-    for (const c of door) expect(c).not.toMatch(/,0,0$/);
+    for (const c of door) expect(c).not.toMatch(/^(-1|0|1),[01],0$/);
     expect(lies(over((g) => g.fill([-1, 1, -1], [1, 1, 1], WOOD, PROP)))).toEqual([]);
     expect(lies(over(() => undefined, (_x, y) => (y < 2 && y >= 0 ? NO_CELL.unloaded : 0)))).toEqual([]);
   });
@@ -196,10 +216,20 @@ describe('the rubble of a wall', () => {
   it('falls on when what it lay on breaks', () => {
     const g = new Cells().fill([-6, -6, -6], [6, -6, 6], EARTH, TERRAIN).fill([-3, 0, -3], [3, 0, 3], WOOD, FLOOR).fill([0, 1, 0], [0, 1, 0], RUBBLE, TERRAIN, 12).fill([3, 1, 0], [3, 1, 0], EARTH, TERRAIN, 12);
     const out = hit([g], [-3, 0, -3], [3, 0, 3], 15);
+    expect(grains(out, [g])).toBe(12);
     g.take(...out.built, ...out.rubble);
     // Wood leaves nothing: what lies there is the heap that lay on it. Earth somebody laid there is not rubble.
     expect([g.value(0, 1, 0), g.shape(3, 1, 0)]).toEqual([0, 12]);
-    expect(grains(out)).toBe(12);
+  });
+
+  it('comes down on both sides of a wall, however much lower the ground lies on one, and leaves no strip on what still stands', () => {
+    // A floor inside, the ground three cells under it outside; the wall's lowest course stays.
+    const g = new Cells().fill([-9, -6, -9], [9, -4, 9], EARTH, TERRAIN).fill([-9, -3, 0], [9, -1, 9], WOOD, FLOOR).fill([-9, 0, 0], [9, 6, 0], CONCRETE, WALL);
+    const out = hit([g], [-2, 1, 0], [2, 3, 0], 15);
+    const held = (from: number, to: number): number => out.rubble.flatMap((w) => cellsOf(w).map((c, i) => (c[2] >= from && c[2] <= to ? valueShape(w.values[i]!) - Math.max(0, g.shape(...c)) : 0))).reduce((n, v) => n + v, 0);
+    expect(held(1, 9)).toBeGreaterThan(out.broken * SHAPE_FULL * 0.2);
+    expect(held(-9, -1)).toBeGreaterThan(out.broken * SHAPE_FULL * 0.2);
+    expect(held(0, 0)).toBe(0);
   });
 
   it('is none when the hit says so', () => {
@@ -235,7 +265,7 @@ describe('a turned house', () => {
       const [x, , z] = h.toWorld(6.2, 0, along + 0.5).map(Math.floor) as [number, number, number];
       const w = world().fill([x, 1, z], [x, 7, z], CONCRETE, WALL);
       const out = hit([w, h], [x, 1, z], [x, 7, z], 15);
-      expect(grains(out)).toBe(7 * SHAPE_FULL);
+      expect(grains(out, [w, h])).toBe(7 * SHAPE_FULL);
       for (const [a, b, c] of cellsOf(out.rubble[0]!)) {
         const [lx, , lz] = h.toGrid(a + 0.5, b + 0.5, c + 0.5);
         expect(Math.max(Math.abs(lx! - 0.5), Math.abs(lz! - 0.5)), `turned ${turn}, at ${along}`).toBeGreaterThan(4.5);

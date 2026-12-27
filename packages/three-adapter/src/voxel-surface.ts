@@ -136,7 +136,7 @@ import { texelTexture3D } from './texel-texture-node';
 import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import { freshTexture as fresh } from './region-texture';
 import { StoresInStep, VoxelShaderGrids } from './voxel-grid-store';
-import { BAND_TEXELS, bandTexels, gridUv, PHASE_CELLS, tileUv } from './voxel-surface-projection';
+import { BAND_TEXELS, bandTexels, gridNormal, gridUv, PHASE_CELLS, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
 import { VoxelPieceTint } from './voxel-piece-tint';
 import { CoverTintNodes, type CoverTint } from './voxel-cover-tint';
@@ -581,8 +581,9 @@ interface Blend {
   readonly wetness: N;
   /** Whether any solid cell was found. */
   readonly seen: N;
-  /** World metres of the point from the object's phase, the grid projection's (U, V), the triplanar weights. */
+  /** World metres of the point from the object's phase, the direction the grid projection lays by, its (U, V), the triplanar weights. */
   readonly p: N;
+  readonly gn: N;
   readonly gu: N;
   readonly gv: N;
   readonly bn: N;
@@ -706,12 +707,13 @@ function surfaceBlend(ctx: BlendInputs, pos: N, n: N): Blend {
   const p = phaseU.mul(layout.cellMetres).add(pos);
   const ps = slopePhaseU.add(pos);
   const ps5 = slope5PhaseU.add(pos);
-  const [gu, gv] = gridUv(NODE_OPS, [p.x, p.y, p.z], [ps.x, ps.y, ps.z], [ps5.x, ps5.y, ps5.z], [n.x, n.y, n.z]);
+  const gn = vec3(...gridNormal(NODE_OPS, [n.x, n.y, n.z])).toVar();
+  const [gu, gv] = gridUv(NODE_OPS, [p.x, p.y, p.z], [ps.x, ps.y, ps.z], [ps5.x, ps5.y, ps5.z], [gn.x, gn.y, gn.z]);
   // Triplanar weights by the normal (terrain); a construction material takes the grid projection alone.
   const bn = triplanarWeights(n);
   // Nothing solid among the eight cells (should not happen on a surface): a neutral grey shows it.
   const seen = solid.or(owned).or(nw.greaterThan(0));
-  return { mA, mB, share, wetness, seen, p, gu, gv, bn };
+  return { mA, mB, share, wetness, seen, p, gn, gu, gv, bn };
 }
 
 /** What {@link farSurfaceRead} reads of a surface: its layout, arrays (null: none), table, entry decoding and far colour. */
@@ -740,8 +742,9 @@ function farSurfaceRead(s: FarSurfaceInputs, at: FarSurfacePoint): { albedo: N; 
   }
   const src = { maps: s.arrays, look, matMask };
   const { n, p, ps, ps5 } = at;
-  const [gu, gv] = gridUv(NODE_OPS, [p.x, p.y, p.z], [ps.x, ps.y, ps.z], [ps5.x, ps5.y, ps5.z], [n.x, n.y, n.z]);
-  const point = { n, p, gu, gv, bn: triplanarWeights(n) };
+  const gn = vec3(...gridNormal(NODE_OPS, [n.x, n.y, n.z])).toVar();
+  const [gu, gv] = gridUv(NODE_OPS, [p.x, p.y, p.z], [ps.x, ps.y, ps.z], [ps5.x, ps5.y, ps5.z], [gn.x, gn.y, gn.z]);
+  const point = { n, gn, p, gu, gv, bn: triplanarWeights(n) };
   // The level whose texels are as wide as the footprint (a tile is the array's width in texels).
   const lod = (tileM: N): N => log2(max(at.footprintM.mul(s.heightEdge).div(tileM), 1));
   // Terrain blends its three axes as the near surface does: a fine field's normal is its samples' gradient over 0.5–1 m,
@@ -1064,7 +1067,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     } else {
       const blendAt = (pos: N, n: N): Blend => surfaceBlend(inputs, pos, n);
       /** A point's materials as the texture sets read them (the projection's inputs from the blend). */
-      const setPoint = (b: Blend, n: N) => ({ n, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn });
+      const setPoint = (b: Blend, n: N) => ({ n, gn: b.gn, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn });
       /** A material's height depth (metres: where its height 0 lies below its surface). */
       const depthOf = (m: N): N => look(mod(m, matMask), 2).y;
       /**

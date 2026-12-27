@@ -66,9 +66,10 @@ export interface TextureSetSource {
   readonly bands?: N | null;
 }
 
-/** Where the pixel is: its unit normal, world metres from the phase, the grid's (U, V) in metres, the triplanar weights. */
+/** Where the pixel is: its unit normal, the direction a built material is laid by there (`gridNormal`), world metres from the phase, the grid's (U, V) in metres, the triplanar weights. */
 export interface TextureSetPoint {
   readonly n: N;
+  readonly gn: N;
   readonly p: N;
   readonly gu: N;
   readonly gv: N;
@@ -193,7 +194,7 @@ function limitedGrad(t: N, gx: N, gy: N, limit: N, edge: N | undefined): N {
 
 function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel): SetProjection {
   const { look, matMask } = src;
-  const { n, p, gu, gv, bn } = at;
+  const { n, gn, p, gu, gv, bn } = at;
   const id = mod(m, matMask);
   const l = look(id, 0).toVar();
   const tiles = look(id, 1).toVar();
@@ -203,7 +204,7 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
   // alone, and the uv and frame are read again outside it (the band, the weights).
   const onBuilt = step(float(matMask), m).toVar();
   // The side: 1 the floor (a construction face looking up), 2 the ceiling (looking down), 0 the wall.
-  const side = select(built.and(n.y.greaterThan(LEVEL_FACE_NORMAL_Y)), float(1), select(built.and(n.y.lessThan(-LEVEL_FACE_NORMAL_Y)), float(2), float(0))).toVar();
+  const side = select(built.and(gn.y.greaterThan(LEVEL_FACE_NORMAL_Y)), float(1), select(built.and(gn.y.lessThan(-LEVEL_FACE_NORMAL_Y)), float(2), float(0))).toVar();
   const pick = (v: N): N => select(side.greaterThan(1.5), v.z, select(side.greaterThan(0.5), v.y, v.x));
   // The other arrays' layers and the side's means are read only where a program reads them (made on first use).
   const lazy = <T>(make: () => T): (() => T) => {
@@ -336,7 +337,7 @@ export type SetMaps = 'full' | 'albedo';
  * `lod`: the reads' mip level from the tile (absent: the projection's derivatives).
  */
 export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel, maps: SetMaps = 'full'): { albedo: N; normal: N; orm: N; height: N; glowRB: N; glowMask: N } {
-  const { n } = at;
+  const { n, gn } = at;
   const P = setProjection(src, m, at, mode, lod);
   const { l, tiles, ls, built, onBuilt, slots, gt, read, weighted, axis } = P;
   // The glow's r and b ride the a of the tiles and layers texels read here (its g the relief texel's: the caller's).
@@ -366,7 +367,7 @@ export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, m
     const t = read(src.maps.normal, slots.normal).map((x) => x.xyz.mul(2).sub(1)) as [N, N, N];
     const o = weighted(read(src.maps.orm, slots.orm)).toVar();
     // The grid projection: tangent U, bitangent V (voxel-surface-projection.ts), the face normal.
-    const frame = gridFrame(NODE_OPS, [n.x, n.y, n.z]);
+    const frame = gridFrame(NODE_OPS, [gn.x, gn.y, gn.z]);
     const onGrid = vec3(...frame.u).mul(t[0].x).add(vec3(...frame.v).mul(t[0].y)).add(n.mul(t[0].z));
     // Three axes: X reads (z, y), Y (x, z), Z (x, y); each map's normal turned by its axis's frame, then weighted.
     const sideOf = (c: N): N => select(c.lessThan(0), float(-1), float(1));

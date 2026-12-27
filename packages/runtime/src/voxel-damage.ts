@@ -137,8 +137,11 @@ function fallen(grids: readonly GridAfter[], broken: readonly Broken[], rules: B
   const fall = new RubbleFall(grids);
   // From below: what lies there first bears the rest.
   let part = 0;
+  const lying = new Set(loose);
   for (const b of [...broken, ...loose].filter((c) => c.material !== 0).sort((a, c) => a.y - c.y)) {
-    for (part += b.grains; part >= 1; part -= 1) fall.drop(b.on, b.x, b.y, b.z, b.material);
+    const grains = Math.floor(part + b.grains);
+    part += b.grains - grains;
+    fall.drop(b.on, b.x, b.y, b.z, b.material, grains, !lying.has(b));
   }
   fall.settle();
 }

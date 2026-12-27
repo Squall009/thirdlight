@@ -15,6 +15,10 @@
  * √5, so it stays continuous where the plain phase wraps (a slope's V would
  * jump there).
  *
+ * A built material is drawn on ground too, where ground lies over a floor in
+ * a thin layer or ends against a wall. There it is laid as on the grid's
+ * nearest face ({@link gridNormal}).
+ *
  * The math is written once over a small scalar interface: the program
  * builds it from shader nodes, the tests run it on numbers.
  */
@@ -44,6 +48,31 @@ const LEVEL_SHARE = 1e-3;
 const AXIS_SHARE = 0.99;
 /** A slope whose normal's vertical part exceeds its horizontal part this many times is 1:2 (2 ×; 45°: 1 ×). */
 const SHALLOW_RATIO = 1.5;
+/** How far a component of a face's normal lies off its slope at most (a normal is stored in steps of 1/127). */
+const SLOPE_OFF = 0.02;
+
+/**
+ * The direction a built material is laid by on a surface of unit normal `n`: `n` itself on construction's own faces,
+ * which look along an axis or up a roof's slope (45° or 1:2, level along the grid), and the nearest axis on any other
+ * surface. Ground has a smooth normal: laid by that, U would turn with the least of its tilt and V, measured from the
+ * phase, run on by metres a degree, so what lies under a thin layer of it would show through as a smear.
+ */
+export function gridNormal<F, B>(o: ProjectionOps<F, B>, n: Vec<F>): Vec<F> {
+  const hold = (v: F): F => (o.hold === undefined ? v : o.hold(v));
+  const [none, one] = [o.num(0), o.num(1)];
+  const [ax, ay, az] = n.map((c) => hold(o.abs(c))) as [F, F, F];
+  const across = hold(o.max(ax, az));
+  const least = o.sub(o.add(ax, az), across);
+  const off = (rise: number): F => o.max(least, o.abs(o.sub(ay, o.mul(o.num(rise), across))));
+  const slope = hold(o.pick(o.less(off(1), o.num(SLOPE_OFF)), one, o.pick(o.less(off(2), o.num(SLOPE_OFF)), one, none)));
+  // Which axis is the nearest: 1 there, 0 on the others.
+  const onY = hold(o.pick(o.less(ay, across), none, one));
+  const onX = hold(o.mul(o.sub(one, onY), o.pick(o.less(ax, az), none, one)));
+  const onZ = o.sub(o.sub(one, onY), onX);
+  const isSlope = o.less(o.num(0.5), slope);
+  const toward = (c: F, on: F): F => hold(o.pick(isSlope, c, o.mul(on, o.pick(o.less(c, none), o.num(-1), one))));
+  return [toward(n[0], onX), toward(n[1], onY), toward(n[2], onZ)];
+}
 
 /**
  * The directions U and V run in on a construction surface of unit normal
@@ -68,7 +97,8 @@ export function gridFrame<F, B>(o: ProjectionOps<F, B>, n: Vec<F>): { u: Vec<F>;
 /**
  * The (U, V) in metres of a construction surface point: `p` its grid
  * position in metres (plain phase + local), `ps` and `ps5` the same with
- * the 45° and the 1:2 slope phase, `n` its unit normal.
+ * the 45° and the 1:2 slope phase, `n` its unit normal ({@link gridNormal}
+ * where the surface may be another's).
  */
 export function gridUv<F, B>(o: ProjectionOps<F, B>, p: Vec<F>, ps: Vec<F>, ps5: Vec<F>, n: Vec<F>): [F, F] {
   const [nx, ny, nz] = n;

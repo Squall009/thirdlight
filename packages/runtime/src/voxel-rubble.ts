@@ -3,12 +3,12 @@
  *
  * Rubble is ground: cells of the terrain role, filled by fifteenths, which
  * the mesher draws as one slope. It falls a grain at a time, a grain being
- * one fifteenth of a cell: straight down its column to what bears it, then on
- * to the lowest column beside it for as long as that one lies lower by more
- * than a heap's slope. That is enough for rubble to heap on both sides of a
- * wall, lean on what still stands, run off a ledge and stay out of a closed
- * room, and nothing of it is simulated: a hit's rubble lies the moment it is
- * made.
+ * one fifteenth of a cell: what breaks throws them out to its open sides,
+ * they go straight down a column to what bears it, then on to the lowest
+ * column beside it for as long as that one lies lower by more than a heap's
+ * slope. That is enough for rubble to heap on both sides of a wall, lean on
+ * what still stands, run off a ledge and stay out of a closed room, and
+ * nothing of it is simulated: a hit's rubble lies the moment it is made.
  *
  * It falls through air, liquids and gases, and through a doorway's cells
  * without staying in them (a door stands there). An object's cells and a
@@ -20,7 +20,7 @@
  * house lies on the house's floors in the house's cells, and past them on the
  * world's ground in the world's.
  */
-import { isFillRole, isIntegrityRole, isMediumRole, isPortalRole, recordValue, SHAPE_FULL, shapeDensity, SURFACE_ISO, valueRole, valueShape, valueWetness, VOXEL_ROLE, WORLD_CELL_MIN_XZ, WORLD_CELL_MIN_Y } from '@thirdlight/voxel';
+import { isFillRole, isIntegrityRole, isMediumRole, isPortalRole, recordValue, SHAPE_FULL, shapeDensity, SURFACE_ISO, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_ROLE, WORLD_CELL_MIN_XZ, WORLD_CELL_MIN_Y } from '@thirdlight/voxel';
 
 /** What a grid answers for a cell it has no value of: it holds nothing there and never can (past a structure's files), or it is not loaded. */
 export const NO_CELL = Object.freeze({ outside: -1, unloaded: -2 });
@@ -136,34 +136,57 @@ export class RubbleFall {
   private readonly laid = new Set<Rest>();
   /** Grains laid ahead of the fall to make a layer thick enough to be seen: the next ones to fall are those. */
   private ahead = 0;
-  private turn = 0;
+  /** Which side the next grain looks to first, and which column the next one thrown falls down. */
+  private look = 0;
+  private toss = 0;
 
   constructor(private readonly grids: readonly GridAfter[]) {}
 
-  /** A grain falls from a cell of a grid. */
-  drop(on: GridAfter, x: number, y: number, z: number, material: number): void {
-    if (this.ahead > 0) {
-      this.ahead -= 1;
-      return;
+  /**
+   * Grains fall from a cell of a grid. `thrown`: out of what breaks, so by turns in its own column and in those beside
+   * it that were open before the hit: both sides of a wall get their part, however far down the ground lies on one.
+   */
+  drop(on: GridAfter, x: number, y: number, z: number, material: number, grains: number, thrown: boolean): void {
+    const from = [this.rest(on, x, y, z)];
+    if (thrown) for (const [dx, dz] of SIDES.slice(0, 4)) {
+      const beside = on.changed(x + dx, y, z + dz) ? null : this.rest(on, x + dx, y, z + dz);
+      if (beside !== null) from.push(beside);
     }
-    let at = this.rest(on, x, y, z);
-    for (let n = 0; at !== null && n < ROLL_MAX; n += 1) {
-      const next = this.lower(at);
-      if (next === null) break;
-      at = next;
+    for (let n = 0; n < grains; n += 1) {
+      if (this.ahead > 0) {
+        this.ahead -= 1;
+        continue;
+      }
+      let at = from[this.toss++ % from.length] ?? null;
+      for (let rolled = 0; at !== null && rolled < ROLL_MAX; rolled += 1) {
+        const next = this.lower(at);
+        if (next === null) break;
+        at = next;
+      }
+      if (at !== null && !at.full) this.lay(at, material);
     }
-    if (at !== null && !at.full) this.lay(at, material);
   }
 
-  /** What fell is written into its cells as ground (ground it lies in turns to rubble and keeps its wetness). */
+  /**
+   * What fell is written into its cells as ground; ground it lies in turns to rubble and keeps its wetness, and so does
+   * the cell of ground right under it: a layer thinner than half a cell is drawn mostly in the material it lies on, so
+   * over other ground it would not look like rubble.
+   */
   settle(): void {
-    for (const r of this.laid) for (let y = r.y0; y <= r.y; y += 1) {
-      const shape = y < r.y ? SHAPE_FULL : r.grains;
-      if (shape === 0) continue;
-      const was = r.on.at(r.x, y, r.z);
-      r.on.set(r.x, y, r.z, recordValue(r.material, VOXEL_ROLE.terrain, shape, meets(was) === 'ground' ? valueWetness(was) : 0), true);
+    for (const r of this.laid) {
+      const under = r.on.at(r.x, r.y0 - 1, r.z);
+      if (under > 0 && isFillRole(valueRole(under)) && valueMaterial(under) !== r.material) this.turn(r, r.y0 - 1, valueShape(under), under);
+      for (let y = r.y0; y <= r.y; y += 1) {
+        const shape = y < r.y ? SHAPE_FULL : r.grains;
+        if (shape > 0) this.turn(r, y, shape, r.on.at(r.x, y, r.z));
+      }
     }
     this.laid.clear();
+  }
+
+  /** Cell `y` of a column takes `shape` of its rubble, as wet as the ground that was there. */
+  private turn(r: Rest, y: number, shape: number, was: number): void {
+    r.on.set(r.x, y, r.z, recordValue(r.material, VOXEL_ROLE.terrain, shape, was > 0 && isFillRole(valueRole(was)) ? valueWetness(was) : 0), true);
   }
 
   private lay(at: Rest, material: number): void {
@@ -184,11 +207,12 @@ export class RubbleFall {
 
   /** The column beside `at` a grain rolls on to (null: it stays): the lowest past the slope, or, where `at` takes none, the lowest there is. */
   private lower(at: Rest): Rest | null {
-    const height = heightOf(at);
+    // On a bare floor it is a whole layer that would stay, so a ledge keeps none while what is beside it lies far lower.
+    const height = heightOf(at) + (at.bare && at.y === at.y0 && at.grains === 0 ? LAYER_MIN - 1 : 0);
     let best: Rest | null = null;
     let most = 0;
     // Each grain looks round from another side, so a heap grows evenly.
-    const first = this.turn++;
+    const first = this.look++;
     for (let k = 0; k < SIDES.length; k += 1) {
       const [dx, dz] = SIDES[(first + k) % SIDES.length]!;
       const beside = this.rest(at.on, at.x + dx, at.y, at.z + dz);

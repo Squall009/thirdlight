@@ -94,10 +94,11 @@ come with it that `set` and `dig` leave to you:
 
 - **The rim.** The cells round every one that breaks wear at least their last
   look, so a hole is never cut out of a whole wall.
-- **The rubble** falls straight down, rolls off to the sides like a heap and
-  lies as ground: on the floor of a house, on both sides of a wall, down a
-  ledge. It is there at once; nothing is simulated. Rubble that lay on what
-  breaks falls on. It can be walked on, and dug or painted as any ground.
+- **The rubble** falls out to the open sides, rolls off like a heap and lies
+  as ground: on the floor of a house, on both sides of a wall, down a ledge.
+  It is there at once; nothing is simulated. Rubble that lay on what breaks
+  falls on. It can be walked on, and dug or painted as any ground. The ground
+  right under it turns to rubble too, so that a thin layer is seen.
 - **Ground, water, openings and objects** in the region lose nothing: dig
   the crater with `dig`.
 

@@ -643,7 +643,9 @@ table is rewritten and uploaded, no program, grid or mesh changes. The far shade
 **Drawing.** Construction (a cell of a construction role) picks the floor layer on a face whose normal points up
 (y > 0.95), the ceiling layer on one pointing down, the wall layer on every other (roof planes included), mapped on
 the build grid (U along the face, V up it, the tile's foot on the grid's 0 m line; `tileMetres`, default 4 m);
-terrain draws its one set (the wall's) triplanar at its tile (default 2 m). Each map is read on the same
+terrain draws its one set (the wall's) triplanar at its tile (default 2 m). Where ground lies over a built cell in a thin
+layer, or ends against one, a pixel of it draws that cell's material too: laid as on the grid's nearest face
+(`gridNormal`), not by the ground's smooth normal. Each map is read on the same
 projection; the normal map is turned by that projection's frame (the grid's U and V, or each axis's) and blended
 between the two heaviest materials like the colour. The albedo is multiplied by the material's colour (`color`:
 a tint, white for the set as authored). The image's first row is its top. Roughness is the ORM's G (wetness lowers
