@@ -15,11 +15,11 @@ export const properties = {
   stride: property.number(1.45, { min: 0.2, group: 'Steps', tooltip: 'Metres from one step to the next while walking.' }),
   step_volume: property.number(0.35, { min: 0, max: 1, group: 'Steps' }),
   step_heard: property.number(6, { min: 0, group: 'Steps', label: 'Steps heard from', tooltip: 'Metres a step carries to the ears of guards: three times as far running, a quarter crouched.' }),
-  hurt_sound: property.assetRef('hurt', { group: 'Sounds' }),
-  step_1: property.assetRef('step-1', { group: 'Sounds' }),
-  step_2: property.assetRef('step-2', { group: 'Sounds' }),
-  step_3: property.assetRef('step-3', { group: 'Sounds' }),
-  step_4: property.assetRef('step-4', { group: 'Sounds' }),
+  hurt_sound: property.assetRef('guard-hurt', { group: 'Sounds' }),
+  step_1: property.assetRef('guard-step-1', { group: 'Sounds' }),
+  step_2: property.assetRef('guard-step-2', { group: 'Sounds' }),
+  step_3: property.assetRef('guard-step-3', { group: 'Sounds' }),
+  step_4: property.assetRef('guard-step-4', { group: 'Sounds' }),
 };
 
 interface State {

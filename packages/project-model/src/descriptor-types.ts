@@ -447,6 +447,8 @@ export interface CreateEntryDescriptor {
 export interface ComponentRelation {
   readonly component: string;
   readonly reason: string;
+  /** A component that lets the two share an object after all. */
+  readonly unless?: string;
 }
 
 export interface ComponentDescriptor {

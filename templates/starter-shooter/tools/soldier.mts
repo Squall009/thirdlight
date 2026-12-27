@@ -3,7 +3,7 @@
  * that is out. In the first person it is seen by its shadow alone; with any
  * other camera it is the player.
  */
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 
 import { BodyRig } from '../../starter-climb/tools/body.mts';
 import { skeletonOf } from '../../starter-climb/tools/clip-file.mts';
@@ -12,6 +12,11 @@ import { SCENE, type Command } from './commands.mts';
 import { CRAWLED_SPEED, CROUCHED_SPEED, WEAPON_HAND, held, short, type Hung } from './figure.mts';
 import { START } from './level.mts';
 import { UPPER, after, go, going, is, once, state, type Clips, type Json } from './states.mts';
+
+/** The player's model, and its movements with a weapon: those of the Guards pack. */
+export const [CHARACTER, MOVEMENTS] = ['guard-character', 'guard-movements'];
+/** The files of that pack. */
+export const GUARDS = resolve('packs', 'guards', 'assets');
 
 /** The `stance` an animator hears of. */
 const STANDING = 0;
@@ -72,16 +77,15 @@ const DOWN = about([1, 0, 0], Math.PI / 2);
 /** Short weapons, as the Scene view shows them: at the belt. */
 const AT_THE_BELT: Readonly<Record<string, Hung>> = { pistol: { at: [-0.19, 0.01, 0.02], turn: DOWN }, knife: { at: [0.18, 0.06, 0.03], turn: DOWN } };
 
-export const rigOf = (root: string): BodyRig => new BodyRig(skeletonOf(join(root, 'assets', 'Character.glb')));
 /** The weapons in the body's hand, `carried-<weapon>`; each weapon's script shows its own while it is out. */
-export function carried(root: string, weapons: readonly { readonly id: string; readonly name: string }[]): Command[] {
-  const { on: { at, turn }, seen: inTheHand } = held(rigOf(root));
-  return weapons.map(({ id, name }) => {
+export function carried(weapons: readonly { readonly id: string; readonly name: string; readonly carried: string }[]): Command[] {
+  const { on: { at, turn }, seen: inTheHand } = held(new BodyRig(skeletonOf(resolve(GUARDS, 'Character.glb'))));
+  return weapons.map(({ id, name, carried: assetId }) => {
     const seen = AT_THE_BELT[id] ?? inTheHand;
     return {
       op: 'createEntity',
       args: {
-        sceneId: SCENE, kind: 'model', name: `${name} on the body`, parentId: '$ref:weapons', model: { asset: { assetId: `${id}-carried` } }, transform: { position: short(add(START, seen.at)), rotation: seen.turn },
+        sceneId: SCENE, kind: 'model', name: `${name} on the body`, parentId: '$ref:weapons', model: { asset: { assetId } }, transform: { position: short(add(START, seen.at)), rotation: seen.turn },
         components: { socketAttach: { target: '$ref:player', node: WEAPON_HAND, position: short(at), rotation: turn } },
       },
       ref: `carried-${id}`,
