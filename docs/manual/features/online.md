@@ -6,8 +6,8 @@ engine moves from what the server says, and tools to test all of it without
 the server. The server, its protocol, its login and what every message means
 are the game's: the engine carries bytes and keeps time. The script calls:
 [`ctx.net`](../reference/script-types-behavior-nav.md#script-type-behavior-net),
-[`ctx.net.time`](../reference/script-types-net-connection.md#script-type-behavior-net-time) and
-[`ctx.net.objects`](../reference/script-types-net-connection.md#script-type-behavior-net-objects)
+[`ctx.net.time`](../reference/script-types-behavior-camera-state.md#script-type-behavior-net-time) and
+[`ctx.net.objects`](../reference/script-types-behavior-camera-state.md#script-type-behavior-net-objects)
 (generated from the build).
 
 For friends in one game with nothing to program, with the engine's server or

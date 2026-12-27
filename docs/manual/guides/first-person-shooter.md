@@ -83,8 +83,8 @@ it can be shot. A strike sends `blow` in the same way.
 fields **Pull** (how hard the trigger is) and **Shake** (a shot, a strike that
 lands). On a DualSense the right trigger gives way half way, where the shot
 breaks, hammers while the rifle fires, and is slack when the magazine is
-empty. A wound shakes too. In a browser choose **Use its triggers and
-touchpad** in the pause once; how strong both are is set there as well
+empty. A wound shakes too. In a browser choose **Use the gamepad's triggers
+and touchpad** in the pause once; how strong both are is set there as well
 ([what works where](../features/input.md#which-gamepad-does-what)).
 
 **Your body** is the model of **Player**. In the first person only its shadow

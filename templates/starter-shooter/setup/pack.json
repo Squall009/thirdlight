@@ -9100,7 +9100,7 @@
          {
           "id": "connect",
           "type": "button",
-          "text": "Use its triggers and touchpad",
+          "text": "Use the gamepad's triggers and touchpad",
           "onClick": {
            "do": "engine",
            "action": "connectPad"

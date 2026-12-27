@@ -111,7 +111,7 @@ const PAUSE = {
         text('Paused', { fontSize: 26, bold: true, color: WARM }), press('resume', 'Go on', { action: 'resume' }), turned('Sound', 'master', 'volumes.master'),
         // What the gamepad in hand can do. A browser gives a page the triggers and the touchpad once the player says so.
         turned('Gamepad: rumble', 'rumble', 'rumble', { visible: bind('$flow.input.rumble') }), turned('Gamepad: triggers', 'triggerEffects', 'triggerEffects', { visible: bind('$flow.input.triggers') }),
-        press('connect', 'Use its triggers and touchpad', { action: 'connectPad' }, { visible: bind('$flow.input.connectable') }),
+        press('connect', "Use the gamepad's triggers and touchpad", { action: 'connectPad' }, { visible: bind('$flow.input.connectable') }),
         text('Pick the gamepad in the browser\'s list. If none shows up, click here once or press a key.', { fontSize: 14, lineHeight: 1.35, color: DIM }, { visible: bind('$flow.input.connecting') }),
         text('The browser could not open it. Close what else uses the gamepad, plug it in again and try once more.', { fontSize: 14, lineHeight: 1.35, color: DIM }, { visible: bind('$flow.input.connectFailed') }),
       ],

@@ -169,7 +169,7 @@ when it did not work. Menus read the same as `$flow.input.rumble` and so on,
 so a button shows only where it is of use:
 
 ```json
-{ "id": "connect", "type": "button", "text": "Use its triggers and touchpad",
+{ "id": "connect", "type": "button", "text": "Use the gamepad's triggers and touchpad",
   "visible": { "bind": "$flow.input.connectable" },
   "onClick": { "do": "engine", "action": "connectPad" } }
 ```
