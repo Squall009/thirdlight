@@ -1418,17 +1418,20 @@ function shippedModelBytes(service: WorkspaceService, projectId: string, held: R
 /**
  * Every model's rig (nodes and node animation channels read from
  * its GLB), with the clips of animation-only files ("clips for" a model)
- * added to that model's rig. Within the engine's per-model key budget
- * (`MODEL_RIG_LIMITS`): clips past it are left out and the rig is marked
- * truncated. A file that cannot be read gets no rig (a socket on it warns).
+ * added to that model's rig, or with the file's own bones when that model is
+ * not in the build (its clips play on others). Within the engine's per-model
+ * key budget (`MODEL_RIG_LIMITS`): clips past it are left out and the rig is
+ * marked truncated. A file that cannot be read gets no rig (a socket on it
+ * warns).
  */
 function modelRigs(assets: readonly { assetId: string; kind: string; clipsFor?: string; partFor?: string }[], bytes: ReadonlyMap<string, Uint8Array>): Record<string, ModelRig> | undefined {
   const out: Record<string, ModelRig> = {};
   const sorted = [...assets].filter((a) => a.kind === 'model').sort((a, b) => (a.assetId < b.assetId ? -1 : a.assetId > b.assetId ? 1 : 0));
   const used = new Map<string, number>();
+  const rigs = new Set(sorted.filter((a) => a.clipsFor === undefined && a.partFor === undefined).map((a) => a.assetId));
   for (const a of sorted) {
     // Clips play on their rig's; a part is drawn on its rig's bones and poses nothing in the simulation.
-    if (a.clipsFor !== undefined || a.partFor !== undefined) continue;
+    if (!rigs.has(a.assetId) && (a.clipsFor === undefined || rigs.has(a.clipsFor))) continue;
     const b = bytes.get(a.assetId);
     if (b === undefined) continue;
     const r = readModelRig(b, a.assetId, MODEL_RIG_LIMITS.keyNumbers);

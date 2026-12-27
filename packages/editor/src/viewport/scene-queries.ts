@@ -216,6 +216,21 @@ export class SceneQueries {
     return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
   }
 
+  /**
+   * Whether an object, or one below it, still waits for its model: the models of a figure and of what it wears arrive one
+   * by one. One whose file could not be read waits no longer, and one switched off for none.
+   */
+  awaitsModels(rootId: string): boolean {
+    const failures = this.host.adapter().modelFailures?.();
+    const flags = this.host.flags();
+    const models = this.subtreeIds(rootId).filter((id) => {
+      const assetId = (this.host.synced.get(id)?.components['model'] as { asset?: { assetId?: unknown } } | undefined)?.asset?.assetId;
+      return typeof assetId === 'string' && failures?.has(assetId) !== true && flags.get(id)?.active !== false;
+    });
+    const drawn = this.boxesOf(models);
+    return models.some((id) => !drawn.has(id));
+  }
+
   /** The drawn objects that collide (shown and switched on; instance sets and `exceptId` left out): what the brush paints on besides block layers. */
   colliderObjects(exceptId: string): THREE.Object3D[] {
     const adapter = this.host.adapter();

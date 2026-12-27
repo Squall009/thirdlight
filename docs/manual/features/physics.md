@@ -494,7 +494,8 @@ adult, a barrel of 60 kg at 5 m/s one of 4.7.
 
 **Scripts** act on them with the same `ctx.body`: `push`, `blast` and `get`.
 `ctx.body.setActive(id, false)` takes somebody out of everybody's way, for as
-long as they lie on the ground or are carried:
+long as they lie on the ground or are carried. A collider on them or below them
+goes with it, so that no ray hits the air where they stood:
 
 ```ts
 export default {

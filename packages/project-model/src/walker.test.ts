@@ -45,6 +45,7 @@ describe('walker', () => {
   it('may patrol, fall and be bumped into, but nothing else says where it is, and its collider needs a body', () => {
     const box = { shape: { type: 'capsule', radius: 0.3, height: 1.8 } };
     expect(sceneProblems({ walker: {}, characterBody: {}, collider: box })).toEqual([]);
+    expect(sceneProblems({ walker: {}, characterBody: {}, collider: box, patrol: { mode: 'waypoints', waypoints: [[4, 0, 0]], speed: 1 } })).toEqual([]);
     expect(sceneProblems({ walker: {}, patrol: { mode: 'waypoints', waypoints: [[4, 0, 0]], speed: 1 } })).toEqual([]);
     expect(sceneProblems({ walker: {}, gravity: {} })).toEqual([]);
     expect(sceneProblems({ walker: {}, controller: {} })).toEqual(['component_conflict /entities/0/components']);

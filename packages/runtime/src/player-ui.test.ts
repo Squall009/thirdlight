@@ -197,6 +197,10 @@ describe('the UI of several players', () => {
     ui.mine().show('hud');
     expect(ui.takeOutput()).toEqual({ set: [['hud.hp', 3]], shown: [{ doc: 'hud', layer: 0, modal: false }], commands: [] });
     expect(ui.view()).toEqual({ model: { hud: { hp: 3 } }, shown: [{ doc: 'hud', layer: 0, modal: false }] });
-    expect(ui.controlOf(1).get('hud.hp')).toBeNull();
+    // `player.ui` of the one player: a script made for one player and for several needs no word about which it is.
+    expect(ui.controlOf(1).get('hud.hp')).toBe(3);
+    ui.controlOf(1).set('hud.hp', 2);
+    ui.controlOf(1).hide('hud');
+    expect(ui.view()).toEqual({ model: { hud: { hp: 2 } }, shown: [] });
   });
 });

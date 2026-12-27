@@ -420,10 +420,10 @@ export interface ModelsRealization {
    */
   blockInstance?(assetId: string, piece: string | undefined, onReady: () => void, lod?: ModelLodSettings): ModelInstance | null;
   /**
-   * The clips of `clipAssetId` for a model of `rigAssetId`: its
-   * own clips, or an animation-only asset's marked "clips for" that rig
-   * (loaded on first ask; null until it is ready, or when the asset is
-   * neither).
+   * The clips of `clipAssetId` for a model of `rigAssetId`: its own, or
+   * another file's (an animation-only one, or another model with bones of
+   * the same names), which is loaded on first ask. Null until it is ready,
+   * or when there is no such model asset.
    */
   clipsOf(clipAssetId: string, rigAssetId: string, entityId?: string): readonly THREE.AnimationClip[] | null;
   /** An entity's built instance set (its chunks map a picked instance back to a copy), or null. */
@@ -1514,7 +1514,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (disposed) return null;
       if (clipAssetId === rigAssetId) return readyResource(rigAssetId)?.animationClips() ?? null;
       const row = rowsByAsset.get(clipAssetId);
-      if (row?.clipsFor !== rigAssetId) return null;
+      if (row === undefined) return null;
       const holder = entityId !== undefined ? entityHolder(entityId) : clipsTagHolder;
       if (!clipHolds.has(holder, clipAssetId, row.version)) {
         if (entityId !== undefined && !modelEntities.has(entityId)) return null;
@@ -1524,7 +1524,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         holdAsset(clipAssetId, holder, () => true);
         initial = wasInitial;
       }
-      return resources.peek<PreparedVisualResource>('clip', keyOf(row))?.animationClips() ?? null;
+      return readyResource(clipAssetId)?.animationClips() ?? null;
     },
     instanceSet: (entityId) => attachedSets.get(entityId)?.built ?? null,
     instanceStats: () => sumInstanceStats(attachedSets.values()),

@@ -75,6 +75,9 @@ describe('characterBody', () => {
     const body = { characterBody: {} };
     const box = { shape: { type: 'capsule', radius: 0.3, height: 1.8 } };
     expect(sceneProblems({ ...body, patrol: { mode: 'edges', speed: 1 }, gravity: {} })).toEqual([]);
+    expect(sceneProblems({ ...body, patrol: { mode: 'edges', speed: 1 }, gravity: {}, collider: box })).toEqual([]);
+    expect(sceneProblems({ patrol: { mode: 'edges', speed: 1 }, collider: box })).toEqual(['component_conflict /entities/0/components']);
+    expect(sceneProblems({ gravity: {}, collider: box })).toEqual(['component_conflict /entities/0/components']);
     expect(sceneProblems({ ...body, mover: { waypoints: [[1, 0, 0]], speed: 1, mode: 'loop' }, collider: box })).toEqual([]);
     expect(sceneProblems({ ...body, netObject: { space: 'game', netId: 1 }, netTransform: {} })).toEqual([]);
     expect(sceneProblems({ ...body, controller: {} })).toEqual(['component_conflict /entities/0/components']);

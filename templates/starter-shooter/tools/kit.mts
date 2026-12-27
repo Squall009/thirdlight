@@ -522,12 +522,8 @@ export function ground(size: Vec3, slabs: readonly { readonly at: Vec3; readonly
   return { name: '', skins: skinned(solids, SIZES), boxes: [] };
 }
 
-/** Small things the effects throw: an empty case, a streak of light. Their size is 1: the effect says how large. */
-const small = (what: 'case' | 'streak'): Piece => ({
-  name: '',
-  skins: skinned(what === 'case' ? rod([[-0.5, 0.13], [-0.44, 0.13], [-0.42, 0.1], [-0.38, 0.13], [0.3, 0.12], [0.36, 0.085], [0.5, 0.085]], 8, 'brass') : rod([[-1, 0.001], [-0.2, 0.006], [0, 0.003]], 5, 'streak'), SIZES),
-  boxes: [],
-});
+/** An empty case, as a gun throws it out. Its size is 1: the effect says how large. */
+const emptyCase = (): Piece => ({ name: '', skins: skinned(rod([[-0.5, 0.13], [-0.44, 0.13], [-0.42, 0.1], [-0.38, 0.13], [0.3, 0.12], [0.36, 0.085], [0.5, 0.085]], 8, 'brass'), SIZES), boxes: [] });
 
 /** Every piece by its asset's id. */
 export async function kit(): Promise<Record<string, Piece>> {
@@ -561,8 +557,7 @@ export async function kit(): Promise<Record<string, Piece>> {
     'kit-board': { ...board(1.36), name: 'Board' },
     'kit-board-left': { ...board(1.36, -1), name: 'Broken board, left' },
     'kit-board-right': { ...board(1.36, 1), name: 'Broken board, right' },
-    'kit-case': { ...small('case'), name: 'Empty case' },
-    'kit-streak': { ...small('streak'), name: 'Streak of light' },
+    'kit-case': { ...emptyCase(), name: 'Empty case' },
   };
   for (const what of Object.keys(STROKES)) out[`kit-sign-${what}`] = { ...sign(what), name: what === 'arrow' ? 'Sign, arrow' : `Sign ${what}` };
   return out;

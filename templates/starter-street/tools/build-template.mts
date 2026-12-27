@@ -137,7 +137,7 @@ async function main(): Promise<void> {
   for (const plaster of new Set(HOUSE_LIST.map(([, h]) => h.plaster))) add(`door-${plaster}`, 'model', 'Front door', `door-${plaster}.glb`, doorModel(plaster));
   const pictures = { hides, crate, things, ball, setts, slabs, boards, houses, 'houses-glow': housesGlow } as const;
   for (const [id, draw] of Object.entries(pictures)) add(`${id}-picture`, 'texture', `${id[0]!.toUpperCase()}${id.slice(1)}`, `${id}.ktx2`, await draw());
-  // What the firecracker's sparks and smoke are drawn with (links to the shooter starter's).
+  // What the firecracker's sparks and smoke are drawn with (links to the Guards pack's).
   for (const [id, name] of [['glow', 'Glow'], ['dust', 'Dust']] as const) listed(id, 'texture', name, `${id}.ktx2`, readFileSync(file(`${id}.ktx2`)));
   add('crate-knock', 'audio', 'Crate knock', 'crate-knock.wav', crateKnock());
   add('barrel-knock', 'audio', 'Barrel knock', 'barrel-knock.wav', barrelKnock());

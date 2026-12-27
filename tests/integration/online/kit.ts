@@ -12,7 +12,7 @@ import type { HeadlessGame } from '@thirdlight/game-host';
 import { openGameFolder, runGame } from '@thirdlight/game-server';
 import type { ActionFrame, NetEventRecord, PlayerInput, ServerRules, SessionPort } from '@thirdlight/runtime';
 
-import { writeGameFolder, type GameFolderSource } from '../../support/game-folder';
+import { writeBuild, writeGameFolder, type GameFolderSource } from '../../support/game-folder';
 
 export type Any = any;
 export const DT = 1 / 120;
@@ -185,6 +185,13 @@ export class Party {
   static async of(source: GameFolderSource, latency = 40): Promise<Party> {
     const party = new Party(latency);
     await writeGameFolder(party.dir, source);
+    return party;
+  }
+
+  /** The same with a build of a whole project (its content closure). */
+  static ofBuild(closure: Any, latency = 40): Party {
+    const party = new Party(latency);
+    writeBuild(party.dir, closure);
     return party;
   }
 

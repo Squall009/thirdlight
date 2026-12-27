@@ -332,7 +332,7 @@ export class AdapterModels {
     // The springs first: they read the joints at rest, before any clip.
     const springs = this.opts.springs === false ? null : SpringBones.of(rec.root);
     const player = createAnimatorPlayer(rec.root, rec.instance.animationClips(), rec.assetId, {
-      // Clips of an animation-only asset marked "clips for" this model's asset.
+      // The clips of another file: an animation-only one, or another model's.
       clipsOf: (clipAssetId) => this.realization?.clipsOf(clipAssetId, rec.assetId, id) ?? null,
       direct: true,
       skeleton: rigSkeletonOf(rec.instance.glbRoot)?.skeleton ?? null,
