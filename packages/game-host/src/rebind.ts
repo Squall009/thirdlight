@@ -28,7 +28,8 @@ import type {
   RebindConflictPolicy,
 } from '@thirdlight/runtime';
 
-import type { PlayerDeviceInfo } from '@thirdlight/input';
+import { PAD_FLAGS } from '@thirdlight/runtime';
+import type { PadAbilities, PlayerDeviceInfo } from '@thirdlight/input';
 import type { PadStyle } from '@thirdlight/project-model';
 
 import { bindingGlyph, gamepadFamily, glyphDataUrl, padFamily, partGlyph } from './glyphs';
@@ -46,7 +47,7 @@ export interface BindingsInputOwner {
   configure?(config: { actions: readonly { name: string; type: string; map: string; bindings: readonly unknown[] }[] }): void;
   captureInput?(options: { devices?: readonly ('keyboard' | 'mouse' | 'gamepad')[]; cancelKeys?: readonly string[] }, onInput: (input: Captured | null) => void): () => void;
   activeDevice?(): 'keyboard' | 'gamepad';
-  activeDeviceInfo?(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null };
+  activeDeviceInfo?(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null; pad?: PadAbilities };
   /** What each player at this machine but the first plays with. */
   playerDevices?(): readonly PlayerDeviceInfo[];
   setFrameInput?(source: (() => InputStatusEntry | undefined) | null): void;
@@ -85,6 +86,8 @@ export interface InputBindingsController {
   playerGlyph(player: number, action: string): InputGlyph | null;
   /** What another player than the first plays with (null: it is the first, or nobody has that number). */
   playerDevice(player: number): InputDeviceStatus | null;
+  /** What the first player's gamepad can do past its buttons, also while they are on the keyboard (nothing: there is none). */
+  gamepad(): PadAbilities;
   /** An image URL for a glyph: the project's image when it has one (and it loaded), else the generic SVG. */
   glyphImage(glyph: InputGlyph): string;
   /** Start listening for input for an action's binding. */
@@ -129,6 +132,10 @@ export interface InputBindingsController {
   dispose(): void;
 }
 
+/** What is told of the device used last: a change of any is news to scripts and prompts. */
+const DEVICE_FIELDS = ['kind', 'id', 'family', 'detectedFamily', ...PAD_FLAGS] as const satisfies readonly (keyof InputDeviceStatus)[];
+const NO_ABILITIES: PadAbilities = Object.freeze({});
+
 /** The first of an action's bindings that is on such a device. */
 const onDevice = (a: InputActionStatus, kind: InputDeviceKind): InputGlyph | null => a.bindings.find((b) => (kind === 'gamepad' ? b.device === 'gamepad' : b.device !== 'gamepad')) ?? null;
 
@@ -137,9 +144,12 @@ const kindOf = (device: 'keyboard' | 'gamepad'): InputDeviceKind => (device === 
 /** The family a gamepad's labels show (a forced pad style keeps what was detected beside it; auto's is exactly the detected one). */
 const familyOf = (style: PadStyle, padId: string | null): Pick<InputDeviceStatus, 'family' | 'detectedFamily'> => ({ family: padFamily(style, padId), ...(style !== 'auto' ? { detectedFamily: gamepadFamily(padId) } : {}) });
 
+/** A gamepad as scripts read it: its id, whose labels it shows, what it can do past its buttons. */
+const gamepadDevice = (id: string | null, labels: ReturnType<typeof familyOf>, pad: PadAbilities | undefined): InputDeviceStatus => ({ kind: 'gamepad', ...(id !== null ? { id: id.slice(0, 64) } : {}), ...labels, ...pad });
+
 /** What a further player plays with, as scripts read it (a player without a device waits for a gamepad). */
 const playerDevice = (d: PlayerDeviceInfo, style: PadStyle): InputDeviceStatus =>
-  d.device === 'keyboard' ? { kind: 'keyboardMouse' } : { kind: 'gamepad', ...(d.gamepadId !== null ? { id: d.gamepadId.slice(0, 64) } : {}), ...familyOf(style, d.gamepadId), ...(d.device === null ? { missing: true as const } : {}) };
+  d.device === 'keyboard' ? { kind: 'keyboardMouse' } : { ...gamepadDevice(d.gamepadId, familyOf(style, d.gamepadId), d.pad), ...(d.device === null ? { missing: true as const } : {}) };
 
 export function createInputBindings(deps: BindingsControllerDeps): InputBindingsController {
   const defaults = deps.defaults;
@@ -151,6 +161,7 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
   let padId: string | null = null;
   let family: GamepadFamily = padFamily(style, null);
   let device: InputDeviceStatus = { kind: 'keyboardMouse' };
+  let gamepad = NO_ABILITIES;
   /** The actions as labelled for each gamepad family, for this config. */
   const labelled: { config: ConfigData | null; readonly lists: Map<GamepadFamily, InputActionStatus[]> } = { config: null, lists: new Map() };
   /** The further players' devices as last sent, and as read (`playersRev` counts their changes). */
@@ -199,16 +210,22 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
     if (info.gamepadId !== null) padId = info.gamepadId;
     const labels = familyOf(style, padId);
     const fam = labels.family!;
-    const next: InputDeviceStatus = kind === 'gamepad' ? { kind, ...(info.gamepadId !== null ? { id: info.gamepadId.slice(0, 64) } : {}), ...labels } : { kind };
+    const next: InputDeviceStatus = kind === 'gamepad' ? gamepadDevice(info.gamepadId, labels, info.pad) : { kind };
     if (fam !== family) {
       family = fam;
       rev += 1;
       pending.actions = true;
     }
-    if (next.kind !== device.kind || next.id !== device.id || next.family !== device.family || next.detectedFamily !== device.detectedFamily) {
+    if (DEVICE_FIELDS.some((f) => next[f] !== device[f])) {
       device = next;
       rev += 1;
       pending.device = next;
+      notify();
+    }
+    const able = info.pad ?? NO_ABILITIES;
+    if (Object.keys(able).join() !== Object.keys(gamepad).join()) {
+      gamepad = able;
+      rev += 1;
       notify();
     }
     readPlayers();
@@ -216,7 +233,7 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
   /** The further players' devices, with the actions' labels where their gamepad is of another family. */
   const readPlayers = (): void => {
     const list = deps.input.playerDevices?.() ?? [];
-    const key = list.length === 0 ? '' : `${rev}|${list.map((d) => `${d.slot}:${d.device ?? ''}:${d.gamepadId ?? ''}`).join('|')}`;
+    const key = list.length === 0 ? '' : `${rev}|${list.map((d) => `${d.slot}:${d.device ?? ''}:${d.gamepadId ?? ''}:${Object.keys(d.pad ?? {}).join()}`).join('|')}`;
     if (key === playersSent) return;
     playersSent = key;
     playersNow = new Map(list.map((d) => [d.slot, playerDevice(d, style)]));
@@ -332,6 +349,7 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
       return a === undefined ? null : onDevice(a, own.kind);
     },
     playerDevice: (player) => playersNow.get(player) ?? null,
+    gamepad: () => gamepad,
     glyphImage(glyph) {
       if (glyph.image !== undefined) {
         const url = deps.imageUrl?.(glyph.image) ?? null;

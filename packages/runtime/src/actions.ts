@@ -24,7 +24,7 @@ import { clipMessage } from './errors';
 export { controllerActionsOf } from '@thirdlight/project-model';
 import { validateSaveEvents, type SaveEvent } from './project-saves';
 import { validateInputStatus, type InputStatusEntry } from './input-status';
-import { JUMP_PHASES, ownKeyCount, quantizeMove, validateActionValues, validateInputPress, validatePointerSample, type ActionValue, type InputPress, type JumpPhase, type PointerSample } from './input-values';
+import { JUMP_PHASES, ownKeyCount, quantizeMove, validateActionValues, validateInputPress, validatePointerSample, validateTouches, type ActionValue, type InputPress, type JumpPhase, type PointerSample, type TouchSample } from './input-values';
 import { validatePlayerInputs, type PlayerInput } from './player-input';
 import { validateRoster, type RosterEntry } from '@thirdlight/project-model';
 import { validateUiEvents, type UiEventRecord } from './ui';
@@ -34,8 +34,8 @@ import { validateNetEvents, validateNetSent, type NetEventRecord, type NetSentRe
 import { validateOnlineEntries, type OnlineEntry } from './online/entries';
 import { isPlainObject } from '@thirdlight/shared';
 
-export { JUMP_PHASES, MAX_FRAME_ACTIONS, MOVE_QUANTUM, POINTER_BUTTON_BITS, quantizeMove, validateInputPress, validatePointerSample } from './input-values';
-export type { ActionValue, InputPress, JumpPhase, PointerSample } from './input-values';
+export { JUMP_PHASES, MAX_FRAME_ACTIONS, MAX_TOUCHES, MOVE_QUANTUM, POINTER_BUTTON_BITS, quantizeMove, validateInputPress, validatePointerSample } from './input-values';
+export type { ActionValue, InputPress, JumpPhase, PointerSample, TouchSample } from './input-values';
 export type { PlayerInput } from './player-input';
 export type { RosterDriveEntry, RosterEntry, RosterJoinEntry, RosterLeaveEntry } from '@thirdlight/project-model';
 
@@ -66,8 +66,14 @@ export interface ActionFrame {
    */
   press?: InputPress;
   /**
+   * Optional: the fingers on the touchpad of the player's gamepad (at most
+   * two). Absent: none.
+   * @graphNode skip a script reads them with ctx.input.touches and touch
+   */
+  touch?: readonly TouchSample[];
+  /**
    * Optional: the other players' input this step, by slot (the frame's own
-   * `actions`, `pointer` and `press` are the first local player's). Absent:
+   * `actions`, `pointer`, `press` and `touch` are the first local player's). Absent:
    * nobody else gave any.
    * @graphNode skip a script reads a player's input with ctx.players
    */
@@ -318,7 +324,7 @@ export function validateActionFrame(
     return { ok: false, field: '', message: 'action frame must be an object' };
   }
   for (const key in value) {
-    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'net' || key === 'netSent' || key === 'netTime' || key === 'press' || key === 'players' || key === 'roster' || key === 'session' || key === 'online') continue;
+    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'net' || key === 'netSent' || key === 'netTime' || key === 'press' || key === 'touch' || key === 'players' || key === 'roster' || key === 'session' || key === 'online') continue;
     if (!FRAME_KEYS.has(key)) {
       return { ok: false, field: key, message: V1_CHANNELS.has(key) ? `action frame field "${key}" is a version 1 channel (upgradeActionFrameV1)` : `unknown action frame field "${key}" (strict shape)` };
     }
@@ -415,6 +421,13 @@ export function validateActionFrame(
     if (!p.ok) return p;
     press = p.press;
   }
+  // The fingers on the touchpad (validated and frozen).
+  let touch: readonly TouchSample[] | undefined;
+  if (value['touch'] !== undefined) {
+    const t = validateTouches(value['touch']);
+    if (!t.ok) return t;
+    touch = t.touches;
+  }
   // The other players' input, and who joined and left (validated and frozen).
   let players: Readonly<Record<string, PlayerInput>> | undefined;
   if (value['players'] !== undefined) {
@@ -455,6 +468,7 @@ export function validateActionFrame(
   if (uiEvents !== undefined) frame.ui = uiEvents;
   if (input !== undefined) frame.input = input;
   if (press !== undefined) frame.press = press;
+  if (touch !== undefined) frame.touch = touch;
   if (dialogueInputs !== undefined) frame.dialogue = dialogueInputs;
   if (assetAnswers !== undefined) frame.assets = assetAnswers;
   if (netEvents !== undefined) frame.net = netEvents;

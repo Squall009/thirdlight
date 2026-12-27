@@ -60,14 +60,22 @@ export class HostPrompts {
   }
 }
 
-/** `$flow.input`: the device used last (with a `player`: theirs), its pad family and style, the rebind listening and every action's keys/pad glyph. */
+/** `$flow.input`: the device used last (with a `player`: theirs), its pad family and style, what the pad can do past its buttons, the rebind listening and every action's keys/pad glyph. */
 function flowInputValues(b: InputBindingsController, player?: number): Record<string, unknown> {
-  const d = (player === undefined ? null : b.playerDevice(player)) ?? b.device();
+  const own = player === undefined ? null : b.playerDevice(player);
+  const d = own ?? b.device();
+  const pad = own ?? b.gamepad();
   const l = b.listening();
   return {
     device: d.kind,
     family: d.family ?? null,
     padStyle: b.padStyle(),
+    rumble: pad.rumble === true,
+    triggers: pad.triggers === true,
+    touchpad: pad.touchpad === true,
+    connectable: pad.connectable === true,
+    connecting: pad.connecting === true,
+    connectFailed: pad.connectFailed === true,
     profile: b.profile(),
     listening: l === null ? null : { ...l },
     actions: b.actions().map((a) => ({

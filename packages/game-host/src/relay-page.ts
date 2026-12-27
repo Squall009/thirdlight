@@ -85,6 +85,10 @@ export function createRelayPageInput(
       return exercising() ? 0 : joins;
     },
     playerDevices: () => browserInput.playerDevices(),
+    playPads: (requests, still) => browserInput.playPads(requests, still),
+    setPadStrength: (of, strength) => browserInput.setPadStrength(of, strength),
+    padsNow: () => browserInput.padsNow(),
+    connectPad: () => browserInput.connectPad(),
   };
   return {
     input,

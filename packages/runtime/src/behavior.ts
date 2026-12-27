@@ -52,6 +52,7 @@ import type { ActionFrame, InputPress, PointerSample } from './actions';
 import { checkRebindOptions, glyphOfAction, isActionName, isBindingProfile, type InputActionStatus, type InputDeviceKind, type InputDeviceStatus, type InputGlyph, type InputRebindEvent, type InputRebindOptions, type InputRebindTarget, type InputStatusView } from './input-status';
 import type { PhysicsStepClient } from './ports';
 import { clipMessage } from './errors';
+import { gamepadOf, type BehaviorGamepad } from './pad-output';
 import { BehaviorHostError, BehaviorHostIntentLimit, compiledFramesOf, FrozenPreparedError, messageOf, withFrames } from './behavior-errors';
 import { createHookRunner, OWNED_CALLBACKS, type BehaviorInstance } from './behavior-hooks';
 import { createCtxGuard, CTX_LATER_FIX } from './ctx-guard';
@@ -1480,7 +1481,7 @@ export { BehaviorHostError, BehaviorHostIntentLimit, compiledFramesOf, graphNode
  * `ctx.input` — the step's input actions by name. Without named
  * actions in the frame, `move` and `jump` still answer from the frame.
  */
-export interface BehaviorInputView {
+export interface BehaviorInputView extends BehaviorGamepad {
   /**
    * A button 0/1, a 1D axis −1..1, a 2D axis's length; 0 for an unknown name.
    * @graphPure
@@ -1670,6 +1671,7 @@ const NO_INPUT_STATUS: InputStatusView = Object.freeze({
   profile: (): string => 'default',
   hidden: (): boolean => false,
   request: (): void => undefined,
+  pad: (): void => undefined,
 });
 
 /** `ctx.input` of the step's own frame: one view per frame object, shared by every instance and phase of the step. */
@@ -1742,6 +1744,8 @@ export function inputView(frame: ActionFrame, setCursor: (mode: 'free' | 'locked
       status.request({ op: 'profile', profile });
     },
     bindingProfile: (): string => status.profile(),
+    // The gamepad past its buttons and sticks.
+    ...gamepadOf(frame, status.pad),
   });
 }
 

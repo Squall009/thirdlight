@@ -26,7 +26,7 @@ import type { ScenePreloader } from './scene-preload';
 import type { ResourceManager } from '@thirdlight/runtime';
 import type { GameResourcesObservation } from './host-assets';
 import type { AudioRow } from './host-audio';
-import type { LocalPlayers, MenuSample, PlayerDeviceInfo } from '@thirdlight/input';
+import type { LocalPlayers, MenuSample, PadAbilities, PadNow, PlayerDeviceInfo } from '@thirdlight/input';
 import type { AudioObservation, GameAudioOwner } from './audio';
 import type { HostDom, HostDomNode, UiEdges } from './dom';
 import type { InputBindingsController } from './rebind';
@@ -104,7 +104,7 @@ export interface HostInputOwner {
   /** Listen for the next input for a rebind (a cancel key gives null). */
   captureInput?(options: { devices?: readonly ('keyboard' | 'mouse' | 'gamepad')[]; cancelKeys?: readonly string[] }, onInput: (input: Captured | null) => void): () => void;
   /** The device used last with the active pad's id. */
-  activeDeviceInfo?(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null };
+  activeDeviceInfo?(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null; pad?: PadAbilities };
   /** What the host adds to the next sampled frame (`ActionFrame.input`). */
   setFrameInput?(source: (() => import('@thirdlight/runtime').InputStatusEntry | undefined) | null): void;
   /** Who plays at this machine now and how many more a press may let in (null: a game of one player). */
@@ -113,6 +113,14 @@ export interface HostInputOwner {
   takeJoins?(): number;
   /** What each player at this machine but the first plays with. */
   playerDevices?(): readonly PlayerDeviceInfo[];
+  /** Once per host frame: what scripts have the players' gamepads do since the last one (`still`: the game stands still, nothing is felt). */
+  playPads?(requests: readonly import('@thirdlight/runtime').PadRequest[], still: boolean): void;
+  /** How strongly the gamepads answer: their rumble, what their triggers do (0–1). */
+  setPadStrength?(of: import('@thirdlight/runtime').SettingsPadBinding, strength: number): void;
+  /** Ask the player to let the game use their gamepad directly (from a click or a key: a browser asks at no other time). */
+  connectPad?(): void;
+  /** What the gamepads are made to do now, by player (observers). */
+  padsNow?(): readonly PadNow[];
 }
 
 /**
@@ -132,6 +140,8 @@ export interface GameHostInputObservation {
    * changed and each action's glyph for the device used last.
    */
   readonly inputBindings?: ReturnType<InputBindingsController['observe']>;
+  /** What scripts have the players' gamepads do now, whether they can or not: how they rumble, what their triggers do (absent: nothing). */
+  readonly gamepads?: readonly PadNow[];
 }
 
 /** A player's picture on the page. */
@@ -292,6 +302,7 @@ export interface GameHostObservation {
   readonly hidden?: readonly string[];
   /** The player's bindings (device, profile, listening, changed actions, glyphs). */
   readonly inputBindings?: GameHostInputObservation['inputBindings'];
+  readonly gamepads?: GameHostInputObservation['gamepads'];
   /** The objects riding on sockets (only while some do) and their world positions. */
   readonly sockets?: readonly SocketObservation[];
   /** The game modes (only a project with modes) and the engine pause. */

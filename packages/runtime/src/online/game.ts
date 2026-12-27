@@ -8,6 +8,7 @@ import type { EntityAccess } from '../entity-access';
 import type { EnvironmentDirector } from '../environment-director';
 import type { KeptObjects } from '../kept';
 import type { RuntimeMaterials } from '../material-params';
+import type { PadRequests } from '../pad-output';
 import type { RuntimeCharacters } from '../runtime-characters';
 import type { RuntimeEntities } from '../runtime-entities';
 import type { RuntimeFaults } from '../runtime-faults';
@@ -45,6 +46,8 @@ export interface OnlineGame {
   readonly animators: AnimatorSystem;
   readonly dialogue: DialogueRunner;
   readonly ui: GameUi;
+  /** What scripts have the players' gamepads do. */
+  readonly pads: PadRequests;
   /** What the game keeps under names (`ctx.save`). */
   readonly saveStore: Map<string, unknown>;
   /** The gameplay blocks (null: not made yet). */

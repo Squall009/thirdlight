@@ -34,6 +34,7 @@ import { AppControl } from './app-control';
 import { animationRangeOf, HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
+import type { PadRequest } from './pad-output';
 import {
   type EntityV3,
 } from '@thirdlight/project-model';
@@ -59,7 +60,7 @@ import { RuntimeOnline } from './runtime-online';
 import { onlineApi } from './online/api';
 import { RuntimePhases } from './runtime-phases';
 import { ScriptContext } from './script-context';
-import { blockControls, saveStoreControl, socketControlOf, timelineControlOf } from './script-controls';
+import { blockControls, saveStoreControl, setStartVariables, socketControlOf, timelineControlOf } from './script-controls';
 import { GameUi } from './player-ui';
 import type { UiEventRecord, UiOutput, UiStateView } from './ui';
 import { EngineStatsHolder } from './engine-stats';
@@ -270,7 +271,7 @@ export class RuntimeInstance implements Runtime {
     // Injected variables are the scripts' saved values from step 0.
     // And again at every restart (a replay, a shell's new game), so every start begins with them.
     this.run.variables = args.variables;
-    this.applyStartVariables();
+    setStartVariables(this.saveControl, this.run.variables);
     const rt = this;
     const loopHost = { running: () => this.sim.stateName === 'running', clock: () => args.clock(), runFrame: (t: number, catchUp?: number) => this.frame.run(t, catchUp), visibility: (hidden: boolean) => this.input.queueHidden(hidden) };
     this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost, hiddenStepHzOf(args.settings));
@@ -610,7 +611,7 @@ export class RuntimeInstance implements Runtime {
         script.ticks.invalidate();
         chars.colliders.markDirty();
       };
-      this.online = new RuntimeOnline(args.online, args.actions.recorded === true, { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, entityAccess, materials, animators, dialogue, ui, saveStore, blocks: () => rt.blocks, fields: () => script.fields('intent'), startObjects: args.initialEntities, startRoster: args.roster, runNumber: () => rt.run.number, restart: () => void (rt.run.restartDue = true), awayChanged });
+      this.online = new RuntimeOnline(args.online, args.actions.recorded === true, { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, entityAccess, materials, animators, dialogue, ui, saveStore, pads: this.input.pads, blocks: () => rt.blocks, fields: () => script.fields('intent'), startObjects: args.initialEntities, startRoster: args.roster, runNumber: () => rt.run.number, restart: () => void (rt.run.restartDue = true), awayChanged });
     }
   }
 
@@ -1632,12 +1633,6 @@ export class RuntimeInstance implements Runtime {
     return this.modes.active ? this.modes.view() : null;
   }
 
-  /** The start's injected variables into ctx.save (at the start and at every restart). */
-  private applyStartVariables(): void {
-    const variables = this.run.variables;
-    if (variables !== undefined) for (const [k, v] of Object.entries(variables)) this.saveControl.set(k, v);
-  }
-
   /**
    * Restart the run, at a step boundary: the start scenes (later loads unloaded, spawned copies
    * gone), every object at its authored transform, the scripts started over (their reset hook, as a
@@ -1648,7 +1643,7 @@ export class RuntimeInstance implements Runtime {
    */
   private restartRun(ordinal: number): boolean {
     this.run.restartDue = false;
-    this.applyStartVariables();
+    setStartVariables(this.saveControl, this.run.variables);
     // A new run — its steps count from here (tools compare a run with its replay by run step).
     this.run.startStep = ordinal - 1;
     this.run.number += 1;
@@ -1754,6 +1749,11 @@ export class RuntimeInstance implements Runtime {
   /** The binding requests scripts made since the last call (see `Runtime.takeBindingRequests`). */
   takeBindingRequests(): { readonly requests: readonly InputBindingRequest[]; readonly dropped: number } {
     return this.input.takeBindingRequests();
+  }
+
+  /** What scripts asked of the gamepads since the last call (see `Runtime.takePadRequests`). */
+  takePadRequests(): { readonly requests: readonly PadRequest[]; readonly dropped: number } {
+    return this.input.takePadRequests();
   }
 
   /** The declared debug commands (the engine's `signal` first) and the calls run (newest last). */

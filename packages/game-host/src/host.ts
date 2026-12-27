@@ -76,6 +76,7 @@ import { createHostPlayers, playersObservation } from './host-players';
 import { asPointed, camerasObservation, pointedAt, pointerAreaOf, type PointerArea } from './host-seats';
 import { createHostUi, HostPrompts, padKeyboardInput, type HostUi } from './host-ui';
 import type { OnlineMenu } from './online-menu';
+import { createHostPads } from './host-pads';
 import { createInputBindings, createPadStyleHolder, type InputBindingsController } from './rebind';
 import { createSettingsStore } from './storage';
 import { startWhere } from './start-where';
@@ -485,6 +486,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
   /** The player's bindings (created at mount when the game has an input config). */
   let bindings: InputBindingsController | null = null;
   const padStyle = createPadStyleHolder(config.input);
+  const pads = createHostPads(config.input);
   const servicePlayers = createHostPlayers(config.snapshot, config.input);
   /** The input maps in effect (a focused document's, else the game mode's) and the cursor that goes with them. */
   const maps = new HostMaps({
@@ -626,7 +628,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
       ...(config.qualityLevels !== undefined ? { qualityLevels: config.qualityLevels } : {}),
       frameRateCap: () => rt.frameRateCap?.() ?? null,
       setFrameRateCap: (fps) => void rt.setFrameRateCap?.(fps),
-      padStyle,
+      padStyle, pads,
       ...(config.saveStorage !== undefined ? { storage: config.saveStorage } : {}),
       namespace: saveNamespace,
       prompts: () => prompts.text(),
@@ -649,6 +651,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
       else if (a.action === 'resetBindings') bindings.reset(ex.input);
       else if (ex.input !== undefined) bindings.listen(ex.input, { ...(ex.device !== undefined ? { device: ex.device } : {}), ...(ex.index !== undefined ? { index: ex.index } : {}), ...(ex.part !== undefined ? { part: ex.part } : {}), ...(ex.policy !== undefined ? { policy: ex.policy } : {}) });
     } else if (a.action === 'mute' || a.action === 'unmute') void control(a.action);
+    else if (a.action === 'connectPad') config.input.connectPad?.();
     else if (a.action === 'online') {
       if (onlineMenu !== null) onlineMenu.show();
       else console.warn('[game-host] the online action has nothing to open here: the game is not played online, or not from this page');
@@ -708,17 +711,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
       ...(cursor !== undefined ? { cursor: { mode: cursor.mode, locked: cursor.locked, hidden: cursor.hidden } } : {}),
       ...(hidden !== undefined && hidden.size > 0 ? { hidden: [...hidden].sort().slice(0, 64) } : {}),
       ...(bindings !== null ? { inputBindings: bindings.observe() } : {}),
+      ...pads.observe(),
     };
-  };
-
-  /** The rebind timeout, the device used last and the scripts' binding requests (after each frame). */
-  const serviceBindings = (rt: Runtime): void => {
-    const taken = rt.takeBindingRequests?.();
-    if (bindings === null) return;
-    bindings.tick();
-    if (taken === undefined) return;
-    if (taken.requests.length > 0) bindings.handle(taken.requests);
-    if (taken.dropped > 0) console.warn(`[game-host] ${taken.dropped} binding request(s) dropped: at most 8 a step`);
   };
 
   /** The timelines as observers see them (once one played). */
@@ -738,7 +732,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     P.lap(HS.input);
     debugConsole?.frame();
     servicePlayers(runtime);
-    serviceBindings(runtime);
+    pads.service(runtime, bindings);
     ui?.frame();
     // (1) The menu/control channel — serviced BETWEEN frames, never on a tick. What it asks for (a restart, a UI
     // event) rides on the next step's input frame.
@@ -951,7 +945,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.audio.setVolume !== undefined ? { setVolume: (bus: SettingsVolumeBinding, v: number) => config.audio.setVolume?.(bus, v) } : {}),
         setFrameRateCap: (fps) => void res.runtime.setFrameRateCap?.(fps),
         setRenderSettings: (s) => adapter?.setRenderSettings?.(s), setTextureMemory: (scale) => adapter?.setTextureMemory?.(scale),
-        setPadStyle: padStyle.set,
+        setPadStyle: padStyle.set, setPadStrength: pads.setStrength,
         disposed: () => disposed,
       });
     }

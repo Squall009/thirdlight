@@ -25,6 +25,7 @@ import { clipMessage, type RuntimeError } from './errors';
 import { rideOnFrame } from './frame-queues';
 import { mergeInputStatus, RuntimeInputStatus, type InputBindingRequest } from './input-status';
 import type { ModeState } from './modes';
+import { PadRequests, type PadRequest } from './pad-output';
 import type { PlayerInput } from './player-input';
 import { MAX_ROSTER_ENTRIES } from '@thirdlight/project-model';
 import { MAX_FRAME_SAVE_EVENTS, validateSaveEvents, type RuntimeSaves, type SaveEvent } from './project-saves';
@@ -124,8 +125,10 @@ export class RuntimeInput {
   private readonly heldPointers = new Map<string, HeldPointer>();
   /** The cursor a script asked for (null: the active input map decides). */
   private cursorMode: 'free' | 'locked' | null = null;
+  /** What scripts have the players' gamepads do. */
+  readonly pads: PadRequests;
   /** What the host last sent about bindings and devices, this step's rebind events, the scripts' requests. */
-  readonly status = new RuntimeInputStatus();
+  readonly status: RuntimeInputStatus;
   /** `ctx.input.setCursor` (the StepContext's cursor channel). */
   readonly cursorControl = Object.freeze({
     request: (mode: 'free' | 'locked' | 'auto'): void => {
@@ -154,6 +157,8 @@ export class RuntimeInput {
     private readonly actions: ActionSource,
     private readonly host: InputHost,
   ) {
+    this.pads = new PadRequests(() => sim.stepIndex, () => host.players.firstHere);
+    this.status = new RuntimeInputStatus(this.pads);
     this.debugCommands = new DebugCommands({
       emitSignal: (name) => this.host.blocks?.emit(name),
       dropped: (problem, stepIndex) => this.faults.record({ code: 'module_error', message: clipMessage(`debug command dropped: ${problem}`), stepIndex, reason: 'debug_command_invalid' }),
@@ -324,13 +329,18 @@ export class RuntimeInput {
     return this.cursorMode;
   }
 
-  /** A new run starts with no cursor request. */
+  /** A new run starts with no cursor request and every gamepad at rest. */
   newRun(): void {
     this.cursorMode = null;
+    this.pads.newRun();
   }
 
   takeBindingRequests(): { readonly requests: readonly InputBindingRequest[]; readonly dropped: number } {
     return this.status.take();
+  }
+
+  takePadRequests(): { readonly requests: readonly PadRequest[]; readonly dropped: number } {
+    return this.pads.take();
   }
 
   debugCommandState(): DebugCommandState {

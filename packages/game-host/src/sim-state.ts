@@ -19,10 +19,10 @@
  * Float64 throughout: the page reads exactly the values the simulation has
  * (the MCP observation, bots and the determinism tests compare them).
  */
-import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
+import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, PAD_REQUESTS_MAX, type TransformState } from '@thirdlight/runtime';
 import { applyUiOutput, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiStateView, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { PosesSent } from './poses-sent';
-import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
+import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type Requests, type SceneEntities, type SceneSetWire } from './sim-protocol';
 import { ViewsSent, ViewsShown } from './sim-views';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 
@@ -32,6 +32,23 @@ const FULL_SHARE = 0.25;
 const DIAG_EVERY = 60;
 /** The runtime's diagnostics read for a frame (whether or not they ride along). */
 const DIAGNOSTICS_SPAN = threadProfiler.span('runtime diagnostics read', 'other');
+
+/** Binding requests that may wait for the page's host. */
+const BINDING_REQUESTS_WAITING = 32;
+const NO_REQUESTS: Requests<never> = Object.freeze({ requests: Object.freeze([]), dropped: 0 });
+
+/** What waits for the page's host, with what a frame brings (what is over `most` is dropped, and counted). */
+function waiting<T>(held: Requests<T>, more: Requests<T>, most: number): Requests<T> {
+  const all = [...held.requests, ...more.requests];
+  return { requests: all.slice(0, most), dropped: held.dropped + more.dropped + Math.max(0, all.length - most) };
+}
+
+/** What scripts asked of the page's host since it last took it. */
+export function takeAsked<K extends 'bindings' | 'pads'>(mirror: FrameMirror, what: K): FrameMirror['asked'][K] {
+  const taken = mirror.asked[what];
+  if (taken !== NO_REQUESTS) mirror.asked = { ...mirror.asked, [what]: NO_REQUESTS };
+  return taken;
+}
 
 type MutableFrame = { -readonly [K in keyof FrameState]: FrameState[K] };
 
@@ -409,6 +426,9 @@ export class FrameEncoder {
     // The scripts' binding requests (the page's host carries them out).
     const rb = rt.takeBindingRequests?.();
     if (rb !== undefined && (rb.requests.length > 0 || rb.dropped > 0)) out.rb = rb;
+    // What they have the players' gamepads do (the page plays it).
+    const pads = rt.takePadRequests?.();
+    if (pads !== undefined && (pads.requests.length > 0 || pads.dropped > 0)) out.pads = pads;
     // The project UI's diff of the steps since the last frame.
     const ui = rt.takeUiOutput?.() ?? null;
     if (ui !== null) out.ui = ui;
@@ -619,8 +639,8 @@ export class FrameMirror {
   assetReq: import('@thirdlight/runtime').AssetHandleRequest[] = [];
   /** Problems the simulation raised, not relayed yet. */
   problems: { code: string; message: string }[] = [];
-  /** Binding requests not taken by the host yet (at most 32 wait), and how many were dropped. */
-  bindings: { requests: import('@thirdlight/runtime').InputBindingRequest[]; dropped: number } = { requests: [], dropped: 0 };
+  /** What scripts asked of the bindings and the gamepads, not taken by the host yet. */
+  asked: { bindings: Requests<import('@thirdlight/runtime').InputBindingRequest>; pads: Requests<import('@thirdlight/runtime').PadRequest> } = { bindings: NO_REQUESTS, pads: NO_REQUESTS };
   /** The project UI's changes the page host has not taken yet, and the mirrored view model and shown documents. */
   ui: UiOutput | null = null;
   uiView: UiStateView = { model: {}, shown: [] };
@@ -905,13 +925,8 @@ export class FrameMirror {
         this.mat.set(k, c);
       }
     }
-    if (s.rb !== undefined) {
-      for (const r of s.rb.requests) {
-        if (this.bindings.requests.length < 32) this.bindings.requests.push(r);
-        else this.bindings.dropped += 1;
-      }
-      this.bindings.dropped += s.rb.dropped;
-    }
+    if (s.rb !== undefined) this.asked.bindings = waiting(this.asked.bindings, s.rb, BINDING_REQUESTS_WAITING);
+    if (s.pads !== undefined) this.asked.pads = waiting(this.asked.pads, s.pads, PAD_REQUESTS_MAX);
     if (s.ui !== undefined) {
       this.ui = mergeUiOutput(this.ui, s.ui);
       this.uiView = applyUiOutput(this.uiView, s.ui);

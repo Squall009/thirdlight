@@ -10,7 +10,9 @@
  * "+ pointer" binds a mouse button, the pointer's position or
  * movement, one movement axis or the wheel (what fits the action type); a
  * movement counts in percent of the view or in pixels (looking round with the
- * mouse); each map chooses its cursor (free or locked).
+ * mouse); each map chooses its cursor (free or locked). "+ gamepad" lists what
+ * a gamepad has for the action: every button, a stick, how far a trigger is
+ * pulled, and swipes and movement on the touchpad.
  *
  * A key, pad button or mouse button binding takes "hold" seconds
  * (hold instead of tap); a gamepad binding may name one pad (each player of
@@ -24,6 +26,7 @@ import { INPUT_PAD_SLOTS, MAX_INPUT_BINDINGS, PAD_BINDING_KINDS, UNIT_BINDING_KI
 import { useEffect, useRef, useState, type JSX } from 'react';
 import type { CursorMode, InputAction, InputActionType, InputBinding, InputConfig, PointerUnit } from '@thirdlight/project-model';
 import { EntryName, RefPicker, TEXTURE_KINDS } from './catalog/RefPicker';
+import { bindingLabel, GAMEPAD_CHOICES, POINTER_CHOICES, type BindingChoice } from './input-choices';
 
 interface Props {
   input: InputConfig | null;
@@ -40,53 +43,6 @@ const PADDED = new Set<string>(PAD_BINDING_KINDS);
 const measured = (b: InputBinding): b is InputBinding & { unit?: PointerUnit } => (UNIT_BINDING_KINDS as readonly string[]).includes(b.kind) && !(b.kind === 'pointerAxis' && b.axis === 'wheel');
 const GLYPH_KEY_RE = /^(?:(?:xbox|playstation|switch|generic):)?[a-z][a-z0-9-]{0,31}(?::[A-Za-z0-9]{1,32})?$/;
 
-export function bindingLabel(b: InputBinding): string {
-  switch (b.kind) {
-    case 'key':
-      return b.code;
-    case 'gamepadButton':
-      return `Pad ${b.button}`;
-    case 'gamepadAxis':
-      return `Pad axis ${b.axis}`;
-    case 'keys1d':
-      return `${b.negative} / ${b.positive}`;
-    case 'keys2d':
-      return `${b.up} ${b.left} ${b.down} ${b.right}`;
-    case 'gamepadButtons1d':
-      return `Pad ${b.negative} / ${b.positive}`;
-    case 'gamepadStick':
-      return `Pad stick ${b.x},${b.y}`;
-    case 'pointerButton':
-      return `Mouse ${b.button}`;
-    case 'pointerPosition':
-      return 'Pointer position';
-    case 'pointerDelta':
-      return 'Pointer movement';
-    case 'pointerAxis':
-      return b.axis === 'wheel' ? 'Mouse wheel' : `Pointer ${b.axis}`;
-  }
-}
-
-/** The pointer bindings that fit an action type (the "+ pointer" choices). */
-const POINTER_CHOICES: Record<InputActionType, readonly { label: string; binding: InputBinding }[]> = {
-  button: [
-    { label: 'left button', binding: { kind: 'pointerButton', button: 'left' } },
-    { label: 'right button', binding: { kind: 'pointerButton', button: 'right' } },
-    { label: 'middle button', binding: { kind: 'pointerButton', button: 'middle' } },
-  ],
-  axis1d: [
-    { label: 'movement x', binding: { kind: 'pointerAxis', axis: 'x' } },
-    { label: 'movement y', binding: { kind: 'pointerAxis', axis: 'y' } },
-    { label: 'wheel', binding: { kind: 'pointerAxis', axis: 'wheel' } },
-    { label: 'left button', binding: { kind: 'pointerButton', button: 'left' } },
-    { label: 'right button', binding: { kind: 'pointerButton', button: 'right' } },
-  ],
-  axis2d: [
-    { label: 'position', binding: { kind: 'pointerPosition' } },
-    { label: 'movement', binding: { kind: 'pointerDelta' } },
-  ],
-};
-
 type Listening = { action: string; device: 'key' | 'pad'; keys: string[] } | null;
 
 const KEY_PROMPTS: Record<InputActionType, readonly string[]> = {
@@ -94,6 +50,28 @@ const KEY_PROMPTS: Record<InputActionType, readonly string[]> = {
   axis1d: ['the negative key (left/down)', 'the positive key (right/up)'],
   axis2d: ['up', 'left', 'down', 'right'],
 };
+
+/** A list of things to bind: choosing one adds it. */
+function AddBinding(p: { title: string; label: string; choices: readonly BindingChoice[]; onAdd: (b: InputBinding) => void }): JSX.Element {
+  return (
+    <select
+      className="tl-input"
+      aria-label={p.label}
+      value=""
+      onChange={(e) => {
+        const choice = p.choices[Number(e.target.value)];
+        if (choice !== undefined) p.onAdd({ ...choice.binding });
+      }}
+    >
+      <option value="">{p.title}</option>
+      {p.choices.map((c, i) => (
+        <option key={c.label} value={i}>
+          {c.label}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 export function InputPanel(p: Props): JSX.Element {
   const config = p.input ?? p.defaults;
@@ -315,22 +293,8 @@ export function InputPanel(p: Props): JSX.Element {
                     + pad
                   </button>
                 )}
-                <select
-                  className="tl-input"
-                  aria-label={`add a pointer binding to ${a.name}`}
-                  value=""
-                  onChange={(e) => {
-                    const choice = POINTER_CHOICES[a.type][Number(e.target.value)];
-                    if (choice !== undefined) addBinding(a.name, { ...choice.binding } as InputBinding);
-                  }}
-                >
-                  <option value="">+ pointer</option>
-                  {POINTER_CHOICES[a.type].map((c, i) => (
-                    <option key={c.label} value={i}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
+                <AddBinding title="+ gamepad" label={`add a gamepad binding to ${a.name}`} choices={GAMEPAD_CHOICES[a.type]} onAdd={(b) => addBinding(a.name, b)} />
+                <AddBinding title="+ pointer" label={`add a pointer binding to ${a.name}`} choices={POINTER_CHOICES[a.type]} onAdd={(b) => addBinding(a.name, b)} />
               </>
             )}
             {a.name !== 'move' && a.name !== 'jump' && (

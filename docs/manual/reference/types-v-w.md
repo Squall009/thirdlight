@@ -1,8 +1,38 @@
-# Types (VoxelMaterialUse to WindOctave)
+# Types (VoxelKitSlotMesh to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-voxel-kit-slot-mesh"></a>
+### VoxelKitSlotMesh
+
+Declared in `packages/project-model/src/voxel-kit.ts`.
+
+```ts
+/** One mesh a slot holds: the mesh, the cube rotation that turns it into the slot's case orientation, its weight among the slot's meshes. */
+interface VoxelKitSlotMesh {
+  mesh: VoxelKitMesh;
+  /** One of the 24 cube rotations (voxel `CUBE_ROTATIONS`, a fixed numbering; absent: 0, the identity). */
+  rotation?: number;
+  /** Relative weight among the slot's meshes (absent: 1). */
+  weight?: number;
+  /**
+   * Draw the mesh mirrored across its case's run (the case's x, after the rotation), winding and normal-map
+   * tangents flipped with it: one mesh serves both hands of a handed piece (absent: false).
+   */
+  mirror?: boolean;
+}
+```
+
+<a id="type-voxel-light-mode"></a>
+### VoxelLightMode
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
+```
 
 <a id="type-voxel-material-use"></a>
 ### VoxelMaterialUse

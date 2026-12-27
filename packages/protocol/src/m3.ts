@@ -885,6 +885,9 @@ export function validateGameObservation(value: unknown): FieldErrorResult {
       return fieldError('field_type', '/inputBindings', 'inputBindings is { device: { kind, id?, family? }, profile, listening, changed: [action], glyphs: { action: { label, icon } } }');
     }
   }
+  if (value.gamepads !== undefined && (!Array.isArray(value.gamepads) || !value.gamepads.every((g) => isPlainObject(g) && (g['player'] === null || typeof g['player'] === 'number')))) {
+    return fieldError('field_type', '/gamepads', 'gamepads lists { player, rumble: { strong, weak } | null, left, right } by player');
+  }
   const n = utf8Bytes(value);
   if (n === null || n > GAME_OBSERVATION_MAX_BYTES) {
     return fieldError('limits_exceeded', '', `the observation exceeds the ${GAME_OBSERVATION_MAX_BYTES}-byte bound`, {

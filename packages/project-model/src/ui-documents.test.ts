@@ -207,6 +207,16 @@ describe('the setSetting engine action', () => {
     expect(errs(docWith({ do: 'engine', action: 'setSetting', setting: 'music', value: 60 })).map((e) => e.path)).toEqual(['/root/onClick/value']);
     expect(errs(docWith({ do: 'engine', action: 'setSetting', setting: 'fps' })).map((e) => e.path)).toEqual(['/root/onClick/setting']);
   });
+  it('sets how strongly the gamepad answers, from 0 (not at all) to 1', () => {
+    for (const setting of ['rumble', 'triggerEffects']) {
+      for (const value of [0, 0.5, 1]) expect(errs(docWith({ do: 'engine', action: 'setSetting', setting, value })), `${setting} ${value}`).toEqual([]);
+      for (const value of [50, -1, 'on', true]) expect(errs(docWith({ do: 'engine', action: 'setSetting', setting, value })).map((e) => e.path), `${setting} ${value}`).toEqual(['/root/onClick/value']);
+    }
+  });
+  it('goes with a button that asks to use the gamepad directly', () => {
+    expect(errs(docWith({ do: 'engine', action: 'connectPad' }))).toEqual([]);
+    expect(errs(docWith({ do: 'engine', action: 'connectGamepad' })).map((e) => e.path)).toEqual(['/root/onClick/action']);
+  });
 });
 
 describe('bindable offset, opacity and rotation; list keys; scale modes', () => {

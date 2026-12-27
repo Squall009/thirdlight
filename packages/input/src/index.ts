@@ -33,6 +33,8 @@ export { attachBrowserInput, focusGameSurface, type UiSample } from './browser';
 export type { CaptureInputOptions, CapturedInput } from './browser';
 // Several players at one machine, each on a device of their own.
 export type { LocalPlayers, PlayerDeviceInfo } from './browser';
+// What a gamepad can do past its buttons, and what it is made to do.
+export type { PadAbilities, PadNow } from './browser';
 export {
   createMenuController,
   MENU_CONFIRM_CODES,

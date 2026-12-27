@@ -45,6 +45,17 @@ describe('glyphs', () => {
     expect(keyName('ShiftLeft')).toBe('Left Shift');
     expect(keyName('Digit4')).toBe('4');
   });
+  it('the button past the standard layout is another one on each family; a touchpad has a glyph for each thing a finger does', () => {
+    const extra = { kind: 'gamepadButton', button: 17 };
+    const seen = (['playstation', 'xbox', 'switch', 'generic'] as const).map((family) => bindingGlyph(extra, family));
+    expect(seen.map((g) => [g.label, g.icon])).toEqual([['Touchpad', 'pad-touchpad'], ['Share', 'pad-capture'], ['Capture', 'pad-capture'], ['Button 17', 'pad-button']]);
+    const swipe = bindingGlyph({ kind: 'gamepadSwipe', direction: 'left' }, 'playstation', { 'pad-swipe-left': 'tex-swipe' });
+    expect(swipe).toMatchObject({ device: 'gamepad', label: 'Swipe left', icon: 'pad-swipe-left', image: 'tex-swipe' });
+    const moved = bindingGlyph({ kind: 'gamepadTouchMove' }, 'playstation');
+    expect(moved).toMatchObject({ device: 'gamepad', label: 'Touchpad' });
+    // The page draws each (what it does not know, it could not show).
+    for (const g of [...seen, swipe, moved]) expect(GLYPH_ICONS).toContain(g.icon);
+  });
   it('the generic set draws every icon as SVG (a key cap carries its label, escaped)', () => {
     for (const icon of GLYPH_ICONS) {
       const s = glyphSvg(icon, 'X');

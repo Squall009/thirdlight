@@ -139,6 +139,7 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-max-frame-actions"></a>`MAX_FRAME_ACTIONS` | `1236` | Most named actions in a frame: as many as a project's input settings can name. |
+| <a id="limit-max-touches"></a>`MAX_TOUCHES` | `2` | Fingers a touchpad tells apart at once. |
 
 <a id="limits-runtime--intents"></a>
 ## `intents.ts`
@@ -178,6 +179,15 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-online-address-max"></a>`ONLINE_ADDRESS_MAX` | `512` | The longest address of a server. |
+
+<a id="limits-runtime--pad-output"></a>
+## `pad-output.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-pad-requests-max"></a>`PAD_REQUESTS_MAX` | `64` | Requests that may wait for the host (more are dropped, and said). |
+| <a id="limit-rumble-seconds-max"></a>`RUMBLE_SECONDS_MAX` | `10` | The longest one rumble goes on (s). |
+| <a id="limit-trigger-frequency-max"></a>`TRIGGER_FREQUENCY_MAX` | `200` | The fastest a trigger shakes (times a second). |
 
 <a id="limits-runtime--physics-query-args"></a>
 ## `physics-query-args.ts`

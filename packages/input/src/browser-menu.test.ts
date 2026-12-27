@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import { MOVE_JUMP_CONFIG, viewSource } from './test-frame-view';
 import { attachBrowserInput } from './browser';
+import { gamepadPage } from './gamepad-page-fixture';
 
 /** A minimal EventTarget stand-in (same pattern as browser.test.ts). */
 class FakeTarget {
@@ -174,6 +175,19 @@ describe('the fresh-release state machine (delivery.md)', () => {
     expect(source.sampleMenu().confirm).toBe(true);
     expect(f4.jump).toBe('pressed');
     expect(source.sample(5).jump).toBe('held'); // the hold continues normally (no early release)
+  });
+
+  it('a consumed confirm drives no axis bound to that button either, until it is let go', () => {
+    let pads: Gamepad[] = [];
+    const page = gamepadPage({ list: () => pads, clock: { now: 0 }, config: { actions: [{ name: 'gas', type: 'axis1d', map: 'gameplay', bindings: [{ kind: 'gamepadButton', button: 0 }] }] } });
+    const gas = (pressed: number[]): number => {
+      pads = [pad({ pressed })];
+      return page.frame().actions!['gas']!.v;
+    };
+    gas([0]);
+    expect(page.input.sampleMenu().confirm).toBe(true);
+    page.input.markConfirmConsumed();
+    expect([gas([0]), gas([]), gas([0])]).toEqual([0, 0, 1]);
   });
 
   it('gameplay movement and jump from other sources are unaffected by a held Enter confirm', () => {

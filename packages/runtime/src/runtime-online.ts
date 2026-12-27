@@ -109,6 +109,7 @@ export class RuntimeOnline implements OnlineControl {
     this.worlds = new OnlineWorlds({ table: () => this.table, voxels: () => rt.entities.voxels, machines, room: (machine) => this.served?.session.room(machine) }, rt.sim.hz);
     this.calls = new OnlineCalls({ game: rt, objects: this.objects, worlds: this.worlds, table: () => this.table, fields: () => (this.asked ??= rt.fields()), sendAway: (slot) => this.sendAway(slot), machineOf: (slot) => this.served?.machineOf(slot) ?? this.joined?.machineOf(slot), machines });
     rt.dialogue.tellSets((name, value) => this.calls.variableSet(name, value));
+    rt.pads.carry = (request) => this.calls.pad(request);
     const state = onlineState(rt);
     // Which scenes are in and who plays come first: everything else is about them.
     const whole = { objects: state.objects.map((p) => this.patient(p)), game: [...this.wholeParts(), ...state.game], maps: [...state.maps, this.calls.map] };

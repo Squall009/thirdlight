@@ -25,7 +25,7 @@
  * No browser API here: the binding polls the devices and hands their state in.
  */
 import type { InputPress, PlayerInput, PointerSample } from '@thirdlight/runtime';
-import { createActionEvaluator, type InputActionLike, type InputConfigLike, type RawDeviceState } from './actions';
+import { createActionEvaluator, type InputActionLike, type InputConfigLike, type PadState, type RawDeviceState } from './actions';
 import { PAD_IN_USE_AXIS } from './virtual-pad';
 
 /** One device: a gamepad by its slot in the browser's list, or the keyboard with the mouse. */
@@ -41,7 +41,6 @@ export interface LocalPlayers {
   readonly joinAction: string | null;
 }
 
-type PadState = NonNullable<RawDeviceState['gamepad']>;
 type Pads = readonly (PadState | null)[];
 type Evaluator = ReturnType<typeof createActionEvaluator>;
 
@@ -69,6 +68,8 @@ const NO_INPUT: RawDeviceState = { keys: NO_KEYS, pressedKeys: NO_KEYS, gamepad:
 
 const pushed = (p: PadState): boolean => p.axes.some((v) => Math.abs(v) > PAD_IN_USE_AXIS);
 const atRest = (p: PadState): boolean => !p.buttons.includes(true) && !pushed(p);
+/** The fingers on a gamepad's touchpad as a frame carries them (none: nothing). */
+export const touchOf = (pad: PadState | null): Pick<PlayerInput, 'touch'> => (pad?.touch === undefined || pad.touch.fingers.length === 0 ? {} : { touch: pad.touch.fingers });
 
 /** A player besides the first. */
 interface Other {
@@ -290,7 +291,7 @@ export function createPlayerDevices(given: InputConfigLike) {
         const keyboard = o.device === 'keyboard';
         const raw: RawDeviceState = keyboard ? { ...NO_INPUT, keys: hand.keys, pressedKeys: hand.pressedKeys, pointer: hand.pointer, now } : { ...NO_INPUT, gamepad: pad, pads: pads.map((p, i) => (i === o.device ? p : null)), now };
         const actions = o.evaluator.sample(raw, active(o.slot));
-        out[o.slot] = { actions, ...(keyboard && hand.sample !== null ? { pointer: hand.sample } : {}), ...(o.press !== null ? { press: o.press } : {}) };
+        out[o.slot] = { actions, ...(keyboard && hand.sample !== null ? { pointer: hand.sample } : {}), ...(o.press !== null ? { press: o.press } : {}), ...touchOf(pad) };
         o.press = null;
       }
       return out;

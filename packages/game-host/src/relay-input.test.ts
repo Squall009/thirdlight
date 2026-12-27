@@ -46,6 +46,17 @@ describe('relay test frames of several players', () => {
     expect(src.sample(2)).toEqual({ stepIndex: 2, players: { '2': {}, '3': {} } });
   });
 
+  it('the fingers on a pad\'s touchpad ride along, each player\'s own, unless a pad keyboard has the pad', () => {
+    const src = new RelayActionSource(physical);
+    const finger = [{ id: 0, x: 0.5, y: 0.5, dx: 0.1 }];
+    const frame = (stepOffset: number) => ({ stepOffset, steps: 2, touch: finger, players: { '2': { touch: finger } } });
+    src.beginTest([frame(0), frame(2)], 0, () => undefined);
+    const rests = [{ id: 0, x: 0.5, y: 0.5 }];
+    expect(run(src, 0, 2)).toEqual([{ stepIndex: 0, touch: finger, players: { '2': { touch: finger } } }, { stepIndex: 1, touch: rests, players: { '2': { touch: rests } } }]);
+    src.holdPad(true);
+    expect(src.sample(2)).toEqual({ stepIndex: 2, players: { '2': {} } });
+  });
+
   it('a restart brings the players back to those of the start; a recording says who was in at its first step', () => {
     const src = new RelayActionSource(physical);
     const back = [{ op: 'leave', slot: 2 }] as const;

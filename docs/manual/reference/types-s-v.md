@@ -1,8 +1,18 @@
-# Types (StampEdit to VoxelLightMode)
+# Types (StairFacing to VoxelKitSlot)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-stair-facing"></a>
+### StairFacing
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+/** Which way a stair climbs. */
+type StairFacing = '+x' | '-x' | '+z' | '-z';
+```
 
 <a id="type-stamp-edit"></a>
 ### StampEdit
@@ -153,6 +163,25 @@ Declared in `packages/commands/src/change-types.ts`.
 ```ts
 /** The three built-in surface-preset names. */
 type SurfacePresetName = 'matte-ground' | 'signal-red' | 'emissive-accent';
+```
+
+<a id="type-swipe-directions"></a>
+### SWIPE_DIRECTIONS
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+/** The way a finger swipes over a gamepad's touchpad. */
+const SWIPE_DIRECTIONS: readonly ["up", "down", "left", "right"];
+```
+
+<a id="type-swipe-direction"></a>
+### SwipeDirection
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+type SwipeDirection = (typeof SWIPE_DIRECTIONS)[number];
 ```
 
 <a id="type-three-player-layouts"></a>
@@ -619,6 +648,8 @@ type UiEngineAction =
   | 'rebind'
   | 'cancelRebind'
   | 'resetBindings'
+  // Let the game use the player's gamepad directly (adaptive triggers, the touchpad): the browser asks them, so it takes a click or a key.
+  | 'connectPad'
   // The game shell — open one of its screens (`screen`); move on to the next listed scene (deprecated: the game loads its levels).
   | 'open'
   | 'nextScene'
@@ -1434,34 +1465,4 @@ interface VoxelKitSlot {
   /** The game's own data for this slot (break, sound, physics …), never read by the engine. */
   gameData?: VoxelKitJson;
 }
-```
-
-<a id="type-voxel-kit-slot-mesh"></a>
-### VoxelKitSlotMesh
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** One mesh a slot holds: the mesh, the cube rotation that turns it into the slot's case orientation, its weight among the slot's meshes. */
-interface VoxelKitSlotMesh {
-  mesh: VoxelKitMesh;
-  /** One of the 24 cube rotations (voxel `CUBE_ROTATIONS`, a fixed numbering; absent: 0, the identity). */
-  rotation?: number;
-  /** Relative weight among the slot's meshes (absent: 1). */
-  weight?: number;
-  /**
-   * Draw the mesh mirrored across its case's run (the case's x, after the rotation), winding and normal-map
-   * tangents flipped with it: one mesh serves both hands of a handed piece (absent: false).
-   */
-  mirror?: boolean;
-}
-```
-
-<a id="type-voxel-light-mode"></a>
-### VoxelLightMode
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
 ```

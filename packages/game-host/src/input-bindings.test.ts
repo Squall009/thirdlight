@@ -98,4 +98,23 @@ describe('reset and saved changes', () => {
     expect(validBinding({ kind: 'key', code: 'KeyK', hold: 99 }, 'button')).toBe(false);
     expect(validBinding({ kind: 'gamepadStick', x: 0, y: 1 }, 'button')).toBe(false);
   });
+  it('the touchpad\'s bindings are kept with the others: another binding of the action changes, and comes back from the player\'s storage with them', () => {
+    const config: ConfigData = {
+      actions: [
+        { name: 'next', type: 'button', map: 'gameplay', bindings: [{ kind: 'key', code: 'KeyE' }, { kind: 'gamepadSwipe', direction: 'right' }] },
+        { name: 'look', type: 'axis2d', map: 'gameplay', bindings: [{ kind: 'gamepadTouchMove' }, { kind: 'keys2d', up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' }] },
+      ],
+    };
+    const change = (c: ConfigData, action: string, code: string): ConfigData => {
+      const at = resolveTarget(c, action, {}, 'keyboardMouse');
+      const r = at.ok ? applyRebind(c, at.target, { device: 'keyboard', code }, 'swap') : at;
+      if (!r.ok) throw new Error(r.reason);
+      return r.config;
+    };
+    const changed = change(change(config, 'next', 'KeyF'), 'look', 'KeyI');
+    const back = applyOverrides(config, JSON.parse(JSON.stringify(overridesOf(changed, config))));
+    expect(back).toEqual(changed);
+    expect([bindingsOf(back, 'next')[1], bindingsOf(back, 'look')[0]]).toEqual([{ kind: 'gamepadSwipe', direction: 'right' }, { kind: 'gamepadTouchMove' }]);
+    expect(validBinding({ kind: 'gamepadSwipe', direction: 'away' }, 'button')).toBe(false);
+  });
 });

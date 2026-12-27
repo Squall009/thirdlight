@@ -622,7 +622,13 @@ type InputBinding =
   | { kind: 'pointerButton'; button: PointerButtonName; hold?: number }
   | { kind: 'pointerPosition' }
   | { kind: 'pointerDelta'; unit?: PointerUnit }
-  | { kind: 'pointerAxis'; axis: PointerAxisName; unit?: PointerUnit };
+  | { kind: 'pointerAxis'; axis: PointerAxisName; unit?: PointerUnit }
+  // The touchpad of a gamepad that tells of the fingers on it. A swipe over it
+  // (down for the one step it is made in), or how far the finger put down
+  // first moved this step (a 2D axis, up positive, in percent of the
+  // touchpad's width along both axes).
+  | { kind: 'gamepadSwipe'; direction: SwipeDirection; pad?: number }
+  | { kind: 'gamepadTouchMove'; pad?: number };
 ```
 
 <a id="type-input-config"></a>

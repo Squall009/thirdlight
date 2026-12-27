@@ -40,7 +40,7 @@ export { CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, FIRST_PERSON_PITCH_DE
 export { MODE_LIMITS } from './modes';
 export { MATCH_BLEND, MAX_ANIMATOR_LAYERS, MAX_MATCH_CLIPS } from './animator';
 export { MATERIAL_DATA_MAX } from './material-graph-kinds';
-export { PROJECT_SAVE_FORMAT, SAVE_LIMITS, SAVE_SECTIONS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS } from './save-schema';
+export { isPadBinding, PROJECT_SAVE_FORMAT, SAVE_LIMITS, SAVE_SECTIONS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS } from './save-schema';
 // Loose objects, people and animals, and what pushes them (the MCP docs name the defaults).
 export { ANIMATION_RANGE_DEFAULT, ANIMATION_RANGE_MAX, ANIMATION_RANGE_MIN } from './animation-range';
 export { BUMP_RANGE_DEFAULT, BUMP_RANGE_MAX, BUMP_RANGE_MIN } from './bump-range';
@@ -95,7 +95,7 @@ export { TIMELINE_LIMITS, TIMELINE_TARGET_TRACKS } from './timelines';
 export { UI_INPUT_KEY_CODES, UI_INPUT_MAX_CHARS, UI_INPUT_MAX_KEYS, UI_LIMITS } from './ui-documents';
 export { MAX_LIGHTMAP_ATLASES, MAX_LIGHTMAP_ENTRIES } from './lighting';
 export { DIALOGUE_LIMITS } from './dialogue';
-export { INPUT_PAD_SLOTS, PAD_BINDING_KINDS, UNIT_BINDING_KINDS } from './input';
+export { INPUT_PAD_SLOTS, PAD_BINDING_KINDS, PAD_BUTTON_NAMES, SWIPE_DIRECTIONS, UNIT_BINDING_KINDS } from './input';
 // The players of a game (the Players panel and the MCP docs name the bounds).
 export { completeRosterEntry, localJoin, MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, startingRoster, type RosterEntry, type RosterJoinEntry } from './roster';
 export { isPlayerSlot, MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS, resolvePlayers } from './players';

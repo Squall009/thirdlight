@@ -54,7 +54,7 @@ import type {
 import type { GameControlError } from './host';
 import { remotePlayers } from './host-players';
 import { answerHosting, remoteOnline } from './online-wire';
-import { FrameMirror } from './sim-state';
+import { FrameMirror, takeAsked } from './sim-state';
 import { type FrameState, type MainToWorker, type SceneEntities, type SimCommand, type SimInitMessage, type SimQuery, type SimWorkerHandle, type WorkerToMain } from './sim-protocol';
 import type { RelayPage, SimAccess } from './sim-access';
 import type { UiHitTarget } from './ui-hit';
@@ -675,12 +675,9 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     online: opts.init.online === undefined ? null : remoteOnline(() => mirror.online, (what) => command({ op: 'online', what }), gone),
     // The worker's cursor request and pointer (the host applies the cursor; observers read the pointer).
     cursorRequest: () => (gone() ? null : mirror.cursor),
-    // The scripts' binding requests the worker sent (taken by the page's host).
-    takeBindingRequests: () => {
-      const out = mirror.bindings;
-      mirror.bindings = { requests: [], dropped: 0 };
-      return out;
-    },
+    // What scripts asked of the bindings and the gamepads, as the worker sent it (taken by the page's host).
+    takeBindingRequests: () => takeAsked(mirror, 'bindings'),
+    takePadRequests: () => takeAsked(mirror, 'pads'),
     readPointer: () => (gone() ? null : mirror.pointer),
     setCameraViewport: (width: number, height: number, view?: string): boolean => {
       if (gone()) return false;

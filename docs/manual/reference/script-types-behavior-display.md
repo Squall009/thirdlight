@@ -795,6 +795,25 @@ export interface InputPress {
 }
 ```
 
+<a id="script-type-touch-sample"></a>
+## `TouchSample`
+
+```ts
+/**
+ * A finger on the player's gamepad's touchpad. Its place is a share of the
+ * touchpad from the top left, quantized to 1e-4.
+ */
+export interface TouchSample {
+  /** The same for as long as the finger stays down. */
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  /** Movement since the last sample, as shares of the touchpad's width / height (y down); absent 0. */
+  readonly dx?: number;
+  readonly dy?: number;
+}
+```
+
 <a id="script-type-player-input"></a>
 ## `PlayerInput`
 
@@ -804,6 +823,7 @@ export interface PlayerInput {
   readonly actions?: Readonly<Record<string, ActionValue>>;
   readonly pointer?: PointerSample;
   readonly press?: InputPress;
+  readonly touch?: readonly TouchSample[];
 }
 ```
 
@@ -1191,6 +1211,72 @@ export interface SceneActivateOptions {
 }
 ```
 
+<a id="script-type-behavior-gamepad"></a>
+## `BehaviorGamepad`
+
+```ts
+/** What a script does with the player's gamepad and reads from it past its buttons and sticks (part of `ctx.input`). */
+export interface BehaviorGamepad {
+  /**
+   * Shake the player's gamepad — the strong motor (slow and heavy) and the weak one (fast and fine), 0–1 each, for some seconds (at most 10). Rumbles that overlap do not add up: the strongest is felt. Nothing happens while the player uses the keyboard, or with a gamepad that cannot shake (`device().rumble`); how strongly it shakes at most is the player's setting.
+   * @graphNode Rumble
+   * @graphDefault strong 1
+   * @graphDefault weak 1
+   * @graphDefault seconds 0.2
+   */
+  rumble(strong: number, weak: number, seconds: number): void;
+  /**
+   * Stop shaking the player's gamepad.
+   * @graphNode Stop rumble
+   */
+  stopRumble(): void;
+  /**
+   * Have a trigger push back against the finger from a place on (0: not pulled, 1: pulled all the way), 0–1 strong. An effect stays until the next one, `clearTrigger` or a new run. Only a gamepad with adaptive triggers has them (`device().triggers`).
+   * @graphNode Trigger resistance
+   * @graphDefault side right
+   * @graphDefault from 0.3
+   * @graphDefault strength 0.5
+   */
+  setTriggerResistance(side: 'left' | 'right' | 'both', from: number, strength: number): void;
+  /**
+   * Have a trigger push back between two places and then give way, as a gun's does (0–1: how far it is pulled, how strong). Stays as `setTriggerResistance` does.
+   * @graphNode Trigger click
+   * @graphDefault side right
+   * @graphDefault from 0.4
+   * @graphDefault to 0.6
+   * @graphDefault strength 0.8
+   */
+  setTriggerClick(side: 'left' | 'right' | 'both', from: number, to: number, strength: number): void;
+  /**
+   * Have a trigger shake under the finger from a place on, so many times a second (at most 200). Stays as `setTriggerResistance` does.
+   * @graphNode Trigger vibration
+   * @graphDefault side right
+   * @graphDefault from 0.2
+   * @graphDefault strength 0.5
+   * @graphDefault frequency 20
+   */
+  setTriggerVibration(side: 'left' | 'right' | 'both', from: number, strength: number, frequency: number): void;
+  /**
+   * Let a trigger move freely again.
+   * @graphNode Clear trigger
+   * @graphDefault side both
+   */
+  clearTrigger(side: 'left' | 'right' | 'both'): void;
+  /**
+   * The fingers on the touchpad of the player's gamepad (at most two), in the order they were put down; none for a gamepad without one (`device().touchpad`), and for a player at another machine.
+   * @graphNode skip a list of records; a graph reads Touchpad finger
+   */
+  touches(): readonly BehaviorTouch[];
+  /**
+   * One finger on the touchpad of the player's gamepad — where it is (x, y 0–1 from the top left) and how far it moved since the last step; null while it is not there. 0 (or nothing) is the finger put down first, 1 the second.
+   * @graphPure
+   * @graphNode Touchpad finger
+   * @graphDefault finger 0
+   */
+  touch(finger?: number): BehaviorTouch | null;
+}
+```
+
 <a id="script-type-behavior-pointer"></a>
 ## `BehaviorPointer`
 
@@ -1219,102 +1305,5 @@ export interface BehaviorPointer {
    * went to the UI, so a game ignores world clicks while it is true.
    */
   readonly overUi: boolean;
-}
-```
-
-<a id="script-type-input-device-status"></a>
-## `InputDeviceStatus`
-
-```ts
-/** The device the player used last (a key, the mouse, or a gamepad button or stick). */
-export interface InputDeviceStatus {
-  readonly kind: InputDeviceKind;
-  /** The gamepad's id as the browser reports it (clipped to 64 characters); absent for the keyboard and mouse. */
-  readonly id?: string;
-  /** The gamepad family its labels show: the player's pad style when one is chosen, else the detected one (absent for the keyboard and mouse). */
-  readonly family?: GamepadFamily;
-  /** The family detected from the pad's id, while the player's pad style forces another one's labels (a gamepad only). */
-  readonly detectedFamily?: GamepadFamily;
-  /** No gamepad is there for this player now: theirs was unplugged, or they have pressed nothing on one yet (the next free gamepad a button is pressed on is theirs). */
-  readonly missing?: true;
-}
-```
-
-<a id="script-type-input-action-status"></a>
-## `InputActionStatus`
-
-```ts
-/** One project action with the player's current bindings. */
-export interface InputActionStatus {
-  readonly name: string;
-  readonly type: 'button' | 'axis1d' | 'axis2d';
-  /** gameplay, ui or one of the project's own input maps. */
-  readonly map: string;
-  readonly bindings: readonly InputBindingStatus[];
-  /** The player changed this action's bindings (they differ from the project's). */
-  readonly changed?: boolean;
-}
-```
-
-<a id="script-type-input-device-kind"></a>
-## `InputDeviceKind`
-
-```ts
-/** The device the player used last: keyboard and mouse are one device. */
-export type InputDeviceKind = 'keyboardMouse' | 'gamepad';
-```
-
-<a id="script-type-input-glyph"></a>
-## `InputGlyph`
-
-```ts
-/**
- * What to show for a binding: a label a player reads ("Space", "A", "Cross",
- * "Left button"), an icon id of the engine's generic glyph set (`key`,
- * `pad-south`, `mouse-left`, …) and the project's own image when it has one.
- * A composite binding (two or four keys) also lists its parts.
- */
-export interface InputGlyph {
-  readonly label: string;
-  readonly icon: string;
-  readonly image?: string;
-  readonly parts?: readonly InputGlyphPart[];
-}
-```
-
-<a id="script-type-input-rebind-event"></a>
-## `InputRebindEvent`
-
-```ts
-/**
- * What became of a binding request: a rebind `started` (listening),
- * `rebound`, `cancelled` (the cancel key), `timeout`, `refused` (it does not
- * fit the action, or it conflicts under the refuse policy — `conflicts` says
- * with what), `reset`, or the player `profile` changed.
- */
-export interface InputRebindEvent {
-  readonly type: 'started' | 'rebound' | 'cancelled' | 'timeout' | 'refused' | 'reset' | 'profile';
-  readonly action?: string;
-  readonly index?: number;
-  readonly part?: InputBindingPart;
-  /** The new binding's label (rebound). */
-  readonly label?: string;
-  readonly reason?: string;
-  readonly conflicts?: readonly InputBindingConflict[];
-  /** The bindings of these actions moved to make room (swap policy). */
-  readonly swapped?: readonly string[];
-  readonly profile?: string;
-}
-```
-
-<a id="script-type-input-rebind-target"></a>
-## `InputRebindTarget`
-
-```ts
-/** A rebind's target: an action, which of its bindings and (composites) which part. */
-export interface InputRebindTarget {
-  readonly action: string;
-  readonly index: number;
-  readonly part?: InputBindingPart;
 }
 ```

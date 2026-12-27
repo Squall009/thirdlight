@@ -1,8 +1,210 @@
-# Graph: Visual script (part 4, from Set animation speed (`api.animator.setSpeed`))
+# Graph: Visual script (part 4, from Animator)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--animator"></a>
+## Animator
+
+- Set animator parameter (`api.animator.set`): Set a float/int/bool parameter; false for an unknown name or a wrong type. An empty entity means this object.
+- Set animator trigger (`api.animator.trigger`): Set a trigger (it resets when a transition uses it). An empty entity means this object.
+- Animator parameter (`api.animator.get`): A parameter's value (undefined for an unknown name). An empty entity means this object.
+- Animator state (`api.animator.state`): The current state's name (of the base layer, or of override layer `layer` — 1 is the first). An empty entity means this object.
+- Play animator state (`api.animator.play`): Go to a state by name over `fade` seconds (0: at once; a sprite's states always change at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0. An empty entity means this object.
+- Set look target (`api.animator.setLookTarget`): The object the look-at constraint turns the head toward (its origin), or null for nothing (the head turns back at its turn speed). False when the animator has no look-at. An empty entity means this object.
+- Set look point (`api.animator.setLookPoint`): A world point [x, y, z] the look-at constraint turns the head toward (in place of a target object). False when the animator has no look-at or the point is not three finite numbers. An empty entity means this object.
+- Set look weight (`api.animator.setLookWeight`): The look-at constraint's weight (0–1; 0: the clip pose alone — the head turns back at its turn speed). False when the animator has no look-at or the weight is outside 0–1. An empty entity means this object.
+- Set animation speed (`api.animator.setSpeed`): Set this animator's playback speed (× every clip and crossfade; 1 as authored, 0.5 half speed, 0 holds the pose; 0–10). False for a value outside 0–10. An empty entity means this object.
+- Animation speed (`api.animator.speed`): This animator's playback speed. An empty entity means this object.
+- Set morph weight (`api.animator.setMorph`): Set a morph target's weight (0–1) by its name in the model (over the controller's parameter binding of that target, if any). An empty entity means this object.
+- Morph weight (`api.animator.morph`): A morph target's weight now (0 when nothing sets it). An empty entity means this object.
+
+<a id="node-behavior--api-animator-set"></a>
+### Set animator parameter (`api.animator.set`)
+
+Set a float/int/bool parameter; false for an unknown name or a wrong type. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `name` "parameter" (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `name` | parameter | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean` |
+| `value` | value | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-animator-trigger"></a>
+### Set animator trigger (`api.animator.trigger`)
+
+Set a trigger (it resets when a transition uses it). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `name` "trigger" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `name` | trigger | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-animator-get"></a>
+### Animator parameter (`api.animator.get`)
+
+A parameter's value (undefined for an unknown name). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `name` "parameter" (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `name` | parameter | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean` |
+
+<a id="node-behavior--api-animator-state"></a>
+### Animator state (`api.animator.state`)
+
+The current state's name (of the base layer, or of override layer `layer` — 1 is the first). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `layer` (number)
+
+Outputs:
+
+- `value` (string)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-animator-play"></a>
+### Play animator state (`api.animator.play`)
+
+Go to a state by name over `fade` seconds (0: at once; a sprite's states always change at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `state` (string)
+- `fade` (number)
+- `layer` (number)
+- `time` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `state` | state | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-animator-set-look-target"></a>
+### Set look target (`api.animator.setLookTarget`)
+
+The object the look-at constraint turns the head toward (its origin), or null for nothing (the head turns back at its turn speed). False when the animator has no look-at. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `targetId` "target" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `targetId` | target | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-animator-set-look-point"></a>
+### Set look point (`api.animator.setLookPoint`)
+
+A world point [x, y, z] the look-at constraint turns the head toward (in place of a target object). False when the animator has no look-at or the point is not three finite numbers. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `point` (vector)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `point` | point | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
+<a id="node-behavior--api-animator-set-look-weight"></a>
+### Set look weight (`api.animator.setLookWeight`)
+
+The look-at constraint's weight (0–1; 0: the clip pose alone — the head turns back at its turn speed). False when the animator has no look-at or the weight is outside 0–1. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `weight` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `weight` | weight | number | `1` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-animator-set-speed"></a>
 ### Set animation speed (`api.animator.setSpeed`)
@@ -1111,238 +1313,3 @@ Fields:
 - Enable character control (`api.character.setEnabled`): Switch a player character's controller off (it stays where it is: no input, no gravity — a cutscene, a dialogue) or back on; a `character_enable`. Lasts until changed or the run restarts. False without that character. An empty entity means this object.
 - Set character stance (`api.character.setStance`): Put a player character in a stance its controller has — standing, crouched or lying down — as if its input had switched it on: it lasts until its stance keys, a jump or another call changes it (a stance key held meanwhile counts again once it was let go). It gets up only where it has room; until then it stays low and keeps trying. `ctx.physics.characterState` reads its stance and height. False wit An empty entity means this object.
 - Set character plane (`api.character.setPlane`): Lock a player character (`entityId`, absent or null: this script's own character, else the first player's) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its objec An empty entity means this object.
-
-<a id="node-behavior--api-character-impulse"></a>
-### Character impulse (`api.character.impulse`)
-
-Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: this script's own character, else the first player's) — a push, a launch, a knock back or a bounce; its own acceleration then brings it back to what the input asks. A positive y lifts it off the ground. Impulses in one step add up. False without that character or for a An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `velocity` (vector)
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `velocity` | velocity | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-character-let-go"></a>
-### Let go of ledge (`api.character.letGo`)
-
-Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: this script's own character, else the first player's): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-character-place"></a>
-### Place character at (`api.character.place`)
-
-Put a player character at `position` [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's) from rest, facing `facing` degrees about +Y (0 faces +Z, 90 faces +X; absent: it keeps its way) — a `character_place` after this step's intent phase (called in a later phase: the next step's). It ends a walk under way. False without that character or for a bad point. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `position` (vector)
-- `facing` (number)
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-character-walk-to"></a>
-### Walk character to (`api.character.walkTo`)
-
-Have a player character's own controller walk it to `position` (its acceleration, collisions, slopes and animator speed as with the player's input; the player's input does not move it meanwhile): on the ground plane (the mark's height is where the ground is). It slows down near the mark and arrives within `arrive` m (absent: 0.1), then turns to `facing` degrees if given. A walk that gets no closer An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `position` (vector)
-- `run` (boolean)
-- `arrive` (number)
-- `facing` (number)
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `run` | run | boolean | `false` |  |
-| `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-character-walk-state"></a>
-### Character walk state (`api.character.walkState`)
-
-A walk's state: walking, arrived, blocked (it got no closer), stopped (a new walk, a placement, `stop` or the end of its scene), or null for an unknown handle.
-
-Inputs:
-
-- `handle` (number)
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-character-stop"></a>
-### Stop character walk (`api.character.stop`)
-
-Stop a player character's walk where it is. False when it was not walking. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-character-turn"></a>
-### Turn character (`api.character.turn`)
-
-Turn a player character to `facing` degrees about +Y (0 faces +Z, 90 faces +X) at its controller's turn speed. False without that character. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `facing` (number)
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `facing` | facing | number | `0` | -1000000000 – 1000000000 |
-| `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-character-set-enabled"></a>
-### Enable character control (`api.character.setEnabled`)
-
-Switch a player character's controller off (it stays where it is: no input, no gravity — a cutscene, a dialogue) or back on; a `character_enable`. Lasts until changed or the run restarts. False without that character. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `enabled` (boolean)
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `enabled` | enabled | boolean | `false` |  |
-| `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-character-set-stance"></a>
-### Set character stance (`api.character.setStance`)
-
-Put a player character in a stance its controller has — standing, crouched or lying down — as if its input had switched it on: it lasts until its stance keys, a jump or another call changes it (a stance key held meanwhile counts again once it was let go). It gets up only where it has room; until then it stays low and keeps trying. `ctx.physics.characterState` reads its stance and height. False wit An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `stance` | stance | enum | `"stand"` | `stand`, `crouch`, `prone` |
-| `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-character-set-plane"></a>
-### Set character plane (`api.character.setPlane`)
-
-Lock a player character (`entityId`, absent or null: this script's own character, else the first player's) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its objec An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "player" (string)
-- `origin` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | player | string | `""` | ≤ 256 chars |
-| `axis` | axis | enum | `"z"` | `x`, `z`, `none` |
-| `origin` | origin | number | `0` | -1000000000 – 1000000000 |
-
-<a id="graph-behavior--look"></a>
-## Look
-
-- Set look (`api.look.set`): Give an object (and every mesh under it) a look override — a glow (emissive colour and intensity) and/or a tint — replacing any it had, until cleared or a new run. False for an object not loaded or a bad value. An empty entity means this object.
-- Clear look (`api.look.clear`): Give an object its own look back. False when it had no override. An empty entity means this object.
-- Look of (`api.look.get`): The object's look override now, or null when it has none. An empty entity means this object.

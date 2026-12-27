@@ -383,8 +383,14 @@ export interface ActionFrame {
    */
   press?: InputPress;
   /**
+   * Optional: the fingers on the touchpad of the player's gamepad (at most
+   * two). Absent: none.
+   * @graphNode skip a script reads them with ctx.input.touches and touch
+   */
+  touch?: readonly TouchSample[];
+  /**
    * Optional: the other players' input this step, by slot (the frame's own
-   * `actions`, `pointer` and `press` are the first local player's). Absent:
+   * `actions`, `pointer`, `press` and `touch` are the first local player's). Absent:
    * nobody else gave any.
    * @graphNode skip a script reads a player's input with ctx.players
    */

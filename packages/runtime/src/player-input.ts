@@ -5,7 +5,7 @@
  * `roster.ts`).
  *
  * A player has a **slot**, a number from 1 that is the same on every machine
- * of the game. The frame's own `actions`, `pointer` and `press` are the first
+ * of the game. The frame's own `actions`, `pointer`, `press` and `touch` are the first
  * local player's, whichever slot that is; every other player's are under
  * their slot, with the same action names. A slot listed under `players` wins
  * over the frame's own fields, so a frame made just before the first local
@@ -16,25 +16,28 @@
  */
 import { isPlayerSlot, MAX_PLAYERS } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
-import { validateActionValues, validateInputPress, validatePointerSample, type ActionValue, type InputPress, type PointerSample } from './input-values';
+import { validateActionValues, validateInputPress, validatePointerSample, validateTouches, type ActionValue, type InputPress, type PointerSample, type TouchSample } from './input-values';
 
 /** One player's input in a step (each part absent: as a frame's own). */
 export interface PlayerInput {
   readonly actions?: Readonly<Record<string, ActionValue>>;
   readonly pointer?: PointerSample;
   readonly press?: InputPress;
+  readonly touch?: readonly TouchSample[];
 }
 
 const SLOT_KEY_RE = /^[1-9][0-9]?$/;
 
 const hasOwn = Object.prototype.hasOwnProperty;
-const PLAYER_KEYS = ['actions', 'pointer', 'press'];
+const PLAYER_KEYS = ['actions', 'pointer', 'press', 'touch'];
 
 type Fail = { ok: false; field: string; message: string };
 
+const onlyActions = (input: PlayerInput): boolean => input.pointer === undefined && input.press === undefined && input.touch === undefined;
+
 /** One player's input, validated and frozen (the parts of `previous` that are equal are kept, as a frame's own are). */
 function validatePlayerInput(raw: unknown, previous: PlayerInput | undefined, at: string): { ok: true; input: PlayerInput } | Fail {
-  if (!isPlainObject(raw)) return { ok: false, field: at, message: "a player's input is { actions?, pointer?, press? }" };
+  if (!isPlainObject(raw)) return { ok: false, field: at, message: "a player's input is { actions?, pointer?, press?, touch? }" };
   for (const k in raw) if (hasOwn.call(raw, k) && !PLAYER_KEYS.includes(k)) return { ok: false, field: `${at}/${k}`, message: `unknown field "${k}" in a player's input` };
   let actions: Readonly<Record<string, ActionValue>> | undefined;
   if (raw['actions'] !== undefined) {
@@ -54,8 +57,14 @@ function validatePlayerInput(raw: unknown, previous: PlayerInput | undefined, at
     if (!p.ok) return { ok: false, field: `${at}/${p.field}`, message: p.message };
     press = p.press;
   }
-  if (previous !== undefined && previous.actions === actions && previous.pointer === undefined && previous.press === undefined && pointer === undefined && press === undefined) return { ok: true, input: previous };
-  return { ok: true, input: Object.freeze({ ...(actions !== undefined ? { actions } : {}), ...(pointer !== undefined ? { pointer } : {}), ...(press !== undefined ? { press } : {}) }) };
+  let touch: readonly TouchSample[] | undefined;
+  if (raw['touch'] !== undefined) {
+    const t = validateTouches(raw['touch']);
+    if (!t.ok) return { ok: false, field: `${at}/${t.field}`, message: t.message };
+    touch = t.touches;
+  }
+  if (previous !== undefined && previous.actions === actions && onlyActions(previous) && pointer === undefined && press === undefined && touch === undefined) return { ok: true, input: previous };
+  return { ok: true, input: Object.freeze({ ...(actions !== undefined ? { actions } : {}), ...(pointer !== undefined ? { pointer } : {}), ...(press !== undefined ? { press } : {}), ...(touch !== undefined ? { touch } : {}) }) };
 }
 
 /** Validate a frame's `players`: a slot (`'1'` to `MAX_PLAYERS`) to what that player does this step. */

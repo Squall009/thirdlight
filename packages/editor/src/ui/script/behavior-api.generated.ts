@@ -38,11 +38,18 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Optional: the first key or pad button that went down since the last sample, bound to an action or not (a mouse button is the pointer's `pressed`). Absent: none."
     },
     {
+      "name": "touch",
+      "kind": "property",
+      "detail": "readonly TouchSample[] | undefined",
+      "optional": true,
+      "doc": "Optional: the fingers on the touchpad of the player's gamepad (at most two). Absent: none."
+    },
+    {
       "name": "players",
       "kind": "property",
       "detail": "Readonly<Record<string, PlayerInput>> | undefined",
       "optional": true,
-      "doc": "Optional: the other players' input this step, by slot (the frame's own `actions`, `pointer` and `press` are the first local player's). Absent: nobody else gave any."
+      "doc": "Optional: the other players' input this step, by slot (the frame's own `actions`, `pointer`, `press` and `touch` are the first local player's). Absent: nobody else gave any."
     },
     {
       "name": "roster",
@@ -1814,6 +1821,55 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(): string",
       "doc": "The player profile whose bindings are in effect."
+    },
+    {
+      "name": "rumble",
+      "kind": "method",
+      "detail": "(strong: number, weak: number, seconds: number): void",
+      "doc": "Shake the player's gamepad — the strong motor (slow and heavy) and the weak one (fast and fine), 0–1 each, for some seconds (at most 10). Rumbles that overlap do not add up: the strongest is felt. Nothing happens while the player uses the k"
+    },
+    {
+      "name": "stopRumble",
+      "kind": "method",
+      "detail": "(): void",
+      "doc": "Stop shaking the player's gamepad."
+    },
+    {
+      "name": "setTriggerResistance",
+      "kind": "method",
+      "detail": "(side: 'left' | 'right' | 'both', from: number, strength: number): void",
+      "doc": "Have a trigger push back against the finger from a place on (0: not pulled, 1: pulled all the way), 0–1 strong. An effect stays until the next one, `clearTrigger` or a new run. Only a gamepad with adaptive triggers has them (`device().trigg"
+    },
+    {
+      "name": "setTriggerClick",
+      "kind": "method",
+      "detail": "(side: 'left' | 'right' | 'both', from: number, to: number, strength: number): void",
+      "doc": "Have a trigger push back between two places and then give way, as a gun's does (0–1: how far it is pulled, how strong). Stays as `setTriggerResistance` does."
+    },
+    {
+      "name": "setTriggerVibration",
+      "kind": "method",
+      "detail": "(side: 'left' | 'right' | 'both', from: number, strength: number, frequency: number): void",
+      "doc": "Have a trigger shake under the finger from a place on, so many times a second (at most 200). Stays as `setTriggerResistance` does."
+    },
+    {
+      "name": "clearTrigger",
+      "kind": "method",
+      "detail": "(side: 'left' | 'right' | 'both'): void",
+      "doc": "Let a trigger move freely again."
+    },
+    {
+      "name": "touches",
+      "kind": "method",
+      "detail": "(): readonly BehaviorTouch[]",
+      "doc": "The fingers on the touchpad of the player's gamepad (at most two), in the order they were put down; none for a gamepad without one (`device().touchpad`), and for a player at another machine."
+    },
+    {
+      "name": "touch",
+      "kind": "method",
+      "detail": "(finger?: number | undefined): BehaviorTouch | null",
+      "returns": "BehaviorTouch",
+      "doc": "One finger on the touchpad of the player's gamepad — where it is (x, y 0–1 from the top left) and how far it moved since the last step; null while it is not there. 0 (or nothing) is the finger put down first, 1 the second."
     }
   ],
   "BehaviorInstanceInfo": [
@@ -3605,6 +3661,37 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Stop a timer; `false` when none of that name was running."
     }
   ],
+  "BehaviorTouch": [
+    {
+      "name": "id",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The same for as long as the finger stays down."
+    },
+    {
+      "name": "x",
+      "kind": "property",
+      "detail": "number",
+      "doc": "0 (left) – 1 (right) of the touchpad."
+    },
+    {
+      "name": "y",
+      "kind": "property",
+      "detail": "number",
+      "doc": "0 (top) – 1 (bottom) of the touchpad."
+    },
+    {
+      "name": "dx",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Movement since the last step, as shares of the touchpad's width / height (y down)."
+    },
+    {
+      "name": "dy",
+      "kind": "property",
+      "detail": "number"
+    }
+  ],
   "BehaviorUi": [
     {
       "name": "set",
@@ -4594,6 +4681,46 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "true | undefined",
       "optional": true,
       "doc": "No gamepad is there for this player now: theirs was unplugged, or they have pressed nothing on one yet (the next free gamepad a button is pressed on is theirs)."
+    },
+    {
+      "name": "rumble",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "What the gamepad can do past its buttons and sticks: shake (`ctx.input.rumble`), push back with its triggers (`setTriggerResistance`, …), tell of the fingers on its touchpad (`touches`)."
+    },
+    {
+      "name": "triggers",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true
+    },
+    {
+      "name": "touchpad",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true
+    },
+    {
+      "name": "connectable",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "It could do more than it does: the game may use it directly once the player allows it (a button with the engine action `connectPad`)."
+    },
+    {
+      "name": "connecting",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "The browser is about to ask the player for it, or waits for a click or a key to do so (a gamepad's button is neither)."
+    },
+    {
+      "name": "connectFailed",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "It could not be used directly the last time that was tried."
     }
   ],
   "InputGlyph": [

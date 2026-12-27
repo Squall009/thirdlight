@@ -1,8 +1,256 @@
-# Graph: Visual script (part 7, from Set UI input text (`api.ui.setText`))
+# Graph: Visual script (part 7, from Hosted game (`api.online.hosted`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-online-hosted"></a>
+### Hosted game (`api.online.hosted`)
+
+The game this machine hosts (null: none).
+
+Outputs:
+
+- `state` (string)
+- `port` (number)
+- `message` (string)
+- `found` (boolean)
+
+<a id="node-behavior--api-online-find"></a>
+### Look for games (`api.online.find`)
+
+Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `on` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `on` | on | boolean | `true` |  |
+
+<a id="node-behavior--api-online-show-to"></a>
+### Show to player (`api.online.showTo`)
+
+What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. Where several play at that machine, the interface's values, the documents each of them has and the camera are this player's alone. False: nobody has that number, and it is for nobody. In a game on on
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` "player" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | player | number | `1` | -1000000000 – 1000000000 |
+
+<a id="graph-behavior--ui"></a>
+## UI
+
+- Set UI value (`api.ui.set`): Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+- UI value (`api.ui.get`): The published value at a path (null when there is none).
+- Clear UI value (`api.ui.clear`): Remove a path from the view model (`false` when it was not there).
+- Show UI (`api.ui.show`): Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+- Hide UI (`api.ui.hide`): Hide a shown UI document (`false` when it was not shown).
+- UI shown (`api.ui.isShown`): The document is shown.
+- Play UI tween (`api.ui.play`): Play a tween of a document (on a widget, or the whole document). Presentation only.
+- Focus UI widget (`api.ui.focus`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+- Set UI input text (`api.ui.setText`): Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
+- UI view (`api.ui.view`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+- UI events (`api.ui.events`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order. One of a player's own document has their number as `player`; the scripts of the other players' characters do not get it.
+- UI event (`api.ui.event`): The first UI event of this step with this name (a button's or an input's event), or null.
+
+<a id="node-behavior--api-ui-set"></a>
+### Set UI value (`api.ui.set`)
+
+Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `path` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+| `value` | value | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-get"></a>
+### UI value (`api.ui.get`)
+
+The published value at a path (null when there is none).
+
+Inputs:
+
+- `path` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+
+<a id="node-behavior--api-ui-clear"></a>
+### Clear UI value (`api.ui.clear`)
+
+Remove a path from the view model (`false` when it was not there).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `path` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-show"></a>
+### Show UI (`api.ui.show`)
+
+Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `layer` (number)
+- `modal` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `modal` | modal | boolean | `false` |  |
+
+<a id="node-behavior--api-ui-hide"></a>
+### Hide UI (`api.ui.hide`)
+
+Hide a shown UI document (`false` when it was not shown).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-is-shown"></a>
+### UI shown (`api.ui.isShown`)
+
+The document is shown.
+
+Inputs:
+
+- `docId` "document" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-play"></a>
+### Play UI tween (`api.ui.play`)
+
+Play a tween of a document (on a widget, or the whole document). Presentation only.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `tween` (string)
+- `widgetId` "widget" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `tween` | tween | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-focus"></a>
+### Focus UI widget (`api.ui.focus`)
+
+Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `widgetId` "widget" (string)
+- `index` "list item" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-ui-set-text"></a>
 ### Set UI input text (`api.ui.setText`)
@@ -1291,69 +1539,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | object | string | `""` | ≤ 256 chars |
 | `component` | component | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-entity-set"></a>
-### Set component (`api.entity.set`)
-
-Write fields of a component, applied at the end of the step (in script order; a later write of the same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`, transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `component` (string)
-- `patch` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `ok` (boolean)
-- `field` (string)
-- `code` (string)
-- `message` (string)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `component` | component | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--shell"></a>
-## Shell
-
-- Next scene (deprecated) (`api.shell.nextScene`): Deprecated (one Problems line per Play): moves to the next entry of the shell's scene list at the next step boundary, as the shell's `nextScene` UI action (the previous listed scene unloads unless it is a start scene, the entry's scene loads, the character arrives at its spawn). False when the list has no next entry; a second call in the same step asks for the same move.
-- Scene list entry (deprecated) (`api.shell.sceneIndex`): Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own moves change it.
-- Scene list length (deprecated) (`api.shell.sceneCount`): Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).
-
-<a id="node-behavior--api-shell-next-scene"></a>
-### Next scene (deprecated) (`api.shell.nextScene`)
-
-Deprecated (one Problems line per Play): moves to the next entry of the shell's scene list at the next step boundary, as the shell's `nextScene` UI action (the previous listed scene unloads unless it is a start scene, the entry's scene loads, the character arrives at its spawn). False when the list has no next entry; a second call in the same step asks for the same move.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-<a id="node-behavior--api-shell-scene-index"></a>
-### Scene list entry (deprecated) (`api.shell.sceneIndex`)
-
-Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own moves change it.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-shell-scene-count"></a>
-### Scene list length (deprecated) (`api.shell.sceneCount`)
-
-Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).
-
-Outputs:
-
-- `value` (number)

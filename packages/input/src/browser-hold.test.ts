@@ -23,22 +23,29 @@ class FakeTarget {
   }
 }
 
-function pad(index: number, pressed: readonly number[] = [], axes: readonly number[] = [0, 0, 0, 0]): Gamepad {
+/** A gamepad's right trigger in the standard layout. */
+const TRIGGER = 7;
+
+function pad(index: number, pressed: readonly number[] = [], axes: readonly number[] = [0, 0, 0, 0], pull = 0): Gamepad {
   return {
     id: `pad-${index}`,
     index,
     mapping: 'standard',
     connected: true,
     axes,
-    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), touched: pressed.includes(i), value: pressed.includes(i) ? 1 : 0 })),
+    buttons: Array.from({ length: 17 }, (_, i) => {
+      const value = i === TRIGGER ? pull : pressed.includes(i) ? 1 : 0;
+      return { pressed: value > 0.1, touched: value > 0, value };
+    }),
   } as unknown as Gamepad;
 }
 
-/** Jump on A of any pad, move on the left stick, and jump2 on the second pad's A (local co-op). */
+/** Jump on A of any pad, move on the left stick, gas on the right trigger, and jump2 on the second pad's A (local co-op). */
 const CONFIG: InputConfigLike = {
   actions: [
     { name: 'jump', type: 'button', map: 'gameplay', bindings: [{ kind: 'gamepadButton', button: 0 }] },
     { name: 'move', type: 'axis1d', map: 'gameplay', bindings: [{ kind: 'gamepadAxis', axis: 0 }] },
+    { name: 'gas', type: 'axis1d', map: 'gameplay', bindings: [{ kind: 'gamepadButton', button: TRIGGER }] },
     { name: 'jump2', type: 'button', map: 'gameplay', bindings: [{ kind: 'gamepadButton', button: 0, pad: 1 }] },
   ],
 } as unknown as InputConfigLike;
@@ -104,6 +111,22 @@ describe('a pad held by a pad keyboard', () => {
     // Let go and pressed again: it acts.
     set([pad(0, [0]), pad(1)]);
     expect(frame().actions?.['jump']).toMatchObject({ v: 1, p: 'pressed' });
+  });
+
+  it('a trigger pulled while it is held pulls nothing, nor after it before it is let go', () => {
+    const { source, frame, set } = setup();
+    const gas = (pull: number): number => {
+      set([pad(0, [], [0, 0, 0, 0], pull), pad(1)]);
+      source.sampleUi();
+      return frame().actions!['gas']!.v;
+    };
+    expect(gas(1)).toBe(1);
+    source.holdPad(true);
+    expect(gas(0.8)).toBe(0);
+    source.holdPad(false);
+    expect(gas(0.8)).toBe(0);
+    expect(gas(0)).toBe(0);
+    expect(gas(1)).toBe(1);
   });
 
   it('the menus see west and north from X and Y, a virtual pad too', () => {

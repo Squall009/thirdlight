@@ -54,9 +54,11 @@ export const RELAY_UI_EDGES = ['up', 'down', 'left', 'right', 'submit', 'cancel'
 export type RelayUiEdge = (typeof RELAY_UI_EDGES)[number];
 /** UI edges in one frame. */
 export const RELAY_MAX_UI_EDGES = 8;
-/** The standard gamepad layout's button and axis counts. */
-export const RELAY_GAMEPAD_BUTTONS = 17;
+/** The standard gamepad layout's buttons with the one some gamepads have past it (17: a PlayStation's touchpad pressed), and its axes. */
+export const RELAY_GAMEPAD_BUTTONS = 18;
 export const RELAY_GAMEPAD_AXES = 4;
+/** The fingers its touchpad tells apart. */
+export const RELAY_GAMEPAD_TOUCHES = 2;
 /** The `tl.input.result` ack timeout. */
 export const INPUT_RELAY_ACK_TIMEOUT_MS = 10_000;
 /** The v2 bridge message cap. */
@@ -211,20 +213,24 @@ export interface RelayPointer {
 
 /**
  * A virtual gamepad in the standard layout — `buttons` values
- * 0–1 by standard index (0 A/cross, 1 B/circle, 9 start, 12–15 the D-pad; a
- * button is down at 0.5 or more), `axes` −1..1 (0/1 the left stick, 2/3 the
- * right; y down). Missing entries are at rest.
+ * 0–1 by standard index (0 A/cross, 1 B/circle, 6 and 7 the triggers, 9
+ * start, 12–15 the D-pad, 17 the touchpad pressed; a button is down at 0.5 or
+ * more, an axis bound to one reads how far it is pressed), `axes` −1..1 (0/1 the left stick, 2/3 the
+ * right; y down), `touches` where each finger on its touchpad is (0–1 from the
+ * top left; the same place in the list is the same finger, so a swipe is one
+ * finger in two places in frames close to each other). Missing entries are at rest.
  */
 export interface RelayGamepad {
   buttons?: number[];
   axes?: number[];
+  touches?: { x: number; y: number }[];
 }
 
 /** Parse a relay gamepad (null when malformed); values quantized to 1e-4. */
 export function parseRelayGamepad(value: unknown): RelayGamepad | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).some((k) => k !== 'buttons' && k !== 'axes')) return null;
+  if (Object.keys(v).some((k) => k !== 'buttons' && k !== 'axes' && k !== 'touches')) return null;
   const list = (raw: unknown, max: number, lo: number): number[] | null | undefined => {
     if (raw === undefined) return undefined;
     if (!Array.isArray(raw) || raw.length > max) return null;
@@ -238,8 +244,22 @@ export function parseRelayGamepad(value: unknown): RelayGamepad | null {
   };
   const buttons = list(v['buttons'], RELAY_GAMEPAD_BUTTONS, 0);
   const axes = list(v['axes'], RELAY_GAMEPAD_AXES, -1);
-  if (buttons === null || axes === null) return null;
-  return { ...(buttons !== undefined ? { buttons } : {}), ...(axes !== undefined ? { axes } : {}) };
+  const touches = parseRelayTouches(v['touches']);
+  if (buttons === null || axes === null || touches === null) return null;
+  return { ...(buttons !== undefined ? { buttons } : {}), ...(axes !== undefined ? { axes } : {}), ...(touches !== undefined ? { touches } : {}) };
+}
+
+/** Parse the fingers on a relay gamepad's touchpad (null when malformed). */
+function parseRelayTouches(raw: unknown): RelayGamepad['touches'] | null {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length > RELAY_GAMEPAD_TOUCHES) return null;
+  const unit = (n: unknown): n is number => typeof n === 'number' && n >= 0 && n <= 1;
+  const out: { x: number; y: number }[] = [];
+  for (const t of raw as unknown[]) {
+    if (!isPlainObject(t) || Object.keys(t).length !== 2 || !unit(t['x']) || !unit(t['y'])) return null;
+    out.push({ x: Math.round(t['x'] * 1e4) / 1e4, y: Math.round(t['y'] * 1e4) / 1e4 });
+  }
+  return out;
 }
 
 /** A relay frame's typed text (null when it is not 1–256 characters). */
@@ -319,7 +339,7 @@ export function parseRelayPart(v: Readonly<Record<string, unknown>>): RelayParse
   }
   if (v['gamepad'] !== undefined) {
     const gamepad = parseRelayGamepad(v['gamepad']);
-    if (gamepad === null) return { ok: false, reason: `gamepad is { buttons?: up to ${RELAY_GAMEPAD_BUTTONS} numbers 0-1 (standard layout), axes?: up to ${RELAY_GAMEPAD_AXES} numbers -1..1 }`, path: '/gamepad' };
+    if (gamepad === null) return { ok: false, reason: `gamepad is { buttons?: up to ${RELAY_GAMEPAD_BUTTONS} numbers 0-1 (standard layout), axes?: up to ${RELAY_GAMEPAD_AXES} numbers -1..1, touches?: up to ${RELAY_GAMEPAD_TOUCHES} fingers { x, y (0-1) } on its touchpad }`, path: '/gamepad' };
     part.gamepad = gamepad;
   }
   return { ok: true, part };
@@ -382,7 +402,7 @@ const RELAY_FRAME_FIELDS = new Map<string, string>([
   ['actions', 'optional: { <action name>: { v, x?, y?, p } } (named actions)'],
   ['pointer', 'optional: { x, y (0-1 of the view), dx?, dy?, wheel?, buttons?, pressed?, released? (masks: 1 left, 2 right, 4 middle), over?, locked? }'],
   ['steps', `optional: integer 1–${INPUT_RELAY_MAX_STEPS}, the frame holds for this many steps`],
-  ['gamepad', 'optional: { buttons?: [0-1 ×≤17], axes?: [-1..1 ×≤4] } a virtual standard gamepad'],
+  ['gamepad', 'optional: { buttons?: [0-1 ×≤18], axes?: [-1..1 ×≤4], touches?: [{ x, y (0-1) } ×≤2] } a virtual standard gamepad'],
   ['ui', 'optional: 1-8 of up | down | left | right | submit | cancel | pause'],
   ['text', `optional: 1-${UI_INPUT_MAX_CHARS} characters typed into the focused UI text input`],
   ['players', "optional: { <player's number>: { actions?, gamepad?, pointer? } } what the other players do"],

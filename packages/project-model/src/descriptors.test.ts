@@ -745,6 +745,8 @@ const BINDINGS: { type: string; binding: Obj }[] = [
   { type: 'axis2d', binding: { kind: 'pointerPosition' } },
   { type: 'axis2d', binding: { kind: 'pointerDelta' } },
   { type: 'axis2d', binding: { kind: 'pointerDelta', unit: 'pixels' } },
+  { type: 'button', binding: { kind: 'gamepadSwipe', direction: 'left' } },
+  { type: 'axis2d', binding: { kind: 'gamepadTouchMove' } },
   { type: 'axis1d', binding: { kind: 'pointerAxis', axis: 'x', unit: 'pixels' } },
 ];
 const INPUT_BASES: J[] = [

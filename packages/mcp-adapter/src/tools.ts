@@ -41,6 +41,7 @@ import {
   INSTANCE_BUFFER_INLINE_MAX,
   RELAY_GAMEPAD_AXES,
   RELAY_GAMEPAD_BUTTONS,
+  RELAY_GAMEPAD_TOUCHES,
   RELAY_MAX_UI_EDGES,
   RELAY_UI_EDGES,
   SCREENSHOT_MAX_WIDTH_MAX,
@@ -120,6 +121,11 @@ const RELAY_INPUT_SCHEMA = {
     properties: {
       buttons: { type: 'array', maxItems: RELAY_GAMEPAD_BUTTONS, items: { type: 'number', minimum: 0, maximum: 1 } },
       axes: { type: 'array', maxItems: RELAY_GAMEPAD_AXES, items: { type: 'number', minimum: -1, maximum: 1 } },
+      touches: {
+        type: 'array',
+        maxItems: RELAY_GAMEPAD_TOUCHES,
+        items: { type: 'object', properties: { x: { type: 'number', minimum: 0, maximum: 1 }, y: { type: 'number', minimum: 0, maximum: 1 } }, required: ['x', 'y'], additionalProperties: false },
+      },
     },
     additionalProperties: false,
   },

@@ -26,17 +26,20 @@
  *  - cleanup → `detach()`/`dispose()` remove every listener and clear held
  *    state, idempotently.
  */
-import type { ActionFrame, ActionSource, InputStatusEntry } from '@thirdlight/runtime';
+import type { ActionFrame, ActionSource, InputStatusEntry, PadRequest, SettingsPadBinding } from '@thirdlight/runtime';
 import { createMenuController, MENU_CONFIRM_CODES, MENU_GAMEPAD_CONFIRM_BUTTON, type MenuSample } from './menu';
-import { actionKeys, bindsPixels, bindsPointerButton, bindsWheel, createActionEvaluator, DEFAULT_INPUT_CONFIG, type InputConfigLike, type RawDeviceState } from './actions';
+import { actionKeys, bindsPixels, bindsPointerButton, bindsTouchpad, bindsWheel, createActionEvaluator, DEFAULT_INPUT_CONFIG, letGo, type InputConfigLike, type PadState, type RawDeviceState } from './actions';
+import { createDeviceInUse, type DeviceInUse } from './browser-in-use';
 import { createKeyboard, isEditableTarget, type KeyboardEventLike } from './browser-keys';
-import { clipDeviceId, createPadTracker, padAxes, padButtons } from './browser-pads';
+import { clipDeviceId, createPadTracker, padState } from './browser-pads';
 import { createPointerChannel } from './browser-pointer';
 import { createRebind, type CaptureInputOptions, type CapturedInput } from './browser-rebind';
 import { createInputStatus } from './browser-status';
 import { createPadHold } from './browser-hold';
 import { createUiChannel, uiKeys, type UiKeys, type UiSample } from './browser-ui';
-import { createPlayerDevices, type LocalPlayers } from './player-devices';
+import { createPadExtras, type PadAbilities, type PadNow } from './pad-extras';
+import { browserPadLinks } from './pad-links';
+import { createPlayerDevices, touchOf, type LocalPlayers } from './player-devices';
 import { createPlayerMaps } from './player-maps';
 import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
 import { PAD_IN_USE_AXIS } from './virtual-pad';
@@ -44,6 +47,7 @@ import type { InputBindingOptions } from './types';
 
 export type { CaptureInputOptions, CapturedInput } from './browser-rebind';
 export type { UiSample } from './browser-ui';
+export type { PadAbilities, PadNow } from './pad-extras';
 export type { LocalPlayers } from './player-devices';
 
 interface VisibilityEventLike {
@@ -63,8 +67,7 @@ function neutral(stepIndex: number): ActionFrame {
 const NO_KEYBOARD: Pick<RawDeviceState, 'keys' | 'pressedKeys' | 'pointer'> = { keys: new Set(), pressedKeys: new Set(), pointer: null };
 const CONFIRM_CODES: ReadonlySet<string> = new Set(MENU_CONFIRM_CODES);
 const without = (codes: ReadonlySet<string>): Set<string> => new Set([...codes].filter((c) => !CONFIRM_CODES.has(c)));
-type PadState = NonNullable<RawDeviceState['gamepad']>;
-const releaseConfirm = (pad: PadState): PadState => ({ buttons: pad.buttons.map((b, i) => b && i !== MENU_GAMEPAD_CONFIRM_BUTTON), axes: pad.axes });
+const releaseConfirm = (pad: PadState): PadState => letGo(pad, (button) => button === MENU_GAMEPAD_CONFIRM_BUTTON);
 
 /** The device state without the menu confirm the host consumed (its keys, or the active pad's confirm button). */
 function withoutConfirm(raw: RawDeviceState, suppressed: { readonly keyboard: boolean; readonly gamepad: boolean }, activeSlot: number | null): RawDeviceState {
@@ -139,9 +142,9 @@ export interface BrowserInputSource extends ActionSource {
   /**
    * The device used last with the active gamepad's id (the
    * browser's `Gamepad.id`, clipped; null without an active pad) — glyphs
-   * name the pad family from it.
+   * name the pad family from it — and what the player's gamepad can do past its buttons.
    */
-  activeDeviceInfo(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null };
+  activeDeviceInfo(): DeviceInUse;
   /** A virtual pad (an input exercise's) was used: it becomes the last-used device, as a real pad does. */
   useVirtualPad(): void;
   /**
@@ -192,6 +195,21 @@ export interface BrowserInputSource extends ActionSource {
   takeJoins(): number;
   /** What each player at this machine but the first plays with (null: they wait for a free gamepad). */
   playerDevices(): readonly PlayerDeviceInfo[];
+  /**
+   * Once per host frame: what scripts have the players' gamepads do since the last one. `still`: the game stands
+   * still (paused, in a menu), nothing is felt until it goes on.
+   */
+  playPads(requests: readonly PadRequest[], still: boolean): void;
+  /** How strongly the gamepads answer, as the player wants it (0–1): their rumble, what their triggers do. */
+  setPadStrength(of: SettingsPadBinding, strength: number): void;
+  /** What each player's gamepad is made to do now. */
+  padsNow(): readonly PadNow[];
+  /**
+   * The player wants their gamepad used directly, for what a browser's own list of gamepads does not give (its triggers'
+   * effects, its touchpad, some systems' rumble): the browser asks them for it, right away after a click or a key, else
+   * at the next one. `activeDeviceInfo().pad` tells how it went.
+   */
+  connectPad(): void;
 }
 
 /** A player's own device: its kind and the gamepad's id (clipped). */
@@ -199,7 +217,10 @@ export interface PlayerDeviceInfo {
   readonly slot: number;
   readonly device: 'keyboard' | 'gamepad' | null;
   readonly gamepadId: string | null;
+  /** What the gamepad can do past its buttons and sticks (absent: nothing). */
+  readonly pad?: PadAbilities;
 }
+
 
 /**
  * The project's input map as the binding reads it (`configure` rebinds at runtime): the action
@@ -212,6 +233,7 @@ function bindingConfig(given: InputConfigLike | undefined) {
     suppressContextMenu: bindsPointerButton(cfg, 'right'),
     suppressWheel: bindsWheel(cfg),
     rawMovement: bindsPixels(cfg),
+    readsTouchpad: bindsTouchpad(cfg),
     evaluator: createActionEvaluator(cfg),
     /** Every key an action uses (held keys and taps between samples feed the evaluator). */
     actionCodes: new Set<string>(cfg.actions.flatMap(actionKeys)),
@@ -242,11 +264,16 @@ export function attachBrowserInput(
   const nav: Navigator | null =
     options.navigator !== undefined ? options.navigator : (win?.navigator ?? null);
 
+  const clock: () => number = options.now ?? (() => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()));
+  /** What the players' gamepads do past their buttons. */
+  const extras = createPadExtras(
+    { now: clock, padOf: (player) => (player === null || player === devices.first() ? inUse.padSlot() : devices.padOf(player)), hidden: () => doc?.visibilityState === 'hidden' },
+    browserPadLinks(win, doc, nav, clock),
+  );
   const pollGamepads: (() => ArrayLike<Gamepad | null>) | null = (() => {
-    if (options.getGamepads !== undefined) return options.getGamepads;
-    const candidate = nav?.getGamepads;
+    const candidate = options.getGamepads === undefined ? nav?.getGamepads : options.getGamepads;
     if (typeof candidate !== 'function') return null;
-    return () => candidate.call(nav);
+    return () => extras.poll(candidate.call(nav));
   })();
 
   // `configure` rebinds at runtime.
@@ -256,26 +283,16 @@ export function attachBrowserInput(
   let lastPads: (PadState | null)[] = [];
   /** The same pads as polled (a held pad's own state). */
   let polledPads: (PadState | null)[] = [];
-  /** The pads' ids at the last poll, by slot. */
-  let padIds: (string | null)[] = [];
   /** The pads that pad keyboards hold out of the frames. */
   const padHold = createPadHold();
   /** Whose device is whose in a game with several players at this machine. */
   const devices = createPlayerDevices(options.inputConfig ?? DEFAULT_INPUT_CONFIG);
   /** The first key or pad button that went down since the last sample (`ActionFrame.press`, for `ctx.input.anyPressed`). */
   let firstPress: { device: 'keyboard' | 'gamepad'; code: string } | null = null;
-  /** The device used last (keyboard until a pad button or stick moves). */
-  let lastDevice: 'keyboard' | 'gamepad' = 'keyboard';
-  /** The id of the pad used last (null: none yet). */
-  let lastPadId: string | null = null;
-  const usePad = (id: string, slot?: number): void => {
-    lastDevice = 'gamepad';
-    lastPadId = id;
-    if (slot !== undefined) devices.firstPlaysOn(slot, clock());
-  };
+  /** The device the first player used last. */
+  const inUse = createDeviceInUse({ keyboardTaken: () => devices.keyboardTaken, playsOn: (slot) => devices.firstPlaysOn(slot, clock()), isTaken: devices.isTaken, idAt: extras.idAt, slots: extras.slots, abilities: extras.abilities });
   /** The host's frame entry source. */
   let frameInput: (() => InputStatusEntry | undefined) | null = null;
-  const clock: () => number = options.now ?? (() => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()));
   /** The action maps each player here may use now. */
   const maps = createPlayerMaps({
     first: devices.first,
@@ -307,14 +324,14 @@ export function attachBrowserInput(
     cfg.evaluator.freshActivation();
   };
   /** The pads of a poll as device state, by slot (null: none there, or not a standard one). */
-  const padStates = (list: ArrayLike<Gamepad | null>): (PadState | null)[] => Array.from(list, (gp) => (gp && gp.connected !== false && gp.mapping === 'standard' ? { buttons: padButtons(gp), axes: padAxes(gp) } : null));
+  const padStates = (list: ArrayLike<Gamepad | null>): (PadState | null)[] => Array.from(list, (gp) => (gp && gp.connected !== false && gp.mapping === 'standard' ? padState(gp) : null));
 
   // The parts: rebinding, menu edges, gamepads and the pointer (made before any listener can run).
   const rebind = createRebind({
     padPoll: () => (gamepadEnabled && !detached ? pollGamepads : null),
-    usePad,
+    usePad: inUse.gamepad,
   });
-  const ui = createUiChannel(rebind, usePad, {
+  const ui = createUiChannel(rebind, inUse.gamepad, {
     look: (list) => {
       if (devices.on) devices.look(padStates(list), clock(), rebind.listening());
     },
@@ -344,10 +361,8 @@ export function attachBrowserInput(
   });
   const pointer = createPointerChannel(target, doc, {
     detached: () => detached,
-    device: () => (devices.keyboardTaken ? 'keyboard' : lastDevice),
-    useMouse: () => {
-      if (!devices.keyboardTaken) lastDevice = 'keyboard';
-    },
+    device: () => (devices.keyboardTaken ? 'keyboard' : inUse.now()),
+    useMouse: inUse.keyboard,
     mouseCapture: () => rebind.mouseCapture(),
     suppressWheel: () => cfg.suppressWheel,
     suppressContextMenu: () => cfg.suppressContextMenu,
@@ -360,15 +375,13 @@ export function attachBrowserInput(
     rebind,
     pushUi: ui.pushUi,
     menu,
-    useKeyboard: () => {
-      if (!devices.keyboardTaken) lastDevice = 'keyboard';
-    },
+    useKeyboard: inUse.keyboard,
     notePress: (code) => {
       const whose = devices.key(code, clock());
       if (whose === 'first') {
         devices.firstPlaysOn('keyboard', clock());
         if (firstPress === null) firstPress = { device: 'keyboard', code };
-      } else if (whose === 'joins' && devices.first() !== null) lastDevice = 'gamepad'; // (what the first player plays on when a key may join)
+      } else if (whose === 'joins' && devices.first() !== null) inUse.notKeyboard(); // (what the first player plays on when a key may join)
       return whose !== 'joins';
     },
   });
@@ -402,15 +415,20 @@ export function attachBrowserInput(
 
   const onBlur = (): void => suspend('blur');
   const onFocus = (): void => activate('focus');
-  const onPageHide = (): void => suspend('pagehide');
+  const onPageHide = (): void => {
+    extras.stop();
+    suspend('pagehide');
+  };
 
   const onVisibilityChange = (event: Event): void => {
     if (detached) return;
     const e = event as unknown as VisibilityEventLike;
     const source = (e.target ?? doc) as { visibilityState?: string } | null;
     const visibility = source?.visibilityState;
-    if (visibility !== undefined && visibility !== 'visible') suspend('hidden');
-    else if (visibility === 'visible') activate('visible');
+    if (visibility !== undefined && visibility !== 'visible') {
+      extras.stop();
+      suspend('hidden');
+    } else if (visibility === 'visible') activate('visible');
   };
 
   const onFocusIn = (event: Event): void => {
@@ -465,6 +483,7 @@ export function attachBrowserInput(
   // A blocked API must never pretend input works: while the context is
   // insecure the pad is not polled at all (keyboard stays operational).
   const gamepadEnabled = pollGamepads !== null && !insecure;
+  if (gamepadEnabled && cfg.readsTouchpad) extras.readTouchpads();
 
   // --- sampling -------------------------------------------------------------
 
@@ -492,8 +511,7 @@ export function attachBrowserInput(
       try {
         const list = pollGamepads();
         rebind.pollCapture(list);
-        polledPads = padStates(list);
-        padIds = Array.from(list, (gp) => (gp ? clipDeviceId(gp.id) : null));
+        polledPads = extras.touched(padStates(list));
         devices.look(polledPads, clock(), rebind.listening());
         active = pads.pickActive(list, devices.isTaken);
         const press = pads.notePresses(list, firstPress !== null || rebind.listening(), (slot) => padHold.holds(slot) || devices.isTaken(slot));
@@ -503,7 +521,8 @@ export function attachBrowserInput(
         if (active !== null) {
           activeSlot = Array.prototype.indexOf.call(list, active) as number;
           lastPad = lastPads[activeSlot] ?? null;
-          if (active.buttons.some((b) => b?.pressed === true) || active.axes.some((v) => Math.abs(v ?? 0) > PAD_IN_USE_AXIS)) usePad(clipDeviceId(active.id), activeSlot);
+          const swiped = (polledPads[activeSlot]?.touch?.swipes.length ?? 0) > 0;
+          if (swiped || active.buttons.some((b) => b?.pressed === true) || active.axes.some((v) => Math.abs(v ?? 0) > PAD_IN_USE_AXIS)) inUse.gamepad(clipDeviceId(active.id), activeSlot);
         }
       } catch (error) {
         markUnavailable('gamepad', `getGamepads failed: ${messageOf(error)}; keyboard-only`);
@@ -538,7 +557,7 @@ export function attachBrowserInput(
     const actions = cfg.evaluator.sample(raw, maps.active(devices.first()), game);
     keys.actionPressed.clear();
     pointer.clearEdges();
-    return { stepIndex, actions, ...(pointerFrame !== null && !taken ? { pointer: pointerFrame } : {}), ...(others !== null ? { players: others } : {}) };
+    return { stepIndex, actions, ...(pointerFrame !== null && !taken ? { pointer: pointerFrame } : {}), ...touchOf(raw.gamepad), ...(others !== null ? { players: others } : {}) };
   };
 
   const reset = (reason?: string): void => suspend(reason ?? 'reset');
@@ -553,6 +572,7 @@ export function attachBrowserInput(
     keys.clear();
     menu.clear('all');
     pads.clear();
+    extras.end();
     // Give the cursor back.
     pointer.detach();
   };
@@ -564,15 +584,11 @@ export function attachBrowserInput(
     sampleMenu(): MenuSample {
       return menu.sample();
     },
-    activeDevice(): 'keyboard' | 'gamepad' {
-      return lastDevice;
-    },
-    activeDeviceInfo(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null } {
-      return { device: lastDevice, gamepadId: lastPadId };
-    },
+    activeDevice: inUse.now,
+    activeDeviceInfo: inUse.info,
     /** A virtual pad (an input exercise's) was used: it is the last-used device until a key, the mouse or a real pad. */
     useVirtualPad(): void {
-      if (!detached) usePad(VIRTUAL_PAD_ID);
+      if (!detached) inUse.gamepad(VIRTUAL_PAD_ID);
     },
     captureInput: rebind.captureInput,
     setFrameInput(source: (() => InputStatusEntry | undefined) | null): void {
@@ -597,6 +613,7 @@ export function attachBrowserInput(
     setActiveMaps: maps.set,
     configure(inputConfig: InputConfigLike): void {
       cfg = bindingConfig(inputConfig);
+      if (cfg.readsTouchpad) extras.readTouchpads();
       devices.configure(inputConfig);
       keys.clear();
       freshActivation();
@@ -604,11 +621,23 @@ export function attachBrowserInput(
     setPlayers(players: LocalPlayers | null): void {
       const was = devices.first();
       devices.set(players);
+      extras.here(players?.slots ?? null);
       // Whoever is the first now has only just taken these devices: what is held on them is no press of theirs.
       if (devices.first() !== was) freshActivation();
     },
     takeJoins: devices.takeRequests,
-    playerDevices: () => devices.devices().map(({ slot, device }) => ({ slot, device: device === null ? null : device === 'keyboard' ? ('keyboard' as const) : ('gamepad' as const), gamepadId: typeof device === 'number' ? (padIds[device] ?? null) : null })),
+    playerDevices: () =>
+      devices.devices().map(({ slot, device }): PlayerDeviceInfo => {
+        if (typeof device !== 'number') return { slot, device, gamepadId: null };
+        const pad = extras.abilities(device);
+        return { slot, device: 'gamepad', gamepadId: extras.idAt(device), ...(pad !== undefined ? { pad } : {}) };
+      }),
+    playPads(requests: readonly PadRequest[], still: boolean): void {
+      if (!detached) extras.play(requests, still);
+    },
+    setPadStrength: extras.setStrength,
+    padsNow: extras.now,
+    connectPad: extras.connect,
     capturePadButton: rebind.capturePadButton,
     captureKey: rebind.captureKey,
     detach,
