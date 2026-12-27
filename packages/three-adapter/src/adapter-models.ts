@@ -8,7 +8,7 @@
  */
 import { poseAhead, type AnimatorPose, type ResourceManager } from '@thirdlight/runtime';
 import { frameArbiter } from '@thirdlight/shared';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 
 import { frameTimeMs } from './frame-time';
 import type { SetImpostors } from './scatter-host';
@@ -16,6 +16,7 @@ import type { SetImpostors } from './scatter-host';
 import type { SceneAdapterOptions } from './adapter-types';
 import { ANIMATION_MAX_DELTA_SECONDS, type AnimationRoleView } from './animation';
 import { createAnimatorPlayer, type AnimatorPlayer } from './animator-player';
+import { carriedIn, carrierOf, strayOf, type Carrier } from './carried-body';
 import { modelRefsOf } from './entity-refs';
 import type { AdapterError } from './errors';
 import type { CopyBandEnd } from './copies-gpu';
@@ -30,6 +31,8 @@ import type { RenderGraph } from './render-graph';
 import type { SkinPalettes } from './skin-palettes';
 import { SpringBones, type SpringView } from './spring-bones';
 import type { ModelInstance } from './visual';
+
+const _world = new THREE.Matrix4();
 
 /** What the realization reaches in the rest of the adapter. */
 export interface AdapterModelsHost {
@@ -77,6 +80,8 @@ interface Player {
   readonly assetId: string;
   readonly root: THREE.Object3D;
   playing: Playing | null;
+  /** The bone a matching motion carries its body with (null: not asked for yet). */
+  carrier: Carrier | null;
 }
 
 /** An animator's player on a model, and the model's spring joints (null: its file has none, or they are off). */
@@ -127,7 +132,7 @@ export class AdapterModels {
   constructor(private readonly opts: SceneAdapterOptions, host: AdapterModelsHost) {
     this.partWrites = new PartWritesSync(opts.partProblem ?? null);
     this.seen = opts.poseSkip === false ? null : new PoseSeen();
-    this.hanging = opts.springs === false ? null : new HangingPicture(opts.cloth ?? new HangingCloth(), host);
+    this.hanging = opts.springs === false ? null : new HangingPicture(opts.cloth ?? new HangingCloth(), { graph: host.graph, pressing: host.pressing, astray: (id, out) => this.astray(id, out) });
     if (opts.models === undefined) return;
     // Structural reads over the (deep-frozen, runtime-validated) snapshot — never re-validated.
     const { models: modelEntities, pieces: modelPieces, lods: modelLods, parts: modelParts, animations: modelAnimationEntities, instances: instanceEntities, paints: modelPaint } = modelRefsOf(opts.snapshot.scene.entities);
@@ -274,6 +279,21 @@ export class AdapterModels {
     return (this.opts.runtime as { animatorPoses?: () => ReadonlyMap<string, AnimatorPose> }).animatorPoses?.();
   }
 
+  /** How far over the ground the character of an object is drawn from where the object stands (m, in the world), into `out`. */
+  private astray(id: string, out: THREE.Vector3): void {
+    out.set(0, 0, 0);
+    const { graph } = this;
+    const poses = this.posesNow();
+    if (graph === null || poses === undefined) return;
+    // (A player's model hangs below what is moved.)
+    const who = poses.has(id) ? id : graph.subtreeNodes(id).find((n) => poses.has(n.entityId))?.entityId;
+    if (who === undefined) return;
+    const rec = this.animatorPlayers.get(who), now = carriedIn(poses.get(who)!);
+    if (rec === undefined || now === null || !graph.worldMatrixOf(who, _world)) return;
+    if (rec.carrier?.node !== now.node) rec.carrier = carrierOf(rec.root, now.node);
+    strayOf(rec.carrier, now.translation, _world, out);
+  }
+
   private applyAnimatorPoses(realization: ModelsRealization, graph: RenderGraph, seen: PoseSeen | null): void {
     const poses = this.posesNow();
     if (poses === undefined) return;
@@ -291,7 +311,7 @@ export class AdapterModels {
       if (rec === undefined) {
         const found = realization.instanceOf(id);
         if (found === null) continue;
-        this.animatorPlayers.set(id, (rec = { instance: found.instance, assetId: found.assetId, root: found.instance.root, playing: null }));
+        this.animatorPlayers.set(id, (rec = { instance: found.instance, assetId: found.assetId, root: found.instance.root, playing: null, carrier: null }));
         this.hanging?.detached(id);
       }
       const node = graph.node(id);

@@ -8,7 +8,9 @@
  *   way before anybody reaches it, cloth only to who is there.
  * - One that is longer than it is wide (a cow) is that much longer. What has no bones is the box it draws (a cart, a
  *   crate), or as round as it is (a barrel, a ball).
- * - Somebody who walks reaches past that ahead and behind, up to where hands swing: their hands and feet do.
+ * - Somebody's hands and feet reach past that: hands to the sides, and ahead and behind as far as they swing and step at
+ *   the pace they go. That is a second body, as high as hands are.
+ * - A figure is where it is drawn, not where its object is: a matching motion takes it up to a step from there.
  * - They are looked at once a page frame, where their objects stand in it. One that stands where it stood costs a look at
  *   its matrix.
  *
@@ -23,6 +25,8 @@ import type { TouchBody } from './spring-touch';
 
 /** Where a picture's scene has the objects that press. */
 export type ClothBodyDeps = Pick<InteractorDeps, 'matrix' | 'drawn' | 'components' | 'interactors' | 'written'>;
+/** How far over the ground a figure is drawn from where its object stands (m, in the world), into `out`. */
+export type Astray = (id: string, out: THREE.Vector3) => void;
 
 /** How wide somebody is for their height at least: of a figure at rest with its arms out to its sides only the depth says it, and a flat one's not even that. */
 const FIGURE_WIDTH = 1 / 3;
@@ -30,17 +34,23 @@ const FIGURE_WIDTH = 1 / 3;
 const EDGE_M = 0.05;
 /** Something is round when no part of it is further from its middle than this times half its width: a box's corners are 1.4 times. */
 const ROUND = 1.1;
-/** How far hands and feet reach past a body that walks for each m/s (s), and at most (a share of its height): somebody in full run. */
-const STRIDE_S = 0.14;
-const STRIDE_MOST = 1 / 6;
-/** How high up they do (a share of its height): where hands swing. */
-const STRIDE_HIGH = 0.62;
+/** What is no taller than this many times its radius has no legs to walk on and no hands: a ball, a hovering thing. */
+const LEGS = 3;
+/** Hands hang this far from the middle of a body, as a share of its radius, but no further than this share of its height. */
+const HANDS_OUT = 1.25;
+const HANDS_OUT_MOST = 0.21;
+/** How high they are (a share of its height): while it stands or walks, and in full run. */
+const HANDS_HIGH = 0.62;
+const HANDS_HIGHEST = 0.8;
+/** Somebody who goes twice their height in a second runs; one who goes one does not. */
+const RUNS = 2;
+/** How far hands and feet reach past a body ahead and behind for each m/s it walks (s), and at most (a share of its height): somebody in full run. */
+const STRIDE_S = 0.17;
+const STRIDE_MOST = 0.2;
 /** How soon a stride is as long as the speed says (1/s). */
 const STRIDE_RATE = 10;
-/** A stride shorter than this (m) is none. */
-const STRIDE_LEAST = 0.01;
-/** How round its corners are, as a share of the body's radius: hands are at its sides. */
-const STRIDE_ROUND = 2 / 3;
+/** What is drawn takes the body along from this far on (m): somebody who breathes sways, and nothing near them needs to stir. */
+const LEASH_M = 0.01;
 /** Leaning less than this (the upward part of its own upright) an object stands as it was made. */
 const UPRIGHT = 0.9;
 /** Frames between two looks at how large what an object draws is: a model comes, a hat is put on. */
@@ -70,7 +80,7 @@ interface Size {
   side: number;
   along: number;
   turn: number;
-  /** Whether it goes on legs: it strides. */
+  /** Whether it goes on two legs: it has hands, and feet that stride. */
   walks: boolean;
 }
 
@@ -90,11 +100,13 @@ interface Presser {
   readonly drawn: Drawn;
   /** Frames until its meshes are looked at again. */
   due: number;
-  /** Its object's matrix when its bodies were last placed. */
+  /** Its object's matrix when its bodies were last placed, and how far from there it is drawn. */
   readonly at: THREE.Matrix4;
-  /** The body itself, and what it reaches past it as it walks. */
+  readonly astray: THREE.Vector3;
+  /** The body itself, and its hands and feet; the box they went through since the last frame (empty: it has no size). */
   body: Body | null;
-  stride: Body | null;
+  limbs: Body | null;
+  readonly swept: THREE.Box3;
   /** How fast it goes over the ground (m/s), as its stride has it. */
   readonly pace: THREE.Vector2;
   moving: boolean;
@@ -111,6 +123,7 @@ const _s = new THREE.Vector3();
 const _size = new THREE.Vector3();
 const _way = new THREE.Vector3();
 const _pace = new THREE.Vector2();
+const _astray = new THREE.Vector3();
 const _is: Size = { radius: 0, height: 0, side: 0, along: 0, turn: 0, walks: false };
 
 /** What an object's components say of its size (null: nothing). */
@@ -175,16 +188,15 @@ export class ClothBodies {
   private seconds = 0;
 
   /** Where the bodies of this page frame, `seconds` after the last, are: the objects with an interactor `d` has, and `subjects`. */
-  look(d: ClothBodyDeps, subjects: Iterable<string>, seconds: number): void {
+  look(d: ClothBodyDeps, subjects: Iterable<string>, seconds: number, astray?: Astray): void {
     this.frame += 1;
     this.seconds = seconds;
     this.stirs = 0;
-    for (const id of subjects) this.one(id, d);
-    for (const id of d.interactors()) this.one(id, d);
+    for (const id of subjects) this.one(id, d, astray);
+    for (const id of d.interactors()) this.one(id, d, astray);
     for (const [id, p] of this.pressers) {
       if (p.frame === this.frame) continue;
-      if (p.body !== null) this.stir(p.body.swept);
-      if (p.stride !== null) this.stir(p.stride.swept);
+      this.stir(p.swept);
       this.pressers.delete(id);
     }
   }
@@ -202,27 +214,27 @@ export class ClothBodies {
 
   /** The bodies that were in `box` in this frame, less those of the objects `but` names, into `out`. */
   within(box: THREE.Box3, but: (id: string) => boolean, out: TouchBody[]): void {
-    for (const { id, body, stride } of this.pressers.values()) {
-      const near = body?.swept.intersectsBox(box) === true, reaches = stride?.swept.intersectsBox(box) === true;
-      if ((!near && !reaches) || but(id)) continue;
-      if (near) out.push(body!);
-      if (reaches) out.push(stride!);
+    for (const { id, body, limbs, swept } of this.pressers.values()) {
+      if (!swept.intersectsBox(box) || but(id)) continue;
+      if (body?.swept.intersectsBox(box) === true) out.push(body);
+      if (limbs?.swept.intersectsBox(box) === true) out.push(limbs);
     }
   }
 
   private stir(box: THREE.Box3): void {
+    if (box.isEmpty()) return;
     while (this.boxes.length <= this.stirs) this.boxes.push(new THREE.Box3());
     this.boxes[this.stirs]!.copy(box);
     this.stirs += 1;
   }
 
-  private one(id: string, d: ClothBodyDeps): void {
+  private one(id: string, d: ClothBodyDeps, astray: Astray | undefined): void {
     const have = this.pressers.get(id);
     if (have?.frame === this.frame || !d.matrix(id, _m)) return;
     const components = d.components(id);
     const own = (components as { interactor?: InteractorComponent } | undefined)?.interactor;
     if ((d.written?.(id)?.strength ?? own?.strength ?? INTERACTOR_DEFAULTS.strength) <= 0) return;
-    const p: Presser = have ?? { id, components: undefined, given: null, drawn: { box: new THREE.Box3(), figure: false, round: false }, due: 0, at: new THREE.Matrix4(), body: null, stride: null, pace: new THREE.Vector2(), moving: false, frame: 0 };
+    const p: Presser = have ?? { id, components: undefined, given: null, drawn: { box: new THREE.Box3(), figure: false, round: false }, due: 0, at: new THREE.Matrix4(), astray: new THREE.Vector3(), body: null, limbs: null, swept: new THREE.Box3(), pace: new THREE.Vector2(), moving: false, frame: 0 };
     if (have === undefined) this.pressers.set(id, p);
     p.frame = this.frame;
     let moved = have === undefined || !_m.equals(p.at);
@@ -238,65 +250,77 @@ export class ClothBodies {
       measure(_m, d.drawn(id), p.drawn);
       moved = true;
     }
+    if (astray !== undefined) {
+      astray(id, _astray);
+      const off = _astray.distanceTo(p.astray);
+      if (off > LEASH_M) {
+        p.astray.lerp(_astray, 1 - LEASH_M / off);
+        moved = true;
+      }
+    }
     if (moved || p.moving) this.place(p, moved);
   }
 
-  /** An object's bodies where its matrix `_m` has it; `moved` false: it came to stand there the frame before, or its stride has not ended yet. */
+  /** An object's bodies where its matrix `_m` has it; `moved` false: it came to stand there the frame before, or its last stride has not ended yet. */
   private place(p: Presser, moved: boolean): void {
     p.moving = moved;
     p.at.copy(_m);
     sized(p);
-    if (_is.radius <= 0 || _is.height <= 0) {
-      if (p.body !== null) this.stir(p.body.swept);
-      if (p.stride !== null) this.stir(p.stride.swept);
-      p.body = p.stride = null;
+    const there = _is.radius > 0 && _is.height > 0;
+    const x = _p.x + p.astray.x, y = _p.y - _is.height / 2, z = _p.z + p.astray.z;
+    const walked = there && p.body !== null && Math.hypot(x - p.body.to.x, z - p.body.to.z) <= INTERACTOR_JUMP_M;
+    // Where it was, and is no more.
+    if (!walked) this.stir(p.swept);
+    if (!there) {
+      p.body = p.limbs = null;
+      p.swept.makeEmpty();
       return;
     }
-    const x = _p.x, y = _p.y - _is.height / 2, z = _p.z;
-    const walked = p.body !== null && Math.hypot(x - p.body.to.x, z - p.body.to.z) <= INTERACTOR_JUMP_M;
     if (!walked) p.pace.set(0, 0);
     else if (this.seconds > 0) p.pace.lerp(_pace.set(x - p.body!.to.x, z - p.body!.to.z).divideScalar(this.seconds), 1 - Math.exp(-STRIDE_RATE * this.seconds));
-    p.body = this.move(p.body, p.id, x, y, z, walked);
-    if (moved) this.stir(p.body.swept);
-    const { radius, height, walks } = _is;
-    const reach = walks ? Math.min(height * STRIDE_MOST, p.pace.length() * STRIDE_S) : 0;
-    if (reach < STRIDE_LEAST) {
-      if (p.stride !== null) this.stir(p.stride.swept);
-      p.stride = null;
-      return;
-    }
-    // As wide as the body, its corners round, and so much longer.
-    p.moving = true;
-    _is.radius = radius * STRIDE_ROUND;
-    _is.height = height * STRIDE_HIGH;
-    _is.side = radius - _is.radius;
-    _is.along = _is.side + reach;
-    _is.turn = Math.atan2(p.pace.x, p.pace.y);
-    p.stride = this.move(p.stride, p.id, x, y, z, walked);
-    this.stir(p.stride.swept);
+    p.body = move(p.body, p.id, x, y, z, walked);
+    p.swept.copy(p.body.swept);
+    if (_is.walks) {
+      // (It goes on until its last stride has come to its end.)
+      if (reachOut(p.pace)) p.moving = true;
+      p.limbs = move(p.limbs, p.id, x, y, z, walked);
+      p.swept.union(p.limbs.swept);
+    } else p.limbs = null;
+    if (p.moving) this.stir(p.swept);
   }
+}
 
-  /** `have`, or a new body, as `_is` has it, its feet now at (x, y, z); `walked`: it went there from where it was. */
-  private move(have: Body | null, id: string, x: number, y: number, z: number, walked: boolean): Body {
-    const b: Body = have ?? { id, from: new THREE.Vector3(), to: new THREE.Vector3(), radius: 0, height: 0, flat: { side: 0, along: 0, was: 0, now: 0 }, swept: new THREE.Box3() };
-    if (have !== null && !walked) this.stir(b.swept);
+/** From how large a body is, `_is`, to how far its hands and feet reach at its pace; whether they stride. */
+function reachOut(way: THREE.Vector2): boolean {
+  const { radius, height } = _is;
+  const pace = way.length();
+  _is.radius = Math.max(radius, Math.min(radius * HANDS_OUT, height * HANDS_OUT_MOST));
+  _is.height = height * Math.max(HANDS_HIGH, HANDS_HIGHEST * Math.min(1, pace / (height * RUNS)));
+  _is.along = Math.max(0, radius + Math.min(height * STRIDE_MOST, pace * STRIDE_S) - _is.radius);
+  if (_is.along === 0) return false;
+  _is.turn = Math.atan2(way.x, way.y);
+  return true;
+}
+
+/** `have`, or a new body, as `_is` has it, its feet now at (x, y, z); `walked`: it went there from where it was. */
+function move(have: Body | null, id: string, x: number, y: number, z: number, walked: boolean): Body {
+  const b: Body = have ?? { id, from: new THREE.Vector3(), to: new THREE.Vector3(), radius: 0, height: 0, flat: { side: 0, along: 0, was: 0, now: 0 }, swept: new THREE.Box3() };
+  b.from.copy(b.to);
+  b.to.set(x, y, z);
+  b.radius = _is.radius;
+  b.height = _is.height;
+  const { flat } = b;
+  flat.side = _is.side;
+  flat.along = _is.along;
+  // Turned half about it is the same: it turned the shorter way.
+  flat.was = flat.now + Math.PI * Math.round((_is.turn - flat.now) / Math.PI);
+  flat.now = _is.turn;
+  if (have === null || !walked) {
     b.from.copy(b.to);
-    b.to.set(x, y, z);
-    b.radius = _is.radius;
-    b.height = _is.height;
-    const { flat } = b;
-    flat.side = _is.side;
-    flat.along = _is.along;
-    // Turned half about it is the same: it turned the shorter way.
-    flat.was = flat.now + Math.PI * Math.round((_is.turn - flat.now) / Math.PI);
-    flat.now = _is.turn;
-    if (have === null || !walked) {
-      b.from.copy(b.to);
-      flat.was = flat.now;
-    }
-    sweep(b);
-    return b;
+    flat.was = flat.now;
   }
+  sweep(b);
+  return b;
 }
 
 /** How large an object is where `_m` has it, into `_is`; its middle into `_p`. */
@@ -312,7 +336,7 @@ function sized({ given, drawn }: Presser): void {
     _is.radius = given.radius * wide;
     _is.height = given.height * Math.abs(_s.y);
     _is.along = (given.length / 2 - given.radius) * wide;
-    _is.walks = _is.along <= 0;
+    _is.walks = _is.along <= 0 && _is.height > LEGS * _is.radius;
     return;
   }
   _is.radius = _is.height = 0;
@@ -332,7 +356,7 @@ function sized({ given, drawn }: Presser): void {
   if (drawn.figure && upright && x >= z) {
     // A figure's arms are out to its sides at rest, and not when it walks.
     _is.radius = Math.min(x, Math.max(z, y * FIGURE_WIDTH)) / 2;
-    _is.walks = true;
+    _is.walks = y > LEGS * _is.radius;
     return;
   }
   _is.radius = drawn.figure || ball || (drawn.round && upright) ? Math.min(x, z) / 2 : Math.min(EDGE_M, x / 2, z / 2);

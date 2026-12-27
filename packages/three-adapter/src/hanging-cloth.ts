@@ -16,7 +16,7 @@ import * as THREE from 'three';
 
 import { relativeTo } from './character-parts';
 import { BoxGrid } from './box-grid';
-import { ClothBodies, type ClothBodyDeps } from './cloth-bodies';
+import { ClothBodies, type Astray, type ClothBodyDeps } from './cloth-bodies';
 import { frameTimeMs } from './frame-time';
 import type { InteractorView } from './interactors';
 import { SeenBy, seenBy, type PoseViews } from './pose-seen';
@@ -93,6 +93,8 @@ export interface HangingDeps {
   readonly graph: Pick<RenderGraph, 'node' | 'isHidden' | 'ensureAnimated' | 'world'>;
   /** Who presses into it, and what its objects are made of. */
   readonly pressing: Pick<InteractorView, 'subjects'> & { readonly deps: ClothBodyDeps };
+  /** Where its figures are drawn, from where their objects are (absent: there). */
+  readonly astray?: Astray;
 }
 
 /** The cloths a picture has, those posed in its last frame, their joints, and those of them somebody was in the way of. */
@@ -128,7 +130,7 @@ export class HangingCloth {
   passed = 0;
 
   /** A picture is about to be drawn: with the first one of a page frame the clock goes on, and those who moved are looked for. */
-  begin(picture: HangingPicture, { pressing }: HangingDeps, paused: boolean): void {
+  begin(picture: HangingPicture, { pressing, astray }: HangingDeps, paused: boolean): void {
     this.subjects.set(picture, pressing.subjects());
     const now = frameTimeMs() / 1000;
     if (now === this.now) return;
@@ -138,7 +140,7 @@ export class HangingCloth {
     this.passed = paused || !(passed > 0) ? 0 : Math.min(FRAME_MOST_S, passed);
     if (this.yielding === 0) return this.bodies.clear();
     if (paused) return;
-    this.bodies.look(pressing.deps, [...this.subjects.values()].flat(), this.passed);
+    this.bodies.look(pressing.deps, [...this.subjects.values()].flat(), this.passed, astray);
     this.bodies.stirred((box) => this.asleep.near(box, (cloth) => void (cloth.box.intersectsBox(box) && this.wake(cloth))));
   }
 

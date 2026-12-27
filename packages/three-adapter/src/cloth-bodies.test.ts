@@ -20,6 +20,8 @@ class World {
   readonly things = new Map<string, Thing>();
   readonly written = new Map<string, { strength?: number }>();
   subjects: string[] = [];
+  /** How far from their objects they are drawn. */
+  readonly astray = new Map<string, readonly [number, number]>();
   looked = 0;
 
   private readonly deps: ClothBodyDeps = {
@@ -51,7 +53,7 @@ class World {
       o.matrixWorld.copy(o.matrix);
       for (const c of o.children) c.matrixWorld.multiplyMatrices(o.matrixWorld, c.matrix);
     }
-    this.bodies.look(this.deps, this.subjects, 1 / 60);
+    this.bodies.look(this.deps, this.subjects, 1 / 60, (id, out) => void out.set(this.astray.get(id)?.[0] ?? 0, 0, this.astray.get(id)?.[1] ?? 0));
   }
 
   of(id: string): TouchBody[] {
@@ -160,32 +162,72 @@ describe('who cloth gives way to', () => {
     expect(Math.abs(w.of('cow')[0]!.flat!.now - w.of('cow')[0]!.flat!.was)).toBeCloseTo(0.2, 5);
   });
 
-  it('reaches ahead and behind as far as hands and feet do while it walks, and not when it stands', () => {
+  it('has hands at its sides, and reaches ahead and behind as far as they and its feet do at its pace', () => {
     const w = new World();
     const p = w.put('player', { controller: { capsule: { radius: 0.3, height: 1.8, offset: [0, 0.9] } } });
-    const go = (speed: number, frames: number): void => {
+    const go = (speed: number, frames: number): TouchBody => {
       for (let f = 0; f < frames; f += 1) {
         p.at.x += speed / 60;
         w.frame();
       }
+      const all = w.of('player');
+      expect(all).toHaveLength(2);
+      expect(all[0]).toMatchObject({ radius: 0.3, flat: { side: 0, along: 0 } });
+      return all[1]!;
     };
-    go(0, 2);
-    expect(w.of('player')).toHaveLength(1);
-    go(1.6, 60);
-    const [, walking] = w.of('player');
     const reach = (b: TouchBody): number => b.flat!.along + b.radius;
-    expect(reach(walking!)).toBeGreaterThan(0.45);
-    expect(reach(walking!)).toBeLessThan(0.6);
-    // Along its way, no wider than the body, and no higher than hands swing.
-    expect(Math.abs(Math.sin(walking!.flat!.now))).toBeCloseTo(1, 5);
-    expect(walking!.flat!.side + walking!.radius).toBeCloseTo(0.3, 5);
-    expect(walking!.height).toBeLessThan(1.3);
-    go(6, 60);
-    expect(reach(w.of('player')[1]!)).toBeCloseTo(0.6, 5);
-    go(0, 60);
-    expect(w.of('player')).toHaveLength(1);
+    // As a figure of 1.8 m was measured: its hands are up to 0.38 m from its middle when they hang at its sides, …
+    const stands = go(0, 2);
+    expect(reach(stands)).toBeCloseTo(0.375, 5);
+    expect(stands.height).toBeCloseTo(1.116, 5);
+    // … a walk's step is 0.57 m long, and a run's 0.66 m, with the hands up to 1.45 m high.
+    const walks = go(1.6, 60);
+    expect(reach(walks)).toBeCloseTo(0.57, 2);
+    expect(walks.radius).toBeCloseTo(0.375, 5);
+    expect(walks.height).toBeCloseTo(1.116, 5);
+    expect(Math.abs(Math.sin(walks.flat!.now))).toBeCloseTo(1, 5);
+    const runs = go(6, 60);
+    expect(reach(runs)).toBeCloseTo(0.66, 5);
+    expect(runs.height).toBeCloseTo(1.44, 5);
+    expect(reach(go(0, 60))).toBeCloseTo(0.375, 5);
     w.frame();
     expect(w.stirred()).toHaveLength(0);
+  });
+
+  it('has none where nobody has: an animal, a cart, what only hovers', () => {
+    const w = new World();
+    const things = [
+      w.put('cow', { characterBody: { capsule: { radius: 0.4, height: 1.4, offset: [0, 0.7] }, length: 2.4 } }),
+      w.put('cart', {}, 0, 5, drawn(0.6, 1.1, 0.6)),
+      w.put('drone', { controller: { capsule: { radius: 0.3, height: 0.7, offset: [0, 0.35] } } }, 0, 10),
+    ];
+    for (let f = 0; f < 60; f += 1) {
+      for (const t of things) t.at.x += 1.6 / 60;
+      w.frame();
+    }
+    for (const id of ['cow', 'cart', 'drone']) expect(w.of(id)).toHaveLength(1);
+  });
+
+  it('is where it is drawn, and does not sway with every breath', () => {
+    const w = new World();
+    w.put('player', { controller: { capsule: { radius: 0.3, height: 1.8, offset: [0, 0.9] } } }, 2, 3);
+    w.frame();
+    // A stop takes the figure a step further than its object.
+    for (let f = 1; f <= 20; f += 1) {
+      w.astray.set('player', [0, 0.01 * f]);
+      w.frame();
+      expect(w.stirred().length).toBeGreaterThan(f === 1 ? -1 : 0);
+    }
+    const [there] = w.of('player');
+    expect(there!.to.x).toBe(2);
+    expect(there!.to.z).toBeCloseTo(3.19, 5);
+    for (let f = 0; f < 60; f += 1) w.frame();
+    for (let f = 0; f < 60; f += 1) {
+      w.astray.set('player', [0.008 * Math.sin(f / 9), 0.19]);
+      w.frame();
+      expect(w.stirred()).toHaveLength(0);
+    }
+    expect(w.of('player')[0]!.to.z).toBeCloseTo(3.19, 5);
   });
 
   it('is nobody without strength, set or written by a script, and nobody who is not there', () => {
@@ -195,12 +237,12 @@ describe('who cloth gives way to', () => {
     w.subjects = ['nobody'];
     w.frame();
     expect(w.of('ghost')).toHaveLength(0);
-    expect(w.of('player')).toHaveLength(1);
+    expect(w.of('player')).toHaveLength(2);
     w.written.set('player', { strength: 0 });
     w.written.set('ghost', { strength: 1 });
     w.frame();
     expect(w.of('player')).toHaveLength(0);
-    expect(w.of('ghost')).toHaveLength(1);
+    expect(w.of('ghost')).toHaveLength(2);
   });
 
   it('is a view\'s subject without an interactor, once', () => {
@@ -211,12 +253,12 @@ describe('who cloth gives way to', () => {
     expect(w.of('player')).toHaveLength(0);
     w.subjects = ['player', 'player'];
     w.frame();
-    expect(w.of('player')).toHaveLength(1);
+    expect(w.of('player')).toHaveLength(2);
   });
 
   it('stirs what is where it comes, goes and was, and nothing while it stands', () => {
     const w = new World();
-    const p = w.put('player', { controller: { capsule: { radius: 0.3, height: 1.8, offset: [0, 0.9] } } });
+    const p = w.put('player', { controller: { capsule: { radius: 0.3, height: 0.7, offset: [0, 0.35] } } });
     w.frame();
     expect(w.stirred()).toHaveLength(1);
     w.frame();
@@ -224,7 +266,7 @@ describe('who cloth gives way to', () => {
     p.at.x = 1;
     w.frame();
     const [way] = w.stirred();
-    expect([way!.min.x, way!.max.x, way!.min.y, way!.max.y].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([-0.3, 1.3, 0, 1.8]);
+    expect([way!.min.x, way!.max.x, way!.min.y, way!.max.y].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([-0.3, 1.3, 0, 0.7]);
     p.at.x = 100;
     w.frame();
     expect(w.stirred().some((b) => b.min.x < 1 && b.max.x > 1)).toBe(true);
