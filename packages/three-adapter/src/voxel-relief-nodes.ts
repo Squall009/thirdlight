@@ -1,7 +1,7 @@
 /**
  * What the pass that splits faces (voxel-relief-pass.ts) and the program that draws them (voxel-relief-program.ts) read
- * alike: a patch record as shader nodes, how a drawn lattice is packed, where the eye is, and the heights of a face's
- * material.
+ * alike: a patch record as shader nodes, how a drawn lattice is packed, the frames surfaces stand in and where the eye
+ * is in each, and the heights of a face's material.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -10,7 +10,8 @@ import { RELIEF_PATCH_BITS as BITS, VOXEL_SIZE_M, type ReliefSettings, reliefFad
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { MOST_VIEWS } from './view-cull';
-import { RELIEF_MAX_LEVEL, RELIEF_UNITS, type ReliefEye, type ReliefOps, type ReliefStep } from './voxel-relief-shape';
+import { GROUND_FRAMES } from './voxel-ground-rows';
+import { RELIEF_MAX_LEVEL, RELIEF_UNITS, reliefTurned, type ReliefEye, type ReliefOps, type ReliefStep } from './voxel-relief-shape';
 import type { VoxelSurfaceShader } from './voxel-surface';
 import { layerHasHeight } from './voxel-surface-sets';
 
@@ -127,10 +128,52 @@ export function cellDepth(s: VoxelSurfaceShader, slot: N, cell: N, look: N): N {
   return select(layerHasHeight(layer), s.look(id, 2).y, float(0));
 }
 
+/** A frame of reference as uniforms: the eye in it and the cosine of its turn, its place and the sine; its place and its turn when it was last drawn. */
+const FRAME_VEC4S = 4;
+const EYE_AND_COS = 0;
+const PLACE_AND_SIN = 1;
+const WAS_AND_COS = 2;
+const WAS_SIN = 3;
+
+/** The eye's place in a frame is given in steps this fine (metres): a face's corner then has the very same offset to it whichever chunk says where it is. */
+export const EYE_STEP_M = 1 / 64;
+const stepped = (metres: number): number => Math.round(metres / EYE_STEP_M) * EYE_STEP_M;
+
+/** Where a frame stands below what the carved faces hang below: its place (metres), and its turn about up as a cosine and a sine. */
+export interface FrameStand {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly cos: number;
+  readonly sin: number;
+}
+
+/** A frame as nodes. */
+export interface FrameNodes {
+  /** The eye in it, and its turn. */
+  readonly eye: N;
+  readonly cos: N;
+  readonly sin: N;
+  /** A direction in it, and a place, as they are below what the faces hang below; the place as it was when last drawn. */
+  turned(v: N): N;
+  placed(p: N): N;
+  placedBefore(p: N): N;
+}
+
+function turnedBy(v: N, cos: N, sin: N): N {
+  const [x, z] = reliefTurned(TSL_RELIEF_OPS, v.x, v.z, cos, sin);
+  return vec3(x, v.y, z);
+}
+
 /** The view the faces are split and carved for, read by the pass and the program: of several pictures the one {@link show} named last. */
 export class ReliefViewNodes {
-  /** The eye, metres in the frame the surfaces' places are in (rounded: what stands at whole fractions of a metre keeps its exact offset to it). */
-  readonly eye = TSL.uniform(new THREE.Vector3());
+  /**
+   * The frames surfaces stand in, by number: a world's own (0: what the faces hang below, neither moved nor turned) and
+   * those of structure grids. What is worked out in a frame's own metres is exact, however the frame is turned.
+   */
+  private readonly frames = TSL.uniformArray(Array.from({ length: GROUND_FRAMES * FRAME_VEC4S }, (_, k) => new THREE.Vector4(0, 0, 0, k % FRAME_VEC4S === EYE_AND_COS || k % FRAME_VEC4S === WAS_AND_COS ? 1 : 0)), 'vec4');
+  /** The frames in use. */
+  private used = 1;
   private readonly pixelPerMetre = TSL.uniform(0);
   private readonly pixelM = TSL.uniform(0);
   private readonly points = TSL.uniform(4);
@@ -139,8 +182,27 @@ export class ReliefViewNodes {
   /** How deep the deepest material lies (metres). */
   readonly deepest = TSL.uniform(0);
   readonly split: ReliefEye<N> = { pixelPerMetre: this.pixelPerMetre, pixelM: this.pixelM, points: this.points, end: this.end };
-  /** What is each picture's own, by its number among those of the frame. */
-  private readonly pictures = Array.from({ length: MOST_VIEWS }, () => ({ eye: new THREE.Vector3(), pixelPerMetre: 0, pixelM: 0 }));
+  /** What is each picture's own, by its number among those of the frame: its eye in every frame, and its pixels. */
+  private readonly pictures = Array.from({ length: MOST_VIEWS }, () => ({ eyes: new Float64Array(GROUND_FRAMES * 3), pixelPerMetre: 0, pixelM: 0 }));
+
+  /** Frame number `i` (a node). */
+  frame(i: N): FrameNodes {
+    const at = (k: number): N => this.frames.element(i.mul(uint(FRAME_VEC4S)).add(uint(k)));
+    const eye = at(EYE_AND_COS).toVar();
+    const place = at(PLACE_AND_SIN).toVar();
+    const turned = (v: N): N => turnedBy(v, eye.w, place.w);
+    return {
+      eye: eye.xyz,
+      cos: eye.w,
+      sin: place.w,
+      turned,
+      placed: (p) => turned(p).add(place.xyz),
+      placedBefore: (p) => {
+        const was = at(WAS_AND_COS).toVar();
+        return turnedBy(p, was.w, at(WAS_SIN).x).add(was.xyz);
+      },
+    };
+  }
 
   /** How much of the carving shows `away` metres from the eye, before it is eased. */
   fade(away: N): N {
@@ -156,10 +218,22 @@ export class ReliefViewNodes {
     this.deepest.value = deepestM;
   }
 
-  /** Picture `k` this frame: its eye, its camera as it draws it, and its height in pixels. */
-  seat(k: number, eye: THREE.Vector3, camera: THREE.Camera, lines: number): void {
+  /** Where the structure grids stand whose frames are numbered from 1 on, and where each was when it was last drawn. */
+  stand(grids: ReadonlyArray<{ readonly now: FrameStand; readonly was: FrameStand }>): void {
+    const t = this.frames.array as THREE.Vector4[];
+    this.used = 1 + grids.length;
+    grids.forEach(({ now, was }, k) => {
+      const at = (k + 1) * FRAME_VEC4S;
+      t[at + EYE_AND_COS]!.w = now.cos;
+      t[at + PLACE_AND_SIN]!.set(now.x, now.y, now.z, now.sin);
+      t[at + WAS_AND_COS]!.set(was.x, was.y, was.z, was.cos);
+      t[at + WAS_SIN]!.x = was.sin;
+    });
+  }
+
+  /** What picture `k` is drawn through this time: its camera, and its height in pixels. */
+  look(k: number, camera: THREE.Camera, lines: number): void {
     const p = this.pictures[k]!;
-    p.eye.copy(eye);
     // The picture is 2 high in clip space: a metre at distance w is `e[5] · lines / (2 w)` pixels (w: 1 without perspective).
     const e = camera.projectionMatrix.elements;
     const pixel = 2 / Math.max(1e-6, Math.abs(e[5]!) * Math.max(1, lines));
@@ -168,11 +242,28 @@ export class ReliefViewNodes {
     p.pixelM = perspective ? 0 : pixel;
   }
 
+  /** Picture `k`'s eye in frame `i` (metres). */
+  seat(k: number, i: number, eye: THREE.Vector3): void {
+    const { eyes } = this.pictures[k]!;
+    eyes[i * 3] = stepped(eye.x);
+    eyes[i * 3 + 1] = stepped(eye.y);
+    eyes[i * 3 + 2] = stepped(eye.z);
+  }
+
   /** What is split or drawn next is picture `k`'s. */
   show(k: number): void {
     const p = this.pictures[k]!;
-    (this.eye.value as THREE.Vector3).copy(p.eye);
+    const t = this.frames.array as THREE.Vector4[];
+    for (let i = 0; i < this.used; i++) {
+      const at = t[i * FRAME_VEC4S + EYE_AND_COS]!;
+      at.set(p.eyes[i * 3]!, p.eyes[i * 3 + 1]!, p.eyes[i * 3 + 2]!, at.w);
+    }
     this.pixelPerMetre.value = p.pixelPerMetre;
     this.pixelM.value = p.pixelM;
+  }
+
+  /** Picture `k`'s eye in frame 0. */
+  eyeOf(k: number, out: THREE.Vector3): THREE.Vector3 {
+    return out.fromArray(this.pictures[k]!.eyes);
   }
 }

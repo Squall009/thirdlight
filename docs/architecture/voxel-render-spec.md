@@ -795,14 +795,19 @@ reach: culled by the view and by the side it shows; a level for each edge from i
 materials at it, so its points stand 16 / n pixels apart, farther where the material is too shallow to show it; the
 inside takes the finest of them. Up to 2⁷ stretches a face (a point every 4 mm), past 2⁵ as several lattices. The
 lattices are listed by level for one indirect draw. The lists have room for many times what a frame can afford; a face
-past them would be missing. A split screen's pictures are split one after another, each for its own eye and height in
+past them would be missing. Everything is worked out in the metres of the grid a chunk belongs to (the world's, or a
+structure's own, `voxel-relief-grid.ts`), the eye put into that frame: there every place is exact, however the structure
+is turned, so its faces meet as the world's do; only the finished points are turned into the world (`FrameNodes`; 32
+frames at once, the world's and those of the nearest structures). A split screen's pictures are split one after another, each for its own eye and height in
 pixels, into its own stretch of the lists and arguments: the room is parted between them, as the screen is.
 
 **Drawing** (`voxel-relief-draw.ts`, `voxel-relief-program.ts`, `voxel-relief-store.ts`). The patches of the surfaces in
 reach lie in one store of pages (4 MB, the nearest first where it is full). Which chunks are carved changes with the
 ground pool's lists and goes by the nearest eye, once for all pictures: the pool leaves the bodies' indices out of those
 surfaces' draws for the pictures (a second set of arguments) and the carved draw takes them; every other camera draws
-the surfaces whole. The program is the surface's
+the surfaces whole. A structure's surfaces are in no shared draw: a carved one leaves its bodies out of its own draw
+range while a picture's camera draws it, and is kept out of the occlusion tests, whose second draw would take all of it;
+it holds a row of the world's table only while its patches are on the GPU. The program is the surface's
 own, its mesh attributes answered from the patch, so material, light and texture reads are the flat draw's. The points
 move, the faces' normals do not; two things are added to the texture's own: along an outer crease the normal leans
 toward the other face's, so the corner looks worn round (over 0.4 times the depth, `reliefWorn`; less where points
@@ -824,8 +829,7 @@ only, elsewhere everything is drawn flat.
 **Shadows and collision** are the flat surface's: carved surfaces cast none of their own, and a carved point asks for
 its shadow from where it would lie on its face (`receivedShadowPositionNode`), so a joint gets no shadow of its own.
 
-**Not carved:** roof planes, terrain, structure grids of their own, levels past 0, the far field; they keep their
-heights in their normals and blends.
+**Not carved:** roof planes, terrain, levels past 0, the far field; they keep their heights in their normals and blends.
 
 
 ## 4. Far-field data

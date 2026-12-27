@@ -1,7 +1,8 @@
 /**
  * The place the carved walls are looked at and measured in (relief-run.ts): on a paved square a brick house, a house of
  * cut stone and a rubble wall, and beside them a sample of each material with a stair, a wall with windows and a slab
- * overhead, which has every kind of edge a building has. The materials' sets carry the heights the walls are carved to
+ * overhead, which has every kind of edge a building has. Behind them stands a house of cut stone as the editor's
+ * Structure tool makes one, turned: its blocks are a grid of its own. The materials' sets carry the heights the walls are carved to
  * (relief-looks.ts). The space bar steps through the views. Engine-owned test data, the same on every build.
  */
 import { createHash } from 'node:crypto';
@@ -48,6 +49,7 @@ export const RELIEF_VIEWS: readonly ReliefView[] = Object.freeze([
   { name: 'rubble-corner', eye: [-1, 1.6, 8], at: [-2.6, 0.95, 6.4], shows: 'the end and the turn of the rubble wall' },
   { name: 'samples', eye: [6.5, 2.2, 19.5], at: [6.5, 1.4, 11.5], shows: 'the three samples: brick, cut stone, rubble' },
   { name: 'sample-stair', eye: [5.4, 2.3, 13.6], at: [6.1, 1.1, 11.2], shows: 'the stair and the platform of the cut stone' },
+  { name: 'structure-corner', eye: [17.7, 1.65, 27.8], at: [18.6, 1.6, 25.3], shows: 'the corner of the turned house' },
 ]);
 
 /** Material ids of the square. */
@@ -81,6 +83,9 @@ function house(w: number, d: number, storeys: number, wall: number, roof: 'gable
   });
   return { store: generateStructure(def, grid), box: { min: [-2, -2, -2], max: [w + 2, storeys * 6 + Math.ceil(Math.min(w, d) / 2) + 4, d + 2] } };
 }
+
+/** The house made as an object: where its object stands (metres), how far it is turned, and its sides (cells). */
+const TURNED = { position: [16, 0, 20], yawDeg: 25, w: 16, d: 12 } as const;
 
 const windows = (edge: number, storey: number, at: readonly number[]): StructureDefinition['openings'][number][] => at.map((a, k) => ({ id: `w${edge}${storey}${k}`, polygon: 'main', edge, storey, at: a, width: 2, height: 3, sill: 1 }));
 
@@ -221,6 +226,25 @@ export async function buildReliefGame(be: PerfBackend, projectId: string, size: 
   const hex = [...TEST_WORLD_ID].map((b) => b.toString(16).padStart(2, '0')).join('');
   writeVoxelWorld(join(home, VOXEL_WORLDS_FOLDER, WORLD), { worldId: hex, edge: 32, layout: 'stacked', footprint: 512 }, reliefWorld());
   await cmd('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Square', transform: { position: [0, 0, 0] }, components: { voxelWorld: { world: WORLD } } });
+
+  const half = (TURNED.yawDeg * Math.PI) / 360;
+  await cmd('createEntity', {
+    sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Turned house',
+    transform: { position: [...TURNED.position], rotation: [0, Math.sin(half), 0, Math.cos(half)] },
+    components: {
+      voxelStructure: {
+        world: WORLD,
+        footprint: [{ id: 'main', points: [[0, 0], [TURNED.w, 0], [TURNED.w, TURNED.d], [0, TURNED.d]] }],
+        storeys: 2,
+        storeyHeight: 6,
+        foundationDepth: 1,
+        roof: { shape: 'gable', overhang: 1, axis: 'x' },
+        materials: { wall: M.ashlar, floor: M.plank, roof: M.roof, foundation: M.ashlar, stair: M.plank },
+        openings: [{ id: 'door', polygon: 'main', edge: 2, storey: 0, at: 7, width: 2, height: 4, sill: 0 }, ...windows(2, 0, [2, 12]), ...windows(2, 1, [2, 7, 12]), ...windows(3, 0, [5]), ...windows(3, 1, [5])],
+        stairs: [],
+      },
+    },
+  });
 
   const views = viewScript();
   await publishBehaviorVia(be, p, cmd, views);

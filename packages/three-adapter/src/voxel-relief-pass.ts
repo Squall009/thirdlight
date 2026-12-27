@@ -4,7 +4,8 @@
  * deep their material is (voxel-relief-shape.ts), and lists the lattices to draw, by level, for one indirect draw
  * (voxel-relief-draw.ts). A second, one-workgroup pass turns the counts into the draw's arguments.
  *
- * Each picture of a split screen has a run, a stretch of the lists and arguments of its own.
+ * Each picture of a split screen has a run, a stretch of the lists and arguments of its own. The structure grids'
+ * surfaces are split in the same run: a patch is looked at in its own grid's metres, by the eye as it is there.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -17,7 +18,7 @@ import type { N } from './effects-tsl';
 import { MOST_VIEWS, PLANES, type CullView } from './view-cull';
 import { GROUND_ROWS, type GroundRows } from './voxel-ground-rows';
 import type { ReliefLattices } from './voxel-relief-lattice';
-import { cellDepth, faceOf, LATTICE_PATCH_BITS, packLattice, TSL_RELIEF_OPS as o, type FaceNodes, type ReliefViewNodes } from './voxel-relief-nodes';
+import { cellDepth, EYE_STEP_M, faceOf, LATTICE_PATCH_BITS, packLattice, TSL_RELIEF_OPS as o, type FaceNodes, type ReliefViewNodes } from './voxel-relief-nodes';
 import { RELIEF_MAX_LEVEL, RELIEF_MESH_LEVEL, reliefLevel } from './voxel-relief-shape';
 import { RELIEF_PAGE_PATCHES, RELIEF_PAGES, type ReliefLease, type ReliefPatchStore } from './voxel-relief-store';
 import type { VoxelSurfaceShader } from './voxel-surface';
@@ -44,6 +45,8 @@ const ROW_BITS = Math.log2(GROUND_ROWS);
 
 /** Half the diagonal of a face: the sphere round it before it is carved. */
 const FACE_RADIUS_M = (VOXEL_SIZE_M * Math.SQRT2) / 2;
+
+const _eye = new THREE.Vector3();
 
 /** The value of `of` at a level (a node). */
 const byLevel = (level: N, of: readonly number[]): N => of.slice(1).reduce((rest: N, v, k) => select(level.greaterThanEqual(uint(k + 1)), uint(v), rest), uint(of[0]!));
@@ -142,7 +145,7 @@ export class ReliefPass {
     this.view.show(k);
     this.picture.value = k;
     this.pictures.value = this.counts.length;
-    const eye = this.view.eye.value as THREE.Vector3;
+    const eye = this.view.eyeOf(k, _eye);
     const m = root.matrixWorld.elements;
     const planes = view.planes.subarray(k * PLANES, (k + 1) * PLANES);
     const out = this.planes.array as THREE.Vector4[];
@@ -151,7 +154,7 @@ export class ReliefPass {
     const z = m[2]! * eye.x + m[6]! * eye.y + m[10]! * eye.z + m[14]!;
     for (let i = 0; i < 6; i++) {
       const [a, b, c, d] = [planes[i * 4]!, planes[i * 4 + 1]!, planes[i * 4 + 2]!, planes[i * 4 + 3]!];
-      // Turned into the surfaces' frame and measured from the eye.
+      // Turned as the root is and measured from the eye.
       out[i]!.set(m[0]! * a + m[1]! * b + m[2]! * c, m[4]! * a + m[5]! * b + m[6]! * c, m[8]! * a + m[9]! * b + m[10]! * c, a * x + b * y + c * z + d);
     }
     const perspective = view.cameraOf(k)?.projectionMatrix.elements[11] !== 0;
@@ -183,12 +186,14 @@ export class ReliefPass {
     const tally: N = TSL.storage(this.tally, 'uint', LEVELS).toAtomic();
     const { view } = this;
 
-    /** Whether what lies round `centre` (metres from the eye) may be in the picture. */
+    /** Whether what lies round `centre` (metres from the eye, the way the root is turned) may be in the picture. */
     const inView = (centre: N, radius: N): N => {
       const seen = TSL.bool(true).toVar();
+      // (Each frame's eye is rounded on its own.)
+      const least = radius.add(EYE_STEP_M).negate().toVar();
       for (let p = 0; p < 6; p += 1) {
         const plane = this.planes.element(p);
-        seen.assign(seen.and(plane.xyz.dot(centre).add(plane.w).greaterThanEqual(radius.negate())));
+        seen.assign(seen.and(plane.xyz.dot(centre).add(plane.w).greaterThanEqual(least)));
       }
       return seen;
     };
@@ -201,13 +206,15 @@ export class ReliefPass {
         const patch = page.bitAnd(uint(RELIEF_PAGES - 1)).mul(uint(RELIEF_PAGE_PATCHES)).add(k).toVar();
         const row = page.shiftRight(uint(PAGE_BITS)).bitAnd(uint(GROUND_ROWS - 1)).toVar();
         const face = faceOf(patches.element(patch).toVar());
-        const { slot, place } = rows.carvedAt(row);
-        const corner = place.add(face.corner).sub(view.eye).toVar();
+        const { slot, place, frame: number } = rows.carvedAt(row);
+        const frame = view.frame(number);
+        const corner = place.add(face.corner).sub(frame.eye).toVar();
+        const shown = (from: N, radius: N): N => inView(frame.turned(from.toVar()).toVar(), radius);
         const [u, v] = face.across;
         // A point goes at most this far: as deep along all three axes.
         const reach = view.deepest.mul(Math.sqrt(3)).toVar();
         // Seen from behind only as deep as a joint is.
-        If(corner.dot(face.normal).lessThan(this.behind).and(inView(corner.add(u.add(v).mul(VOXEL_SIZE_M / 2)), reach.add(FACE_RADIUS_M))), () => {
+        If(corner.dot(face.normal).lessThan(this.behind).and(shown(corner.add(u.add(v).mul(VOXEL_SIZE_M / 2)), reach.add(FACE_RADIUS_M))), () => {
           const own = float(0).toVar();
           const edges = [0, 1, 2, 3].map(() => float(0).toVar());
           If(face.still.not(), () => {
@@ -226,7 +233,7 @@ export class ReliefPass {
             const i = part.mod(n).toVar();
             const j = part.div(n).toVar();
             const centre = corner.add(u.mul(float(i).add(0.5).mul(size))).add(v.mul(float(j).add(0.5).mul(size)));
-            If(n.equal(uint(1)).or(inView(centre, radius)), () => {
+            If(n.equal(uint(1)).or(shown(centre, radius)), () => {
               const to = TSL.atomicAdd(tally.element(mesh), uint(1)).toVar();
               If(to.lessThan(room), () => {
                 lattices.element(start.add(to)).assign(packLattice(patch, row, level, edges, i, j));

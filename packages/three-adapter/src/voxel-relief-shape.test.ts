@@ -4,12 +4,13 @@
  * on the CPU, in 32-bit floats, over heights that jump from one millimetre to the next: whatever two faces read at
  * places that are not the very same tears them apart.
  */
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { F32_SCALAR_OPS, mulberry32, tileHash } from '@thirdlight/shared';
 import { buildApron, chunkGrid, createWorldStore, deriveSectionsWithApron, jobRadius, joinSectionsForDraw, RELIEF_CORNER, RELIEF_EDGE, RELIEF_PATCH_BITS as BITS, RELIEF_PATCH_WORDS, SHAPE_FULL, shaderGridSide, VOXEL_ROLE, VOXEL_SIZE_M, WORLD_RULES, worldPieceTable, type PaletteStore } from '@thirdlight/voxel';
 
 import { reliefLattices } from './voxel-relief-lattice';
-import { RELIEF_MAX_LEVEL, RELIEF_MESH_LEVEL, RELIEF_UNIT_M, RELIEF_UNITS, reliefEase, reliefLevel, reliefShift, reliefVertex, reliefWorn, type ReliefEye, type ReliefOps, type ReliefStep } from './voxel-relief-shape';
+import { RELIEF_MAX_LEVEL, RELIEF_MESH_LEVEL, RELIEF_UNIT_M, RELIEF_UNITS, reliefEase, reliefLevel, reliefShift, reliefTurned, reliefVertex, reliefWorn, type ReliefEye, type ReliefOps, type ReliefStep } from './voxel-relief-shape';
 
 const F32: ReliefOps<number, boolean> = { ...F32_SCALAR_OPS, hold: (a) => a, when: (c, make, or) => (c ? make() : or) };
 const f = Math.fround;
@@ -367,5 +368,21 @@ describe('a body\'s outer corner', () => {
       if (!outer(face, k) && face.edges[k] !== RELIEF_EDGE.flat) inner++;
     }
     expect(inner).toBeGreaterThan(20);
+  });
+});
+
+describe('a structure grid\'s frame', () => {
+  it('is turned out of as three.js turns the grid\'s root', () => {
+    const root = new THREE.Object3D();
+    for (const yaw of [0, 0.35, Math.PI / 2, 2.4, -1.1]) {
+      root.rotation.y = yaw;
+      root.updateMatrixWorld();
+      for (const [x, y, z] of [[3.5, 1, -7.25], [-16, 0, 0.125], [0, 2, 9]] as V3[]) {
+        const to = root.localToWorld(new THREE.Vector3(x, y, z));
+        const [tx, tz] = reliefTurned(F32, x, z, f(Math.cos(yaw)), f(Math.sin(yaw)));
+        expect(tx).toBeCloseTo(to.x, 5);
+        expect(tz).toBeCloseTo(to.z, 5);
+      }
+    }
   });
 });

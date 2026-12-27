@@ -12,6 +12,9 @@
  *
  * What is carved is decided once for all the pictures of a split screen, by the eye nearest to it. Each picture's faces
  * are split apart, for its own eye and size.
+ *
+ * The surfaces of the world's structure grids are carved with its own, in the same draw, each in the frame of its grid
+ * (voxel-relief-grid.ts). Those draw themselves and are in no shared draw: a carved one leaves its bodies out of its own.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -20,23 +23,24 @@ import type { WebGPURenderer } from 'three/webgpu';
 
 import { disposeSharingGeometry } from './dispose';
 import type { N } from './effects-tsl';
-import { STAND_INS_KEY } from './first-draws';
-import { programRefused } from './node-builds';
+import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
+import { drawnLive, programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { EYE, type CullView } from './view-cull';
+import { keepFromOcclusion, KEPT_AS_CUT } from './view-hidden';
+import { GROUND_FRAMES } from './voxel-ground-rows';
+import type { SurfaceBodies } from './voxel-relief-grid';
 import { reliefLattices } from './voxel-relief-lattice';
-import { ReliefViewNodes } from './voxel-relief-nodes';
+import { ReliefViewNodes, type FrameStand } from './voxel-relief-nodes';
 import { ReliefPass } from './voxel-relief-pass';
 import { LATTICE_ATTRIBUTE, reliefProgram } from './voxel-relief-program';
 import { ReliefPatchStore, type ReliefLease } from './voxel-relief-store';
-import type { VoxelSurface } from './voxel-surface';
+import { VOXEL_SURFACE_KEY, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 
 const TSL: N = TSLTyped;
 
 /** Metres past its reach a surface keeps its patches on the GPU, so one at the edge does not send them again and again. */
 const KEEP_M = 8;
-/** The eye is told to the GPU in steps this fine (metres): a face's corner then has the very same offset to it whichever chunk says where it is. */
-const EYE_STEP_M = 1 / 64;
 
 /** A chunk's surface as the carving sees it. */
 export interface ReliefSurface {
@@ -45,16 +49,30 @@ export interface ReliefSurface {
   readonly at: readonly [number, number, number];
   /** Its bodies as patches (null: it has bodies whose patches have not come). */
   readonly part: ReliefPart | null;
-  /** Its row in the pool's table (−1: the pool does not draw it), and where it stands below the root (metres). */
+  /** It draws itself, and has a row only while its patches are on the GPU (else the pool draws it, by the row it gave it). */
+  readonly own: boolean;
+  /** Whether it may be carved now: the view draws it, and nothing asks for it whole and flat. */
+  readonly free: () => boolean;
+  /** Its row in the world's table (−1: none), and where it stands in its frame (metres). */
   row: number;
   readonly place: THREE.Vector3;
-  /** Drawn with the pool's others, not by its own mesh. */
-  together: boolean;
   lease: ReliefLease | null;
   /** Metres from the nearest eye to its box, as last chosen. */
   away: number;
   /** Its bodies are drawn from their patches. */
   carved: boolean;
+}
+
+export function reliefSurface(mesh: THREE.Mesh, bodies: SurfaceBodies, own: boolean, free: () => boolean): ReliefSurface {
+  return { mesh, at: bodies.at, part: bodies.part, own, free, row: -1, place: new THREE.Vector3(), lease: null, away: 0, carved: false };
+}
+
+/** The surfaces that stand in one frame: a world's own, or those of a structure grid in it. */
+export interface ReliefFrame {
+  /** What they hang below. */
+  readonly root: THREE.Object3D;
+  /** By {@link reliefPlaceKey}. */
+  readonly surfaces: ReadonlyMap<number, ReliefSurface>;
 }
 
 /** A picture as the carving sees it. */
@@ -78,7 +96,9 @@ export interface VoxelReliefStats {
 /** Chunk (x, y, z) as one number (a world is far less than 2¹⁶ chunks a side). */
 export const reliefPlaceKey = (x: number, y: number, z: number): number => ((x + 32768) * 65536 + (y + 32768)) * 65536 + (z + 32768);
 
+const NO_HOOK = (): void => undefined;
 const _eye = new THREE.Vector3();
+const _stand = new THREE.Matrix4();
 
 type IndirectGeometry = THREE.BufferGeometry & { indirect: unknown; indirectOffset: number | number[] };
 
@@ -106,13 +126,19 @@ export class VoxelReliefDraw {
   private settings: ReliefSettings = NO_RELIEF;
   /** Everything it draws with is there: surfaces are handed over from the next list on. */
   private ready = false;
+  /** The surfaces whose patches are on the GPU. */
+  private readonly held = new Set<ReliefSurface>();
+  /** The surfaces within reach, and whether each was free to be carved, as last chosen. */
+  private readonly reached = new Map<ReliefSurface, boolean>();
+  /** The frames the carved ones stand in, by number (the world's own, then grids'), and where each grid stood when last drawn. */
+  private frames: readonly ReliefFrame[] = [];
+  private stood: ReadonlyMap<ReliefFrame, FrameStand> = new Map();
   /** The pictures it is drawn in: their cameras, and the carved surfaces each has in view. */
   private cameras: readonly THREE.Camera[] = [];
   private inView: readonly (readonly ReliefSurface[])[] = [];
-  private carved = 0;
 
   constructor(
-    /** What the surfaces hang below. */
+    /** What the world's own surfaces hang below (it is not turned). */
     private readonly root: THREE.Object3D,
     private readonly surface: VoxelSurface,
     receiveShadow: boolean,
@@ -138,9 +164,8 @@ export class VoxelReliefDraw {
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = receiveShadow;
     mesh.renderOrder = renderOrder;
-    // A surface a decal reaches is drawn flat, on its own.
-    mesh.userData[DECAL_LAYERS_KEY] = 0;
-    mesh.userData[STAND_INS_KEY] = () => new Set(this.inView.flatMap((list) => list.map((s) => s.mesh)));
+    // (One that draws itself does so whole where this may be left out.)
+    mesh.userData[STAND_INS_KEY] = () => new Set(this.inView.flatMap((list) => list.filter((s) => !s.own).map((s) => s.mesh)));
     // Picking runs against the surfaces themselves.
     mesh.raycast = () => undefined;
     // What is split for the pictures is no other camera's: those draw the surfaces whole.
@@ -153,6 +178,12 @@ export class VoxelReliefDraw {
     root.add(mesh);
     mesh.updateMatrixWorld(true);
     this.mesh = mesh;
+    this.noDecals();
+  }
+
+  /** It takes no decal: a surface one reaches is drawn flat, on its own. */
+  noDecals(): void {
+    this.mesh.userData[DECAL_LAYERS_KEY] = 0;
   }
 
   /** Carve as `s` says from now on ({@link NO_RELIEF}: everything is drawn flat); true when that is something else. */
@@ -162,49 +193,73 @@ export class VoxelReliefDraw {
     return true;
   }
 
+  /** Whether anything is to be carved. */
+  get asked(): boolean {
+    return this.settings.n > 0 && this.settings.radius > 0;
+  }
+
   get on(): boolean {
-    return this.ready && this.settings.n > 0 && this.settings.radius > 0;
+    return this.ready && this.asked;
+  }
+
+  /** Whether one of the surfaces within reach may be carved now that might not be when they were chosen, or the reverse. */
+  get outdated(): boolean {
+    for (const [s, free] of this.reached) if (s.free() !== free) return true;
+    return false;
   }
 
   /**
-   * Which of `surfaces` (by {@link reliefPlaceKey}) are carved from now on: those within reach of an eye of `view`
-   * wherever that goes within the view's guard, the nearest first where the store has no room for all.
+   * Which of the surfaces of `frames` (the world's own first) are carved from now on: those within reach of an eye of
+   * `view` wherever that goes within the view's guard, the nearest first where there is no room for all.
    */
-  choose(surfaces: ReadonlyMap<number, ReliefSurface>, view: CullView): void {
-    const eyes = Array.from({ length: view.eyeCount }, (_, k) => this.eyeOf(view, k, new THREE.Vector3()));
+  choose(frames: readonly ReliefFrame[], view: CullView): void {
     const reach = this.on ? reliefFade(this.settings.radius).end * VOXEL_SIZE_M + view.guardM : 0;
-    const edge = (this.surface.shader.layout.side - 2 * this.surface.shader.layout.border) * this.surface.shader.layout.cellMetres;
-    const near: ReliefSurface[] = [];
-    for (const s of surfaces.values()) {
-      s.away = Infinity;
-      for (const at of eyes) {
-        const out = (a: 'x' | 'y' | 'z'): number => Math.max(s.place[a] - at[a], 0, at[a] - s.place[a] - edge);
-        s.away = Math.min(s.away, Math.hypot(out('x'), out('y'), out('z')));
-      }
-      s.carved = false;
-      if (s.away < reach) {
-        if (s.part !== null && s.part.patches.length > 0 && s.together && s.row >= 0) near.push(s);
-      } else if (reach === 0 || s.away > reach + KEEP_M) this.drop(s);
+    const near = this.reachedOf(reach > 0 ? frames : [], view, reach);
+    for (const s of this.held) if (reach === 0 || s.away > reach + KEEP_M) this.drop(s);
+    const numbers = new Map<ReliefFrame, number>([[frames[0]!, 0]]);
+    const carved = new Map<ReliefSurface, ReliefFrame>();
+    for (const [s, frame] of near) {
+      if (!numbers.has(frame) && numbers.size === GROUND_FRAMES) continue;
+      if (!this.hold(s, carved)) continue;
+      carved.set(s, frame);
+      if (!numbers.has(frame)) numbers.set(frame, numbers.size);
     }
-    near.sort((a, b) => a.away - b.away);
-    for (const s of near) {
-      s.lease ??= this.store.take(s.part!.patches) ?? this.makeRoom(surfaces, s);
-      s.carved = s.lease !== null;
-    }
-    this.carved = 0;
+    for (const s of this.held) this.carve(s, carved.has(s));
+    this.frames = [...numbers.keys()];
     const rows = this.surface.groundRows;
-    for (const s of near) {
-      if (!s.carved) continue;
-      this.carved++;
+    for (const [s, frame] of carved) {
       const [x, y, z] = s.at;
       let flat = 0;
       for (let k = 0; k < 27; k++) {
-        const n = surfaces.get(reliefPlaceKey(x + (k % 3) - 1, y + (Math.floor(k / 3) % 3) - 1, z + Math.floor(k / 9) - 1));
+        const n = frame.surfaces.get(reliefPlaceKey(x + (k % 3) - 1, y + (Math.floor(k / 3) % 3) - 1, z + Math.floor(k / 9) - 1));
         // One past the reach is met by carving that has faded out.
         if (n !== undefined && !n.carved && n.away < reach && (n.part === null || n.part.patches.length > 0)) flat |= 1 << k;
       }
-      rows.setFlat(s.row, flat);
+      rows.setCarved(s.row, flat, numbers.get(frame)!);
     }
+  }
+
+  /** The surfaces of `frames` that may be carved and are nearer than `reach` to an eye of `view`, the nearest first, each with its frame. */
+  private reachedOf(frames: readonly ReliefFrame[], view: CullView, reach: number): [ReliefSurface, ReliefFrame][] {
+    const near: [ReliefSurface, ReliefFrame][] = [];
+    const { side, border, cellMetres } = this.surface.shader.layout;
+    const edge = (side - 2 * border) * cellMetres;
+    this.reached.clear();
+    for (const frame of frames) {
+      const eyes = Array.from({ length: view.eyeCount }, (_, k) => eyeIn(frame.root, view, k, new THREE.Vector3()));
+      for (const s of frame.surfaces.values()) {
+        s.away = Infinity;
+        for (const at of eyes) {
+          const out = (a: 'x' | 'y' | 'z'): number => Math.max(s.place[a] - at[a], 0, at[a] - s.place[a] - edge);
+          s.away = Math.min(s.away, Math.hypot(out('x'), out('y'), out('z')));
+        }
+        if (s.away >= reach) continue;
+        const free = s.free();
+        this.reached.set(s, free);
+        if (free && s.part !== null && s.part.patches.length > 0) near.push([s, frame]);
+      }
+    }
+    return near.sort((a, b) => a[0].away - b[0].away);
   }
 
   /** The carved surfaces to draw from now on, for the picture of each of `cameras`. */
@@ -220,39 +275,86 @@ export class VoxelReliefDraw {
    * what it draws with came or was lost, so the lists have to be made again.
    */
   frame(renderer: WebGPURenderer, view: CullView, pictures: readonly ReliefLines[]): boolean {
-    const asked = this.settings.n > 0 && this.settings.radius > 0;
-    const ready = asked && this.built && !programRefused(this.material as THREE.Material) && this.pass.ready(renderer);
+    const ready = this.asked && this.built && !programRefused(this.material as THREE.Material) && this.pass.ready(renderer);
     if (ready !== this.ready) {
       this.ready = ready;
       return true;
     }
     if (!ready || view.camera === null) return false;
     this.view.set(this.settings, RELIEF_STEP_PIXELS / this.settings.n, this.surface.reliefDepthM);
+    this.stand();
     for (let k = 0; k < Math.min(this.cameras.length, view.count); k++) {
-      const eye = this.eyeOf(view, k, _eye);
-      eye.set(Math.round(eye.x / EYE_STEP_M) * EYE_STEP_M, Math.round(eye.y / EYE_STEP_M) * EYE_STEP_M, Math.round(eye.z / EYE_STEP_M) * EYE_STEP_M);
-      this.view.seat(k, eye, view.cameraOf(k)!, pictures[k]?.lines ?? 1);
+      this.frames.forEach((f, i) => this.view.seat(k, i, eyeIn(f.root, view, k, _eye)));
+      this.view.look(k, view.cameraOf(k)!, pictures[k]?.lines ?? 1);
       this.pass.run(renderer, view, k, this.root);
     }
     return false;
   }
 
-  /** Where the view's eye number `k` is among the surfaces (metres). */
-  private eyeOf(view: CullView, k: number, out: THREE.Vector3): THREE.Vector3 {
-    return this.root.worldToLocal(out.fromArray(view.eyes, k * EYE));
+  /** The grids stand where their roots are now, and stood where they were last drawn. */
+  private stand(): void {
+    const grids = this.frames.slice(1).map((frame) => {
+      const now = standOf(this.root, frame.root);
+      return { frame, now, was: this.stood.get(frame) ?? now };
+    });
+    this.stood = new Map(grids.map(({ frame, now }) => [frame, now]));
+    this.view.stand(grids);
   }
 
   /** `s` went, or is drawn flat for good: its patches' room is free. */
   drop(s: ReliefSurface): void {
     if (s.lease === null) return;
+    this.carve(s, false);
     this.store.give(s.lease);
     s.lease = null;
-    s.carved = false;
+    this.held.delete(s);
+    if (!s.own) return;
+    this.surface.groundRows.give(s.row);
+    s.row = -1;
+  }
+
+  /** Whether `s` has what it is carved from: its patches on the GPU and a row. `kept`: those that keep their room. */
+  private hold(s: ReliefSurface, kept: ReadonlyMap<ReliefSurface, unknown>): boolean {
+    if (s.lease === null) {
+      const row = s.own ? this.surface.groundRows.take() : s.row;
+      const lease = row < 0 ? null : (this.store.take(s.part!.patches) ?? this.makeRoom(s, kept));
+      if (lease === null) {
+        if (s.own && row >= 0) this.surface.groundRows.give(row);
+        return false;
+      }
+      s.row = row;
+      s.lease = lease;
+      this.held.add(s);
+    }
+    if (s.own) this.surface.groundRows.write(s.row, s.mesh.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject, s.place);
+    return true;
+  }
+
+  /** `s` is carved from now on, or drawn flat. One that draws itself leaves its bodies out of the pictures it is carved in. */
+  private carve(s: ReliefSurface, on: boolean): void {
+    if (s.carved === on) return;
+    s.carved = on;
+    if (!s.own) return;
+    const { mesh } = s;
+    const { geometry } = mesh;
+    keepFromOcclusion(mesh, on, KEPT_AS_CUT);
+    mesh.onBeforeRender = !on
+      ? NO_HOOK
+      : (renderer, scene, camera) => {
+          // Where the carved draw may be left out of a live frame, for want of its program, the flat bodies are drawn.
+          if (!this.cameras.includes(camera) || (drawnLive(renderer, scene, camera) && mayBeLeftOut(scene, this.mesh))) return;
+          const { count } = geometry.index!;
+          const rest = count - s.part!.bodyIndices;
+          // A range past the end is no draw at all; one of nothing would be, and WebGPU warns of it.
+          geometry.setDrawRange(rest > 0 ? 0 : count + 1, rest);
+        };
+    // Everything else that reads or draws it takes all of it.
+    mesh.onAfterRender = !on ? NO_HOOK : () => geometry.setDrawRange(0, Infinity);
   }
 
   stats(): VoxelReliefStats {
     const inView = this.inView.flat();
-    return { ready: this.on, surfaces: this.carved, inView: inView.length, patches: inView.reduce((n, s) => n + (s.lease?.patches ?? 0), 0), pages: this.store.used, gpuBytes: this.store.buffer.array.byteLength + this.pass.bytes };
+    return { ready: this.on, surfaces: [...this.held].filter((s) => s.carved).length, inView: inView.length, patches: inView.reduce((n, s) => n + (s.lease?.patches ?? 0), 0), pages: this.store.used, gpuBytes: this.store.buffer.array.byteLength + this.pass.bytes };
   }
 
   /** The triangles the carved faces took in the last frame (read back from the GPU: for a measuring run). */
@@ -266,6 +368,7 @@ export class VoxelReliefDraw {
   }
 
   dispose(): void {
+    for (const s of this.held) this.drop(s);
     this.mesh.removeFromParent();
     this.material.dispose();
     disposeSharingGeometry(this.warmGeometry, []);
@@ -274,9 +377,9 @@ export class VoxelReliefDraw {
     this.store.dispose();
   }
 
-  /** Room for `s` from surfaces farther off (null: there is not enough). */
-  private makeRoom(surfaces: ReadonlyMap<number, ReliefSurface>, s: ReliefSurface): ReliefLease | null {
-    const far = [...surfaces.values()].filter((o) => o.lease !== null && !o.carved && o.away > s.away).sort((a, b) => b.away - a.away);
+  /** Room for the patches of `s` from surfaces farther off, but none of `kept` (null: there is not enough). */
+  private makeRoom(s: ReliefSurface, kept: ReadonlyMap<ReliefSurface, unknown>): ReliefLease | null {
+    const far = [...this.held].filter((o) => !kept.has(o) && o.away > s.away).sort((a, b) => b.away - a.away);
     for (const o of far) {
       this.drop(o);
       const lease = this.store.take(s.part!.patches);
@@ -284,4 +387,15 @@ export class VoxelReliefDraw {
     }
     return null;
   }
+}
+
+/** Where the view's eye number `k` is below `root` (metres). */
+function eyeIn(root: THREE.Object3D, view: CullView, k: number, out: THREE.Vector3): THREE.Vector3 {
+  return root.worldToLocal(out.fromArray(view.eyes, k * EYE));
+}
+
+/** Where a grid's root stands below its world's. */
+function standOf(world: THREE.Object3D, grid: THREE.Object3D): FrameStand {
+  const e = _stand.copy(world.matrixWorld).invert().multiply(grid.matrixWorld).elements;
+  return { x: e[12]!, y: e[13]!, z: e[14]!, cos: e[0]!, sin: e[8]! };
 }

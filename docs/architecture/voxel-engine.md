@@ -1001,8 +1001,9 @@ page in the same commit.
   (voxel `relief-patches.ts`); within `levels.relief` of the camera the ground pool leaves the bodies out of its draws
   and `voxel-relief-draw.ts` draws them from the patches: a compute pass splits each face by how much of the picture it
   takes (`voxel-relief-pass.ts`), the vertex stage moves its points by the heights (`voxel-relief-shape.ts`: corners
-  notched, no crack by construction). Nothing is derived or sent as the camera moves; the flat mesh stays what
-  collides, casts, is picked, takes decals and is drawn far off or for another camera.
+  notched, no crack by construction). Structures' own grids are carved with their world's surfaces, in the same pass and
+  draw, each in its grid's frame (`voxel-relief-grid.ts`). Nothing is derived or sent as the camera moves; the flat mesh
+  stays what collides, casts, is picked, takes decals and is drawn far off or for another camera.
 - **Detail-piece LODs** do not exist: deferred by the owner. The **mesh far field** is a fallback behind a switch.
 - **Lighting of voxels**: in Play and exports the near field's surfaces (level 0 and the level 1–2 mesh rings) and
   kit pieces cast and receive like any lit draw, as static casters of the key light's cached map and the shadow

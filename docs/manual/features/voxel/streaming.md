@@ -133,10 +133,12 @@ what characters stand on and what scripts read stay the flat surfaces: relief
 only ever recesses. It needs WebGPU.
 
 - **What is carved.** The full cells of construction: walls, floors, ceilings
-  and pillars. Terrain, roof planes, kit pieces, liquids and grids of their own
-  (a ship, a lift) are not. Where a carved face meets one of those, it comes to
-  rest over some centimetres, so nothing gapes; an edge that wears a kit piece
-  stays straight under it. A material whose albedo has no height is drawn flat.
+  and pillars, built in the world's own blocks or by a
+  [structure](structures.md), wherever that stands, however it is turned and
+  while it moves (a ship, a lift). Terrain, roof planes, kit pieces and liquids
+  are not. Where a carved face meets one of those, it comes to rest over some
+  centimetres, so nothing gapes; an edge that wears a kit piece stays straight
+  under it. A material whose albedo has no height is drawn flat.
 - **How fine, by quality level.** `voxelRelief`: 0, or 2, 4 or 8 points along
   16 pixels of the picture (absent: its tier's, 0 on every tier). So a wall is
   split by how large it is on screen, never finer than a point every 4 mm, and

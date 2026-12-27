@@ -16,7 +16,7 @@
  * Its floors grow ground cover as the world's ground does (a stream of its own in the world's pool, in the grid's
  * frame): the page places the points with the grid's draws. The props kept clear of are turned into its frame.
  */
-import { ChunkCoverStream, ChunkDrawBatcher, clearBoxesInFrame, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridDrawName, gridWalkOf, grownChunkBox, streamerWalkSource, VOXEL_SIZE_M, worldStreamer, type GridWalk, type ChunkBox, type ChunkDrawBatch, type CoverClearBoxes, type DirtyTracker, type PlacedGrid, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, clearBoxesInFrame, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridDrawName, gridWalkOf, grownChunkBox, streamerWalkSource, VOXEL_SIZE_M, worldStreamer, type GridWalk, type ChunkBox, type ChunkDrawBatch, type CoverClearBoxes, type DirtyTracker, type PlacedGrid, type PieceTable, type ReliefSettings, type VoxelStreamer } from '@thirdlight/voxel';
 import { refreshGridChunks, type RangeWorld } from './range-world';
 import type { SceneVoxelsIn } from './scene-voxels-wire';
 
@@ -167,6 +167,12 @@ export class SceneGridStream {
   /** The piece table of the project's kits from now on (what it changes derives again). */
   setPieces(table: PieceTable): void {
     this.streamer.pieces.set(table);
+    this.wake();
+  }
+
+  /** Its world's relief from now on. */
+  setRelief(relief: ReliefSettings): void {
+    this.streamer.relief?.set(relief);
     this.wake();
   }
 

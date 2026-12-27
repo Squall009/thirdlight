@@ -57,6 +57,11 @@ export interface ReliefOps<F, B> extends ScalarOps<F, B> {
   when(c: B, make: () => readonly F[], or: readonly F[]): readonly F[];
 }
 
+/** What lies `x` and `z` along the axes of a frame turned about up, along those the frame is turned in (`cos`, `sin`: of its turn, as three.js turns). */
+export function reliefTurned<F, B>(o: ScalarOps<F, B>, x: F, z: F, cos: F, sin: F): [F, F] {
+  return [o.add(o.mul(x, cos), o.mul(z, sin)), o.sub(o.mul(z, cos), o.mul(x, sin))];
+}
+
 /** A point of a face, as it stands before it is carved. */
 export interface ReliefPoint<F> {
   /** Metres from the face's low corner along its first and its second axis. */

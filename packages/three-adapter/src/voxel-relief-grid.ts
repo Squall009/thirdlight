@@ -1,0 +1,120 @@
+/**
+ * A structure grid's near surfaces as its world's carving sees them (voxel-relief-draw.ts). They stand in a frame of
+ * their own, moved and turned with the grid's root, and each draws itself: a grid is too small for a shared draw to win
+ * back what its buffers take. Those near enough are carved in the same pass and the same draw as the world's.
+ */
+import * as THREE from 'three';
+import type { ReliefPart } from '@thirdlight/voxel';
+
+import { SphereSide, type CullView } from './view-cull';
+import { mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
+import { reliefPlaceKey, reliefSurface, type ReliefFrame, type ReliefSurface } from './voxel-relief-draw';
+
+/** A level-0 chunk's bodies in its surface: the chunk, and its bodies as patches where they have come. */
+export interface SurfaceBodies {
+  readonly at: readonly [number, number, number];
+  readonly part: ReliefPart | null;
+}
+
+/** Who is told of a view's near surfaces as they come, change and go. */
+export interface NearSurfaces {
+  /** A surface is drawn from now on; `bodies`: a level-0 chunk's that holds any (the last `bodyIndices` of its triangles' indices draw them). */
+  add(mesh: THREE.Mesh, bodies?: SurfaceBodies | null): void;
+  /** A surface went (before its geometry is let go). */
+  remove(mesh: THREE.Mesh): void;
+  /** A surface's place, program or values changed (a seam's follow its node's). */
+  touch(): void;
+  /** Surfaces are in other pictures than they were. */
+  listAgain(): void;
+  dispose(): void;
+}
+
+/** A surface that is asked whether it must be drawn whole by its own mesh, and what was answered last. */
+export interface AskedSurface {
+  readonly mesh: THREE.Mesh;
+  /** In the world. */
+  readonly sphere: THREE.Sphere;
+  whole: boolean;
+  /** The turn it was asked in. */
+  asked: number;
+}
+
+/** What a grid needs of the draws of its world. */
+export interface GridHost {
+  drawsItself(s: AskedSurface): boolean;
+  listAgain(): void;
+  drop(s: ReliefSurface): void;
+  gone(g: ReliefGrid): void;
+}
+
+type GridSurface = ReliefSurface & AskedSurface;
+
+export class ReliefGrid implements NearSurfaces, ReliefFrame {
+  readonly surfaces = new Map<number, GridSurface>();
+  private readonly byMesh = new Map<THREE.Mesh, GridSurface>();
+  /** Its surfaces' places have to be read again. */
+  private moved = false;
+
+  constructor(
+    readonly root: THREE.Object3D,
+    private readonly host: GridHost,
+  ) {}
+
+  add(mesh: THREE.Mesh, bodies: SurfaceBodies | null = null): void {
+    if (bodies === null) return;
+    const s: GridSurface = Object.assign(
+      reliefSurface(mesh, bodies, true, () => mayBeShown(mesh) && !this.host.drawsItself(s)),
+      { sphere: new THREE.Sphere(), whole: false, asked: -1 },
+    );
+    this.byMesh.set(mesh, s);
+    this.surfaces.set(reliefPlaceKey(...bodies.at), s);
+    this.touch();
+  }
+
+  remove(mesh: THREE.Mesh): void {
+    const s = this.byMesh.get(mesh);
+    if (s === undefined) return;
+    this.byMesh.delete(mesh);
+    const key = reliefPlaceKey(...s.at);
+    if (this.surfaces.get(key) === s) this.surfaces.delete(key);
+    this.host.drop(s);
+    this.host.listAgain();
+  }
+
+  /** A surface's values changed, or the root was moved. */
+  touch(): void {
+    this.moved = true;
+    this.host.listAgain();
+  }
+
+  listAgain(): void {
+    this.host.listAgain();
+  }
+
+  /** Where its surfaces stand now, before the lists are made. */
+  settle(): void {
+    if (!this.moved) return;
+    this.moved = false;
+    for (const { mesh, place, sphere } of this.byMesh.values()) {
+      place.copy(mesh.position).add(mesh.parent!.position);
+      if (mesh.geometry.boundingSphere === null) mesh.geometry.computeBoundingSphere();
+      sphere.copy(mesh.geometry.boundingSphere!).applyMatrix4(mesh.matrixWorld);
+    }
+  }
+
+  /** Its carved surfaces that are in view, into `carved` by picture. */
+  list(view: CullView, carved: readonly ReliefSurface[][]): void {
+    for (const s of this.byMesh.values()) {
+      if (!s.carved) continue;
+      const { center: c, radius } = s.sphere;
+      const left = viewsLeftOut(s.mesh);
+      for (let i = 0; i < view.count; i += 1)
+        if (((left >> viewNumberOf(view.cameraOf(i)!)) & 1) === 0 && view.sideOf(i, c.x, c.y, c.z, radius) !== SphereSide.Outside) carved[i]!.push(s);
+    }
+  }
+
+  dispose(): void {
+    for (const mesh of [...this.byMesh.keys()]) this.remove(mesh);
+    this.host.gone(this);
+  }
+}

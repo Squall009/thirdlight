@@ -77,7 +77,6 @@ import {
   type GasPart,
   type LiquidPart,
   type FarGlowPalette,
-  type ReliefPart,
   type ReliefSettings,
 } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
@@ -104,6 +103,7 @@ import { geometryBytes } from './voxel-medium-geometry';
 import { drawsFirstInstance } from './occlusion-instances-rule';
 import { GROUND_RENDER_ORDER, VoxelGroundPool } from './voxel-ground-pool';
 import { VoxelReliefDraw, type VoxelReliefStats } from './voxel-relief-draw';
+import type { NearSurfaces, SurfaceBodies } from './voxel-relief-grid';
 import { followOccludees, markOccludee, markOccludeeGroup } from './occludees';
 import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
@@ -309,7 +309,7 @@ export interface ChunkDraw extends KitDraw {
   /** Its surface mesh (null: none), whose program follows its grid ({@link voxelDrawPath}). */
   readonly mesh: THREE.Mesh | null;
   /** A level-0 chunk's bodies in {@link mesh} (null: it has none): the chunk, and their faces as patches where they have come. */
-  readonly bodies: { readonly at: readonly [number, number, number]; readonly part: ReliefPart | null } | null;
+  readonly bodies: SurfaceBodies | null;
   /** The pictures (bits by their numbers) that do not show it: another view's part of the near field alone holds it (voxel-near-parts.ts). */
   leftOut: number;
   /** The material ids its grid holds (what the material pool asks texture sets for; empty: unknown or none). */
@@ -391,6 +391,8 @@ export interface VoxelChunkViewOptions {
    * own; the view never disposes them.
    */
   readonly sharedPieces?: VoxelPieceBatches;
+  /** A structure grid's view: its world's surfaces drawn together, whose nearest the grid's are carved with (null or absent: they are not). */
+  readonly sharedGround?: VoxelGroundPool | null;
   /** A structure grid's view: told when a chunk's gas arrived, changed or left (its world's view draws the grid's gas in its window). */
   readonly gasChanged?: (cx: number, cy: number, cz: number) => void;
   /** Draw the chunks' liquid parts (default true; false: a comparison of what drawing them costs). */
@@ -427,7 +429,9 @@ export class VoxelChunkView {
   readonly far: VoxelFarView;
   /** The near surfaces drawn together (null: a structure grid's view, or a device that cannot: each draws alone). */
   readonly ground: VoxelGroundPool | null;
-  /** What carves the nearest of them (null: nothing asked for it yet). */
+  /** Who is told of the near surfaces: that, or for a structure grid's view what has them carved with its world's (null: no one). */
+  private readonly near: NearSurfaces | null;
+  /** What carves the nearest of them (null: nothing asked for it yet; a structure grid's: its world's does). */
   private relief: VoxelReliefDraw | null = null;
   /** The near water's hand-over to the far water (null: the view draws no far water). */
   readonly handover: FluidHandover | null;
@@ -493,7 +497,7 @@ export class VoxelChunkView {
         }
       }
       for (const s of this.seams.values()) hideInViews(s.mesh, shown.leftOut(s.cell, s.level));
-      this.ground?.listAgain();
+      this.near?.listAgain();
     });
     this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, levelZeroAt, (mesh) => this.warming.sink?.(awaitedWarmDraw('first-draw', mesh, () => undefined)), () => this.shown.parts.empty);
     this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: levelZeroAt, ...(opts.gasChanged !== undefined ? { onChanged: opts.gasChanged } : {}) });
@@ -508,6 +512,7 @@ export class VoxelChunkView {
     followOccludees(this.pieces.root);
     markOwnMatrices(this.root);
     this.ground = opts.sharedPieces === undefined && drawsFirstInstance(opts.renderer) ? new VoxelGroundPool(this.root, opts.surface) : null;
+    this.near = this.ground ?? opts.sharedGround?.grid(this.root) ?? null;
     this.far = new VoxelFarView({ warm: () => this.warming.far, parts: this.shown.parts, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquids: opts.fluids, shadows: this.shadows } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
     const { liquids, far } = this;
@@ -662,6 +667,7 @@ export class VoxelChunkView {
       for (const map of this.levels) for (const m of map?.values() ?? []) if (m.instances.count > 0) this.kitPieces.give(m, this.kitPieces.runs(m));
       this.kitPieces.flush();
     }
+    this.near?.touch();
     this.statics?.to.bump();
     for (const m of levelZeroSurfaces(this.levels)) {
       m.updateWorldMatrix(true, false, true);
@@ -742,7 +748,7 @@ export class VoxelChunkView {
   rebase(): void {
     for (const m of this.levels) if (m !== undefined) for (const d of m.values()) this.place(d.group, d.cell);
     for (const s of this.seams.values()) this.place(s.mesh, s.cell);
-    this.ground?.touch();
+    this.near?.touch();
     this.pieces.rebase();
     this.far.rebase();
     for (const m of levelZeroSurfaces(this.levels)) {
@@ -854,7 +860,7 @@ export class VoxelChunkView {
     m.group.updateMatrixWorld(true);
     // A draw it replaced was reported as it went (the same box); a new one is reported here.
     this.statics?.changed(m.cell, m.level, undefined, m.group);
-    if (m.mesh !== null) this.ground?.add(m.mesh, m.bodies);
+    if (m.mesh !== null) this.near?.add(m.mesh, m.bodies);
     if (m.decalSurface !== null) tellDecalSurfaceAdded(this.decals.surfaces, m.decalSurface);
     let map = this.levels[p.level];
     if (map === undefined) {
@@ -942,7 +948,7 @@ export class VoxelChunkView {
 
   private applyShader(m: ChunkDraw, solid: number): void {
     this.shaderSets++;
-    this.ground?.touch();
+    this.near?.touch();
     const grids = this.shading.grids;
     if (m.mesh !== null) {
       const path = this.fastPaths ? voxelDrawPath(solid >= 0 ? null : this.cells, solid, m.level) : FULL_PATH;
@@ -980,7 +986,7 @@ export class VoxelChunkView {
   }
 
   private removeDraw(m: ChunkDraw): void {
-    if (m.mesh !== null) this.ground?.remove(m.mesh);
+    if (m.mesh !== null) this.near?.remove(m.mesh);
     this.root.remove(m.group);
     this.statics?.changed(m.cell, m.level, undefined, m.group);
     this.pieces.remove(m);
@@ -1043,7 +1049,7 @@ export class VoxelChunkView {
     hideInViews(mesh, this.shown.leftOut(cell, level));
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);
-    this.ground?.add(mesh);
+    this.near?.add(mesh);
     const triangles = (geo.index?.count ?? 0) / 3;
     const bytes = geometryBytes(geo);
     this.seams.set(seamId(level, nx, ny, nz, face), { mesh, cell, level, node: [nx, ny, nz, face], triangles, bytes });
@@ -1096,7 +1102,7 @@ export class VoxelChunkView {
     const s = this.seams.get(id);
     if (s === undefined) return;
     this.seams.delete(id);
-    this.ground?.remove(s.mesh);
+    this.near?.remove(s.mesh);
     this.root.remove(s.mesh);
     this.statics?.changed(s.cell, s.level, 'voxel seam', s.mesh);
     s.mesh.geometry.dispose();
@@ -1124,7 +1130,7 @@ export class VoxelChunkView {
       m.clear();
     }
     for (const s of [...this.seams.values()]) this.removeSeam(s.level, ...s.node);
-    this.ground?.dispose();
+    this.near?.dispose();
     this.relief?.dispose();
     if (this.pieces.root.parent === this.root) this.pieces.dispose();
     else this.pieces.flush();

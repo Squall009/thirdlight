@@ -48,7 +48,7 @@
  * (scene-voxels-grids.ts).
  */
 import { readAgain, UNREACHABLE_WAIT_MS, UnreachableError } from '@thirdlight/shared';
-import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, STAMP_CLASS, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type PlacedGrid, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, STAMP_CLASS, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type PlacedGrid, type PieceKitSource, type ReliefSettings, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type FarView, type WorldChange } from './range-world';
 import { SceneOverlays, type OverlayWorld } from './scene-voxels-overlays';
 import { SceneRooms } from './scene-voxels-rooms';
@@ -65,8 +65,8 @@ interface Streamed {
   readonly resident: Map<number, ChunkCoord>;
   /** Changes that arrived while the world opened. */
   readonly early: WorldChange[];
-  /** A relief that arrived while the world opened (it opens with it). */
-  relief: Extract<SceneVoxelsIn, { t: 'relief' }> | null;
+  /** Its relief as last told (null: as it was opened): it opens with it, and so does each of its grids. */
+  relief: ReliefSettings | null;
   /** Kits that arrived while the world opened (it opens with these). */
   kits: Extract<SceneVoxelsIn, { t: 'kits' }> | null;
   closed: boolean;
@@ -164,6 +164,7 @@ async function openGrid(w: Streamed, place: PlacedGrid): Promise<SceneGridStream
   const opened = await world.openGrid(place.gridId);
   if (opened === null || opened.extent === null || w.closed || w.places.get(place.gridId) === undefined) return null;
   const g = new SceneGridStream(world, w.name, w.places.get(place.gridId)!, opened.source, opened.extent, w.open!, { tracker: w.streamer!.tracker, pieces: worldPieceTable(w.pieces.kits, w.pieces.seed) }, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), () => postState(w), growing);
+  if (w.relief !== null) g.setRelief(w.relief);
   if (focus !== null) g.focus(focus.m[0], focus.m[1], focus.m[2]);
   if (mapEye !== null) g.map(mapEye);
   return g;
@@ -272,7 +273,7 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   });
   w.rooms = rooms;
   rooms.setWalk(overlays.views.walk);
-  if (w.relief !== null) streamer.relief?.set(w.relief.relief);
+  if (w.relief !== null) streamer.relief?.set(w.relief);
   // Its ground cover grows as in a game: a job a chunk column in the world's pool after the column's chunks are drawn.
   // The batches answer the rooms the page's see-through subjects stand in from the regions (no sky heights: nothing here lights).
   const batcher = new ChunkDrawBatcher(m.world, streamer, m.sectionEdge, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), { cover: { drawn: (cx, cy, cz, parts) => w.cover?.drawn(cx, cy, cz, parts), removed: (cx, cy, cz) => w.cover?.removed(cx, cy, cz) }, rooms: rooms.stitch });
@@ -438,11 +439,10 @@ scope.onmessage = (e) => {
     case 'relief': {
       const w = worlds.get(m.world);
       if (w === undefined) break;
-      if (w.streamer === null) w.relief = m;
-      else {
-        w.streamer.relief?.set(m.relief);
-        kick(w);
-      }
+      w.relief = m.relief;
+      w.streamer?.relief?.set(m.relief);
+      for (const g of w.grids.values()) if (g instanceof SceneGridStream) g.setRelief(m.relief);
+      kick(w);
       break;
     }
     case 'drawn': {
