@@ -1146,7 +1146,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         if (sets !== null) {
           // Past the near distance the sets' normals fade to flat and their ORMs to their means, and the full class is
           // read no more (voxel-surface-sets.ts).
-          const at = { ...setPoint(b, n), fade: smoothstep(VOXEL_POOL_NEAR_METRES, VOXEL_POOL_NEAR_METRES * VOXEL_LEVEL_HYSTERESIS, positionView.length()).toVar() };
+          const at = { ...setPoint(b, n), dp: [p.dFdx().toVar(), p.dFdy().toVar()] as const, fade: smoothstep(VOXEL_POOL_NEAR_METRES, VOXEL_POOL_NEAR_METRES * VOXEL_LEVEL_HYSTERESIS, positionView.length()).toVar() };
           const s1 = textureSetAt(sets, mA, at, path.projection);
           // One material in the draw: its second is never another set (its share is 0), so it is not read again.
             const s2 = path.materials === 1 ? s1 : textureSetAt(sets, mB, at, path.projection);
