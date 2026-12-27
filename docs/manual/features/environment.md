@@ -306,23 +306,43 @@ policy, and games should too:
 
 ## Foliage gives way to interactors
 
-Foliage materials bend away from every object with an **interactor**
-component, however many there are, and from the view's **subjects** (the
+Foliage materials give way to every object with an **interactor**
+component, however many there are, and to the view's **subjects** (the
 camera's target, or the objects a script names with
 `ctx.camera.setSeeThrough({ subjects: [...] })`, whether see-through is on
 or off) even without one. Each frame every such object is stamped into the
 **interaction field**, a 64 m square round the camera (256 × 256 cells of
 0.25 m): a soft footprint round its body, swept from where it stood a frame
-ago, holding how hard it pressed, its velocity (m/s) and its body's
-feet-to-top span. A foliage vertex there leans away from the body (sideways
-out of the path behind a moving object) by the press × its bend weight
-(COLOR_0 R, squared) × its height above its root, where its height lies
-inside that span, and is lowered so the plant keeps its length (it lies
-nearly flat at most, never past). What was pressed stands up again over the
-object's recovery time; round one standing still the plants stay parted.
+ago, holding how hard it pressed, its velocity (m/s), its body's
+feet-to-top span and which way what it pressed lies: on with an object that
+moves and out to its side, straight away from one that stands. It keeps
+lying that way while somebody stands on it, and the next one who comes
+pushes it over again. What was pressed stands up again over the object's
+recovery time; round one standing still the plants stay parted.
 The field is visual only: scripts and the simulation never read it. Water's
 ripples and interactive fog ([Walking through fog](voxel/fog.md#walking-through-fog))
 read the same field.
+
+A plant gives way a **stem** at a time. A stem leans one way, by what
+presses at its foot, and turns about that foot by its bend weights
+(COLOR_0 R; most of the bend lies near the ground), so it keeps its length
+and what it carries (petals, a reed's head) keeps its shape. It lies nearly
+flat at most, never past. The engine finds the stems in the model by itself,
+so a whole patch of flowers in one mesh gives way flower by flower:
+
+- A stem is what the triangles join above the root: above the vertices of
+  bend weight 0, or in a mesh without weights from where it comes to the
+  ground. Petals, leaves and heads that are parts or meshes of their own go
+  with the stem they are nearest to, so let them touch it.
+- A card of grass, or anything else with a wide foot, leans over along its
+  whole foot; a card wider than 0.6 m gives way further where it is touched.
+- A bush or a tree (it reaches more than 0.45 m out past its foot, or its
+  model stands higher than 3 m) gives way only where it is touched, by up to
+  0.3 m, and only as high as the body stands.
+- A body lower than a stem bends it less (a ball half as high as a reed, a
+  quarter as far), and one that passes over it (on a bridge) not at all.
+
+How hard an object presses, and how readily a plant gives way:
 
 - The `interactor` component (Inspector → *Add component* → *Interactor*)
   sets `radius` (metres; absent: the body's radius + 0.3 m), `strength`
@@ -339,8 +359,8 @@ read the same field.
   *Gives way* slider) scales how readily its copies give way (0 for trees
   or rocks drawn with a foliage material).
 - The field is a WebGPU compute pass. On WebGL 2 (the fallback) there is
-  no field: foliage bends only round the view's subjects (at most the
-  nearest four; an `interactor` component on a subject gives its radius,
+  no field: stems lean only straight away from the view's subjects (at most
+  the nearest four; an `interactor` component on one gives its radius,
   strength and recovery), with the same falloff, lean and recovery behind a
   moving subject; other objects with the component do not press there.
 - `tl_diagnostics` `renderer.interaction` lists the objects pressing now
@@ -355,7 +375,8 @@ read the same field.
 - Cost: nothing until something presses (no texture on the GPU, no pass);
   then about 2 MiB of GPU memory, one compute pass a frame while anything in
   it still moves or stands up again (none while everything pressing stands
-  still), and a vertex-stage read that skips vertices which cannot lean. On
+  still), a vertex-stage read (two texels a vertex) that skips vertices
+  which cannot lean, and 16 bytes a vertex for a plant model's stems. On
   the meadow perf class at the low tier, drawn at 30 Hz: 0.03–0.14 ms of page
   time a frame, the pass 0.1 ms of GPU time with one mover and 0.8 ms with
   eight at the cap's ~520 MHz (about 0.3 ms at full clock), no missed frame.

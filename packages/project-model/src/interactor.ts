@@ -9,8 +9,8 @@
  * (three-adapter `interaction-field.ts`): a soft footprint `radius` metres
  * round its body, pressed by `strength`, carrying its velocity and its body's
  * feet-to-top span. What it pressed stands up again over `recovery` seconds.
- * Foliage bends away from it there (by the vertex's bend weight, COLOR_0 R
- * squared, and its height above its plant's root; a scatter or cover rule's
+ * Plants there are pushed on with it and out to its side, each stem as one
+ * about its foot (three-adapter `plant-stems.ts`; a scatter or cover rule's
  * `bendAway` scales how readily its plants give way). The field is visual
  * only: scripts and the simulation never read it.
  *

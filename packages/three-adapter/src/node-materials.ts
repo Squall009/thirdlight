@@ -20,7 +20,7 @@
  * a renderer builds the nodes.
  */
 import * as THREE from 'three';
-import { buildReadsCopyColumns, instanceOriginFromColumns } from './attribute-instancing';
+import { buildReadsCopyColumns, instanceMatrixFromColumns, instanceOriginFromColumns } from './attribute-instancing';
 import { installProjectedDecalSteps } from './projected-decals';
 import { SOURCE_MATERIAL_KEY } from './material-keys';
 import { buffer, float, Fn, instancedBufferAttribute, instanceIndex, mat4, OnBeforeFrameUpdate, vec3, vec4 } from 'three/tsl';
@@ -168,7 +168,52 @@ export function renewMaterialCopy(copy: THREE.Material, source: THREE.Material):
 
 // ---- the instance origin (kit world-X UV per instance) -------------------------------
 
-const interleavedMatrices = new WeakMap<THREE.InstancedBufferAttribute, THREE.InstancedInterleavedBuffer>();
+/** A vec3 node, whatever made it. */
+type Vec3 = ReturnType<typeof vec4>['xyz'];
+type Vec4 = ReturnType<typeof vec4>;
+type Mat4 = ReturnType<typeof mat4>;
+
+/** An `InstancedMesh`'s matrix of the instance drawn, and its translation alone; `columns` their vertex buffer when they come from one. */
+interface InstanceMatrix {
+  readonly matrix: Mat4;
+  readonly origin: Vec3;
+  readonly columns: THREE.InstancedInterleavedBuffer | null;
+}
+
+/** The nodes that read an `InstancedMesh`'s matrices, by their attribute: a program binds them once, however often it reads them. */
+const uniformMatrices = new WeakMap<THREE.InstancedBufferAttribute, InstanceMatrix>();
+const columnMatrices = new WeakMap<THREE.InstancedBufferAttribute, InstanceMatrix>();
+
+function uniformMatrix(im: THREE.InstancedBufferAttribute, count: number): InstanceMatrix {
+  const matrix = (buffer(im.array as Float32Array, 'mat4', count) as unknown as { element(i: unknown): Mat4 }).element(instanceIndex);
+  return { matrix, origin: matrix.mul(vec4(0, 0, 0, 1)).xyz, columns: null };
+}
+
+function columnMatrix(im: THREE.InstancedBufferAttribute): InstanceMatrix {
+  const columns = new THREE.InstancedInterleavedBuffer(im.array as Float32Array, 16, 1);
+  const [x, y, z, w] = [0, 4, 8, 12].map((at) => instancedBufferAttribute(columns as unknown as THREE.InstancedBufferAttribute, 'vec4', 16, at) as unknown as Vec4) as [Vec4, Vec4, Vec4, Vec4];
+  return { matrix: mat4(x, y, z, w) as unknown as Mat4, origin: w.xyz, columns };
+}
+
+/** The matrix of the `InstancedMesh` being built (null: the mesh drawn is none). */
+function instanceMatrixOf(builder: NodeBuilder): InstanceMatrix | null {
+  const o = (builder as unknown as { object: THREE.Object3D }).object as THREE.InstancedMesh;
+  const im = o !== null && o !== undefined && o.isInstancedMesh === true ? o.instanceMatrix : null;
+  if (im === null || im.isInstancedBufferAttribute !== true) return null;
+  // The program reads this mesh's own matrix buffer: three must not hand it to another instanced mesh of the material.
+  (builder as unknown as { objectSpecific: boolean }).objectSpecific = true;
+  const count = Math.max(im.count, 1);
+  const fits = count * 16 * 4 <= (builder as unknown as { getUniformBufferLimit(): number }).getUniformBufferLimit();
+  const known = fits ? uniformMatrices : columnMatrices;
+  let nodes = known.get(im);
+  if (nodes === undefined) known.set(im, (nodes = fits ? uniformMatrix(im, count) : columnMatrix(im)));
+  const columns = nodes.columns;
+  if (columns !== null)
+    OnBeforeFrameUpdate(() => {
+      if (columns.version !== im.version) columns.version = im.version;
+    });
+  return nodes;
+}
 
 /**
  * The instance's translation (object space) when the mesh drawn is an
@@ -180,27 +225,7 @@ const interleavedMatrices = new WeakMap<THREE.InstancedBufferAttribute, THREE.In
 export const instanceOrigin = Fn((builder: NodeBuilder) => {
   // An automatic batch's instances (instance-matrix columns of its geometry).
   if (buildReadsCopyColumns(builder)) return instanceOriginFromColumns();
-  const o = (builder as unknown as { object: THREE.Object3D }).object as THREE.InstancedMesh;
-  const im = o !== null && o !== undefined && o.isInstancedMesh === true ? o.instanceMatrix : null;
-  if (im === null || im.isInstancedBufferAttribute !== true) return vec3(0, 0, 0);
-  // The program reads this mesh's own matrix buffer: three must not hand it to another instanced mesh of the material.
-  (builder as unknown as { objectSpecific: boolean }).objectSpecific = true;
-  const count = Math.max(im.count, 1);
-  const limit = (builder as unknown as { getUniformBufferLimit(): number }).getUniformBufferLimit();
-  if (count * 16 * 4 <= limit) {
-    const matrices = buffer(im.array as Float32Array, 'mat4', count) as unknown as { element(i: unknown): ReturnType<typeof mat4> };
-    return matrices.element(instanceIndex).mul(vec4(0, 0, 0, 1)).xyz;
-  }
-  let ib = interleavedMatrices.get(im);
-  if (ib === undefined) {
-    ib = new THREE.InstancedInterleavedBuffer(im.array as Float32Array, 16, 1);
-    interleavedMatrices.set(im, ib);
-  }
-  const shared = ib;
-  OnBeforeFrameUpdate(() => {
-    if (shared.version !== im.version) shared.version = im.version;
-  });
-  return (instancedBufferAttribute(shared as unknown as THREE.InstancedBufferAttribute, 'vec4', 16, 12) as unknown as ReturnType<typeof vec4>).xyz;
+  return (instanceMatrixOf(builder)?.origin as ReturnType<typeof vec3> | undefined) ?? vec3(0, 0, 0);
 });
 
 /**
@@ -209,14 +234,17 @@ export const instanceOrigin = Fn((builder: NodeBuilder) => {
  * position stage never see the same builder object. One build runs at a time, and a placement sets its draw's
  * values before the material's position stage reads them in the same build.
  */
-const copyRoots = new WeakMap<object, unknown>();
+const copyRoots = new WeakMap<object, { readonly root: unknown; readonly point: (p: unknown) => unknown }>();
 const copyBends = new WeakMap<object, unknown>();
 const drawOf = (builder: NodeBuilder): object | null => ((builder as unknown as { object?: object | null }).object ?? null);
 
-/** A placement tells the build where its copy stands (object space; inside the placement, before the material's position node). */
-export function setCopyRoot(builder: NodeBuilder, root: unknown): void {
+/**
+ * A placement tells the build where its copy stands, and where the copy has a point of the mesh (object space; inside
+ * the placement, before the material's position node).
+ */
+export function setCopyRoot(builder: NodeBuilder, root: unknown, point: (p: unknown) => unknown): void {
   const o = drawOf(builder);
-  if (o !== null) copyRoots.set(o, root);
+  if (o !== null) copyRoots.set(o, { root, point });
 }
 
 /**
@@ -226,8 +254,17 @@ export function setCopyRoot(builder: NodeBuilder, root: unknown): void {
  */
 export const copyRoot = Fn((builder: NodeBuilder) => {
   const o = drawOf(builder);
-  return ((o !== null ? copyRoots.get(o) : undefined) as ReturnType<typeof vec3> | undefined) ?? instanceOrigin();
+  return ((o !== null ? copyRoots.get(o)?.root : undefined) as ReturnType<typeof vec3> | undefined) ?? instanceOrigin();
 });
+
+/** Where the drawn copy has the point `p` of its mesh (a vec3 node of the mesh's own space; object space), placed as its vertices are. Vertex stage. */
+export function copyPoint(builder: NodeBuilder, p: Vec3): Vec3 {
+  const o = drawOf(builder);
+  const placed = o !== null ? copyRoots.get(o) : undefined;
+  if (placed !== undefined) return placed.point(p) as Vec3;
+  const matrix = buildReadsCopyColumns(builder) ? instanceMatrixFromColumns() : instanceMatrixOf(builder)?.matrix;
+  return matrix === undefined ? p : matrix.mul(vec4(p, 1)).xyz;
+}
 
 /** A placement tells the build how readily its copies give way to subjects (a float node; inside the placement). */
 export function setCopyBend(builder: NodeBuilder, bend: unknown): void {

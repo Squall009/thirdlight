@@ -8,12 +8,14 @@
  * origin, else the object's), so tall grass and scaled-up copies bend
  * further than short ones. A mesh without COLOR_0 sways by its height share
  * of the first metre instead. On top of the wind, the plant gives way to what
- * presses into the interaction field by the same weight and height
- * (`interaction-field.ts`; WebGL 2 runs no field and bends round the view's
- * few subjects instead, `subject-bend.ts`). Both faces are shaded with the
- * model's normal (no turn on a back face). A draw marked as lying wholly past
- * the material's `windDistance` (a plant's far level, `wind-reach.ts`) builds
- * no wind term at all.
+ * presses into the interaction field at the foot of the vertex's stem
+ * (`plant-stems.ts`): each stem leans as one and turns about its foot by its
+ * weights, so what it carries keeps its shape (`interaction-field.ts`; WebGL 2
+ * runs no field and bends round the view's few subjects instead,
+ * `subject-bend.ts`). Both faces are shaded with the model's normal (no turn
+ * on a back face). A draw marked as lying wholly past the material's
+ * `windDistance` (a plant's far level, `wind-reach.ts`) builds no wind term at
+ * all.
  */
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
@@ -24,8 +26,9 @@ import { carryGraphOnClone, drawThroughBank, GraphBank } from './graph-share';
 import { OBJECT_FRAME_KEY } from './static-merge';
 import { declareVertexReach } from './vertex-reach';
 import { needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
-import { FOLIAGE_FALLBACK_HEIGHT_M, type InteractionField } from './interaction-field';
-import { copyBend, copyRoot, copySurface, ROOT_COLOUR_KEY } from './node-materials';
+import type { InteractionField } from './interaction-field';
+import { copyBend, copyPoint, copyRoot, copySurface, ROOT_COLOUR_KEY } from './node-materials';
+import { FOLIAGE_FALLBACK_HEIGHT_M, PLANT_STEM_ATTRIBUTE } from './plant-stems';
 import type { WindField } from './wind-field';
 import { WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 
@@ -37,14 +40,16 @@ import { WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 const FOLIAGE_BEND_M = 0.12;
 const FOLIAGE_SAG = 0.35;
 const FOLIAGE_FLUTTER_M = 0.015;
+/** A vertex this near its copy's root (m) is one of a copy left out (its placement puts them all there), or holds still. */
+const LEFT_OUT_M = 1e-4;
 
-/** A mesh's height in the world (its geometry's bounds times its world scale up): the most a vertex stands above its root. */
-function meshHeight(mesh: THREE.Mesh): number {
+/** A mesh's height and half its width in the world (its geometry's bounds times its world scale): the most a vertex stands above its root and beside its stem's foot. */
+function meshSize(mesh: THREE.Mesh): { tall: number; across: number } {
   const g = mesh.geometry;
   if (g.boundingBox === null) g.computeBoundingBox();
   const b = g.boundingBox!;
   const e = mesh.matrixWorld.elements;
-  return Math.max(0, b.max.y - Math.min(0, b.min.y)) * Math.hypot(e[4]!, e[5]!, e[6]!);
+  return { tall: Math.max(0, b.max.y - Math.min(0, b.min.y)) * Math.hypot(e[4]!, e[5]!, e[6]!), across: Math.hypot((b.max.x - b.min.x) * Math.hypot(e[0]!, e[1]!, e[2]!), (b.max.z - b.min.z) * Math.hypot(e[8]!, e[9]!, e[10]!)) / 2 };
 }
 
 /** The library's shared uniforms the foliage reads: the clock (and its value a frame ago) and the view's eye. */
@@ -65,6 +70,20 @@ const webglBuild = (builder: NodeBuilder): boolean => (builder as unknown as { r
 
 /** Whether the drawn geometry carries COLOR_0 (the wind's weights). */
 const hasVertexData = (builder: NodeBuilder): boolean => (builder as unknown as { geometry: THREE.BufferGeometry }).geometry.hasAttribute('color');
+
+/**
+ * The foot (world) of the stem a vertex belongs to and how high the stem stands (m; under 0: a wide one, 0: a crown), as
+ * `plant-stems.ts` worked them out. A mesh without stems (no model's) is a crown: it gives way where it is touched.
+ */
+function stemOf(builder: NodeBuilder, world: N, root: N): { foot: N; stand: N } {
+  if (!(builder as unknown as { geometry: THREE.BufferGeometry }).geometry.hasAttribute(PLANT_STEM_ATTRIBUTE)) return { foot: TSL.vec3(world.x, root.y, world.z), stand: TSL.float(0) };
+  const stem = TSL.attribute(PLANT_STEM_ATTRIBUTE, 'vec4');
+  const at = (p: N): N => TSL.modelWorldMatrix.mul(TSL.vec4(copyPoint(builder, p) as N, 1)).xyz;
+  const foot = at(stem.xyz).toVar();
+  // As high as the copy is scaled.
+  const high = TSL.distance(at(stem.xyz.add(TSL.vec3(0, stem.w, 0))), foot);
+  return { foot, stand: high.mul(TSL.sign(stem.w)) };
+}
 
 /** The nodes a material library's foliage materials share, by its wind field: a set without and one with a root colour (made when first worn). */
 const nodesOf = new WeakMap<WindField, Map<boolean, FoliageNodes>>();
@@ -89,6 +108,9 @@ const foliageValues = (p: Readonly<Record<string, unknown>>) => ({
   rootColour: Math.min(1, Math.max(0, num(p['rootColour'], 0))),
   rootColourHeight: Math.min(1, Math.max(0.01, num(p['rootColourHeight'], 0.4))),
 });
+
+/** Whether {@link installFoliage} made `m` a foliage material. */
+export const isFoliage = (m: THREE.Material): boolean => m.userData[WIND_REACH_KEY] !== undefined;
 
 /**
  * Make `m` a foliage material. Every plant of one library (its clock, wind and interaction field) draws
@@ -121,11 +143,13 @@ export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record
   // its largest (COLOR_0 at 1, the sway's sine at 1, the strongest wind the field holds, the wind near, the mesh's
   // full height above its root), the sag and the flutter added. A draw past the wind's reach moves only by the field.
   declareVertexReach(m, (mesh) => {
-    const tall = mesh === undefined ? FOLIAGE_FALLBACK_HEIGHT_M : Math.max(FOLIAGE_FALLBACK_HEIGHT_M, meshHeight(mesh));
-    if (mesh?.geometry.hasAttribute(WIND_STILL_ATTRIBUTE) === true) return field.reach(tall);
+    const size = mesh === undefined ? { tall: 0, across: 0 } : meshSize(mesh);
+    const tall = Math.max(FOLIAGE_FALLBACK_HEIGHT_M, size.tall);
+    const pushed = field.reach(tall, size.across);
+    if (mesh?.geometry.hasAttribute(WIND_STILL_ATTRIBUTE) === true) return pushed;
     const wind = windField.maxAmount();
     const sway = wind * Math.max(0, values.bend) * FOLIAGE_BEND_M * tall * Math.hypot(1, FOLIAGE_SAG);
-    return sway + Math.max(0, values.flutter) * FOLIAGE_FLUTTER_M * (wind + 0.5) + field.reach(tall);
+    return sway + Math.max(0, values.flutter) * FOLIAGE_FLUTTER_M * (wind + 0.5) + pushed;
   });
 }
 
@@ -157,7 +181,7 @@ function foliageNodes(g: FoliageGlobals, windField: WindField, field: Interactio
     const before = previous ? TSL.vec3(0).toVar() : null;
     const height = TSL.max(world.y.sub(root.y), 0).toVar();
     const share = TSL.clamp(height.div(FOLIAGE_FALLBACK_HEIGHT_M), 0, 1);
-    // How far the vertex can lean (metres): its bend weight squared times its height above its root.
+    // How far the wind can bend the vertex (metres): its bend weight squared times its height above its root.
     const capacity = (weighted ? colour.r.mul(colour.r) : share.mul(share)).mul(height).toVar();
     const away = TSL.length(g.eye.sub(world));
     if (!still) TSL.If(windDistance.lessThanEqual(0).or(away.lessThan(windDistance)), () => {
@@ -180,18 +204,20 @@ function foliageNodes(g: FoliageGlobals, windField: WindField, field: Interactio
       out.assign(local.add(offsetAt(g.time)));
       before?.assign(offsetAt(g.timePrevious));
     });
-    // Round what presses into the interaction field (nothing live, or a vertex that cannot lean: a root, a dropped cover
-    // candidate: skipped), from the plant's rest pose, on top of the wind. WebGL 2 runs no field: it reads the view's
-    // subjects' push through the same call.
+    // Out of the way of what presses into the interaction field, from the plant's rest pose and on top of the wind:
+    // the vertex leans with its stem. Skipped where nothing is live, for a vertex that holds still, and for a copy its
+    // placement leaves out (every vertex at its root, or far under the ground).
+    // WebGL 2 runs no field: it reads the view's subjects' push through the same call.
     const webgl = webglBuild(builder);
-    if (field.reads(webgl)) TSL.If(field.liveFor(webgl).greaterThan(0).and(capacity.greaterThan(0)), () => {
-      const pushed = TSL.modelWorldMatrixInverse.mul(TSL.vec4(field.foliageOffset(world, height, capacity.mul(copyBend()), webgl), 0)).xyz;
-      if (before === null) out.addAssign(pushed);
-      else {
-        const p = pushed.toVar();
-        out.addAssign(p);
-        before.addAssign(p);
-      }
+    if (field.reads(webgl)) TSL.If(field.liveFor(webgl).greaterThan(0).and(TSL.distance(world, root).greaterThan(LEFT_OUT_M)), () => {
+      const { foot, stand } = stemOf(builder, world, root);
+      const from = world.sub(foot).toVar();
+      const weight = weighted ? colour.r : TSL.clamp(from.y.div(FOLIAGE_FALLBACK_HEIGHT_M), 0, 1);
+      TSL.If(weight.greaterThan(0).and(from.y.greaterThan(0)), () => {
+        const pushed = TSL.modelWorldMatrixInverse.mul(TSL.vec4(field.foliageOffset(foot, { x: from.x, y: from.y, z: from.z, weight, stand }, copyBend(), webgl), 0)).xyz.toVar();
+        out.addAssign(pushed);
+        before?.addAssign(pushed);
+      });
     });
     if (before !== null) TSL.positionPrevious.assign(TSL.positionPrevious.add(before));
     return out;
