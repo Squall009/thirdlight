@@ -146,7 +146,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     setTextureMemory: (scale) => p.qualityControl.memory.setPlayer(scale),
     farGpuBudgetBytes: () => memoryBudgetBytes(p.qualityControl.level(), 'farGpu', p.qualityControl.memory.machine()),
     materialLibrary: () => p.materials.library,
-    underwaterEye: () => p.materials.library?.fluid.underwater.eye ?? null,
+    underwaterEye: () => p.materials.library?.fluid.underwater.eyeOf(p.pictures.first.camera) ?? null,
     qualityFrameRateCap: () => p.qualityControl.level().frameRateCap ?? null,
     lightingState: () => {
       const light = p.surfaceLight;

@@ -521,8 +521,11 @@ const drawnWindow = (s: FogMarchSource, camera?: THREE.Camera): FogDensityWindow
  */
 export class FogMarch {
   private readonly sources = new Map<() => Iterable<FogMarchSource>, FogExpects>();
-  /** Frames the stage was updated for at rest since its nodes were made: past {@link IDLE_DRAWS} its target is not drawn. */
-  private idleFrames = 0;
+  /**
+   * Of each picture, by its camera: its frames marched, and those at rest since a stage's nodes were last made (past
+   * {@link IDLE_DRAWS} its target is not drawn).
+   */
+  private counts = new WeakMap<THREE.Camera, { marched: number; idle: number }>();
   /** The targets of the stages built and not disposed. */
   private readonly targets = new Set<N>();
   readonly u = new FogMarchUniforms();
@@ -533,7 +536,6 @@ export class FogMarch {
   hidden = false;
   /** Where movers cleared interactive fog, round each group of pictures near each other: the march reads them through the first (null: no interaction field on this page, WebGL 2's). */
   private readonly presences: PerGroup<FogPresence> | null;
-  private frames = 0;
   private readonly sun = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
   private readonly offGpu: () => void;
@@ -674,10 +676,12 @@ export class FogMarch {
   update(camera: THREE.Camera, keyLight: readonly [number, number, number] | null): void {
     const u = this.u;
     const s = this.aim(camera);
+    const count = this.counts.get(camera) ?? { marched: 0, idle: 0 };
+    this.counts.set(camera, count);
     if (s === null) {
       // At rest the march's pass is not drawn once its programs were made: the picture's composite does not read it.
-      this.idleFrames += 1;
-      this.setDrawn(this.idleFrames <= IDLE_DRAWS);
+      count.idle += 1;
+      this.setDrawn(count.idle <= IDLE_DRAWS);
       return;
     }
     this.setDrawn(true);
@@ -687,7 +691,7 @@ export class FogMarch {
     (u.originM.value as THREE.Vector3).set(o[0], o[1], o[2]);
     const sun = keyLight === null ? this.sun.set(0, 1, 0) : this.sun.set(-keyLight[0], -keyLight[1], -keyLight[2]);
     (u.sunDir.value as THREE.Vector3).copy(sun.transformDirection(this.m));
-    u.frame.value = this.frames = (this.frames + 1) % 1024;
+    u.frame.value = count.marched = (count.marched + 1) % 1024;
   }
 
   /** What reads the window reads the one round `camera`'s eye from here on: its place, its texture and its slots' looks. Returns whose it is (null: no gas is drawn there). */
@@ -745,7 +749,7 @@ export class FogMarch {
     const marched: N = part !== null ? partTexture(drawnInto.texture, part, target) : target;
     const ends: N = part !== null ? partTexture(endTexture, part, target) : texture(endTexture);
     this.targets.add(target);
-    this.idleFrames = 0;
+    this.counts = new WeakMap();
     const u = this.u;
     const base = input.color;
     const node = Fn(() => {

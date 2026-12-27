@@ -91,7 +91,7 @@ export function addPicture(p: AdapterParts, fit: CanvasFitHost, canvas: unknown,
     },
     projectToScreen: (target, out) => !state.disposed && placeInPicture(graph, camera, target, out),
     cameraEye: () => (state.disposed ? null : eyeOf(camera)),
-    underwaterEye: () => null,
+    underwaterEye: () => p.materials.library?.fluid.underwater.eyeOf(camera) ?? null,
     exposeNear: (share) => p.environment.renderer?.exposeNear(p.environment.renderer.adaptedExposure(), share, camera),
     remove() {
       if (gone) return;
