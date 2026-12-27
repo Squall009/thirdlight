@@ -1,0 +1,5412 @@
+{
+ "format": 1,
+ "packId": "guards",
+ "name": "Guards",
+ "description": "Enemies for any project: they walk their rounds, look up at a noise, and once they have found a player they fight as a group. They fire from behind cover, take turns, go round the side, duck under fire, reload, and search where they lost sight of you. With allies who go along with a player and fight on their side, a gun to try them with, and their scripts to change.",
+ "folder": "assets/guards",
+ "assets": [
+  {
+   "assetId": "guard-character",
+   "kind": "model",
+   "displayName": "Character (Guards)",
+   "file": "Character.glb",
+   "sha256": "aa1fba3071f5ed35a7cacef3a2757600e76b38214017e338bc7bca22197cb875",
+   "bytes": 948892
+  },
+  {
+   "assetId": "guard-movements",
+   "kind": "model",
+   "displayName": "Movements with a weapon (Guards)",
+   "file": "movements.glb",
+   "sha256": "aa2fcd42397c6978bcf5a6de10cb45bf5c9fec7b4b92fa186f450f0834f71fab",
+   "bytes": 291968
+  },
+  {
+   "assetId": "guard-vest",
+   "kind": "model",
+   "displayName": "Guard vest (Guards)",
+   "file": "vest.glb",
+   "sha256": "184a60bb41d3c73116392bbc6529c01b180a96e97ee7a3e7d8073a550e6841a0",
+   "bytes": 66468,
+   "materials": {
+    "paint": "guard-paint",
+    "dark": "guard-dark",
+    "mark": "guard-mark"
+   }
+  },
+  {
+   "assetId": "guard-helmet",
+   "kind": "model",
+   "displayName": "Guard helmet (Guards)",
+   "file": "helmet.glb",
+   "sha256": "354922b66c059a43ed392962f5928677c5f0ae751e795615c78d24126af402e1",
+   "bytes": 37468,
+   "materials": {
+    "paint": "guard-paint",
+    "dark": "guard-dark",
+    "mark": "guard-mark"
+   }
+  },
+  {
+   "assetId": "guard-visor",
+   "kind": "model",
+   "displayName": "Guard visor (Guards)",
+   "file": "visor.glb",
+   "sha256": "dff05dbfb3c86b82af6bf62ba4b5cfc4aa997f82dad6d71617212b247719dfed",
+   "bytes": 10728,
+   "materials": {
+    "lamp": "guard-lamp"
+   }
+  },
+  {
+   "assetId": "guard-streak",
+   "kind": "model",
+   "displayName": "Streak of light (Guards)",
+   "file": "streak.glb",
+   "sha256": "3388a229623e0db99522960e19c5176fcc24df513492c18daab29cd22921fbe6",
+   "bytes": 2368,
+   "materials": {
+    "streak": "guard-streak"
+   }
+  },
+  {
+   "assetId": "guard-rifle",
+   "kind": "model",
+   "displayName": "Rifle (Guards)",
+   "file": "rifle.glb",
+   "sha256": "4cccbd12c79ca52fa3b431aeba13a1f811051427a77d460a50ca81d2c1375488",
+   "bytes": 287920,
+   "materials": {
+    "steel": "guard-steel",
+    "dark": "guard-dark",
+    "mark": "guard-mark"
+   }
+  },
+  {
+   "assetId": "guard-paintwork",
+   "kind": "texture",
+   "displayName": "Paintwork (Guards)",
+   "file": "paintwork.ktx2",
+   "sha256": "1a5819fe9fc28b6591f0ac0e3a78528050653ca856860071355367cbaa5f44d2",
+   "bytes": 30262
+  },
+  {
+   "assetId": "guard-hole-picture",
+   "kind": "texture",
+   "displayName": "Bullet hole (Guards)",
+   "file": "hole.ktx2",
+   "sha256": "f29d1a07158d83c91a8b5c0dda9d2ee1e66ead63d53aca0fcf8f3ffaf5ed09a6",
+   "bytes": 4590
+  },
+  {
+   "assetId": "guard-hole-normal",
+   "kind": "texture",
+   "displayName": "Bullet hole (normal map) (Guards)",
+   "file": "hole-normal.ktx2",
+   "sha256": "fcf5dc0981c77edd816d35e7dda21db66b7f94712b97f8ce4bca5707148f295d",
+   "bytes": 3327
+  },
+  {
+   "assetId": "guard-dust-picture",
+   "kind": "texture",
+   "displayName": "Dust (Guards)",
+   "file": "dust.ktx2",
+   "sha256": "65ce3de36c23a6d7bc0f27f249a0416be9bf3cc5ab302d957845c3fe3b187545",
+   "bytes": 17542
+  },
+  {
+   "assetId": "guard-glow",
+   "kind": "texture",
+   "displayName": "Glow (Guards)",
+   "file": "glow.ktx2",
+   "sha256": "5d8eeefb14cbccb64cc2706cf1170602668eb6df3761fa7875cb20ef36752874",
+   "bytes": 1665
+  },
+  {
+   "assetId": "guard-hurt-edges",
+   "kind": "texture",
+   "displayName": "Red edges (Guards)",
+   "file": "hurt-edges.png",
+   "sha256": "8b46e39d1d959a793b06971bc5c28c7f1bab4316cada264faa3638a35cb89cc3",
+   "bytes": 15154
+  },
+  {
+   "assetId": "guard-shot",
+   "kind": "audio",
+   "displayName": "Rifle shot (Guards)",
+   "file": "shot.wav",
+   "sha256": "68e579c896729565f5d1a66477eb11795a783bf2bcef97d5a17ee1edd3f9f026",
+   "bytes": 46124
+  },
+  {
+   "assetId": "guard-dry",
+   "kind": "audio",
+   "displayName": "Empty chamber (Guards)",
+   "file": "dry.wav",
+   "sha256": "76e4b7c0bc8518a388804a5c5ac7897b63414a25c93a82647b5ff76d42e09cee",
+   "bytes": 4524
+  },
+  {
+   "assetId": "guard-magazine-out",
+   "kind": "audio",
+   "displayName": "Magazine out (Guards)",
+   "file": "magazine-out.wav",
+   "sha256": "0da14c261cf24f6b788b79a711d3fd33b5cf720eaf7b261477ad0504d5dd62eb",
+   "bytes": 12844
+  },
+  {
+   "assetId": "guard-magazine-in",
+   "kind": "audio",
+   "displayName": "Magazine in (Guards)",
+   "file": "magazine-in.wav",
+   "sha256": "6d79a1ec05a5d686a788858aa13601c077c7726adce9889d205abe43a144a8cc",
+   "bytes": 14124
+  },
+  {
+   "assetId": "guard-swing",
+   "kind": "audio",
+   "displayName": "Swing (Guards)",
+   "file": "swing.wav",
+   "sha256": "319785613d62570bc916f0b65466b9c685cf20e9d6261c3d44ac0d4e005b7c21",
+   "bytes": 21804
+  },
+  {
+   "assetId": "guard-strike",
+   "kind": "audio",
+   "displayName": "Butt strikes (Guards)",
+   "file": "strike.wav",
+   "sha256": "e3e63559bac3c23c77c004af7324d731dfdf7b3bc59cecd578bdf99138f9c97c",
+   "bytes": 16684
+  },
+  {
+   "assetId": "guard-chip-1",
+   "kind": "audio",
+   "displayName": "Hit: stone 1 (Guards)",
+   "file": "chip-1.wav",
+   "sha256": "a4d8eb83c03c02fab6a7f016eb286dce421e4627c2740165fa9c917e5f6ccba5",
+   "bytes": 16684
+  },
+  {
+   "assetId": "guard-chip-2",
+   "kind": "audio",
+   "displayName": "Hit: stone 2 (Guards)",
+   "file": "chip-2.wav",
+   "sha256": "947101e0d83f8a34a15d9e9a7f96818692ec37c121223f8c3bc6f53ddb180202",
+   "bytes": 16684
+  },
+  {
+   "assetId": "guard-step-1",
+   "kind": "audio",
+   "displayName": "Step 1 (Guards)",
+   "file": "step-1.wav",
+   "sha256": "b5539578bdae6650a2777a2027478daaaf744938e25ce6e76e45b89ecd1ddb1a",
+   "bytes": 12844
+  },
+  {
+   "assetId": "guard-step-2",
+   "kind": "audio",
+   "displayName": "Step 2 (Guards)",
+   "file": "step-2.wav",
+   "sha256": "bb8dec70d5a755454d3a7be898e507810954424a58ef2fc58606dfcb99457f83",
+   "bytes": 12844
+  },
+  {
+   "assetId": "guard-step-3",
+   "kind": "audio",
+   "displayName": "Step 3 (Guards)",
+   "file": "step-3.wav",
+   "sha256": "7854d7354d5b460d7913b1904c953852ce410aa9cc81eae37704a289430dcff2",
+   "bytes": 12844
+  },
+  {
+   "assetId": "guard-step-4",
+   "kind": "audio",
+   "displayName": "Step 4 (Guards)",
+   "file": "step-4.wav",
+   "sha256": "3ca3d99baa7450aa9dd6d6c9d89d20518c20cb0efb6a384feb826c1d9acab3a0",
+   "bytes": 12844
+  },
+  {
+   "assetId": "guard-hurt",
+   "kind": "audio",
+   "displayName": "Hurt (Guards)",
+   "file": "hurt.wav",
+   "sha256": "1e1196ed12db5741f34a2fd5c342836f566f321efc711f3fcd4e194a4d42003f",
+   "bytes": 23084
+  },
+  {
+   "assetId": "guard-up",
+   "kind": "audio",
+   "displayName": "Guard switched on (Guards)",
+   "file": "up.wav",
+   "sha256": "e8f9c0e04d9b70ec75d3030a35f842d91e38bd07cf8e09f496d213aa24a24f64",
+   "bytes": 48044
+  },
+  {
+   "assetId": "guard-alarm",
+   "kind": "audio",
+   "displayName": "Guard has found you (Guards)",
+   "file": "alarm.wav",
+   "sha256": "9408d20dbed0c6c435d1bff56eb57a6fee634e2b7df619a702565c96d078a7e9",
+   "bytes": 33324
+  },
+  {
+   "assetId": "guard-word-1",
+   "kind": "audio",
+   "displayName": "Guard says something 1 (Guards)",
+   "file": "word-1.wav",
+   "sha256": "501661adaeeea564a4f8ec593b4d3c8fcdde7ebee84626cb986d696b934e8482",
+   "bytes": 39724
+  },
+  {
+   "assetId": "guard-word-2",
+   "kind": "audio",
+   "displayName": "Guard says something 2 (Guards)",
+   "file": "word-2.wav",
+   "sha256": "ed810bec8748a7eaf08ce833761d4718eb8b0440904c1b291591dd96f2398ec8",
+   "bytes": 35244
+  },
+  {
+   "assetId": "guard-word-3",
+   "kind": "audio",
+   "displayName": "Guard says something 3 (Guards)",
+   "file": "word-3.wav",
+   "sha256": "ceb92364727c08c09a6d86044d80c44dcc1ccd98dd6cbc80417b13e24473dc51",
+   "bytes": 44844
+  },
+  {
+   "assetId": "guard-hit",
+   "kind": "audio",
+   "displayName": "Guard is hit (Guards)",
+   "file": "hit.wav",
+   "sha256": "443571cc210033a0fc9a09682d2174655beec7e3db1f5f31bef3e78169a5872d",
+   "bytes": 25644
+  },
+  {
+   "assetId": "guard-down",
+   "kind": "audio",
+   "displayName": "Guard shuts down (Guards)",
+   "file": "down.wav",
+   "sha256": "7776a2f56ac9ce107f7d37047a3ad541922642fd6da688540c7e4fee2f5de863",
+   "bytes": 96044
+  }
+ ],
+ "libraries": [
+  {
+   "libraryId": "guards",
+   "name": "Guards",
+   "files": [
+    "src/bodies.ts",
+    "src/group.ts",
+    "src/index.ts",
+    "src/shots.ts",
+    "src/vectors.ts",
+    "src/words.ts"
+   ]
+  }
+ ],
+ "scripts": [
+  {
+   "behaviorId": "guard",
+   "displayName": "Guard",
+   "files": [
+    "src/body.ts",
+    "src/index.ts",
+    "src/mind.ts",
+    "src/state.ts"
+   ]
+  },
+  {
+   "behaviorId": "guard-gun",
+   "displayName": "Gun for the player",
+   "files": [
+    "src/aim.ts",
+    "src/gun.ts",
+    "src/index.ts",
+    "src/life.ts"
+   ]
+  }
+ ],
+ "needs": {
+  "tags": [
+   "foe",
+   "ally"
+  ],
+  "actions": [
+   {
+    "name": "fire",
+    "type": "button",
+    "map": "gameplay",
+    "bindings": [
+     {
+      "kind": "pointerButton",
+      "button": "left"
+     },
+     {
+      "kind": "gamepadButton",
+      "button": 7
+     }
+    ]
+   },
+   {
+    "name": "reload",
+    "type": "button",
+    "map": "gameplay",
+    "bindings": [
+     {
+      "kind": "key",
+      "code": "KeyR"
+     },
+     {
+      "kind": "gamepadButton",
+      "button": 2
+     }
+    ]
+   }
+  ]
+ },
+ "commands": [
+  {
+   "op": "setAssetOptions",
+   "args": {
+    "assetId": "guard-movements",
+    "clipsFor": "guard-character"
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "guard-paint",
+     "name": "Paint of a guard",
+     "shader": "standard",
+     "params": {
+      "color": "#e6e8e4",
+      "roughness": 0.55
+     },
+     "textures": {
+      "map": "guard-paintwork"
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "guard-paint-ally",
+     "name": "Paint of an ally",
+     "shader": "standard",
+     "params": {
+      "color": "#3f78b5",
+      "roughness": 0.55
+     },
+     "textures": {
+      "map": "guard-paintwork"
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "guard-mark",
+     "name": "Marking orange",
+     "shader": "standard",
+     "params": {
+      "color": "#f07a2a",
+      "roughness": 0.55
+     },
+     "textures": {
+      "map": "guard-paintwork"
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "guard-dark",
+     "name": "Dark metal",
+     "shader": "standard",
+     "params": {
+      "color": "#33383d",
+      "roughness": 0.5,
+      "metalness": 0.4
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "guard-steel",
+     "name": "Steel",
+     "shader": "standard",
+     "params": {
+      "color": "#96989a",
+      "roughness": 0.45,
+      "metalness": 0.5
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "guard-lamp",
+     "name": "Lamp of a visor",
+     "shader": "standard",
+     "params": {
+      "color": "#ffffff",
+      "roughness": 0.85,
+      "emissive": "#fff2d8",
+      "emissiveIntensity": 2
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "guard-streak",
+     "name": "Tracer",
+     "shader": "standard",
+     "params": {
+      "color": "#000000",
+      "roughness": 0.85,
+      "emissive": "#ffc27a",
+      "emissiveIntensity": 10
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "guard-hole",
+     "name": "Bullet hole",
+     "shader": "decal",
+     "params": {},
+     "textures": {
+      "map": "guard-hole-picture",
+      "normalMap": "guard-hole-normal"
+     }
+    }
+   }
+  },
+  {
+   "op": "setEffect",
+   "args": {
+    "effect": {
+     "effectId": "guard-tracer",
+     "name": "Tracer",
+     "duration": 0.1,
+     "loop": false,
+     "seed": 11,
+     "bounds": {
+      "center": [
+       0,
+       0,
+       0
+      ],
+      "size": [
+       320,
+       320,
+       320
+      ]
+     },
+     "parameters": [
+      {
+       "key": "velocity",
+       "type": "vec3",
+       "default": [
+        0,
+        0,
+        60
+       ],
+       "label": "Velocity"
+      },
+      {
+       "key": "life",
+       "type": "float",
+       "default": 0.5,
+       "label": "Seconds"
+      }
+     ],
+     "systems": [
+      {
+       "systemId": "streak",
+       "name": "Streak",
+       "maxParticles": 1,
+       "space": "world",
+       "graph": {
+        "nodes": [
+         {
+          "id": "initialize",
+          "type": "initialize",
+          "position": [
+           320,
+           0
+          ]
+         },
+         {
+          "id": "initialize-0",
+          "type": "init.position.point",
+          "position": [
+           320,
+           140
+          ]
+         },
+         {
+          "id": "initialize-1",
+          "type": "init.velocity",
+          "position": [
+           320,
+           280
+          ],
+          "data": {
+           "max": [
+            0,
+            0,
+            0
+           ],
+           "min": [
+            0,
+            0,
+            0
+           ]
+          }
+         },
+         {
+          "id": "initialize-1-max",
+          "type": "value.parameter",
+          "position": [
+           160,
+           300
+          ],
+          "data": {
+           "key": "velocity"
+          }
+         },
+         {
+          "id": "initialize-1-min",
+          "type": "value.parameter",
+          "position": [
+           160,
+           240
+          ],
+          "data": {
+           "key": "velocity"
+          }
+         },
+         {
+          "id": "initialize-2",
+          "type": "init.lifetime",
+          "position": [
+           320,
+           420
+          ],
+          "data": {
+           "max": 0.1,
+           "min": 0.1
+          }
+         },
+         {
+          "id": "initialize-2-max",
+          "type": "value.parameter",
+          "position": [
+           160,
+           440
+          ],
+          "data": {
+           "key": "life"
+          }
+         },
+         {
+          "id": "initialize-2-min",
+          "type": "value.parameter",
+          "position": [
+           160,
+           380
+          ],
+          "data": {
+           "key": "life"
+          }
+         },
+         {
+          "id": "initialize-3",
+          "type": "init.size",
+          "position": [
+           320,
+           560
+          ],
+          "data": {
+           "max": 2.4,
+           "min": 2.4
+          }
+         },
+         {
+          "id": "initialize-4",
+          "type": "init.color",
+          "position": [
+           320,
+           700
+          ],
+          "data": {
+           "alpha": 1,
+           "color": "#ffffff"
+          }
+         },
+         {
+          "id": "output",
+          "type": "output",
+          "position": [
+           960,
+           0
+          ]
+         },
+         {
+          "id": "output-0",
+          "type": "output.mesh",
+          "position": [
+           960,
+           140
+          ],
+          "data": {
+           "blend": "additive",
+           "material": "guard-streak",
+           "model": "guard-streak",
+           "orient": "velocity",
+           "shading": "material"
+          }
+         },
+         {
+          "id": "spawn",
+          "type": "spawn",
+          "position": [
+           0,
+           0
+          ]
+         },
+         {
+          "id": "spawn-0",
+          "type": "spawn.burst",
+          "position": [
+           0,
+           140
+          ],
+          "data": {
+           "count": 1
+          }
+         },
+         {
+          "id": "update",
+          "type": "update",
+          "position": [
+           640,
+           0
+          ]
+         }
+        ],
+        "edges": [
+         {
+          "id": "e0",
+          "from": {
+           "node": "spawn",
+           "port": "then"
+          },
+          "to": {
+           "node": "spawn-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e1",
+          "from": {
+           "node": "initialize",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e10",
+          "from": {
+           "node": "initialize-2-max",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "max"
+          }
+         },
+         {
+          "id": "e2",
+          "from": {
+           "node": "initialize-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e3",
+          "from": {
+           "node": "initialize-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e4",
+          "from": {
+           "node": "initialize-2",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-3",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e5",
+          "from": {
+           "node": "initialize-3",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-4",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e6",
+          "from": {
+           "node": "output",
+           "port": "then"
+          },
+          "to": {
+           "node": "output-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e7",
+          "from": {
+           "node": "initialize-1-min",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "min"
+          }
+         },
+         {
+          "id": "e8",
+          "from": {
+           "node": "initialize-1-max",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "max"
+          }
+         },
+         {
+          "id": "e9",
+          "from": {
+           "node": "initialize-2-min",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "min"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "setEffect",
+   "args": {
+    "effect": {
+     "effectId": "guard-flash",
+     "name": "Flash at a muzzle",
+     "duration": 0.1,
+     "loop": false,
+     "seed": 14,
+     "bounds": {
+      "center": [
+       0,
+       0,
+       0
+      ],
+      "size": [
+       16,
+       16,
+       16
+      ]
+     },
+     "parameters": [
+      {
+       "key": "out",
+       "type": "vec3",
+       "default": [
+        0,
+        1,
+        0
+       ],
+       "label": "Out of the surface"
+      }
+     ],
+     "systems": [
+      {
+       "systemId": "light",
+       "name": "Light",
+       "maxParticles": 1,
+       "space": "world",
+       "graph": {
+        "nodes": [
+         {
+          "id": "initialize",
+          "type": "initialize",
+          "position": [
+           320,
+           0
+          ]
+         },
+         {
+          "id": "initialize-0",
+          "type": "init.position.point",
+          "position": [
+           320,
+           140
+          ]
+         },
+         {
+          "id": "initialize-1",
+          "type": "init.lifetime",
+          "position": [
+           320,
+           280
+          ],
+          "data": {
+           "max": 0.05,
+           "min": 0.05
+          }
+         },
+         {
+          "id": "initialize-2",
+          "type": "init.color",
+          "position": [
+           320,
+           420
+          ],
+          "data": {
+           "alpha": 1,
+           "color": "#ffb55e"
+          }
+         },
+         {
+          "id": "output",
+          "type": "output",
+          "position": [
+           960,
+           0
+          ]
+         },
+         {
+          "id": "output-0",
+          "type": "output.light",
+          "position": [
+           960,
+           140
+          ],
+          "data": {
+           "intensity": 4.5,
+           "maxLights": 1,
+           "range": 6
+          }
+         },
+         {
+          "id": "spawn",
+          "type": "spawn",
+          "position": [
+           0,
+           0
+          ]
+         },
+         {
+          "id": "spawn-0",
+          "type": "spawn.burst",
+          "position": [
+           0,
+           140
+          ],
+          "data": {
+           "count": 1
+          }
+         },
+         {
+          "id": "update",
+          "type": "update",
+          "position": [
+           640,
+           0
+          ]
+         },
+         {
+          "id": "update-0",
+          "type": "update.color.gradient",
+          "position": [
+           640,
+           140
+          ],
+          "data": {
+           "gradient": [
+            0,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0
+           ]
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "e0",
+          "from": {
+           "node": "spawn",
+           "port": "then"
+          },
+          "to": {
+           "node": "spawn-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e1",
+          "from": {
+           "node": "initialize",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e2",
+          "from": {
+           "node": "initialize-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e3",
+          "from": {
+           "node": "initialize-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e4",
+          "from": {
+           "node": "update",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e5",
+          "from": {
+           "node": "output",
+           "port": "then"
+          },
+          "to": {
+           "node": "output-0",
+           "port": "in"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "systemId": "flash",
+       "name": "Flash",
+       "maxParticles": 3,
+       "space": "world",
+       "graph": {
+        "nodes": [
+         {
+          "id": "initialize",
+          "type": "initialize",
+          "position": [
+           320,
+           0
+          ]
+         },
+         {
+          "id": "initialize-0",
+          "type": "init.position.sphere",
+          "position": [
+           320,
+           140
+          ],
+          "data": {
+           "radius": 0.015
+          }
+         },
+         {
+          "id": "initialize-1",
+          "type": "init.velocity.direction",
+          "position": [
+           320,
+           280
+          ],
+          "data": {
+           "speedMax": 0.2,
+           "speedMin": 0
+          }
+         },
+         {
+          "id": "initialize-2",
+          "type": "init.velocity",
+          "position": [
+           320,
+           420
+          ],
+          "data": {
+           "max": [
+            0,
+            0,
+            0
+           ],
+           "min": [
+            0,
+            0,
+            0
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max",
+          "type": "value.parameter",
+          "position": [
+           160,
+           440
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-2-max-by",
+          "type": "value.vec3",
+          "position": [
+           160,
+           480
+          ],
+          "data": {
+           "value": [
+            3,
+            3,
+            3
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max-x",
+          "type": "math.multiply",
+          "position": [
+           240,
+           460
+          ],
+          "data": {
+           "type": "vec3"
+          }
+         },
+         {
+          "id": "initialize-2-min",
+          "type": "value.parameter",
+          "position": [
+           160,
+           380
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-3",
+          "type": "init.lifetime",
+          "position": [
+           320,
+           560
+          ],
+          "data": {
+           "max": 0.05,
+           "min": 0.03
+          }
+         },
+         {
+          "id": "initialize-4",
+          "type": "init.size",
+          "position": [
+           320,
+           700
+          ],
+          "data": {
+           "max": 0.3,
+           "min": 0.16
+          }
+         },
+         {
+          "id": "initialize-5",
+          "type": "init.color",
+          "position": [
+           320,
+           840
+          ],
+          "data": {
+           "alpha": 1,
+           "color": "#ffd08a"
+          }
+         },
+         {
+          "id": "initialize-6",
+          "type": "init.rotation",
+          "position": [
+           320,
+           980
+          ],
+          "data": {
+           "angleMax": 180,
+           "angleMin": -180
+          }
+         },
+         {
+          "id": "output",
+          "type": "output",
+          "position": [
+           960,
+           0
+          ]
+         },
+         {
+          "id": "output-0",
+          "type": "output.billboard",
+          "position": [
+           960,
+           140
+          ],
+          "data": {
+           "blend": "additive",
+           "texture": "guard-glow"
+          }
+         },
+         {
+          "id": "spawn",
+          "type": "spawn",
+          "position": [
+           0,
+           0
+          ]
+         },
+         {
+          "id": "spawn-0",
+          "type": "spawn.burst",
+          "position": [
+           0,
+           140
+          ],
+          "data": {
+           "count": 3
+          }
+         },
+         {
+          "id": "update",
+          "type": "update",
+          "position": [
+           640,
+           0
+          ]
+         },
+         {
+          "id": "update-0",
+          "type": "update.color.gradient",
+          "position": [
+           640,
+           140
+          ],
+          "data": {
+           "gradient": [
+            0,
+            1,
+            1,
+            1,
+            1,
+            0.5,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0
+           ]
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "e0",
+          "from": {
+           "node": "spawn",
+           "port": "then"
+          },
+          "to": {
+           "node": "spawn-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e1",
+          "from": {
+           "node": "initialize",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e10",
+          "from": {
+           "node": "initialize-2-min",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "min"
+          }
+         },
+         {
+          "id": "e11",
+          "from": {
+           "node": "initialize-2-max",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "a"
+          }
+         },
+         {
+          "id": "e12",
+          "from": {
+           "node": "initialize-2-max-by",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "b"
+          }
+         },
+         {
+          "id": "e13",
+          "from": {
+           "node": "initialize-2-max-x",
+           "port": "out"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "max"
+          }
+         },
+         {
+          "id": "e2",
+          "from": {
+           "node": "initialize-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e3",
+          "from": {
+           "node": "initialize-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e4",
+          "from": {
+           "node": "initialize-2",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-3",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e5",
+          "from": {
+           "node": "initialize-3",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-4",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e6",
+          "from": {
+           "node": "initialize-4",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-5",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e7",
+          "from": {
+           "node": "initialize-5",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-6",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e8",
+          "from": {
+           "node": "update",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e9",
+          "from": {
+           "node": "output",
+           "port": "then"
+          },
+          "to": {
+           "node": "output-0",
+           "port": "in"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "setEffect",
+   "args": {
+    "effect": {
+     "effectId": "guard-dust",
+     "name": "Dust of a hit",
+     "duration": 0.1,
+     "loop": false,
+     "seed": 21,
+     "bounds": {
+      "center": [
+       0,
+       0,
+       0
+      ],
+      "size": [
+       6,
+       6,
+       6
+      ]
+     },
+     "parameters": [
+      {
+       "key": "out",
+       "type": "vec3",
+       "default": [
+        0,
+        1,
+        0
+       ],
+       "label": "Out of the surface"
+      }
+     ],
+     "systems": [
+      {
+       "systemId": "dust",
+       "name": "Dust",
+       "maxParticles": 7,
+       "space": "world",
+       "graph": {
+        "nodes": [
+         {
+          "id": "initialize",
+          "type": "initialize",
+          "position": [
+           320,
+           0
+          ]
+         },
+         {
+          "id": "initialize-0",
+          "type": "init.position.sphere",
+          "position": [
+           320,
+           140
+          ],
+          "data": {
+           "radius": 0.015
+          }
+         },
+         {
+          "id": "initialize-1",
+          "type": "init.velocity.direction",
+          "position": [
+           320,
+           280
+          ],
+          "data": {
+           "speedMax": 0.78,
+           "speedMin": 0
+          }
+         },
+         {
+          "id": "initialize-2",
+          "type": "init.velocity",
+          "position": [
+           320,
+           420
+          ],
+          "data": {
+           "max": [
+            0,
+            0,
+            0
+           ],
+           "min": [
+            0,
+            0,
+            0
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max",
+          "type": "value.parameter",
+          "position": [
+           160,
+           440
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-2-max-by",
+          "type": "value.vec3",
+          "position": [
+           160,
+           480
+          ],
+          "data": {
+           "value": [
+            2.6,
+            2.6,
+            2.6
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max-x",
+          "type": "math.multiply",
+          "position": [
+           240,
+           460
+          ],
+          "data": {
+           "type": "vec3"
+          }
+         },
+         {
+          "id": "initialize-2-min",
+          "type": "value.parameter",
+          "position": [
+           160,
+           380
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-2-min-by",
+          "type": "value.vec3",
+          "position": [
+           160,
+           420
+          ],
+          "data": {
+           "value": [
+            0.65,
+            0.65,
+            0.65
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-min-x",
+          "type": "math.multiply",
+          "position": [
+           240,
+           400
+          ],
+          "data": {
+           "type": "vec3"
+          }
+         },
+         {
+          "id": "initialize-3",
+          "type": "init.lifetime",
+          "position": [
+           320,
+           560
+          ],
+          "data": {
+           "max": 0.8,
+           "min": 0.35
+          }
+         },
+         {
+          "id": "initialize-4",
+          "type": "init.size",
+          "position": [
+           320,
+           700
+          ],
+          "data": {
+           "max": 0.42,
+           "min": 0.252
+          }
+         },
+         {
+          "id": "initialize-5",
+          "type": "init.color",
+          "position": [
+           320,
+           840
+          ],
+          "data": {
+           "alpha": 0.5,
+           "color": "#b9b2a6"
+          }
+         },
+         {
+          "id": "initialize-6",
+          "type": "init.rotation",
+          "position": [
+           320,
+           980
+          ],
+          "data": {
+           "angleMax": 180,
+           "angleMin": -180,
+           "spinMax": 40,
+           "spinMin": -40
+          }
+         },
+         {
+          "id": "output",
+          "type": "output",
+          "position": [
+           960,
+           0
+          ]
+         },
+         {
+          "id": "output-0",
+          "type": "output.billboard",
+          "position": [
+           960,
+           140
+          ],
+          "data": {
+           "soft": true,
+           "softDistance": 0.12,
+           "texture": "guard-dust-picture"
+          }
+         },
+         {
+          "id": "spawn",
+          "type": "spawn",
+          "position": [
+           0,
+           0
+          ]
+         },
+         {
+          "id": "spawn-0",
+          "type": "spawn.burst",
+          "position": [
+           0,
+           140
+          ],
+          "data": {
+           "count": 7
+          }
+         },
+         {
+          "id": "update",
+          "type": "update",
+          "position": [
+           640,
+           0
+          ]
+         },
+         {
+          "id": "update-0",
+          "type": "update.drag",
+          "position": [
+           640,
+           140
+          ],
+          "data": {
+           "coefficient": 5
+          }
+         },
+         {
+          "id": "update-1",
+          "type": "update.size.curve",
+          "position": [
+           640,
+           280
+          ],
+          "data": {
+           "curve": [
+            0,
+            0.3,
+            0.25,
+            0.8,
+            1,
+            1.5
+           ]
+          }
+         },
+         {
+          "id": "update-2",
+          "type": "update.color.gradient",
+          "position": [
+           640,
+           420
+          ],
+          "data": {
+           "gradient": [
+            0,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0
+           ]
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "e0",
+          "from": {
+           "node": "spawn",
+           "port": "then"
+          },
+          "to": {
+           "node": "spawn-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e1",
+          "from": {
+           "node": "initialize",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e10",
+          "from": {
+           "node": "update-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e11",
+          "from": {
+           "node": "output",
+           "port": "then"
+          },
+          "to": {
+           "node": "output-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e12",
+          "from": {
+           "node": "initialize-2-min",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-min-x",
+           "port": "a"
+          }
+         },
+         {
+          "id": "e13",
+          "from": {
+           "node": "initialize-2-min-by",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-min-x",
+           "port": "b"
+          }
+         },
+         {
+          "id": "e14",
+          "from": {
+           "node": "initialize-2-min-x",
+           "port": "out"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "min"
+          }
+         },
+         {
+          "id": "e15",
+          "from": {
+           "node": "initialize-2-max",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "a"
+          }
+         },
+         {
+          "id": "e16",
+          "from": {
+           "node": "initialize-2-max-by",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "b"
+          }
+         },
+         {
+          "id": "e17",
+          "from": {
+           "node": "initialize-2-max-x",
+           "port": "out"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "max"
+          }
+         },
+         {
+          "id": "e2",
+          "from": {
+           "node": "initialize-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e3",
+          "from": {
+           "node": "initialize-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e4",
+          "from": {
+           "node": "initialize-2",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-3",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e5",
+          "from": {
+           "node": "initialize-3",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-4",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e6",
+          "from": {
+           "node": "initialize-4",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-5",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e7",
+          "from": {
+           "node": "initialize-5",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-6",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e8",
+          "from": {
+           "node": "update",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e9",
+          "from": {
+           "node": "update-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-1",
+           "port": "in"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "systemId": "bits",
+       "name": "Bits",
+       "maxParticles": 9,
+       "space": "world",
+       "graph": {
+        "nodes": [
+         {
+          "id": "initialize",
+          "type": "initialize",
+          "position": [
+           320,
+           0
+          ]
+         },
+         {
+          "id": "initialize-0",
+          "type": "init.position.sphere",
+          "position": [
+           320,
+           140
+          ],
+          "data": {
+           "radius": 0.015
+          }
+         },
+         {
+          "id": "initialize-1",
+          "type": "init.velocity.direction",
+          "position": [
+           320,
+           280
+          ],
+          "data": {
+           "speedMax": 1.8,
+           "speedMin": 0
+          }
+         },
+         {
+          "id": "initialize-2",
+          "type": "init.velocity",
+          "position": [
+           320,
+           420
+          ],
+          "data": {
+           "max": [
+            0,
+            0,
+            0
+           ],
+           "min": [
+            0,
+            0,
+            0
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max",
+          "type": "value.parameter",
+          "position": [
+           160,
+           440
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-2-max-by",
+          "type": "value.vec3",
+          "position": [
+           160,
+           480
+          ],
+          "data": {
+           "value": [
+            4,
+            4,
+            4
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max-x",
+          "type": "math.multiply",
+          "position": [
+           240,
+           460
+          ],
+          "data": {
+           "type": "vec3"
+          }
+         },
+         {
+          "id": "initialize-2-min",
+          "type": "value.parameter",
+          "position": [
+           160,
+           380
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-2-min-by",
+          "type": "value.vec3",
+          "position": [
+           160,
+           420
+          ],
+          "data": {
+           "value": [
+            1.2,
+            1.2,
+            1.2
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-min-x",
+          "type": "math.multiply",
+          "position": [
+           240,
+           400
+          ],
+          "data": {
+           "type": "vec3"
+          }
+         },
+         {
+          "id": "initialize-3",
+          "type": "init.lifetime",
+          "position": [
+           320,
+           560
+          ],
+          "data": {
+           "max": 0.75,
+           "min": 0.35
+          }
+         },
+         {
+          "id": "initialize-4",
+          "type": "init.size",
+          "position": [
+           320,
+           700
+          ],
+          "data": {
+           "max": 0.018,
+           "min": 0.006
+          }
+         },
+         {
+          "id": "initialize-5",
+          "type": "init.color",
+          "position": [
+           320,
+           840
+          ],
+          "data": {
+           "alpha": 1,
+           "color": "#8d877c"
+          }
+         },
+         {
+          "id": "initialize-6",
+          "type": "init.rotation",
+          "position": [
+           320,
+           980
+          ],
+          "data": {
+           "angleMax": 180,
+           "angleMin": -180,
+           "spinMax": 900,
+           "spinMin": -900
+          }
+         },
+         {
+          "id": "output",
+          "type": "output",
+          "position": [
+           960,
+           0
+          ]
+         },
+         {
+          "id": "output-0",
+          "type": "output.billboard",
+          "position": [
+           960,
+           140
+          ]
+         },
+         {
+          "id": "spawn",
+          "type": "spawn",
+          "position": [
+           0,
+           0
+          ]
+         },
+         {
+          "id": "spawn-0",
+          "type": "spawn.burst",
+          "position": [
+           0,
+           140
+          ],
+          "data": {
+           "count": 9
+          }
+         },
+         {
+          "id": "update",
+          "type": "update",
+          "position": [
+           640,
+           0
+          ]
+         },
+         {
+          "id": "update-0",
+          "type": "update.gravity",
+          "position": [
+           640,
+           140
+          ]
+         },
+         {
+          "id": "update-1",
+          "type": "update.drag",
+          "position": [
+           640,
+           280
+          ],
+          "data": {
+           "coefficient": 1.2
+          }
+         },
+         {
+          "id": "update-2",
+          "type": "update.color.gradient",
+          "position": [
+           640,
+           420
+          ],
+          "data": {
+           "gradient": [
+            0,
+            1,
+            1,
+            1,
+            1,
+            0.8,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0
+           ]
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "e0",
+          "from": {
+           "node": "spawn",
+           "port": "then"
+          },
+          "to": {
+           "node": "spawn-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e1",
+          "from": {
+           "node": "initialize",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e10",
+          "from": {
+           "node": "update-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e11",
+          "from": {
+           "node": "output",
+           "port": "then"
+          },
+          "to": {
+           "node": "output-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e12",
+          "from": {
+           "node": "initialize-2-min",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-min-x",
+           "port": "a"
+          }
+         },
+         {
+          "id": "e13",
+          "from": {
+           "node": "initialize-2-min-by",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-min-x",
+           "port": "b"
+          }
+         },
+         {
+          "id": "e14",
+          "from": {
+           "node": "initialize-2-min-x",
+           "port": "out"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "min"
+          }
+         },
+         {
+          "id": "e15",
+          "from": {
+           "node": "initialize-2-max",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "a"
+          }
+         },
+         {
+          "id": "e16",
+          "from": {
+           "node": "initialize-2-max-by",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "b"
+          }
+         },
+         {
+          "id": "e17",
+          "from": {
+           "node": "initialize-2-max-x",
+           "port": "out"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "max"
+          }
+         },
+         {
+          "id": "e2",
+          "from": {
+           "node": "initialize-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e3",
+          "from": {
+           "node": "initialize-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e4",
+          "from": {
+           "node": "initialize-2",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-3",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e5",
+          "from": {
+           "node": "initialize-3",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-4",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e6",
+          "from": {
+           "node": "initialize-4",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-5",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e7",
+          "from": {
+           "node": "initialize-5",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-6",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e8",
+          "from": {
+           "node": "update",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e9",
+          "from": {
+           "node": "update-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-1",
+           "port": "in"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "setEffect",
+   "args": {
+    "effect": {
+     "effectId": "guard-sparks",
+     "name": "Sparks of a hit",
+     "duration": 0.1,
+     "loop": false,
+     "seed": 23,
+     "bounds": {
+      "center": [
+       0,
+       0,
+       0
+      ],
+      "size": [
+       6,
+       6,
+       6
+      ]
+     },
+     "parameters": [
+      {
+       "key": "out",
+       "type": "vec3",
+       "default": [
+        0,
+        1,
+        0
+       ],
+       "label": "Out of the surface"
+      }
+     ],
+     "systems": [
+      {
+       "systemId": "sparks",
+       "name": "Sparks",
+       "maxParticles": 16,
+       "space": "world",
+       "graph": {
+        "nodes": [
+         {
+          "id": "initialize",
+          "type": "initialize",
+          "position": [
+           320,
+           0
+          ]
+         },
+         {
+          "id": "initialize-0",
+          "type": "init.position.sphere",
+          "position": [
+           320,
+           140
+          ],
+          "data": {
+           "radius": 0.015
+          }
+         },
+         {
+          "id": "initialize-1",
+          "type": "init.velocity.direction",
+          "position": [
+           320,
+           280
+          ],
+          "data": {
+           "speedMax": 4.199999999999999,
+           "speedMin": 0
+          }
+         },
+         {
+          "id": "initialize-2",
+          "type": "init.velocity",
+          "position": [
+           320,
+           420
+          ],
+          "data": {
+           "max": [
+            0,
+            0,
+            0
+           ],
+           "min": [
+            0,
+            0,
+            0
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max",
+          "type": "value.parameter",
+          "position": [
+           160,
+           440
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-2-max-by",
+          "type": "value.vec3",
+          "position": [
+           160,
+           480
+          ],
+          "data": {
+           "value": [
+            6,
+            6,
+            6
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max-x",
+          "type": "math.multiply",
+          "position": [
+           240,
+           460
+          ],
+          "data": {
+           "type": "vec3"
+          }
+         },
+         {
+          "id": "initialize-2-min",
+          "type": "value.parameter",
+          "position": [
+           160,
+           380
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-2-min-by",
+          "type": "value.vec3",
+          "position": [
+           160,
+           420
+          ],
+          "data": {
+           "value": [
+            1.2000000000000002,
+            1.2000000000000002,
+            1.2000000000000002
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-min-x",
+          "type": "math.multiply",
+          "position": [
+           240,
+           400
+          ],
+          "data": {
+           "type": "vec3"
+          }
+         },
+         {
+          "id": "initialize-3",
+          "type": "init.lifetime",
+          "position": [
+           320,
+           560
+          ],
+          "data": {
+           "max": 0.32,
+           "min": 0.08
+          }
+         },
+         {
+          "id": "initialize-4",
+          "type": "init.size",
+          "position": [
+           320,
+           700
+          ],
+          "data": {
+           "max": 0.03,
+           "min": 0.012
+          }
+         },
+         {
+          "id": "initialize-5",
+          "type": "init.color",
+          "position": [
+           320,
+           840
+          ],
+          "data": {
+           "alpha": 1,
+           "color": "#ffc06a"
+          }
+         },
+         {
+          "id": "output",
+          "type": "output",
+          "position": [
+           960,
+           0
+          ]
+         },
+         {
+          "id": "output-0",
+          "type": "output.billboard",
+          "position": [
+           960,
+           140
+          ],
+          "data": {
+           "blend": "additive",
+           "texture": "guard-glow"
+          }
+         },
+         {
+          "id": "spawn",
+          "type": "spawn",
+          "position": [
+           0,
+           0
+          ]
+         },
+         {
+          "id": "spawn-0",
+          "type": "spawn.burst",
+          "position": [
+           0,
+           140
+          ],
+          "data": {
+           "count": 16
+          }
+         },
+         {
+          "id": "update",
+          "type": "update",
+          "position": [
+           640,
+           0
+          ]
+         },
+         {
+          "id": "update-0",
+          "type": "update.gravity",
+          "position": [
+           640,
+           140
+          ]
+         },
+         {
+          "id": "update-1",
+          "type": "update.drag",
+          "position": [
+           640,
+           280
+          ],
+          "data": {
+           "coefficient": 2.5
+          }
+         },
+         {
+          "id": "update-2",
+          "type": "update.color.gradient",
+          "position": [
+           640,
+           420
+          ],
+          "data": {
+           "gradient": [
+            0,
+            1,
+            1,
+            1,
+            1,
+            0.4,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0
+           ]
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "e0",
+          "from": {
+           "node": "spawn",
+           "port": "then"
+          },
+          "to": {
+           "node": "spawn-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e1",
+          "from": {
+           "node": "initialize",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e10",
+          "from": {
+           "node": "output",
+           "port": "then"
+          },
+          "to": {
+           "node": "output-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e11",
+          "from": {
+           "node": "initialize-2-min",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-min-x",
+           "port": "a"
+          }
+         },
+         {
+          "id": "e12",
+          "from": {
+           "node": "initialize-2-min-by",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-min-x",
+           "port": "b"
+          }
+         },
+         {
+          "id": "e13",
+          "from": {
+           "node": "initialize-2-min-x",
+           "port": "out"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "min"
+          }
+         },
+         {
+          "id": "e14",
+          "from": {
+           "node": "initialize-2-max",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "a"
+          }
+         },
+         {
+          "id": "e15",
+          "from": {
+           "node": "initialize-2-max-by",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "b"
+          }
+         },
+         {
+          "id": "e16",
+          "from": {
+           "node": "initialize-2-max-x",
+           "port": "out"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "max"
+          }
+         },
+         {
+          "id": "e2",
+          "from": {
+           "node": "initialize-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e3",
+          "from": {
+           "node": "initialize-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e4",
+          "from": {
+           "node": "initialize-2",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-3",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e5",
+          "from": {
+           "node": "initialize-3",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-4",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e6",
+          "from": {
+           "node": "initialize-4",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-5",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e7",
+          "from": {
+           "node": "update",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e8",
+          "from": {
+           "node": "update-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-1",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e9",
+          "from": {
+           "node": "update-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-2",
+           "port": "in"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "systemId": "dust",
+       "name": "Dust",
+       "maxParticles": 2,
+       "space": "world",
+       "graph": {
+        "nodes": [
+         {
+          "id": "initialize",
+          "type": "initialize",
+          "position": [
+           320,
+           0
+          ]
+         },
+         {
+          "id": "initialize-0",
+          "type": "init.position.sphere",
+          "position": [
+           320,
+           140
+          ],
+          "data": {
+           "radius": 0.015
+          }
+         },
+         {
+          "id": "initialize-1",
+          "type": "init.velocity.direction",
+          "position": [
+           320,
+           280
+          ],
+          "data": {
+           "speedMax": 0.42,
+           "speedMin": 0
+          }
+         },
+         {
+          "id": "initialize-2",
+          "type": "init.velocity",
+          "position": [
+           320,
+           420
+          ],
+          "data": {
+           "max": [
+            0,
+            0,
+            0
+           ],
+           "min": [
+            0,
+            0,
+            0
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max",
+          "type": "value.parameter",
+          "position": [
+           160,
+           440
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-2-max-by",
+          "type": "value.vec3",
+          "position": [
+           160,
+           480
+          ],
+          "data": {
+           "value": [
+            1.4,
+            1.4,
+            1.4
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-max-x",
+          "type": "math.multiply",
+          "position": [
+           240,
+           460
+          ],
+          "data": {
+           "type": "vec3"
+          }
+         },
+         {
+          "id": "initialize-2-min",
+          "type": "value.parameter",
+          "position": [
+           160,
+           380
+          ],
+          "data": {
+           "key": "out"
+          }
+         },
+         {
+          "id": "initialize-2-min-by",
+          "type": "value.vec3",
+          "position": [
+           160,
+           420
+          ],
+          "data": {
+           "value": [
+            0.35,
+            0.35,
+            0.35
+           ]
+          }
+         },
+         {
+          "id": "initialize-2-min-x",
+          "type": "math.multiply",
+          "position": [
+           240,
+           400
+          ],
+          "data": {
+           "type": "vec3"
+          }
+         },
+         {
+          "id": "initialize-3",
+          "type": "init.lifetime",
+          "position": [
+           320,
+           560
+          ],
+          "data": {
+           "max": 0.8,
+           "min": 0.35
+          }
+         },
+         {
+          "id": "initialize-4",
+          "type": "init.size",
+          "position": [
+           320,
+           700
+          ],
+          "data": {
+           "max": 0.24,
+           "min": 0.144
+          }
+         },
+         {
+          "id": "initialize-5",
+          "type": "init.color",
+          "position": [
+           320,
+           840
+          ],
+          "data": {
+           "alpha": 0.22,
+           "color": "#9b9a98"
+          }
+         },
+         {
+          "id": "initialize-6",
+          "type": "init.rotation",
+          "position": [
+           320,
+           980
+          ],
+          "data": {
+           "angleMax": 180,
+           "angleMin": -180,
+           "spinMax": 40,
+           "spinMin": -40
+          }
+         },
+         {
+          "id": "output",
+          "type": "output",
+          "position": [
+           960,
+           0
+          ]
+         },
+         {
+          "id": "output-0",
+          "type": "output.billboard",
+          "position": [
+           960,
+           140
+          ],
+          "data": {
+           "soft": true,
+           "softDistance": 0.12,
+           "texture": "guard-dust-picture"
+          }
+         },
+         {
+          "id": "spawn",
+          "type": "spawn",
+          "position": [
+           0,
+           0
+          ]
+         },
+         {
+          "id": "spawn-0",
+          "type": "spawn.burst",
+          "position": [
+           0,
+           140
+          ],
+          "data": {
+           "count": 2
+          }
+         },
+         {
+          "id": "update",
+          "type": "update",
+          "position": [
+           640,
+           0
+          ]
+         },
+         {
+          "id": "update-0",
+          "type": "update.drag",
+          "position": [
+           640,
+           140
+          ],
+          "data": {
+           "coefficient": 5
+          }
+         },
+         {
+          "id": "update-1",
+          "type": "update.size.curve",
+          "position": [
+           640,
+           280
+          ],
+          "data": {
+           "curve": [
+            0,
+            0.3,
+            0.25,
+            0.8,
+            1,
+            1.5
+           ]
+          }
+         },
+         {
+          "id": "update-2",
+          "type": "update.color.gradient",
+          "position": [
+           640,
+           420
+          ],
+          "data": {
+           "gradient": [
+            0,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0
+           ]
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "e0",
+          "from": {
+           "node": "spawn",
+           "port": "then"
+          },
+          "to": {
+           "node": "spawn-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e1",
+          "from": {
+           "node": "initialize",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e10",
+          "from": {
+           "node": "update-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e11",
+          "from": {
+           "node": "output",
+           "port": "then"
+          },
+          "to": {
+           "node": "output-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e12",
+          "from": {
+           "node": "initialize-2-min",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-min-x",
+           "port": "a"
+          }
+         },
+         {
+          "id": "e13",
+          "from": {
+           "node": "initialize-2-min-by",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-min-x",
+           "port": "b"
+          }
+         },
+         {
+          "id": "e14",
+          "from": {
+           "node": "initialize-2-min-x",
+           "port": "out"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "min"
+          }
+         },
+         {
+          "id": "e15",
+          "from": {
+           "node": "initialize-2-max",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "a"
+          }
+         },
+         {
+          "id": "e16",
+          "from": {
+           "node": "initialize-2-max-by",
+           "port": "value"
+          },
+          "to": {
+           "node": "initialize-2-max-x",
+           "port": "b"
+          }
+         },
+         {
+          "id": "e17",
+          "from": {
+           "node": "initialize-2-max-x",
+           "port": "out"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "max"
+          }
+         },
+         {
+          "id": "e2",
+          "from": {
+           "node": "initialize-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e3",
+          "from": {
+           "node": "initialize-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e4",
+          "from": {
+           "node": "initialize-2",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-3",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e5",
+          "from": {
+           "node": "initialize-3",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-4",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e6",
+          "from": {
+           "node": "initialize-4",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-5",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e7",
+          "from": {
+           "node": "initialize-5",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-6",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e8",
+          "from": {
+           "node": "update",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e9",
+          "from": {
+           "node": "update-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-1",
+           "port": "in"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "systemId": "light",
+       "name": "Light",
+       "maxParticles": 1,
+       "space": "world",
+       "graph": {
+        "nodes": [
+         {
+          "id": "initialize",
+          "type": "initialize",
+          "position": [
+           320,
+           0
+          ]
+         },
+         {
+          "id": "initialize-0",
+          "type": "init.position.point",
+          "position": [
+           320,
+           140
+          ]
+         },
+         {
+          "id": "initialize-1",
+          "type": "init.lifetime",
+          "position": [
+           320,
+           280
+          ],
+          "data": {
+           "max": 0.07,
+           "min": 0.07
+          }
+         },
+         {
+          "id": "initialize-2",
+          "type": "init.color",
+          "position": [
+           320,
+           420
+          ],
+          "data": {
+           "alpha": 1,
+           "color": "#ffb050"
+          }
+         },
+         {
+          "id": "output",
+          "type": "output",
+          "position": [
+           960,
+           0
+          ]
+         },
+         {
+          "id": "output-0",
+          "type": "output.light",
+          "position": [
+           960,
+           140
+          ],
+          "data": {
+           "intensity": 1.9,
+           "maxLights": 1,
+           "range": 2.5
+          }
+         },
+         {
+          "id": "spawn",
+          "type": "spawn",
+          "position": [
+           0,
+           0
+          ]
+         },
+         {
+          "id": "spawn-0",
+          "type": "spawn.burst",
+          "position": [
+           0,
+           140
+          ],
+          "data": {
+           "count": 1
+          }
+         },
+         {
+          "id": "update",
+          "type": "update",
+          "position": [
+           640,
+           0
+          ]
+         },
+         {
+          "id": "update-0",
+          "type": "update.color.gradient",
+          "position": [
+           640,
+           140
+          ],
+          "data": {
+           "gradient": [
+            0,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0
+           ]
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "e0",
+          "from": {
+           "node": "spawn",
+           "port": "then"
+          },
+          "to": {
+           "node": "spawn-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e1",
+          "from": {
+           "node": "initialize",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e2",
+          "from": {
+           "node": "initialize-0",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-1",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e3",
+          "from": {
+           "node": "initialize-1",
+           "port": "then"
+          },
+          "to": {
+           "node": "initialize-2",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e4",
+          "from": {
+           "node": "update",
+           "port": "then"
+          },
+          "to": {
+           "node": "update-0",
+           "port": "in"
+          }
+         },
+         {
+          "id": "e5",
+          "from": {
+           "node": "output",
+           "port": "then"
+          },
+          "to": {
+           "node": "output-0",
+           "port": "in"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "setUiDocument",
+   "args": {
+    "document": {
+     "uiDocumentId": "guards",
+     "name": "What guards call out",
+     "layer": 1,
+     "scale": {
+      "reference": [
+       1280,
+       720
+      ],
+      "mode": "expand"
+     },
+     "root": {
+      "type": "panel",
+      "stretch": "both",
+      "children": [
+       {
+        "type": "stack",
+        "anchor": [
+         0.5,
+         1
+        ],
+        "pivot": [
+         0.5,
+         1
+        ],
+        "offset": [
+         0,
+         -92
+        ],
+        "visible": {
+         "bind": "guards.word"
+        },
+        "css": {
+         "background": "#10131694",
+         "radius": 4,
+         "padding": [
+          5,
+          12,
+          6,
+          12
+         ]
+        },
+        "children": [
+         {
+          "type": "text",
+          "text": "{guards.who}: {guards.word}",
+          "wrap": false,
+          "css": {
+           "color": "#f4f1ea",
+           "font": "sans",
+           "textShadow": "#000000c0",
+           "fontSize": 16
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "setUiDocument",
+   "args": {
+    "document": {
+     "uiDocumentId": "guard-gun",
+     "name": "The player and their gun",
+     "layer": 0,
+     "scale": {
+      "reference": [
+       1280,
+       720
+      ],
+      "mode": "expand"
+     },
+     "root": {
+      "type": "panel",
+      "stretch": "both",
+      "children": [
+       {
+        "type": "image",
+        "stretch": "both",
+        "image": "guard-hurt-edges",
+        "fit": "stretch",
+        "opacity": {
+         "bind": "gun.hurt"
+        }
+       },
+       {
+        "type": "panel",
+        "anchor": [
+         0.5,
+         0.5
+        ],
+        "pivot": [
+         0.5,
+         0.5
+        ],
+        "size": [
+         6,
+         6
+        ],
+        "visible": {
+         "bind": "gun.dot"
+        },
+        "css": {
+         "background": "#ffffff",
+         "radius": 3,
+         "borderWidth": 1,
+         "borderColor": "#000000b0"
+        }
+       },
+       {
+        "type": "stack",
+        "anchor": [
+         0,
+         1
+        ],
+        "offset": [
+         22,
+         -20
+        ],
+        "gap": 7,
+        "css": {
+         "background": "#10131694",
+         "radius": 4,
+         "padding": [
+          9,
+          14,
+          10,
+          14
+         ]
+        },
+        "children": [
+         {
+          "type": "text",
+          "text": "Health",
+          "wrap": false,
+          "css": {
+           "color": "#c9c8c2",
+           "font": "sans",
+           "textShadow": "#000000c0",
+           "fontSize": 14
+          }
+         },
+         {
+          "type": "bar",
+          "size": [
+           190,
+           7
+          ],
+          "value": {
+           "bind": "gun.health"
+          },
+          "fillColor": "#e9e6de",
+          "css": {
+           "background": "#ffffff30",
+           "radius": 2
+          }
+         }
+        ]
+       },
+       {
+        "type": "stack",
+        "anchor": [
+         1,
+         1
+        ],
+        "offset": [
+         -22,
+         -20
+        ],
+        "gap": 2,
+        "align": "end",
+        "css": {
+         "background": "#10131694",
+         "radius": 4,
+         "padding": [
+          9,
+          14,
+          10,
+          14
+         ]
+        },
+        "children": [
+         {
+          "type": "text",
+          "text": "{gun.hint}",
+          "wrap": false,
+          "css": {
+           "color": "#ffa24d",
+           "font": "sans",
+           "textShadow": "#000000c0",
+           "fontSize": 14
+          },
+          "visible": {
+           "bind": "gun.hint"
+          }
+         },
+         {
+          "type": "text",
+          "text": "{gun.rounds}",
+          "wrap": false,
+          "css": {
+           "color": "#f4f1ea",
+           "font": "sans",
+           "textShadow": "#000000c0",
+           "fontSize": 34,
+           "bold": true,
+           "lineHeight": 1
+          }
+         }
+        ]
+       },
+       {
+        "type": "panel",
+        "stretch": "both",
+        "opacity": {
+         "bind": "gun.dark"
+        },
+        "css": {
+         "background": "#050607"
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "setAnimator",
+   "args": {
+    "controller": {
+     "controllerId": "guard-figure",
+     "name": "Somebody with a rifle",
+     "parameters": [
+      {
+       "name": "speed",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "velocityX",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "velocityY",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "velocityZ",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "grounded",
+       "type": "bool",
+       "default": true
+      },
+      {
+       "name": "stance",
+       "type": "int",
+       "default": 0
+      },
+      {
+       "name": "low",
+       "type": "bool",
+       "default": false
+      },
+      {
+       "name": "aiming",
+       "type": "bool",
+       "default": false
+      },
+      {
+       "name": "down",
+       "type": "bool",
+       "default": false
+      }
+     ],
+     "entry": "ground",
+     "states": [
+      {
+       "id": "ground",
+       "name": "Ahead and back",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "velocityZ",
+        "children": [
+         {
+          "threshold": -1.4,
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Step back",
+           "duration": 0.6571428775787354
+          },
+          "speed": 1.4
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "guard-character",
+           "clip": "Idle",
+           "duration": 2
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 1.5,
+          "clip": {
+           "assetId": "guard-character",
+           "clip": "Walk",
+           "duration": 0.7333333492279053
+          },
+          "speed": 1.5
+         },
+         {
+          "threshold": 4,
+          "clip": {
+           "assetId": "guard-character",
+           "clip": "Run",
+           "duration": 0.6000000238418579
+          },
+          "speed": 4
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        320,
+        40
+       ]
+      },
+      {
+       "id": "aside",
+       "name": "To a side",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "velocityX",
+        "children": [
+         {
+          "threshold": -1.6,
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Step left",
+           "duration": 0.48750001192092896
+          },
+          "speed": 1.6
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "guard-character",
+           "clip": "Idle",
+           "duration": 2
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 1.6,
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Step right",
+           "duration": 0.48750001192092896
+          },
+          "speed": 1.6
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        560,
+        40
+       ]
+      },
+      {
+       "id": "low",
+       "name": "On one knee",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "speed",
+        "children": [
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Crouch",
+           "duration": 2.4000000953674316
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 1.5,
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Crouch walk",
+           "duration": 0.7333333492279053
+          },
+          "speed": 1.5
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        320,
+        180
+       ]
+      },
+      {
+       "id": "lying",
+       "name": "Lying down",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "speed",
+        "children": [
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Prone",
+           "duration": 2.5999999046325684
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 0.8,
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Crawl",
+           "duration": 0.875
+          },
+          "speed": 0.8
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        180
+       ]
+      },
+      {
+       "id": "air",
+       "name": "In the air",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "guard-character",
+         "clip": "Airborne",
+         "duration": 0.800000011920929
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        560,
+        180
+       ]
+      },
+      {
+       "id": "down",
+       "name": "Shut down",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "guard-movements",
+         "clip": "Shut down",
+         "duration": 1.2999999523162842
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        800,
+        40
+       ]
+      },
+      {
+       "id": "up",
+       "name": "Starts up",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "guard-movements",
+         "clip": "Start up",
+         "duration": 1.5
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        800,
+        180
+       ]
+      }
+     ],
+     "transitions": [
+      {
+       "from": "*",
+       "to": "down",
+       "conditions": [
+        {
+         "parameter": "down",
+         "op": "true"
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "down",
+       "to": "up",
+       "conditions": [
+        {
+         "parameter": "down",
+         "op": "false"
+        }
+       ],
+       "duration": 0.1
+      },
+      {
+       "from": "up",
+       "to": "ground",
+       "conditions": [],
+       "duration": 0.12,
+       "exitTime": 0.95
+      },
+      {
+       "from": "up",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.5
+        }
+       ],
+       "duration": 0.25
+      },
+      {
+       "from": "ground",
+       "to": "air",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "false"
+        },
+        {
+         "parameter": "velocityY",
+         "op": "greater",
+         "value": 1.5
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "ground",
+       "to": "air",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "false"
+        },
+        {
+         "parameter": "velocityY",
+         "op": "less",
+         "value": -2.5
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "ground",
+       "to": "low",
+       "conditions": [
+        {
+         "parameter": "low",
+         "op": "true"
+        }
+       ],
+       "duration": 0.28
+      },
+      {
+       "from": "ground",
+       "to": "low",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 1
+        }
+       ],
+       "duration": 0.28
+      },
+      {
+       "from": "ground",
+       "to": "lying",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 2
+        }
+       ],
+       "duration": 0.4
+      },
+      {
+       "from": "aside",
+       "to": "air",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "false"
+        },
+        {
+         "parameter": "velocityY",
+         "op": "greater",
+         "value": 1.5
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "aside",
+       "to": "air",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "false"
+        },
+        {
+         "parameter": "velocityY",
+         "op": "less",
+         "value": -2.5
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "aside",
+       "to": "low",
+       "conditions": [
+        {
+         "parameter": "low",
+         "op": "true"
+        }
+       ],
+       "duration": 0.28
+      },
+      {
+       "from": "aside",
+       "to": "low",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 1
+        }
+       ],
+       "duration": 0.28
+      },
+      {
+       "from": "aside",
+       "to": "lying",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 2
+        }
+       ],
+       "duration": 0.4
+      },
+      {
+       "from": "air",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "true"
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "low",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "low",
+         "op": "false"
+        },
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 0
+        }
+       ],
+       "duration": 0.26
+      },
+      {
+       "from": "low",
+       "to": "lying",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 2
+        }
+       ],
+       "duration": 0.4
+      },
+      {
+       "from": "lying",
+       "to": "low",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 1
+        }
+       ],
+       "duration": 0.4
+      },
+      {
+       "from": "lying",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 0
+        }
+       ],
+       "duration": 0.4
+      },
+      {
+       "from": "ground",
+       "to": "aside",
+       "conditions": [
+        {
+         "parameter": "velocityX",
+         "op": "greater",
+         "value": 0.7
+        },
+        {
+         "parameter": "velocityZ",
+         "op": "less",
+         "value": 1.1
+        },
+        {
+         "parameter": "velocityZ",
+         "op": "greater",
+         "value": -1.1
+        }
+       ],
+       "duration": 0.16
+      },
+      {
+       "from": "ground",
+       "to": "aside",
+       "conditions": [
+        {
+         "parameter": "velocityX",
+         "op": "less",
+         "value": -0.7
+        },
+        {
+         "parameter": "velocityZ",
+         "op": "less",
+         "value": 1.1
+        },
+        {
+         "parameter": "velocityZ",
+         "op": "greater",
+         "value": -1.1
+        }
+       ],
+       "duration": 0.16
+      },
+      {
+       "from": "aside",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "velocityX",
+         "op": "less",
+         "value": 0.35
+        },
+        {
+         "parameter": "velocityX",
+         "op": "greater",
+         "value": -0.35
+        }
+       ],
+       "duration": 0.18
+      },
+      {
+       "from": "aside",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "velocityZ",
+         "op": "greater",
+         "value": 1.1
+        }
+       ],
+       "duration": 0.18
+      },
+      {
+       "from": "aside",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "velocityZ",
+         "op": "less",
+         "value": -1.1
+        }
+       ],
+       "duration": 0.18
+      }
+     ],
+     "events": [],
+     "layers": [
+      {
+       "name": "Hands",
+       "mask": [
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "shoulder_L",
+        "upperarm_L",
+        "lowerarm_L",
+        "hand_L",
+        "shoulder_R",
+        "upperarm_R",
+        "lowerarm_R",
+        "hand_R"
+       ],
+       "weight": 1,
+       "entry": "carry",
+       "states": [
+        {
+         "id": "carry",
+         "name": "Carry",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Carry",
+           "duration": 2.4000000953674316
+          }
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          320,
+          40
+         ]
+        },
+        {
+         "id": "aim",
+         "name": "Aim",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Aim",
+           "duration": 2
+          }
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          560,
+          40
+         ]
+        },
+        {
+         "id": "fire",
+         "name": "Fire",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Fire",
+           "duration": 0.14000000059604645
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          800,
+          40
+         ]
+        },
+        {
+         "id": "hit",
+         "name": "Hit",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Hit",
+           "duration": 0.41999998688697815
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          800,
+          110
+         ]
+        },
+        {
+         "id": "reload",
+         "name": "Reload",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Reload",
+           "duration": 2.0999999046325684
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          800,
+          180
+         ]
+        },
+        {
+         "id": "strike",
+         "name": "Strike",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Strike",
+           "duration": 0.6000000238418579
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          800,
+          250
+         ]
+        },
+        {
+         "id": "falls",
+         "name": "As the body falls",
+         "motion": {
+          "kind": "empty"
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          320,
+          250
+         ]
+        },
+        {
+         "id": "lies",
+         "name": "As the body lies",
+         "motion": {
+          "kind": "empty"
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          80,
+          180
+         ]
+        },
+        {
+         "id": "starts",
+         "name": "As it starts up",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "guard-movements",
+           "clip": "Start up",
+           "duration": 1.5
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          560,
+          250
+         ]
+        }
+       ],
+       "transitions": [
+        {
+         "from": "*",
+         "to": "falls",
+         "conditions": [
+          {
+           "parameter": "down",
+           "op": "true"
+          }
+         ],
+         "duration": 0.12
+        },
+        {
+         "from": "*",
+         "to": "lies",
+         "conditions": [
+          {
+           "parameter": "stance",
+           "op": "equals",
+           "value": 2
+          },
+          {
+           "parameter": "down",
+           "op": "false"
+          }
+         ],
+         "duration": 0.3
+        },
+        {
+         "from": "falls",
+         "to": "starts",
+         "conditions": [
+          {
+           "parameter": "down",
+           "op": "false"
+          }
+         ],
+         "duration": 0.1
+        },
+        {
+         "from": "starts",
+         "to": "carry",
+         "conditions": [],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "starts",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "speed",
+           "op": "greater",
+           "value": 0.5
+          }
+         ],
+         "duration": 0.25
+        },
+        {
+         "from": "lies",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "stance",
+           "op": "notEquals",
+           "value": 2
+          }
+         ],
+         "duration": 0.3
+        },
+        {
+         "from": "carry",
+         "to": "aim",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "true"
+          }
+         ],
+         "duration": 0.2
+        },
+        {
+         "from": "aim",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "false"
+          }
+         ],
+         "duration": 0.3
+        },
+        {
+         "from": "fire",
+         "to": "aim",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "true"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "fire",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "false"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "hit",
+         "to": "aim",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "true"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "hit",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "false"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "reload",
+         "to": "aim",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "true"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "reload",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "false"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "strike",
+         "to": "aim",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "true"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "strike",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "false"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Guard",
+    "tags": [
+     "foe"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "guard-character"
+     }
+    },
+    "transform": {
+     "position": [
+      0,
+      0.91,
+      0
+     ]
+    },
+    "components": {
+     "animator": {
+      "controller": "guard-figure",
+      "lookAt": {
+       "chest": {
+        "bone": "chest",
+        "yaw": 24,
+        "pitch": 35
+       },
+       "head": {
+        "bone": "head",
+        "yaw": 55,
+        "pitch": 25
+       },
+       "turnSpeed": 420
+      }
+     },
+     "characterBody": {
+      "weight": 95,
+      "returns": false
+     },
+     "walker": {
+      "speed": 1.35,
+      "acceleration": 9,
+      "turnSpeed": 480
+     },
+     "senses": {
+      "sight": 34,
+      "angle": 150,
+      "near": 0.9,
+      "notices": 0.5,
+      "remembers": 30,
+      "tags": [
+       "ally"
+      ]
+     },
+     "health": {
+      "max": 100
+     },
+     "collider": {
+      "shape": {
+       "type": "capsule",
+       "radius": 0.3,
+       "height": 1.8
+      }
+     }
+    }
+   },
+   "ref": "guard"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Vest",
+    "model": {
+     "asset": {
+      "assetId": "guard-vest"
+     }
+    },
+    "parentId": "$ref:guard",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "socketAttach": {
+      "target": "$ref:guard",
+      "node": "chest",
+      "position": [
+       0,
+       -0.34,
+       0
+      ],
+      "rotation": [
+       0,
+       0,
+       0,
+       0.9999999657714582
+      ]
+     }
+    }
+   },
+   "ref": "guard-vest"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Helmet",
+    "model": {
+     "asset": {
+      "assetId": "guard-helmet"
+     }
+    },
+    "parentId": "$ref:guard",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "socketAttach": {
+      "target": "$ref:guard",
+      "node": "head",
+      "position": [
+       0,
+       -0.66,
+       0
+      ],
+      "rotation": [
+       0,
+       0,
+       0,
+       0.9999999657714582
+      ]
+     }
+    }
+   },
+   "ref": "guard-helmet"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Visor",
+    "model": {
+     "asset": {
+      "assetId": "guard-visor"
+     }
+    },
+    "parentId": "$ref:guard-helmet",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {}
+   },
+   "ref": "guard-visor"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Rifle",
+    "model": {
+     "asset": {
+      "assetId": "guard-rifle"
+     }
+    },
+    "parentId": "$ref:guard",
+    "transform": {
+     "position": [
+      -0.64945,
+      0.04949,
+      0.06833
+     ],
+     "rotation": [
+      -0.5848245406432295,
+      0.2911700584832483,
+      0.3253439043284667,
+      -0.6836306619074604
+     ]
+    },
+    "components": {
+     "socketAttach": {
+      "target": "$ref:guard",
+      "node": "hand_R",
+      "position": [
+       -0.03175,
+       0.12146,
+       -0.05281
+      ],
+      "rotation": [
+       -0.6725367575473084,
+       0.21702590544870898,
+       0.32687641510152926,
+       0.6274912423681466
+      ]
+     }
+    }
+   },
+   "ref": "guard-rifle"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:guard",
+    "behaviorId": "guard",
+    "values": {
+     "rifle": "$ref:guard-rifle",
+     "visor": "$ref:guard-visor"
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "guard",
+    "displayName": "Guard",
+    "sourceEntityId": "$ref:guard"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:guard"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Ally",
+    "tags": [
+     "ally"
+    ],
+    "model": {
+     "asset": {
+      "assetId": "guard-character"
+     }
+    },
+    "transform": {
+     "position": [
+      0,
+      0.91,
+      0
+     ]
+    },
+    "components": {
+     "animator": {
+      "controller": "guard-figure",
+      "lookAt": {
+       "chest": {
+        "bone": "chest",
+        "yaw": 24,
+        "pitch": 35
+       },
+       "head": {
+        "bone": "head",
+        "yaw": 55,
+        "pitch": 25
+       },
+       "turnSpeed": 420
+      }
+     },
+     "characterBody": {
+      "weight": 95,
+      "returns": false
+     },
+     "walker": {
+      "speed": 1.35,
+      "acceleration": 9,
+      "turnSpeed": 480
+     },
+     "senses": {
+      "sight": 34,
+      "angle": 150,
+      "near": 0.9,
+      "notices": 0.5,
+      "remembers": 30,
+      "players": false,
+      "tags": [
+       "foe"
+      ]
+     },
+     "health": {
+      "max": 100
+     },
+     "collider": {
+      "shape": {
+       "type": "capsule",
+       "radius": 0.3,
+       "height": 1.8
+      }
+     }
+    }
+   },
+   "ref": "guard-ally"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Vest",
+    "model": {
+     "asset": {
+      "assetId": "guard-vest"
+     }
+    },
+    "parentId": "$ref:guard-ally",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "paint": "guard-paint-ally"
+     },
+     "socketAttach": {
+      "target": "$ref:guard-ally",
+      "node": "chest",
+      "position": [
+       0,
+       -0.34,
+       0
+      ],
+      "rotation": [
+       0,
+       0,
+       0,
+       0.9999999657714582
+      ]
+     }
+    }
+   },
+   "ref": "guard-ally-vest"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Helmet",
+    "model": {
+     "asset": {
+      "assetId": "guard-helmet"
+     }
+    },
+    "parentId": "$ref:guard-ally",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "paint": "guard-paint-ally"
+     },
+     "socketAttach": {
+      "target": "$ref:guard-ally",
+      "node": "head",
+      "position": [
+       0,
+       -0.66,
+       0
+      ],
+      "rotation": [
+       0,
+       0,
+       0,
+       0.9999999657714582
+      ]
+     }
+    }
+   },
+   "ref": "guard-ally-helmet"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Visor",
+    "model": {
+     "asset": {
+      "assetId": "guard-visor"
+     }
+    },
+    "parentId": "$ref:guard-ally-helmet",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {}
+   },
+   "ref": "guard-ally-visor"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Rifle",
+    "model": {
+     "asset": {
+      "assetId": "guard-rifle"
+     }
+    },
+    "parentId": "$ref:guard-ally",
+    "transform": {
+     "position": [
+      -0.64945,
+      0.04949,
+      0.06833
+     ],
+     "rotation": [
+      -0.5848245406432295,
+      0.2911700584832483,
+      0.3253439043284667,
+      -0.6836306619074604
+     ]
+    },
+    "components": {
+     "socketAttach": {
+      "target": "$ref:guard-ally",
+      "node": "hand_R",
+      "position": [
+       -0.03175,
+       0.12146,
+       -0.05281
+      ],
+      "rotation": [
+       -0.6725367575473084,
+       0.21702590544870898,
+       0.32687641510152926,
+       0.6274912423681466
+      ]
+     }
+    }
+   },
+   "ref": "guard-ally-rifle"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:guard-ally",
+    "behaviorId": "guard",
+    "values": {
+     "rifle": "$ref:guard-ally-rifle",
+     "visor": "$ref:guard-ally-visor",
+     "group": "allies",
+     "follows": true,
+     "flanks": false,
+     "up_again": 12
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "guard-ally",
+    "displayName": "Ally",
+    "sourceEntityId": "$ref:guard-ally"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:guard-ally"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Gun",
+    "model": {
+     "asset": {
+      "assetId": "guard-rifle"
+     }
+    },
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {}
+   },
+   "ref": "guard-gun"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:guard-gun",
+    "behaviorId": "guard-gun",
+    "values": {
+     "held_at": [
+      -0.03175,
+      0.12146,
+      -0.05281
+     ],
+     "held_turn": [
+      -80.37,
+      -89.59,
+      135
+     ]
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "guard-gun",
+    "displayName": "Gun for the player",
+    "sourceEntityId": "$ref:guard-gun"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:guard-gun"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "group",
+    "name": "Bullet hole",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "decal": {
+      "size": [
+       0.12,
+       0.12,
+       0.08
+      ],
+      "material": "guard-hole"
+     }
+    }
+   },
+   "ref": "guard-hole"
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "guard-hole",
+    "displayName": "Bullet hole",
+    "sourceEntityId": "$ref:guard-hole"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:guard-hole"
+   }
+  }
+ ]
+}

@@ -4,10 +4,9 @@
  * starter makes its town of the same.
  */
 import type { Command, Vec3 } from '../../../templates/starter-motion/tools/pieces.mts';
+import { make, prefab, script, type Json } from '../../../templates/starter-motion/tools/prefabs.mts';
 import { SEAT, heldBy } from './clips.mts';
 import { BENCH, BENCH_SHAPE, DOORWAY, LAMP } from './props.mts';
-
-type Json = Record<string, unknown>;
 
 /** Everybody's model. Its origin is its middle: this much over the ground it stands on. */
 export const CHARACTER = 'town-character';
@@ -41,25 +40,6 @@ export const PLACES = {
   stroll: { what: 'walks', people: 8, circle: true, gap: 0.6 },
 } as const;
 
-/** An object of the project's start scene: on its own, or under another one. */
-export const make = (ref: string, name: string, at: Vec3, components: Json, more: { model?: string; parent?: string; rotation?: readonly number[] } = {}): Command => ({
-  op: 'createEntity',
-  args: {
-    sceneId: '$ref:scene', kind: more.model !== undefined ? 'model' : 'group', name,
-    ...(more.model !== undefined ? { model: { asset: { assetId: more.model } } } : {}),
-    ...(more.parent !== undefined ? { parentId: `$ref:${more.parent}` } : {}),
-    transform: { position: at, ...(more.rotation !== undefined ? { rotation: more.rotation } : {}) }, components,
-  },
-  ref,
-});
-export const script = (on: string, behaviorId: string, values: Json = {}): Command => ({ op: 'setBehaviorProperties', args: { entityId: `$ref:${on}`, behaviorId, values } });
-
-/** A prefab made of what `make` puts under the object `prefabId`; that one itself goes again. */
-const prefab = (prefabId: string, displayName: string, make: readonly Command[]): Command[] => [
-  ...make,
-  { op: 'createPrefab', args: { prefabId, displayName, sourceEntityId: `$ref:${prefabId}` } },
-  { op: 'deleteEntity', args: { entityId: `$ref:${prefabId}` } },
-];
 const ASIDE: Vec3 = [0, 0, 0];
 const things = { materials: { '*': 'town-things' } };
 
