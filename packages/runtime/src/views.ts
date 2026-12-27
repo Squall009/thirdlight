@@ -14,18 +14,22 @@
  * their number. The shots are the scene's: every loaded virtual camera is
  * there in every view, and follows that view's player's character where it
  * follows a player's (player-views.ts); one on a player's character is live in
- * that player's view alone.
+ * that player's view alone. A screen that is one picture while its players are
+ * together has the camera of that one beside them (joined-views.ts), which
+ * their views show until they part.
  *
  * The resolved views are simulation state (stepped at the end of every fixed
  * step), so replays, a second run and the simulation worker see the same views
  * and the same screen rays.
  */
-import { DEFAULT_VIEW_ID, DEFAULT_VIEW_POSE, GROUND_FORWARD_MIN, SEE_THROUGH_DEFAULTS, type SeeThroughSettings } from '@thirdlight/project-model';
+import { DEFAULT_VIEW_ID, DEFAULT_VIEW_POSE, GROUND_FORWARD_MIN, SEE_THROUGH_DEFAULTS, type ResolvedPlayerScreen, type SeeThroughSettings } from '@thirdlight/project-model';
 
 import type { ActionFrame } from './actions';
 import { CameraBrain, type BaseLens, type CameraViewInfo, type CameraWorld, type DrawnLens, type ViewOwner } from './camera-brain';
 import { HeldInView, type HeldHost } from './held-view';
+import { JoinedViews, type JoinedView } from './joined-views';
 import { SeeThroughScript } from './see-through-control';
+import type { ViewImpulses } from './camera-impulses';
 import { screenToRay as poseScreenToRay, worldToScreen as poseWorldToScreen, type CameraPose } from './camera-rig';
 import type { BehaviorCamera, CameraInfo } from './types';
 
@@ -38,10 +42,14 @@ export interface ViewHost extends CameraWorld, HeldHost {
 export interface ViewPlayers {
   /** Each player at this machine looks through a view of their own (false: one picture for all of them, the first player's). */
   readonly own: boolean;
+  /** The screen, where those views are one picture while the players are together (null: they never are). */
+  readonly joins: ResolvedPlayerScreen | null;
   /** The numbers of the players at this machine, the first of them first (the same list until somebody comes or goes). */
   here(): readonly number[];
   /** The step's frame with the input that turns a player's view (null: nobody's). */
   frameOf(slot: number | null): ActionFrame;
+  /** The step's frame with the input that turns a picture of everybody at this machine. */
+  together(): ActionFrame;
   /** Whose the object is whose script runs now: a player's, null for a character nobody plays, undefined for nobody's. */
   calling(): number | null | undefined;
   /** Whose an object is, the same way. */
@@ -79,6 +87,8 @@ interface SeatedView {
   yaw: { readonly at: number | undefined } | null;
   /** Its player drove something in the last step. */
   driven: boolean;
+  /** How far its picture is its player's own, where the players' pictures join ({@link JoinedView.own}). */
+  own: number;
   /** Whose it is and which held objects are in its hands (null: a game without player settings). */
   readonly owner: (ViewOwner & { holds(id: string): boolean }) | null;
   /** This one, as a list. */
@@ -86,10 +96,17 @@ interface SeatedView {
 }
 
 const NO_VIEWS: readonly SeatedView[] = Object.freeze([]);
+/** The part of a camera's settings that says which way it looks. */
+const wayOf = (params: unknown): unknown => {
+  const { yaw, pitch } = (typeof params === 'object' && params !== null ? params : {}) as { yaw?: unknown; pitch?: unknown };
+  return { yaw, pitch };
+};
 
 export class RuntimeViews {
   /** The main view first. */
   private seated: readonly SeatedView[];
+  /** The one picture of everybody and the way from it to each one's own (null: the screen never joins). */
+  private readonly joined: JoinedViews | null;
   /** Who sat at this machine when they were given out. */
   private here: readonly number[] | null = null;
   private listed: readonly GameView[] | null = null;
@@ -108,6 +125,7 @@ export class RuntimeViews {
     private readonly players: ViewPlayers | null = null,
   ) {
     this.seated = [this.newView()];
+    this.joined = players?.joins ? new JoinedViews(players.joins, hz, lens, seeThrough.enabled, host) : null;
     this.control = this.buildControl(() => players?.calling());
     this.seat();
   }
@@ -122,6 +140,7 @@ export class RuntimeViews {
       held: new HeldInView(),
       yaw: null,
       driven: false,
+      own: 1,
       owner:
         players === null
           ? null
@@ -196,20 +215,19 @@ export class RuntimeViews {
   /** Do something to every view's camera (what game modes and timelines show, they show everybody). */
   every(act: (brain: CameraBrain) => unknown): void {
     for (const v of this.seated) act(v.brain);
+    if (this.joined !== null) act(this.joined.brain);
   }
 
   /** Entities came in (the start set, a scene load, spawns): their shots, paths and regions, and what of them is held in a view. */
   add(entities: readonly { id: string; components: unknown }[]): void {
-    for (const v of this.seated) {
-      v.brain.add(entities);
-      v.held.add(entities);
-    }
+    this.every((b) => b.add(entities));
+    for (const v of this.seated) v.held.add(entities);
   }
 
   /** Entities left. */
   remove(ids: ReadonlySet<string>): void {
+    this.every((b) => b.remove(ids));
     for (const v of this.seated) {
-      v.brain.remove(ids);
       v.held.remove(ids);
       v.yaw = null;
     }
@@ -223,6 +241,7 @@ export class RuntimeViews {
       v.held.reset();
       v.yaw = null;
     }
+    this.joined?.reset();
   }
 
   /** One step of every view on the step's committed transforms, and of what is held in them. */
@@ -237,6 +256,8 @@ export class RuntimeViews {
       v.brain.step(base, action === null || players === null ? action : players.frameOf(v.slot), this.host, v.owner);
       v.yaw = null;
     }
+    // (A screen that joins has players, so every view is somebody's.)
+    this.joined?.step(base, this.seated as readonly (SeatedView & JoinedView)[], action === null ? null : players!.together());
     for (const { brain, held, owner } of this.seated) {
       if (!held.active) continue;
       const v = brain.view();
@@ -263,7 +284,10 @@ export class RuntimeViews {
   readInterpolated(alpha: number, position: number[], rotation: number[], view: string = DEFAULT_VIEW_ID): DrawnLens | null {
     const b = this.at(view)?.brain;
     if (b === undefined) return null;
-    if (b.hasView()) return b.readInterpolated(alpha, position, rotation);
+    if (b.hasView()) {
+      const lens = b.readInterpolated(alpha, position, rotation);
+      return this.joined === null ? lens : Object.assign(lens, this.joined.readInterpolated(alpha));
+    }
     for (let k = 0; k < 3; k += 1) position[k] = this.basePosition[k]!;
     for (let k = 0; k < 4; k += 1) rotation[k] = this.baseRotation[k]!;
     return { fovY: this.lens.fovY, near: this.lens.near, far: this.lens.far, letterbox: 0 };
@@ -293,6 +317,7 @@ export class RuntimeViews {
 
   /** The viewport a view is drawn in (its projection's aspect). */
   setViewport(width: number, height: number, view: string = DEFAULT_VIEW_ID): boolean {
+    if (view === DEFAULT_VIEW_ID) this.joined?.brain.setViewport(width, height);
     return this.at(view)?.brain.setViewport(width, height) ?? false;
   }
 
@@ -391,11 +416,15 @@ export class RuntimeViews {
   private buildControl(whose: () => number | null | undefined): BehaviorCamera {
     const reached = (slot: number | null | undefined): readonly SeatedView[] => (slot === undefined ? this.seated : (this.of(slot)?.alone ?? NO_VIEWS));
     const read = (): CameraBrain => reached(whose())[0]?.brain ?? this.main;
-    /** Change a camera in the views it is for; what its own player's script changed there is no other view's. */
-    const change = (cameraId: unknown, act: (brain: CameraBrain, id: string) => boolean, target = false): boolean => {
+    /** Change a camera in the views it is for; what its own player's script changed there is no other view's (`turns`: how one picture of everybody is turned is anybody's). */
+    const change = (cameraId: unknown, act: (brain: CameraBrain, id: string) => boolean, target = false, turns?: (brain: CameraBrain, id: string) => boolean): boolean => {
       const slot = whose();
       const id = String(cameraId);
       let done = false;
+      if (this.joined !== null) {
+        if (slot === undefined) act(this.joined.brain, id);
+        else if (this.joined.together) turns?.(this.joined.brain, id);
+      }
       for (const v of reached(slot)) {
         if (!act(v.brain, id)) continue;
         done = true;
@@ -408,20 +437,25 @@ export class RuntimeViews {
       for (const v of reached(whose())) done = act(v) || done;
       return done;
     };
+    /** What shakes one of the players shakes the picture they share. */
+    const shaken = (act: (impulses: ViewImpulses) => boolean): boolean => {
+      if (this.joined !== null) act(this.joined.brain.impulses);
+      return every((v) => act(v.brain.impulses));
+    };
     const blendOf = (o: unknown): unknown => (typeof o === 'object' && o !== null ? o : undefined);
     return Object.freeze({
       activate: (cameraId: string, options?: unknown): boolean => change(cameraId, (b, id) => b.activate(id, blendOf(options))),
       deactivate: (cameraId: string, options?: unknown): boolean => change(cameraId, (b, id) => b.deactivate(id, blendOf(options))),
       setPriority: (cameraId: string, priority: number): boolean => change(cameraId, (b, id) => b.setPriority(id, Number(priority))),
       setTarget: (cameraId: string, entityId: string): boolean => change(cameraId, (b, id) => b.setTarget(id, typeof entityId === 'string' ? entityId : null), true),
-      set: (cameraId: string, params: unknown): boolean => change(cameraId, (b, id) => b.set(id, params)),
-      turn: (cameraId: string, steps: number): boolean => change(cameraId, (b, id) => b.turn(id, Number(steps))),
+      set: (cameraId: string, params: unknown): boolean => change(cameraId, (b, id) => b.set(id, params), false, (b, id) => b.set(id, wayOf(params))),
+      turn: (cameraId: string, steps: number): boolean => change(cameraId, (b, id) => b.turn(id, Number(steps)), false, (b, id) => b.turn(id, Number(steps))),
       shake: (amplitude: number, seconds: number, frequency?: number, rotation?: number, seed?: number): void =>
-        void every((v) => {
-          v.brain.impulses.shake(Number(amplitude), Number(seconds), frequency, rotation, seed);
+        void shaken((i) => {
+          i.shake(Number(amplitude), Number(seconds), frequency, rotation, seed);
           return true;
         }),
-      kick: (up: number, side?: number, seconds?: number, roll?: number): boolean => every((v) => v.brain.impulses.kick(Number(up), side, seconds, roll)),
+      kick: (up: number, side?: number, seconds?: number, roll?: number): boolean => shaken((i) => i.kick(Number(up), side, seconds, roll)),
       setSeeThrough: (patch: unknown): boolean => every((v) => v.seeThrough.set(patch)),
       live: (): string | null => read().live(),
       blending: (): boolean => read().blending(),

@@ -44,7 +44,9 @@ import {
   screenToRay,
   seedOf,
   slerp,
+  widened,
   worldToScreen,
+  wrapped,
   yawPitchOf,
   type CameraPose,
   type Q4,
@@ -271,9 +273,12 @@ export interface ViewOwner {
   follows(target: string): string;
   /** Whether a camera may go live in this view (one on another player's character does so only where no other can). */
   shows(cameraId: string): boolean;
+  /** How long the view takes, eased, to something else that stands for what its live camera follows (s; absent: as that camera is changed to). */
+  readonly settles?: number;
 }
 
-interface CamState {
+/** A camera as a brain keeps it between steps. */
+export interface CamState {
   readonly id: string;
   readonly order: number;
   readonly data: VirtualCameraData;
@@ -355,6 +360,10 @@ export interface DrawnLens {
   near: number;
   far: number;
   letterbox: number;
+  /** How far a screen that splits while its players are apart is split now (0: one picture; absent: its pictures lie as the project lays them out). */
+  open?: number;
+  /** With two players on such a screen, the way from the first one's part to the second's (radians, 0 to the right, up positive): the line lies across it. */
+  turn?: number;
   /** How far the drawn view is from the step before (0) to the last one (1; absent: at the last): what is held in it stands between its own two places by the same share. */
   between?: number;
 }
@@ -471,6 +480,46 @@ function followIn(s: CamState, owner: ViewOwner | null): boolean {
 const comesBefore = (s: CamState, other: CamState | null): boolean =>
   other === null || s.priority > other.priority || (s.priority === other.priority && (s.serial > other.serial || (s.serial === other.serial && s.order < other.order)));
 
+/** Where a new region blend starts — what is in force now (a blend in flight frozen where it is; at most two deep). */
+function freezeSource(s: CamState): TrackSource {
+  const rb = s.regionBlend;
+  const now = s.regionParams!;
+  if (rb === null) return { p: now };
+  const w = easeInOut(clampNum(rb.steps / rb.total, 0, 1));
+  const from: TrackSource = 'from' in rb.from ? { p: rb.from.to } : rb.from;
+  return { from, to: now, w };
+}
+
+function clampSource(src: TrackSource, v: number, i: number): number {
+  if ('p' in src) {
+    const a = src.p.lo[i]!;
+    const b = src.p.hi[i]!;
+    return v < a ? a : v > b ? b : v;
+  }
+  const x = clampSource(src.from, v, i);
+  const a = src.to.lo[i]!;
+  const b = src.to.hi[i]!;
+  const y = v < a ? a : v > b ? b : v;
+  return x + (y - x) * src.w;
+}
+
+function halfSource(src: TrackSource, i: number): number {
+  if ('p' in src) return src.p.half[i]!;
+  const x = halfSource(src.from, i);
+  return x + (src.to.half[i]! - x) * src.w;
+}
+
+/** The distance along the offset (null: the offset itself, as authored or placed). */
+function distSource(src: TrackSource, o: V3): number | null {
+  if ('p' in src) return src.p.dist;
+  const x = distSource(src.from, o);
+  const y = src.to.dist;
+  if (x === null && y === null) return null;
+  const len = Math.hypot(o[0], o[1], o[2]);
+  const a = x ?? len;
+  return a + ((y ?? len) - a) * src.w;
+}
+
 /** Vectors worked in and never kept (one step runs at a time, so every brain works in the same). */
 const scratch = {
   tmpPos: [0, 0, 0] as number[],
@@ -528,6 +577,10 @@ export class CameraBrain {
   private readonly lensOut: DrawnLens = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
   /** Warnings for missing targets or paths (reported once per camera). */
   private readonly warned = new Set<string>();
+  /** How many times its own distance a camera that stands off from what it follows sits at (the one picture of several players backs away to hold them all: joined-views.ts). */
+  away = 1;
+  /** What made the last step a cut: another shot (or the first of a run), a place (a pull-in past a wall, a target put somewhere else); null: it moved on. */
+  cutBy: 'shot' | 'place' | null = null;
   /**
    * The game mode's camera — live over every priority while the
    * mode is active (null: the priority rule). Set by the mode switch.
@@ -630,6 +683,7 @@ export class CameraBrain {
     this.occl.focus = null;
     this.occl.at = null;
     this.occl.leftOut.set(null, null);
+    this.away = 1;
   }
 
   /**
@@ -874,8 +928,9 @@ export class CameraBrain {
     if (this.started && (nextId !== this.liveId || turned)) {
       // The camera changes, or what it follows: blend from what is on screen now.
       const leaving = this.liveId !== null ? this.cams.get(this.liveId) : undefined;
-      const style: CameraBlendStyle = this.pendingBlend?.style ?? (next !== null ? (next.data.blend ?? 'eased') : (leaving?.data.blend ?? 'eased'));
-      const seconds = this.pendingBlend?.seconds ?? num(next !== null ? next.data.blendTime : leaving?.data.blendTime, D.blendTime);
+      const settles = nextId === this.liveId ? owner?.settles : undefined;
+      const style: CameraBlendStyle = this.pendingBlend?.style ?? (settles !== undefined ? 'eased' : next !== null ? (next.data.blend ?? 'eased') : (leaving?.data.blend ?? 'eased'));
+      const seconds = this.pendingBlend?.seconds ?? settles ?? num(next !== null ? next.data.blendTime : leaving?.data.blendTime, D.blendTime);
       if (style === 'cut' || !(seconds > 0)) {
         this.blend = null;
         cut = true;
@@ -978,9 +1033,50 @@ export class CameraBrain {
     this.lastShake = shakeTotal + this.impulses.apply(this.out);
 
     // Commit: prev := curr (a cut: the new pose on both, so nothing streaks; a pull-in past a wall too, so no drawn frame is inside it).
-    if (cut || this.occl.cut) copyPose(this.out, this.prev);
-    else copyPose(this.curr, this.prev);
+    this.cutBy = cut ? 'shot' : this.occl.cut ? 'place' : null;
+    copyPose(this.cutBy !== null ? this.out : this.curr, this.prev);
     copyPose(this.out, this.curr);
+  }
+
+  /**
+   * The live camera (`first`: that one, before any is live) stands as the same one does in other views, which are what is
+   * on screen: turned and zoomed to the middle of theirs (one turned by whole steps: as the first's), and at rest behind
+   * what it follows, as one does that goes live.
+   */
+  standAs(others: readonly Readonly<CamState>[], first: string | null = null): void {
+    const s = this.cams.get(this.liveId ?? first ?? '');
+    const lead = others[0];
+    if (s === undefined || lead === undefined || s.first !== null) return;
+    const middle = (of: (o: Readonly<CamState>) => number): number => others.reduce((sum, o) => sum + of(o), 0) / others.length;
+    const snapped = s.data.rig === 'orbitPoint';
+    s.yaw = snapped ? lead.yaw : lead.yaw + middle((o) => wrapped(o.yaw - lead.yaw));
+    s.turnFrom = snapped ? lead.turnFrom : s.yaw;
+    s.turnTo = snapped ? lead.turnTo : s.yaw;
+    s.turnElapsed = lead.turnElapsed;
+    s.pitch = middle((o) => o.pitch);
+    s.distance = middle((o) => o.distance);
+    s.progress = lead.progress;
+    s.railDir = lead.railDir;
+    s.pivot = null;
+    resetPullIn(s.pull);
+  }
+
+  /**
+   * What this view shows is on its way between another picture (`own` 0) and its own (1), through a lens `wide` times as
+   * wide. Its cameras go on as they were; its pose, and with it every ray and the way a walk goes by it, is the picture's.
+   * `cut`: it is there at once.
+   */
+  leanTo(other: CameraBrain, own: number, wide = 1, cut = false): void {
+    if (own < 1) {
+      blendPoses(other.curr, this.curr, own, this.curr);
+      this.occl.focus = blendFocus(other.occl.focus, this.occl.focus, own);
+      if (this.occl.exposure !== other.occl.exposure) this.occl.exposure = blendExposureLook(other.occl.exposure, this.occl.exposure, own);
+      // It is at no camera's place, so it is inside of nothing either.
+      this.occl.at = null;
+      this.occl.leftOut.set(null, null);
+    }
+    if (wide !== 1) this.curr.fovY = widened(this.curr.fovY, wide);
+    if (cut || (own > 0 && this.cutBy !== null) || (own < 1 && other.cutBy !== null)) copyPose(this.curr, this.prev);
   }
 
   /** The live camera's input and motion for one step. */
@@ -1150,7 +1246,7 @@ export class CameraBrain {
     } else s.pivot = [pivot[0], pivot[1], pivot[2]];
     const pv = s.pivot;
     const pitch = d.rig === 'topDown' ? 90 : s.pitch;
-    let dist = s.distance;
+    let dist = s.distance * this.away;
     const off = orbitOffset(s.yaw, pitch, 1, scratch.offAt);
     if (d.rig === 'follow' && s.occlusion === 'pullIn' && dist > 0) {
       // The target's own colliders do not count: the casts start inside them (a target that is not the character).
@@ -1206,7 +1302,7 @@ export class CameraBrain {
       s.region = rid;
       const bt = num((rid !== null ? this.regions.get(rid) : left !== null ? this.regions.get(left) : undefined)?.blendTime, D.blendTime);
       const total = Math.round(Math.max(0, bt) * this.hz);
-      s.regionBlend = going || total <= 0 || s.regionParams === null ? null : { from: this.freezeSource(s), steps: 0, total };
+      s.regionBlend = going || total <= 0 || s.regionParams === null ? null : { from: freezeSource(s), steps: 0, total };
     }
     const to = this.trackParams(s, rid, world);
     s.regionParams = to;
@@ -1246,34 +1342,35 @@ export class CameraBrain {
       }
     } else s.lookLast = null;
     if (going) {
-      s.pivot = [this.clampSource(src, aim[0], 0), this.clampSource(src, aim[1], 1), this.clampSource(src, aim[2], 2)];
+      s.pivot = [clampSource(src, aim[0], 0), clampSource(src, aim[1], 1), clampSource(src, aim[2], 2)];
     } else {
       const damping = num(d.damping, D.damping);
       const k = damping > 0 ? 1 - Math.exp(-dt / damping) : 1;
       const pv = s.pivot!;
       for (let i = 0; i < 3; i += 1) {
-        const half = this.halfSource(src, i);
+        const half = halfSource(src, i);
         const off = aim[i]! - pv[i]!;
         const want = off > half ? aim[i]! - half : off < -half ? aim[i]! + half : pv[i]!;
-        pv[i] = this.clampSource(src, pv[i]! + (want - pv[i]!) * k, i);
+        pv[i] = clampSource(src, pv[i]! + (want - pv[i]!) * k, i);
       }
     }
     const o = s.trackOffset;
     const pv = s.pivot!;
-    const dist = this.distSource(src, o);
+    const dist = distSource(src, o);
+    const { away } = this;
     if (dist === null) {
-      pose.position[0] = pv[0]! + o[0];
-      pose.position[1] = pv[1]! + o[1];
-      pose.position[2] = pv[2]! + o[2];
+      pose.position[0] = pv[0]! + o[0] * away;
+      pose.position[1] = pv[1]! + o[1] * away;
+      pose.position[2] = pv[2]! + o[2] * away;
     } else {
       // Along the offset's direction (straight back along +Z for a camera placed on its target).
       const len = Math.hypot(o[0], o[1], o[2]);
       const u0 = len > 1e-9 ? o[0] / len : 0;
       const u1 = len > 1e-9 ? o[1] / len : 0;
       const u2 = len > 1e-9 ? o[2] / len : 1;
-      pose.position[0] = pv[0]! + u0 * dist;
-      pose.position[1] = pv[1]! + u1 * dist;
-      pose.position[2] = pv[2]! + u2 * dist;
+      pose.position[0] = pv[0]! + u0 * dist * away;
+      pose.position[1] = pv[1]! + u1 * dist * away;
+      pose.position[2] = pv[2]! + u2 * dist * away;
     }
   }
 
@@ -1346,46 +1443,6 @@ export class CameraBrain {
     return out;
   }
 
-  /** Where a new region blend starts — what is in force now (a blend in flight frozen where it is; at most two deep). */
-  private freezeSource(s: CamState): TrackSource {
-    const rb = s.regionBlend;
-    const now = s.regionParams!;
-    if (rb === null) return { p: now };
-    const w = easeInOut(clampNum(rb.steps / rb.total, 0, 1));
-    const from: TrackSource = 'from' in rb.from ? { p: rb.from.to } : rb.from;
-    return { from, to: now, w };
-  }
-
-  private clampSource(src: TrackSource, v: number, i: number): number {
-    if ('p' in src) {
-      const a = src.p.lo[i]!;
-      const b = src.p.hi[i]!;
-      return v < a ? a : v > b ? b : v;
-    }
-    const x = this.clampSource(src.from, v, i);
-    const a = src.to.lo[i]!;
-    const b = src.to.hi[i]!;
-    const y = v < a ? a : v > b ? b : v;
-    return x + (y - x) * src.w;
-  }
-
-  private halfSource(src: TrackSource, i: number): number {
-    if ('p' in src) return src.p.half[i]!;
-    const x = this.halfSource(src.from, i);
-    return x + (src.to.half[i]! - x) * src.w;
-  }
-
-  /** The distance along the offset (null: the offset itself, as authored or placed). */
-  private distSource(src: TrackSource, o: V3): number | null {
-    if ('p' in src) return src.p.dist;
-    const x = this.distSource(src.from, o);
-    const y = src.to.dist;
-    if (x === null && y === null) return null;
-    const len = Math.hypot(o[0], o[1], o[2]);
-    const a = x ?? len;
-    return a + ((y ?? len) - a) * src.w;
-  }
-
   /**
    * The pose a camera's rig gives from the world as it is, without input or
    * damping (the editor's frustum preview uses the same maths as Play); null
@@ -1417,22 +1474,27 @@ export class CameraBrain {
     return this.curr;
   }
 
+  /** The live camera as it stands (null: none is live). */
+  get onAir(): Readonly<CamState> | null {
+    return this.liveId === null ? null : (this.cams.get(this.liveId) ?? null);
+  }
+
   /** The object the live camera follows (null: none). */
   get follows(): string | null {
-    return (this.liveId === null ? undefined : this.cams.get(this.liveId))?.follows ?? null;
+    return this.onAir?.follows ?? null;
   }
 
   /** Where a first person view looks along the ground, without what shakes it (degrees; null: another view, or one that is still being changed to). */
   get heading(): number | null {
-    const live = this.liveId === null ? undefined : this.cams.get(this.liveId);
-    return live !== undefined && live.first !== null && this.blend === null ? live.yaw : null;
+    const live = this.onAir;
+    return live !== null && live.first !== null && this.blend === null ? live.yaw : null;
   }
 
   /** The committed view (observers, digests). */
   view(): CameraViewInfo {
     const c = this.curr;
     const b = this.blend;
-    const live = this.liveId === null ? undefined : this.cams.get(this.liveId);
+    const live = this.onAir;
     const { follows, heading } = this;
     return {
       live: this.liveId,
