@@ -88,7 +88,7 @@ export class PooledCharacters {
    * The pool's frame, after the animators and the world matrices and after the batches were grouped: the palettes of
    * the characters a batch draws, but those in `skip` (not posed this frame: nothing draws them, or as they were).
    */
-  frame(skip?: ReadonlySet<string>): void {
+  frame(skip?: Pick<ReadonlySet<string>, 'has'>): void {
     const { drawn } = this;
     drawn.clear();
     for (const [id, c] of this.characters) {

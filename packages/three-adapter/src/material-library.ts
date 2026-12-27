@@ -204,6 +204,9 @@ export interface MaterialLibrary {
   globalWind(): ReturnType<WindField['global']>;
   /** The wind at a ground point on the page, zones and gusts included (wind-field.ts `at`); still while the wind is held. */
   windAtPoint(x: number, z: number, seconds: number, out: Parameters<WindField['at']>[3]): void;
+  /** The strongest it can be there (`most`), and a number that is another whenever it may have changed somewhere. */
+  windMostAt(x: number, z: number): number;
+  windRevision(): number;
   /** What presses into foliage round the camera (the field every foliage material reads; the level's interactor view runs it each frame). */
   readonly interaction: InteractionField;
   /** What the fluid shader draws with: its clock and wind, the tier's terms, the clock's holds, textures, and graphs in place of its look. */
@@ -351,7 +354,7 @@ function createNodeGlobals() {
 }
 
 /** The library's view and wind inputs (the eye, the zones, the global wind), over its shared uniforms and wind field. */
-function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField): Pick<MaterialLibrary, 'setViewEye' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'setWind' | 'windSample'> {
+function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField): Pick<MaterialLibrary, 'setViewEye' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'windMostAt' | 'windRevision' | 'setWind' | 'windSample'> {
   return {
     setViewEye(x, y, z) {
       (nodeGlobals.eye.value as THREE.Vector3).set(x, y, z);
@@ -369,6 +372,8 @@ function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windFiel
     windAtPoint(x, z, seconds, out) {
       windField.at(x, z, seconds, out);
     },
+    windMostAt: (x, z) => windField.most(x, z),
+    windRevision: () => windField.revision,
     windSample: windField.sample,
     setWind(wind) {
       windField.setGlobal(wind);

@@ -449,14 +449,15 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       regroupEntity(entityId);
       opts.onChange?.();
     },
-    attached: (entityId, root) => {
+    pressing: level.interactors,
+    attached: (entityId, root, hangs) => {
       // Models and instance sets cast and receive the key light's shadow (their data), in their light layers.
       applyEntityRenderFlags(root, entityDocs.get(entityId)?.components);
       // Values a script set before the model arrived.
       materials.runtime?.reapply(entityId);
       // A model's meshes may be drawn together with other placements' (instance sets already are), or merged when static.
       markBatchable(root);
-      const scope = entities.staticScopes.get(entityId);
+      const scope = hangs ? undefined : entities.staticScopes.get(entityId);
       if (scope !== undefined) {
         markStatic(root, scope);
         markStaticModelRead(surfaceCache, opts, entityDocs, entityId, root);

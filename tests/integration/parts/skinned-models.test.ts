@@ -142,6 +142,7 @@ async function page(placed: Placed[]): Promise<Page> {
     },
     skinPalettes: pool,
     drawOf: (m) => batcher.drawOf(m),
+    pressing: { subjects: () => [], deps: { matrix: () => false, drawn: () => [], components: () => undefined, interactors: () => [] } },
   });
   expect(await models.settled()).toMatchObject({ ok: true });
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 300);
@@ -166,10 +167,10 @@ function frame(p: Page, t: number): PooledCharacterCounts {
   }
   p.graph.update();
   p.models.animate(p.graph, viewsOf(p.camera));
-  p.graph.poseAnimated(p.models.skipped);
+  p.graph.poseAnimated(p.models.asBefore);
   p.graph.updateLods(p.camera);
   p.batcher.update(p.camera);
-  p.models.realization!.paletteFrame(p.models.skipped);
+  p.models.realization!.paletteFrame(p.models.asBefore);
   p.viewCull.update(p.camera);
   const counts = p.models.realization!.characterCounts()!;
   // Drawn: three uploads the ranges and clears them.
