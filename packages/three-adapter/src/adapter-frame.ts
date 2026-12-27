@@ -29,13 +29,13 @@ import { WaitingRequests } from './adapter-scenes';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
 import { ViewFarPlane } from './far-depth';
+import { EntityLooks, type EntityLook } from './entity-looks';
 import { SETTLED_PRECOMPILE, type Precompile } from './environment-nodes';
 import { ktx2FrameDrawn } from './ktx2';
 import type { LightValueOverride } from './lights-shadows';
 import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
 import type { PartWritesLike } from './part-writes';
-import { setEntityLook } from './node-materials';
 import { movedAnything } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
@@ -73,26 +73,17 @@ export const NO_HIDDEN: ReadonlySet<string> = new Set();
 const NO_FOG_OVERRIDES: ReadonlyMap<string, FogVolumeOverride> = new Map();
 const NO_INTERACTOR_OVERRIDES: ReadonlyMap<string, InteractorOverride> = new Map();
 
-type LookLike = { readonly emissive?: string; readonly emissiveIntensity?: number; readonly tint?: string };
 type FrameResult = { ok: true } | { ok: false; error: AdapterError };
 
 /** No wind: the clouds stay where their start puts them. */
 /** Kinds of thrown frames reported at most. */
 const THROWN_KEPT = 8;
 const STILL_AIR = Object.freeze({ dirX: 1, dirZ: 0, speed: 0 });
-const sameLook = (a: LookLike, b: LookLike): boolean => a.emissive === b.emissive && a.emissiveIntensity === b.emissiveIntensity && a.tint === b.tint;
-const meshCount = (root: THREE.Object3D): number => {
-  let n = 0;
-  root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh === true) n += 1;
-  });
-  return n;
-};
 
 /** What the runtime hands the frame beyond the interpolated state (each optional: a runtime may lack it). */
 type FrameRuntime = {
   hiddenEntities?: () => ReadonlySet<string>;
-  entityLooks?: () => ReadonlyMap<string, LookLike>;
+  entityLooks?: () => ReadonlyMap<string, EntityLook>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
   writtenVisuals?: () => SpritesWritten & { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride>; readonly parts?: PartWritesLike };
   readCameraView?: (p: number[], r: number[]) => Pick<DrawnLens, 'fovY' | 'near' | 'far' | 'between'> | null;
@@ -135,8 +126,8 @@ export class AdapterFrame {
   private firstRenderCallAt: number | null = null;
   private readonly reportedViewport: [number, number] = [0, 0];
   private lightOverridesKey = '';
-  /** The per-object look overrides shown (ctx.look), with the mesh count they were put on. */
-  private readonly shownLooks = new Map<string, { look: LookLike; meshes: number }>();
+  /** The per-object look overrides shown (`ctx.look`). */
+  private readonly looks: EntityLooks;
   private readonly viewPos: number[] = [0, 0, 0];
   private readonly viewRot: number[] = [0, 0, 0, 1];
   private readonly passSize = new THREE.Vector2();
@@ -171,7 +162,9 @@ export class AdapterFrame {
     return this.pendingPipelines === 0;
   }
 
-  constructor(private readonly p: AdapterParts) {}
+  constructor(private readonly p: AdapterParts) {
+    this.looks = new EntityLooks({ node: (id) => p.graph.node(id), regroup: (id) => p.regroupEntity(id), materialChanges: () => p.materials.changes });
+  }
 
   private get rt(): FrameRuntime {
     return this.p.opts.runtime as FrameRuntime;
@@ -179,7 +172,7 @@ export class AdapterFrame {
 
   /** A look override is forgotten (its entity was released). */
   forgetLook(id: string): void {
-    this.shownLooks.delete(id);
+    this.looks.forget(id);
   }
 
   /**
@@ -246,35 +239,6 @@ export class AdapterFrame {
     if (view !== null) this.cameraSteps.follow(camera, view, this.p.entities.docs, this.p.graph);
     // What is held in the view goes with this very camera (before anything asks where things stand).
     this.p.held.place(camera, view?.held, lens.between ?? 1);
-  }
-
-  /**
-   * The simulation's per-object look overrides (ctx.look): applied when one changes, and again when the object's
-   * meshes change (a model that finished loading after the override was set); cleared ones give the object its
-   * own look back.
-   */
-  private syncEntityLooks(): void {
-    const looks = this.rt.entityLooks?.();
-    const shown = this.shownLooks;
-    if (looks === undefined || (looks.size === 0 && shown.size === 0)) return;
-    const graph = this.p.graph;
-    for (const id of [...shown.keys()]) {
-      if (looks.has(id)) continue;
-      const obj = graph.node(id);
-      if (obj !== undefined) setEntityLook(obj, null);
-      shown.delete(id);
-      this.p.regroupEntity(id);
-    }
-    for (const [id, look] of looks) {
-      const obj = graph.node(id);
-      if (obj === undefined) continue;
-      const was = shown.get(id);
-      const meshes = meshCount(obj);
-      if (was !== undefined && sameLook(was.look, look) && was.meshes === meshes) continue;
-      setEntityLook(obj, look);
-      shown.set(id, { look, meshes });
-      this.p.regroupEntity(id);
-    }
   }
 
   /**
@@ -390,7 +354,6 @@ export class AdapterFrame {
       if (worldError !== null) return { ok: false, error: worldError };
       const view = this.rt.cameraView?.() ?? null;
       this.applyResolvedCamera(view);
-      this.syncEntityLooks();
       this.stepPresentation();
       const camera = p.state.camera!;
       this.prepareView(renderer, camera, view);
@@ -658,7 +621,7 @@ export class AdapterFrame {
     p.materials.projectors?.beforeFrame(renderer as never, this.waitingDecals.ready(this.rt.takeDecalRequests?.() ?? []), (id) => p.graph.node(id) ?? null, this.rt.isPaused === true);
   }
 
-  /** Material swaps whose materials have loaded, then the parameters scripts changed (before regrouping). */
+  /** Material swaps whose materials have loaded, then the parameters scripts changed, then the looks, which go on copies of what the objects wear (before regrouping). */
   private materialsBeforeFrame(): void {
     const { materials } = this.p;
     if (materials.swaps !== null) materials.swaps.update(this.rt.materialSwaps?.());
@@ -667,6 +630,7 @@ export class AdapterFrame {
       materials.runtime?.apply(materialChanges);
       for (const c of materialChanges) this.p.regroupEntity(c.entityId);
     }
+    this.looks.sync(this.rt.entityLooks?.());
   }
 
   /**

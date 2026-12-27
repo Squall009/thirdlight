@@ -155,6 +155,17 @@ export function copyMaterialKeepingHooks(copy: THREE.Material, source: THREE.Mat
   for (const [h, v] of own) dst[h] = v;
 }
 
+/**
+ * Bring a copy up to date with its source, keeping its own hooks. `NodeMaterial.copy` copies INTO an object-valued
+ * property it already holds (`this.map.copy(source.map)`): that throws for a texture the source lacks and would
+ * overwrite a texture shared with other materials. Emptied first, every texture is taken over by reference.
+ */
+export function renewMaterialCopy(copy: THREE.Material, source: THREE.Material): void {
+  const slots = copy as unknown as Record<string, unknown>;
+  for (const k of Object.keys(slots)) if ((slots[k] as { isTexture?: boolean } | null)?.isTexture === true) slots[k] = null;
+  copyMaterialKeepingHooks(copy, source);
+}
+
 // ---- the instance origin (kit world-X UV per instance) -------------------------------
 
 const interleavedMatrices = new WeakMap<THREE.InstancedBufferAttribute, THREE.InstancedInterleavedBuffer>();
@@ -299,16 +310,70 @@ export const OWN_MATERIAL_KEY = '__tlOwnMaterial';
  */
 export const SHARED_MATERIAL_KEY = '__tlSharedMaterial';
 
+/** The own copy a mesh wears for its look, the material it was taken from, and that one's version then (each change in place raises it). */
+interface OwnCopy {
+  readonly copy: THREE.Material;
+  readonly source: THREE.Material;
+  version: number;
+}
+const ownCopies = new WeakMap<THREE.Object3D, OwnCopy>();
+
+/** Whether other objects may draw with the material a mesh wears. */
+const wearsShared = (mesh: THREE.Mesh): boolean => mesh.userData[SOURCE_MATERIAL_KEY] !== undefined || (mesh.material as THREE.Material | undefined)?.userData?.[SHARED_MATERIAL_KEY] === true;
+
+/** Take a mesh's own copy off: it wears the material the copy was taken from again. */
+function dropOwnCopy(mesh: THREE.Mesh, own: OwnCopy): void {
+  ownCopies.delete(mesh);
+  delete mesh.userData[OWN_MATERIAL_KEY];
+  if (mesh.material === own.copy) mesh.material = own.source;
+  own.copy.dispose();
+}
+
+/** A mesh wearing a shared material gets its own copy of it; one that has its copy gets it up to date. */
+function wearOwnCopy(mesh: THREE.Mesh): void {
+  const own = ownCopies.get(mesh);
+  if (own !== undefined && own.copy === mesh.material) {
+    if (own.version === own.source.version) return;
+    renewMaterialCopy(own.copy, own.source);
+    delete own.copy.userData[SHARED_MATERIAL_KEY];
+    own.copy.needsUpdate = true;
+    own.version = own.source.version;
+    return;
+  }
+  // Another material was put on since.
+  if (own !== undefined) dropOwnCopy(mesh, own);
+  if (!wearsShared(mesh)) return;
+  const source = mesh.material as THREE.Material;
+  const copy = cloneMaterial(source);
+  delete copy.userData[SHARED_MATERIAL_KEY];
+  mesh.material = copy;
+  mesh.userData[OWN_MATERIAL_KEY] = true;
+  ownCopies.set(mesh, { copy, source, version: source.version });
+}
+
+/**
+ * Whether the looks put on under `root` are behind its materials: one changed in place since (a texture that arrived
+ * goes on the shared material, not on the own copies of it), or another was put on.
+ */
+export function entityLookBehind(root: THREE.Object3D): boolean {
+  let behind = false;
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (behind || mesh.isMesh !== true || Array.isArray(mesh.material)) return;
+    const own = ownCopies.get(mesh);
+    behind = own === undefined ? wearsShared(mesh) : own.copy !== mesh.material || own.version !== own.source.version;
+  });
+  return behind;
+}
+
 /**
  * Release the own copies `setEntityLook` made under `root` (the
- * object leaves the scene; a shared material is never disposed here).
+ * object leaves the scene, or its materials change): its meshes wear the shared materials again (never disposed here).
  */
 export function releaseEmissiveLooks(root: THREE.Object3D): void {
   root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (mesh.isMesh !== true || mesh.userData[OWN_MATERIAL_KEY] !== true) return;
-    delete mesh.userData[OWN_MATERIAL_KEY];
-    if (!Array.isArray(mesh.material)) mesh.material.dispose();
+    const own = ownCopies.get(o);
+    if (own !== undefined) dropOwnCopy(o as THREE.Mesh, own);
   });
 }
 
@@ -325,12 +390,7 @@ export function releaseEmissiveLooks(root: THREE.Object3D): void {
 export function setEntityLook(root: THREE.Object3D, look: { emissive?: string; emissiveIntensity?: number; tint?: string } | null): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    const shared = mesh.userData[SOURCE_MATERIAL_KEY] !== undefined || (mesh.material as THREE.Material | undefined)?.userData?.[SHARED_MATERIAL_KEY] === true;
-    if (mesh.isMesh === true && shared && mesh.userData[OWN_MATERIAL_KEY] !== true && !Array.isArray(mesh.material)) {
-      mesh.material = cloneMaterial(mesh.material);
-      delete mesh.material.userData[SHARED_MATERIAL_KEY];
-      mesh.userData[OWN_MATERIAL_KEY] = true;
-    }
+    if (mesh.isMesh === true && !Array.isArray(mesh.material)) wearOwnCopy(mesh);
     const mat = mesh.material as (EmissiveCapable & { color?: THREE.Color }) | EmissiveCapable[] | undefined;
     if (mat === undefined || Array.isArray(mat)) return;
     if (mat.emissive !== undefined) {
