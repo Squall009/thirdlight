@@ -5,7 +5,8 @@ their own, and up to 64 in the game once other machines take part
 ([Playing together online](playing-online.md)).
 Everybody plays with the project's one set of input actions, drives a
 character of their own, and can join while the game runs. Step by step:
-[the co-op guide](../guides/co-op.md).
+[the co-op guide](../guides/co-op.md); a game to start from: the
+[Co-op starter](projects.md).
 
 A project without player settings is a game of one player, and nothing on
 this page changes it. The players at one machine look at one picture together
@@ -153,8 +154,11 @@ spare.
   split, each turns their own. A camera that keeps its direction suits this
   best: the pictures then look the same way before and after.
 - **HUDs** stay in the parts set for that many players, whatever way the line
-  lies, so nobody has to look for their own. What hangs over something in the
-  world (a name, a prompt) goes to the picture that shows it.
+  lies, so nobody has to look for their own. With
+  [Mirror by its side](ui.md#several-players-at-one-machine) each is in the
+  corner of the screen next to its player, and out of the middle of the one
+  picture. What hangs over something in the world (a name, a prompt) goes to
+  the picture that shows it.
 - **See-through and grass**: in the one picture a wall opens for every
   player, and the grass bends round each of them.
 - **The mouse.** The middle of a player's picture is straight ahead for them,

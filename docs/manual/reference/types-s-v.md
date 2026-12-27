@@ -1,4 +1,4 @@
-# Types (StairFacing to VoxelKitSlot)
+# Types (StairFacing to VoxelKitSheetLayout)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -589,6 +589,13 @@ interface UiDocument {
    * `uiDocumentPerPlayer`). A game for one player shows every document once.
    */
   perPlayer?: boolean;
+  /**
+   * In a player's part at the right of the screen, what hangs from the left
+   * of the document hangs from the right instead, and in one at the bottom
+   * what hangs from the top hangs from the bottom: each player's HUD is at
+   * the edge of the screen next to them (absent false; with `perPlayer`).
+   */
+  mirror?: boolean;
   /** The input action map active while it has the focus (absent: every map stays active). */
   actionMap?: string;
   theme?: string;
@@ -1449,20 +1456,5 @@ interface VoxelKitSheetLayout {
   /** Authored pixels a metre. */
   pxPerMetre: number;
   regions: Array<{ id: string; kind: TrimRegion['kind']; metres: number; y: [number, number]; x?: [number, number] }>;
-}
-```
-
-<a id="type-voxel-kit-slot"></a>
-### VoxelKitSlot
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** One filled slot: its meshes, and the game's data for it. */
-interface VoxelKitSlot {
-  /** One or more meshes (an empty slot is not stored: leave the slot out). */
-  meshes: VoxelKitSlotMesh[];
-  /** The game's own data for this slot (break, sound, physics …), never read by the engine. */
-  gameData?: VoxelKitJson;
 }
 ```

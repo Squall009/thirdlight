@@ -490,7 +490,9 @@ inactive entities are removed, and each entity gets its effective `static`.
   what the Hierarchy offers for the object there, which it chooses first
   unless it is chosen already.
 - **Coming back.** The editor opens a project at the view it last had there,
-  in this browser. An edit mode on a stage of its own does not change it.
+  in this browser. An edit mode on a stage of its own does not change it. The
+  first time it shows the level as a whole; a sea or a plain far wider than
+  everything on it does not count.
 - In a level editor ([Level editors](../guides/level-editors.md)) with no
   tool (**Navigate**) a left drag turns the view and a click selects; with
   a tool armed the left button is the tool's and **Alt + left drag** turns

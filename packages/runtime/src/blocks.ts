@@ -64,10 +64,11 @@ type Vec3 = [number, number, number];
 interface Mover extends PathState {
   id: string;
   startOn: string | null;
-  /** The signals that hold it, toggle it and turn it around (null: none). */
+  /** The signals that hold it, toggle it, turn it around and send a once-mover back to its start (null: none). */
   stopOn: string | null;
   toggleOn: string | null;
   reverseOn: string | null;
+  returnOn: string | null;
   /** The authored speed and moving flag (a new run restores them; scripts write `speed` and `active`). */
   authoredSpeed: number;
   authoredActive: boolean;
@@ -461,6 +462,7 @@ export class GameplayBlocks {
           stopOn: typeof m['stopOn'] === 'string' ? (m['stopOn'] as string) : null,
           toggleOn: typeof m['toggleOn'] === 'string' ? (m['toggleOn'] as string) : null,
           reverseOn: typeof m['reverseOn'] === 'string' ? (m['reverseOn'] as string) : null,
+          returnOn: mode === 'once' && typeof m['returnOn'] === 'string' ? (m['returnOn'] as string) : null,
           started: typeof m['startOn'] !== 'string',
           segment: 0,
           along: 0,
@@ -912,7 +914,9 @@ export class GameplayBlocks {
   /**
    * A mover reads last step's signals, in a fixed order: its
    * start signal starts it (and moves a held one: `active`), its stop signal
-   * holds it, its toggle signal moves a held one and holds a moving one, and
+   * holds it, its toggle signal moves a held one and holds a moving one, its
+   * return signal sends a once-mover back to its start (from then on its start
+   * signal sends it out again, and wins over a return in the same step), and
    * its reverse signal turns it around (a finished once-mover travels back).
    * `stopOn`/`toggleOn` hold and move through the same `active` flag a
    * script writes, so `get('mover').active` shows it.
@@ -929,6 +933,13 @@ export class GameplayBlocks {
       if (m.started && m.active) m.active = false;
       else {
         m.started = true;
+        m.active = true;
+      }
+    }
+    if (m.returnOn !== null && m.started) {
+      const out = m.startOn !== null && sig.has(m.startOn);
+      if (out ? m.dir === -1 : sig.has(m.returnOn) && m.dir === 1 && (m.segment > 0 || m.along > 0)) {
+        reversePath(m);
         m.active = true;
       }
     }

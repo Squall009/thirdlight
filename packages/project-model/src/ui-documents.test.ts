@@ -325,6 +325,8 @@ describe('a UI document for each player', () => {
     expect([uiDocumentPerPlayer(own, split), uiDocumentPerPlayer(own, one), uiDocumentPerPlayer(own, undefined)]).toEqual([true, true, false]);
     expect(uiDocumentPerPlayer({ ...shows, perPlayer: false }, split)).toBe(false);
     expect(errs({ ...shows, perPlayer: 'yes' }).map((e) => e.path)).toEqual(['/perPlayer']);
+    expect(canonicalUiDocument({ ...own, mirror: true }).mirror).toBe(true);
+    expect(errs({ ...own, mirror: 1 as never }).map((e) => e.path)).toEqual(['/mirror']);
     expect(uiDocumentsForRuntime([own], split)).toEqual([{ uiDocumentId: 'health', layer: 0, modal: true, perPlayer: true }]);
     expect(uiDocumentsForRuntime([own])).toEqual([{ uiDocumentId: 'health', layer: 0, modal: true }]);
   });

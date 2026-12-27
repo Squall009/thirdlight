@@ -139,8 +139,11 @@ class Layers implements PlayerUiLayer {
     const next = (this.o.perPlayer.size === 0 ? NOTHING : seats).map((at: UiSeat) => {
       const have = this.seats.find((s) => s.at.slot === at.slot);
       if (have === undefined) return this.begin(at);
+      const was = have.at.part;
       if (boxCss(have.at) !== boxCss(at)) this.place(have.box, at);
       have.at = at;
+      // What is in it moves in the same frame, also where the picture is laid out after the documents.
+      if ((['left', 'top', 'width', 'height'] as const).some((side) => was[side] !== at.part[side])) have.layer.frame();
       return have;
     });
     for (const s of this.seats) if (!next.includes(s)) this.end(s);
