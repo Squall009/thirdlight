@@ -184,6 +184,33 @@ describe('the wind map', () => {
     expect(field.maxAmount()).toBeCloseTo(4.4, 9);
     field.dispose();
   });
+
+  it('says how strong it can be at a place, and when that may have changed', () => {
+    const field = new WindField(TSL.uniform(0), async () => null, () => {}, () => {});
+    field.setGlobal(GLOBAL);
+    const before = field.revision;
+    expect(field.most(200, 200)).toBeCloseTo(0.9, 9);
+    // The same wind and zones again are no change.
+    field.setGlobal({ ...GLOBAL });
+    field.setZones([]);
+    expect(field.revision).toBe(before);
+    field.setZones(ZONES);
+    expect(field.revision).not.toBe(before);
+    // In the gale, in the calm box beside it, and past both.
+    for (const [x, z] of [[22, 0], [8, -8], [200, 200]] as const) {
+      const here = windAt(windValues(GLOBAL), placed(), x, z);
+      expect(field.most(x, z)).toBeCloseTo(here.strength + here.gust, 9);
+    }
+    expect(field.most(22, 0)).toBeGreaterThan(4);
+    expect(field.most(8, -8)).toBeLessThan(0.3);
+    const zones = field.revision;
+    field.setZones(ZONES.map((z) => ({ ...z })));
+    expect(field.revision).toBe(zones);
+    field.setGlobal({ ...GLOBAL, strength: 0, gust: 0 });
+    expect(field.revision).not.toBe(zones);
+    expect(field.most(200, 200)).toBe(0);
+    field.dispose();
+  });
 });
 
 describe('the neutral gust pattern', () => {

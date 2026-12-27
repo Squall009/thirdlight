@@ -224,7 +224,7 @@ export class HangingPicture {
     if (springs === null) return;
     // (Its file may be another by now than the one the other pictures still show.)
     const shared = have !== undefined && other !== undefined && springs.swingsWith(other.springs);
-    const cloth = shared ? have : { id, copies: new Set<Copy>(), asleep: false, seconds: 0, frame: 0, calm: CALM_S, tried: false, seenAt: -Infinity, touchedAt: -Infinity, moved: false, pace: 0, box: new THREE.Box3() };
+    const cloth = shared ? have : { id, copies: new Set<Copy>(), asleep: false, seconds: 0, frame: 0, calm: CALM_S, tried: false, seenAt: -Infinity, touchedAt: -Infinity, moved: false, pace: 0, box: springs.bounds(new THREE.Box3()) };
     const copy: Copy = { cloth, picture: this, springs, sphere: boundsOf(springs, root), turned: Number.NaN, shown: Number.NaN };
     this.copies.set(id, copy);
     this.page.join(copy);
@@ -393,9 +393,9 @@ export class HangingPicture {
     return view.wind.most(_sphere.center.x, _sphere.center.z) * WIND_MS * (springAmountsOf(this.componentsOf(cloth.id)).wind ?? 1) > AIR_LEAST;
   }
 
-  /** Where a cloth can be by the end of this frame: anywhere in `_sphere` while it is not known where it hangs. */
+  /** Where a cloth can be by the end of this frame: anywhere in `_sphere` where its object has moved. */
   private withinReach(cloth: Cloth): THREE.Box3 {
-    if (cloth.moved || cloth.box.isEmpty()) return _sphere.getBoundingBox(_box);
+    if (cloth.moved) return _sphere.getBoundingBox(_box);
     return _box.copy(cloth.box).expandByScalar(cloth.pace * this.page.passed + NEAR_M);
   }
 
