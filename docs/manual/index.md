@@ -81,6 +81,7 @@ use and why.
   - [Ways through a level and places to go to, for scripts: `ctx.nav`](features/navigation.md)
   - [Climbing and parkour: ledges, walls, obstacles](features/climbing.md)
   - [A level to climb](guides/climbing.md)
+  - [People with a day of their own: they work, shop, talk, go home at night, and run from a bang](guides/townspeople.md)
   - [A street full of people: who is bumped into and how they show it](guides/street.md)
   - [A first person shooter: the Shooter starter, how it works, how to change it](guides/first-person-shooter.md)
   - [Input and rebinding](guides/input.md)

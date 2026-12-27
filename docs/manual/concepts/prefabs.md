@@ -151,7 +151,9 @@ The editor and MCP send the same commands; each is one undo step.
 - [`createPrefab`](../reference/ops-detail-a-r.md#op-createPrefab) makes a
   prefab from objects (linked copies among them nest).
 - [`instantiatePrefab`](../reference/ops-detail-a-r.md#op-instantiatePrefab)
-  places a linked copy; its result maps the parts' ids.
+  places a linked copy; its result maps the parts' ids. `name` and
+  `overrides: [{key, value}]` give it a name and script values in the same
+  step (with `localId`, a value of one of its parts).
 - Editing a copy's part with the ordinary commands (`setComponent`,
   `setBehaviorProperties`, `setTransform`, `updateEntity`, `createEntity`
   under a part, `deleteEntity` of a part) writes an override.
@@ -163,7 +165,7 @@ The editor and MCP send the same commands; each is one undo step.
   (`change.assembled`) whole up to 64; past that it says how many changed
   and names the first 64 (`truncated: true`). The editor's change feed
   carries them all.
-- [`revertPrefabOverrides`](../reference/ops-detail-a-r.md#op-revertPrefabOverrides)
+- [`revertPrefabOverrides`](../reference/ops-detail-r-w.md#op-revertPrefabOverrides)
   and [`applyPrefabOverrides`](../reference/ops-detail-a-r.md#op-applyPrefabOverrides)
   take `{entityId, part?, path?, all?}`: `entityId` is the copy or one of its
   parts, `path` a field (`name`, `tags`, `components/<component>/<field>`),

@@ -231,6 +231,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     lightingReport: () => lightingReportOf(p, state.disposed),
     bakeLighting: (o) => (state.disposed || p.surfaceLight === null ? Promise.resolve({ ok: false as const, message: 'this view has no surface cache' }) : p.surfaceLight.bake(o)),
     materialsChanged(): void {
+      p.materials.changes += 1;
       state.lightmaps?.refresh();
       // What the probes bounce is the surfaces' colours.
       p.surfaceCache?.colours.all();

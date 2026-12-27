@@ -72,7 +72,7 @@ import type {
   InstantiatePrefabArgs,
   InstantiatePrefabChange,
   InstantiatePrefabEntry,
-  PartialTransformArgs,
+  PropertyOverride,
   SceneDocument,
   UpdatePrefabArgs,
   UpdatePrefabChange,
@@ -531,10 +531,12 @@ function buildInstanceEntity(
   mapping: ReadonlyMap<string, string>,
   definition: PrefabDefinition,
   parentId: string | null,
-  transform: PartialTransformArgs | undefined,
+  args: InstantiatePrefabArgs,
   overrides: ReadonlyMap<string, PropertyValue>,
   declarations: ReadonlyMap<string, readonly DeclaredProperty[]>,
 ): Record<string, unknown> {
+  const { transform } = args;
+  const name = index === 0 && args.name !== undefined ? args.name : de.name;
   const components: Record<string, unknown> = {};
   const t = cloneTransform(de.components.transform);
   if (index === 0 && transform !== undefined) {
@@ -581,11 +583,16 @@ function buildInstanceEntity(
     index === 0 ? parentId : mapping.get(de.parentLocalId as string) ?? null;
   return {
     id: newId,
-    ...(de.name !== undefined ? { name: de.name } : {}),
+    ...(name !== undefined ? { name } : {}),
     ...(parent !== null ? { parentId: parent } : {}),
     ...(de.tags !== undefined ? { tags: de.tags } : {}),
     components,
   };
+}
+
+/** The overrides given with a copy, each with the part it is for (`rootKey`: the copy itself). */
+export function overridesOf(args: InstantiatePrefabArgs, rootKey: string): (PropertyOverride & { localId: string })[] {
+  return (args.overrides ?? []).map((o) => ({ ...o, localId: o.localId ?? rootKey }));
 }
 
 export function applyInstantiatePrefab(input: OpInput, args: InstantiatePrefabArgs): OpOutcome {
@@ -614,7 +621,7 @@ export function applyInstantiatePrefab(input: OpInput, args: InstantiatePrefabAr
     assetIds: new Set(catalog.assets.map((a) => a.assetId)),
   };
   const overrides = new Map<string, PropertyValue>();
-  for (const override of args.overrides ?? []) {
+  for (const override of overridesOf(args, (definition.entities[0] as PrefabEntity).localId)) {
     const de = definition.entities.find((e) => e.localId === override.localId);
     if (de === undefined) {
       return { ok: false, error: prefabLocalUnknown(args.prefabId, override.localId) };
@@ -659,7 +666,7 @@ export function applyInstantiatePrefab(input: OpInput, args: InstantiatePrefabAr
         mapping,
         definition,
         parentId,
-        args.transform,
+        args,
         overrides,
         declarations,
       ),

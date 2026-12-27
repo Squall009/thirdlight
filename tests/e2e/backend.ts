@@ -4,14 +4,13 @@
  * itself: tests/support/backend-process.ts), and the content-route helpers the
  * specs share.
  */
-import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { readRuntimeContentSync, type ExpandedRuntimeContent } from '@thirdlight/project-model';
 import { launchBackend, REPO } from '../support/backend-process';
-import { mustCommand, newRequestId, projectRevision } from '../support/commands';
+import { mustCommand } from '../support/commands';
 import { withPlantsSettled } from '../support/plants-settled';
 
 /** Serve an export's folder statically on a free port (the backend can be stopped meanwhile). */
@@ -199,31 +198,4 @@ export function exportedContent(outDir: string): ExpandedRuntimeContent {
       return null;
     }
   });
-}
-
-/**
- * Publish a TypeScript behavior (no properties) through the real content
- * route (stage, upload, declaration, trust, source) and attach it to
- * `entityId` (`ownedTransforms`: what it moves, e.g. '@self').
- */
-export async function publishScript(be: E2EBackend, behaviorId: string, source: string, entityId: string, ownedTransforms: readonly string[] = []): Promise<void> {
-  const headers = { authorization: `Bearer ${be.token}`, origin: be.origin };
-  const base = `${be.origin}/api/v1/projects/${be.projectId}`;
-  const run = async (op: string, args: Record<string, unknown>): Promise<void> => {
-    await mustCommand(be, op, args, { clientId: 'e2e-script' });
-  };
-  const bytes = Buffer.from(`${JSON.stringify({ graphVersion: 1, entryPath: 'src/index.ts', requiredModules: ['@thirdlight/runtime'], ownedTransforms, files: [{ path: 'src/index.ts', text: source }] }, null, 2)}\n`);
-  const stage = (await (await fetch(`${base}/content/stages`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: '{}' })).json()) as { stageId: string };
-  const put = await fetch(`${base}/content/stages/${stage.stageId}/bytes`, { method: 'PUT', headers: { ...headers, 'content-type': 'application/octet-stream', 'x-thirdlight-offset': '0', 'x-thirdlight-total': String(bytes.length) }, body: bytes });
-  if (!put.ok) throw new Error(`publishScript ${behaviorId} upload: ${put.status}`);
-  const declaration = { properties: [] };
-  await run('publishBehavior', { behaviorId, displayName: behaviorId, mode: 'declaration-create', declaration });
-  await run('acknowledgeBehaviorTrust', { sourceDigest: createHash('sha256').update(bytes).digest('hex') });
-  const published = await fetch(`${base}/content/behaviors/source`, {
-    method: 'POST',
-    headers: { ...headers, 'content-type': 'application/json' },
-    body: JSON.stringify({ stageId: stage.stageId, behaviorId, displayName: behaviorId, declaration, expectedRevision: await projectRevision(be), requestId: newRequestId() }),
-  });
-  if (published.status !== 200) throw new Error(`publishScript ${behaviorId}: ${published.status} ${(await published.text()).slice(0, 400)}`);
-  await run('setBehaviorProperties', { entityId, behaviorId, values: {} });
 }

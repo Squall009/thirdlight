@@ -167,8 +167,8 @@ Use it for the player and the people near; give a crowd a blend tree.
 **Both in one animator.** Somebody who only stands about looks no better
 matched. The [Street starter](street.md#the-animator)'s people play an
 ordinary clip while they stand, and go to a matching state when they set off
-or are run into. Of its 70 people about 25 are matched at a time; that takes
-1.1 ms of a simulation step, as long as everything else in the street.
+or are run into. Of its 58 people 20 to 30 are matched at a time by day, and
+the animators of all of them take less than half of what the street takes.
 
 ## Pitfalls
 

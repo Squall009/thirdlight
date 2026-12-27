@@ -34,7 +34,7 @@ function graphOf(chains: Chains): ReturnType<typeof effectGraphOfChains> {
 }
 
 interface System { readonly id: string; readonly name: string; readonly most: number; readonly chains: Chains }
-function effect(effectId: string, name: string, seed: number, reach: number, parameters: readonly Parameter[], systems: readonly System[]): Command {
+export function effect(effectId: string, name: string, seed: number, reach: number, parameters: readonly Parameter[], systems: readonly System[]): Command {
   const def: EffectDef = {
     effectId, name, duration: 0.1, loop: false, seed,
     bounds: { center: [0, 0, 0], size: [reach * 2, reach * 2, reach * 2] },
@@ -53,7 +53,7 @@ const FALL = block('update.gravity');
 /** Gone at the end, not cut off: white with less and less of it. */
 const fade = (from = 0): Block => block('update.color.gradient', { gradient: from === 0 ? [0, 1, 1, 1, 1, 1, 1, 1, 1, 0] : [0, 1, 1, 1, 1, from, 1, 1, 1, 1, 1, 1, 1, 1, 0] });
 
-const OUT: Parameter = { key: 'out', type: 'vec3', default: [0, 1, 0], label: 'Out of the surface' };
+export const OUT: Parameter = { key: 'out', type: 'vec3', default: [0, 1, 0], label: 'Out of the surface' };
 /** Out of a surface: from a little above it, `slow` to `fast` metres a second along its normal and `aside` to every side. */
 const thrown = (slow: number, fast: number, aside: number): Block[] => [
   block('init.position.sphere', { radius: 0.015 }),
@@ -62,7 +62,7 @@ const thrown = (slow: number, fast: number, aside: number): Block[] => [
 ];
 
 /** A puff of dust that slows down, grows and is gone. */
-const dust = (count: number, color: string, alpha: number, large: number, fast: number): System => ({
+export const dust = (count: number, color: string, alpha: number, large: number, fast: number): System => ({
   id: 'dust', name: 'Dust', most: count,
   chains: {
     spawn: [burst(count)],
@@ -81,7 +81,7 @@ const bits = (count: number, color: string, small: number, large: number, fast: 
     output: [block('output.billboard')],
   },
 });
-const sparks = (count: number, fast: number): System => ({
+export const sparks = (count: number, fast: number): System => ({
   id: 'sparks', name: 'Sparks', most: count,
   chains: {
     spawn: [burst(count)],
@@ -91,7 +91,7 @@ const sparks = (count: number, fast: number): System => ({
   },
 });
 /** Light for a moment. */
-const light = (color: string, intensity: number, range: number, seconds: number): System => ({
+export const light = (color: string, intensity: number, range: number, seconds: number): System => ({
   id: 'light', name: 'Light', most: 1,
   chains: { spawn: [burst(1)], initialize: [block('init.position.point'), life(seconds), colour(color)], update: [fade()], output: [block('output.light', { maxLights: 1, intensity, range })] },
 });

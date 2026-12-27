@@ -1,28 +1,50 @@
 /**
  * The street, as the commands that make it: houses along a road that opens
- * into a square, what lies and stands about in it, and who is out and about.
+ * into a square, and what lies and stands about in it. Who lives there and
+ * what they do all day is in `town.mts`.
  *
  * The road runs along Z, the square at its far end (-Z); the player starts at
  * the near end and looks down the road. Metres; what stands on a pavement is
  * its height higher.
  */
-import { BAY, DEEP, heightOf, widthOf, type House } from './houses.mts';
+import { BAY, DEEP, DOORWAY, doorOf, heightOf, solidOf, widthOf, type House } from './houses.mts';
+import { CHARACTER } from '../../../packs/townspeople/tools/pieces.mts';
 import { AS_RECORDED, box, object, turned, type Command, type Vec3 } from '../../starter-motion/tools/pieces.mts';
 
-const SCENE = 'scene-main';
-export const CHARACTER = 'starter-character';
+export const SCENE = 'scene-main';
+
+type Quat = ReturnType<typeof turned>;
+export const folder = (name: string, ref: string): Command => ({ op: 'createEntity', args: { sceneId: SCENE, kind: 'folder', name }, ref });
+/** Objects made by one command, which is many times quicker than one each; they name each other as they would then. */
+export function together(commands: readonly Command[]): Command {
+  const here = new Set(commands.map((c) => `$ref:${c.ref}`));
+  const entities = commands.map(({ args: { sceneId: _scene, parentId, ...args }, ref }) => ({
+    ...args,
+    ...(typeof parentId === 'string' ? { parentId: here.has(parentId) ? parentId.slice('$ref:'.length) : parentId } : {}),
+    ...(ref !== undefined ? { ref } : {}),
+  }));
+  return { op: 'createEntities', args: { sceneId: SCENE, entities } };
+}
+/** An object that others name, a model or an empty one. */
+export const piece = (name: string, { ref, parent, at, yaw = 0, model: assetId, components = {}, more = {} }: { ref: string; parent: string; at: Vec3; yaw?: number; model?: string; components?: Record<string, unknown>; more?: Record<string, unknown> }): Command => ({
+  op: 'createEntity',
+  args: { sceneId: SCENE, kind: assetId === undefined ? 'group' : 'model', name, parentId: `$ref:${parent}`, ...(assetId !== undefined ? { model: { asset: { assetId } } } : {}), transform: { position: at, ...(yaw !== 0 ? { rotation: turned(yaw) } : {}) }, components, ...more },
+  ref,
+});
 
 // ---- houses and ground -------------------------------------------------------------------
 
 /** From the middle of the road to the kerb, and to the houses. */
-const KERB = 3.2;
-const FRONT = 6.2;
-const PAVEMENT = 0.12;
+export const KERB = 3.2;
+export const FRONT = 6.2;
+export const PAVEMENT = 0.12;
 /** Where the road begins and opens into the square, how far the square goes, and how wide it is from its middle. */
 const NEAR = 13 * BAY - 12;
 const SQUARE = -12;
-const FAR = SQUARE - 8 * BAY;
-const SIDES = FRONT + DEEP;
+export const FAR = SQUARE - 8 * BAY;
+export const SIDES = FRONT + DEEP;
+/** How high the ground is somewhere. */
+export const floorAt = (x: number, z: number): number => (Math.abs(x) > KERB && z > SQUARE ? PAVEMENT : 0);
 
 const HOUSES = {
   a: { name: 'House with two shops', ground: ['shop', 'door', 'shop'], floors: 2, plaster: 0, roof: 'red tiles' },
@@ -35,24 +57,39 @@ const HOUSES = {
 type Kind = keyof typeof HOUSES;
 export const HOUSE_LIST: readonly (readonly [assetId: string, House])[] = Object.entries(HOUSES).map(([kind, h]) => [`house-${kind}`, h]);
 
+/** A front door: its objects, the middle of its doorway on the ground before it, and which way it faces (degrees). */
+export interface Door {
+  readonly ref: string;
+  readonly house: string;
+  readonly leaf: string;
+  readonly shuts: string;
+  readonly at: Vec3;
+  readonly yaw: number;
+}
+
 /** A row of houses from `from` on along `way`, their fronts turned by `yaw`; a number is a gap of so many metres. */
-function row(from: readonly [x: number, z: number], way: readonly [x: number, z: number], yaw: number, kinds: readonly (Kind | number)[]): Command[] {
+function row(name: string, from: readonly [x: number, z: number], way: readonly [x: number, z: number], yaw: number, kinds: readonly (Kind | number)[], doors: Door[]): Command[] {
   let at = 0;
-  return kinds.flatMap((kind): Command[] => {
+  return kinds.flatMap((kind, i): Command[] => {
     const wide = typeof kind === 'number' ? kind : widthOf(HOUSES[kind]);
     const middle = at + wide / 2;
     at += wide;
     if (typeof kind === 'number') return [];
     const h = HOUSES[kind];
-    const high = heightOf(h) / 2;
-    return [{
-      op: 'createEntity',
-      args: {
-        sceneId: SCENE, kind: 'model', name: h.name, static: true, model: { asset: { assetId: `house-${kind}` } },
-        transform: { position: [from[0] + way[0] * middle, 0, from[1] + way[1] * middle], rotation: turned(yaw) },
-        components: { materials: { '*': 'houses' }, collider: { shape: { type: 'box', hx: wide / 2, hy: high, hz: DEEP / 2, center: [0, high, -DEEP / 2] } } },
-      },
-    }];
+    const [ref, angle] = [`${name}-${i}`, (yaw * Math.PI) / 180];
+    const [x, z] = [from[0] + way[0] * middle, from[1] + way[1] * middle];
+    const [doorX, doorZ] = [x + doorOf(h) * Math.cos(angle), z - doorOf(h) * Math.sin(angle)];
+    // What stands on a pavement begins that much higher, but the door goes down to the house's own floor.
+    const y = floorAt(doorX, doorZ);
+    const door: Door = { ref: `${ref}-door`, house: ref, leaf: `${ref}-leaf`, shuts: `${ref}-shuts`, at: [doorX, y, doorZ], yaw };
+    doors.push(door);
+    const wears = { materials: { '*': 'houses' } };
+    return [
+      piece(h.name, { ref, parent: 'houses', at: [x, 0, z], yaw, model: `house-${kind}`, components: { ...wears, collider: { shape: solidOf(h) } }, more: { static: true } }),
+      piece('Front door', { ref: door.ref, parent: 'houses', at: door.at, yaw }),
+      piece('Door', { ref: door.leaf, parent: door.ref, at: [-DOORWAY.wide / 2, -y, -0.01], model: `door-${h.plaster}`, components: wears }),
+      piece('Keeps others out', { ref: door.shuts, parent: door.ref, at: [0, DOORWAY.high / 2 - y, -0.06], components: { collider: { shape: { type: 'box', hx: DOORWAY.wide / 2, hy: DOORWAY.high / 2, hz: 0.06 } } } }),
+    ];
   });
 }
 
@@ -61,23 +98,31 @@ const gate = (name: string, x: number, z: number): Command[] => [box(name, [x, 0
 
 function ground(): Command[] {
   const long = NEAR - SQUARE;
+  // The pavement goes on behind the front doors.
+  const back = FRONT + DOORWAY.deep;
   const pavement = (s: 1 | -1, name: string): Command[] => [
-    box(`${name} pavement`, [s * ((KERB + FRONT) / 2 + 0.1), 0, SQUARE + long / 2], [FRONT - KERB - 0.2, PAVEMENT, long], 'slabs'),
+    box(`${name} pavement`, [s * ((KERB + back) / 2 + 0.1), 0, SQUARE + long / 2], [back - KERB - 0.2, PAVEMENT, long], 'slabs'),
     box(`${name} kerb`, [s * (KERB + 0.1), 0, SQUARE + long / 2], [0.2, PAVEMENT + 0.01, long], 'kerb'),
   ];
   return [box('Ground', [0, -1, (NEAR + FAR) / 2], [2 * (SIDES + 1), 1, NEAR - FAR + 2], 'setts'), ...pavement(-1, 'Left'), ...pavement(1, 'Right')];
 }
 
-const houses = (): Command[] => [
-  ...row([-FRONT, NEAR], [0, -1], 90, ['a', 'b', 'c', 'd', 'e']),
-  ...row([FRONT, NEAR], [0, -1], -90, ['f', 'e', 'd', 'a', 'c']),
-  ...row([-SIDES, SQUARE], [0, -1], 90, ['e', 'f', 'a']),
-  ...row([SIDES, SQUARE], [0, -1], -90, ['c', 'b', 'e']),
-  ...row([-SIDES, FAR], [1, 0], 0, ['c', 'b', 2, 'e']),
-  ...row([-FRONT, NEAR], [1, 0], 180, ['d', 2, 'b']),
-  ...gate('Gate', GATE[0], FAR - 0.1),
-  ...gate('Near gate', 0, NEAR + 0.1),
-];
+/** The houses, and the front doors in them that lead somewhere (one is behind the ramp). */
+export function houses(): { readonly make: Command; readonly doors: readonly Door[] } {
+  const doors: Door[] = [];
+  const make = together([
+    folder('Houses', 'houses'),
+    ...row('left', [-FRONT, NEAR], [0, -1], 90, ['a', 'b', 'c', 'd', 'e'], doors),
+    ...row('right', [FRONT, NEAR], [0, -1], -90, ['f', 'e', 'd', 'a', 'c'], doors),
+    ...row('square-left', [-SIDES, SQUARE], [0, -1], 90, ['e', 'f', 'a'], doors),
+    ...row('square-right', [SIDES, SQUARE], [0, -1], -90, ['c', 'b', 'e'], doors),
+    ...row('far', [-SIDES, FAR], [1, 0], 0, ['c', 'b', 2, 'e'], doors),
+    ...row('near', [-FRONT, NEAR], [1, 0], 180, ['d', 2, 'b'], doors),
+    ...gate('Gate', GATE[0], FAR - 0.1),
+    ...gate('Near gate', 0, NEAR + 0.1),
+  ]);
+  return { make, doors: doors.filter((d) => Math.abs(d.at[0] - RAMP.x) > 2.5 || d.at[2] > RAMP.foot) };
+}
 
 // ---- things ------------------------------------------------------------------------------
 
@@ -126,11 +171,19 @@ function ramp(): Command[] {
 const stack = (x: number, z: number, rows: number, side: number): Command[] =>
   Array.from({ length: rows }, (_, up) => Array.from({ length: rows - up }, (_n, i) => crate('Crate', [x + (i - (rows - up - 1) / 2) * (side + 0.02), up * side, z], side, 12))).flat();
 
-/** A stall against the houses, its counter toward the road, with two boxes on it; `s`: which side of the road. */
-function stall(name: string, s: 1 | -1, x: number, y: number, z: number): Command[] {
+/** m: how deep a stall's counter is from its middle to its edges. */
+const COUNTER = 0.5;
+/** The stalls: their middles, and to which side their counters face (1: +X). There is room behind them for who keeps them. */
+export const STALLS: readonly { readonly at: Vec3; readonly side: 1 | -1 }[] = [
+  { at: [-4.7, PAVEMENT, 7.4], side: 1 },
+  { at: [4.7, PAVEMENT, -2.6], side: -1 },
+  { at: [-SIDES + 1.5, 0, -16], side: 1 },
+];
+/** A stall with two boxes on it. */
+function stall({ at: [x, y, z], side }: (typeof STALLS)[number]): Command[] {
   return [
-    model(name, 'stall', 'things', [s * x, y, z], { collider: { shape: { type: 'box', hx: 1.2, hy: 0.45, hz: 0.5, center: [0, 0.45, 0] } } }, { rotation: turned(-s * 90), static: true }),
-    ...[-0.6, 0.45].map((along) => crate('Small crate', [s * (x - 0.1), y + 0.9, z + along], 0.36, 5)),
+    model('Stall', 'stall', 'things', [x, y, z], { collider: { shape: { type: 'box', hx: 1.2, hy: 0.45, hz: COUNTER, center: [0, 0.45, 0] } } }, { rotation: turned(side * 90), static: true }),
+    ...[-0.75, 0.75].map((along) => crate('Small crate', [x + side * 0.1, y + 0.9, z + along], 0.36, 5)),
   ];
 }
 
@@ -140,132 +193,31 @@ const things = (): Command[] => [
   ...stack(-1.95, 11, 4, 0.6),
   ...stack(8.6, SQUARE - 0.8, 3, 0.6),
   crate('Heavy crate', [-4.2, 0, -21], 1.1, 400),
-  ...stall('Stall', -1, 4.95, PAVEMENT, 7.4),
-  ...stall('Stall', 1, 4.95, PAVEMENT, -1.6),
-  ...stall('Stall', -1, SIDES - 1.25, 0, -16),
+  ...STALLS.flatMap(stall),
   // Beside the stalls, on end.
-  ...([[-5.4, PAVEMENT, 5.4], [-4.6, PAVEMENT, 5.2], [5.4, PAVEMENT, 0.4], [5.3, PAVEMENT, -3.6], [-SIDES + 0.8, 0, -18.2]] as const).map(([x, y, z]) => model('Barrel', 'barrel', 'things', [x, y + BARREL.high / 2, z], { collider: { shape: BARREL_SHAPE }, physicsBody: { mass: 45, impactSound: 'barrel-knock' } }, { tags: ['movable'] })),
+  ...([[-5.6, PAVEMENT, 5.7], [-4.8, PAVEMENT, 5.55], [5.6, PAVEMENT, -4.5], [4.75, PAVEMENT, -4.6], [-SIDES + 0.8, 0, -18.3]] as const).map(([x, y, z]) => model('Barrel', 'barrel', 'things', [x, y + BARREL.high / 2, z], { collider: { shape: BARREL_SHAPE }, physicsBody: { mass: 45, impactSound: 'barrel-knock' } }, { tags: ['movable'] })),
   model('Ball', 'ball', 'ball', [KIDS[0] + 0.3, BALL, KIDS[1]], { collider: { shape: { type: 'sphere', radius: BALL } }, physicsBody: { mass: 0.6, bounce: 0.7, friction: 1, spinDrag: 0.3, impactSound: 'ball-knock' } }, { tags: ['movable'] }),
 ];
 
-// ---- people ------------------------------------------------------------------------------
-
-/** The character's origin is its middle: this much over the ground it stands on. */
-export const STANDS = 0.91;
-const CHILD = 0.68;
-const GATE = [2.6, FAR + 0.75] as const;
-const KIDS = [-6.8, -23.5] as const;
-
-/** What somebody does who is not on their way (the animator's `stands`; 0: they are). */
-export const STANDING = { talks: 1, listens: 2, waits: 3, stands: 4 } as const;
-/** The suits, by what who wears them does when they are walked into. */
-const STANDS_ABOUT = ['suit-green', 'suit-purple', 'suit-brown'] as const;
-
-interface Who {
-  readonly suit: string;
-  /** Absent: they are on their way. */
-  readonly does?: keyof typeof STANDING;
-  /** They say so when they are run into. */
-  readonly cross?: true;
-  readonly child?: true;
-  readonly body?: Record<string, unknown>;
-  /** Where they go: points from where they start, round and round. */
-  readonly way?: { readonly points: readonly Vec3[]; readonly speed: number; readonly loop?: true };
-}
-
-/** Walking into somebody only moves them; from this speed on it is a bump they feel (m/s), and one that is heard. */
-const FELT = 2.5;
-
-function person(name: string, [x, y, z]: Vec3, yaw: number, who: Who): Command {
-  const size = who.child === true ? CHILD : 1;
-  return {
-    op: 'createEntity',
-    args: {
-      sceneId: SCENE, kind: 'model', name, tags: ['movable'], model: { asset: { assetId: CHARACTER } },
-      transform: { position: [x, y + STANDS * size, z], rotation: turned(yaw), ...(size !== 1 ? { scale: [size, size, size] } : {}) },
-      components: {
-        // The recorded staggers lean by themselves.
-        characterBody: { impactSpeed: FELT, impactSound: 'thump', sway: 0.3, ...(who.child === true ? { weight: 30 } : {}), ...(who.cross === true ? { returnDelay: 2.7 } : {}), ...who.body },
-        animator: { controller: 'passer-by', randomStart: true, ...(who.does !== undefined ? { parameters: { stands: STANDING[who.does], ...(who.cross === true ? { cross: true } : {}) } } : {}) },
-        materials: { mat_Character: who.suit },
-        ...(who.way !== undefined ? { patrol: { mode: 'waypoints', waypoints: who.way.points, ...(who.way.loop === true ? { loop: true } : {}), speed: who.way.speed, wait: 0 }, faceMovement: { mode: 'velocity', turnSeconds: 0.35 } } : {}),
-      },
-    },
-  };
-}
-
-/** Numbers that look thrown and are the same every time. */
-function dice(seed: number): () => number {
-  let s = seed;
-  return () => (s = (s * 48271) % 2147483647) / 2147483647;
-}
-
-/** People round a point, looking at each other: one talks, the others listen. Every third keeps an eye on the road, others mind being run into. */
-function groups(): Command[] {
-  const throws = dice(7);
-  const list: readonly (readonly [x: number, z: number, people: number])[] = [
-    [2.4, 9.6, 2], [-2.0, 6.8, 3], [2.4, 5.0, 4], [-1.9, 2.2, 2], [2.4, 0.1, 3], [-1.95, -2.9, 4], [2.4, -5.0, 2],
-    [4.6, 12.4, 2], [-4.7, -6.6, 3], [4.6, 3.3, 2], [-3.4, -15.6, 3], [3.5, -17.6, 4], [-3.2, -24.6, 2], [6.2, -20.4, 2],
-  ];
-  let n = 0;
-  return list.flatMap(([x, z, people]) => {
-    const [first, round] = [throws() * 360, 0.52 + 0.07 * people];
-    return Array.from({ length: people }, (_, i): Command => {
-      const around = first + (i * 360) / people + (throws() - 0.5) * 24;
-      const [ox, oz] = [Math.sin((around * Math.PI) / 180) * round, Math.cos((around * Math.PI) / 180) * round];
-      n += 1;
-      const looks = n % 3 === 0;
-      return person(looks ? 'Somebody who looks out' : 'Somebody', [x + ox, Math.abs(x) > KERB && z > SQUARE ? PAVEMENT : 0, z + oz], around + 180, {
-        suit: looks ? 'suit-yellow' : STANDS_ABOUT[n % 3 === 1 ? Math.floor(throws() * 3) : n % 2]!,
-        does: i === 0 ? 'talks' : 'listens',
-        ...(looks ? { body: { stepAside: 0.5 } } : n % 3 === 1 ? { cross: true } : {}),
-      });
-    });
-  });
-}
-
-/** Round and round between two lanes, everybody at the same pace, `count` of them evenly spread. */
-function round(name: string, corners: readonly Vec3[], count: number, speed: number, from: number): Command[] {
-  const legs = corners.map((c, i) => Math.hypot(corners[(i + 1) % corners.length]![0] - c[0], corners[(i + 1) % corners.length]![2] - c[2]));
-  const all = legs.reduce((a, b) => a + b, 0);
-  return Array.from({ length: count }, (_, k) => {
-    let on = (((k + from) / count) * all) % all;
-    let leg = 0;
-    while (on > legs[leg]!) on -= legs[leg++]!;
-    const [a, b] = [corners[leg]!, corners[(leg + 1) % corners.length]!];
-    const at: Vec3 = [a[0] + ((b[0] - a[0]) * on) / legs[leg]!, a[1], a[2] + ((b[2] - a[2]) * on) / legs[leg]!];
-    const points = corners.map((_c, i) => corners[(leg + 1 + i) % corners.length]!).map((c): Vec3 => [c[0] - at[0], 0, c[2] - at[2]]);
-    return person(name, at, (Math.atan2(b[0] - a[0], b[2] - a[2]) * 180) / Math.PI, { suit: 'suit-red', way: { points, speed, loop: true } });
-  });
-}
-
-function people(): Command[] {
-  const waits = (x: number, z: number, yaw: number, who: Partial<Who> = {}): Command => person('Somebody who waits', [x, Math.abs(x) > KERB && z > SQUARE ? PAVEMENT : 0, z], yaw, { suit: 'suit-brown', does: 'waits', cross: true, ...who });
-  const keeps = (x: number, y: number, z: number, yaw: number): Command => person('Stall keeper', [x, y, z], yaw, { suit: 'suit-white', does: 'waits' });
-  return [
-    ...groups(),
-    waits(-2.7, 9.2, 100), waits(2.75, 2.6, -80, { suit: 'suit-green' }), waits(-5.6, 0.6, 90), waits(5.6, 7.2, -90, { suit: 'suit-purple' }), waits(-0.1, -15.2, 20, { suit: 'suit-yellow', cross: undefined, body: { stepAside: 0.5 } }), waits(9.6, -17.2, -120),
-    keeps(-FRONT + 0.4, PAVEMENT, 7.4, 90), keeps(FRONT - 0.4, PAVEMENT, -1.6, -90), keeps(-SIDES + 0.45, 0, -16, 90),
-    // Those who come toward the player do so down the middle of the road.
-    ...round('Passer-by', [[1.1, 0, 14], [1.1, 0, -13], [0.05, 0, -13], [0.05, 0, 14]], 10, 1.45, 0.3),
-    ...round('Passer-by', [[-3.8, PAVEMENT, 19], [-3.8, PAVEMENT, -11]], 3, 1.35, 0.2),
-    ...round('Passer-by', [[3.8, PAVEMENT, 18], [3.8, PAVEMENT, -11]], 3, 1.4, 0.6),
-    ...[0, 1, 2, 3].map((i) => {
-      const a = (i * Math.PI) / 2 + 0.5;
-      return person('Child', [KIDS[0] + 1.7 * Math.sin(a), 0, KIDS[1] + 1.7 * Math.cos(a)], (a * 180) / Math.PI + 180, { suit: 'suit-orange', does: 'stands', child: true });
-    }),
-    person('Child', [1.2, 0, 7.2], 200, { suit: 'suit-orange', child: true, way: { points: [[-2.4, 0, -2.4], [0.4, 0, -6], [1.6, 0, -1.6]], speed: 2, loop: true } }),
-    person('Guard', [GATE[0], 0, GATE[1]], 0, { suit: 'suit-black', does: 'stands', body: { givesWay: false } }),
-  ];
-}
+/** Where the guard stands, before the gate at the far end, and where the children play. */
+export const GATE = [2.6, FAR + 0.75] as const;
+export const KIDS = [-6.8, -23.5] as const;
 
 // ---- animals -----------------------------------------------------------------------------
 
+/** Where an animal goes: points from where it starts, round and round, and how many seconds a turn takes it. */
+interface Way {
+  readonly points: readonly Vec3[];
+  readonly speed: number;
+  readonly turn: number;
+}
+/** Walking into it only moves it; from this speed on it is a bump it feels (m/s), and one that is heard. */
+const FELT = 2.5;
 /** An animal's file has its origin between its feet. */
-const animal = (name: string, assetId: string, at: Vec3, yaw: number, body: { radius: number; height: number } & Record<string, unknown>, way?: Who['way'] & { readonly turn: number }): Command => {
+const animal = (name: string, assetId: string, at: Vec3, yaw: number, body: { radius: number; height: number } & Record<string, unknown>, way?: Way): Command => {
   const { radius, height, ...rest } = body;
   return model(name, assetId, 'hides', at, {
-    characterBody: { capsule: { radius, height, offset: [0, height / 2] }, impactSpeed: FELT, impactSound: 'thump', ...rest },
+    characterBody: { capsule: { radius, height, offset: [0, height / 2] }, impactSpeed: FELT, impactSound: 'town-bump', ...rest },
     animator: { controller: assetId, randomStart: true },
     ...(way !== undefined ? { patrol: { mode: 'waypoints', waypoints: way.points, loop: true, speed: way.speed, wait: 0 }, faceMovement: { mode: 'velocity', turnSeconds: way.turn } } : {}),
   }, { rotation: turned(yaw), tags: ['movable'] });
@@ -285,7 +237,8 @@ const animals = (): Command[] => [
 
 // ---- the player --------------------------------------------------------------------------
 
-/** The character's origin is its middle. */
+/** The character's origin is its middle: this much over the ground it stands on. */
+const STANDS = 0.91;
 export const START: Vec3 = [0, STANDS, 16];
 
 /** Neither they nor their camera are kept through a reload: starting the street over puts them back too. */
@@ -298,10 +251,21 @@ const player = (): Command[] => [
     },
     ref: 'player',
   },
-  { op: 'setBehaviorProperties', args: { entityId: '$ref:player', behaviorId: 'street', values: {} } },
+  // What it throws: it is put away until then.
+  {
+    op: 'createEntity',
+    args: {
+      sceneId: SCENE, kind: 'box', name: 'Firecracker', box: { size: [0.05, 0.16, 0.05] }, transform: { position: [START[0], 0.1, START[2] + 3] },
+      components: { materials: { '*': 'firecracker' }, collider: { shape: { type: 'box', hx: 0.025, hy: 0.08, hz: 0.025 } }, physicsBody: { mass: 0.08, bounce: 0.35, friction: 0.9 } },
+    },
+    ref: 'firecracker',
+  },
   object('Spawn', START, { playerSpawn: { yaw: 180 } }),
-  object('Follow camera', [START[0], 3, START[2] + 5], { virtualCamera: { rig: 'follow', target: '$ref:player', targetOffset: [0, 0.45, 0], distance: 5, minDistance: 1.5, maxDistance: 14, pitch: 17, yawAction: 'look', damping: 0.12, fovY: 52, priority: 10 } }),
 ];
 
-/** Every object of the street. */
-export const street = (): Command[] => [...ground(), ...houses(), ...things(), ...people(), ...animals(), ...player()];
+/** Every object of the street but its houses and its people. */
+export const street = (): Command[] => [
+  together([...ground(), ...things(), ...animals(), ...player()]),
+  { op: 'setBehaviorProperties', args: { entityId: '$ref:player', behaviorId: 'street', values: { firecracker: '$ref:firecracker' } } },
+  object('Follow camera', [START[0], 3, START[2] + 5], { virtualCamera: { rig: 'follow', target: '$ref:player', targetOffset: [0, 0.45, 0], distance: 5, minDistance: 1.5, maxDistance: 14, pitch: 17, yawAction: 'look', damping: 0.12, fovY: 52, priority: 10 } }),
+];
