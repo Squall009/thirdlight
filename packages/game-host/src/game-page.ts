@@ -933,23 +933,21 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(physics !== undefined ? { physics } : {}),
       ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}), ...(online !== null ? { online: online.host(remote === null) } : {}),
       adapter: (runtime) => {
-        const make: PagePicturesOptions['make'] = (canvas, runtime, further) => overVoxelWorlds(voxels, further === null ? null : { view: further.view, runtime }, (ground) => {
-          // What there is to say of the content, the first picture says for all.
-          const problem = further === null ? o.onProblem : undefined;
+        const make: PagePicturesOptions['make'] = (canvas, runtime) => overVoxelWorlds(voxels, null, (ground) => {
+          const problem = o.onProblem;
           return createSceneAdapter(canvas, {
             runtime,
-            // A further picture of a split screen finds the scenes as the game has them when its player comes.
-            snapshot: further === null ? snapshot : { ...snapshot, scene: { ...snapshot.scene, entities: [] } },
+            snapshot,
             ...(o.meshWorkerUrl !== undefined ? { meshWorkerUrl: o.meshWorkerUrl } : {}),
             resources,
             // The page's ?renderer= flag, else the project's render_backend setting.
             // GPU timestamps for the perf harness, the stats overlay and dynamic resolution (a project's, or a player's field that may turn it on).
-            renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), ...(further === null ? { onChange: (info: RendererInfo) => (notice.renderer(info), voxels?.renderer(info.state)) } : { shared: further.shared }), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
+            renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), onChange: (info: RendererInfo) => (notice.renderer(info), voxels?.renderer(info.state)), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
             // The project's AO kind, render scale, dynamic resolution and sharp pixels (the quality level's, then a player's
             // settings fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels= (over all of them),
             // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
             // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
-            render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu), ...(further !== null ? { follow: further.follow } : {}) },
+            render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu) },
             // The page's ?quality= pins a level (a diagnostic comparison).
             qualityPinned: pinnedQuality,
             // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared, sets in the static shadow map, unless the page says ?batching=off, ?skinBatching=off, ?shareRows=off or ?setShadows=dynamic (diagnostic comparisons).
@@ -979,7 +977,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             // and a script that turns it on anyway rebuilds every program then (reported).
             seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(ground !== null ? { rooms: ground.rooms } : {}), ...(problem !== undefined ? { onProblem: problem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(ground !== null ? { voxelLevels: ground.levels() } : {}),
             // The first frame, slow frames and scene attaches for the start timings; the first ends the voxel workers' wait.
-            onFrameDrawn: further !== null ? further.drawn : (f: FrameDrawnInfo) => (notice.drawn(), voxels?.presented(), timings?.frame(f)),
+            onFrameDrawn: (f: FrameDrawnInfo) => (notice.drawn(), voxels?.presented(), timings?.frame(f)),
             // A model's extracted images draw from their texture assets, streamed like a material's.
             ...(models !== null ? { models: { ...models, loadTexture: pageTextures }, modelsLoader: loader() } : {}),
             ...materialsOptionOf(manifest, environment, catalog0 !== null ? { start: firstStart ?? null, look: (sceneId) => sceneLooks.get(sceneId) ?? null } : null, pageTextures, textureStreamer, pageAssetBytes(assetReader, content.catalog), problem),

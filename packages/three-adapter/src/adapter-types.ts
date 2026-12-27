@@ -664,7 +664,7 @@ export interface SceneAdapter {
    * in every frame before the adapter's own. Everything there is to see is made and lit once for all pictures; each has
    * its camera, what is hidden in it, its image effects and its exposure. Four pictures at most.
    */
-  addPicture?(canvas: import('./canvas-fit').CanvasLike, view: import('./scene-picture').PictureRuntime): import('./adapter-pictures').FurtherPicture;
+  addPicture?(canvas: unknown, view: import('./scene-picture').PictureRuntime): import('./adapter-pictures').FurtherPicture;
   /** The place of the camera of the last rendered frame (world metres; null: none yet): what streams by distance from the eye reads it. */
   cameraEye?(): readonly number[] | null;
   /**

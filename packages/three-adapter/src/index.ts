@@ -15,6 +15,8 @@
  * @thirdlight/runtime, three.
  */
 export { createSceneAdapter, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions, type ScreenshotResult, type FrameDrawnInfo } from './adapter';
+export type { FurtherPicture } from './adapter-pictures';
+export type { PictureRuntime } from './scene-picture';
 // A sprite drawn on its own (the editor's previews), and what a view draws sprites from.
 export { SpriteStand, spriteSheetBox } from './sprite-stand';
 // On a sprite's mesh: its row puts its corners in place, so where it is drawn is its box, not its points.

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { AdapterParts } from './adapter-parts';
 import type { AimedCamera } from './aimed-camera';
 import { CanvasFit, type CanvasFitHost, type CanvasLike } from './canvas-fit';
+import type { UnderwaterEye } from './fluid-underwater';
 import type { RenderGraph } from './render-graph';
 import { removeSeat, takesSeats } from './renderer-seats';
 import type { PictureRuntime } from './scene-picture';
@@ -30,6 +31,8 @@ export interface FurtherPicture {
   projectToScreen(target: PlaceTarget, out: number[]): boolean;
   /** Where its camera is. */
   cameraEye(): readonly number[] | null;
+  /** Its eye in the worlds' fluids (`SceneAdapter.underwaterEye`). */
+  underwaterEye(): UnderwaterEye | null;
   /** Its exposure is this near the first picture's (0–1): two that become one are as bright as each other. */
   exposeNear(share: number): void;
   /** It is drawn no more, and what was its own goes. */
@@ -70,9 +73,9 @@ export const eyeOf = (camera: THREE.Camera): readonly number[] => {
 };
 
 /** One more picture of the scene `p` draws, on `canvas`, as `view` has it. */
-export function addPicture(p: AdapterParts, fit: CanvasFitHost, canvas: CanvasLike, view: PictureRuntime): FurtherPicture {
+export function addPicture(p: AdapterParts, fit: CanvasFitHost, canvas: unknown, view: PictureRuntime): FurtherPicture {
   const { pictures, state, graph } = p;
-  const own = new CanvasFit(canvas, fit);
+  const own = new CanvasFit(canvas as CanvasLike, fit);
   own.measure();
   const picture = pictures.add(own, () => view);
   const { camera } = picture;
@@ -88,6 +91,7 @@ export function addPicture(p: AdapterParts, fit: CanvasFitHost, canvas: CanvasLi
     },
     projectToScreen: (target, out) => !state.disposed && placeInPicture(graph, camera, target, out),
     cameraEye: () => (state.disposed ? null : eyeOf(camera)),
+    underwaterEye: () => null,
     exposeNear: (share) => p.environment.renderer?.exposeNear(p.environment.renderer.adaptedExposure(), share, camera),
     remove() {
       if (gone) return;
