@@ -2,7 +2,7 @@
  * A place where somebody can do something: a bench, a corner to meet at, the
  * counter of a stall. The script Day gives its spots to people whose day has
  * what it is for; where they stand and which way they look comes from this
- * object. The script itself has nothing to do.
+ * object.
  */
 export const properties = {
   what: property.string('waits', { label: 'What one does here', tooltip: 'As people\'s days name it: talks, sits, works, shops, looks… The animator\'s state of that name is what they do.' }),
@@ -16,4 +16,8 @@ export const properties = {
   needs: property.entityRef(null, { group: 'Hours', label: 'Only with somebody at', tooltip: 'Another place: one can shop at a stall only while its keeper is there.' }),
 };
 
-export default {};
+export default {
+  onEnable() {
+    // Nothing to do: a place is only looked up.
+  },
+};

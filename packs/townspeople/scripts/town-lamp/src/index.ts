@@ -12,7 +12,7 @@ export const properties = {
   glass: property.entityRef(null, { tooltip: 'What glows.' }),
   brightness: property.number(30, { min: 0, tooltip: 'How bright its light is.' }),
   colour: property.string('#ffb765'),
-  from: property.number(18.5, { min: 0, max: 24, step: 0.25, group: 'Hours', label: 'Can be lit from' }),
+  from: property.number(18, { min: 0, max: 24, step: 0.25, group: 'Hours', label: 'Can be lit from' }),
   to: property.number(21, { min: 0, max: 24, step: 0.25, group: 'Hours', label: 'Goes on by itself at' }),
   out: property.number(6, { min: 0, max: 24, step: 0.25, group: 'Hours', label: 'Goes out at' }),
   sound: property.assetRef('town-lamp-sound', { group: 'Sound' }),
@@ -41,17 +41,18 @@ export default {
     if (hour === null) return;
     const { to, out } = ctx.properties;
     const night = between(hour, Number(to), Number(out));
-    // From the hour it can be lit on only somebody who comes by does.
-    if (s.lit === null || (night && !s.lit) || (s.lit && between(hour, Number(out), 12))) if (s.lit !== night) turns(s, ctx, night);
+    const first = s.lit === null;
+    // From the hour it can be lit on until that at which it goes on by itself only somebody who comes by lights it.
+    if (first || (night ? !s.lit : s.lit && between(hour, Number(out), 12))) turns(s, ctx, night);
     const goal = s.lit ? 1 : 0;
-    if (s.bright === goal) return;
-    s.bright = s.lit ? Math.min(1, s.bright + stepOf(ctx) / RISES) : Math.max(0, s.bright - stepOf(ctx) / RISES);
+    if (s.bright === goal && !first) return;
+    const more = first ? 1 : stepOf(ctx) / RISES;
+    s.bright = s.lit ? Math.min(1, s.bright + more) : Math.max(0, s.bright - more);
     shines(s, ctx);
   },
 };
 
 function turns(s: State, ctx: BehaviorContext, on: boolean): void {
-  if (s.lit === null) shines(s, ctx);
   s.lit = on;
   // One that burns needs nobody to light it.
   ctx.messages.send(TELL.opens, !on);

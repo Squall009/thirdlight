@@ -37,8 +37,14 @@ export function inRightHand(palm: Vec3): { position: readonly number[]; rotation
 export const PLACES = {
   meeting: { what: 'talks', people: 3, circle: true, gap: 1.25 },
   bench: { what: 'sits', people: 2, gap: BENCH.apart, before: SEAT.behind },
-  stroll: { what: 'walks', people: 8, gap: 0.9 },
+  stroll: { what: 'walks', people: 8, circle: true, gap: 0.6 },
 } as const;
+
+/** The script that is on each prefab's own object. */
+export const SCRIPT_OF: Readonly<Record<string, string>> = {
+  'town-day': 'town-day', 'town-person': 'town-person', 'town-sweeper': 'town-person', 'town-lamplighter': 'town-person',
+  'town-meeting': 'town-place', 'town-stroll': 'town-place', 'town-bench': 'town-place', 'town-lamp': 'town-lamp', 'town-door': 'town-door',
+};
 
 /** An object of the project's start scene: on its own, or under another one. */
 export const make = (ref: string, name: string, at: Vec3, components: Json, more: { model?: string; parent?: string; rotation?: readonly number[] } = {}): Command => ({

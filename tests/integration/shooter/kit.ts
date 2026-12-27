@@ -41,7 +41,8 @@ export async function madeGame(template: string): Promise<Game> {
     const captured = service.readCapturedV3('game');
     if (!captured.ok) throw new Error('no project');
     const { scene, content, scenes, startScenes } = captured.read as Any;
-    const compiler = createBehaviorCompiler({ now: () => Date.now() }) as never;
+    // No clock: this backend makes the parts of its models on the same thread, and a script would wait for them.
+    const compiler = createBehaviorCompiler({}) as never;
     const built = await buildContentClosureM3({ service, compiler, textureSlots, projectId: 'game', revision: scene.revision, capturedAt: '2026-01-01T00:00:00Z', scene, content, scenes, startScenes });
     if (!built.ok) throw new Error(JSON.stringify(built.error).slice(0, 2000));
     return await opened(built.closure);
@@ -81,6 +82,7 @@ async function opened(c: Any): Promise<Game> {
     prefabs: m.prefabs,
     materialIds: m.materials.map((x: Any) => x.materialId),
     effectParameters: effectParametersOf(m.effects),
+    environmentPresets: (m.environment?.presets ?? []).map((x: Any) => x.presetId),
     uiDocuments: uiDocumentsForRuntime(m.uiDocuments),
     audioDurations: audioDurationsFromAssetRows(open.facts as never),
     ...(m.rigs !== undefined ? { rigs: m.rigs } : {}),

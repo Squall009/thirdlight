@@ -153,7 +153,7 @@ function jumps(s: State, ctx: BehaviorContext): void {
   }
   const dark = since < DIMS ? since / DIMS : 1 - Math.max(0, since - DIMS - DARK) / CLEARS;
   ctx.ui.set('town.dark', Math.max(0, dark));
-  if (dark <= 0) s.dark = -1;
+  if (s.jumped && dark <= 0) s.dark = -1;
 }
 
 // ---- who is where -----------------------------------------------------------------------------------
@@ -240,8 +240,8 @@ function passes(s: State, ctx: BehaviorContext, place: Known, to: string): void 
 // ---- indoors ---------------------------------------------------------------------------------------
 
 /** Behind a door somebody is out of the game until they come out again. */
-function goesIn(s: State, ctx: BehaviorContext, who: string, until: string): void {
-  const door = whereIs(s, who)?.id ?? '';
+function goesIn(s: State, ctx: BehaviorContext, who: string, words: string): void {
+  const [until, door] = words.split(' ');
   const hides = until.startsWith('+');
   s.indoors.set(who, { door, hour: hides ? 0 : sinceMidnight(ctx) + hoursTo(hourOf(ctx), Number(until)), second: hides ? timeOf(ctx) + Number(until) : 0 });
   leaves(s, ctx, who);

@@ -24,20 +24,22 @@ export interface Place {
   readonly to: number;
   /** Another place that somebody has to be at (a stall is no use without who keeps it). */
   readonly needs: string | null;
+  /** One knocks there, and it opens. */
+  readonly opens: boolean;
 }
 
 /** What the fields say that are not set, by script. */
 const FIELDS: Readonly<Record<string, Omit<Place, 'id'>>> = {
-  'town-place': { what: 'waits', people: 1, circle: false, gap: 0.75, before: 0, toward: false, from: 0, to: 24, needs: null },
-  'town-door': { what: 'home', people: 1000, circle: false, gap: 0, before: 0.75, toward: true, from: 0, to: 24, needs: null },
-  'town-lamp': { what: 'lights', people: 1, circle: false, gap: 0, before: 0.55, toward: true, from: 18.5, to: 21, needs: null },
+  'town-place': { what: 'waits', people: 1, circle: false, gap: 0.75, before: 0, toward: false, from: 0, to: 24, needs: null, opens: false },
+  'town-door': { what: 'home', people: 1000, circle: false, gap: 0, before: 0.75, toward: true, from: 0, to: 24, needs: null, opens: true },
+  'town-lamp': { what: 'lights', people: 1, circle: false, gap: 0, before: 0.55, toward: true, from: 18, to: 21, needs: null, opens: false },
 };
 
 /** The place an object is (null: it is none). */
 export function placeOf(ctx: BehaviorContext, id: string): Place | null {
   const script = ctx.entity(id)?.get('behavior') as { behaviorId: string; values: Partial<Place> } | null | undefined;
   const fields = FIELDS[script?.behaviorId ?? ''];
-  return fields === undefined ? null : { ...fields, ...script.values, id };
+  return fields === undefined ? null : { ...fields, ...script.values, opens: fields.opens, id };
 }
 
 /** Every place of the level. */

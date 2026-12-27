@@ -77,7 +77,10 @@ function startled(g: Person): void {
   const { s, ctx, at, now } = g;
   if (!over(g)) return;
   const near = far(at, s.danger);
-  if (ctx.random.chance(0.35)) sounds(g, String(g.p.scream), 0.55);
+  if (ctx.random.chance(0.35)) {
+    sounds(g, String(g.p.scream), 0.55);
+    ctx.messages.send(TELL.help, pointed(s.danger, s.whose));
+  }
   says(g, LINES.danger);
   ctx.messages.send(TELL.danger, pointed(s.danger, s.whose));
   if (near < CLOSE && s.nerve < 0.4 && now - s.since < 1) begins(g, 'cowers', ctx.random.range(2.5, 5));

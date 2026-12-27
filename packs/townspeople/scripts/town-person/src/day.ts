@@ -155,8 +155,8 @@ function arrives(g: Person): void {
   faces(g, add(s.spot.at, s.spot.ahead, 6));
   if (s.what !== 'home') return begins(g, 'turns', 1.2);
   s.door = s.place.id;
-  ctx.messages.send(TELL.knocks, true, s.door);
-  begins(g, 'knocks', 2.5);
+  ctx.messages.send(TELL.knocks, 'in', s.door);
+  begins(g, 'knocks', s.place.opens ? 12 : 0.4);
 }
 
 /** They turn the way one stands there. */
@@ -174,8 +174,11 @@ function isThere(g: Person): void {
 
 // ---- behind doors -----------------------------------------------------------------------------------
 
-/** Where one stands behind the door. */
+/** Where one stands behind the door, and where one gets to who comes out: beside whoever waits before it. */
 const within = ({ s }: Person): Vec3 => add(s.spot.at, s.spot.ahead, s.place.before + BEHIND);
+const outside = ({ s }: Person): Vec3 => add(s.spot.at, left(s.spot.ahead, s.nerve < 0.5 ? 90 : -90), 0.8);
+/** Metres they are past their spot before the door, towards it. */
+const past = ({ s, at }: Person): number => dot(way(s.spot.at, at), s.spot.ahead) * far(s.spot.at, at);
 
 /** The door is open. */
 export function opened(g: Person): void {
@@ -183,19 +186,22 @@ export function opened(g: Person): void {
   if (s.doing === 'knocks') {
     goes(g, within(g), 1.2, 0.2);
     begins(g, 'enters', 3.5);
-  } else if (s.doing === 'leaves') goes(g, s.spot.at, 1.2, 0.3);
+  } else if (s.doing === 'leaves') goes(g, outside(g), 1.2, 0.3);
 }
 function knocks(g: Person): void {
-  // No script at that door: it is only a place.
+  // Nobody opened, or it is only a place.
   if (over(g)) opened(g);
 }
 function enters(g: Person): void {
-  if (over(g) || far(g.at, within(g)) < 0.3) isIn(g);
+  if (far(g.at, within(g)) < 0.3 || (over(g) && past(g) > g.s.place.before + 0.2)) isIn(g);
+  // Somebody came the other way.
+  else if (over(g)) walks(g);
 }
-function isIn(g: Person): void {
-  const { s, ctx, p } = g;
+/** They stay in until their day has something else for them, or for so many seconds. */
+function isIn(g: Person, seconds = g.s.hides ? g.p.quiet * g.ctx.random.range(1.2, 2) : 0): void {
+  const { s, ctx } = g;
   ctx.messages.send(TELL.through, true, s.door);
-  ctx.messages.send(TELL.inside, s.hides ? `+${(p.quiet * ctx.random.range(1.2, 2)).toFixed(1)}` : untilNext(g).toFixed(3));
+  ctx.messages.send(TELL.inside, `${seconds > 0 ? `+${seconds.toFixed(1)}` : untilNext(g).toFixed(3)} ${s.door}`);
   begins(g, 'inside');
 }
 
@@ -207,12 +213,19 @@ export function wakes(g: Person): void {
   if (!s.hides && s.part !== null && into(g, s.part) > LATE) return atOnce(g);
   s.hides = false;
   s.danger = null;
-  ctx.messages.send(TELL.knocks, true, s.door);
+  ctx.messages.send(TELL.knocks, 'out', s.door);
   begins(g, 'leaves', 6);
 }
 function leaves(g: Person): void {
   const { s, ctx } = g;
-  if (!over(g) && far(g.at, s.spot.at) > 0.5) return;
+  if (past(g) > 0.25) {
+    if (!over(g)) return;
+    // Something is in the way: back in, and out again later.
+    if (past(g) > s.place.before - 0.3) {
+      s.hides = true;
+      return isIn(g, 5);
+    }
+  }
   ctx.messages.send(TELL.through, true, s.door);
   s.door = '';
   chooses(g, false);

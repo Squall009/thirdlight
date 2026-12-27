@@ -16,17 +16,17 @@ import { bodyOf, flipped, side, wave } from '../../starter-climb/tools/poses.mts
 import type { Vec3 } from '../../starter-motion/tools/math.mts';
 
 /** Where the character's object is: half its height over the ground. */
-const ORIGIN: Track<Vec3> = still([0, 0.9, 0]);
+export const ORIGIN: Track<Vec3> = still([0, 0.9, 0]);
 /** How it stands at rest: its hips, a wrist and an ankle on the left. */
-const HIPS: Vec3 = [0, 0.945, 0];
+export const HIPS: Vec3 = [0, 0.945, 0];
 const WRIST: Vec3 = [0.29, 0.9, 0.04];
 const ANKLE: Vec3 = [0.1, 0.085, -0.02];
 const HANGS = { fingers: [0.2, -0.96, 0.16] as Vec3, palm: [-1, -0.1, 0.1] as Vec3, elbow: [0.35, 0, -1] as Vec3 };
 
-type SideOf = 0 | 1;
+export type SideOf = 0 | 1;
 
 /** A hand's way from rest and back to it: places and turns on the left side, mirrored for the right hand. */
-function hand(s: SideOf, keys: readonly { at: number; to?: Vec3; fingers?: Vec3; palm?: Vec3; elbow?: Vec3 }[], around = false): Track<Hand> {
+export function hand(s: SideOf, keys: readonly { at: number; to?: Vec3; fingers?: Vec3; palm?: Vec3; elbow?: Vec3 }[], around = false): Track<Hand> {
   const all = <K extends 'to' | 'fingers' | 'palm' | 'elbow'>(k: K, rest: Vec3): Track<Vec3> => places(keys.map((key) => [key.at, key[k] ?? rest] as const), around);
   const [at, fingers, palm, elbow] = [all('to', WRIST), all('fingers', HANGS.fingers), all('palm', HANGS.palm), all('elbow', HANGS.elbow)];
   return (t) => ({ at: side(s, at(t)), fingers: side(s, fingers(t)), palm: side(s, palm(t)), elbow: side(s, elbow(t)) });
@@ -39,7 +39,7 @@ const BALL = 0.12;
  * A foot's steps: where it is (left of its own side, up, ahead of where it stands at rest) and how its toes point
  * down (degrees), by time.
  */
-function foot(s: SideOf, keys: Keys<Vec3>, toes: Keys<number> = [[0, 0]], out = 8): Track<Foot> {
+export function foot(s: SideOf, keys: Keys<Vec3>, toes: Keys<number> = [[0, 0]], out = 8): Track<Foot> {
   const at = places(keys);
   const down = numbers(toes);
   return (t) => {
@@ -128,7 +128,7 @@ const left: BodyClip = {
  * The weight on one leg (`over`: 1 the left, -1 the right): the hips over it and higher on its side, the other knee
  * loose. The back bends the other way, so that the head stays over the foot that stands.
  */
-const stands = (over: 1 | -1): { hips: Track<Vec3>; pelvis: Track<Vec3>; feet: readonly [Track<Foot>, Track<Foot>] } => ({
+export const stands = (over: 1 | -1): { hips: Track<Vec3>; pelvis: Track<Vec3>; feet: readonly [Track<Foot>, Track<Foot>] } => ({
   hips: (t) => from(HIPS, [over * (0.04 + 0.008 * wave(t)), -0.012 + 0.003 * wave(2 * t, 0.2), 0.01]),
   pelvis: (t) => [0, 4 * over, over * (3.5 + 0.6 * wave(t))],
   feet: [
