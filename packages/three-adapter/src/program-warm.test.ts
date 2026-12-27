@@ -1162,7 +1162,7 @@ describe('a scene\'s programs warmed at its load', () => {
     expect(depthBefore).toBe(0);
     // Switch quality to medium (relief > 0) and send a relief state update.
     quality = { id: 'medium', voxels: 'medium', lighting: 'medium' };
-    draws.receive({ world: 'w', edge: grid.edge, chunks: [], swaps: [], sentAt: 0, joinMs: 0, relief: { n: 2, radius: 16, focus: [0, 0, 0] } });
+    draws.receive({ world: 'w', edge: grid.edge, chunks: [], swaps: [], sentAt: 0, joinMs: 0, relief: { n: 2, radius: 16, foci: [[0, 0, 0]] } });
     expect(handed.filter((k) => k === 'voxel-depth').length).toBe(1);
     draws.dispose();
   });

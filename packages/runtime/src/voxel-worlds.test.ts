@@ -76,6 +76,38 @@ describe('a region as scripts read it', () => {
   });
 });
 
+describe('where the worlds are seen from', () => {
+  it('streams every world round each player\'s view, and round its own object while nobody looks', () => {
+    const spy = vi.spyOn(VoxelWorldHost.prototype, 'step');
+    try {
+      let cameras: readonly (readonly number[])[] = [];
+      const rv = new RuntimeVoxels(null, undefined, {
+        cameras: () => cameras,
+        positionOf: (id) => (id === 'wb' ? [40, 2, 0] : [0, 0, 0]),
+        characters: () => [],
+        worldTransform: (): WorldTransform => ({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }),
+        propShape: () => null,
+        warn: () => undefined,
+      });
+      rv.add([{ id: 'wa', components: { voxelWorld: { world: 'a' } } }, { id: 'wb', components: { voxelWorld: { world: 'b' } } }] as unknown as EntityV3[]);
+      /** Where each world was seen from in one step. */
+      const seen = (...at: readonly (readonly number[])[]): Record<string, unknown> => {
+        cameras = at;
+        spy.mockClear();
+        rv.beginStep();
+        return Object.fromEntries(spy.mock.calls.map((c, i) => [(spy.mock.contexts[i] as VoxelWorldHost).name, c[0].stream]));
+      };
+      expect(seen()).toEqual({ a: [[0, 0, 0]], b: [[40, 2, 0]] });
+      const [first, second] = [[1, 2, 3], [900, 5, 700]];
+      expect(seen(first!, second!)).toEqual({ a: [first, second], b: [first, second] });
+      expect(seen(first!)).toEqual({ a: [first], b: [first] });
+      rv.dispose();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('the water the worlds\' settles refill from', () => {
   it('gives a river only to the world its scene names, a scene without one to every world', () => {
     // The hosts' own setWater runs; the spy only hears what each world was given last.

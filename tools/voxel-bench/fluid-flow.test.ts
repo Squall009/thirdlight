@@ -353,11 +353,11 @@ describe('the same flow on the page, in a worker and on the simulation thread', 
       host.setFlow(field);
       const at: [number, number, number] = [28, groundTop(store, 56, 32) * m, 16];
       for (let i = 0; i < 200 && streamer === null; i++) {
-        host.step({ stream: at, collide: [] });
+        host.step({ stream: [at], collide: [] });
         await new Promise((d) => setTimeout(d, 5));
       }
       expect(streamer).not.toBeNull();
-      host.step({ stream: at, collide: [] });
+      host.step({ stream: [at], collide: [] });
       await streamer!.settle();
       const page = flowCellsOf((x, y, z) => valueOf(store.voxelAt(x, y, z, { material: 0, role: 0, shape: 0, wetness: 0 })));
       let compared = 0;

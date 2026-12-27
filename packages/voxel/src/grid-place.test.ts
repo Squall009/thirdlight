@@ -11,8 +11,8 @@ import { shippedVoxelWorldsProblem, type ShippedVoxelWorld } from './shipped-wor
 import { GridFrame, gridChunkExtent, latticeAt, type LatticeGrid, gridPlacementProblem, placedGridProblem, gridPlacementsText, grownChunkBox, parseGridPlacements } from './grid-place';
 import { packRegionChunk, regionFileName, writeRegion, type RegionEntry } from './region-file';
 import { RegionChunkSource } from './region-source';
-import { readOrder } from './stream-reads';
-import { DEFAULT_STREAM_RING } from './stream-ring';
+import { readOrder, type ReadView } from './stream-reads';
+import { DEFAULT_STREAM_RING, type Focus } from './stream-ring';
 import { VOXEL_ROLE } from './record';
 
 const grid = chunkGrid(32);
@@ -93,14 +93,15 @@ describe("a structure grid's chunks", () => {
     // The load ring round a focus by the house: every chunk asked lies in the grown box, and the house's are asked.
     const near = grownChunkBox({ min: [0, 0, 0], max: [1, 0, 0] }, 2);
     const focus = { x: 20, y: 4, z: 10 };
-    const all = readOrder(grid, DEFAULT_STREAM_RING, focus, focus);
-    const clipped = readOrder(grid, DEFAULT_STREAM_RING, focus, focus, DEFAULT_STREAM_RING.loadRadius, near);
+    const from = (at: Focus): ReadView => ({ at, lead: at, ring: DEFAULT_STREAM_RING, leadRadius: DEFAULT_STREAM_RING.loadRadius });
+    const all = readOrder(grid, [from(focus)]);
+    const clipped = readOrder(grid, [from(focus)], near);
     expect(all.length).toBeGreaterThan(1000);
     expect(clipped.length).toBe(6 * 5 * 5);
     expect(clipped.every((w) => [w.cx, w.cy, w.cz].every((v, a) => v >= near.min[a]! && v <= near.max[a]!))).toBe(true);
     expect(clipped.some((w) => w.cx === 1 && w.cy === 0 && w.cz === 0)).toBe(true);
     // Far from the grid's chunks: nothing to read.
-    expect(readOrder(grid, DEFAULT_STREAM_RING, { x: 4000, y: 0, z: 0 }, { x: 4000, y: 0, z: 0 }, DEFAULT_STREAM_RING.loadRadius, near)).toEqual([]);
+    expect(readOrder(grid, [from({ x: 4000, y: 0, z: 0 })], near)).toEqual([]);
   });
 });
 

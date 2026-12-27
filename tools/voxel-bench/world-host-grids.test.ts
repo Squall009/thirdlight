@@ -957,7 +957,7 @@ describe('stamped objects in the running world', () => {
       while (grounded < 30) {
         if (performance.now() - t0 > 60_000) throw new Error(`the body did not come to rest over ${folder}`);
         const at: [number, number, number] = [pos.x, pos.y, pos.z];
-        host.step({ stream: at, collide: [at] });
+        host.step({ stream: [at], collide: [at] });
         const held = !host.collisionReadyAt(pos.x, pos.z, pos.y);
         port.suspendCharacter(held);
         if (!held) {

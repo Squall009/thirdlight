@@ -20,6 +20,7 @@
  *   seen ones; unseen nodes are released (drawn coarser) only once the far
  *   field nears its GPU budget ({@link FAR_SEEN_RELEASE_SHARE}).
  */
+import { insideNearRing } from './far-eye';
 import { farCellPixels } from './far-tree';
 import { mipNodeKey, type MipNode } from './voxel-mips';
 
@@ -118,11 +119,11 @@ export class FarSeenLog {
   private prunedAt = -Infinity;
   readonly counters = { rounds: 0, stale: 0, nodes: 0, pixels: 0, behind: 0, held: 0 };
   /**
-   * The near field's load cylinder round the eye (cells; `edge` the chunk edge): a node wholly inside it is never
-   * unseen. The near field draws there and the far view leaves such nodes out, so they are never seen; drawn coarser
-   * they would reach out of the cylinder, be seen, refine and vanish again, round and round.
+   * The near field's load cylinder round each eye (cells): a node wholly inside one is never unseen. The near field
+   * draws there and the far view leaves such nodes out, so they are never seen; drawn coarser they would reach out of
+   * the cylinder, be seen, refine and vanish again, round and round.
    */
-  near: { readonly eye: readonly [number, number, number]; readonly radius: number; readonly height: number; readonly edge: number } | null = null;
+  near: readonly { readonly at: readonly [number, number, number]; readonly near: { readonly radius: number; readonly height: number } | null }[] = [];
   /** When the far field's selection under way started (what it takes as unseen is judged then). */
   selectingAt = 0;
   /** The wanted nodes the last selection took as unseen: a round that changes one of them selects again. */
@@ -135,6 +136,8 @@ export class FarSeenLog {
     readonly turnMs = FAR_SEEN_TURN_MS,
     /** The far tree's top level: sightings are carried up to it. */
     private readonly topLevel = 30,
+    /** The world's chunk edge (cells), what {@link near} is compared by. */
+    private readonly edge = 32,
   ) {
     if (!(turnMs > 0)) throw new RangeError(`far seen: turn window ${turnMs} ms`);
   }
@@ -193,16 +196,13 @@ export class FarSeenLog {
     this.counters.held++;
   }
 
-  /** Whether a node lies wholly inside the near field's load cylinder. */
+  /** Whether a node lies wholly inside the near field's load cylinder round an eye. */
   private insideNear(n: MipNode): boolean {
-    const r = this.near;
-    if (r === null) return false;
-    const s = r.edge << n.level;
-    const [ex, ey, ez] = r.eye;
-    if (n.ny * s < ey - r.height || (n.ny + 1) * s > ey + r.height) return false;
-    const dx = Math.max(Math.abs(n.nx * s - ex), Math.abs((n.nx + 1) * s - ex));
-    const dz = Math.max(Math.abs(n.nz * s - ez), Math.abs((n.nz + 1) * s - ez));
-    return dx * dx + dz * dz <= r.radius * r.radius;
+    const s = this.edge << n.level;
+    const lo = [n.nx * s, n.ny * s, n.nz * s] as const;
+    const hi = [lo[0] + s, lo[1] + s, lo[2] + s] as const;
+    for (const e of this.near) if (e.near !== null && insideNearRing(lo, hi, e.at, e.near)) return true;
+    return false;
   }
 
   /** Whether a node or a node over it is held seen. */

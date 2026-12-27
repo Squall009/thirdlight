@@ -9,8 +9,8 @@ import { JobQueue } from './job-queue';
 import { createWorldStore, type PaletteStore } from './palette-store';
 import { MATERIAL_AIR, SHAPE_FULL, VOXEL_ROLE, voxel, type VoxelRecord } from './record';
 import { deriveNow } from './stream-handlers';
-import { FocusMotion, readOrder, StreamReadPlan, STREAM_STOPPED_MS, STREAM_WIDEN_AFTER_MS, type KeptRound } from './stream-reads';
-import { chunkDistance2, DEFAULT_STREAM_RING, inLoadRing, pastUnloadRing, ringChunks } from './stream-ring';
+import { FocusMotion, readOrder, StreamReadPlan, STREAM_STOPPED_MS, STREAM_WIDEN_AFTER_MS, type KeptRound, type ReadView } from './stream-reads';
+import { chunkDistance2, DEFAULT_STREAM_RING, inLoadRing, pastUnloadRing, ringChunks, type Focus } from './stream-ring';
 
 const grid = chunkGrid(32);
 
@@ -277,10 +277,11 @@ describe('streaming ring', () => {
 describe('read order and prefetch', () => {
   const g = chunkGrid(32);
   const ring = DEFAULT_STREAM_RING;
+  const viewAt = (at: Focus, lead = at): ReadView => ({ at, lead, ring, leadRadius: ring.loadRadius });
 
   it('keeps a column together, nearest column first, the focus height first inside it; the same chunks as the ring', () => {
     const f = { x: 40, y: 120, z: -70 };
-    const list = readOrder(g, ring, f, f);
+    const list = readOrder(g, [viewAt(f)]);
     const ringSet = new Set(ringChunks(g, ring, f).map((w) => chunkKey(g, w.cx, w.cy, w.cz)));
     expect(list.length).toBe(ringSet.size);
     expect(list.every((w) => ringSet.has(chunkKey(g, w.cx, w.cy, w.cz)))).toBe(true);
@@ -305,7 +306,7 @@ describe('read order and prefetch', () => {
   it('wants the ring around the focus and around the lead point, the lead side first', () => {
     const f = { x: 0, y: 120, z: 0 };
     const lead = { x: 160, y: 120, z: 0 };
-    const list = readOrder(g, ring, f, lead);
+    const list = readOrder(g, [viewAt(f, lead)]);
     const keys = new Set(list.map((w) => chunkKey(g, w.cx, w.cy, w.cz)));
     expect(keys.size).toBe(list.length);
     for (const p of [f, lead]) for (const w of ringChunks(g, ring, p)) expect(keys.has(chunkKey(g, w.cx, w.cy, w.cz))).toBe(true);
@@ -318,20 +319,20 @@ describe('read order and prefetch', () => {
     const f = { x: 0, y: 120, z: 0 };
     const points = [{ x: 2000, y: 40, z: 300 }, { x: 2060, y: 200, z: 300 }];
     const plan = new StreamReadPlan<never>(g, ring, 1);
-    const updated = (round?: KeptRound): boolean => (plan.moved(f, 1000), plan.keep(f, round), plan.update(f, 1000));
+    const updated = (round?: KeptRound): boolean => (plan.moved([f], 1000), plan.keep(round), plan.update(1000));
     updated();
     const there = ringChunks(g, { ...ring, loadRadius: 120, loadHeight: 80 }, points[0]!)[0]!;
-    expect([plan.wants(f, there.cx, there.cy, there.cz), plan.near(f, there.cx, there.cz), plan.pastUnload(f, there.cx, there.cy, there.cz)]).toEqual([false, false, true]);
+    expect([plan.wants(there.cx, there.cy, there.cz), plan.near(there.cx, there.cz), plan.pastUnload(there.cx, there.cy, there.cz)]).toEqual([false, false, true]);
     // One beside the focus has what it needs anyway.
     expect(updated({ points: [{ x: 60, y: 120, z: 0 }], radius: 120, height: 80 })).toBe(false);
     const round = { points, radius: 120, height: 80 };
     expect([updated(round), updated(round)]).toEqual([true, false]);
-    expect([plan.wants(f, there.cx, there.cy, there.cz), plan.near(f, there.cx, there.cz), plan.pastUnload(f, there.cx, there.cy, there.cz)]).toEqual([true, true, false]);
+    expect([plan.wants(there.cx, there.cy, there.cz), plan.near(there.cx, there.cz), plan.pastUnload(there.cx, there.cy, there.cz)]).toEqual([true, true, false]);
 
-    const { others } = plan;
-    const list = readOrder(g, ring, f, f, undefined, null, others);
+    const { kept } = plan;
+    const list = plan.order(null);
     const keyOf = (w: { cx: number; cy: number; cz: number }): number => chunkKey(g, w.cx, w.cy, w.cz);
-    const both = points.map((p) => ringChunks(g, others.ring, p));
+    const both = points.map((p) => ringChunks(g, kept.ring, p));
     expect(new Set(list.map(keyOf))).toEqual(new Set([ringChunks(g, ring, f), ...both].flat().map(keyOf)));
     expect(new Set(list.map(keyOf)).size).toBe(list.length);
     for (const w of list) expect(w.d2).toBe(Math.min(...[f, ...points].map((p) => chunkDistance2(g, p, w.cx, w.cy, w.cz))));
@@ -341,7 +342,55 @@ describe('read order and prefetch', () => {
 
     // One goes on into the next chunk: planned again, and nothing it leaves behind goes yet.
     expect(updated({ ...round, points: [{ ...points[0]!, x: points[0]!.x + 32 }, points[1]!] })).toBe(true);
-    expect(both[0]!.some((w) => plan.pastUnload(f, w.cx, w.cy, w.cz))).toBe(false);
+    expect(both[0]!.some((w) => plan.pastUnload(w.cx, w.cy, w.cz))).toBe(false);
+  });
+
+  it('reads round every view as round the only one, nearest to any of them first, and keeps what one still holds', () => {
+    const near = { x: 200, y: 120, z: 0 };
+    const far = { x: 3000, y: 40, z: 900 };
+    const keyOf = (w: { cx: number; cy: number; cz: number }): number => chunkKey(g, w.cx, w.cy, w.cz);
+    const f = { x: 0, y: 120, z: 0 };
+    const plan = new StreamReadPlan<never>(g, ring, 1);
+    const at = (...views: Focus[]): boolean => (plan.moved(views, 1000), plan.update(1000));
+    expect([at(f), at(f), at(f, near), at(f, near), at(f, far)]).toEqual([true, false, true, false, true]);
+    const list = plan.order(null);
+    const both = [f, far].map((p) => ringChunks(g, ring, p));
+    expect(new Set(list.map(keyOf))).toEqual(new Set(both.flat().map(keyOf)));
+    expect(new Set(list.map(keyOf)).size).toBe(list.length);
+    for (const w of list) expect(w.d2).toBe(Math.min(chunkDistance2(g, f, w.cx, w.cy, w.cz), chunkDistance2(g, far, w.cx, w.cy, w.cz)));
+    // By turns: a column of the one as far from it as the next of the other is from that.
+    const h2 = (w: { cx: number; cz: number }): number => Math.min(...[f, far].map((p) => ((w.cx << 5) + 16 - p.x) ** 2 + ((w.cz << 5) + 16 - p.z) ** 2));
+    expect(list.every((w, i) => i === 0 || h2(w) >= h2(list[i - 1]!))).toBe(true);
+    expect(new Set(list.slice(0, 200).map((w) => w.cx < 40)).size).toBe(2);
+    // Each view's ground is wanted, near and kept as if it were the only one.
+    for (const w of both.flat()) expect(plan.wants(w.cx, w.cy, w.cz) && !plan.pastUnload(w.cx, w.cy, w.cz)).toBe(true);
+    expect([f, far].map((p) => plan.near(p.x >> 5, p.z >> 5))).toEqual([true, true]);
+    // The second leaves: planned again, and its ground goes.
+    expect(at(f)).toBe(true);
+    expect(both[1]!.every((w) => !plan.wants(w.cx, w.cy, w.cz) && plan.pastUnload(w.cx, w.cy, w.cz))).toBe(true);
+  });
+
+  it('one view at speed narrows its own ring and holds its own level 0, not another\'s', () => {
+    const plan = new StreamReadPlan<never>(g, ring, 1);
+    const still = { x: 5000, y: 100, z: 0 };
+    let changed = 0;
+    for (let i = 0, t = 1000; i < 60; i++, t += 1000 / 30) {
+      plan.moved([still, { x: 10 * i, y: 100, z: 0 }], t);
+      plan.update(t);
+      changed += Number(plan.detailChanged);
+    }
+    const [first, second] = plan.views;
+    expect([first!.detailHeld, second!.detailHeld, second!.detailFast, changed]).toEqual([false, true, true, 1]);
+    expect(first!.ring).toBe(ring);
+    expect(second!.ring.loadRadius).toBeLessThan(ring.loadRadius);
+    // What asks for the ring as a whole (the levels kept derived) has the widest.
+    expect([plan.ring, plan.atRest]).toEqual([ring, false]);
+    // Read ahead of the one that moves, and only of it.
+    expect(second!.lead.x).toBeGreaterThan(second!.at.x + 200);
+    expect(first!.lead).toBe(first!.at);
+    // It leaves: level 0 is held back round none any more, said once.
+    const changes = [1, 2].map(() => (plan.moved([still], 4000), plan.update(4000), plan.detailChanged));
+    expect(changes).toEqual([true, false]);
   });
 
   it('puts the lead a second ahead of steady motion, capped; a jump or a pause is not motion', () => {
@@ -390,25 +439,23 @@ describe('read order and prefetch', () => {
     // again (the simulation's ticks are not the frames).
     let changes = 0;
     let t = 1000;
-    const f = { x: 0, y: 100, z: 0 };
     for (let i = 0; i < 300; i++, t += 1000 / 30) {
       const p = { x: 10 * i, y: 100, z: 0 };
-      plan.moved(p, t);
-      if (plan.update(p, t) && plan.ringChanged) changes++;
-      plan.moved({ x: p.x + 0.1, y: 100, z: 0 }, t + 0.3);
-      if (plan.update({ x: p.x + 0.1, y: 100, z: 0 }, t + 0.3) && plan.ringChanged) changes++;
-      Object.assign(f, p);
+      plan.moved([p], t);
+      if (plan.update(t) && plan.ringChanged) changes++;
+      plan.moved([{ x: p.x + 0.1, y: 100, z: 0 }], t + 0.3);
+      if (plan.update(t + 0.3) && plan.ringChanged) changes++;
     }
     // Narrowed once, never widened in flight.
     expect(changes).toBe(1);
     expect(plan.ring.loadRadius).toBeLessThan(base.loadRadius);
     // Stopped: still narrow until the speed has stayed down for the widening hold, then the base ring.
     const stop = t + 600;
-    plan.update(f, stop);
+    plan.update(stop);
     expect(plan.ring.loadRadius).toBeLessThan(base.loadRadius);
-    plan.update(f, stop + STREAM_WIDEN_AFTER_MS - 10);
+    plan.update(stop + STREAM_WIDEN_AFTER_MS - 10);
     expect(plan.ring.loadRadius).toBeLessThan(base.loadRadius);
-    plan.update(f, stop + STREAM_WIDEN_AFTER_MS + 10);
+    plan.update(stop + STREAM_WIDEN_AFTER_MS + 10);
     expect(plan.ring).toBe(base);
   });
 
@@ -421,29 +468,28 @@ describe('read order and prefetch', () => {
     const fly = (frames: number, cellsPerS: number): void => {
       for (let i = 0; i < frames; i++, t += 1000 / 30) {
         x += cellsPerS / 30;
-        plan.moved({ x, y: 100, z: 0 }, t);
-        plan.update({ x, y: 100, z: 0 }, t);
+        plan.moved([{ x, y: 100, z: 0 }], t);
+        plan.update(t);
       }
     };
     fly(60, 300);
-    expect(plan.detailHeld).toBe(true);
-    expect(plan.detailFast).toBe(true);
+    expect(plan.first.detailHeld).toBe(true);
+    expect(plan.first.detailFast).toBe(true);
     // A dip to walking pace for half a second: no longer fast (derives may go), still held (nothing drawn at level 0).
     fly(15, 10);
-    expect(plan.detailFast).toBe(false);
-    expect(plan.detailHeld).toBe(true);
+    expect(plan.first.detailFast).toBe(false);
+    expect(plan.first.detailHeld).toBe(true);
     fly(30, 300);
-    expect(plan.detailHeld).toBe(true);
+    expect(plan.first.detailHeld).toBe(true);
     // A stop: no step for a few frames (the last moved a frame before `t`), and level 0 comes back at once, well
     // before the widening hold; until then it is still fast (a frame's gap is not a stop).
-    const f = { x, y: 100, z: 0 };
     const last = t - 1000 / 30;
-    plan.update(f, last + STREAM_STOPPED_MS / 2);
-    expect(plan.detailFast).toBe(true);
-    expect(plan.detailHeld).toBe(true);
-    plan.update(f, last + STREAM_STOPPED_MS + 1);
-    expect(plan.detailFast).toBe(false);
-    expect(plan.detailHeld).toBe(false);
+    plan.update(last + STREAM_STOPPED_MS / 2);
+    expect(plan.first.detailFast).toBe(true);
+    expect(plan.first.detailHeld).toBe(true);
+    plan.update(last + STREAM_STOPPED_MS + 1);
+    expect(plan.first.detailFast).toBe(false);
+    expect(plan.first.detailHeld).toBe(false);
     expect(STREAM_STOPPED_MS).toBeLessThan(STREAM_WIDEN_AFTER_MS / 2);
   });
 
@@ -452,11 +498,11 @@ describe('read order and prefetch', () => {
     const plan = new StreamReadPlan<never>(g, base, 1);
     plan.detailPinned = true;
     const f = { x: 0, y: 100, z: 0 };
-    plan.moved(f, 1000);
-    plan.update(f, 1000);
-    expect([plan.detailHeld, plan.detailFast, plan.detailChanged]).toEqual([true, true, true]);
-    plan.update(f, 1000 + STREAM_STOPPED_MS + STREAM_WIDEN_AFTER_MS + 1);
-    expect([plan.detailHeld, plan.detailFast, plan.detailChanged]).toEqual([true, true, false]);
+    plan.moved([f], 1000);
+    plan.update(1000);
+    expect([plan.first.detailHeld, plan.first.detailFast, plan.detailChanged]).toEqual([true, true, true]);
+    plan.update(1000 + STREAM_STOPPED_MS + STREAM_WIDEN_AFTER_MS + 1);
+    expect([plan.first.detailHeld, plan.first.detailFast, plan.detailChanged]).toEqual([true, true, false]);
     // The ring itself is not narrowed: the focus is not fast.
     expect(plan.ring).toBe(base);
   });

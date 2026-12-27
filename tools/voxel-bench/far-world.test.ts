@@ -224,7 +224,7 @@ describe('the far cache', () => {
     }
     for (let l = 2; l <= 4; l++) expect(index.nodes(l).length).toBeGreaterThan(0);
     // Seen from the town square, the whole world is drawn (no cut-off) inside the default budget.
-    const s = new FarSelection().select(index, { eye: [0, 4, 0], pixelsPerRadian: PIXELS_PER_RADIAN_720P, near: { min: [-384, -188, -384], max: [384, 196, 384] } });
+    const s = new FarSelection().select(index, { eyes: [[0, 4, 0]], pixelsPerRadian: PIXELS_PER_RADIAN_720P, near: { min: [-384, -188, -384], max: [384, 196, 384] } });
     expect(s.heldByBudget).toBe(0);
     expect(s.drawn.length).toBeGreaterThan(0);
   }, 240_000);
@@ -334,7 +334,7 @@ describe('the far cache', () => {
         for (const a of e.added) shown.set(mipNodeKey(a), a);
       });
       for (const [x, z] of [[0, 0], [-200, 200]] as const) {
-        far.setEye(x, 40, z);
+        far.setEyes([{ at: [x, 40, z], near: null }]);
         far.update();
         await far.settle();
       }
@@ -485,7 +485,7 @@ describe('the far field drawn as meshes and as bricks', () => {
         // Never two drawn nodes over one place: no drawn node has a drawn ancestor.
         for (const a of shown.values()) for (let l = a.level + 1; l <= m.maxLevel; l++) expect(shown.has(mipNodeKey({ level: l, nx: a.nx >> (l - a.level), ny: a.ny >> (l - a.level), nz: a.nz >> (l - a.level) })), mipNodeKey(a)).toBe(false);
       });
-      far.setEye(0, 8, 0);
+      far.setEyes([{ at: [0, 8, 0], near: null }]);
       far.update();
       await far.settle();
       const metrics = far.metrics();
@@ -600,7 +600,7 @@ describe('the far field drawn as meshes and as bricks', () => {
         }
       })();
       for (const [x, z] of [[-300, -300], [300, -300], [300, 300], [-300, 300], [0, 0]] as const) {
-        far.setEye(x, 40, z);
+        far.setEyes([{ at: [x, 40, z], near: null }]);
         far.update();
         await far.settle();
         const mm = far.metrics();
@@ -630,7 +630,7 @@ describe('the far field drawn as meshes and as bricks', () => {
       far.setView({ gpuBudgetBytes: budget });
       await far.settle();
       for (const [x, z] of [[-300, -300], [300, -300], [300, 300], [-300, 300], [0, 0], [200, 0], [0, 200], [-200, -200]] as const) {
-        far.setEye(x, 40, z);
+        far.setEyes([{ at: [x, 40, z], near: null }]);
         far.update();
         await far.settle();
         const mm = far.metrics();
@@ -657,7 +657,7 @@ describe('the far field drawn as meshes and as bricks', () => {
       };
       const steps: FarEvent[] = [];
       far.on((e) => steps.push(e));
-      far.setEye(...eye, ring);
+      far.setEyes([{ at: eye, near: ring }]);
       far.setView({ errorPixels: 2 });
       for (let i = 0; i < 200 && far.metrics().pending === 0; i++) await new Promise((ok) => setTimeout(ok, 10));
       const order = far.next(1 << 20);
@@ -716,7 +716,7 @@ async function seenFirst(source: ReturnType<typeof regionFarSource>, workers: Wo
   const feed = (nodes: readonly MipNode[]): void => far.feedback({ round: ++round, farSeq: far.metrics().counters.events, nodes: nodes.flatMap((n) => [n.level, n.nx, n.ny, n.nz, 50, 400]) });
   const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
   try {
-    far.setEye(0, 40, 0);
+    far.setEyes([{ at: [0, 40, 0], near: null }]);
     far.update();
     await far.settle();
     expect(far.metrics().problem).toBeNull();
@@ -829,7 +829,7 @@ async function seenUnderBudget(source: ReturnType<typeof regionFarSource>, worke
     return l.reduce((a, b) => a + b, 0) / l.length;
   };
   try {
-    far.setEye(...eye);
+    far.setEyes([{ at: eye, near: null }]);
     far.update();
     await far.settle();
     const full = far.metrics().gpu.drawn;

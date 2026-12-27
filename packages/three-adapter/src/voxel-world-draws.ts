@@ -388,6 +388,14 @@ export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: 
   return draws.farOf(world)?.solidAt(x / VOXEL_SIZE_M, y / VOXEL_SIZE_M, z / VOXEL_SIZE_M) ?? null;
 }
 
+/** Where a relief ring's displacement fades from for this picture (world metres): the nearest to its eye of the centres, one a view of the world. */
+function reliefCentre(r: ChunkReliefWire, eye: readonly number[] | null): number[] {
+  const at = r.foci.map((f) => f.map((c) => c * VOXEL_SIZE_M));
+  if (eye === null) return at[0]!;
+  const away = (p: readonly number[]): number => Math.hypot(p[0]! - eye[0]!, p[1]! - eye[1]!, p[2]! - eye[2]!);
+  return at.reduce((a, b) => (away(b) < away(a) ? b : a));
+}
+
 /** Scratch for {@link nearReachOf}: the eye in a far view's own frame. */
 const reachEye = new THREE.Vector3();
 
@@ -652,7 +660,7 @@ export class VoxelWorldDraws {
     w.relief = r;
     if (r.radius > 0) w.view.warmRelief(true);
     const f = reliefFade(r.radius);
-    w.surface.setRelief({ n: Math.max(1, r.n), focus: this.focus.set(r.focus[0] * VOXEL_SIZE_M, r.focus[1] * VOXEL_SIZE_M, r.focus[2] * VOXEL_SIZE_M), fadeStartM: f.start * VOXEL_SIZE_M, fadeEndM: f.end * VOXEL_SIZE_M });
+    w.surface.setRelief({ n: Math.max(1, r.n), focus: this.focus.fromArray(reliefCentre(r, this.opts.eye?.() ?? null)), fadeStartM: f.start * VOXEL_SIZE_M, fadeEndM: f.end * VOXEL_SIZE_M });
   }
 
   /** Every world draws its kit pieces from `set` from now on (each view as {@link VoxelChunkView.setKits}); meshes arriving later draw a frame. */
@@ -833,7 +841,7 @@ export class VoxelWorldDraws {
     let eye: readonly number[] | null = this.opts.eye?.() ?? null;
     if (this.worlds.size === 1) {
       for (const w of this.worlds.values()) {
-        if (eye === null && w.relief !== null) eye = w.relief.focus.map((c) => c * VOXEL_SIZE_M);
+        if (eye === null && w.relief !== null) eye = reliefCentre(w.relief, null);
         if (eye === null) return null;
         if (!w.shared) {
           this.tickState.usesResult.eye = eye;
@@ -845,7 +853,7 @@ export class VoxelWorldDraws {
     const uses = this.tickState.usesScratch;
     uses.length = 0;
     for (const w of this.worlds.values()) {
-      if (eye === null && w.relief !== null) eye = w.relief.focus.map((c) => c * VOXEL_SIZE_M);
+      if (eye === null && w.relief !== null) eye = reliefCentre(w.relief, null);
       if (!w.shared) {
         const list = w.view.materialUses();
         for (let i = 0; i < list.length; i++) uses.push(list[i]!);

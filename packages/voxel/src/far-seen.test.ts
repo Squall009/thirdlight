@@ -118,7 +118,7 @@ describe('a node under the near field', () => {
     const out: MipNode = { level: 2, nx: 3, ny: 0, nz: 0 };
     expect(log.unseen(inside, 1500)).toBe(true);
     // A load cylinder of 200 cells round (64, 64, 64): the first node (0–128 a side) wholly in it, the other out.
-    log.near = { eye: [64, 64, 64], radius: 200, height: 100, edge: 32 };
+    log.near = [{ at: [64, 64, 64], near: { radius: 200, height: 100 } }];
     expect(log.unseen(inside, 1500)).toBe(false);
     expect(log.unseen(out, 1500)).toBe(true);
   });
@@ -130,7 +130,7 @@ describe('far selection with visibility feedback', () => {
     const eye = [4096, 40, 4096] as const;
     // The half of the world east of the eye is unseen (behind the camera).
     const behind = (n: MipNode): boolean => (n.nx + 1) * (32 << n.level) <= eye[0];
-    const view = { eye, pixelsPerRadian: PPR, errorPixels: 2, budgetBytes: 1e12, near: null };
+    const view = { eyes: [eye], pixelsPerRadian: PPR, errorPixels: 2, budgetBytes: 1e12, near: null };
     const plain = new FarSelection().select(idx, view);
     const fed = new FarSelection().select(idx, { ...view, unseen: behind, unseenScale: FAR_UNSEEN_ERROR_SCALE });
     const count = (s: typeof plain, f: (n: MipNode) => boolean): number => s.drawn.filter((d) => f(d.node)).length;

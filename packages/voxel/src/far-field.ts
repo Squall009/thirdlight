@@ -43,7 +43,7 @@ import { FarGpuLedger } from './far-gpu-ledger';
 import { FAR_SEEN_RELEASE_SHARE, FAR_SEEN_RESELECT_MS, FAR_SEEN_TURN_MS, FAR_UNSEEN_ERROR_SCALE, FarSeenLog, type FarSeenWire } from './far-seen';
 import { FAR_FINE_COMMIT_BYTES, FAR_FINE_GPU_FORESEEN_BYTES, farFineBytes, farFineDirty, farFineFade, isFarFine, type FarFineCells, type FarFineHost, type FarFineRefused } from './far-fine';
 import { FarFineNodes } from './far-fine-nodes';
-import { FarEye, type FarNearRing } from './far-eye';
+import { FarEye, insideNearRing, type FarEyeAt } from './far-eye';
 import { FarReadCache } from './far-read-cache';
 import { farMeshBytes, farNeighbourIndex, type FarMesh, type FarMeshInput } from './far-mesh';
 import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS, farAncestors, farCellPixels, farNodeBox, farNodeDistance, FarNodeIndex, type FarDrawn, type FarSelected } from './far-tree';
@@ -101,7 +101,7 @@ export const FAR_ERROR_PIXELS_RANGE = Object.freeze({ min: 0.5, max: 16 });
 /** Pixels a radian of the view the far field selects for when the host gives none: 720 rows at a 60° vertical field of view. */
 export const FAR_VIEW_PIXELS_PER_RADIAN = 720 / (2 * Math.tan(Math.PI / 6));
 
-export { FAR_RESELECT_CELLS, type FarNearRing } from './far-eye';
+export { FAR_RESELECT_CELLS, type FarEyeAt, type FarNearRing } from './far-eye';
 
 /** Far mesh jobs in the pool at once: the near field's jobs keep the queue. */
 export const FAR_JOBS_IN_FLIGHT = 8;
@@ -466,8 +466,8 @@ function fineBakeLevelDrawn(fine: FarFineNodes, draw: FarDrawKind, source: FarNo
 }
 
 /**
- * One world's far field ({@link FarFieldOptions}); `update` after the
- * focus moves (`setEye`), `refresh` when the world's files changed.
+ * One world's far field ({@link FarFieldOptions}); `update` after a view
+ * moves (`setEyes`), `refresh` when the world's files changed.
  */
 export class FarField {
   private index: FarNodeIndex | null = null;
@@ -562,7 +562,7 @@ export class FarField {
         setTimeout(() => this.update(), 0);
       },
     });
-    this.seen = new FarSeenLog(opts.seenTurnMs ?? FAR_SEEN_TURN_MS, opts.source.maxLevel);
+    this.seen = new FarSeenLog(opts.seenTurnMs ?? FAR_SEEN_TURN_MS, opts.source.maxLevel, host.grid.edge);
     // A closed pool hands every job back unrun, and an unrun job is sent again: a far field left with it would do that
     // for as long as the page is open, and keep the world it belongs to in memory.
     host.pool.onClose(() => this.close());
@@ -619,11 +619,10 @@ export class FarField {
     return this.firsts.drawn === null;
   }
 
-  /** Where the far field is looked at from (world cells), and the near field's load cylinder round it. */
-  setEye(x: number, y: number, z: number, near: FarNearRing | null = this.look.near): void {
-    const moved = this.look.move(x, y, z, near);
-    this.seen.near = near === null ? null : { eye: [x, y, z], radius: near.radius, height: near.height, edge: this.host.grid.edge };
-    if (moved) this.gpu.overReselects = 0;
+  /** Where the far field is looked at from (world cells; one place at least), and the near field's load cylinder round each. */
+  setEyes(eyes: readonly FarEyeAt[]): void {
+    this.seen.near = eyes;
+    if (this.look.move(eyes)) this.gpu.overReselects = 0;
   }
 
   /** The selection's settings changed (a quality level): selects again. */
@@ -802,7 +801,7 @@ export class FarField {
         next.set(key, d);
         continue;
       }
-      const distance = farNodeDistance(this.host.grid, step, this.look.eye);
+      const distance = farNodeDistance(this.host.grid, step, ...this.look.eyes.map((e) => e.at));
       next.set(sk, { node: step, errorPixels: farCellPixels(step.level, distance, ppr), distance, bytes: this.index.bytesOf(step), nearOverlap: false });
     }
     this.look.target = next;
@@ -880,7 +879,7 @@ export class FarField {
         // Only refinements wait for the eye: nothing drawn in its place is a hole, and a node closing over finer ones
         // gives memory back (first over the budget).
         const unseen = fed && this.refines.has(key) && this.seen.unseen(d.node, now);
-        list.push({ d, error, hidden: !wet && underNear(this.host.grid, d.node, this.look.eye, this.look.near), unseen });
+        list.push({ d, error, hidden: !wet && underNear(this.host.grid, d.node, this.look.eyes), unseen });
       }
       list.sort((a, b) => Number(a.hidden) - Number(b.hidden) || Number(a.unseen) - Number(b.unseen) || b.error - a.error || a.d.distance - b.d.distance);
       this.todo = list.map((e) => e.d);
@@ -1272,7 +1271,7 @@ export class FarField {
       this.counters.swappedOut += removed.length;
       this.firsts.drawn ??= performance.now() - this.made;
       // Baked fine levels need no chunk resident: the load ring does not end them.
-      const ring = fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) !== null ? Infinity : (this.look.near?.radius ?? Infinity);
+      const ring = fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) !== null ? Infinity : Math.min(...this.look.eyes.map((e) => e.near?.radius ?? Infinity));
       const holdM = fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) === 0 ? (this.opts.fineHoldM ?? 0) : 0;
       const fade = this.fineNodes.selecting ? farFineFade(this.opts.errorPixels ?? FAR_ERROR_PIXELS, this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, ring, this.host.grid.edge, holdM, this.opts.fineFadeShare) : null;
       const e: FarEvent = { type: 'far', seq: this.counters.events, added, removed, ...(fade !== null ? { fineFade: fade } : {}) };
@@ -1401,11 +1400,11 @@ export class FarField {
       const b = farNodeBox(grid, n);
       return [0, 1, 2].map((a) => (b.min[a]! + b.max[a]!) / 2);
     }, grid.edge);
-    queue.setFocus(this.look.eye);
+    queue.setFocus(this.look.eyes[0]!.at);
     for (const a of ancestors) queue.add(a);
     while (queue.size > 0 && this.index !== null && !this.closed) {
       // The eye where it is now: a camera that moved while the last slice was read is followed.
-      queue.setFocus(this.look.eye);
+      queue.setFocus(this.look.eyes[0]!.at);
       const slice: MipNode[] = [];
       while (slice.length < FAR_REREAD_SLICE && queue.size > 0) slice.push(queue.take()!);
       await this.rereadSlice(slice);
@@ -1467,7 +1466,7 @@ export class FarField {
       building: this.building,
       counters: { ...this.counters },
       gpu: { budget: this.gpuBudget, drawn: this.gpu.drawn, live: this.liveGpu, selected: this.gpu.selected, held: this.gpu.held, reselects: this.gpu.overReselects, perStored: this.gpu.ratio },
-      standIns: farStandIns(this.look.wanted, this.shown, this.index?.maxLevel ?? 0, this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, (n) => underNear(this.host.grid, n, this.look.eye, this.look.near)),
+      standIns: farStandIns(this.look.wanted, this.shown, this.index?.maxLevel ?? 0, this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, (n) => underNear(this.host.grid, n, this.look.eyes)),
       index: this.index?.counts() ?? null,
       seen: { ...this.seen.counters, unseenWanted: this.seen.selectedUnseen.size, turnMs: this.seen.turnMs },
       fine: { on: this.fineNodes.on, bakeLevel: this.opts.source.fineBakeLevel?.() ?? null, bakedDrawn: fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) !== null, ...this.fineNodes.counters, refused: this.fineNodes.selectIndex?.refused ?? null, ms: { p50: this.fineNodes.ms.quantile(0.5), p95: this.fineNodes.ms.quantile(0.95), n: this.fineNodes.ms.count, sum: sumOf(this.fineNodes.ms) }, drawn: [0, 1].map((l) => [...this.shown.values()].filter((n) => n.level === l).length) },
@@ -1520,15 +1519,11 @@ function childDrawn(shown: ReadonlyMap<string, MipNode>, n: MipNode): boolean {
   return false;
 }
 
-/** Whether the near field draws every chunk of a node now (it lies inside its load cylinder round the eye). */
-function underNear(grid: ChunkGrid, n: MipNode, eye: readonly [number, number, number], r: FarNearRing | null): boolean {
-  if (r === null) return false;
+/** Whether the near field draws every chunk of a node now (it lies inside its load cylinder round an eye). */
+function underNear(grid: ChunkGrid, n: MipNode, eyes: readonly FarEyeAt[]): boolean {
   const b = farNodeBox(grid, n);
-  const [ex, ey, ez] = eye;
-  if (b.min[1] < ey - r.height || b.max[1] > ey + r.height) return false;
-  const dx = Math.max(Math.abs(b.min[0] - ex), Math.abs(b.max[0] - ex));
-  const dz = Math.max(Math.abs(b.min[2] - ez), Math.abs(b.max[2] - ez));
-  if (dx * dx + dz * dz > r.radius * r.radius) return false;
+  const r = eyes.find((e) => e.near !== null && insideNearRing(b.min, b.max, e.at, e.near))?.near ?? null;
+  if (r === null) return false;
   const side = 1 << n.level;
   const x0 = n.nx * side, y0 = n.ny * side, z0 = n.nz * side;
   for (let x = x0; x < x0 + side; x++) for (let y = y0; y < y0 + side; y++) for (let z = z0; z < z0 + side; z++) if (!r.drawn(x, y, z)) return false;

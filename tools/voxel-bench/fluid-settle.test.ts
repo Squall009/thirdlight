@@ -92,7 +92,7 @@ async function open(dir: string, box: readonly [number, number, number, number, 
   };
   for (const p of [...path, mid]) {
     for (let i = 0; i < 400; i++) {
-      host.step({ stream: [p[0], p[1], p[2]], collide: [] });
+      host.step({ stream: [[p[0], p[1], p[2]]], collide: [] });
       if (streamer !== null) await streamer.settle();
       else await new Promise((d) => setTimeout(d, 5));
       if (streamer !== null && (p !== mid ? i > 3 : all(streamer))) break;

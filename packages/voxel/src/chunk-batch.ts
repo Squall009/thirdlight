@@ -129,12 +129,13 @@ export interface ChunkSwapWire {
 
 /**
  * The relief ring as the draws displace by it (cells): lattice steps a cell (0: none), where the displacement ends
- * now and the ring's centre; the vertex stage fades over the last metres before `radius` from `focus`.
+ * now and the ring's centres, one a view of the world; the vertex stage fades over the last metres before `radius`
+ * from the centre nearest to who looks.
  */
 export interface ChunkReliefWire {
   readonly n: number;
   readonly radius: number;
-  readonly focus: readonly [number, number, number];
+  readonly foci: readonly (readonly [number, number, number])[];
 }
 
 /** A {@link NearCoverWire} chunk the far field is hidden in. */
@@ -196,7 +197,7 @@ export interface ChunkDrawBatch {
   /** Seams drawn or removed (applied after `chunks`). */
   readonly seams?: readonly SeamDrawWire[];
   readonly swaps: readonly ChunkSwapWire[];
-  /** The relief ring changed (its centre moved, its steps or radius): what the draws displace by from now on. */
+  /** The relief ring changed (a centre moved, its steps or radius): what the draws displace by from now on. */
   readonly relief?: ChunkReliefWire;
   /** The far field's draws changed (applied after `chunks` and `seams`). */
   readonly far?: FarDrawWire;
@@ -545,7 +546,7 @@ export class ChunkDrawBatcher {
     } else if (e.type === 'chunk') this.chunk(e.cx, e.cy, e.cz, e.shaderOnly, e.reliefOnly, e.parts);
     else if (e.type === 'swap') this.swap(e.report);
     else if (e.type === 'relief') {
-      this.relief = this.reliefNow = { n: e.n, radius: e.radius, focus: [e.x, e.y, e.z] };
+      this.relief = this.reliefNow = { n: e.n, radius: e.radius, foci: e.foci };
       this.queue();
     }
     else if (e.type === 'levels') {

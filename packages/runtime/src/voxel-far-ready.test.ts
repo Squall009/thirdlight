@@ -114,7 +114,7 @@ function rig(far: FarNodeSource, level: Record<string, unknown> | null = null, n
   const events: VoxelHostEvents = { changed: () => undefined, answered: () => undefined, nextWait: () => 0, saved: () => undefined, nextSave: () => 0, mismatch: () => undefined, pathAnswered: () => undefined, reachAnswered: () => undefined, nextQuery: () => 0, warn: () => undefined, problem: (code, message) => void problems.push({ code, message }) };
   const pool = new WorkerPool({ size: 2, create: inThreadWorker, timeoutMs: 60_000, maxQueued: 256 });
   const host = new VoxelWorldHost({ world: 'w', ring: { loadRadius: 16, loadHeight: 16 } } as never, level as never, { open: async () => ({ grid, worldId: WORLD_ID, source: near, pool, far }) }, undefined, events, () => 0);
-  const step = (): void => host.step({ stream: FOCUS, collide: [] });
+  const step = (): void => host.step({ stream: [FOCUS], collide: [] });
   /** Steps (letting jobs answer) until `ok`, at most `n` rounds; answers whether it came. */
   const until = async (ok: () => boolean, n = 2000): Promise<boolean> => {
     for (let i = 0; i < n; i++) {
@@ -124,7 +124,7 @@ function rig(far: FarNodeSource, level: Record<string, unknown> | null = null, n
     }
     return ok();
   };
-  const wait = (first = true): string | null => worldWaitAround(host, FOCUS, [], first);
+  const wait = (first = true): string | null => worldWaitAround(host, [FOCUS], [], first);
   const close = (): void => {
     host.dispose();
     pool.close();

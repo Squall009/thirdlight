@@ -592,13 +592,13 @@ export class RuntimeVoxels {
     this.feedPasses();
     this.feedFlow();
     this.feedWater();
-    const [camera] = v.cameras();
+    const views = v.cameras().map((p): readonly [number, number, number] => [p[0]!, p[1]!, p[2]!]);
     const rounds = this.rounds;
     rounds?.step();
     const later = rounds === null ? undefined : (round: () => void): void => rounds.add(round);
     for (const held of this.worlds.values()) {
-      const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
-      held.host.step({ stream: [at[0]!, at[1]!, at[2]!], collide: characters, collideVelocity: velocities, collideKeep: keep }, later);
+      const own = v.positionOf(held.objects[0]!) ?? [0, 0, 0];
+      held.host.step({ stream: views.length > 0 ? views : [[own[0]!, own[1]!, own[2]!]], collide: characters, collideVelocity: velocities, collideKeep: keep }, later);
     }
   }
 
@@ -789,7 +789,7 @@ export class RuntimeVoxels {
       const p = v.positionOf(id);
       if (p !== undefined) characters.push([p[0]!, p[1]!, p[2]!]);
     }
-    const [camera] = v.cameras();
+    const cameras = v.cameras();
     const waits = new Set<string>();
     // The latest report count at which a paged world was found drawn (-1: no page draws these worlds).
     let since = -1;
@@ -798,8 +798,8 @@ export class RuntimeVoxels {
     for (const held of this.worlds.values()) {
       if (!held.objects.some((o) => ids.has(o))) continue;
       if (held.host.stream?.far?.building === true) farBuilding = true;
-      const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
-      const wait = held.awaited === true ? 'its changes from the server' : worldWaitAround(held.host, at, characters, !once);
+      const views = cameras.length > 0 ? cameras : [v.positionOf(held.objects[0]!) ?? [0, 0, 0]];
+      const wait = held.awaited === true ? 'its changes from the server' : worldWaitAround(held.host, views, characters, !once);
       if (wait !== null) {
         held.drawnAt = null;
         waits.add(wait);

@@ -15,16 +15,19 @@
  * - **When to choose.** Again after a focus moved a cell or more, a node
  *   became ready or left, or the rings changed; otherwise the drawn choice
  *   stands (it is cheap when nothing changed).
- * - **Detail held back.** While the streamer holds level 0 back for the
- *   focus's speed ({@link StreamLod.setDetail}), the choice is made with no
- *   level-0 ring: level 1 is drawn where level 0 would be (level 0 still
- *   stands in only for a level-1 node not ready next to a focus, so nothing
- *   near goes missing). When the speed falls, level 0 comes back by swaps as
- *   its chunks are derived, nearest the focus first.
+ * - **Several views.** A split screen's stream has a view a picture: the
+ *   levels are chosen by the distance from the nearest of them, over what is
+ *   loaded round each.
+ * - **Detail held back.** While the streamer holds level 0 back for a
+ *   view's speed ({@link StreamLod.setDetail}), the choice is made with no
+ *   level-0 ring round that view: level 1 is drawn where level 0 would be
+ *   (level 0 still stands in only for a level-1 node not ready next to a
+ *   focus, so nothing near goes missing). When the speed falls, level 0
+ *   comes back by swaps as its chunks are derived, nearest the view first.
  */
 import type { ChunkGrid } from './coords';
 import type { ChunkBox } from './grid-place';
-import { checkLevelRings, chooseLevels, DrawnLevels, type LevelNode, type LevelRings } from './lod-select';
+import { checkLevelRings, chooseLevels, DrawnLevels, type LevelFocus, type LevelNode, type LevelRings } from './lod-select';
 import type { Focus, StreamRing } from './stream-ring';
 import type { StreamSeams } from './stream-seams';
 import { SampleRing } from './worker-pool';
@@ -48,16 +51,21 @@ export interface LevelEvent {
   readonly foci?: readonly Focus[];
 }
 
+/** One of the views the levels are chosen round. */
+export interface LevelView {
+  readonly at: Focus;
+  readonly ring: StreamRing;
+}
+
 /** What the level choice needs from the streamer and its mip levels. */
 export interface LodHost {
   readonly grid: ChunkGrid;
   readonly maxLevel: number;
-  /** The load ring (its unload bounds hold every resident chunk). */
-  readonly ring: StreamRing;
   /** The only chunks the streamer reads (a structure grid's; absent or null: any): the choice covers no node past them. */
   readonly extent?: ChunkBox | null;
   readonly seams: StreamSeams;
-  focus(): Focus;
+  /** The stream's views, its own first, each with its load ring (whose unload bounds hold what is resident round it). */
+  views(): readonly LevelView[];
   /** Whether a node (level 0: a chunk) has what it is drawn from. */
   ready(level: number, nx: number, ny: number, nz: number): boolean;
   emit(e: LevelEvent): void;
@@ -77,8 +85,8 @@ export class StreamLod {
   private building: DrawnLevels | null = null;
   private dirty = true;
   private extra: readonly Focus[] = [];
-  /** Level 0 drawn (false: held back at speed, the choice made without its ring). */
-  private detail = true;
+  /** Whether level 0 is drawn round each view (false: held back at its speed, the choice made without its ring there; none for a view: drawn). */
+  private detail: readonly boolean[] = [];
   /** Only the level-0 ring drawn ({@link setNearOnly}). */
   private nearOnly = false;
   private used: readonly Focus[] = [];
@@ -112,19 +120,22 @@ export class StreamLod {
     this.dirty = true;
   }
 
-  /** Focus points besides the stream's own (the collision ring's: characters), each drawn at level 0 round it like the stream focus. */
+  /** Focus points besides the stream's views (the collision ring's: characters), each drawn at level 0 round it like a view. */
   setFoci(foci: readonly Focus[]): void {
     this.extra = foci.map((f) => ({ x: f.x, y: f.y, z: f.z }));
   }
 
-  /** The focus points besides the stream's own ({@link setFoci}). */
+  /** The focus points besides the stream's views ({@link setFoci}). */
   get extraFoci(): readonly Focus[] {
     return this.extra;
   }
 
-  /** Draws level 0 (true, the default) or holds it back (false: the levels are chosen with no level-0 ring); the change is one swap. */
-  setDetail(on: boolean): void {
-    if (on === this.detail) return;
+  /**
+   * Draws level 0 round each view, in their order (true, the default), or holds it back there (false: the levels are
+   * chosen with no level-0 ring round it, nor round any of {@link setFoci}'s points); the change is one swap.
+   */
+  setDetail(...on: readonly boolean[]): void {
+    if (on.length === this.detail.length && on.every((v, i) => v === this.detail[i])) return;
     this.detail = on;
     this.dirty = true;
   }
@@ -139,26 +150,24 @@ export class StreamLod {
     this.dirty = true;
   }
 
-  /** Whether a chunk lies within the level-0 draw ring (including hysteresis and seam margin) of any focus. */
-  inLevel0Reach(cx: number, cy: number, cz: number): boolean {
-    const g = this.host.grid;
-    const lim = this.rings.radii[0]! + this.rings.hysteresis + g.edge;
-    const lim2 = lim * lim;
-    const size = g.edge << 1;
+  /** Whether a chunk column lies within the level-0 draw ring (including hysteresis and seam margin) of a point. */
+  level0Round(f: Focus, cx: number, cz: number): boolean {
+    const edge = this.host.grid.edge;
+    const lim = this.rings.radii[0]! + this.rings.hysteresis + edge;
+    const size = edge << 1;
     const x0 = (cx >> 1) * size;
     const x1 = x0 + size;
     const z0 = (cz >> 1) * size;
     const z1 = z0 + size;
-    const f0 = this.host.focus();
-    let dx = f0.x < x0 ? x0 - f0.x : f0.x > x1 ? f0.x - x1 : 0;
-    let dz = f0.z < z0 ? z0 - f0.z : f0.z > z1 ? f0.z - z1 : 0;
-    if (dx * dx + dz * dz < lim2) return true;
-    for (let i = 0; i < this.extra.length; i++) {
-      const f = this.extra[i]!;
-      dx = f.x < x0 ? x0 - f.x : f.x > x1 ? f.x - x1 : 0;
-      dz = f.z < z0 ? z0 - f.z : f.z > z1 ? f.z - z1 : 0;
-      if (dx * dx + dz * dz < lim2) return true;
-    }
+    const dx = f.x < x0 ? x0 - f.x : f.x > x1 ? f.x - x1 : 0;
+    const dz = f.z < z0 ? z0 - f.z : f.z > z1 ? f.z - z1 : 0;
+    return dx * dx + dz * dz < lim * lim;
+  }
+
+  /** Whether a chunk lies within {@link level0Round} of any view or focus. */
+  inLevel0Reach(cx: number, cy: number, cz: number): boolean {
+    for (const v of this.host.views()) if (this.level0Round(v.at, cx, cz)) return true;
+    for (const f of this.extra) if (this.level0Round(f, cx, cz)) return true;
     return false;
   }
 
@@ -172,7 +181,7 @@ export class StreamLod {
   }
 
   /**
-   * Cells round the stream focus whose chunks the level-0 ring needs read (a chunk's centre within it): a chunk is
+   * Cells round a view whose chunks the level-0 ring needs read (a chunk's centre within it): a chunk is
    * drawn at level 0 under a level-1 node within the ring, its hysteresis and a chunk ({@link inDetailReach}); a chunk
    * of that node lies at most 1.5 chunks √2 past the node's nearest point, and a chunk's derive reads its neighbours,
    * one chunk (√2 across a corner) more: 4.5 chunks in all. The collision ring lies inside the level-0 ring
@@ -182,9 +191,17 @@ export class StreamLod {
     return detailReadReachCells(this.rings.radii[0]!, this.rings.hysteresis, this.host.grid.edge);
   }
 
-  /** Whether level 0 is drawn ({@link setDetail}). */
-  get detailShown(): boolean {
-    return this.detail;
+  /** Whether level 0 is drawn round the view nearest a place ({@link setDetail}). */
+  detailRound(at: Focus): boolean {
+    let best = Infinity;
+    let drawn = true;
+    this.host.views().forEach((v, i) => {
+      const d2 = (v.at.x - at.x) ** 2 + (v.at.y - at.y) ** 2 + (v.at.z - at.z) ** 2;
+      if (d2 >= best) return;
+      best = d2;
+      drawn = this.detail[i] !== false;
+    });
+    return drawn;
   }
 
   /** Something a choice reads changed (a node or chunk became ready): choose again at the next update. */
@@ -214,13 +231,11 @@ export class StreamLod {
     const foci = this.foci();
     this.used = foci;
     const host = this.host;
-    const radii = this.rings.radii;
-    const rings = this.detail ? { radii, hysteresis: this.rings.hysteresis } : { radii: [0, ...radii.slice(1)], hysteresis: this.rings.hysteresis };
     // Near only, no coarser node is drawn and nothing stands in for one: level 0 is drawn over every level-1 node its
     // ring splits, exactly where it is drawn with every ring (a stand-in would reach a level-1 node farther). Held back
     // at speed, what is derived next to the focus still stands in, as with every ring.
     const nearOnly = this.nearOnly;
-    const { drawn, stats } = chooseLevels({ grid: host.grid, maxLevel: host.maxLevel, rings, foci, roots: this.roots(foci[0]!), ready: (l, x, y, z) => (nearOnly && l > 0 ? false : host.ready(l, x, y, z)), previous: this.chosen, standIns: !nearOnly || !this.detail, extent: host.extent ?? null });
+    const { drawn, stats } = chooseLevels({ grid: host.grid, maxLevel: host.maxLevel, rings: this.rings, foci, roots: this.roots(), ready: (l, x, y, z) => (nearOnly && l > 0 ? false : host.ready(l, x, y, z)), previous: this.chosen, standIns: !nearOnly || !this.detail, extent: host.extent ?? null });
     this.counters.choices++;
     this.counters.unbalanced = stats.unbalanced;
     this.chosen = drawn;
@@ -258,9 +273,9 @@ export class StreamLod {
     return { radii: [...rings.radii], hysteresis: rings.hysteresis };
   }
 
-  private foci(): Focus[] {
-    const f = this.host.focus();
-    return [{ x: f.x, y: f.y, z: f.z }, ...this.extra];
+  private foci(): LevelFocus[] {
+    const held = this.detail.includes(false);
+    return [...this.host.views().map(({ at }, i) => ({ x: at.x, y: at.y, z: at.z, held: this.detail[i] === false })), ...(held ? this.extra.map((f) => ({ ...f, held })) : this.extra)];
   }
 
   /** Whether a focus moved a cell or more since the last choice (or foci came or went). */
@@ -274,20 +289,21 @@ export class StreamLod {
   }
 
   /**
-   * The top level's nodes over the unload bounds round the stream focus (they hold every resident chunk), and over
+   * The top level's nodes over the unload bounds round each view (they hold every chunk resident for a view), and over
    * the streamer's extent where it has one: a small grid's choice covers its own few nodes, not the ring's.
    */
-  private *roots(f: Focus): IterableIterator<LevelNode> {
-    const g = this.host.grid;
-    const r = this.host.ring;
+  private *roots(): IterableIterator<LevelNode> {
     const level = this.host.maxLevel;
-    const size = g.edge * 2 ** level;
+    const size = this.host.grid.edge * 2 ** level;
     const e = this.host.extent ?? null;
-    const lo = (v: number, d: number, a: number): number => Math.max(Math.floor((v - d) / size), e === null ? -Infinity : e.min[a]! >> level);
-    const hi = (v: number, d: number, a: number): number => Math.min(Math.floor((v + d) / size), e === null ? Infinity : e.max[a]! >> level);
-    for (let nx = lo(f.x, r.unloadRadius, 0); nx <= hi(f.x, r.unloadRadius, 0); nx++) {
-      for (let nz = lo(f.z, r.unloadRadius, 2); nz <= hi(f.z, r.unloadRadius, 2); nz++) {
-        for (let ny = lo(f.y, r.unloadHeight, 1); ny <= hi(f.y, r.unloadHeight, 1); ny++) yield { level, nx, ny, nz };
+    const span = (v: number, d: number, a: number): readonly [number, number] => [Math.max(Math.floor((v - d) / size), e === null ? -Infinity : e.min[a]! >> level), Math.min(Math.floor((v + d) / size), e === null ? Infinity : e.max[a]! >> level)];
+    const boxes = this.host.views().map(({ at, ring }) => [span(at.x, ring.unloadRadius, 0), span(at.y, ring.unloadHeight, 1), span(at.z, ring.unloadRadius, 2)] as const);
+    const holds = (b: (typeof boxes)[number], nx: number, ny: number, nz: number): boolean => nx >= b[0][0] && nx <= b[0][1] && ny >= b[1][0] && ny <= b[1][1] && nz >= b[2][0] && nz <= b[2][1];
+    for (let i = 0; i < boxes.length; i++) {
+      const [x, y, z] = boxes[i]!;
+      const before = boxes.slice(0, i);
+      for (let nx = x[0]; nx <= x[1]; nx++) for (let nz = z[0]; nz <= z[1]; nz++) for (let ny = y[0]; ny <= y[1]; ny++) {
+        if (!before.some((b) => holds(b, nx, ny, nz))) yield { level, nx, ny, nz };
       }
     }
   }

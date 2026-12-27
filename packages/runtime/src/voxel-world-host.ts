@@ -320,8 +320,8 @@ export type VoxelMaterialSources = Parameters<typeof voxelMaterialInfos>[0];
 
 /** The step's view of where the world is looked at and what collides in it (world metres). */
 export interface VoxelFoci {
-  /** Where the world streams around. */
-  readonly stream: readonly [number, number, number];
+  /** Where the world is seen from: the views' places, the first local player's first (one at least). */
+  readonly stream: readonly (readonly [number, number, number])[];
   /** Where bodies are kept around (the characters). */
   readonly collide: readonly (readonly [number, number, number])[];
   /** Their velocities (m/s, by the same index; absent or short: still): their collision is asked for ahead of them too. */
@@ -758,9 +758,9 @@ export class VoxelWorldHost {
     if (building !== null) this.events.problem?.(VOXEL_FAR_CACHE_BUILDING_PROBLEM, `${building} — nothing is drawn past the near rings until it lands; the scene's ready does not wait for it`);
     // The pieces that arrived and left since the last step, in this step's `changes`.
     this.changes.reportResidency();
-    const f = toCells(foci.stream);
+    const views = foci.stream.map(toCells);
     const bodies = foci.collide.map(toCells);
-    s.setFocus(f.x, f.y, f.z, keptRound(bodies, foci.collideKeep, collisionBoundsOf(this.settings), s.grid.edge));
+    s.setViews(views, keptRound(bodies, foci.collideKeep, collisionBoundsOf(this.settings), s.grid.edge));
     if (this.grids.length > 0) {
       // Before the world grid's: a structure grid's few chunks take their room in the shared pool first, so a world
       // grid that keeps the pool's queue full never starves them.
@@ -775,14 +775,14 @@ export class VoxelWorldHost {
     }
     // Level 0 is drawn round every collision focus too: what a character touches is what is drawn.
     s.mips?.lod.setFoci(bodies);
-    // Collision follows the bodies and the way they are going; the camera's ground only while it is not travelling fast
+    // Collision follows the bodies and the way they are going; a view's ground only while it is not travelling fast
     // (at rest it is what scripts cast rays at near the view), not at speed, where nothing stands on it.
     const radius = collisionBoundsOf(this.settings).radius;
     const ahead = bodies.flatMap((b, i) => {
       const v = foci.collideVelocity?.[i];
       return v === undefined ? [] : collisionLeadPoints(b, toCells(v), radius);
     });
-    const collide = [...(s.detail.fast ? [] : [f]), ...bodies, ...ahead];
+    const collide = [...views.filter((_, i) => !s.detail.fastAt(i)), ...bodies, ...ahead];
     s.collision?.setFoci(collide);
     const round = (): void => {
       if (this.disposed || this.streamer !== s) return;
@@ -799,7 +799,7 @@ export class VoxelWorldHost {
         const b = collisionBoundsOf(this.settings);
         const ring = this.ring;
         const floors = this.floors;
-        // The rows a body can touch: the bodies and the points ahead of them, not the camera.
+        // The rows a body can touch: the bodies and the points ahead of them, not the views.
         const standing = [...bodies, ...ahead];
         floors.update(floorColumns(s.grid, collide, b.radius, b.keepRadius), (cx, cz) => ring.columnSettled(cx, cz, (x, y, z, lo, hi) => this.chunkCollides(x, y, z, lo, hi), undefined, columnSpans(s.grid.shift, floors.band(cx, cz), cx, cz, standing)));
       }

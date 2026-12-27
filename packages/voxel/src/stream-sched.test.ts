@@ -313,8 +313,7 @@ describe('StreamMips level-1 coming deferral', () => {
           for (const k of resident) yield { cx: k, cy: 0, cz: 0 };
         },
         chunkPayload: (cx, cy, cz) => store.chunkPayload(cx, cy, cz),
-        focus: () => ({ x: 16, y: 16, z: 16 }),
-        ring: DEFAULT_STREAM_RING,
+        views: () => [{ at: { x: 16, y: 16, z: 16 }, ring: DEFAULT_STREAM_RING }],
         chunkSurfaces: () => undefined,
         chunkReady: () => true,
         emit: () => {},
@@ -387,9 +386,8 @@ describe('chooseLevels and StreamLod swap dirtiness', () => {
       {
         grid,
         maxLevel: 2,
-        ring: { ...DEFAULT_STREAM_RING, unloadRadius: 128, unloadHeight: 128 },
         seams,
-        focus: () => ({ x: 16, y: 16, z: 16 }),
+        views: () => [{ at: { x: 16, y: 16, z: 16 }, ring: { ...DEFAULT_STREAM_RING, unloadRadius: 128, unloadHeight: 128 } }],
         ready: (l, nx, ny, nz) => ready.has(`${l}:${nx},${ny},${nz}`),
         emit: () => {},
       },
@@ -418,9 +416,8 @@ describe('chooseLevels and StreamLod swap dirtiness', () => {
       {
         grid,
         maxLevel: 2,
-        ring: { ...DEFAULT_STREAM_RING, unloadRadius: 512, unloadHeight: 128 },
         seams,
-        focus: () => ({ x: 16, y: 16, z: 16 }),
+        views: () => [{ at: { x: 16, y: 16, z: 16 }, ring: { ...DEFAULT_STREAM_RING, unloadRadius: 512, unloadHeight: 128 } }],
         ready: () => true,
         emit: () => {},
       },
@@ -435,5 +432,33 @@ describe('chooseLevels and StreamLod swap dirtiness', () => {
     lod.setFoci([{ x: 400, y: 16, z: 16 }]);
     expect(lod.inLevel0Reach(12, 0, 0)).toBe(true);
     expect(lod.inDetailReach(12, 0, 0)).toBe(true);
+  });
+
+  it('chooses the levels round every view, and holds level 0 back only round the one that is fast', () => {
+    const seams = { setSelection: (_sel: DrawnLevels, cb: () => void) => cb(), nodeChanged: () => {} } as unknown as StreamSeams;
+    const ring = { ...DEFAULT_STREAM_RING, unloadRadius: 256, unloadHeight: 64 };
+    const near = { x: 16, y: 16, z: 16 };
+    const far = { x: 2064, y: 16, z: 16 };
+    let views = [{ at: near, ring }];
+    const lod = new StreamLod({ grid, maxLevel: 2, seams, views: () => views, ready: () => true, emit: () => {} }, { radii: [80, 144], hysteresis: 16 });
+    /** The level drawn at each chunk of the row east of a place, a digit each. */
+    const row = (at: Focus): string => Array.from({ length: 8 }, (_, i) => [0, 1, 2].find((l) => lod.drawn.drawn(l, ((at.x >> 5) + i) >> l, 0, 0)) ?? '-').join('');
+    lod.update();
+    expect([row(near), row(far)]).toEqual(['00001111', '--------']);
+    views = [{ at: near, ring }, { at: far, ring }];
+    lod.update();
+    expect([row(near), row(far)]).toEqual(['00001111', '00001111']);
+    // The second is fast: what is drawn round the first stays, and round it only the node under it, split before, does.
+    lod.setDetail(true, false);
+    lod.update();
+    expect([row(near), row(far)]).toEqual(['00001111', '00111111']);
+    expect([lod.detailRound(near), lod.detailRound(far)]).toEqual([true, false]);
+    lod.setDetail(true, true);
+    lod.update();
+    expect(row(far)).toBe('00001111');
+    // It leaves: nothing is drawn there any more.
+    views = [{ at: near, ring }];
+    lod.update();
+    expect([row(near), row(far)]).toEqual(['00001111', '--------']);
   });
 });

@@ -102,8 +102,8 @@ import { StreamMips, type MipEvent } from './stream-mips';
 import type { LevelEvent } from './stream-lod';
 import type { SeamEvent } from './stream-seams';
 import type { LevelRings } from './lod-select';
-import { SectionDerives, type DeriveView, type SectionEvent } from './stream-sections';
-import { readOrder, STREAM_PREFETCH_SECONDS, StreamReadPlan, type KeptRound } from './stream-reads';
+import { OrderStamp, SectionDerives, type DeriveView, type SectionEvent } from './stream-sections';
+import { STREAM_PREFETCH_SECONDS, StreamReadPlan, type KeptRound } from './stream-reads';
 import { checkRing, DEFAULT_LEVEL_RINGS, DEFAULT_STREAM_RING, mipRingsFor, type Focus, type MipRing, type StreamRing } from './stream-ring';
 import { chunkUndos, decodeUndoRecord } from './undo-store';
 import { FarField, type FarFieldOptions } from './far-field';
@@ -428,12 +428,11 @@ export class VoxelStreamer {
   /** A restored save's entries for chunks not loaded yet: each lands in the overlay with its chunk. */
   private readonly restoring = new PendingRestore();
   private readonly listeners: Array<(e: StreamEvent) => void> = [];
-  private focus: Focus = { x: 0, y: 0, z: 0 };
   /** The map eye (cells; null: none): set, the near field is let go and the far field is seen from here; and whether the levels were dormant before it. */
   private map: { readonly eye: readonly [number, number, number]; readonly dormant: boolean } | null = null;
   /** Motion, lead point and held reads (stream-reads.ts). */
   private readonly plan: StreamReadPlan<HeldRead>;
-  /** How far the voxels are read round the focus: the ring as set, ended on a baked world at the detail ring's reach. */
+  /** How far the voxels are read round a view: the ring as set, ended on a baked world at the detail ring's reach. */
   readonly readReach: StreamReadReach;
   private tick = 0;
   /** What is read from the chunk source: the read order, first loads and refreshes (stream-source.ts). */
@@ -486,7 +485,7 @@ export class VoxelStreamer {
         grid: this.grid,
         far: () => this.far?.cache.source ?? null,
         detailReach: () => this.mips?.lod.detailReadReach() ?? null,
-        focus: () => this.focus,
+        views: () => this.plan.views,
         setBase: (r) => {
           this.plan.setBase(r);
           if (this.opts.mips === undefined) this.mips?.setRings(mipRingsFor(this.plan.ring));
@@ -509,7 +508,6 @@ export class VoxelStreamer {
       counters: this.counters,
       held: this.held,
       times: this,
-      focus: () => this.focus,
       tick: () => this.tick,
       collisionWaiting: () => this.collision?.waiting === true,
       derives: () => this.derives,
@@ -539,7 +537,7 @@ export class VoxelStreamer {
         this.emit({ type: 'loaded', cx: c.cx, cy: c.cy, cz: c.cz });
       },
     });
-    this.detail = new StreamDetail(this.plan);
+    this.detail = new StreamDetail(this.plan, (at, cx, cz) => this.mips?.lod.level0Round(at, cx, cz) ?? true);
     checkRadius(this.grid.edge, opts.dependencyRadius);
     if (opts.rules !== undefined && jobRadius(opts.rules) !== opts.dependencyRadius) throw new RangeError(`dependency radius ${opts.dependencyRadius} for rules ${opts.rules.id} (needs ${jobRadius(opts.rules)})`);
     this.radius = opts.dependencyRadius;
@@ -560,22 +558,11 @@ export class VoxelStreamer {
       const c = this.chunks.get(k);
       if (c !== undefined) return c.phase === 'reading' || c.phase === 'decoding';
       // Only what the read list holds is read (never a chunk outside the grid's extent): a section waiting on anything else waits for nothing.
-      return this.source.willRead(cx, cy, cz, this.plan.distance2(this.focus, cx, cy, cz));
+      return this.source.willRead(cx, cy, cz, this.plan.distance2(cx, cy, cz));
     };
     const isNearDerive = (cx: number, cy: number, cz: number): boolean =>
-      laneOf(this.plan, this.focus, cx, cz) === 'near' || this.mips?.lod.inLevel0Reach(cx, cy, cz) === true;
-    let restOrderSeq = 0;
-    let restFx = NaN;
-    let restFy = NaN;
-    let restFz = NaN;
-    let restLx = NaN;
-    let restLy = NaN;
-    let restLz = NaN;
-    let restFast = false;
-    let restDormant = true;
-    let restExtraLen = -1;
-    let restExtraSum = NaN;
-    let restR0 = NaN;
+      laneOf(this.plan, cx, cz) === 'near' || this.mips?.lod.inLevel0Reach(cx, cy, cz) === true;
+    const restOrder = new OrderStamp();
     this.derives =
       opts.derive === true
         ? new SectionDerives(
@@ -597,57 +584,22 @@ export class VoxelStreamer {
               extent: opts.extent ?? null,
               coming: isComing,
               lane: (cx, cy, cz) => {
-                if (this.mips === null || this.mips.isDormant) return laneOf(this.plan, this.focus, cx, cz);
+                if (this.mips === null || this.mips.isDormant) return laneOf(this.plan, cx, cz);
                 return isNearDerive(cx, cy, cz) ? 'near' : 'mip';
               },
               distance2: (cx, cy, cz) => {
-                const d2 = this.plan.order2(this.focus, cx, cy, cz);
+                const d2 = this.plan.order2(cx, cy, cz);
                 if (this.mips === null || this.mips.isDormant || isNearDerive(cx, cy, cz)) return d2;
                 return FAR_DERIVE_DISTANCE_OFFSET + d2;
               },
               restOrderStamp: () => {
-                if (this.detail.nearOnly) return ++restOrderSeq;
-                const f = this.focus;
-                const lead = this.plan.lead;
-                const fast = this.detail.fast;
-                const dormant = this.mips === null || this.mips.isDormant;
-                const extra = this.mips?.lod.extraFoci;
-                const extraLen = extra?.length ?? 0;
-                let extraSum = 0;
-                if (extra !== undefined) {
-                  for (let i = 0; i < extra.length; i++) {
-                    const ef = extra[i]!;
-                    extraSum += ef.x + ef.y + ef.z;
-                  }
-                }
-                const r0 = this.mips?.lod.levelRings.radii[0] ?? NaN;
-                if (
-                  f.x !== restFx ||
-                  f.y !== restFy ||
-                  f.z !== restFz ||
-                  lead.x !== restLx ||
-                  lead.y !== restLy ||
-                  lead.z !== restLz ||
-                  fast !== restFast ||
-                  dormant !== restDormant ||
-                  extraLen !== restExtraLen ||
-                  extraSum !== restExtraSum ||
-                  !Object.is(r0, restR0)
-                ) {
-                  restFx = f.x;
-                  restFy = f.y;
-                  restFz = f.z;
-                  restLx = lead.x;
-                  restLy = lead.y;
-                  restLz = lead.z;
-                  restFast = fast;
-                  restDormant = dormant;
-                  restExtraLen = extraLen;
-                  restExtraSum = extraSum;
-                  restR0 = r0;
-                  restOrderSeq++;
-                }
-                return restOrderSeq;
+                if (this.detail.nearOnly) return restOrder.next();
+                const lod = this.mips?.lod;
+                return restOrder.of([
+                  Number(this.mips?.isDormant ?? true), lod?.levelRings.radii[0] ?? -1,
+                  ...this.plan.views.flatMap(({ at, lead, detailFast }) => [at.x, at.y, at.z, lead.x, lead.y, lead.z, Number(detailFast)]),
+                  ...(lod?.extraFoci ?? []).flatMap((f) => [f.x, f.y, f.z]),
+                ]);
               },
               setPart: (cx, cy, cz, part, bytes) => this.setPart(cx, cy, cz, part, bytes),
               emit: (e) => {
@@ -699,7 +651,6 @@ export class VoxelStreamer {
       this.relief.set(opts.relief);
     }
     const rings = opts.mips ?? mipRingsFor(ring);
-    const streamer = this;
     const chunks = this.chunks;
     this.mips =
       this.derives !== null && opts.rules !== undefined && rings.length > 0
@@ -720,11 +671,8 @@ export class VoxelStreamer {
               chunkPayload: (cx, cy, cz) => this.merged.payload(cx, cy, cz),
               chunkSurfaces: (cx, cy, cz, axis, plane) => this.derives?.seamSurfaces(cx, cy, cz, axis, plane),
               chunkReady: (cx, cy, cz) => this.derives?.chunkReady(cx, cy, cz) ?? false,
-              get ring() {
-                return streamer.ring;
-              },
               extent: opts.extent ?? null,
-              focus: () => this.focus,
+              views: () => this.plan.views,
               emit: (e) => this.emit(e),
               poke: () => this.poke(),
             },
@@ -751,7 +699,7 @@ export class VoxelStreamer {
       cells: (cx, cy, cz, out) => this.isResident(cx, cy, cz) && this.overlay.exportChunk(cx, cy, cz, out),
       nearDrawn: (cx, cy, cz) => nearDrawn(this.mips, cx, cy, cz, () => this.isResident(cx, cy, cz)),
       // Level 0's speed rule holds for baked fine reads too.
-      fast: () => this.plan.detailHeld,
+      fast: () => this.detail.held,
     };
     this.far = opts.far !== undefined && opts.rules !== undefined ? new FarField(opts.far, { grid: this.grid, pool: opts.pool, jobId: () => opts.pool.nextJobId(), rules: opts.rules, fine: fineHost, indexed: () => fineLevelsChanged(this) }) : null;
     if (this.far?.fineNodes.wanted === true) setNearOnly(this, true);
@@ -859,24 +807,33 @@ export class VoxelStreamer {
     return out.baseNow;
   }
 
-  /** Moves the focus (cells; fractions allowed), and what else stays loaded wherever it is. Planning happens in the next {@link update}. */
+  /** Moves the one view the world is streamed round (cells; fractions allowed; {@link setViews}). */
   setFocus(x: number, y: number, z: number, round?: KeptRound): void {
-    this.focus = { x, y, z };
-    this.plan.moved(this.focus, performance.now());
-    this.plan.keep(this.focus, round);
+    this.setViews([{ x, y, z }], round);
   }
 
   /**
-   * The map eye (cells; null: none, the near field streams round the focus again): while it is set nothing is read,
+   * Where the world is seen from (cells; fractions allowed; one at least: a split screen has a view a picture, its
+   * first player's first), and what else stays loaded wherever that is. Each view has the load ring and the levels
+   * round it as the only one would; the budget is one, and drops what is farthest from all of them. Planning happens
+   * in the next {@link update}.
+   */
+  setViews(places: readonly Focus[], round?: KeptRound): void {
+    this.plan.moved(places, performance.now());
+    this.plan.keep(round);
+  }
+
+  /**
+   * The map eye (cells; null: none, the near field streams round the views again): while it is set nothing is read,
    * every chunk held is let go at the next update, and the far field is selected from the eye with no near ring.
    */
   setMap(eye: readonly [number, number, number] | null): void {
     const was = this.map;
     if (eye === null && was !== null) {
-      // Planned again from nothing at the next update, wherever the focus is now; the levels rebuilt if they were.
+      // Planned again from nothing at the next update, wherever the views are now; the levels rebuilt if they were.
       if (!was.dormant) this.mips?.setDormant(false);
       this.plan.setBase(this.plan.baseRing);
-      this.plan.moved(this.focus, performance.now());
+      this.plan.moved(this.plan.views.map((v) => v.at), performance.now());
     }
     // The levels over level 0 hold nothing while the map is open: they would be built from chunks that are let go.
     if (eye !== null && was === null) this.mips?.setDormant(true);
@@ -1040,7 +997,7 @@ export class VoxelStreamer {
   }
 
 
-  /** One planning step (see the file comment); cheap when the focus stays in its chunk. */
+  /** One planning step (see the file comment); cheap when the views stay in their chunks. */
   update(): void {
     // Before anything streamed: an edit is waited on.
     const editMs = this.edits.send();
@@ -1048,49 +1005,49 @@ export class VoxelStreamer {
     const t0 = performance.now();
     this.tick++;
     const g = this.grid;
-    const replanned = this.plan.update(this.focus, t0);
+    const replanned = this.plan.update(t0);
     if (this.plan.detailChanged) {
       // Baked fine nodes are held back at speed as level 0 is, and come back with it.
       this.far?.fineNodes.residency();
       this.counters.detailHolds++;
-      this.mips?.lod.setDetail(!this.plan.detailHeld);
+      this.mips?.lod.setDetail(...this.plan.views.map((v) => !v.detailHeld));
       this.poke();
     }
     if (replanned) {
-      // Another chunk: whether the fine levels round the focus are baked (the read reach) may have changed.
+      // Another chunk: whether the fine levels round the views are baked (the read reach) may have changed.
       this.readReach.moved();
       if (this.plan.ringChanged) {
         if (this.opts.mips === undefined) this.mips?.setRings(mipRingsFor(this.ring));
         this.mips?.lod.changed();
         this.counters.speedRings++;
       }
-      const wanted = readOrder(g, this.ring, this.focus, this.plan.lead, this.plan.leadRadius, this.opts.extent ?? null, this.plan.others);
+      const wanted = this.plan.order(this.opts.extent ?? null);
       this.source.setWanted(wanted);
       for (const w of wanted) {
         const c = this.chunks.get(chunkKey(g, w.cx, w.cy, w.cz));
         if (c !== undefined) c.wantedTick = this.tick;
       }
       for (const c of [...this.chunks.values()]) {
-        c.d2 = this.plan.distance2(this.focus, c.cx, c.cy, c.cz);
-        if (this.plan.pastUnload(this.focus, c.cx, c.cy, c.cz)) this.drop(c, false);
-        else if (c.phase === 'decoding') this.opts.pool.reprioritize(c.job, laneOf(this.plan, this.focus, c.cx, c.cz), this.plan.order2(this.focus, c.cx, c.cy, c.cz));
+        c.d2 = this.plan.distance2(c.cx, c.cy, c.cz);
+        if (this.plan.pastUnload(c.cx, c.cy, c.cz)) this.drop(c, false);
+        else if (c.phase === 'decoding') this.opts.pool.reprioritize(c.job, laneOf(this.plan, c.cx, c.cz), this.plan.order2(c.cx, c.cy, c.cz));
       }
       this.mips?.focusMoved();
       // Held back, the level-0 derives still waiting in the pool are not built for nothing (bodies have their own path);
       // near only, neither are those for chunks the detail ring has left.
-      if (this.detail.fast) this.derives?.cancelQueued(() => false);
-      else if (this.detail.nearOnly) this.derives?.cancelQueued((cx, cy, cz) => this.detail.deriveNow(cx, cy, cz));
+      if (this.detail.someFast || this.detail.nearOnly) this.derives?.cancelQueued((cx, cy, cz) => this.detail.deriveNow(cx, cy, cz));
     } else if (this.heldOutside.size > 0) {
       for (const key of [...this.heldOutside]) {
         const c = this.chunks.get(key);
-        if (c !== undefined && this.plan.pastUnload(this.focus, c.cx, c.cy, c.cz)) this.drop(c, false);
+        if (c !== undefined && this.plan.pastUnload(c.cx, c.cy, c.cz)) this.drop(c, false);
         else this.heldOutside.delete(key);
       }
     }
-    this.relief?.plan(this.focus);
+    const places = this.plan.views.map((v) => v.at);
+    this.relief?.plan(...places);
     this.enforceBudget();
-    // The draws' fade follows the ring's centre and where it displaces now.
-    const told = this.relief?.drawState(this.focus) ?? null;
+    // The draws' fade follows the ring's centres and where it displaces now.
+    const told = this.relief?.drawState(...places) ?? null;
     if (told !== null) this.emit(told);
     // Loads leave room for bodies' ground while it waits (looked at once an update: the collision foci's chunks).
     this.collision?.look();
@@ -1123,10 +1080,10 @@ export class VoxelStreamer {
     }
     this.derives?.request(deriveMs, false, farRoomFloor, editMs);
     this.mips?.request(deriveMs);
-    // The far field selects from the focus too; its jobs go last in the pool.
-    this.far?.setEye(this.focus.x, this.focus.y, this.focus.z, { radius: this.ring.loadRadius, height: this.ring.loadHeight, drawn: (cx, cy, cz) => nearDrawn(this.mips, cx, cy, cz, () => this.chunks.get(chunkKey(this.grid, cx, cy, cz))?.phase === 'resident') });
+    // The far field selects from the views too; its jobs go last in the pool.
+    this.far?.setEyes(this.plan.views.map(({ at, ring }) => ({ at: [at.x, at.y, at.z], near: { radius: ring.loadRadius, height: ring.loadHeight, drawn: (cx, cy, cz) => nearDrawn(this.mips, cx, cy, cz, () => this.chunks.get(chunkKey(this.grid, cx, cy, cz))?.phase === 'resident') } })));
     this.far?.update();
-    // Whether the ground under the focus and its lead point is resident and derived this update (stream-coverage.ts).
+    // Whether the ground under the first view and its lead point is resident and derived this update (stream-coverage.ts).
     const ground: GroundQuery = {
       isResident: (x, y, z) => this.isResident(x, y, z),
       chunkReady: (x, y, z) => this.chunkReady(x, y, z),
@@ -1139,7 +1096,8 @@ export class VoxelStreamer {
         return this.derives?.chunkBlocked(x, y, z) === true ? 'blocked' : 'deriving';
       },
     };
-    countGround(this.counters.ground, this.grid, this.focus, this.plan.lead, this.ring.loadHeight, ground);
+    const { at, lead, ring } = this.plan.first;
+    countGround(this.counters.ground, this.grid, at, lead, ring.loadHeight, ground);
     this.source.forgetOld(t0);
     this.planMs.add(performance.now() - t0);
   }
@@ -1153,7 +1111,7 @@ export class VoxelStreamer {
     this.source.setWanted([]);
     this.derives?.cancelQueued(() => false);
     const [x, y, z] = this.map!.eye;
-    this.far?.setEye(x, y, z, null);
+    this.far?.setEyes([{ at: [x, y, z], near: null }]);
     this.far?.update();
     this.planMs.add(performance.now() - t0);
   }
@@ -1187,7 +1145,7 @@ export class VoxelStreamer {
   /**
    * Whether nothing is being read, decoded or derived and nothing more can be requested (what
    * {@link settle} waits for). `quiet`: also that nothing waits on time passing (level 0 held or the ring narrowed for
-   * speed), so an update now, with the focus where it was, would do nothing until `counters.activity` or the focus
+   * speed), so an update now, with the views where they were, would do nothing until `counters.activity` or a view
    * moves: how a host streaming many grids skips a grid's update.
    */
   idle(quiet = false): boolean {
@@ -1214,18 +1172,21 @@ export class VoxelStreamer {
   }
 
   /**
-   * How far (cells) the focus may move from where it was at the last {@link update} before an update could choose
-   * anything else (stream-quiet.ts), for a streamer with an extent that is {@link idle}(true) after it; 0 when it
-   * cannot say so cheaply: no extent, other foci for the level choice, level 0 held or the ring narrowed for speed,
-   * near only, relief, a far field, or loads held back by the budget. `held`: the chunks of the extent that hold
-   * cells; `collision`: the focus is also the collision ring's one focus, with these bounds.
+   * How far (cells) a view (its place in their order) may move from where it was at the last {@link update} before an
+   * update could choose anything else (stream-quiet.ts), for a streamer with an extent that is {@link idle}(true)
+   * after it; 0 when it cannot say so cheaply: no extent, other foci for the level choice, level 0 held or a ring
+   * narrowed for speed, near only, relief, a far field, or loads held back by the budget. Every ring compares the
+   * distance from the nearest view, so while each stays within its own reach none of the comparisons change. `held`:
+   * the chunks of the extent that hold cells; `collision`: the view is also a focus of the collision ring, with these
+   * bounds.
    */
-  quietReach(held?: ChunkBox, collision?: CollisionRingBounds): number {
+  quietReach(held?: ChunkBox, collision?: CollisionRingBounds, view = 0): number {
     const e = this.opts.extent ?? null;
     const mips = this.mips;
     if (e === null || mips === null || this.far !== null || !this.plan.atRest || this.detail.nearOnly || this.source.horizon !== Infinity) return 0;
     if ((this.relief?.ring.n ?? 0) !== 0 || mips.lod.extraFoci.length > 0) return 0;
-    return quietReachOf({ grid: this.grid, extent: e, focus: this.focus, lead: this.plan.lead, ring: this.ring, levelRings: mips.lod.levelRings, maxLevel: mips.maxLevel, mipRadii: mips.ringRadii, ...(held === undefined ? {} : { held }), ...(collision === undefined ? {} : { collision }) });
+    const { at, lead, ring } = this.plan.views[view] ?? this.plan.first;
+    return quietReachOf({ grid: this.grid, extent: e, focus: at, lead, ring, levelRings: mips.lod.levelRings, maxLevel: mips.maxLevel, mipRadii: mips.ringRadii, ...(held === undefined ? {} : { held }), ...(collision === undefined ? {} : { collision }) });
   }
 
   private poke(): void {

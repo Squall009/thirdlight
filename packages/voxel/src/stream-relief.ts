@@ -1,5 +1,5 @@
 /**
- * The streamer's relief ring (relief-ring.ts) at work: planned at the focus
+ * The streamer's relief ring (relief-ring.ts) at work: planned at the views
  * each update, the sections it changes derived again in one group (they
  * swap together, as an edit's do), its bytes (the `relief` budget parts:
  * the sections' relief meshes and their chunks' relief draws) kept to its
@@ -20,16 +20,15 @@ export interface ReliefDerives {
 }
 
 /**
- * What the draws need of the ring (cells): its lattice steps, where it displaces now, and its centre, which the
- * vertex stage's fade is measured from. Emitted when any changes (the centre by {@link RELIEF_FOCUS_STEP_CELLS}).
+ * What the draws need of the ring (cells): its lattice steps, where it displaces now, and its centres (one a view),
+ * which the vertex stage's fade is measured from, the nearest to who looks. Emitted when any changes (a centre by
+ * {@link RELIEF_FOCUS_STEP_CELLS}).
  */
 export interface ReliefEvent {
   readonly type: 'relief';
   readonly n: number;
   readonly radius: number;
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
+  readonly foci: readonly (readonly [number, number, number])[];
 }
 
 export class StreamRelief {
@@ -71,20 +70,21 @@ export class StreamRelief {
     return part.startsWith(RELIEF_PART);
   }
 
-  /** Plans the ring at the focus; what changed derives again in one swap. */
-  plan(focus: Focus): void {
-    const changed = this.ring.plan(focus);
+  /** Plans the ring at the views; what changed derives again in one swap. */
+  plan(...foci: readonly Focus[]): void {
+    const changed = this.ring.plan(...foci);
     if (changed !== null && changed.length > 0) this.rederive(this.ring.affected(changed));
   }
 
-  /** The ring's state for the draws when it changed since last told (the centre moved a step, or its steps or radius changed); else null. */
-  drawState(focus: Focus): ReliefEvent | null {
+  /** The ring's state for the draws when it changed since last told (a centre moved a step, or its steps or radius changed); else null. */
+  drawState(...foci: readonly Focus[]): ReliefEvent | null {
     const n = this.ring.n;
     const radius = this.radius;
     const t = this.told;
-    if (t !== null && t.n === n && t.radius === radius && (n === 0 || Math.max(Math.abs(t.x - focus.x), Math.abs(t.y - focus.y), Math.abs(t.z - focus.z)) < RELIEF_FOCUS_STEP_CELLS)) return null;
+    const still = (was: ReliefEvent): boolean => was.foci.length === foci.length && foci.every((f, i) => Math.max(Math.abs(was.foci[i]![0] - f.x), Math.abs(was.foci[i]![1] - f.y), Math.abs(was.foci[i]![2] - f.z)) < RELIEF_FOCUS_STEP_CELLS);
+    if (t !== null && t.n === n && t.radius === radius && (n === 0 || still(t))) return null;
     if (t === null && n === 0) return null;
-    return (this.told = { type: 'relief', n, radius, x: focus.x, y: focus.y, z: focus.z });
+    return (this.told = { type: 'relief', n, radius, foci: foci.map((f) => [f.x, f.y, f.z] as const) });
   }
 
   /** Over its share of `budgetBytes`, the ring shrinks to fit (the dropped sections and their neighbours derive again). */

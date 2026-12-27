@@ -62,7 +62,7 @@ const cover = (n: number): ChunkDrawBatch['nearCover'] => ({ min: [0, 0, 0], siz
 
 /** A game's batches: chunks that come, change in part, are drawn again and go; far nodes, seams, columns and what is told whole. */
 const GAME: readonly ChunkDrawBatch[] = [
-  batch({ chunks: [chunk(0, 0, 0), chunk(1, 0, 0), chunk(2, 0, 0, { level: 1 }), chunk(5, 0, 0)], relief: { n: 2, radius: 8, focus: [0, 0, 0] }, sky: [{ cx: 0, cz: 0, heights: new Int16Array(4) }, { cx: 1, cz: 0, heights: new Int16Array(4).fill(3) }] }),
+  batch({ chunks: [chunk(0, 0, 0), chunk(1, 0, 0), chunk(2, 0, 0, { level: 1 }), chunk(5, 0, 0)], relief: { n: 2, radius: 8, foci: [[0, 0, 0]] }, sky: [{ cx: 0, cz: 0, heights: new Int16Array(4) }, { cx: 1, cz: 0, heights: new Int16Array(4).fill(3) }] }),
   batch({ far: { added: [far(3, 0), far(3, 1), far(1, 4, { fine: { cells: new Uint16Array(10) } as never })], removed: [], seq: 1, fineFade: [1, 2], sea: { material: 7, levelM: 0, box: [0, 0, 1, 1], gaps: new Uint16Array(0) } }, nearCover: cover(1) }),
   batch({ chunks: [{ cx: 1, cy: 0, cz: 0, kind: 'shader', solid: 4, materials: new Uint16Array([4]) }, { cx: 0, cy: 0, cz: 0, kind: 'liquid', liquid: { rects: 1 } as never }, { cx: 0, cy: 0, cz: 0, kind: 'gas', gas: { runCount: 1 } as never }, { cx: 9, cy: 0, cz: 0, kind: 'liquid', liquid: { rects: 2 } as never }], seams: [seam('draw'), seam('draw', 3)], walk: [{ level: 0, bx: 0, by: 0, bz: 0, packed }, { level: 0, bx: 1, by: 0, bz: 0, packed }], walkFeed: 6 }),
   batch({ world: 'w#1', chunks: [chunk(0, 0, 0)], place: { world: 'w', grid: 1, position: [10, 0, 0], yawRad: 0.5, box: { minX: 0, minY: 0, minZ: 0, maxX: 3, maxY: 3, maxZ: 3 } } as never, shut: [{ id: 'door', cells: [0, 0, 0] }] }),

@@ -42,20 +42,20 @@ export const SCENE_READY_NEAR_M = 16;
 /** What a world not ready round a scene's players still waits for (a scene's `scene_ready_timeout` names it). */
 export type WorldReadyWait = 'the world opening' | 'near chunks drawn round the focus' | 'collision under a player' | 'the far field';
 
-/** Whether a world is ready round `focus` (world metres) and the players at `bodies` (their feet, world metres). */
-export function worldReadyAround(host: VoxelWorldHost, focus: readonly number[], bodies: readonly (readonly number[])[]): boolean {
-  return worldWaitAround(host, focus, bodies) === null;
+/** Whether a world is ready round each of `views` (world metres) and the players at `bodies` (their feet, world metres). */
+export function worldReadyAround(host: VoxelWorldHost, views: readonly (readonly number[])[], bodies: readonly (readonly number[])[]): boolean {
+  return worldWaitAround(host, views, bodies) === null;
 }
 
 /**
- * What a world still waits for round `focus` and `bodies` (null: ready). `first` false leaves the near and far fields
- * out: a scene that was ready once since its load does not wait for them again (a dig or a fast move redraws round the
- * focus, a far cache lands after a build, and a loading screen bound to the flag would flash).
+ * What a world still waits for round the views and `bodies` (null: ready). `first` false leaves the near and far fields
+ * out: a scene that was ready once since its load does not wait for them again (a dig or a fast move redraws round a
+ * view, a far cache lands after a build, and a loading screen bound to the flag would flash).
  */
-export function worldWaitAround(host: VoxelWorldHost, focus: readonly number[], bodies: readonly (readonly number[])[], first = true): WorldReadyWait | null {
+export function worldWaitAround(host: VoxelWorldHost, views: readonly (readonly number[])[], bodies: readonly (readonly number[])[], first = true): WorldReadyWait | null {
   const s = host.stream;
   if (s === null) return host.opening ? 'the world opening' : null;
-  if (first && !nearDrawnAround(s, focus, host.drawnByPage)) return 'near chunks drawn round the focus';
+  if (first && !views.every((v) => nearDrawnAround(s, v, host.drawnByPage))) return 'near chunks drawn round the focus';
   const g = s.grid;
   const sh = g.shift;
   const inside = (m: number): boolean => {
@@ -77,7 +77,7 @@ export function nearDrawnAround(s: VoxelStreamer, focus: readonly number[], page
   const at = { x: cell(focus[0]!), y: cell(focus[1]!), z: cell(focus[2]!) };
   const lod = s.mips?.lod ?? null;
   // Level 0 is what is drawn near the focus, within its ring; held back at speed, whatever level stands in.
-  const level0 = lod !== null && lod.detailShown;
+  const level0 = lod !== null && lod.detailRound(at);
   const reach = Math.min(SCENE_READY_NEAR_M / VOXEL_SIZE_M, lod !== null ? lod.levelRings.radii[0]! : Infinity);
   const shown = (cx: number, cy: number, cz: number): boolean => {
     if (!inLoadRing(g, s.ring, at, cx, cy, cz) || s.isUnreadable(cx, cy, cz)) return true;

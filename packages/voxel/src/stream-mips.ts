@@ -68,8 +68,8 @@ import { chunkCells, type CellBox } from './stroke';
 import type { DeriveInput, DeriveOutput, MipInput, MipOutput } from './stream-job';
 import type { SeamSurface } from './lod-seam';
 import { DrawnLevels, type LevelRings } from './lod-select';
-import { MIP_RING_HYSTERESIS_CELLS, RESIDENT_CHUNK_OVERHEAD_BYTES, type Focus, type MipRing, type StreamRing } from './stream-ring';
-import { StreamLod, type LevelEvent } from './stream-lod';
+import { MIP_RING_HYSTERESIS_CELLS, RESIDENT_CHUNK_OVERHEAD_BYTES, type MipRing } from './stream-ring';
+import { StreamLod, type LevelEvent, type LevelView } from './stream-lod';
 import { StreamSeams, type EditHold, type HeldNode, type SeamEvent, type SeamHold } from './stream-seams';
 import { MipStaleSet, type MipNode } from './voxel-mips';
 import { propCellsOpenAt } from './role-traits';
@@ -103,9 +103,8 @@ export interface MipHost {
   residentChunks(): Iterable<ChunkCoord>;
   /** A resident chunk as the game sees it, as a payload of its own arrays. */
   chunkPayload(cx: number, cy: number, cz: number): ChunkPayload;
-  focus(): Focus;
-  /** The load ring (the level choice covers its unload bounds). */
-  readonly ring: StreamRing;
+  /** The stream's views, each with its load ring (the level choice covers their unload bounds). */
+  views(): readonly LevelView[];
   /** The only chunks the streamer reads (absent or null: any): the level choice covers no node past them. */
   readonly extent?: ChunkBox | null;
   /** A level-0 chunk's drawn derive-section surfaces near a plane, for the seams (undefined: one has no result yet). */
@@ -240,12 +239,9 @@ export class StreamMips {
       {
         grid: host.grid,
         maxLevel: this.maxLevel,
-        get ring() {
-          return host.ring;
-        },
         extent: host.extent ?? null,
         seams: this.seams,
-        focus: () => host.focus(),
+        views: () => host.views(),
         ready: (l, nx, ny, nz) => (l === 0 ? host.isResident(nx, ny, nz) && host.chunkReady(nx, ny, nz) : this.drawnResult(l, nx, ny, nz) !== undefined),
         emit: (e) => host.emit(e),
       },
@@ -466,7 +462,7 @@ export class StreamMips {
     this.host.poke();
   }
 
-  /** The focus moved: results past their ring (and its hysteresis) are dropped, and the levels drawn may change. */
+  /** A view moved: results past their ring (and its hysteresis) are dropped, and the levels drawn may change. */
   focusMoved(): void {
     for (const [l, radius] of this.rings) {
       for (const n of this.levels[l]!.values()) {
@@ -778,15 +774,18 @@ export class StreamMips {
     return x >= 0 && x < g.chunkSpanXZ && z >= 0 && z < g.chunkSpanXZ && y >= 0 && y < g.chunkSpanY;
   }
 
-  /** Horizontal box distance (cells) from the focus to a node. */
+  /** Horizontal box distance (cells) from the nearest view to a node. */
   private distance(n: MipNode): number {
-    const f = this.host.focus();
     const size = this.host.grid.edge << n.level;
     const x0 = n.nx * size;
     const z0 = n.nz * size;
-    const dx = f.x < x0 ? x0 - f.x : f.x > x0 + size ? f.x - (x0 + size) : 0;
-    const dz = f.z < z0 ? z0 - f.z : f.z > z0 + size ? f.z - (z0 + size) : 0;
-    return Math.sqrt(dx * dx + dz * dz);
+    let best = Infinity;
+    for (const { at: f } of this.host.views()) {
+      const dx = f.x < x0 ? x0 - f.x : f.x > x0 + size ? f.x - (x0 + size) : 0;
+      const dz = f.z < z0 ? z0 - f.z : f.z > z0 + size ? f.z - (z0 + size) : 0;
+      best = Math.min(best, dx * dx + dz * dz);
+    }
+    return Math.sqrt(best);
   }
 
   private complete(n: Node): boolean {

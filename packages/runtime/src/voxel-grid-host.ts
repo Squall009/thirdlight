@@ -143,11 +143,29 @@ export function keptRound(bodies: readonly Focus[], keep: readonly boolean[] | u
 const toCells = (p: readonly number[]): Focus => ({ x: p[0]! / VOXEL_SIZE_M, y: p[1]! / VOXEL_SIZE_M, z: p[2]! / VOXEL_SIZE_M });
 
 /**
- * How far the stream focus moves, as a share of its gap to a grid's box, before that grid's streamer is told: a cell
+ * How far a view moves, as a share of its gap to a grid's box, before that grid's streamer is told: a cell
  * at least, and at most half its level rings' hysteresis, inside which a choice made from the focus a little back is
  * one the hysteresis could have made anyway. A grid 100 m off then plans every 4 m of travel, not every 0.5 m.
  */
 const GRID_REFOCUS_SHARE = 1 / 8;
+
+/** A view as a grid sees it. */
+interface GridView {
+  /** Where it is in the world, and in the grid's frame (metres; cells). */
+  readonly world: readonly [number, number, number];
+  readonly at: readonly [number, number, number];
+  readonly cells: Focus;
+  /** Its gaps to the grid's box, across and up (metres; 0 inside). */
+  readonly gaps: readonly [number, number];
+  /** How far past the grid's reach it is (metres; below 0: some of the grid's chunks could be inside the unload bounds round it). */
+  readonly out: number;
+}
+
+/** Where a view was when a grid last looked (world metres), and how far (metres) it may move before the grid looks again. */
+interface GridSkip {
+  readonly at: readonly [number, number, number];
+  readonly m: number;
+}
 
 export class VoxelGridHost {
   readonly frame: GridFrame;
@@ -158,7 +176,7 @@ export class VoxelGridHost {
   private readonly bodies: SectionBodies | null = null;
   private readonly unresident: () => void;
   private disposed = false;
-  /** The stream focus as last moved into the grid's frame (metres). */
+  /** The view nearest the grid as last moved into its frame (metres). */
   private focusM: readonly [number, number, number] = [0, 0, 0];
   /** The chunks the grid's files hold (null: none). */
   readonly extent: ChunkBox | null;
@@ -168,14 +186,12 @@ export class VoxelGridHost {
   private walkCache: GridWalk | null = null;
   /** The box its streamer reads (the extent and its margin), metres in its frame. */
   private readonly box: { readonly min: readonly number[]; readonly max: readonly number[] } | null;
-  /** The stream focus (grid metres) and collision foci (cells) its streamer was last updated with, and its activity then. */
-  private steppedAt: readonly number[] | null = null;
+  /** The views and collision foci (cells) its streamer was last updated with, and its activity then. */
+  private steppedViews: readonly GridView[] = [];
   private steppedFoci: readonly Focus[] = [];
   private steppedActivity = -1;
-  private steppedWorld: readonly number[] | null = null;
-  /** Where the stream focus was when the grid last looked (world metres), and how far it may move before it looks again. */
-  private skipAt: readonly number[] | null = null;
-  private skipM = 0;
+  /** What each view may do before the grid looks again (in their order; none: it looks at the next step). */
+  private skips: readonly GridSkip[] = [];
   /** The collision ring's bounds for the settings last stepped with (made again when they change). */
   private boundsOf: ResolvedVoxelWorld | null = null;
   private bounds: ReturnType<typeof collisionRingBounds> | null = null;
@@ -184,8 +200,8 @@ export class VoxelGridHost {
   /** Its last update left nothing to do (`VoxelStreamer.idle(true)`); and whether the box was in reach then. */
   private quiet = false;
   private inReach = false;
-  /** How far (cells) the focus may move from where the grid last planned before that plan could change (0: unknown). */
-  private planHolds = 0;
+  /** How far (cells) each view may move from where the grid last planned before that plan could change (0 or none: unknown). */
+  private planHolds: readonly number[] = [];
   /** Updates run and steps that skipped one (diagnostics). */
   updates = 0;
   skipped = 0;
@@ -276,8 +292,8 @@ export class VoxelGridHost {
   setRings(settings: ResolvedVoxelWorld): void {
     if (this.disposed) return;
     this.quiet = false;
-    this.skipAt = null;
-    this.planHolds = 0;
+    this.skips = [];
+    this.planHolds = [];
     applyWorldRings(this.streamer, settings);
     const b = this.collisionBounds(settings);
     this.ring?.setBounds(b);
@@ -323,11 +339,19 @@ export class VoxelGridHost {
     return [Math.hypot(gap(0), gap(2)), gap(1)];
   }
 
+  /** A view in the grid's frame; `slack`: one chunk's diagonal (metres). */
+  private viewOf(world: readonly [number, number, number], slack: number): GridView {
+    const at = this.frame.toGrid(world[0], world[1], world[2]);
+    const gaps = this.gaps(at);
+    const { unloadRadius, unloadHeight } = this.streamer.ring;
+    return { world, at, cells: toCells(at), gaps, out: Math.max(gaps[0] - (unloadRadius * VOXEL_SIZE_M + slack), gaps[1] - (unloadHeight * VOXEL_SIZE_M + slack)) };
+  }
+
   /**
-   * A step: the world's foci (world metres) moved into the grid's frame, streaming and its bodies planned there, when
-   * there is anything to do (see the file's note). Else nothing but a distance test: while its streamer is quiet and
-   * nothing landed, the stream focus may move {@link skipM} from {@link skipAt} before the grid looks again, and a
-   * body is looked at only once it comes within the grid's sphere and its collision's keep bounds.
+   * A step: the world's views and foci (world metres) moved into the grid's frame, streaming and its bodies planned
+   * there, when there is anything to do (see the file's note). Else nothing but a distance test: while its streamer is
+   * quiet and nothing landed, each view may move its own way ({@link skips}) before the grid looks again, and a body is
+   * looked at only once it comes within the grid's sphere and its collision's keep bounds.
    */
   step({ stream, collide, collideVelocity: velocity, collideKeep }: VoxelFoci, settings: ResolvedVoxelWorld): void {
     if (this.disposed || this.box === null) return;
@@ -338,62 +362,57 @@ export class VoxelGridHost {
     }
     const cb = this.bounds!;
     const slack = s.grid.edge * VOXEL_SIZE_M * Math.SQRT2;
-    if (this.quiet && s.counters.activity === this.steppedActivity && this.skipAt !== null && this.steppedFoci.length === 0) {
-      const d = [stream[0] - this.skipAt[0]!, stream[1] - this.skipAt[1]!, stream[2] - this.skipAt[2]!];
+    if (this.quiet && s.counters.activity === this.steppedActivity && this.skips.length === stream.length && this.steppedFoci.length === 0) {
       const c = this.sphere!;
       const touch = (c.r + Math.max(cb.keepRadius, cb.keepHeight) * VOXEL_SIZE_M + slack) ** 2;
-      if (d[0]! * d[0]! + d[1]! * d[1]! + d[2]! * d[2]! < this.skipM * this.skipM && collide.every((p) => (p[0]! - c.x) ** 2 + (p[1]! - c.y) ** 2 + (p[2]! - c.z) ** 2 >= touch)) {
+      const held = this.skips.every(({ at, m }, i) => (stream[i]![0] - at[0]) ** 2 + (stream[i]![1] - at[1]) ** 2 + (stream[i]![2] - at[2]) ** 2 < m * m);
+      if (held && collide.every((p) => (p[0]! - c.x) ** 2 + (p[1]! - c.y) ** 2 + (p[2]! - c.z) ** 2 >= touch)) {
         this.skipped++;
         return;
       }
     }
-    const at = this.frame.toGrid(stream[0], stream[1], stream[2]);
-    this.focusM = at;
-    // In reach while any chunk it reads could be inside the unload bounds (one chunk's diagonal of slack).
-    const ring = s.ring;
-    const [h, v] = this.gaps(at);
-    const outH = h - (ring.unloadRadius * VOXEL_SIZE_M + slack);
-    const outV = v - (ring.unloadHeight * VOXEL_SIZE_M + slack);
-    const inReach = outH < 0 && outV < 0;
-    // Bodies whose collision could reach its box (the keep bounds, metres); the camera's own ground likewise.
-    const near = (gh: number, gv: number): boolean => gh < cb.keepRadius * VOXEL_SIZE_M + slack && gv < cb.keepHeight * VOXEL_SIZE_M + slack;
+    const views = stream.map((p) => this.viewOf(p, slack));
+    this.focusM = views.reduce((a, b) => (Math.hypot(...b.gaps) < Math.hypot(...a.gaps) ? b : a)).at;
+    // In reach while any chunk it reads could be inside the unload bounds of a view.
+    const inReach = views.some((w) => w.out < 0);
+    // How far past the bounds a body's collision could reach its box from (the keep bounds, metres); a view's own ground likewise.
+    const past = ([across, up]: readonly [number, number]): number => Math.max(across - (cb.keepRadius * VOXEL_SIZE_M + slack), up - (cb.keepHeight * VOXEL_SIZE_M + slack));
     const nearIndex: number[] = [];
     const bodies: Focus[] = [];
     collide.forEach((p, i) => {
       const q = this.frame.toGrid(p[0]!, p[1]!, p[2]!);
-      const [gh, gv] = this.gaps(q);
-      if (!near(gh, gv)) return;
+      if (past(this.gaps(q)) >= 0) return;
       nearIndex.push(i);
       bodies.push(toCells(q));
     });
     if (this.quiet && !inReach && !this.inReach && bodies.length === 0 && this.steppedFoci.length === 0) {
-      // Out of reach and holding nothing: looked at again once the focus may have come within reach.
-      this.skipAt = stream;
-      this.skipM = Math.max(VOXEL_SIZE_M, outH, outV);
+      // Out of reach and holding nothing: looked at again once a view may have come within reach.
+      this.skips = views.map((w) => ({ at: w.world, m: Math.max(VOXEL_SIZE_M, w.out) }));
       this.skipped++;
       return;
     }
     const within = (a: Focus, b: Focus, d: number): boolean => Math.abs(a.x - b.x) < d && Math.abs(a.y - b.y) < d && Math.abs(a.z - b.z) < d;
-    const f = toCells(at);
-    // Bodies are told every cell they move (what they touch); the stream focus by its share of the gap, or as far as
-    // its last plan holds, whichever is more.
-    const refocus = Math.max(this.planHolds, Math.min((s.mips?.lod.levelRings.hysteresis ?? 2) / 2, Math.max(1, (Math.hypot(h, v) / VOXEL_SIZE_M) * GRID_REFOCUS_SHARE)));
-    const last = this.steppedAt === null ? null : toCells(this.steppedAt);
-    const still = last !== null && Math.hypot(f.x - last.x, f.y - last.y, f.z - last.z) < refocus && bodies.length === this.steppedFoci.length && bodies.every((b, i) => within(b, this.steppedFoci[i]!, 1));
+    // Bodies are told every cell they move (what they touch); a view by its share of the gap, or as far as its last
+    // plan holds, whichever is more.
+    const most = (s.mips?.lod.levelRings.hysteresis ?? 2) / 2;
+    const refocus = views.map((w, i) => Math.max(this.planHolds[i] ?? 0, Math.min(most, Math.max(1, (Math.hypot(...w.gaps) / VOXEL_SIZE_M) * GRID_REFOCUS_SHARE))));
+    const last = this.steppedViews;
+    const viewsStill = last.length === views.length && views.every(({ cells: a }, i) => Math.hypot(a.x - last[i]!.cells.x, a.y - last[i]!.cells.y, a.z - last[i]!.cells.z) < refocus[i]!);
+    const still = viewsStill && bodies.length === this.steppedFoci.length && bodies.every((b, i) => within(b, this.steppedFoci[i]!, 1));
     if (this.quiet && still && s.counters.activity === this.steppedActivity && inReach === this.inReach) {
       // Measured from where it was last told.
-      this.skipAt = this.steppedWorld;
-      this.skipM = refocus * VOXEL_SIZE_M;
+      this.skips = last.map((w, i) => ({ at: w.world, m: refocus[i]! * VOXEL_SIZE_M }));
       this.skipped++;
       return;
     }
-    s.setFocus(f.x, f.y, f.z, keptRound(bodies, collideKeep === undefined ? undefined : nearIndex.map((i) => collideKeep[i] === true), cb, s.grid.edge));
+    s.setViews(views.map((w) => w.cells), keptRound(bodies, collideKeep === undefined ? undefined : nearIndex.map((i) => collideKeep[i] === true), cb, s.grid.edge));
     s.mips?.lod.setFoci(bodies);
     const ahead = bodies.flatMap((b, k) => {
       const vel = velocity?.[nearIndex[k]!];
       return vel === undefined ? [] : collisionLeadPoints(b, toCells(this.frame.directionToGrid(vel[0]!, vel[1]!, vel[2]!)), cb.radius);
     });
-    const foci = [...(s.detail.fast || !near(h, v) ? [] : [f]), ...bodies, ...ahead];
+    const grounded = views.map((w, i) => !s.detail.fastAt(i) && past(w.gaps) < 0);
+    const foci = [...views.flatMap((w, i) => (grounded[i]! ? [w.cells] : [])), ...bodies, ...ahead];
     s.collision?.setFoci(foci);
     s.update();
     if (this.ring !== null) {
@@ -401,22 +420,17 @@ export class VoxelGridHost {
       this.ring.update();
     }
     this.updates++;
-    this.steppedAt = at;
-    this.steppedWorld = stream;
+    this.steppedViews = views;
     this.steppedFoci = bodies;
     this.inReach = inReach;
     this.quiet = s.idle(true);
     this.steppedActivity = s.counters.activity;
-    // With no body near and the camera's own ground not asked for, the plan holds until the focus crosses a ring
-    // the grid's chunks are compared with (its streamer's reach), comes within the bodies' keep bounds, or crosses
-    // the reach test above: a house well inside a ring is not planned again as the camera moves about.
+    // With no body near and the views' own ground not asked for, the plan holds until a view crosses a ring the grid's
+    // chunks are compared with (its streamer's reach), comes within the bodies' keep bounds, or crosses the reach test
+    // above: a house well inside a ring is not planned again as the camera moves about.
     const alone = this.quiet && bodies.length === 0 && this.extent !== null;
-    const toNear = Math.abs(Math.max(h - (cb.keepRadius * VOXEL_SIZE_M + slack), v - (cb.keepHeight * VOXEL_SIZE_M + slack)));
-    const toReach = inReach ? Math.min(-outH, -outV) : Math.max(outH, outV);
-    const reach = alone ? s.quietReach(this.extent!, foci.length === 0 ? undefined : cb) : 0;
-    this.planHolds = Math.min(reach, Math.max(0, Math.min(toNear, toReach)) / VOXEL_SIZE_M);
-    this.skipAt = stream;
-    this.skipM = Math.max(refocus, this.planHolds) * VOXEL_SIZE_M;
+    this.planHolds = views.map((w, i) => Math.min(alone ? s.quietReach(this.extent!, grounded[i]! ? cb : undefined, i) : 0, Math.min(Math.abs(past(w.gaps)), Math.abs(w.out)) / VOXEL_SIZE_M));
+    this.skips = views.map((w, i) => ({ at: w.world, m: Math.max(refocus[i]!, this.planHolds[i]!) * VOXEL_SIZE_M }));
   }
 
   /** The grid's share of its world's budget from now on (bytes; its streamer evicts down to it at its next update). */
@@ -429,8 +443,8 @@ export class VoxelGridHost {
     this.streamer.clearOverlay();
     this.stampDirty = true;
     this.quiet = false;
-    this.planHolds = 0;
-    this.skipAt = null;
+    this.planHolds = [];
+    this.skips = [];
   }
 
   /** The world unloads: the bodies out of the port (the pool is the world's, closed with it). */
