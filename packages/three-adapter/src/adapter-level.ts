@@ -26,7 +26,7 @@ import type { PrecompileGate } from './precompile-gate';
 import type { RenderGraph } from './render-graph';
 import { createScatterHost, type ScatterHost } from './scatter-host';
 import { InteractorView } from './interactors';
-import { SeeThroughView, seeThroughEntitiesOf, type SeeThroughScripted } from './see-through';
+import { SeeThroughView, seeThroughEntitiesOf, type SeeThroughScripted, type ViewTargets } from './see-through';
 import type { StaticShadowRevision } from './shadow-casters';
 import { SplineView } from './spline-view';
 import { ProgramWarmer, warmSetShadowsFromUrl } from './program-warmer';
@@ -161,12 +161,13 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   const voxelDecals = new VoxelWorldDecals(clipped);
   attachVoxelWorldDecals(scene, voxelDecals);
   // See-through round the subjects (the camera's target unless a host names others); off: nothing armed, nothing built.
-  type ViewLike = { target?: string; seeThrough?: SeeThroughScripted; occlusion?: string; seeThroughLoaded?: true };
+  type ViewLike = { target?: string; beside?: readonly string[]; seeThrough?: SeeThroughScripted; occlusion?: string; seeThroughLoaded?: true };
   const viewOf = (): ViewLike | null | undefined => (opts.runtime as { cameraView?: () => ViewLike | null }).cameraView?.();
+  const about: ViewTargets = { cameraTarget: () => viewOf()?.target ?? null, targetsBeside: () => viewOf()?.beside ?? [] };
   const st = opts.seeThrough;
-  const seeThrough = new SeeThroughView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, scripted: () => viewOf()?.seeThrough ?? null, cameraOcclusion: () => viewOf()?.occlusion ?? null, cameraLoaded: () => viewOf()?.seeThroughLoaded === true, ...(st?.pinned !== undefined ? { pinned: st.pinned } : {}), ...(st?.pinnedCut !== undefined ? { pinnedCut: st.pinnedCut } : {}), ...(st?.rooms !== undefined ? { rooms: () => st.rooms ?? null } : {}), ...(st?.prebuild === true ? { prebuild: true } : {}), requestPrecompile: () => d.precompile().want(), onChange: changed, regroup: (o) => batcher?.touch(o), drawOf: (m) => batcher?.drawOf(m) ?? null, ...(st?.onProblem !== undefined ? { onProblem: st.onProblem } : {}) }, st?.settings);
+  const seeThrough = new SeeThroughView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), ...about, scripted: () => viewOf()?.seeThrough ?? null, cameraOcclusion: () => viewOf()?.occlusion ?? null, cameraLoaded: () => viewOf()?.seeThroughLoaded === true, ...(st?.pinned !== undefined ? { pinned: st.pinned } : {}), ...(st?.pinnedCut !== undefined ? { pinnedCut: st.pinnedCut } : {}), ...(st?.rooms !== undefined ? { rooms: () => st.rooms ?? null } : {}), ...(st?.prebuild === true ? { prebuild: true } : {}), requestPrecompile: () => d.precompile().want(), onChange: changed, regroup: (o) => batcher?.touch(o), drawOf: (m) => batcher?.drawOf(m) ?? null, ...(st?.onProblem !== undefined ? { onProblem: st.onProblem } : {}) }, st?.settings);
   // Every object with an interactor presses into the interaction field, and so do the same subjects, see-through on or off.
-  const interactors = new InteractorView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, named: () => seeThrough.subjects(), interactors: () => d.interactors(), written: (id) => d.interactorWrites().get(id), onChange: changed }, materialLibrary?.interaction ?? null);
+  const interactors = new InteractorView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), ...about, named: () => seeThrough.subjects(), interactors: () => d.interactors(), written: (id) => d.interactorWrites().get(id), onChange: changed }, materialLibrary?.interaction ?? null);
   return {
     scatter, splines, movers, clipped, clipWorkers, voxelDecals, seeThrough, interactors, warmer, assetMaterials,
     diagnostics(out) {

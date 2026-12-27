@@ -53,6 +53,8 @@ describe('a screen that joins and splits', () => {
     // Behind the middle of the two, at the camera's own distance.
     near(start.main.position, [1, start.main.position[1]!, 5 * Math.cos((20 * Math.PI) / 180)], 2);
     expect(start.second.position).toEqual(start.main.position);
+    // It is the picture of both of them.
+    expect([start.main.target, start.main.beside, start.second.beside]).toEqual(['hero-1', ['hero-2'], undefined]);
     const parted = s.at.findIndex((v) => v !== undefined && v.open > 0);
     expect(parted).toBeGreaterThan(100);
     // It stood half as far off again by then, and both saw the same until then.
@@ -68,6 +70,7 @@ describe('a screen that joins and splits', () => {
     near(own.main.position, [0, start.main.position[1]!, start.main.position[2]!], 2);
     expect(own.second.position[0]! - own.main.position[0]!).toBeGreaterThan(9);
     expect(own.second.position[2]).toBeCloseTo(own.main.position[2]!, 2);
+    expect([own.main.beside, own.second.target]).toEqual([undefined, 'hero-2']);
     // The second is on the right, so is their part.
     expect(own.turn).toBe(0);
     // And together again when they meet.

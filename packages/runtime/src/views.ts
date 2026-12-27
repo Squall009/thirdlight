@@ -299,7 +299,9 @@ export class RuntimeViews {
     if (v === undefined || !v.brain.hasView()) return null;
     const seeThrough = v.seeThrough.current();
     const held = v.held.list();
-    return seeThrough === null && held === null ? v.brain.view() : { ...v.brain.view(), ...(seeThrough !== null ? { seeThrough } : {}), ...(held !== null ? { held } : {}) };
+    const beside = v === this.seated[0] && this.joined?.together === true ? this.seated.slice(1).flatMap(({ brain }) => brain.follows ?? []) : [];
+    if (seeThrough === null && held === null && beside.length === 0) return v.brain.view();
+    return { ...v.brain.view(), ...(seeThrough !== null ? { seeThrough } : {}), ...(held !== null ? { held } : {}), ...(beside.length > 0 ? { beside } : {}) };
   }
 
   /** Where each view looks from, and the object its camera follows (null: none). */

@@ -238,6 +238,8 @@ export interface CameraViewInfo {
   readonly region?: string | null;
   /** The object the live camera follows or frames (absent: none) — what block layers' cut-aways test by default. */
   readonly target?: string;
+  /** What the other players' cameras follow while all of them look at this one picture (absent: each has their own, or nobody else is there). */
+  readonly beside?: readonly string[];
   /** Where that object is along the view, blended with the camera blend (absent: the view has no target): what a look's depth of field follows. */
   readonly focus?: CameraFocus;
   /** The objects this view is inside of and leaves out of the picture with all below them, their shadows still falling (a first person camera's target and what rides on its sockets; absent: none). */
