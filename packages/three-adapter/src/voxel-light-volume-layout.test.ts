@@ -992,7 +992,7 @@ describe('the light volume lamp lists', () => {
     l.add({ ...base, kind: 'point', color: [0, 0, 0] });
     l.add({ ...base, kind: 'point', position: [500, 2, 3] });
     l.add({ ...base, kind: 'rect', position: [500, 2, 3], u: [1, 0, 0], v: [0, 0, 1] });
-    const box: [number[], number[]] = [[-50, -20, -50], [50, 20, 50]];
+    const box: [number[], number[]][] = [[[-50, -20, -50], [50, 20, 50]]];
     const set = volumeLampSet(l, box);
     expect([set.count, set.areas]).toEqual([5, true]);
     expect(set.spheres).toEqual([[1, 2, 3, 8], [4, 2, 3, 8], [6, 3, 3, 8], [7, 3, 3, 8], [8, 3, 3, 8]]);
@@ -1021,7 +1021,9 @@ describe('the light volume lamp lists', () => {
     l.position[0] = 1.5;
     expect(volumeLampSet(l, box).key).not.toBe(set.key);
     expect(volumeLampSet(null, box).count).toBe(0);
-    expect(volumeLampSet(l, [[100, 0, 0], [200, 1, 1]]).count).toBe(0);
+    expect(volumeLampSet(l, [[[100, 0, 0], [200, 1, 1]]]).count).toBe(0);
+    // Of several boxes a lamp counts once where any of them has it.
+    expect(volumeLampSet(l, [...box, [[490, 0, 0], [510, 9, 9]], ...box]).count).toBe(7);
     // Points and spots alone: the update runs without the area lights' code.
     const plain = new ClusterLights();
     plain.add({ ...base, kind: 'point' });
@@ -1035,7 +1037,7 @@ describe('the light volume lamp lists', () => {
     l.add({ kind: 'line', position: [-6.4, 1.3, 4.7], reach: 9.5, color: [3, 3, 3], direction: [0, 0, 1], u: [0.6, 0, 0] });
     l.add({ kind: 'rect', position: [10.1, 4, -8], reach: 12, color: [1, 2, 1], direction: [1, 0, 0], u: [0, 0, 0.3], v: [0, 0.3, 0], twoSided: true });
     l.add({ kind: 'point', position: [0, 1, 0], reach: 5, color: [1, 1, 1] });
-    const set = volumeLampSet(l, [[-50, -20, -50], [50, 20, 50]]);
+    const set = volumeLampSet(l, [[[-50, -20, -50], [50, 20, 50]]]);
     expect(set.count).toBe(4);
     const met = [0, 0, 0];
     const behind = [0, 0, 0, 0];

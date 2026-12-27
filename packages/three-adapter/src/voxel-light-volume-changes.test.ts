@@ -6,6 +6,7 @@ import { volumeBrickKept, volumeBrickKey, volumeBlockBricks, volumeMarkBoxes } f
 import { VoxelLightVolume } from './voxel-light-volume';
 import { volumePredicateSource } from './voxel-light-volume-reference';
 import { benchRoomSolid } from './voxel-light-volume-room-fixture';
+import { VolumeWindows, VolumeWindowSets, type PlacedBrick } from './voxel-light-volume-windows';
 
 /**
  * A batch's changes taken in the volume's slice of later frames: a stepping clock (each change costs `costMs` of it),
@@ -180,6 +181,19 @@ describe('the light volume past a changed lamp\'s reach', () => {
 });
 
 
+/** The windows of a volume, level 0's at a corner and so many bricks wide (half as tall), a set each. */
+function windowsAt(...near: readonly (readonly [corner: readonly number[], across: number])[]): VolumeWindowSets<PlacedBrick> {
+  const sets = near.map(([corner, across], n) => {
+    const set = new VolumeWindows<PlacedBrick>(n, { indexTex: null as never, lampIndex: null as never });
+    set.origins[0]!.splice(0, 3, ...corner);
+    set.dims[0]!.splice(0, 3, across, across / 2, across);
+    return set;
+  });
+  const windows = new VolumeWindowSets(sets[0]!, { make: () => sets[0]!, drop: () => undefined, slots: 0, across: 0, ground: () => null });
+  windows.used.splice(0, 1, ...sets);
+  return windows;
+}
+
 describe('the light volume under a near node that splits and merges (an orbiting eye)', () => {
   const SETTLE = 8;
   // The bench room's walk block (level-0 cells 0 … 31): as a level-0 chunk drawn, and with a hole dug in its east wall.
@@ -243,22 +257,18 @@ describe('the light volume under a near node that splits and merges (an orbiting
     const kept = new Map<number, boolean>();
     const fake = Object.create(VoxelLightVolume.prototype) as {
       blocks: Map<number, ReturnType<typeof volumeBlockBricks> | null>;
-      origins: number[][];
-      wins: Array<{ texels: number; cellM: number }>;
+      windows: VolumeWindowSets<PlacedBrick>;
       walkChanges: VolumePendingChanges<unknown>;
       deps: { walk: () => { table: { view: (_l: number, x: number, y: number, z: number) => typeof viewSolid | null } } };
-      inWindow: () => boolean;
       lookBrick: (_l: number, gx: number, gy: number, gz: number, keep: boolean) => void;
       lookBlock: (bx: number, by: number, bz: number) => void;
       afterWalk: (t: unknown, was: Map<string, unknown>) => void;
       blockBits: (bx: number, by: number, bz: number) => ReturnType<typeof volumeBlockBricks> | null;
     };
     fake.blocks = new Map();
-    fake.origins = [[-8, -8, -8]];
-    fake.wins = [{ texels: 32, cellM: 2 }];
+    fake.windows = windowsAt([[-8, -8, -8], 32]);
     fake.walkChanges = new VolumePendingChanges();
     fake.deps = { walk: () => ({ table: { view: (_l, x, y, z) => views.get(`${x},${y},${z}`) ?? null } }) };
-    fake.inWindow = () => true;
     fake.lookBrick = (_l, gx, gy, gz, keep) => void kept.set(volumeBrickKey(gx, gy, gz, 0), keep);
 
     fake.lookBlock(0, 0, 0);
@@ -291,8 +301,7 @@ describe('the light volume under a near node that splits and merges (an orbiting
     const bricks = new Map<number, { level: number; bx: number; by: number; bz: number; slot: number }>();
     const fake = Object.create(VoxelLightVolume.prototype) as {
       blocks: Map<number, ReturnType<typeof volumeBlockBricks> | null>;
-      origins: number[][];
-      wins: Array<{ texels: number; cellM: number }>;
+      windows: VolumeWindowSets<PlacedBrick>;
       deps: { walk: () => { table: { view: (_l: number, x: number, y: number, z: number) => typeof viewSolid | null } } };
       lookBrick: (_l: number, gx: number, gy: number, gz: number, keep: boolean) => void;
       lookBlock: (bx: number, by: number, bz: number) => void;
@@ -300,8 +309,7 @@ describe('the light volume under a near node that splits and merges (an orbiting
       drop: (k: number, b: { level: number; bx: number; by: number; bz: number; slot: number }) => void;
     };
     fake.blocks = new Map();
-    fake.origins = [[0, 0, 0]];
-    fake.wins = [{ texels: 4, cellM: 2 }];
+    fake.windows = windowsAt([[0, 0, 0], 4]);
     fake.deps = { walk: () => ({ table: { view: (_l, x, y, z) => (solid && x === 0 && y === 0 && z === 0 ? viewSolid : viewEmpty) } }) };
     fake.lookBrick = (_l, gx, gy, gz, keep) => {
       calls += 1;
@@ -314,11 +322,10 @@ describe('the light volume under a near node that splits and merges (an orbiting
     fake.lookBlock(0, 0, 0);
     expect(calls).toBe(0);
 
-    // Partial window (origin 0..3) keeps only bricks inside 0..3 that are next to solid cells.
+    // Partial windows (two players', at opposite corners) keep only bricks inside one of them that are next to solid cells.
     solid = true;
     fake.blocks.clear();
-    fake.origins = [[0, 0, 0]];
-    fake.wins = [{ texels: 4, cellM: 2 }];
+    fake.windows = windowsAt([[0, 0, 0], 4], [[4, 4, 4], 4]);
     const keptPartial = new Set<number>();
     const refLookup = (x: number, y: number, z: number) => (x === 0 && y === 0 && z === 0 ? volumeBlockBricks(viewSolid) : volumeBlockBricks(viewEmpty));
     fake.lookBrick = (_l, gx, gy, gz, keep) => {
@@ -329,7 +336,7 @@ describe('the light volume under a near node that splits and merges (an orbiting
     for (let x = 0; x < 8; x += 1) {
       for (let y = 0; y < 8; y += 1) {
         for (let z = 0; z < 8; z += 1) {
-          const inWin = x < 4 && y < 2 && z < 4;
+          const inWin = (x < 4 && y < 2 && z < 4) || (x >= 4 && y >= 4 && y < 6 && z >= 4);
           expect(keptPartial.has(volumeBrickKey(x, y, z, 0))).toBe(inWin && volumeBrickKept(refLookup, x, y, z));
         }
       }

@@ -12,10 +12,11 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
+import { addRefreshRule, asksInputs, refreshOnShown } from './observer-refresh';
 import { KEPT_IRRADIANCE } from './probe-lighting';
 import { ProgramFunctionNode } from './program-function';
 import { texelTexture } from './texel-texture-node';
-import { ambientCubeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeCoarseCap, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
+import { ambientCubeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeCoarseCap, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 import { sunFieldCover } from './voxel-sun-field';
@@ -30,6 +31,13 @@ export interface VolumeReadSource {
   readonly originNodes: readonly N[];
 }
 
+/** The windows programs find bricks through: their number (0: the seat's), each level's corner brick and its size in bricks. */
+export interface VolumeReadWindows {
+  readonly number: number;
+  readonly origins: readonly (readonly number[])[];
+  readonly dims: readonly (readonly number[])[];
+}
+
 /** The volume as a light of the scene: lit programs find its node among their lights (and are built again when it comes). */
 export class VoxelVolumeLight extends THREE.Light {
   readonly isVoxelLightVolume = true;
@@ -38,10 +46,18 @@ export class VoxelVolumeLight extends THREE.Light {
   readonly forward = [0, 0, -1];
   /** The flat term's share under a roof where the volume holds no light (the tier's `indoorShare`; set each frame). */
   readonly indoorShare: N = uniform(1).setGroup(renderGroup);
-  /** The pool and the index every program loads, and each level's window corner: one set of nodes for all of them. */
+  /**
+   * The pool and the index every program loads, each level's window corner, and how many bricks level 0's is wide: one
+   * set of nodes for all of them.
+   */
   readonly pool: N;
   readonly index: N;
   readonly originNodes: readonly N[];
+  private readonly across: N = uniform(VOLUME_WINDOW_BRICKS[0]).setGroup(renderGroup);
+  /** The number of the windows programs find bricks through (0: the seat's own), and whether others ever were: what a draw binds goes by it. */
+  shown = 0;
+  further = false;
+  private numbers = 0;
   constructor(
     source: VolumeReadSource,
     readonly flag: VolumeReadFlag = volumeReadFlag(null),
@@ -56,6 +72,32 @@ export class VoxelVolumeLight extends THREE.Light {
   /** False: the volume is lit but no surface reads it (a comparison of what reading costs and changes). */
   get read(): boolean {
     return this.flag.read;
+  }
+
+  /** A number for windows of their own index: none that this light ever showed has it. */
+  another(): number {
+    this.further = true;
+    return (this.numbers += 1);
+  }
+
+  /**
+   * Programs find bricks through `windows` and their `index` from here on (one set of windows for players near each
+   * other: voxel-light-volume-windows.ts). The nodes stay, so no program is built for it; each draw is given the other
+   * index once ({@link shown}).
+   */
+  show(windows: VolumeReadWindows, index: THREE.Texture): void {
+    this.shown = windows.number;
+    this.index.value = index;
+    windows.origins.forEach((o, level) => (this.originNodes[level]!.value as THREE.Vector3).set(o[0]!, o[1]!, o[2]!));
+    this.across.value = windows.dims[0]![0]!;
+  }
+
+  /** 1 where point `p` lies in level 0's window, else 0 (TSL). */
+  near(p: N): N {
+    const b = p.div(volumeCellM(0) * VOLUME_BRICK_CELLS).floor();
+    const size = vec3(this.across, this.across.mul(0.5), this.across);
+    const origin = this.originNodes[0]!;
+    return select(b.greaterThanEqual(origin).all().and(b.lessThan(origin.add(size)).all()), float(1), float(0));
   }
 }
 
@@ -108,7 +150,7 @@ class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateT
     // A voxel surface or kit piece under a roof inside the level-0 window reads its coarse levels at most as bright as
     // the stand-in (volumeCoarseCap): its level-0 bricks are not lit yet there.
     const { pool, index, originNodes: origins } = this.light;
-    const cap = covered === null || (kind !== 'surface' && kind !== 'kit') ? null : { limit: replaced.x.add(replaced.y).add(replaced.z).mul(k), on: covered.mul(inLevelWindow(origins[0]!, 0, positionWorld)) };
+    const cap = covered === null || (kind !== 'surface' && kind !== 'kit') ? null : { limit: replaced.x.add(replaced.y).add(replaced.z).mul(k), on: covered.mul(this.light.near(positionWorld)) };
     let r: { light: N; weight: N };
     if (kind === 'particle' && !flag.particlePixel) {
       // A lit particle reads once a vertex at its centre, facing the eye, and its pixels take that (particles overdraw:
@@ -380,14 +422,22 @@ export function volumeOpenAirRead(light: VoxelVolumeLight, p: N, eye: N): { ligh
   return volumeReadLevels(light.pool, light.index, light.originNodes, p, vec3(0), eye.sub(p).normalize(), true, flag, null);
 }
 
-/** 1 where point `p` lies in a brick of `level`'s window (corner `origin`, in its bricks), else 0 (TSL). */
-function inLevelWindow(origin: N, level: number, p: N): N {
-  const win = VOLUME_LEVEL_WINDOWS[level]!;
-  const b = p.div(volumeCellM(level) * VOLUME_BRICK_CELLS).floor();
-  return select(b.greaterThanEqual(origin).all().and(b.lessThan(origin.add(vec3(win[0], win[1], win[2]))).all()), float(1), float(0));
+/** The volume's light among a build's lights (null: none). */
+function volumeLightOf(builder: N): VoxelVolumeLight | null {
+  const lights = (builder.lightsNode?.getLights?.() ?? []) as THREE.Object3D[];
+  return (lights.find(readVolumeLight) as VoxelVolumeLight | undefined) ?? null;
 }
 
-/** Teach a renderer the volume's light. */
+let refreshed = false;
+
+/** Teach a renderer the volume's light, and the draws that read it to bind the index of the windows shown. */
 export function registerVoxelLightVolume(): void {
   VoxelVolumeLight.registerNode(VoxelVolumeLightNode as never);
+  if (refreshed) return;
+  refreshed = true;
+  addRefreshRule('light-volume', (needs, builder) => {
+    // (A draw that is asked what it reads finds the other index by itself.)
+    const light = asksInputs(builder) ? null : volumeLightOf(builder);
+    return light === null ? null : refreshOnShown(needs, light);
+  });
 }

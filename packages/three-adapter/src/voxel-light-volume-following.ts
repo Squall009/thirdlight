@@ -18,8 +18,8 @@
  *
  * The bound is the tier's `historyUpdates`, in the volume's dispatches (one a frame while it has work).
  */
-import { VOLUME_BRICK_M, VOLUME_WINDOW_BRICKS } from './voxel-light-volume-layout';
-import { brickGap3, type RefineBrick } from './voxel-light-volume-refine';
+import { VOLUME_WINDOW_BRICKS } from './voxel-light-volume-layout';
+import { brickGap3, eyeBricks, type RefineBrick } from './voxel-light-volume-refine';
 
 /** A stale brick as the order reads it: also the volume's dispatch count when it went stale. */
 export interface StaleBrick extends RefineBrick {
@@ -47,14 +47,16 @@ const fineBucketsScratch: StaleBrick[][] = Array.from({ length: MAX_REACH + 1 },
 /**
  * Up to `n` of the stale bricks with a slot, in the order the update takes them: those stale for `overdue` dispatches
  * or more at `clock` first, the longest waiting first, but no more than `share` of `n` ({@link VOLUME_OVERDUE_SHARE}); then
- * every other one nearest the eye first (`volumeNearestFirst`, waiting long or not); then, with room left, the rest of
- * those waiting long.
+ * every other one nearest an eye first (waiting long or not), of those as near the coarse levels' first: a new level-0
+ * brick starts from the coarse light round it (voxel-light-volume-start.ts), so that light is there first; then, with
+ * room left, the rest of those waiting long. `eyes`: metres, three numbers an eye.
  */
-export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: readonly number[], clock: number, overdue: number, n: number, share = VOLUME_OVERDUE_SHARE): B[] {
+export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eyes: readonly number[], clock: number, overdue: number, n: number, share = VOLUME_OVERDUE_SHARE): B[] {
   if (n <= 0) return [];
-  const ex = Math.floor(eye[0]! / VOLUME_BRICK_M);
-  const ey = Math.floor(eye[1]! / VOLUME_BRICK_M);
-  const ez = Math.floor(eye[2]! / VOLUME_BRICK_M);
+  const e = eyeBricks(eyes);
+  const ex = e[0]!;
+  const ey = e[1]!;
+  const ez = e[2]!;
   const lateLimit = Math.min(n, Math.ceil(n * share));
   const nearCap = n + lateLimit;
   const cutoff = clock - overdue;
@@ -101,6 +103,7 @@ export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: 
         const gz = ez < lz ? lz - ez : ez >= lz + span ? ez - lz - span + 1 : 0;
         d = Math.max(gx, gy, gz);
       }
+      for (let k = 3; k < e.length; k += 3) d = Math.min(d, brickGap3(b, e[k]!, e[k + 1]!, e[k + 2]!));
       if (d > MAX_REACH) d = MAX_REACH;
       if (d > capDist) continue;
       const cBucket = coarseBucketsScratch[d]!;
@@ -179,24 +182,24 @@ export function volumeAtWindowEdge(b: Pick<RefineBrick, 'bx' | 'bz'>, box: Volum
 
 /**
  * Whether the stale bricks leave the volume settled round a moving eye: the windows moved within `bound` dispatches of
- * `clock` (`movedAt`), and every stale brick lies in its window's edge rows ({@link volumeAtWindowEdge}; `box(level)`),
+ * `clock` (`movedAt`), and every stale brick lies in the edge rows of a window (`atEdge`; {@link volumeAtWindowEdge}),
  * however long it has waited: an update that falls behind leaves rows stale as the window moves on, and they are inside
  * the edge then. False with the windows still (settled is nothing stale).
  */
-export function volumeFollowingOnly<B extends StaleBrick>(stale: Iterable<B>, clock: number, movedAt: number, bound: number, box: (level: number) => VolumeWindowBox): boolean {
+export function volumeFollowingOnly<B extends StaleBrick>(stale: Iterable<B>, clock: number, movedAt: number, bound: number, atEdge: (b: B) => boolean): boolean {
   if (clock - movedAt >= bound) return false;
-  for (const b of stale) if (!volumeAtWindowEdge(b, box(b.level))) return false;
+  for (const b of stale) if (!atEdge(b)) return false;
   return true;
 }
 
 /** The stale bricks' waits at `clock` (dispatches): the longest, the median, and how many lie in their windows' edge rows (diagnostics). */
-export function volumeStaleWaits<B extends StaleBrick>(stale: Iterable<B>, clock: number, box: (level: number) => VolumeWindowBox): { readonly longest: number; readonly median: number; readonly atEdge: number; readonly count: number } {
+export function volumeStaleWaits<B extends StaleBrick>(stale: Iterable<B>, clock: number, atEdge: (b: B) => boolean): { readonly longest: number; readonly median: number; readonly atEdge: number; readonly count: number } {
   const waits: number[] = [];
-  let atEdge = 0;
+  let edge = 0;
   for (const b of stale) {
     waits.push(clock - b.staleAt);
-    if (volumeAtWindowEdge(b, box(b.level))) atEdge++;
+    if (atEdge(b)) edge++;
   }
   waits.sort((a, b) => a - b);
-  return { longest: waits.length === 0 ? 0 : waits[waits.length - 1]!, median: waits.length === 0 ? 0 : waits[waits.length >> 1]!, atEdge, count: waits.length };
+  return { longest: waits.length === 0 ? 0 : waits[waits.length - 1]!, median: waits.length === 0 ? 0 : waits[waits.length >> 1]!, atEdge: edge, count: waits.length };
 }

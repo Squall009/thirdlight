@@ -528,6 +528,7 @@ export class VoxelWorldDraws {
         return this.lightStore.current;
       },
       volumeMade: () => this.volumeBounce(),
+      further: () => this.pictures.further,
       enter: (camera) => this.pictures.enter(camera),
     });
     this.lightStore = new LightStoreChoice(opts.lighting === true ? voxelLightStoreFromUrl(pageSearch()) : null);

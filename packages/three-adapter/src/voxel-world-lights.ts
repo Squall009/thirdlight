@@ -41,6 +41,8 @@ export interface VoxelWorldLightsDeps {
   store(tier: { tierOn: boolean; webgpu: boolean }): VoxelLightStore;
   /** The volume was made: it is given the bounce colours. */
   volumeMade(): void;
+  /** The cameras of the pictures drawn beside the first. */
+  further(): readonly THREE.Camera[];
   /** The picture `camera` sees is drawn next: what else of the worlds lies round the eye is read as it lies round that picture's. */
   enter(camera: THREE.Camera): void;
 }
@@ -107,7 +109,7 @@ export class VoxelWorldLights {
       this.volumeWorld = world;
       const before = this.seat?.light ?? null;
       this.seat ??= new VolumeLightSeat(scene, volumeReadFlag(new URLSearchParams(pageSearch()).get(SURFACE_READ_URL_PARAM)));
-      this.volume = new VoxelLightVolume({ seat: this.seat, scene, renderer: r as unknown as RegionTextureRenderer, device: device as VolumeDevice, walk: () => this.deps.walks.get(this.volumeWorld ?? '') ?? null, level: () => opts.residency?.level() ?? null, look: this.deps.look, ground: this.deps.ground, lamps: () => opts.lamps?.() ?? null });
+      this.volume = new VoxelLightVolume({ seat: this.seat, scene, renderer: r as unknown as RegionTextureRenderer, device: device as VolumeDevice, walk: () => this.deps.walks.get(this.volumeWorld ?? '') ?? null, level: () => opts.residency?.level() ?? null, look: this.deps.look, ground: this.deps.ground, lamps: () => opts.lamps?.() ?? null, further: () => this.deps.further() });
       // The grids of chunks drawn before it came are not at hand: their bricks bounce the default grey until drawn again.
       this.deps.volumeMade();
       seated = this.seat.light !== before;
@@ -154,6 +156,7 @@ export class VoxelWorldLights {
     const before = (): void => this.beforePrograms(link);
     const enter = (camera: THREE.Camera): void => {
       this.sun?.enter(camera);
+      this.volume?.enter(camera);
       this.deps.enter(camera);
     };
     link.beforePrograms = before;

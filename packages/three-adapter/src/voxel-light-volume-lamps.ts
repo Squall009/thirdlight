@@ -37,7 +37,7 @@
 import { CLUSTER_RECT, CLUSTER_UNBOUNDED, CLUSTER_UNCACHED, type ClusterLights } from './cluster-build';
 import { PipelineBuild, reportWgslErrors } from './compute-pipelines';
 import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer } from './tracer-gpu';
-import { VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS } from './voxel-light-volume-layout';
+import { VOLUME_LAMP_FLOATS } from './voxel-light-volume-layout';
 import { VOLUME_LAMP_LIST_PARAM_WORDS, VOLUME_LAMP_LIST_STAT_WORDS, VOLUME_LAMP_LIST_WORKGROUP, volumeLampListWgsl } from './voxel-light-volume-wgsl';
 import type { VolumeDevice } from './voxel-light-volume';
 
@@ -57,11 +57,15 @@ export interface VolumeLampSet {
 
 export const NO_VOLUME_LAMPS: VolumeLampSet = Object.freeze({ data: new Float32Array(VOLUME_LAMP_FLOATS), count: 0, key: '', spheres: [], areas: false });
 
+/** A box in the world: its low and its high corner (metres). */
+export type VolumeBox = readonly [readonly number[], readonly number[]];
+
 /**
  * The volume's lamp table from the clustered lights' record: the point and spot lights on, with a range, and the area
- * lights on, lit, not an effect's, whose reach meets the box lo … hi (metres).
+ * lights on, lit, not an effect's, whose reach meets one of `boxes` (metres, low and high corner: what each set of
+ * windows covers).
  */
-export function volumeLampSet(lights: ClusterLights | null, [lo, hi]: readonly [readonly number[], readonly number[]]): VolumeLampSet {
+export function volumeLampSet(lights: ClusterLights | null, boxes: readonly VolumeBox[]): VolumeLampSet {
   if (lights === null || lights.count === 0) return NO_VOLUME_LAMPS;
   const found: number[] = [];
   const keys: string[] = [];
@@ -80,7 +84,7 @@ export function volumeLampSet(lights: ClusterLights | null, [lo, hi]: readonly [
     const z = lights.position[i * 3 + 2]!;
     const c = i * 3;
     if (!(r > 0) || !(lights.color[c]! + lights.color[c + 1]! + lights.color[c + 2]! > 0)) continue;
-    if (x + r < lo[0]! || y + r < lo[1]! || z + r < lo[2]! || x - r > hi[0]! || y - r > hi[1]! || z - r > hi[2]!) continue;
+    if (!boxes.some(([lo, hi]) => x + r >= lo[0]! && y + r >= lo[1]! && z + r >= lo[2]! && x - r <= hi[0]! && y - r <= hi[1]! && z - r <= hi[2]!)) continue;
     rec[0] = x;
     rec[1] = y;
     rec[2] = z;
@@ -145,14 +149,12 @@ export interface VolumeLampListCounts {
   readonly lampsNegligible: number;
 }
 
-/** The lamp table, the lists and their window index on the volume's device. */
+/** The lamp table and the lists on the volume's device. */
 export class VolumeLampLists {
   /** The lamp table (grown with it; at least 256 bytes). */
   lampBuffer: GpuBuffer;
   /** A slot's list (its entries and two words) for every slot of the pool. */
   readonly lists: GpuBuffer;
-  /** Every level's window's slot + 1 of each brick (0: none), wrapped and stacked as the pool's index. */
-  readonly slots: GpuBuffer;
   /** Lamps in the table (the update loops over all of them at a hit no list holds). */
   lampCount = 0;
   /** Some lamp of the table is an area light. */
@@ -190,9 +192,8 @@ export class VolumeLampLists {
     const d = device;
     const STORAGE = GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST;
     this.lampBuffer = d.createBuffer({ size: 256, usage: STORAGE, label: 'voxel light volume lamps' });
-    // New buffers are zeros: every list empty, no brick's slot known.
+    // New buffers are zeros: every list empty.
     this.lists = d.createBuffer({ size: capacity * this.words * 4, usage: STORAGE | GPU_BUFFER_USAGE.COPY_SRC, label: 'voxel light volume lamp lists' });
-    this.slots = d.createBuffer({ size: VOLUME_INDEX_WIDTH * VOLUME_INDEX_ROWS * 4, usage: STORAGE, label: 'voxel light volume lamp list index' });
     this.params = d.createBuffer({ size: VOLUME_LAMP_LIST_PARAM_WORDS * 4, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume lamp list params' });
     this.counts = d.createBuffer({ size: VOLUME_LAMP_LIST_STAT_WORDS * 4, usage: STORAGE | GPU_BUFFER_USAGE.COPY_SRC, label: 'voxel light volume lamp list counts' });
     const label = 'voxel light volume lamp lists';
@@ -210,9 +211,9 @@ export class VolumeLampLists {
     return this.buildPass.ready !== null;
   }
 
-  /** GPU bytes: the lists, their window index, the lamp table and the build's buffers. */
+  /** GPU bytes: the lists, the lamp table and the build's buffers. */
   get bytes(): number {
-    return this.lists.size + this.slots.size + this.lampBuffer.size + (this.jobs?.size ?? 0) + this.params.size + this.counts.size;
+    return this.lists.size + this.lampBuffer.size + (this.jobs?.size ?? 0) + this.params.size + this.counts.size;
   }
 
   /** A new lamp table (its buffer grown to hold it). */
@@ -222,12 +223,6 @@ export class VolumeLampLists {
     this.lampCount = set.count;
     this.hasAreas = set.areas;
     this.hasGlow = set.glow === true;
-  }
-
-  /** Rows of the lists' window index uploaded (`index`: the whole index, as the pool's, a row of `VOLUME_INDEX_WIDTH`). */
-  writeSlots(index: Uint32Array, rows: Iterable<number>): void {
-    const w = VOLUME_INDEX_WIDTH;
-    for (const y of rows) this.device.queue.writeBuffer(this.slots, y * w * 4, index.subarray(y * w, (y + 1) * w));
   }
 
   /** The lists of `jobs` built (`full`: every brick's, the table changed), before the update that reads them. */
@@ -370,7 +365,7 @@ export class VolumeLampLists {
   }
 
   dispose(): void {
-    for (const b of [this.lampBuffer, this.lists, this.slots, this.jobs, this.params, this.counts, this.stamps]) b?.destroy();
+    for (const b of [this.lampBuffer, this.lists, this.jobs, this.params, this.counts, this.stamps]) b?.destroy();
     (this.query as { destroy?(): void } | null)?.destroy?.();
   }
 }

@@ -129,11 +129,14 @@ export class VolumePacing {
     this.model = volumeDispatchFit(this.seen) ?? this.model;
   }
 
-  /** Bricks a frame for `budgetMs` of GPU time (one at least once a cost is known). */
-  bricks(budgetMs: number): number {
+  /**
+   * Bricks a frame for `budgetMs` of GPU time (one at least once a cost is known), in `dispatches` dispatches (a set of
+   * windows each, voxel-light-volume-windows.ts) that cost the floor each.
+   */
+  bricks(budgetMs: number, dispatches = 1): number {
     const m = this.model;
     // Before two sizes are read: the start, stepped as the probe steps it.
-    const target = m === null ? this.start : Math.min(volumeBricksFor(m, budgetMs), GROW * Math.max(...this.seen.map((r) => r[0])));
+    const target = m === null ? this.start : Math.min(volumeBricksFor({ floorMs: m.floorMs * dispatches, msPerBrick: m.msPerBrick }, budgetMs), GROW * dispatches * Math.max(...this.seen.map((r) => r[0])));
     return probed(target, this.probeUp);
   }
 
