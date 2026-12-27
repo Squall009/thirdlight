@@ -1,0 +1,3274 @@
+{
+ "format": 1,
+ "packId": "starter-coop",
+ "name": "Co-op starter setup",
+ "description": "What the co-op starter makes by commands once a project exists: the players’ settings with one picture that splits, the controls, the animator, the HUD, the course with its plates, gates, bridges and lift, its four scripts and three sounds, and the scene’s sky.",
+ "folder": "assets/course",
+ "assets": [
+  {
+   "assetId": "floor-tiles",
+   "kind": "texture",
+   "displayName": "Floor tiles",
+   "file": "floor.ktx2",
+   "sha256": "5bc871ebb42db5b12c8886f701c0c68640b3f4a2dbba178b8919d62c4478c0da",
+   "bytes": 2581
+  },
+  {
+   "assetId": "coin",
+   "kind": "audio",
+   "displayName": "Coin",
+   "file": "coin.wav",
+   "sha256": "470dcb9cedf220cc7226487571b5037ff74fb6f70c61f7b2ea59bb410703fd37",
+   "bytes": 19890
+  },
+  {
+   "assetId": "plate",
+   "kind": "audio",
+   "displayName": "Plate",
+   "file": "plate.wav",
+   "sha256": "f9d524ac9d011b9307b79b2a95304d3fa129545667288a5d7b07c3c94538e4ac",
+   "bytes": 11070
+  },
+  {
+   "assetId": "arrived",
+   "kind": "audio",
+   "displayName": "Arrived",
+   "file": "arrived.wav",
+   "sha256": "be390ab6686e17a5a5a7ac0559f8ac41a175878136cca93c9550c8aca3c9e7d5",
+   "bytes": 70604
+  }
+ ],
+ "scripts": [
+  {
+   "behaviorId": "course",
+   "displayName": "Course",
+   "files": [
+    "src/index.ts"
+   ]
+  },
+  {
+   "behaviorId": "plate",
+   "displayName": "Plate",
+   "files": [
+    "src/index.ts"
+   ]
+  },
+  {
+   "behaviorId": "player",
+   "displayName": "Player",
+   "files": [
+    "src/index.ts"
+   ]
+  },
+  {
+   "behaviorId": "sign",
+   "displayName": "Sign",
+   "files": [
+    "src/index.ts"
+   ]
+  }
+ ],
+ "commands": [
+  {
+   "op": "setAnimator",
+   "args": {
+    "controller": {
+     "controllerId": "player",
+     "name": "Player",
+     "parameters": [
+      {
+       "name": "speed",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "grounded",
+       "type": "bool",
+       "default": true
+      },
+      {
+       "name": "velocityY",
+       "type": "float",
+       "default": 0
+      }
+     ],
+     "states": [
+      {
+       "id": "on-foot",
+       "name": "On foot",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "speed",
+        "children": [
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "starter-character",
+           "clip": "Idle",
+           "duration": 2
+          }
+         },
+         {
+          "threshold": 1.8,
+          "clip": {
+           "assetId": "starter-character",
+           "clip": "Walk",
+           "duration": 0.7333333492279053
+          }
+         },
+         {
+          "threshold": 4.6,
+          "clip": {
+           "assetId": "starter-character",
+           "clip": "Run",
+           "duration": 0.6000000238418579
+          }
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        180,
+        40
+       ]
+      },
+      {
+       "id": "jump",
+       "name": "Jump",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "starter-character",
+         "clip": "Jump",
+         "duration": 0.4000000059604645
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        420,
+        40
+       ]
+      },
+      {
+       "id": "airborne",
+       "name": "Airborne",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "starter-character",
+         "clip": "Airborne",
+         "duration": 0.800000011920929
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        420,
+        160
+       ]
+      },
+      {
+       "id": "land",
+       "name": "Land",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "starter-character",
+         "clip": "Land",
+         "duration": 0.3333333432674408
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        180,
+        160
+       ]
+      }
+     ],
+     "transitions": [
+      {
+       "from": "on-foot",
+       "to": "jump",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "false"
+        },
+        {
+         "parameter": "velocityY",
+         "op": "greater",
+         "value": 1
+        }
+       ],
+       "duration": 0.06
+      },
+      {
+       "from": "on-foot",
+       "to": "airborne",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "false"
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "jump",
+       "to": "airborne",
+       "conditions": [
+        {
+         "parameter": "velocityY",
+         "op": "less",
+         "value": 0
+        }
+       ],
+       "duration": 0.2
+      },
+      {
+       "from": "jump",
+       "to": "on-foot",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "true"
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "airborne",
+       "to": "on-foot",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "true"
+        },
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.3
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "airborne",
+       "to": "land",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "true"
+        }
+       ],
+       "duration": 0.06
+      },
+      {
+       "from": "land",
+       "to": "jump",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "false"
+        }
+       ],
+       "duration": 0.06
+      },
+      {
+       "from": "land",
+       "to": "on-foot",
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.3
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "land",
+       "to": "on-foot",
+       "conditions": [],
+       "exitTime": 0.9,
+       "duration": 0.12
+      }
+     ],
+     "entry": "on-foot",
+     "events": []
+    }
+   }
+  },
+  {
+   "op": "setInput",
+   "args": {
+    "input": {
+     "actions": [
+      {
+       "name": "move",
+       "type": "axis2d",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "keys2d",
+         "up": "KeyW",
+         "down": "KeyS",
+         "left": "KeyA",
+         "right": "KeyD"
+        },
+        {
+         "kind": "keys2d",
+         "up": "ArrowUp",
+         "down": "ArrowDown",
+         "left": "ArrowLeft",
+         "right": "ArrowRight"
+        },
+        {
+         "kind": "gamepadStick",
+         "x": 0,
+         "y": 1
+        }
+       ]
+      },
+      {
+       "name": "jump",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "Space"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 0
+        }
+       ]
+      },
+      {
+       "name": "pause",
+       "type": "button",
+       "map": "ui",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "Escape"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 9
+        }
+       ]
+      },
+      {
+       "name": "submit",
+       "type": "button",
+       "map": "ui",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "Enter"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 0
+        }
+       ]
+      },
+      {
+       "name": "cancel",
+       "type": "button",
+       "map": "ui",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "Backspace"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 1
+        }
+       ]
+      },
+      {
+       "name": "navigate",
+       "type": "axis2d",
+       "map": "ui",
+       "bindings": [
+        {
+         "kind": "keys2d",
+         "up": "ArrowUp",
+         "down": "ArrowDown",
+         "left": "ArrowLeft",
+         "right": "ArrowRight"
+        },
+        {
+         "kind": "keys2d",
+         "up": "KeyW",
+         "down": "KeyS",
+         "left": "KeyA",
+         "right": "KeyD"
+        },
+        {
+         "kind": "gamepadStick",
+         "x": 0,
+         "y": 1
+        }
+       ]
+      },
+      {
+       "name": "join",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "gamepadButton",
+         "button": 9
+        },
+        {
+         "kind": "key",
+         "code": "Enter"
+        }
+       ]
+      },
+      {
+       "name": "leave",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "gamepadButton",
+         "button": 8
+        },
+        {
+         "kind": "key",
+         "code": "KeyL"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "ground",
+     "name": "Ground",
+     "shader": "standard",
+     "params": {
+      "color": "#a8dc6c",
+      "roughness": 0.85,
+      "tiling": [
+       4,
+       4
+      ]
+     },
+     "textures": {
+      "map": "floor-tiles"
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "stone",
+     "name": "Stone",
+     "shader": "standard",
+     "params": {
+      "color": "#e8c08a",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "sea",
+     "name": "Sea",
+     "shader": "standard",
+     "params": {
+      "color": "#2d6f9e",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "gold",
+     "name": "Gold",
+     "shader": "standard",
+     "params": {
+      "color": "#ffcf4a",
+      "roughness": 0.85,
+      "emissive": "#ffb300",
+      "emissiveIntensity": 0.35
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "yellow",
+     "name": "Yellow",
+     "shader": "standard",
+     "params": {
+      "color": "#f5c542",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "turquoise",
+     "name": "Turquoise",
+     "shader": "standard",
+     "params": {
+      "color": "#2fc9bb",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "pink",
+     "name": "Pink",
+     "shader": "standard",
+     "params": {
+      "color": "#f0679e",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Player",
+    "keepLoaded": true,
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      0,
+      0.91,
+      14
+     ]
+    },
+    "components": {
+     "controller": {
+      "walkSpeed": 4.6,
+      "jumpSpeed": 7
+     },
+     "animator": {
+      "controller": "player"
+     }
+    }
+   },
+   "ref": "player"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:player",
+    "behaviorId": "player",
+    "values": {}
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "player",
+    "displayName": "Player",
+    "sourceEntityId": "$ref:player"
+   }
+  },
+  {
+   "op": "setPlayers",
+   "args": {
+    "players": {
+     "max": 4,
+     "joinAction": "join",
+     "character": "player",
+     "screen": {
+      "mode": "dynamic",
+      "backAway": 1.4,
+      "line": 6,
+      "lineColor": "#12181f"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Follow camera",
+    "transform": {
+     "position": [
+      0,
+      7,
+      23
+     ]
+    },
+    "components": {
+     "virtualCamera": {
+      "rig": "follow",
+      "target": "$ref:player",
+      "targetOffset": [
+       0,
+       0.3,
+       0
+      ],
+      "distance": 11,
+      "pitch": 38,
+      "yaw": 0,
+      "fovY": 45,
+      "damping": 0.15,
+      "occlusion": "none",
+      "priority": 10
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Sea",
+    "static": true,
+    "box": {
+     "size": [
+      200,
+      1,
+      160
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      -8.5,
+      -40
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "sea"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Start",
+    "transform": {
+     "position": [
+      0,
+      0.91,
+      14
+     ]
+    },
+    "components": {
+     "playerSpawn": {
+      "yaw": 180
+     }
+    }
+   },
+   "ref": "start"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Course",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "sharing": {
+      "by": "server"
+     }
+    }
+   },
+   "ref": "course"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Island: start",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      1,
+      8
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      -0.5,
+      12
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "ground"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 0.5,
+       "hz": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Island: gate",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      1,
+      8
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      -0.5,
+      4
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "ground"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 0.5,
+       "hz": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Wall",
+    "static": true,
+    "box": {
+     "size": [
+      4,
+      1.5,
+      0.5
+     ]
+    },
+    "transform": {
+     "position": [
+      -3.3,
+      0.75,
+      8
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2,
+       "hy": 0.75,
+       "hz": 0.25
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Wall",
+    "static": true,
+    "box": {
+     "size": [
+      4,
+      1.5,
+      0.5
+     ]
+    },
+    "transform": {
+     "position": [
+      3.3,
+      0.75,
+      8
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2,
+       "hy": 0.75,
+       "hz": 0.25
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Gate",
+    "box": {
+     "size": [
+      2.6,
+      1.5,
+      0.3
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      0.75,
+      8
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "yellow"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.3,
+       "hy": 0.75,
+       "hz": 0.15
+      }
+     },
+     "mover": {
+      "waypoints": [
+       [
+        0,
+        -1.6,
+        0
+       ]
+      ],
+      "speed": 3,
+      "mode": "once",
+      "easing": "smooth",
+      "startOn": "yellow",
+      "returnOn": "yellow-off"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Plate: before the gate",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      1.8,
+      0.08,
+      1.8
+     ]
+    },
+    "transform": {
+     "position": [
+      -2.4,
+      0.04,
+      10.4
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "yellow"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.9,
+       "hy": 0.04,
+       "hz": 0.9
+      }
+     },
+     "trigger": {
+      "shape": "box",
+      "size": [
+       1.8,
+       1.2,
+       1.8
+      ],
+      "signal": "yellow",
+      "exitSignal": "yellow-off",
+      "mode": "stay"
+     }
+    }
+   },
+   "ref": "plate-before the gate"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:plate-before the gate",
+    "behaviorId": "plate",
+    "values": {
+     "glow": "#f5c542"
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Plate: behind the gate",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      1.8,
+      0.08,
+      1.8
+     ]
+    },
+    "transform": {
+     "position": [
+      2.4,
+      0.04,
+      3.2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "yellow"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.9,
+       "hy": 0.04,
+       "hz": 0.9
+      }
+     },
+     "trigger": {
+      "shape": "box",
+      "size": [
+       1.8,
+       1.2,
+       1.8
+      ],
+      "signal": "yellow",
+      "exitSignal": "yellow-off",
+      "mode": "stay"
+     }
+    }
+   },
+   "ref": "plate-behind the gate"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:plate-behind the gate",
+    "behaviorId": "plate",
+    "values": {
+     "glow": "#f5c542"
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Island: left 1",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      1,
+      8
+     ]
+    },
+    "transform": {
+     "position": [
+      -12,
+      -0.5,
+      4
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "ground"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 0.5,
+       "hz": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Island: left 2",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      1,
+      8
+     ]
+    },
+    "transform": {
+     "position": [
+      -12,
+      -0.5,
+      -8
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "ground"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 0.5,
+       "hz": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Path: left",
+    "static": true,
+    "box": {
+     "size": [
+      4,
+      0.4,
+      2
+     ]
+    },
+    "transform": {
+     "position": [
+      -6,
+      -0.2,
+      4
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2,
+       "hy": 0.2,
+       "hz": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Bridge: left",
+    "box": {
+     "size": [
+      2.4,
+      0.4,
+      4
+     ]
+    },
+    "transform": {
+     "position": [
+      -12,
+      -6.2,
+      -2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "turquoise"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.2,
+       "hz": 2
+      }
+     },
+     "mover": {
+      "waypoints": [
+       [
+        0,
+        6,
+        0
+       ]
+      ],
+      "speed": 6,
+      "mode": "once",
+      "easing": "smooth",
+      "startOn": "turquoise",
+      "returnOn": "turquoise-off"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Plate: left",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      1.8,
+      0.08,
+      1.8
+     ]
+    },
+    "transform": {
+     "position": [
+      -12,
+      0.04,
+      -8
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "pink"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.9,
+       "hy": 0.04,
+       "hz": 0.9
+      }
+     },
+     "trigger": {
+      "shape": "box",
+      "size": [
+       1.8,
+       1.2,
+       1.8
+      ],
+      "signal": "pink",
+      "exitSignal": "pink-off",
+      "mode": "stay"
+     }
+    }
+   },
+   "ref": "plate-left"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:plate-left",
+    "behaviorId": "plate",
+    "values": {
+     "glow": "#f0679e"
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Stone: left",
+    "box": {
+     "size": [
+      1.9,
+      0.4,
+      1.9
+     ]
+    },
+    "transform": {
+     "position": [
+      -6,
+      -0.2,
+      -10.4
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.95,
+       "hy": 0.2,
+       "hz": 0.95
+      }
+     },
+     "mover": {
+      "waypoints": [
+       [
+        0,
+        0,
+        4.8
+       ]
+      ],
+      "speed": 1.6,
+      "mode": "pingpong",
+      "wait": 0.6,
+      "easing": "smooth"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Island: right 1",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      1,
+      8
+     ]
+    },
+    "transform": {
+     "position": [
+      12,
+      -0.5,
+      4
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "ground"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 0.5,
+       "hz": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Island: right 2",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      1,
+      8
+     ]
+    },
+    "transform": {
+     "position": [
+      12,
+      -0.5,
+      -8
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "ground"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 0.5,
+       "hz": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Path: right",
+    "static": true,
+    "box": {
+     "size": [
+      4,
+      0.4,
+      2
+     ]
+    },
+    "transform": {
+     "position": [
+      6,
+      -0.2,
+      4
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2,
+       "hy": 0.2,
+       "hz": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Bridge: right",
+    "box": {
+     "size": [
+      2.4,
+      0.4,
+      4
+     ]
+    },
+    "transform": {
+     "position": [
+      12,
+      -6.2,
+      -2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "pink"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.2,
+       "hz": 2
+      }
+     },
+     "mover": {
+      "waypoints": [
+       [
+        0,
+        6,
+        0
+       ]
+      ],
+      "speed": 6,
+      "mode": "once",
+      "easing": "smooth",
+      "startOn": "pink",
+      "returnOn": "pink-off"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Plate: right",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      1.8,
+      0.08,
+      1.8
+     ]
+    },
+    "transform": {
+     "position": [
+      12,
+      0.04,
+      4
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "turquoise"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.9,
+       "hy": 0.04,
+       "hz": 0.9
+      }
+     },
+     "trigger": {
+      "shape": "box",
+      "size": [
+       1.8,
+       1.2,
+       1.8
+      ],
+      "signal": "turquoise",
+      "exitSignal": "turquoise-off",
+      "mode": "stay"
+     }
+    }
+   },
+   "ref": "plate-right"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:plate-right",
+    "behaviorId": "plate",
+    "values": {
+     "glow": "#2fc9bb"
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Stone: right",
+    "box": {
+     "size": [
+      1.9,
+      0.4,
+      1.9
+     ]
+    },
+    "transform": {
+     "position": [
+      6,
+      -0.2,
+      -5.6
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.95,
+       "hy": 0.2,
+       "hz": 0.95
+      }
+     },
+     "mover": {
+      "waypoints": [
+       [
+        0,
+        0,
+        -4.8
+       ]
+      ],
+      "speed": 1.6,
+      "mode": "pingpong",
+      "wait": 0.6,
+      "easing": "smooth"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Island: middle",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      1,
+      8
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      -0.5,
+      -8
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "ground"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 0.5,
+       "hz": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lift",
+    "box": {
+     "size": [
+      4,
+      0.4,
+      3.9
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      -0.2,
+      -14
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2,
+       "hy": 0.2,
+       "hz": 1.95
+      }
+     },
+     "mover": {
+      "waypoints": [
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      "speed": 1.8,
+      "mode": "once",
+      "easing": "smooth",
+      "startOn": "lift",
+      "returnOn": "lift-down"
+     }
+    }
+   },
+   "ref": "lift"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Island: goal",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      1,
+      8
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      3.5,
+      -20
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "ground"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 0.5,
+       "hz": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Goal",
+    "static": true,
+    "box": {
+     "size": [
+      4,
+      0.06,
+      4
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      4.03,
+      -20.5
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2,
+       "hy": 0.03,
+       "hz": 2
+      }
+     }
+    }
+   },
+   "ref": "goal"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Post",
+    "static": true,
+    "box": {
+     "size": [
+      0.4,
+      3.2,
+      0.4
+     ]
+    },
+    "transform": {
+     "position": [
+      -2.3,
+      5.6,
+      -23
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.2,
+       "hy": 1.6,
+       "hz": 0.2
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Post",
+    "static": true,
+    "box": {
+     "size": [
+      0.4,
+      3.2,
+      0.4
+     ]
+    },
+    "transform": {
+     "position": [
+      2.3,
+      5.6,
+      -23
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.2,
+       "hy": 1.6,
+       "hz": 0.2
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Beam",
+    "static": true,
+    "box": {
+     "size": [
+      5.4,
+      0.4,
+      0.5
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      7.4,
+      -23
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2.7,
+       "hy": 0.2,
+       "hz": 0.25
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      2.5,
+      0.9,
+      13
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      2.5,
+      0.9,
+      11.5
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      2.5,
+      0.9,
+      10
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -5.3,
+      0.9,
+      4
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -6.8,
+      0.9,
+      4
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -12,
+      0.9,
+      -1
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -12,
+      0.9,
+      -3
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -14.6,
+      0.9,
+      -6
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -10,
+      0.9,
+      -10.4
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -6,
+      1.6,
+      -8
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -2.6,
+      0.9,
+      -5.6
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -2.6,
+      4.9,
+      -18
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      -3,
+      4.9,
+      -22
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      5.3,
+      0.9,
+      4
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      6.8,
+      0.9,
+      4
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      12,
+      0.9,
+      -1
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      12,
+      0.9,
+      -3
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      14.6,
+      0.9,
+      -6
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      10,
+      0.9,
+      -10.4
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      6,
+      1.6,
+      -8
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      2.6,
+      0.9,
+      -5.6
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      2.6,
+      4.9,
+      -18
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Coin",
+    "parentId": "$ref:course",
+    "box": {
+     "size": [
+      0.34,
+      0.34,
+      0.34
+     ]
+    },
+    "transform": {
+     "position": [
+      3,
+      4.9,
+      -22
+     ],
+     "rotation": [
+      0.3647,
+      0,
+      0.2798,
+      0.8881
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "gold"
+     },
+     "collectible": {
+      "counter": "coins",
+      "size": [
+       1,
+       1.8,
+       1
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:course",
+    "behaviorId": "course",
+    "values": {
+     "start": "$ref:start",
+     "lift": "$ref:lift",
+     "goal": "$ref:goal"
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Sign: start",
+    "transform": {
+     "position": [
+      0,
+      2,
+      12.4
+     ]
+    },
+    "components": {}
+   },
+   "ref": "sign-start"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:sign-start",
+    "behaviorId": "sign",
+    "values": {
+     "text": "[b]Start[/b] on a free gamepad: a friend joins. [b]Select[/b]: they leave.",
+     "reach": 3
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Sign: plate",
+    "transform": {
+     "position": [
+      -2.4,
+      2.4,
+      10.4
+     ]
+    },
+    "components": {}
+   },
+   "ref": "sign-plate"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:sign-plate",
+    "behaviorId": "sign",
+    "values": {
+     "text": "Stand here to hold the yellow gate open for the others.",
+     "reach": 3.8
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Sign: ways",
+    "transform": {
+     "position": [
+      0,
+      1.4,
+      0
+     ]
+    },
+    "components": {}
+   },
+   "ref": "sign-ways"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:sign-ways",
+    "behaviorId": "sign",
+    "values": {
+     "text": "Part here: each way has the plate for the other one's bridge.",
+     "reach": 4.5
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Sign: goal",
+    "transform": {
+     "position": [
+      0,
+      6.1,
+      -22.6
+     ]
+    },
+    "components": {}
+   },
+   "ref": "sign-goal"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:sign-goal",
+    "behaviorId": "sign",
+    "values": {
+     "text": "Everybody onto the gold!",
+     "reach": 6.5
+    }
+   }
+  },
+  {
+   "op": "setUiDocument",
+   "args": {
+    "document": {
+     "uiDocumentId": "mine",
+     "name": "Each player's HUD",
+     "perPlayer": true,
+     "mirror": true,
+     "root": {
+      "type": "panel",
+      "stretch": "both",
+      "children": [
+       {
+        "type": "stack",
+        "anchor": [
+         0,
+         0
+        ],
+        "offset": [
+         16,
+         16
+        ],
+        "gap": 2,
+        "css": {
+         "background": "#12181fd9",
+         "radius": 8,
+         "color": "#ffffff",
+         "padding": [
+          8,
+          14,
+          8,
+          14
+         ]
+        },
+        "children": [
+         {
+          "type": "text",
+          "text": "",
+          "content": {
+           "bind": "me.name"
+          },
+          "css": {
+           "fontSize": 20,
+           "bold": true
+          }
+         },
+         {
+          "type": "text",
+          "text": "Coins {me.coins}",
+          "css": {
+           "fontSize": 16
+          }
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": "",
+        "content": {
+         "bind": "me.number"
+        },
+        "pivot": [
+         0.5,
+         1
+        ],
+        "worldAnchor": {
+         "entity": "$ref:player",
+         "offset": [
+          0,
+          1.1,
+          0
+         ]
+        },
+        "css": {
+         "fontSize": 24,
+         "bold": true,
+         "textShadow": "#000000"
+        }
+       },
+       {
+        "type": "text",
+        "text": "",
+        "content": {
+         "bind": "me.sign.text"
+        },
+        "visible": {
+         "bind": "me.sign"
+        },
+        "size": [
+         330,
+         null
+        ],
+        "pivot": [
+         0.5,
+         1
+        ],
+        "worldAnchor": {
+         "entity": {
+          "bind": "me.sign.at"
+         },
+         "offset": [
+          0,
+          0,
+          0
+         ]
+        },
+        "css": {
+         "background": "#12181fd9",
+         "radius": 8,
+         "color": "#ffffff",
+         "padding": [
+          8,
+          14,
+          8,
+          14
+         ],
+         "fontSize": 17,
+         "align": "center"
+        }
+       },
+       {
+        "type": "text",
+        "text": "{team.lift}",
+        "wrap": false,
+        "visible": {
+         "bind": "team.lift"
+        },
+        "pivot": [
+         0.5,
+         1
+        ],
+        "worldAnchor": {
+         "entity": "$ref:lift",
+         "offset": [
+          0,
+          2.8,
+          0
+         ]
+        },
+        "css": {
+         "background": "#12181fd9",
+         "radius": 8,
+         "color": "#ffffff",
+         "padding": [
+          8,
+          14,
+          8,
+          14
+         ],
+         "fontSize": 17
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "setUiDocument",
+   "args": {
+    "document": {
+     "uiDocumentId": "ours",
+     "name": "Everybody's HUD",
+     "perPlayer": false,
+     "root": {
+      "type": "panel",
+      "stretch": "both",
+      "children": [
+       {
+        "type": "stack",
+        "direction": "row",
+        "anchor": [
+         0.5,
+         0
+        ],
+        "offset": [
+         0,
+         16
+        ],
+        "gap": 14,
+        "css": {
+         "background": "#12181fd9",
+         "radius": 8,
+         "color": "#ffffff",
+         "padding": [
+          8,
+          14,
+          8,
+          14
+         ]
+        },
+        "children": [
+         {
+          "type": "text",
+          "text": "{team.time}",
+          "css": {
+           "fontSize": 20,
+           "bold": true
+          }
+         },
+         {
+          "type": "text",
+          "text": "{team.coins} of 23",
+          "css": {
+           "fontSize": 20,
+           "color": "#ffd76a"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "setUiDocument",
+   "args": {
+    "document": {
+     "uiDocumentId": "done",
+     "name": "Everybody is there",
+     "modal": true,
+     "layer": 5,
+     "initialFocus": "again",
+     "root": {
+      "type": "stack",
+      "anchor": [
+       0.5,
+       0.5
+      ],
+      "pivot": [
+       0.5,
+       0.5
+      ],
+      "gap": 12,
+      "align": "center",
+      "css": {
+       "background": "#12181ff2",
+       "radius": 14,
+       "padding": 32,
+       "color": "#ffffff"
+      },
+      "children": [
+       {
+        "type": "text",
+        "text": "Everybody is there!",
+        "css": {
+         "fontSize": 32,
+         "bold": true
+        }
+       },
+       {
+        "type": "text",
+        "text": "{team.time}, with {team.coins} of 23 coins",
+        "css": {
+         "fontSize": 18,
+         "color": "#ffd76a"
+        }
+       },
+       {
+        "type": "button",
+        "id": "again",
+        "text": "Once more",
+        "size": [
+         220,
+         48
+        ],
+        "css": {
+         "background": "#2f5d8f",
+         "radius": 8,
+         "fontSize": 18,
+         "color": "#ffffff",
+         "align": "center"
+        },
+        "onClick": {
+         "do": "event",
+         "name": "again"
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "setShell",
+   "args": {
+    "shell": {
+     "hud": [
+      "mine",
+      "ours"
+     ]
+    }
+   }
+  },
+  {
+   "op": "setOnline",
+   "args": {
+    "online": {}
+   }
+  },
+  {
+   "op": "setEventCues",
+   "args": {
+    "cues": [
+     {
+      "on": "event",
+      "name": "collected",
+      "assetId": "coin",
+      "volume": 0.5
+     },
+     {
+      "on": "event",
+      "name": "enter",
+      "assetId": "plate",
+      "volume": 0.6
+     },
+     {
+      "on": "signal",
+      "name": "done",
+      "assetId": "arrived",
+      "volume": 0.7
+     }
+    ]
+   }
+  },
+  {
+   "op": "setEnvironment",
+   "args": {
+    "sceneId": "scene-main",
+    "environment": {
+     "sky": {
+      "environmentIntensity": 0.1,
+      "mode": "procedural"
+     },
+     "fog": {
+      "mode": "exp2",
+      "color": "#b9cbe0",
+      "density": 0.004
+     },
+     "post": {
+      "antialias": "smaa"
+     }
+    }
+   }
+  }
+ ]
+}

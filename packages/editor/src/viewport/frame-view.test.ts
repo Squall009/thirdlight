@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { ENTRY_LEVEL_DEG, FRAME_PITCH_MAX_DEG, FRAME_PITCH_MIN_DEG, framePose, insideBox, unionBoxes, viewShowsBox, type FrameInsets } from './frame-view';
+import { ENTRY_LEVEL_DEG, FRAME_PITCH_MAX_DEG, FRAME_PITCH_MIN_DEG, framePose, insideBox, levelBox, unionBoxes, viewShowsBox, type FrameBox, type FrameInsets } from './frame-view';
 import { ViewFraming } from './view-framing';
 
 type V3 = [number, number, number];
@@ -146,13 +146,17 @@ describe('the view an editor opens with', () => {
 });
 
 describe('the view a scene opens with', () => {
-  const places: Record<string, V3> = { tree: [-12, 0, -9], walker: [0, 0, 0], post: [4, 1, -3], sun: [0, 90, 0], start: [0, 0, 400] };
+  const places: Record<string, V3> = { tree: [-12, 0, -9], walker: [0, 0, 0], post: [4, 1, -3], sun: [0, 90, 0], start: [0, 0, 400], sea: [0, -9, 0], isle: [0, -1, -6] };
+  const blocks: Record<string, [V3, V3]> = { sea: [[-200, -9.5, -200], [200, -8.5, 200]], isle: [[-15, -2, -16], [15, 0, 4]] };
   /** A view before its scene opened, moving as the orbit controls do: every move is reported. `kept`: where it last stood. */
   function closed(kept: { position: V3; target: V3 } | null = null) {
     const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 1000);
     camera.position.set(6, 5, 8);
     const orbit = { target: new THREE.Vector3(), update: () => framing.moved() };
-    const queries = { worldOf: (id: string) => new THREE.Matrix4().setPosition(...places[id]!), boundsOf: () => new THREE.Box3() };
+    const queries = {
+      worldOf: (id: string) => new THREE.Matrix4().setPosition(...places[id]!),
+      boundsOf: ([id]: string[]) => (blocks[id!] === undefined ? new THREE.Box3() : new THREE.Box3(new THREE.Vector3(...blocks[id!]![0]), new THREE.Vector3(...blocks[id!]![1]))),
+    };
     const memory = { view: () => kept, moved: (pose: { position: V3; target: V3 }) => void (kept = pose) };
     const framing = new ViewFraming({ adapter: () => ({}), camera, orbit, queries, memory, requestRender: () => undefined } as never);
     return { framing, far: () => camera.far, now: () => ({ position: camera.position.toArray(), target: orbit.target.toArray() }), kept: () => kept };
@@ -175,6 +179,17 @@ describe('the view a scene opens with', () => {
     ]);
     expect(target).toEqual([-4, 0.5, -4.5]);
     expect(seesWhole({ min: [-12, 0, -9], max: [4, 1, 0] }, position, target, 50, 16 / 9)).toBe(true);
+  });
+
+  it('shows the isle with what stands on it, not all of the sea round it', () => {
+    const { position, target } = opened([
+      { id: 'sea', kind: 'box' },
+      { id: 'isle', kind: 'box' },
+      { id: 'tree', kind: 'model' },
+    ]);
+    expect(target).toEqual([0, -1, -6]);
+    expect(seesWhole({ min: blocks['isle']![0], max: blocks['isle']![1] }, position, target, 50, 16 / 9)).toBe(true);
+    expect(Math.hypot(...position.map((v, i) => v - target[i]!))).toBeLessThan(60);
   });
 
   it('is left as it is where there is nothing to see', () => {
@@ -295,6 +310,30 @@ describe('a side view', () => {
     const { position, target } = framing.pose();
     framing.setPose({ position, target: [target[0], target[1] + 0.05, target[2]] });
     expect(framing.sideStep()).toBeNull();
+  });
+});
+
+describe('what a level is first seen by', () => {
+  const flat = (x: number, z: number, half: number): FrameBox => ({ min: [x - half, 0, z - half], max: [x + half, 1, z + half] });
+
+  it('is all of it without a ground far wider than everything on it, one round the other', () => {
+    const houses = [flat(-8, 0, 2), flat(8, 5, 2)];
+    expect(levelBox([flat(0, 0, 40), ...houses])).toEqual(unionBoxes(houses));
+    expect(levelBox([...houses, flat(0, 0, 40), flat(20, 0, 500)])).toEqual(unionBoxes(houses));
+  });
+
+  it('is the ground too where it is not that wide, beside the rest, or nearly all there is', () => {
+    const houses = [flat(-8, 0, 2), flat(8, 5, 2)];
+    for (const parts of [
+      [flat(0, 0, 25), ...houses],
+      [flat(100, 0, 40), ...houses],
+      [flat(0, 0, 40), flat(1, 1, 0)],
+      // Pieces of a road that goes on: the largest is not as wide as all of them.
+      [flat(0, 0, 40), flat(80, 0, 40), flat(160, 0, 40), ...houses],
+    ]) {
+      expect(levelBox(parts)).toEqual(unionBoxes(parts));
+    }
+    expect(levelBox([])).toBeNull();
   });
 });
 

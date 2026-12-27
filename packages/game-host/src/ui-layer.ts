@@ -26,7 +26,7 @@ import { UI_LIMITS, applyUiOutputToModel, readUiPath, uiImageRectProblem, uiPath
 import { anchorPlace, roomOfBox, type AnchorRoom } from './anchor-room';
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
-import { UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, placementProps, rotationOrigin, scaleBox, styleHasSlice, styleRules, tweenKeyframes } from './ui-css';
+import { STRAIGHT, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, placementProps, rotationOrigin, scaleBox, styleHasSlice, styleRules, tweenKeyframes, type Turned } from './ui-css';
 import { orderPick, spatialPick, type NavDirection } from './ui-nav';
 import { UiReads, type UiReader } from './ui-reads';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
@@ -34,6 +34,7 @@ import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { UiDrag, type DragGhost, type DragSpot } from './ui-drag';
 import { FieldKeyboard, afterInputSubmit, inputSubmitText, refillInput, setInputText, typeIntoInput, wireInputField, type InputFieldState } from './ui-input';
 import { drawIcon, drawImageWidget } from './ui-image';
+import { turn, turnedIn } from './ui-mirror';
 import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node';
 import { FieldFocus } from './ui-field-focus';
 import { SliceCanvases, SliceDirtyTracker, pageSliceBackend } from './ui-slice-canvas';
@@ -255,6 +256,8 @@ interface Rec extends UiReader {
   /** The offset axes bound to the view model ([x, y]) and the last applied offset, opacity and rotation. */
   offsetAxes?: [boolean, boolean];
   offsetKey?: string;
+  /** Placed from the other side (`ui-mirror`). */
+  turned?: Turned;
   opacityKey?: string;
   rotationKey?: string;
   imageKey?: string;
@@ -310,6 +313,7 @@ class DocView {
   focus: Rec | null = null;
   leaving = false;
   scale = { s: 1, ox: 0, oy: 0, key: '' };
+  private turned: Turned = STRAIGHT;
   /** A widget may draw a 9-sliced image (the frame's slice pass walks the document). */
   private hasSlices = false;
   /** A clipped stack or list scrolls (the frame's scroll pass walks the document). */
@@ -869,8 +873,8 @@ class DocView {
       if (rec.offsetKey !== key) {
         rec.offsetKey = key;
         const anchor = w.anchor ?? [0, 0];
-        if (axes[0]) setProp(rec.el, 'left', anchorCalc(anchor[0], x));
-        if (axes[1]) setProp(rec.el, 'top', anchorCalc(anchor[1], y));
+        if (axes[0]) setProp(rec.el, rec.turned?.[0] === true ? 'right' : 'left', anchorCalc(anchor[0], x));
+        if (axes[1]) setProp(rec.el, rec.turned?.[1] === true ? 'bottom' : 'top', anchorCalc(anchor[1], y));
       }
     }
     if (w.opacity !== undefined) {
@@ -1091,6 +1095,7 @@ class DocView {
 
   /** The document's view box (scale mode: a reference size fitted to, covering or expanded to the view). */
   layout(vw: number, vh: number): void {
+    if (this.doc.mirror === true) this.hang();
     const sc = this.doc.scale;
     const { reference } = this.layer.deps;
     const high = reference === undefined ? 0 : ((this.top?.kids[0]?.el as { offsetHeight?: number } | undefined)?.offsetHeight ?? 0);
@@ -1103,6 +1108,15 @@ class DocView {
     const box = scaleBox(sc.mode, reference?.(sc.reference, high, { width: vw, height: vh }) ?? sc.reference, vw, vh);
     this.scale = { s: box.s, ox: box.ox, oy: box.oy, key };
     setProps(this.content, [['width', `${box.width}px`], ['height', `${box.height}px`], ['transform', `translate(${box.ox}px, ${box.oy}px) scale(${box.s})`]]);
+  }
+
+  /** From the edges of the screen that its part is at. */
+  private hang(): void {
+    const { box, page } = this.layer.place();
+    const to = turnedIn(box, page);
+    if (this.top === null || (to[0] === this.turned[0] && to[1] === this.turned[1])) return;
+    this.turned = to;
+    turn(this.top, to, (rec) => this.renderMotion(rec));
   }
 
   play(tween: string, widget?: string): { finished?: Promise<unknown> } | null {
@@ -1145,6 +1159,8 @@ class LayerImpl implements UiLayer {
   /** The HUD documents the host shows (the game shell's), under the simulation's. */
   private hud: DocView[] = [];
   private hudKey = '';
+  /** Names this layer's style classes and fonts: a stylesheet holds for the whole page, where each player's part has a layer of its own. */
+  private readonly serial = nextLayer();
   private idSerial = 0;
   /** Every widget is brought up to date at the next refresh (what changed is no value of the view model alone). */
   private dirty = true;
@@ -1168,7 +1184,6 @@ class LayerImpl implements UiLayer {
   constructor(readonly deps: UiLayerDeps) {
     this.dom = deps.dom;
     this.fields = new FieldFocus(deps.dom, deps.focusGame);
-    layerSerial += 1;
     this.annotate = deps.annotate === true;
     this.docs = new Map(deps.documents.map((d) => [d.uiDocumentId, d] as const));
     this.themes = new Map((deps.themes ?? []).map((t) => [t.uiThemeId, t] as const));
@@ -1209,7 +1224,7 @@ class LayerImpl implements UiLayer {
         onFontsChanged: (ids) => this.root.setAttribute?.('data-fonts', ids),
         onAssetsChanged: (batch) => this.assetsChanged(batch),
       },
-      `ui${layerSerial}`,
+      `ui${this.serial}`,
     );
     this.stopSliceReady =
       this.page.slices?.addReadyListener((els) => {
@@ -1226,9 +1241,10 @@ class LayerImpl implements UiLayer {
     return { baseSheet: null, slices: backend === null ? null : new SliceCanvases(backend) };
   })();
 
-  nextId(): number {
+  /** What ends a class name that nothing else in the page has. */
+  nextId(): string {
     this.idSerial += 1;
-    return this.idSerial;
+    return `${this.serial}-${this.idSerial}`;
   }
 
   // --- assets ---------------------------------------------------------------
@@ -1938,6 +1954,10 @@ function dragGhost(spot: DragSpot, x: number, y: number, [left, top]: readonly n
 
 /** Names each layer's holder apart (a Play page and an editor preview may each have one). */
 let layerSerial = 0;
+function nextLayer(): number {
+  layerSerial += 1;
+  return layerSerial;
+}
 
 /** A view of `viewport` CSS px (default: the window's) at the page's device pixel ratio. */
 export function pageUiView(viewport?: { width: number; height: number }): UiView {

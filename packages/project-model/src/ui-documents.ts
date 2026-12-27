@@ -325,6 +325,13 @@ export interface UiDocument {
    * `uiDocumentPerPlayer`). A game for one player shows every document once.
    */
   perPlayer?: boolean;
+  /**
+   * In a player's part at the right of the screen, what hangs from the left
+   * of the document hangs from the right instead, and in one at the bottom
+   * what hangs from the top hangs from the bottom: each player's HUD is at
+   * the edge of the screen next to them (absent false; with `perPlayer`).
+   */
+  mirror?: boolean;
   /** The input action map active while it has the focus (absent: every map stays active). */
   actionMap?: string;
   theme?: string;
@@ -965,7 +972,7 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
 // Documents and themes
 // ---------------------------------------------------------------------------
 
-const DOC_KEYS = ['uiDocumentId', 'name', 'layer', 'modal', 'focus', 'perPlayer', 'actionMap', 'theme', 'scale', 'styles', 'icons', 'tweens', 'showTween', 'hideTween', 'initialFocus', 'onCancel', 'sounds', 'preloadImages', 'root'];
+const DOC_KEYS = ['uiDocumentId', 'name', 'layer', 'modal', 'focus', 'perPlayer', 'mirror', 'actionMap', 'theme', 'scale', 'styles', 'icons', 'tweens', 'showTween', 'hideTween', 'initialFocus', 'onCancel', 'sounds', 'preloadImages', 'root'];
 
 /** What a document references outside itself (checked against the project by `validateUiReferences`). */
 export interface UiDocumentRefs {
@@ -1014,6 +1021,7 @@ export function validateUiDocument(value: unknown, path: string, errors: ModelEr
   bool(errors, value['modal'], `${path}/modal`, 'modal');
   bool(errors, value['focus'], `${path}/focus`, 'focus');
   bool(errors, value['perPlayer'], `${path}/perPlayer`, 'perPlayer');
+  bool(errors, value['mirror'], `${path}/mirror`, 'mirror');
   oneOf(errors, value['actionMap'], `${path}/actionMap`, inputMaps, 'actionMap');
   if (value['theme'] !== undefined && (typeof value['theme'] !== 'string' || !ID_RE.test(value['theme']))) err(errors, 'field_value', `${path}/theme`, 'theme names a UI theme', value['theme'], 'a uiThemeId');
   const scale = value['scale'];

@@ -1,5 +1,5 @@
 /**
- * Mover signals (`stopOn`, `toggleOn`, `reverseOn`, next to
+ * Mover signals (`stopOn`, `toggleOn`, `reverseOn`, `returnOn`, next to
  * `startOn`), the `gravity` easing (constant acceleration from each point,
  * each stretch taking as long as at its speed), and a mover in a game with
  * nothing to collide with.
@@ -91,6 +91,61 @@ describe('mover signals', () => {
     h.step(['back']);
     steps(h, 200);
     expect(h.x()).toBeCloseTo(0, 9);
+  });
+
+  it('returnOn sends a once-mover back to its start from wherever it is, and startOn out again', () => {
+    const h = blocksWith({ waypoints: [[1.2, 0, 0]], speed: 1.2, mode: 'once', startOn: 'open', returnOn: 'close' });
+    h.step(['close']); // before its first start there is nothing to come back from
+    steps(h, 5);
+    expect(h.x()).toBe(0);
+    h.step(['open']);
+    steps(h, 59);
+    expect(h.x()).toBeCloseTo(0.6, 9);
+    h.step(['close']);
+    expect(h.x()).toBeCloseTo(0.59, 9);
+    h.step(['close']); // said again: it goes on back
+    expect(h.x()).toBeCloseTo(0.58, 9);
+    h.step(['open']);
+    expect(h.x()).toBeCloseTo(0.59, 9);
+    steps(h, 100);
+    expect(h.x()).toBeCloseTo(1.2, 9);
+    h.step(['open']); // open already
+    steps(h, 5);
+    expect(h.x()).toBeCloseTo(1.2, 9);
+    h.step(['close']);
+    steps(h, 200);
+    expect(h.x()).toBeCloseTo(0, 9);
+    h.step(['close']); // closed already: the next start still sends it out
+    h.step(['open']);
+    steps(h, 200);
+    expect(h.x()).toBeCloseTo(1.2, 9);
+  });
+
+  it('with its start and its return signal in one step it goes out: a second plate still holds the door', () => {
+    const h = blocksWith({ waypoints: [[1.2, 0, 0]], speed: 1.2, mode: 'once', startOn: 'open', returnOn: 'close' });
+    for (let i = 0; i < 30; i++) h.step(['open']);
+    const at = h.x();
+    h.step(['open', 'close']);
+    expect(h.x()).toBeCloseTo(at + 0.01, 9);
+    h.step(['close']);
+    expect(h.x()).toBeCloseTo(at, 9);
+    h.step(['open', 'close']);
+    expect(h.x()).toBeCloseTo(at + 0.01, 9);
+  });
+
+  it('a return moves a held once-mover; a mover that goes back and forth does not read it', () => {
+    const held = blocksWith({ waypoints: [[1.2, 0, 0]], speed: 1.2, mode: 'once', stopOn: 'halt', returnOn: 'home' });
+    steps(held, 60);
+    held.step(['halt']);
+    steps(held, 20);
+    expect(held.x()).toBeCloseTo(0.6, 9);
+    held.step(['home']);
+    steps(held, 100);
+    expect(held.x()).toBeCloseTo(0, 9);
+    const both = blocksWith({ waypoints: [[1.2, 0, 0]], speed: 1.2, mode: 'pingpong', returnOn: 'home' });
+    steps(both, 60);
+    both.step(['home']);
+    expect(both.x()).toBeCloseTo(0.61, 9);
   });
 
   it('a reversed loop goes round the other way', () => {

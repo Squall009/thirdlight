@@ -1004,7 +1004,8 @@ export const mover: ComponentDescriptor = {
     signal('stopOn', 'Stop on signal', 'This signal holds it where it is (still solid); its start or toggle signal moves it again.'),
     signal('toggleOn', 'Toggle on signal', 'This signal moves it if it is held, and holds it if it moves.'),
     signal('reverseOn', 'Reverse on signal', 'This signal turns it around, back the way it came (a finished once-mover goes back to its start).'),
-  ], { rules: ['startOn, stopOn and toggleOn name different signals.'] }),
+    signal('returnOn', 'Return on signal', 'This signal sends it back to its start from wherever it is; its start signal then sends it out again, and wins when both come at once (a door that a plate holds open).', { when: when('mode', 'once') }),
+  ], { rules: ['startOn, stopOn, toggleOn and returnOn name different signals.'] }),
   // A new mover goes 4 m sideways and back at 2 m/s (a brisk walk), pausing 0.5 s at each end (reads as a stop, not a bounce).
   add: { kind: 'menu', value: { waypoints: [[4, 0, 0]], speed: 2, mode: 'pingpong', wait: 0.5 } },
   // Placeholder boxes against the engine's default 1.8 m character: a 2 m platform to stand on and a 3 m door

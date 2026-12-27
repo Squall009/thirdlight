@@ -18,6 +18,7 @@ A HUD, menu or screen drawn over the game view.
 | `modal` | bool | `false` |  | **Modal.** Blocks the documents under it and takes the focus. |
 | `focus` | bool |  |  | **Takes focus.** Takes the keyboard/gamepad focus when shown (absent: when modal). |
 | `perPlayer` | bool |  |  | **One per player.** Each player at the machine has one in their own part of the screen, with their own values; off: one over the whole screen (absent: one each where every player has their own picture and nothing in it can be used, else one). |
+| `mirror` | bool | `false` |  | **Mirror by its side.** With one per player: in a part at the right of the screen, what hangs from the left hangs from the right instead, and in one at the bottom, what hangs from the top hangs from the bottom. So a HUD made for the top left corner is in each player's own corner. |
 | `actionMap` | enum: `gameplay`, `ui` |  |  | **Action map.** The input map active while it has the focus (absent: every map). |
 | `scale` | object |  |  | **Scale.** Draw at a reference size scaled to the view (absent: 1 CSS px per unit). |
 | `scale.reference` | vec2 [w, h] | `[1280,720]` | 16 – 16384, step 1, px | **Reference size.** The size the document is laid out at. (required) |
