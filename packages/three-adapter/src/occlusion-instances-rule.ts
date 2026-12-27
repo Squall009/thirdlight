@@ -81,6 +81,8 @@ export const COPY_FLOATS = INSTANCE_MATRIX_FLOATS;
  * culled whole, which use none): its world box's min xyz from this float, its max xyz four floats later.
  */
 export const COPY_BOX_FLOAT = 8;
+/** Where a far draw's copy says which pictures (bits by their numbers) leave it out: their near field draws there. */
+export const COPY_LEFT_OUT_FLOAT = COPY_BOX_FLOAT + 7;
 
 /** The WebGPU limits a pool of copies is bound under (structural: a GPUSupportedLimits). */
 export interface PoolDeviceLimits {

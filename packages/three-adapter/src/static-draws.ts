@@ -822,7 +822,7 @@ function changedSince(rec: Drawn, d: StaticDraw, renderer: object, renderId: num
   const fixedTracker = d.material.userData[FIXED_NODES_KEY] as FixedNodesTracker | undefined;
   if (fixedTracker !== undefined) {
     if (rec.fixedState === null) rec.fixedState = [];
-    if (fixedTracker.changed(d.object, rec.fixedState)) changed = true;
+    if (fixedTracker.changed(d.object, rec.fixedState, d.camera)) changed = true;
   } else if (rec.fixedState !== null) {
     rec.fixedState = null;
     changed = true;
@@ -853,7 +853,7 @@ export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
           drawn.delete(renderObject);
           if (prior.fixedState !== null) {
             const fixedState = prior.fixedState;
-            const changed = fixedTracker.changed(d.object, fixedState);
+            const changed = fixedTracker.changed(d.object, fixedState, d.camera);
             const owed = prior.again;
             const again = changed && refresh !== FULL && f.renderer.getMRT()?.has(MOTION_TARGET) === true;
             nonStaticFixed.set(renderObject, { fixedState, again });
@@ -861,13 +861,13 @@ export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
           }
         }
         const fixedState: unknown[] = [];
-        fixedTracker.changed(d.object, fixedState);
+        fixedTracker.changed(d.object, fixedState, d.camera);
         nonStaticFixed.set(renderObject, { fixedState, again: false });
         return refresh;
       }
       const owed = rec.again;
       rec.again = false;
-      const changed = fixedTracker.changed(d.object, rec.fixedState);
+      const changed = fixedTracker.changed(d.object, rec.fixedState, d.camera);
       if (changed && refresh !== FULL && f.renderer.getMRT()?.has(MOTION_TARGET) === true) rec.again = true;
       return changed || owed ? FULL : refresh;
     }
@@ -890,11 +890,11 @@ export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
           nonStaticFixed.delete(renderObject);
           fixedState = prior.fixedState;
           owed = prior.again;
-          changed = fixedTracker.changed(d.object, fixedState);
+          changed = fixedTracker.changed(d.object, fixedState, d.camera);
           if (changed && refresh !== FULL && f.renderer.getMRT()?.has(MOTION_TARGET) === true) again = true;
         } else {
           fixedState = [];
-          fixedTracker.changed(d.object, fixedState);
+          fixedTracker.changed(d.object, fixedState, d.camera);
         }
       }
       rec = { world: Float64Array.from(d.object.matrixWorld.elements), fixedOrigin, material, materialStamp: material.stamp, geometry, geometryStamp: geometry.stamp, lights: drawLightsStamp(d, f.renderId), environment: environmentStamp(d.scene, f.renderId), width: d.context.width, height: d.context.height, fixedState, again };

@@ -4,7 +4,7 @@
  * is proven in stream.test.ts and stream-levels.test.ts; here only what a second view changes.
  */
 import { join } from 'node:path';
-import { chunkDistance2, ChunkDrawBatcher, chunkInWorld, chunkKey, createWorldStore, DrawnWorlds, inLoadRing, jobRadius, levelNodeDistance, NEAR_COVER_HIDDEN, VoxelStreamer, WORLD_RULES, type Focus, type NearCoverWire, type StreamRing } from '@thirdlight/voxel';
+import { chunkDistance2, ChunkDrawBatcher, chunkInWorld, chunkKey, createWorldStore, inLoadRing, inViewPart, jobRadius, levelNodeDistance, NEAR_COVER_HIDDEN, VoxelStreamer, WORLD_RULES, type Focus, type NearCoverWire, type StreamRing, type ViewPart } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 import { checkLevels } from './lod-checks';
 import { DiskRegions } from './stream-node';
@@ -81,24 +81,33 @@ describe('streamer round two views (workers, region files on disk)', () => {
     for (const g of groundRound(THERE)) expect(s.isResident(g.cx, g.cy, g.cz)).toBe(false);
   }, 60_000);
 
-  it('has each picture draw the ground round its own view as the only one would, and none of the other\'s', async () => {
-    /** The near draws and the cover each view's picture holds, the views where they are told to be and the stream at rest. */
+  it('tells each picture its part of the near ground: what the only view would have, and none of the other\'s', async () => {
+    /** The near draws and the cover each view's picture shows, the views where they are told to be and the stream at rest. */
     const pictures = (views: Record<string, Focus>): Promise<Record<string, { near: Set<string>; cover: NearCoverWire }>> => {
       const s = streamer(256 * 1024 * 1024);
-      const held = new DrawnWorlds();
-      const own = Object.keys(views).map((view) => ({ view, worlds: held.picture(view), near: new Set<string>(), cover: null as NearCoverWire | null }));
+      const drawn = new Set<string>();
+      let parts: readonly ViewPart[] = [];
+      const covers = new Map<string | null, NearCoverWire>();
       new ChunkDrawBatcher('w', s, 32, (b) => {
-        held.take(b);
-        for (const p of own) {
-          const mine = p.worlds.of(b);
-          for (const c of mine.chunks) {
-            const key = `${c.level ?? 0}:${c.cx},${c.cy},${c.cz}`;
-            if (c.kind === 'draw') p.near.add(key);
-            else if (c.kind === 'remove') p.near.delete(key);
-          }
-          p.cover = mine.nearCover ?? p.cover;
+        for (const c of b.chunks) {
+          const key = `${c.level ?? 0}:${c.cx},${c.cy},${c.cz}`;
+          if (c.kind === 'draw') drawn.add(key);
+          else if (c.kind === 'remove') drawn.delete(key);
         }
+        if (b.nearCover !== undefined) covers.set(null, b.nearCover);
+        for (const p of b.parts ?? []) if (p.nearCover !== undefined) covers.set(p.view, p.nearCover);
+        parts = b.parts ?? parts;
       });
+      const shown = (view: string): { near: Set<string>; cover: NearCoverWire } => {
+        const part = parts.find((p) => p.view === view);
+        const inPart = (key: string): boolean => {
+          const [level, at] = key.split(':') as [string, string];
+          const side = 32 * 2 ** Number(level);
+          const [nx, , nz] = at.split(',').map(Number) as [number, number, number];
+          return part === undefined || inViewPart(part, nx * side, nz * side, side);
+        };
+        return { near: new Set([...drawn].filter(inPart)), cover: covers.get(part === undefined ? null : view)! };
+      };
       const all = Object.entries(views).map(([view, at]) => ({ ...at, view }));
       // The second comes to a first who has their ground.
       s.setViews(all.slice(0, 1));
@@ -106,7 +115,7 @@ describe('streamer round two views (workers, region files on disk)', () => {
         s.setViews(all);
         await s.settle();
         await sleep(20);
-        return Object.fromEntries(own.map((p) => [p.view, { near: p.near, cover: p.cover! }]));
+        return Object.fromEntries(Object.keys(views).map((view) => [view, shown(view)]));
       });
     };
     const [{ main: alone }, both] = await Promise.all([pictures({ main: THERE }), pictures({ main: HERE, 'player-2': THERE })]);

@@ -252,7 +252,7 @@ export type StreamEvent =
   | LevelEvent
   | ReliefEvent
   | CollisionEvent
-  /** What each view's picture draws of the near field changed (view-parts.ts; told once several views look). */
+  /** What each view's picture shows of the near field changed (view-parts.ts; told once several views look). */
   | { readonly type: 'parts'; readonly parts: readonly ViewPart[] };
 
 /** A refresh's edits for a chunk joined with what is already in flight: the same parts' boxes grow into one, a whole chunk swallows a box. */
@@ -1156,8 +1156,6 @@ export class VoxelStreamer {
     if (this.edits.pending) return false;
     // Under a map eye nothing is asked and nothing held: idle once the reads already out have come back.
     if (this.map !== null) return this.source.reads === 0 && this.chunks.size === 0;
-    // (An update more of what a view draws until it has it all.)
-    if (this.plan.parts.growing) return false;
     if (quiet) {
       // Quiet looks past work out (reads, decodes, jobs: each ends with a poke, moving `activity`) at what could be
       // asked for now: stored chunks held for the pool's room, sections, nodes and bodies' ground that could go out.

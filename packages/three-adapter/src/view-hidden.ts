@@ -35,6 +35,15 @@ export function seesAsView(camera: THREE.Camera, view: number): void {
   camera.layers.enable(VIEW_LAYER + view);
 }
 
+/** The view `camera` is that of (its bit; 0: no view's). */
+const viewOfCamera = (camera: THREE.Camera): number => (camera.layers.mask >>> VIEW_LAYER) & EVERY_VIEW;
+
+/** The number of the view `camera` is that of (one that is no view's: 0, as the first view's). */
+export function viewNumberOf(camera: THREE.Camera): number {
+  const own = viewOfCamera(camera);
+  return own === 0 ? 0 : 31 - Math.clz32(own & -own);
+}
+
 /** Why a mesh is hidden (bits). */
 export const HIDDEN_BY_CUTAWAY = 1;
 export const HIDDEN_BY_ROOM = 2;
@@ -74,6 +83,11 @@ function layOut(o: THREE.Object3D): void {
   if (why !== 0 && (why & HIDDEN_FROM_SHADOWS) === 0) on |= 1 << OFF_VIEW_LAYER;
   if (why === HIDDEN_BY_OWN_VIEW) on |= (EVERY_VIEW & ~((o.userData[HIDDEN_IN_KEY] as number | undefined) ?? 0)) << VIEW_LAYER;
   o.layers.mask = (o.layers.mask & ~TOLD_BY) | on;
+}
+
+/** The views `o` is left out of (bits by their numbers; {@link hideInViews}). */
+export function viewsLeftOut(o: THREE.Object3D): number {
+  return hiddenFromView(o, HIDDEN_BY_OWN_VIEW) ? ((o.userData[HIDDEN_IN_KEY] as number | undefined) ?? 0) : 0;
 }
 
 /** Leave `o` out of these views and of no others (bits by their numbers; 0: of none). */
@@ -125,13 +139,15 @@ export function keptFromOcclusion(o: THREE.Object3D): boolean {
 
 /**
  * Whether occlusion culling may test `o` for `camera`: drawn, kept by no
- * host, hidden by no reason decided before it, and on the camera's layers,
- * or off them only because occlusion itself hid it (a hidden draw is asked
- * again, so it shows at the first answer that sees it). A draw it may not
- * test is drawn whole by every path.
+ * host, hidden by no reason decided before it (what some views leave out is
+ * tested for those that see it), and on the camera's layers, or off them only
+ * because occlusion itself hid it (a hidden draw is asked again, so it shows
+ * at the first answer that sees it). A draw it may not test is drawn whole by
+ * every path.
  */
 export function occlusionMayTest(o: THREE.Object3D, camera: THREE.Camera): boolean {
-  if (!o.visible || keptFromOcclusion(o) || hiddenFromView(o, HIDDEN_BEFORE_OCCLUSION)) return false;
+  if (!o.visible || keptFromOcclusion(o) || hiddenFromView(o, HIDDEN_BEFORE_OCCLUSION & ~HIDDEN_BY_OWN_VIEW)) return false;
+  if (hiddenFromView(o, HIDDEN_BY_OWN_VIEW)) return (viewOfCamera(camera) & ~viewsLeftOut(o)) !== 0;
   return hiddenFromView(o, HIDDEN_BY_OCCLUSION) || camera.layers.test(o.layers);
 }
 

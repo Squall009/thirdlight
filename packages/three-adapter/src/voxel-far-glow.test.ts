@@ -66,7 +66,7 @@ describe('the far glow', () => {
     let asked = 0;
     const renderer = { initTexture: () => undefined, copyTextureToTexture: () => undefined } as unknown as VoxelGridRenderer;
     const v = new VoxelFarView({ grid, origin: new FloatingOrigin({ grid }), surface, renderer, glows: () => (asked++, new Float32Array(FAR_GLOW_MATERIALS * 3)) });
-    v.apply({ added: [{ level: 2, nx: 0, ny: 0, nz: 0, mesh: { vertexCount: 3, vertices: new Uint8Array(3 * FAR_VERTEX_BYTES), indices: new Uint16Array([0, 1, 2]), skirtTriangles: 0 } }], removed: [] }, undefined);
+    v.apply({ added: [{ level: 2, nx: 0, ny: 0, nz: 0, mesh: { vertexCount: 3, vertices: new Uint8Array(3 * FAR_VERTEX_BYTES), indices: new Uint16Array([0, 1, 2]), skirtTriangles: 0 } }], removed: [] });
     const mesh = v.root.children.find((c) => (c as THREE.Mesh).isMesh === true) as THREE.Mesh;
     const material = mesh.material as THREE.Material & { emissiveNode: unknown };
     expect(material.emissiveNode).not.toBeNull();

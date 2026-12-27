@@ -13,7 +13,7 @@ import { markRefused } from './node-builds';
 import { attachProjectedDecals, decalBoxesSince, decalReaches, decalReachStamp, drawsDecals, ProjectedDecals, type DecalHitBox } from './projected-decals';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
-import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
+import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView, hideInViews, seesAsView } from './view-hidden';
 import { groundPoolsOf, VoxelGroundPool, type OwnDraws } from './voxel-ground-pool';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_SURFACE_KEY } from './voxel-surface';
@@ -144,6 +144,30 @@ describe('the voxel ground pool', () => {
     // One picture again.
     s.frame();
     expect([s.slots(s.camera), s.slots(other).length]).toEqual([[1, 2], 3]);
+  });
+
+  it('leaves ground out of a picture whose player it is far land to, though it lies in view; the others and every other camera draw it', () => {
+    const s = setup();
+    const [near, , mine] = [s.add(0, -10, 1), s.add(0, -20, 2), s.add(0, -30, 3)];
+    const other = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+    seesAsView(s.camera, 0);
+    seesAsView(other, 1);
+    const frame = (): number[][] => {
+      for (const c of [s.camera, other]) c.updateMatrixWorld();
+      s.culler.update([s.camera, other]);
+      s.pool.update(s.culler.view, null);
+      return [s.slots(s.camera), s.slots(other), s.slots(new THREE.OrthographicCamera()).sort()];
+    };
+    expect(frame()).toEqual([[1, 2, 3], [1, 2, 3], [1, 2, 3]]);
+    hideInViews(near, 0b10);
+    hideInViews(mine, 0b01);
+    s.pool.listAgain();
+    expect(frame()).toEqual([[1, 2], [2, 3], [1, 2, 3]]);
+    // It stays in the shared draw: nothing draws it on its own for the picture that shows it.
+    expect([near, mine].map((m) => hiddenFromView(m, HIDDEN_BY_POOL))).toEqual([true, true]);
+    for (const m of [near, mine]) hideInViews(m, 0);
+    s.pool.listAgain();
+    expect(frame()).toEqual([[1, 2, 3], [1, 2, 3], [1, 2, 3]]);
   });
 
   it('pools nothing before its programs are built, nor a relief surface ever', () => {

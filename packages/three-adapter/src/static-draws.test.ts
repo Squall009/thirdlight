@@ -626,6 +626,30 @@ describe('static set draws', () => {
     expect(pass()).toEqual([SHARED, NONE, FULL]);
     expect(pass()).toEqual([SHARED, NONE, NONE]);
 
+    // Several players, a ring round each: a picture's draw reads the one its camera is nearest to, another when that changes.
+    const pictures = [10, 200].map((x) => {
+      const camera = new THREE.PerspectiveCamera();
+      camera.position.x = x;
+      camera.updateMatrixWorld();
+      return { ...roOf(reliefMesh), camera };
+    });
+    const each = (): number[] => {
+      staticDrawsFrame(renderer);
+      return pictures.map((ro) => observer.needsRefresh(ro, { renderer, renderId: ++renderId }));
+    };
+    surface.setRelief({ focus: [new THREE.Vector3(12, 0, 0), new THREE.Vector3(204, 0, 0)] });
+    each();
+    expect(each()).toEqual([SHARED, SHARED]);
+    pictures[1]!.camera.position.x = 120;
+    pictures[1]!.camera.updateMatrixWorld();
+    expect(each()).toEqual([SHARED, SHARED]);
+    pictures[1]!.camera.position.x = 40;
+    pictures[1]!.camera.updateMatrixWorld();
+    expect(each()).toEqual([SHARED, FULL]);
+    expect(each()).toEqual([SHARED, SHARED]);
+    surface.setRelief({ focus: new THREE.Vector3(10, 0, 0) });
+    pass();
+
     // Table upload (setLooks), grids.onTexture, setBlendMetres, and setCoverReach refresh all chunks once.
     surface.setLooks(() => ({ colour: 0x404040, pattern: 1 }));
     expect(pass()).toEqual([FULL, FULL, FULL]);

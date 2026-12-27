@@ -46,6 +46,7 @@ import type { SceneAdapterModels } from './models';
 import type { RenderGraph } from './render-graph';
 import { KeptEyes, nearestAcross, type EyeList } from './view-eyes';
 import type { CoverTint } from './voxel-cover-tint';
+import type { WorldPicture } from './voxel-near-parts';
 
 /** A realized object as the cut reads it: its id, its Static flag and its components. */
 export interface StampCandidateDoc {
@@ -67,8 +68,10 @@ export interface VoxelDrawnLevels {
    * the voxel materials' ground cover tints (absent: as they were; voxel-cover-tint.ts).
    */
   setDrawEnds?(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare' | 'coverReachM'> | null, coverTints?: ReadonlyMap<number, CoverTint>): void;
-  /** The farthest any world's near field draws from a page position (metres; its near cover's farthest corner), null where none draws. */
-  nearReach?(x: number, y: number, z: number): number | null;
+  /** The farthest any world's near field draws from a page position (metres; its near cover's farthest corner) in picture `slot` (the first), null where none draws. */
+  nearReach?(x: number, y: number, z: number, slot?: number): number | null;
+  /** The pictures the frame draws, the first one first, their cameras as they are drawn (before {@link nearReach} is asked for them): each shows the near ground of its own view. */
+  seen?(pictures: readonly WorldPicture[]): void;
 }
 
 /**

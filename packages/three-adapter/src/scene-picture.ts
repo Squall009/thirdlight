@@ -17,11 +17,14 @@ import type { SeenCorner } from './seen-part';
 import { EYE, MOST_VIEWS } from './view-cull';
 import type { EyeList } from './view-eyes';
 import { seesAsView } from './view-hidden';
+import type { WorldPicture } from './voxel-near-parts';
 
 export type CameraView = Partial<CameraViewInfo>;
 
 /** What a picture reads of the game's view (each optional: a runtime may lack it). */
 export interface PictureRuntime {
+  /** The view's name in the simulation (absent: this host names none). */
+  readonly viewId?: string;
   /** (`aim`: where the middle of the view lies in the picture, and what is seen of it; absent: in its middle, all of it.) */
   readCameraView?: (p: number[], r: number[]) => (Pick<DrawnLens, 'fovY' | 'near' | 'far' | 'between'> & { readonly aim?: { readonly x: number; readonly y: number; readonly seen?: readonly SeenCorner[] } }) | null;
   setCameraViewport?: (w: number, h: number) => boolean;
@@ -38,7 +41,7 @@ export interface PictureScene {
   readonly held: HeldObjects;
 }
 
-export class ScenePicture {
+export class ScenePicture implements WorldPicture {
   /** The view's camera, posed every frame from the camera brain. */
   readonly camera = new AimedCamera(60, 1, 0.1, 100);
   /** The view on screen this frame (null: the game says nothing of it). */
@@ -67,6 +70,10 @@ export class ScenePicture {
     readonly slot = 0,
   ) {
     seesAsView(this.camera, slot);
+  }
+
+  get name(): string | null {
+    return this.rt().viewId ?? null;
   }
 
   /** What the simulation hides from this view. */
@@ -100,7 +107,7 @@ export class ScenePicture {
    * the camera's own only up to its split (far-depth.ts), and a near surface past the split loses to the far hits
    * behind it).
    */
-  fit(renderer: AnyRenderer, nearReach: ((x: number, y: number, z: number) => number | null) | undefined): void {
+  fit(renderer: AnyRenderer, nearReach: ((x: number, y: number, z: number, slot?: number) => number | null) | undefined): void {
     const { camera } = this;
     const [w, h] = this.canvas.fit(renderer);
     this.width = w;
@@ -110,7 +117,7 @@ export class ScenePicture {
     const seen = seenOf(camera);
     seen?.set(this.outline, camera.aspect);
     seen?.cutCanvas(renderer as never);
-    this.farPlane.apply(camera, nearReach?.(camera.position.x, camera.position.y, camera.position.z) ?? null);
+    this.farPlane.apply(camera, nearReach?.(camera.position.x, camera.position.y, camera.position.z, this.slot) ?? null);
     camera.updateProjectionMatrix();
   }
 

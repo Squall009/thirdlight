@@ -440,8 +440,8 @@ export interface VoxelReliefSettings {
   readonly displace?: boolean;
   /** Bend the lighting normal by the heights. */
   readonly bump?: boolean;
-  /** The point (scene metres) the relief ring is centred on, and the distances over which displacement fades to none. */
-  readonly focus?: THREE.Vector3;
+  /** The point (scene metres) the relief ring is centred on, or one for each view of the world, of which a picture shows the ring nearest to its eye; and the distances over which displacement fades to none. */
+  readonly focus?: THREE.Vector3 | readonly THREE.Vector3[];
   readonly fadeStartM?: number;
   readonly fadeEndM?: number;
 }
@@ -823,9 +823,11 @@ function makeSurfaceFixedTracker(
   table: VoxelMaterialTable,
   getSurfaceStamp: () => number,
   getReliefStamp: () => number,
+  /** The relief ring `camera` sees (an index). */
+  getRing: (camera: THREE.Camera) => number,
 ): FixedNodesTracker {
   return {
-    changed(object, state) {
+    changed(object, state, camera) {
       const s = object.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject | undefined;
       const slot = s?.slot;
       const geo = (object as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
@@ -839,8 +841,9 @@ function makeSurfaceFixedTracker(
       const s6 = slot !== undefined ? slot.w : -1;
       const s7 = s !== undefined ? s.cellMetres : 0;
       const s8 = hasCrease ? getReliefStamp() : 0;
+      const s10 = hasCrease ? getRing(camera) : 0;
       if (
-        state.length === 10 &&
+        state.length === 11 &&
         state[0] === s0 &&
         state[1] === s1 &&
         state[2] === s2 &&
@@ -850,7 +853,8 @@ function makeSurfaceFixedTracker(
         state[6] === s6 &&
         state[7] === s7 &&
         state[8] === s8 &&
-        state[9] === s
+        state[9] === s &&
+        state[10] === s10
       ) {
         return false;
       }
@@ -864,7 +868,8 @@ function makeSurfaceFixedTracker(
       state[7] = s7;
       state[8] = s8;
       state[9] = s;
-      state.length = 10;
+      state[10] = s10;
+      state.length = 11;
       return true;
     },
   };
@@ -876,7 +881,15 @@ interface ReliefUniforms {
   readonly bumpU: N;
   readonly fadeStartU: N;
   readonly fadeEndU: N;
-  readonly reliefFocus: THREE.Vector3;
+  readonly foci: THREE.Vector3[];
+}
+
+/** Which of `foci` lies nearest to `camera`. */
+function nearestFocus(foci: readonly THREE.Vector3[], camera: THREE.Camera): number {
+  if (foci.length < 2) return 0;
+  const e = camera.matrixWorld.elements;
+  const away = (f: THREE.Vector3): number => (f.x - e[12]!) ** 2 + (f.y - e[13]!) ** 2 + (f.z - e[14]!) ** 2;
+  return foci.reduce((best, f, i) => (away(f) < away(foci[best]!) ? i : best), 0);
 }
 
 /** Updates relief uniforms only when values differ; returns bitmask (1: relief changed, 2: bump changed). */
@@ -900,8 +913,9 @@ function applyReliefSettings(u: ReliefUniforms, r: VoxelReliefSettings): number 
       flags |= 2;
     }
   }
-  if (r.focus !== undefined && !u.reliefFocus.equals(r.focus)) {
-    u.reliefFocus.copy(r.focus);
+  const foci = r.focus instanceof THREE.Vector3 ? [r.focus] : r.focus;
+  if (foci !== undefined && !(foci.length === u.foci.length && foci.every((f, i) => f.equals(u.foci[i]!)))) {
+    u.foci.splice(0, u.foci.length, ...foci.map((f) => f.clone()));
     flags |= 1;
   }
   if (r.fadeStartM !== undefined && u.fadeStartU.value !== r.fadeStartM) {
@@ -1023,11 +1037,12 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   const bumpU = uniform(1);
   const fadeStartU = uniform(1e6);
   const fadeEndU = uniform(2e6);
-  const reliefFocus = new THREE.Vector3();
+  const foci = [new THREE.Vector3()];
   const focusU = uniform(new THREE.Vector3());
-  focusU.onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
+  focusU.onObjectUpdate(({ object, camera }: { object: THREE.Object3D; camera: THREE.Camera }) => {
     const e = object.matrixWorld.elements;
-    return (focusU.value as THREE.Vector3).set(reliefFocus.x - e[12]!, reliefFocus.y - e[13]!, reliefFocus.z - e[14]!);
+    const f = foci[nearestFocus(foci, camera)]!;
+    return (focusU.value as THREE.Vector3).set(f.x - e[12]!, f.y - e[13]!, f.z - e[14]!);
   });
   // A blended "material" is the key material + construction · 2^materialBits: the same id as ground and as wall blend apart.
   const decode = (entry: N): { mat: N; wet: N } => ({
@@ -1043,10 +1058,10 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   // flat colours from the table, never the white of an untextured copy.
   const fallback = flatColourProgram(blendCtx, look, matMask);
   material.userData[TEXTURE_UNIT_FALLBACK_KEY] = fallback;
-  const fixedTracker = makeSurfaceFixedTracker(table, () => surfaceStamp, () => reliefStamp);
+  const fixedTracker = makeSurfaceFixedTracker(table, () => surfaceStamp, () => reliefStamp, (camera) => nearestFocus(foci, camera));
   markFixedNodes(material, fixedTracker);
   markFixedNodes(fallback, fixedTracker);
-  const reliefUniforms: ReliefUniforms = { reliefN, displaceU, bumpU, fadeStartU, fadeEndU, reliefFocus };
+  const reliefUniforms: ReliefUniforms = { reliefN, displaceU, bumpU, fadeStartU, fadeEndU, foci };
 
   /**
    * Builds the surface's program for a draw's path into `material` (every path reads the same grids, table and

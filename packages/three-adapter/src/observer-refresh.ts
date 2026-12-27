@@ -28,8 +28,8 @@ export const NO_FIXED_NODES_KEY = '_tlNoFixedNodes';
 
 /** Tracks custom node inputs for a static node material's draw. */
 export interface FixedNodesTracker {
-  /** Returns true (and updates `state`) when any tracked custom node input for `object` changed since the last refresh. */
-  changed(object: THREE.Object3D, state: unknown[]): boolean;
+  /** Returns true (and updates `state`) when any tracked custom node input for `object` as `camera` draws it changed since the last refresh. */
+  changed(object: THREE.Object3D, state: unknown[], camera: THREE.Camera): boolean;
 }
 
 /** What an observer's `needsRefresh` is asked about: one render object (an object drawn by a camera). */

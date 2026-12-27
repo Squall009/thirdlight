@@ -9,6 +9,7 @@ import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
 import { KEPT_STAMPS, lateTravel, viewCut, type LateCopies, type ViewPose } from './occlusion-instances-rule';
+import { viewNumberOf } from './view-hidden';
 
 const TSL: N = TSLTyped;
 
@@ -41,12 +42,14 @@ export class LateCopiesFrame {
   stamp = 0;
   /**
    * What the compute passes read: this frame's stamp (as it is kept), the bit of the view drawn now, the bit of
-   * those the first pass hides (0: none), and the eye's travel (m).
+   * those the first pass hides (0: none), the eye's travel (m), and the bit of the view's picture by its number
+   * (view-hidden.ts), which says what it leaves out for good.
    */
   readonly stampNow: N = TSL.uniform(0, 'uint');
   readonly view: N = TSL.uniform(1, 'uint');
   readonly hides: N = TSL.uniform(0, 'uint');
   readonly travel: N = TSL.uniform(0);
+  readonly picture: N = TSL.uniform(1, 'uint');
   /** The frame's views, the first picture's first; all their bits, and those of the views that were not drawn in the frame before. */
   private views: FrameView[] = [];
   all = 0;
@@ -99,6 +102,7 @@ export class LateCopiesFrame {
     this.view.value = v?.bit ?? this.views[0]?.bit ?? 1;
     this.hides.value = v === undefined || v.cut ? 0 : v.bit;
     this.travel.value = v?.travel ?? 0;
+    this.picture.value = 1 << (camera === null ? 0 : viewNumberOf(camera));
   }
 
   /** A read-back's late copies (one frame's). */

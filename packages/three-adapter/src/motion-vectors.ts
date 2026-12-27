@@ -132,6 +132,9 @@ export function motionFrameBegins(): void {
   frameNow += 1;
 }
 
+/** The number of the frame drawn now: the same for all of its pictures. */
+export const motionFrame = (): number => frameNow;
+
 /** Each drawn object's world matrix as it is drawn on this frame, and as it was on the last that drew it. */
 interface DrawnAt {
   frame: number;

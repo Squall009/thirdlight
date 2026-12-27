@@ -16,7 +16,8 @@
  * stand in for their shared draw, and that goes on drawing one that is to draw alone and was left out.
  *
  * The lists are made for the view's guarded twin (`view-cull.ts`) and hold while the cameras stay in its band: one for
- * each picture of a split screen, with what that one has in view. Another camera (a probe's) draws every surface.
+ * each picture of a split screen, with what that one has in view of what it shows (`voxel-near-parts.ts`). Another
+ * camera (a probe's) draws every surface.
  */
 import * as THREE from 'three';
 import { IndirectStorageBufferAttribute } from 'three/webgpu';
@@ -27,7 +28,7 @@ import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { drawnLive, programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { EYE, SphereSide, type CullView } from './view-cull';
-import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_POOL, hiddenFromView, hideFromView } from './view-hidden';
+import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_OWN_VIEW, HIDDEN_BY_POOL, hiddenFromView, hideFromView, viewNumberOf, viewsLeftOut } from './view-hidden';
 import { GROUND_ROWS } from './voxel-ground-rows';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
 import { VOXEL_CREASE_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
@@ -44,6 +45,9 @@ const ARGS = 5;
  * it goes where the depth test leaves unshaded what the props hide.
  */
 const GROUND_RENDER_ORDER = PIECE_RENDER_ORDER / 2;
+
+/** Why a surface is in no picture at all. */
+const HIDDEN_FROM_ALL = HIDDEN_BEFORE_OCCLUSION & ~HIDDEN_BY_OWN_VIEW;
 
 /** Which draws must be drawn as objects of their own this frame. */
 export interface OwnDraws {
@@ -194,6 +198,11 @@ export class VoxelGroundPool {
     this.changed = true;
   }
 
+  /** Surfaces are in other pictures than they were. */
+  listAgain(): void {
+    this.relist = true;
+  }
+
   /** The draws take no decal (after a mask was put on everything below the root). */
   noDecals(): void {
     for (const g of this.groups.values()) g.mesh.userData[DECAL_LAYERS_KEY] = 0;
@@ -229,7 +238,7 @@ export class VoxelGroundPool {
       else if (again && (near === null || meetsAny(m.sphere, near))) m.alone = ownOfAny(own, mesh, view);
       const { alone } = m;
       hideFromView(mesh, HIDDEN_BY_POOL, !alone);
-      const shown = mesh.visible && (mesh.parent?.visible ?? false) && !hiddenFromView(mesh, HIDDEN_BEFORE_OCCLUSION);
+      const shown = mesh.visible && (mesh.parent?.visible ?? false) && !hiddenFromView(mesh, HIDDEN_FROM_ALL);
       const by = !shown ? null : alone ? 'itself' : 'group';
       if (by === m.by) continue;
       m.by = by;
@@ -366,10 +375,11 @@ export class VoxelGroundPool {
     let any = g.all.length > 0;
     for (let i = 0; i < view.count; i += 1) {
       const { inView, alone, offsets } = g.views[i]!;
+      const picture = 1 << viewNumberOf(view.cameraOf(i)!);
       inView.length = alone.length = 0;
       const ex = view.eyes[i * EYE]!, ey = view.eyes[i * EYE + 1]!, ez = view.eyes[i * EYE + 2]!;
       for (const m of g.members) {
-        if (m.by === null) continue;
+        if (m.by === null || (viewsLeftOut(m.mesh) & picture) !== 0) continue;
         const { center: c, radius } = m.sphere;
         if (view.sideOf(i, c.x, c.y, c.z, radius) === SphereSide.Outside) continue;
         m.distance = Math.hypot(c.x - ex, c.y - ey, c.z - ez) - radius;

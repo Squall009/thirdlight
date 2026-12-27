@@ -149,7 +149,7 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
   view.set(0, 0, 0, { ground: j.ground, base: j.base, instances: j.instances, solid: j.solid, liquid: j.liquid ?? null, gas: j.gas ?? null }, 0);
   const far = new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: gpuLike(), gasLook: (id) => view.gases.gasLook(id) });
   // The brick node with a bank of mist over it (its gas channel's boxes): the far fog's own program beside the shade.
-  far.apply({ added: [{ ...brickNode(), gas: Uint16Array.of(0, 0, 8, 8, 0, 40, 128, MIST) }], removed: [] }, undefined);
+  far.apply({ added: [{ ...brickNode(), gas: Uint16Array.of(0, 0, 8, 8, 0, 40, 128, MIST) }], removed: [] });
   scene.add(far.root);
   scene.updateMatrixWorld();
   const programs: Record<string, THREE.Mesh> = {};
@@ -175,7 +175,7 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
   if (fog !== undefined) programs['far fog'] = fog;
   // The visibility pass off: the bricks march and shade each fragment in the frame; a node drawn as a mesh beside them.
   const direct = new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: gpuLike(), visibility: false });
-  direct.apply({ added: [brickNode(), meshNode()], removed: [] }, undefined);
+  direct.apply({ added: [brickNode(), meshNode()], removed: [] });
   scene.add(direct.root);
   scene.updateMatrixWorld();
   direct.root.traverse((o) => {

@@ -1158,13 +1158,16 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   returns from the camera outward when the focus stops.
 - **Several views** (a split screen has one a player: `VoxelStreamer.setViews`, `stream-reads.ts`): each view has the
   load ring, the levels, the lead point and the narrowing at speed it would have alone. A chunk is read, a level drawn
-  and a far node chosen for the nearest of them; the budget is one, and drops what is farthest from all. Each picture
-  draws its own view's part of the near field (`view-parts.ts`: the draws whose ground comes within that view's ring,
-  the centre following it in steps of 8 m) and the far field past it, so its near draws, near cover and light cost
-  what one player's do, however far the others are. The batches go to the page once and say whose part is where, each
-  with its near cover (`ViewPartWire`, told once several views look); the page gives each picture the changes in its
-  part and, from the draws it holds, what came into it (`drawn-worlds.ts`, `PictureWorlds`). The part of a view that
-  jumped grows from its centre over a few updates. The far field is one selection for every eye, drawn by each picture.
+  and a far node chosen for the nearest of them; the budget is one, and drops what is farthest from all. A page holds
+  the draws once for all its pictures (`WorldPictures`). Each picture shows its own view's part of the near field
+  (`view-parts.ts`: the draws whose ground comes within that view's ring, the centre following it in steps of 8 m) and
+  the far field past it, so its near draws cost what one player's do, however far the others are. The batches say whose
+  part is where, each with its near cover (`ViewPartWire`, told once several views look). A draw in some parts only is
+  left out of the other pictures by their cameras' layers (`voxel-near-parts.ts`, `view-hidden.ts`), out of the lists of
+  the ground drawn together, and of the water by each picture's own hand-over. The parts' covers lie in one texture, and
+  every program reads its picture's slices (`FarCover`). A far node some pictures' near ground hides says so in its row,
+  and the test after the pyramid leaves it out of those. The far field is one selection for every eye, drawn in every
+  picture; its bricks' visibility target serves the pictures one after another, and its feedback is one round for all.
 - **Players apart** (`VoxelStreamer.setViews`'s `round`, `StreamReadPlan.keep`): what a player's character touches
   (the collision ring's keep bounds and two chunks) stays loaded wherever the views are: read by the nearest of the
   points, unloaded past all of them. The host names the characters somebody plays (`VoxelWorldsView.keepsRound`: on a

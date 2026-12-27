@@ -27,11 +27,13 @@
  *   columns, which the culler tests one by one against the pyramid among
  *   the view's chunks (voxel-piece-draw.ts). WebGL 2 has no such path (no
  *   compute, storage buffers or indirect draws) and draws the view's chunks.
- * - **Which camera is the view.** The camera of the last pass drawn without
- *   an override material (a shadow pass draws with one). A camera that moved
- *   since its chunks were picked draws everything (never too little): the
- *   view is culled again before the next pass of any kind, another camera
- *   once the frame is drawn.
+ * - **Which camera is the view.** Those the host names ({@link
+ *   VoxelPieceBatches.look}), one for each picture it draws: what any of them
+ *   sees is the view's. A host that names none: the camera of the last pass
+ *   drawn without an override material (a shadow pass draws with one). A
+ *   camera that moved since its chunks were picked draws everything (never
+ *   too little): the view is culled again before the next pass of any kind,
+ *   another camera once the frame is drawn.
  * - **Placed** from one anchor cell: matrices are metres from it, so they stay
  *   small in 32 bits; the group is placed from the anchor in 64 bits
  *   (camera-relative draws), and a chunk further than
@@ -158,9 +160,10 @@ export class VoxelPieceBatches {
   private readonly shadows: boolean;
   private readonly staticCasters: boolean;
   private anchor: [number, number, number];
-  /** The view, the camera it is culled for, and the other cameras by their last frustum. */
+  /** The view, the cameras it is culled for (whether the host named them), and the other cameras by their last frustum. */
   private readonly view = new CullView();
-  private viewCamera: THREE.Camera | null = null;
+  private viewCameras: readonly THREE.Camera[] = [];
+  private named = false;
   private readonly others = new Map<THREE.Camera, CullView>();
   /** A cull for a camera met in a pass is waiting for the frame's end. */
   private cullQueued = false;
@@ -403,14 +406,20 @@ export class VoxelPieceBatches {
   }
 
   /**
-   * The copies the view's pass draws, culled for the view camera as it is now (the GPU culler asks once a frame,
+   * The copies the view's passes draw, culled for its cameras as they are now (the GPU culler asks once a frame,
    * before any pass: a view that moved is culled here, as its first pass would); null: no view yet.
    */
   private viewCountOf(b: Batch): number | null {
-    const cam = this.viewCamera;
-    if (cam === null) return null;
+    if (this.viewCameras.length === 0) return null;
     this.cull();
-    return this.view.is(cam) ? b.inView : null;
+    return this.viewCameras.every((c) => this.view.is(c)) ? b.inView : null;
+  }
+
+  /** The frames from here on are drawn through these cameras, one a picture. */
+  look(cameras: readonly THREE.Camera[]): void {
+    this.named = true;
+    if (cameras.length === this.viewCameras.length && cameras.every((c, i) => c === this.viewCameras[i])) return;
+    this.viewCameras = [...cameras];
   }
 
   /** Writes a draw's buffers in the chunks' order: the view's, the other cameras', the rest; and its bounds. */
@@ -468,18 +477,16 @@ export class VoxelPieceBatches {
   }
 
   /**
-   * The chunks' classes for the view camera as it is now and the other cameras as they are now, the draws holding
+   * The chunks' classes for the view's cameras as they are now and the other cameras as they are now, the draws holding
    * a chunk whose class changed written again. Runs before a pass draws when the view moved (its matrices change
    * only between frames, so no pass of this frame drew yet), and after the frame (a microtask) when a pass met
    * another camera: a buffer rewritten after a pass of the same frame drew part of it would change that pass's
    * draw too, on a backend that uploads before the frame's commands run.
    */
   private cull(force = false): void {
-    const cam = this.viewCamera;
-    if (cam === null) return;
-    const moved = !this.view.is(cam);
+    if (this.viewCameras.length === 0) return;
+    const moved = this.view.set(this.viewCameras);
     if (!moved && !force) return;
-    if (moved) this.view.set(cam);
     for (const [c, o] of this.others) o.set(c);
     this.culls++;
     let changed = false;
@@ -505,9 +512,9 @@ export class VoxelPieceBatches {
   /** How many of a draw's instances the pass of `camera` draws (see the file's note). */
   private countFor(b: Batch, scene: THREE.Scene, camera: THREE.Camera): number {
     const plain = scene.overrideMaterial === null;
-    if (plain && camera !== this.viewCamera) {
+    if (plain && !this.named && camera !== this.viewCameras[0]) {
       // A new view: everything this pass, culled for it from the next pass on.
-      this.viewCamera = camera;
+      this.viewCameras = [camera];
       this.view.clear();
       return b.total;
     }

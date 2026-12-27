@@ -2,7 +2,7 @@
  * The game as the pictures of a split screen read it: each through a view of its own, and with the middle of that where
  * the stage has it in the picture.
  */
-import type { ScreenAim } from '@thirdlight/project-model';
+import { DEFAULT_VIEW_ID, type ScreenAim } from '@thirdlight/project-model';
 import type { Runtime } from '@thirdlight/runtime';
 import type { PictureRuntime } from '@thirdlight/three-adapter';
 
@@ -16,10 +16,11 @@ const readAimed = (rt: Runtime, aim: AimOf, view?: string): NonNullable<Runtime[
 };
 
 /** The game as the first picture reads it, and with it the whole scene. */
-export const firstView = (rt: Runtime, aim: AimOf): Runtime => answering(rt, { readCameraView: readAimed(rt, aim) });
+export const firstView = (rt: Runtime, aim: AimOf): Runtime & PictureRuntime => answering(rt, { viewId: DEFAULT_VIEW_ID, readCameraView: readAimed(rt, aim) });
 
 /** The view of a further player. */
 export const furtherView = (rt: Runtime, view: string, aim: AimOf): PictureRuntime => ({
+  viewId: view,
   readCameraView: readAimed(rt, aim, view),
   cameraView: () => rt.cameraView?.(view) ?? null,
   hiddenEntities: () => rt.hiddenEntities!(view),

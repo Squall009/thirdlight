@@ -140,7 +140,7 @@ export interface RowTests {
 }
 
 /** What the dispatches are told of the frame's clock and of the view they run for (occlusion-late.ts). */
-export type ViewStamps = Pick<LateCopiesFrame, 'stampNow' | 'view' | 'hides' | 'travel'>;
+export type ViewStamps = Pick<LateCopiesFrame, 'stampNow' | 'view' | 'hides' | 'travel' | 'picture'>;
 
 /**
  * A dispatch over the table, and the buffers it reads bound as they are now (a buffer made larger is swapped into the
@@ -162,6 +162,8 @@ interface LateKernel extends TableKernel {
   readonly kind: string;
   readonly boxes: boolean;
   readonly farDepth: boolean;
+  /** Each picture leaves out the far copies its near field draws over (with one picture they are in no row). */
+  readonly leavesOut: boolean;
   ran: boolean;
 }
 
@@ -210,15 +212,17 @@ export class CullDispatches {
   }
 
   /** The late dispatch rows are tested by: the one for just what they need, or, while that is being built, one that does more (null: neither is there). */
-  private lateFor(pyramid: DepthPyramid, camera: THREE.Camera, { boxes, farDepth }: RowTests): LateKernel | null {
+  private lateFor(pyramid: DepthPyramid, camera: THREE.Camera, { boxes, farDepth, several }: RowTests): LateKernel | null {
     const reversed = pyramid.reversed;
     const logarithmic = (this.renderer as unknown as { logarithmicDepthBuffer?: boolean }).logarithmicDepthBuffer === true;
     const perspective = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
     const kind = `${reversed}|${logarithmic}|${perspective}`;
-    const key = `${kind}|${boxes}|${farDepth}`;
+    const leavesOut = farDepth && several;
+    const key = `${kind}|${boxes}|${farDepth}|${leavesOut}`;
     let late = this.lates.get(key);
-    if (late === undefined) this.lates.set(key, (late = { ...this.kernel('late', pyramid, reversed, logarithmic, perspective, boxes, farDepth), kind, boxes, farDepth, ran: false }));
+    if (late === undefined) this.lates.set(key, (late = { ...this.kernel('late', pyramid, reversed, logarithmic, perspective, boxes, farDepth, leavesOut), kind, boxes, farDepth, leavesOut, ran: false }));
     if (passReady(this.renderer, late.node)) return late;
+    // (One that leaves nothing out draws the same picture: those copies' pixels are the near field's.)
     for (const l of this.lates.values()) if (l.kind === kind && (l.boxes || !boxes) && (l.farDepth || !farDepth) && passReady(this.renderer, l.node)) return l;
     return null;
   }
@@ -291,7 +295,7 @@ export class CullDispatches {
     const levels: N = depthAttr === null ? null : TSL.storage(depthAttr, 'float', depthAttr.count).toReadOnly();
     const scan = TSL.workgroupArray('uint', WORKGROUP);
     const { drawCount } = this;
-    const { stampNow, view, hides } = this.stamps;
+    const { stampNow, view, hides, picture } = this.stamps;
     const bounds = phase === 'late' ? this.boundsTests(levels, reversed, logarithmic, perspective) : several ? this.viewTests() : null;
     const bind = (pyramidNow: DepthPyramid | null): void => {
       const { table: tableOfNow, args: argsOfNow, pools: now } = this.from;
@@ -351,7 +355,14 @@ export class CullDispatches {
               if (boxes) {
                 TSL.If(boxed, () => {
                   const v = spheresAt.add(slot).mul(COPY_FLOATS / 4).add(COPY_BOX_FLOAT / 4);
-                  now.assign(bounds.box(copies.element(v).xyz, copies.element(v.add(1)).xyz, farRow, off));
+                  const hi = copies.element(v.add(1));
+                  now.assign(bounds.box(copies.element(v).xyz, hi.xyz, farRow, off));
+                  if (farRow === null || !several) return;
+                  // The pictures that leave it out stand behind the box (COPY_LEFT_OUT_FLOAT).
+                  TSL.If(farRow.and(TSL.uint(hi.w).bitAnd(picture).notEqual(0)), () => {
+                    now.assign(false);
+                    off.assign(false);
+                  });
                 }).Else(() => {
                   now.assign(bounds.sphere(spheres.element(spheresAt.add(slot)), off));
                 });

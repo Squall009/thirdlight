@@ -552,6 +552,8 @@ export class AdapterFrame {
     const { first, shown } = p.pictures;
     const { camera } = first;
     p.lights.followCamera(p.pictures.cameras);
+    // The voxel worlds' near ground is each picture's own, and how far it reaches the picture's far plane.
+    p.opts.voxelLevels?.seen?.(shown);
     // The follow shadow and the size first — the shadow probe is a real frame (it compiles the scene's
     // pipelines), drawn as the game will draw it.
     for (const q of shown) this.seated(renderer, q, () => q.fit(renderer, p.opts.voxelLevels?.nearReach));

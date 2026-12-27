@@ -41,7 +41,7 @@ import { disposeObjectTree } from './dispose';
 import { markOwnMatrices } from './scene-matrices';
 import { markStaticDraw } from './static-draws';
 import type { N } from './effects-tsl';
-import { farKeeps, NO_FLUID_BAND_M, type FluidBand } from './fluid-band';
+import { farKeeps, FluidBandEnds, NO_FLUID_BAND_M, type FluidBand } from './fluid-band';
 import { FAR_FLUID_RENDER_ORDER, type FarFluidDraw, type FarFluidPart } from './fluid-far-shader';
 import { farClipPositionBeside, type FarCover } from './voxel-far-common';
 
@@ -226,7 +226,8 @@ export class FarLiquidView {
   private readonly levels = new Map<number, number[]>();
   private readonly draw: FarFluidDraw;
   private readonly offChanged: () => void;
-  /** Where the near water ends (metres from the eye), as {@link band} reads it. */
+  /** Where the near water ends (metres from the eye), as {@link band} reads it for the picture it draws. */
+  readonly ends = new FluidBandEnds();
   readonly band: FluidBand;
   /** Changes with what is drawn (what {@link over} answers may have). */
   version = 0;
@@ -241,16 +242,11 @@ export class FarLiquidView {
     this.root.name = 'voxel-far-liquid';
     this.root.matrixAutoUpdate = false;
     markOwnMatrices(this.root);
-    this.band = { end: uniform(NO_FLUID_BAND_M).setGroup(renderGroup), eye: o.looks.eye };
+    this.band = { end: uniform(NO_FLUID_BAND_M).setGroup(renderGroup).onRenderUpdate(({ camera }: { camera: THREE.Camera }) => this.ends.of(camera)), eye: o.looks.eye };
     this.draw = farWaterDraw(o.cover, this.band);
     this.offChanged = o.looks.onChanged(() => {
       for (const [id, w] of this.waters) this.dress(id, w);
     });
-  }
-
-  /** Where the near water ends from now on (metres from the eye over the ground; null: nowhere, it is drawn to its chunks' edges). */
-  setBandEnd(endM: number | null): void {
-    this.band.end.value = endM ?? NO_FLUID_BAND_M;
   }
 
   /** Hides or shows the far water (a GPU measurement's hide; what it holds stays). */

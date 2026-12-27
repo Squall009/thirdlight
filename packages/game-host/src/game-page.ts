@@ -44,7 +44,8 @@ import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './
 import { voxelMeter } from './voxel-meter';
 import { createRelayPageInput } from './relay-page';
 import { pagePictures, type PagePicturesOptions } from './page-pictures';
-import { overVoxelWorlds, pageVoxelWorlds, type PageVoxelKits, type PageVoxels, type PageVoxelTextures, type PageVoxelWorlds, type PageVoxelWorldsOptions } from './page-voxel-worlds';
+import { withNearLight } from './frame-stats';
+import { pageVoxelWorlds, type PageVoxelKits, type PageVoxels, type PageVoxelTextures, type PageVoxelWorlds, type PageVoxelWorldsOptions } from './page-voxel-worlds';
 import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
 import type { FrameDrawnInfo, RendererInfo, TextureStreamer, SceneAdapter, SceneAdapterModels, SceneAdapterOptions } from '@thirdlight/three-adapter';
 import {
@@ -655,7 +656,6 @@ function voxelWorldsOf(o: GamePageOptions, manifest: GamePageManifest, content: 
   return pageVoxelWorlds({
     ...own,
     voxels: o.voxels,
-    split: resolvePlayerScreen(manifest.players?.screen).mode !== 'shared',
     kits: pageVoxelKitsOf(manifest, reader, catalog, loader, pageTextureLoader(reader, catalog, streamer)),
     materials: voxelMaterialsOf(manifest),
     cover: voxelCoverOf(manifest, facts),
@@ -933,9 +933,9 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(physics !== undefined ? { physics } : {}),
       ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}), ...(online !== null ? { online: online.host(remote === null) } : {}),
       adapter: (runtime) => {
-        const make: PagePicturesOptions['make'] = (canvas, runtime) => overVoxelWorlds(voxels, null, (ground) => {
-          const problem = o.onProblem;
-          return createSceneAdapter(canvas, {
+        const problem = o.onProblem;
+        const make: PagePicturesOptions['make'] = (canvas, runtime) => withNearLight(
+          createSceneAdapter(canvas, {
             runtime,
             snapshot,
             ...(o.meshWorkerUrl !== undefined ? { meshWorkerUrl: o.meshWorkerUrl } : {}),
@@ -975,7 +975,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             // See-through as the project sets it (scripts change it through the view); ?seethrough=on|off pins it (a look and cost comparison).
             // With the setting on the mask is built at load (a script turning it off and on rebuilds nothing); off, nothing is built
             // and a script that turns it on anyway rebuilds every program then (reported).
-            seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(ground !== null ? { rooms: ground.rooms } : {}), ...(problem !== undefined ? { onProblem: problem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(ground !== null ? { voxelLevels: ground.levels() } : {}),
+            seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(voxels !== null ? { rooms: voxels.rooms } : {}), ...(problem !== undefined ? { onProblem: problem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(voxels !== null ? { voxelLevels: voxels.levels() } : {}),
             // The first frame, slow frames and scene attaches for the start timings; the first ends the voxel workers' wait.
             onFrameDrawn: (f: FrameDrawnInfo) => (notice.drawn(), voxels?.presented(), timings?.frame(f)),
             // A model's extracted images draw from their texture assets, streamed like a material's.
@@ -984,8 +984,9 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             textureStreamer,
             // The visual effects (textures and models from the verified bytes).
             ...pageEffectsOption(manifest, environment?.wind ?? null, content.catalog, assetReader, loader, problem),
-          });
-        });
+          }),
+          voxels?.draws ?? null,
+        );
         adapterRef.current = pagePictures({ runtime, canvas: o.canvas, screen: resolvePlayerScreen(manifest.players?.screen), make, ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) });
         return (voxels?.adapterReady(), adapterRef.current);
       },
