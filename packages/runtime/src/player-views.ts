@@ -8,7 +8,7 @@
  * of something below it what is at the same place below theirs (the same
  * names), so one camera made for one player does for all of them.
  */
-import type { ResolvedPlayers } from '@thirdlight/project-model';
+import type { ResolvedPlayers, ResolvedPlayerScreen } from '@thirdlight/project-model';
 
 import type { ActionFrame, ActionValue, PointerSample } from './actions';
 import type { PlayersHost, RuntimePlayers } from './runtime-players';
@@ -36,6 +36,7 @@ function togetherFrame(first: ActionFrame, others: readonly ActionFrame[]): Acti
 export class PlayerViews implements ViewPlayers {
   /** Each player at this machine looks through a view of their own. */
   readonly own: boolean;
+  readonly joins: ResolvedPlayerScreen | null;
   private seated: { readonly list: unknown; readonly slots: readonly number[] } = { list: null, slots: [] };
   /** What stands for an object in a player's view, until objects come or go. */
   private readonly stands = new Map<string, string>();
@@ -47,6 +48,7 @@ export class PlayerViews implements ViewPlayers {
     private readonly host: Pick<PlayersHost, 'order' | 'parentOf' | 'document'>,
   ) {
     this.own = config.screen.mode !== 'shared';
+    this.joins = config.screen.mode === 'dynamic' ? config.screen : null;
   }
 
   here(): readonly number[] {
@@ -56,11 +58,14 @@ export class PlayerViews implements ViewPlayers {
   }
 
   frameOf(slot: number | null): ActionFrame {
-    const { frames } = this.players;
-    if (this.own || slot === null) return frames.of(slot);
     // One picture for all of them: each turns its camera.
-    const others = this.here().filter((s) => s !== slot);
-    return others.length === 0 ? frames.of(slot) : togetherFrame(frames.of(slot), others.map((s) => frames.of(s)));
+    return this.own || slot === null ? this.players.frames.of(slot) : this.together();
+  }
+
+  together(): ActionFrame {
+    const { frames } = this.players;
+    const [first, ...others] = this.here();
+    return others.length === 0 ? frames.of(first ?? null) : togetherFrame(frames.of(first!), others.map((s) => frames.of(s)));
   }
 
   calling(): number | null | undefined {

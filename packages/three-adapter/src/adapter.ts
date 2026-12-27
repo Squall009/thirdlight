@@ -34,6 +34,7 @@ import { resolveVoxelWorld, type QualityLevelConfig, type VoxelWorldComponent } 
 import { frameArbiter, pageFlagOn } from '@thirdlight/shared';
 import { createResourceManager, type ResourceManager } from '@thirdlight/runtime';
 
+import { AimedCamera } from './aimed-camera';
 import { AdapterEffects } from './adapter-effects';
 import { AdapterEntities, type EntityDoc } from './adapter-entities';
 import { AdapterEnvironment } from './adapter-environment';
@@ -279,7 +280,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     for (const e of opts.snapshot.scene.entities) entities.realize(e, sceneOf.get(e.id) ?? own);
   }
   // The view's camera, posed every frame from the camera brain. Aspect is a viewport property, updated per frame.
-  state.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  state.camera = new AimedCamera(60, 1, 0.1, 100);
   state.camera.position.set(startView[0], startView[1], startView[2]);
   materials.createSwaps({
     components: (id) => entityDocs.get(id)?.components,

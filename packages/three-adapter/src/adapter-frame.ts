@@ -87,7 +87,8 @@ type FrameRuntime = {
   entityLooks?: () => ReadonlyMap<string, EntityLook>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
   writtenVisuals?: () => SpritesWritten & { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride>; readonly parts?: PartWritesLike };
-  readCameraView?: (p: number[], r: number[]) => Pick<DrawnLens, 'fovY' | 'near' | 'far' | 'between'> | null;
+  /** (`aim`: where the middle of the view lies in the picture; absent: in its middle.) */
+  readCameraView?: (p: number[], r: number[]) => (Pick<DrawnLens, 'fovY' | 'near' | 'far' | 'between'> & { readonly aim?: { readonly x: number; readonly y: number } }) | null;
   setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
   takeMaterialChanges?: () => MaterialRenderChangeLike[];
@@ -235,6 +236,7 @@ export class AdapterFrame {
     camera.quaternion.set(viewRot[0]!, viewRot[1]!, viewRot[2]!, viewRot[3]!);
     camera.fov = lens.fovY;
     camera.near = lens.near;
+    camera.aim.set(lens.aim?.x ?? 0, lens.aim?.y ?? 0);
     this.farPlane.setLens(camera, lens.far);
     camera.far = lens.far;
     if (view !== null) this.cameraSteps.follow(camera, view, this.p.entities.docs, this.p.graph);
@@ -338,7 +340,17 @@ export class AdapterFrame {
     }
   }
 
-  private drawNow(force: boolean): FrameResult {
+  /** A frame but for its picture (`SceneAdapter.keepUp`). */
+  keepUp(exposure: number | null): void {
+    try {
+      this.p.renderer.inPicture(() => this.drawNow(false, true));
+      if (exposure !== null) this.p.environment.renderer?.exposeFrom(exposure);
+    } catch (e) {
+      this.failed(e);
+    }
+  }
+
+  private drawNow(force: boolean, unseen = false): FrameResult {
     const p = this.p;
     if (p.state.disposed) return { ok: false, error: adapterError('adapter_disposed', 'adapter is disposed') };
     // A frame with further pictures began with the first of them.
@@ -463,6 +475,10 @@ export class AdapterFrame {
         this.skipped = true;
         frameArbiter.held();
         pacer?.quiet();
+        return { ok: true };
+      }
+      if (unseen) {
+        if (probing) p.lights.probeAgain();
         return { ok: true };
       }
       P.begin(FS.draw);

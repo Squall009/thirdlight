@@ -1033,7 +1033,7 @@ function runAllProbes(): void {
   probe('lightLayers', contentErrors, contentDoc({ lightLayers: ['world', '', 'characters'] }), '/lightLayers', block('lightLayers'), 'lightLayers:');
   probe('netEndpoints', contentErrors, contentDoc({ netEndpoints: [{ id: 'game', url: 'wss://game.example.com/socket', playUrl: 'ws://localhost:9001/game', address: 'player' }] }), '/netEndpoints', block('netEndpoints'), 'netEndpoints:');
   // The players (the shape validator; the prefab it names is the project's check). A higher count needs the count over it raised first.
-  probe('players', (v) => errorsOf((e) => validatePlayers(v, '', e)), { max: 8, local: 4, start: 1, join: 'script', joinAction: 'join', character: 'pre-a', arrive: 'spawn', unplayed: 'stay', screen: { mode: 'split', two: 'stacked', three: 'quarters', four: 'sideBySide', line: 2, lineColor: '#101010' } }, '', block('players'), 'players:');
+  probe('players', (v) => errorsOf((e) => validatePlayers(v, '', e)), { max: 8, local: 4, start: 1, join: 'script', joinAction: 'join', character: 'pre-a', arrive: 'spawn', unplayed: 'stay', screen: { mode: 'dynamic', two: 'stacked', three: 'quarters', four: 'sideBySide', line: 2, lineColor: '#101010', backAway: 2, joinTime: 1, lineTurns: false } }, '', block('players'), 'players:');
   // Online play (the shape validator; that the game is for several players, and which scenes and modes it has, is the project's check): an option of each kind.
   for (const o of [{ id: 'friendly_fire', type: 'switch', default: false, label: 'Friendly fire', help: 'Players can hurt each other.' }, { id: 'rounds', type: 'number', default: 3, min: 1, max: 9, whole: true }, { id: 'motd', type: 'text', default: 'hi' }, { id: 'level', type: 'choice', default: 'hard', choices: ['easy', 'hard'] }]) {
     probe(`online (${o.type})`, (v) => errorsOf((e) => validateOnline(v, '', e)), { port: 27800, rate: 20, menu: false, scene: 'main', mode: 'play', options: [o] }, '', block('online'), 'online:');
@@ -1180,7 +1180,7 @@ describe('descriptor registry', () => {
     // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB; a
     // character body with its ready-made people and animals, about 6.7 KB; what a follow camera does at a collider, about
       // 0.4 KB; how far from a player anybody is bumped into, about 0.6 KB; the players a game is for and the player who
-      // drives a character, about 2.9 KB, and how those at one machine share its screen, about 2.6 KB; a walker with its
+      // drives a character, about 2.9 KB, and how those at one machine share its screen, about 4.3 KB; a walker with its
       // paces, about 3.8 KB; senses — eyes, ears, memory, whom they look out for — and a collider one sees through, about
       // 4.8 KB; how water lifts and holds a physics body, about 0.8 KB; one of a UI document for each player, about 0.3 KB;
       // online play with a server's options and where it starts, and who decides an object, about 5.7 KB)

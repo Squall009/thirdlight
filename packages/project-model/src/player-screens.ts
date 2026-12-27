@@ -4,11 +4,20 @@
  *
  * - `mode`: `shared` (absent): one picture for everybody, which follows the
  *   first player; `split`: a picture for each player, through their own
- *   camera, each in their part of the screen.
+ *   camera, each in their part of the screen; `dynamic`: one picture while
+ *   the players are together, which follows the middle of them, and one each
+ *   while they are apart.
  * - `two`, `three`, `four`: how the screen is parted for that many players.
  *   What the game shows to each player on their own (their HUD) is drawn in
  *   their part, whatever the mode.
  * - `line`, `lineColor`: the line between the pictures (px, `#rrggbb`).
+ * - `backAway`: how many times its distance the camera of a dynamic screen
+ *   stands back at most to keep everybody in the one picture; past that the
+ *   screen splits.
+ * - `joinTime`: how long a dynamic screen takes to split and to join (s).
+ * - `lineTurns`: with two players the line of a dynamic screen lies across
+ *   the way from the one to the other and turns with them (false: it lies as
+ *   `two` says).
  *
  * The players take the parts in the order of their numbers. One player alone
  * has the whole screen.
@@ -18,7 +27,7 @@
 import type { ModelErrorV2 } from './errors';
 import { fieldType, fieldValue, isPlainObject, pointerSegment, unexpectedField } from './validate';
 
-export const PLAYER_SCREEN_MODES = ['shared', 'split'] as const;
+export const PLAYER_SCREEN_MODES = ['shared', 'split', 'dynamic'] as const;
 export type PlayerScreenMode = (typeof PLAYER_SCREEN_MODES)[number];
 /** Two players' parts. */
 export const TWO_PLAYER_LAYOUTS = ['sideBySide', 'stacked'] as const;
@@ -28,6 +37,8 @@ export const FOUR_PLAYER_LAYOUTS = ['quarters', 'sideBySide', 'stacked'] as cons
 export type PlayerScreenLayout = (typeof THREE_PLAYER_LAYOUTS)[number];
 /** Engine limit: the line between two pictures (px); past it the line would take a visible part of a quarter. */
 export const SCREEN_LINE_MAX_PX = 64;
+/** Engine limits of a dynamic screen: past four times its distance a camera shows the players too small to play, and a screen that takes longer than a few seconds to part leaves them without a picture of their own while they need it. */
+export const DYNAMIC_SCREEN_LIMITS = { backAway: { min: 1, max: 4 }, joinTime: { min: 0, max: 5 } } as const;
 
 export interface PlayerScreen {
   mode?: PlayerScreenMode;
@@ -36,6 +47,9 @@ export interface PlayerScreen {
   four?: (typeof FOUR_PLAYER_LAYOUTS)[number];
   line?: number;
   lineColor?: string;
+  backAway?: number;
+  joinTime?: number;
+  lineTurns?: boolean;
 }
 
 /** The screen block with every absent field at its default. */
@@ -48,13 +62,16 @@ export const PLAYER_SCREEN_DEFAULTS: ResolvedPlayerScreen = Object.freeze({
   four: 'quarters',
   line: 4,
   lineColor: '#000000',
+  backAway: 1.5,
+  joinTime: 0.6,
+  lineTurns: true,
 });
 
-export const PLAYER_SCREEN_FIELDS = ['mode', 'two', 'three', 'four', 'line', 'lineColor'] as const;
+export const PLAYER_SCREEN_FIELDS = ['mode', 'two', 'three', 'four', 'line', 'lineColor', 'backAway', 'joinTime', 'lineTurns'] as const;
 
 const COLOR_RE = /^#[0-9a-f]{6}$/;
 const CHOICES: Readonly<Record<string, { readonly of: readonly string[]; readonly what: string }>> = {
-  mode: { of: PLAYER_SCREEN_MODES, what: 'one picture for the players of a machine, or one each' },
+  mode: { of: PLAYER_SCREEN_MODES, what: 'one picture for the players of a machine, one each, or one while they are together' },
   two: { of: TWO_PLAYER_LAYOUTS, what: 'how two players share the screen' },
   three: { of: THREE_PLAYER_LAYOUTS, what: 'how three players share the screen' },
   four: { of: FOUR_PLAYER_LAYOUTS, what: 'how four players share the screen' },
@@ -67,9 +84,14 @@ export function validatePlayerScreen(v: unknown, path: string, errors: ModelErro
   }
   for (const k of Object.keys(v)) if (!(PLAYER_SCREEN_FIELDS as readonly string[]).includes(k)) errors.push(unexpectedField(`${path}/${pointerSegment(k)}`, k, PLAYER_SCREEN_FIELDS.join(', ')));
   for (const [k, c] of Object.entries(CHOICES)) if (v[k] !== undefined && !(c.of as readonly unknown[]).includes(v[k])) errors.push(fieldValue(`${path}/${k}`, v[k], c.of.join(' | '), c.what));
-  const { line, lineColor } = v;
+  const { line, lineColor, lineTurns } = v;
   if (line !== undefined && !(typeof line === 'number' && Number.isInteger(line) && line >= 0 && line <= SCREEN_LINE_MAX_PX)) errors.push(fieldValue(`${path}/line`, line, `an integer 0-${SCREEN_LINE_MAX_PX}`, 'the width of the line between the pictures (px)'));
   if (lineColor !== undefined && !(typeof lineColor === 'string' && COLOR_RE.test(lineColor))) errors.push(fieldValue(`${path}/lineColor`, lineColor, 'a #rrggbb color (lowercase)', 'the color of the line between the pictures'));
+  for (const [k, l] of Object.entries(DYNAMIC_SCREEN_LIMITS)) {
+    const n = v[k];
+    if (n !== undefined && !(typeof n === 'number' && n >= l.min && n <= l.max)) errors.push(fieldValue(`${path}/${k}`, n, `a number ${l.min}-${l.max}`, k === 'backAway' ? 'how many times its distance the camera stands back at most before the screen splits' : 'how long the screen takes to split and to join (s)'));
+  }
+  if (lineTurns !== undefined && typeof lineTurns !== 'boolean') errors.push(fieldType(`${path}/lineTurns`, lineTurns, 'a boolean'));
 }
 
 /** The canonical block, rebuilt field by field. */

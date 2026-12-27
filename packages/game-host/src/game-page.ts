@@ -655,7 +655,7 @@ function voxelWorldsOf(o: GamePageOptions, manifest: GamePageManifest, content: 
   return pageVoxelWorlds({
     ...own,
     voxels: o.voxels,
-    split: resolvePlayerScreen(manifest.players?.screen).mode === 'split',
+    split: resolvePlayerScreen(manifest.players?.screen).mode !== 'shared',
     kits: pageVoxelKitsOf(manifest, reader, catalog, loader, pageTextureLoader(reader, catalog, streamer)),
     materials: voxelMaterialsOf(manifest),
     cover: voxelCoverOf(manifest, facts),

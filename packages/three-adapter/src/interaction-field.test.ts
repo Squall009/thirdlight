@@ -253,6 +253,10 @@ describe('the objects that press', () => {
     view.gather(1 / 60);
     expect(view.stamps().packed[7]).toBe(0.25);
     expect(view.stamps().packed[6]).toBe(0.5);
+    // Whom a picture is about presses with the defaults, everybody who looks at it as well as its own player.
+    const both = new InteractorView({ ...w.deps, interactors: () => [], targetsBeside: () => ['presser'] }, null);
+    both.gather(1 / 60);
+    expect(both.stamps().count).toBe(2);
     // Written down to nothing: it presses nothing.
     written.set('presser', { strength: 0 });
     view.gather(1 / 60);

@@ -53,7 +53,7 @@ describe('several pictures of one game', () => {
     const g = game();
     g.move('door', 1);
     const feeds = new PictureFeeds(g.rt);
-    const [a, b] = [feeds.open().runtime, feeds.open(() => 'player-2').runtime];
+    const [a, b] = [feeds.open().runtime, feeds.open({ view: 'player-2' }).runtime];
     // The first frame of each places everything.
     expect([places(a), places(b)]).toEqual([{ door: 1 }, { door: 1 }]);
     for (const [one, other] of [[a, b], [b, a], [b, a]] as const) {
@@ -79,7 +79,7 @@ describe('several pictures of one game', () => {
   it('see it through their own view and otherwise as it is', () => {
     const g = game();
     const feeds = new PictureFeeds(g.rt);
-    const [a, b] = [feeds.open().runtime, feeds.open(() => 'player-2').runtime];
+    const [a, b] = [feeds.open().runtime, feeds.open({ view: 'player-2' }).runtime];
     const p = [0];
     expect([a.cameraView!()!.live, b.cameraView!()!.live]).toEqual(['main', 'player-2']);
     expect([b.readCameraView!(p, []), p]).toEqual([{ view: 'player-2' }, [8]]);
@@ -91,7 +91,7 @@ describe('several pictures of one game', () => {
     g.move('door', 1);
     expect([b.isPaused, b.interpolationAlpha]).toEqual([true, 0.1]);
     // What a runtime cannot do, none of its pictures finds there.
-    const plain = new PictureFeeds({ forEachInterpolated: () => true } as unknown as Runtime).open(() => 'player-2').runtime;
+    const plain = new PictureFeeds({ forEachInterpolated: () => true } as unknown as Runtime).open({ view: 'player-2' }).runtime;
     expect([plain.takeEffectRequests, plain.forEachMoved]).toEqual([undefined, undefined]);
   });
 
@@ -102,7 +102,7 @@ describe('several pictures of one game', () => {
     const shows: Any = { value: null };
     g.asked.effects.push(play(1), play(2));
     main.takeEffectRequests!();
-    const late = feeds.open(() => 'player-2', () => (shows.value === null ? null : askedOf(first(shows.value))()));
+    const late = feeds.open({ view: 'player-2' }, () => (shows.value === null ? null : askedOf(first(shows.value))()));
     // Asked for after it was opened, and before its first frame.
     g.asked.effects.push(play(3), stop(1));
     // The first picture waits for some of its starts: another frame, then.
@@ -126,7 +126,7 @@ describe('several pictures of one game', () => {
     const feeds = new PictureFeeds(g.rt);
     const main = feeds.open().runtime;
     const shows = { effects: [] as Any[], decals: [], materials: [] };
-    const other = feeds.open(() => 'player-2', askedOf(first(shows))).runtime;
+    const other = feeds.open({ view: 'player-2' }, askedOf(first(shows))).runtime;
     expect(other.takeEffectRequests!()).toEqual([]);
     const own = (op: string, entityId: string): Any => ({ ...play(0), op, entityId, source: 'component' });
     const asked = [play(1), play(2), stop(7), own('play', 'torch'), own('play', 'spark')];
