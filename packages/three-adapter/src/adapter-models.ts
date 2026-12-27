@@ -28,6 +28,7 @@ import type { WarmDraw } from './program-warmer';
 import type { RenderGraph } from './render-graph';
 import type { SkinPalettes } from './skin-palettes';
 import { SpringBones, type SpringAmounts, type SpringView } from './spring-bones';
+import type { EyeList } from './view-eyes';
 import type { ModelInstance } from './visual';
 
 /** What the realization reaches in the rest of the adapter. */
@@ -185,9 +186,9 @@ export class AdapterModels {
     }
   }
 
-  /** Where the view's eye is this frame: the instance sets loaded by tile follow it. */
-  focusSets(eye: THREE.Vector3): void {
-    this.realization?.focusSets?.(eye.x, eye.y, eye.z, typeof performance !== 'undefined' ? performance.now() : 0);
+  /** Where the views' eyes are this frame: the instance sets loaded by tile follow them. */
+  focusSets(eyes: EyeList): void {
+    this.realization?.focusSets?.(eyes, typeof performance !== 'undefined' ? performance.now() : 0);
   }
 
   /** Whether instance sets whose models arrived are still to be attached. */

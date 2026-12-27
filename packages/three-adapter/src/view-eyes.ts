@@ -22,6 +22,65 @@ export interface EyeList {
   readonly count: number;
 }
 
+/** A picture of a frame as what goes by its size reads it: the camera it is seen through, and how many lines it has. */
+export interface ViewLens<C extends THREE.Camera = THREE.Camera> {
+  readonly camera: C;
+  readonly lines: number;
+}
+
+/** One eye. */
+export function eyeAt(x: number, y: number, z: number): EyeList {
+  return { eyes: [x, y, z], count: 1 };
+}
+
+/** How far a place is from the nearest of the eyes, squared. */
+export function nearestSq({ eyes, count }: EyeList, x: number, y: number, z: number): number {
+  let least = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < count * EYE; i += EYE) {
+    const [dx, dy, dz] = [eyes[i]! - x, eyes[i + 1]! - y, eyes[i + 2]! - z];
+    least = Math.min(least, dx * dx + dy * dy + dz * dz);
+  }
+  return least;
+}
+
+/** How far a place is across the ground from the nearest of the eyes. */
+export function nearestAcross({ eyes, count }: EyeList, x: number, z: number): number {
+  let least = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < count * EYE; i += EYE) {
+    const [dx, dz] = [eyes[i]! - x, eyes[i + 2]! - z];
+    least = Math.min(least, dx * dx + dz * dz);
+  }
+  return Math.sqrt(least);
+}
+
+/**
+ * Whether the eyes are where they were when they were kept here last, none farther than `within` across the ground from
+ * its place then.
+ */
+export class KeptEyes implements EyeList {
+  readonly eyes = new Float64Array(MOST_VIEWS * EYE);
+  count = 0;
+
+  keep({ eyes, count }: EyeList): void {
+    this.count = count;
+    for (let i = 0; i < count * EYE; i += 1) this.eyes[i] = eyes[i]!;
+  }
+
+  /** (No eye was kept, or another number of them: they are not.) */
+  hold({ eyes, count }: EyeList, within: number): boolean {
+    if (count !== this.count || count === 0) return false;
+    for (let i = 0; i < count * EYE; i += EYE) {
+      const [dx, dz] = [eyes[i]! - this.eyes[i]!, eyes[i + 2]! - this.eyes[i + 2]!];
+      if (dx * dx + dz * dz > within * within) return false;
+    }
+    return true;
+  }
+
+  forget(): void {
+    this.count = 0;
+  }
+}
+
 /** The eyes in the world (`vec3`), or across the ground of a frame of their own (`vec2`). */
 export class EyeNodes {
   /** The first eye; the others, `more` of them. */

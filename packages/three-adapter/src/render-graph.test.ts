@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { BATCH_KEY, createAutoBatcher } from './batching';
+import { LOD_CULL_LEVEL_KEY } from './lod-switch';
 import { applyLodGroups } from './pieces';
 import { movedAnything, RenderGraph } from './render-graph';
 import { STATIC_KEY } from './static-merge';
@@ -296,7 +297,7 @@ describe('RenderGraph: only what moved, one LOD level, flat model files', () => 
     expect(doubled.at).toBeLessThan(2 * unitScaled.levelDistance + 0.25 + 1e-9);
   });
 
-  it('picks the levels it would pick by looking at every LOD each frame, over a walk with stops, jumps, moving and posed objects', () => {
+  it.each([1, 3])('picks the levels it would pick by looking at every LOD each frame, over a walk with stops, jumps, moving and posed objects (seen from %i eyes)', (views) => {
     let seed = 5;
     const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const build = (): { graph: RenderGraph; drawn: () => string[] } => {
@@ -322,6 +323,8 @@ describe('RenderGraph: only what moved, one LOD level, flat model files', () => 
     };
     for (let i = 0; i < 60; i += 1) add(`o${i}`, [rnd() * 80 - 40, 0, rnd() * 80 - 40], 4 + rnd() * 20);
     const camera = new THREE.PerspectiveCamera();
+    // The others go their own ways: one walks and looks through a scope now and then, one stands elsewhere and is not always there.
+    const others = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()] as const;
     let heading = 0;
     for (let f = 0; f < 600; f += 1) {
       if (f % 97 === 96) camera.position.set(rnd() * 60 - 30, 0, rnd() * 60 - 30);
@@ -330,6 +333,10 @@ describe('RenderGraph: only what moved, one LOD level, flat model files', () => 
         camera.position.x += Math.cos(heading) * 0.12;
         camera.position.z += Math.sin(heading) * 0.12;
       }
+      others[0].position.set(20 * Math.cos(f / 90), 0, 20 * Math.sin(f / 70));
+      others[0].zoom = f % 200 > 150 ? 3 : 1;
+      if (f % 150 === 149) others[1].position.set(rnd() * 60 - 30, 0, rnd() * 60 - 30);
+      const cameras = views === 1 ? camera : [camera, others[0], ...(f % 130 < 80 ? [others[1]] : [])];
       if (f % 41 === 40) for (const { graph } of both) graph.world.setLocal('o3', [camera.position.x + (f % 30), 0, camera.position.z], [0, 0, 0, 1], [1, 1, 1]);
       if (f === 300) add('late', [camera.position.x, 0, camera.position.z + 6], 6);
       (every.graph as unknown as { lodPick: { dirty: boolean } }).lodPick.dirty = true;
@@ -344,10 +351,33 @@ describe('RenderGraph: only what moved, one LOD level, flat model files', () => 
           sw.lod.matrixWorld.compose(at, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), sway[2]), new THREE.Vector3().setScalar(roams && f % 120 > 60 ? 2 : 1));
           (graph as unknown as { movedSwitches: Set<unknown> }).movedSwitches.add(sw);
         }
-        graph.updateLods(camera);
+        graph.updateLods(cameras);
       }
       expect(a.drawn(), `frame ${f}`).toEqual(every.drawn());
     }
+  });
+
+  it('gives an object the level of the picture that shows it largest, and none only where no picture shows it', () => {
+    const scene = new THREE.Scene();
+    const graph = new RenderGraph(scene, () => false);
+    const lod = new THREE.LOD();
+    ['near', 'mid', 'gone'].forEach((name, l) => lod.addLevel(Object.assign(name === 'gone' ? new THREE.Group() : new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()), { name, userData: name === 'gone' ? { [LOD_CULL_LEVEL_KEY]: true } : {} }), [0, 10, 100][l]!));
+    graph.addEntity('tree', null);
+    graph.nodeFor('tree')!.add(lod);
+    graph.update();
+    const eye = (z: number, zoom = 1): THREE.PerspectiveCamera => {
+      const camera = Object.assign(new THREE.PerspectiveCamera(), { zoom });
+      camera.position.z = z;
+      return camera;
+    };
+    const seen = (...cameras: THREE.PerspectiveCamera[]): string => {
+      graph.updateLods(cameras);
+      return scene.children.map((o) => o.name).join(' ');
+    };
+    expect([seen(eye(500)), seen(eye(500), eye(5)), seen(eye(5), eye(500)), seen(eye(500), eye(50)), seen(eye(500), eye(600))]).toEqual(['', 'near', 'near', 'mid', '']);
+    // Through a scope of ten, 500 m are 50.
+    expect(seen(eye(600), eye(500, 10))).toBe('mid');
+    expect([graph.endsBefore('tree', [eye(600), eye(500, 10)], 0), graph.endsBefore('tree', [eye(600), eye(500)], 0), graph.endsBefore('tree', [eye(600), eye(500)], 450)]).toEqual([false, true, false]);
   });
 
   it("moves a static mesh's child nodes beside it (their offset baked) and puts them back when the model leaves", () => {

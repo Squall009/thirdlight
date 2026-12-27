@@ -5,6 +5,7 @@ import { DEFAULT_QUALITY_LEVELS, resolveVoxelWorld } from '@thirdlight/project-m
 import type { SceneAdapterModelAsset, SceneAdapterModels } from './models';
 import { RenderGraph } from './render-graph';
 import { applyStampedCut, coverReach, meshRingsReach, StampedDrawCut, stampedDrawReach } from './stamped-draw-cut';
+import { eyeAt, type EyeList } from './view-eyes';
 
 /** A world whose level-0 ring is 40 m (its collision ring, 16 m and its hysteresis, inside it). */
 const WORLD = { world: 'a', levels: { level0: 40 }, collision: { radius: 16 } };
@@ -46,11 +47,7 @@ function scene(): { graph: RenderGraph; scene: THREE.Scene; cut: StampedDrawCut;
   return { graph, scene: s, cut, drawn };
 }
 
-const camera = (x: number, z = 0): THREE.PerspectiveCamera => {
-  const c = new THREE.PerspectiveCamera();
-  c.position.set(x, 30, z);
-  return c;
-};
+const eye = (x: number, z = 0): EyeList => eyeAt(x, 30, z);
 
 describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
   it('takes the reach from the world\'s level-0 ring at the quality level, never inside its collision ring', () => {
@@ -78,7 +75,7 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
       const { graph, cut, drawn } = scene();
       expect(drawn('rock-')).toBe(20);
       for (const [x, z, inReach] of [[0, 0, 7], [20, 0, 11], [-30, 0, 1], [50, 30, 11]] as const) {
-        applyStampedCut(cut, graph, models, null, camera(x, z));
+        applyStampedCut(cut, graph, models, null, eye(x, z));
         // The rocks within 40 m of the camera's place on the ground (30 m above it: height does not count).
         const want = Array.from({ length: 20 }, (_, k) => 5 * (k + 1)).filter((d) => Math.hypot(d - x, 3 - z) <= 40).length;
         expect(want, `camera at ${x}, ${z}`).toBe(inReach);
@@ -88,19 +85,33 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
         for (const p of ['lamp-', 'off-', 'loose-', 'spawned', 'child']) expect(drawn(p), `${p} at ${x}`).toBe(p === 'spawned' || p === 'child' ? 1 : 20);
       }
       // Back near: every rock is drawn again.
-      applyStampedCut(cut, graph, models, null, camera(50));
+      applyStampedCut(cut, graph, models, null, eye(50));
       expect(drawn('rock-')).toBe(15);
       // Hidden (a GPU measurement's stamped ring): every stamped rock cut, the rest drawn, the counts still the reach's.
       cut.hide(true);
-      applyStampedCut(cut, graph, models, null, camera(50));
+      applyStampedCut(cut, graph, models, null, eye(50));
       expect(drawn('rock-')).toBe(0);
       expect(drawn('lamp-')).toBe(20);
       expect(cut.counts).toMatchObject({ drawn: 15, cut: 5 });
       cut.hide(false);
-      applyStampedCut(cut, graph, models, null, camera(50));
+      applyStampedCut(cut, graph, models, null, eye(50));
       expect(drawn('rock-')).toBe(15);
     });
   }
+
+  it('goes by the nearest of several eyes', () => {
+    const { graph, cut, drawn } = scene();
+    // The rocks stand every 5 m along x, to 100 m, 3 m beside it; the reach is 40 m.
+    const two: EyeList = { eyes: [0, 30, 0, 100, 30, 0], count: 2 };
+    applyStampedCut(cut, graph, PLAY, null, two);
+    const want = Array.from({ length: 20 }, (_, k) => 5 * (k + 1)).filter((d) => Math.min(Math.hypot(d, 3), Math.hypot(d - 100, 3)) <= 40).length;
+    expect([drawn('rock-'), want]).toEqual([15, 15]);
+    // The answer stands as long as neither walks on, and falls with the one that leaves.
+    const holds = (at: EyeList): boolean => cut.holds(at, null, null, performance.now() / 1000);
+    expect([holds(two), holds({ eyes: [0, 30, 0, 101, 30, 0], count: 2 })]).toEqual([true, false]);
+    applyStampedCut(cut, graph, PLAY, null, eye(0));
+    expect(drawn('rock-')).toBe(7);
+  });
 
   it('cuts nothing in a scene that names no voxel world, or several', () => {
     for (const worlds of [[], [{ world: 'a' }, { world: 'b' }]]) {
@@ -113,7 +124,7 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
       graph.nodeFor('rock')!.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
       cut.realized({ id: 'rock', static: true, components: { model: { asset: { assetId: 'rock' } } } }, 'main');
       graph.update();
-      applyStampedCut(cut, graph, PLAY, null, camera(0));
+      applyStampedCut(cut, graph, PLAY, null, eye(0));
       expect(s.children.length, `${worlds.length} worlds`).toBe(1);
     }
   });
@@ -149,7 +160,7 @@ describe('an answer of the cut', () => {
   it('stands for a camera that hardly moves, for a short while, until something it reads changes', () => {
     const cut = new StampedDrawCut();
     cut.realized({ id: 'w', components: { voxelWorld: WORLD } }, 'main');
-    const holds = (x: number, at: number, level: (typeof DEFAULT_QUALITY_LEVELS)[number] | null = null): boolean => cut.holds(x, 0, level, null, at);
+    const holds = (x: number, at: number, level: (typeof DEFAULT_QUALITY_LEVELS)[number] | null = null): boolean => cut.holds(eye(x), level, null, at);
     expect(holds(0, 10)).toBe(false);
     expect(holds(0.1, 10.05)).toBe(true);
     // Measured from where it was asked, not from the last frame.

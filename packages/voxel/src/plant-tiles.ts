@@ -132,22 +132,23 @@ export class PlantTileReader {
   ) {}
 
   /**
-   * Where a world is seen from (x, z, world metres) and its plants' reach there (m; null: nothing of it drawn): the
-   * tiles that came within reach are read, those that left are let go.
+   * Where a world is seen from (x, z, world metres, of each eye) and its plants' reach there (m; null: nothing of it
+   * drawn): the tiles that came within reach of any are read, those that left all of them are let go.
    */
-  focus(world: string, x: number, z: number, reach: number | null): void {
+  focus(world: string, seenFrom: readonly (readonly [number, number])[], reach: number | null): void {
     const held = this.held(world);
     const gone: PlantTileDraw[] = [];
     for (const [k, t] of held) {
-      if (tileHeld([t.tile], x, z, reach, true)) continue;
+      if (seenFrom.some(([x, z]) => tileHeld([t.tile], x, z, reach, true))) continue;
       held.delete(k);
       gone.push({ tile: t.tile, plants: [] });
     }
     if (gone.length > 0) this.sink.setTiles(world, gone);
     const within = tileHoldReach(reach, false);
     if (within === null) return;
-    const fresh = plantTilesWithin(x, z, within).filter((t) => !held.has(plantTileKey(t)));
-    this.ask(world, held, fresh);
+    const fresh = new Map<string, readonly [number, number]>();
+    for (const [x, z] of seenFrom) for (const t of plantTilesWithin(x, z, within)) if (!held.has(plantTileKey(t))) fresh.set(plantTileKey(t), t);
+    this.ask(world, held, [...fresh.values()]);
   }
 
   /** A change named these tiles of a world: those held are read again. */

@@ -71,6 +71,8 @@ export class CanvasFit {
       this.letSharpGo();
       renderer.setPixelRatio(this.measure());
     }
+    // (A canvas the renderer has not drawn on yet has a scale of its own.)
+    if (renderer.getPixelRatio() !== this.pixelRatio) renderer.setPixelRatio(this.pixelRatio);
     const current = renderer.getSize(this.size);
     if (current.x !== w || current.y !== h || this.canvas?.width !== Math.floor(w * renderer.getPixelRatio())) renderer.setSize(w, h, false);
     return [w, h];

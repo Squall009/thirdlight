@@ -16,6 +16,7 @@ import { RenderGraph } from './render-graph';
 import { DrawnCasters, STATIC_CASTER_KEY, StaticShadowRevision, type StaticChangeSource } from './shadow-casters';
 import { applyStampedCut, StampedDrawCut, type VoxelDrawnLevels } from './stamped-draw-cut';
 import { STATIC_KEY } from './static-merge';
+import { eyeAt } from './view-eyes';
 
 const LEVEL = (id: string) => DEFAULT_QUALITY_LEVELS.find((l) => l.id === id)!;
 const LOW = LEVEL('low');
@@ -127,7 +128,7 @@ function fadeBench(n: number, casts: boolean) {
   const schedule = new StaticMapSchedule(levelLighting(LOW).staticShadowTurnDeg);
   let drawnAt = -1;
   const frame = (nowS: number): { regroups: number; draws: number; fading: number } => {
-    applyStampedCut(cut, graph, MODELS, LOW, camera, level.levels, nowS);
+    applyStampedCut(cut, graph, MODELS, LOW, eyeAt(0, 1.7, 0), level.levels, nowS);
     graph.update();
     graph.updateLods(camera);
     batcher.update(camera);

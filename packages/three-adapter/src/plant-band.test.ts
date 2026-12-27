@@ -21,6 +21,7 @@ import { LOD_CULL_LEVEL_KEY } from './lod-switch';
 import { StoredScatter } from './stored-scatter';
 import { VoxelPlants, type PlantLevelMask } from './voxel-plants-draw';
 import type { ModelInstance } from './visual';
+import { eyeAt } from './view-eyes';
 
 beforeEach(() => void vi.spyOn(performance, 'now').mockReturnValue(0));
 afterEach(() => vi.restoreAllMocks());
@@ -129,10 +130,10 @@ describe('plants past the detail ring: model, impostor, far voxels', () => {
       const mask = ringMask(() => edges, () => 1);
       const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial());
       const imp = drawn(model, { ...species, impostorSize }, quad);
-      imp.plants.update(0, 0, () => LOW.detailM, mask);
+      imp.plants.update(eyeAt(0, 0, 0), () => LOW.detailM, mask);
       imp.stored.update();
       const plain = drawn(model, species, null);
-      plain.plants.update(0, 0, () => LOW.detailM, mask);
+      plain.plants.update(eyeAt(0, 0, 0), () => LOW.detailM, mask);
       plain.stored.update();
       // The CPU cut: every plant on a level below the prop cells' level (3) out to the band's end is a copy.
       const inBand = LINE.filter((p) => p.at[0] < LOW.meshRingsEndM).length;
@@ -166,7 +167,7 @@ describe('plants past the detail ring: model, impostor, far voxels', () => {
     const model = tree(1.2, 1.5);
     const species: DressingSpecies = { model: 'bush', class: 'large', density: 0.02, spacing: 6, scale: [1, 1] };
     const d = drawn(model, species, null);
-    d.plants.update(0, 0, () => LOW.detailM, ringMask(() => edges, () => 1));
+    d.plants.update(eyeAt(0, 0, 0), () => LOW.detailM, ringMask(() => edges, () => 1));
     d.stored.update();
     const end = objectDrawEndM(1.5, LOW);
     expect(end).toBeCloseTo(116.9, 1);
@@ -188,9 +189,9 @@ describe('plants past the detail ring: model, impostor, far voxels', () => {
     const opened = (before: PlantLevelMask): { coming: number; words: number; drawn: number; pastReach: number } => {
       const d = drawn(model, species, null);
       // Frames before the first near cover: the plants as the mask before it answers.
-      d.plants.update(0, 0, () => LOW.detailM, before, 1);
+      d.plants.update(eyeAt(0, 0, 0), () => LOW.detailM, before, 1);
       d.stored.update();
-      d.plants.update(0, 0, () => LOW.detailM, ringMask(() => [LOW.detailM, 128, LOW.meshRingsEndM], () => 1), 2);
+      d.plants.update(eyeAt(0, 0, 0), () => LOW.detailM, ringMask(() => [LOW.detailM, 128, LOW.meshRingsEndM], () => 1), 2);
       d.stored.update();
       const rows = listing(rowsOf(d.stored), 2);
       const out = { coming: d.plants.stats().coming, words: rows.filter((r) => r.word !== 0).length, drawn: d.plants.stats().drawn, pastReach: rows.filter((r) => r.x > LOW.detailM).length };
@@ -215,7 +216,7 @@ describe('plants past the detail ring: model, impostor, far voxels', () => {
     let at = [LOW.detailM, 128, LOW.meshRingsEndM];
     const mask = ringMask(() => at, () => version);
     const step = (nowS: number): ReturnType<typeof listing> => {
-      d.plants.update(0, 0, () => LOW.detailM, mask, nowS);
+      d.plants.update(eyeAt(0, 0, 0), () => LOW.detailM, mask, nowS);
       d.stored.update();
       return listing(rowsOf(d.stored), nowS);
     };

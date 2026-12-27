@@ -5,7 +5,6 @@
  * player). What is a picture's own is here, and what each part of the adapter keeps for it goes by its number.
  */
 import type { CameraViewInfo, DrawnLens } from '@thirdlight/runtime';
-import type * as THREE from 'three';
 
 import { AimedCamera, seenOf } from './aimed-camera';
 import { CameraSteps } from './camera-steps';
@@ -15,6 +14,8 @@ import type { HeldObjects } from './held-objects';
 import type { RenderGraph } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
 import type { SeenCorner } from './seen-part';
+import { EYE, MOST_VIEWS } from './view-cull';
+import type { EyeList } from './view-eyes';
 
 export type CameraView = Partial<CameraViewInfo>;
 
@@ -43,6 +44,8 @@ export class ScenePicture {
   width = 1;
   height = 1;
   lines = 1;
+  /** Nobody sees it now (a split screen shows one picture for everybody): it is not drawn, and keeps what it was drawn with. */
+  rests = false;
   /** The canvas's far plane: the lens's, raised to hold the near field's reach. */
   private readonly farPlane = new ViewFarPlane();
   private readonly steps = new CameraSteps();
@@ -107,21 +110,44 @@ export class ScenePicture {
   }
 }
 
-/** The pictures drawn of the scene: the game's own, on the canvas the adapter was made for, and the further ones of a split screen. */
+/**
+ * The pictures of the scene: the game's own, on the canvas the adapter was made for, and the further ones of a split
+ * screen, one for each other player at the machine.
+ */
 export class ScenePictures {
   /** Those the frame draws, the first one first. */
   shown: readonly ScenePicture[];
-  /** Their cameras. */
-  cameras: readonly THREE.PerspectiveCamera[];
+  /** Their cameras, and where these are. */
+  cameras: readonly AimedCamera[];
+  readonly eyes: EyeList & { count: number } = { eyes: new Float64Array(MOST_VIEWS * EYE), count: 1 };
+  /** The further ones, those that rest too (another list once one came or went). */
+  further: readonly ScenePicture[] = [];
 
   constructor(readonly first: ScenePicture) {
     this.shown = [first];
     this.cameras = [first.camera];
   }
 
-  /** The next frames draw these beside the first. */
-  show(further: readonly ScenePicture[]): void {
-    this.shown = [this.first, ...further];
-    this.cameras = this.shown.map((q) => q.camera);
+  add(picture: ScenePicture): void {
+    if (this.further.length + 1 >= MOST_VIEWS) throw new Error(`a scene is drawn in ${MOST_VIEWS} pictures at most`);
+    this.further = [...this.further, picture];
+  }
+
+  remove(picture: ScenePicture): void {
+    this.further = this.further.filter((q) => q !== picture);
+  }
+
+  /** A frame begins: which of them it draws, each through its view as the game has it now. */
+  follow(scene: PictureScene): void {
+    const now = [this.first, ...this.further.filter((q) => !q.rests)];
+    if (now.length !== this.shown.length || now.some((q, i) => q !== this.shown[i])) {
+      this.shown = now;
+      this.cameras = now.map((q) => q.camera);
+      this.eyes.count = now.length;
+    }
+    now.forEach((q, i) => {
+      q.follow(scene);
+      q.camera.position.toArray(this.eyes.eyes as unknown as number[], i * EYE);
+    });
   }
 }

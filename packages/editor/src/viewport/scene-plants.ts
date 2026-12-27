@@ -133,7 +133,7 @@ export class ScenePlants {
   private follow(world: string): void {
     const t = this.target;
     if (t === null || !this.reach.has(world)) return;
-    this.reader.focus(world, t[0], t[1], this.reach.get(world)!);
+    this.reader.focus(world, [t], this.reach.get(world)!);
   }
 
   /** The adapter's plants, watched for each world's reach; a new one is handed the open worlds and read for again. */
@@ -143,7 +143,7 @@ export class ScenePlants {
     if (this.bound !== null) this.reader.forget();
     this.bound = p;
     p.setTable(this.table);
-    p.watch((world, _x, _z, reach) => {
+    p.watch((world, _seenFrom, reach) => {
       if (!this.open.has(world) || this.reach.get(world) === reach) return;
       this.reach.set(world, reach);
       this.follow(world);

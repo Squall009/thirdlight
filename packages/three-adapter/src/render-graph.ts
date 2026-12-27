@@ -63,7 +63,7 @@ import { WorldMatrices } from '@thirdlight/runtime';
 
 import type { BatchMembership } from './batching';
 import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, lodSwitchGap, pickLodLevel } from './lod-switch';
-import { maxScaleOf } from './view-cull';
+import { maxScaleOf, MOST_VIEWS } from './view-cull';
 import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
 import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
 
@@ -139,24 +139,49 @@ interface LodSwitch {
 }
 
 /** From the camera to where a LOD was last placed (m). */
-function metresTo(sw: LodSwitch, cam: THREE.Vector3): number {
+/** The eyes LODs are picked for, {@link LENS} numbers each: where it is, and its lens's zoom. */
+const LENS = 4;
+type Lenses = Float64Array;
+
+/** How far a LOD is from the eye that is nearest to it as its lens shows it (metres; a zoom of two halves them). */
+function metresTo(sw: LodSwitch, lenses: Lenses, count: number): number {
   const e = sw.lod.matrixWorld.elements;
-  // sqrt of the sum, not Math.hypot (several times slower in V8, over every LOD each frame the camera moves).
-  const dx = cam.x - e[12]!;
-  const dy = cam.y - e[13]!;
-  const dz = cam.z - e[14]!;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  let least = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < count * LENS; i += LENS) {
+    // sqrt of the sum, not Math.hypot (several times slower in V8, over every LOD each frame the camera moves).
+    const dx = lenses[i]! - e[12]!;
+    const dy = lenses[i + 1]! - e[13]!;
+    const dz = lenses[i + 2]! - e[14]!;
+    least = Math.min(least, Math.sqrt(dx * dx + dy * dy + dz * dz) / lenses[i + 3]!);
+  }
+  return least;
 }
 
-/** What a metre to a LOD counts for in its switch distances: the bias divides them (2: every level kept twice as far), as the camera's zoom does. */
-function perMetre(sw: LodSwitch, zoom: number, bias: number): number {
+/** What such a metre to a LOD counts for in its switch distances: the bias divides them (2: every level kept twice as far). */
+function perMetre(sw: LodSwitch, bias: number): number {
   // A scaled object covers more of the screen: its switch points move out with its scale (screen sizes, as
   // instance-set copies pick them). The model's own node scales are in its switch distances already.
-  return 1 / (zoom * bias) / (maxScaleOf(sw.lod.matrixWorld.elements) / sw.modelScale || 1);
+  return 1 / bias / (maxScaleOf(sw.lod.matrixWorld.elements) / sw.modelScale || 1);
 }
 
-/** Scratch: where the camera is. */
-const _cam = new THREE.Vector3();
+/** Fill `lenses` from the cameras of a frame; how many there are. */
+function lensesOf(cameras: THREE.Camera | readonly THREE.Camera[], lenses: Lenses): number {
+  const of = (cameras as THREE.Camera).isCamera === true ? null : (cameras as readonly THREE.Camera[]);
+  const count = of === null ? 1 : Math.min(MOST_VIEWS, of.length);
+  for (let i = 0; i < count; i += 1) {
+    const camera = of === null ? (cameras as THREE.Camera) : of[i]!;
+    camera.updateMatrixWorld();
+    const e = camera.matrixWorld.elements;
+    lenses[i * LENS] = e[12]!;
+    lenses[i * LENS + 1] = e[13]!;
+    lenses[i * LENS + 2] = e[14]!;
+    lenses[i * LENS + 3] = (camera as THREE.PerspectiveCamera).zoom ?? 1;
+  }
+  return count;
+}
+
+/** Scratch: where the cameras are. */
+const _lenses: Lenses = new Float64Array(MOST_VIEWS * LENS);
 
 /** The camera's travel (m) after which every LOD is looked at again; between, only those it can reach before then. */
 const LOD_SWEEP_M = 2;
@@ -364,7 +389,7 @@ export class RenderGraph {
   private writesTotal = 0;
   private placedNow = 0;
   /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at. */
-  private readonly lodPick = { cam: new THREE.Vector3(Number.NaN, 0, 0), zoom: Number.NaN, dirty: true, revision: -1, travel: 0, sweepAt: 0, near: new Set<LodSwitch>() };
+  private readonly lodPick = { lenses: new Float64Array(MOST_VIEWS * LENS), count: 0, dirty: true, revision: -1, travel: 0, sweepAt: 0, near: new Set<LodSwitch>() };
   /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same). */
   lodTuning = new LodTuning();
   /** LODs of animated hierarchies posed since the last pick (the camera still: only they can change level). */
@@ -649,21 +674,33 @@ export class RenderGraph {
   }
 
   /**
-   * Pick every LOD's level from the camera and attach only that level's
-   * drawables (before anything walks the scene: the batcher, the draw).
+   * Pick every LOD's level from the cameras (of several: for the one it is
+   * nearest to) and attach only that level's drawables (before anything
+   * walks the scene: the batcher, the draw).
    */
-  updateLods(camera: THREE.Camera): void {
+  updateLods(cameras: THREE.Camera | readonly THREE.Camera[]): void {
     if (this.switches.size === 0) return;
-    camera.updateMatrixWorld();
-    const cam = _cam.setFromMatrixPosition(camera.matrixWorld);
-    const zoom = (camera as THREE.PerspectiveCamera).zoom ?? 1;
+    const count = lensesOf(cameras, _lenses);
     const pick = this.lodPick;
     const tuning = this.lodTuning;
-    const all = pick.dirty || zoom !== pick.zoom || tuning.revision !== pick.revision;
-    const still = !all && cam.equals(pick.cam);
-    // How far the camera has come in all: a LOD that stands still is looked at again once that could have brought it
-    // to its nearest switch. A still camera: only the LODs that moved (posed this frame) can change level.
-    if (!still) pick.travel = all ? 0 : pick.travel + cam.distanceTo(pick.cam);
+    const kept = pick.lenses;
+    let all = pick.dirty || count !== pick.count || tuning.revision !== pick.revision;
+    /** How far the eye that came farthest did, and the most a metre counts for in a lens. */
+    let came = 0;
+    let most = 0;
+    for (let i = 0; i < count * LENS; i += LENS) {
+      const zoom = _lenses[i + 3]!;
+      all ||= zoom !== kept[i + 3];
+      most = Math.max(most, 1 / zoom);
+      const dx = _lenses[i]! - kept[i]!;
+      const dy = _lenses[i + 1]! - kept[i + 1]!;
+      const dz = _lenses[i + 2]! - kept[i + 2]!;
+      came = Math.max(came, Math.sqrt(dx * dx + dy * dy + dz * dz));
+    }
+    const still = !all && came === 0;
+    // How far the cameras have come in all: a LOD that stands still is looked at again once that could have brought one
+    // to its nearest switch. Still cameras: only the LODs that moved (posed this frame) can change level.
+    if (!still) pick.travel = all ? 0 : pick.travel + came;
     const { travel } = pick;
     const moved = this.movedSwitches;
     // All of them are gone through once every few metres; between, those that come due before the next time.
@@ -675,19 +712,19 @@ export class RenderGraph {
     } else if (!still) for (const sw of near) if (travel >= sw.due) moved.add(sw);
     const which: Iterable<LodSwitch> = sweep ? this.switches : moved;
     pick.dirty = false;
-    pick.cam.copy(cam);
-    pick.zoom = zoom;
+    pick.count = count;
+    kept.set(_lenses);
     pick.revision = tuning.revision;
     for (const sw of which) {
       if (!all && travel < sw.due && !moved.has(sw)) {
         if (sw.due < pick.sweepAt) near.add(sw);
         continue;
       }
-      const metres = metresTo(sw, cam);
-      const counts = perMetre(sw, zoom, tuning.bias);
+      const counts = perMetre(sw, tuning.bias);
+      const distance = metresTo(sw, _lenses, count) * counts;
       const levels = this.levelsOf(sw);
-      const level = pickLodLevel(levels, metres * counts, sw.active, tuning.hysteresis);
-      sw.due = travel + lodSwitchGap(levels, metres * counts, tuning.hysteresis) / counts;
+      const level = pickLodLevel(levels, distance, sw.active, tuning.hysteresis);
+      sw.due = travel + lodSwitchGap(levels, distance, tuning.hysteresis) / (counts * most);
       if (sw.due < pick.sweepAt) near.add(sw);
       if (level === sw.active) continue;
       if (sw.active >= 0) tuning.switches += 1;
@@ -699,18 +736,22 @@ export class RenderGraph {
   }
 
   /**
-   * Whether nothing of an entity's model will be drawn for `camera`: all of it is in LODs past their model's cull size.
-   * Asked before it is posed for the frame, so they are taken to be up to `nearer` metres nearer than they were last.
+   * Whether nothing of an entity's model will be drawn for any of `cameras`: all of it is in LODs past their model's
+   * cull size. Asked before it is posed for the frame, so they are taken to be up to `nearer` metres nearer than they
+   * were last.
    */
-  endsBefore(id: string, camera: THREE.PerspectiveCamera, nearer: number): boolean {
+  endsBefore(id: string, cameras: THREE.Camera | readonly THREE.Camera[], nearer: number): boolean {
     const node = this.nodes.get(id);
     const h = node === undefined ? undefined : this.held.get(node);
     if (h === undefined || h.switches.length === 0) return false;
-    const cam = _cam.setFromMatrixPosition(camera.matrixWorld);
+    const count = lensesOf(cameras, _lenses);
+    // (A metre of its own way counts for most where a lens has the least zoom.)
+    let most = 0;
+    for (let i = 0; i < count; i += 1) most = Math.max(most, 1 / _lenses[i * LENS + 3]!);
     for (const sw of h.switches) {
       const levels = this.levelsOf(sw);
       if (levels[levels.length - 1]!.object.userData[LOD_CULL_LEVEL_KEY] !== true) return false;
-      const level = pickLodLevel(levels, (metresTo(sw, cam) - nearer) * perMetre(sw, camera.zoom, this.lodTuning.bias), sw.active, this.lodTuning.hysteresis);
+      const level = pickLodLevel(levels, (metresTo(sw, _lenses, count) - nearer * most) * perMetre(sw, this.lodTuning.bias), sw.active, this.lodTuning.hysteresis);
       if (level < levels.length - 1) return false;
     }
     return h.parts.every((p) => p.gates.length > 0);

@@ -34,8 +34,8 @@ import type { LightValueOverride } from './lights-shadows';
 import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
 import type { PartWritesLike } from './part-writes';
-import { takesSeats } from './renderer-seats';
-import type { CameraView, PictureRuntime } from './scene-picture';
+import { addSeat, inSeat, takesSeats } from './renderer-seats';
+import type { PictureRuntime, ScenePicture } from './scene-picture';
 import { movedAnything } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
@@ -124,9 +124,9 @@ export class AdapterFrame {
   /** The per-object look overrides shown (`ctx.look`). */
   private readonly looks: EntityLooks;
   private readonly passSize = new THREE.Vector2();
-  /** The frame's view as the pose test reads it, and the shadowed local lights' reach (scratch). */
-  private readonly poseFrustum = new THREE.Frustum();
-  private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, eye: new THREE.Vector3(), tanHalf: 1, windAt: null };
+  /** What each picture sees as the pose test reads it, and the shadowed local lights' reach (scratch). */
+  private readonly frustums: THREE.Frustum[] = [];
+  private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, lenses: [], windAt: null };
   private readonly poseLights: number[] = [];
   private readonly cutDraws = new Map<string, ResolvedVoxelDraw | null>();
   private readonly cutCovers = new Map<string, number | null>();
@@ -350,10 +350,10 @@ export class AdapterFrame {
       const worldError = this.syncWorld();
       P.end(FS.sync);
       if (worldError !== null) return { ok: false, error: worldError };
-      for (const q of p.pictures.shown) q.follow({ docs: p.entities.docs, graph: p.graph, held: p.held });
+      p.pictures.follow({ docs: p.entities.docs, graph: p.graph, held: p.held });
       this.stepPresentation();
-      const { camera, view } = p.pictures.first;
-      this.prepareView(renderer, camera, view);
+      const { camera } = p.pictures.first;
+      this.prepareScene(renderer);
       // Shadows on before the draw (and before the precompile below, so the programs are built with
       // them); the first frame with the key light's shadow is its probe: if it throws, shadows go off
       // (soft degradation: the `shadows`/`shadowReason` pair is the diagnostic) and it is drawn again without.
@@ -506,58 +506,64 @@ export class AdapterFrame {
   }
 
   /**
-   * The models' animation step for this frame's view, a picture of so many `lines`: the role controllers step, the
-   * characters some view or shadow draws are posed where it shows (pose-seen.ts) and their hierarchies composed (their
-   * bones and drawables follow the clips).
+   * The models' animation step for this frame's pictures: the role controllers step, the characters some view or
+   * shadow draws are posed where it shows (pose-seen.ts) and their hierarchies composed (their bones and drawables
+   * follow the clips).
    */
-  private animate(camera: THREE.PerspectiveCamera, lines: number): void {
+  private animate(): void {
     const p = this.p;
+    const { shown, eyes } = p.pictures;
     P.begin(FS.animation);
-    p.models.focusSets(camera.position);
+    p.models.focusSets(eyes);
     p.models.attachSets(this.goesOn);
-    if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
-    seenFrustum(camera, this.poseFrustum);
+    const { frustums } = this;
+    frustums.length = shown.length;
+    shown.forEach(({ camera }, i) => {
+      if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+      seenFrustum(camera, (frustums[i] ??= new THREE.Frustum()));
+    });
     const occlusion = p.occlusion;
-    p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m), lens: { camera, lines } }, this.springView(camera));
+    p.models.animate(p.graph, { frustums, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m), lenses: shown }, this.springView());
     p.graph.poseAnimated(p.models.skipped);
     P.end(FS.animation);
   }
 
-  /** What the characters' spring joints read of this frame: the clock (still while the game is paused), the view, the wind. */
-  private springView(camera: THREE.PerspectiveCamera): SpringView {
+  /** What the characters' spring joints read of this frame: the clock (still while the game is paused), the views, the wind. */
+  private springView(): SpringView {
     const p = this.p;
     const v = this.springs;
     const seconds = (frameTimeMs() - p.clockStart) / 1000;
     if (this.rt.isPaused === true) v.held += seconds - v.at;
     v.at = seconds;
     v.seconds = seconds - v.held;
-    v.eye.setFromMatrixPosition(camera.matrixWorld);
-    v.tanHalf = Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1);
+    v.lenses.length = 0;
+    for (const { camera } of p.pictures.shown) v.lenses.push(camera.position.x, camera.position.y, camera.position.z, Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1));
     v.windAt = p.materials.library === null ? null : (x, z, out) => p.materials.library!.windAtPoint(x, z, seconds, out);
     return v;
   }
 
-  /** The canvas size, then everything each view draws for this camera, culled. */
-  private prepareView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera, view: CameraView | null): void {
+  /** Each picture's size, then everything there is to draw for all of them together, culled. */
+  private prepareScene(renderer: AnyRenderer): void {
     const p = this.p;
     const { graph, level, viewCull } = p;
+    const { first, shown } = p.pictures;
+    const { camera } = first;
     p.lights.followCamera(camera);
     // The follow shadow and the size first — the shadow probe is a real frame (it compiles the scene's
     // pipelines), drawn as the game will draw it.
-    const picture = p.pictures.first;
-    picture.fit(renderer, p.opts.voxelLevels?.nearReach);
-    // Posed once the view and the key light's maps are placed for this frame: what they draw decides who is posed.
-    this.animate(camera, picture.lines);
-    // What the camera sees decides which texture mips stream in or out (presentation only). Not while a GPU
+    for (const q of shown) this.seated(renderer, q, () => q.fit(renderer, p.opts.voxelLevels?.nearReach));
+    // Posed once the views and the key light's maps are placed for this frame: what they draw decides who is posed.
+    this.animate();
+    // What the cameras see decides which texture mips stream in or out (presentation only). Not while a GPU
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the
     // measured frames.
     P.begin(FS.textures);
-    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, camera, picture.lines, false, graph.parkedObjects(), renderer);
+    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, shown, false, graph.parkedObjects(), renderer);
     P.end(FS.textures);
     P.begin(FS.decals);
     this.decalsBeforeFrame(renderer);
     P.end(FS.decals);
-    picture.report();
+    for (const q of shown) q.report();
     P.begin(FS.level);
     // Splines released and not realized again go now (one realized again kept drawing until its new data is in).
     level.splines.update();
@@ -590,14 +596,14 @@ export class AdapterFrame {
     P.end(FS.lights);
     // The sprites' pictures for this view (before the batches: another picture may be another group).
     P.begin(FS.sprites);
-    p.sprites?.frame(renderer as unknown as Parameters<AdapterSprites['frame']>[0], { camera, frustum: this.poseFrustum, hidden: p.state.hiddenIds }, written);
+    p.sprites?.frame(renderer as unknown as Parameters<AdapterSprites['frame']>[0], { camera, frustum: this.frustums[0]!, hidden: p.state.hiddenIds }, written);
     p.environment.renderer?.setAnimating(movedAnything(graph.writes) || p.materials.library?.animated() === true || p.sprites?.animating() === true);
     P.end(FS.sprites);
     P.begin(FS.materials);
     this.materialsBeforeFrame();
     P.end(FS.materials);
     P.begin(FS.cull);
-    this.cullView(renderer, camera, view);
+    this.cullViews(renderer);
     P.end(FS.cull);
     // The local lights' lists for this camera (after the rooms' walk: a light in a room no portal shows is left out).
     P.begin(FS.lights);
@@ -631,19 +637,19 @@ export class AdapterFrame {
   }
 
   /**
-   * The stamped objects cut for this camera (stamped-draw-cut.ts): the render graph takes the set when it changed;
+   * The stamped objects cut for the pictures' eyes (stamped-draw-cut.ts): the render graph takes the set when it changed;
    * the large plants by the same rule (voxel-plants-draw.ts), both read from the levels the page draws its worlds at
    * where it knows them; ground cover within its world's cover reach (the ground's cover tint by it); the kit pieces to their end. Every distance is the world's resolved draw
    * distances at the level drawn.
    */
-  private cutStamped(camera: THREE.PerspectiveCamera): void {
+  private cutStamped(): void {
     const p = this.p;
+    const { eyes } = p.pictures;
     const level = p.qualityControl.level();
     const cut = p.entities.stampCut;
     const levels = p.opts.voxelLevels ?? null;
     // A model's fade runs on the clock: the Scene view, drawing on demand, is asked for frames until it is done.
-    applyStampedCut(cut, p.graph, p.opts.models, level, camera, levels, undefined, () => p.opts.onChange?.());
-    const eye = camera.matrixWorld.elements;
+    applyStampedCut(cut, p.graph, p.opts.models, level, eyes, levels, undefined, () => p.opts.onChange?.());
     const draws = this.cutDraws;
     draws.clear();
     const drawOf = (world: string): ResolvedVoxelDraw | null => (draws.has(world) ? draws.get(world)! : (draws.set(world, cut.reachOf(world, level, (c, l) => resolveVoxelWorld(c, l).draw)), draws.get(world)!));
@@ -651,7 +657,7 @@ export class AdapterFrame {
     // The kit pieces end at their world's resolved end (they draw only on level-0 chunks, so the end is the ring's), and
     // the ground takes its cover's colour by its world's cover reach.
     levels?.setDrawEnds?.(drawOf);
-    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => cut.reachOf(world, level), mask);
+    p.level.scatter.plants.update(eyes, (world) => cut.reachOf(world, level), mask);
     const covers = this.cutCovers;
     covers.clear();
     p.level.scatter.cover.setReach((world) => {
@@ -661,14 +667,16 @@ export class AdapterFrame {
   }
 
   /** LODs, batches, the view cull, rooms, isolation, what the view holds and its own character, shadow budgets, cover, occlusion, see-through. */
-  private cullView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera, view: CameraView | null): void {
+  private cullViews(renderer: AnyRenderer): void {
     const p = this.p;
     const { graph, level, viewCull, batcher } = p;
+    const { cameras } = p.pictures;
+    const { camera, view } = p.pictures.first;
     // Stamped objects past their world's detail reach leave the scene (their cells are drawn there), before the batches.
-    this.cutStamped(camera);
+    this.cutStamped();
     // The level of detail each LOD draws attached (the batcher and the draw see only that one).
     graph.lodTuning.beginFrame();
-    graph.updateLods(camera);
+    graph.updateLods(cameras);
     // Regroup the repeated objects and copy their matrices (after every transform and look change).
     p.isolation.beforeBatch();
     p.held.mark(view === null ? null : camera);
@@ -689,7 +697,7 @@ export class AdapterFrame {
     // Then what each batch, chunk and merged cell has in view leads its draw, and what moved is handed on (copy sets
     // keep their casters where the key light's maps, followed to this camera above, take them).
     viewCull.view.setShadowCover(p.lights.keyShadowCover(), p.clusters.shadowCasterReach(this.poseLights).length > 0);
-    viewCull.update(camera);
+    viewCull.update(cameras);
     level.movers.update();
     p.isolation.sweep();
     p.leftOut.hide();
@@ -722,6 +730,14 @@ export class AdapterFrame {
     level.warmer.frame();
     // Merged cells still building in the background, or a moved static object waiting to rejoin its cell: a host drawing on demand draws again.
     if (batcher?.pending() === true) p.opts.onChange?.();
+  }
+
+  /** Do something to the renderer as `q`'s canvas has it. */
+  private seated<T>(renderer: AnyRenderer, q: ScenePicture, act: () => T): T {
+    if (q === this.p.pictures.first) return act();
+    const canvas = q.canvas.canvas;
+    addSeat(renderer, canvas, q.camera);
+    return inSeat(renderer, canvas, act);
   }
 
   /** The size the scene pass draws at: the canvas's at the render scale drawn now. */

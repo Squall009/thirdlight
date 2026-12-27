@@ -186,9 +186,8 @@ export interface SpringView {
   /** The page's clock last frame, and the time paused so far. */
   at: number;
   held: number;
-  readonly eye: THREE.Vector3;
-  /** The tangent of half the view's height. */
-  tanHalf: number;
+  /** Of each view: where its eye is, and the tangent of half its height. */
+  readonly lenses: number[];
   /** The wind at a ground point (null: still air). */
   windAt: ((x: number, z: number, out: { x: number; z: number; amount: number; turbulence: number }) => void) | null;
 }
@@ -427,7 +426,10 @@ export class SpringBones {
   frame(view: SpringView, amounts: SpringAmounts): boolean {
     this.root.updateWorldMatrix(true, false);
     _v.setFromMatrixPosition(this.root.matrixWorld);
-    const share = (this.tall * this.root.matrixWorld.getMaxScaleOnAxis()) / Math.max(1e-6, 2 * _v.distanceTo(view.eye) * view.tanHalf);
+    let across = Number.POSITIVE_INFINITY;
+    const { lenses } = view;
+    for (let i = 0; i < lenses.length; i += 4) across = Math.min(across, 2 * Math.hypot(_v.x - lenses[i]!, _v.y - lenses[i + 1]!, _v.z - lenses[i + 2]!) * lenses[i + 3]!);
+    const share = (this.tall * this.root.matrixWorld.getMaxScaleOnAxis()) / Math.max(1e-6, across);
     this.close = share >= (this.close ? SPRING_SIZE_OFF : SPRING_SIZE_ON);
     const a = this.air;
     if (view.windAt === null || (!this.close && this.shown === 0)) a.x = a.z = a.turbulence = 0;

@@ -14,6 +14,7 @@ import type { SceneAdapterModels } from './models';
 import { PartFades } from './part-fades';
 import { RenderGraph } from './render-graph';
 import { applyStampedCut, StampedDrawCut, type VoxelDrawnLevels } from './stamped-draw-cut';
+import { eyeAt } from './view-eyes';
 
 const LOW = DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low')!;
 const WORLD = { world: 'w' };
@@ -61,7 +62,7 @@ function bench(x: number, heightM: number, wrap: (mesh: THREE.Mesh) => THREE.Obj
 function frame(b: Bench, camX: number, levels: VoxelDrawnLevels, nowS: number, again?: () => void): void {
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(camX, 1.7, 0);
-  applyStampedCut(b.cut, b.graph, MODELS, LOW, camera, levels, nowS, again);
+  applyStampedCut(b.cut, b.graph, MODELS, LOW, eyeAt(camX, 1.7, 0), levels, nowS, again);
   b.graph.updateLods(camera);
 }
 
@@ -228,7 +229,7 @@ describe('stamped scene models in the band', () => {
     expect(b.cut.keepLast.size).toBe(0);
     const near = new THREE.PerspectiveCamera();
     near.position.set(-(DRAW.detailM - 1), 1.7, 0);
-    applyStampedCut(b.cut, b.graph, MODELS, LOW, near, unmasked, 5);
+    applyStampedCut(b.cut, b.graph, MODELS, LOW, eyeAt(near.position.x, 1.7, 0), unmasked, 5);
     b.graph.updateLods(near);
     expect(DRAW.detailM - 1).toBeGreaterThan(40);
     expect(drawnLevel()).toBe(-1);

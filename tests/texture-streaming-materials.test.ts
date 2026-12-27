@@ -54,15 +54,27 @@ describe('the levels meshes ask for', () => {
       scene.add(mesh);
     }
     const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2000);
-    streamer.update(scene, camera, 720, true);
+    streamer.update(scene, [{ camera, lines: 720 }], true);
     expect(reads).toBe(1);
     const far = streamer.observe().textures[0]!;
     expect(far.wanted).toBe(far.tail);
     clock = 1000;
     scene.children[7]!.position.z = -1;
-    streamer.update(scene, camera, 720, true);
+    streamer.update(scene, [{ camera, lines: 720 }], true);
     expect(reads).toBe(2);
     expect(streamer.observe().textures[0]!.wanted).toBe(0);
+    // Of several pictures the one that shows it largest: near in the second, not at all in the third.
+    scene.children[7]!.position.z = -400;
+    const near = new THREE.PerspectiveCamera(60, 1, 0.1, 2000);
+    near.position.z = -401;
+    const away = new THREE.PerspectiveCamera(60, 1, 0.1, 2000);
+    away.rotation.y = Math.PI;
+    const wanted = (...cameras: THREE.PerspectiveCamera[]): number => {
+      clock += 60_000;
+      streamer.update(scene, cameras.map((c) => ({ camera: c, lines: 720 })), true);
+      return streamer.observe().textures[0]!.wanted;
+    };
+    expect([wanted(camera), wanted(camera, near, away), wanted(near), wanted(away, camera)]).toEqual([far.tail, 0, 0, far.tail]);
     streamer.dispose();
   });
 
@@ -83,7 +95,7 @@ describe('the levels meshes ask for', () => {
     const [away, near] = [picture(400), picture(1)];
     const frame = (...of: THREE.Mesh[]): number => {
       clock += 16;
-      for (const m of of) streamer.update(m.parent!, camera, 720);
+      for (const m of of) streamer.update(m.parent!, [{ camera, lines: 720 }]);
       return streamer.observe().textures[0]!.wanted;
     };
     const tail = streamer.observe().textures[0]!.tail;

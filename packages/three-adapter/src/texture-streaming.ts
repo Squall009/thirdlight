@@ -60,6 +60,7 @@ import { planMipLevels, residentBytes, type MipCandidate } from './texture-budge
 import { updateSceneMatrices } from './scene-matrices';
 import type { TakeTextureRenderer } from './region-texture';
 import { TextureStages } from './texture-stages';
+import type { ViewLens } from './view-eyes';
 
 /** One part of a streamed texture's file (the catalog's `mipParts` row). */
 export interface MipPartRef {
@@ -358,13 +359,13 @@ export interface TextureStreamer {
    */
   limit(texture: THREE.Texture, level: number): void;
   /**
-   * Work out what the visible meshes need and move towards it (call before
-   * drawing a frame). `also`: meshes drawn through a batch outside the
+   * Work out what the meshes some view of the frame sees need, and move
+   * towards it (call before drawing a frame). `also`: meshes drawn through a batch outside the
    * scene's children (each is measured where it is; the batch's own mesh,
    * `userData.tlBatch`, is not). `renderer`: what draws the frame; with it
    * large changes are spread over frames (WebGPU), so call it every frame.
    */
-  update(scene: THREE.Object3D, camera: THREE.Camera, heightPx: number, force?: boolean, also?: Iterable<THREE.Object3D>, renderer?: unknown): void;
+  update(scene: THREE.Object3D, views: readonly ViewLens[], force?: boolean, also?: Iterable<THREE.Object3D>, renderer?: unknown): void;
   /** The budget (bytes): the quality level's on the page's machine, under the project's bound. */
   setBudget(bytes: number): void;
   observe(): TextureStreamingObservation;
@@ -447,6 +448,22 @@ async function decodeLevels(decode: NonNullable<TextureStreamerOptions['decode']
   } finally {
     t.dispose();
   }
+}
+
+/** A view as the sizes on it are measured. */
+interface Sight {
+  readonly frustum: THREE.Frustum;
+  readonly from: THREE.Vector3;
+  camera: THREE.Camera;
+  lines: number;
+}
+
+/** How many pixels of a view a metre of what fills `sphere` covers at most. */
+function pixelsPerMetre({ from, camera, lines }: Sight, sphere: THREE.Sphere): number {
+  const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true ? (camera as THREE.PerspectiveCamera) : null;
+  const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera === true ? (camera as THREE.OrthographicCamera) : null;
+  const dist = Math.max(persp?.near ?? 0.01, from.distanceTo(sphere.center) - sphere.radius, 1e-4);
+  return persp !== null ? lines / (2 * dist * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2)) : ortho !== null ? (lines * ortho.zoom) / Math.max(1e-6, ortho.top - ortho.bottom) : lines / dist;
 }
 
 export function createTextureStreamer(options: TextureStreamerOptions): TextureStreamer {
@@ -588,10 +605,9 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     }
   };
 
-  const frustum = new THREE.Frustum();
   const projScreen = new THREE.Matrix4();
   const sphere = new THREE.Sphere();
-  const camPos = new THREE.Vector3();
+  const sights: Sight[] = [];
   const found: AnyStreamed[] = [];
   const mapped: [AnyStreamed, number][] = [];
 
@@ -707,7 +723,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       return root;
     },
 
-    update(scene, camera, heightPx, force = false, also, renderer) {
+    update(scene, views, force = false, also, renderer) {
       if (disposed) return;
       gpu = fillingRenderer(renderer);
       for (const s of streams) {
@@ -726,13 +742,16 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       // update, and a stale one measures it at the wrong distance — a far
       // object placed at the origin asks for a large level it will keep.
       updateSceneMatrices(scene);
-      camera.updateMatrixWorld();
-      projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(projScreen, camera.coordinateSystem, camera.reversedDepth);
-      camPos.setFromMatrixPosition(camera.matrixWorld);
-      const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true ? (camera as THREE.PerspectiveCamera) : null;
-      const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera === true ? (camera as THREE.OrthographicCamera) : null;
-      const h = Math.max(1, heightPx);
+      views.forEach(({ camera, lines }, i) => {
+        const v = (sights[i] ??= { frustum: new THREE.Frustum(), from: new THREE.Vector3(), camera, lines });
+        camera.updateMatrixWorld();
+        projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        v.frustum.setFromProjectionMatrix(projScreen, camera.coordinateSystem, camera.reversedDepth);
+        v.from.setFromMatrixPosition(camera.matrixWorld);
+        v.camera = camera;
+        v.lines = Math.max(1, lines);
+      });
+      sights.length = views.length;
       // A material's textures are looked up once an update, however many meshes wear it.
       const byMaterial = new Map<THREE.Material, { readonly found: AnyStreamed[]; readonly mapped: [AnyStreamed, number][] }>();
       const measure = (o: THREE.Object3D): void => {
@@ -756,9 +775,10 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
         const bounds = (mesh as { boundingSphere?: THREE.Sphere | null }).boundingSphere ?? (g.boundingSphere ?? (g.computeBoundingSphere(), g.boundingSphere));
         if (bounds === null || bounds === undefined) return;
         sphere.copy(bounds).applyMatrix4(mesh.matrixWorld);
-        if (!frustum.intersectsSphere(sphere)) return;
-        const dist = Math.max(persp?.near ?? 0.01, camPos.distanceTo(sphere.center) - sphere.radius, 1e-4);
-        const pxPerWorld = persp !== null ? h / (2 * dist * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2)) : ortho !== null ? (h * ortho.zoom) / Math.max(1e-6, ortho.top - ortho.bottom) : h / dist;
+        // As large as the view that shows it largest does.
+        let pxPerWorld = 0;
+        for (const v of sights) if (v.frustum.intersectsSphere(sphere)) pxPerWorld = Math.max(pxPerWorld, pixelsPerMetre(v, sphere));
+        if (pxPerWorld === 0) return;
         const scale = Math.max(1e-6, mesh.matrixWorld.getMaxScaleOnAxis());
         const radiusPx = sphere.radius * pxPerWorld;
         const need = (s: TextureStream, texelsPerWorld: number): void => {
