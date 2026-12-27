@@ -132,7 +132,9 @@ the others. **Line** and **Line color** draw the line between them.
   everybody. A picture adds the search for what it shows and what is hidden
   behind something, its own draws, and the pixels of its part with their image
   effects. Players far from each other cost more than players side by side, as
-  each has the ground and the shadows round them. Try a game at the number of
+  each has the ground and the shadows round them. The profiler's memory table
+  then counts the shade of far land, the fog and the ripples once for each of
+  them, so those rows can stand over their budget. Try a game at the number of
   players it takes.
 
 ### One picture that splits
