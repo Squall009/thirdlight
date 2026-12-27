@@ -537,6 +537,10 @@ their cubes.
 - **The shape:** 3³ chunks a cell, their places jittered in a lattice of the world; a chunk stands where the wall is
   more than half whole there, give or take a noise, and hangs on one that is nearer the whole wall. The break runs
   halfway between standing and gone chunks, in flat facets with sharp edges. The wall's own faces stay flat up to it.
+- **Nothing small hangs in the air:** a piece up to about 35 cm wide that touches nothing is taken away. A larger block
+  cut off between two holes stays (14 of them after 600 made-up blasts).
+- **The ground** closes onto a cut cell by the share of it that stands, onto a whole one as ever: no bank is left where
+  a wall was.
 - **Faces:** the broken ones show the material's `inside` (its first look, or itself), laid on three axes; the flat
   ones what the cell shows.
 - **Bars** (`rebar`): two a cell and way (0.125 m and 0.375 m), 27 mm under each open face, leave the concrete only

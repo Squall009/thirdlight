@@ -80,7 +80,8 @@ edge** (`edge`) says how it ends:
   takes when the field is empty): the cells are cut along chunks a third of a
   cell wide. The lower a cell's integrity, the less of it stands, and the
   break runs on a little into the whole cells beside it, so the line of the
-  grid does not show.
+  grid does not show. Chips that hang on nothing are taken away; a larger
+  block cut off between two holes stays.
 - **ragged chunks with steel bars** (`rebar`): the same, and bars stand out
   of the break, every quarter of a metre both ways: some sheared off, some
   bent, some still crossing a gap. For reinforced concrete.

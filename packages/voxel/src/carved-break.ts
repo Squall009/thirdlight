@@ -18,11 +18,15 @@
  *   gone chunks (the walls of their Voronoi cells), so it is made of flat
  *   facets with sharp creases, as concrete breaks. A standing chunk hangs on
  *   one nearer the whole wall and a gap opens from one nearer the hole
- *   ({@link CHAIN} steps), so nothing floats and no pit stands alone; the
- *   crumbs its points see apart from the rest of a chunk are taken away.
+ *   ({@link CHAIN} steps), so no chunk floats and no pit stands alone.
  * - **Its points.** {@link BREAK_STEPS}³ a cut cell, in the middles of its
  *   parts: above 0 in what stands, below 0 in what is gone, never 0; beside
  *   each the nearest chunk of either kind, whose middle plane the break is.
+ * - **No crumbs.** A gone chunk may part the end of one from the rest of it,
+ *   or two from each other: small pieces of the points that hang on nothing
+ *   are taken away, first by what a cell can tell of those beside it
+ *   ({@link dropCrumbs}), then what is left of them once all are known
+ *   ({@link dropLoose}). A larger block cut off between two holes stays.
  *
  * Everything is worked out from the values of the world's cells and their
  * world places, within {@link BREAK_REACH} cells, never from where the unit
@@ -274,12 +278,20 @@ function weighChunks(m: number): void {
 const CHUNK_STEP = [9, 1, 3] as const;
 export const POINT_STEP = [16, 1, 4] as const;
 
+/** Whether cell `j` is `i` or one of the 26 round it. */
+function beside(i: number, j: number): boolean {
+  const s = side;
+  return Math.abs((j % s) - (i % s)) <= 1 && Math.abs((Math.floor(j / s) % s) - (Math.floor(i / s) % s)) <= 1 && Math.abs(Math.floor(j / (s * s)) - Math.floor(i / (s * s))) <= 1;
+}
+
 /**
  * Whether chunk `k` of block `m`, as the noise leaves it, keeps standing
  * (`want` 1) or stays gone (-1): by itself, or held by a chunk beside it
- * nearer the wall (nearer the hole) that is.
+ * nearer the wall (nearer the hole) that is. `from`: the cell it is told
+ * from, no further than the cells beside that (-1: from anywhere); a chunk
+ * past them is taken to be gone.
  */
-function held(m: number, k: number, want: number, steps: number): boolean {
+function held(m: number, k: number, want: number, steps: number, from: number): boolean {
   const w = chunkWhole[m * CELL_CHUNKS + k]!;
   if (want > 0 ? w >= STANDS : w <= GONE) return true;
   if (steps === 0) return false;
@@ -292,6 +304,10 @@ function held(m: number, k: number, want: number, steps: number): boolean {
       let b = m;
       if (leaves) {
         const j = blockCell[m]! + (up === 1 ? stride[axis]! : -stride[axis]!);
+        if (from >= 0 && !beside(from, j)) {
+          if (want < 0) return true;
+          continue;
+        }
         b = blocks[j]! - 1;
         if (b < 0) {
           // A whole cell holds what it touches; the hole takes what opens to it.
@@ -300,7 +316,7 @@ function held(m: number, k: number, want: number, steps: number): boolean {
         }
       }
       const o = b * CELL_CHUNKS + q;
-      if (chunkRaw[o] === want && (want > 0 ? chunkWhole[o]! > w : chunkWhole[o]! < w) && held(b, q, want, steps - 1)) return true;
+      if (chunkRaw[o] === want && (want > 0 ? chunkWhole[o]! > w : chunkWhole[o]! < w) && held(b, q, want, steps - 1, from)) return true;
     }
   }
   return false;
@@ -308,13 +324,10 @@ function held(m: number, k: number, want: number, steps: number): boolean {
 
 /** Whether open cell `j` beside cut cell `i` is part of the hole: a damaged cell round `i` opens to it. */
 function isHole(i: number, j: number): boolean {
-  const s = side;
-  const far = (a: number, b: number): boolean => Math.abs(a - b) > 1;
   for (let axis = 0; axis < 3; axis++) for (let up = 0; up < 2; up++) {
     const k = j - (up === 1 ? stride[axis]! : -stride[axis]!);
     const b = blocks[k]! - 1;
-    if (b < 0 || ((blockOpen[b]! >> (axis * 2 + up)) & 1) === 0) continue;
-    if (!far(k % s, i % s) && !far(Math.floor(k / s) % s, Math.floor(i / s) % s) && !far(Math.floor(k / (s * s)), Math.floor(i / (s * s)))) return true;
+    if (b >= 0 && ((blockOpen[b]! >> (axis * 2 + up)) & 1) === 1 && beside(i, k)) return true;
   }
   return false;
 }
@@ -354,64 +367,163 @@ function gatherChunks(i: number, t: number): number {
   return some;
 }
 
-/** The most points of a crumb. */
-const CRUMB = 4;
-const crumb = new Uint8Array(CRUMB + 2);
-/** Per point of a cell: the ones beside it in the cell, as the bits of two words. */
-const BESIDE = Int32Array.from({ length: BREAK_POINTS * 2 }, (_, k) => {
-  const m = k >> 1;
-  let bits = 0;
-  for (const step of [16, 4, 1]) {
-    const at = Math.floor(m / step) % BREAK_STEPS;
-    for (const by of [-1, 1]) if (at + by >= 0 && at + by < BREAK_STEPS && (m + by * step) >> 5 === (k & 1)) bits |= 1 << ((m + by * step) & 31);
-  }
-  return bits;
-});
+/** The most points of a crumb: what is larger is taken for part of the wall. */
+const CRUMB = 24;
+/** Points a piece is followed into the cells beside its own, each way: the chunks round the last of them are the last ones every unit that reads the cell has weighed. */
+const FAR = 3;
+const SPAN = BREAK_STEPS + 2 * FAR;
+const SPAN_STEP = [SPAN * SPAN, 1, SPAN] as const;
+/** The points of the piece being followed, by place in the span round its cell; and per place the number of the last piece that came by it. */
+const piece = new Int32Array(CRUMB + 1);
+const passed = new Int32Array(SPAN ** 3);
+let pieces = 0;
 
-/** Whether the point beside `m` in the cell `j` next to the cell gathered last (up or down an axis) stands, as near as that cell's chunks tell. */
-function standsBeyond(m: number, j: number, axis: number, up: number): boolean {
-  if (blocks[j] === 0) return whole[j] !== BREAK_OPEN;
-  const at = [m >> 4, m & 3, (m >> 2) & 3];
-  at[axis] = up === 1 ? BREAK_STEPS : -1;
-  const [px, py, pz] = at.map((v) => (v + 0.5) / BREAK_STEPS) as [number, number, number];
-  let best = Infinity, standing = false;
-  for (let g = 0; g < GATHERED; g++) {
-    if (states[g] === 0) continue;
-    const r = (placeX[g]! - px) ** 2 + (placeY[g]! - py) ** 2 + (placeZ[g]! - pz) ** 2;
-    if (r < best) {
-      best = r;
-      standing = states[g]! > 0;
-    }
+/** The place of a chunk worked out last, in cells from the cell's corner. */
+const chunkSpot = new Float32Array(3);
+
+/** What a chunk in the cells beside cut cell `i` is (a, d, c: x, y, z, from the cell's own first), as told from `i`: 1 standing, -1 gone, 0 none; its place in {@link chunkSpot}. */
+function chunkBeside(i: number, a: number, d: number, c: number): number {
+  const x = Math.floor(a / CHUNKS), y = Math.floor(d / CHUNKS), z = Math.floor(c / CHUNKS);
+  const j = i + (x * side + z) * side + y;
+  const ka = a - x * CHUNKS, kd = d - y * CHUNKS, kc = c - z * CHUNKS;
+  const b = blocks[j]! - 1;
+  if (b >= 0) {
+    const k = (ka * CHUNKS + kc) * CHUNKS + kd, o = b * CELL_CHUNKS + k;
+    chunkSpot[0] = chunkPlace[o * 3]! + x;
+    chunkSpot[1] = chunkPlace[o * 3 + 1]! + y;
+    chunkSpot[2] = chunkPlace[o * 3 + 2]! + z;
+    const st = chunkRaw[o]!;
+    return held(b, k, st, CHAIN, i) ? st : -st;
   }
-  return standing;
+  if (whole[j]! < 0 && (whole[j] !== BREAK_OPEN || !isHole(i, j))) return 0;
+  placeChunk(first[0] + Math.floor(i / (side * side)) + x, first[1] + (i % side) + y, first[2] + (Math.floor(i / side) % side) + z, ka, kc, kd, x, y, z, chunkSpot, 0);
+  return whole[j]! >= 0 ? 1 : -1;
 }
 
-/** Takes the crumbs away among the points of cut cell `i` (from `from`; `lo`, `hi` the bits of the ones that stand): a few standing together with none beside them, the thin end of a chunk apart from the rest of it. */
-function dropCrumbs(i: number, from: number, lo: number, hi: number): void {
-  for (let m = 0; m < BREAK_POINTS; m++) {
-    if (points[from + m]! < 0) continue;
-    let size = 1, a = m < 32 ? 1 << m : 0, b = m < 32 ? 0 : 1 << (m - 32);
-    crumb[0] = m;
-    for (let k = 0; k < size && size <= CRUMB; k++) {
-      let p = BESIDE[crumb[k]! * 2]! & lo & ~a, q = BESIDE[crumb[k]! * 2 + 1]! & hi & ~b;
-      for (; p !== 0 && size <= CRUMB; p &= p - 1) {
-        a |= p & -p;
-        crumb[size++] = 31 - Math.clz32(p & -p);
-      }
-      for (; q !== 0 && size <= CRUMB; q &= q - 1) {
-        b |= q & -q;
-        crumb[size++] = 63 - Math.clz32(q & -q);
-      }
+/** Whether point (x, y, z, from the first of cut cell `i`'s, which start at `from`) stands, one in a cell beside as told from `i`, whose chunks were gathered last: 1, or 2 in a whole cell, which holds what it touches; else 0. */
+function standsNear(i: number, from: number, x: number, y: number, z: number): number {
+  if (x >= 0 && y >= 0 && z >= 0 && x < BREAK_STEPS && y < BREAK_STEPS && z < BREAK_STEPS) return points[from + (x * BREAK_STEPS + z) * BREAK_STEPS + y]! > 0 ? 1 : 0;
+  const j = i + (Math.floor(x / BREAK_STEPS) * side + Math.floor(z / BREAK_STEPS)) * side + Math.floor(y / BREAK_STEPS);
+  if (blocks[j] === 0) return whole[j] === BREAK_OPEN ? 0 : 2;
+  const px = (x + 0.5) / BREAK_STEPS, py = (y + 0.5) / BREAK_STEPS, pz = (z + 0.5) / BREAK_STEPS;
+  const ga = Math.floor(px * CHUNKS), gd = Math.floor(py * CHUNKS), gc = Math.floor(pz * CHUNKS);
+  let best = Infinity, stands = false;
+  for (let a = ga - 1; a <= ga + 1; a++) for (let c = gc - 1; c <= gc + 1; c++) for (let d = gd - 1; d <= gd + 1; d++) {
+    let st: number, ex: number, ey: number, ez: number;
+    if (a >= -1 && c >= -1 && d >= -1 && a <= CHUNKS && c <= CHUNKS && d <= CHUNKS) {
+      const g = ((a + 1) * GATHER + c + 1) * GATHER + d + 1;
+      st = states[g]!;
+      ex = placeX[g]! - px;
+      ey = placeY[g]! - py;
+      ez = placeZ[g]! - pz;
+    } else {
+      st = chunkBeside(i, a, d, c);
+      ex = chunkSpot[0]! - px;
+      ey = chunkSpot[1]! - py;
+      ez = chunkSpot[2]! - pz;
     }
-    if (size > CRUMB) continue;
-    let hangs = false;
-    for (let k = 0; k < size && !hangs; k++) for (let axis = 0; axis < 3 && !hangs; axis++) {
-      const at = Math.floor(crumb[k]! / POINT_STEP[axis]!) % BREAK_STEPS;
-      if (at === 0) hangs = standsBeyond(crumb[k]!, i - stride[axis]!, axis, 0);
-      else if (at === BREAK_STEPS - 1) hangs = standsBeyond(crumb[k]!, i + stride[axis]!, axis, 1);
-    }
-    if (!hangs) for (let k = 0; k < size; k++) points[from + crumb[k]!] = -points[from + crumb[k]!]!;
+    const r = ex * ex + ey * ey + ez * ez;
+    if (st === 0 || r >= best) continue;
+    best = r;
+    stands = st > 0;
   }
+  return !stands ? 0 : whole[j]! >= 1 ? 2 : 1;
+}
+
+/** Whether the piece of `size` points in {@link piece}, all it has in cut cell `i`, hangs on the wall: followed into the cells beside it comes to a whole one, or is more than a crumb, or goes on further. */
+function hangs(i: number, from: number, size: number): boolean {
+  pieces++;
+  for (let k = 0; k < size; k++) passed[piece[k]!] = pieces;
+  for (let k = 0; k < size; k++) for (let axis = 0; axis < 3; axis++) for (let dir = -1; dir <= 1; dir += 2) {
+    const step = SPAN_STEP[axis]!;
+    const at = Math.floor(piece[k]! / step) % SPAN;
+    const p = piece[k]! + dir * step;
+    if (at + dir < 0 || at + dir >= SPAN) return true;
+    if (passed[p] === pieces) continue;
+    passed[p] = pieces;
+    const st = standsNear(i, from, Math.floor(p / (SPAN * SPAN)) - FAR, (p % SPAN) - FAR, (Math.floor(p / SPAN) % SPAN) - FAR);
+    if (st === 0) continue;
+    if (st === 2 || size === CRUMB) return true;
+    piece[size++] = p;
+  }
+  return false;
+}
+
+/** Takes the crumbs away among the points of cut cell `i`, the last gathered (from `from`; `lo`, `hi` the bits of the ones that stand), and notes the ones that hang on what is beside it. */
+function dropCrumbs(i: number, from: number, lo: number, hi: number): void {
+  let restLo = lo, restHi = hi;
+  while ((restLo | restHi) !== 0) {
+    // The piece round the first point left, spread to its neighbours until it grows no more.
+    let a = restLo & -restLo, b = a === 0 ? restHi & -restHi : 0;
+    for (let was = 0, wasHi = 0; a !== was || b !== wasHi; ) {
+      was = a;
+      wasHi = b;
+      a = (a | spread(a) | (b << 16)) & lo;
+      b = (b | spread(b) | (a >>> 16)) & hi;
+    }
+    restLo &= ~a;
+    restHi &= ~b;
+    let size = 0;
+    for (let m = 0; m < BREAK_POINTS && size <= CRUMB; m++) if ((((m < 32 ? a : b) >>> (m & 31)) & 1) === 1) piece[size++] = (((m >> 4) + FAR) * SPAN + ((m >> 2) & 3) + FAR) * SPAN + (m & 3) + FAR;
+    const own = size;
+    if (size > CRUMB) continue;
+    if (hangs(i, from, size)) {
+      doubtful.push(i, a !== 0 ? 31 - Math.clz32(a) : 63 - Math.clz32(b));
+      continue;
+    }
+    for (let k = 0; k < own; k++) {
+      const p = piece[k]!;
+      const m = ((Math.floor(p / (SPAN * SPAN)) - FAR) * BREAK_STEPS + (Math.floor(p / SPAN) % SPAN) - FAR) * BREAK_STEPS + (p % SPAN) - FAR;
+      points[from + m] = -points[from + m]!;
+    }
+  }
+}
+
+/** The small pieces that hang on what is beside their cell, each by the cell and one of its points: the cells beside may have told otherwise. */
+const doubtful: number[] = [];
+/** The value of the points {@link dropLoose} takes away: gone, though {@link pointStood} tells them. */
+const LOOSE = -8;
+/** Points a side of the box a loose piece fits into: a unit that reads one of its points then knows all of it, and what is round it. */
+const BOX = 3;
+/** The points of the piece being followed: the cell of each, and which it is there. */
+const looseCell = new Int32Array(BOX ** 3);
+const loosePoint = new Int32Array(BOX ** 3);
+
+/** Takes the piece round point `m0` of cut cell `i0` away where it is small and nothing beside it stands, all cells' points being known. */
+function dropLoose(i0: number, m0: number): void {
+  if (points[(slots[i0]! - 1) * BREAK_POINTS + m0]! < 0) return;
+  looseCell[0] = i0;
+  loosePoint[0] = m0;
+  // Where each of its points is from the first one's cell, and the box round them.
+  const lo = [m0 >> 4, m0 & 3, (m0 >> 2) & 3], hi = [...lo];
+  let size = 1;
+  for (let k = 0; k < size; k++) for (let axis = 0; axis < 3; axis++) for (let dir = -1; dir <= 1; dir += 2) {
+    let i = looseCell[k]!, m = loosePoint[k]!;
+    const at = Math.floor(m / POINT_STEP[axis]!) % BREAK_STEPS + dir;
+    if (at < 0 || at >= BREAK_STEPS) i += dir * stride[axis]!;
+    m += (at < 0 ? BREAK_STEPS - 1 : at >= BREAK_STEPS ? 1 - BREAK_STEPS : dir) * POINT_STEP[axis]!;
+    const t = slots[i]! - 1;
+    if (t < 0 ? whole[i] === BREAK_OPEN : points[t * BREAK_POINTS + m]! < 0) continue;
+    let known = false;
+    for (let q = 0; q < size && !known; q++) known = looseCell[q] === i && loosePoint[q] === m;
+    if (known) continue;
+    const away = [Math.floor(i / (side * side)) - Math.floor(i0 / (side * side)), (i % side) - (i0 % side), (Math.floor(i / side) % side) - (Math.floor(i0 / side) % side)];
+    for (let u = 0; u < 3; u++) {
+      const place = away[u]! * BREAK_STEPS + (Math.floor(m / POINT_STEP[u]!) % BREAK_STEPS);
+      lo[u] = Math.min(lo[u]!, place);
+      hi[u] = Math.max(hi[u]!, place);
+      if (hi[u]! - lo[u]! >= BOX) return;
+    }
+    if (t < 0) return;
+    looseCell[size] = i;
+    loosePoint[size++] = m;
+  }
+  for (let k = 0; k < size; k++) points[(slots[looseCell[k]!]! - 1) * BREAK_POINTS + loosePoint[k]!] = LOOSE;
+}
+
+/** The points beside those of `w` (32 of a cell's: two layers along x, z then y in each), without the ones in its other half. */
+function spread(w: number): number {
+  return ((w & 0x77777777) << 1) | ((w >>> 1) & 0x77777777) | ((w & 0x0fff0fff) << 4) | ((w >>> 4) & 0x0fff0fff) | (w << 16) | (w >>> 16);
 }
 
 /** Works out the points of cut cell `i` in slot `t`. */
@@ -423,8 +535,6 @@ function fillPoints(i: number, t: number): void {
     // Nothing gone near, or nothing left near.
     points.fill(some === 2 ? -1 : 1, from, from + BREAK_POINTS);
     gone[i] = some === 2 ? 255 : 0;
-    standing[t] = some === 2 ? 0 : BREAK_POINTS;
-    stands[t] = some === 2 ? 0 : 255;
     return;
   }
   let lo = 0, hi = 0;
@@ -460,17 +570,25 @@ function fillPoints(i: number, t: number): void {
     }
   }
   if ((lo & hi) !== -1) dropCrumbs(i, from, lo, hi);
-  let lost = 0, count = 0;
+  let lost = 0;
+  for (let m = 0; m < BREAK_POINTS; m++) if (points[from + m]! < 0) lost |= 1 << eighthOf(m);
+  gone[i] = lost;
+}
+
+/** The eighth of a cell its point `m` is in (bit x | y << 1 | z << 2). */
+function eighthOf(m: number): number {
+  return (m >> 5) | (((m >> 1) & 1) << 1) | (((m >> 3) & 1) << 2);
+}
+
+/** Counts what stands in slot `t`. */
+function countStanding(t: number): void {
+  let count = 0;
   left.fill(0);
   for (let m = 0; m < BREAK_POINTS; m++) {
-    const eighth = (m >> 5) | (((m >> 1) & 1) << 1) | (((m >> 3) & 1) << 2);
-    if (points[from + m]! < 0) lost |= 1 << eighth;
-    else {
-      left[eighth]!++;
-      count++;
-    }
+    if (points[t * BREAK_POINTS + m]! < 0) continue;
+    left[eighthOf(m)]!++;
+    count++;
   }
-  gone[i] = lost;
   standing[t] = count;
   let solid = 0;
   for (let k = 0; k < 8; k++) if (left[k]! * 2 >= BREAK_POINTS / 8) solid |= 1 << k;
@@ -532,13 +650,16 @@ export function findBreak(n: Neighbourhood, roofs: Uint32Array, table: PieceTabl
   for (let m = 0; m < chunked.length; m++) weighChunks(m);
   for (let m = 0; m < chunked.length; m++) for (let k = 0; k < CELL_CHUNKS; k++) {
     const st = chunkRaw[m * CELL_CHUNKS + k]!;
-    chunkState[m * CELL_CHUNKS + k] = held(m, k, st, CHAIN) ? st : -st;
+    chunkState[m * CELL_CHUNKS + k] = held(m, k, st, CHAIN, -1) ? st : -st;
   }
   sizeSlots(cells.length);
+  doubtful.length = 0;
   cells.forEach((i, t) => {
     slots[i] = t + 1;
     fillPoints(i, t);
   });
+  for (let k = 0; k < doubtful.length; k += 2) dropLoose(doubtful[k]!, doubtful[k + 1]!);
+  for (let t = 0; t < cells.length; t++) countStanding(t);
   return { n, table, origin, cells, others, slots, whole, points, nearest, chunks: gathered, gone, standing, stands };
 }
 
@@ -596,4 +717,9 @@ export function cutPointStands(c: CutCells, k: number, x: number, y: number, z: 
 export function pointStands(b: CarvedBreak, i: number, m: number): boolean {
   const t = b.slots[i]! - 1;
   return t < 0 ? b.whole[i] !== BREAK_OPEN : b.points[t * BREAK_POINTS + m]! > 0;
+}
+
+/** {@link pointStands}, or did before the loose pieces were taken away: all a unit can tell of a point deeper in a cell beside its own than the first. */
+export function pointStood(b: CarvedBreak, i: number, m: number): boolean {
+  return pointStands(b, i, m) || b.points[(b.slots[i]! - 1) * BREAK_POINTS + m] === LOOSE;
 }

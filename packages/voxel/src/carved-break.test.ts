@@ -184,27 +184,31 @@ describe('the surface of a carved break', () => {
     }
   });
 
-  it('hangs what it leaves of a wall on the wall, but for a crumb in a hundred thousand', () => {
+  it('hangs what it leaves of a wall on the wall: no crumb of it is left in the air', () => {
     const N = EDGE * BREAK_STEPS;
-    const beside = [-1, 0, 1].flatMap((a) => [-1, 0, 1].flatMap((b) => [-1, 0, 1].map((c) => (a * N + b) * N + c)));
-    let hung = 0, all = 0;
-    for (let seed = 1; seed <= 12; seed++) {
-      const d = whole(wall(hit(15.7, 16.2, 0.4 + (seed % 5) * 0.7, seed), 1 + (seed % 3)), table('ragged'));
-      const stands = pointsOf(d);
-      const todo = [(LO * 4 * N + Z * 4) * N + LO * 4];
-      const seen = new Uint8Array(N ** 3);
-      seen[todo[0]!] = 1;
-      while (todo.length > 0) {
-        const at = todo.pop()!;
-        hung++;
-        for (const by of beside) if (stands[at + by] === 1 && seen[at + by] === 0) {
-          seen[at + by] = 1;
-          todo.push(at + by);
+    const beside = [N * N, -N * N, N, -N, 1, -1];
+    let walls = 0, blocks = 0;
+    for (let seed = 1; seed <= 16; seed++) {
+      // Four holes a wall, their rings running into each other.
+      const roll = mulberry32(seed);
+      const hits = [0, 1, 2, 3].map((k) => hit(LO + 2 + roll() * 16, LO + 2 + roll() * 16, 0.3 + roll() * 2.2, seed * 4 + k));
+      const stands = pointsOf(whole(wall((x, y, z) => Math.min(...hits.map((h) => h(x, y, z))), 1 + (seed % 2)), table('ragged')));
+      for (let from = 0; from < stands.length; from++) {
+        if (stands[from] !== 1) continue;
+        const piece = [from];
+        stands[from] = 0;
+        for (let k = 0; k < piece.length; k++) for (const by of beside) if (stands[piece[k]! + by] === 1) {
+          stands[piece[k]! + by] = 0;
+          piece.push(piece[k]! + by);
         }
+        if (piece.length > 10_000) walls++;
+        else if (piece.length > 27) blocks++;
+        else expect(piece, `wall ${seed}`).toEqual([]);
       }
-      all += stands.reduce((n, v) => n + v, 0);
     }
-    expect(all - hung).toBeLessThan(all / 100_000);
+    // What two holes cut off between them may hang, if it is a block.
+    expect(walls).toBe(16);
+    expect(blocks).toBeLessThan(4);
   });
 
   it('is no part of a wall with a square edge, nor of one that is only cracked', () => {

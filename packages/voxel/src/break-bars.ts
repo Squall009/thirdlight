@@ -13,7 +13,7 @@
  * derived-mesh.ts): the shader draws them as rusty steel.
  */
 import { latticeHash4 } from '@thirdlight/shared';
-import { BREAK_OPEN, BREAK_STEPS, POINT_STEP, pointStands, type CarvedBreak } from './carved-break';
+import { BREAK_OPEN, BREAK_STEPS, POINT_STEP, pointStands, pointStood, type CarvedBreak } from './carved-break';
 import { POSITION_STEPS_PER_CELL, SURFACE_BAR } from './derived-mesh';
 import { cutOf } from './piece-table';
 import type { SurfaceWriter } from './surface-writer';
@@ -102,10 +102,10 @@ function cellBars(b: CarvedBreak, i: number, cell: readonly [number, number, num
         const beside = line * BETWEEN + BETWEEN / 2 - 1;
         const row = outer * POINT_STEP[through]! + beside * POINT_STEP[other]!;
         /** Whether the bar is in the concrete at point `k` along it (-{@link BREAK_STEPS} and on: of the cell before; as many past the last: of the next). */
-        const held = (k: number): boolean => {
+        const held = (k: number, stands = pointStands): boolean => {
           const j = i + Math.floor(k / E) * stride[along]!;
           const m = row + ((k + E) % E) * POINT_STEP[along]!;
-          return pointStands(b, j, m) && pointStands(b, j, m + POINT_STEP[other]!);
+          return stands(b, j, m) && stands(b, j, m + POINT_STEP[other]!);
         };
         q[other] = (beside + 1) / E;
         for (let k = 0; k < E; k++) {
@@ -125,7 +125,7 @@ function cellBars(b: CarvedBreak, i: number, cell: readonly [number, number, num
             const lengthOf = (from: number, way: number): number => Math.min(1, 0.22 + 0.5 * random(1, from, way) + 0.55 * random(2, from, way) ** 2);
             // Where the concrete goes on, if it does within a cell.
             let next = 0;
-            for (let t = 2; t <= E && next === 0; t++) if (held(k + dir * t)) next = t;
+            for (let t = 2; t <= E && next === 0; t++) if (held(k + dir * t, pointStood)) next = t;
             const gap = (next - 1) / E;
             const lower = dir > 0 ? k : k - next;
             const crosses = next > 0 && random(0, lower, 1) >= SHEARED && gap * REACHES < lengthOf(lower, 1);
