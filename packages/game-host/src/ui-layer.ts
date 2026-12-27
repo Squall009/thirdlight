@@ -1145,6 +1145,8 @@ class LayerImpl implements UiLayer {
   /** The HUD documents the host shows (the game shell's), under the simulation's. */
   private hud: DocView[] = [];
   private hudKey = '';
+  /** Names this layer's style classes and fonts: a stylesheet holds for the whole page, where each player's part has a layer of its own. */
+  private readonly serial = nextLayer();
   private idSerial = 0;
   /** Every widget is brought up to date at the next refresh (what changed is no value of the view model alone). */
   private dirty = true;
@@ -1168,7 +1170,6 @@ class LayerImpl implements UiLayer {
   constructor(readonly deps: UiLayerDeps) {
     this.dom = deps.dom;
     this.fields = new FieldFocus(deps.dom, deps.focusGame);
-    layerSerial += 1;
     this.annotate = deps.annotate === true;
     this.docs = new Map(deps.documents.map((d) => [d.uiDocumentId, d] as const));
     this.themes = new Map((deps.themes ?? []).map((t) => [t.uiThemeId, t] as const));
@@ -1209,7 +1210,7 @@ class LayerImpl implements UiLayer {
         onFontsChanged: (ids) => this.root.setAttribute?.('data-fonts', ids),
         onAssetsChanged: (batch) => this.assetsChanged(batch),
       },
-      `ui${layerSerial}`,
+      `ui${this.serial}`,
     );
     this.stopSliceReady =
       this.page.slices?.addReadyListener((els) => {
@@ -1226,9 +1227,10 @@ class LayerImpl implements UiLayer {
     return { baseSheet: null, slices: backend === null ? null : new SliceCanvases(backend) };
   })();
 
-  nextId(): number {
+  /** What ends a class name that nothing else in the page has. */
+  nextId(): string {
     this.idSerial += 1;
-    return this.idSerial;
+    return `${this.serial}-${this.idSerial}`;
   }
 
   // --- assets ---------------------------------------------------------------
@@ -1938,6 +1940,10 @@ function dragGhost(spot: DragSpot, x: number, y: number, [left, top]: readonly n
 
 /** Names each layer's holder apart (a Play page and an editor preview may each have one). */
 let layerSerial = 0;
+function nextLayer(): number {
+  layerSerial += 1;
+  return layerSerial;
+}
 
 /** A view of `viewport` CSS px (default: the window's) at the page's device pixel ratio. */
 export function pageUiView(viewport?: { width: number; height: number }): UiView {

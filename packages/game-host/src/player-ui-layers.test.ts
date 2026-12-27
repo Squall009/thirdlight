@@ -48,7 +48,7 @@ const WHOLE = { left: 0, top: 0, width: 1000, height: 500 };
 
 const who = (slot: number, name: string, entityId: string | null = name.toLowerCase()): PlayerView => ({ slot, id: name.toLowerCase(), name, local: true, entityId });
 
-function screen(perPlayer: readonly string[] = ['hud', 'bag']) {
+function screen(perPlayer: readonly string[] = ['hud', 'bag'], documents: readonly UiDocument[] = [HUD, BAG, MENU]) {
   const container = new El('div');
   const events: UiEventRecord[] = [];
   const maps: unknown[] = [];
@@ -62,7 +62,7 @@ function screen(perPlayer: readonly string[] = ['hud', 'bag']) {
     {
       dom: fakeDom as never,
       container: container as never,
-      documents: [HUD, BAG, MENU],
+      documents,
       readArtifact: async () => new ArrayBuffer(0),
       queueEvent: (e) => events.push(e),
       engineAction: () => undefined,
@@ -254,6 +254,23 @@ describe('the interface of several players at one machine', () => {
     s.now.seats = [{ slot: 1, view: 'main', part: LEFT }, { slot: 2, view: 'player-2', part: RIGHT }];
     s.apply({});
     expect([s.part(1)!.style['cssText']!.includes('overflow:hidden'), s.part(1)!.attrs['data-tl-ui-leaves']]).toEqual([true, '0']);
+  });
+
+  it('each document looks as it says, whatever the ones in the other parts and over all of them look like', () => {
+    const styled = (uiDocumentId: string, css: { color?: string; fontSize?: number }): UiDocument => ({
+      uiDocumentId,
+      name: uiDocumentId,
+      styles: { big: { fontSize: 40 } },
+      root: { type: 'panel', children: [{ id: `${uiDocumentId}-own`, type: 'text', text: 'a', css }, { id: `${uiDocumentId}-named`, type: 'text', text: 'b', style: 'big' }] },
+    });
+    const { apply, container } = screen(['mine'], [styled('mine', { fontSize: 15 }), styled('ours', { color: '#ffdf6b' })]);
+    apply({ shown: shown('ours'), players: [1, 2].map((slot) => ({ slot, set: [], shown: shown('mine'), commands: [] })) });
+    // The page's stylesheets, one after the other: what each says of a class (a rule's own class is `.name`).
+    const sheets = elementsOf(container, (e) => e.tag === 'style').map((e) => new Set((e.textContent ?? '').match(/\.tl-[cs]-[\w-]+/g) ?? []));
+    const named = sheets.filter((s) => s.size > 0);
+    expect(named).toHaveLength(3); // Ann's, Bob's and everybody's
+    const all = named.flatMap((s) => [...s]);
+    expect(new Set(all).size).toBe(all.length);
   });
 
   it('a game with nothing of each player\'s own has no parts, and what hangs in the world is still where one of them sees it', () => {
