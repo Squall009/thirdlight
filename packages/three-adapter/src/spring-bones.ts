@@ -1,6 +1,7 @@
 /**
  * Spring joints: hair, cloaks, skirts and soft tissue that move by themselves on an animated character (VRM's spring
- * bones, Unity's Dynamic Bone, Godot's SpringBoneSimulator3D).
+ * bones, Unity's Dynamic Bone, Godot's SpringBoneSimulator3D), and curtains, banners and strip doors on any other model
+ * (hanging-cloth.ts).
  *
  * - The model's file says what swings: its skeleton's root node (any node) carries `extras.thirdlight.springs`
  *   ({@link parseSprings}), read from the instance's `userData`. A file without it costs nothing.
@@ -12,14 +13,17 @@
  *   pose at rest (`from: 'rest'`: hair, whose clips may hold a baked swing).
  * - Neighbours of a ring (a skirt's or a cloak's strips) are held at about their distance, so cloth neither tears open
  *   between two strips nor folds through itself.
+ * - A chain with `touch` gives way to whoever walks into it too (spring-touch.ts).
  *
  * Presentation only: it runs on the page after the animator posed the model, never in the simulation, so replays,
  * saves and sockets do not know of it. A frame is cut into steps of a 60th of a second or less, at most
  * {@link SPRING_MAX_STEPS}, and a spring's step is exact for any length of it, so it looks much alike at any frame rate and
  * cannot blow up. A character that was not posed for a while, or was moved far at once, starts from its pose, without a whip.
  */
-import { isPlainObject } from '@thirdlight/shared';
+import { isPlainObject, sameData } from '@thirdlight/shared';
 import * as THREE from 'three';
+
+import { SpringTouch, type TouchBody } from './spring-touch';
 
 /** What swings: each kind has an amount of its own. */
 export const SPRING_KINDS = ['hair', 'cloth', 'body'] as const;
@@ -94,6 +98,8 @@ export interface SpringChain {
    * past a strip between two steps, or that the clip put before it, still ends up under the cloth; and until it is not under the ground the model stands on.
    */
   readonly out: readonly (readonly [number, number, number])[];
+  /** Whether it gives way to whoever walks into it (spring-touch.ts). */
+  readonly touch: boolean;
 }
 
 export interface SpringSet {
@@ -159,6 +165,7 @@ export function parseSprings(value: unknown): SpringSet | null {
         const way = vec(v);
         return way === null ? [] : [way];
       }),
+      touch: (typeof c['touch'] === 'boolean' ? c['touch'] : value['touch']) === true,
     });
   });
   const rings = (Array.isArray(value['rings']) ? (value['rings'] as unknown[]) : []).flatMap((r) => {
@@ -230,6 +237,17 @@ interface Bound {
   readonly phase: number;
 }
 
+/** What goes on from frame to frame beside the points and the chains' own. */
+interface Run {
+  last: number | null;
+  clock: number;
+  /** The length of the last step (s): what a point's two places make a speed with. */
+  h: number;
+  /** How much it swings now (0–1), on the way to wanted or not. */
+  shown: number;
+  readonly rootAt: THREE.Vector3;
+}
+
 const _v = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _g = new THREE.Vector3();
@@ -246,7 +264,15 @@ const _out = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _m0 = new THREE.Vector3();
 
-/** The springs of one drawn character. */
+/** Nobody near. */
+const NOBODY: readonly TouchBody[] = [];
+/** A joint is pushed aside no faster than this (m/s) and a body's own speed by the lever it has on it: one that is suddenly in the middle of the cloth moves it, it does not tear it. */
+const TOUCH_PACE = 2;
+const TOUCH_LEVER = 2;
+/** How often a joint that a body is in the way of is put past it, once it hangs at its length. */
+const TOUCH_TRIES = 3;
+
+/** The springs of one drawn model. */
 export class SpringBones {
   private readonly bound: Bound[] = [];
   private readonly colliderBones: THREE.Object3D[] = [];
@@ -261,19 +287,17 @@ export class SpringBones {
   private readonly cap1: Float64Array;
   private readonly cap: Float64Array;
   /** Ring links: point, point, and their distance at rest (in the model's own units). */
-  private readonly links: { readonly a: number; readonly b: number; readonly rest: number }[] = [];
-  private readonly rootAt = new THREE.Vector3();
-  private last: number | null = null;
-  private clock = 0;
-  /** The length of the last step (s): what a point's two places make a speed with. */
-  private h = 1 / SPRING_HZ;
-  /** How much it swings now (0–1), on the way to wanted or not. */
-  private shown = 0;
+  private links: { readonly a: number; readonly b: number; readonly rest: number }[];
+  private readonly run: Run;
   private turned = false;
+  /** The chains that can be touched (null: none can), and where their points were before they were. */
+  private readonly touched: { readonly by: SpringTouch; readonly chains: readonly Bound[]; readonly before: Float64Array } | null;
 
+  /** `like`: the springs of another instance of the same file for the same object, whose motion these show. */
   private constructor(
     private readonly root: THREE.Object3D,
     private readonly set: SpringSet,
+    like: SpringBones | null,
   ) {
     const byName = new Map<string, THREE.Object3D>();
     root.traverse((o) => {
@@ -286,7 +310,13 @@ export class SpringBones {
       const parent = bones[0]?.parent ?? null;
       if (parent === null || !bones.every((b, k) => b !== undefined && (k === 0 || b.parent === bones[k - 1]))) return;
       const own = bones as THREE.Object3D[];
+      const same = like?.bound[this.bound.length];
       index.set(i, this.bound.length);
+      at += own.length + 1;
+      if (same !== undefined) {
+        this.bound.push({ ...same, bones: own, parent, clip: own.map((b) => b.quaternion.clone()) });
+        return;
+      }
       const limit = (chain.limit * Math.PI) / 180;
       this.bound.push({
         chain,
@@ -296,7 +326,7 @@ export class SpringBones {
         ends: own.map((_, k) => (k + 1 < own.length ? own[k + 1]!.position.clone() : new THREE.Vector3(...chain.end))),
         hang: own.map(() => new THREE.Vector3()),
         clip: own.map((b) => b.quaternion.clone()),
-        at,
+        at: at - own.length - 1,
         q0: new THREE.Quaternion(),
         q1: new THREE.Quaternion(),
         p0: new THREE.Vector3(),
@@ -308,26 +338,35 @@ export class SpringBones {
         led: new Float64Array(own.length * chain.out.length),
         phase: i * 2.399,
       });
-      at += own.length + 1;
     });
+    // A collider whose bone this model lacks sits at the root without thickness.
+    this.colliderBones = set.colliders.map((c) => byName.get(c.bone) ?? root);
+    this.orderBones();
+    if (like !== null) {
+      ({ x: this.x, was: this.was, aim: this.aim, cap0: this.cap0, cap1: this.cap1, cap: this.cap, links: this.links, run: this.run, tall: this.tall, touched: this.touched } = like);
+      return;
+    }
     this.x = new Float64Array(at * 3);
     this.was = new Float64Array(at * 3);
     this.aim = new Float64Array(at * 3);
     this.cap0 = new Float64Array(set.colliders.length * 8);
     this.cap1 = new Float64Array(set.colliders.length * 8);
     this.cap = new Float64Array(set.colliders.length * 8);
-    // A collider whose bone this model lacks sits at the root without thickness.
-    this.colliderBones = set.colliders.map((c) => byName.get(c.bone) ?? root);
-    this.orderBones();
+    this.links = [];
+    this.run = { last: null, clock: 0, h: 1 / SPRING_HZ, shown: 0, rootAt: new THREE.Vector3() };
     this.bindLinks(index);
     this.bindRoom();
+    this.touched = this.bindTouch();
   }
 
-  /** The springs of an instance standing at rest (null: its file has none, or none its bones fit). */
-  static of(root: THREE.Object3D): SpringBones | null {
+  /**
+   * The springs of an instance standing at rest (null: its file has none, or none its bones fit). `like`: another
+   * instance's of the same object (another player's picture of it): they swing as one, whichever is updated first.
+   */
+  static of(root: THREE.Object3D, like: SpringBones | null = null): SpringBones | null {
     const set = springsOf(root);
     if (set === null) return null;
-    const s = new SpringBones(root, set);
+    const s = new SpringBones(root, set, like !== null && sameData(like.set, set) ? like : null);
     return s.bound.length > 0 ? s : null;
   }
 
@@ -363,6 +402,17 @@ export class SpringBones {
         for (let k = 0; k < Math.min(A.bones.length, B.bones.length); k += 1) this.links.push({ a: A.at + k + 1, b: B.at + k + 1, rest: place(A, k, _v).distanceTo(place(B, k, _d)) / scale });
       }
     }
+  }
+
+  /** The chains that can be touched, and the links among them, which are theirs from now on. */
+  private bindTouch(): SpringBones['touched'] {
+    const chains = this.bound.filter((b) => b.chain.touch);
+    if (chains.length === 0) return null;
+    const own = new Set(chains.flatMap((b) => b.bones.map((_, k) => b.at + k + 1)));
+    const links = this.links.filter((l) => own.has(l.a) && own.has(l.b));
+    this.links = this.links.filter((l) => !links.includes(l));
+    const strips = chains.map((b) => ({ at: b.at, length: b.length, thick: b.chain.radius }));
+    return { by: new SpringTouch(this.x, strips, links), chains, before: new Float64Array(this.x.length) };
   }
 
   /** Hair combed against the neck and cloth resting on a hip lie inside a capsule at rest: there they may stay. */
@@ -423,22 +473,22 @@ export class SpringBones {
     for (const c of this.colliderBones) take(c);
   }
 
-  /** Swing for this frame's view, wind and amounts (see {@link update}); whether it swung. */
-  frame(view: SpringView, amounts: SpringAmounts): boolean {
+  /** Swing for this frame's view, wind, amounts and whoever is near (see {@link update}); whether it swung. */
+  frame(view: SpringView, amounts: SpringAmounts, bodies: readonly TouchBody[] = NOBODY): boolean {
     this.root.updateWorldMatrix(true, false);
     _v.setFromMatrixPosition(this.root.matrixWorld);
     const share = (this.tall * this.root.matrixWorld.getMaxScaleOnAxis()) / Math.max(1e-6, 2 * _v.distanceTo(view.eye) * view.tanHalf);
     this.close = share >= (this.close ? SPRING_SIZE_OFF : SPRING_SIZE_ON);
     const a = this.air;
-    if (view.windAt === null || (!this.close && this.shown === 0)) a.x = a.z = a.turbulence = 0;
+    if (view.windAt === null || (!this.close && this.run.shown === 0)) a.x = a.z = a.turbulence = 0;
     else {
       view.windAt(_v.x, _v.z, this.windHere);
       a.x = this.windHere.x * this.windHere.amount * WIND_MS;
       a.z = this.windHere.z * this.windHere.amount * WIND_MS;
       a.turbulence = this.windHere.turbulence;
     }
-    this.update(view.seconds, amounts, a, this.close);
-    return this.shown > 0;
+    this.update(view.seconds, amounts, a, this.close, bodies);
+    return this.run.shown > 0;
   }
 
   /** The clips' own rotations back on the joints: before the animator's next pose (a joint no clip moves keeps what it has). */
@@ -450,33 +500,41 @@ export class SpringBones {
 
   /** Forget the motion so far: the next frame starts from the pose. */
   reset(): void {
-    this.last = null;
-    this.shown = 0;
+    this.run.last = null;
+    this.run.shown = 0;
   }
 
   /**
    * Swing the joints of the model as posed now. `seconds`: the page's clock (standing still while the game is paused);
-   * `wanted`: whether it is near enough to be worth it (fades out and in); `air`: the wind here.
+   * `wanted`: whether it is near enough to be worth it (fades out and in); `air`: the wind here; `bodies`: those near
+   * enough to touch it.
    */
-  update(seconds: number, amounts: SpringAmounts, air: Readonly<SpringAir>, wanted = true): void {
-    const passed = this.last === null ? Number.POSITIVE_INFINITY : seconds - this.last;
+  update(seconds: number, amounts: SpringAmounts, air: Readonly<SpringAir>, wanted = true, bodies: readonly TouchBody[] = NOBODY): void {
+    const passed = this.run.last === null ? Number.POSITIVE_INFINITY : seconds - this.run.last;
     const fresh = !(passed >= 0 && passed < SPRING_STALE_S);
     const dt = fresh ? 0 : passed;
-    this.last = seconds;
-    this.shown = fresh ? (wanted ? 1 : 0) : Math.min(1, Math.max(0, this.shown + ((wanted ? 1 : -1) * dt) / SPRING_FADE_S));
-    if (this.shown === 0) {
+    this.run.last = seconds;
+    this.run.shown = fresh ? (wanted ? 1 : 0) : Math.min(1, Math.max(0, this.run.shown + ((wanted ? 1 : -1) * dt) / SPRING_FADE_S));
+    if (this.run.shown === 0) {
       // Not looked at again until wanted: then from the pose.
-      this.last = null;
+      this.run.last = null;
       return;
     }
     this.place();
     _v.setFromMatrixPosition(this.root.matrixWorld);
-    const moved = _v.distanceTo(this.rootAt);
-    this.rootAt.copy(_v);
-    if (fresh || moved > SPRING_JUMP_M) this.settle();
-    else {
+    const moved = _v.distanceTo(this.run.rootAt);
+    this.run.rootAt.copy(_v);
+    const { touched } = this;
+    if (fresh || moved > SPRING_JUMP_M) {
+      this.settle();
+      if (touched !== null && bodies.length > 0) {
+        // Somebody stands in it already.
+        this.giveWay(1, 1, bodies, amounts, Number.POSITIVE_INFINITY);
+        this.was.set(this.x);
+      }
+    } else {
       const steps = Math.min(SPRING_MAX_STEPS, Math.ceil(dt * SPRING_HZ - 0.05));
-      for (let k = 1; k <= steps; k += 1) this.step(k / steps, dt / steps, dt, amounts, air);
+      for (let k = 1; k <= steps; k += 1) this.step(k / steps, dt / steps, dt, amounts, air, bodies);
     }
     this.turn(amounts);
     for (const b of this.bound) {
@@ -543,23 +601,23 @@ export class SpringBones {
     }
     for (const b of this.bound) b.led.fill(0);
     this.was.set(this.x);
-    this.h = 1 / SPRING_HZ;
+    this.run.h = 1 / SPRING_HZ;
   }
 
   /** One step of `h` seconds, the body `t` of its way through this frame's move of `frame` seconds. */
-  private step(t: number, h: number, frame: number, amounts: SpringAmounts, air: Readonly<SpringAir>): void {
+  private step(t: number, h: number, frame: number, amounts: SpringAmounts, air: Readonly<SpringAir>, bodies: readonly TouchBody[]): void {
     const { x, was, aim, cap, cap0, cap1 } = this;
     for (let i = 0; i < cap.length; i += 1) cap[i] = cap0[i]! + (cap1[i]! - cap0[i]!) * t;
     const reach = amounts.wind ?? 1;
-    const before = this.h;
-    this.h = h;
-    this.clock += h;
+    const before = this.run.h;
+    this.run.h = h;
+    this.run.clock += h;
     for (const b of this.bound) {
       if ((amounts[b.chain.kind] ?? 1) <= 0) continue;
       const c = b.chain;
       const n = b.bones.length;
       // Gusts smaller than a character, each strip its own: slow and quick breaths that never line up.
-      const breath = air.turbulence * (0.6 * Math.sin(this.clock * 2.7 + b.phase) + 0.4 * Math.sin(this.clock * 6.1 + b.phase * 1.7));
+      const breath = air.turbulence * (0.6 * Math.sin(this.run.clock * 2.7 + b.phase) + 0.4 * Math.sin(this.run.clock * 6.1 + b.phase * 1.7));
       const wx = (air.x * (1 + 0.6 * breath) - air.z * 0.45 * breath) * reach;
       const wz = (air.z * (1 + 0.6 * breath) + air.x * 0.45 * breath) * reach;
       const wy = 0.25 * breath * Math.hypot(air.x, air.z) * reach;
@@ -598,10 +656,13 @@ export class SpringBones {
         const s = 2 - 2 * Math.cos(Math.min(Math.PI / 2, f * h));
         let nx = px + vx * h + (gx - bx * h - px) * s, ny = py + vy * h + (gy - by * h - py) * s, nz = pz + vz * h + (gz - bz * h - pz) * s;
         was[i] = px; was[i + 1] = py; was[i + 2] = pz;
-        const l = len / (Math.hypot(nx - x[o]!, ny - x[o + 1]!, nz - x[o + 2]!) || 1);
-        nx = x[o]! + (nx - x[o]!) * l; ny = x[o + 1]! + (ny - x[o + 1]!) * l; nz = x[o + 2]! + (nz - x[o + 2]!) * l;
+        // (What can be touched hangs together by pulls that go both ways: `giveWay`.)
+        if (!c.touch) {
+          const l = len / (Math.hypot(nx - x[o]!, ny - x[o + 1]!, nz - x[o + 2]!) || 1);
+          nx = x[o]! + (nx - x[o]!) * l; ny = x[o + 1]! + (ny - x[o + 1]!) * l; nz = x[o + 2]! + (nz - x[o + 2]!) * l;
+        }
         x[i] = nx; x[i + 1] = ny; x[i + 2] = nz;
-        this.right(b, k, i, o);
+        if (!c.touch) this.right(b, k, i, o);
         // The next joint's pose goes on from how this one really lies.
         _d.set(x[i]! - x[o]!, x[i + 1]! - x[o + 1]!, x[i + 2]! - x[o + 2]!).normalize();
         _qw.premultiply(_q.setFromUnitVectors(_g, _d));
@@ -609,6 +670,12 @@ export class SpringBones {
       }
     }
     if (this.links.length > 0) this.hold();
+    if (this.touched !== null) {
+      const { by, before: free } = this.touched;
+      free.set(x);
+      this.giveWay(t - h / frame, t, bodies, amounts, h * TOUCH_PACE + (TOUCH_LEVER * SpringTouch.furthest(bodies) * h) / frame);
+      by.carry(was, free, h);
+    }
     for (const b of this.bound) {
       if (b.chain.out.length === 0 || (amounts[b.chain.kind] ?? 1) <= 0) continue;
       for (let k = 0; k < b.bones.length; k += 1) {
@@ -650,6 +717,39 @@ export class SpringBones {
       }
     }
     x[i] = x[o]! + dx * len; x[i + 1] = x[o + 1]! + dy * len; x[i + 2] = x[o + 2]! + dz * len;
+  }
+
+  /**
+   * What can be touched is put out of the bodies' way over the share `from`–`to` of this frame's move, then laid joint by
+   * joint from its fixed end: at its length, within its largest angle, past a body rather than into it, and no further
+   * from how it lay before the step than `most` (m) or than it went by itself.
+   */
+  private giveWay(from: number, to: number, bodies: readonly TouchBody[], amounts: SpringAmounts, most: number): void {
+    const { x, was, aim } = this;
+    const { by, chains, before } = this.touched!;
+    by.give(bodies, from, to, this.root.matrixWorld.getMaxScaleOnAxis());
+    chains.forEach((b, s) => {
+      if ((amounts[b.chain.kind] ?? 1) <= 0) return;
+      _qw.slerpQuaternions(b.q0, b.q1, to);
+      for (let k = 0; k < b.bones.length; k += 1) {
+        const o = (b.at + k) * 3, i = o + 3;
+        this.want(b, k);
+        aim[i] = _g.x; aim[i + 1] = _g.y; aim[i + 2] = _g.z;
+        this.right(b, k, i, o);
+        for (let n = 0; n < TOUCH_TRIES && by.clear(s, k); n += 1) this.right(b, k, i, o);
+        _d.set(x[i]! - x[o]!, x[i + 1]! - x[o + 1]!, x[i + 2]! - x[o + 2]!).normalize();
+        _u.set(was[i]! - was[o]!, was[i + 1]! - was[o + 1]!, was[i + 2]! - was[o + 2]!).normalize();
+        const turns = _u.angleTo(_d);
+        const free = _s.set(before[i]! - before[o]!, before[i + 1]! - before[o + 1]!, before[i + 2]! - before[o + 2]!).normalize().angleTo(_u);
+        const may = Math.max(free, most / b.length[k]!);
+        if (turns > may) {
+          _q.setFromUnitVectors(_u, _d).slerp(_qs.identity(), 1 - may / turns);
+          _d.copy(_u).applyQuaternion(_q);
+          x[i] = x[o]! + _d.x * b.length[k]!; x[i + 1] = x[o + 1]! + _d.y * b.length[k]!; x[i + 2] = x[o + 2]! + _d.z * b.length[k]!;
+        }
+        _qw.premultiply(_q.setFromUnitVectors(_g, _d));
+      }
+    });
   }
 
   /** A joint swung outwards, in the upright plane through its outward way, until none of its colliders lies outside it. */
@@ -718,14 +818,14 @@ export class SpringBones {
       x[a]! -= dx * go; x[a + 1]! -= dy * go; x[a + 2]! -= dz * go;
       x[b]! += dx * go; x[b + 1]! += dy * go; x[b + 2]! += dz * go;
     }
-    for (const b of this.bound) for (let k = 0; k < b.bones.length; k += 1) this.right(b, k, (b.at + k + 1) * 3, (b.at + k) * 3);
+    for (const b of this.bound) if (!b.chain.touch) for (let k = 0; k < b.bones.length; k += 1) this.right(b, k, (b.at + k + 1) * 3, (b.at + k) * 3);
   }
 
   /** The joints turned so that they lie along their points. */
   private turn(amounts: SpringAmounts): void {
     const { x } = this;
     for (const b of this.bound) {
-      const amount = Math.min(1, Math.max(0, amounts[b.chain.kind] ?? 1)) * this.shown;
+      const amount = Math.min(1, Math.max(0, amounts[b.chain.kind] ?? 1)) * this.run.shown;
       if (amount <= 0) continue;
       _qp.copy(b.q1);
       for (let k = 0; k < b.bones.length; k += 1) {
