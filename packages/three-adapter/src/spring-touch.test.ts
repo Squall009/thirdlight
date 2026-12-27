@@ -97,6 +97,19 @@ describe('cloth that gives way', () => {
     expect(p.last).toBeLessThan(0.03);
   });
 
+  it('is not wrung round by two who pass each other in it', () => {
+    const chain = { stiffness: [0.25, 0.1], damping: 4.5, gravity: 9.8 };
+    for (const x of [0.33, 0.45, 0.6]) {
+      const p = play({ strips: 12, joints: 6, width: 2.6, rail: 2.4, length: 2.3, chain }, 2.6, (t, before) => [
+        somebody(-x, 1.5 * t - 2, -x, 1.5 * before - 2, 0.3, 1.8, 'a'),
+        somebody(x, 2 - 1.5 * t, x, 2 - 1.5 * before, 0.3, 1.8, 'b'),
+      ]);
+      // They have only just let go of it, one on each side: along the rail every strip is where it belongs.
+      const strands = strandsOf(p.c);
+      strands.slice(1).forEach((own, s) => own.forEach((q, k) => expect(q.x - strands[s]![k]!.x).toBeGreaterThan(0.05)));
+    }
+  });
+
   it('keeps a small animal and a cart out of a wide curtain with few strips', () => {
     for (const [radius, height] of [[0.14, 0.4], [0.9, 1.2]] as const) {
       const p = play({ width: 3, rail: 2.4, length: 2.35 }, 3, (t, before) => [somebody(0, 1.4 * t - 2, 0, 1.4 * before - 2, radius, height)]);

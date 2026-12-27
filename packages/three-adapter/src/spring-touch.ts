@@ -66,6 +66,8 @@ const ALONE_ROUNDS = 2;
 /** Neighbours of a ring come no closer and get no further apart than this, in their distances at rest (as the springs hold them). */
 const LINK_LEAST = 0.6;
 const LINK_MOST = 1.2;
+/** Along the rail a strip keeps this share of the way to its neighbour: two people who pass each other in a sheet do not wring it round. */
+const LINK_ALONG = 0.5;
 /** How tall the round top of a body is at most, as a share of its height: that of a person is half a ball, a crate's is flat. */
 const DOME_MOST = 0.25;
 /** Bodies are taken this share of the way to their middle to one side of their way: one that goes exactly along a sheet passes it on one side, not every strip on another. */
@@ -122,6 +124,8 @@ export class SpringTouch {
   /** Per point: half of how far its neighbours can be from it (in the model's units), and its strip, by index. */
   private readonly gap: Float64Array;
   private readonly strip: Int16Array;
+  /** Per link: the way along the rail from its one strip to the other. */
+  private readonly rail: Float64Array;
   /** The thickest strip, and the longest way between two neighbours (in the model's units). */
   private readonly thick: number;
   private readonly widest: number;
@@ -161,6 +165,7 @@ export class SpringTouch {
     this.hit = new Int16Array(x.length / 3);
     this.gap = new Float64Array(x.length / 3);
     this.strip = new Int16Array(x.length / 3);
+    this.rail = new Float64Array(links.length * 3);
     strips.forEach((s, i) => this.strip.fill(i, s.at, s.at + s.length.length + 1));
     for (const l of links) for (const p of [l.a, l.b]) this.gap[p] = Math.max(this.gap[p]!, (l.rest * LINK_MOST) / 2);
     this.thick = Math.max(0, ...strips.map((s) => s.thick));
@@ -172,6 +177,10 @@ export class SpringTouch {
   give(bodies: readonly TouchBody[], from: number, to: number, scale: number): void {
     this.scale = scale;
     this.hit.fill(-1);
+    this.links.forEach((l, n) => {
+      const a = this.strips[this.strip[l.a]!]!.at * 3, b = this.strips[this.strip[l.b]!]!.at * 3;
+      for (let c = 0; c < 3; c += 1) this.rail[n * 3 + c] = this.x[b + c]! - this.x[a + c]!;
+    });
     while (this.bodies.length < bodies.length) this.bodies.push(this.nobody());
     this.bodies.length = bodies.length;
     let far = 0;
@@ -431,20 +440,29 @@ export class SpringTouch {
     return t;
   }
 
-  /** What hangs together drawn together again: neighbours at about their distance, joints at their length. */
+  /** What hangs together drawn together again: neighbours at about their distance and in their order, joints at their length. */
   private hold(): void {
-    const { x } = this;
-    for (const l of this.links) {
+    const { x, links, rail } = this;
+    for (let n = 0; n < links.length; n += 1) {
+      const l = links[n]!;
       const a = l.a * 3, b = l.b * 3;
-      const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, dz = x[b + 2]! - x[a + 2]!;
+      let dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, dz = x[b + 2]! - x[a + 2]!;
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d < 1e-9) continue;
       const rest = l.rest * this.scale;
       const want = Math.min(rest * LINK_MOST, Math.max(rest * LINK_LEAST, d));
-      if (want === d) continue;
-      const go = (0.5 * (want - d)) / d;
-      x[a]! -= dx * go; x[a + 1]! -= dy * go; x[a + 2]! -= dz * go;
-      x[b]! += dx * go; x[b + 1]! += dy * go; x[b + 2]! += dz * go;
+      if (want !== d) {
+        const go = (0.5 * (want - d)) / d;
+        x[a]! -= dx * go; x[a + 1]! -= dy * go; x[a + 2]! -= dz * go;
+        x[b]! += dx * go; x[b + 1]! += dy * go; x[b + 2]! += dz * go;
+        dx *= want / d; dy *= want / d; dz *= want / d;
+      }
+      const rx = rail[n * 3]!, ry = rail[n * 3 + 1]!, rz = rail[n * 3 + 2]!;
+      const apart = rx * rx + ry * ry + rz * rz, along = dx * rx + dy * ry + dz * rz;
+      if (along >= apart * LINK_ALONG) continue;
+      const more = 0.5 * (LINK_ALONG - along / apart);
+      x[a]! -= rx * more; x[a + 1]! -= ry * more; x[a + 2]! -= rz * more;
+      x[b]! += rx * more; x[b + 1]! += ry * more; x[b + 2]! += rz * more;
     }
     for (const s of this.strips) this.together(s);
   }
