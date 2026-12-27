@@ -234,7 +234,7 @@ describe('the interface of several players at one machine', () => {
     expect([place(1), place(2)]).toEqual([['800px', '250px', 'on'], ['-402px', '100px', 'on']]);
     // Seen all over the picture, and what is the player's part whatever is seen of it.
     expect(s.part(2)!.style['cssText']).toContain("clip-path:path('M0 0L498 0L498 500L0 500ZM-502 0L498 0L498 500L-502 500Z');");
-    expect(s.part(2)!.style['cssText']).not.toContain('overflow');
+    expect([s.part(2)!.style['cssText']!.includes('overflow'), s.part(2)!.attrs['data-tl-ui-leaves']]).toEqual([false, '1']);
     // Both have the same over the same place of the one picture: it is there once.
     expect([place(1, 'chest')[2], place(2, 'chest')[2]]).toEqual(['on', 'offscreen']);
 
@@ -253,7 +253,7 @@ describe('the interface of several players at one machine', () => {
     // Back in parts of their own, nothing leaves them.
     s.now.seats = [{ slot: 1, view: 'main', part: LEFT }, { slot: 2, view: 'player-2', part: RIGHT }];
     s.apply({});
-    expect(s.part(1)!.style['cssText']).toContain('overflow:hidden');
+    expect([s.part(1)!.style['cssText']!.includes('overflow:hidden'), s.part(1)!.attrs['data-tl-ui-leaves']]).toEqual([true, '0']);
   });
 
   it('a game with nothing of each player\'s own has no parts, and what hangs in the world is still where one of them sees it', () => {

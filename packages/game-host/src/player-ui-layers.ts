@@ -83,7 +83,7 @@ interface Seat {
 const NO_FLOW: Flow = Object.freeze({});
 const r1 = (v: number): number => Math.round(v * 10) / 10;
 
-/** A player's part of the page; what hangs in the world leaves it where their picture is not there alone. */
+/** A player's part of the page; what hangs in the world leaves it (`data-tl-ui-leaves`) where their picture is not there alone. */
 function boxCss({ part: p, seen }: UiSeat): string {
   const { left, top, width, height } = p;
   const shape = (outline: AnchorRoom['outline']): string => `M${outline.map(([x, y]) => `${r1(x - left)} ${r1(y - top)}`).join('L')}Z`;
@@ -139,7 +139,7 @@ class Layers implements PlayerUiLayer {
     const next = (this.o.perPlayer.size === 0 ? NOTHING : seats).map((at: UiSeat) => {
       const have = this.seats.find((s) => s.at.slot === at.slot);
       if (have === undefined) return this.begin(at);
-      if (boxCss(have.at) !== boxCss(at)) styleNode(have.box, boxCss(at));
+      if (boxCss(have.at) !== boxCss(at)) this.place(have.box, at);
       have.at = at;
       return have;
     });
@@ -152,7 +152,7 @@ class Layers implements PlayerUiLayer {
     const { slot } = at;
     const box = deps.dom.createElement('div');
     box.setAttribute?.('data-tl-ui-player', String(slot ?? ''));
-    styleNode(box, boxCss(at));
+    this.place(box, at);
     this.parts.appendChild(box);
     const { setActiveMaps: _everybodys, viewport: _pages, ...shared } = deps;
     const layer = createUiLayer({
@@ -168,6 +168,11 @@ class Layers implements PlayerUiLayer {
     this.show(seat, []);
     layer.setHud(this.hud.filter((d) => this.o.perPlayer.has(d)));
     return seat;
+  }
+
+  private place(box: HostDomNode, at: UiSeat): void {
+    styleNode(box, boxCss(at));
+    box.setAttribute?.('data-tl-ui-leaves', at.seen === undefined ? '0' : '1');
   }
 
   private end(s: Seat): void {
