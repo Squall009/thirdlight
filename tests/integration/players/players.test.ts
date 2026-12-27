@@ -86,6 +86,125 @@ describe('players who join and leave', () => {
     const stays = await play('single', { ...level1, players: { max: 4, character: 'friend', unplayed: 'stay' } }, 60, () => ({}));
     expect(stays.notes['gate']).toEqual([['enter', 'hero-2']]);
   }, 60_000);
+
+  it('who leaves the game inside a trigger has left that too, a copy and the last of all included', async () => {
+    const gate = { id: 'gate-1', components: { transform: T([0, 1, 0]), trigger: { size: [6, 2, 6], signal: 'gate', exitSignal: 'empty' }, behavior: { behaviorId: 'watch', values: {} } } };
+    const empty = `
+      export default {
+        instantiate() { return {}; },
+        step(_s, ctx) { if (ctx.phase === 'intent' && ctx.signals.on('empty')) note(ctx, 'empty', ctx.stepIndex); },
+      };`;
+    const door = { id: 'door', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'empty', values: {} } } };
+    // (One player stands far off in the meantime: an empty game is one where nobody is in any trigger either.)
+    const leaves: Record<number, readonly Any[]> = { 20: [join(2), join(3)], 60: [leave(3)], 80: [leave(1)], 100: [leave(2)] };
+    const run = await play('single', base({ entities: level([gate, door]), scripts: { watch: WATCH, empty } }), 140, (s) => (leaves[s] !== undefined ? { roster: leaves[s] } : {}));
+    expect(run.errors).toEqual([]);
+    const kinds = run.notes['gate']!.map(([type, by]) => [type, by.startsWith('spawn-') ? 'copy' : by]);
+    expect(kinds).toEqual([['enter', 'hero-1'], ['enter', 'hero-2'], ['enter', 'copy'], ['exit', 'copy'], ['exit', 'hero-1'], ['exit', 'hero-2']]);
+    // Only the last of them leaves it empty.
+    expect(run.notes['empty']).toEqual([102]);
+  }, 60_000);
+
+  it('somebody who takes a number in the step it is given back is somebody new: their character, what they drive, their interface and their mouse', async () => {
+    const boss = `
+      export default {
+        instantiate() { return {}; },
+        step(_s, ctx) {
+          if (ctx.phase !== 'intent') return;
+          const n = ctx.stepIndex;
+          if (n === 40) ctx.players.drive(2, 'cart');
+          if (n === 41) ctx.players.get(1).ui.set('coat', 'red');
+          for (const p of ctx.players.list) if ([90, 105, 135].includes(n)) note(ctx, 'own' + p.slot, [n, p.name, p.input.pointer()?.x ?? null, p.input.pointerHeld('left'), p.ui.get('coat') ?? null]);
+        },
+      };`;
+    const cart = { id: 'cart', components: { transform: T([3, 1, 0]), behavior: { behaviorId: 'boss', values: {} } } };
+    const at = (s: number): Happens => ({
+      ...(s === 20 ? { roster: [join(2, 'Bo'), join(3, 'Cy')] } : {}),
+      // Two swaps in one step, then the first: whoever sits down there is not the first any more.
+      ...(s === 100 ? { roster: [leave(2), join(2, 'Di'), leave(3), join(3, 'Ed')] } : s === 120 ? { roster: [leave(1), join(1, 'Flo')] } : {}),
+      ...(s >= 30 && s < 90 ? { others: { 3: { move: stick(-1) } } } : { others: { 1: {}, 2: {}, 3: {} } }),
+      ...(s === 50 ? { pointer: { x: 0.8, y: 0.5, buttons: 1 } } : {}),
+    });
+    const game = base({ entities: level([watcher, cart]), scripts: { watch: WATCH, boss } });
+    const run = await play('single', game, 160, at);
+    expect(run.errors).toEqual([]);
+    expect(run.notes['left']).toEqual([[101, 2, 'Bo'], [101, 3, 'Cy'], [121, 1, '']]);
+    expect(run.notes['joined']!.slice(2).map((j) => j.slice(0, 5))).toEqual([[101, 2, 'Di', true, 'hero-2'], [101, 3, 'Ed', true, 'copy'], [121, 1, 'Flo', true, 'hero-1']]);
+    // Bo drove the cart and Cy walked away; who came instead stands beside the first on their own feet.
+    expect(seat(run.notes, 90, 2)[3]).toBe('cart');
+    expect(seat(run.notes, 90, 3)[4][0]).toBeLessThan(-1.5);
+    for (const slot of [2, 3]) expect(Math.hypot(seat(run.notes, 110, slot)[4][0], seat(run.notes, 110, slot)[4][2]), `player ${slot}`).toBeLessThan(1.2);
+    // The first's mouse and coat went with them.
+    expect(run.notes['own1']).toEqual([[90, '', 0.8, true, 'red'], [105, '', 0.8, true, 'red'], [135, 'Flo', null, false, null]]);
+    expect(run.notes['own2']!.at(-1)).toEqual([135, 'Di', null, false, null]);
+    const worker = await play('worker', game, 160, at);
+    expect(worker.errors).toEqual([]);
+    expect(worker.digests).toEqual(run.digests.slice(0, worker.digests.length));
+  }, 60_000);
+});
+
+describe('a placed character whose player left', () => {
+  /** Counts its own steps, says once who plays it, and at its 30th step hurts itself, puts its hat away and hangs its lamp elsewhere. */
+  const self = `
+    export default {
+      instantiate() { return { n: 0 }; },
+      onEnable(s, ctx) { note(ctx, 'life', [ctx.stepIndex, 'on', s.n]); },
+      onDisable(s, ctx) { note(ctx, 'life', [ctx.stepIndex, 'off', s.n]); },
+      onDestroy(s, ctx) { note(ctx, 'life', [ctx.stepIndex, 'gone', s.n]); },
+      step(s, ctx) {
+        if (ctx.phase !== 'intent') return;
+        if (s.n === 0) ctx.ui.set('who', ctx.players.of(ctx.entityId)?.name ?? null);
+        s.n += 1;
+        if (s.n !== 30) return;
+        ctx.health.damage(ctx.entityId, 3);
+        ctx.entity('hat').set('object', { active: false });
+        ctx.entity('lamp').set('object', { visible: false });
+        ctx.entity('lamp').set('transform', { position: [0, 5, 0] });
+        ctx.entity('lamp').set('light', { intensity: 7 });
+      },
+    };`;
+  const look = `
+    export default {
+      instantiate() { return {}; },
+      step(_s, ctx) {
+        const n = ctx.stepIndex;
+        if (ctx.phase !== 'intent' || ![30, 75, 95, 115, 160].includes(n)) return;
+        const of = (id) => ctx.entity(id).get('object');
+        note(ctx, 'seen', [n, ctx.health.get('hero-2').current, of('hat').active, of('lamp').visible, spot(ctx, 'lamp')[1], ctx.entity('lamp').get('light').intensity, ctx.players.get(2)?.ui.get('who') ?? null]);
+      },
+    };`;
+  const [one, two, floor] = level();
+  const under = (id: string, more: Any): Any => ({ id, parentId: 'hero-2', components: { transform: T([0, 1, 0]), ...more } });
+  const game = (unplayed: 'away' | 'stay'): Level => base({
+    entities: [
+      one, { ...two, components: { ...two.components, health: { max: 5 }, behavior: { behaviorId: 'self', values: {} } } }, floor,
+      under('hat', { box: { size: [0.2, 0.2, 0.2], material: { color: '#aa0000' } } }), under('lamp', { light: { type: 'point', color: '#ffffff', intensity: 2, range: 4 } }),
+      { id: 'boss', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'look', values: {} } } },
+    ],
+    players: { max: 4, character: 'friend', unplayed },
+    scripts: { self, look },
+  });
+  const at = (s: number): Happens => ({ ...(s === 20 ? { roster: [join(2, 'Bo')] } : s === 80 ? { roster: [leave(2)] } : s === 100 ? { roster: [join(2, 'Di')] } : {}), others: { 2: {} } });
+
+  it('begins anew with the next one, as a copy made for them: its scripts, its health and what scripts changed on it', async () => {
+    const run = await play('single', game('away'), 170, at);
+    expect(run.errors).toEqual([]);
+    const start = [5, true, true, 1, 2];
+    const later = [2, false, false, 5, 7];
+    expect(run.notes['seen']).toEqual([[30, ...start, 'Bo'], [75, ...later, 'Bo'], [95, ...start, null], [115, ...start, 'Di'], [160, ...later, 'Di']]);
+    expect(run.notes['life']).toEqual([[21, 'on', 0], [81, 'off', 60], [81, 'gone', 60], [101, 'on', 0]]);
+    const worker = await play('worker', game('away'), 170, at);
+    expect(worker.errors).toEqual([]);
+    expect(worker.digests).toEqual(run.digests.slice(0, worker.digests.length));
+  }, 60_000);
+
+  it('goes on as it is where it stays in the game without one', async () => {
+    const run = await play('single', game('stay'), 170, at);
+    expect(run.errors).toEqual([]);
+    // (Its scripts run from the start, whoever plays it.)
+    expect(run.notes['life']!.map((l) => l[1])).toEqual(['on']);
+    expect(run.notes['seen']!.map((s) => s[1])).toEqual([2, 2, 2, 2, 2]);
+  }, 60_000);
 });
 
 describe('scripts and players', () => {

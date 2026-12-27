@@ -1,4 +1,4 @@
-# Types (StairFacing to VoxelKitSlotMesh)
+# Types (StairFacing to VoxelKitSlot)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -570,6 +570,13 @@ interface UiDocument {
    * `uiDocumentPerPlayer`). A game for one player shows every document once.
    */
   perPlayer?: boolean;
+  /**
+   * In a player's part at the right of the screen, what hangs from the left
+   * of the document hangs from the right instead, and in one at the bottom
+   * what hangs from the top hangs from the bottom: each player's HUD is at
+   * the edge of the screen next to them (absent false; with `perPlayer`).
+   */
+  mirror?: boolean;
   /** The input action map active while it has the focus (absent: every map stays active). */
   actionMap?: string;
   theme?: string;
@@ -1443,26 +1450,5 @@ interface VoxelKitSlot {
   meshes: VoxelKitSlotMesh[];
   /** The game's own data for this slot (break, sound, physics …), never read by the engine. */
   gameData?: VoxelKitJson;
-}
-```
-
-<a id="type-voxel-kit-slot-mesh"></a>
-### VoxelKitSlotMesh
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** One mesh a slot holds: the mesh, the cube rotation that turns it into the slot's case orientation, its weight among the slot's meshes. */
-interface VoxelKitSlotMesh {
-  mesh: VoxelKitMesh;
-  /** One of the 24 cube rotations (voxel `CUBE_ROTATIONS`, a fixed numbering; absent: 0, the identity). */
-  rotation?: number;
-  /** Relative weight among the slot's meshes (absent: 1). */
-  weight?: number;
-  /**
-   * Draw the mesh mirrored across its case's run (the case's x, after the rotation), winding and normal-map
-   * tangents flipped with it: one mesh serves both hands of a handed piece (absent: false).
-   */
-  mirror?: boolean;
 }
 ```

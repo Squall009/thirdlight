@@ -142,12 +142,17 @@ export const UI_BASE_CSS = `
 /** One CSS property to set on an element (through the CSSOM: a page's CSP may refuse style attributes). */
 export type CssProp = readonly [string, string];
 
+/** Placed from the other side: from the right in place of the left, from the bottom in place of the top. */
+export type Turned = readonly [boolean, boolean];
+export const STRAIGHT: Turned = [false, false];
+
 /**
  * A widget's placement: inside a panel (anchors + pivot + offset, a size or
- * a stretch with margins), or as a flow item of a stack/grid/list parent
- * (only its size and grow apply).
+ * a stretch with margins; `turned`: all of it measured from the other side),
+ * or as a flow item of a stack/grid/list parent (only its size and grow
+ * apply).
  */
-export function placementProps(w: UiWidget, parentFlows: boolean): CssProp[] {
+export function placementProps(w: UiWidget, parentFlows: boolean, turned: Turned = STRAIGHT): CssProp[] {
   const out: CssProp[] = [];
   const size = w.size ?? [null, null];
   if (parentFlows) {
@@ -166,19 +171,21 @@ export function placementProps(w: UiWidget, parentFlows: boolean): CssProp[] {
   const margin = w.margin ?? [0, 0, 0, 0];
   const stretchX = w.stretch === 'x' || w.stretch === 'both';
   const stretchY = w.stretch === 'y' || w.stretch === 'both';
+  const [left, right] = turned[0] ? ['right', 'left'] : ['left', 'right'];
+  const [top, bottom] = turned[1] ? ['bottom', 'top'] : ['top', 'bottom'];
   let tx = '0px';
   let ty = '0px';
-  if (stretchX) out.push(['left', px(margin[0])], ['right', px(margin[2])]);
+  if (stretchX) out.push([left, px(margin[0])], [right, px(margin[2])]);
   else {
-    out.push(['left', anchorCalc(anchor[0], offset[0]!)]);
+    out.push([left, anchorCalc(anchor[0], offset[0]!)]);
     if (typeof size[0] === 'number') out.push(['width', px(size[0])]);
-    tx = `${-pivot[0] * 100}%`;
+    tx = `${(turned[0] ? pivot[0] : -pivot[0]) * 100}%`;
   }
-  if (stretchY) out.push(['top', px(margin[1])], ['bottom', px(margin[3])]);
+  if (stretchY) out.push([top, px(margin[1])], [bottom, px(margin[3])]);
   else {
-    out.push(['top', anchorCalc(anchor[1], offset[1]!)]);
+    out.push([top, anchorCalc(anchor[1], offset[1]!)]);
     if (typeof size[1] === 'number') out.push(['height', px(size[1])]);
-    ty = `${-pivot[1] * 100}%`;
+    ty = `${(turned[1] ? pivot[1] : -pivot[1]) * 100}%`;
   }
   if (tx !== '0px' || ty !== '0px') out.push(['transform', `translate(${tx}, ${ty})`]);
   return out;
@@ -200,13 +207,14 @@ export function boundOffsetAxes(w: UiWidget, parentFlows: boolean): [boolean, bo
 /**
  * Where a widget turns (`transform-origin`): a panel child or a
  * world-anchored widget about its pivot — its layout transform moved the
- * pivot onto the box's top-left corner, so 0 there (a stretched axis: the
- * middle); a flowed child about its centre.
+ * pivot onto the box's top-left corner, so 0 there (placed from the other
+ * side: its far edge; a stretched axis: the middle); a flowed child about its
+ * centre.
  */
-export function rotationOrigin(w: UiWidget, parentFlows: boolean): string {
+export function rotationOrigin(w: UiWidget, parentFlows: boolean, turned: Turned = STRAIGHT): string {
   if (parentFlows && w.worldAnchor === undefined) return '50% 50%';
-  const x = w.worldAnchor === undefined && (w.stretch === 'x' || w.stretch === 'both') ? '50%' : '0px';
-  const y = w.worldAnchor === undefined && (w.stretch === 'y' || w.stretch === 'both') ? '50%' : '0px';
+  const x = w.worldAnchor === undefined && (w.stretch === 'x' || w.stretch === 'both') ? '50%' : turned[0] ? '100%' : '0px';
+  const y = w.worldAnchor === undefined && (w.stretch === 'y' || w.stretch === 'both') ? '50%' : turned[1] ? '100%' : '0px';
   return `${x} ${y}`;
 }
 

@@ -201,7 +201,13 @@ describe('renderer diffs and the digest', () => {
     m.reset();
     expect(m.digestText()).toBeNull();
     expect(m.takeRenderChanges().map((c) => [c.op, c.entityId])).toEqual([['clear', 'a'], ['data', 'b']]);
+    // Some of them alone.
     m.api.set('a', 'tint', '#00ff00');
+    m.api.set('b', 'amount', 1);
+    m.takeRenderChanges();
+    m.reset(new Set(['b']));
+    expect(m.takeRenderChanges().map((c) => [c.op, c.entityId])).toEqual([['clear', 'b']]);
+    expect([m.api.get('a', 'tint'), m.api.get('b', 'amount')]).not.toContain(1);
     m.removeEntities(new Set(['a']));
     expect(m.takeRenderChanges()).toEqual([]);
     expect(m.digestText()).toBeNull();

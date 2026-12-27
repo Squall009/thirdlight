@@ -145,6 +145,12 @@ player's.
   own device, so one can look through a bag while the others play on. A
   document over the whole screen (the pause menu) comes first, and whoever
   presses drives it.
+- **In their own corner.** A HUD made for the top left corner is in the top
+  left corner of every part, so with four players two of them have theirs in
+  the middle of the screen. With **Mirror by its side** (`mirror`) it hangs
+  from the right in a part at the right of the screen and from the bottom in
+  one at the bottom: everybody's is in the corner next to them. Only where
+  things hang changes; a stack or a panel with a size is the same inside.
 - **On a screen that joins and splits** each player's documents stay in the
   parts set for that many players, whether they share a picture or not. What
   hangs over an object goes to the picture that shows the object; where
@@ -152,8 +158,10 @@ player's.
   there once.
 - **The engine's values** are each player's own as well: the button names in
   `$flow.prompts` are those of their gamepad, `$flow.view` is their part of
-  the screen, and a health bar made for one player's character shows each
-  player their own. `$flow.player` is who the part belongs to (`player`: their
+  the screen, and what is made for one player's character (a health bar, a
+  name over the head) shows each player their own. In a document over the
+  whole screen it is about that character, and nothing hangs over one whose
+  player is away. `$flow.player` is who the part belongs to (`player`: their
   number, `name`, `health`), and `$flow.players` everybody who plays.
 
 ### The UI document editor

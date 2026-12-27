@@ -48,6 +48,8 @@ export interface OnlineMenuDeps {
   readonly online: () => Pick<OnlineControl, 'view' | 'join' | 'leave'> | null;
   /** Everybody in the game now (the same list until something about them changed). */
   readonly players: () => readonly OnlinePlayer[];
+  /** The names of those at this machine, who has been there longest first. */
+  readonly namesHere: () => readonly string[];
   /** Hosting and looking for games (null: this machine can do neither). */
   readonly hosting: Pick<PageHosting, 'hosted' | 'games' | 'host' | 'stop' | 'look'> | null;
   /** Why a text is no address (null: it is one). */
@@ -442,8 +444,7 @@ export class OnlineMenu {
 
   /** What the players at this machine are called: the first as typed, the others as in the game. */
   private playerNames(): string[] {
-    const here = this.deps.players().filter((p) => p.local);
-    return [this.kept.name.trim(), ...here.slice(1).map((p) => p.name)];
+    return [this.kept.name.trim(), ...this.deps.namesHere().slice(1)];
   }
 
   // ---- Hosting -------------------------------------------------------------------------

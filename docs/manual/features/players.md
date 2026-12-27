@@ -5,7 +5,8 @@ their own, and up to 64 in the game once other machines take part
 ([Playing together online](playing-online.md)).
 Everybody plays with the project's one set of input actions, drives a
 character of their own, and can join while the game runs. Step by step:
-[the co-op guide](../guides/co-op.md).
+[the co-op guide](../guides/co-op.md); a game to start from: the
+[Co-op starter](projects.md).
 
 A project without player settings is a game of one player, and nothing on
 this page changes it. The players at one machine look at one picture together
@@ -47,6 +48,12 @@ where the second player joins with a press. The fields
 - **A copy.** A player without a placed character gets a copy of the
   *Character* prefab when they join. It goes with them to the next level and
   is removed when they leave.
+- **After they left.** The next one begins anew. A placed character waits as
+  its scene has it: its scripts start over (they get `onDisable` and
+  `onDestroy`), its health is full, and what scripts changed on it and on
+  what is under it is undone. Keep what should outlast a player, such as
+  coins, in a script on another object, by the player's number. A character
+  that stays in the game without a player goes on as it is.
 - **Where they appear.** Beside another player: the first free place next to
   them, on ground of about the same height. With nobody there yet, at the
   active player spawn.
@@ -62,7 +69,8 @@ in a game without player settings).
 ## Whose device is whose
 
 - The **first player** has the keyboard, the mouse and one gamepad: the first
-  one they use.
+  one they use. First is whoever has been at this machine longest, whatever
+  their number. When they leave, the next one is.
 - **Everybody else** has one gamepad, the one they joined with. Its buttons
   drive the menus as well.
 - **Joining.** Start (or the join action) on any other gamepad lets one more
@@ -77,6 +85,9 @@ in a game without player settings).
   the game from the start.
 - **Nobody there.** Start on any gamepad, or Enter or Space, brings the first
   player in.
+- **Coming back.** Who joins gets the lowest number nobody has, so player 1
+  may come after player 2. They take nothing from who is there: everybody
+  keeps their device, their character and their part of the screen.
 - **Labels.** Each player reads the button names of their own gamepad: a
   prompt made in a character's script with `ctx.input.glyph(…)` shows an Xbox
   button to one player and a PlayStation button to another.
@@ -100,8 +111,8 @@ look at:
 
 **Two**, **Three** and **Four players** say how it is parted: side by side,
 one above the other, a quarter each, or the first player on top and the
-others below. The parts go by the players' numbers. **Line** and **Line
-color** draw the line between them.
+others below. The first player has the first part, and who joins comes after
+the others. **Line** and **Line color** draw the line between them.
 
 - **Cameras.** One camera in the scene is enough for everybody: a camera that
   follows a player's character follows each player's own in their picture,
@@ -148,13 +159,21 @@ spare.
   have the parts set for them.
 - **How fast.** **Splits in** (`joinTime`) is how long it takes to split and
   to join. Somebody who was put far away (a teleport, a respawn) has their
-  own picture at once.
+  own picture at once. So it is at a cut to another shot for everybody: a
+  cutscene's camera has the whole screen from its first frame.
+- **Narrow pages.** When it splits is the same on every screen, so that a
+  game plays the same everywhere. On a page narrower than 4:3 (a phone held
+  upright) the one picture shows more to both sides, through a wider lens, as
+  its players walk apart.
 - **Who turns the camera.** Everybody turns the one picture; once it is
   split, each turns their own. A camera that keeps its direction suits this
   best: the pictures then look the same way before and after.
 - **HUDs** stay in the parts set for that many players, whatever way the line
-  lies, so nobody has to look for their own. What hangs over something in the
-  world (a name, a prompt) goes to the picture that shows it.
+  lies, so nobody has to look for their own. With
+  [Mirror by its side](ui.md#several-players-at-one-machine) each is in the
+  corner of the screen next to its player, and out of the middle of the one
+  picture. What hangs over something in the world (a name, a prompt) goes to
+  the picture that shows it.
 - **See-through and grass**: in the one picture a wall opens for every
   player, and the grass bends round each of them.
 - **The mouse.** The middle of a player's picture is straight ahead for them,
@@ -202,7 +221,7 @@ const all = ctx.players.list.every((p) => p.input.held('interact')); // everybod
 
 - `list`, `local`, `count`, `max`, `get(slot)`, `of(entityId)` and
   `nearest(position)` read; `joined` and `left` hold who came and went since
-  the last step.
+  the last step. `local[0]` is the first player here.
 - `join({ name? })`, `leave(slot)` and `drive(slot, entityId)` change it, from
   the start of the next step on. `join` answers the new player's number, or 0
   when the machine or the game is full (the play log says which) and while the
@@ -216,13 +235,16 @@ Visual scripts have the same as nodes: **On player**, **Player count**,
 **Remove player**, **Drive object**.
 
 A player leaves only when a script says so, so give your pause menu a "leave"
-entry when the game should offer it.
+entry when the game should offer it. Somebody who leaves the game inside a
+trigger leaves the trigger too: it sends its exit event, and its exit signal
+when nobody else is in it.
 
 ## Levels, restarts and saves
 
 - **Levels.** Everybody goes along to the next scene. A player whose
   character is placed in the new scene drives that one; one whose level has
-  no character for them yet waits for one.
+  no character for them yet waits for one. Who joins while a scene is loading
+  comes in with it, beside the others.
 - **Restart.** Everybody who is in the game stays, and starts where a first
   run would put them. What scripts told players to drive is forgotten.
 - **Saves.** A save holds where the first player stood. Loading it puts them

@@ -64,10 +64,11 @@ type Vec3 = [number, number, number];
 interface Mover extends PathState {
   id: string;
   startOn: string | null;
-  /** The signals that hold it, toggle it and turn it around (null: none). */
+  /** The signals that hold it, toggle it, turn it around and send a once-mover back to its start (null: none). */
   stopOn: string | null;
   toggleOn: string | null;
   reverseOn: string | null;
+  returnOn: string | null;
   /** The authored speed and moving flag (a new run restores them; scripts write `speed` and `active`). */
   authoredSpeed: number;
   authoredActive: boolean;
@@ -331,6 +332,8 @@ export class GameplayBlocks {
   private step = 0;
   /** Each player character's capsule box (its own capsule and skin), in controller order. */
   private readonly chars: CharacterBoxSpec[];
+  /** A character left the game since the triggers and switches were last tested. */
+  private someoneLeft = false;
   /** The generic primitives (health on any object, collectibles, patrols, hitbox contacts). */
   readonly primitives: Primitives;
   /** What a character may hold: the objects marked for it, the placed ledges, the voxel materials. */
@@ -461,6 +464,7 @@ export class GameplayBlocks {
           stopOn: typeof m['stopOn'] === 'string' ? (m['stopOn'] as string) : null,
           toggleOn: typeof m['toggleOn'] === 'string' ? (m['toggleOn'] as string) : null,
           reverseOn: typeof m['reverseOn'] === 'string' ? (m['reverseOn'] as string) : null,
+          returnOn: mode === 'once' && typeof m['returnOn'] === 'string' ? (m['returnOn'] as string) : null,
           started: typeof m['startOn'] !== 'string',
           segment: 0,
           along: 0,
@@ -532,7 +536,7 @@ export class GameplayBlocks {
   /** Entities of an unloaded scene. */
   remove(ids: ReadonlySet<string>, forGood = false): void {
     // Objects that never come back (destroyed spawned copies) take their player characters along; an unloaded scene's come back with it.
-    if (forGood) for (let i = this.chars.length - 1; i >= 0; i--) if (ids.has(this.chars[i]!.id)) this.chars.splice(i, 1);
+    if (forGood) for (const id of ids) this.leaves(id);
     for (const id of ids) {
       this.carry.forget(id);
       this.movers.delete(id);
@@ -552,9 +556,15 @@ export class GameplayBlocks {
 
   /** A player character leaves the game while its object stays (its player went). */
   removeCharacter(id: string): void {
-    const i = this.chars.findIndex((c) => c.id === id);
-    if (i >= 0) this.chars.splice(i, 1);
+    this.leaves(id);
     this.carry.forget(id);
+  }
+
+  private leaves(id: string): void {
+    const i = this.chars.findIndex((c) => c.id === id);
+    if (i < 0) return;
+    this.chars.splice(i, 1);
+    this.someoneLeft = true;
   }
 
   /** A new run (start/replay): everything back as authored. */
@@ -912,7 +922,9 @@ export class GameplayBlocks {
   /**
    * A mover reads last step's signals, in a fixed order: its
    * start signal starts it (and moves a held one: `active`), its stop signal
-   * holds it, its toggle signal moves a held one and holds a moving one, and
+   * holds it, its toggle signal moves a held one and holds a moving one, its
+   * return signal sends a once-mover back to its start (from then on its start
+   * signal sends it out again, and wins over a return in the same step), and
    * its reverse signal turns it around (a finished once-mover travels back).
    * `stopOn`/`toggleOn` hold and move through the same `active` flag a
    * script writes, so `get('mover').active` shows it.
@@ -929,6 +941,13 @@ export class GameplayBlocks {
       if (m.started && m.active) m.active = false;
       else {
         m.started = true;
+        m.active = true;
+      }
+    }
+    if (m.returnOn !== null && m.started) {
+      const out = m.startOn !== null && sig.has(m.startOn);
+      if (out ? m.dir === -1 : sig.has(m.returnOn) && m.dir === 1 && (m.segment > 0 || m.along > 0)) {
+        reversePath(m);
         m.active = true;
       }
     }
@@ -949,7 +968,9 @@ export class GameplayBlocks {
     this.primitives.afterPhysics(true);
     if (this.facers.size > 0) this.facers.step(1 / this.host.hz, idle);
     const caps = capsulesOf(this.chars, this.host.curr);
-    if (caps.length === 0) return;
+    // (Also when nobody is left: whoever went was in some of them.)
+    if (caps.length === 0 && !this.someoneLeft) return;
+    this.someoneLeft = false;
     this.testTriggers(caps, idle);
     // A player character's capsule in a switch's box (turned with its entity; the trigger box's test) is on it.
     for (const s of this.switches.values()) {
@@ -1000,11 +1021,13 @@ export class GameplayBlocks {
     if (!inside && t.inside && t.exitSignal !== null) this.emit(t.exitSignal, t.id);
     // Every real entry and exit (whatever `once` says about the signal), in controller order.
     // `stepIndex` counts as scripts' `ctx.stepIndex` does (this.step is the 1-based ordinal).
-    for (const c of this.chars) {
-      const was = t.by.has(c.id);
-      if (now.has(c.id) === was) continue;
-      this.triggerEventsNow.push(Object.freeze({ type: was ? 'exit' : 'enter', trigger: t.id, by: c.id, stepIndex: this.step - 1 }));
+    const tell = (type: 'enter' | 'exit', by: string): void => void this.triggerEventsNow.push(Object.freeze({ type, trigger: t.id, by, stepIndex: this.step - 1 }));
+    for (const { id } of this.chars) {
+      const was = t.by.delete(id);
+      if (now.has(id) !== was) tell(was ? 'exit' : 'enter', id);
     }
+    // Who is left of those inside left the game there.
+    for (const id of t.by) tell('exit', id);
     if (inside !== t.inside) this.cueLog?.events.push({ name: inside ? 'enter' : 'exit', entity: t.id });
     t.by.clear();
     for (const id of now) t.by.add(id);

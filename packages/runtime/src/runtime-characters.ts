@@ -19,7 +19,7 @@ import type { GameplayBlocks } from './blocks';
 import { bodyControlOf } from './body-control';
 import { BodySuspension } from './body-suspension';
 import { CharacterDirector } from './character-director';
-import type { Character3DStatus } from './character-moves';
+import type { Character3DStatus, Steering } from './character-moves';
 import { CharacterBodySystem } from './character-bodies';
 import { CHARACTER_IMPULSE_MAX, CharacterPlacement, ControllerPlacements, type PlacementElsewhere } from './character-placement';
 import { ColliderSystem } from './collider-system';
@@ -228,6 +228,14 @@ export class RuntimeCharacters {
       },
       play: (assetId, options) => void host.audio.play(assetId, options),
     });
+    type Module3D = { character3DStatus?(id?: string): Character3DStatus | null; character3DSteering?(id: string): Steering | null };
+    const is3D = (entry: { readonly instance: unknown }): boolean => typeof (entry.instance as Module3D).character3DStatus === 'function';
+    const module3D = (): Module3D | undefined => sim.entries.find(is3D)?.instance as Module3D | undefined;
+    const bodyAhead = (id: string, x: number, z: number, standsOn: string | null): string | null => {
+      const p = sim.curr.get(id)?.position;
+      const b = p === undefined ? null : this.controllers.bodyOf(id);
+      return b === null ? null : this.colliders.ledBodyAt(b.radius, Math.max(0, (b.top - b.bottom) / 2 - b.radius), { x: p![0] + b.x + x, y: p![1] + (b.bottom + b.top) / 2, z: p![2] + b.z + z }, standsOn);
+    };
     this.controllers = new PlayerControllers({
       hz: sim.hz,
       settings: sim.settings,
@@ -238,21 +246,14 @@ export class RuntimeCharacters {
       ride3D: (id) => host.blocks?.carry.ride(id) ?? [0, 0, 0],
       flushCollision: () => host.splines.flush(sim.physics3d),
       countStep: () => void (this.physicsSteps += 1),
-      status3D: (id) => {
-        for (const entry of sim.entries) {
-          const probe = entry.instance as { character3DStatus?: (id?: string) => Character3DStatus | null };
-          if (typeof probe.character3DStatus === 'function') return probe.character3DStatus(id);
-        }
-        return null;
-      },
+      status3D: (id) => module3D()?.character3DStatus?.(id) ?? null,
+      steering3D: (id) => module3D()?.character3DSteering?.(id) ?? null,
       placed: (id) => host.blocks?.placed(id),
       resized: (id, capsule) => host.blocks?.setCapsule(id, capsule),
       suspended: (id) => this.suspension.has(id),
       meet: (move, push, portId, led) => this.bodies.meet(move, push, portId, led),
-      bodyAhead: (id, x, z, standsOn) => {
-        const p = sim.curr.get(id)?.position;
-        const b = host.online === null || p === undefined ? null : this.controllers.bodyOf(id);
-        return b === null ? null : this.colliders.ledBodyAt(b.radius, Math.max(0, (b.top - b.bottom) / 2 - b.radius), { x: p![0] + b.x + x, y: p![1] + (b.bottom + b.top) / 2, z: p![2] + b.z + z }, standsOn);
+      get bodyAhead() {
+        return host.online === null ? undefined : bodyAhead;
       },
       thrown: (id, v) => host.online?.thrownElsewhere(id, v),
       bump: (id, move) => this.people.meet(id, move),

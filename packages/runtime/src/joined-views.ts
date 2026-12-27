@@ -14,7 +14,8 @@
  * middle of theirs until it is needed.
  *
  * All of it is simulation state, decided for a screen of a fixed shape, so a replay on another screen splits at the same
- * steps.
+ * steps. On a page too narrow to show as much to either side the one picture is drawn through a wider lens, as far as
+ * its players need it (`CameraBrain.across`).
  */
 import { aimShare, dynamicParts, type ResolvedPlayerScreen } from '@thirdlight/project-model';
 
@@ -30,6 +31,8 @@ const JOINS_AT = 0.8;
 const TORN = 1.5;
 /** How quickly the camera backs away and comes closer (s). */
 const AWAY_TIME = 0.2;
+/** How quickly its lens opens and closes on a narrow page (s): hardly behind somebody who runs, and no jump for who is put somewhere. */
+const LENS_TIME = 0.08;
 /** How long somebody may be behind something in the one picture, or outside of it where a wall keeps the camera near, before the screen splits (s). */
 const UNSEEN_TIME = 0.3;
 /** How much somebody further away counts as somebody higher up, which is where the ground's distance is in a picture. */
@@ -38,6 +41,8 @@ const FAR_IS_UP = 0.5;
 const LINE_TURN = 2 * Math.PI;
 /** The shape of the screen the decisions are for. */
 const SCREEN_ASPECT = 16 / 9;
+/** On a narrower page they stay within this share of the way from the middle to the side: as far out as they get on one of 4:3, which so needs no wider lens. */
+const WITHIN_NARROW = 0.8;
 
 /** A player's view as the one picture reads it. */
 export interface JoinedView {
@@ -71,6 +76,8 @@ export class JoinedViews {
   /** How far away the camera should stand to hold everybody, and how much further off that is than it can (both in its own distance). */
   private wanted = 1;
   private lacking = 0;
+  /** How much its picture should show to either side for that (`CameraBrain.across`). */
+  private across = 0;
   /** The players' objects a camera of the one picture follows, by the name it follows them under. */
   private readonly groups = new Map<string, readonly string[]>();
   private views: readonly JoinedView[] = [];
@@ -105,13 +112,15 @@ export class JoinedViews {
     };
   }
 
-  /** A new run. */
+  /** A new run: as the first one began. */
   reset(): void {
     this.brain.reset();
     this.groups.clear();
     this.fresh = true;
+    this.apart = false;
     this.unseen = 0;
     this.blind = false;
+    Object.assign(this.turn, { now: 0, was: 0 });
   }
 
   /** The one picture is what everybody sees (nobody's own is on the way in yet). */
@@ -137,12 +146,16 @@ export class JoinedViews {
     this.blind = this.isBlind();
     brain.step(base, unseen ? null : action, this.world, this.owner);
 
+    // A cut for everybody is one for the screen too: another shot is decided for as it stands.
+    const anew = this.fresh || views.every((v) => v.brain.cutBy === 'shot');
+    if (anew) this.blind = this.isBlind();
     const spread = views.length < 2 ? 0 : this.spread();
-    const hidden = this.isHidden();
-    this.apart = views.length > 1 && (spread > (this.apart ? JOINS_AT : 1) || hidden);
-    const cut = this.move(spread);
-    const away = this.wanted - brain.away;
-    brain.away += unseen ? away : away * (1 - Math.exp(-this.dt / AWAY_TIME));
+    const hidden = this.isHidden(anew);
+    this.apart = views.length > 1 && (spread > (this.apart && !anew ? JOINS_AT : 1) || hidden);
+    const cut = this.move(spread, anew);
+    const share = (time: number): number => (unseen || anew ? 1 : 1 - Math.exp(-this.dt / time));
+    brain.away += (this.wanted - brain.away) * share(AWAY_TIME);
+    brain.across += (this.across - brain.across) * share(LENS_TIME);
     this.turnLine(cut || this.open.was === 0);
     this.show(cut);
     this.fresh = false;
@@ -190,6 +203,7 @@ export class JoinedViews {
   private spread(): number {
     this.wanted = 1;
     this.lacking = 0;
+    this.across = 0;
     const live = this.brain.onAir;
     for (const { brain, owner } of this.views) {
       const own = brain.onAir;
@@ -207,11 +221,14 @@ export class JoinedViews {
     const backs = STANDS_OFF.has(live.data.rig);
     const own = Math.max(1e-3, pullsIn(live) ? live.distance : backs ? stands / this.brain.away : stands);
     const up = Math.tan((pose.fovY * Math.PI) / 360) * (1 - 2 * pose.letterbox);
+    const side = (SCREEN_ASPECT * WITHIN) / WITHIN_NARROW;
     let need = 0;
     for (const id of ids) {
       if (!this.host.worldOf(id, at, turned)) continue;
       const v = this.inPicture(at[0]! + off[0] - pivot[0], at[1]! + off[1] - pivot[1], at[2]! + off[2] - pivot[2]);
       need = Math.max(need, Math.hypot(v[0] / (up * SCREEN_ASPECT), v[1] / up, v[2]) / (own * WITHIN));
+      const deep = Math.max(1e-3, stands - v[2]);
+      this.across = Math.max(this.across, Math.min(up * side, Math.abs(v[0]) / deep / WITHIN_NARROW));
     }
     const most = backs ? this.screen.backAway : 1;
     this.wanted = clampNum(need, 1, most);
@@ -261,23 +278,25 @@ export class JoinedViews {
     return this.host.sphereOverlaps?.(middle, live!.data.collisionRadius ?? 0, null, true) === true || this.behind(live!, ids, middle);
   }
 
-  /** Whether walls have kept somebody out of the one picture for too long (once split: until everybody has been in sight as long). */
-  private isHidden(): boolean {
+  /**
+   * Whether walls have kept somebody out of the one picture for too long (once split: until everybody has been in sight
+   * as long). A shot that just began (`anew`) is as it is found, and in one that no wall holds near nobody is out of sight.
+   */
+  private isHidden(anew: boolean): boolean {
     const live = this.brain.onAir;
     const ids = live === null || !pullsIn(live) ? null : this.followed(live);
     const hidden = ids !== null && (this.blind || this.lacking > 0 || this.behind(live!, ids, live!.pose.position));
-    this.unseen = this.fresh && hidden ? UNSEEN_TIME : clampNum(this.unseen + (hidden ? this.dt : -this.dt), 0, UNSEEN_TIME);
+    if (anew || ids === null) this.unseen = hidden ? UNSEEN_TIME : 0;
+    else this.unseen = clampNum(this.unseen + (hidden ? this.dt : -this.dt), 0, UNSEEN_TIME);
     return this.apart ? this.unseen > 0 : this.unseen >= UNSEEN_TIME;
   }
 
-  /** The screen and every picture one step further on their way (true: there at once). */
-  private move(spread: number): boolean {
+  /** The screen and every picture one step further on their way (true: there at once; `anew`: another shot for everybody). */
+  private move(spread: number, anew: boolean): boolean {
     const { views, screen, apart } = this;
     const step = screen.joinTime > 0 ? this.dt / screen.joinTime : 1;
     const toward = (from: number, to: number): number => clampNum(to, from - step, from + step);
-    // A cut for everybody is one for the screen too.
-    const torn = apart && Number.isFinite(spread) && spread > TORN;
-    const cut = this.fresh || torn || views.every((v) => v.brain.cutBy === 'shot');
+    const cut = anew || (apart && Number.isFinite(spread) && spread > TORN);
     this.split = cut ? Number(apart) : toward(this.split, Number(apart));
     // Who is alone at the screen sees their own view on the whole of it.
     const own = Number(apart || views.length < 2);

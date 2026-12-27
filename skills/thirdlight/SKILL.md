@@ -114,7 +114,7 @@ order, what an item is worth - is this project's code.
   (`op.acknowledgeBehaviorTrust`) and publish again. Then attach the
   script to an object. Play runs only the published script.
 - Before you script a system, check that the engine has none: online play
-  (`features/online`), local co-op (`guides/co-op`), swappable character
+  (`features/online`), local co-op (`guides/co-op`; the `starter-coop` template has it all, online too), swappable character
   parts (`features/animation#character-parts`), worlds built from layers
   and biomes (`features/voxel/layers`, `features/voxel/biomes`), dialogue,
   timelines, saves. Desktop builds: `guides/desktop-export`.

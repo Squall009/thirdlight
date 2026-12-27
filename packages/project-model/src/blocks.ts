@@ -31,7 +31,7 @@ export const MOVER_MODES = ['loop', 'pingpong', 'once'] as const;
  */
 export const MOVER_EASINGS = ['linear', 'smooth', 'gravity'] as const;
 /** The mover's signal fields (each a signal name; at most one of them names a given signal, `reverseOn` aside). */
-export const MOVER_SIGNAL_FIELDS = ['startOn', 'stopOn', 'toggleOn', 'reverseOn'] as const;
+export const MOVER_SIGNAL_FIELDS = ['startOn', 'stopOn', 'toggleOn', 'reverseOn', 'returnOn'] as const;
 export const SWITCH_MODES = ['interact', 'stand'] as const;
 /** A trigger's area (absent: box) and when it emits (absent: enter). */
 export const TRIGGER_SHAPES = ['box', 'circle', 'sphere', 'capsule'] as const;
@@ -80,6 +80,13 @@ export interface MoverComponent {
   toggleOn?: string;
   /** This signal turns it around: back the way it came (a finished `once` mover travels back to its start). */
   reverseOn?: string;
+  /**
+   * This signal sends a `once` mover back to its start from wherever it is,
+   * and its start signal then sends it out again. The start signal wins in a
+   * step that has both, so what is held open by one of two plates stays open
+   * when somebody steps off the other. Other modes do not read it.
+   */
+  returnOn?: string;
 }
 
 export interface TriggerComponent {
@@ -161,7 +168,7 @@ function fields(v: Record<string, unknown>, allowed: readonly string[], required
   for (const k of required) if (v[k] === undefined) err(errors, 'field_missing', `${path}/${k}`, `"${k}" is required`, undefined, k);
 }
 
-const MOVER_FIELDS = ['waypoints', 'speed', 'mode', 'wait', 'easing', 'startOn', 'maxPush', 'active', 'stopOn', 'toggleOn', 'reverseOn'] as const;
+const MOVER_FIELDS = ['waypoints', 'speed', 'mode', 'wait', 'easing', 'startOn', 'maxPush', 'active', 'stopOn', 'toggleOn', 'reverseOn', 'returnOn'] as const;
 const HEALTH_FIELDS = ['max', 'start'] as const;
 
 /** Optional tuning numbers within their `BLOCK_TUNING_LIMITS` range. */
@@ -188,9 +195,9 @@ export function validateMoverComponent(value: unknown, path: string, errors: Mod
   for (const k of MOVER_SIGNAL_FIELDS) {
     if (value[k] !== undefined && (typeof value[k] !== 'string' || !NAME_RE.test(value[k] as string))) err(errors, 'field_value', `${path}/${k}`, `${k} is a signal name`, value[k]);
   }
-  // One signal both starting and stopping (or toggling) a mover would undo itself in the same step.
+  // One signal both starting and stopping (or toggling, or returning) a mover would undo itself in the same step.
   const seen = new Map<unknown, string>();
-  for (const k of ['startOn', 'stopOn', 'toggleOn'] as const) {
+  for (const k of ['startOn', 'stopOn', 'toggleOn', 'returnOn'] as const) {
     const v = value[k];
     if (typeof v !== 'string') continue;
     const other = seen.get(v);
@@ -285,6 +292,7 @@ export const canonicalMover = (c: MoverComponent): MoverComponent => ({
   ...(c.stopOn !== undefined ? { stopOn: c.stopOn } : {}),
   ...(c.toggleOn !== undefined ? { toggleOn: c.toggleOn } : {}),
   ...(c.reverseOn !== undefined ? { reverseOn: c.reverseOn } : {}),
+  ...(c.returnOn !== undefined ? { returnOn: c.returnOn } : {}),
 });
 // The new fields come last (an existing trigger keeps its exact canonical bytes).
 export const canonicalTrigger = (c: TriggerComponent): TriggerComponent => ({

@@ -68,7 +68,7 @@ describe('a loose body of the server\'s', () => {
       pace.push(...(await paceOf(server, 'crate', 1)));
       for (const m of all) expect(Math.abs(between(m, 'hero-1', 'crate')[0]! - TOUCHING)).toBeLessThan(0.05);
     }
-    const walks = ann.rt.controllers.host.status3D('hero-1').steering.wish[0];
+    const walks = ann.rt.controllers.host.steering3D('hero-1').wish[0];
     expect(walks).toBeGreaterThan(1.5);
     for (const v of pace) expect(Math.abs(v / walks - 1)).toBeLessThan(0.05);
     ann.hold = {};

@@ -92,7 +92,7 @@ export function camerasObservation(rt: Runtime, pictures: readonly PicturePart[]
   };
 }
 
-/** The players' parts of the page, in their order (the same list until one of them changes). */
+/** The players' parts of the page, who has been at this machine longest first (the same list until one of them changes). */
 export function createHostSeats(o: { readonly runtime: () => Runtime | null; readonly adapter: () => HostRenderAdapter | null; readonly screen: ResolvedPlayerScreen; readonly page: () => PageSize }): () => readonly UiSeat[] {
   let from: { views: readonly GameView[]; everybody: readonly PlayerView[]; pictures: readonly PicturePart[] | null; width: number; height: number } | null = null;
   let seats: readonly UiSeat[] = [];
@@ -103,8 +103,7 @@ export function createHostSeats(o: { readonly runtime: () => Runtime | null; rea
     const [views, everybody, pictures, { width, height }] = [players.views(), players.view(), o.adapter()?.pictureParts?.() ?? null, o.page()];
     if (from !== null && from.views === views && from.everybody === everybody && from.pictures === pictures && from.width === width && from.height === height) return seats;
     from = { views, everybody, pictures, width, height };
-    const here = everybody.filter((p) => p.local).map((p) => p.slot);
-    const next = seatsOf(views, here, pictures, o.screen, { width, height });
+    const next = seatsOf(views, players.here(), pictures, o.screen, { width, height });
     const nextKey = JSON.stringify(next);
     if (nextKey !== key) [seats, key] = [next, nextKey];
     return seats;

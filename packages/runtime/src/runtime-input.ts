@@ -67,7 +67,7 @@ export interface InputHost {
   readonly scenes: RuntimeScenes;
   readonly blocks: GameplayBlocks | null;
   /** Who is in the game: roster entries wait there for a frame, and a frame's are delivered to it. */
-  readonly players: Pick<RuntimePlayers, 'queuedCount' | 'takeQueued' | 'deliver' | 'firstHere'>;
+  readonly players: Pick<RuntimePlayers, 'queuedCount' | 'takeQueued' | 'deliver' | 'here'>;
   /** The online game (null: it cannot be played online): what its connections brought waits there for a frame. */
   readonly online: Pick<RuntimeOnline, 'inbox' | 'stamp'> | null;
   /** A run restart at the next step boundary (a restart UI event). */
@@ -118,10 +118,8 @@ function heldPointerAfter(prev: HeldPointer | null, sample: PointerSample | unde
 export class RuntimeInput {
   /** The last validated input frame (its frozen action values are reused when equal). */
   private lastFrame: ActionFrame | null = null;
-  /** The first local player's pointer after the last sampled step (null before the first sample). */
-  private heldPointer: HeldPointer | null = null;
-  /** The other players' pointers after the last sampled step, by slot (one a server simulates for the clients that sent any). */
-  private readonly heldPointers = new Map<string, HeldPointer>();
+  /** Each player's pointer after the last sampled step, by slot (0: nobody's here), for those who had one: the first at this machine, and on a server the clients that sent any. */
+  private readonly heldPointers = new Map<number, HeldPointer>();
   /** The cursor a script asked for (null: the active input map decides). */
   private cursorMode: 'free' | 'locked' | null = null;
   /** What the host last sent about bindings and devices, this step's rebind events, the scripts' requests. */
@@ -267,7 +265,7 @@ export class RuntimeInput {
    */
   private deliverUiEvents(events: readonly UiEventRecord[] | undefined, stepIndex: number): void {
     const host = this.host;
-    host.ui.deliver(events?.some((e) => typeof e.secret === 'number') === true ? events.map((e) => this.withSecret(e)) : events, host.players.firstHere);
+    host.ui.deliver(events?.some((e) => typeof e.secret === 'number') === true ? events.map((e) => this.withSecret(e)) : events, host.players.here()[0] ?? 1);
     if (events === undefined) return;
     host.modes.deliver(events, stepIndex + 1);
     for (const e of events) {
@@ -295,28 +293,41 @@ export class RuntimeInput {
    * plays exactly as before).
    */
   private withHeldPointer(frame: ActionFrame): ActionFrame {
-    let out = frame;
-    if (frame.pointer !== undefined || this.heldPointer !== null) {
-      this.heldPointer = heldPointerAfter(this.heldPointer, frame.pointer);
-      out = { ...frame, pointer: this.heldPointer };
-    }
+    const own = this.heldAfter(this.first, frame.pointer);
+    const out = own === null ? frame : { ...frame, pointer: own };
     if (frame.players === undefined) return out;
     let players: Record<string, PlayerInput> | null = null;
     for (const slot in frame.players) {
       const input = frame.players[slot]!;
-      const held = this.heldPointers.get(slot) ?? null;
-      if (input.pointer === undefined && held === null) continue;
-      const next = heldPointerAfter(held, input.pointer);
-      this.heldPointers.set(slot, next);
+      const pointer = this.heldAfter(Number(slot), input.pointer);
+      if (pointer === null) continue;
       players ??= { ...frame.players };
-      players[slot] = { ...input, pointer: next };
+      players[slot] = { ...input, pointer };
     }
     return players === null ? out : { ...out, players };
   }
 
+  private heldAfter(slot: number, sample: PointerSample | undefined): HeldPointer | null {
+    const held = this.heldPointers.get(slot) ?? null;
+    if (sample === undefined && held === null) return null;
+    const next = heldPointerAfter(held, sample);
+    this.heldPointers.set(slot, next);
+    return next;
+  }
+
+  /** The slot of the first player at this machine (0: nobody plays here). */
+  private get first(): number {
+    return this.host.players.here()[0] ?? 0;
+  }
+
   /** The first local player's pointer as of the last step (null before the first sample; observers, the host). */
   pointer(): Readonly<HeldPointer> | null {
-    return this.heldPointer;
+    return this.heldPointers.get(this.first) ?? null;
+  }
+
+  /** These players left: whoever gets their numbers has a pointer of their own, or none. */
+  forget(slots: ReadonlySet<number>): void {
+    for (const slot of slots) this.heldPointers.delete(slot);
   }
 
   /** The cursor a script asked for (null: the active input map decides). */

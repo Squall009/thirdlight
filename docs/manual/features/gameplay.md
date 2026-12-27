@@ -34,9 +34,16 @@ view icons come from the descriptors too. Any object can get these in the Inspec
   signals — **Stop on signal** holds it where it is, **Toggle on signal** moves
   a held mover and holds a moving one (with **Moving** off it waits for the
   first toggle), **Reverse on signal** turns it around (a finished once-mover
-  goes back to its start); and a **gravity** easing: from rest at each point,
+  goes back to its start), **Return on signal** sends a once-mover back to its
+  start from wherever it is, and its start signal out again; and a **gravity**
+  easing: from rest at each point,
   speeding up evenly until the next (each stretch takes as long as at its
   speed). A script reads a signal's hold as `get('mover').active`.
+  A door that is open while somebody stands on a plate needs no script: a
+  trigger on the plate with mode "stay", signal `open` and exit signal
+  `close`, and a door that starts on `open` and returns on `close`. Several
+  plates may send the same two signals: the start signal wins when both come
+  at once, so the door stays open until the last one is left.
 - **Trigger** — an area that sends a signal when the player enters it
   (and, if set, another one when the player leaves it). Its shape is a box
   (width, height) or a circle (radius; tested against the player's capsule

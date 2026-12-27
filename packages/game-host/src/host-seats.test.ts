@@ -20,10 +20,11 @@ function game() {
   const now = {
     views: [{ id: DEFAULT_VIEW_ID, slot: 2 }, { id: 'player-5', slot: 5 }] as readonly GameView[],
     everybody: [player(1, false), player(2), player(5)] as readonly PlayerView[],
+    here: [2, 5] as readonly number[],
     pictures: null as readonly PicturePart[] | null,
     page: { width: 1284, height: 720 },
   };
-  const runtime = { players: { views: () => now.views, view: () => now.everybody } } as unknown as Runtime;
+  const runtime = { players: { views: () => now.views, view: () => now.everybody, here: () => now.here } } as unknown as Runtime;
   const adapter = { pictureParts: () => now.pictures } as unknown as HostRenderAdapter;
   return { now, seats: createHostSeats({ runtime: () => runtime, adapter: () => adapter, screen: { ...PLAYER_SCREEN_DEFAULTS, line: 4 }, page: () => now.page }) };
 }
@@ -52,8 +53,15 @@ describe('where each player has their part of the page', () => {
     // The first left: the other is the first now.
     now.views = [{ id: DEFAULT_VIEW_ID, slot: 5 }];
     now.everybody = [player(1, false), player(5)];
+    now.here = [5];
     now.pictures = [{ view: DEFAULT_VIEW_ID, part: WHOLE, shown: WHOLE }];
     expect(seats()).toEqual([{ slot: 5, view: DEFAULT_VIEW_ID, part: WHOLE }]);
+    // Who comes after them with a lower number sits after them, and takes nobody's place.
+    now.views = [{ id: DEFAULT_VIEW_ID, slot: 5 }, { id: 'player-2', slot: 2 }];
+    now.everybody = [player(1, false), player(2), player(5)];
+    now.here = [5, 2];
+    now.pictures = [{ view: DEFAULT_VIEW_ID, part: LEFT, shown: LEFT }, { view: 'player-2', part: RIGHT, shown: RIGHT }];
+    expect(seats()).toEqual([{ slot: 5, view: DEFAULT_VIEW_ID, part: LEFT }, { slot: 2, view: 'player-2', part: RIGHT }]);
   });
 
   it('shares one picture by how many play here, without a line; nobody has the whole of it', () => {
@@ -63,6 +71,7 @@ describe('where each player has their part of the page', () => {
     now.page = { width: 1000, height: 720 };
     expect(seats().map((s) => s.part.left)).toEqual([0, 500]);
     now.everybody = [player(1, false)];
+    now.here = [];
     now.views = [{ id: DEFAULT_VIEW_ID, slot: null }];
     expect(seats()).toEqual([{ slot: null, view: DEFAULT_VIEW_ID, part: { left: 0, top: 0, width: 1000, height: 720 } }]);
   });

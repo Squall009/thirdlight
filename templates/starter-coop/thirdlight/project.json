@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 8,
+  "engineVersion": "0.1.0",
+  "id": "starter-coop",
+  "name": "Co-op starter",
+  "createdAt": "2026-12-27T00:00:00Z",
+  "upgrades": [
+    "bloom-exposure",
+    "dressing",
+    "interactor",
+    "light-counts",
+    "planes"
+  ]
+}
