@@ -416,6 +416,30 @@ describe('the base surface (built cells: coplanar faces merged)', () => {
     expect(mesh.triangles.length / 3).toBeLessThan((2 * faces.length * 2) / 3);
   });
 
+  it('keeps a wall\'s face and a floor\'s top where a heap of ground ends against them, and hides what the ground goes on over', () => {
+    const s = createWorldStore(chunkGrid(32));
+    const put = (x: number, y: number, z: number, role: number, material: number, shape = 15): void => void s.setVoxel(x, y, z, { material, role, shape, wetness: 0 });
+    // Ground two cells deep, a wall on it (x 4 … 27, z 16), a floor let into it in front of the wall's far half.
+    for (let x = 0; x < 32; x++) for (let z = 0; z < 32; z++) for (let y = 8; y < 10; y++) put(x, y, z, VOXEL_ROLE.terrain, MAT.stone);
+    for (let x = 4; x < 28; x++) for (let y = 10; y < 16; y++) put(x, y, 16, VOXEL_ROLE.wall, MAT.stone);
+    for (let x = 16; x < 28; x++) for (let z = 17; z < 26; z++) put(x, 9, z, VOXEL_ROLE.floor, MAT.stone);
+    // A heap leaning on the wall behind it: three cells wide, two high in its middle.
+    for (let x = 8; x < 11; x++) for (let z = 13; z < 16; z++) put(x, 10, z, VOXEL_ROLE.terrain, MAT.stone);
+    put(9, 11, 15, VOXEL_ROLE.terrain, MAT.stone, 10);
+    // And one on the floor, five cells across.
+    for (let x = 19; x < 24; x++) for (let z = 19; z < 24; z++) put(x, 10, z, VOXEL_ROLE.terrain, MAT.stone, 12);
+    for (let x = 20; x < 23; x++) for (let z = 20; z < 23; z++) put(x, 11, z, VOXEL_ROLE.terrain, MAT.stone, 8);
+    const { mesh, faces } = meshBase(s, [0, 0, 0, 0, 0, 0], 16);
+    const shown = (x: number, y: number, z: number, d: number): boolean => faces.some((f) => f[0] === x && f[1] === y && f[2] === z && f[3] === d);
+    // The wall behind the heap: hidden where the heap goes on over it, drawn at its sides and its top.
+    expect([8, 9, 10].map((x) => shown(x, 10, 16, 4))).toEqual([true, false, true]);
+    expect(shown(9, 11, 16, 4)).toBe(true);
+    // The floor under the other: drawn round the rim, hidden inside it.
+    expect([19, 20, 21, 22, 23].map((x) => shown(x, 9, 21, 3))).toEqual([true, false, false, false, true]);
+    expect(coverage(mesh, faces)).toEqual({ uncovered: 0, doubled: 0, area: faces.length, faces: faces.length });
+    expect(tJunctions(mesh)).toBe(0);
+  });
+
   it('fails a merge that leaves T-junctions or a gap', () => {
     const s = createWorldStore(chunkGrid(32));
     loadAreaCached(townWorld({ footprint: 128 }).grids[0]!, s, 0, 0, 64, 64);

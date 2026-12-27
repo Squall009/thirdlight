@@ -9,8 +9,8 @@
  * banister's rail and posts) gets nothing, because its detail piece
  * replaces it, so the faces of the walls behind it are kept; at a level
  * that draws no pieces (`piecesAsBodies`) it is a body like a wall. A face
- * is exposed when its neighbour is neither a body nor ground at least half
- * full.
+ * is exposed when its neighbour is neither a body nor ground that covers it:
+ * at least half full, and going on past it on every side.
  *
  * **No T-junctions.** A rectangle's edge takes, besides its corners, every
  * lattice point on it where another rectangle of the job has a corner, so
@@ -49,7 +49,9 @@
 import { ASSEMBLY_CLASS, CLASS_MASK, type Neighbourhood } from './assembly';
 import { FORM_BASE, FORM_SHAPE, formBaseOf, formShapeOf } from './case-forms';
 import { POSITION_STEPS_PER_CELL, SURFACE_ISO, SURFACE_OWNER_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, writeSurfaceExtras, type SurfaceBuffer } from './derived-mesh';
+import { ROLE_MASK, ROLE_SHIFT } from './record';
 import type { CreaseRule } from './relief-mesh';
+import { openRolesAt } from './role-traits';
 import { ROOF_WORD } from './roof-words';
 
 const STEPS = POSITION_STEPS_PER_CELL;
@@ -239,12 +241,36 @@ function isBody(form: number, piecesAsBodies: boolean): boolean {
   return base === FORM_BASE.suppress && piecesAsBodies;
 }
 
-/** Whether cell `i` hides the face of its neighbour looking toward it (a body, or ground at least half full); `elsewhere` as {@link baseSurface}'s. */
-function hides(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, i: number, piecesAsBodies: boolean, elsewhere: Uint32Array | null): boolean {
+/**
+ * Whether cell `i` hides the face of its neighbour looking toward it from
+ * direction `d` (a body, or ground that covers the face: {@link groundCovers});
+ * `elsewhere` as {@link baseSurface}'s.
+ */
+function hides(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, i: number, d: number, piecesAsBodies: boolean, elsewhere: Uint32Array | null): boolean {
   if (elsewhere !== null && elsewhere[i] !== 0) return false;
   const f = forms[i]!;
   if (isBody(f, piecesAsBodies)) return true;
-  return (classes[i]! & CLASS_MASK) === ASSEMBLY_CLASS.ground && n.shapes[i]! >= SURFACE_ISO;
+  return (classes[i]! & CLASS_MASK) === ASSEMBLY_CLASS.ground && n.shapes[i]! >= SURFACE_ISO && groundCovers(n, i, d);
+}
+
+/**
+ * Whether ground cell `i` lies over the whole of the face that looks at it
+ * from direction `d`: more ground, or anything solid, is on each of its other
+ * sides. Where ground ends its surface is rounded off and lies lower than its
+ * cells (terrain-mesher.ts), so a face behind its last cell shows past it: a
+ * wall over a heap's foot, a floor round its rim. Read from the voxels alone,
+ * two cells round the job.
+ */
+function groundCovers(n: Neighbourhood, i: number, d: number): boolean {
+  const s = n.side;
+  const open = openRolesAt(n.level, n.propCellsLevel);
+  for (let k = 0; k < 6; k++) {
+    if (k === (d ^ 1)) continue;
+    const axis = AXIS[k]!;
+    const j = i + SIGN[k]! * (axis === 0 ? s * s : axis === 1 ? 1 : s);
+    if (open[(n.values[j]! >>> ROLE_SHIFT) & ROLE_MASK] === 1 || n.shapes[j]! < SURFACE_ISO) return false;
+  }
+  return true;
 }
 
 /**
@@ -285,7 +311,7 @@ function bodySurface(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, p
     const i = ((x + p) * s + (z + p)) * s + (y + p);
     let f = 0;
     if (isBody(forms[i]!, piecesAsBodies) && (drawnElsewhere === null || drawnElsewhere[i] === 0)) {
-      for (let d = 0; d < 6; d++) if (!hides(n, classes, forms, i + SIGN[d]! * stride[AXIS[d]!]!, piecesAsBodies, drawnElsewhere)) f |= 1 << d;
+      for (let d = 0; d < 6; d++) if (!hides(n, classes, forms, i + SIGN[d]! * stride[AXIS[d]!]!, d, piecesAsBodies, drawnElsewhere)) f |= 1 << d;
     }
     const c = (x * e + y) * e + z;
     faces[c] = f;
@@ -487,7 +513,7 @@ export function baseCreaseRule(n: Neighbourhood, classes: Uint8Array, forms: Uin
   const exposed = (c: readonly number[], d: number): boolean => {
     const i = at(c);
     if (!isBody(forms[i]!, piecesAsBodies) || elsewhere[i] !== 0) return false;
-    return !hides(n, classes, forms, i + SIGN[d]! * stride[AXIS[d]!]!, piecesAsBodies, elsewhere);
+    return !hides(n, classes, forms, i + SIGN[d]! * stride[AXIS[d]!]!, d, piecesAsBodies, elsewhere);
   };
   const pa = [0, 0, 0];
   const pb = [0, 0, 0];

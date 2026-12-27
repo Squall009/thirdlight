@@ -344,7 +344,9 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  *
  * v48: a damaged cell of a material with damaged looks (damage-stages.ts) is
  * drawn whole, without edge pieces, and its shader entry holds the look's
- * material. A world whose materials name none derives as in v47.
+ * material. A built face stays drawn where ground ends against it
+ * (base-surface.ts): it was left out behind the last cell of a heap, whose
+ * surface is lower than its cells, and the world showed through.
  */
 export const DERIVED_FORMAT_VERSION = 48;
 
