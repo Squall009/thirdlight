@@ -112,7 +112,7 @@ export class AdapterModels {
   /** Which characters a frame draws, asked before their poses (null: `?poseSkip=off`, every one posed every frame). */
   private readonly seen: PoseSeen | null;
   /** The characters whose poses this frame skipped. */
-  private readonly skipped = new Set<string>();
+  readonly skipped = new Set<string>();
   /** What swings on models no animator plays (null: spring joints are off). */
   private readonly hanging: HangingPicture | null;
   /** Whose hierarchies this frame leaves as they are: the skipped characters', and the cloth's that hangs still. */

@@ -109,7 +109,7 @@ export const model: ComponentDescriptor = {
     enm('skeleton', 'Skeleton', 'Retired: every model draws all its skinned meshes from one skeleton. Kept on an object that has it, read by nothing.', MODEL_SKELETON_MODES, { labels: { shared: 'Shared' }, retired: true }),
     obj('springs', 'Swinging parts', "How much the model's spring joints swing here, when its file has any (a character's hair, cloak, skirt; a curtain, a banner): 0 is off, 1 is as the file says.", [
       num('hair', 'Hair', 'How much hair swings (0: only as the clips move it).', { min: 0, max: 1, step: 0.05, default: 1 }),
-      num('cloth', 'Cloth', 'How much cloaks, skirts and hanging cloth swing (0: only as the clips move them; a curtain hangs still, whoever walks through it).', { min: 0, max: 1, step: 0.05, default: 1 }),
+      num('cloth', 'Cloth', 'How much cloaks, skirts and curtains swing (0: only as the clips move them).', { min: 0, max: 1, step: 0.05, default: 1 }),
       num('body', 'Body', 'How much soft tissue moves, where the file has it (0: not at all).', { min: 0, max: 1, step: 0.05, default: 1 }),
       num('wind', 'Wind', "How much of the scene's wind and wind zones reaches them (1: as it blows; 0: only their own movement).", { min: 0, max: SPRING_WIND_MAX, step: 0.1, default: 1 }),
     ]),

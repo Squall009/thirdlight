@@ -32,8 +32,8 @@ const STILL_MS = 0.005;
 const CALM_S = 0.5;
 /** Air slower than this (m/s) moves nothing. */
 const AIR_LEAST = 0.05;
-/** How long (s) after somebody went through it, and a picture showed it, it swings on unseen: until it hangs still again. */
-const SWINGS_ON_S = 8;
+/** How long (s) after somebody went through it, and a picture showed it, it swings on unseen: loose cloth hangs still again after ten. */
+const SWINGS_ON_S = 12;
 /** The share of the view's height it can swing over from which the wind moves it, and from which it gives way to somebody. */
 const SIZE_IN_WIND = 0.05;
 const SIZE_IN_THE_WAY = 0.025;

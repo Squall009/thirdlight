@@ -38,7 +38,7 @@ Shows an imported 3D model (a whole file or one named piece of it).
 | `lod.cullSize` | number |  | > 0, < 1, step 0.001 | **Cull size.** Below this screen size the object is not drawn (absent: always drawn; less than 1). |
 | `springs` | object |  |  | **Swinging parts.** How much the model's spring joints swing here, when its file has any (a character's hair, cloak, skirt; a curtain, a banner): 0 is off, 1 is as the file says. (scripts read) |
 | `springs.hair` | number | `1` | 0 – 1, step 0.05 | **Hair.** How much hair swings (0: only as the clips move it). |
-| `springs.cloth` | number | `1` | 0 – 1, step 0.05 | **Cloth.** How much cloaks, skirts and hanging cloth swing (0: only as the clips move them; a curtain hangs still, whoever walks through it). |
+| `springs.cloth` | number | `1` | 0 – 1, step 0.05 | **Cloth.** How much cloaks, skirts and curtains swing (0: only as the clips move them). |
 | `springs.body` | number | `1` | 0 – 1, step 0.05 | **Body.** How much soft tissue moves, where the file has it (0: not at all). |
 | `springs.wind` | number | `1` | 0 – 3, step 0.1 | **Wind.** How much of the scene's wind and wind zones reaches them (1: as it blows; 0: only their own movement). |
 
@@ -351,20 +351,19 @@ GameObject menu: Light → Wind zone
 <a id="component-interactor"></a>
 ## interactor — Interactor
 
-Presses into what this object moves through: foliage bends away round it and stands up again behind it, curtains are pushed aside and swing back, for any number of objects. The camera's target (or objects a script names with ctx.camera.setSeeThrough({subjects})) presses with the defaults without it.
+Presses into what this object moves through: foliage and hanging cloth give way round it and come back behind it, for any number of objects. The camera's target (or objects a script names with ctx.camera.setSeeThrough({subjects})) presses with the defaults without it.
 
 - Category: Rendering
 - Added: from "+ Add component", starting as `{"strength":1}`
 - On prefab objects: yes
 - Rule: Every object with it presses; the camera's target and scripted subjects press with the defaults.
-- Rule: Drawn in a 64 m square round the camera on WebGPU (none on WebGL 2).
-- Rule: Hanging cloth that gives way (its model file says so) is pushed by the body itself, on WebGL 2 too.
+- Rule: Drawn in a 64 m square round the camera on WebGPU (none on WebGL 2), on cloth everywhere.
 - Rule: A scatter or cover rule's bendAway scales how readily its plants give way.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `radius` | number |  | 0.05 – 50, step 0.05, m | **Radius.** Metres round the body it presses within (absent: the body's radius plus 0.3 m). Cloth is pushed by the body itself. (scripts read) |
-| `strength` | number | `1` | 0 – 4, step 0.05 | **Strength.** How far foliage lies down at the body: 1 bends a plant's tip by its own height; 0 presses nothing, and pushes no cloth. (scripts read and write) |
+| `radius` | number |  | 0.05 – 50, step 0.05, m | **Radius.** Metres round the body it presses within (absent: the body's radius plus 0.3 m). Cloth meets only the body. (scripts read) |
+| `strength` | number | `1` | 0 – 4, step 0.05 | **Strength.** How far foliage lies down at the body: 1 bends a plant's tip by its own height; 0 presses nothing. (scripts read and write) |
 | `recovery` | number | `1` | 0 – 30, step 0.1, s | **Recovery.** Seconds what it pressed takes to stand up again behind the object. (scripts read) |
 
 <a id="component-spline"></a>
