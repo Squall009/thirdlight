@@ -2,7 +2,7 @@
   "format": 1,
   "packId": "breakable-concrete",
   "name": "Breakable Concrete",
-  "description": "A concrete for voxel walls that shows its damage: cracks, then the skin broken off round bare reinforcement, then shattered with the bars standing free, and the rubble it leaves on the ground. Give a wall the material Breakable concrete; a game breaks it with ctx.voxels.damage. Change the copies freely.",
+  "description": "A concrete for voxel walls that shows its damage: cracks, then the skin broken off round bare reinforcement, then shattered with the bars standing free, holes that break off ragged with steel left in them, and the rubble it leaves on the ground. Give a wall the material Breakable concrete; a game breaks it with ctx.voxels.damage. Change the copies freely.",
   "source": {
     "note": "Original content: the textures are made by this pack’s script, from noise."
   },
@@ -79,6 +79,30 @@
       "file": "textures/breakable-concrete-shattered-orm.ktx2",
       "sha256": "b59dbfaff41103b0788a406f9e4d3958761897e102413cb6fbbd08d304801a02",
       "bytes": 140659
+    },
+    {
+      "assetId": "breakable-concrete-inside-albedo",
+      "kind": "texture",
+      "displayName": "Breakable concrete, inside: colour and height",
+      "file": "textures/breakable-concrete-inside-albedo.ktx2",
+      "sha256": "d602b89483fafbd0445fd3c053aa4a9ff03bb7ae7e93621fcdb9a524a0ddfdda",
+      "bytes": 408241
+    },
+    {
+      "assetId": "breakable-concrete-inside-normal",
+      "kind": "texture",
+      "displayName": "Breakable concrete, inside: normal",
+      "file": "textures/breakable-concrete-inside-normal.ktx2",
+      "sha256": "bb8f13ddaa650b702ad6395528312b86efa3b1b288042228acdf3b0983f2b9fd",
+      "bytes": 226219
+    },
+    {
+      "assetId": "breakable-concrete-inside-orm",
+      "kind": "texture",
+      "displayName": "Breakable concrete, inside: occlusion, roughness, metal",
+      "file": "textures/breakable-concrete-inside-orm.ktx2",
+      "sha256": "99ad1258ef133f309180ba5c8889fc25cd49733947daf02096d6f27b99fdeb3a",
+      "bytes": 36991
     },
     {
       "assetId": "breakable-concrete-rubble-albedo",
@@ -174,6 +198,38 @@
       "op": "setMaterial",
       "args": {
         "material": {
+          "materialId": "breakable-concrete-inside",
+          "name": "Breakable concrete, inside",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 1,
+            "metalness": 1
+          },
+          "textures": {},
+          "physical": {
+            "profile": "stone"
+          },
+          "voxel": {
+            "use": "construction",
+            "tileMetres": 2,
+            "heightDepth": 0.04,
+            "blendMetres": 0.4,
+            "surfaces": {
+              "wall": {
+                "albedo": "breakable-concrete-inside-albedo",
+                "normal": "breakable-concrete-inside-normal",
+                "orm": "breakable-concrete-inside-orm"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
           "materialId": "breakable-concrete-rubble",
           "name": "Concrete rubble",
           "shader": "standard",
@@ -241,6 +297,8 @@
                   "from": 6
                 }
               ],
+              "edge": "rebar",
+              "inside": "breakable-concrete-inside",
               "rubble": {
                 "material": "breakable-concrete-rubble"
               }

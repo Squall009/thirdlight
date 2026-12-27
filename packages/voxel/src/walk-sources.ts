@@ -174,8 +174,9 @@ function drawnWalkView(d: DerivedData, stop: WalkStop): WalkBlockView {
   const all = e === 32 ? 0xffffffff : (1 << e) - 1;
   const solidColumn = (c: number): number => (occ.flag === OCCUPANCY.solid ? all : maskBits(occ.mask, c * e, e));
   if (stop === 'solid') {
-    if (occ.flag === OCCUPANCY.solid) return WALK_SOLID_VIEW;
-    return { flag: OCCUPANCY.mixed, brick: (i) => brickFlag(occ, i), cell: (i) => cellBit(occ.mask, i), column: solidColumn };
+    const cut = occ.cut === undefined ? {} : { cut: occ.cut };
+    if (occ.flag === OCCUPANCY.solid) return occ.cut === undefined ? WALK_SOLID_VIEW : { ...WALK_SOLID_VIEW, ...cut };
+    return { flag: OCCUPANCY.mixed, brick: (i) => brickFlag(occ, i), cell: (i) => cellBit(occ.mask, i), column: solidColumn, ...cut };
   }
   const light = d.light;
   const passed = partialOf(occ, light, e);

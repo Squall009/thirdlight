@@ -17,7 +17,7 @@ const WOOD = 3;
 const RUBBLE = 4;
 const WATER = 5;
 /** All of it falls: what lies there can be counted. */
-const BRITTLE: VoxelDamageInfo = { cracks: 14, looks: [{ material: 20, from: 11 }, { material: 21, from: 6 }], hole: 0, rubble: { material: RUBBLE, share: 1 } };
+const BRITTLE: VoxelDamageInfo = { cracks: 14, looks: [{ material: 20, from: 11 }, { material: 21, from: 6 }], hole: 0, edge: 'square', inside: 0, rubble: { material: RUBBLE, share: 1 } };
 const RULES: BreakRules = { damageOf: (m) => (m === CONCRETE ? BRITTLE : null), isRubble: (m) => m === RUBBLE };
 
 /** Cells in memory, standing in the world at a place (in cells) and a turn. */

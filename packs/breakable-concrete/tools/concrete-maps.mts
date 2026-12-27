@@ -407,6 +407,37 @@ export const brokenConcrete = (size: number): SurfaceMaps => brokenWall(size, { 
 /** The second: skin only here and there, the bars standing free of the stone. */
 export const shatteredConcrete = (size: number): SurfaceMaps => brokenWall(size, { skinShare: 0.1, rim: 0.016, deepest: 0.074, rough: 0.046, bare: 0.9 });
 
+/**
+ * What the wall is made of, freshly broken: the faces of a break, seen from any side (a material's `damage.inside`).
+ * The floor of the holes without their bowl, on every side alike: no skin and no bars, for the bars that stand out of
+ * a break are the engine's own.
+ */
+export function insideConcrete(size: number): SurfaceMaps {
+  const heightDepth = 0.04;
+  const M = GROUND_TILE_METRES;
+  const t = texels(size, M);
+  const blocks = facets(10, 71, 0.9, 1.1);
+  const lumps = facets(27, 72, 0.8, 1.1);
+  const crumbs = facets(75, 73, 0.6, 1);
+  const grit = noise(350, 74);
+  const stones = aggregate(100, 75, 0.75);
+  const stone: StoneAt = { out: 0, shown: 0, kind: MORTAR };
+  const dirt = layered(6, 4, 76);
+  eachTexel(size, (i, u, v) => {
+    const block = blocks(u, v);
+    const lump = lumps(u, v);
+    const crumb = crumbs(u, v);
+    const g = grit(u, v);
+    stones(u, v, stone);
+    const depth = 0.0185 + 0.026 * (0.62 - block) + 0.014 * (0.62 - lump) + 0.0034 * (0.62 - crumb) + 0.0009 * g - 0.0014 * stone.out;
+    const shade = 0.93 * (1 + 0.13 * g + 0.16 * (crumb - 0.6) + 0.14 * (lump - 0.6) + 0.12 * (block - 0.6)) * mix(1.06, 0.76, smooth(0.1, 0.9, depth / heightDepth)) * (1 + 0.1 * dirt(u, v));
+    t.depth[i] = clamp(depth, 0, heightDepth);
+    for (let k = 0; k < 3; k++) t.colour[i * 3 + k] = mix(MORTAR[k]!, stone.kind[k]!, 0.42 * stone.shown) * shade;
+    t.rough[i] = 0.95 - 0.1 * stone.shown;
+  });
+  return maps(t, heightDepth, 2.4, 0.05);
+}
+
 /** One piece of the rubble: a stone cut by planes. */
 interface Chunk {
   readonly x: number;

@@ -68,6 +68,30 @@ describe('voxel looks from material records', () => {
     expect(voxelRecordFaces(records).size).toBe(0);
   });
 
+  it("names what a break in a cut wall shows, on the wall and on each look its damaged cells wear, and keeps it as textures come and go", () => {
+    const damaged: VoxelLookRecord[] = [
+      { materialId: 'wall', shader: 'standard', params: {}, voxel: { id: 20, use: 'construction', damage: { looks: [{ material: 'broken', from: 11 }], inside: 'stone' } } },
+      { materialId: 'broken', shader: 'standard', params: {}, voxel: { id: 21, use: 'construction' } },
+      { materialId: 'timber', shader: 'standard', params: {}, voxel: { id: 22, use: 'construction', damage: { edge: 'ragged' } } },
+      ...records,
+    ];
+    const look = voxelRecordLooks(damaged);
+    expect([20, 21, 22, 10].map((id) => look(id).inside)).toEqual([10, 10, 22, undefined]);
+    const surface = createVoxelSurface(LAYOUT, { look, blendMetres: 0.5 });
+    const inside = (): number[] => [20, 21, 22, 10, 0].map((id) => surface.tableEntry(id).inside);
+    expect(inside()).toEqual([10, 10, 22, 0, 0]);
+    const layers = new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4 * 2), 4, 4, 2);
+    surface.setTextures({ albedo: layers }, () => ({ layers: { albedo: [0, 1, 1], normal: [0, 1, 1], orm: [0, 1, 1] }, quarter: [0, 1, 1], means: [null, null, null], ormMeans: [null, null, null] }), [20, 21, 10]);
+    expect(inside()).toEqual([10, 10, 22, 0, 0]);
+    surface.setTextures(null, () => null);
+    expect(inside()).toEqual([10, 10, 22, 0, 0]);
+    // A wall whose edge is square again shows none.
+    surface.setLooks(voxelRecordLooks(damaged.map((r) => (r.materialId === 'wall' ? { ...r, voxel: { ...r.voxel!, damage: { ...r.voxel!.damage!, edge: 'square' } } } : r))));
+    expect(inside()).toEqual([0, 0, 22, 0, 0]);
+    expect(() => createVoxelSurface(LAYOUT, { look: (m) => ({ ...voxelStandInLook(m), inside: 1 << MATERIAL_BITS }), blendMetres: 0.5 })).toThrow(RangeError);
+    surface.dispose();
+  });
+
   it('rewrites the table alone when a record changes: the program stays, the crack layers stay', () => {
     const surface = createVoxelSurface(LAYOUT, { look: voxelRecordLooks(records), blendMetres: 0.5 });
     surface.setCracks([new Uint8Array(CRACK_TEXELS * CRACK_TEXELS)], (m) => (m === 10 ? 1 : 0));

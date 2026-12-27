@@ -790,7 +790,7 @@ const MATERIAL_BASES: J[] = [
   // A decal material drawing a trim sheet's cell (no texture slots of its own).
   [{ materialId: 'mat-a', name: 'Decal', shader: 'decal', params: {}, textures: {}, decal: { sheet: 'mat-t', cell: 'sign' } }],
   // A material with the material model's parts: physics, game data and a voxel use with its texture sets.
-  [{ materialId: 'mat-v', name: 'Oak', shader: 'standard', params: {}, textures: {}, physical: { profile: 'wood', density: 650, friction: 0.55, restitution: 0.2, flowRate: 0 }, gameData: { footstep: 'wood' }, voxel: { id: 12, use: 'construction', kit: 'log', tileMetres: 4, heightDepth: 0.03, blendMetres: 0.1, surfaces: { wall: { albedo: 'tex-a', normal: 'tex-n', orm: 'tex-o' }, floor: { albedo: 'tex-f' }, ceiling: { orm: 'tex-c' } }, dressing: 'meadow', climb: { ledges: false, walls: true, vault: false }, damage: { cracks: 13, looks: [{ material: 'mat-b', from: 8 }], hole: 2, rubble: { material: 'mat-r', share: 0.4 } } } }],
+  [{ materialId: 'mat-v', name: 'Oak', shader: 'standard', params: {}, textures: {}, physical: { profile: 'wood', density: 650, friction: 0.55, restitution: 0.2, flowRate: 0 }, gameData: { footstep: 'wood' }, voxel: { id: 12, use: 'construction', kit: 'log', tileMetres: 4, heightDepth: 0.03, blendMetres: 0.1, surfaces: { wall: { albedo: 'tex-a', normal: 'tex-n', orm: 'tex-o' }, floor: { albedo: 'tex-f' }, ceiling: { orm: 'tex-c' } }, dressing: 'meadow', climb: { ledges: false, walls: true, vault: false }, damage: { cracks: 13, looks: [{ material: 'mat-b', from: 8 }], hole: 2, edge: 'rebar', inside: 'mat-i', rubble: { material: 'mat-r', share: 0.4 } } } }],
   // A gas material with its plain look.
   [{ materialId: 'mat-g', name: 'Mist', shader: 'standard', params: {}, textures: {}, voxel: { id: 13, use: 'gas', gas: { color: '#c8d2dc', density: 0.25, lit: 0.5, glow: 1, noiseMetres: 4, interactive: true, regrowSeconds: 6 } } }],
   // A layered material naming its layers for the palette.
@@ -1187,8 +1187,8 @@ describe('descriptor registry', () => {
       // 4.8 KB; how water lifts and holds a physics body, about 0.8 KB; one of a UI document for each player, about 0.3 KB;
       // online play with a server's options and where it starts, and who decides an object, about 5.7 KB; a gamepad's
       // buttons by their names and what a finger does on its touchpad, about 1 KB; what a voxel material breaks into — its
-      // cracks, looks, hole and rubble —, about 2.4 KB)
-      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(453_400);
+      // cracks, looks, hole and rubble —, about 2.4 KB, and how what is left of it ends and what is inside, about 0.7 KB)
+      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(454_100);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

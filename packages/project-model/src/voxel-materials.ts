@@ -463,7 +463,7 @@ export interface VoxelMaterialInfo {
  */
 export function voxelMaterialInfos(materials: readonly { readonly materialId: string; readonly name: string; readonly shader: string; readonly voxel?: MaterialVoxel; readonly physical?: ResolvedPhysical | { readonly profile?: string }; readonly gameData?: MaterialGameData }[]): Map<number, VoxelMaterialInfo> {
   const out = new Map<number, VoxelMaterialInfo>();
-  const ids = new Map(materials.flatMap((m) => (m.voxel !== undefined && isVoxelMaterial(m) ? [[m.materialId, m.voxel.id] as const] : [])));
+  const damage = voxelDamageInfos(materials);
   for (const m of materials) {
     const v = m.voxel;
     if (v === undefined || !isVoxelMaterial(m) || out.has(v.id)) continue;
@@ -475,9 +475,17 @@ export function voxelMaterialInfos(materials: readonly { readonly materialId: st
       restitution: p?.restitution ?? PHYSICAL_DEFAULTS.restitution,
       ...(p?.flowRate !== undefined ? { flowRate: p.flowRate } : {}),
     };
-    out.set(v.id, { id: v.id, materialId: m.materialId, name: m.name, use: v.use!, kit: v.kit ?? null, physical, gameData: m.gameData ?? null, climb: v.climb !== undefined ? climbMarkOf(v.climb) : null, damage: v.damage !== undefined ? voxelDamageInfo(v.damage, (id) => ids.get(id)) : null });
+    out.set(v.id, { id: v.id, materialId: m.materialId, name: m.name, use: v.use!, kit: v.kit ?? null, physical, gameData: m.gameData ?? null, climb: v.climb !== undefined ? climbMarkOf(v.climb) : null, damage: damage.get(v.id) ?? null });
   }
   return out;
+}
+
+/** What the materials of a resolved list (instances folded in) turn into as they break, by voxel id: those that say so. */
+export function voxelDamageInfos(materials: readonly { readonly materialId: string; readonly shader: string; readonly voxel?: MaterialVoxel }[]): Map<number, VoxelDamageInfo> {
+  const parts = new Map<number, { readonly materialId: string; readonly voxel: MaterialVoxel }>();
+  for (const m of materials) if (m.voxel !== undefined && isVoxelMaterial(m) && !parts.has(m.voxel.id)) parts.set(m.voxel.id, { materialId: m.materialId, voxel: m.voxel });
+  const ids = new Map([...parts].map(([id, p]) => [p.materialId, id] as const));
+  return new Map([...parts].flatMap(([id, { voxel }]) => (voxel.damage === undefined ? [] : [[id, voxelDamageInfo(id, voxel.damage, (m) => ids.get(m))] as const])));
 }
 
 /** What the project rules read of a resolved material. */
@@ -616,15 +624,15 @@ export function voxelDressingIds(materials: readonly BindableMaterial[]): Map<nu
 
 /**
  * What the materials' damaged cells are drawn in, instance chains folded in, as the piece table reads it
- * (`worldPieceTable`), by voxel id: the materials that name looks. What names a material the list lacks (refused by
- * the project rules) is left out.
+ * (`worldPieceTable`), by voxel id: the materials that name looks or whose edge is cut. What names a material the
+ * list lacks (refused by the project rules) is left out.
  */
 export function voxelDamageLooks(materials: readonly BindableMaterial[]): DamageLooksSource[] {
   const parts = resolvedVoxelParts(materials);
   const out = new Map<number, DamageLooksSource>();
   for (const v of parts.values()) {
     if (v.damage === undefined || (v.use !== undefined && !voxelUseTakesKit(v.use)) || out.has(v.id)) continue;
-    const looks = damageLooksOf(v.id, voxelDamageInfo(v.damage, (id) => parts.get(id)?.id));
+    const looks = damageLooksOf(v.id, voxelDamageInfo(v.id, v.damage, (id) => parts.get(id)?.id));
     if (looks !== null) out.set(v.id, looks);
   }
   return [...out.values()].sort((a, b) => a.material - b.material);

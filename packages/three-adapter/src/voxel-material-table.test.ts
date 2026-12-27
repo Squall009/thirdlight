@@ -47,7 +47,7 @@ describe('the voxel material table buffer', () => {
     const t = new VoxelMaterialTable(ENTRIES);
     const m = new MeshStandardNodeMaterial();
     const id = TSL.int(TSL.positionWorld.x);
-    m.colorNode = TSL.vec4(t.look(id).xyz.add(TSL.vec3(t.crack(TSL.positionWorld.xz, TSL.int(0)))), 1);
+    m.colorNode = TSL.vec4(t.look(id).xyz.add(TSL.vec3(t.crackShown(TSL.positionWorld.xz, TSL.int(0), TSL.float(0.5)))), 1);
     const wgsl = fragmentWgslOf(wgslRenderer(), litScene(), new THREE.Mesh(new THREE.BoxGeometry(), m));
     const plain = fragmentWgslOf(wgslRenderer(), litScene(), new THREE.Mesh(new THREE.BoxGeometry(), new MeshStandardNodeMaterial()));
     const textures = (s: string): number => (s.match(/:\s*texture_\w+/g) ?? []).length;

@@ -201,8 +201,10 @@ const FILL_ROLE_MASK = roleBitmask((t) => t.shape === 'fill');
 /**
  * The ground surface of a job's chunk (or section) from its neighbourhood
  * (pad at least {@link TERRAIN_MESHER_REACH} and the soft fit's reach).
+ * `bodyOf`: by a built cell's value, how full of its body it is, the share
+ * of it the soft fit counts (absent: every built cell is whole).
  */
-export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
+export function terrainSurface(n: Neighbourhood, bodyOf?: (v: number) => number): SurfaceBuffer {
   const e = n.edge;
   const p = n.pad;
   const s = n.side;
@@ -321,8 +323,9 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
       const src = ((cx - O + p) * s + (cz - O + p)) * s + (p - R);
       const dst = (cx * m + cz) * ny;
       for (let k = 0; k < ny; k++) {
-        const role = (vals[src + k]! >> ROLE_SHIFT) & ROLE_MASK;
-        G[dst + k] = FILL_ROLE[role] === 1 || open[role] === 1 ? F[dst + k]! : DENSITY_FULL;
+        const v = vals[src + k]!;
+        const role = (v >> ROLE_SHIFT) & ROLE_MASK;
+        G[dst + k] = FILL_ROLE[role] === 1 || open[role] === 1 ? F[dst + k]! : (bodyOf?.(v) ?? DENSITY_FULL);
       }
     }
     return softField(G, m, ny, n.level === 0);

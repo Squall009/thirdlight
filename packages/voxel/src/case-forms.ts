@@ -88,6 +88,11 @@ export function formFoldOf(form: number): number {
  */
 export const FORM_BASE_UNDRAWN = CASE_BASES.length;
 
+/** Whether a form is a whole body near, whichever surface draws it (the base surface, or a break's). */
+export function formIsWholeBody(form: number): boolean {
+  return form === FORM_CUT_WHOLE || (formBaseOf(form) === FORM_BASE.keep && formShapeOf(form) === FORM_SHAPE.box);
+}
+
 /** The base ({@link FORM_BASE}, or {@link FORM_BASE_UNDRAWN}) of a form byte. */
 export function formBaseOf(form: number): number {
   return form >> 6;
@@ -105,6 +110,16 @@ export const FORM_BODY = packForm(FORM_SHAPE.box, 0, FORM_BASE.keep);
  * faces, so the hole shows the faces opening toward it.
  */
 export const FORM_HOLE = packForm(FORM_SHAPE.box, 0, FORM_BASE.suppress);
+/**
+ * A construction cell a break cuts (carved-break.ts): the whole box for the
+ * walkers, light and the regions until it is air, but drawn by the break's
+ * own surface, so the base surface draws none of its faces and all of its
+ * neighbours' toward it. Something of it is gone, so it collides as what is
+ * left of it and has lost its trim.
+ */
+export const FORM_CUT = packForm(FORM_SHAPE.box, 1, FORM_BASE.suppress);
+/** A cell the break's surface draws, whole still: a plain body to all but the base surface. */
+export const FORM_CUT_WHOLE = packForm(FORM_SHAPE.box, 2, FORM_BASE.suppress);
 /** A whole cell of an object at level 0: the whole box for collision and the walkers, drawn by no surface. */
 export const FORM_PROP_WHOLE = packForm(FORM_SHAPE.box, 0, FORM_BASE_UNDRAWN);
 

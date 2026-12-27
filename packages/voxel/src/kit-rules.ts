@@ -17,7 +17,7 @@ import { ROLE_MASK, ROLE_SHIFT } from './record';
 import { isAirRole } from './role-traits';
 import { isRoofGapCell, isRoofPlaneCell, isRoofRole, ROOF_PLANE_REACH } from './roof-words';
 import { caseFormTable, isHoleCell } from './case-forms';
-import { damageLookOf, type PieceTable } from './piece-table';
+import { brokenCell, type PieceTable } from './piece-table';
 import { levelDrawsPieces } from './derived-mesh';
 import { EDGE_REACH, extractEdges, type EdgeMasks } from './edge-cases';
 import { EDGE_CASE_CATALOGUE } from './kit-case-catalogue';
@@ -119,9 +119,10 @@ const exclusionScratch = new Map<number, Uint8Array>();
  * mesher's), the air cells a supported roof closes down through onto a body
  * ({@link isRoofGapCell}: the body's face runs on up to the roof there),
  * holes ({@link isHoleCell}: a damaged cell not drawn is no open air, and the
- * faces opening toward it carry damage pieces, not edges) and cells wearing
- * a damaged look ({@link damageLookOf}: their trim is broken off). A cracked
- * cell (damage stage 1) is a body and keeps its edges.
+ * faces opening toward it carry damage pieces, not edges) and broken cells
+ * ({@link brokenCell}: wearing a damaged look, or cut by a break; their trim
+ * is broken off). A cracked cell (damage stage 1) is a body and keeps its
+ * edges.
  */
 function edgeExclusions(n: Neighbourhood, lo: number, hi: number, table: PieceTable | null): Uint8Array {
   let out = exclusionScratch.get(n.values.length);
@@ -135,7 +136,7 @@ function edgeExclusions(n: Neighbourhood, lo: number, hi: number, table: PieceTa
       const i = row + y;
       // Most cells are air or plain bodies: only a roof cell can be a plane cell, only an air cell a roof's gap.
       const role = (v[i]! >>> ROLE_SHIFT) & ROLE_MASK;
-      out[i] = isAirRole(role) ? (isRoofGapCell(n, i, table) ? 1 : 0) : isHoleCell(n, i, table) || (looks && damageLookOf(table, v[i]!) !== 0) || (isRoofRole(role) && isRoofPlaneCell(n, i, table)) ? 1 : 0;
+      out[i] = isAirRole(role) ? (isRoofGapCell(n, i, table) ? 1 : 0) : isHoleCell(n, i, table) || (looks && brokenCell(table, v[i]!)) || (isRoofRole(role) && isRoofPlaneCell(n, i, table)) ? 1 : 0;
     }
   }
   return out;
@@ -177,6 +178,7 @@ export function evaluateEdges(n: Neighbourhood, rules: AssemblyRuleSet, level: n
  * materials of one role meet on a flat wall.
  * Version 9: no edge, roof edge or seam piece on a cell wearing its
  * material's damaged look.
+ * Version 10: nor on a damaged cell a break cuts, whatever it wears.
  */
-export const EDGE_RULES: AssemblyRuleSet = withEdges(TERRAIN_RULES, EDGE_CASE_CATALOGUE, 'edges', 9);
+export const EDGE_RULES: AssemblyRuleSet = withEdges(TERRAIN_RULES, EDGE_CASE_CATALOGUE, 'edges', 10);
 

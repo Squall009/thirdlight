@@ -204,8 +204,8 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect({ objects: now().objects, tags: tags(), buttons: buttons() }).toEqual(before);
   });
 
-  it('adds Breakable Concrete: a wall whose looks and rubble are the voxel materials it brings, each with an id of its own; one undo takes it out', async () => {
-    interface Voxel { id: number; use: string; damage?: { looks: { material: string; from: number }[]; rubble: { material: string } } }
+  it('adds Breakable Concrete: a wall whose looks, inside and rubble are the voxel materials it brings, each with an id of its own; one undo takes it out', async () => {
+    interface Voxel { id: number; use: string; damage?: { looks: { material: string; from: number }[]; edge: string; inside: string; rubble: { material: string } } }
     const materials = (): { materialId: string; voxel?: Voxel }[] => {
       const read = tb.backend._test.service.readCapturedV3(P);
       if (!read.ok) throw new Error('no project');
@@ -216,10 +216,11 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
     expect(r.json['skipped']).toBeUndefined();
     expect(Object.fromEntries(ours().map((m) => [m.materialId, m.voxel?.use]))).toEqual({
-      'breakable-concrete': 'construction', 'breakable-concrete-broken': 'construction', 'breakable-concrete-shattered': 'construction', 'breakable-concrete-rubble': 'terrain',
+      'breakable-concrete': 'construction', 'breakable-concrete-broken': 'construction', 'breakable-concrete-shattered': 'construction', 'breakable-concrete-inside': 'construction', 'breakable-concrete-rubble': 'terrain',
     });
     const damage = ours().find((m) => m.materialId === 'breakable-concrete')!.voxel!.damage!;
     expect(damage.looks.map((l) => l.material)).toEqual(['breakable-concrete-broken', 'breakable-concrete-shattered']);
+    expect([damage.edge, damage.inside]).toEqual(['rebar', 'breakable-concrete-inside']);
     expect(damage.rubble.material).toBe('breakable-concrete-rubble');
     const ids = materials().flatMap((m) => (m.voxel !== undefined ? [m.voxel.id] : []));
     expect(new Set(ids).size).toBe(ids.length);

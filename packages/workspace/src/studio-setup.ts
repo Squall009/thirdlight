@@ -198,11 +198,13 @@ function readSetups(setups: readonly SetupFile[], ctx: SetupContext) {
     if (typeof ref === 'string') refs.set(ref, objects.length);
     objects.push({ ...o, ...(solid ? { components: { ...components, collider: SOLID } } : {}), ref: String(objects.length), ...(parent !== undefined ? { parentId: String(parent) } : {}) });
   };
+  /** What a wall turns into as it breaks. */
+  const damage = within({ looks: (list) => docsIn(list).map((l) => having(l, { material })), inside: material, rubble: within({ material }) });
   /** A record as it is here: under its name in this project, and naming what is in this project. */
   const recordHere = (op: string, doc: Doc): Doc => {
     const own = { ...namedHere(op, doc, ctx.assetOf), [RECORDS[op]!.id]: called(op, doc[RECORDS[op]!.id]) };
     if (op === 'setVoxelKit') return namingNow(having(own, { material }), ctx.digestOf);
-    if (op === 'setMaterial') return having(own, { voxel: within({ kit: (id) => called('setVoxelKit', id) }), decal: within({ sheet: material }) });
+    if (op === 'setMaterial') return having(own, { voxel: within({ kit: (id) => called('setVoxelKit', id), damage }), decal: within({ sheet: material }) });
     return having(own, { species: (list) => docsIn(list).map((s) => having(s, { model: asset })) });
   };
 

@@ -98,6 +98,15 @@ describe('an asset with a set-up of its own', () => {
     expect([strewn, lying, built].map((s) => [s.objects.length, s.prefab])).toEqual([[0, null], [0, null], [0, null]]);
   });
 
+  it('keeps a wall that breaks with what it breaks into, whatever of it has to take another name', () => {
+    const breaks = (k: string): Json => ({ looks: [{ material: `concrete-broken${k}`, from: 11 }, { material: 'concrete-shattered', from: 6 }], edge: 'rebar', inside: `concrete-inside${k}`, rubble: { material: `concrete-rubble${k}`, share: 0.4 } });
+    const names = ['concrete-inside', 'concrete-broken', 'concrete-shattered', 'concrete-rubble'];
+    const wall = commands(...names.map((materialId): [string, Json] => ['setMaterial', { material: { materialId, voxel: {} } }]), ['setMaterial', { material: { materialId: 'concrete', voxel: { damage: breaks('') } } }]);
+    const s = setup('concrete', { 'concrete_setup.json': wall }, [], { materials: ['concrete-inside', 'concrete-broken', 'concrete-rubble'].map((materialId) => ({ materialId })) });
+    expect(s.records.map((r) => (r.args['material'] as Json)['materialId'])).toEqual(['concrete-inside-2', 'concrete-broken-2', 'concrete-shattered', 'concrete-rubble-2', 'concrete']);
+    expect(s.records.at(-1)!.args['material']).toEqual({ materialId: 'concrete', voxel: { damage: breaks('-2') } });
+  });
+
   it('has its pictures compressed where a voxel material takes them, and nowhere else', () => {
     const wall = { materialId: 'inn_wall', voxel: { surfaces: { wall: { albedo: 'inn_wall_colour', normal: 'inn_wall_normal', orm: 'inn_wall_orm' } } } };
     const inn = commands(['setMaterial', { material: { materialId: 'inn_trim', textures: { map: 'inn_trim_colour' } } }], ['setMaterial', { material: wall }], ['setMaterial', { material: { materialId: 'odd', voxel: { surfaces: 7 } } }]);

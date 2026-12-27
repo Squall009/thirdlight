@@ -27,6 +27,11 @@
  * where its row is drawn far, solid for nothing else (no occupancy, no light:
  * the walk's coarse levels pass it). Light coverage reads it at level 0 only.
  *
+ * A construction cell a break cuts (carved-break.ts) is a box to the light,
+ * the walkers and the regions until it is air, but is drawn and collides as
+ * what is left of it: its walls by the break's own surface, its collision
+ * in eighths of a cell.
+ *
  * A class without a case takes the form its class stands for: a wall the
  * box, a beam a bar, a rail a panel (a post a post).
  *
@@ -58,14 +63,16 @@
  * current one.
  */
 import { evaluateAssembly, rulesRef, ASSEMBLY_CLASS, CLASS_MASK, type AssemblyRulesRef, type AssemblyRuleSet, type Neighbourhood } from './assembly';
-import { classForm, evaluateForms, rulesDrawDamage, FORM_BODY, FORM_SHAPE, FORM_STEPS, formBox, formCoverage, formShapeOf, formSupports } from './case-forms';
+import { classForm, evaluateForms, rulesDrawDamage, FORM_BODY, FORM_CUT, FORM_SHAPE, FORM_STEPS, formBox, formCoverage, formShapeOf, formSupports } from './case-forms';
 import { BRICK_EDGE } from './brick-layout';
 import { baseCreaseRule, baseSurface } from './base-surface';
+import { breakSurface } from './break-surface';
+import { cutCells, findBreak, markBreak, type CarvedBreak, type CutCells } from './carved-break';
 import { detailInstances, levelDrawsPieces, SURFACE_ISO, type InstanceList, type SurfaceBuffer } from './derived-mesh';
 import { collisionForms } from './collision-pass';
 import { cellPiecesRunner, NO_PIECES, type DerivePieces, type PieceInputs } from './derive-pieces';
 import { integrityCoverage } from './damage-stages';
-import { crackStrengthOf, type PieceTable } from './piece-table';
+import { bodyDensity, crackStrengthOf, type PieceTable } from './piece-table';
 import { damagedIntegrity, valueRole } from './record';
 import { isUndrawnRole, roleStopsLight } from './role-traits';
 export type { DerivePieces } from './derive-pieces';
@@ -347,8 +354,19 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * material. A built face stays drawn where ground ends against it
  * (base-surface.ts): it was left out behind the last cell of a heap, whose
  * surface is lower than its cells, and the world showed through.
+ *
+ * v49: the damaged cells of a material whose edge is not square
+ * (damage-stages.ts), and the cells beside them the break runs on into, are
+ * cut along ragged chunks (carved-break.ts) where they were whole blocks: the
+ * base surface leaves them out and the break's own surface follows it, its
+ * vertices told apart by the crack byte (derived-mesh.ts: a full crack is
+ * 253, was 255); they collide in the eighths that stand, after the merged
+ * boxes. A cell the break takes something of has no kit pieces, and the
+ * ground closes onto it by the share it leaves. Materials
+ * with damaged looks are cut unless they say otherwise; a world whose
+ * materials name none derives as in v48 but for the crack byte.
  */
-export const DERIVED_FORMAT_VERSION = 48;
+export const DERIVED_FORMAT_VERSION = 49;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
@@ -369,6 +387,8 @@ export interface OccupancyOut {
   readonly bricks: Uint8Array;
   /** One bit per cell (local index) for a mixed chunk, else null. */
   readonly mask: Uint32Array | null;
+  /** What stands of the cells a break cuts, each of them a body here (carved-break.ts; absent: no cell is cut). */
+  readonly cut?: CutCells;
 }
 
 export interface LightOut {
@@ -623,33 +643,64 @@ function navOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array): NavOut
  * along z where equal, then those slabs merged along x where equal; every
  * other shape (a beam's bar, a rail's panel, a post) one box a cell, its
  * declared shape's. Ground collides against its surface, liquid not at
- * all. Boxes carry no material (a physics material comes from
- * the shader data's cell, where a game needs one), so a material change
- * leaves them as they are. Cells drawn nowhere (a barrier) are merged
+ * all. A cell a break took something of (`broken`) collides in the eighths
+ * of it that stand, one or a few boxes a cell after the merged ones, so a
+ * body or a ray passes where the wall is seen to be open. Boxes carry no
+ * material (a physics material comes from the shader data's cell, where a
+ * game needs one). Cells drawn nowhere (a barrier) are merged
  * apart from the drawn ones, after them, as the full run's last
  * {@link CollisionOut.undrawnBoxes}: a body made from them alone is one a
  * camera may look through, and a wall and the barrier beside it never
  * share a box.
  */
-function collisionOf(n: Neighbourhood, forms: Uint8Array, roofs: Uint32Array, ramps: SurfaceBuffer): CollisionOut {
+function collisionOf(n: Neighbourhood, forms: Uint8Array, roofs: Uint32Array, ramps: SurfaceBuffer, broken: CarvedBreak | null): CollisionOut {
   const e = n.edge;
   const p = n.pad;
   const s = n.side;
   const S = COLLISION_STEPS_PER_CELL;
   const boxes: number[] = [];
   const undrawn = (i: number): boolean => isUndrawnRole(valueRole(n.values[i]!));
-  const drawnBoxes = mergeWholeCells(n, forms, roofs, (i) => !undrawn(i), boxes);
+  /** The eighths of a cell that stand (all of a cell no break took anything of). */
+  const stands = (i: number): number => (broken === null || forms[i] !== FORM_CUT ? EIGHTHS : broken.stands[broken.slots[i]! - 1]!);
+  const drawnBoxes = mergeWholeCells(n, forms, roofs, (i) => !undrawn(i) && stands(i) === EIGHTHS, boxes);
   const undrawnBoxes = mergeWholeCells(n, forms, roofs, undrawn, boxes);
   const fullBoxes = drawnBoxes + undrawnBoxes;
   const b = [0, 0, 0, 0, 0, 0];
   for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) for (let y = 0; y < e; y++) {
     const i = ((x + p) * s + (z + p)) * s + (y + p);
     const f = forms[i]!;
+    if (stands(i) !== EIGHTHS) {
+      const parts = eighthBoxes(stands(i));
+      for (let k = 0; k < parts.length; k += 3) boxes.push(x * S + parts[k]!, y * S + parts[k + 1]!, z * S + parts[k + 2]!);
+      continue;
+    }
     if (formShapeOf(f) === FORM_SHAPE.box || roofs[i] !== 0 || !formBox(f, b)) continue;
     boxes.push(x * S + b[0]!, y * S + b[1]!, z * S + b[2]!, x * S + b[3]!, y * S + b[4]!, z * S + b[5]!);
   }
   const out = { boxes: Uint16Array.from(boxes), fullBoxes, ramps };
   return undrawnBoxes === 0 ? out : { ...out, undrawnBoxes };
+}
+
+/** A cell's eighths, one bit each (x | y << 1 | z << 2). */
+const EIGHTHS = 255;
+const eighthBoxCache: (readonly number[] | undefined)[] = [];
+
+/** The boxes over a set of a cell's eighths (collision steps from its corner: min x, y, z, max x, y, z each), as few as merging along y, then z, then x gives. */
+function eighthBoxes(eighths: number): readonly number[] {
+  const known = eighthBoxCache[eighths];
+  if (known !== undefined) return known;
+  const half = COLLISION_STEPS_PER_CELL / 2;
+  let parts = Array.from({ length: 8 }, (_, k) => [k & 1, (k >> 1) & 1, k >> 2, (k & 1) + 1, ((k >> 1) & 1) + 1, (k >> 2) + 1]).filter((_, k) => ((eighths >> k) & 1) === 1);
+  for (const axis of [1, 2, 0]) {
+    const merged: number[][] = [];
+    for (const p of parts) {
+      const onto = merged.find((q) => q[axis + 3] === p[axis] && p.every((v, k) => k % 3 === axis || q[k] === v));
+      if (onto === undefined) merged.push([...p]);
+      else onto[axis + 3] = p[axis + 3]!;
+    }
+    parts = merged;
+  }
+  return (eighthBoxCache[eighths] = parts.flat().map((v) => v * half));
 }
 
 /** The whole-box cells `take` holds (by padded index) merged into boxes appended to `boxes`; how many. */
@@ -756,8 +807,8 @@ interface UniformRegion {
   readonly s0: number;
 }
 
-/** The evaluated region's one class and shape, or null when it is not uniform (what {@link uniformDerived} is made from). */
-function uniformRegion(n: Neighbourhood, classes: Uint8Array): UniformRegion | null {
+/** The evaluated region's one class and shape, or null when it is not uniform (what {@link uniformDerived} is made from); `cuts`: a damaged cell beside the unit may cut into it. */
+function uniformRegion(n: Neighbourhood, classes: Uint8Array, cuts: boolean): UniformRegion | null {
   const e = n.edge;
   const p = n.pad;
   const s = n.side;
@@ -772,11 +823,13 @@ function uniformRegion(n: Neighbourhood, classes: Uint8Array): UniformRegion | n
     const row = (x * s + z) * s;
     for (let y = lo; y < hi; y++) if (classes[row + y] !== k0 || n.shapes[row + y] !== s0) return null;
   }
-  // A damaged cell in a body region is still a body to every consumer but light: the general path gives its coverage.
+  // A damaged cell in a body region is still a body to every consumer but light: the general path gives its coverage, and what a break leaves of the cells round it.
   if (k === ASSEMBLY_CLASS.wall) {
-    for (let x = p; x < p + e; x++) for (let z = p; z < p + e; z++) {
+    const from = cuts ? lo : p;
+    const to = cuts ? hi : p + e;
+    for (let x = from; x < to; x++) for (let z = from; z < to; z++) {
       const row = (x * s + z) * s;
-      for (let y = p; y < p + e; y++) if (damagedIntegrity(n.values[row + y]!) !== 0) return null;
+      for (let y = from; y < to; y++) if (damagedIntegrity(n.values[row + y]!) !== 0) return null;
     }
   }
   return { k0, k, s0 };
@@ -841,9 +894,9 @@ function u16Scratch(map: Map<number, Uint16Array>, len: number): Uint16Array {
 }
 
 /** Whether every cell the consumers read of a uniform body region keeps the body's form once its case is resolved. */
-function bodyFormsOnly(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8Array, cases: Uint16Array, forms: Uint8Array, level: number): boolean {
+function bodyFormsOnly(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8Array, cases: Uint16Array, forms: Uint8Array, level: number, table: PieceTable | null): boolean {
   evaluateCases(n, rules, level, cases);
-  evaluateForms(n, rules, classes, cases, forms);
+  evaluateForms(n, rules, classes, cases, forms, table);
   const s = n.side;
   const lo = n.pad - 1;
   const hi = n.pad + n.edge + 1;
@@ -877,14 +930,14 @@ export interface DeriveTimes {
 /** The one assembly evaluation of a unit: its classes (in `classes`), then its cases and forms, or the uniform region it is. */
 function evaluateUnit(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8Array, level: number, table: PieceTable | null): { readonly uniform: UniformRegion | null; readonly cases: Uint16Array; readonly forms: Uint8Array } {
   evaluateAssembly(n, rules, classes);
-  const uniform = uniformRegion(n, classes);
+  const uniform = uniformRegion(n, classes, level === 0 && table?.cuts === true);
   const cases = u16Scratch(caseScratches, classes.length);
   let forms = formScratches.get(classes.length);
   if (forms === undefined) formScratches.set(classes.length, (forms = new Uint8Array(classes.length)));
   // A uniform region (one class and shape: deep ground, open sky, the inside of a mass) draws no piece, so it
   // resolves no cases, unless it is a body whose cells could still have cases of another form than the box
   // (a margin cell's case reads cells past the region): those are checked, and any such form takes the general path.
-  if (uniform !== null && (uniform.k !== ASSEMBLY_CLASS.wall || rules.resolveCases === undefined || bodyFormsOnly(n, rules, classes, cases, forms, level))) return { uniform, cases, forms };
+  if (uniform !== null && (uniform.k !== ASSEMBLY_CLASS.wall || rules.resolveCases === undefined || bodyFormsOnly(n, rules, classes, cases, forms, level, table))) return { uniform, cases, forms };
   // Cases and forms stay in this job, read by the consumers beside the classes.
   evaluateCases(n, rules, level, cases);
   evaluateForms(n, rules, classes, cases, forms, table);
@@ -893,13 +946,22 @@ function evaluateUnit(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8Ar
 
 /** The ground surface and the roofs (their cell words and ramp planes) of an evaluated unit: what collision is made of. */
 function groundAndRamps(n: Neighbourhood, rules: AssemblyRuleSet, classes: Uint8Array, table: PieceTable | null, pieced: boolean): { ground: SurfaceBuffer; roofs: Uint32Array; crackOf: ((v: number) => number) | null; ramps: SurfaceBuffer } {
-  const ground = terrainSurface(n);
+  const damage = pieced && rulesDrawDamage(rules);
+  const ground = terrainSurface(n, damage && table !== null && table.cuts ? (v) => bodyDensity(table, v) : undefined);
   let roofs = roofScratches.get(classes.length);
   if (roofs === undefined) roofScratches.set(classes.length, (roofs = new Uint32Array(classes.length)));
   // Cracks (damage stage 1) show where pieces do: a coarser node's construction is intact.
-  const crackOf = pieced && rulesDrawDamage(rules) ? (v: number): number => crackStrengthOf(table, v) : null;
+  const crackOf = damage ? (v: number): number => crackStrengthOf(table, v) : null;
   const ramps = classifyRoofs(n, roofs, table, rulesDrawDamage(rules)) === 0 ? emptySurface() : roofSurface(n, roofs, crackOf);
   return { ground, roofs, crackOf, ramps };
+}
+
+/** The break in an evaluated unit's damaged cells (carved-break.ts), its cells marked in `forms`: where pieces show, under a rule set that draws damage; null: there is none. */
+function breakOf(n: Neighbourhood, rules: AssemblyRuleSet, forms: Uint8Array, roofs: Uint32Array, pieces: DerivePieces, level: number): CarvedBreak | null {
+  if (!levelDrawsPieces(level) || !rulesDrawDamage(rules)) return null;
+  const broken = findBreak(n, roofs, pieces.table, pieces.origin);
+  if (broken !== null) markBreak(broken, forms);
+  return broken;
 }
 
 /**
@@ -920,7 +982,8 @@ export function deriveCollision(n: Neighbourhood, rules: AssemblyRuleSet, scratc
   if (times !== undefined) times.evaluateUs += (t1 - t0) * 1000;
   if (ev.uniform !== null) return { edge: n.edge, level, collision: uniformCollision(n.edge, ev.uniform), ground: emptySurface() };
   const { ground, roofs, ramps } = groundAndRamps(n, rules, classes, table, levelDrawsPieces(level));
-  const collision = collisionOf(n, level === 0 ? collisionForms(n, ev.forms, pieces.origin, pieces.pass) : ev.forms, roofs, ramps);
+  const broken = breakOf(n, rules, ev.forms, roofs, pieces, level);
+  const collision = collisionOf(n, level === 0 ? collisionForms(n, ev.forms, pieces.origin, pieces.pass) : ev.forms, roofs, ramps, broken);
   if (times !== undefined) times.meshUs += (performance.now() - t1) * 1000;
   return { edge: n.edge, level, collision, ground };
 }
@@ -978,7 +1041,9 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   const t1 = performance.now();
   const pieced = levelDrawsPieces(level);
   const { ground, roofs, crackOf, ramps } = groundAndRamps(n, rules, classes, table, pieced);
-  const base = appendSurface(baseSurface(n, classes, forms, !pieced, roofs, crackOf), ramps);
+  const broken = breakOf(n, rules, forms, roofs, pieces, level);
+  const cut = broken === null ? emptySurface() : breakSurface(broken, roofs, crackOf);
+  const base = appendSurface(appendSurface(baseSurface(n, classes, forms, !pieced, roofs, crackOf), ramps), cut);
   let instances: InstanceList;
   if (pieced && table !== null && rules.catalogue !== undefined) {
     let edges = edgeScratches.get(classes.length);
@@ -991,10 +1056,11 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   }
   const t2 = performance.now();
   // Natural ground has no creases of its own: the relief keeps only those near bodies.
-  const reliefPart = relief === null || !pieced ? undefined : reliefOf(n, classes, forms, roofs, crackOf, ground, new Uint8Array(ground.vertexCount), ramps, relief);
+  const reliefPart = relief === null || !pieced ? undefined : reliefOf(n, classes, forms, roofs, crackOf, ground, new Uint8Array(ground.vertexCount), ramps, cut, relief);
   const t3 = performance.now();
-  const collision = collisionOf(n, level === 0 ? collisionForms(n, forms, pieces.origin, pieces.pass) : forms, roofs, ramps);
-  const occupancy = occupancyOf(n, classes, forms);
+  const collision = collisionOf(n, level === 0 ? collisionForms(n, forms, pieces.origin, pieces.pass) : forms, roofs, ramps, broken);
+  const left = broken === null ? undefined : cutCells(broken);
+  const occupancy = { ...occupancyOf(n, classes, forms), ...(left === undefined ? {} : { cut: left }) };
   const out: DerivedData = {
     v: DERIVED_FORMAT_VERSION,
     rules: rulesRef(rules),
@@ -1032,9 +1098,10 @@ function markedFlags(n: Neighbourhood, classes: Uint8Array, ground: SurfaceBuffe
 /**
  * A level-0 unit's relief part: its ground subdivided with the terrain
  * mesher's creases, its bodies drawn unmerged and subdivided with the
- * voxels' creases, its roof planes subdivided with their own.
+ * voxels' creases, its roof planes subdivided with their own, and what a
+ * break left of its cells as it is, every vertex fixed.
  */
-function reliefOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, roofs: Uint32Array, crackOf: ((v: number) => number) | null, ground: SurfaceBuffer, groundFlags: Uint8Array, ramps: SurfaceBuffer, o: ReliefOptions): ReliefPart {
+function reliefOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, roofs: Uint32Array, crackOf: ((v: number) => number) | null, ground: SurfaceBuffer, groundFlags: Uint8Array, ramps: SurfaceBuffer, cut: SurfaceBuffer, o: ReliefOptions): ReliefPart {
   const e = n.edge;
   const plain = o.plainNeighbours ?? 0;
   const bodies = baseSurface(n, classes, forms, false, roofs, crackOf, false);
@@ -1042,7 +1109,7 @@ function reliefOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, roof
   return {
     n: o.n,
     ground: subdivideSurface(ground, e, o.n, plain, groundCreaseRule(markedFlags(n, classes, ground, groundFlags))),
-    base: appendRelief(base, subdivideSurface(ramps, e, o.n, plain, roofCreaseRule(ramps, e, n, classes, roofs))),
+    base: appendRelief(appendRelief(base, subdivideSurface(ramps, e, o.n, plain, roofCreaseRule(ramps, e, n, classes, roofs))), { ...cut, crease: new Uint8Array(cut.vertexCount) }),
   };
 }
 
@@ -1050,6 +1117,7 @@ function reliefOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, roof
 function arraysOf(d: DerivedData): ArrayBufferView[] {
   const out: ArrayBufferView[] = [d.occupancy.bricks];
   if (d.occupancy.mask !== null) out.push(d.occupancy.mask);
+  if (d.occupancy.cut !== undefined) out.push(d.occupancy.cut.cells, d.occupancy.cut.points);
   if (d.light.full !== null) out.push(d.light.full);
   out.push(d.light.partialCells, d.light.partialCover, d.collision.boxes, d.collision.ramps.vertices, d.collision.ramps.indices);
   // Only where a unit holds prop cells: a derive without them keeps its bytes.
@@ -1071,7 +1139,7 @@ export function derivedBytes(d: DerivedData): number {
 export function derivedPartBytes(d: DerivedData): { occupancy: number; light: number; collision: number; nav: number; ground: number; base: number; instances: number; shader: number; regions: number; liquid: number; gas: number } {
   const b = (a: ArrayBufferView | null): number => a?.byteLength ?? 0;
   return {
-    occupancy: b(d.occupancy.bricks) + b(d.occupancy.mask),
+    occupancy: b(d.occupancy.bricks) + b(d.occupancy.mask) + b(d.occupancy.cut?.cells ?? null) + b(d.occupancy.cut?.points ?? null),
     light: b(d.light.full) + b(d.light.partialCells) + b(d.light.partialCover) + b(d.light.undrawn ?? null),
     collision: b(d.collision.boxes) + b(d.collision.ramps.vertices) + b(d.collision.ramps.indices),
     nav: b(d.nav.blocks) + b(d.nav.standable) + b(d.nav.clearance),

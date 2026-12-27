@@ -5974,7 +5974,19 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "hole",
       "kind": "property",
       "detail": "number",
-      "doc": "The highest integrity drawn as a hole (0: none)."
+      "doc": "The highest integrity drawn as a hole, or from which hardly anything is left of a cut wall (0: none)."
+    },
+    {
+      "name": "edge",
+      "kind": "property",
+      "detail": "'square' | 'ragged' | 'rebar'",
+      "doc": "How what is left of it ends round a hole."
+    },
+    {
+      "name": "inside",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The voxel material the broken faces of a cut wall show (0: a square edge has none)."
     },
     {
       "name": "rubble",

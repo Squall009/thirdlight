@@ -1661,7 +1661,7 @@ chunk):
 
 | Offset | Format | Field |
 |---|---|---|
-| 0 | `uint16x4` | position in 1/1024 cell from one cell below the chunk corner; w: crack strength (low byte, derived v25), owner offset x and z (high byte, 4 bits each; derived v27) |
+| 0 | `uint16x4` | position in 1/1024 cell from one cell below the chunk corner; w: crack strength (low byte, derived v25; since v49 0–253, 254 a broken face of a carved break, 255 a steel bar), owner offset x and z (high byte, 4 bits each; derived v27) |
 | 8 | `snorm8x4` | normal; w: 0, or owner offset y (7 bits) over a set bit 0 (derived v27) |
 
 - **Owner offset** (derived v27, owner 2026-11-06 D519: no blend across the wall–roof seam; `derived-mesh.ts`
@@ -2190,7 +2190,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 2 (`FAR_LIQUID_CHANNEL_VERSION`; reads 2) | refused | none needed: derived, built again once (`farCacheStale` checks the manifest's `liquid.version`; §3.10) |
 | Far gas channel blob (F2; a node's entry in `G<level>/`) | first byte | 1 (`FAR_GAS_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.11) |
 | Far column file (L11; `columns/c.<rx>.<rz>.far` in the far cache) | `TLFC`, u8 version | 1 (`FAR_COLUMN_FILE_VERSION`) | refused: the column built again | none needed: derived, keyed by content (§3.13) |
-| Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 6 | refused | rebuilt from the kits, never stored |
+| Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 8 | refused | rebuilt from the kits and materials, never stored |
 | Voxel kit record ([kit page](voxel-kit-format.md) §3.9, final) | `kitFormat` | 1 | any other refused whole | add-only fields (v1 has none to lift); a withdrawn field (`wallTopFill`, owner 2026-11-27) is read past and never written, so no step |
 
 **Derived data 3 → 9 (46b), 9 → 28 (46c and its revision) and 28 → 31 (46d):** the steps and their owner notes are in §3.7, *Derived version history* (one table); 46d's owner notes are on the [render spec](voxel-render-spec.md). Kits, edges, roofs and damage changed no stored format.

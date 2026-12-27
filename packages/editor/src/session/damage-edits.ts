@@ -5,13 +5,15 @@
  *
  * Looks go from the least broken to the most, each worn from a lower
  * integrity than the one before it: one that is added starts below the last,
- * and a number is held between its neighbours'.
+ * and a number is held between its neighbours'. How a break ends and what is
+ * inside it stand without looks too.
  *
  * Pure.
  */
 import type { MaterialDef } from '@thirdlight/project-model';
-import { VOXEL_DAMAGE_LIMITS, type VoxelDamage, type VoxelDamageLook } from '@thirdlight/project-model/voxel-damage';
+import { VOXEL_DAMAGE_LIMITS, type DamageEdge, type VoxelDamage, type VoxelDamageLook } from '@thirdlight/project-model/voxel-damage';
 import { resolvedVoxelParts, voxelUseTakesKit } from '@thirdlight/project-model/voxel-materials';
+import { damageEdgeOf } from '@thirdlight/voxel';
 
 const L = VOXEL_DAMAGE_LIMITS;
 
@@ -32,11 +34,13 @@ export function damageMaterials(materials: readonly MaterialDef[], self: string)
 
 /** The part without the fields that say nothing (undefined: none is left). */
 function said(d: { [K in keyof VoxelDamage]: VoxelDamage[K] | undefined }): Own {
-  const { cracks, looks, hole, rubble } = d;
+  const { cracks, looks, hole, edge, inside, rubble } = d;
   const out: VoxelDamage = {
     ...(cracks !== undefined ? { cracks } : {}),
     ...(looks !== undefined && looks.length > 0 ? { looks } : {}),
     ...(hole !== undefined ? { hole } : {}),
+    ...(edge !== undefined ? { edge } : {}),
+    ...(inside !== undefined ? { inside } : {}),
     ...(rubble !== undefined ? { rubble } : {}),
   };
   return Object.keys(out).length > 0 ? out : undefined;
@@ -73,7 +77,7 @@ export function withLook(own: Own, inherited: Own, i: number, material: string):
     looks.push({ material, from: Math.min(max, Math.max(min, from)) });
   }
   // Cracks and a hole are read with looks: they go with the last of them.
-  return looks.length > 0 ? said({ ...own, looks }) : said({ rubble: own?.rubble });
+  return looks.length > 0 ? said({ ...own, looks }) : said({ edge: own?.edge, inside: own?.inside, rubble: own?.rubble });
 }
 
 export function withLookFrom(own: Own, i: number, from: number): Own {
@@ -89,6 +93,21 @@ export function withCracks(own: Own, inherited: Own, value: number | undefined):
 /** A hole from `value` down (0: never; undefined: the parent's or none). */
 export function withHole(own: Own, value: number | undefined): Own {
   return said({ ...own, hole: value });
+}
+
+/** How its breaks end: its own, its parent's or the default for the looks it shows. */
+export function edgeShown(own: Own, inherited: Own): DamageEdge {
+  return damageEdgeOf({ looks: own?.looks ?? inherited?.looks ?? [], edge: own?.edge ?? inherited?.edge });
+}
+
+/** Breaks that end as `edge` (undefined: the parent's or the default). */
+export function withEdge(own: Own, edge: DamageEdge | undefined): Own {
+  return said({ ...own, edge });
+}
+
+/** Breaks that show `material` inside ('': the parent's or the default). */
+export function withInside(own: Own, material: string): Own {
+  return said({ ...own, inside: material === '' ? undefined : material });
 }
 
 /** What it leaves when it breaks ('': nothing of its own). */

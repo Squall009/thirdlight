@@ -31,10 +31,19 @@
  * pieces. A cell wearing a look has lost its edge pieces: nothing trims a
  * broken edge.
  *
- * Whatever the stage, the cell stays whole for collision and navigation
- * until it is air; only its light coverage follows the integrity
- * (derived-data.ts). Damage shows at level 0 only: a coarser node's cell of
- * construction is intact (voxel-mips.ts).
+ * **The edge of a break.** A material says how its damaged cells end round a
+ * hole ({@link DAMAGE_EDGES}): `square`, the cells' own cubes, or cut along
+ * ragged chunks (carved-break.ts), `rebar` with steel bars left standing in
+ * the break. A cut cell is less whole the lower its integrity
+ * ({@link DamageCut}), so it is never a hole of its kit's: what is left of
+ * it is drawn, wearing its look, until it is air. A material that names
+ * looks is cut unless it says `square`; one without is cut only where it
+ * says so, by its kit's ranges.
+ *
+ * Whatever the stage, the cell blocks walkers until it is air, and collides
+ * whole unless it is cut, when it collides as what is left of it; its light
+ * coverage follows the integrity (derived-data.ts). Damage shows at level 0
+ * only: a coarser node's cell of construction is intact (voxel-mips.ts).
  */
 import { SHAPE_FULL } from './record';
 
@@ -52,6 +61,13 @@ export const DAMAGE_LOOKS_MAX = 4;
 
 /** The highest integrity that shows cracks where a material with damaged looks says nothing: every damaged one above its first look. */
 export const DAMAGE_CRACKS_DEFAULT = SHAPE_FULL - 1;
+
+/** The strongest crack overlay a vertex carries: the whole pattern (the two values above it name a break's own faces, derived-mesh.ts). */
+export const CRACK_STRENGTH_MAX = 253;
+
+/** How a material's damaged cells end round a hole: as cubes, cut along ragged chunks, or that with steel bars left in the break. */
+export const DAMAGE_EDGES = Object.freeze(['square', 'ragged', 'rebar'] as const);
+export type DamageEdge = (typeof DAMAGE_EDGES)[number];
 
 /** One stage's integrity range (both ends included, 1 … 14) and, for stages 2 and 3, the pieces each neighbour face carries. */
 export interface DamageStageSpan {
@@ -82,8 +98,18 @@ export interface DamageLooksSource {
   readonly looks: readonly DamageLook[];
   /** The highest integrity that shows cracks, above the first look's (absent: {@link DAMAGE_CRACKS_DEFAULT}; 0: no cracks). */
   readonly cracks?: number;
-  /** The highest integrity drawn as a hole, below the last look's (absent or 0: never a hole, the last look stays until the cell is air). */
+  /** The highest integrity drawn as a hole, below the last look's (absent or 0: never a hole, the last look stays until the cell is air). A cut cell is as good as gone from there. */
   readonly hole?: number;
+  /** How its damaged cells end round a hole (absent: `ragged` with looks, `square` without). */
+  readonly edge?: DamageEdge;
+}
+
+/** How a material's damaged cells are cut (carved-break.ts). */
+export interface DamageCut {
+  /** Per integrity (0 … 15): how whole the wall is there, 1 whole to 0 gone. */
+  readonly whole: Float32Array;
+  /** Whether steel bars stand in the break. */
+  readonly bars: boolean;
 }
 
 /** The engine's split (owner): cracks 11–14, a hole with many pieces 6–10, a hole with fewer 1–5. */
@@ -97,12 +123,14 @@ export const DAMAGE_STAGES_DEFAULT: Readonly<Required<{ [K in keyof DamageStages
 export interface DamageStages {
   /** Per integrity: its {@link DAMAGE_STAGE}. */
   readonly stage: Uint8Array;
-  /** Per integrity: the crack overlay's strength (1 … 255) in stage 1, else 0. */
+  /** Per integrity: the crack overlay's strength (1 … {@link CRACK_STRENGTH_MAX}) in stage 1, else 0. */
   readonly crack: Uint8Array;
   /** Per stage (0 … 3): the pieces a neighbour face carries (stages 2 and 3). */
   readonly pieces: Uint8Array;
   /** Per integrity: the voxel material the cell is drawn in ({@link DamageLook}); 0: its own. */
   readonly look: Uint16Array;
+  /** How the cells are cut round a hole (null: they stay square). */
+  readonly cut: DamageCut | null;
   /** The resolved spans, as written to a piece table (stage 1, 2, 3; null: left out). */
   readonly spans: readonly (DamageStageSpan | null)[];
 }
@@ -149,17 +177,21 @@ export function resolveDamageStages(src: DamageStagesSource | undefined): { stag
   return { stages: stagesOf(spans, stage), problems };
 }
 
+/** Crack strengths of the integrities `min` … `max` into `crack`: stronger the lower, a quarter … the whole pattern for four of them. */
+function crackSteps(crack: Uint8Array, min: number, max: number): void {
+  for (let v = min; v <= max; v++) crack[v] = Math.min(CRACK_STRENGTH_MAX, Math.round((255 * (max - v + 1)) / (max - min + 1)));
+}
+
 function stagesOf(spans: readonly (DamageStageSpan | null)[], stage: Uint8Array): DamageStages {
   const crack = new Uint8Array(SHAPE_FULL + 1);
   const s1 = spans[0];
-  // Stronger the lower the integrity within the stage: its highest integrity a quarter … its lowest full, for the default four.
-  if (s1 !== null && s1 !== undefined) for (let v = s1.min; v <= s1.max; v++) crack[v] = Math.round((255 * (s1.max - v + 1)) / (s1.max - s1.min + 1));
+  if (s1 !== null && s1 !== undefined) crackSteps(crack, s1.min, s1.max);
   const pieces = new Uint8Array(4);
   for (const k of [2, 3] as const) {
     const s = spans[k - 1];
     if (s !== null && s !== undefined) pieces[k] = s.pieces ?? DAMAGE_STAGES_DEFAULT[STAGE_KEYS[k - 1]!].pieces!;
   }
-  return Object.freeze({ stage, crack, pieces, look: new Uint16Array(SHAPE_FULL + 1), spans: Object.freeze([...spans]) });
+  return Object.freeze({ stage, crack, pieces, look: new Uint16Array(SHAPE_FULL + 1), cut: null, spans: Object.freeze([...spans]) });
 }
 
 /** The default stages, resolved once (a material without a kit, a derive without a table). */
@@ -172,11 +204,19 @@ export const DAMAGE_STAGES: DamageStages = (() => {
   return stagesOf(spans, stage);
 })();
 
-/** What is wrong with a material's damaged looks (empty: nothing), each a line an author can act on. */
-export function damageLooksProblems(src: Pick<DamageLooksSource, 'cracks' | 'hole'> & { readonly looks: readonly Pick<DamageLook, 'from'>[] }): string[] {
+/** How a material's damaged cells end round a hole, its default filled in. */
+export function damageEdgeOf(src: { readonly looks: readonly unknown[]; readonly edge?: DamageEdge }): DamageEdge {
+  return src.edge ?? (src.looks.length > 0 ? 'ragged' : 'square');
+}
+
+/** What is wrong with a material's damaged looks and edge (empty: nothing), each a line an author can act on. */
+export function damageLooksProblems(src: Omit<DamageLooksSource, 'material' | 'looks'> & { readonly looks: readonly Pick<DamageLook, 'from'>[] }): string[] {
   const whole = (v: number, lo: number, hi: number): boolean => Number.isInteger(v) && v >= lo && v <= hi;
   const top = SHAPE_FULL - 1;
   const { looks } = src;
+  if (src.edge !== undefined && !DAMAGE_EDGES.includes(src.edge)) return [`edge is one of ${DAMAGE_EDGES.join(', ')}`];
+  // A cut edge alone breaks by its kit's stages.
+  if (looks.length === 0 && damageEdgeOf(src) !== 'square') return (['cracks', 'hole'] as const).filter((k) => src[k] !== undefined).map((k) => `${k} is read with looks: without any, the kit's stages show`);
   if (looks.length < 1 || looks.length > DAMAGE_LOOKS_MAX) return [`a material breaks through 1-${DAMAGE_LOOKS_MAX} looks`];
   const problems: string[] = [];
   looks.forEach((l, k) => {
@@ -188,10 +228,48 @@ export function damageLooksProblems(src: Pick<DamageLooksSource, 'cracks' | 'hol
   return problems;
 }
 
+/** How whole a cut cell is where it starts to break, where its break opens, and where it is as good as gone. */
+const WHOLE_CHIPPED = 0.82;
+const WHOLE_OPEN = 0.56;
+const WHOLE_LAST = 0.1;
+
+/** How whole the wall is at each integrity: in straight lines through `steps` (integrity, wholeness; both falling), whole above them, the last one's below. */
+function wholenessOf(steps: readonly (readonly [number, number])[]): Float32Array {
+  const out = new Float32Array(SHAPE_FULL + 1).fill(1);
+  for (let v = 0; v <= steps[0]![0]; v++) {
+    let k = 0;
+    while (k + 1 < steps.length && steps[k + 1]![0] >= v) k++;
+    const [at, w] = steps[k]!;
+    const next = steps[k + 1];
+    out[v] = next === undefined ? w : w + ((at - v) / (at - next[0])) * (next[1] - w);
+  }
+  return out;
+}
+
 /**
- * The stages of a material with damaged looks over its kit's `kit`: cracks,
- * then its looks, then (where it says so) the kit's hole. A cell wearing a
- * look carries no crack overlay: its material has cracks of its own, and lines
+ * How whole a cut material's cells are: chipped from its first look's
+ * integrity (one with several), open from its last look's, as good as gone
+ * at the hole's or the last integrity; without looks by its kit's two hole
+ * stages in the same way (null: the kit leaves both out, nothing is cut).
+ */
+function cutSteps(src: DamageLooksSource, kit: DamageStages): (readonly [number, number])[] | null {
+  const { looks } = src;
+  if (looks.length > 0) {
+    const last: [number, number][] = [[looks[looks.length - 1]!.from, WHOLE_OPEN], [Math.max(1, src.hole ?? 0), WHOLE_LAST]];
+    return looks.length > 1 ? [[looks[0]!.from, WHOLE_CHIPPED], ...last] : last;
+  }
+  const holes = kit.spans.slice(1).filter((s) => s !== null).sort((a, b) => b.max - a.max);
+  if (holes.length === 0) return null;
+  const [upper, lower] = holes as [DamageStageSpan, DamageStageSpan?];
+  return lower === undefined ? [[upper.max, WHOLE_OPEN], [upper.min, WHOLE_LAST]] : [[upper.max, WHOLE_CHIPPED], [upper.min, WHOLE_OPEN], [lower.min, WHOLE_LAST]];
+}
+
+/**
+ * The stages of a material with damaged looks, or a cut edge, over its
+ * kit's `kit`: cracks, then its looks, then (where it says so) the kit's
+ * hole; a cut one its last look down to air, and without looks its own
+ * material all the way, under the whole crack pattern. A cell wearing a look
+ * carries no crack overlay: its material has cracks of its own, and lines
  * laid flat over it would run across its holes and what is bare in them.
  * Problems are returned with the kit's own stages, never thrown (the project
  * rules refuse them first).
@@ -200,22 +278,31 @@ export function resolveDamageLooks(src: DamageLooksSource, kit: DamageStages = D
   const problems = damageLooksProblems(src);
   if (problems.length > 0) return { stages: kit, problems };
   const { looks } = src;
-  const hole = src.hole ?? 0;
-  const cracks = src.cracks ?? DAMAGE_CRACKS_DEFAULT;
-  const stage = new Uint8Array(SHAPE_FULL + 1);
+  const edge = damageEdgeOf(src);
+  const steps = edge === 'square' ? null : cutSteps(src, kit);
+  if (looks.length === 0 && steps === null) return { stages: kit, problems };
+  const cut: DamageCut | null = steps === null ? null : Object.freeze({ whole: wholenessOf(steps), bars: edge === 'rebar' });
   const crack = new Uint8Array(SHAPE_FULL + 1);
   const look = new Uint16Array(SHAPE_FULL + 1);
+  if (looks.length === 0) {
+    // Its kit's cracks, and the whole pattern below them where the kit's holes were.
+    const stage = kit.stage.map((s) => (s === DAMAGE_STAGE.crack ? s : DAMAGE_STAGE.none));
+    crack.set(kit.crack);
+    if (kit.spans[0] !== null) for (let v = 1; v < SHAPE_FULL; v++) if (cut!.whole[v]! < 1) crack[v] = CRACK_STRENGTH_MAX;
+    return { stages: Object.freeze({ stage, crack, pieces: kit.pieces, look, cut, spans: kit.spans }), problems };
+  }
+  const hole = cut === null ? (src.hole ?? 0) : 0;
+  const cracks = src.cracks ?? DAMAGE_CRACKS_DEFAULT;
+  const stage = new Uint8Array(SHAPE_FULL + 1);
   // A hole shows as its kit's hole of that integrity does; where the kit shows none there, with the fewer pieces.
   for (let v = 1; v <= hole; v++) stage[v] = kit.stage[v]! >= DAMAGE_STAGE.many ? kit.stage[v]! : DAMAGE_STAGE.few;
   looks.forEach((l, k) => {
     for (let v = (looks[k + 1]?.from ?? hole) + 1; v <= l.from; v++) look[v] = l.material;
   });
   const low = looks[0]!.from + 1;
-  for (let v = low; v <= cracks; v++) {
-    stage[v] = DAMAGE_STAGE.crack;
-    crack[v] = Math.round((255 * (cracks - v + 1)) / (cracks - low + 1));
-  }
-  return { stages: Object.freeze({ stage, crack, pieces: kit.pieces, look, spans: kit.spans }), problems };
+  crackSteps(crack, low, cracks);
+  for (let v = low; v <= cracks; v++) stage[v] = DAMAGE_STAGE.crack;
+  return { stages: Object.freeze({ stage, crack, pieces: kit.pieces, look, cut, spans: kit.spans }), problems };
 }
 
 /**

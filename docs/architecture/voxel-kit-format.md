@@ -117,7 +117,7 @@ the material model and texture sets 46d's.
   `DAMAGE_STAGES_DEFAULT`: **stage 1, 11–14** the block drawn with its edge pieces, its faces carrying the crack
   overlay's strength (0–255, higher as the integrity drops within the stage) in their vertices' position w (they
   merge only with faces of the same strength; the shader darkens the crack texture's texels at or above
-  1 − strength: the engine's generated map or the kit's `crackTexture`, one map a construction tile (4 × 4 m),
+  1 − strength, in lines smoothed between them: the engine's generated map or the kit's `crackTexture`, one map a construction tile (4 × 4 m),
   laid on the grid as the material's texture, so neighbouring cracked cells show one pattern; 46c.16k, owner
   2026-11-06); **stage 2, 6–10** and **stage 3, 1–5** a hole: a construction cell at either with a face open
   (`isHoleCell`, reach 1; buried damage stays a body) is `FORM_HOLE`, the whole box for collision, navigation and
@@ -137,6 +137,12 @@ the material model and texture sets 46d's.
   strength, and its **shader entry holds the look's material** (level 0 only): the surface shader blends it as any
   material, nothing in the shader knows of damage. Record, form, collision, light and navigation are the damaged
   cell's own.
+- **A material's cut edge** (owner 2026-12-27; derived v49, piece table 8; `damage-stages.ts` `DamageCut`,
+  `carved-break.ts`; the rules: [role spec](voxel-role-spec.md) §7). Where its edge is not `square` (`edge`: `ragged`
+  with looks, `square` without, unless it says) the table holds how whole a cell is at each integrity, and whether
+  steel bars stand in the break. The form of a cell the break reaches is `FORM_CUT` (it has lost something: no pieces,
+  its neighbours' faces toward it kept) or `FORM_CUT_WHOLE`. What its broken faces show (`inside`) is the drawing's
+  alone: the surface shader's material table, never the piece table's.
 - **Forms** (`case-forms.ts`, *Consumer tables* in the [format spec](voxel-format-spec.md) §3.7): bases keep / suppress, shapes box / panel / bar / post /
   none; a hole the box with its faces suppressed, every other cell its class's form (beam and rail cells: a body). Collision, light and navigation never read a piece mesh (R77).
 - **Instance meaning** (*Detail instance* in the [format spec](voxel-format-spec.md) §3.7, 12 bytes): turn bits = the yaw; placement bits 2–3
@@ -147,11 +153,11 @@ the material model and texture sets 46d's.
   `latticeHash4(cell, seed + level·φ + slot·c)` (slot = case index << 4 | placement << 2 | yaw, seed the project's
   `voxel_piece_seed`, replacing crc32(kitId)) among the meshes' weights, so a cell's edges vary on their own and an
   edit elsewhere never moves them; bit 15 (`PIECE_VARIANT_MIRROR`) the mirror (a verge rising toward its own −x).
-- **The piece table** (format 7, `PIECE_TABLE_FORMAT`; `piece-table.ts`): built on the main thread from the
-  project's kits (§3.9), its materials' damaged looks, the catalogue and the project seed, carried by every derive job, never stored. Bytes: u16
+- **The piece table** (format 8, `PIECE_TABLE_FORMAT`; `piece-table.ts`): built on the main thread from the
+  project's kits (§3.9), its materials' damaged looks and edges, the catalogue and the project seed, carried by every derive job, never stored. Bytes: u16
   format, rule id (text), u16 rule version, u16 case count, u32 project seed, u16 kit count; per kit (by id) its id
   (text), f32 jitter (format 5's u16 wall-top fill dropped in 6), its three damage stages (each u16 used, min, max, pieces a face; format 4), u16 piece count, case count × u16 (its piece, or `NO_PIECE` 0xffff: an empty slot), per piece a
-  u16 count + u16 mesh weight thresholds; then u32 pair count and (u16 material, u16 kit) pairs; then u16 count of materials with looks, each u16 material, u16 cracks + 1 (0: the default), u16 hole, u16 look count and (u16 material, u16 from) a look (format 7). **Material → kit**
+  u16 count + u16 mesh weight thresholds; then u32 pair count and (u16 material, u16 kit) pairs; then u16 count of materials with looks, each u16 material, u16 cracks + 1 (0: the default), u16 hole, u16 look count and (u16 material, u16 from) a look (format 7), u16 edge (0 square, 1 ragged, 2 with bars; format 8). **Material → kit**
   from the material records (`voxel.kit`; a kit's own `materials` list binds only the ids no material record
   names: [render spec](voxel-render-spec.md) §1); a material no kit binds (`NO_KIT`) draws no pieces. No default kit (`default-kit.ts` archived). A kit's hash is crc32 of its part xor-mixed with the
   seed, so a seed change re-derives every bound material. Hosts build it with `worldPieceTable(kits, seed, looks)`; slot

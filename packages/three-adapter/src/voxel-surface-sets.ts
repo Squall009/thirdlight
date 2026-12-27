@@ -134,7 +134,10 @@ export const VOXEL_MID_HEIGHT = 0.5;
  * albedo then draws its colour times its mean, a normal map flat, an ORM neutral). Above any device's array layers.
  */
 export const VOXEL_SLOT_STRIDE = 1024;
-/** The table's blocks of the normal and ORM maps' layer values (wall, floor, ceiling in r, g, b), after the gas block. */
+/**
+ * The table's blocks of the normal and ORM maps' layer values (wall, floor, ceiling in r, g, b), after the gas block;
+ * the normal's a holds the voxel id its broken faces show (0: its own).
+ */
 export const NORMAL_LAYER_BLOCK = 5;
 export const ORM_LAYER_BLOCK = 6;
 /** The first of the table's three blocks of the albedos' mean colours (linear rgb; the wall's, then the floor's, the ceiling's). */

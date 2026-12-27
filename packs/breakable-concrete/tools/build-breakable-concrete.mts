@@ -1,12 +1,13 @@
 /**
  * Breakable Concrete: a concrete that wears its damage. The wall cracks, then
- * loses its skin round the steel in it, then stands shattered, and what falls
- * lies as rubble: four voxel materials whose textures are made here
- * (`concrete-maps.mts`), the first naming the others as what it breaks into.
+ * loses its skin round the steel in it, then stands shattered, its breaks show
+ * the stone inside with bars left in it, and what falls lies as rubble: five
+ * voxel materials whose textures are made here (`concrete-maps.mts`), the
+ * first naming the others as what it breaks into.
  *
- * The script writes the twelve textures (KTX2 with every mip level, as voxel
+ * The script writes the fifteen textures (KTX2 with every mip level, as voxel
  * textures must be: the colour ETC1S with its height in alpha, the normals
- * UASTC, occlusion, roughness and metalness ETC1S) and `pack.json`. The four
+ * UASTC, occlusion, roughness and metalness ETC1S) and `pack.json`. The five
  * surfaces are made side by side, each in its own thread, in a few minutes.
  * Re-running it gives the same bytes.
  *
@@ -29,7 +30,7 @@ import { crc32, deflateSync } from 'node:zlib';
 
 import * as ktx2 from 'ktx2-encoder';
 import type { MaterialDef } from '@thirdlight/project-model';
-import { brokenConcrete, concrete, GROUND_TILE_METRES, rubble, shatteredConcrete, WALL_TILE_METRES, type SurfaceMaps } from './concrete-maps.mts';
+import { brokenConcrete, concrete, GROUND_TILE_METRES, insideConcrete, rubble, shatteredConcrete, WALL_TILE_METRES, type SurfaceMaps } from './concrete-maps.mts';
 
 // Bundled elsewhere, so the pack folder comes from the working directory (the repo root).
 const ROOT = resolve('packs', 'breakable-concrete');
@@ -49,15 +50,18 @@ interface Surface {
   readonly id: string;
   readonly name: string;
   readonly make: (size: number) => SurfaceMaps;
-  /** Its texture's side as a share of the wall's (the ground's tile is half as wide: the same texels a metre). */
+  /** Its texture's side as a share of the wall's (the ground's and the inside's tile is half as wide: the same texels a metre). */
   readonly scale: number;
 }
+
+const HALF_WIDE = GROUND_TILE_METRES / WALL_TILE_METRES;
 
 const SURFACES: readonly Surface[] = [
   { id: PACK, name: 'Breakable concrete', make: concrete, scale: 1 },
   { id: `${PACK}-broken`, name: 'Breakable concrete, broken', make: brokenConcrete, scale: 1 },
   { id: `${PACK}-shattered`, name: 'Breakable concrete, shattered', make: shatteredConcrete, scale: 1 },
-  { id: `${PACK}-rubble`, name: 'Concrete rubble', make: rubble, scale: GROUND_TILE_METRES / WALL_TILE_METRES },
+  { id: `${PACK}-inside`, name: 'Breakable concrete, inside', make: insideConcrete, scale: HALF_WIDE },
+  { id: `${PACK}-rubble`, name: 'Concrete rubble', make: rubble, scale: HALF_WIDE },
 ];
 
 const textureId = (surface: string, map: MapName): string => `${surface}-${map}`;
@@ -133,22 +137,24 @@ async function makeSurface(index: number, size: number, pngs: string | undefined
   return m.heightDepth;
 }
 
-/** The materials, what the concrete names before the concrete. The three walls blend into each other over the same width. */
+/** The materials, what the concrete names before the concrete. The walls blend into each other over the same width. */
 function materials(depths: readonly number[]): MaterialDef[] {
-  const [wall, broken, shattered, ground] = SURFACES.map((s, i) => ({
+  const [wall, broken, shattered, inside, ground] = SURFACES.map((s, i) => ({
     ...s,
     heightDepth: depths[i]!,
     surfaces: { wall: Object.fromEntries((Object.keys(MAPS) as MapName[]).map((m) => [m, textureId(s.id, m)])) },
-  })) as [Made, Made, Made, Made];
+  })) as [Made, Made, Made, Made, Made];
   const WALL_BLEND_METRES = 0.4;
   const look = (s: Made): MaterialDef => ({ materialId: s.id, name: s.name, shader: 'standard', params: { color: '#ffffff', roughness: 1, metalness: 1 }, textures: {}, physical: { profile: 'stone' }, voxel: { use: 'construction', tileMetres: WALL_TILE_METRES, heightDepth: s.heightDepth, blendMetres: WALL_BLEND_METRES, surfaces: s.surfaces } } as unknown as MaterialDef);
+  const insideMaterial = look(inside);
   const rubbleMaterial = look(ground);
   const concreteMaterial = look(wall);
   return [
     look(broken),
     look(shattered),
+    { ...insideMaterial, voxel: { ...insideMaterial.voxel!, tileMetres: GROUND_TILE_METRES } },
     { ...rubbleMaterial, voxel: { ...rubbleMaterial.voxel!, use: 'terrain', tileMetres: GROUND_TILE_METRES } },
-    { ...concreteMaterial, voxel: { ...concreteMaterial.voxel!, damage: { looks: [{ material: broken.id, from: 11 }, { material: shattered.id, from: 6 }], rubble: { material: ground.id } } } },
+    { ...concreteMaterial, voxel: { ...concreteMaterial.voxel!, damage: { looks: [{ material: broken.id, from: 11 }, { material: shattered.id, from: 6 }], edge: 'rebar', inside: inside.id, rubble: { material: ground.id } } } },
   ];
 }
 interface Made extends Surface {
@@ -177,7 +183,7 @@ async function main(): Promise<void> {
     format: 1,
     packId: PACK,
     name: 'Breakable Concrete',
-    description: 'A concrete for voxel walls that shows its damage: cracks, then the skin broken off round bare reinforcement, then shattered with the bars standing free, and the rubble it leaves on the ground. Give a wall the material Breakable concrete; a game breaks it with ctx.voxels.damage. Change the copies freely.',
+    description: 'A concrete for voxel walls that shows its damage: cracks, then the skin broken off round bare reinforcement, then shattered with the bars standing free, holes that break off ragged with steel left in them, and the rubble it leaves on the ground. Give a wall the material Breakable concrete; a game breaks it with ctx.voxels.damage. Change the copies freely.',
     source: { note: 'Original content: the textures are made by this pack’s script, from noise.' },
     folder: `assets/${PACK}`,
     assets,

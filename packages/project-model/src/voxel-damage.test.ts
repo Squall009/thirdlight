@@ -8,14 +8,14 @@ import { describe, expect, it } from 'vitest';
 import { brokenLookOf, valueOf, damageLookOf, VOXEL_ROLE, worldPieceTable } from '@thirdlight/voxel';
 import { validateContentV4 } from './content';
 import { resolveMaterial, type MaterialDef } from './materials';
-import { VOXEL_DAMAGE_LIMITS } from './voxel-damage';
-import { voxelDamageLooks, voxelMaterialInfos, type MaterialVoxel } from './voxel-materials';
+import { VOXEL_DAMAGE_LIMITS, voxelBreakInsides } from './voxel-damage';
+import { voxelDamageInfos, voxelDamageLooks, voxelMaterialInfos, type MaterialVoxel } from './voxel-materials';
 
 type Obj = Record<string, unknown>;
 
 const material = (materialId: string, voxel: Obj, more: Obj = {}): Obj => ({ materialId, name: materialId, shader: 'standard', params: {}, textures: {}, voxel, ...more });
-const REST = [material('broken', { id: 41, use: 'construction' }), material('bars', { id: 42, use: 'construction' }), material('rubble', { id: 43, use: 'terrain' }), material('water', { id: 44, use: 'liquid' }), { materialId: 'mesh', name: 'Mesh', shader: 'standard', params: {}, textures: {} }];
-const DAMAGE = { cracks: 14, looks: [{ material: 'broken', from: 11 }, { material: 'bars', from: 6 }], hole: 2, rubble: { material: 'rubble', share: 0.4 } };
+const REST = [material('broken', { id: 41, use: 'construction' }), material('bars', { id: 42, use: 'construction' }), material('rubble', { id: 43, use: 'terrain' }), material('water', { id: 44, use: 'liquid' }), material('stone', { id: 45, use: 'construction' }), { materialId: 'mesh', name: 'Mesh', shader: 'standard', params: {}, textures: {} }];
+const DAMAGE = { cracks: 14, looks: [{ material: 'broken', from: 11 }, { material: 'bars', from: 6 }], hole: 2, edge: 'rebar', inside: 'stone', rubble: { material: 'rubble', share: 0.4 } };
 
 function load(materials: Obj[]): { ok: true; materials: MaterialDef[] } | { ok: false; errors: { code: string; path: string; message: string }[] } {
   const r = validateContentV4({ assets: [], prefabs: [], behaviors: [], settings: {}, behaviorTrust: { entries: [] }, scenes: [{ sceneId: 'main', name: 'Main' }], startScenes: ['main'], materials });
@@ -37,7 +37,7 @@ function refused(damage: unknown, voxel: Obj = {}): { code: string; path: string
 
 describe("a material's damage part", () => {
   it('is kept in canonical order, an empty one left out, an absent field left absent', () => {
-    const shuffled = { rubble: { share: 0.4, material: 'rubble' }, hole: 2, looks: [{ from: 11, material: 'broken' }, { from: 6, material: 'bars' }], cracks: 14 };
+    const shuffled = { inside: 'stone', rubble: { share: 0.4, material: 'rubble' }, hole: 2, edge: 'rebar', looks: [{ from: 11, material: 'broken' }, { from: 6, material: 'bars' }], cracks: 14 };
     const kept = concreteOf(loaded(concrete(shuffled)));
     expect(JSON.stringify(kept.voxel!.damage)).toBe(JSON.stringify(DAMAGE));
     expect(concreteOf(loaded(kept as unknown as Obj))).toEqual(kept);
@@ -64,24 +64,29 @@ describe("a material's damage part", () => {
       [{ looks: [{ material: 'broken', from: 0 }] }, 'field_value', `${at}/looks/0/from`],
       [{ looks: one, cracks: 15 }, 'field_value', `${at}/cracks`],
       [{ looks: one, hole: 2.5 }, 'field_value', `${at}/hole`],
+      [{ looks: one, edge: 'round' }, 'field_value', `${at}/edge`],
+      [{ looks: one, inside: 45 }, 'field_type', `${at}/inside`],
       [{ looks: [] }, 'field_value', at],
       [{ looks: [{ material: 'broken', from: 6 }, { material: 'bars', from: 11 }] }, 'field_value', at],
       [{ looks: one, cracks: 11 }, 'field_value', at],
       [{ looks: one, hole: 11 }, 'field_value', at],
       [{ cracks: 14 }, 'field_value', at],
+      [{ edge: 'ragged', hole: 2 }, 'field_value', at],
       [{ looks: [{ material: 'absent', from: 11 }] }, 'reference_missing', `${at}/looks/0/material`],
       [{ looks: [{ material: 'water', from: 11 }] }, 'field_value', `${at}/looks/0/material`],
+      [{ edge: 'ragged', inside: 'absent' }, 'reference_missing', `${at}/inside`],
+      [{ edge: 'ragged', inside: 'water' }, 'field_value', `${at}/inside`],
       [{ rubble: { material: 'mesh' } }, 'field_value', `${at}/rubble/material`],
     ];
     for (const [damage, code, path] of cases) expect(refused(damage), JSON.stringify(damage)).toMatchObject({ code, path });
     expect(refused(DAMAGE, { use: 'liquid' })).toMatchObject({ code: 'field_value', path: at });
   });
 
-  it("is inherited field by field: a painted concrete breaks as the bare one, with cracks of its own over its parent's looks", () => {
-    const painted = material('painted', { id: 50, damage: { cracks: 12 } }, { instanceOf: 'concrete' });
+  it("is inherited field by field: a painted concrete breaks as the bare one, with cracks and an edge of its own over its parent's looks", () => {
+    const painted = material('painted', { id: 50, damage: { cracks: 12, edge: 'ragged' } }, { instanceOf: 'concrete' });
     const list = loaded(concrete(DAMAGE), painted);
-    expect((resolveMaterial(list, 'painted')!.voxel as MaterialVoxel).damage).toEqual({ ...DAMAGE, cracks: 12 });
-    expect(voxelDamageLooks(list)).toEqual([40, 50].map((m) => ({ material: m, looks: [{ material: 41, from: 11 }, { material: 42, from: 6 }], cracks: m === 40 ? 14 : 12, hole: 2 })));
+    expect((resolveMaterial(list, 'painted')!.voxel as MaterialVoxel).damage).toEqual({ ...DAMAGE, cracks: 12, edge: 'ragged' });
+    expect(voxelDamageLooks(list)).toEqual([40, 50].map((m) => ({ material: m, looks: [{ material: 41, from: 11 }, { material: 42, from: 6 }], cracks: m === 40 ? 14 : 12, hole: 2, edge: m === 40 ? 'rebar' : 'ragged' })));
     // Ranges are read where the fields meet: these cracks lie under the parent's first look.
     const r = load([concrete(DAMAGE), material('painted', { id: 50, damage: { cracks: 9 } }, { instanceOf: 'concrete' }), ...REST]);
     expect(r).toMatchObject({ ok: false, errors: [{ code: 'field_value', path: '/materials/1/voxel/damage' }] });
@@ -90,12 +95,26 @@ describe("a material's damage part", () => {
   it('answers the runtime with voxel ids and what it leaves out filled in, and decides the piece table', () => {
     const list = loaded(concrete({ looks: [{ material: 'broken', from: 11 }], rubble: { material: 'rubble' } }), material('brick', { id: 51, use: 'construction', damage: { rubble: { material: 'rubble', share: 0 } } }));
     const infos = voxelMaterialInfos(list);
-    expect(infos.get(40)!.damage).toEqual({ cracks: VOXEL_DAMAGE_LIMITS.cracksDefault, looks: [{ material: 41, from: 11 }], hole: 0, rubble: { material: 43, share: VOXEL_DAMAGE_LIMITS.rubbleShareDefault } });
+    expect(infos.get(40)!.damage).toEqual({ cracks: VOXEL_DAMAGE_LIMITS.cracksDefault, looks: [{ material: 41, from: 11 }], hole: 0, edge: 'ragged', inside: 41, rubble: { material: 43, share: VOXEL_DAMAGE_LIMITS.rubbleShareDefault } });
     // Rubble alone: its kit's stages show, and it leaves what it says.
-    expect(infos.get(51)!.damage).toEqual({ cracks: 0, looks: [], hole: 0, rubble: { material: 43, share: 0 } });
+    expect(infos.get(51)!.damage).toEqual({ cracks: 0, looks: [], hole: 0, edge: 'square', inside: 0, rubble: { material: 43, share: 0 } });
     expect(infos.get(41)!.damage).toBeNull();
     const table = worldPieceTable([], 0, voxelDamageLooks(list));
     expect([brokenLookOf(table, 40), brokenLookOf(table, 51)]).toEqual([41, 0]);
     expect(damageLookOf(table, valueOf({ material: 40, role: VOXEL_ROLE.wall, shape: 4, wetness: 0 }))).toBe(41);
+  });
+
+  it("ends in a break by its edge alone, cut by its kit's stages, and shows itself inside where it names nothing", () => {
+    const list = loaded(concrete({ edge: 'rebar' }), material('brick', { id: 51, use: 'construction', damage: { edge: 'ragged', inside: 'stone' } }), material('timber', { id: 52, use: 'construction', damage: { edge: 'square', inside: 'stone' } }));
+    const infos = voxelMaterialInfos(list);
+    expect([40, 51, 52].map((id) => [infos.get(id)!.damage!.edge, infos.get(id)!.damage!.inside])).toEqual([['rebar', 40], ['ragged', 45], ['square', 0]]);
+    expect(voxelDamageLooks(list)).toEqual([{ material: 40, looks: [], edge: 'rebar' }, { material: 51, looks: [], edge: 'ragged' }]);
+  });
+
+  it('says what each material a cut wall is drawn in shows inside: the wall and its looks, the first wall that names a look deciding', () => {
+    const looks = (...of: string[]) => of.map((m, k) => ({ material: m, from: 11 - 5 * k }));
+    const list = loaded(concrete({ looks: looks('broken', 'bars'), inside: 'stone' }), material('brick', { id: 51, use: 'construction', damage: { looks: looks('broken') } }), material('timber', { id: 52, use: 'construction', damage: { looks: looks('bars'), edge: 'square' } }));
+    // The list goes by name: the brick comes before the concrete, and the timber's square edge has no inside to show.
+    expect([...voxelBreakInsides(voxelDamageInfos(list))].sort(([a], [b]) => a - b)).toEqual([[40, 45], [41, 41], [42, 45], [51, 41]]);
   });
 });
