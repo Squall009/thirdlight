@@ -142,7 +142,7 @@ describe('the rubble of a wall', () => {
     };
     expect(side(1, 8)).toBeGreaterThan(20);
     expect(side(-8, -1)).toBeGreaterThan(20);
-    for (let x = -8; x <= 8; x++) for (let z = 1; z <= 8; z++) for (const [dx, dz] of [[1, 0], [0, 1]] as const) expect(Math.abs(height(x, z) - height(x + dx, z + dz))).toBeLessThanOrEqual(12);
+    for (let x = -8; x <= 8; x++) for (let z = 1; z <= 8; z++) for (const [dx, dz] of [[1, 0], [0, 1]] as const) expect(Math.abs(height(x, z) - height(x + dx, z + dz))).toBeLessThanOrEqual(9);
   });
 
   it('falls from a hole high up and leaves its ledge bare', () => {
@@ -169,7 +169,9 @@ describe('the rubble of a wall', () => {
     for (const [lo, hi] of [[[0, 2, 0], [0, 2, 0]], [[-2, 0, 0], [2, 3, 0]]] as const) {
       const out = hit([g], lo, hi, 15);
       expect(out.rubble[0]!.values.length).toBeGreaterThan(0);
-      for (const v of out.rubble[0]!.values) expect(valueShape(v)).toBeGreaterThanOrEqual(8);
+      // On the floor itself; over a full cell of rubble any more of it is seen.
+      const { cells, values } = out.rubble[0]!;
+      for (const [i, v] of values.entries()) if (cells[3 * i + 1] === 0) expect(valueShape(v)).toBeGreaterThanOrEqual(8);
       // The layers are made of what falls, not beside it.
       expect(Math.abs(grains(out) - out.broken * SHAPE_FULL)).toBeLessThan(8);
     }

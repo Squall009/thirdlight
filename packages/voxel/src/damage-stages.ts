@@ -191,10 +191,10 @@ export function damageLooksProblems(src: Pick<DamageLooksSource, 'looks' | 'crac
 /**
  * The stages of a material with damaged looks over its kit's `kit`: cracks,
  * then its looks, then (where it says so) the kit's hole. A cell wearing a
- * look keeps the whole crack pattern: the pattern runs on over the seam
- * between a cracked cell and a broken one instead of ending at the cell's
- * border. Problems are returned with the kit's own stages, never thrown (the
- * project rules refuse them first).
+ * look carries no crack overlay: its material has cracks of its own, and lines
+ * laid flat over it would run across its holes and what is bare in them.
+ * Problems are returned with the kit's own stages, never thrown (the project
+ * rules refuse them first).
  */
 export function resolveDamageLooks(src: DamageLooksSource, kit: DamageStages = DAMAGE_STAGES): { stages: DamageStages; problems: string[] } {
   const problems = damageLooksProblems(src);
@@ -208,10 +208,7 @@ export function resolveDamageLooks(src: DamageLooksSource, kit: DamageStages = D
   // A hole shows as its kit's hole of that integrity does; where the kit shows none there, with the fewer pieces.
   for (let v = 1; v <= hole; v++) stage[v] = kit.stage[v]! >= DAMAGE_STAGE.many ? kit.stage[v]! : DAMAGE_STAGE.few;
   looks.forEach((l, k) => {
-    for (let v = (looks[k + 1]?.from ?? hole) + 1; v <= l.from; v++) {
-      look[v] = l.material;
-      if (cracks > 0) crack[v] = 255;
-    }
+    for (let v = (looks[k + 1]?.from ?? hole) + 1; v <= l.from; v++) look[v] = l.material;
   });
   const low = looks[0]!.from + 1;
   for (let v = low; v <= cracks; v++) {

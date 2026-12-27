@@ -10,9 +10,12 @@
  *   the intact wall ends.
  * - **One damage.** Broken and shattered are the same craters, the second
  *   wider and deeper: a cell that breaks further grows its hole.
- * - **One hole a cell.** The tile lies on the build grid, so every 0.5 m
- *   cell has a crater near its middle and keeps most of its skin toward its
- *   sides, where the height blend joins it to its neighbours.
+ * - **A hole in every cell.** The tile lies on the build grid, so wherever a
+ *   wall is hit, each 0.5 m cell it breaks shows a break. The holes differ in
+ *   place, size and turn, and run on into the next cell over half of the
+ *   sides: broken cells beside each other read as one break and not as a row
+ *   of windows, and the skin between them is where the height blend joins a
+ *   broken cell to a whole one.
  * - **One grid of bars**, {@link BARS}: every 0.25 m both ways, 0.125 m and
  *   0.375 m from a cell's corner, in both.
  *
@@ -186,17 +189,24 @@ export function concrete(size: number): SurfaceMaps {
 }
 
 /**
- * How ready each point of the wall is to break off: high in the middle of a
- * cell, low toward its sides, broken up by noise and by chips whose straight
- * sides give the holes the outline of a brittle stone. The holes of both
- * damaged walls are where it is highest.
+ * How ready each point of the wall is to break off: high at the middle of its
+ * holes, one about the middle of each cell and one across {@link JOINED} of
+ * the sides between cells, broken up by noise and by chips whose straight
+ * sides give the holes the outline of a brittle stone. Both damaged walls
+ * break where it is highest.
  */
 function readiness(): Sample {
   const cells = Math.round(WALL_TILE_METRES / CELL_METRES);
-  const holes = Array.from({ length: cells * cells }, (_, k) => {
+  interface Hole { readonly x: number; readonly y: number; readonly wide: number; readonly deep: number; readonly cos: number; readonly sin: number; readonly long: number }
+  const hole = (x: number, y: number, wide: number, deep: number, turn: number, long: number): Hole => ({ x, y, wide, deep, cos: Math.cos(turn), sin: Math.sin(turn), long });
+  /** The holes about each cell: its own, and those that join it to the cells right of and over it. */
+  const holes = Array.from({ length: cells * cells }, (_, k): Hole[] => {
     const [i, j] = [k % cells, Math.floor(k / cells)];
-    const turn = Math.PI * chance(i, j, 35);
-    return { x: 0.5 + 0.3 * (chance(i, j, 31) - 0.5), y: 0.5 + 0.3 * (chance(i, j, 32) - 0.5), wide: 0.4 + 0.26 * chance(i, j, 33), deep: 0.72 + 0.45 * chance(i, j, 34), cos: Math.cos(turn), sin: Math.sin(turn), long: 1 + 0.75 * chance(i, j, 30) ** 2 };
+    const r = (seed: number): number => chance(i, j, seed);
+    const about = [hole(0.5 + 0.36 * (r(31) - 0.5), 0.5 + 0.36 * (r(32) - 0.5), 0.36 + 0.24 * r(33), 0.86 + 0.34 * r(34), Math.PI * r(35), 1 + 0.75 * r(30) ** 2)];
+    if (r(41) < JOINED) about.push(hole(1, 0.3 + 0.4 * r(42), 0.3 + 0.2 * r(43), 0.72 + 0.3 * r(44), 0.9 * (r(45) - 0.5), 1.5));
+    if (r(46) < JOINED) about.push(hole(0.3 + 0.4 * r(47), 1, 0.3 + 0.2 * r(48), 0.72 + 0.3 * r(49), Math.PI / 2 + 0.9 * (r(50) - 0.5), 1.5));
+    return about;
   });
   const bend = layered(10, 3, 36);
   const bend2 = layered(10, 3, 37);
@@ -209,21 +219,23 @@ function readiness(): Sample {
     const y = (v + 0.012 * bend2(u, v)) * cells;
     const x0 = Math.floor(x);
     const y0 = Math.floor(y);
-    let hole = 0;
-    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-      const h = holes[((y0 + dj + cells) % cells) * cells + ((x0 + di + cells) % cells)]!;
+    let ready = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) for (const h of holes[((y0 + dj + cells) % cells) * cells + ((x0 + di + cells) % cells)]!) {
       const dx = x - (x0 + di + h.x);
       const dy = y - (y0 + dj + h.y);
       // Longer one way than the other, turned at random.
-      hole = Math.max(hole, h.deep * (1 - Math.hypot((dx * h.cos + dy * h.sin) / h.long, dy * h.cos - dx * h.sin) / h.wide));
+      ready = Math.max(ready, h.deep * (1 - Math.hypot((dx * h.cos + dy * h.sin) / h.long, dy * h.cos - dx * h.sin) / h.wide));
     }
     big(u, v, cell);
     const chip = ((cell.id & 1023) / 1023 - 0.5) * smooth(0, 0.12, cell.second - cell.near);
     small(u, v, cell);
     const flake = ((cell.id & 1023) / 1023 - 0.5) * smooth(0, 0.15, cell.second - cell.near);
-    return hole + 0.4 * broad(u, v) + 0.3 * chip + 0.1 * flake;
+    return ready + 0.4 * broad(u, v) + 0.3 * chip + 0.1 * flake;
   };
 }
+
+/** The share of the sides between cells that a hole lies across. */
+const JOINED = 0.5;
 
 /** What a damaged wall differs in. */
 interface Break {
@@ -233,6 +245,8 @@ interface Break {
   readonly rim: number;
   readonly deepest: number;
   readonly rough: number;
+  /** The share of the bars in its holes that is bare: stone still clings to the rest. */
+  readonly bare: number;
 }
 
 /** The nearest bar to a coordinate across it (metres), a little bent along its length. */
@@ -301,6 +315,9 @@ function brokenWall(size: number, b: Break): SurfaceMaps {
   const rustAt = layered(40, 4, 62);
   const seep = noise(130, 63, 10);
   const dirt = layered(12, 4, 64);
+  const clings = layered(11, 2, 65);
+  const clings2 = layered(11, 2, 66);
+  const bareTo = quantile(fieldOf(256, clings), b.bare);
   const c: CellsAt = { near: 0, second: 0, id: 0, dx: 0, dy: 0 };
   const M = WALL_TILE_METRES;
   eachTexel(size, (i, u, v) => {
@@ -334,12 +351,20 @@ function brokenWall(size: number, b: Break): SurfaceMaps {
     stones(u, v, stone);
     let depth = bowlAt(past);
     depth += b.rough * inside * ((0.62 - block) * 1.5 + (0.62 - lump) * 0.6) + 0.0034 * (0.62 - crumb);
-    // The stone lets go of a bar along its length once the hole has reached it.
+    // The stone lets go of a bar along its length once the hole has reached it, but for the lumps that cling to it.
     const bx = barAcross(x, 0.005 * bendX(u, v));
     const by = barAcross(y, 0.005 * bendY(u, v));
     const R = BARS.radius;
+    // Beside an intact cell a map's high parts come through first: a bar standing far over the floor would be drawn across
+    // the skin next to its hole, so it lies nearer to the floor the deeper that is.
+    const lie = BARS.cover + 0.5 * Math.max(0, bowl[i]! - BARS.cover - 0.012);
+    const cling = smooth(bareTo - 0.04, bareTo + 0.04, clings(u, v));
+    const cling2 = smooth(bareTo - 0.04, bareTo + 0.04, clings2(u, v));
     const loose = smooth(BARS.cover - 0.014, BARS.cover + 0.004, depth);
-    depth += loose * (0.02 * (1 - smooth(R, R + 0.02, Math.abs(bx))) + 0.018 * (1 - smooth(R, R + 0.018, Math.abs(by))));
+    depth += loose * (0.02 * (1 - cling) * (1 - smooth(R, R + 0.02, Math.abs(bx))) + 0.018 * (1 - cling2) * (1 - smooth(R, R + 0.018, Math.abs(by))));
+    const lumped = 0.007 + 0.012 * (lump - 0.5) + 0.004 * (crumb - 0.6);
+    depth = mix(depth, Math.min(depth, lie - lumped), cling * (1 - smooth(R + 0.006, R + 0.04, Math.abs(bx))));
+    depth = mix(depth, Math.min(depth, lie + 2 * R - lumped), cling2 * (1 - smooth(R + 0.006, R + 0.04, Math.abs(by))));
     depth += 0.0003 * grit(u, v) - 0.0014 * stone.out;
     depth = clamp(depth, b.rim * 0.45, heightDepth * 0.985);
     // Its colour: mortar and stones, paler where it has just broken at the rim, dirtier in the depth.
@@ -349,9 +374,6 @@ function brokenWall(size: number, b: Break): SurfaceMaps {
     let rough = 0.93 - 0.16 * stone.shown;
     let metal = 0;
     // The bars: upright ones in front, level ones behind them, each a little bent.
-    // Beside an intact cell a map's high parts come through first: a bar standing far over the floor would be drawn across
-    // the skin next to its hole, so it lies nearer to the floor the deeper that is.
-    const lie = BARS.cover + 0.5 * Math.max(0, bowl[i]! - BARS.cover - 0.012);
     const front = Math.abs(bx) < R ? lie + R - Math.sqrt(R * R - bx * bx) - 0.0011 * rib(y, bx) : 1;
     const behind = Math.abs(by) < R ? lie + 3 * R - Math.sqrt(R * R - by * by) - 0.0011 * rib(x, by) : 1;
     const bar = Math.min(front, behind);
@@ -379,11 +401,11 @@ function brokenWall(size: number, b: Break): SurfaceMaps {
   return maps(t, heightDepth, 2.4, 0.09);
 }
 
-/** The first look: the skin off round the middle of each cell, bars bare where it is deep. */
-export const brokenConcrete = (size: number): SurfaceMaps => brokenWall(size, { skinShare: 0.42, rim: 0.009, deepest: 0.056, rough: 0.026 });
+/** The first look: the skin off in every cell, half of the bars bare where it is deep. */
+export const brokenConcrete = (size: number): SurfaceMaps => brokenWall(size, { skinShare: 0.42, rim: 0.009, deepest: 0.056, rough: 0.026, bare: 0.5 });
 
 /** The second: skin only here and there, the bars standing free of the stone. */
-export const shatteredConcrete = (size: number): SurfaceMaps => brokenWall(size, { skinShare: 0.1, rim: 0.016, deepest: 0.074, rough: 0.046 });
+export const shatteredConcrete = (size: number): SurfaceMaps => brokenWall(size, { skinShare: 0.1, rim: 0.016, deepest: 0.074, rough: 0.046, bare: 0.9 });
 
 /** One piece of the rubble: a stone cut by planes. */
 interface Chunk {

@@ -36,13 +36,12 @@ const table = (damaged: readonly DamageLooksSource[] = [LOOKS], kits: readonly P
 const wall = (material: number, shape: number): number => valueOf({ material, role: VOXEL_ROLE.wall, shape, wetness: 0 });
 
 describe("a material's damaged looks", () => {
-  it('run from the cracks down through each look to air, with no hole; the whole crack pattern stays on a broken cell', () => {
+  it('run from the cracks down through each look to air, with no hole; a look carries no cracks over its own', () => {
     const { stages, problems } = resolveDamageLooks(LOOKS);
     expect(problems).toEqual([]);
     expect([...stages.look]).toEqual([0, ...Array<number>(6).fill(SHATTERED), ...Array<number>(5).fill(BROKEN), 0, 0, 0, 0]);
     expect([...stages.stage]).toEqual([0, ...Array<number>(11).fill(S.none), S.crack, S.crack, S.crack, S.none]);
-    expect([14, 13, 12, 11, 1].map((v) => stages.crack[v])).toEqual([85, 170, 255, 255, 255]);
-    // Without cracks nothing is cracked, broken cells included.
+    expect([14, 13, 12, 11, 1].map((v) => stages.crack[v])).toEqual([85, 170, 255, 0, 0]);
     const plain = resolveDamageLooks({ ...LOOKS, cracks: 0 }).stages;
     expect([...plain.crack].every((v) => v === 0)).toBe(true);
     expect([12, 13, 14].map((v) => [plain.stage[v], plain.look[v]])).toEqual([[0, 0], [0, 0], [0, 0]]);
@@ -143,10 +142,11 @@ describe('a derive of a cell wearing a damaged look', () => {
       expect(entry(d.shader, AT[0] + 1, AT[1], AT[2])).toBe(CONCRETE | SHADER_CONSTRUCTION_BIT);
       expect([...shaderMaterials([d.shader.palette])]).toEqual([CONCRETE, look]);
       expect([pieces(d, 11, 9, 8), pieces(d, 11, 11, 8)]).toEqual([0, pieces(intact, 11, 11, 8)]);
-      expect(cracked(d)).toBe(true);
+      expect(cracked(d)).toBe(false);
     }
     // A cracked cell wears its own material and keeps its trim.
     const crack = derive(world(13), t);
+    expect(cracked(crack)).toBe(true);
     expect([...shaderMaterials([crack.shader.palette])]).toEqual([CONCRETE]);
     expect(pieces(crack, 11, 9, 8)).toBe(trimmed);
     // A material that names no looks derives as it did: a hole.

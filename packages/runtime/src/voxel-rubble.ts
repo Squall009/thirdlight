@@ -118,8 +118,8 @@ function meets(v: number): Meets {
   return isPortalRole(role) ? 'gap' : 'taken';
 }
 
-/** How much lower the column beside must lie for a grain to roll there, in grains: a heap of broken masonry stands at some 36 degrees. */
-const SLOPE = 11;
+/** How much lower the column beside must lie for a grain to roll there, in grains: masonry that is blown out of a wall spreads as it lands, to a heap of some 28 degrees. */
+const SLOPE = 8;
 const SLOPE_ACROSS = Math.round(SLOPE * Math.SQRT2);
 /** The least a column holds on a built floor: the mesher draws ground from where a cell is half full, and only ground under it makes less of it seen. */
 const LAYER_MIN = Array.from({ length: SHAPE_FULL }, (_, i) => i + 1).find((shape) => shapeDensity(shape) >= SURFACE_ISO)!;
