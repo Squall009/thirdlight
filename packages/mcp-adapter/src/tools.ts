@@ -312,7 +312,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
           required: ['layers', 'encoding'],
           additionalProperties: false,
         },
-        addPack: { type: 'string', description: 'add an engine content pack to the project as its own items (one undo step), e.g. "basic-kit" (the Basic Kit: a placeholder door, starter ground cover and large plants with the dressings that grow them, and the splash, wake and mist effects of fluids), "flocks" (birds and fish that move together: their models and the effects that fly them) "townspeople" (people with a day of their own: prefabs, scripts and animations) or "guards" (enemies and allies with rifles who fight as a group from behind cover, and a gun for the player); goes alone' },
+        addPack: { type: 'string', description: 'add an engine content pack to the project as its own items (one undo step), e.g. "basic-kit" (the Basic Kit: a placeholder door, starter ground cover and large plants with the dressings that grow them, and the splash, wake and mist effects of fluids), "flocks" (birds and fish that move together: their models and the effects that fly them) "townspeople" (people with a day of their own: prefabs, scripts and animations) or "guards" (opponents and allies with rifles who fight as a group from behind cover, and a gun for the player); goes alone' },
         jobExport: {
           type: 'object',
           description: 'an asset tool\'s job export: {path} a folder or .zip relative to the game folder, or {} with dataBase64 of a zip',

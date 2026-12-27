@@ -43,7 +43,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { defaultInputFor, type InputAction, type InputConfig, type TagDefinition } from '@thirdlight/project-model';
+import type { InputAction, InputConfig, TagDefinition } from '@thirdlight/project-model';
+import { defaultInputFor } from '@thirdlight/project-model/input';
 import { ID_RE } from '@thirdlight/project-model/limits';
 import { isVoxelWorldOp } from '@thirdlight/protocol';
 import { RETIRED_FORMAT_CODE, type CommandError, type MutationSuccess, type StructureCommandOutcome, type VoxelCommandResult, type WorkspaceService } from '@thirdlight/workspace';

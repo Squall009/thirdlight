@@ -1511,7 +1511,6 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     clipsOf(clipAssetId: string, rigAssetId: string, entityId?: string) {
       if (disposed) return null;
       if (clipAssetId === rigAssetId) return readyResource(rigAssetId)?.animationClips() ?? null;
-      // (Another model's clips, or those made for one: they move the bones that have the same names here.)
       const row = rowsByAsset.get(clipAssetId);
       if (row === undefined) return null;
       const holder = entityId !== undefined ? entityHolder(entityId) : clipsTagHolder;

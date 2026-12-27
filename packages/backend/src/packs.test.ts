@@ -17,7 +17,8 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-import { defaultInputFor, type DressingDef, type EffectDef, type InputAction, type InputConfig, type MaterialDef } from '@thirdlight/project-model';
+import type { DressingDef, EffectDef, InputAction, InputConfig, MaterialDef } from '@thirdlight/project-model';
+import { defaultInputFor } from '@thirdlight/project-model/input';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { runCommandNow } from './asset-files';

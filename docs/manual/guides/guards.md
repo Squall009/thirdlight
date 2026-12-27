@@ -18,9 +18,9 @@ project's own, to change as you like.
 
 From the **3D starter**, or in any project with a character:
 
-1. **Add the pack.** In the project window choose **create ▾ → Guards: enemies
-   and allies who fight from cover (ready-made)**. Type `t:prefab` into the
-   search there: its prefabs are what you drag into the Scene view.
+1. **Add the pack.** In the project window choose **create ▾ → Guards:
+   opponents and allies who fight from cover (ready-made)**. Type `t:prefab`
+   into the search there: its prefabs are what you drag into the Scene view.
 2. **Your player can be hurt.** Select **Player**, choose **+ Add component →
    Health** and set its **Maximum** to 100: a new Health has 3, and a bullet
    takes 7.
