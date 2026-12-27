@@ -27,7 +27,7 @@ function flatIndex(): FarNodeIndex {
 /** The selection a far eye makes from (x, y, z) cells. */
 function selectFrom(idx: FarNodeIndex, x: number, y: number, z: number): FarSelected {
   const eye = new FarEye();
-  eye.move(x, y, z, null);
+  eye.move([{ at: [x, y, z], near: null }]);
   eye.take();
   eye.start(idx, { pixelsPerRadian: PPR, errorPixels: 2, budgetBytes: 1e12, near: null });
   for (;;) {

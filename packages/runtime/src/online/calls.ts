@@ -24,6 +24,10 @@
  * and on the server: what the server's copy of a script does after it read
  * such a thing is told to everybody but that player's machine.
  *
+ * What is one player's on the screen (`player.ui`, `player.camera`; the
+ * interface and the camera of a script the server runs on what they drive) is
+ * asked for at their machine, where others may play beside them.
+ *
  * A call travels as its name and its arguments, and whoever hears it makes it
  * in their own game. The number of something a call started (a sound) is each
  * machine's own: the others keep theirs beside it.
@@ -137,6 +141,10 @@ const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   voxel: { set: edit, dig: edit, paint: edit, restore: edit },
   app: { quit: { of: 'machine', arg: -1, answer: Object.freeze({ ok: true }) } },
 };
+/** What each player at a machine has for themselves on its screen. */
+const OWN_APIS = ['ui', 'camera'] as const;
+type OwnApi = (typeof OWN_APIS)[number];
+const isOwnApi = (api: string): api is OwnApi => (OWN_APIS as readonly string[]).includes(api);
 const ruleOf = (api: string, method: string): Rule | undefined => (Object.hasOwn(RULES, api) && Object.hasOwn(RULES[api]!, method) ? RULES[api]![method] : undefined);
 
 /** The part of an object a component's fields belong to. */
@@ -154,6 +162,8 @@ interface Told {
   readonly u?: readonly number[];
   /** The object that asked for it, where the call has an owner. */
   readonly o?: string;
+  /** The player at that machine whose own it is. */
+  readonly p?: number;
   /** It happens for everybody; `h`: the number of what it started there. Without it the machine is asked to do it where it belongs (`n`: how often that was passed on). */
   readonly w?: 1;
   readonly h?: number;
@@ -211,8 +221,8 @@ export class OnlineCalls {
   private acting: string | null = null;
   /** On a server: the machines of the players it read the input of. */
   private readonly reads = new Set<number>();
-  /** The one machine whose screen it speaks to (null: whoever it is for anyway). */
-  private only: number | null = null;
+  /** The one player it speaks to, and their machine (null: whoever it is for anyway). */
+  private only: { readonly machine: number; readonly slot: number } | null = null;
   /** What was started here and told (`kind:number` → the one machine told, or those of the others that have their own), and what others started (`machine:kind:number` → the number here). */
   private readonly told = new Map<string, number | readonly number[]>();
   private readonly theirs = new Map<string, number>();
@@ -331,8 +341,27 @@ export class OnlineCalls {
   /** What the script that runs now puts on the screen from here on is for this player's machine (0: for whoever it is for anyway); false: they are not here, and it is for nobody. */
   showTo(slot: number): boolean {
     const machine = slot === 0 || this.host.table() === null ? null : this.host.machineOf(slot);
-    this.only = machine === undefined ? NOWHERE : machine;
+    this.only = machine === null ? null : { machine: machine ?? NOWHERE, slot };
     return machine !== undefined;
+  }
+
+  /** `player.ui` or `player.camera`, whichever machine they are at (`raw`: as it is in this machine's game). */
+  ownOf<T extends object>(api: OwnApi, slot: number, raw: T): T {
+    const known = this.wrapped.get(raw);
+    if (known !== undefined) return known as T;
+    const members: Record<string, Fn> = {};
+    for (const [method, rule] of Object.entries(RULES[api]!)) {
+      const fn = (raw as Api)[method] as Fn | undefined;
+      if (typeof fn !== 'function') continue;
+      members[method] = (...args: Args) => {
+        const table = this.host.table();
+        const make = (): unknown => fn.apply(raw, args);
+        return table === null ? make() : this.forPlayer(table, rule, { api, method, args, make }, this.alike(table), slot);
+      };
+    }
+    const made = withMembers(raw as Api, members) as T;
+    this.wrapped.set(raw, made);
+    return made;
   }
 
   /** The script that runs now, on a server, found these players using an action or saw what they clicked. */
@@ -345,7 +374,7 @@ export class OnlineCalls {
   /** The machines whose screens what the script that runs now starts is on: everybody's; of a script that runs everywhere, those of whoever it heard. */
   audience(): ReadonlySet<number> {
     const table = this.host.table();
-    const those = this.only !== null ? [this.only] : table !== null && !this.alone(table) && this.reads.size > 0 ? [...this.reads] : null;
+    const those = this.only !== null ? [this.only.machine] : table !== null && !this.alone(table) && this.reads.size > 0 ? [...this.reads] : null;
     return those === null ? this.host.machines() : new Set(those.filter((machine) => machine !== NOWHERE));
   }
 
@@ -379,7 +408,12 @@ export class OnlineCalls {
       if (of === 'character') return call.make();
       of = 'world';
     }
-    if (this.only !== null && passed === 0 && (of === 'world' || of === 'screen')) return this.forOne(table, rule, call, alike, this.only);
+    if (passed === 0 && isOwnApi(call.api)) {
+      // The player it speaks to; of a script the server runs on what a player drives, that player.
+      const slot = this.only?.slot ?? (server ? this.host.game.players.calling() : undefined);
+      if (typeof slot === 'number') return this.forPlayer(table, rule, call, alike, slot);
+    }
+    if (this.only !== null && passed === 0 && (of === 'world' || of === 'screen')) return this.forOne(table, rule, call, alike, this.only.machine);
     if (of === 'machine') {
       if (!server || this.reads.size === 0) return call.make();
       // A player's wish at their machine ends the game there, not the server.
@@ -418,6 +452,16 @@ export class OnlineCalls {
     const number = typeof made === 'number' && made > 0 ? made : undefined;
     table.tell(EVENT.call, { ...pack(call), w: 1, ...(number !== undefined ? { h: number } : {}) }, machine);
     if (rule.makes !== undefined && number !== undefined) keep<number | readonly number[]>(this.told, `${rule.makes}:${number}`, machine);
+    return made;
+  }
+
+  /** A call for what is one player's own on the screen: made at their machine, for them alone. What they are shown is known here too, for scripts that ask. */
+  private forPlayer(table: Replica, rule: Rule, call: Call, alike: Alike, slot: number): unknown {
+    const machine = this.host.machineOf(slot);
+    const make = (): unknown => this.make(call.api, call.method, call.args, undefined, slot);
+    if (machine === undefined || machine === table.machine) return make();
+    const made = call.api === 'ui' ? make() : rule.answer;
+    if (made !== false && alike !== null && !alike.includes(machine)) table.tell(EVENT.call, { ...pack(call), w: 1, p: slot }, machine);
     return made;
   }
 
@@ -558,17 +602,19 @@ export class OnlineCalls {
     if (ruleOf(api, method) === undefined) return null;
     const args = v.a.map((x, i) => (Array.isArray(v.u) && v.u.includes(i) ? undefined : (x as unknown)));
     const owner = typeof v.o === 'string' ? v.o : undefined;
-    return { api, method, args, ...(owner !== undefined ? { owner } : {}), make: () => this.make(api, method, args, owner) };
+    const player = typeof v.p === 'number' ? v.p : undefined;
+    return { api, method, args, ...(owner !== undefined ? { owner } : {}), make: () => this.make(api, method, args, owner, player) };
   }
 
-  /** A call in this machine's own game. */
-  private make(api: string, method: string, args: Args, owner?: string): unknown {
+  /** A call in this machine's own game (`player`: for what is theirs). */
+  private make(api: string, method: string, args: Args, owner?: string, player?: number): unknown {
     const fields = this.host.fields();
     const [first, ...rest] = args;
     const on = (target: unknown, given: Args): unknown => {
       const fn = (target as Api | null | undefined)?.[method];
       return typeof fn === 'function' ? (fn as Fn).apply(target, given) : false;
     };
+    if (player !== undefined && isOwnApi(api)) return on((api === 'ui' ? this.host.game.ui : this.host.game.views).controlOf(player), args);
     if (api === 'animator') return on((fields['animators']?.value as { of(id: unknown): unknown } | undefined)?.of(first), rest);
     if (api === 'sprite') return on((fields['animators']?.value as { sprite(id: unknown): unknown } | undefined)?.sprite(first), rest);
     if (api === 'entity') return on((fields['entities']?.value as { handle(writer: string, id: unknown): unknown } | undefined)?.handle(WRITER, first), rest);

@@ -248,7 +248,7 @@ describe('relief displacement', () => {
     const scene = new THREE.Scene().add(new THREE.DirectionalLight(0xffffff, 2));
     const draws = new VoxelWorldDraws({ scene: () => scene, renderer: () => noUploads, report: () => undefined });
     const crease = (r: typeof d.relief): { ground: typeof d.ground & { crease: Uint8Array }; base: typeof d.base & { crease: Uint8Array } } => ({ ground: r!.ground, base: r!.base });
-    draws.receive({ world: 'w', edge: grid.edge, chunks: [{ kind: 'draw', cx: 0, cy: 0, cz: 0, ...crease(d.relief), instances: d.instances, solid: d.solid }], swaps: [], relief: { n: 4, radius: 16, focus: [16, 8, 16] }, sentAt: 0, joinMs: 0 });
+    draws.receive({ world: 'w', edge: grid.edge, chunks: [{ kind: 'draw', cx: 0, cy: 0, cz: 0, ...crease(d.relief), instances: d.instances, solid: d.solid }], swaps: [], relief: { n: 4, radius: 16, foci: [[16, 8, 16]] }, sentAt: 0, joinMs: 0 });
     const r = draws.stats().worlds['w']!.relief!;
     expect([r.n, r.radiusM, r.displace]).toEqual([4, 8, true]);
     expect(r.vertices).toBe(d.relief!.ground.vertexCount + d.relief!.base.vertexCount);

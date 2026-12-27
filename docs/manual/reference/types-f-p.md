@@ -1,4 +1,4 @@
-# Types (FLUID_FIELDS to PartialTransformArgs)
+# Types (FLUID_FIELDS to PaintVerticesArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -68,6 +68,15 @@ interface FootprintPolygon {
   /** Corners in cells, [x, z]; edges run along x or z, closed back to the first. */
   readonly points: readonly (readonly [number, number])[];
 }
+```
+
+<a id="type-four-player-layouts"></a>
+### FOUR_PLAYER_LAYOUTS
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+const FOUR_PLAYER_LAYOUTS: readonly ["quarters", "sideBySide", "stacked"];
 ```
 
 <a id="type-frame-rate-caps"></a>
@@ -1528,24 +1537,5 @@ Declared in `packages/commands/src/vertex-paint-ops.ts`.
 /** `paintVertices` args: the object and one stroke. */
 interface PaintVerticesArgs extends VertexPaintStroke {
   entityId: string;
-}
-```
-
-<a id="type-partial-transform-args"></a>
-### PartialTransformArgs
-
-Declared in `packages/commands/src/entity-types.ts`.
-
-```ts
-/**
- * Partial transform args: any non-empty subset; a present field replaces the
- * whole field (arrays are never merged component-wise). Element values
- * (length, finiteness, ranges, quaternion norm) are re-checked by the
- * project-model validation of the resulting scene.
- */
-interface PartialTransformArgs {
-  position?: readonly number[];
-  rotation?: readonly number[];
-  scale?: readonly number[];
 }
 ```

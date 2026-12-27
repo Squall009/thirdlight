@@ -16,6 +16,8 @@ import type { RuntimeOnline } from './runtime-online';
 import type { PlayersHost } from './runtime-players';
 import type { RuntimeScenes } from './runtime-scenes';
 import type { RuntimeSim } from './runtime-sim';
+import type { GameUi } from './player-ui';
+import type { RuntimeViews } from './views';
 
 /** The parts of the runtime (some are made after the players are: read when they are needed). */
 export interface PlayersParts {
@@ -27,8 +29,10 @@ export interface PlayersParts {
   readonly entityAccess: EntityAccess;
   readonly blocks: GameplayBlocks | null;
   readonly input: RuntimeInput;
+  readonly views: RuntimeViews;
+  readonly ui: GameUi;
   /** This machine's part in an online game (null: none). */
-  readonly online: Pick<RuntimeOnline, 'placedElsewhere' | 'readElsewhere'> | null;
+  readonly online: Pick<RuntimeOnline, 'placedElsewhere' | 'readElsewhere' | 'ownOf'> | null;
 }
 
 export function playersHostOf(rt: PlayersParts): PlayersHost {
@@ -77,7 +81,10 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     grounded: ([x, y, z]) => rt.entities.voxels.ground.loadedAt(x, z, y),
     spawnPlace: () => chars.spawnPlace(),
     loading: () => rt.scenes.anyLoading(),
-    viewYaw: () => chars.cameraYaw3D(),
+    viewYaw: (slot) => chars.cameraYaw3D(slot),
+    views: () => rt.views.list,
+    camera: (slot) => rt.online?.ownOf('camera', slot, rt.views.controlOf(slot)) ?? rt.views.controlOf(slot),
+    ui: (slot) => rt.online?.ownOf('ui', slot, rt.ui.controlOf(slot)) ?? rt.ui.controlOf(slot),
     readElsewhere: (slots) => rt.online?.readElsewhere(slots),
     warn: (message) => faults.log('thirdlight.runtime:players', 'warn', message),
   };

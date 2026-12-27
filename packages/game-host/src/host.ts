@@ -50,7 +50,6 @@ import {
   pacedIntervalMs,
   registerSimulationModule,
   type ActionSource,
-  type CameraViewInfo,
   type FramePacingStats,
   type SimulationModuleSpec,
   type GameplaySettings,
@@ -68,16 +67,20 @@ import { createHostAudio, type HostAudio, type HostAudioConfig } from './host-au
 import type { MenuSample } from '@thirdlight/input';
 import type { AudioObservation, GameAudioOwner } from './audio';
 import type { HostDom, HostDomNode } from './dom';
-import { actionPrompts, resolveCursorMode, type InputConfigLike } from './bindings';
+import type { InputConfigLike } from './bindings';
 import { dialogueObservation, socketsObservation } from './host-observations';
+import { HostMaps } from './host-maps';
 import { createHostOnline, opensOnline } from './host-online';
+import { HostOverlays } from './host-overlays';
 import { createHostPlayers, playersObservation } from './host-players';
+import { asPointed, camerasObservation, pointedAt, pointerAreaOf, type PointerArea } from './host-seats';
+import { createHostUi, HostPrompts, padKeyboardInput, type HostUi } from './host-ui';
 import type { OnlineMenu } from './online-menu';
-import { createInputBindings, createPadStyleHolder, type InputBindingsController, type PadStyleHolder } from './rebind';
+import { createInputBindings, createPadStyleHolder, type InputBindingsController } from './rebind';
 import { createSettingsStore } from './storage';
 import { startWhere } from './start-where';
 import { readProjectSettings, type ProjectSaveService } from './project-saves';
-import { savesObservation as savesObservationOf, shellSaves, slotPictures, startHostSaves, type ProjectSavesObservation } from './host-saves';
+import { savesObservation as savesObservationOf, shellSaves, startHostSaves, type ProjectSavesObservation } from './host-saves';
 import { createDebugConsole, type DebugConsole } from './debug-console';
 import { soundStateOf } from './audio-unlock';
 import { createHostStats, entityCountOf } from './frame-stats';
@@ -86,13 +89,12 @@ import { FrameWatchdog } from './frame-watchdog';
 import { hostProfileViews, type HostProfileViews } from './profile-host';
 import { threadProfiler as P } from '@thirdlight/shared';
 import { overlayNetOf, type StatsOverlay } from './stats-overlay';
-import { createUiLayer, pageUiView, type UiLayer, type UiLayerDeps } from './ui-layer';
+import { pageUiView, type UiLayerDeps } from './ui-layer';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { createPausePanel, type PausePanel } from './pause-panel';
 import { createShellController, type ShellController } from './shell';
 import { createReadAhead } from './scene-read-ahead';
 import { isPlainObject } from '@thirdlight/shared';
-import { glyphDataUrl, padButtonGlyph, padFamily, promptLabel } from './glyphs';
 import type {
   DialogueObservation,
   GameControlAction,
@@ -213,16 +215,6 @@ function drawPicture(adapter: HostRenderAdapter | null, failed: GameHostConfig['
   const drawn = adapter.renderFrame();
   const e = drawn.ok ? null : (drawn.error as { code?: string; message?: string } | null);
   if (e?.code === 'render_failed') failed?.(e.message ?? '');
-}
-
-/**
- * The scene loading view, the adapter told whether the scenes are ready from it (no transition waiting, none
- * loading): it counts the programs frames build from then on (`programsAfterReady`).
- */
-function toldLoadingView(rt: Runtime, adapter: HostRenderAdapter | null): SceneLoadingView | undefined {
-  const view = rt.sceneLoadingView?.();
-  adapter?.scenesReady?.(view === undefined || (view.transition === null && view.loading.length === 0));
-  return view;
 }
 
 /** `$flow.scenes` — whether a scene is loading, which, and the transition waiting (a loading screen binds these). */
@@ -463,61 +455,12 @@ function environmentObservation(rt: Runtime): { environment?: GameHostEnvironmen
   return { environment: { target: v.target, progress: v.progress, weights, ...(v.scene !== undefined ? { scene: { ...v.scene } } : {}) } };
 }
 
-/** The resolved camera, while the game has virtual cameras. */
-function cameraObservation(rt: Runtime): { camera?: CameraViewInfo } {
-  const c = rt.cameraView?.() ?? null;
-  return c === null ? {} : { camera: c };
-}
-
-/**
- * The UI's links to the input: whether a pad is the device used last, the pad keyboard's typing pad hold and glyphs,
- * and the game surface a text field gives the keyboard back to.
- */
-function padKeyboardInput(input: HostInputOwner, focusGame: (() => void) | undefined, padStyle: PadStyleHolder): Pick<UiLayerDeps, 'padInUse' | 'holdPad' | 'padGlyph' | 'focusGame'> {
-  return {
-    ...(focusGame !== undefined ? { focusGame } : {}),
-    padInUse: () => input.activeDevice?.() === 'gamepad',
-    holdPad: (on) => input.holdPad?.(on),
-    padGlyph: (button) => {
-      const g = padButtonGlyph(button, padFamily(padStyle.now(), input.activeDeviceInfo?.().gamepadId ?? null));
-      return { label: g.label, url: glyphDataUrl(g.icon, g.label) };
-    },
-  };
-}
-
 function countersAndHealth(rt: Runtime): Pick<GameHostObservation, 'counters' | 'health'> {
   const c = Object.entries(rt.gameCounters?.().counters ?? {}).slice(0, 32);
   const hp = Object.entries(rt.healthsView?.() ?? {}).slice(0, 64);
   return {
     ...(c.length > 0 ? { counters: Object.fromEntries(c) } : {}),
     ...(hp.length > 0 ? { health: Object.fromEntries(hp.map(([id, x]) => [id, { current: x.current, max: x.max }])) } : {}),
-  };
-}
-
-/** Whether the simulation took what the UI queued (a refusal is logged with why). */
-function queued(r: { ok: true } | { ok: false; error: { message: string } } | undefined, what: string): boolean {
-  if (r !== undefined && r.ok === false) console.warn(`[game-host] ${what} refused:`, r.error.message);
-  return r === undefined || r.ok;
-}
-
-/** `$flow.input`: the device used last, its pad family and style, the rebind listening and every action's keys/pad glyph. */
-function flowInputValues(b: InputBindingsController): Record<string, unknown> {
-  const d = b.device();
-  const l = b.listening();
-  return {
-    device: d.kind,
-    family: d.family ?? null,
-    padStyle: b.padStyle(),
-    profile: b.profile(),
-    listening: l === null ? null : { ...l },
-    actions: b.actions().map((a) => ({
-      name: a.name,
-      map: a.map,
-      changed: a.changed === true,
-      keys: b.glyph(a.name, 'keyboardMouse')?.label ?? '',
-      pad: b.glyph(a.name, 'gamepad')?.label ?? '',
-      glyph: b.glyph(a.name)?.label ?? '',
-    })),
   };
 }
 
@@ -543,6 +486,15 @@ export function createGameHost(config: GameHostConfig): GameHost {
   let bindings: InputBindingsController | null = null;
   const padStyle = createPadStyleHolder(config.input);
   const servicePlayers = createHostPlayers(config.snapshot, config.input);
+  /** The input maps in effect (a focused document's, else the game mode's) and the cursor that goes with them. */
+  const maps = new HostMaps({
+    input: config.input,
+    config: config.inputConfig as InputConfigLike | undefined,
+    // A session goes on under a menu: what is pressed there is not for the game.
+    held: () => onlineMenu !== null && (onlineMenu.open || (scenePaused && onlineMenu.playing)),
+    first: () => runtime?.players?.view().find((p) => p.local)?.slot ?? null,
+  });
+  const prompts = new HostPrompts({ config: () => promptInput, bindings: () => bindings, input: config.input, maps });
   /** What the host loads from assets (glyph images, sounds) and the resource manager it is held in. */
   const assets: HostAssets = createHostAssets(config, () => !disposed && mounted);
   const hostAudio: HostAudio = createHostAudio({
@@ -580,47 +532,32 @@ export function createGameHost(config: GameHostConfig): GameHost {
   const saveNamespace = config.saveNamespace ?? `thirdlight:${String((config.snapshot as { projectId?: string }).projectId ?? 'game')}`;
   let projectSaves: ProjectSaveService | null = null;
   const savesObservation = (): { saves?: ProjectSavesObservation } => savesObservationOf(projectSaves, saveSchema, runtime?.projectSettings?.());
-  /** The project UI layer (null without UI documents). */
-  let uiLayer: UiLayer | null = null;
+  /** The project's UI on this page (made at mount), and its layer (null without UI documents). */
+  let ui: HostUi | null = null;
+  let uiLayer: HostUi['layer'] = null;
   /**
    * The engine pause of a game with game modes and no shell (the
-   * mode allows it), the engine's pause panel (a mode without a pause screen
-   * of its own), and the input maps in effect: a focused UI document's action
-   * map, else the current mode's maps, else every map.
+   * mode allows it) and the engine's pause panel (a mode without a pause
+   * screen of its own).
    */
   let scenePaused = false;
   /** A shell screen whose scripts run holds the game (told to the simulation once per change). */
   let screenHeld = false;
   let pausePanel: PausePanel | null = null;
-  let modeMaps: readonly string[] | null = null;
-  let uiMaps: readonly string[] | null = null;
-  let appliedMaps = '*';
   /** The engine's own screens for playing online (null: none), and whether a button of the project opens them. */
   let onlineMenu: OnlineMenu | null = null;
   let onlineButton = false;
-  const applyMaps = (): void => {
-    // A session goes on under a menu: what is pressed there is not for the game.
-    const effective = onlineMenu !== null && (onlineMenu.open || (scenePaused && onlineMenu.playing)) ? [] : (uiMaps ?? modeMaps);
-    const key = effective === null ? '*' : effective.join(',');
-    if (key === appliedMaps) return;
-    appliedMaps = key;
-    config.input.setActiveMaps?.(effective);
-  };
   /** The current mode (null: the game has none); its input maps become the input's active maps. */
   const serviceModes = (rt: Runtime): ModeView | null => {
     const mv = rt.modeView?.() ?? null;
-    const maps = mv === null ? null : mv.inputMaps;
-    if ((maps === null ? '*' : maps.join(',')) !== (modeMaps === null ? '*' : modeMaps.join(','))) {
-      modeMaps = maps;
-      applyMaps();
-    }
+    maps.setMode(mv === null ? null : mv.inputMaps);
     return mv;
   };
   /** The game stands still: a menu of its own is open, or one of the online screens. */
   const applyPause = (): void => {
     runtime?.setPaused?.(scenePaused || onlineMenu?.open === true);
     if (onlineMenu === null) return;
-    applyMaps();
+    maps.apply();
     pausePanel?.cover(onlineMenu.open);
   };
   /** A restart of the game; back to the title of a game that is a server's now is out of it. */
@@ -653,18 +590,6 @@ export function createGameHost(config: GameHostConfig): GameHost {
       pausePanel?.hide();
     }
   };
-  /** The input prompts generated from the declared actions (the active maps; the rebinding's labels for the device used last). */
-  let promptsCache: { key: string; list: ReturnType<typeof actionPrompts> } | null = null;
-  const currentActionPrompts = (): ReturnType<typeof actionPrompts> => {
-    const key = `${bindings?.revision() ?? 0}|${config.input.activeDevice?.() ?? 'keyboard'}|${modeMaps?.join(',') ?? ''}`;
-    if (promptsCache !== null && promptsCache.key === key) return promptsCache.list;
-    const b = bindings;
-    const list = actionPrompts(promptInput, b !== null ? (name) => b.glyph(name)?.label ?? '' : undefined, modeMaps ?? ['gameplay']);
-    promptsCache = { key, list };
-    return list;
-  };
-  const promptsText = (): string => currentActionPrompts().map((p) => p.text).join(' · ');
-
   /** The game shell over this runtime (its seams: the engine pause, UI events, project saves, the UI layer). */
   const makeShell = (rt: Runtime): ShellController =>
     createShellController({
@@ -704,7 +629,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
       padStyle,
       ...(config.saveStorage !== undefined ? { storage: config.saveStorage } : {}),
       namespace: saveNamespace,
-      prompts: promptsText,
+      prompts: () => prompts.text(),
       ...(hostDom !== null ? { dom: hostDom } : {}),
       container: config.container,
       canQuit: quitCtl.canQuit, quit: () => void quitCtl.request(), onQuitRefused: () => quitCtl.refuse(),
@@ -714,6 +639,24 @@ export function createGameHost(config: GameHostConfig): GameHost {
   /** A project UI document's engine action in a game without a shell. */
   const sceneEngineAction = (a: { readonly action: string; readonly scene?: string }): void =>
     runSceneEngineAction(a, { setPaused: setScenePause, restart: sceneRestart, sceneOp: (op, sceneId) => queueSceneOp(runtime, op, sceneId), quit: () => void quitCtl.request() });
+  /** A project UI document's engine action. */
+  const uiEngineAction: UiLayerDeps['engineAction'] = (a) => {
+    // Rebinding from project UI (the same bindings API as scripts and the settings screen).
+    if (a.action === 'rebind' || a.action === 'cancelRebind' || a.action === 'resetBindings') {
+      if (bindings === null) return;
+      const ex = a as { input?: string; device?: 'keyboardMouse' | 'gamepad'; index?: number; part?: 'negative'; policy?: 'swap' };
+      if (a.action === 'cancelRebind') bindings.cancel();
+      else if (a.action === 'resetBindings') bindings.reset(ex.input);
+      else if (ex.input !== undefined) bindings.listen(ex.input, { ...(ex.device !== undefined ? { device: ex.device } : {}), ...(ex.index !== undefined ? { index: ex.index } : {}), ...(ex.part !== undefined ? { part: ex.part } : {}), ...(ex.policy !== undefined ? { policy: ex.policy } : {}) });
+    } else if (a.action === 'mute' || a.action === 'unmute') void control(a.action);
+    else if (a.action === 'online') {
+      if (onlineMenu !== null) onlineMenu.show();
+      else console.warn('[game-host] the online action has nothing to open here: the game is not played online, or not from this page');
+    }
+    // A game without a shell has the engine pause (with modes) and the restart.
+    else if (shellCtl !== null) shellCtl.engine(a);
+    else sceneEngineAction(a);
+  };
   /** Hand the game's scene requests to the wrapper's loader. */
   const sceneLoader = config.scenes !== undefined ? config.scenes.load : config.loadScene;
   const serviceSceneRequests = (rt: Runtime): void => {
@@ -752,28 +695,9 @@ export function createGameHost(config: GameHostConfig): GameHost {
     return true;
   };
 
-  /**
-   * The letterbox bars — two black bars over the top and bottom of
-   * the view, each the live camera's share of the view height (interpolated
-   * like the camera; blended between cameras). Made the first time a camera
-   * asks for one; a game without virtual cameras never has them.
-   */
-  let letterbox: { readonly top: HostDomNode; readonly bottom: HostDomNode; shown: string } | null = null;
   let hostDom: HostDom | null = null;
-  const lbPos: number[] = [0, 0, 0];
-  const lbRot: number[] = [0, 0, 0, 1];
-  /**
-   * The cursor mode in effect, handed to the input owner every
-   * frame: the ui map's setting while a menu is open or the game is paused,
-   * else a script's request or the setting of the active maps (a
-   * focused document's or the game mode's maps; every map without modes).
-   */
-  const serviceCursor = (rt: Runtime): void => {
-    if (config.input.applyCursor === undefined) return;
-    const menu = rt.isPaused === true;
-    config.input.applyCursor(resolveCursorMode(config.inputConfig as InputConfigLike | undefined, menu ? 'menu' : (uiMaps ?? modeMaps), rt.cursorRequest?.() ?? null));
-  };
-
+  /** The letterbox bars and the fade over the picture. */
+  const overlays = new HostOverlays({ dom: () => hostDom, container: config.container, adapter: () => adapter });
   /** The pointer and cursor as an observer sees them, and the objects scripts hid. */
   const inputObservation = (rt: Runtime): GameHostInputObservation => {
     const p = rt.readPointer?.() ?? null;
@@ -787,16 +711,6 @@ export function createGameHost(config: GameHostConfig): GameHost {
     };
   };
 
-  /** The bindings as UI documents read them (`$flow.input`), rebuilt when they change. */
-  let inputUi: { key: string; value: Record<string, unknown> } | null = null;
-  const inputUiValues = (): Record<string, unknown> => {
-    const b = bindings!;
-    const l = b.listening();
-    const key = `${b.revision()}|${l === null ? '' : `${l.action}:${l.index}:${l.part ?? ''}`}`;
-    if (inputUi === null || inputUi.key !== key) inputUi = { key, value: flowInputValues(b) };
-    return inputUi.value;
-  };
-
   /** The rebind timeout, the device used last and the scripts' binding requests (after each frame). */
   const serviceBindings = (rt: Runtime): void => {
     const taken = rt.takeBindingRequests?.();
@@ -807,123 +721,10 @@ export function createGameHost(config: GameHostConfig): GameHost {
     if (taken.dropped > 0) console.warn(`[game-host] ${taken.dropped} binding request(s) dropped: at most 8 a step`);
   };
 
-  const serviceLetterbox = (rt: Runtime): void => {
-    const lens = rt.readCameraView?.(lbPos, lbRot) ?? null;
-    // A timeline's letterbox track shows over the camera's (the larger bars win).
-    const tlBars = rt.timelineView?.()?.screen.letterbox ?? 0;
-    const amount = Math.max(lens === null || !Number.isFinite(lens.letterbox) ? 0 : Math.max(0, Math.min(0.5, lens.letterbox)), Number.isFinite(tlBars) ? Math.max(0, Math.min(0.5, tlBars)) : 0);
-    if (letterbox === null) {
-      if (amount <= 0 || hostDom === null) return;
-      const top = hostDom.createElement('div');
-      const bottom = hostDom.createElement('div');
-      top.setAttribute?.('data-tl-letterbox', 'top');
-      bottom.setAttribute?.('data-tl-letterbox', 'bottom');
-      config.container.appendChild(top);
-      config.container.appendChild(bottom);
-      letterbox = { top, bottom, shown: '' };
-    }
-    const pct = String(Math.round(amount * 10000) / 100);
-    if (letterbox.shown === pct) return;
-    letterbox.shown = pct;
-    const bar = (edge: 'top' | 'bottom'): string => `position:fixed;left:0;right:0;${edge}:0;height:${pct}%;background:#000;pointer-events:none;z-index:4;${amount > 0 ? '' : 'display:none;'}`;
-    // Through the CSSOM (a page's content security policy may refuse style attributes).
-    const apply = (node: HostDomNode, css: string): void => {
-      const styled = node as HostDomNode & { style?: { cssText?: string } };
-      if (styled.style !== undefined) styled.style.cssText = css;
-      else node.setAttribute?.('style', css);
-    };
-    apply(letterbox.top, bar('top'));
-    apply(letterbox.bottom, bar('bottom'));
-  };
-
-  /**
-   * A timeline's full-screen fade — one element over the view and
-   * the letterbox bars, under the project UI (a title can show over black).
-   * Made the first time a timeline fades; `data-tl-fade` carries the opacity.
-   */
-  let fadeNode: { readonly node: HostDomNode; shown: string } | null = null;
-  /** A transition's fade back in — from the first presented frame that drew its swap (wall clock). */
-  let fadeIn: { revision: number; seconds: number; color: string; from: number | null } | null = null;
-  const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  /** A scene transition's fade (out while it waits; in once the swap is on screen): opacity and colour. */
-  const transitionFade = (rt: Runtime): { opacity: number; color: string } | null => {
-    const view = toldLoadingView(rt, adapter);
-    if (view === undefined) return null;
-    const t = view.transition;
-    if (t !== null && t.seconds > 0) {
-      fadeIn = null;
-      return { opacity: t.fade, color: t.color };
-    }
-    const swap = view.swap;
-    if (swap !== null && swap.seconds > 0 && (fadeIn === null || fadeIn.revision !== swap.revision)) {
-      // A swap already faded in (a new run keeps no swap) is not faded again.
-      if (fadeIn === null && swap.revision <= lastFadedRevision) return null;
-      fadeIn = { revision: swap.revision, seconds: swap.seconds, color: swap.color, from: null };
-    }
-    if (fadeIn === null) return null;
-    // Opaque until a presented frame drew the swap (the adapter may hold presents while it builds programs).
-    const presented = adapter?.presentedSceneRevision?.() ?? fadeIn.revision;
-    if (fadeIn.from === null) {
-      if (presented < fadeIn.revision) return { opacity: 1, color: fadeIn.color };
-      fadeIn.from = nowMs();
-    }
-    const k = (nowMs() - fadeIn.from) / (fadeIn.seconds * 1000);
-    if (k >= 1) {
-      lastFadedRevision = fadeIn.revision;
-      fadeIn = null;
-      return null;
-    }
-    return { opacity: 1 - k, color: fadeIn.color };
-  };
-  let lastFadedRevision = -1;
-  const serviceFade = (rt: Runtime): void => {
-    const screen = rt.timelineView?.()?.screen;
-    const timelineOpacity = screen === undefined || !Number.isFinite(screen.opacity) ? 0 : Math.max(0, Math.min(1, screen.opacity));
-    const tf = transitionFade(rt);
-    const opacity = Math.max(timelineOpacity, tf?.opacity ?? 0);
-    if (fadeNode === null) {
-      if (opacity <= 0 || hostDom === null) return;
-      const node = hostDom.createElement('div');
-      node.setAttribute?.('data-tl-fade', '0');
-      config.container.appendChild(node);
-      fadeNode = { node, shown: '' };
-    }
-    const color = tf !== null && tf.opacity >= timelineOpacity ? tf.color : screen !== undefined && /^#[0-9a-f]{6}$/.test(screen.fade) ? screen.fade : '#000000';
-    const key = `${color}|${Math.round(opacity * 1000) / 1000}`;
-    if (fadeNode.shown === key) return;
-    fadeNode.shown = key;
-    const css = `position:fixed;inset:0;background:${color};opacity:${Math.round(opacity * 1000) / 1000};pointer-events:none;z-index:5;${opacity > 0 ? '' : 'display:none;'}`;
-    const styled = fadeNode.node as HostDomNode & { style?: { cssText?: string } };
-    if (styled.style !== undefined) styled.style.cssText = css;
-    else fadeNode.node.setAttribute?.('style', css);
-    fadeNode.node.setAttribute?.('data-tl-fade', String(Math.round(opacity * 1000) / 1000));
-  };
-
   /** The timelines as observers see them (once one played). */
   const timelineObservation = (rt: Runtime): { timeline?: import('@thirdlight/runtime').TimelineView } => {
     const v = rt.timelineView?.() ?? null;
     return v === null ? {} : { timeline: v };
-  };
-
-  /** The view the UI is drawn over, for `ctx.ui.view()` (told again when it changes). */
-  let reportedView = '';
-  const serviceView = (rt: Runtime): void => {
-    const v = uiLayer?.view() ?? pageUiView();
-    const key = `${v.width}x${v.height}@${v.pixelRatio}`;
-    if (key !== reportedView && rt.setUiView?.(v.width, v.height, v.pixelRatio) === true) reportedView = key;
-  };
-  /** The simulation's UI diff, then the layer's frame (bindings, $flow values, the view size). */
-  const serviceUi = (rt: Runtime): void => {
-    serviceView(rt);
-    if (uiLayer === null) return;
-    const out = rt.takeUiOutput?.() ?? null;
-    if (out !== null) uiLayer.applyOutput(out);
-    uiLayer.frame();
-  };
-  /** World-anchored widgets follow the frame just rendered. */
-  const serviceAnchors = (): void => {
-    const project = adapter?.projectToScreen;
-    if (uiLayer !== null && project !== undefined) uiLayer.updateAnchors(project);
   };
 
   const hostFrame = (): void => {
@@ -938,7 +739,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     debugConsole?.frame();
     servicePlayers(runtime);
     serviceBindings(runtime);
-    serviceUi(runtime);
+    ui?.frame();
     // (1) The menu/control channel — serviced BETWEEN frames, never on a tick. What it asks for (a restart, a UI
     // event) rides on the next step's input frame.
     const menu: MenuSample = config.input.sampleMenu();
@@ -966,12 +767,10 @@ export function createGameHost(config: GameHostConfig): GameHost {
     P.lap(HS.overlays);
     // (2) The overlays, sounds and the adapter — read from the runtime's
     // published views; no runtime internals, no scene-graph mutation.
-    // The live camera's letterbox (an overlay the host draws over the view).
-    serviceLetterbox(runtime);
-    // A timeline's fade over the view.
-    serviceFade(runtime);
+    // The live cameras' letterbox, and the fade over the view.
+    overlays.frame(runtime);
     // The cursor (free/locked per input map, a script's request; hidden while a gamepad drives).
-    serviceCursor(runtime);
+    maps.cursor(runtime);
     P.lap(HS.host);
     // The simulation's save requests (a thumbnail is drawn now, in this frame; held ones go once it can be).
     if (projectSaves !== null) projectSaves.handle(runtime.takeSaveRequests?.() ?? []);
@@ -993,7 +792,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     P.lapEnd();
     hostStats.end();
     P.lap(HS.anchors);
-    serviceAnchors();
+    ui?.anchors();
     P.lapEnd();
     // The frame drew the step's scene changes: what lost its last holder in them is freed now
     // (a model unloaded and loaded again in one transition was taken again before this).
@@ -1151,7 +950,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.setQuality !== undefined ? { setQuality: config.setQuality } : {}),
         ...(config.audio.setVolume !== undefined ? { setVolume: (bus: SettingsVolumeBinding, v: number) => config.audio.setVolume?.(bus, v) } : {}),
         setFrameRateCap: (fps) => void res.runtime.setFrameRateCap?.(fps),
-        setRenderSettings: (s) => adapter?.setRenderSettings?.(s), setTextureMemory: (scale) => adapter?.pageMemory?.()?.setPlayer(scale),
+        setRenderSettings: (s) => adapter?.setRenderSettings?.(s), setTextureMemory: (scale) => adapter?.setTextureMemory?.(scale),
         setPadStyle: padStyle.set,
         disposed: () => disposed,
       });
@@ -1182,81 +981,33 @@ export function createGameHost(config: GameHostConfig): GameHost {
       // Widgets' click, hover and focus sounds, on the menu-sound bus (the player's UI volume).
       playSound: (assetId: string) => void config.audio.playSound?.(assetId, 1, 'ui'),
     };
-    // The project UI layer.
-    if (config.ui !== undefined && config.ui.documents.length > 0 && hostDom !== null) {
-      const rt = res.runtime;
-      uiLayer = createUiLayer({
-        ...drawn,
-        dom: hostDom,
-        container: config.container,
-        documents: config.ui.documents,
-        // Image widgets may show a save slot's picture (a load screen's slot cards).
-        ...slotPictures(() => projectSaves),
-        queueEvent: (event) => queued(rt.queueUiEvent?.(event), 'UI event'),
-        // The dialogue UI's buttons (advance, choose, skip, auto, backlog) ride on the next input frame.
-        dialogueInput: (input) => queued(rt.queueDialogueInput?.(input), 'dialogue input'),
-        engineAction: (a) => {
-          // Rebinding from project UI (the same bindings API as scripts and the settings screen).
-          if (a.action === 'rebind' || a.action === 'cancelRebind' || a.action === 'resetBindings') {
-            if (bindings === null) return;
-            const ex = a as { input?: string; device?: 'keyboardMouse' | 'gamepad'; index?: number; part?: 'negative'; policy?: 'swap' };
-            if (a.action === 'cancelRebind') bindings.cancel();
-            else if (a.action === 'resetBindings') bindings.reset(ex.input);
-            else if (ex.input !== undefined) bindings.listen(ex.input, { ...(ex.device !== undefined ? { device: ex.device } : {}), ...(ex.index !== undefined ? { index: ex.index } : {}), ...(ex.part !== undefined ? { part: ex.part } : {}), ...(ex.policy !== undefined ? { policy: ex.policy } : {}) });
-            return;
-          }
-          if (a.action === 'mute' || a.action === 'unmute') {
-            void control(a.action);
-            return;
-          }
-          if (a.action === 'online') {
-            if (onlineMenu !== null) onlineMenu.show();
-            else console.warn('[game-host] the online action has nothing to open here: the game is not played online, or not from this page');
-            return;
-          }
-          // A game without a shell has the engine pause (with modes) and the restart.
-          if (shellCtl !== null) shellCtl.engine(a);
-          else sceneEngineAction(a);
-        },
-        // `$flow.input` — the device used last, the rebind listening and every action's keys/pad glyph (a project settings document lists them).
-        // + the game shell, the named counters, every object's health and the generated input prompts.
-        flowValues: () => {
-          const rtNow = runtime;
-          return {
-            ...(bindings !== null ? { input: inputUiValues() } : {}),
-            ...(shellCtl !== null ? { shell: shellCtl.values() } : {}),
-            counters: rtNow?.gameCounters?.().counters ?? {},
-            // Scene loading for a loading screen (`$flow.scenes.loading`, `.transition`).
-            ...(rtNow?.sceneLoadingView !== undefined ? { scenes: sceneFlowValues(rtNow) } : {}),
-            health: rtNow?.healthsView?.() ?? {},
-            // The engine's frame statistics (once per stats window).
-            stats: hostStats.snapshot() ?? ENGINE_STATS_NONE,
-            prompts: promptsText(),
-            promptList: currentActionPrompts(),
-          };
-        },
-        // {action:name} glyphs in UI texts.
-        ...(bindings !== null
-          ? {
-              glyph: (action: string) => {
-                const g = bindings?.glyph(action) ?? null;
-                return g === null || bindings === null ? null : { label: promptLabel(g), icon: g.icon, url: bindings.glyphImage(g) };
-              },
-              glyphKey: () => String(bindings?.revision() ?? 0),
-            }
-          : {}),
-        // A focused document's map wins over the game mode's maps (applyMaps).
-        ...(config.input.setActiveMaps !== undefined
-          ? {
-              setActiveMaps: (maps: readonly string[] | null) => {
-                uiMaps = maps;
-                applyMaps();
-              },
-            }
-          : {}),
-      });
-    }
-    serviceView(res.runtime);
+    // The project UI.
+    ui = createHostUi({
+      config,
+      dom: hostDom,
+      runtime: res.runtime,
+      adapter: () => adapter,
+      bindings,
+      maps,
+      prompts,
+      drawn,
+      saves: () => projectSaves,
+      engineAction: uiEngineAction,
+      flow: () => {
+        const rtNow = runtime;
+        return {
+          ...(shellCtl !== null ? { shell: shellCtl.values() } : {}),
+          counters: rtNow?.gameCounters?.().counters ?? {},
+          // Scene loading for a loading screen (`$flow.scenes.loading`, `.transition`).
+          ...(rtNow?.sceneLoadingView !== undefined ? { scenes: sceneFlowValues(rtNow) } : {}),
+          health: rtNow?.healthsView?.() ?? {},
+          // The engine's frame statistics (once per stats window).
+          stats: hostStats.snapshot() ?? ENGINE_STATS_NONE,
+        };
+      },
+    });
+    uiLayer = ui.layer;
+    ui.tellViews();
     // The game shell (a title, pause, settings, controls, save/load screens and the HUD as UI documents).
     if (config.shell !== undefined) shellCtl = makeShell(res.runtime);
     if (res.runtime.online != null) config.online?.started?.(res.runtime.online);
@@ -1323,7 +1074,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...playersObservation(snap, runtime),
         ...scenesObservation(runtime, config.scenes),
         ...(hostAudio.hasLoops() && config.audio.loops !== undefined ? { loops: config.audio.loops() } : {}),
-        ...cameraObservation(runtime),
+        ...camerasObservation(runtime, adapter?.pictureParts?.() ?? null, pageUiView()),
         ...environmentObservation(runtime),
         ...audioObservation(),
         ...socketsObservation(runtime, config.snapshot.scene.entities as readonly { id: string; parentId?: string }[]),
@@ -1395,30 +1146,16 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // Scripts' handles still open when the play ends are let go and reported.
     const open = assets.dispose();
     if (open.length > 0) console.warn(`[game-host] ${open.length} asset handle(s) were not released when the play ended: ${open.slice(0, 8).map((h) => `${h.handle} "${h.key}"`).join(', ')}`);
-    if (uiLayer !== null) {
-      uiLayer.dispose();
-      uiLayer = null;
-    }
+    uiLayer?.dispose();
+    [ui, uiLayer] = [null, null];
     onlineMenu?.dispose();
     onlineMenu = null;
     shellCtl?.dispose();
     shellCtl = null;
     pausePanel?.dispose();
     pausePanel = null;
-    // The input's maps back to every map (the owner outlives this host).
-    if (appliedMaps !== '*') {
-      appliedMaps = '*';
-      config.input.setActiveMaps?.(null);
-    }
-    if (letterbox !== null) {
-      letterbox.top.remove();
-      letterbox.bottom.remove();
-      letterbox = null;
-    }
-    if (fadeNode !== null) {
-      fadeNode.node.remove();
-      fadeNode = null;
-    }
+    maps.dispose();
+    overlays.dispose();
     if (adapter !== null) {
       try {
         adapter.dispose(); // the host-CREATED adapter (the wrapper's canvas survives)
@@ -1433,13 +1170,14 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // Its loops and music were stopped above; residual cues end on their own; the wrapper's final dispose closes the context.
   };
 
-  /** The engine pause panel's targets (keys `pause:<which>`), then the project UI's. */
+  const pointerArea = (): PointerArea => pointerAreaOf(adapter?.pictureParts?.() ?? null, pageUiView());
+  /** The engine pause panel's targets (keys `pause:<which>`), then the project UI's, as the pointer is measured. */
   const uiHitTargets = (): readonly UiHitTarget[] => {
-    const vp = { width: (globalThis as { innerWidth?: number }).innerWidth ?? 1280, height: (globalThis as { innerHeight?: number }).innerHeight ?? 720 };
+    const vp = pageUiView();
     const panel = pausePanel?.shown === true ? pausePanel.hitTargets(vp).map((t) => ({ key: `pause:${t.key}`, rect: t.rect })) : [];
     const layer = uiLayer?.hitTargets() ?? [];
     const online = onlineMenu?.hitTargets() ?? [];
-    return panel.length + online.length === 0 ? layer : [...online, ...panel, ...layer];
+    return asPointed(panel.length + online.length === 0 ? layer : [...online, ...panel, ...layer], pointerArea());
   };
   const clickUi = (key: string): boolean => {
     if (quitCtl.quitting) return false;
@@ -1464,7 +1202,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     uiHitTargets,
     clickUi,
     typeUi: (text: string) => (quitCtl.quitting ? false : (uiLayer?.typeText(text) ?? false)),
-    pointerUi: (phase: 'down' | 'move' | 'up', x: number, y: number) => (quitCtl.quitting ? undefined : uiLayer?.pointer(phase, x, y)),
+    pointerUi: (phase: 'down' | 'move' | 'up', x: number, y: number) => (quitCtl.quitting ? undefined : uiLayer?.pointer(phase, ...pointedAt(x, y, pointerArea()))),
     playState,
     uiElements: (max?: number) => uiLayer?.elements(max) ?? [],
     uiFontRules: () => uiLayer?.fontRules() ?? Promise.resolve(''),

@@ -1,8 +1,81 @@
-# Script API types (from `NetPathBatch`)
+# Script API types (from `NavPathStatus`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-nav-path-status"></a>
+## `NavPathStatus`
+
+```ts
+/**
+ * How a question for a way ended: `found` (it leads to the point, or to the place nearest to it within 2 m where the
+ * walker fits), `partial` (one cannot get there: it leads as near as one gets), `unreachable` (one cannot get any
+ * nearer, or does not stand on a floor).
+ */
+export type NavPathStatus = 'found' | 'partial' | 'unreachable';
+```
+
+<a id="script-type-nav-place"></a>
+## `NavPlace`
+
+```ts
+/** A place `findPlaces` found. */
+export interface NavPlace {
+  /** Where one stands (world metres, on the floor). */
+  readonly at: readonly [number, number, number];
+  /** About how long the way there is (m). */
+  readonly way: number;
+  /** Where one stands to see the points of `sees`: at the place, upright, or a step beside it (null: nothing was to be seen). */
+  readonly look: readonly [number, number, number] | null;
+}
+```
+
+<a id="script-type-walk-status"></a>
+## `WalkStatus`
+
+```ts
+/**
+ * `idle`: nobody sent it anywhere (or it was told to stop). `walking`: it is
+ * on its way, or its way is being looked for. `arrived`: it is where it was
+ * sent. `blocked`: it does not get there, stands as near as it got, and tries
+ * again now and then.
+ */
+export type WalkStatus = 'idle' | 'walking' | 'arrived' | 'blocked';
+```
+
+<a id="script-type-net-connection-state"></a>
+## `NetConnectionState`
+
+```ts
+/** A connection's state as a script reads it. */
+export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
+```
+
+<a id="script-type-net-snapshot-batch"></a>
+## `NetSnapshotBatch`
+
+```ts
+/**
+ * Snapshots for `ctx.net.objects.snapshots`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids (e.g. a `Uint32Array`);
+ * - `times` — n server times (ms on the server's clock; a `Float64Array`);
+ * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`; with the transform's
+ *   `ground`, y only seeds where the surface is looked for);
+ * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
+ * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
+ *
+ * Without either, the object keeps its rotation.
+ */
+export interface NetSnapshotBatch {
+  readonly ids: ArrayLike<number>;
+  readonly times: ArrayLike<number>;
+  readonly positions: ArrayLike<number>;
+  readonly rotations?: ArrayLike<number>;
+  readonly yaws?: ArrayLike<number>;
+}
+```
 
 <a id="script-type-net-path-batch"></a>
 ## `NetPathBatch`
@@ -102,6 +175,14 @@ export interface NetObjectEvent {
 
 ```ts
 export type NetMessageDirection = 'in' | 'out';
+```
+
+<a id="script-type-behavior-player-ui"></a>
+## `BehaviorPlayerUi`
+
+```ts
+/** `player.ui`: `ctx.ui` for what one player alone sees (its events are in `ctx.ui.events()`, with their `player`). */
+export type BehaviorPlayerUi = Omit<BehaviorUi, 'events' | 'event'>;
 ```
 
 <a id="script-type-join-state"></a>

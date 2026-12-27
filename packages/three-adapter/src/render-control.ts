@@ -57,6 +57,11 @@ export interface RenderControlOptions extends RenderSettingsLike {
    * the late frames the page was ready for (absent: 60 fps). It is told what the GPU needs for a frame, for the rate.
    */
   readonly pacing?: (gpu: GpuNeeds) => FramePacingStats | null | undefined;
+  /**
+   * The scale another adapter's frames are drawn at now, whose picture is drawn beside this one (a split screen): dynamic
+   * resolution draws this one at the same scale and measures nothing of its own.
+   */
+  readonly follow?: () => number;
 }
 
 export interface RenderControlDiagnostics {
@@ -174,7 +179,9 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
   let lastFrameAt: number | null = null;
   let waitsSeen = 0;
   const needs: { -readonly [K in keyof GpuNeeds]: GpuNeeds[K] } = { nowMs: null, leastMs: null };
-  const scaleNow = (): number => (dynamic ? drs.current() : renderScale);
+  /** The scale followed, as it was applied last. */
+  let followed: number | null = null;
+  const scaleNow = (): number => (dynamic ? (followed ?? drs.current()) : renderScale);
   /** Take the layers' settings now (a change of scale or of dynamic resolution starts dynamic resolution over). */
   const update = (): void => {
     const next = resolved();
@@ -214,6 +221,10 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
         post = !post;
         update();
       }
+      if (opts.follow !== undefined && opts.follow() !== followed) {
+        followed = opts.follow();
+        dirty = true;
+      }
       if (env === applied && !dirty) return;
       applied = env;
       dirty = false;
@@ -223,6 +234,7 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
     occlusionCulling: () => resolved().occlusionCulling ?? OCCLUSION_CULLING_DEFAULT,
     sharpPixels: () => sharp,
     frameDrawn(env, now, cpuMs, gpu) {
+      if (opts.follow !== undefined) return;
       const interval = lastFrameAt === null ? null : now - lastFrameAt;
       lastFrameAt = now;
       // Taken with dynamic resolution off too: turned on later it starts from its own frame, not from all that was sent since the start.

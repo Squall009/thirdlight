@@ -898,7 +898,7 @@ Fields:
 - Nearest player (`api.players.nearest`): The player whose character is nearest to a place (`[x, y, z]`), or null while nobody has one.
 - Join player (`api.players.join`): Another player joins at this machine, at the start of the next step: they get the character placed for their number or a copy of the project's character prefab, and the first gamepad nobody plays with that they press. Their number, or 0 when nobody can join (the machine or the game is full; the play log says so).
 - Remove player (`api.players.leave`): A player leaves, at the start of the next step (false: nobody has that number).
-- Drive object (`api.players.drive`): A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input. An empty entity means this object.
+- Drive object (`api.players.drive`): A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input, and a camera that follows a player follows it. An empty entity means this object.
 
 <a id="node-behavior--api-players-count"></a>
 ### Player count (`api.players.count`)
@@ -1035,7 +1035,7 @@ Fields:
 <a id="node-behavior--api-players-drive"></a>
 ### Drive object (`api.players.drive`)
 
-A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input. An empty entity means this object.
+A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input, and a camera that follows a player follows it. An empty entity means this object.
 
 Inputs:
 
@@ -1069,7 +1069,7 @@ Fields:
 - Host game (`api.online.host`): Host this game on the network and join it. False: this machine cannot.
 - Hosted game (`api.online.hosted`): The game this machine hosts (null: none).
 - Look for games (`api.online.find`): Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
-- Show to player (`api.online.showTo`): What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it is for nobody. In a game on one machine it changes nothing.
+- Show to player (`api.online.showTo`): What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. Where several play at that machine, the interface's values, the documents each of them has and the camera are this player's alone. False: nobody has that number, and it is for nobody. In a game on on
 
 <a id="node-behavior--api-online-state"></a>
 ### Online state (`api.online.state`)
@@ -1243,7 +1243,7 @@ Fields:
 <a id="node-behavior--api-online-show-to"></a>
 ### Show to player (`api.online.showTo`)
 
-What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it is for nobody. In a game on one machine it changes nothing.
+What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. Where several play at that machine, the interface's values, the documents each of them has and the camera are this player's alone. False: nobody has that number, and it is for nobody. In a game on on
 
 Inputs:
 
@@ -1274,7 +1274,7 @@ Fields:
 - Focus UI widget (`api.ui.focus`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
 - Set UI input text (`api.ui.setText`): Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
 - UI view (`api.ui.view`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
-- UI events (`api.ui.events`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+- UI events (`api.ui.events`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order. One of a player's own document has their number as `player`; the scripts of the other players' characters do not get it.
 - UI event (`api.ui.event`): The first UI event of this step with this name (a button's or an input's event), or null.
 
 <a id="node-behavior--api-ui-set"></a>
@@ -1454,29 +1454,3 @@ Fields:
 |---|---|---|---|---|
 | `docId` | document | string | `""` | ≤ 256 chars |
 | `widgetId` | widget | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-set-text"></a>
-### Set UI input text (`api.ui.setText`)
-
-Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-- `widgetId` "widget" (string)
-- `text` (string)
-- `index` "list item" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-| `widgetId` | widget | string | `""` | ≤ 256 chars |
-| `text` | text | string | `""` | ≤ 256 chars |

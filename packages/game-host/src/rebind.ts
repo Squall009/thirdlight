@@ -81,6 +81,10 @@ export interface InputBindingsController {
   device(): InputDeviceStatus;
   /** An action's glyph for a device (default: the device used last) — a binding's part when given. */
   glyph(action: string, device?: InputDeviceKind, target?: { index: number; part?: InputBindingPart }): InputGlyph | null;
+  /** An action's glyph for what a player at this machine plays with, by their number (the first of them: `glyph`). */
+  playerGlyph(player: number, action: string): InputGlyph | null;
+  /** What another player than the first plays with (null: it is the first, or nobody has that number). */
+  playerDevice(player: number): InputDeviceStatus | null;
   /** An image URL for a glyph: the project's image when it has one (and it loaded), else the generic SVG. */
   glyphImage(glyph: InputGlyph): string;
   /** Start listening for input for an action's binding. */
@@ -125,6 +129,9 @@ export interface InputBindingsController {
   dispose(): void;
 }
 
+/** The first of an action's bindings that is on such a device. */
+const onDevice = (a: InputActionStatus, kind: InputDeviceKind): InputGlyph | null => a.bindings.find((b) => (kind === 'gamepad' ? b.device === 'gamepad' : b.device !== 'gamepad')) ?? null;
+
 const kindOf = (device: 'keyboard' | 'gamepad'): InputDeviceKind => (device === 'gamepad' ? 'gamepad' : 'keyboardMouse');
 
 /** The family a gamepad's labels show (a forced pad style keeps what was detected beside it; auto's is exactly the detected one). */
@@ -146,8 +153,10 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
   let device: InputDeviceStatus = { kind: 'keyboardMouse' };
   /** The actions as labelled for each gamepad family, for this config. */
   const labelled: { config: ConfigData | null; readonly lists: Map<GamepadFamily, InputActionStatus[]> } = { config: null, lists: new Map() };
-  /** The further players' devices as last sent. */
+  /** The further players' devices as last sent, and as read (`playersRev` counts their changes). */
   let playersSent = '';
+  let playersNow: ReadonlyMap<number, InputDeviceStatus> = new Map();
+  let playersRev = 0;
   let listen: { target: RebindTarget; policy: RebindConflictPolicy; until: number; stop: () => void; onDone?: (e: InputRebindEvent) => void } | null = null;
   const subscribers = new Set<() => void>();
   // The first frame carries everything scripts may read.
@@ -210,12 +219,9 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
     const key = list.length === 0 ? '' : `${rev}|${list.map((d) => `${d.slot}:${d.device ?? ''}:${d.gamepadId ?? ''}`).join('|')}`;
     if (key === playersSent) return;
     playersSent = key;
-    pending.players = Object.fromEntries(
-      list.map((d) => {
-        const own = playerDevice(d, style);
-        return [d.slot, { device: own, ...(own.family !== undefined && own.family !== family ? { actions: status(own.family) } : {}) }];
-      }),
-    );
+    playersNow = new Map(list.map((d) => [d.slot, playerDevice(d, style)]));
+    playersRev += 1;
+    pending.players = Object.fromEntries([...playersNow].map(([slot, own]) => [slot, { device: own, ...(own.family !== undefined && own.family !== family ? { actions: status(own.family) } : {}) }]));
   };
 
   const status = (pads: GamepadFamily = family): InputActionStatus[] => {
@@ -317,9 +323,15 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
         const b = a.bindings[target.index];
         return b === undefined ? null : partGlyph(b, target.part);
       }
-      const want = dev ?? device.kind;
-      return a.bindings.find((b) => (want === 'gamepad' ? b.device === 'gamepad' : b.device !== 'gamepad')) ?? null;
+      return onDevice(a, dev ?? device.kind);
     },
+    playerGlyph(player, action) {
+      const own = playersNow.get(player);
+      if (own === undefined) return api.glyph(action);
+      const a = status(own.family ?? family).find((x) => x.name === action);
+      return a === undefined ? null : onDevice(a, own.kind);
+    },
+    playerDevice: (player) => playersNow.get(player) ?? null,
     glyphImage(glyph) {
       if (glyph.image !== undefined) {
         const url = deps.imageUrl?.(glyph.image) ?? null;
@@ -400,7 +412,7 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
         ...(p.players !== undefined ? { players: p.players } : {}),
       };
     },
-    revision: () => rev,
+    revision: () => rev + playersRev,
     padStyle: () => style,
     setPadStyle(next) {
       if (disposed || next === style) return;

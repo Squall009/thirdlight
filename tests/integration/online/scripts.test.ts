@@ -37,9 +37,9 @@ async function tap(m: Machine, action: string): Promise<void> {
   await party!.run(DT);
   m.hold = {};
 }
-/** What a script put on a machine's screen. */
-const shown = (m: Machine, name: string): unknown => m.rt.uiView().model[name];
-const slotOf = (m: Machine): number => m.rt.players.view().find((p: Any) => p.local).slot;
+const slotOf = (m: Machine): number => m.rt.players.view().find((p: Any) => p.local)?.slot;
+/** What a script put on a machine's screen: what is its player's alone, else what is there for whoever plays. */
+const shown = (m: Machine, name: string): unknown => m.rt.uiView().players?.find((p: Any) => p.slot === slotOf(m))?.model[name] ?? m.rt.uiView().model[name];
 
 describe('a game\'s scripts and playing together', () => {
   it('walk a player\'s character from the server, and see it arrive', async () => {

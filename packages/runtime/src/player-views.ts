@@ -1,64 +1,95 @@
 /**
- * What the view at this machine reads of the players (`RuntimePlayers`), in a
- * game with player settings: whose a camera is, whose something held in the
- * view, and what a camera follows here.
+ * What the views read of the players (`RuntimePlayers`), in a game with
+ * player settings: who looks through a view of their own, and whose a camera,
+ * an object held in a view and what a camera follows are.
  *
- * A camera that follows a player's character is every player's camera: where
- * others play at machines of their own, the character of the player at this
- * one stands in its place, and in place of something below it what is at the
- * same place below theirs (the same names). So one camera made for one player
- * does for all of them. A camera that is itself on another player's character
- * is that player's, and stays out of this view, as does what they hold in
- * theirs.
+ * A camera that follows a player's character is every player's camera: in
+ * another player's view their own character stands in its place, and in place
+ * of something below it what is at the same place below theirs (the same
+ * names), so one camera made for one player does for all of them.
  */
+import type { ResolvedPlayers } from '@thirdlight/project-model';
+
+import type { ActionFrame, ActionValue, PointerSample } from './actions';
 import type { PlayersHost, RuntimePlayers } from './runtime-players';
 import type { ViewPlayers } from './views';
 
+/** The pointer of a player who has none: held in the middle of their picture, as a locked one is. */
+const AHEAD: PointerSample = Object.freeze({ x: 0.5, y: 0.5, locked: true });
+
+const AT_REST = (a: ActionValue): boolean => a.v === 0 && (a.x ?? 0) === 0 && (a.y ?? 0) === 0 && a.p === 'none';
+
+/** The first one's input with, for an action they leave at rest, that of the first of the others who does not. */
+function togetherFrame(first: ActionFrame, others: readonly ActionFrame[]): ActionFrame {
+  let actions: Record<string, ActionValue> | null = null;
+  for (const f of others) {
+    for (const [name, a] of Object.entries(f.actions ?? {})) {
+      const own = (actions ?? first.actions)?.[name];
+      if (AT_REST(a) || (own !== undefined && !AT_REST(own))) continue;
+      actions ??= { ...first.actions };
+      actions[name] = a;
+    }
+  }
+  return actions === null ? first : { ...first, actions };
+}
+
 export class PlayerViews implements ViewPlayers {
-  /** What stands for an object in this view, until objects come or go. */
+  /** Each player at this machine looks through a view of their own. */
+  readonly own: boolean;
+  private seated: { readonly list: unknown; readonly slots: readonly number[] } = { list: null, slots: [] };
+  /** What stands for an object in a player's view, until objects come or go. */
   private readonly stands = new Map<string, string>();
   private order: readonly string[] | null = null;
 
   constructor(
+    config: ResolvedPlayers,
     private readonly players: RuntimePlayers,
     private readonly host: Pick<PlayersHost, 'order' | 'parentOf' | 'document'>,
-  ) {}
-
-  character(): string | undefined {
-    const { firstLocal } = this.players.roster;
-    return firstLocal === null ? undefined : this.drivenBy(firstLocal);
+  ) {
+    this.own = config.screen.mode !== 'shared';
   }
 
-  shows(cameraId: string): boolean {
-    return !this.away(cameraId);
+  here(): readonly number[] {
+    const list = this.players.roster.local;
+    if (this.seated.list !== list) this.seated = { list, slots: list.map((s) => s.slot) };
+    return this.seated.slots;
   }
 
-  holds(id: string): boolean {
-    return !this.away(id);
+  frameOf(slot: number | null): ActionFrame {
+    const { frames } = this.players;
+    if (this.own || slot === null) return frames.of(slot);
+    // One picture for all of them: each turns its camera.
+    const others = this.here().filter((s) => s !== slot);
+    return others.length === 0 ? frames.of(slot) : togetherFrame(frames.of(slot), others.map((s) => frames.of(s)));
   }
 
-  asked(): boolean {
-    return this.isHere(this.players.calling());
+  calling(): number | null | undefined {
+    return this.players.calling();
   }
 
-  follows(id: string): string {
-    if (!this.away(id)) return id;
+  pointer(): PointerSample | null {
+    const slot = this.calling();
+    const { pointer } = this.players.frames.of(slot === undefined ? this.players.roster.firstLocal : slot);
+    // A gamepad points at nothing: what is ahead is what it aims at.
+    return pointer ?? (typeof slot === 'number' && slot !== this.players.roster.firstLocal ? AHEAD : null);
+  }
+
+  ownerOf(id: string): number | null | undefined {
+    return this.players.belongsTo(id).player;
+  }
+
+  drives(slot: number): boolean {
+    return this.drivenBy(slot) !== undefined;
+  }
+
+  standsFor(id: string, slot: number | null): string {
     const { player, character } = this.players.belongsTo(id);
-    const root = character ?? (typeof player === 'number' ? this.drivenBy(player) : undefined);
-    const own = this.character();
-    if (root === undefined || own === undefined || own === root) return id;
+    const root = character ?? (player === undefined || player === null ? undefined : this.drivenBy(player));
+    // Nobody's, or their own already.
+    if (root === undefined || (player === slot && slot !== null)) return id;
+    const own = slot === null ? undefined : this.drivenBy(slot);
+    if (own === undefined || own === root) return id;
     return id === root ? own : this.sameUnder(id, root, own);
-  }
-
-  /** Whether an object is a player's who does not play at this machine, or waits for one who does not play at all. */
-  private away(id: string): boolean {
-    const { player, character } = this.players.belongsTo(id);
-    if (player === undefined) return false;
-    return player === null ? character !== undefined && this.players.waits(character) : !this.isHere(player);
-  }
-
-  private isHere(slot: number | null | undefined): boolean {
-    return this.players.roster.local.some((s) => s.slot === slot);
   }
 
   private drivenBy(slot: number): string | undefined {

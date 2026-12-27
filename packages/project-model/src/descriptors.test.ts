@@ -937,7 +937,7 @@ function runUiProbes(): void {
   const ui = DESCRIPTORS.ui!;
   const validate: Validate = (v) => errorsOf((e) => validateUiDocument(v, '', e));
   const doc = {
-    uiDocumentId: 'hud', name: 'HUD', theme: 'th-a', layer: 1, modal: true, focus: true, actionMap: 'ui', scale: { reference: [1280, 720], mode: 'fit' }, initialFocus: 'b1', onCancel: { do: 'hide', doc: 'hud' }, sounds: UI_SOUNDS,
+    uiDocumentId: 'hud', name: 'HUD', theme: 'th-a', layer: 1, modal: true, focus: true, perPlayer: true, actionMap: 'ui', scale: { reference: [1280, 720], mode: 'fit' }, initialFocus: 'b1', onCancel: { do: 'hide', doc: 'hud' }, sounds: UI_SOUNDS,
     styles: { s1: UI_STYLE }, icons: { i1: { asset: 'tex-a', rect: [1, 0, 8, 8] } }, tweens: { in: { kind: 'slide', duration: 0.2, delay: 0, easing: 'easeOut', from: 1, to: 0, direction: 'left', distance: 40 } },
     preloadImages: ['tex-a'],
     root: { type: 'panel', children: [{ id: 'b1', type: 'button' }] },
@@ -1033,7 +1033,7 @@ function runAllProbes(): void {
   probe('lightLayers', contentErrors, contentDoc({ lightLayers: ['world', '', 'characters'] }), '/lightLayers', block('lightLayers'), 'lightLayers:');
   probe('netEndpoints', contentErrors, contentDoc({ netEndpoints: [{ id: 'game', url: 'wss://game.example.com/socket', playUrl: 'ws://localhost:9001/game', address: 'player' }] }), '/netEndpoints', block('netEndpoints'), 'netEndpoints:');
   // The players (the shape validator; the prefab it names is the project's check). A higher count needs the count over it raised first.
-  probe('players', (v) => errorsOf((e) => validatePlayers(v, '', e)), { max: 8, local: 4, start: 1, join: 'script', joinAction: 'join', character: 'pre-a', arrive: 'spawn', unplayed: 'stay' }, '', block('players'), 'players:');
+  probe('players', (v) => errorsOf((e) => validatePlayers(v, '', e)), { max: 8, local: 4, start: 1, join: 'script', joinAction: 'join', character: 'pre-a', arrive: 'spawn', unplayed: 'stay', screen: { mode: 'split', two: 'stacked', three: 'quarters', four: 'sideBySide', line: 2, lineColor: '#101010' } }, '', block('players'), 'players:');
   // Online play (the shape validator; that the game is for several players, and which scenes and modes it has, is the project's check): an option of each kind.
   for (const o of [{ id: 'friendly_fire', type: 'switch', default: false, label: 'Friendly fire', help: 'Players can hurt each other.' }, { id: 'rounds', type: 'number', default: 3, min: 1, max: 9, whole: true }, { id: 'motd', type: 'text', default: 'hi' }, { id: 'level', type: 'choice', default: 'hard', choices: ['easy', 'hard'] }]) {
     probe(`online (${o.type})`, (v) => errorsOf((e) => validateOnline(v, '', e)), { port: 27800, rate: 20, menu: false, scene: 'main', mode: 'play', options: [o] }, '', block('online'), 'online:');
@@ -1179,11 +1179,12 @@ describe('descriptor registry', () => {
     // motion — its clips, travel bone, feet and fade — about 2 KB; an object held in the view — its camera, place and own
     // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB; a
     // character body with its ready-made people and animals, about 6.7 KB; what a follow camera does at a collider, about
-    // 0.4 KB; how far from a player anybody is bumped into, about 0.6 KB; the players a game is for and the player who
-    // drives a character, about 2.9 KB; a walker with its paces, about 3.8 KB; senses — eyes, ears, memory, whom they look
-    // out for — and a collider one sees through, about 4.8 KB; how water lifts and holds a physics body, about 0.8 KB;
-    // online play with a server's options and where it starts, and who decides an object, about 5.7 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(447_000);
+      // 0.4 KB; how far from a player anybody is bumped into, about 0.6 KB; the players a game is for and the player who
+      // drives a character, about 2.9 KB, and how those at one machine share its screen, about 2.6 KB; a walker with its
+      // paces, about 3.8 KB; senses — eyes, ears, memory, whom they look out for — and a collider one sees through, about
+      // 4.8 KB; how water lifts and holds a physics body, about 0.8 KB; one of a UI document for each player, about 0.3 KB;
+      // online play with a server's options and where it starts, and who decides an object, about 5.7 KB)
+      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(450_000);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

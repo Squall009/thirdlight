@@ -145,7 +145,7 @@ describe('a voxel world under a body', () => {
       () => 0,
     );
     const at: [number, number, number] = [(X + 0.5) * VOXEL_SIZE_M, (groundY + 2) * VOXEL_SIZE_M, (Z + 0.5) * VOXEL_SIZE_M];
-    const step = (): void => host.step({ stream: at, collide: [at] });
+    const step = (): void => host.step({ stream: [at], collide: [at] });
     const until = async (what: string, ok: () => boolean, ms = 30_000): Promise<void> => {
       const t0 = performance.now();
       while (!ok()) {
@@ -163,11 +163,11 @@ describe('a voxel world under a body', () => {
     // The column is not settled: the ground under the point is in a section still waiting.
     expect(host.collisionReadyAt(at[0], at[2])).toBe(false);
     // Nor is the world ready round a body standing there (its scene's `ctx.scenes.ready`), its focus chunk drawn or not.
-    expect(worldReadyAround(host, at, [at])).toBe(false);
+    expect(worldReadyAround(host, [at], [at])).toBe(false);
     // Chunk 1 lands: every section derives, and the column settles on the ground's body.
     for (const go of queue.splice(0)) go();
     await until('the column to settle', () => host.collisionReadyAt(at[0], at[2]));
-    await until('the world to be ready round the body', () => worldReadyAround(host, at, [at]));
+    await until('the world to be ready round the body', () => worldReadyAround(host, [at], [at]));
     // The column may settle on the chunk's collision-only result first (its body stands for the ground until the full
     // result lands): under load that result can come a step before the full one, so the full one is waited for.
     await until('the ground chunk\u2019s full result', () => streamer!.chunkReady(0, cy, 0));
@@ -318,7 +318,7 @@ async function floorRig(world = 'world', oracle: PaletteStore = defaultOracle(),
     const from = pos.y;
     const handed0 = host.stats().floors?.handedOver ?? 0;
     const onFloor = floorTop(pos.x, pos.z) !== null;
-    host.step({ stream: [pos.x, pos.y + rings.cameraUp, pos.z], collide: [at], collideVelocity: [[speed, 0, 0]] });
+    host.step({ stream: [[pos.x, pos.y + rings.cameraUp, pos.z]], collide: [at], collideVelocity: [[speed, 0, 0]] });
     const handed = (host.stats().floors?.handedOver ?? 0) - handed0;
     const rise = host.riseAt(pos.x, pos.y, pos.z);
     if (rise !== null) {
@@ -665,7 +665,7 @@ async function roomRig(o: { world?: string; far?: PaletteStore; holdWorld: boole
   const trace: Array<{ y: number; grounded: boolean; held: boolean; rise: number | null }> = [];
   const tick = (): void => {
     const at: [number, number, number] = [pos.x, pos.y, pos.z];
-    host.step({ stream: at, collide: [at], collideVelocity: [[0, 0, 0]] });
+    host.step({ stream: [at], collide: [at], collideVelocity: [[0, 0, 0]] });
     const rise = host.riseAt(pos.x, pos.y, pos.z);
     if (rise !== null) {
       port.placeCharacter({ x: pos.x, y: rise, z: pos.z });

@@ -51,8 +51,8 @@ function page(options: { readonly pads?: number; readonly players?: LocalPlayers
       now += 16;
       const ui: string[] = [];
       for (let i = 0; i < 4; i += 1) {
-        const s: UiSample = input.sampleUi(false);
-        ui.push(...Object.entries(s).filter(([, on]) => on).map(([k]) => k));
+        const { player, ...edges }: UiSample = input.sampleUi(false);
+        ui.push(...Object.entries(edges).filter(([, on]) => on).map(([k]) => (player === undefined ? k : `${player} ${k}`)));
       }
       const frame = input.sample(step);
       step += 1;
@@ -121,7 +121,7 @@ describe('several players at one machine', () => {
     expect(p.frame().frame.actions!['move']!.x).toBe(1);
   });
 
-  it('every player’s gamepad drives the menus, one that did not join drives none', () => {
+  it('every player’s gamepad drives the menus and says whose it is, one that did not join drives none', () => {
     const p = page({ pads: 3 });
     p.pads[0]!.stick = 1;
     p.frames(2);
@@ -134,9 +134,9 @@ describe('several players at one machine', () => {
     p.frame();
     expect(p.input.playerDevices()[0]!.device).toBe('gamepad');
     p.pads[1]!.down.add(START);
-    expect(p.frame().ui).toEqual(['pause']);
+    expect(p.frame().ui).toEqual(['2 pause']);
     p.pads[1]!.down = new Set([DOWN]);
-    expect(p.frame().ui).toEqual(['down']);
+    expect(p.frame().ui).toEqual(['2 down']);
     p.pads[2]!.down.add(DOWN);
     p.pads[0]!.down.add(A);
     expect(p.frame().ui).toEqual(['submit']);
@@ -189,6 +189,76 @@ describe('several players at one machine', () => {
     expect(p.frame().frame.players).toBeUndefined();
     // Held through it: held again, never a new press.
     expect(p.frame().frame.players![2]!.actions!['jump']).toMatchObject({ p: 'held' });
+  });
+
+  /** Two players on a gamepad each. */
+  const two = (): ReturnType<typeof page> => {
+    const p = page();
+    p.pads[0]!.stick = 1;
+    p.frames(2);
+    p.play([1, 2]);
+    p.pads[1]!.down.add(A);
+    p.frame();
+    p.pads[1]!.down.clear();
+    p.frame();
+    return p;
+  };
+  type Frame = ReturnType<ReturnType<typeof page>['frame']>['frame'];
+  const across = (f: Frame): (number | undefined)[] => [f.actions!['move']!.x, f.players![2]!.actions!['move']!.x];
+  const jump = (f: Frame): (string | undefined)[] => [f.actions!['jump']!.p, f.players![2]!.actions!['jump']!.p];
+
+  it('one of them alone may have other input maps, and what they hold as theirs come back is no press', () => {
+    const p = two();
+    p.pads[1]!.stick = -1;
+    expect(across(p.frame().frame)).toEqual([1, -1]);
+    p.input.setActiveMaps(['ui'], 2);
+    expect(across(p.frame().frame)).toEqual([1, 0]);
+    p.pads[1]!.down.add(A);
+    expect(jump(p.frame().frame)).toEqual(['none', 'none']);
+    p.input.setActiveMaps(null, 2);
+    expect(jump(p.frame().frame)).toEqual(['none', 'none']);
+    p.pads[1]!.down.clear();
+    p.frame();
+    p.pads[1]!.down.add(A);
+    expect(jump(p.frame().frame)).toEqual(['none', 'pressed']);
+    // What all of them have is for whoever has no others.
+    p.input.setActiveMaps(['gameplay'], 1);
+    p.input.setActiveMaps(['ui']);
+    expect(across(p.frame().frame)).toEqual([1, 0]);
+  });
+
+  it('a keyboard that one of them types on holds their gamepad alone, each their own', () => {
+    const p = two();
+    p.input.holdPad(true, 2);
+    for (const pad of p.pads) pad.down.add(A);
+    expect(jump(p.frame().frame)).toEqual(['pressed', 'none']);
+    p.input.holdPad(true, 1);
+    expect(across(p.frame().frame)[0]).toBe(0);
+    // Closed with the button still down: it acts once it was let go.
+    p.input.holdPad(false, 2);
+    expect(jump(p.frame().frame)).toEqual(['none', 'none']);
+    p.pads[1]!.down.clear();
+    p.frame();
+    p.pads[1]!.down.add(A);
+    p.pads[1]!.stick = 1;
+    const { frame } = p.frame();
+    expect([jump(frame)[1], across(frame)]).toEqual(['pressed', [0, 1]]);
+  });
+
+  it('the keyboard drives the menus for whoever has it', () => {
+    const p = page({ pads: 1, players: { slots: [1], room: 3, joinAction: 'jump' } });
+    p.key('keydown', 'ArrowDown');
+    expect(p.frame().ui).toEqual(['down']);
+    p.key('keyup', 'ArrowDown');
+    p.pads[0]!.stick = 1;
+    p.frames(400);
+    p.key('keydown', 'Space');
+    expect(p.frame().joins).toBe(1);
+    p.play([1, 2]);
+    p.key('keydown', 'ArrowDown');
+    p.pads[0]!.stick = 0;
+    p.pads[0]!.down.add(A);
+    expect(p.frame().ui).toEqual(['2 down', 'submit']);
   });
 
   it('a game of one player reads every gamepad as before', () => {

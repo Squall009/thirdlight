@@ -95,6 +95,9 @@ level, a theme per game) and to test them through observation.
 - **A `{do: "engine", action: "open", screen: "title"}` restarts the run**
   (the deprecated quit to title); show your own title document or mode.
 - **48 KiB and 512 widgets per document**, a 64 KiB view model.
+- **On a split screen** a HUD is each player's own and a menu everybody's.
+  Publish a player's values from the script on their character
+  ([several players](../features/ui.md#several-players-at-one-machine)).
 
 Related: [dialogue](dialogue.md), [saves](saves.md),
 [input and rebinding](input.md).

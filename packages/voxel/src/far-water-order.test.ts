@@ -51,7 +51,7 @@ async function order(wet: (n: MipNode) => boolean, near: { radius: number; heigh
   } as unknown as WorkerPool;
   let ids = 0;
   const far = new FarField({ source, errorPixels: 1e6, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, jobId: () => ++ids, rules: WORLD_RULES });
-  far.setEye(400, 64, 128, ...(near === null ? [] : [near]));
+  far.setEyes([{ at: [400, 64, 128], near }]);
   far.update();
   await far.settle();
   expect(made.map(mipNodeKey).sort(), 'the two coarse nodes alone').toEqual(['3:0,0,0', '3:1,0,0']);

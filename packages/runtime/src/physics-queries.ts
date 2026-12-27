@@ -33,7 +33,7 @@ export interface PhysicsQueryHost {
   scenePlaneOf(entityId: string): PhysicsPlane | null;
   /** The bodies outside the loaded collision this step. */
   readonly suspension: BodySuspension;
-  /** The pointer as the step sees it (picks under it). */
+  /** The pointer of the player whose script runs now (else the first one's at this machine) as the step sees it (picks under it). */
   pointer(): PointerSample | null;
   stepIndex(): number;
   /** A line in the play log. */

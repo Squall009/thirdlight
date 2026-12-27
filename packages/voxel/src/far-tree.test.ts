@@ -43,7 +43,7 @@ describe('far selection', () => {
     const at = (ratio: number): number => (64 * PPR) / (t * ratio);
     const eye = (d: number): readonly [number, number, number] => [-d, 20, 1024];
     const sel = new FarSelection();
-    const drawnKeys = (d: number, s = sel): Set<string> => new Set(s.select(idx, { eye: eye(d), pixelsPerRadian: PPR, errorPixels: t, hysteresis: 0.25, budgetBytes: 1e12, near: null }).drawn.map((x) => mipNodeKey(x.node)));
+    const drawnKeys = (d: number, s = sel): Set<string> => new Set(s.select(idx, { eyes: [eye(d)], pixelsPerRadian: PPR, errorPixels: t, hysteresis: 0.25, budgetBytes: 1e12, near: null }).drawn.map((x) => mipNodeKey(x.node)));
     // Past the threshold (1.1 ×): opened, so not drawn itself.
     expect(drawnKeys(at(1.1)).has(mipNodeKey(corner))).toBe(false);
     // Moving away to 0.9 of the threshold: still open (hysteresis); a fresh selection there keeps it closed.
@@ -55,7 +55,7 @@ describe('far selection', () => {
 
   it('covers every node of the world exactly once, coarser with distance, with no distance past which nothing is drawn', () => {
     const idx = flatIndex();
-    const s = new FarSelection().select(idx, { eye: [100, 20, 100], pixelsPerRadian: PPR, errorPixels: 2, budgetBytes: 1e12, near: null });
+    const s = new FarSelection().select(idx, { eyes: [[100, 20, 100]], pixelsPerRadian: PPR, errorPixels: 2, budgetBytes: 1e12, near: null });
     const drawn = new Set(s.drawn.map((d) => mipNodeKey(d.node)));
     for (const n of idx.nodes(2)) expect(coverOf(drawn, n), mipNodeKey(n)).not.toBeNull();
     // Nothing drawn twice: no drawn node has a drawn ancestor.
@@ -70,10 +70,28 @@ describe('far selection', () => {
     expect(s.bytes).toBe(s.drawn.reduce((a, d) => a + d.bytes, 0));
   });
 
+  it('gives each of several eyes the levels it would have alone: a node is as fine as the nearest eye needs it', () => {
+    const idx = flatIndex();
+    const pick = (...eyes: (readonly [number, number, number])[]): ReadonlySet<string> =>
+      new Set(new FarSelection().select(idx, { eyes, pixelsPerRadian: PPR, errorPixels: 2, budgetBytes: 1e12, near: null }).drawn.map((d) => mipNodeKey(d.node)));
+    const here = [100, 20, 100] as const;
+    const there = [7000, 60, 6000] as const;
+    const [a, b, both] = [pick(here), pick(there), pick(here, there)];
+    const levelOf = (drawn: ReadonlySet<string>, n: MipNode): number => Array.from({ length: 5 }, (_, i) => n.level + i).find((l) => drawn.has(mipNodeKey({ level: l, nx: n.nx >> (l - n.level), ny: 0, nz: n.nz >> (l - n.level) })))!;
+    let [byHere, byThere] = [0, 0];
+    for (const n of idx.nodes(2)) {
+      const [la, lb] = [levelOf(a, n), levelOf(b, n)];
+      expect(levelOf(both, n)).toBe(Math.min(la, lb));
+      if (la < lb) byHere++;
+      if (lb < la) byThere++;
+    }
+    expect(Math.min(byHere, byThere)).toBeGreaterThan(1000);
+  });
+
   it('leaves the near box to the near rings and meets it with lowest-level nodes only', () => {
     const idx = flatIndex();
     const near = { min: [1000, -500, 1000] as const, max: [1800, 500, 1800] as const };
-    const s = new FarSelection().select(idx, { eye: [1400, 20, 1400], pixelsPerRadian: PPR, errorPixels: 50, budgetBytes: 1e12, near });
+    const s = new FarSelection().select(idx, { eyes: [[1400, 20, 1400]], pixelsPerRadian: PPR, errorPixels: 50, budgetBytes: 1e12, near });
     const drawn = new Set(s.drawn.map((d) => mipNodeKey(d.node)));
     for (const d of s.drawn) {
       const b = farNodeBox(grid, d.node);
@@ -92,7 +110,7 @@ describe('far selection', () => {
 
   it('keeps nodes closed past the byte budget, largest error opened first', () => {
     const idx = flatIndex();
-    const view = { eye: [100, 20, 100] as const, pixelsPerRadian: PPR, errorPixels: 1, near: null };
+    const view = { eyes: [[100, 20, 100]] as const, pixelsPerRadian: PPR, errorPixels: 1, near: null };
     const free = new FarSelection().select(idx, { ...view, budgetBytes: 1e12 });
     const tight = new FarSelection().select(idx, { ...view, budgetBytes: free.bytes / 4 });
     expect(tight.bytes).toBeLessThanOrEqual(free.bytes / 4);

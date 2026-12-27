@@ -132,7 +132,7 @@ async function rig(hold: { on: boolean }) {
   // `serve` false: the world steps and its paths are not served (a query's wait is bounded in serves, not time).
   let serves = 0;
   const step = (serve = true): void => {
-    host.step({ stream: body, collide: [body], collideVelocity: [[0, 0, 0]] });
+    host.step({ stream: [body], collide: [body], collideVelocity: [[0, 0, 0]] });
     if (serve && host.servePaths(4)) serves++;
   };
   const run = async (what: string, ok: () => boolean, ms = 60_000, serve = true): Promise<void> => {

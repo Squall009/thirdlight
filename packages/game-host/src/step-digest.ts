@@ -6,7 +6,7 @@
  * with the same inputs produce the same digest at every step: the check that
  * the simulation worker computes exactly what the page computes.
  */
-import type { Runtime } from '@thirdlight/runtime';
+import type { CameraViewInfo, Runtime } from '@thirdlight/runtime';
 
 const f64 = new Float64Array(1);
 const u32 = new Uint32Array(f64.buffer);
@@ -34,6 +34,18 @@ class Fnv {
   hex(): string {
     return this.a.toString(16).padStart(8, '0') + this.b.toString(16).padStart(8, '0');
   }
+}
+
+/** The views as their cameras stand: the main one, then each further player's. */
+const camerasOf = (rt: Runtime): CameraViewInfo[] => (rt.players?.views() ?? [{ id: undefined }]).map((v) => rt.cameraView?.(v.id) ?? null).filter((v) => v !== null);
+
+/** The project UI's values and shown documents, everybody's and each player's own (only once something used it, so every other digest is unchanged). */
+function uiInto(h: Fnv, rt: Runtime): void {
+  const ui = rt.uiView?.();
+  if (ui === undefined || (Object.keys(ui.model).length === 0 && ui.shown.length === 0 && ui.players === undefined)) return;
+  h.text(JSON.stringify(ui.model));
+  h.text(JSON.stringify(ui.shown));
+  if (ui.players !== undefined) h.text(JSON.stringify(ui.players));
 }
 
 /** The digest of the runtime's committed state now (call it right after a step). */
@@ -68,9 +80,8 @@ export function stepDigest(rt: Runtime): string {
     h.num(set.revision);
     h.text(set.spawned.map((e) => e.id).join(','));
   }
-  // The resolved camera (only a game with a virtual camera has one, so every other digest is unchanged).
-  const cam = rt.cameraView?.() ?? null;
-  if (cam !== null) {
+  // The resolved cameras (only a game with a virtual camera has one, so every other digest is unchanged).
+  for (const cam of camerasOf(rt)) {
     h.text(cam.live ?? '');
     h.text(cam.blend === null ? '' : `${cam.blend.from ?? ''}|${cam.blend.style}`);
     if (cam.blend !== null) h.num(cam.blend.progress);
@@ -109,12 +120,7 @@ export function stepDigest(rt: Runtime): string {
   // The timelines (only once one played, so every other digest is unchanged).
   const tl = rt.timelineState?.() ?? null;
   if (tl !== null) h.text(tl);
-  // The project UI's view model and shown documents (only once a script or a frame used it).
-  const ui = rt.uiView?.();
-  if (ui !== undefined && (Object.keys(ui.model).length > 0 || ui.shown.length > 0)) {
-    h.text(JSON.stringify(ui.model));
-    h.text(JSON.stringify(ui.shown));
-  }
+  uiInto(h, rt);
   // The game mode (only a project with modes has one, so every other digest is unchanged).
   const mode = rt.modeView?.() ?? null;
   if (mode !== null) h.text(`${mode.current}|${mode.previous}|${mode.since}|${mode.pending}`);
@@ -181,8 +187,7 @@ export function runDigest(rt: Runtime): { readonly stepIndex: number; readonly r
     h.text(Object.keys(status).sort().map((k) => `${k}=${status[k]}`).join(','));
     h.text(set.spawned.map((e) => rel(e.id)).join(','));
   }
-  const cam = rt.cameraView?.() ?? null;
-  if (cam !== null) {
+  for (const cam of camerasOf(rt)) {
     h.text(cam.live ?? '');
     for (let k = 0; k < 3; k += 1) h.num(cam.position[k]!);
     for (let k = 0; k < 4; k += 1) h.num(cam.rotation[k]!);
@@ -192,11 +197,7 @@ export function runDigest(rt: Runtime): { readonly stepIndex: number; readonly r
   if (mat !== null) h.text(mat);
   const env = rt.environmentState?.() ?? null;
   if (env !== null) h.text(env);
-  const ui = rt.uiView?.();
-  if (ui !== undefined && (Object.keys(ui.model).length > 0 || ui.shown.length > 0)) {
-    h.text(JSON.stringify(ui.model));
-    h.text(JSON.stringify(ui.shown));
-  }
+  uiInto(h, rt);
   const mode = rt.modeView?.() ?? null;
   if (mode !== null) h.text(mode.current);
   if ((rt.players?.digestText() ?? null) !== null) h.text(rt.players!.view().map((p) => `${p.slot}:${p.id}:${p.entityId !== null ? rel(p.entityId) : ''}`).join('|'));

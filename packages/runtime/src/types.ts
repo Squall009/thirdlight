@@ -69,8 +69,8 @@ export interface Runtime {
   readonly players?: import('./runtime-players').PlayersControl;
   /** This machine's part in an online game: where it stands, joining and leaving a server, a server's kicks (null: the host gave it no sockets). */
   readonly online?: import('./online/setup').OnlineControl | null;
-  /** Entities hidden (collected collectibles, `ctx.game.setVisible`; the renderer hides them). */
-  hiddenEntities?(): ReadonlySet<string>;
+  /** Entities hidden (collected collectibles, `ctx.game.setVisible`; the renderer hides them), in a view's picture (absent: the main one's). */
+  hiddenEntities?(view?: string): ReadonlySet<string>;
   /** The per-object look overrides scripts set (ctx.look; the renderer applies them). */
   entityLooks?(): ReadonlyMap<string, import('./primitives').EntityLook>;
   /** The objects scripts switched off, with their children (also in `hiddenEntities`; audio sources are silent). */
@@ -158,7 +158,7 @@ export interface Runtime {
   /** The viewport a view is drawn in (screen↔world projection uses its aspect). */
   setCameraViewport?(width: number, height: number, view?: string): boolean;
   /** The view the UI is drawn over (CSS px, device pixels per CSS px) — what `ctx.ui.view()` reads. */
-  setUiView?(width: number, height: number, pixelRatio: number): boolean;
+  setUiView?(width: number, height: number, pixelRatio: number, player?: number): boolean;
   /** The page's frame statistics, once per stats window — what `ctx.stats` reads (false: not stats). */
   setStats?(stats: unknown): boolean;
   /** The game's frame-rate cap (`ctx.display.frameRateCap`): 30, 60 or 120 fps, null for none. */

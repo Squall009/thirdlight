@@ -1,5 +1,9 @@
 /** The script API types of the players of a game (`ctx.players`). */
 import type { BehaviorInputView } from './behavior';
+import type { BehaviorCamera, BehaviorUi } from './types-behavior-world';
+
+/** `player.ui`: `ctx.ui` for what one player alone sees (its events are in `ctx.ui.events()`, with their `player`). */
+export type BehaviorPlayerUi = Omit<BehaviorUi, 'events' | 'event'>;
 
 /** One player of the game as scripts read them. */
 export interface BehaviorPlayer {
@@ -9,7 +13,7 @@ export interface BehaviorPlayer {
   readonly id: string;
   /** The name shown for them ('' for none). */
   readonly name: string;
-  /** They play on this machine. */
+  /** They play on this machine: their view is drawn here. */
   readonly local: boolean;
   /** The character (or other object) they drive now, or null. */
   readonly entityId: string | null;
@@ -18,6 +22,17 @@ export interface BehaviorPlayer {
    * @graphNode skip a script on a player's own character reads that player's input as `ctx.input`
    */
   readonly input: BehaviorInputView;
+  /**
+   * The cameras of the view they look through, as `ctx.camera` (what it reads is of a view at this machine).
+   * @graphNode skip a script on a player's own character moves that player's view as `ctx.camera`
+   */
+  readonly camera: BehaviorCamera;
+  /**
+   * The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads
+   * before everybody's values.
+   * @graphNode skip a script on a player's own character sets that player's UI as `ctx.ui`
+   */
+  readonly ui: BehaviorPlayerUi;
 }
 
 /** What `ctx.players.join` takes. */
@@ -34,9 +49,11 @@ export interface PlayerJoinOptions {
  * A script on a player's character (or on anything under it) reads that
  * player's input as `ctx.input`, and a call of it that names no player
  * (`ctx.character.impulse(v)`, `ctx.lifecycle.respawn()`) means that
- * character: a character's script needs no word about who plays it. Every
- * other script reads the first local player's input and means the first
- * player's character.
+ * character, its `ctx.camera` is the view that player looks through and its
+ * `ctx.ui` what that player sees: a character's script needs no word about
+ * who plays it. Every other script reads the first local player's input,
+ * means the first player's character, moves every player's view and tells
+ * everybody what it publishes.
  */
 export interface BehaviorPlayers {
   /**
@@ -105,7 +122,7 @@ export interface BehaviorPlayers {
   leave(slot: number): boolean;
   /**
    * A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has
-   * that number. A script on the object then reads that player's input.
+   * that number. A script on the object then reads that player's input, and a camera that follows a player follows it.
    * @graphNode Drive object
    * @graphLabel slot player
    * @graphDefault slot 1

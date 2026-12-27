@@ -36,7 +36,9 @@ import type { DeviceStorage, ProjectSaveBackend, ProjectSaveService } from './pr
 import type { ProjectSavesObservation } from './host-saves';
 import type { DebugConsole } from './debug-console';
 import type { StatsOverlay } from './stats-overlay';
-import type { UiElementObservation, UiLayerObservation, UiProjector } from './ui-layer';
+import type { PagePart } from './picture-stage';
+import type { ViewProjector } from './player-ui-layers';
+import type { UiElementObservation, UiLayerObservation } from './ui-layer';
 import type { UiHitTarget } from './ui-hit';
 import type { ShellConfigLike, ShellObservation } from './shell';
 
@@ -86,16 +88,16 @@ export interface HostInputOwner {
   activeDevice?(): 'keyboard' | 'gamepad';
   /**
    * A pad keyboard opened (true) or closed (false): the pad that types is held out of the input frames while it is
-   * open, and what it still holds stays out until let go after it closes.
+   * open, and what it still holds stays out until let go after it closes. `player`: the keyboard is that player's own.
    */
-  holdPad?(on: boolean): void;
+  holdPad?(on: boolean, player?: number): void;
   /** The player's pad button style (an input exercise's virtual pad shows it as a real pad's labels do). */
   setPadStyle?(style: import('@thirdlight/project-model').PadStyle): void;
-  /** Only these input action maps feed the frame (null: every map) — a focused UI document's map. */
-  setActiveMaps?(maps: readonly string[] | null): void;
+  /** Only these input action maps feed the frame (null: every map) — a focused UI document's map; `player`: that player's input alone (null: what everybody has). */
+  setActiveMaps?(maps: readonly string[] | null, player?: number): void;
   /** The cursor the game wants (free / locked); the owner locks, releases and hides it. */
   applyCursor?(mode: 'free' | 'locked'): void;
-  /** The UI hit test (x, y fractions of the view): the owner reports the pointer over the UI (`overUi`) and leaves presses there to the UI. */
+  /** The UI hit test (x, y as the owner measures the pointer): the owner reports the pointer over the UI (`overUi`) and leaves presses there to the UI. */
   setUiHitTest?(hit: ((x: number, y: number) => boolean) | null): void;
   /** The cursor as it is (observers). */
   cursorState?(): { mode: 'free' | 'locked'; locked: boolean; hidden: boolean };
@@ -132,6 +134,16 @@ export interface GameHostInputObservation {
   readonly inputBindings?: ReturnType<InputBindingsController['observe']>;
 }
 
+/** A player's picture on the page. */
+export interface PicturePart {
+  /** The view it is drawn from. */
+  readonly view: string;
+  /** The part of the page that is this player's. */
+  readonly part: PagePart;
+  /** Where the picture is now (null: it rests, as everybody looks at the first one's: one shot for all of them). */
+  readonly shown: PagePart | null;
+}
+
 /** The host's structural render-adapter surface (the three-adapter
  * `SceneAdapter` satisfies it; the edge is types-only). */
 export interface HostRenderAdapter {
@@ -143,8 +155,10 @@ export interface HostRenderAdapter {
   rendererStarting?(): boolean;
   /** The eye as the last frame drew it in a fluid or just over one (null: none): the listener's muffle. */
   underwaterEye?(): { readonly inside: boolean; readonly muffle: number } | null;
-  /** Project an entity or world point through the rendered camera (world-anchored UI widgets). */
-  projectToScreen?: UiProjector;
+  /** Project an entity or world point through the rendered camera (world-anchored UI widgets), or that of one view's picture: where it is on the page. */
+  projectToScreen?: ViewProjector;
+  /** The pictures of a split screen, the first player's first (null: one picture is everybody's; the same list until one changes). */
+  pictureParts?(): readonly PicturePart[] | null;
   /** The scene set revision the last presented frame drew (a transition fades in once it is on screen). */
   presentedSceneRevision?(): number;
   /** Whether the scenes are ready now (no transition waiting, none loading): programs frames build from then on are counted. */
@@ -165,8 +179,8 @@ export interface HostRenderAdapter {
   gpuMeasure?(): import('./gpu-measure').GpuMeasureTarget | null;
   /** A player's render settings (AO kind, render scale, dynamic resolution; unset parts keep their value). */
   setRenderSettings?(settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean; readonly sharpPixels?: boolean }): void;
-  /** The page's machine figure (a player's "texture memory" setting goes to it). */
-  pageMemory?(): { setPlayer(scale: number | null): void };
+  /** A player's "texture memory" setting (a scale; null: none). */
+  setTextureMemory?(scale: number | null): void;
 }
 
 
@@ -259,6 +273,11 @@ export interface GameHostObservation {
   readonly loops?: Readonly<Record<string, number>>;
   /** The resolved camera while the game has virtual cameras (live camera, blend, pose, lens, letterbox). */
   readonly camera?: CameraViewInfo;
+  /**
+   * The pictures on the page while each player at this machine has their own, the first player's first: whose, where
+   * ([x, y, w, h] in fractions of the page; absent while one shot shows for everybody), and what its camera shows.
+   */
+  readonly views?: readonly { readonly view: string; readonly player: number | null; readonly rect?: readonly [number, number, number, number]; readonly camera?: CameraViewInfo }[];
   /** The environment preset blend once a script changed it (target, progress, weights by key; '' = the base look). */
   readonly environment?: GameHostEnvironmentObservation;
   /** The Web Audio graph (live voices with gain/pan/rate, music, buses, listener) once scripts used audio or a positional loop plays. */
@@ -545,14 +564,15 @@ export interface GameHost {
   /**
    * Where a pointer press goes to the UI instead of
    * the game (the engine pause panel, then the project UI's buttons, inputs,
-   * drag sources, drop targets and modal backdrops), topmost first — the pointer's UI hit test.
+   * drag sources, drop targets and modal backdrops), topmost first — the pointer's UI hit test. Their places are told as
+   * the pointer is measured: in fractions of the view, in a split screen of the first player's picture.
    */
   uiHitTargets?(): readonly UiHitTarget[];
   /** Click the UI target with this key (a relayed pointer click); false when it is gone. */
   clickUi?(key: string): boolean;
   /** An input exercise's typed text into the focused text input of the project UI (false: none focused, nothing typed). */
   typeUi?(text: string): boolean;
-  /** A relayed pointer's press, move or release that went to the project UI (fractions of the view): drags and drops. */
+  /** A relayed pointer's press, move or release that went to the project UI (measured as `uiHitTargets` is): drags and drops. */
   pointerUi?(phase: 'down' | 'move' | 'up', x: number, y: number): void;
   /** The shown UI widgets with their rectangles (tl_game_observe). */
   uiElements?(max?: number): UiElementObservation[];

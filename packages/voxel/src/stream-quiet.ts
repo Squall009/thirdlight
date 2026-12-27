@@ -7,8 +7,9 @@
  * Every decision the streamer makes from the focus alone is such a comparison,
  * of a distance that moves no faster than the focus does:
  * - the load ring: a chunk's centre, horizontally against the load and unload
- *   radii and vertically against the load and unload heights; the way to the
- *   lead point widens those by the lead's length;
+ *   radii and vertically against the load and unload heights, inside only when
+ *   both are (so a chunk far past the radius waits for the radius alone); the
+ *   way to the lead point widens those by the lead's length;
  * - the level choice (lod-select.ts): a node's horizontal box distance against
  *   the ring that splits it (and the ring plus its hysteresis, once split) and
  *   against the reach a finer level stands in to (and that plus the hysteresis);
@@ -16,8 +17,8 @@
  *   (where it is derived) and that plus {@link MIP_RING_HYSTERESIS_CELLS}
  *   (where its result is dropped);
  * - where the focus is also a collision focus (the camera's own ground): a
- *   chunk's box gaps, horizontally and vertically, against the collision ring's
- *   add and keep bounds. Only the chunks that hold cells count here: the air
+ *   chunk's box gaps, horizontally and vertically (inside when both are),
+ *   against the collision ring's add and keep bounds. Only the chunks that hold cells count here: the air
  *   round them collides with nothing, so its body coming a little late or
  *   staying a little long changes nothing.
  * So until the focus has moved this far from where the streamer last planned,
@@ -63,6 +64,13 @@ const gapTo = (d: number, ts: readonly number[]): number => {
   return best;
 };
 
+/** The gap (cells) from a place `h` across and `v` up to the nearest edge of bounds (a radius and a height, inside while within both). */
+const gapToBounds = (h: number, v: number, bounds: readonly (readonly [number, number])[]): number => {
+  let best = Infinity;
+  for (const [radius, height] of bounds) best = Math.min(best, Math.abs(Math.max(h - radius, v - height)));
+  return best;
+};
+
 /** How far (cells) the focus may move before any ring decision about a chunk of `extent` or a node over it changes (see the file's note). */
 export function quietReach(q: QuietReachInput): number {
   const { grid: g, extent: e, focus: f } = q;
@@ -70,16 +78,14 @@ export function quietReach(q: QuietReachInput): number {
   const half = edge / 2;
   const r = q.ring;
   const leadLength = Math.hypot(q.lead.x - f.x, q.lead.y - f.y, q.lead.z - f.z);
-  const radii = [r.loadRadius, r.unloadRadius];
-  const heights = [r.loadHeight, r.unloadHeight];
+  const loads = [[r.loadRadius, r.loadHeight], [r.unloadRadius, r.unloadHeight]] as const;
   let best = Infinity;
   for (let cx = e.min[0]; cx <= e.max[0]; cx++) {
     for (let cz = e.min[2]; cz <= e.max[2]; cz++) {
       const h = Math.hypot(cx * edge + half - f.x, cz * edge + half - f.z);
-      best = Math.min(best, gapTo(h, radii) - leadLength);
+      for (let cy = e.min[1]; cy <= e.max[1]; cy++) best = Math.min(best, gapToBounds(h, Math.abs(cy * edge + half - f.y), loads) - leadLength);
     }
   }
-  for (let cy = e.min[1]; cy <= e.max[1]; cy++) best = Math.min(best, gapTo(Math.abs(cy * edge + half - f.y), heights) - leadLength);
   const lr = q.levelRings;
   const hy = lr.hysteresis;
   const foci = [f];
@@ -101,12 +107,13 @@ export function quietReach(q: QuietReachInput): number {
   const b = q.collision;
   if (b !== undefined) {
     const gap = (v: number, lo: number): number => (v < lo ? lo - v : v > lo + edge ? v - lo - edge : 0);
-    const hs = [b.radius, b.keepRadius];
-    const vs = [b.height, b.keepHeight];
+    const keeps = [[b.radius, b.height], [b.keepRadius, b.keepHeight]] as const;
     for (let cx = n.min[0]; cx <= n.max[0]; cx++) {
-      for (let cz = n.min[2]; cz <= n.max[2]; cz++) best = Math.min(best, gapTo(Math.hypot(gap(f.x, cx * edge), gap(f.z, cz * edge)), hs));
+      for (let cz = n.min[2]; cz <= n.max[2]; cz++) {
+        const h = Math.hypot(gap(f.x, cx * edge), gap(f.z, cz * edge));
+        for (let cy = n.min[1]; cy <= n.max[1]; cy++) best = Math.min(best, gapToBounds(h, gap(f.y, cy * edge), keeps));
+      }
     }
-    for (let cy = n.min[1]; cy <= n.max[1]; cy++) best = Math.min(best, gapTo(gap(f.y, cy * edge), vs));
   }
   return Math.max(0, best);
 }

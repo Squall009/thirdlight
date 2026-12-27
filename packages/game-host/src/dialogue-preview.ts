@@ -157,7 +157,7 @@ export function createDialoguePreview(deps: DialoguePreviewDeps): DialoguePrevie
       }
       deps.audio?.command?.(c);
     }
-    deps.audio?.spatialFrame?.(null, () => null);
+    deps.audio?.spatialFrame?.([], () => null);
   };
 
   const oneStep = (): void => {

@@ -266,8 +266,8 @@ export interface FarBox {
 
 /** What the far selection looks from. */
 export interface FarView {
-  /** The eye, in world cells (fractional). */
-  readonly eye: readonly [number, number, number];
+  /** The eyes, in world cells (fractional; one at least): a node is as near as it is to the nearest. */
+  readonly eyes: readonly (readonly [number, number, number])[];
   /** Pixels a radian at the screen's centre: viewport height / (2 tan(fovY / 2)). */
   readonly pixelsPerRadian: number;
   /** A drawn node's cell may look this big on screen (pixels) before the node opens ({@link FAR_ERROR_PIXELS}). */
@@ -330,9 +330,15 @@ export function farCellPixels(level: number, distance: number, pixelsPerRadian: 
   return (cell * pixelsPerRadian) / Math.max(distance, cell);
 }
 
-/** Distance (cells) from a point to a node's box (0 inside it). */
-export function farNodeDistance(grid: ChunkGrid, n: MipNode, p: readonly [number, number, number]): number {
-  return boxDistance(farNodeBox(grid, n), p);
+/** Distance (cells) from the nearest of some points to a node's box (0 inside it). */
+export function farNodeDistance(grid: ChunkGrid, n: MipNode, ...from: readonly (readonly [number, number, number])[]): number {
+  return nearestEye(farNodeBox(grid, n), from);
+}
+
+function nearestEye(b: FarBox, eyes: readonly (readonly [number, number, number])[]): number {
+  let best = Infinity;
+  for (const p of eyes) best = Math.min(best, boxDistance(b, p));
+  return best;
 }
 
 function boxDistance(b: FarBox, p: readonly [number, number, number]): number {
@@ -389,7 +395,7 @@ export class FarSelection {
     const grid = index.grid;
     const info = (n: MipNode) => {
       const box = farNodeBox(grid, n);
-      const distance = boxDistance(box, view.eye);
+      const distance = nearestEye(box, view.eyes);
       const bytes = index.bytesOf(n);
       const errorPixels = farCellPixels(n.level, distance, view.pixelsPerRadian);
       // What it is opened and ranked by: an unseen node's error counts for less, so the seen ones refine and take the budget first.

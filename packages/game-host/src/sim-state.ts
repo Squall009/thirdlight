@@ -20,9 +20,10 @@
  * (the MCP observation, bots and the determinism tests compare them).
  */
 import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
-import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
+import { applyUiOutput, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiStateView, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { PosesSent } from './poses-sent';
-import { CAMERA_POSE_FLOATS, STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
+import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
+import { ViewsSent, ViewsShown } from './sim-views';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 
 /** Send every transform when more than this share of the entities moved (the index list would cost more). */
@@ -76,10 +77,8 @@ export class FrameEncoder {
   private listedSent = -2;
   /** The frame-rate cap last sent (undefined: none yet, so the first frame carries it). */
   private capSent: number | null | undefined = undefined;
-  /** The camera pose scratch and whether a camera went out last frame. */
-  private readonly camPos: number[] = [0, 0, 0];
-  private readonly camRot: number[] = [0, 0, 0, 1];
-  private camSent = false;
+  /** The views as they went out. */
+  private readonly views = new ViewsSent();
   /** The environment blend last sent. */
   private envRef: unknown = null;
   private envKey = '';
@@ -379,19 +378,8 @@ export class FrameEncoder {
     if (effects.length > 0) out.effects = effects;
     const decals = rt.takeDecalRequests?.() ?? [];
     if (decals.length > 0) out.decals = decals;
-    // The main view as the camera brain resolved it (from the first step on).
-    const camView = rt.cameraView?.() ?? null;
-    if (camView !== null) {
-      // The view at both steps (a runtime without them: its interpolated view twice).
-      const pose: number[] = [];
-      for (const alpha of [0, 1]) {
-        const lens = rt.readCameraViewAt !== undefined ? rt.readCameraViewAt(alpha, this.camPos, this.camRot) : (rt.readCameraView?.(this.camPos, this.camRot) ?? null);
-        if (lens === null) break;
-        pose.push(...this.camPos, ...this.camRot, lens.fovY, lens.near, lens.far, lens.letterbox);
-      }
-      if (pose.length === 2 * CAMERA_POSE_FLOATS) out.cam = { pose, view: camView };
-    } else if (this.camSent) out.cam = null;
-    this.camSent = camView !== null;
+    // The views as their camera brains resolved them (from the first step on).
+    Object.assign(out, this.views.collect(rt));
     // Project save requests (the page carries them out).
     const saveReq = rt.takeSaveRequests?.() ?? [];
     if (saveReq.length > 0) out.saveReq = saveReq;
@@ -617,8 +605,8 @@ export class FrameMirror {
   audio: AudioCommand[] = [];
   effects: unknown[] = [];
   decals: unknown[] = [];
-  /** The resolved camera of the last frame (null: no virtual camera). */
-  cam: { readonly pose: readonly number[]; readonly view: CameraViewInfo } | null = null;
+  /** The views as the last frame had them. */
+  readonly views = new ViewsShown();
   /** The latest material change per object, material and parameter, until the adapter takes them. */
   mat = new Map<string, import('@thirdlight/runtime').MaterialRenderChange>();
   /** The environment blend of the last frame that carried one (null: none yet). */
@@ -635,8 +623,7 @@ export class FrameMirror {
   bindings: { requests: import('@thirdlight/runtime').InputBindingRequest[]; dropped: number } = { requests: [], dropped: 0 };
   /** The project UI's changes the page host has not taken yet, and the mirrored view model and shown documents. */
   ui: UiOutput | null = null;
-  uiModel: Record<string, unknown> = {};
-  uiShown: readonly UiShownDocument[] = [];
+  uiView: UiStateView = { model: {}, shown: [] };
   /** The worker's cursor request and pointer. */
   cursor: 'free' | 'locked' | null = null;
   pointer: PointerSample | null = null;
@@ -902,7 +889,7 @@ export class FrameMirror {
       for (const d of s.decals) this.decals.push(d);
       if (this.decals.length > MIRROR_EFFECT_LIMIT) this.decals.splice(0, this.decals.length - MIRROR_EFFECT_LIMIT);
     }
-    if (s.cam !== undefined) this.cam = s.cam;
+    this.views.apply(s);
     if (s.players !== undefined) this.players = s.players;
     if (s.online !== undefined) this.online = s.online;
     if (s.env !== undefined) this.env = s.env;
@@ -927,8 +914,7 @@ export class FrameMirror {
     }
     if (s.ui !== undefined) {
       this.ui = mergeUiOutput(this.ui, s.ui);
-      this.uiModel = applyUiOutputToModel(this.uiModel, s.ui);
-      if (s.ui.shown !== undefined) this.uiShown = s.ui.shown;
+      this.uiView = applyUiOutput(this.uiView, s.ui);
     }
     if (s.cursor !== undefined) this.cursor = s.cursor;
     if (s.pointer !== undefined) this.pointer = s.pointer;

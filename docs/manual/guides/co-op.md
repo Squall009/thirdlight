@@ -18,15 +18,21 @@ second script.
    and all. Or place one yourself: duplicate the player, move the copy aside
    and set its Player controller's **Player** to `2`; it waits outside the
    game until the second player joins.
-3. **▶ play.** You are the first player, on the keyboard or a gamepad. Press
-   **Start** on another gamepad: the second player appears beside you.
-4. With no second gamepad at hand, **Play from… → Players at this machine →
+3. **One picture or two.** With **Screen → Pictures** on *One for everybody*
+   all look at the first player's picture. *Split screen, one each* gives each
+   their own part of the screen: the scene's follow camera follows each
+   player's own character there, and the HUD shows each one's values.
+4. **▶ play.** You are the first player, on the keyboard or a gamepad. Press
+   **Start** on another gamepad: the second player appears beside you, and a
+   split screen is parted.
+5. With no second gamepad at hand, **Play from… → Players at this machine →
    2 players** starts with both, to see them together.
 
 A character's own script needs no change: on each character `ctx.input` is
-that player's input, and `ctx.character.impulse(…)` or
-`ctx.lifecycle.respawn()` without an id mean that character. Scripts
-elsewhere ask who plays:
+that player's input, `ctx.character.impulse(…)` or
+`ctx.lifecycle.respawn()` without an id mean that character, and
+`ctx.camera` and `ctx.ui` are that player's view and HUD. Scripts elsewhere
+ask who plays:
 
 ```ts
 // Both players stand on the plate: open the door.
@@ -38,14 +44,14 @@ if (here.length === ctx.players.count) ctx.signals.emit('door');
 
 1. The settings
    ([`setPlayers`](../reference/ops-detail-r-w.md#op-setPlayers)):
-   `{"players": {"max": 2, "character": "pre-hero"}}`.
+   `{"players": {"max": 2, "character": "pre-hero", "screen": {"mode": "split"}}}`.
 2. A character placed for the second player instead: `setComponent`
    `controller` with `{"player": 2, …}` on its object.
 3. Play with both and move the second:
    `tl_play_start {players: 2}`, then a `tl_input_exercise` frame
    `{"stepOffset": 0, "steps": 60, "players": {"2": {"actions": {"move": {"v": 1, "p": "held"}}}}}`.
-   `tl_game_observe` lists who plays as `playing` and where each character is
-   as `players`.
+   `tl_game_observe` lists who plays as `playing`, where each character is as
+   `players`, and whose picture is where as `views`.
 
 ## Which to use
 
@@ -70,6 +76,11 @@ Use the API to check both players' moves in a play-test.
   `ctx.players.list.some((p) => p.input.pressed('interact'))`.
 - **Nobody leaves by themselves.** Put a "leave" entry in the pause menu that
   calls `ctx.players.leave(slot)`.
+- **The HUD says the same for everybody.** Its values come from a script that
+  is on no player's character. Publish what is one player's from the script on
+  their character ([a HUD for each](../features/ui.md#several-players-at-one-machine)).
+- **A camera shakes for everybody.** So does one a script on no character
+  shakes: `ctx.players.get(slot)?.camera.shake(…)` is for one player.
 
 ## Two players on one keyboard
 

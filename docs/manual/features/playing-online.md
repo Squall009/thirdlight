@@ -111,7 +111,9 @@ game**. The screens take their colours and fonts from your
 - **A game in a browser can join, but not host**, and it cannot look for games
   on the network: a web page is not allowed to.
 - **Everybody at a machine comes along.** Two people on one sofa join
-  together. While the machine plays on a server nobody more can join in at it.
+  together, each in their own picture where the game has a
+  [split screen](players.md#the-screen). While the machine plays on a server
+  nobody more can join in at it.
 - **Joining a running game.** The player's game starts over as the server's:
   its scenes, everything as it stands now, dug-out ground included. They appear
   beside somebody who plays already.
@@ -160,7 +162,8 @@ where it belongs, once:
 - **For one player only.** What a script shows comes up on every screen: it runs
   on the server and is told to all, or it runs on every machine.
   `ctx.online.showTo(slot)` turns what follows, until the script's next step, to
-  one player. In a game on one machine it changes nothing:
+  one player; where several play at their machine, to their view and their own
+  documents. In a game on one machine it changes nothing:
 
   ```ts
   onTriggerEnter(state, event, ctx) {
@@ -178,7 +181,7 @@ where it belongs, once:
   password field never leave their machine.
 - **Hidden is hidden for everybody** when a script hides a shared object. For
   something only one player should not see, use an object that is not shared.
-- **A camera** that follows the player follows each machine's own.
+- **A camera** that follows the player follows each player's own.
 - **Conversations and choices** happen on the screen of the player who has
   them, and what they change counts once. Skipping a cutscene skips it for
   that player.

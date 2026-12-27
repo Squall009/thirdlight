@@ -15,7 +15,7 @@ import type {
   AudioCommand,
   AnimatorPose,
   ArrivalTarget,
-  CameraViewInfo,
+  GameView,
   DebugCommandCall,
   DebugCommandState,
   DecalRequest,
@@ -38,6 +38,7 @@ import type { FarSeenWire, PoolQueues } from '@thirdlight/voxel';
 import type { ManifestBehaviorRow } from './host';
 import type { HostingAsk, OnlineAsk, OnlineInit } from './online-wire';
 import type { RelayEffect, RelayTestFrame } from './relay-input';
+import type { ViewFrame } from './sim-views';
 import type { UiHitTarget } from './ui-hit';
 
 /** A scene's resolved entities (as the runtime loads them). */
@@ -148,9 +149,9 @@ export type SimCommand =
   | { readonly op: 'requestScene'; readonly sceneOp: 'load' | 'unload'; readonly sceneId: string }
   | { readonly op: 'requestArrival'; readonly sceneId: string; readonly to: ArrivalTarget }
   /** The viewport the view is drawn in (screen↔world projection's aspect). */
-  | { readonly op: 'setCameraViewport'; readonly width: number; readonly height: number }
-  /** The view the UI is drawn over (`ctx.ui.view()`). */
-  | { readonly op: 'setUiView'; readonly width: number; readonly height: number; readonly pixelRatio: number }
+  | { readonly op: 'setCameraViewport'; readonly width: number; readonly height: number; readonly view?: string }
+  /** The view the UI is drawn over (`ctx.ui.view()`), or one player's part of it. */
+  | { readonly op: 'setUiView'; readonly width: number; readonly height: number; readonly pixelRatio: number; readonly player?: number }
   /**
    * The page's frame statistics (`ctx.stats`), once per stats window, with the far field's GPU bytes the page holds to
    * on its machine beside the quality id (absent: the tier's floor; never the machine's figure itself).
@@ -314,7 +315,11 @@ export interface FrameState {
    * [px, py, pz, qx, qy, qz, qw, fovY, near, far, letterbox], before then after the
    * last step) and the committed view (null: no virtual camera).
    */
-  readonly cam?: { readonly pose: readonly number[]; readonly view: CameraViewInfo } | null;
+  readonly cam?: ViewFrame | null;
+  /** Who looks through which view, the main one first, when somebody at this machine came or went. */
+  readonly seats?: readonly GameView[];
+  /** The further players' views in that order, as `cam` is the first's, every frame while there are any. */
+  readonly views?: readonly (ViewFrame | null)[];
   /** Material parameters scripts changed (one change per object, material and parameter). */
   readonly mat?: readonly import('@thirdlight/runtime').MaterialRenderChange[];
   /** The environment preset blend, interpolated with the frame's alpha (when it changed; absent until a script used it). */

@@ -6,6 +6,7 @@ import { voxelPortalInfo, voxelRegionInfo, type VoxelChange } from './voxel-api'
 import { VoxelChanges } from './voxel-grid-access';
 import { VoxelWorldHost } from './voxel-world-host';
 import { RuntimeVoxels } from './voxel-worlds';
+import type { ViewLook } from './views';
 import type { WorldTransform } from './world-transform';
 
 describe('lit props stamped as they move', () => {
@@ -14,7 +15,7 @@ describe('lit props stamped as they move', () => {
     let shapes = 0;
     const box: PropShape = { inside: () => true, min: [-1, -0.5, -0.5], max: [1, 0.5, 0.5], position: [0, 0, 0], yaw: [1, 0], scale: 1 };
     const rv = new RuntimeVoxels(null, undefined, {
-      camera: () => null,
+      cameras: () => [],
       positionOf: () => [0, 0, 0],
       characters: () => [],
       worldTransform: (): WorldTransform => ({ position: [...pose.position], rotation: [...pose.rotation], scale: [1, 1, 1] }),
@@ -76,6 +77,39 @@ describe('a region as scripts read it', () => {
   });
 });
 
+describe('where the worlds are seen from', () => {
+  it('streams every world round each player\'s view, and round its own object while nobody looks', () => {
+    const spy = vi.spyOn(VoxelWorldHost.prototype, 'step');
+    try {
+      let cameras: readonly ViewLook[] = [];
+      const rv = new RuntimeVoxels(null, undefined, {
+        cameras: () => cameras,
+        positionOf: (id) => (id === 'wb' ? [40, 2, 0] : [0, 0, 0]),
+        characters: () => [],
+        worldTransform: (): WorldTransform => ({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }),
+        propShape: () => null,
+        warn: () => undefined,
+      });
+      rv.add([{ id: 'wa', components: { voxelWorld: { world: 'a' } } }, { id: 'wb', components: { voxelWorld: { world: 'b' } } }] as unknown as EntityV3[]);
+      /** Where each world was seen from in one step, and by which views. */
+      const seen = (...views: readonly ViewLook[]): Record<string, unknown> => {
+        cameras = views;
+        spy.mockClear();
+        rv.beginStep();
+        return Object.fromEntries(spy.mock.calls.map((c, i) => [(spy.mock.contexts[i] as VoxelWorldHost).name, [c[0].stream, c[0].views]]));
+      };
+      expect(seen()).toEqual({ a: [[[0, 0, 0]], undefined], b: [[[40, 2, 0]], undefined] });
+      const [first, second] = [{ view: 'main', at: [1, 2, 3] }, { view: 'player-2', at: [900, 5, 700] }];
+      const both = [[first.at, second.at], ['main', 'player-2']];
+      expect(seen(first, second)).toEqual({ a: both, b: both });
+      expect(seen(first)).toEqual({ a: [[first.at], ['main']], b: [[first.at], ['main']] });
+      rv.dispose();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('the water the worlds\' settles refill from', () => {
   it('gives a river only to the world its scene names, a scene without one to every world', () => {
     // The hosts' own setWater runs; the spy only hears what each world was given last.
@@ -86,7 +120,7 @@ describe('the water the worlds\' settles refill from', () => {
       return Object.fromEntries(given);
     };
     try {
-      const rv = new RuntimeVoxels(null, undefined, { camera: () => null, positionOf: () => [0, 0, 0], characters: () => [], worldTransform: (): WorldTransform => ({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }), propShape: () => null, warn: () => undefined });
+      const rv = new RuntimeVoxels(null, undefined, { cameras: () => [], positionOf: () => [0, 0, 0], characters: () => [], worldTransform: (): WorldTransform => ({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }), propShape: () => null, warn: () => undefined });
       const river = (id: string): EntityV3 => ({ id, components: { transform: { position: [0, 0, 0] }, spline: { points: [{ at: [0, 2, 0] }, { at: [20, 2, 0] }], width: 4, voxels: { kind: 'river', material: 5 } } } }) as unknown as EntityV3;
       // Two scenes, each with its world and a river; a third scene's river comes with no world.
       rv.add([{ id: 'wa', components: { voxelWorld: { world: 'a' } } } as unknown as EntityV3, river('ra')]);
@@ -112,7 +146,7 @@ describe('stamped objects whose cells do not collide', () => {
     try {
       const at: WorldTransform = { position: [4, 1, -2], rotation: [0, Math.sin(0.25), 0, Math.cos(0.25)], scale: [2, 1, 1] };
       const rv = new RuntimeVoxels({ stampedModels: ['deck'], open: () => new Promise(() => undefined) } as unknown as ConstructorParameters<typeof RuntimeVoxels>[0], undefined, {
-        camera: () => null,
+        cameras: () => [],
         positionOf: () => [0, 0, 0],
         characters: () => [],
         worldTransform: () => at,

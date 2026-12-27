@@ -386,7 +386,7 @@ export class RuntimeOnline implements OnlineControl {
       maps: state.maps,
       transform: (id) => rt.sim.curr.get(id),
       authored: (id) => rt.sim.entities.get(id)?.transform,
-      free: (id) => !rt.sockets.rides(id) && !rt.views.held.has(id),
+      free: (id) => !rt.sockets.rides(id) && !rt.views.isHeld(id),
       standsOn: (id) => this.standsOn(id),
       leansOn: (id) => (this.rt.sim.parentOf(id) === null ? this.rt.chars.controllers.leansOn(id) : null),
       foot: (id) => -(this.rt.chars.controllers.bodyOf(id)?.bottom ?? 0),
@@ -548,6 +548,11 @@ export class RuntimeOnline implements OnlineControl {
   /** A script found players at other machines using an action. */
   readElsewhere(slots: readonly number[]): void {
     this.calls.read(slots);
+  }
+
+  /** `player.ui` or `player.camera` of a player wherever they play (`raw`: as it is in this machine's game). */
+  ownOf<T extends object>(api: 'ui' | 'camera', slot: number, raw: T): T {
+    return this.calls.ownOf(api, slot, raw);
   }
 
   /** A timeline keys a part of an object. */

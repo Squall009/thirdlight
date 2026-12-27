@@ -249,7 +249,8 @@ describe('what happens to objects in a game played together', () => {
     await tap(ann, 'interact');
     await party.run(1.2);
     const values = (m: Machine): Any => m.rt.uiView().model;
-    expect(all.map((m) => [values(m)['wave'], values(m)['heard'], values(m)['hint'] ?? null])).toEqual([[2, true, null], [2, true, 'pulled'], [2, true, null]]);
+    const hint = (m: Machine): unknown => values(m)['hint'] ?? m.rt.uiView().players?.map((p: Any) => p.model['hint'] ?? null).join() ?? null;
+    expect(all.map((m) => [values(m)['wave'], values(m)['heard'], hint(m)])).toEqual([[2, true, null], [2, true, 'pulled'], [2, true, null]]);
     expect(counters(bob)['levers']).toBe(1);
     // Every machine plays the timeline itself; who comes later finds the gate where it ended.
     for (const m of all) expect(m.at('gate')![1]).toBeCloseTo(4, 3);

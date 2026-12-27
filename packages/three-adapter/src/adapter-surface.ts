@@ -119,13 +119,13 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
   }
 
   const api: SceneAdapter = {
-    renderFrame: () => frame.draw(false),
+    renderFrame: (force) => frame.draw(force === true),
     captureScreenshot,
     captureThumbnail,
     rendererStarting: (): boolean => !state.disposed && p.renderer.starting(),
     diagnostics: () => ({ ok: true, diagnostics: adapterDiagnostics(p, frame) }),
     frameStats: () => ({ frame: { drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles }, occlusion: p.occlusion.summary() }),
-    dispose,
+    dispose: () => p.renderer.inPicture(dispose),
     renderedNodes: (entityId, names) => (state.disposed ? null : models.nodePoses(entityId, names)),
     setLodTuning(tuning: { readonly bias?: number; readonly hysteresis?: number }): void {
       p.qualityControl.setProjectLod(tuning);
@@ -139,6 +139,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     qualityLevelSettings: () => p.qualityControl.level(),
     qualityLevelSettled: () => p.qualityControl.settled() || p.renderer.failed(),
     pageMemory: () => p.qualityControl.memory,
+    setTextureMemory: (scale) => p.qualityControl.memory.setPlayer(scale),
     farGpuBudgetBytes: () => memoryBudgetBytes(p.qualityControl.level(), 'farGpu', p.qualityControl.memory.machine()),
     materialLibrary: () => p.materials.library,
     underwaterEye: () => p.materials.library?.fluid.underwater.eye ?? null,
@@ -185,8 +186,10 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
       // In front: the point's depth in camera space is negative (cameras look down −Z).
       const front = projectScratch2.copy(v).applyMatrix4(camera.matrixWorldInverse).z < 0;
       v.project(camera);
-      out[0] = (v.x + 1) / 2;
-      out[1] = (1 - v.y) / 2;
+      // A place behind the camera projects mirrored: turned back, it is on the side one turns to for seeing it.
+      const side = front ? 1 : -1;
+      out[0] = (1 + side * v.x) / 2;
+      out[1] = (1 - side * v.y) / 2;
       out[2] = front ? 1 : 0;
       return true;
     },
@@ -269,6 +272,13 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     cover: () => level.scatter.cover,
     plants: () => level.scatter.plants,
     currentRenderer: () => (state.disposed ? null : p.renderer.current()),
+    rendererHandle: () => p.renderer.handle,
+    captureCheck: () => p.renderer.gpuErrors.captureCheck(),
+    renderScale: () => p.renderControl.diagnostics().scale,
+    asked: () => {
+      const effects = p.effects.player === null ? [] : p.effects.player.asked();
+      return effects === null ? null : { effects, decals: p.materials.projectors?.asked() ?? [], materials: p.materials.runtime?.asked() ?? [] };
+    },
     frameSkipped: () => frame.skipped || p.precompile.active(),
     lightSettling: () => p.surfaceLight?.settling === true,
     lastFrame: () => ({ drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles, samples: frame.msaaMark, batching: p.batcher !== null && frame.drawn ? p.batcher.diagnostics() : null }),

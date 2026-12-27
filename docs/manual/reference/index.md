@@ -30,17 +30,18 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (acknowledgeBehaviorTrust to revertPrefabOverrides)](ops-detail-a-r.md) | 69 sections |
 | [Command op arguments (revokeBehaviorTrust to writeKitTestScene)](ops-detail-r-w.md) | 52 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 98 sections |
-| [Types (FLUID_FIELDS to PartialTransformArgs)](types-f-p.md) | 97 sections |
-| [Types (PastedObject to StrokeSurfaceSample)](types-p-s.md) | 98 sections |
-| [Types (StructureOpening to WindOctave)](types-s-w.md) | 71 sections |
+| [Types (FLUID_FIELDS to PaintVerticesArgs)](types-f-p.md) | 97 sections |
+| [Types (PartialTransformArgs to StairFacing)](types-p-s.md) | 99 sections |
+| [Types (StampEdit to VoxelLightMode)](types-s-v.md) | 70 sections |
+| [Types (VoxelMaterialUse to WindOctave)](types-v-w.md) | 6 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
-| [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 19 sections |
-| [Script API types (from `BehaviorApp`)](script-types-behavior-app.md) | 58 sections |
-| [Script API types (from `CollectEventRecord`)](script-types-collect-event-record.md) | 50 sections |
-| [Script API types (from `BehaviorNetObjects`)](script-types-behavior-net-objects.md) | 86 sections |
-| [Script API types (from `NetPathBatch`)](script-types-net-path-batch.md) | 36 sections |
+| [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 17 sections |
+| [Script API types (from `BehaviorDisplay`)](script-types-behavior-display.md) | 57 sections |
+| [Script API types (from `InputRebindOptions`)](script-types-input-rebind-options.md) | 50 sections |
+| [Script API types (from `NetConnection`)](script-types-net-connection.md) | 84 sections |
+| [Script API types (from `NavPathStatus`)](script-types-nav-path-status.md) | 42 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -49,10 +50,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors |
 | [Graph: Visual script (part 2, from Cross product (`vec.cross`))](graph-behavior-2.md) | Lists, Maps, Random, Debug, Script, Action, Intents, Settings |
 | [Graph: Visual script (part 3, from Physics)](graph-behavior-3.md) | Physics, Tags, World, Scenes, Input, Animator |
-| [Graph: Visual script (part 4, from Animation speed (`api.animator.speed`))](graph-behavior-4.md) | Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look |
+| [Graph: Visual script (part 4, from Set animation speed (`api.animator.setSpeed`))](graph-behavior-4.md) | Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look |
 | [Graph: Visual script (part 5, from Set look (`api.look.set`))](graph-behavior-5.md) | Audio, Effects, Decals, Save, Splines, Voxels, Navigation, Walker, Senses, Camera |
 | [Graph: Visual script (part 6, from Turn camera (`api.camera.turn`))](graph-behavior-6.md) | Sockets, Materials, Parts, Saves, Assets, Players, Online, UI |
-| [Graph: Visual script (part 7, from UI view (`api.ui.view`))](graph-behavior-7.md) | Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 7, from Set UI input text (`api.ui.setText`))](graph-behavior-7.md) | Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 24 sections |
 | [Graph: Script function (part 3, from Camera)](graph-behavior-function-3.md) | 21 sections |
@@ -68,7 +69,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animation-range.ts`)](limits-project-model-1.md) | 32 sections |
-| [Limits and defaults: project-model (part 2, from `impact-fields.ts`)](limits-project-model-2.md) | 27 sections |
+| [Limits and defaults: project-model (part 2, from `impact-fields.ts`)](limits-project-model-2.md) | 28 sections |
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
 | [Limits and defaults: project-model (part 4, from `voxel-kit.ts`)](limits-project-model-4.md) | `voxel-kit.ts`, `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `walker.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | 13 sections |

@@ -172,6 +172,12 @@ export interface EffectsPlayer {
   prepared(): { readonly done: number; readonly total: number };
   /** Stop spawning on an attached entity while it is hidden (collected, defeated); resume when it shows again. */
   setAttachedActive(entityId: string, active: boolean): void;
+  /**
+   * What was asked of it that still shows, as the requests that lead there again: the scripts' plays that go on until
+   * they are stopped (looping effects), and the objects' own that a signal started or stopped (null: some plays still
+   * wait for their start, ask in the next frame).
+   */
+  asked(): EffectRequestLike[] | null;
   /** A runtime presentation request (`objectOf`: an entity's object, for plays on an entity). */
   request(req: EffectRequestLike, objectOf: (entityId: string) => THREE.Object3D | undefined): void;
   /**
@@ -216,6 +222,21 @@ interface Playing extends EffectPlayParts {
   hidden: boolean;
   /** Disposed: nothing more is built for it. */
   gone?: true;
+}
+
+/** See {@link EffectsPlayer.asked} (`startsItself`: whether an object's own effect plays from the start). */
+function askedPlays(playing: readonly Playing[], startsItself: (entityId: string) => boolean): EffectRequestLike[] {
+  const out: EffectRequestLike[] = [];
+  for (const p of playing) {
+    if (!p.def.loop) continue;
+    const goesOn = p.hidden || (p.cpu ?? p.gpu?.planner)?.spawning() !== false;
+    if (!p.component) {
+      if (p.handle > 0 && goesOn) out.push({ op: 'play', effectId: p.effectId, handle: p.handle, entityId: p.entityId, position: (p.entityId === null ? p.position : p.offset).toArray(), params: p.overrides, source: 'script' });
+    } else if (goesOn !== startsItself(p.entityId!)) {
+      out.push({ op: goesOn ? 'play' : 'stop', effectId: goesOn ? p.effectId : '', handle: 0, entityId: p.entityId, position: [0, 0, 0], params: null, source: 'component' });
+    }
+  }
+  return out;
 }
 
 function paramsKey(p: Readonly<Record<string, unknown>> | null | undefined): string {
@@ -652,6 +673,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
         }
       }
     },
+    asked: () => (waiting.count > 0 ? null : askedPlays(playing, (id) => attached.get(id)?.component.playOnStart !== false)),
     request(req, objectOf) {
       if (req.op === 'set') return retunePlays(req, playing, waiting);
       if (req.op === 'stop') {

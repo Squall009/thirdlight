@@ -291,7 +291,7 @@ describe('a world\'s sea through the backend', () => {
         for (const n of e.removed) shown.delete(mipNodeKey(n));
         for (const a of e.added) shown.set(mipNodeKey(a), a);
       });
-      far.setEye(128, 30, 128);
+      far.setEyes([{ at: [128, 30, 128], near: null }]);
       far.update();
       await far.settle();
       expect(far.metrics().problem).toBeNull();

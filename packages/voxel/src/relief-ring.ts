@@ -2,7 +2,8 @@
  * The relief ring: which level-0 derive sections also derive the relief
  * mesh (relief-mesh.ts) around a focus, planned per section (an 8 m cube
  * at the default edge) rather than per storage chunk, so the ring hugs
- * the distance it is drawn to.
+ * the distance it is drawn to. A split screen's world has a focus a view:
+ * one ring round all of them, by the nearest.
  *
  * - **Distances.** `radius` is where the displacement ends (the vertex
  *   stage's fade reaches nothing there, {@link reliefFade}). A section
@@ -11,7 +12,7 @@
  *   leaves only past that plus {@link RELIEF_HYSTERESIS_CELLS}: a section
  *   changes only where nothing of it is displaced, so a section turning
  *   relief or plain never pops. Distances are 3D, from the section's centre
- *   to the focus, as the fade's are.
+ *   to the (nearest) focus, as the fade's are.
  * - **Neighbours.** A relief section keeps its edges toward plain sections
  *   whole and fixed (`plainNeighbours`), so a change of one section's state
  *   also changes the relief meshes of the relief sections round it: a plan
@@ -109,17 +110,22 @@ export function checkReliefRing(s: ReliefRingSettings): void {
   if (!Number.isFinite(s.radius) || s.radius < 0) throw new RangeError(`relief ring: radius ${s.radius} cells`);
 }
 
+/** Whether any of the foci is `cells` or more from where it was (or one came or went). */
+function movedBy(now: readonly Focus[], was: readonly Focus[], cells: number): boolean {
+  return now.length !== was.length || now.some((f, i) => Math.hypot(f.x - was[i]!.x, f.y - was[i]!.y, f.z - was[i]!.z) >= cells);
+}
+
 export class ReliefRing {
   private settings: ReliefRingSettings = { n: 0, radius: 0 };
   private readonly members = new Map<number, SectionCoord>();
-  /** Where sections join (cells from the focus to their centre): the settings' mesh radius, or less after a {@link fit}. */
+  /** Where sections join (cells from the nearest focus to their centre): the settings' mesh radius, or less after a {@link fit}. */
   private limit = 0;
-  /** The focus the ring was last planned at (null: plan at the next call). */
-  private planned: Focus | null = null;
+  /** The foci the ring was last planned at (null: plan at the next call). */
+  private planned: readonly Focus[] | null = null;
   /** Sections to mesh again at the next plan whatever their state (the lattice step changed). */
   private restep: SectionCoord[] = [];
-  /** Where the ring last shrank to fit its share (null: at its full radius). */
-  private shrunkAt: Focus | null = null;
+  /** Where the foci were when the ring last shrank to fit its share (null: at its full radius). */
+  private shrunkAt: readonly Focus[] | null = null;
   /** Sections dropped to fit the share, and plans made, since the ring was set. */
   readonly counters = { plans: 0, shrinks: 0, dropped: 0 };
 
@@ -182,31 +188,32 @@ export class ReliefRing {
     return { n: this.settings.n, plainNeighbours };
   }
 
-  /** The relief sections and their distance (cells) from the focus planned at. */
+  /** The relief sections and their distance (cells) from the nearest focus planned at. */
   *list(): IterableIterator<SectionCoord & { readonly d: number }> {
     const f = this.planned;
     for (const c of this.members.values()) yield { ...c, d: f === null ? 0 : this.distance(c.sx, c.sy, c.sz, f) };
   }
 
-  private distance(sx: number, sy: number, sz: number, f: Focus): number {
+  private distance(sx: number, sy: number, sz: number, foci: readonly Focus[]): number {
     const e = this.sections.edge;
-    return Math.hypot((sx + 0.5) * e - f.x, (sy + 0.5) * e - f.y, (sz + 0.5) * e - f.z);
+    let best = Infinity;
+    for (const f of foci) best = Math.min(best, Math.hypot((sx + 0.5) * e - f.x, (sy + 0.5) * e - f.y, (sz + 0.5) * e - f.z));
+    return best;
   }
 
   /**
-   * Plans the ring round `focus` (cells): the sections that turned relief
-   * or plain, or null when the focus has not moved a cell since the last
-   * plan (and nothing asked for a new one). A shrunk ring takes its full
-   * radius again once the focus is a section edge from where it shrank.
+   * Plans the ring round the foci (cells): the sections that turned relief
+   * or plain, or null when none of them moved a cell since the last plan
+   * (and nothing asked for a new one). A shrunk ring takes its full radius
+   * again once one is a section edge from where it shrank.
    */
-  plan(focus: Focus): SectionCoord[] | null {
-    const last = this.planned;
-    if (last !== null && Math.hypot(focus.x - last.x, focus.y - last.y, focus.z - last.z) < REPLAN_CELLS) return null;
-    if (this.shrunkAt !== null && Math.hypot(focus.x - this.shrunkAt.x, focus.y - this.shrunkAt.y, focus.z - this.shrunkAt.z) >= this.sections.edge) {
+  plan(...foci: readonly Focus[]): SectionCoord[] | null {
+    if (this.planned !== null && !movedBy(foci, this.planned, REPLAN_CELLS)) return null;
+    if (this.shrunkAt !== null && movedBy(foci, this.shrunkAt, this.sections.edge)) {
       this.limit = this.meshRadius();
       this.shrunkAt = null;
     }
-    this.planned = { x: focus.x, y: focus.y, z: focus.z };
+    this.planned = foci.map((f) => ({ x: f.x, y: f.y, z: f.z }));
     this.counters.plans++;
     const changed: SectionCoord[] = this.restep;
     this.restep = [];
@@ -217,10 +224,10 @@ export class ReliefRing {
       const keep = this.limit + RELIEF_HYSTERESIS_CELLS;
       const lo = (v: number): number => Math.floor((v - keep) / e);
       const hi = (v: number): number => Math.floor((v + keep) / e);
-      for (let sx = lo(focus.x); sx <= hi(focus.x); sx++) for (let sz = lo(focus.z); sz <= hi(focus.z); sz++) for (let sy = lo(focus.y); sy <= hi(focus.y); sy++) {
+      for (const focus of foci) for (let sx = lo(focus.x); sx <= hi(focus.x); sx++) for (let sz = lo(focus.z); sz <= hi(focus.z); sz++) for (let sy = lo(focus.y); sy <= hi(focus.y); sy++) {
         if (!chunkInWorld(g, sx, sy, sz)) continue;
         const key = chunkKey(g, sx, sy, sz);
-        const d = this.distance(sx, sy, sz, focus);
+        const d = this.distance(sx, sy, sz, foci);
         const was = this.members.get(key);
         if (d <= this.limit || (was !== undefined && d <= keep)) next.set(key, was ?? { sx, sy, sz });
       }

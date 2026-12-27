@@ -2281,7 +2281,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "showTo",
       "kind": "method",
       "detail": "(slot: number): boolean",
-      "doc": "What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it i"
+      "doc": "What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. Where several play at that machine, the"
     }
   ],
   "BehaviorOnline.ended": [
@@ -2396,7 +2396,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "local",
       "kind": "property",
       "detail": "boolean",
-      "doc": "They play on this machine."
+      "doc": "They play on this machine: their view is drawn here."
     },
     {
       "name": "entityId",
@@ -2410,6 +2410,89 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "BehaviorInputView",
       "type": "BehaviorInputView",
       "doc": "Their input this step, as `ctx.input` reads the first local player's."
+    },
+    {
+      "name": "camera",
+      "kind": "property",
+      "detail": "BehaviorCamera",
+      "type": "BehaviorCamera",
+      "doc": "The cameras of the view they look through, as `ctx.camera` (what it reads is of a view at this machine)."
+    },
+    {
+      "name": "ui",
+      "kind": "property",
+      "detail": "BehaviorPlayerUi",
+      "type": "BehaviorPlayerUi",
+      "doc": "The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads before everybody's values."
+    }
+  ],
+  "BehaviorPlayerUi": [
+    {
+      "name": "get",
+      "kind": "method",
+      "detail": "(path: string): unknown",
+      "doc": "The published value at a path (null when there is none)."
+    },
+    {
+      "name": "set",
+      "kind": "method",
+      "detail": "(path: string, value: unknown): boolean",
+      "doc": "Publish a value at a view-model path (\"hud.hp\", \"party.0.name\"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB."
+    },
+    {
+      "name": "clear",
+      "kind": "method",
+      "detail": "(path: string): boolean",
+      "doc": "Remove a path from the view model (`false` when it was not there)."
+    },
+    {
+      "name": "show",
+      "kind": "method",
+      "detail": "(docId: string, options?: { layer?: number | undefined; modal?: boolean | undefined; } | undefined): boolean",
+      "doc": "Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document."
+    },
+    {
+      "name": "hide",
+      "kind": "method",
+      "detail": "(docId: string): boolean",
+      "doc": "Hide a shown UI document (`false` when it was not shown)."
+    },
+    {
+      "name": "isShown",
+      "kind": "method",
+      "detail": "(docId: string): boolean",
+      "doc": "The document is shown."
+    },
+    {
+      "name": "play",
+      "kind": "method",
+      "detail": "(docId: string, tween: string, widgetId?: string | undefined): boolean",
+      "doc": "Play a tween of a document (on a widget, or the whole document). Presentation only."
+    },
+    {
+      "name": "focus",
+      "kind": "method",
+      "detail": "(docId: string, widgetId: string, index?: number | undefined): boolean",
+      "doc": "Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index."
+    },
+    {
+      "name": "setText",
+      "kind": "method",
+      "detail": "(docId: string, widgetId: string, text: string, index?: number | undefined): boolean",
+      "doc": "Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing"
+    },
+    {
+      "name": "preloadImages",
+      "kind": "method",
+      "detail": "(assetIds: readonly string[]): boolean",
+      "doc": "Ask the host to fetch and decode UI texture assets ahead of use so screens open without pop-in or stylesheet churn. Returns `false` for a non-list, more than 64 entries, or an invalid asset id. Presentation only: not in the digest."
+    },
+    {
+      "name": "view",
+      "kind": "method",
+      "detail": "(): BehaviorUiView",
+      "returns": "BehaviorUiView",
+      "doc": "The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the"
     }
   ],
   "BehaviorPlayers": [
@@ -2486,7 +2569,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "drive",
       "kind": "method",
       "detail": "(slot: number, entityId: string | null): boolean",
-      "doc": "A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input."
+      "doc": "A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input, and a camera that follows a player follows it."
     }
   ],
   "BehaviorPointer": [
@@ -3594,7 +3677,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "events",
       "kind": "method",
       "detail": "(): readonly BehaviorUiEvent[]",
-      "doc": "The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order."
+      "doc": "The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order. One of a player's own document has their number as `player`; the scripts of the other players' ch"
     },
     {
       "name": "event",
@@ -3670,6 +3753,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "type": "UiDragSource",
       "optional": true,
       "doc": "A drop: the widget dragged onto `widget` (of the same document), and its list item."
+    },
+    {
+      "name": "own",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "It happened in this player's own part of the screen, in a document each player has for themselves: it is theirs alone."
     }
   ],
   "BehaviorUiView": [
@@ -4976,7 +5066,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "(x: number, y: number, maxDistance?: number | undefined, filter?: PhysicsQueryFilter | undefined): PhysicsHit | null",
       "returns": "PhysicsHit",
       "optional": true,
-      "doc": "What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`) cast into the colliders, within `maxDistance` (default 1000 m)."
+      "doc": "What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`; that player's own view for a script on a player's character) cast into the colliders, within `maxDistance` (default 1000 m)"
     },
     {
       "name": "pickAtPointer",
@@ -4984,7 +5074,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "(maxDistance?: number | undefined, filter?: PhysicsQueryFilter | undefined): PhysicsHit | null",
       "returns": "PhysicsHit",
       "optional": true,
-      "doc": "What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, what is at the view's centre."
+      "doc": "What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, or for a further player at the machine, who has no pointer, what is at the centre of their view."
     }
   ],
   "PhysicsVec3": [
@@ -5688,6 +5778,20 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "type": "UiDragSource",
       "optional": true,
       "doc": "A drop: the widget dragged onto `widget` (of the same document), and its list item."
+    },
+    {
+      "name": "player",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "Who did it: the player's number (absent: the first player at the machine it happened at)."
+    },
+    {
+      "name": "own",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "It happened in this player's own part of the screen, in a document each player has for themselves: it is theirs alone."
     }
   ],
   "Vec2": [

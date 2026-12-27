@@ -1,14 +1,14 @@
 /**
  * Ambient water sound, placed on the simulation thread from the fluids near
- * the listener (where the camera looks, else the first character) and
- * played as looping positional sounds on the sfx bus:
+ * the listeners (where each player's camera looks, else the first
+ * character) and played as looping positional sounds on the sfx bus:
  *
  * - **What sounds**: the fall points (flow.ts `fallPointsIn`: a lip pouring
  *   at least {@link AMBIENT_MIN_DROP_M} onto ground found under it), the
  *   flowing surfaces and the shores (water/ambient.ts `surfaceSoundsIn`,
- *   a column every {@link AMBIENT_STRIDE_CELLS} cells), in a box round the
- *   listener swept one row of cells a step (so no step reads the whole box,
- *   and of a row only the chunks that hold liquid).
+ *   a column every {@link AMBIENT_STRIDE_CELLS} cells), in a box round each
+ *   listener swept one row of cells a step (view-sweep.ts: no step reads a
+ *   whole box, and of a row only the chunks that hold liquid).
  * - **Pooled**: one emitter for each kind and liquid in each cell of a
  *   {@link AMBIENT_POOL_M} grid, at the middle of what it pools, louder the
  *   more it pools (falls by their width and height, flowing surfaces by
@@ -26,8 +26,9 @@
 import { FALL_SEARCH_CELLS, VOXEL_SIZE_M, type CellBox, type FallPoint, type SurfaceSoundPoint } from '@thirdlight/voxel';
 
 import type { AudioSpatial } from './audio-mixer';
+import { fromNearest, ViewSweep } from './view-sweep';
 
-/** Metres round the listener (across, and up or down) ambient water is placed from. */
+/** Metres round a listener (across, and up or down) ambient water is placed from. */
 export const AMBIENT_RADIUS_M = 32;
 export const AMBIENT_HEIGHT_M = 12;
 /** Cells between the surface columns read (a column a metre). */
@@ -71,10 +72,11 @@ function assetOf(sounds: AmbientSounds, material: number, kind: AmbientKind): st
 }
 
 /**
- * The emitters for a listener at `listener` from the falls and sounding surfaces found round it: pooled by kind,
- * liquid and grid cell, those with a sound, the nearest {@link AMBIENT_MAX_EMITTERS} (ties in the order found).
+ * The emitters for listeners at `listeners` from the falls and sounding surfaces found round them: pooled by kind,
+ * liquid and grid cell, those with a sound, the {@link AMBIENT_MAX_EMITTERS} nearest to one of them (ties in the order
+ * found).
  */
-export function poolAmbient(listener: readonly number[], falls: readonly FallPoint[], surfaces: readonly SurfaceSoundPoint[], sounds: AmbientSounds): AmbientEmitter[] {
+export function poolAmbient(listeners: readonly (readonly number[])[], falls: readonly FallPoint[], surfaces: readonly SurfaceSoundPoint[], sounds: AmbientSounds): AmbientEmitter[] {
   interface Pool {
     kind: AmbientKind;
     material: number;
@@ -102,8 +104,7 @@ export function poolAmbient(listener: readonly number[], falls: readonly FallPoi
     const at = [p.sum[0] / p.count, p.sum[1] / p.count, p.sum[2] / p.count] as const;
     // Falls by width × height (a 4 m-wide, 4 m-high fall at full), flowing by speed summed (8 m of a 1 m/s stream), shores by length (16 m).
     const volume = Math.min(1, p.kind === 'falling' ? p.loud / 16 : p.kind === 'flowing' ? p.loud / 8 : p.loud / 16);
-    const d = (at[0] - listener[0]!) ** 2 + (at[1] - listener[1]!) ** 2 + (at[2] - listener[2]!) ** 2;
-    out.push({ key, kind: p.kind, material: p.material, assetId: assetOf(sounds, p.material, p.kind)!, at, volume: Math.round(volume * 1000) / 1000, count: p.count, d, order: p.order });
+    out.push({ key, kind: p.kind, material: p.material, assetId: assetOf(sounds, p.material, p.kind)!, at, volume: Math.round(volume * 1000) / 1000, count: p.count, d: fromNearest(listeners, at), order: p.order });
   }
   out.sort((a, b) => a.d - b.d || a.order - b.order);
   return out.slice(0, AMBIENT_MAX_EMITTERS).map((e) => ({ key: e.key, kind: e.kind, material: e.material, assetId: e.assetId, at: e.at, volume: e.volume, count: e.count }));
@@ -111,8 +112,8 @@ export function poolAmbient(listener: readonly number[], falls: readonly FallPoi
 
 /** What the ambience reads of the simulation. */
 export interface FluidAmbienceSource {
-  /** Where the listener is (null: none). */
-  listener(): readonly number[] | null;
+  /** Where the listeners are (none: nobody hears). */
+  listeners(): readonly (readonly number[])[];
   fallsIn(box: CellBox): readonly FallPoint[];
   surfacesIn(box: CellBox, stride: number): readonly SurfaceSoundPoint[];
   readonly sounds: AmbientSounds;
@@ -127,13 +128,17 @@ export interface FluidAmbienceSink {
 }
 
 export class FluidAmbience {
-  /** The sweep over the box round the listener: its box, the next row, and what it found so far. */
-  private sweep: { box: CellBox; row: number; falls: FallPoint[]; surfaces: SurfaceSoundPoint[] } | null = null;
+  /** The sweep over the boxes round the listeners, and what it found so far. */
+  private readonly sweep: ViewSweep;
+  private falls: FallPoint[] = [];
+  private surfaces: SurfaceSoundPoint[] = [];
   /** The emitters sounding, by key, with their handles. */
   private readonly playing = new Map<string, { readonly handle: number; readonly emitter: AmbientEmitter }>();
   private sink: FluidAmbienceSink | null = null;
 
-  constructor(private readonly src: FluidAmbienceSource) {}
+  constructor(private readonly src: FluidAmbienceSource) {
+    this.sweep = new ViewSweep({ across: AMBIENT_RADIUS_M, up: AMBIENT_HEIGHT_M }, () => src.listeners());
+  }
 
   /** The emitters sounding now (diagnostics, tests). */
   emitters(): readonly AmbientEmitter[] {
@@ -144,39 +149,23 @@ export class FluidAmbience {
   step(sink: FluidAmbienceSink): void {
     this.sink = sink;
     if (!this.src.anySound) return;
-    if (this.sweep === null) {
-      const c = this.src.listener();
-      if (c === null) {
-        this.choose([]);
-        return;
-      }
-      const m = VOXEL_SIZE_M;
-      const box: CellBox = {
-        minX: Math.floor((c[0]! - AMBIENT_RADIUS_M) / m),
-        maxX: Math.floor((c[0]! + AMBIENT_RADIUS_M) / m),
-        minY: Math.floor((c[1]! - AMBIENT_HEIGHT_M) / m),
-        maxY: Math.floor((c[1]! + AMBIENT_HEIGHT_M) / m),
-        minZ: Math.floor((c[2]! - AMBIENT_RADIUS_M) / m),
-        maxZ: Math.floor((c[2]! + AMBIENT_RADIUS_M) / m),
-      };
-      this.sweep = { box, row: box.minY, falls: [], surfaces: [] };
-    }
-    const s = this.sweep;
-    const row = { ...s.box, minY: s.row, maxY: s.row };
-    // A fall whose foot was not found (off a world's edge, into a chasm) is not near: it does not sound.
-    for (const f of this.src.fallsIn(row)) if (f.height < FALL_SEARCH_CELLS * VOXEL_SIZE_M) s.falls.push(f);
-    s.surfaces.push(...this.src.surfacesIn(row, AMBIENT_STRIDE_CELLS));
-    s.row += 1;
-    if (s.row <= s.box.maxY) return;
-    this.sweep = null;
-    const c = this.src.listener();
-    this.choose(c === null ? [] : poolAmbient(c, s.falls, s.surfaces, this.src.sounds));
+    const listeners = this.sweep.step((row, fresh) => {
+      // A fall whose foot was not found (off a world's edge, into a chasm) is not near: it does not sound.
+      for (const f of this.src.fallsIn(row)) if (f.height < FALL_SEARCH_CELLS * VOXEL_SIZE_M && fresh(f.at)) this.falls.push(f);
+      for (const w of this.src.surfacesIn(row, AMBIENT_STRIDE_CELLS)) if (fresh(w.at)) this.surfaces.push(w);
+    });
+    if (listeners === null) return;
+    this.choose(listeners.length === 0 ? [] : poolAmbient(listeners, this.falls, this.surfaces, this.src.sounds));
+    this.falls = [];
+    this.surfaces = [];
   }
 
   /** A new run: every loop stopped, the sweep begun again. */
   reset(): void {
     this.choose([]);
-    this.sweep = null;
+    this.sweep.reset();
+    this.falls = [];
+    this.surfaces = [];
   }
 
   private choose(next: readonly AmbientEmitter[]): void {

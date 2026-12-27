@@ -15,12 +15,12 @@
  *   every {@link WAKE_INTERVAL_S} of moving, counted in steps; none while
  *   still, and none by what goes deeper than {@link WAKE_DEPTH_M} (a stone
  *   that sinks). Of the loose bodies only the {@link WAKE_MAX_ADRIFT} nearest
- *   to the camera: a harbour full of barrels in a storm would have a puff in
+ *   to a camera: a harbour full of barrels in a storm would have a puff in
  *   every step otherwise.
- * - **Mist** at the fall points near the camera (the voxel worlds'
- *   `fallsIn`, one row of cells a step over a box round it, so no step reads
- *   the whole box, and of a row only the chunks that hold liquid), the
- *   nearest {@link MIST_MAX_PLAYS} that drop at least {@link MIST_MIN_DROP_M}
+ * - **Mist** at the fall points near a camera (the voxel worlds' `fallsIn`,
+ *   one row of cells a step over a box round each player's, view-sweep.ts:
+ *   no step reads a whole box, and of a row only the chunks that hold
+ *   liquid), the nearest {@link MIST_MAX_PLAYS} that drop at least {@link MIST_MIN_DROP_M}
  *   onto ground found under them: a looping play at each fall's foot,
  *   stopped when it leaves the chosen set.
  *
@@ -34,6 +34,7 @@ import { FALL_SEARCH_CELLS, VOXEL_SIZE_M, type CellBox, type FallPoint } from '@
 
 import type { Adrift } from './floating';
 import type { EffectRequest } from './types-behavior';
+import { fromNearest, ViewSweep } from './view-sweep';
 import type { FluidEventRecord, WaterAt } from './water-api';
 
 /** Metres a second downward an object must go into a fluid at for a splash (a step off a half-metre bank is about 4). */
@@ -50,7 +51,7 @@ export const WAKE_INTERVAL_S = 0.25;
 export const WAKE_MAX_ADRIFT = 16;
 /** How far behind the mover (metres, against its motion) a wake's puff is laid. */
 const WAKE_BEHIND_M = 0.3;
-/** Metres round the camera (across and up or down) fall points are looked for. */
+/** Metres round a camera (across and up or down) fall points are looked for. */
 export const MIST_RADIUS_M = 24;
 export const MIST_HEIGHT_M = 12;
 /** Falls throwing mist at once (the nearest). */
@@ -72,8 +73,8 @@ export interface FluidEffectsSource {
   velocityOf(id: string): readonly number[] | undefined;
   /** The fluid at a point (its surface and flow). */
   at(x: number, y: number, z: number): WaterAt | null;
-  /** Where the camera looks (null: none). */
-  camera(): readonly number[] | null;
+  /** Where each player's camera looks (none: nobody's does). */
+  cameras(): readonly (readonly number[])[];
   /** The loaded worlds' fall points in a box of cells. */
   fallsIn(box: CellBox): readonly FallPoint[];
 }
@@ -96,7 +97,6 @@ interface Mover {
   readonly due: boolean;
 }
 
-const distance2 = (a: readonly number[], b: readonly number[]): number => (a[0]! - b[0]!) ** 2 + (a[1]! - b[1]!) ** 2 + (a[2]! - b[2]!) ** 2;
 const key = (p: readonly number[]): string => `${Math.round(p[0]! * 100)},${Math.round(p[1]! * 100)},${Math.round(p[2]! * 100)}`;
 
 export class FluidEffects {
@@ -105,10 +105,13 @@ export class FluidEffects {
   private steps = 0;
   /** The falls throwing mist (by their foot's place). */
   private readonly mist = new Map<string, MistPlay>();
-  /** The sweep over the box round the camera: its box, the next row, and the falls found so far. */
-  private sweep: { box: CellBox; row: number; found: FallPoint[] } | null = null;
+  /** The sweep over the boxes round the cameras, and the falls found so far. */
+  private readonly sweep: ViewSweep;
+  private found: FallPoint[] = [];
 
-  constructor(private readonly src: FluidEffectsSource) {}
+  constructor(private readonly src: FluidEffectsSource) {
+    this.sweep = new ViewSweep({ across: MIST_RADIUS_M, up: MIST_HEIGHT_M }, () => src.cameras());
+  }
 
   /** After a step's fluid events: the step's splashes, wakes and mist changes, pushed in that order (`hz`: steps a second). */
   step(hz: number, push: (r: FluidEffectRequest) => number): void {
@@ -126,7 +129,8 @@ export class FluidEffects {
   reset(): void {
     this.movers.clear();
     this.mist.clear();
-    this.sweep = null;
+    this.sweep.reset();
+    this.found = [];
   }
 
   private play(push: (r: FluidEffectRequest) => number, kind: FluidEffectKind, at: readonly number[], strength: number): number {
@@ -178,49 +182,32 @@ export class FluidEffects {
     return { at: [p[0]! - rx * back, a.surfaceY, p[2]! - rz * back], strength: Math.min(1, speed / (WAKE_MIN_SPEED_MS * 4)), due };
   }
 
-  /** Whether one of them is among those nearest to the camera. */
+  /** Whether one of them is among those nearest to a camera. */
   private nearest(m: Mover, all: readonly Mover[]): boolean {
-    const c = all.length > WAKE_MAX_ADRIFT ? this.src.camera() : null;
-    if (c === null) return true;
-    const far = distance2(m.at, c);
+    const from = all.length > WAKE_MAX_ADRIFT ? this.src.cameras() : [];
+    if (from.length === 0) return true;
+    const far = fromNearest(from, m.at);
     let nearer = 0;
-    for (const o of all) if (distance2(o.at, c) < far) nearer += 1;
+    for (const o of all) if (fromNearest(from, o.at) < far) nearer += 1;
     return nearer < WAKE_MAX_ADRIFT;
   }
 
   /** One row of the sweep a step; at its end the chosen falls' mist started and the rest stopped. */
   private mistStep(push: (r: FluidEffectRequest) => number): void {
-    if (this.sweep === null) {
-      const c = this.src.camera();
-      if (c === null) {
-        this.choose([], push);
-        return;
-      }
-      const m = VOXEL_SIZE_M;
-      const box: CellBox = {
-        minX: Math.floor((c[0]! - MIST_RADIUS_M) / m),
-        maxX: Math.floor((c[0]! + MIST_RADIUS_M) / m),
-        minY: Math.floor((c[1]! - MIST_HEIGHT_M) / m),
-        maxY: Math.floor((c[1]! + MIST_HEIGHT_M) / m),
-        minZ: Math.floor((c[2]! - MIST_RADIUS_M) / m),
-        maxZ: Math.floor((c[2]! + MIST_RADIUS_M) / m),
-      };
-      this.sweep = { box, row: box.minY, found: [] };
-    }
-    const s = this.sweep;
-    // A fall's lip lies in one row: a row at a time finds each whole.
-    // A fall whose foot was not found within the search (off a world's edge, into a chasm) throws none: its mist is not near.
-    for (const f of this.src.fallsIn({ ...s.box, minY: s.row, maxY: s.row })) if (f.height >= MIST_MIN_DROP_M && f.height < FALL_SEARCH_CELLS * VOXEL_SIZE_M) s.found.push(f);
-    s.row += 1;
-    if (s.row <= s.box.maxY) return;
-    this.sweep = null;
-    const c = this.src.camera();
-    if (c === null) {
+    const cameras = this.sweep.step((row, fresh) => {
+      // A fall's lip lies in one row: a row at a time finds each whole.
+      // A fall whose foot was not found within the search (off a world's edge, into a chasm) throws none: its mist is not near.
+      for (const f of this.src.fallsIn(row)) if (f.height >= MIST_MIN_DROP_M && f.height < FALL_SEARCH_CELLS * VOXEL_SIZE_M && fresh(f.at)) this.found.push(f);
+    });
+    if (cameras === null) return;
+    const { found } = this;
+    this.found = [];
+    if (cameras.length === 0) {
       this.choose([], push);
       return;
     }
     // The nearest first; ties keep the order the cells gave.
-    const order = s.found.map((f, i) => ({ f, i, d: distance2(f.at, c) })).sort((a, b) => a.d - b.d || a.i - b.i);
+    const order = found.map((f, i) => ({ f, i, d: fromNearest(cameras, f.at) })).sort((a, b) => a.d - b.d || a.i - b.i);
     this.choose(
       order.slice(0, MIST_MAX_PLAYS).map(({ f }) => [f.at[0] + f.normal[0] * MIST_OUT_M, f.at[1] - f.height, f.at[2] + f.normal[1] * MIST_OUT_M] as const),
       push,

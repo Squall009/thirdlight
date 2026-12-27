@@ -584,7 +584,7 @@ Arguments (`args`):
 { world: string; command: VoxelEditCommand }
 ```
 
-Types: [`VoxelEditCommand`](types-s-w.md#type-voxel-edit-command).
+Types: [`VoxelEditCommand`](types-s-v.md#type-voxel-edit-command).
 
 <a id="op-graphEdit"></a>
 ## graphEdit

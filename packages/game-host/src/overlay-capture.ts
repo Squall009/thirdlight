@@ -2,7 +2,8 @@
  * A Play screenshot as the player sees it: the rendered frame with the
  * page's own layers drawn over it — the project UI documents, the fades,
  * the letterbox, the engine's pause panel — everything in the game's
- * container except the canvas.
+ * container except the canvas (in a split screen: the canvases, one beside
+ * the other, which the frame shows as they lie on the page).
  *
  * The browser has no API that reads DOM into pixels, so the container is
  * copied into an SVG `foreignObject` (with the page's style rules, its
@@ -12,11 +13,11 @@
  * end-state styles, not a mid-tween value.
  */
 
+import { STAGE_ATTRIBUTE } from './picture-stage';
+
 export interface OverlayCaptureInput {
   /** The game's container (the canvas and the overlay layers). */
   readonly container: HTMLElement;
-  /** The canvas the frame was read from (left out of the overlay; its place on the page is where the overlay is cut from). */
-  readonly canvas: HTMLCanvasElement;
   /** The frame as a PNG data URL and its size in pixels. */
   readonly frame: { readonly dataUrl: string; readonly width: number; readonly height: number };
   /** `@font-face` rules for the project fonts in use (their bytes as data URLs). */
@@ -27,13 +28,14 @@ export interface OverlayCaptureInput {
 export async function composeOverlay(o: OverlayCaptureInput): Promise<string> {
   const doc = o.container.ownerDocument;
   const win = doc.defaultView;
-  const layers = [...o.container.children].filter((c) => c !== o.canvas && !(c instanceof HTMLCanvasElement));
-  if (win === null || layers.length === 0) return o.frame.dataUrl;
+  const canvases = [...o.container.children].filter((c) => c instanceof HTMLCanvasElement);
+  const layers = [...o.container.children].filter((c) => !(c instanceof HTMLCanvasElement) && !c.hasAttribute(STAGE_ATTRIBUTE));
+  if (win === null || layers.length === 0 || canvases.length === 0) return o.frame.dataUrl;
   const vw = Math.max(1, win.innerWidth);
   const vh = Math.max(1, win.innerHeight);
   const box = o.container.getBoundingClientRect();
   const clone = o.container.cloneNode(true) as HTMLElement;
-  for (const c of [...clone.querySelectorAll('canvas')]) c.remove();
+  for (const c of [...clone.querySelectorAll(`canvas, [${STAGE_ATTRIBUTE}]`)]) c.remove();
   // Typed text is a property, not an attribute: copy it so the copy shows it.
   const inputs = [...o.container.querySelectorAll('input')];
   [...clone.querySelectorAll('input')].forEach((el, i) => el.setAttribute('value', inputs[i]?.value ?? ''));
@@ -50,8 +52,10 @@ export async function composeOverlay(o: OverlayCaptureInput): Promise<string> {
     html = html.split(from).join(to);
     css = css.split(from).join(to);
   }
-  // Drawn at the frame's pixel scale: the canvas' place on the page is cut out of the overlay.
-  const at = o.canvas.getBoundingClientRect();
+  // Drawn at the frame's pixel scale: the canvases' place on the page is cut out of the overlay.
+  const boxes = canvases.map((c) => c.getBoundingClientRect());
+  const [left, top] = [Math.min(...boxes.map((b) => b.left)), Math.min(...boxes.map((b) => b.top))];
+  const at = { left, top, width: Math.max(...boxes.map((b) => b.right)) - left, height: Math.max(...boxes.map((b) => b.bottom)) - top };
   const k = at.width > 0 ? o.frame.width / at.width : 1;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(vw * k)}" height="${Math.ceil(vh * k)}" viewBox="0 0 ${vw} ${vh}">` +

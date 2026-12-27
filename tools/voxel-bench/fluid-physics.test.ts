@@ -269,15 +269,19 @@ describe("the fluids' effects", () => {
     const r = await game([-18, -0.95, 0], {});
     try {
       await r.ready();
-      // Carried along the flow (it turns to it within half a second), it moves through no water: no wake after that.
-      await r.steps(30);
-      const from = r.fx.length;
-      const at = r.log[r.log.length - 1]!;
-      await r.steps(120);
-      const to = r.log[r.log.length - 1]!;
-      expect(to.swimming).toBe(true);
-      expect(to.p[0]! - at.p[0]!).toBeGreaterThan(3);
-      expect(r.fx.slice(from).filter((w) => w.fluid?.kind === 'wake')).toEqual([]);
+      // At rest when its water comes, it turns to the flow; where the ground ahead is not loaded yet it is held, and the
+      // river runs past it. While it goes along, it moves through no water: no wake.
+      const river = await r.inStep((ctx) => ctx.water.at(-16, -0.95, 0).flow[0] as number);
+      const along = (): Set<number> => {
+        const steps = r.log.slice(1).filter((b, i) => river - (b.p[0]! - r.log[i]!.p[0]!) * fixedStepHzOf({}) < WAKE_MIN_SPEED_MS);
+        return new Set(steps.map((b) => b.step));
+      };
+      for (let i = 0; i < 40 && along().size < 240; i += 1) await r.steps(15);
+      const goes = along();
+      expect(goes.size).toBeGreaterThanOrEqual(240);
+      expect(r.log[r.log.length - 1]!.swimming).toBe(true);
+      const wakes = ofKind(r, 'wake');
+      expect(wakes.filter((w) => [-1, 0, 1].every((d) => goes.has(w.stepIndex + d)))).toEqual([]);
     } finally {
       r.dispose();
     }

@@ -81,9 +81,11 @@ describe("a remote player's input on the server", () => {
     const e = (kind: UiEventRecord['kind'], more: Partial<UiEventRecord> = {}): UiEventRecord => ({ kind, doc: 'shop', widget: 'buy', name: 'buy', ...more });
     const told = InputsTold.clicks([e('click', { value: 3 }), e('focus'), e('show'), e('restart'), e('submit', { secret: true, value: 'hunter2' })].map((x) => ({ ...x, player: 2 })));
     expect(JSON.stringify(told)).not.toContain('hunter2');
-    const heard = told.map((x) => InputsHeard.click(JSON.parse(JSON.stringify([2, x])), theirs));
+    // (In a document of their own, which each player has in their part of a split screen.)
+    expect(InputsTold.clicks([{ ...e('click'), player: 3, own: true }])).toEqual([[3, e('click', { player: 3, own: true })]]);
+    const heard = told.map((x) => InputsHeard.click(JSON.parse(JSON.stringify(x)), theirs));
     expect(heard).toEqual([{ slot: 2, event: e('click', { value: 3 }) }, { slot: 2, event: e('submit', { secret: true, value: '*******' }) }]);
-    expect([InputsHeard.click([1, told[0]], theirs), InputsHeard.click([2, { kind: 'restart', doc: '', widget: '', name: '' }], theirs), InputsHeard.click([2, 7], theirs)]).toEqual([null, null, null]);
+    expect([InputsHeard.click([1, told[0]![1]], theirs), InputsHeard.click([2, { kind: 'restart', doc: '', widget: '', name: '' }], theirs), InputsHeard.click([2, 7], theirs)]).toEqual([null, null, null]);
   });
 });
 

@@ -28,7 +28,7 @@ import type { ChunkSource } from './region-source';
 import { chunkCells, type CellBox } from './stroke';
 import type { JobLane, LoadInput, LoadOutput, StoredChunk } from './stream-job';
 import { DEFAULT_STREAM_READS, type StreamReadPlan, type WantedChunk } from './stream-reads';
-import { RESIDENT_CHUNK_OVERHEAD_BYTES, type Focus } from './stream-ring';
+import { RESIDENT_CHUNK_OVERHEAD_BYTES } from './stream-ring';
 import type { SectionDerives } from './stream-sections';
 import type { StreamCounters, StreamEvent, StreamHeld } from './voxel-streamer';
 import type { JobOutcome, SampleRing, WorkerPool } from './worker-pool';
@@ -109,9 +109,9 @@ export function partBytes(c: StreamChunk): number {
   return n;
 }
 
-/** The lane a chunk column's load and derive go in: near round the focus and along the way read ahead of it at speed. */
-export function laneOf(plan: Pick<StreamReadPlan<unknown>, 'near'>, focus: Focus, cx: number, cz: number): JobLane {
-  return plan.near(focus, cx, cz) ? 'near' : 'far';
+/** The lane a chunk column's load and derive go in: near round a view and along the way read ahead of it at speed. */
+export function laneOf(plan: Pick<StreamReadPlan<unknown>, 'near'>, cx: number, cz: number): JobLane {
+  return plan.near(cx, cz) ? 'near' : 'far';
 }
 
 /** A refresh of a chunk that will not land: the chunk no longer counts it, and its sections stop waiting for its content. */
@@ -145,7 +145,6 @@ export interface StreamSourceHost {
   readonly counters: StreamCounters;
   readonly held: StreamHeld;
   readonly times: { readonly adoptMs: SampleRing; readonly decodeUs: SampleRing; readonly decompressUs: SampleRing };
-  focus(): Focus;
   tick(): number;
   /** Bodies' collision-only derives wait (loads leave them room in the pool). */
   collisionWaiting(): boolean;
@@ -176,7 +175,7 @@ export class StreamSource {
   cursor = 0;
   /**
    * The keys of {@link wanted}: what a section waiting on a chunk not yet read may wait for. The list is rebuilt only
-   * as the focus crosses a chunk, so the ring round the focus's exact place can hold a chunk the list does not; one
+   * as a view crosses a chunk, so the ring round a view's exact place can hold a chunk the list does not; one
    * counted as coming then would never come, and the sections reaching it would wait for good instead of standing
    * as the world's edge.
    */
@@ -195,7 +194,7 @@ export class StreamSource {
     this.wantedKeys = new Set(list.map((w) => chunkKey(this.host.grid, w.cx, w.cy, w.cz)));
   }
 
-  /** Whether a chunk not held yet is on the read list within the horizon (it will be read while the focus stays in its chunk). */
+  /** Whether a chunk not held yet is on the read list within the horizon (it will be read while the views stay in their chunks). */
   willRead(cx: number, cy: number, cz: number, d2: number): boolean {
     return d2 < this.horizon && this.wantedKeys.has(chunkKey(this.host.grid, cx, cy, cz));
   }
@@ -245,10 +244,9 @@ export class StreamSource {
       if (list.length === 0) break;
       const axis = h.opts.source.rowAxis;
       if (axis !== undefined) {
-        const focus = h.focus();
-        for (const n of h.plan.rowNeighbours(focus, axis, list)) {
+        for (const n of h.plan.rowNeighbours(axis, list)) {
           const key = chunkKey(h.grid, n.cx, n.cy, n.cz);
-          const d2 = h.plan.distance2(focus, n.cx, n.cy, n.cz);
+          const d2 = h.plan.distance2(n.cx, n.cy, n.cz);
           if (h.chunks.has(key) || d2 >= this.horizon || !inBox(h.opts.extent, n.cx, n.cy, n.cz)) continue;
           const c = newChunk(n.cx, n.cy, n.cz, key, d2, h.tick());
           h.chunks.set(key, c);
@@ -322,8 +320,7 @@ export class StreamSource {
     const id = job.id;
     const input: LoadInput = { edge: h.grid.edge, chunk: { grid: h.gridId, cx: c.cx, cy: c.cy, cz: c.cz }, bytes: stored, hash: false };
     const transfer = 'stored' in stored ? [stored.stored.buffer as ArrayBuffer] : [];
-    const focus = h.focus();
-    void h.opts.pool.submit<LoadOutput>({ id, kind: 'load', lane: laneOf(h.plan, focus, c.cx, c.cz), distance: h.plan.order2(focus, c.cx, c.cy, c.cz), input, transfer }).then((o) => {
+    void h.opts.pool.submit<LoadOutput>({ id, kind: 'load', lane: laneOf(h.plan, c.cx, c.cz), distance: h.plan.order2(c.cx, c.cy, c.cz), input, transfer }).then((o) => {
       if (o.status === 'done') {
         h.times.decompressUs.add(o.output.decompressUs);
         h.times.decodeUs.add(o.output.decodeUs);

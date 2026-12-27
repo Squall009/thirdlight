@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { chunkGrid } from './coords';
-import { FAR_SEEN_STRIDE, FAR_SEEN_TURN_MS, FAR_UNSEEN_ERROR_SCALE, FarSeenLog, type FarSeenWire } from './far-seen';
+import { FAR_SEEN_STRIDE, FAR_SEEN_TURN_MS, FAR_UNSEEN_ERROR_SCALE, FarSeenLog, farSeenTogether, type FarSeenWire } from './far-seen';
 import { FarNodeIndex, FarSelection } from './far-tree';
 import { mipNodeKey, type MipNode } from './voxel-mips';
 
@@ -27,6 +27,19 @@ function flatIndex(): FarNodeIndex {
   }
   return idx;
 }
+
+describe('what the pictures of a split screen saw', () => {
+  it('goes as one round: a node any of them saw, at the most pixels and the nearest depth it showed in one', () => {
+    const [a, b, c]: MipNode[] = [{ level: 2, nx: 5, ny: 0, nz: 9 }, { level: 3, nx: 5, ny: 0, nz: 9 }, { level: 2, nx: -4, ny: 1, nz: 0 }];
+    const left = round(7, [[a!, 40, 300], [b!, 2, 900]], 12);
+    const right = round(3, [[c!, 5, 80], [a!, 90, 450]], 15);
+    expect(farSeenTogether([left, right], 21)).toEqual(round(21, [[a!, 90, 300], [b!, 2, 900], [c!, 5, 80]], 15));
+    // One picture's round is as it was, and none is written.
+    expect(farSeenTogether([left], 22)).toEqual({ ...left, round: 22 });
+    expect(left.nodes.length).toBe(2 * FAR_SEEN_STRIDE);
+    expect(left.nodes[4]).toBe(40);
+  });
+});
 
 describe('the far seen log', () => {
   it('drops stale rounds and calls nothing unseen until rounds have come for a whole turn window', () => {
@@ -105,7 +118,7 @@ describe('a node under the near field', () => {
     const out: MipNode = { level: 2, nx: 3, ny: 0, nz: 0 };
     expect(log.unseen(inside, 1500)).toBe(true);
     // A load cylinder of 200 cells round (64, 64, 64): the first node (0–128 a side) wholly in it, the other out.
-    log.near = { eye: [64, 64, 64], radius: 200, height: 100, edge: 32 };
+    log.near = [{ at: [64, 64, 64], near: { radius: 200, height: 100 } }];
     expect(log.unseen(inside, 1500)).toBe(false);
     expect(log.unseen(out, 1500)).toBe(true);
   });
@@ -117,7 +130,7 @@ describe('far selection with visibility feedback', () => {
     const eye = [4096, 40, 4096] as const;
     // The half of the world east of the eye is unseen (behind the camera).
     const behind = (n: MipNode): boolean => (n.nx + 1) * (32 << n.level) <= eye[0];
-    const view = { eye, pixelsPerRadian: PPR, errorPixels: 2, budgetBytes: 1e12, near: null };
+    const view = { eyes: [eye], pixelsPerRadian: PPR, errorPixels: 2, budgetBytes: 1e12, near: null };
     const plain = new FarSelection().select(idx, view);
     const fed = new FarSelection().select(idx, { ...view, unseen: behind, unseenScale: FAR_UNSEEN_ERROR_SCALE });
     const count = (s: typeof plain, f: (n: MipNode) => boolean): number => s.drawn.filter((d) => f(d.node)).length;

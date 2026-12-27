@@ -1,8 +1,75 @@
-# Script API types (from `BehaviorNetObjects`)
+# Script API types (from `NetConnection`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-net-connection"></a>
+## `NetConnection`
+
+```ts
+/** A connection a script opened. */
+export interface NetConnection {
+  /** The connection's number (unique for the play). */
+  readonly id: number;
+  /** The endpoint id it was opened by. */
+  readonly endpoint: string;
+  /** 'connecting', 'open', 'closing' or 'closed'. */
+  readonly state: NetConnectionState;
+  /**
+   * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
+   * the connection is not open, the message is too long, the step's sends would pass the connection's buffer
+   * (1 MiB) or the step already made 1,024 sends. `secret` marks a message a recording keeps only the length of
+   * (a password).
+   */
+  send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
+  /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
+  close(code?: number, reason?: string): void;
+}
+```
+
+<a id="script-type-net-event"></a>
+## `NetEvent`
+
+```ts
+/** One event as a script reads it. */
+export interface NetEvent {
+  /** The endpoint id of its connection. */
+  readonly endpoint: string;
+  /** 'open', 'message', 'close' or 'error'. */
+  readonly kind: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly time: number;
+  /** A message's bytes (null for the other kinds). */
+  readonly data: Uint8Array | null;
+  /** A close's code (0 for the other kinds). */
+  readonly code: number;
+  /** A close's reason or an error's message ('' when none). */
+  readonly reason: string;
+}
+```
+
+<a id="script-type-behavior-net-time"></a>
+## `BehaviorNetTime`
+
+```ts
+/** `ctx.net.time` — the local clock and the samples of the game's own ping and pong. */
+export interface BehaviorNetTime {
+  /**
+   * This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection
+   * was opened.
+   * @graphNode skip the clock is fed from code
+   */
+  now(): number | null;
+  /**
+   * One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its
+   * answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False
+   * (said in the play log) for numbers that are not a round trip.
+   * @graphNode skip the clock is fed from code
+   */
+  sample(endpoint: string, sent: number, server: number, received?: number): boolean;
+}
+```
 
 <a id="script-type-behavior-net-objects"></a>
 ## `BehaviorNetObjects`
@@ -80,7 +147,7 @@ export interface BehaviorPlayer {
   readonly id: string;
   /** The name shown for them ('' for none). */
   readonly name: string;
-  /** They play on this machine. */
+  /** They play on this machine: their view is drawn here. */
   readonly local: boolean;
   /** The character (or other object) they drive now, or null. */
   readonly entityId: string | null;
@@ -89,6 +156,17 @@ export interface BehaviorPlayer {
    * @graphNode skip a script on a player's own character reads that player's input as `ctx.input`
    */
   readonly input: BehaviorInputView;
+  /**
+   * The cameras of the view they look through, as `ctx.camera` (what it reads is of a view at this machine).
+   * @graphNode skip a script on a player's own character moves that player's view as `ctx.camera`
+   */
+  readonly camera: BehaviorCamera;
+  /**
+   * The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads
+   * before everybody's values.
+   * @graphNode skip a script on a player's own character sets that player's UI as `ctx.ui`
+   */
+  readonly ui: BehaviorPlayerUi;
 }
 ```
 
@@ -1256,77 +1334,4 @@ export interface VoxelBox {
  * end, or no world loaded).
  */
 export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
-```
-
-<a id="script-type-nav-path-status"></a>
-## `NavPathStatus`
-
-```ts
-/**
- * How a question for a way ended: `found` (it leads to the point, or to the place nearest to it within 2 m where the
- * walker fits), `partial` (one cannot get there: it leads as near as one gets), `unreachable` (one cannot get any
- * nearer, or does not stand on a floor).
- */
-export type NavPathStatus = 'found' | 'partial' | 'unreachable';
-```
-
-<a id="script-type-nav-place"></a>
-## `NavPlace`
-
-```ts
-/** A place `findPlaces` found. */
-export interface NavPlace {
-  /** Where one stands (world metres, on the floor). */
-  readonly at: readonly [number, number, number];
-  /** About how long the way there is (m). */
-  readonly way: number;
-  /** Where one stands to see the points of `sees`: at the place, upright, or a step beside it (null: nothing was to be seen). */
-  readonly look: readonly [number, number, number] | null;
-}
-```
-
-<a id="script-type-walk-status"></a>
-## `WalkStatus`
-
-```ts
-/**
- * `idle`: nobody sent it anywhere (or it was told to stop). `walking`: it is
- * on its way, or its way is being looked for. `arrived`: it is where it was
- * sent. `blocked`: it does not get there, stands as near as it got, and tries
- * again now and then.
- */
-export type WalkStatus = 'idle' | 'walking' | 'arrived' | 'blocked';
-```
-
-<a id="script-type-net-connection-state"></a>
-## `NetConnectionState`
-
-```ts
-/** A connection's state as a script reads it. */
-export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
-```
-
-<a id="script-type-net-snapshot-batch"></a>
-## `NetSnapshotBatch`
-
-```ts
-/**
- * Snapshots for `ctx.net.objects.snapshots`, as typed arrays (any array of numbers is taken): `n` objects.
- *
- * - `ids` — n network ids (e.g. a `Uint32Array`);
- * - `times` — n server times (ms on the server's clock; a `Float64Array`);
- * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`; with the transform's
- *   `ground`, y only seeds where the surface is looked for);
- * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
- * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
- *
- * Without either, the object keeps its rotation.
- */
-export interface NetSnapshotBatch {
-  readonly ids: ArrayLike<number>;
-  readonly times: ArrayLike<number>;
-  readonly positions: ArrayLike<number>;
-  readonly rotations?: ArrayLike<number>;
-  readonly yaws?: ArrayLike<number>;
-}
 ```

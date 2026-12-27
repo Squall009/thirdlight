@@ -19,9 +19,11 @@
  * Nothing is read when the game mounts: the start scenes' and the project's
  * files are read after it, while the first frames draw.
  */
+import { DEFAULT_VIEW_ID } from '@thirdlight/project-model';
 import { dialogueVoicesAhead, type Runtime, type RuntimeDialogueData } from '@thirdlight/runtime';
 
 import type { AudioSpatialLike, GameAudioOwner } from './audio';
+import type { ListeningView } from './audio-space';
 
 /** One audio file a scene or the project names, with its preload setting. */
 export interface AudioRow {
@@ -38,7 +40,7 @@ export interface HostAudioConfig {
   readonly sceneAudio?: (sceneId: string) => Promise<readonly AudioRow[]>;
   /** The audio files the project-wide blocks name (held for the whole play when preloaded). */
   readonly projectAudio?: () => Promise<readonly AudioRow[]>;
-  /** The fluid the listener (the view's eye) is in, as the last frame drew it: its muffle (null: none). */
+  /** The fluid the listeners (the views' eyes) are all in, as the last frame drew them: its muffle (null: one of them is in none). */
   readonly listenerMuffle?: () => number | null;
   /** One entity's interpolated transform into `out`. */
   readonly readTransform: (rt: Runtime, id: string, out: { position: number[]; rotation: number[]; scale: number[] }) => boolean;
@@ -64,8 +66,9 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
   const playerAt = at();
   const sourceAt = at();
   const spatialAt = at();
-  const listenerAt = at();
-  /** The character (the first controller entity; null: none) — the legacy audio-source model hears from it. */
+  /** The views the game was heard from in the last frame. */
+  let heardFrom: (Transform & { view: string })[] = [];
+  /** The first controller entity (null: none): the legacy audio-source model hears from it while no player here has a character. */
   let characterId: string | null = null;
 
   /** The loaded audio sources (recomputed when the scene set changes). */
@@ -115,7 +118,7 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
       const loaded = set !== undefined && set.batches.length > 0 ? set.batches.flatMap((b) => b.entities) : config.snapshot.scene.entities;
       // A spawned copy's audio source plays too.
       const entities = [...loaded, ...((set?.spawned ?? []) as unknown as typeof loaded)];
-      // The character the sources are heard from: the first player in the game (one may arrive with a later scene).
+      // (One may arrive with a later scene.)
       characterId = [...config.snapshot.scene.entities, ...loaded].find((e) => ((e.components ?? {}) as Record<string, unknown>)['controller'] !== undefined)?.id ?? null;
       sources = [];
       for (const e of entities) {
@@ -126,8 +129,9 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
       }
     }
     if (sources.length === 0 && liveLoops.size === 0) return;
-    // Only the character and the sources are read (no per-frame copy of every transform).
-    const player = characterId !== null && config.readTransform(rt, characterId, playerAt) ? playerAt : undefined;
+    // Only the characters and the sources are read (no per-frame copy of every transform).
+    const own = (rt.players?.view() ?? []).flatMap((p) => (p.local && p.entityId !== null ? [p.entityId] : []));
+    const hearing = (own.length > 0 ? own : characterId !== null ? [characterId] : []).flatMap((id) => (config.readTransform(rt, id, playerAt) ? [playerAt.position[0]!] : []));
     const seen = new Set<string>();
     // A switched-off object's audio source is silent (it plays again when switched on).
     const off = rt.inactiveEntities?.();
@@ -136,13 +140,13 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
       if (!config.readTransform(rt, s.id, sourceAt)) continue;
       const t = sourceAt;
       if (config.panner && audio.setSpatialLoop !== undefined) {
-        // A panner per source; the listener is the active camera (spatialFrame).
+        // A panner per source, heard from the views (spatialFrame).
         audio.setSpatialLoop(s.id, s.assetId, s.volume, t.position, s.spatial);
         seen.add(s.id);
         liveLoops.add(s.id);
         continue;
       }
-      const dx = player !== undefined ? Math.abs(t.position[0]! - player.position[0]!) : 0;
+      const dx = hearing.length > 0 ? Math.min(...hearing.map((x) => Math.abs(t.position[0]! - x))) : 0;
       const near = s.range / 4;
       const gain = s.volume * Math.max(0, Math.min(1, 1 - (dx - near) / Math.max(1e-6, s.range - near)));
       audio.setLoop(s.id, s.assetId, gain);
@@ -156,8 +160,12 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
     }
   };
 
-  /** The listener: the view (as the camera brain resolved it; none before the first step). */
-  const listenerOf = (rt: Runtime): { position: readonly number[]; rotation: readonly number[] } | null => (rt.readCameraView?.(listenerAt.position, listenerAt.rotation) != null ? listenerAt : null);
+  /** The listeners: the view of each player here, the first's first (as the camera brains resolved them; none before the first step). */
+  const listenersOf = (rt: Runtime): readonly ListeningView[] => {
+    const views = rt.players?.views() ?? [{ id: DEFAULT_VIEW_ID }];
+    if (heardFrom.length !== views.length || views.some((v, i) => v.id !== heardFrom[i]!.view)) heardFrom = views.map((v) => ({ view: v.id, ...at() }));
+    return heardFrom.filter((v) => rt.readCameraView?.(v.position, v.rotation, v.view) != null);
+  };
 
   /** The scenes loaded changed: their preloaded files are held, those of scenes gone let go. */
   let scenesRevision = -1;
@@ -175,7 +183,7 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
       if (audio.command !== undefined) audio.command(c);
       else if (c.op === 'play') audio.playSound?.(c.assetId, c.volume);
     }
-    if (audio.spatialFrame !== undefined) audio.spatialFrame(listenerOf(rt), (entityId) => (config.readTransform(rt, entityId, spatialAt) ? spatialAt.position : null));
+    if (audio.spatialFrame !== undefined) audio.spatialFrame(listenersOf(rt), (entityId) => (config.readTransform(rt, entityId, spatialAt) ? spatialAt.position : null));
   };
 
   /** The listener's filter: told only when the fluid it is in (or its muffle) changes. */

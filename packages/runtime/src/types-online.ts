@@ -125,8 +125,9 @@ export interface BehaviorOnline {
   readonly games: readonly OnlineGameFound[];
   /**
    * What this script puts on the screen or plays from here on, until its next step, is for this player's machine only
-   * (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number,
-   * and it is for nobody. In a game on one machine it changes nothing.
+   * (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. Where several play at that
+   * machine, the interface's values, the documents each of them has and the camera are this player's alone. False: nobody
+   * has that number, and it is for nobody. In a game on one machine it changes nothing.
    * @graphNode Show to player
    * @graphLabel slot player
    * @graphDefault slot 1

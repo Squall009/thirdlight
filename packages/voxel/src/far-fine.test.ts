@@ -290,7 +290,7 @@ describe('fine far bricks: the block', () => {
 });
 
 describe('fine far bricks: the selection', () => {
-  const view = { eye: [128, 76, 128] as const, pixelsPerRadian: 300, errorPixels: 8, near: null };
+  const view = { eyes: [[128, 76, 128]] as const, pixelsPerRadian: 300, errorPixels: 8, near: null };
 
   it('opens the kept level 2 into levels 1 and 0 by screen error where the chunks are resident', () => {
     const fine = new FarFineIndex(keptIndex(), host(world));
@@ -439,7 +439,7 @@ describe('fine far bricks: the far field', () => {
       for (const n of e.removed) shown.delete(mipNodeKey(n));
       for (const a of e.added) shown.set(mipNodeKey(a), a);
     });
-    far.setEye(128, 76, 128);
+    far.setEyes([{ at: [128, 76, 128], near: null }]);
     far.update();
     await far.settle();
     expect(far.metrics().problem).toBeNull();
@@ -520,7 +520,7 @@ describe('a far cache behind a line that drops', () => {
     } as unknown as WorkerPool;
     const open = (): FarField => {
       const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, jobId: farJobId, rules: WORLD_RULES });
-      far.setEye(128, 76, 128);
+      far.setEyes([{ at: [128, 76, 128], near: null }]);
       far.update();
       return far;
     };
@@ -567,7 +567,7 @@ describe('a far field whose world is closed', () => {
     // Workers that never answer: the world is closed while the far field's jobs are out.
     const pool = new WorkerPool({ size: 1, create: () => ({ post: () => undefined, listen: () => undefined, terminate: () => undefined }), timeoutMs: 600_000, maxQueued: 8 });
     const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, jobId: () => pool.nextJobId(), rules: WORLD_RULES });
-    far.setEye(128, 76, 128);
+    far.setEyes([{ at: [128, 76, 128], near: null }]);
     far.update();
     await vi.advanceTimersByTimeAsync(1000);
     expect(far.metrics().jobs).toBeGreaterThan(0);
@@ -665,7 +665,7 @@ describe('fine far bricks: baked levels read', () => {
       for (const n of e.removed) shown.delete(mipNodeKey(n));
       for (const a of e.added) shown.set(mipNodeKey(a), a);
     });
-    far.setEye(128, 76, 128);
+    far.setEyes([{ at: [128, 76, 128], near: null }]);
     far.update();
     await far.settle();
     expect(far.metrics().problem).toBeNull();
@@ -697,7 +697,7 @@ describe('fine far bricks: baked levels read', () => {
     const readAtSpeed = reads.fine;
     expect([...shown.values()].some((d) => isFarFine(d)), 'fine nodes drawn at speed').toBe(false);
     expect(far.metrics().fine.refused?.speed ?? 0).toBeGreaterThan(0);
-    far.setEye(140, 76, 128);
+    far.setEyes([{ at: [140, 76, 128], near: null }]);
     far.update();
     await far.settle();
     expect(reads.fine, 'baked fine reads at speed').toBe(readAtSpeed);
@@ -723,7 +723,7 @@ describe('fine far bricks: baked levels read', () => {
       for (const n of e.removed) shown.delete(mipNodeKey(n));
       for (const a of e.added) shown.set(mipNodeKey(a), a);
     });
-    far.setEye(128, 76, 128);
+    far.setEyes([{ at: [128, 76, 128], near: null }]);
     far.update();
     await far.settle();
     const target = [...shown.values()].find((d) => d.level === 0 && farBrickCount(d.bricks!) > 0)!;
@@ -744,7 +744,7 @@ describe('fine far bricks: baked levels read', () => {
     // The tier's hold: level 1 opens into baked level 0 within the reach whatever its error.
     const level0At = async (holdM: number | undefined, eye: readonly [number, number, number]): Promise<number> => {
       far.setView({ errorPixels: 64, ...(holdM !== undefined ? { fineHoldM: holdM } : {}) });
-      far.setEye(...eye);
+      far.setEyes([{ at: eye, near: null }]);
       far.update();
       await far.settle();
       return [...shown.values()].filter((d) => d.level === 0).length;
@@ -770,7 +770,7 @@ describe('fine far bricks: baked levels read', () => {
     const host: FarFineHost = { resident: () => false, holds: () => false, cells: () => false, nearDrawn: () => false };
     const far = new FarField({ source: recording, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool: handlerPool(), jobId: farJobId, rules: WORLD_RULES, fine: host });
     const eye: [number, number, number] = [40 * 32, 40, 8 * 32];
-    far.setEye(...eye);
+    far.setEyes([{ at: eye, near: null }]);
     far.update();
     await far.settle();
     calls.length = 0;
