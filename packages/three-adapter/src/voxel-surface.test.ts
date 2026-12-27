@@ -16,7 +16,7 @@ import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { createVoxelSurface, FULL_PATH, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfacePath } from './voxel-surface';
 import type { VoxelSlotValues } from './voxel-material-pool';
-import { gridNormal, gridPhases, gridUv, PHASE_CELLS, tileUv, type ProjectionOps } from './voxel-surface-projection';
+import { gridFrame, gridNormal, gridPhases, gridStep, gridUv, PHASE_CELLS, tileUv, type ProjectionOps } from './voxel-surface-projection';
 import { FarFineShade } from './voxel-far-fine-shade';
 import { CRACK_TEXELS, engineCrackTexels } from './voxel-crack-texture';
 import { occludeeKindOf } from './occludees';
@@ -163,6 +163,7 @@ describe('the voxel surface program', () => {
     // A read by explicit gradients may sit in a branch (one of its two forms taken a pixel); every other sample stays in
     // uniform control flow.
     const grads = (wgsl: string): number => (wgsl.match(/\btextureSampleGrad\s*\(/g) ?? []).length;
+    const derivatives = (wgsl: string): number => (wgsl.match(/\b(?:dpdx|dpdy)\w*\(/g) ?? []).length;
     for (const [materials, projection, sets] of expected) {
       const wgsl = of(materials, projection);
       expect(samples(full) - samples(wgsl), `${materials} ${projection}`).toBe(2 * (24 - sets));
@@ -174,6 +175,9 @@ describe('the voxel surface program', () => {
       // pixels take different arms (a face edge, where the axis changes) is undefined.
       for (const line of body.split('\n').filter((l) => /\b(?:textureSample(?!Grad)\w*|dpdx\w*|dpdy\w*|fwidth\w*)\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
       expect((body.match(/\b(?:dpdx|dpdy)\(/g) ?? []).length, `${materials} ${projection}`).toBeGreaterThan(0);
+      // They are the point's, as many whatever is read: one of a material's own coordinate jumps on a border, where a
+      // quad's pixels draw materials of other tiles, and the read there takes the last mip (specks along the border).
+      expect(derivatives(wgsl), `${materials} ${projection}`).toBe(derivatives(full));
     }
   });
 
@@ -324,6 +328,20 @@ describe('the grid projection of construction', () => {
     }
     expect(gridNormal(NUM, snorm([0.9, 0.2, -0.3])).map((c) => c + 0)).toEqual([1, 0, 0]);
     expect(gridNormal(NUM, snorm([0.2, -0.3, -0.9])).map((c) => c + 0)).toEqual([0, 0, -1]);
+  });
+
+  it('knows how far (U, V) move for a step on a wall, a floor and both roofs\' slopes, wherever the face lies', () => {
+    for (const f of [[1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -1, 0], [1, 1, 0], [0, 1, -1], [-1, 2, 0], [0, 2, 1]]) {
+      const n = snorm(f);
+      const { u, v } = gridFrame(NUM, n);
+      for (const at of [[3.1, 1.7, 2.9], [211.3, 40.4, 187.9]]) {
+        const [cell, step] = [corner(at.map((m) => m * 2)), [0.013 * u[0] - 0.007 * v[0], 0.013 * u[1] - 0.007 * v[1], 0.013 * u[2] - 0.007 * v[2]] as const];
+        const [from, to] = [uvAt(at, n, cell), uvAt(at.map((m, a) => m + step[a]!), n, cell)];
+        const moved = gridStep(NUM, step, { u, v });
+        expect([to[0] - from[0], to[1] - from[1]].map((d, k) => Math.abs(d - moved[k]!)).every((d) => d < 1e-9), f.join()).toBe(true);
+        expect(moved.map((d) => Math.round(d * 1e6) / 1e6), f.join()).toEqual([0.013, -0.007]);
+      }
+    }
   });
 
   it('lays the crack map with the material\'s 4 m tile: neighbouring cells of a wall read one continuous map, the base texture\'s coordinate, whichever chunk draws them', () => {

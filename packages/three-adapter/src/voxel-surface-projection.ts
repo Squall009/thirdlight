@@ -113,6 +113,12 @@ export function gridUv<F, B>(o: ProjectionOps<F, B>, p: Vec<F>, ps: Vec<F>, ps5:
   return [u, v];
 }
 
+/** How far (U, V) move for a step of `d` metres along a face whose directions are `frame` ({@link gridFrame}): {@link gridUv} is linear on it, whatever its phase. */
+export function gridStep<F, B>(o: ProjectionOps<F, B>, d: Vec<F>, frame: { readonly u: Vec<F>; readonly v: Vec<F> }): [F, F] {
+  const { u, v } = frame;
+  return [o.add(o.mul(d[0], u[0]), o.mul(d[2], u[2])), o.add(o.add(o.mul(d[0], v[0]), o.mul(d[1], v[1])), o.mul(d[2], v[2]))];
+}
+
 /**
  * A construction tile's texture coordinate of (U, V) metres, for a tile of
  * `tileMetres`: the material's texture and its crack map both read it, so
