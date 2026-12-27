@@ -41,7 +41,8 @@ import { ROOT_COLOUR_KEY, setCopyBend, setCopyRoot, setCopySurface } from './nod
 import { TAN_HALF_REFERENCE } from './instance-lod';
 import { LodTuning } from './lod-switch';
 import type { WarmDraw } from './program-warmer';
-import { SphereSide, type CullView } from './view-cull';
+import { EYE, SphereSide, type CullView } from './view-cull';
+import { EyeNodes } from './view-eyes';
 import type { ModelInstance } from './visual';
 
 /** TSL untyped: three's typings lag the node API used here. */
@@ -110,7 +111,7 @@ export interface CoverPointDrawInputs {
   readonly points: TextureInput;
   /** A chunk's width and depth (m). */
   readonly chunk: readonly [number, number];
-  readonly eye: N;
+  readonly eyes: EyeNodes;
   readonly local: THREE.Matrix4;
 }
 
@@ -145,7 +146,8 @@ export function coverPointsPlacement(d: CoverPointDrawInputs): CoverPlacement {
       const fu = select(oy.lessThan(0), float(1).sub(abs(ov)).mul(sgn(ou)), ou);
       const fv = select(oy.lessThan(0), float(1).sub(abs(ou)).mul(sgn(ov)), ov);
       const normal = normalize(vec3(fu, oy, fv)).toVar();
-      const dist = length(vec2(x, z).sub(d.eye));
+      const flat = vec2(x, z).toVar();
+      const dist = length(flat.sub(d.eyes.nearest(flat))).toVar();
       const inRing = dist.greaterThanEqual(ring.inner).and(dist.lessThan(ring.outer));
       const kept = float(k).lessThan(entry.y).and(inRing).and(threshold.lessThan(shareNode(d.plan.thinning, dist)));
       const sc = rule.scale ?? [1, 1];
@@ -229,8 +231,8 @@ interface SourceBase {
   hidden: boolean;
   /** The plans, once the rules' models loaded (null: not yet). */
   draws: RuleDraws[] | null;
-  /** Its eye uniform (x, z in the source's frame). */
-  readonly eye: N;
+  /** The eyes (x, z in the source's frame). */
+  readonly eyes: EyeNodes;
   /** The tile size, LOD bias and place the plans and draws were made for. */
   planned: string;
 }
@@ -315,6 +317,21 @@ export function sourceChunkBox(origin: readonly number[], yaw: number, x: number
   return box;
 }
 
+/** The chunks (`w` by `d` metres) that the squares of `reach` round the eyes meet, each once. */
+export function chunksNear(eyes: readonly (readonly [number, number])[], reach: number, w: number, d: number): [number, number][] {
+  const out: [number, number][] = [];
+  const ranges = eyes.map(([x, z]) => [Math.floor((x - reach) / w), Math.floor((x + reach) / w), Math.floor((z - reach) / d), Math.floor((z + reach) / d)] as const);
+  ranges.forEach(([x0, x1, z0, z1], i) => {
+    for (let cz = z0; cz <= z1; cz += 1) {
+      for (let cx = x0; cx <= x1; cx += 1) {
+        // One an earlier eye's square holds too has been listed with it.
+        if (!ranges.slice(0, i).some(([a, b, c, e]) => cx >= a && cx <= b && cz >= c && cz <= e)) out.push([cx, cz]);
+      }
+    }
+  });
+  return out;
+}
+
 /** Ground cover drawn on the GPU from baked point sets. */
 export class CoverGpu {
   private readonly sources = new Map<string, Source>();
@@ -374,7 +391,7 @@ export class CoverGpu {
     if (src !== undefined && src.kind === kind && src.rulesKey === key) return src;
     if (src !== undefined) this.remove(id);
     if (rules.length === 0) return null;
-    const base = { id, rules, rulesKey: key, hidden: false, draws: null, eye: uniform(new THREE.Vector2()), planned: '' };
+    const base = { id, rules, rulesKey: key, hidden: false, draws: null, eyes: new EyeNodes(true), planned: '' };
     src = { ...base, kind, origin: [0, 0, 0], yaw: 0, chunk: [1, 1], chunks: new Set(), atlases: new Map(), pointNodes: new Map() };
     this.sources.set(id, src);
     this.deps.changed?.();
@@ -471,11 +488,15 @@ export class CoverGpu {
     // The eye in the source's frame (turned back by its yaw): its chunks and reach are measured there.
     const c = Math.cos(src.yaw);
     const sn = Math.sin(src.yaw);
-    const dx0 = view.eye[0]! - o[0];
-    const dz0 = view.eye[2]! - o[2];
-    const ex = c * dx0 - sn * dz0;
-    const ez = sn * dx0 + c * dz0;
-    (src.eye.value as THREE.Vector2).set(ex, ez);
+    const eyes: [number, number][] = [];
+    for (let i = 0; i < view.eyeCount; i += 1) {
+      const dx0 = view.eyes[i * EYE]! - o[0];
+      const dz0 = view.eyes[i * EYE + 2]! - o[2];
+      const [ex, ez] = [c * dx0 - sn * dz0, sn * dx0 + c * dz0];
+      eyes.push([ex, ez]);
+      src.eyes.put(i, ex, 0, ez);
+    }
+    src.eyes.count(eyes.length);
     for (const rd of src.draws!) {
       let atlas = src.atlases.get(rd.rule.id);
       if (atlas === undefined) {
@@ -499,25 +520,29 @@ export class CoverGpu {
       }
       // The chunks the rule's reach meets: their sets asked for (again where their ground changed).
       const near: { e: ReturnType<CoverPointAtlas['entry']>; dmin: number; dmax: number }[] = [];
-      for (let cz = Math.floor((ez - reach) / D); cz <= Math.floor((ez + reach) / D); cz++) {
-        for (let cx = Math.floor((ex - reach) / W); cx <= Math.floor((ex + reach) / W); cx++) {
-          if (!src.chunks.has(`${cx},${cz}`)) continue;
+      for (const [cx, cz] of chunksNear(eyes, reach, W, D)) {
+        if (!src.chunks.has(`${cx},${cz}`)) continue;
+        // From the eye nearest to it, as its points are drawn.
+        let dmin = Infinity;
+        let dmax = Infinity;
+        for (const [ex, ez] of eyes) {
           const dx = Math.max(cx * W - ex, 0, ex - (cx + 1) * W);
           const dz = Math.max(cz * D - ez, 0, ez - (cz + 1) * D);
-          const dmin = Math.hypot(dx, dz);
-          if (dmin >= reach) continue;
-          const e = atlas.entry(cx, cz, this.frame);
-          if (e.stale && !e.asked) this.askPoints(src, rd.rule, atlas, e);
-          if (rows || e.set === null || e.set.count === 0) continue;
+          dmin = Math.min(dmin, Math.hypot(dx, dz));
           const fx = Math.max(Math.abs(cx * W - ex), Math.abs((cx + 1) * W - ex));
           const fz = Math.max(Math.abs(cz * D - ez), Math.abs((cz + 1) * D - ez));
-          // Culled by its box (the points' heights and the copies' rise over them), its centre where the source stands.
-          const half = (e.set.high - e.set.low + rise) / 2;
-          const lx = (cx + 0.5) * W;
-          const lz = (cz + 0.5) * D;
-          if (view.side(o[0] + c * lx + sn * lz, o[1] + (e.set.low + e.set.high + rise) / 2, o[2] - sn * lx + c * lz, Math.sqrt((W * W + D * D) / 4 + half * half)) === SphereSide.Outside) continue;
-          near.push({ e, dmin, dmax: Math.hypot(fx, fz) });
+          dmax = Math.min(dmax, Math.hypot(fx, fz));
         }
+        if (dmin >= reach) continue;
+        const e = atlas.entry(cx, cz, this.frame);
+        if (e.stale && !e.asked) this.askPoints(src, rd.rule, atlas, e);
+        if (rows || e.set === null || e.set.count === 0) continue;
+        // Culled by its box (the points' heights and the copies' rise over them), its centre where the source stands.
+        const half = (e.set.high - e.set.low + rise) / 2;
+        const lx = (cx + 0.5) * W;
+        const lz = (cz + 0.5) * D;
+        if (view.side(o[0] + c * lx + sn * lz, o[1] + (e.set.low + e.set.high + rise) / 2, o[2] - sn * lx + c * lz, Math.sqrt((W * W + D * D) / 4 + half * half)) === SphereSide.Outside) continue;
+        near.push({ e, dmin, dmax });
       }
       if (this.frame % 60 === 0) {
         atlas.forget(this.frame);
@@ -528,7 +553,7 @@ export class CoverGpu {
         const byPage = rd.rings[k]!;
         let pp = byPage.get(0);
         if (pp === undefined) {
-          pp = this.makePage(src, rd, k, Math.max(1, Math.ceil(atlas.capacity / PATCH_ROW)), null, (part, blocks) => coverPointsPlacement({ ring, plan: rd.plan, rule: rd.rule, blocks, points, chunk: [W, D], eye: src.eye, local: part.local.clone() }));
+          pp = this.makePage(src, rd, k, Math.max(1, Math.ceil(atlas.capacity / PATCH_ROW)), null, (part, blocks) => coverPointsPlacement({ ring, plan: rd.plan, rule: rd.rule, blocks, points, chunk: [W, D], eyes: src.eyes, local: part.local.clone() }));
           byPage.set(0, pp);
         } else if (pp.data.length / 4 < atlas.capacity) this.lengthen(pp, Math.ceil(atlas.capacity / PATCH_ROW));
         const out = this.scratch(pp.data.length / 4);

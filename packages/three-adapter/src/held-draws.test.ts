@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { HELD_DEPTH, heldVariant, installHeldDraws, worldPicture } from './held-draws';
 import { setHeldSight } from './held-sight';
 import { variantSource } from './material-variant';
-import { heldMotion, MotionCamera, motionVectorOutput, objectMotion } from './motion-vectors';
+import { heldMotion, MotionCamera, motionFrameBegins, motionVectorOutput, objectMotion } from './motion-vectors';
 import { PicturePart, partTexture } from './picture-part';
 import { drawnBeforeOf, fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 
@@ -167,6 +167,27 @@ describe('the draws of held objects', () => {
   });
 });
 
+describe('the motion of what is drawn more than once in a frame', () => {
+  it('is measured from the last frame every time (the pictures of a split screen draw the same objects)', () => {
+    const o = new THREE.Mesh();
+    const at = (x: number): void => {
+      motionFrameBegins();
+      o.position.x = x;
+      o.updateMatrixWorld(true);
+    };
+    const last = (): number => {
+      objectMotion.update({ object: o });
+      return new THREE.Vector3().setFromMatrixPosition(objectMotion.lastModel.value as THREE.Matrix4).x;
+    };
+    at(1);
+    expect([last(), last()]).toEqual([1, 1]);
+    at(3);
+    expect([last(), last()]).toEqual([1, 1]);
+    at(3);
+    expect([last(), last()]).toEqual([3, 3]);
+  });
+});
+
 describe('the motion of what is held', () => {
   /** What the last place of `p` on `o` is, by the matrix a motion node gives its draw, on the last frame's screen. */
   const lastOn = (node: typeof heldMotion, o: THREE.Object3D, p: THREE.Vector3): THREE.Vector3 => {
@@ -180,6 +201,7 @@ describe('the motion of what is held', () => {
     const tool = new THREE.Mesh();
     const inView = new THREE.Matrix4().makeTranslation(0.2, -0.1, -0.5);
     const frame = (x: number, yaw: number): void => {
+      motionFrameBegins();
       cam.position.set(x, 2, -6000);
       cam.rotation.set(0, yaw, 0);
       cam.updateMatrixWorld();
@@ -207,6 +229,7 @@ describe('the motion of what is held', () => {
     mesh.add(bone);
     mesh.bind(new THREE.Skeleton([bone]));
     const at = (x: number): void => {
+      motionFrameBegins();
       mesh.position.x = x;
       mesh.updateMatrixWorld(true);
     };

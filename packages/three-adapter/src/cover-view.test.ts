@@ -10,12 +10,13 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { bakeCoverPoints, coverPointAt, type ScatterRule } from '@thirdlight/project-model';
 
-import { COVER_DRAW_KEY, coverPointsPlacement, installCoverPlacement } from './cover-gpu';
+import { chunksNear, COVER_DRAW_KEY, coverPointsPlacement, installCoverPlacement } from './cover-gpu';
 import { planCover } from './cover-placement';
 import { CoverView } from './cover-view';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { CullView } from './view-cull';
 import type { ModelInstance } from './visual';
+import { EyeNodes } from './view-eyes';
 
 const GRASS: ScatterRule = { id: 'grass', asset: { assetId: 'tuft' }, density: 2, cover: true, coverDistance: 40 };
 function view(x: number, z: number): CullView {
@@ -35,6 +36,18 @@ function tuft(): ModelInstance {
   root.add(new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.5), new MeshStandardNodeMaterial()));
   return { glbRoot: root } as unknown as ModelInstance;
 }
+
+describe('the chunks round several eyes', () => {
+  it('are those round each, one that lies near two only once', () => {
+    const one = chunksNear([[8, 8]], 10, 16, 16);
+    expect(one).toHaveLength(9);
+    expect(chunksNear([[8, 8], [8, 8]], 10, 16, 16)).toEqual(one);
+    const two = chunksNear([[8, 8], [40, 8]], 10, 16, 16);
+    expect(two).toHaveLength(15);
+    expect(new Set(two.map(String)).size).toBe(15);
+    expect(chunksNear([[8, 8], [808, 8]], 10, 16, 16)).toHaveLength(18);
+  });
+});
 
 describe('ground cover on meshes', () => {
 
@@ -103,7 +116,7 @@ describe('ground cover on meshes', () => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.1), new MeshStandardNodeMaterial());
     const blocks = new THREE.DataTexture(new Float32Array(1024 * 4), 1024, 1, THREE.RGBAFormat, THREE.FloatType);
     const points = new THREE.DataTexture(new Float32Array(1024 * 4 * 16), 1024, 16, THREE.RGBAFormat, THREE.FloatType);
-    mesh.userData[COVER_DRAW_KEY] = coverPointsPlacement({ ring: plan.rings[0]!, plan, rule: { ...GRASS, align: 1 }, blocks, points, chunk: [16, 16], eye: TSL.uniform(new THREE.Vector2()), local: new THREE.Matrix4() });
+    mesh.userData[COVER_DRAW_KEY] = coverPointsPlacement({ ring: plan.rings[0]!, plan, rule: { ...GRASS, align: 1 }, blocks, points, chunk: [16, 16], eyes: new EyeNodes(true), local: new THREE.Matrix4() });
     (mesh as unknown as { count: number }).count = 512;
     const scene = litScene();
     scene.add(mesh);

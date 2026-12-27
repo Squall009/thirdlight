@@ -550,7 +550,7 @@ describe('the programs', () => {
   it('the wind sample is public and reads in a compute pass as in a material', () => {
     const lib = createMaterialLibrary({ loadTexture: async () => null });
     lib.setWindZones([{ key: 'z', zone: { shape: 'sphere', radius: 5, direction: [0, 1] }, matrix: new THREE.Matrix4().toArray() }]);
-    lib.setViewEye(0, 1, 0);
+    lib.setViewEyes({ eyes: [0, 1, 0], count: 1 });
     const out = TSL.instancedArray(64, 'vec4');
     const pass = TSL.Fn(() => {
       const i = TSL.instanceIndex;

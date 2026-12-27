@@ -9,10 +9,11 @@ import { grownCapacity } from '@thirdlight/shared';
 import { StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import { dropPass, passesReady } from './compute-passes';
-import { copySelectKernels, SELECT_DISPATCH_ROW, SELECT_WORKGROUP, type SelectBuffers, type SelectKernels, type SelectTableLayout } from './copy-rows-select';
+import { copySelectKernels, FRUSTUM_PLANES, SELECT_DISPATCH_ROW, SELECT_WORKGROUP, type SelectBuffers, type SelectKernels, type SelectTableLayout, type SelectView } from './copy-rows-select';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
-import type { CullView } from './view-cull';
+import { MOST_VIEWS, type CullView } from './view-cull';
+import { EyeNodes } from './view-eyes';
 
 const TSL: N = TSLTyped;
 /** Counters held at first. */
@@ -40,8 +41,8 @@ export interface SelectRun {
 export class CopySelectPasses {
   /** The passes' uniform nodes (see `SelectView`), set every run. */
   private readonly uniforms = {
-    eye: TSL.uniform(new THREE.Vector3()),
-    planes: TSL.uniformArray(Array.from({ length: 6 }, () => new THREE.Vector4())),
+    eyes: new EyeNodes(),
+    planes: TSL.uniformArray(Array.from({ length: FRUSTUM_PLANES * MOST_VIEWS }, () => new THREE.Vector4())),
     fadeStep: TSL.uniform(0, 'uint'),
     now: TSL.uniform(0),
     rowCount: TSL.uniform(0, 'uint'),
@@ -49,7 +50,7 @@ export class CopySelectPasses {
     headersAt: TSL.uniform(0, 'uint'),
     outsAt: TSL.uniform(0, 'uint'),
     outputCount: TSL.uniform(0, 'uint'),
-  } satisfies Record<string, N>;
+  } satisfies SelectView;
   private kernels: SelectKernels | null = null;
   /** The counters a select runs up, and the lists' counts as the last one left them. */
   private tally = selectBuffer('uint', FIRST_COUNTERS, 'tally');
@@ -78,14 +79,14 @@ export class CopySelectPasses {
     return passesReady(this.renderer, [this.kernels.select, this.kernels.outputs, this.kernels.rows]);
   }
 
-  /** Pick for `view` (its eye and frustum), in one submit; only once {@link ready}. */
+  /** Pick for `view` (its eyes and their frustums), in one submit; only once {@link ready}. */
   run(view: CullView, o: SelectRun): void {
     const { uniforms: u, kernels: k } = this;
     if (k === null) return;
-    u.eye.value.set(view.eye[0]!, view.eye[1]!, view.eye[2]!);
+    u.eyes.set({ eyes: view.eyes, count: view.eyeCount });
     const planes = view.planes;
     const uPlanes = u.planes.array as THREE.Vector4[];
-    for (let i = 0; i < 6; i += 1) uPlanes[i]!.set(planes[i * 4]!, planes[i * 4 + 1]!, planes[i * 4 + 2]!, planes[i * 4 + 3]!);
+    for (let i = 0; i < FRUSTUM_PLANES * view.eyeCount; i += 1) uPlanes[i]!.set(planes[i * 4]!, planes[i * 4 + 1]!, planes[i * 4 + 2]!, planes[i * 4 + 3]!);
     u.fadeStep.value = o.fadeStep;
     u.now.value = o.seconds;
     u.rowCount.value = o.rows;

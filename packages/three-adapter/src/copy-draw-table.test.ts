@@ -32,6 +32,7 @@ import { rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath } from './oc
 import { RangeAllocator } from './range-allocator';
 import { computeWgsl, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { kernelsOf } from './two-pass-fixture';
+import { EyeNodes } from './view-eyes';
 
 function makeHost(initial = 4096): CopyRowsHost {
   const alloc = new RangeAllocator(initial);
@@ -601,8 +602,8 @@ describe('per-draw table WGSL', () => {
     const sel = copySelectKernels(
       { matrices: h.matrices, spheres: h.spheres, visible: h.visible, slots: h.slots, data: u32(64), floats: f32(64), tally: u32(16), counts: u32(16), table: u32(LAYOUT.stride * 16), args: u32(LAYOUT.argsStride * 16) },
       {
-        eye: TSL.uniform(new THREE.Vector3()),
-        planes: TSL.uniformArray(Array.from({ length: 6 }, () => new THREE.Vector4())),
+        eyes: new EyeNodes(),
+        planes: TSL.uniformArray(Array.from({ length: 24 }, () => new THREE.Vector4())),
         fadeStep: TSL.uniform(0, 'uint'),
         now: TSL.uniform(0),
         rowCount: TSL.uniform(1, 'uint'),

@@ -10,14 +10,14 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
-import { installMotionVectors, MOTION_TARGET, motionRefresh } from './motion-vectors';
+import { installMotionVectors, MOTION_TARGET, motionFrameBegins, motionRefresh } from './motion-vectors';
 
 const { FULL } = THREE.RenderObjectRefreshType;
 
 type Observer = { needsRefresh(renderObject: object, frame: object): number };
 
-/** One draw of a plain mesh as three's renderer hands it to its observer, and a frame counter. */
-function drawOf(mrt: unknown): { mesh: THREE.Mesh; refresh(): number } {
+/** One draw of a plain mesh as three's renderer hands it to its observer, once a frame, or `again` in the same one. */
+function drawOf(mrt: unknown): { mesh: THREE.Mesh; refresh(): number; again(): number } {
   installMotionVectors();
   const material = new THREE.MeshBasicMaterial({ color: 0x808080 });
   const geometry = new THREE.BoxGeometry();
@@ -32,12 +32,17 @@ function drawOf(mrt: unknown): { mesh: THREE.Mesh; refresh(): number } {
   const renderer = { getMRT: () => mrt, getRenderTarget: () => null, getOutputRenderTarget: () => null, getCanvasTarget: () => canvas };
   const renderObject = { object: mesh, material, geometry, lightsNode, bundle: null, scene: new THREE.Scene(), context: { width: 64, height: 64 }, renderer, _geometries: { attributes }, getVertexBuffers: () => [], getIndex: () => null };
   let renderId = 0;
+  const again = (): number => {
+    renderId += 1;
+    return observer.needsRefresh(renderObject, { renderer, renderId });
+  };
   return {
     mesh,
     refresh(): number {
-      renderId += 1;
-      return observer.needsRefresh(renderObject, { renderer, renderId });
+      motionFrameBegins();
+      return again();
     },
+    again,
   };
 }
 
@@ -63,9 +68,25 @@ describe('motion refresh', () => {
 
   it('gives one more full refresh after each full one, never two', () => {
     const drawn = {};
-    expect(motionRefresh(drawn, FULL, FULL)).toBe(FULL);
-    expect(motionRefresh(drawn, 0, FULL)).toBe(FULL);
-    expect(motionRefresh(drawn, 0, FULL)).toBe(0);
-    expect(motionRefresh(drawn, 1, FULL)).toBe(1);
+    const next = (own: number): number => {
+      motionFrameBegins();
+      return motionRefresh(drawn, own, FULL);
+    };
+    expect(next(FULL)).toBe(FULL);
+    expect(next(0)).toBe(FULL);
+    expect(next(0)).toBe(0);
+    expect(next(1)).toBe(1);
+  });
+
+  it('gives that one on the next frame, not to a draw drawn twice in its own', () => {
+    const d = drawOf(motion());
+    d.refresh();
+    d.refresh();
+    d.refresh();
+    d.mesh.position.x = 1;
+    d.mesh.updateMatrixWorld();
+    expect([d.refresh(), d.again()].map((k) => k === FULL)).toEqual([true, false]);
+    expect([d.refresh(), d.again()].map((k) => k === FULL)).toEqual([true, false]);
+    expect(d.refresh()).not.toBe(FULL);
   });
 });

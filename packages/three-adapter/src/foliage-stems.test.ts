@@ -19,6 +19,7 @@ import { createMaterialLibrary } from './material-library';
 import { PLANT_STEM_ATTRIBUTE } from './plant-stems';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import type { ModelInstance } from './visual';
+import { EyeNodes } from './view-eyes';
 
 function blade(): THREE.Mesh {
   const g = new THREE.PlaneGeometry(0.04, 0.8);
@@ -103,7 +104,7 @@ describe('a plant\'s draw knows where its stems stand', () => {
     const plan = planCover(rule, 40, { distances: [0], culls: false, radius: 0.3 }, 16);
     const texture = (h: number): THREE.DataTexture => new THREE.DataTexture(new Float32Array(1024 * 4 * h), 1024, h, THREE.RGBAFormat, THREE.FloatType);
     const cover = blade();
-    cover.userData[COVER_DRAW_KEY] = coverPointsPlacement({ ring: plan.rings[0]!, plan, rule, blocks: texture(1), points: texture(16), chunk: [16, 16], eye: TSL.uniform(new THREE.Vector2()), local: new THREE.Matrix4() });
+    cover.userData[COVER_DRAW_KEY] = coverPointsPlacement({ ring: plan.rings[0]!, plan, rule, blocks: texture(1), points: texture(16), chunk: [16, 16], eyes: new EyeNodes(true), local: new THREE.Matrix4() });
     (cover as unknown as { count: number }).count = 512;
     expect(vertexStage(cover)).toMatch(/vec4<f32>\( tlStem\.xyz, 1\.0 \) \)\.xyz \* vec3<f32>\(/);
   });

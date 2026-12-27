@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { blendedMaterials, blendOver } from './blend-fixture';
 import { applyBlend } from './effects-draw';
-import { blendsOver, installMotionVectors, keepValueOf, lastCameraRight, lastCameraUp, MOTION_TARGET, MotionCamera } from './motion-vectors';
+import { blendsOver, installMotionVectors, keepValueOf, lastCameraRight, lastCameraUp, MOTION_TARGET, MotionCamera, motionFrameBegins } from './motion-vectors';
 
 describe('the last frame of the camera', () => {
   const at = (yaw: number, pitch: number): THREE.PerspectiveCamera => {
@@ -106,32 +106,38 @@ describe('motion vectors under blended draws', () => {
     };
     const FULL = THREE.RenderObjectRefreshType.FULL;
     const NONE = THREE.RenderObjectRefreshType.NONE;
+    const SHARED = THREE.RenderObjectRefreshType.SHARED;
+    const ask = (renderId?: number): number => observer.needsRefresh(ro, { renderer, ...(renderId === undefined ? {} : { renderId }) });
+    const frame = (renderId?: number): number => {
+      motionFrameBegins();
+      return ask(renderId);
+    };
 
-    // Velocity on: getMRT queried once across multiple calls with the same renderId.
-    expect(observer.needsRefresh(ro, { renderer, renderId: 10 })).toBe(FULL);
-    expect(observer.needsRefresh(ro, { renderer, renderId: 10 })).toBe(FULL);
+    // Velocity on: getMRT queried once across multiple calls with the same renderId (the first of all ends before three
+    // notes the render it was in).
+    expect([frame(10), ask(10)]).toEqual([FULL, SHARED]);
     expect(getMrtCalls).toBe(1);
+    // The next frame rolls the last places over.
+    expect([frame(11), ask(11)]).toEqual([FULL, NONE]);
+    expect(getMrtCalls).toBe(2);
 
     // Next renderId with velocity off: queries once and returns SHARED then NONE.
     mrt = null;
-    expect(observer.needsRefresh(ro, { renderer, renderId: 11 })).toBe(THREE.RenderObjectRefreshType.SHARED);
-    expect(observer.needsRefresh(ro, { renderer, renderId: 11 })).toBe(NONE);
-    expect(getMrtCalls).toBe(2);
+    expect([frame(12), ask(12)]).toEqual([SHARED, NONE]);
+    expect(getMrtCalls).toBe(3);
 
     // Next renderId with velocity back on: queries once and returns SHARED then NONE (no change), and FULL after a move.
     mrt = mrtWithVelocity;
-    expect(observer.needsRefresh(ro, { renderer, renderId: 12 })).toBe(THREE.RenderObjectRefreshType.SHARED);
-    expect(observer.needsRefresh(ro, { renderer, renderId: 12 })).toBe(NONE);
-    expect(getMrtCalls).toBe(3);
+    expect([frame(13), ask(13)]).toEqual([SHARED, NONE]);
+    expect(getMrtCalls).toBe(4);
 
     // Absent renderId falls back to uncached velocity checks on every call (and triggers rollover after a move).
-    mrt = mrtWithVelocity;
     mesh.matrixWorld.elements[12] = 5;
-    expect(observer.needsRefresh(ro, { renderer })).toBe(FULL);
+    expect(frame()).toBe(FULL);
     mrt = null;
-    expect(observer.needsRefresh(ro, { renderer })).toBe(NONE);
+    expect(frame()).toBe(NONE);
     mrt = mrtWithVelocity;
-    expect(observer.needsRefresh(ro, { renderer })).toBe(FULL);
-    expect(getMrtCalls).toBe(6);
+    expect(frame()).toBe(FULL);
+    expect(getMrtCalls).toBe(7);
   });
 });

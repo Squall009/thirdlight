@@ -123,6 +123,29 @@ describe('the voxel ground pool', () => {
     expect([s.draws().length, groundPoolsOf(s.scene).size, s.pool.stats().bytes]).toEqual([0, 0, 0]);
   });
 
+  it('draws for each picture of a split screen what that one sees; what one must draw as objects of their own, all do', () => {
+    const s = setup();
+    s.add(0, -10, 1);
+    s.add(0, -40, 2);
+    s.add(0, 60, 3);
+    const other = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+    other.position.set(0, 0, -50);
+    other.rotation.y = Math.PI;
+    const frame = (own: OwnDraws | null = null): void => {
+      for (const c of [s.camera, other]) c.updateMatrixWorld();
+      s.culler.update([s.camera, other]);
+      s.pool.update(s.culler.view, own);
+    };
+    frame();
+    expect([s.slots(s.camera), s.slots(other), s.slots(new THREE.OrthographicCamera()).length]).toEqual([[1, 2], [2, 1, 3], 3]);
+    const lone = s.root.children[1]!.children[0]!;
+    frame({ any: () => true, of: (o, c) => o === lone && c === other, stamp: () => null, changedSince: () => null });
+    expect([s.slots(s.camera), s.slots(other), hiddenFromView(lone, HIDDEN_BY_POOL)]).toEqual([[1], [1, 3], false]);
+    // One picture again.
+    s.frame();
+    expect([s.slots(s.camera), s.slots(other).length]).toEqual([[1, 2], 3]);
+  });
+
   it('pools nothing before its programs are built, nor a relief surface ever', () => {
     const s = setup();
     s.pool.ready = false;

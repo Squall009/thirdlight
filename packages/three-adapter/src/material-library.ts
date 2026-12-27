@@ -87,6 +87,7 @@ import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { KEEP_MATERIAL_KEY, MATERIAL_NO_SHADOW_KEY, SOURCE_MATERIAL_KEY } from './material-keys';
 import { TextureArrivals, texturesArrivingUnder } from './material-texture-arrivals';
 import { declareVertexReach } from './vertex-reach';
+import { EyeNodes, type EyeList } from './view-eyes';
 import { WindField, type WindFieldWind, type WindSample, type WindZoneLike } from './wind-field';
 import { InteractionField } from './interaction-field';
 import { RippleField } from './fluid-ripples';
@@ -221,8 +222,8 @@ export interface MaterialLibrary {
    * view and the gust pattern, the same the foliage sways by.
    */
   readonly windSample: WindSample;
-  /** Where the view's camera is this frame (what reads distance in every pass: foliage's wind distance; the wind map follows it). */
-  setViewEye(x: number, y: number, z: number): void;
+  /** The eyes this frame is seen from (what reads distance in every pass: foliage's wind distance; the wind map follows them). */
+  setViewEyes(view: EyeList): void;
   /** The scene's wetness (0–1) the Scene wetness node reads. */
   setWetness(wetness: number): void;
   /**
@@ -345,17 +346,17 @@ function createNodeGlobals() {
     gustFreq: TSL.uniform(DEFAULT_WIND_LIKE.gustFrequency).setGroup(TSL.renderGroup),
     turb: TSL.uniform(DEFAULT_WIND_LIKE.turbulence).setGroup(TSL.renderGroup),
     wetness: TSL.uniform(0).setGroup(TSL.renderGroup),
-    // The view's camera, the same in every pass (a shadow map's shapes then match the view's: wind only near it).
-    eye: TSL.uniform(new THREE.Vector3()).setGroup(TSL.renderGroup),
+    // The view's eyes, the same in every pass (a shadow map's shapes then match the view's: wind only near one).
+    eyes: new EyeNodes().shared(),
   };
 }
 
 /** The library's view and wind inputs (the eye, the zones, the global wind), over its shared uniforms and wind field. */
-function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField): Pick<MaterialLibrary, 'setViewEye' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'setWind' | 'windSample'> {
+function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField): Pick<MaterialLibrary, 'setViewEyes' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'setWind' | 'windSample'> {
   return {
-    setViewEye(x, y, z) {
-      (nodeGlobals.eye.value as THREE.Vector3).set(x, y, z);
-      windField.setEye(x, z);
+    setViewEyes(view) {
+      nodeGlobals.eyes.set(view);
+      windField.setEye(view.eyes[0]!, view.eyes[2]!);
     },
     setWindZones(zones) {
       windField.setZones(zones);
@@ -817,7 +818,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
 
   function installFoliageNodes(m: THREE.MeshStandardMaterial, p: MaterialDefLike['params']): void {
     animatedCount += 1;
-    installFoliage(m, p, { time: nodeGlobals.windTime, timePrevious: nodeGlobals.windTimePrevious, eye: nodeGlobals.eye }, windField, interaction);
+    installFoliage(m, p, { time: nodeGlobals.windTime, timePrevious: nodeGlobals.windTimePrevious, eyes: nodeGlobals.eyes }, windField, interaction);
   }
 
   function installKitNodes(m: THREE.MeshStandardMaterial, def: MaterialDefLike): void {

@@ -71,6 +71,7 @@ import { VoxelIndoorLight } from './voxel-indoor-light';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
 import { FogMarch } from './fog-march';
 import { countingRenderer, gasSource, marchWith, walkThrough } from './fog-march-fixture';
+import { EyeNodes } from './view-eyes';
 
 const grid = chunkGrid(32);
 const GROUND = 1;
@@ -192,7 +193,7 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
   const cover = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.1), meshes[foliage.materialId]!.material as THREE.Material);
   const blocks = new THREE.DataTexture(new Float32Array(1024 * 4), 1024, 1, THREE.RGBAFormat, THREE.FloatType);
   const points = new THREE.DataTexture(new Float32Array(1024 * 4 * 16), 1024, 16, THREE.RGBAFormat, THREE.FloatType);
-  cover.userData[COVER_DRAW_KEY] = coverPointsPlacement({ ring: plan.rings[0]!, plan, rule: { ...GRASS, align: 1 }, blocks, points, chunk: [16, 16], eye: TSL.uniform(new THREE.Vector2()), local: new THREE.Matrix4() });
+  cover.userData[COVER_DRAW_KEY] = coverPointsPlacement({ ring: plan.rings[0]!, plan, rule: { ...GRASS, align: 1 }, blocks, points, chunk: [16, 16], eyes: new EyeNodes(true), local: new THREE.Matrix4() });
   (cover as unknown as { count: number }).count = 512;
   scene.add(cover);
   programs['ground cover'] = cover;

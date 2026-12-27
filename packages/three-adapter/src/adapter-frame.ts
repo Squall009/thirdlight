@@ -46,6 +46,7 @@ import { decalBoxesSince, decalReaches, decalReachStamp, drawsDecals } from './p
 import { staticDrawsFrame } from './static-draws';
 import { updateSceneMatrices } from './scene-matrices';
 import { materialVariantsFrame } from './material-variant';
+import { motionFrameBegins } from './motion-vectors';
 import type { MaterialRenderChangeLike } from './runtime-materials';
 
 /** The frame's stages as spans of the page's thread in the frame profiler, by the budget category each is spent in. */
@@ -359,6 +360,7 @@ export class AdapterFrame {
     if (p.state.disposed) return { ok: false, error: adapterError('adapter_disposed', 'adapter is disposed') };
     // A frame with further pictures began with the first of them.
     const frameStart = frameArbiter.startedAt ?? performance.now();
+    motionFrameBegins();
     const renderStart = p.opts.onFrameDrawn !== undefined ? frameStart : 0;
     if (this.firstRenderCallAt === null) this.firstRenderCallAt = renderStart;
     const out: { result: FrameResult } = { result: { ok: true } };
@@ -612,7 +614,7 @@ export class AdapterFrame {
     // The static surfaces' light resident round the eye (what the views above hold now), and what of it the
     // lights' changes since the last frame made stale.
     P.begin(FS.surfaceLight);
-    this.p.surfaceLight?.beforeFrame(renderer, this.p.lights, viewCull.view.eye, !this.goesOn && p.precompile.startWaits(this.startHeld));
+    this.p.surfaceLight?.beforeFrame(renderer, this.p.lights, viewCull.view.eyes, !this.goesOn && p.precompile.startWaits(this.startHeld));
     P.end(FS.surfaceLight);
     // Clipped decals follow their surfaces (chunks made, objects realized) and themselves.
     P.begin(FS.decals);
@@ -746,7 +748,7 @@ export class AdapterFrame {
     P.end(FS.copies);
     // The wind zones where their objects stand now (the wind map round the eye is filled again only when they or the eye's square change).
     p.materials.library?.setWindZones(p.entities.windZonesNow());
-    p.materials.library?.setViewEye(viewCull.view.eye[0]!, viewCull.view.eye[1]!, viewCull.view.eye[2]!);
+    p.materials.library?.setViewEyes({ eyes: viewCull.view.eyes, count: viewCull.view.eyeCount });
     // The fluid programs draw the costly terms the view's lighting tier has (made again only when it changes).
     p.materials.library?.fluid.setTier(p.qualityControl.tier());
     // Then what is hidden behind what is in front of it (what the frustum, the rooms and isolation left drawn, and
@@ -760,9 +762,9 @@ export class AdapterFrame {
     level.interactors.update(renderer as never, camera);
     // The ripples on the fluids, from what pressed and what splashed (on the interaction field's clock).
     // Fog's presence field too, from what pressed (only while a density window holds interactive fog).
-    this.fluidEye[0] = viewCull.view.eye[0]!;
-    this.fluidEye[1] = viewCull.view.eye[1]!;
-    this.fluidEye[2] = viewCull.view.eye[2]!;
+    this.fluidEye[0] = viewCull.view.eyes[0]!;
+    this.fluidEye[1] = viewCull.view.eyes[1]!;
+    this.fluidEye[2] = viewCull.view.eyes[2]!;
     p.materials.library?.fluidFrame(renderer as never, this.fluidEye, frameTimeMs() / 1000);
     P.end(FS.interaction);
     // Draws made hidden this frame are shown to the precompile below (after every view wrote its draws).

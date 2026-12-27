@@ -121,8 +121,39 @@ export const clipNow = (world: N): N => viewProjection.mul(vec4(world, 1));
 export const clipLast = (world: N): N => lastViewProjection.mul(vec4(world, 1));
 export const clipMotion = (now: N, was: N): N => now.xy.div(now.w).sub(was.xy.div(was.w));
 
-/** Each drawn object's world matrix as it was drawn on the last frame. */
-const lastWorld = new WeakMap<THREE.Object3D, THREE.Matrix4>();
+/**
+ * The frame drawn now, by number. A frame draws an object more than once (a picture's two passes, the pictures of a split
+ * screen): what is kept of it from frame to frame rolls over with the first of them only.
+ */
+let frameNow = 0;
+
+/** A frame begins (before its first picture). */
+export function motionFrameBegins(): void {
+  frameNow += 1;
+}
+
+/** Each drawn object's world matrix as it is drawn on this frame, and as it was on the last that drew it. */
+interface DrawnAt {
+  frame: number;
+  readonly now: THREE.Matrix4;
+  readonly last: THREE.Matrix4;
+}
+const drawnAt = new WeakMap<THREE.Object3D, DrawnAt>();
+
+function lastWorldOf(object: THREE.Object3D): THREE.Matrix4 {
+  const at = drawnAt.get(object);
+  if (at === undefined) {
+    const last = object.matrixWorld.clone();
+    drawnAt.set(object, { frame: frameNow, now: last.clone(), last });
+    return last;
+  }
+  if (at.frame !== frameNow) {
+    at.frame = frameNow;
+    at.last.copy(at.now);
+    at.now.copy(object.matrixWorld);
+  }
+  return at.last;
+}
 
 /** Whether three gives a mesh's last places in its frame of now: its bones place it in the world, and it is brought back from there by its matrix of now. */
 const lastPlacesNow = (o: THREE.Object3D): boolean => (o as THREE.SkinnedMesh).isSkinnedMesh === true && (o as THREE.SkinnedMesh).bindMode === THREE.AttachedBindMode;
@@ -146,16 +177,11 @@ class ObjectMotionNode extends (THREE.Node as unknown as new (type: string) => {
   }
 
   update({ object }: { object: THREE.Object3D }): void {
-    let last = lastWorld.get(object);
-    if (last === undefined) {
-      last = object.matrixWorld.clone();
-      lastWorld.set(object, last);
-    }
+    const last = lastWorldOf(object);
     const from = lastPlacesNow(object) ? object.matrixWorld : last;
     const to = this.lastModel.value as THREE.Matrix4;
     if (this.held) to.multiplyMatrices(lastView, from);
     else to.copy(from);
-    last.copy(object.matrixWorld);
   }
 
   setup(): N {
@@ -265,8 +291,8 @@ let installed = false;
 /** Whether a picture of this page is, or was, drawn with motion vectors: what keeps the last places of things asks it first. */
 export const motionVectorsInstalled = (): boolean => installed;
 
-/** The draws whose last refresh was full: they get one more (see {@link motionRefresh}). */
-const refreshedFull = new WeakSet<object>();
+/** The draws whose last refresh was full, by the frame it was in: they get one more (see {@link motionRefresh}). */
+const refreshedIn = new WeakMap<object, number>();
 
 /**
  * A draw's refresh under a target holding motion vectors. three refreshes
@@ -283,11 +309,14 @@ const refreshedFull = new WeakSet<object>();
  */
 export function motionRefresh(drawn: object, ownRefresh: number, full: number): number {
   if (ownRefresh === full) {
-    refreshedFull.add(drawn);
+    refreshedIn.set(drawn, frameNow);
     return full;
   }
-  if (refreshedFull.delete(drawn)) return full;
-  return ownRefresh;
+  const at = refreshedIn.get(drawn);
+  // Drawn again in the same frame, it has this frame's data already.
+  if (at === undefined || at === frameNow) return ownRefresh;
+  refreshedIn.delete(drawn);
+  return full;
 }
 
 /** While set, three's observer is asked for a draw's refresh as if no motion were drawn. */

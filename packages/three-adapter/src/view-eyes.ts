@@ -1,0 +1,79 @@
+/**
+ * The eyes a frame is seen from, as programs read them.
+ *
+ * The pictures of a split screen are drawn from one scene, and what is drawn for one is mostly drawn for the others. So
+ * what goes by how far away it is (a copy's level of detail, where it thins out and ends, whether the wind still moves
+ * it) goes by the eye nearest to it, and by the same one in every pass: a shadow has the shape of what casts it, and
+ * what the page listed for the draws is what they find.
+ *
+ * With one picture that is a comparison with the count, and the eye itself.
+ */
+import * as THREE from 'three';
+import * as TSLTyped from 'three/tsl';
+
+import type { N } from './effects-tsl';
+import { EYE, MOST_VIEWS } from './view-cull';
+
+const TSL: N = TSLTyped;
+
+/** The places of a frame's eyes, {@link EYE} numbers each. */
+export interface EyeList {
+  readonly eyes: ArrayLike<number>;
+  readonly count: number;
+}
+
+/** The eyes in the world (`vec3`), or across the ground of a frame of their own (`vec2`). */
+export class EyeNodes {
+  /** The first eye; the others, `more` of them. */
+  readonly first: N;
+  readonly others: N;
+  readonly more: N;
+
+  constructor(private readonly flat = false) {
+    const place = (): THREE.Vector2 | THREE.Vector3 => (flat ? new THREE.Vector2() : new THREE.Vector3());
+    this.first = TSL.uniform(place());
+    this.others = TSL.uniformArray(Array.from({ length: MOST_VIEWS - 1 }, place), flat ? 'vec2' : 'vec3');
+    this.more = TSL.uniform(0, 'int');
+  }
+
+  /** Read by every program of a pass alike: sent once a pass, whatever number of draws reads them. */
+  shared(): this {
+    for (const n of [this.first, this.others, this.more]) n.setGroup(TSL.renderGroup);
+    return this;
+  }
+
+  /** The eyes of this frame. */
+  set({ eyes, count }: EyeList): void {
+    this.count(count);
+    for (let i = 0; i < Math.max(1, count); i += 1) this.put(i, eyes[i * EYE]!, eyes[i * EYE + 1]!, eyes[i * EYE + 2]!);
+  }
+
+  count(n: number): void {
+    this.more.value = Math.max(0, n - 1);
+  }
+
+  /** The eye number `i` stands here (`vec2`: at x and z). */
+  put(i: number, x: number, y: number, z: number): void {
+    const at = i === 0 ? this.first.value : this.others.array[i - 1];
+    if (this.flat) (at as THREE.Vector2).set(x, z);
+    else (at as THREE.Vector3).set(x, y, z);
+  }
+
+  /** The eye nearest to `p` (in a `Fn`). */
+  nearest(p: N): N {
+    const eye = (this.flat ? TSL.vec2(this.first) : TSL.vec3(this.first)).toVar();
+    TSL.If(this.more.greaterThan(0), () => {
+      const squared = (to: N): N => TSL.dot(to.sub(p), to.sub(p));
+      const least = squared(eye).toVar();
+      TSL.Loop({ start: TSL.int(0), end: this.more, type: 'int', condition: '<', name: 'eyeOf' }, ({ eyeOf }: { eyeOf: N }) => {
+        const other = this.others.element(eyeOf).toVar();
+        const far = squared(other).toVar();
+        TSL.If(far.lessThan(least), () => {
+          least.assign(far);
+          eye.assign(other);
+        });
+      });
+    });
+    return eye;
+  }
+}

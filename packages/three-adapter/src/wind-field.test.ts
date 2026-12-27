@@ -213,7 +213,7 @@ describe('the foliage shader with the wind field', () => {
     lib.apply(mesh, { '*': 'grass' });
     const zone: WindZoneComponent = { shape: 'sphere', radius: 5, direction: [0, 1] };
     lib.setWindZones([{ key: 'z', zone, matrix: matrix(0, 0) }]);
-    lib.setViewEye(0, 1, 0);
+    lib.setViewEyes({ eyes: [0, 1, 0], count: 1 });
     expect(lib.windState().mapOn).toBe(true);
     const scene = litScene();
     scene.add(mesh);
