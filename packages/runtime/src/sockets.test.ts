@@ -108,6 +108,15 @@ describe('the rig poser', () => {
     expect(asked).toEqual(['model-a', 'model-c']);
   });
 
+  it('places a node the same whichever others of a pose were asked for before it, and in which pose', () => {
+    const [spun, slid] = [pose([{ clip: 'spin', time: 0.7, weight: 1 }]), pose([{ clip: 'slide', time: 3, weight: 0.5 }])];
+    const looks: AnimatorPose = { ...slid, look: { yaw: 40, pitch: 0, bones: [{ node: 'arm', rotation: qy(40) }] } };
+    const asked = new RigPoser(RIG, 'model-a');
+    for (const p of [spun, slid, looks, null, spun, slid, null]) for (const name of ['base', 'hand', 'arm', 'hand']) {
+      expect(nodeAt(asked, name, p), name).toEqual(nodeAt(new RigPoser(RIG, 'model-a'), name, p));
+    }
+  });
+
   it('mixes a clip that plays at two times at once, each part on its own', () => {
     const poser = new RigPoser(RIG, 'model-a');
     const parts = (list: { time: number; weight: number; part?: number }[]): AnimatorPose => ({ state: 's', clips: list.map((c) => ({ assetId: 'model-a', clip: 'slide', ...c })) });

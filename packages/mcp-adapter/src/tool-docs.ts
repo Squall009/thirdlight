@@ -629,7 +629,9 @@ export const TOOL_DETAILS = {
     'addPack "flocks" adds birds and fish that move together the same way: the effects flocks-birds (160), flocks-starlings (3,000 seen from afar), flocks-gulls (14) and flocks-school (150 fish), with their models; put one on an object with setComponent "effect" {effectId} ' +
     '(birds keep to an area above it, fish to one around it, and all keep away from the player), and change its copy with graphEdit. ' +
     'addPack "townspeople" adds people who live by a line of text ("8 work, 12 sits | talks, 18:30 home"), greet and mind the player, flee from noise and use doors, benches, stalls and lamps: ' +
-    'the prefabs town-day (the clock: one in a scene), town-person, town-sweeper, town-lamplighter, town-meeting, town-stroll, town-bench, town-lamp and town-door, placed with instantiatePrefab and set up by overrides (day, home, work).',
+    'the prefabs town-day (the clock: one in a scene), town-person, town-sweeper, town-lamplighter, town-meeting, town-stroll, town-bench, town-lamp and town-door, placed with instantiatePrefab and set up by overrides (day, home, work). ' +
+    'addPack "guards" adds enemies who walk rounds, look up at a noise and fight as a group from behind cover, and allies who go along with a player and fight on their side: the prefabs guard, guard-ally and guard-gun (a rifle for the player to try them with), ' +
+    'placed with instantiatePrefab 0.91 m over the ground (a patrol component gives one a round; overrides: group, wakes, damage, distance ...). Players are hurt when they have health {max: 100}; the signal "<group>-down" goes out when all of a group are down.',
   tl_bake_lighting:
     'Bake a scene\'s lighting: the editor\'s Scene view (the connected browser, else a headless editor; WebGPU) runs the live lighting until it settles and saves it ' +
     'as the scene\'s bake — the surface cache\'s light of its static surfaces (static models) and its probes, in texture assets — ' +
@@ -848,7 +850,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
   tl_content_upload:
     'Stage a source file (model, audio, texture, font) and return its import proposal — then commit it with tl_command publishAsset. dataBase64 uploads bytes; ' +
     'projectPath inspects a file already in the game folder; pack builds a KTX2 texture (array) from texture assets; jobExport imports an asset tool\'s export; ' +
-    'writeTo writes a file into the game folder (then tl_command importAssets {folder}); addPack "basic-kit" adds the engine\'s Basic Kit as the project\'s own items, "flocks" its flocks of birds and fish, "townspeople" its people with a day of their own.',
+    'writeTo writes a file into the game folder (then tl_command importAssets {folder}); addPack "basic-kit" adds the engine\'s Basic Kit as the project\'s own items, "flocks" its flocks of birds and fish, "townspeople" its people with a day of their own, "guards" its enemies and allies who fight from cover.',
   tl_content_job: TOOL_DETAILS.tl_content_job,
   tl_bake_lighting: 'Bake a scene\'s lighting in the editor (WebGPU): the live lighting run until it settles and saved as the scene\'s bake (what WebGL 2, the low tier and exports draw). Waits for it and returns what it saved.',
   tl_studio:

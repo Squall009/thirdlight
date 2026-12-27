@@ -174,7 +174,7 @@ export const [OFF, CALM, WONDERS, FIGHTS] = [0, 1, 2, 3];
 const LAMPS = { against: ['#111111', '#35d07a', '#ffb02e', '#ff3b26'], beside: ['#111111', '#2f7dff', '#6fc3ff', '#d8ecff'] } as const;
 
 export function lamp({ s, ctx, p }: Guard, what: number): void {
-  const to = LAMPS[ctx.entity(ctx.entityId)?.get('senses')?.players === false ? 'beside' : 'against'][what];
+  const to = LAMPS[s.beside ? 'beside' : 'against'][what];
   if (s.colour === to || p.visor === null) return;
   s.colour = to;
   ctx.look.set(p.visor, { emissive: to, emissiveIntensity: what === OFF ? 0 : 4, tint: to });

@@ -172,6 +172,37 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect([ofTown('assets', 'assetId'), ofTown('prefabs', 'prefabId'), ofTown('behaviors', 'behaviorId'), now().objects]).toEqual([[], [], [], before]);
   });
 
+  it('adds Guards: people with rifles who are complete in themselves, the tags and buttons they need beside those that are there, and nothing in the scene; one undo takes it out', async () => {
+    const now = (): { content: Record<string, any>; objects: string[] } => {
+      const read = tb.backend._test.service.readCapturedV3(P);
+      if (!read.ok) throw new Error('no project');
+      return { content: read.read.content as never, objects: (read.read.scene as unknown as { entities: { id: string }[] }).entities.map((e) => e.id) };
+    };
+    const ofGuards = (list: string, key: string): string[] => ((now().content[list] ?? []) as Record<string, any>[]).map((r) => String(r[key])).filter((id) => id.startsWith('guard')).sort();
+    const tags = (): string[] => ((now().content['tags'] ?? []) as { name: string }[]).map((t) => t.name);
+    const buttons = (): string[] => ((now().content['input']?.actions ?? []) as { name: string }[]).map((a) => a.name);
+    const before = { objects: now().objects, tags: tags(), buttons: buttons() };
+    const r = await post(`/api/v1/projects/${P}/packs/guards`, { origin: { kind: 'mcp', clientId: 'packs-test' } });
+    expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
+    expect(r.json['skipped']).toBeUndefined();
+    expect(now().objects).toEqual(before.objects);
+    expect(ofGuards('behaviors', 'behaviorId')).toEqual(['guard', 'guard-gun']);
+    expect([ofGuards('scriptLibraries', 'libraryId'), ofGuards('animators', 'controllerId'), ofGuards('uiDocuments', 'uiDocumentId')]).toEqual([['guards'], ['guard-figure'], ['guard-gun', 'guards']]);
+    expect(ofGuards('prefabs', 'prefabId')).toEqual(['guard', 'guard-ally', 'guard-gun', 'guard-hole']);
+    expect(tags()).toEqual([...before.tags, 'foe', 'ally']);
+    // A project that has said nothing of its input keeps what it had by that: walking, jumping.
+    expect(buttons()).toEqual(expect.arrayContaining(['move', 'jump', 'fire', 'reload']));
+    // The script moves nobody by itself: a guard's legs are its walker, so a patrol sends it round and a push is a push.
+    const guard = (now().content['prefabs'] as { prefabId: string; rootLocalId?: string; entities: { localId: string; components: Record<string, any> }[] }[]).find((p) => p.prefabId === 'guard')!;
+    const own = guard.entities.find((e) => e.localId === (guard.rootLocalId ?? guard.entities[0]!.localId))!.components;
+    expect(Object.keys(own).sort()).toEqual(['animator', 'behavior', 'characterBody', 'collider', 'health', 'model', 'senses', 'transform', 'walker']);
+    expect(guard.entities.length).toBe(5);
+    const u = await post(`/api/v1/projects/${P}/commands`, { op: 'undo', projectId: P, expectedRevision: r.json['revision'], requestId: `req-${'ab'.repeat(16)}`, args: {} });
+    expect(u.status, JSON.stringify(u.json).slice(0, 300)).toBe(200);
+    expect([ofGuards('assets', 'assetId'), ofGuards('prefabs', 'prefabId'), ofGuards('behaviors', 'behaviorId')]).toEqual([[], [], []]);
+    expect({ objects: now().objects, tags: tags(), buttons: buttons() }).toEqual(before);
+  });
+
   it("makes the commands of one editor action one undo step: only when nothing ran between them, only the caller's own, and an undo that stops part way says so", async () => {
     const graph = (graphId: string): Record<string, unknown> => ({ graph: { graphId, kind: 'material-function', name: graphId, graph: { nodes: [], edges: [] } } });
     const graphsNow = (): string[] => {

@@ -14,6 +14,9 @@ export interface Cover { readonly at: Vec3; readonly look: Vec3; readonly low: b
 export interface State {
   begun: boolean;
   group: Group;
+  /** Where its feet are from the middle of its object, and that it is on the players' side: as it was put there, read once. */
+  feet: Vec3 | null;
+  beside: boolean;
   /** From 1 (calm) to 0: hits and near misses take from it. The less, the longer it hides. */
   nerve: number;
   rounds: number;
@@ -72,7 +75,7 @@ export interface State {
 }
 
 export const newState = (group: Group, rounds: number): State => ({
-  begun: false, group, nerve: 1, rounds, doing: 'post', since: 0, until: Infinity, post: null, leader: null, late: false,
+  begun: false, group, feet: null, beside: false, nerve: 1, rounds, doing: 'post', since: 0, until: Infinity, post: null, leader: null, late: false,
   cover: null, outs: 0, bare: 0, search: -1, places: null, far: false, sawAt: -10, rests: 0, corners: [], still: null, stillAt: 0, fled: false,
   low: false, aims: false, aimedAt: 0, mark: null, glance: null, glanceAt: 0, next: 0, left: 0, bursts: 0, reloads: 0, struck: -10, strikes: '', jolted: -10, walked: 0, colour: '',
   told: Infinity, heard: null, said: '', saidAt: 0,

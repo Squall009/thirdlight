@@ -14,7 +14,7 @@
  */
 import type { BehaviorContext, HeardEventRecord } from '@thirdlight/runtime';
 
-import { Group, TELL, feetOf, hunts, playersOf, stepOf, timeOf, toward } from '@lib/guards';
+import { Group, TELL, add, feetOf, from, hunts, playersOf, stepOf, timeOf, toward } from '@lib/guards';
 
 import { CALM, FIGHTS, OFF, WONDERS, holds, lamp, plays, says, sounds, steps } from './body';
 import { acts, listens, returns, startles } from './mind';
@@ -73,7 +73,11 @@ const RISES = 1.5;
 /** After so many steps everything of the level is there: then it is seen whether the players can be hurt. */
 const LOOKS = 30;
 
-const guard = (s: State, ctx: BehaviorContext): Guard => ({ s, ctx, p: ctx.properties as Record<string, any>, now: timeOf(ctx), dt: stepOf(ctx), at: feetOf(ctx, ctx.entityId) ?? ctx.world.worldTransform(ctx.entityId).position });
+function guard(s: State, ctx: BehaviorContext): Guard {
+  const { position } = ctx.world.worldTransform(ctx.entityId);
+  s.feet ??= from(position, feetOf(ctx, ctx.entityId) ?? position);
+  return { s, ctx, p: ctx.properties as Record<string, any>, now: timeOf(ctx), dt: stepOf(ctx), at: add(position, s.feet) };
+}
 const lives = ({ ctx }: Guard): boolean => (ctx.health.get(ctx.entityId)?.current ?? 1) > 0;
 
 export default {
@@ -118,6 +122,7 @@ function begin(g: Guard): void {
   const { s, ctx, p, at } = g;
   const me = ctx.entityId;
   s.begun = true;
+  s.beside = ctx.entity(me)?.get('senses')?.players === false;
   const { rotation } = ctx.world.worldTransform(me);
   const yaw = 2 * Math.atan2(rotation[1], rotation[3]);
   s.post = { at, ahead: [Math.sin(yaw), 0, Math.cos(yaw)] };

@@ -196,6 +196,11 @@ export class RigPoser {
   private playing: Contribution[] = [];
   private influence: number[] = [];
   private readonly acc: number[] = [0, 0, 0, 0];
+  /** Where the nodes asked for so far stand in one pose (what hangs on somebody hangs on several, whose parents are the same), and in which reading each was found. */
+  private stoodIn: AnimatorPose | null | undefined = undefined;
+  private readonly stood: Mat4[] = [];
+  private readonly foundIn: Int32Array;
+  private reading = 0;
 
   constructor(
     readonly rig: ModelRig,
@@ -204,6 +209,7 @@ export class RigPoser {
     private readonly others: (assetId: string) => readonly ModelRigClip[] = () => [],
   ) {
     this.parent = Int32Array.from(rig.nodes.map((n) => n.parent));
+    this.foundIn = new Int32Array(rig.nodes.length);
     rig.nodes.forEach((n, i) => {
       if (n.name !== '' && !this.byName.has(n.name)) this.byName.set(n.name, i);
     });
@@ -262,14 +268,22 @@ export class RigPoser {
    * local transforms, parents first) into `out`. `pose` null: the rest pose.
    */
   nodeMatrix(node: number, pose: AnimatorPose | null, out: Mat4): Mat4 {
-    // The chain root → node.
+    if (pose !== this.stoodIn) {
+      this.stoodIn = pose;
+      this.reading += 1;
+    }
+    // The chain root → node, from the last one whose place in this pose is known.
     const chain: number[] = [];
-    for (let i = node, guard = 0; i >= 0 && guard < 4096; i = this.parent[i]!, guard += 1) chain.push(i);
-    out.fill(0);
-    out[0] = 1;
-    out[5] = 1;
-    out[10] = 1;
-    out[15] = 1;
+    let known = node;
+    for (let guard = 0; known >= 0 && this.foundIn[known] !== this.reading && guard < 4096; known = this.parent[known]!, guard += 1) chain.push(known);
+    if (known >= 0) out.set(this.stood[known]!);
+    else {
+      out.fill(0);
+      out[0] = 1;
+      out[5] = 1;
+      out[10] = 1;
+      out[15] = 1;
+    }
     const t: number[] = [0, 0, 0];
     let r: number[] = [0, 0, 0, 1];
     const s: number[] = [1, 1, 1];
@@ -289,6 +303,8 @@ export class RigPoser {
       composeMat4(this.scratchLocal, t, r, s);
       mulMat4(this.scratchOut, out, this.scratchLocal);
       out.set(this.scratchOut);
+      (this.stood[i] ??= mat4()).set(out);
+      this.foundIn[i] = this.reading;
     }
     return out;
   }
