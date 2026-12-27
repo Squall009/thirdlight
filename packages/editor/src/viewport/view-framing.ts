@@ -13,7 +13,7 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 import type { ProjectedEntity } from '../session/projection';
 import type { ViewMemory } from '../session/view-memory';
 import { showsSprite } from './entity-overlays';
-import { ENTRY_LEVEL_DEG, FRAME_OBJECT_RADIUS_MIN, FRAME_RADIUS_MIN, framePose, NO_INSETS, viewPitchDeg, viewShowsBox, type FrameHow, type FrameInsets } from './frame-view';
+import { ENTRY_LEVEL_DEG, FRAME_OBJECT_RADIUS_MIN, FRAME_RADIUS_MIN, framePose, levelBox, NO_INSETS, viewPitchDeg, viewShowsBox, type FrameBox, type FrameHow, type FrameInsets } from './frame-view';
 import type { SceneQueries } from './scene-queries';
 
 /**
@@ -77,7 +77,7 @@ export class ViewFraming {
     requestRender();
   }
 
-  /** The level's first look: where the view last stood in the project, or the whole level. */
+  /** The level's first look: where the view last stood in the project, or the level as a whole. */
   openLevel(entities: readonly ProjectedEntity[]): void {
     this.frameAll(entities);
     const kept = this.host.memory.view();
@@ -242,20 +242,22 @@ export class ViewFraming {
     return (2 * distance * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, orbit.domElement?.clientHeight ?? 1);
   }
 
-  /** The level's objects from the current view direction, by where they stand: their models may still be loading. */
+  /** The level's objects from the current view direction, by where they stand (their models may still be loading), without a sea or a plain round them all (`levelBox`). */
   private frameAll(entities: readonly ProjectedEntity[]): void {
     const { queries } = this.host;
     this.host.adapter().sync?.();
-    const box = new THREE.Box3();
+    const parts: FrameBox[] = [];
     const at = new THREE.Vector3();
     for (const e of entities) {
       if (e.kind !== 'box' && e.kind !== 'model' && !showsSprite(e)) continue; // lights/cameras are markers, not content
+      const part = new THREE.Box3();
       const m = queries.worldOf(e.id);
-      if (m !== null) box.expandByPoint(at.setFromMatrixPosition(m));
-      if (e.kind === 'box') box.union(queries.boundsOf([e.id], () => true));
+      if (m !== null) part.expandByPoint(at.setFromMatrixPosition(m));
+      if (e.kind === 'box') part.union(queries.boundsOf([e.id], () => true));
+      if (!part.isEmpty()) parts.push({ min: part.min.toArray(), max: part.max.toArray() });
     }
-    if (box.isEmpty()) return;
-    this.fitBox(box);
+    const box = levelBox(parts);
+    if (box !== null) this.fitBox(box3(box));
   }
 
   /** Whether the view shows `box` (world metres) sensibly: from outside and above it, looking down at it (`viewShowsBox`). */
