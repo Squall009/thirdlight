@@ -23,7 +23,7 @@ export interface PagePlantsDraw {
   setWorld(world: string, plants: readonly ShippedPlant[]): void;
   setTiles(world: string, tiles: Iterable<PlantTileDraw>): void;
   /** Told where each world is seen from and its plants' reach (null: not drawn) whenever that is worked out again. */
-  watch(fn: ((world: string, x: number, z: number, reach: number | null) => void) | null): void;
+  watch(fn: ((world: string, seenFrom: readonly (readonly [number, number])[], reach: number | null) => void) | null): void;
   close(world: string): void;
 }
 
@@ -56,8 +56,8 @@ function tilePlants(read: PlantTilesRead, plants: () => PagePlantsDraw | null, t
     if (bound !== null) reader.forget();
     bound = p;
     p.setTable(table);
-    p.watch((world, x, z, reach) => {
-      if (open.has(world)) reader.focus(world, x, z, reach);
+    p.watch((world, seenFrom, reach) => {
+      if (open.has(world)) reader.focus(world, seenFrom, reach);
     });
     // Each open world held, so its updates tell where it is seen from.
     for (const world of open) p.setTiles(world, []);

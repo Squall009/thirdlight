@@ -69,7 +69,7 @@ describe('the sea past the far nodes', () => {
   it('draws the sea at its level in the far water, deep; snaps far rectangles of its liquid within a step; goes with the sea', () => {
     const { view } = farView();
     const water = view.media.liquid!;
-    view.apply({ added: [], removed: [] }, undefined);
+    view.apply({ added: [], removed: [] });
     expect(water.quads, 'no sea: nothing drawn').toBe(0);
     // Far node (level 6, 32 m cells: a step of 4 m) with three rectangles: the sea's 2 m under the level, the sea's
     // 5 m under it, and a lake's 2 m under it.
@@ -77,7 +77,7 @@ describe('the sea past the far nodes', () => {
     const eighths = (y: number): number => Math.round((y / cell) * FAR_LIQUID_HEIGHT_STEPS);
     const deep = FAR_LIQUID_DEPTH_NONE | (FAR_LIQUID_DEPTH_NONE << 8);
     const node = { level: 6, nx: 0, ny: 0, nz: 0, liquid: Uint16Array.of(0, 0, 4, 4, eighths(sea.levelM - 2), SEA, deep, deep, 4, 0, 8, 4, eighths(sea.levelM - 5), SEA, deep, deep, 8, 0, 12, 4, eighths(sea.levelM - 2), LAKE, deep, deep) };
-    view.apply({ added: [node], removed: [], sea }, undefined);
+    view.apply({ added: [node], removed: [], sea });
     expect(water.nodes, 'the sea is no far node').toBe(1);
     const laid = farSeaParts(grid, sea).reduce((n, p) => n + p.rects.length / FAR_LIQUID_RECT_FIELDS, 0);
     expect(water.seaQuads).toBe(laid);
@@ -98,7 +98,7 @@ describe('the sea past the far nodes', () => {
     // Kept whatever the camera's far plane: its reach is the far draws' own.
     for (const m of water.root.children) expect(m.frustumCulled).toBe(false);
     // The sea goes: its quads go, the node's rectangle is drawn as stored again.
-    view.apply({ added: [], removed: [], sea: null }, undefined);
+    view.apply({ added: [], removed: [], sea: null });
     expect(water.seaQuads).toBe(0);
     expect(quadsOf(waterOf(view, SEA)).length).toBe(2);
     expect(quadsOf(waterOf(view, SEA))[0]![4]).toBeCloseTo((eighths(sea.levelM - 2) / FAR_LIQUID_HEIGHT_STEPS) * cell, 5);

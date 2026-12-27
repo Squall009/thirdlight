@@ -93,6 +93,7 @@ import type { LodTuning } from './lod-switch';
 import type { MaterialLibrary, MaterialOverridesLike } from './material-library';
 import { releaseEmissiveLooks, SHARED_MATERIAL_KEY } from './node-materials';
 import { textureHolds } from './texture-holds';
+import type { EyeList } from './view-eyes';
 import {
   createAnimationRoleController,
   type AnimationRoleController,
@@ -432,8 +433,8 @@ export interface ModelsRealization {
   instanceStats(): InstanceSetStats;
   /** A decoded instance buffer (the copies' transforms), when loaded. */
   instanceBuffer(digest: string): Float32Array | undefined;
-  /** Where the eye is this frame (world metres) at `now` (ms): the sets loaded by tile near it are held, far ones let go. */
-  focusSets?(x: number, y: number, z: number, now: number): void;
+  /** Where the eyes are this frame (world metres) at `now` (ms): the sets loaded by tile near one are held, those far from all let go. */
+  focusSets?(eyes: EyeList, now: number): void;
   /** Attach queued post-startup instance sets within `budgetMs` (returns attached count). */
   drainPendingSets?(budgetMs: number, now?: () => number): number;
   /** Number of ready instance sets waiting to attach. */
@@ -1529,8 +1530,8 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     instanceSet: (entityId) => attachedSets.get(entityId)?.built ?? null,
     instanceStats: () => sumInstanceStats(attachedSets.values()),
     instanceBuffer: (digest) => buffers.get(digest),
-    focusSets(x, y, z, now) {
-      if (!disposed) residency.focus(x, y, z, now);
+    focusSets(eyes, now) {
+      if (!disposed) residency.focus(eyes, now);
     },
     pendingSetCount: () => attachQueue.size,
     drainPendingSets(budgetMs, now = () => (typeof performance !== 'undefined' ? performance.now() : 0)) {

@@ -13,7 +13,8 @@
  *   so the culled lists and the depth pyramid of the frame's first pass are
  *   ready), they are drawn into the target with the frame's camera: a node
  *   box a node, culled and depth-rejected as before, the nearest hit kept by
- *   the target's depth. The shade names the pass as its own
+ *   the target's depth. The pictures of a split screen draw into the one
+ *   target one after the other, each shaded before the next is drawn. The shade names the pass as its own
  *   (own-target-draw.ts), so a precompile of the shade builds the march's
  *   program too, for this scene and this target; the precompile itself
  *   draws nothing here.
@@ -46,7 +47,7 @@ import { cameraRelative, cameraRelativeModelView } from './camera-relative';
 import type { N } from './effects-tsl';
 import { collectsDraws } from './node-builds';
 import { drawIntoOwnTarget, OWN_PASS_KEY, type OwnPass, type OwnTargetRenderer } from './own-target-draw';
-import { OWN_MOTION_KEY, worldMotion } from './motion-vectors';
+import { motionFrame, OWN_MOTION_KEY, worldMotion } from './motion-vectors';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
 import { drawInPart, textureSizeOf, type TargetRoom } from './picture-part';
 import { oneByProgramKey, programKeyOf } from './program-warmer';
@@ -55,6 +56,7 @@ import { texelTexture } from './texel-texture-node';
 import { FAR_PAGE_CELLS, faceOfCode, INSIDE_FACE_CODE, type FarBrickTextures } from './voxel-far-brick-field';
 import { farFragmentDepth, type FarCover } from './voxel-far-common';
 import type { FarFineShade } from './voxel-far-fine-shade';
+import { viewNumberOf } from './view-hidden';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { SUN_FIELD_NORMAL_KEY } from './voxel-sun-field';
@@ -166,6 +168,12 @@ export interface FarVisibilityRenderer extends OwnTargetRenderer {
   render(scene: THREE.Object3D, camera: THREE.Camera): void;
 }
 
+/** Which of its frame's passes one is: its first, and its last (the first picture's, which every frame draws last); one picture's is both. */
+export interface FramePass {
+  readonly first: boolean;
+  readonly last: boolean;
+}
+
 /** A material for the march into the visibility target: unlit, its output the texel. */
 export function farVisibilityMaterial(): NodeMaterial {
   const m = new NodeMaterial();
@@ -187,15 +195,19 @@ export class FarVisibility {
   private readonly rootWorld = uniform(new THREE.Matrix4());
   /** A hit's world place this frame to its place on the last (a floating-origin re-base moves the far field's draws). */
   private readonly lastFromNow = uniform(new THREE.Matrix4());
-  /** What the target's texture is made for: the frame's own, which the frame may draw part of (picture-part.ts). */
+  /** What the target's texture is made for: the frame's own, which the frame may draw part of (picture-part.ts), and the largest of its pictures'. */
   private readonly room: TargetRoom = { width: 1, height: 1 };
+  /** The largest any picture of this frame has asked for so far. */
+  private readonly asked: TargetRoom = { width: 1, height: 1 };
+  /** The frame the last pass was drawn in ({@link motionFrame}). */
+  private frame = -1;
   private readonly size = new THREE.Vector2();
   private readonly clear = new THREE.Color();
   private readonly lastRoot = new THREE.Matrix4();
   private readonly lastOrigin = new THREE.Vector3();
   private seen = false;
   /** Told after each pass, its target drawn (the visibility feedback reduces it then: voxel-far-feedback.ts). */
-  onPass: ((renderer: FarVisibilityRenderer, target: THREE.RenderTarget) => void) | null = null;
+  onPass: ((renderer: FarVisibilityRenderer, target: THREE.RenderTarget, of: FramePass) => void) | null = null;
   private readonly scratch = new THREE.Matrix4();
   private readonly scratch2 = new THREE.Matrix4();
   /** Passes drawn. */
@@ -352,12 +364,22 @@ export class FarVisibility {
     const w = Math.max(1, this.size.x);
     const h = Math.max(1, this.size.y);
     const made = now !== null ? textureSizeOf(now) : { width: w, height: h };
-    this.room.width = made.width;
-    this.room.height = made.height;
+    const frame = motionFrame();
+    const first = frame !== this.frame;
+    this.frame = frame;
+    if (first) {
+      // A texture for the last frame's largest picture: made for each picture's own size it would be another at every pass.
+      Object.assign(this.room, this.asked);
+      this.asked.width = this.asked.height = 1;
+      this.motion();
+    }
+    for (const side of ['width', 'height'] as const) {
+      this.asked[side] = Math.max(this.asked[side], made[side]);
+      this.room[side] = Math.max(this.room[side], made[side]);
+    }
     this.target.setSize(w, h);
     seenOf(camera)?.cut(this.target);
     this.sync();
-    this.motion();
     this.follow(scene);
     if ((scene as THREE.Scene).overrideMaterial == null) wantPyramidPath(scene);
     r.getClearColor(this.clear);
@@ -370,7 +392,7 @@ export class FarVisibility {
       drawIntoOwnTarget(r, this.target, () => {
         r.render(this.scene, camera);
         // The pass is submitted: what reads its target now runs after it on the GPU.
-        this.onPass?.(r, this.target);
+        this.onPass?.(r, this.target, { first, last: viewNumberOf(camera) === 0 });
       });
     } finally {
       [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil] = flags;
@@ -379,7 +401,7 @@ export class FarVisibility {
     this.passes++;
   }
 
-  /** The root's rotation and the last frame's place of this frame's world points (rolled once a draw, as object motion is). */
+  /** The root's rotation and the last frame's place of this frame's world points (rolled once a frame, as object motion is). */
   private motion(): void {
     const root = this.source.matrixWorld;
     (this.rootWorld.value as THREE.Matrix4).extractRotation(root);

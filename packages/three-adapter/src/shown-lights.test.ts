@@ -14,7 +14,7 @@ import { isLayeredLight, lightsObject, applyObjectLightLayers } from './light-la
 import { createSceneLights } from './lights-shadows';
 import { isProbeHeld } from './probe-lighting';
 import { StaticShadowRevision } from './shadow-casters';
-import { recordingRenderer } from './shadow-renderer-fixture';
+import { recordingRenderer, shadowInside } from './shadow-renderer-fixture';
 import { SUN_WAIT_FRAMES } from './shown-lights';
 import { STATIC_KEY } from './static-merge';
 
@@ -39,8 +39,8 @@ const NOON: Lit = { type: 'directional', color: '#ffffff', intensity: 3, directi
 const DUSK: Lit = { type: 'directional', color: '#ff8040', intensity: 1, direction: [1, -0.2, 0], castShadow: true };
 const FLAT: Lit = { type: 'directional', color: '#80a0ff', intensity: 0.5, direction: [0, -1, 0], castShadow: false };
 
-/** Scenes of lights, drawn a frame at a time as the adapter does; `turns.over` is told by `turned`. */
-function stage(o: { readonly turns?: boolean; readonly cached?: boolean } = {}) {
+/** Scenes of lights, drawn a frame at a time as the adapter does (`further`: the cameras of further pictures); `turns.over` is told by `turned`. */
+function stage(o: { readonly turns?: boolean; readonly cached?: boolean; readonly further?: readonly THREE.Camera[] } = {}) {
   const scene = new THREE.Scene();
   for (let x = -20; x <= 20; x += 8) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 2), new THREE.MeshStandardNodeMaterial());
@@ -91,26 +91,34 @@ function stage(o: { readonly turns?: boolean; readonly cached?: boolean } = {}) 
   };
   const setUp = new Set<CachedShadowNode>();
   let frameId = 0;
+  const further = o.further ?? [];
+  /** Where the sun stood as each picture of the last frame was drawn, in the order they were. */
+  const stood: { camera: THREE.Camera; x: number }[] = [];
   /** `n` frames; `read`: whether a program on the screen reads the sun's shadow. Answers the shadow passes of the last one. */
   const frame = (n = 1, read = true): { static: number; dynamic: number } => {
     let passes = { static: 0, dynamic: 0 };
     for (let i = 0; i < n; i += 1) {
       clock += FRAME_MS;
       frameArbiter.beginFrame(clock, FRAME_MS);
-      lights.followCamera(camera);
+      lights.followCamera([camera, ...further]);
       lights.beforeFrame(renderer as never);
-      renders.length = 0;
+      renders.length = stood.length = 0;
       const s = of<THREE.DirectionalLight>('isDirectionalLight')[0];
       const maps = s === undefined ? undefined : shadeOf(s)?.maps;
       if (maps instanceof CachedShadowNode && read && !turns.turning) {
         const builder = { renderer, camera, createRenderTarget: (w: number, h: number) => new THREE.RenderTarget(w, h) };
-        const inner = maps as unknown as { dynamicNode: { shadowMap: THREE.RenderTarget; ensureTarget(b: unknown): void } };
+        const inner = shadowInside<{ dynamicNode: { shadowMap: THREE.RenderTarget; ensureTarget(b: unknown): void } }>(maps);
         if (!setUp.has(maps)) {
           setUp.add(maps);
           (maps as unknown as { setup(b: unknown): void }).setup(builder);
           inner.dynamicNode.ensureTarget(builder);
         }
-        (maps as unknown as { updateBefore(f: unknown): void }).updateBefore({ renderer, scene, camera, frameId: (frameId += 1) });
+        frameId += 1;
+        for (const seen of [...[...further].sort((a, b) => lights.squareOf(b) - lights.squareOf(a)), camera]) {
+          lights.enter(seen);
+          stood.push({ camera: seen, x: sun().target.position.x });
+          (maps as unknown as { updateBefore(f: unknown): void }).updateBefore({ renderer, scene, camera: seen, frameId });
+        }
         const dynamic = renders.filter((r) => r.target === inner.dynamicNode.shadowMap && r.scene === scene).length;
         passes = { dynamic, static: renders.filter((r) => r.scene === scene).length - dynamic };
       }
@@ -130,7 +138,7 @@ function stage(o: { readonly turns?: boolean; readonly cached?: boolean } = {}) 
   /** The way the sun shines, as three reads it. */
   const shines = (l = sun()): THREE.Vector3 => l.target.position.clone().sub(l.position).normalize();
   const along = (l: Lit): THREE.Vector3 => new THREE.Vector3(...(l['direction'] as [number, number, number])).normalize();
-  return { scene, camera, lights, load, unload, select, frame, turned, turns, told, retired, of, sun, shadeOf, shines, along };
+  return { scene, camera, lights, load, unload, select, frame, turned, turns, told, retired, of, sun, shadeOf, shines, along, stood };
 }
 
 describe('a border between two scenes', () => {
@@ -342,6 +350,72 @@ describe('a light the programs cannot show yet', () => {
     expect(let_go).toBe(0);
     s.turned();
     expect(let_go).toBe(1);
+  });
+});
+
+describe('several pictures of the scene', () => {
+  const at = (x: number): THREE.PerspectiveCamera => {
+    const c = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 200);
+    c.position.set(x, 2, 10);
+    c.updateMatrixWorld(true);
+    return c;
+  };
+  const day = (further: readonly THREE.Camera[]) => {
+    const s = stage({ further });
+    s.load(0, { noon: { ...NOON, shadowMapSize: 1024, shadowExtent: 20 } });
+    s.select();
+    return s;
+  };
+
+  it('near each other read maps that are drawn once, round the middle between them', () => {
+    const other = at(6);
+    const s = day([other]);
+    expect(s.frame()).toEqual({ static: 1, dynamic: 1 });
+    expect(s.frame()).toEqual({ static: 0, dynamic: 1 });
+    expect(s.stood.map((p) => [p.camera, Math.round(p.x)])).toEqual([[other, 3], [s.camera, 3]]);
+    const cover = s.lights.keyShadowCover()!;
+    expect([cover.point[0], cover.beside]).toEqual([3, undefined]);
+  });
+
+  it('one far off has maps of its own once they are there: the sun stands before it for its picture, and before the first for theirs', () => {
+    const [other, third] = [at(100), at(4)];
+    const s = day([third, other]);
+    s.frame();
+    // Until then the casters round it are kept in the scene, and it goes on without the sun's shadow maps.
+    s.frame();
+    expect(s.lights.keyShadowCover()!.beside!.map((p) => p[0])).toEqual([100]);
+    const drawn: number[] = [];
+    while (s.lights.squareOf(other) === 0 && drawn.length < 20) drawn.push(s.frame().dynamic);
+    expect(drawn).toEqual([1, 1, 1, 2]);
+    expect(s.frame()).toEqual({ static: 0, dynamic: 2 });
+    // The pictures of the first's square come last, so what stays as it was drawn is theirs.
+    expect(s.stood.map((p) => [p.camera, Math.round(p.x)])).toEqual([[other, 100], [third, 2], [s.camera, 2]]);
+    expect(s.lights.keyShadowCover()!.beside!.map((p) => p[0])).toEqual([100]);
+    // Back again: one square, and the casters over there are asked for no more.
+    other.position.x = 0;
+    other.updateMatrixWorld(true);
+    s.frame(2);
+    expect([s.lights.squareOf(other), s.lights.keyShadowCover()!.beside]).toEqual([0, undefined]);
+    expect(s.frame()).toEqual({ static: 0, dynamic: 1 });
+  });
+
+  it('while the maps are drawn for another sun nobody changes square; where no maps are kept everybody has their own at once', () => {
+    const other = at(4);
+    const s = day([other]);
+    s.frame(2);
+    s.load(1, { dusk: DUSK });
+    s.select();
+    other.position.x = 100;
+    other.updateMatrixWorld(true);
+    s.frame();
+    expect([s.shadeOf(s.sun())!.maps.changing, s.lights.squareOf(other)]).toEqual([true, 0]);
+    s.frame(40);
+    expect([s.shadeOf(s.sun())!.maps.changing, s.lights.squareOf(other)]).toEqual([false, 1]);
+    const plain = stage({ cached: false, further: [other] });
+    plain.load(0, { noon: NOON });
+    plain.select();
+    plain.frame(2);
+    expect(plain.lights.squareOf(other)).toBe(1);
   });
 });
 

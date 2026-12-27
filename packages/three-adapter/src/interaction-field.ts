@@ -35,6 +35,10 @@
  *   petals of one flower are pulled apart. The stem turns about its foot, so
  *   it keeps its length and its shape; it is left alone where nothing of the
  *   body is at its height.
+ * - A field is one window. Players at one machine who are too far from each
+ *   other to share one have a field each (`picture-groups.ts`), and the
+ *   programs, built with the first, read the one round the player whose
+ *   picture is drawn ({@link InteractionField.show}).
  * - It costs nothing until something presses: no texture reaches the GPU and
  *   no pass runs before the first stamp, and the pass stops (readers skip
  *   their reads) once everything pressed has stood up again. WebGL 2 has no
@@ -278,14 +282,16 @@ export class InteractionField {
   readonly window = new CameraWindow({ texels: INTERACTION_TEXELS, cellM: INTERACTION_CELL_M });
   /** The state textures (JS objects only until the first pass). */
   private readonly targets = new WindowTargets(INTERACTION_TEXELS, 2);
-  /** What readers sample: A (velocity, pressed, foot) and B (top, rate, how it lies). */
+  /** What readers sample: A (velocity, pressed, foot) and B (top, rate, how it lies), of the field shown now ({@link show}). */
   private readonly motion: N = untransformedTexture(this.targets.read[0]!);
   private readonly span: N = untransformedTexture(this.targets.read[1]!);
-  /** Render-group uniforms readers take: 1 while the field holds something; the base height. */
+  /** Render-group uniforms readers take: 1 while the field shown holds something; its base height. */
   readonly live: N = TSL.uniform(0).setGroup(TSL.renderGroup);
   private readonly base: N = TSL.uniform(0).setGroup(TSL.renderGroup);
-  /** The pass's inputs. */
-  private readonly u = { moved: TSL.uniform(new THREE.Vector2()), dt: TSL.uniform(0), shift: TSL.uniform(0), count: TSL.uniform(0, 'int') };
+  /** This field holds something. */
+  private holds = false;
+  /** The pass's inputs (its window's corner its own: readers may be shown another field's). */
+  private readonly u = { moved: TSL.uniform(new THREE.Vector2()), dt: TSL.uniform(0), shift: TSL.uniform(0), count: TSL.uniform(0, 'int'), origin: TSL.uniform(new THREE.Vector2()) };
   private readonly work = new GrowingPass(STAMP_FLOATS, STAMP_CAPACITY_START, (stamps) => this.makePass(stamps));
   private baseHeight: number | null = null;
   /** The field changes until then (seconds): the last change plus the slowest recovery. */
@@ -298,7 +304,29 @@ export class InteractionField {
 
   /** Whether the field holds something this frame (readers read it). */
   isLive(): boolean {
-    return (this.live.value as number) > 0;
+    return this.holds;
+  }
+
+  /** The programs built with this field read `field` from here on: this one, or one beside it round another picture's eye. */
+  show(field: InteractionField): void {
+    this.window.show(field.window);
+    this.live.value = field.holds ? 1 : 0;
+    this.base.value = field.baseHeight ?? 0;
+    this.motion.value = field.targets.read[0]!;
+    this.span.value = field.targets.read[1]!;
+  }
+
+  /** Hold what `field` holds, where it lies: pictures that went off from the rest have this one from now on. */
+  startFrom(renderer: FieldRenderer, field: InteractionField): void {
+    if (renderer.backend?.isWebGLBackend === true) return;
+    this.window.startFrom(field.window);
+    this.targets.startFrom(renderer, field.targets);
+    this.baseHeight = field.baseHeight;
+    this.holds = field.holds;
+    this.settleUntil = field.settleUntil;
+    this.lastLongest = field.lastLongest;
+    // (What the other was last given: a stamp that moved since then is seen to have moved.)
+    this.differs({ packed: field.last.packed, count: field.last.count, longestRecovery: field.lastLongest });
   }
 
   /**
@@ -319,8 +347,9 @@ export class InteractionField {
     if (!active && !follow) {
       // Nothing presses and everything stood up again: readers skip the field.
       if (stamps.count === 0 && this.isLive()) {
-        this.live.value = 0;
+        this.holds = false;
         this.window.setOn(false);
+        this.show(this);
       }
       return false;
     }
@@ -331,9 +360,9 @@ export class InteractionField {
     this.window.follow(eye[0], eye[2]);
     // A move past the window clears it all: kept in a range an int holds.
     (this.u.moved.value as THREE.Vector2).set(clampMove(this.window.moved[0]), clampMove(this.window.moved[1]));
+    (this.u.origin.value as THREE.Vector2).set(this.window.originX, this.window.originZ);
     this.u.shift.value = this.baseHeight === null ? 0 : this.baseHeight - base;
     this.baseHeight = base;
-    this.base.value = base;
     this.u.dt.value = Math.max(0, dt);
     const count = Math.min(stamps.count, work.capacity);
     this.upload(work.storage.value, stamps, count, base);
@@ -341,8 +370,9 @@ export class InteractionField {
     void renderer.compute(work.pass);
     this.targets.commit(renderer);
     this.passes += 1;
-    this.live.value = 1;
+    this.holds = true;
     this.window.setOn(true);
+    this.show(this);
     return active;
   }
 
@@ -453,8 +483,7 @@ export class InteractionField {
     const readA = untransformedTexture(this.targets.read[0]!);
     const readB = untransformedTexture(this.targets.read[1]!);
     const [writeA, writeB] = this.targets.write;
-    const { moved, dt, shift, count } = this.u;
-    const win = this.window;
+    const { moved, dt, shift, count, origin } = this.u;
     return TSL.Fn(() => {
       const index = TSL.instanceIndex;
       const x = index.mod(T);
@@ -472,7 +501,7 @@ export class InteractionField {
         a.assign(TSL.vec4(sa.xy.mul(keep), left, sa.w.add(shift)));
         b.assign(TSL.vec4(sb.x.add(shift), sb.y, sb.zw.mul(keep)));
       });
-      const p = win.texelCentreNode(texel);
+      const p = TSL.vec2(origin.x, origin.y).add(TSL.vec2(texel).add(0.5).mul(INTERACTION_CELL_M));
       TSL.Loop({ start: TSL.int(0), end: count, type: 'int', condition: '<' }, ({ i }: { i: N }) => {
         const s0 = stamps.element(i.mul(3)).toVar();
         const s1 = stamps.element(i.mul(3).add(1)).toVar();

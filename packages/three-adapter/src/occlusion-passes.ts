@@ -32,6 +32,10 @@
  * is the one-pass picture, but for copies a corner or a door uncovers, which
  * show a frame late.
  *
+ * A split screen draws its pictures one after another, each in these two
+ * passes with the pyramid reduced from its own depth in between, from one
+ * table of what may be culled and through one set of programs.
+ *
  * The pyramid's and the tests' programs are built beside the frames: until all
  * a frame takes are there, it is drawn in the same two passes with nothing
  * tested and every copy in view drawn.
@@ -164,8 +168,9 @@ export class TwoPassFrame implements ScenePasses {
   drawing: 0 | 1 | 2 = 0;
   /** The pyramid level shown over the frame (null: the picture). */
   shown: number | null = null;
-  /** Frames drawn in two passes. */
+  /** Frames drawn in two passes (all pictures of a split screen: one), and the table's stamp in the last. */
   frames = 0;
+  private counted = 0;
   private camera: THREE.Camera | null = null;
   private readonly r: PassRenderer;
   /** Each render's draws, handed to three in place of the whole scene. */
@@ -270,13 +275,22 @@ export class TwoPassFrame implements ScenePasses {
     this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
   }
 
+  /** The frame a picture is drawn in counts once, however many it has (a table never updated: each draw is a frame). */
+  private count(scene: THREE.Object3D): void {
+    const { stamp } = this.instances.lateCopies;
+    if (stamp !== 0 && stamp === this.counted) return;
+    this.counted = stamp;
+    this.frames += 1;
+    twoPassFrameDrawn(scene);
+  }
+
   draw(render: (scene: THREE.Object3D, camera: THREE.Camera) => void, scene: THREE.Object3D, camera: THREE.Camera, target: THREE.RenderTarget): void {
     const r = this.r;
     const measure = frameParts.on;
     const s = scene as THREE.Scene;
     const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background, matrixWorldAutoUpdate: s.matrixWorldAutoUpdate };
     this.camera = camera;
-    twoPassFrameDrawn(scene);
+    this.count(scene);
     // Three brings the matrices up to date by walking the scene, which needs the scene whole.
     const listed = !s.matrixWorldAutoUpdate;
     try {
@@ -285,7 +299,7 @@ export class TwoPassFrame implements ScenePasses {
       const depth: PyramidSource | null = target.depthTexture === null ? null : { depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples };
       const pyramid = depth !== null && this.pyramid.ready(depth);
       const tests = depth !== null && this.instances.begin(this.pyramid, camera, pyramid);
-      if (tests) this.instances.runEarly();
+      if (tests) this.instances.runEarly(camera);
       if (this.instances.mergedPath === 'first-instance') {
         this.instances.mergedDraws.beginPass('first');
         this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted);
@@ -339,7 +353,6 @@ export class TwoPassFrame implements ScenePasses {
       render(scene, camera);
       this.list.end();
       P.end(SECOND_RENDER_SPAN);
-      this.frames += 1;
     } finally {
       this.list.clear();
       this.showLifted();

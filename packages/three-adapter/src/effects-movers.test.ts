@@ -7,7 +7,7 @@ import { EFFECT_MOVERS, type EffectMover } from '@thirdlight/effects';
 import { moversNear } from './effects-movers';
 
 const BOX = new THREE.Box3(new THREE.Vector3(-10, 0, -10), new THREE.Vector3(10, 20, 10));
-const EYE = new THREE.Vector3(0, 0, 30);
+const EYE = [0, 0, 30];
 const at = (x: number, z = 0): EffectMover => ({ position: [x, 1, z], radius: 0.5 });
 
 describe('the movers a play reads', () => {
@@ -31,5 +31,10 @@ describe('the movers a play reads', () => {
     expect(picked).toHaveLength(EFFECT_MOVERS);
     expect(picked[0]).toBe(inside[19]);
     expect(picked).not.toContain(inside[0]);
+    // Seen from both ends: those in the middle care for nobody's sight.
+    const both = moversNear(inside, BOX, [...EYE, 0, 0, -30]);
+    expect(both).toContain(inside[0]);
+    expect(both).toContain(inside[19]);
+    expect(both).not.toContain(inside[10]);
   });
 });

@@ -288,7 +288,7 @@ export interface EnvironmentRendererOptions {
    * draw through the post stack's scene pass, a plain one without post
    * effects: its depth is the pyramid's source.
    */
-  scenePasses?: () => ScenePasses | null;
+  scenePasses?: (camera: THREE.Camera) => ScenePasses | null;
   /** The game has sprites: the temporal upscale looks after what lies beside them. */
   pictures?: boolean;
   /** The view under a fluid's surface (null: no view draws liquid): drawn through the post stack while some view does. */
@@ -302,6 +302,15 @@ export interface EnvironmentRendererOptions {
    * (absent: the first frame through it makes it).
    */
   ahead?: { readonly turns: TurnsLike; readonly next?: NextPictureLike; toCome(): Iterable<Pick<EnvironmentLayerLike, 'sky' | 'fog' | 'heightFog' | 'post'>> };
+}
+
+/** A further picture of the scene (a split screen's), drawn in the same frame. */
+export interface PictureBeside {
+  readonly camera: THREE.Camera;
+  /** This frame draws it (false: nobody sees it now). */
+  readonly shown: boolean;
+  /** Draw it: `draw` with the renderer on its canvas. (Not called while what it is drawn with is still being made.) */
+  draw(draw: () => void): void;
 }
 
 export interface EnvironmentRenderer {
@@ -328,8 +337,11 @@ export interface EnvironmentRenderer {
    * `withoutStack`: a measurement's frame without the post stack (gpu-headroom.ts's `post` hide): the scene pass as
    * the stack draws it and one quad onto the canvas, nothing between them, and no exposure meter read (the exposure
    * held stays). A frame drawn with no stack is the same either way.
+   * `beside`: the further pictures of the scene (the same list until one comes or goes), drawn before this one.
+   * `enter`: told the camera of each picture before it is drawn, this one's last: what the scene has one of, and each
+   * picture its own values for, takes that picture's.
    */
-  render(camera: THREE.Camera, withoutStack?: boolean): void;
+  render(camera: THREE.Camera, withoutStack?: boolean, beside?: readonly PictureBeside[], enter?: (camera: THREE.Camera) => void): void;
   /** Whether frames draw through a post stack now (what a `withoutStack` frame leaves out). */
   drawsStack(): boolean;
   /** Whether the look drawn now has post effects (its frames go through the stack whatever the render scale). */
@@ -351,15 +363,15 @@ export interface EnvironmentRenderer {
   /**
    * The auto-exposure of the camera on screen (null: the look's fixed exposure) and whether any loaded camera
    * has one (the stack then keeps the scene in a texture for the meter, so a camera switch builds nothing).
+   * `camera`: the picture's (absent: the first one's), here and below.
    */
-  setExposure(look: ExposureLook | null, loaded: boolean): void;
-  /** The adapted exposure drawn with last (null: none adapts), and to go on from another picture's of the same view. */
-  adaptedExposure(): number | null;
-  exposeFrom(value: number): void;
+  setExposure(look: ExposureLook | null, loaded: boolean, camera?: THREE.Camera): void;
+  /** The adapted exposure drawn with last (null: none adapts). */
+  adaptedExposure(camera?: THREE.Camera): number | null;
   /** Draw so near (0-1) to another picture's exposure (null: it has none). */
-  exposeNear(value: number | null, share: number): void;
+  exposeNear(value: number | null, share: number, camera?: THREE.Camera): void;
   /** Where the target of the camera on screen is (null: it has none): what a look whose depth of field follows it is focused on. */
-  setFocus(focus: CameraFocus | null): void;
+  setFocus(focus: CameraFocus | null, camera: THREE.Camera): void;
   /** `samples` = the MSAA samples the scene is drawn with (0: none — a level without MSAA, or a post stack with its own anti-aliasing). */
   diagnostics(): { post: boolean; passes: string[]; fallback: string | null; quality: QualityLevel; samples: number; iblRebakes: number; render: { ao: RenderOptions['ao']; scale: number; dynamic: boolean; upscale: UpscaleFilter | 'taau' | null; internal: [number, number] | null; taauHolding: boolean | null }; reflections: ReflectionStats | null; exposure: ExposureDiagnostics };
   /** The MSAA samples of the last frame path (allocation-free, for a per-frame read). */
@@ -379,6 +391,10 @@ const TONE: Record<string, THREE.ToneMapping> = {
   neutral: THREE.NeutralToneMapping,
 };
 
+const NONE_BESIDE: readonly PictureBeside[] = Object.freeze([]);
+/** (Before the first frame: whether there are passes at all is the same for every picture.) */
+const NO_CAMERA = new THREE.PerspectiveCamera();
+
 export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE.Scene, options: EnvironmentRendererOptions): EnvironmentRenderer {
   let env: EnvironmentLike | null = null;
   /** The environment `set` gave (a blend draws over it; `setBlend(null)` goes back). */
@@ -396,7 +412,22 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   const textures = new Map<string, Promise<THREE.Texture | null>>();
   let disposed = false;
   const sceneFog = createSceneFog(scene, options.ahead);
+  /** How bright each picture is: the first one's, and by their cameras the further ones'. */
   const exposure = new EnvironmentExposure();
+  const beside = new Map<THREE.Camera, EnvironmentExposure>();
+  const exposureOf = (camera: THREE.Camera | undefined): EnvironmentExposure => (camera === undefined ? exposure : (beside.get(camera) ?? exposure));
+  let pictures: { readonly camera: THREE.Camera; readonly beside: readonly PictureBeside[]; readonly cameras: readonly THREE.Camera[] } | null = null;
+  /** The cameras of the pictures there are, the first one's first. */
+  const camerasOf = (camera: THREE.Camera, further: readonly PictureBeside[]): readonly THREE.Camera[] => {
+    if (pictures?.camera === camera && pictures.beside === further) return pictures.cameras;
+    for (const gone of beside.keys()) {
+      if (further.some((q) => q.camera === gone)) continue;
+      beside.get(gone)!.dispose();
+      beside.delete(gone);
+    }
+    pictures = { camera, beside: further, cameras: [camera, ...further.map((q) => q.camera)] };
+    return pictures.cameras;
+  };
 
   const texture = (id: string): Promise<THREE.Texture | null> => {
     let p = textures.get(id);
@@ -423,7 +454,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     return postMemo.out;
   };
   /** The post stack. */
-  const post = new EnvironmentPost({ renderer, scene, options, exposure, level, post: postNow, authoredPost: () => env?.post, texture }, RENDER_OPTIONS_DEFAULT);
+  const post = new EnvironmentPost({ renderer, scene, options, exposure: { wanted: () => exposure.wanted(), get metering() { return exposure.metering; } }, level, post: postNow, authoredPost: () => env?.post, texture }, RENDER_OPTIONS_DEFAULT);
 
   const sky = new EnvironmentSky({ renderer: renderer as unknown as ConstructorParameters<typeof EnvironmentSky>[0]['renderer'], scene, drift: cloudDrift, loadTexture: texture, ...(options.onChange !== undefined ? { onChange: options.onChange } : {}), ...(options.ahead !== undefined ? { ahead: options.ahead } : {}) });
 
@@ -497,26 +528,29 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     setRender(next) {
       post.setRender(next);
     },
-    needsPipeline: () => post.scales || (options.scenePasses?.() ?? null) !== null,
-    render(camera, withoutStack = false) {
+    needsPipeline: () => post.scales || (options.scenePasses?.(pictures?.camera ?? NO_CAMERA) ?? null) !== null,
+    render(camera, withoutStack = false, further = NONE_BESIDE, enter) {
       if (disposed) return;
       const now = performance.now();
       const skyComes = sky.frame(now);
       if (sceneFog.frame(now) || skyComes) options.onChange?.();
-      post.follow(camera);
-      exposure.apply(renderer, postNow()?.exposure ?? 1, now);
-      const { stack } = post;
-      if (stack === null) inPartSpan(PLAIN_RENDER_SPAN, () => renderer.render(scene, camera));
-      else {
-        post.update(camera, keyLight);
+      post.follow(camerasOf(camera, further));
+      const picture = (of: THREE.Camera): void => {
+        enter?.(of);
+        const own = exposureOf(of);
+        own.apply(renderer, postNow()?.exposure ?? 1, now);
+        const stack = post.stackOf(of);
+        if (stack === null) return inPartSpan(PLAIN_RENDER_SPAN, () => renderer.render(scene, of));
+        post.update(of, keyLight);
         stack.setTemporalHold(!(animating || changing || skyComes));
-        if (withoutStack) inPartSpan(PLAIN_RENDER_SPAN, () => post.draw(true));
-        else {
-          inPartSpan(POST_STACK_SPAN, () => post.draw(false));
-          post.drawn();
-          if (post.stages.metered) exposure.afterFrame(renderer, () => stack.meterSource());
-        }
-      }
+        if (withoutStack) return inPartSpan(PLAIN_RENDER_SPAN, () => post.draw(of, true));
+        inPartSpan(POST_STACK_SPAN, () => post.draw(of, false));
+        if (post.stages.metered) own.afterFrame(renderer, () => stack.meterSource());
+      };
+      // The first picture last: what stays set for it (its lights' histories, the renderer's canvas) is what is found between frames.
+      for (const q of further) if (q.shown && post.ready(q.camera)) q.draw(() => picture(q.camera));
+      picture(camera);
+      if (!withoutStack) post.drawn();
       changing = false;
       sky.frameDrawn();
     },
@@ -527,7 +561,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       const ahead = objects === undefined ? null : (options.ahead?.next?.take(objects) ?? null);
       if (ahead !== null) return ahead;
       sceneFog.frame(performance.now());
-      post.follow(camera);
+      post.follow(pictures?.camera === camera ? pictures.cameras : camerasOf(camera, NONE_BESIDE));
       if (post.stack === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT(), objects);
       post.update(camera, keyLight);
       return post.stack.compileAsync(camera, objects);
@@ -535,13 +569,13 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     settle() {
       if (!disposed) sky.settle(performance.now());
     },
-    setExposure: (look, loaded) => exposure.set(look, loaded),
-    adaptedExposure: () => exposure.adapted,
-    exposeFrom: (value) => exposure.goOnFrom(value),
-    exposeNear: (value, share) => exposure.near(value, share),
-    setFocus(focus) {
-      post.focus = focus;
+    setExposure(look, loaded, camera) {
+      if (camera !== undefined && !beside.has(camera)) beside.set(camera, new EnvironmentExposure());
+      exposureOf(camera).set(look, loaded);
     },
+    adaptedExposure: (camera) => exposureOf(camera).adapted,
+    exposeNear: (value, share, camera) => exposureOf(camera).near(value, share),
+    setFocus: (focus, camera) => post.setFocus(camera, focus),
     samples: () => post.samples,
     diagnostics() {
       const { stack, render } = post;
@@ -564,7 +598,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       post.dispose();
       sky.dispose();
       sceneFog.dispose();
-      exposure.dispose();
+      for (const e of [exposure, ...beside.values()]) e.dispose();
     },
   };
   return self;

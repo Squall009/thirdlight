@@ -12,6 +12,7 @@ import { CachedShadowNode, staticShadowSize, type StaticReachMode } from './cach
 import { snapToLightGrid, StaticMapSchedule } from './cached-shadow-schedule';
 import { StaticShadowRevision } from './shadow-casters';
 import { wgslRenderer } from './test-wgsl';
+import { shadowInside } from './shadow-renderer-fixture';
 
 const SUN = new THREE.Vector3(0.4, -1, -0.3).normalize();
 /** The low tier's key light on a voxel world: a 1024² map over a 52 m square (its static map steps 13 m). */
@@ -37,7 +38,7 @@ function stage(reach: StaticReachMode) {
   const node = new CachedShadowNode(new THREE.DirectionalLight(), revision, PARAMS, { reach });
   const builder = { renderer, camera: { coordinateSystem: WebGPUCoordinateSystem }, createRenderTarget: (w: number, h: number) => new RenderTarget(w, h) };
   node.setup(builder);
-  (node as unknown as { dynamicNode: { ensureTarget(b: unknown): void } }).dynamicNode.ensureTarget(builder);
+  shadowInside<{ dynamicNode: { ensureTarget(b: unknown): void } }>(node).dynamicNode.ensureTarget(builder);
   const camera = new THREE.PerspectiveCamera();
   const texel = (2 * PARAMS.halfExtent) / PARAMS.mapSize;
   const centre = new THREE.Vector3();

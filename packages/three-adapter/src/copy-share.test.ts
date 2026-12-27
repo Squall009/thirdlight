@@ -25,6 +25,7 @@ import { wgslRenderer } from './test-wgsl';
 import { VIEW_REST_TURNS, ViewCuller } from './view-cull';
 import type { ModelInstance } from './visual';
 import { WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
+import type { EyeNodes } from './view-eyes';
 
 const MODELS = 30;
 const SETS = 300;
@@ -136,10 +137,11 @@ function stage(shared: boolean, warm?: (d: WarmDraw) => void) {
       culler.unlisted(set.group);
       set.dispose();
     },
-    frame(cam: THREE.Camera): THREE.Mesh[] {
+    /** (Of a split screen the pictures of `beside` too.) */
+    frame(cam: THREE.Camera, ...beside: THREE.Camera[]): THREE.Mesh[] {
       scene.updateMatrixWorld(true);
-      cam.updateMatrixWorld(true);
-      culler.update(cam);
+      for (const c of [cam, ...beside]) c.updateMatrixWorld(true);
+      culler.update([cam, ...beside]);
       occ.update([], cam, undefined, culler.view);
       const view = drawn();
       for (const m of view) m.onBeforeRender(null as never, scene, cam, m.geometry, (m.material as THREE.Material), null as never);
@@ -160,15 +162,15 @@ interface Emitted {
 
 /**
  * The selection pass on the page, from what the table wrote this frame (its data, floats and the pools' copies): per
- * chunk and copy, its header's fields as the kernel reads them, its level by the CPU reference (fresh state), the
- * frustum by its sphere, its entries appended to its level's list (and the ungrouped and near lists) with the slot the
+ * chunk and copy, its header's fields as the kernel reads them, its level by the CPU reference (fresh state) from the
+ * eye nearest to it, the frustum of any eye by its sphere, its entries appended to its level's list (and the ungrouped and near lists) with the slot the
  * kernel writes (the copy plus the share's offset).
  */
 function selectOnPage(s: Stage): { emitted: Emitted[]; outputs: { level: number; copies: number; rows: number }[] } {
   const t = (s.occ as unknown as { copyRows: unknown }).copyRows as {
     data: { array: Uint32Array };
     floats: { array: Float32Array };
-    passes: { uniforms: Record<string, { value: unknown; array?: THREE.Vector4[] }> };
+    passes: { uniforms: Record<string, { value: unknown; array?: THREE.Vector4[] }> & { eyes: EyeNodes } };
     frameOutputs: { index: number; rows: { level: number; copies: number }[] }[];
   };
   const m = ((s.occ as unknown as { pools: { matrices: { array: Float32Array } } }).pools.matrices.array);
@@ -177,7 +179,7 @@ function selectOnPage(s: Stage): { emitted: Emitted[]; outputs: { level: number;
   const u = t.passes.uniforms;
   const chunks = u['chunkCount']!.value as number;
   const headersAt = u['headersAt']!.value as number;
-  const eye = u['eye']!.value as THREE.Vector3;
+  const eyes = [u.eyes.first.value, ...u.eyes.others.array.slice(0, u.eyes.more.value)] as THREE.Vector3[];
   const planes = u['planes']!.array!;
   const emitted: Emitted[] = [];
   for (let wg = 0; wg < chunks; wg += 1) {
@@ -193,9 +195,9 @@ function selectOnPage(s: Stage): { emitted: Emitted[]; outputs: { level: number;
     for (let c = d[wg * 2 + 1]!; c < Math.min(count, d[wg * 2 + 1]! + 64); c += 1) {
       const at = (copies + c) * COPY_ROW_FLOATS;
       const wp = new THREE.Vector3(m[at]!, m[at + 1]!, m[at + 2]!).applyMatrix4(world);
-      const metres = wp.distanceTo(eye);
+      const metres = Math.min(...eyes.map((e) => wp.distanceTo(e)));
       const r = f[fo + 19]! * m[at + 12]! * f[fo + 16]! + f[fo + 20]!;
-      const inView = planes.every((p) => p.x * wp.x + p.y * wp.y + p.z * wp.z + p.w >= -r);
+      const inView = eyes.some((_, i) => planes.slice(i * 6, i * 6 + 6).every((p) => p.x * wp.x + p.y * wp.y + p.z * wp.z + p.w >= -r));
       const nearReach = f[fo + 21]!;
       const listing = selectCopy({ switches, culls: false, toDistance: f[fo + 17]!, hysteresis: f[fo + 18]!, worldScale: f[fo + 16]!, density: null, nearReach: nearReach < 0 ? null : nearReach, ungrouped: d[h + 7] !== NO_OUTPUT, levels: switches.map(() => true) }, metres, m[at + 12]!, 0, inView, 0, 0);
       const emit = (output: number, front: boolean): void => {
@@ -451,6 +453,24 @@ describe('instance sets of one model drawn through its shared rows', () => {
       expect(sets.filter((o, j) => j !== k && o.copyOf(h.object, h.instanceId!) !== null).length).toBe(0);
     }
     s.occ.dispose();
+  });
+
+  it('of a split screen, a copy is picked once for all pictures: its level from the eye nearest to it, in front where any of them sees it', () => {
+    const s = stage(true);
+    s.add(0, scattered(0, 0, 4, 1));
+    s.add(0, scattered(0, -300, 4, 2));
+    const eyeAt = (z: number): THREE.PerspectiveCamera => {
+      const c = new THREE.PerspectiveCamera(50, 1, 0.1, 5000);
+      c.position.set(2, 0, z);
+      return c;
+    };
+    const [a, b] = [eyeAt(12), eyeAt(-288)];
+    for (let k = 0; k < 2; k += 1) s.frame(a!);
+    expect(byLevel(selectOnPage(s))).toEqual(new Map([[0, COPIES], [1, COPIES]]));
+    for (let k = 0; k < 2; k += 1) s.frame(a!, b!);
+    const both = selectOnPage(s);
+    expect([byLevel(both).get(0), byLevel(both).get(1) ?? 0]).toEqual([2 * COPIES, 0]);
+    expect(both.emitted.every((e) => e.front)).toBe(true);
   });
 
   it('sets with impostors share the impostor draw too: far off, the impostor rows are listed and drawn', () => {

@@ -134,14 +134,14 @@ describe('kit pieces in the chunk view', () => {
     // Only the filled slot draws: the stone wall's other edges and corners (empty slots) list nothing.
     expect(new Set(stone.map((i) => about(i.material, i.piece)?.caseId))).toEqual(new Set(['edge-out-top']));
     expect(about(TIMBER, 0)).toBeNull();
-    expect(v.piecesDrawn.kit).toBe(0);
+    expect(v.instances).toBe(0);
     // The GLB arrives (read through the host's bytes, parsed by the loader port): the waiting pieces are built.
     const glb = buildGlb({ clip: false });
     const read: string[] = [];
     const loaded = await meshes.load(kits, async (ref) => (read.push(ref.assetId), { bytes: glb, version: 1 }), createGltfLoaderPort());
     expect(loaded).toEqual({ loaded: 1, failed: [] });
     expect(read).toEqual(['coping']);
-    expect(v.piecesDrawn.kit).toBe(kitInstances.length);
+    expect(v.instances).toBe(kitInstances.length);
     const all = pieceMeshes(v);
     // One draw a (kit piece, variant, mirror, detail): the instances of each mesh share those.
     const coping = all.filter((m) => m.geometry.getAttribute('position').count === 3);
@@ -170,13 +170,13 @@ describe('kit pieces in the chunk view', () => {
     // top edges of its two end faces (a quarter turn each way).
     expect(stone.filter((i) => i.turns % 2 === 1).map((i) => `${i.cell.join(',')}|${i.turns}`).sort()).toEqual(['19,11,16|3', '8,11,16|1']);
     // A level-1 node of the same cells draws no piece: from level 1 out the edges are plain voxel faces.
-    const before = [v.instances, v.pieceDraws, v.piecesDrawn.kit];
+    const before = [v.instances, v.pieceDraws];
     draw(v, derive(s, table, 1), 1);
-    expect([v.instances, v.pieceDraws, v.piecesDrawn.kit]).toEqual(before);
+    expect([v.instances, v.pieceDraws]).toEqual(before);
     // Removing the chunk and node frees every instanced mesh and its count.
     v.remove(0, 0, 0);
     v.remove(0, 0, 0, 1);
-    expect([v.instances, v.pieceDraws, v.piecesDrawn.kit]).toEqual([0, 0, 0]);
+    expect([v.instances, v.pieceDraws]).toEqual([0, 0]);
     v.dispose();
     meshes.dispose();
   });

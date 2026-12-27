@@ -379,6 +379,17 @@ describe('the objects that press', () => {
     expect(view.objects().some((o) => o.id === 'walker')).toBe(false);
   });
 
+  it('whoever another player\'s picture is about presses too, and is somebody cloth gives way to', () => {
+    const w = world();
+    w.at.set('second', new THREE.Vector3(4, 0, 0));
+    w.comps.set('second', { controller: {} });
+    const view = new InteractorView({ ...w.deps, beside: () => ['second', 'walker'] }, null);
+    expect([...new Set(view.subjects())]).toEqual(['walker', 'second']);
+    for (let i = 0; i < 30; i++) view.gather(1 / 60);
+    expect(view.objects().map((o) => o.id)).toEqual(['walker', 'second']);
+    expect(view.stamps().count).toBe(2);
+  });
+
   it('tells particles that keep away the middle of each body and how far it reaches from there; one that presses nothing is no one', () => {
     const w = world();
     w.at.set('ball', new THREE.Vector3(5, 0, -2));
@@ -550,7 +561,7 @@ describe('the programs', () => {
   it('the wind sample is public and reads in a compute pass as in a material', () => {
     const lib = createMaterialLibrary({ loadTexture: async () => null });
     lib.setWindZones([{ key: 'z', zone: { shape: 'sphere', radius: 5, direction: [0, 1] }, matrix: new THREE.Matrix4().toArray() }]);
-    lib.setViewEye(0, 1, 0);
+    lib.setViewEyes({ eyes: [0, 1, 0], count: 1 });
     const out = TSL.instancedArray(64, 'vec4');
     const pass = TSL.Fn(() => {
       const i = TSL.instanceIndex;

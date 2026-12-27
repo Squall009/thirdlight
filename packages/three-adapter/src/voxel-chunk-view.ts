@@ -81,7 +81,8 @@ import {
 import { cameraRelative } from './camera-relative';
 import { awaitedWarmDraw } from './decal-programs';
 import { applyObjectDecalLayers, DECAL_LAYERS_KEY, DECAL_SURFACE_KEY } from './projected-decals';
-import { OFF_VIEW_LAYER } from './view-hidden';
+import { hideInViews, OFF_VIEW_LAYER } from './view-hidden';
+import { NearShown } from './voxel-near-parts';
 import type { SurfaceListener } from './render-graph';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { VoxelPieceBatches } from './voxel-piece-batches';
@@ -331,6 +332,8 @@ export interface ChunkDraw extends KitDraw {
   readonly decalSurface: THREE.Mesh | null;
   /** Its surface mesh (null: none), whose program follows its grid ({@link voxelDrawPath}). */
   readonly mesh: THREE.Mesh | null;
+  /** The pictures (bits by their numbers) that do not show it: another view's part of the near field alone holds it (voxel-near-parts.ts). */
+  leftOut: number;
   /** The material ids its grid holds (what the material pool asks texture sets for; empty: unknown or none). */
   gridMaterials: Uint16Array;
   /** Its liquid faces' mesh (a level-0 chunk's; null: none) and its liquid part (the runs the eye is looked up in), replaced alone when only the liquid part changes. */
@@ -430,8 +433,6 @@ export interface VoxelChunkViewOptions {
 }
 
 /** Scratch for the window's corners in world metres. */
-const FAR_GAS_LO = new THREE.Vector3();
-const FAR_GAS_HI = new THREE.Vector3();
 
 /** The level-0 cell at the lowest corner of node (nx, ny, nz) of a level. */
 function levelZeroCell(grid: ChunkGrid, level: number, nx: number, ny: number, nz: number): [number, number, number] {
@@ -459,6 +460,8 @@ export class VoxelChunkView {
   readonly ground: VoxelGroundPool | null;
   /** The near water's hand-over to the far water (null: the view draws no far water). */
   readonly handover: FluidHandover | null;
+  /** The near draws in the pictures that show the world. A seam goes with its coarser node. */
+  readonly shown: NearShown;
   /** Whether the near field (everything under {@link root} but the far field) is drawn; draws added while hidden come hidden. */
   private nearShown = true;
   /** Near draw rings hidden on their own (a GPU measurement read by ring): level 0, the mesh rings, the kit pieces. */
@@ -517,7 +520,19 @@ export class VoxelChunkView {
       const key = chunkKeyOrNone(this.grid, cx, cy, cz);
       return key < 0 ? undefined : this.levels[0]?.get(key);
     };
-    this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, levelZeroAt, (mesh) => this.warming.sink?.(awaitedWarmDraw('first-draw', mesh, () => undefined)));
+    this.shown = new NearShown(opts.grid.edge, () => this.far.cover, () => {
+      const { shown } = this;
+      for (const [level, map] of this.levels.entries()) {
+        for (const m of map?.values() ?? []) {
+          m.leftOut = shown.leftOut(m.cell, level);
+          if (m.mesh !== null) hideInViews(m.mesh, m.leftOut);
+          if (m.liquid !== null) this.liquids.leave(m.liquid, m.leftOut);
+        }
+      }
+      for (const s of this.seams.values()) hideInViews(s.mesh, shown.leftOut(s.cell, s.level));
+      this.ground?.listAgain();
+    });
+    this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, levelZeroAt, (mesh) => this.warming.sink?.(awaitedWarmDraw('first-draw', mesh, () => undefined)), () => this.shown.parts.empty);
     this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: levelZeroAt, ...(opts.gasChanged !== undefined ? { onChanged: opts.gasChanged } : {}) });
     this.cells = new Uint16Array(opts.surface.grids.layout.side ** 3);
     if (opts.sharedPieces !== undefined) this.pieces = opts.sharedPieces;
@@ -530,11 +545,11 @@ export class VoxelChunkView {
     followOccludees(this.pieces.root);
     markOwnMatrices(this.root);
     this.ground = opts.sharedPieces === undefined && drawsFirstInstance(opts.renderer) ? new VoxelGroundPool(this.root, opts.surface) : null;
-    this.far = new VoxelFarView({ warm: () => this.warming.far, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquids: opts.fluids, shadows: this.shadows } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
+    this.far = new VoxelFarView({ warm: () => this.warming.far, parts: this.shown.parts, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquids: opts.fluids, shadows: this.shadows } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
     const { liquids, far } = this;
     const farLiquid = far.media.liquid;
-    this.handover = farLiquid === null ? null : new FluidHandover({ grid: opts.grid, origin: opts.origin, cover: far.cover, far: farLiquid, near: { drawn: liquids.drawnMeshes, band: liquids.band, rest: (mesh, resting) => liquids.rest(mesh, resting) } });
+    this.handover = farLiquid === null ? null : new FluidHandover({ grid: opts.grid, origin: opts.origin, cover: far.cover, far: farLiquid, near: { drawn: liquids.drawnMeshes, band: liquids.band, rest: (mesh, pictures) => liquids.rest(mesh, pictures) } });
     const levels = this.levels;
     this.kitPieces = new ChunkKits({
       pieces: this.pieces,
@@ -562,11 +577,6 @@ export class VoxelChunkView {
 
   get pieceDraws(): number {
     return this.pieces.root.parent === this.root ? this.pieces.draws : 0;
-  }
-
-  /** Of the instances drawn, the kit pieces (every instance drawn is one). */
-  get piecesDrawn(): { readonly kit: number } {
-    return { kit: this.instances };
   }
 
   /** Piece instances a chunk (or a node of `level`) draws. */
@@ -829,7 +839,7 @@ export class VoxelChunkView {
     const gasPart = level === 0 ? this.gases.kept(d.gas) : null;
     const liquidPart = level === 0 ? this.liquids.kept(d.liquid) : null;
     const kept = keptInstances(d.instances, this.kitPieces.entriesOf(d.solid));
-    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, gridMaterials: d.materials ?? NO_MATERIALS, liquid, liquidPart, gasPart };
+    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, leftOut: 0, gridMaterials: d.materials ?? NO_MATERIALS, liquid, liquidPart, gasPart };
     const runs = this.kitPieces.runs(m);
     // Gas (drawn by the march, from the parts) or liquid with no face to draw still keeps its chunk's draw.
     const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null && liquidPart === null;
@@ -857,7 +867,9 @@ export class VoxelChunkView {
       if (geo.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined) this.reliefVertices += geo.getAttribute('position').count;
     }
     for (const c of m.group.children) if (c instanceof THREE.Mesh && c.userData[VOXEL_CASTER_KEY] === true) this.casterTriangles += ((c.geometry as THREE.BufferGeometry).index?.count ?? 0) / 3;
-    this.liquids.shown(m.liquid);
+    m.leftOut = this.shown.leftOut(m.cell, m.level);
+    if (m.mesh !== null) hideInViews(m.mesh, m.leftOut);
+    this.liquids.shown(m.liquid, m.leftOut);
     if (m.gasPart !== null) this.gases.changed(p.cx, p.cy, p.cz);
     this.kitPieces.give(m, p.kits === this.kitPieces.set && !p.runs.waiting ? p.runs : this.kitPieces.runs(m));
     this.place(m.group, m.cell);
@@ -1087,6 +1099,7 @@ export class VoxelChunkView {
     Object.defineProperty(mesh.userData, VOXEL_SURFACE_KEY, { get: () => map()?.get(key)?.surface ?? NO_SURFACE, enumerable: false });
     this.place(mesh, cell);
     mesh.visible = this.levelShown(level);
+    hideInViews(mesh, this.shown.leftOut(cell, level));
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);
     this.ground?.add(mesh);
@@ -1156,17 +1169,7 @@ export class VoxelChunkView {
    * the gases' looks (made again when the material table was uploaded again).
    */
   farGasFrame(): void {
-    const gas = this.far.media.gas;
-    if (gas === null) return;
-    const w = this.gases.window;
-    const b = w?.box.value as THREE.Vector4 | undefined;
-    if (w === null || b === undefined) {
-      gas.frame(null, this.shading.tableUploads);
-      return;
-    }
-    const lo = this.root.localToWorld(FAR_GAS_LO.set(b.x, b.y, b.z));
-    const hi = this.root.localToWorld(FAR_GAS_HI.set(b.x + w.size[0] * w.texelM, b.y + w.size[1] * w.texelM, b.z + w.size[2] * w.texelM));
-    gas.frame({ lo: [lo.x, lo.y, lo.z], hi: [hi.x, hi.y, hi.z] }, this.shading.tableUploads);
+    this.far.media.gas?.frame(this.gases.windowBox(), this.shading.tableUploads);
   }
 
   /** Removes every chunk, node and seam; the stand-in pieces and the piece materials are disposed (the surface and a kit's pieces are their owners'). */

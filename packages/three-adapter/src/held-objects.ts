@@ -1,6 +1,6 @@
 /**
- * The objects held in the view (`viewAttach`), each frame: put in their place
- * by the very camera the frame is drawn with, and their meshes marked for
+ * The objects held in a view (`viewAttach`), each frame: put in their place
+ * by the very camera that view is drawn with, and their meshes marked for
  * what culls, lights and draws them (held-sight.ts, held-draws.ts).
  *
  * The simulation has them where its last step's view is. A frame is drawn
@@ -51,12 +51,10 @@ interface Seen extends HeldSight {
   frame: number;
 }
 
-const NOTHING: readonly HeldObject[] = Object.freeze([]);
-
 export class HeldObjects {
   private readonly sights = new Map<string, Seen>();
-  /** What the runtime shows of them this frame. */
-  private shown: readonly HeldObject[] = NOTHING;
+  /** What the runtime shows of them this frame, by whose view it is in: its camera. */
+  private readonly shown = new Map<string, THREE.PerspectiveCamera>();
   /** The meshes marked now, and by the last frame. */
   private now = new Map<THREE.Object3D, Before>();
   private last = new Map<THREE.Object3D, Before>();
@@ -72,16 +70,25 @@ export class HeldObjects {
 
   constructor(private readonly host: HeldObjectsHost) {}
 
-  /** Once the frame's camera is set: each held object to its place before it, `between` (0–1) its places at the last two steps. */
-  place(camera: THREE.PerspectiveCamera, held: readonly HeldObject[] | undefined, between: number): void {
-    this.shown = held ?? NOTHING;
+  /** A frame begins: nothing is held until its views say so ({@link place}). */
+  begin(): void {
+    this.shown.clear();
     this.frame += 1;
-    if (this.shown.length === 0) return;
+  }
+
+  /**
+   * Once a view's camera is set: each object held in it to its place before it, `between` (0–1) its places at the last
+   * two steps. (Two views of one camera on their way to different shots may hold the same: it is where the first has it.)
+   */
+  place(camera: THREE.PerspectiveCamera, held: readonly HeldObject[] | undefined, between: number): void {
+    if (held === undefined || held.length === 0) return;
     const { host, placed } = this;
     camera.updateMatrixWorld();
     const wide = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;
     placed.clear();
-    for (const h of this.shown) {
+    for (const h of held) {
+      if (this.shown.has(h.id)) continue;
+      this.shown.set(h.id, camera);
       // Below another held one: under it as it stands now.
       if (this.belowPlaced(h.id)) {
         host.update();
@@ -102,26 +109,29 @@ export class HeldObjects {
     host.update();
   }
 
-  /** Before the batches are grouped: mark what is held (`camera` null: this view holds nothing), and let go what no longer is. */
+  /**
+   * Before the batches are grouped: mark what is held, and let go what no longer is. `camera`: the first view's, where
+   * what is in no view now would be seen (null: there is no view that holds anything).
+   */
   mark(camera: THREE.Camera | null): void {
     const { host, sights } = this;
     const ids = host.ids();
-    if (camera === null || (ids.size === 0 && this.shown.length === 0)) {
+    if (camera === null || (ids.size === 0 && this.shown.size === 0)) {
       if (this.last.size > 0 || this.now.size > 0) this.letGoAll();
       return;
     }
     [this.now, this.last] = [this.last, this.now];
     this.now.clear();
     // The objects themselves, then what rides on them: one below another has a sight of its own.
-    for (const id of ids) this.hold(id, camera);
-    for (const h of this.shown) if (!ids.has(h.id)) this.hold(h.id, camera);
+    for (const id of ids) this.hold(id, this.shown.get(id) ?? camera);
+    for (const [id, own] of this.shown) if (!ids.has(id)) this.hold(id, own);
     for (const [o, before] of this.last) if (!this.now.has(o)) this.letGo(o, before);
     this.last.clear();
-    for (const id of sights.keys()) if (!ids.has(id) && !this.shown.some((h) => h.id === id)) sights.delete(id);
+    for (const id of sights.keys()) if (!ids.has(id) && !this.shown.has(id)) sights.delete(id);
   }
 
   dispose(): void {
-    this.shown = NOTHING;
+    this.shown.clear();
     this.letGoAll();
   }
 

@@ -13,7 +13,9 @@ import type { FogTierSettings } from '@thirdlight/project-model';
 import type { N } from './effects-tsl';
 import type { FogDensityWindow } from './fog-density-window';
 import { FogMarch, type FogMarchSource, type FogSlotLook } from './fog-march';
+import { eyesAt } from './eyes-fixture';
 import { InteractionField, STAMP_FLOATS, type InteractionStamps } from './interaction-field';
+import { PerGroup } from './picture-groups';
 
 const TSL: N = TSLTyped;
 
@@ -49,11 +51,14 @@ export function gasSource(looks: ReadonlyMap<number, FogSlotLook>): FogMarchSour
 
 /** The march at `row` with `source`'s gas (its world's records hold just that), on a page whose interaction field is `interaction`. */
 export function marchWith(row: FogTierSettings, source: FogMarchSource, interaction = new InteractionField()): { march: FogMarch; interaction: InteractionField } {
-  const march = new FogMarch(() => row, () => undefined, interaction);
+  const march = new FogMarch(() => row, () => undefined, new PerGroup(interaction, () => new InteractionField()));
   const looks = [...source.window!.slotMaterials].filter((m) => m !== 0).map((m) => source.gasLook(m));
   march.watch(() => [source], { gas: () => true, interactive: () => looks.some((l) => l.regrowSeconds > 0) });
   return { march, interaction };
 }
+
+/** The eye the walker is seen from. */
+export const EYE = eyesAt([0, 1.7, 0]);
 
 /** Frames of a walker crossing at 1.5 m/s from x 0 (`frames` of 1/30 s from `t0` s): the interaction field's pass, then the presence field's. */
 export function walkThrough(march: FogMarch, interaction: InteractionField, r: ReturnType<typeof countingRenderer>, frames: number, t0 = 0, foot = 0): number {
@@ -61,7 +66,7 @@ export function walkThrough(march: FogMarch, interaction: InteractionField, r: R
   for (let k = 0; k < frames; k++) {
     t += 1 / 30;
     interaction.update(r as never, walkerAt(k * 0.05, foot), [0, 1.7, 0], t, 1 / 30);
-    march.presenceFrame(r as never, [0, 1.7, 0], t, [0, 0]);
+    march.presenceFrame(r as never, EYE, t, [0, 0]);
   }
   return t;
 }

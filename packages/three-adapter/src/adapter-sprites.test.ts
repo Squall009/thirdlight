@@ -9,10 +9,11 @@ import { RenderGraph } from './render-graph';
 import type { CpuRenderer } from './region-renderer-fixture';
 import { SUBJECT_DRAW_KEY } from './see-through';
 import { isStaticCaster } from './shadow-casters';
-import { SPRITE_ROW_KEY, type SpriteRows } from './sprite-rows';
+import { drawForView, SPRITE_ROW_KEY, type SpriteRows } from './sprite-rows';
 import { rowOf, rowsRenderer } from './sprite-rows-fixture';
 import { SHEET_KEEP_MS, type SpritesOption } from './sprite-sheets';
 import { settle } from './test-wgsl';
+import { seesAsView } from './view-hidden';
 
 /** Four frames of a square metre each: three on the first page, one on the second. The walk has a side and its mirror. */
 const HERO: SpriteSheet = {
@@ -63,6 +64,17 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
   });
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(0, 1, 20);
+  /** The further pictures' cameras. */
+  const further: THREE.PerspectiveCamera[] = [];
+  /** One more picture, number `n`, of a camera at the end of `z`. */
+  const picture = (n: number, z: number): THREE.PerspectiveCamera => {
+    const c = new THREE.PerspectiveCamera();
+    c.position.set(0, 1, z);
+    c.lookAt(0, 1, 0);
+    seesAsView(c, n);
+    further.push(c);
+    return c;
+  };
   const renderer: CpuRenderer = rowsRenderer(false);
   const written = { pictures: new Map<string, SpritePicture>(), sprites: new Map<string, Record<string, unknown>>() };
   const hidden = new Set<string>();
@@ -91,9 +103,11 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
   const frame = (draw = true): number => {
     graph.update();
     graph.setHidden(hidden);
-    camera.updateMatrixWorld();
-    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    sprites.frame(renderer, { camera, frustum, hidden }, written);
+    const views = [camera, ...further].map((c) => {
+      c.updateMatrixWorld();
+      return { camera: c, frustum: new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)) };
+    });
+    sprites.frame(renderer, views, hidden, written);
     batcher.update(camera);
     if (draw) sprites.drawn();
     return sprites.diagnostics().rowBytes;
@@ -110,9 +124,9 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
   const drawn = (): number[][] => copies().map((b) => b.map((c) => c.row).sort((x, y) => x - y));
   /** Whose shadow the maps were told of since the last time. */
   const heard = (): string[] => told.splice(0).sort();
-  /** Row `id` holds. */
-  const row = (id: string): number[][] => rowOf(rows, renderer, sprites.meshOf(id)!.userData[SPRITE_ROW_KEY] as number);
-  return { scene, sprites, graph, camera, written, hidden, sheets, problems, loads, time, add, subject, remove, place, frame, batches, copies, drawn, heard, row, rows };
+  /** Row `id` holds, in picture `view`. */
+  const row = (id: string, view = 0): number[][] => rowOf(rows, renderer, sprites.meshOf(id)!.userData[SPRITE_ROW_KEY] as number, view);
+  return { scene, sprites, graph, camera, further, picture, written, hidden, sheets, problems, loads, time, add, subject, remove, place, frame, batches, copies, drawn, heard, row, rows };
 }
 
 /** The frame a row shows (its place on the page), mirrored or not, and the drawn frames its picture changed and it moved in. */
@@ -525,5 +539,110 @@ describe('sprites as they are drawn', () => {
     s.written.pictures.set('a', picture('idle'));
     s.frame();
     expect(s.sprites.animating()).toBe(false);
+  });
+});
+
+describe('sprites in several pictures of one frame', () => {
+  /** A figure whose front lies on the first page and whose back on the second. */
+  const TURNER: SpriteSheet = {
+    ...HERO,
+    animations: [{ name: 'stand', steps: [[100]], directions: { front: ['stand'], back: ['fall'] } }, ...HERO.animations],
+  };
+  const both = (s: ReturnType<typeof stage>, id: string): ReturnType<typeof shown>[] => [0, 1].map((v) => shown(s.row(id, v)));
+
+  it('are each picture\'s own side of the same draws; a picture that turns writes what it alone sees of them', async () => {
+    const s = stage();
+    s.add('walks');
+    s.add('stands', {}, 2);
+    s.written.pictures.set('walks', picture('walk')).set('stands', picture('idle'));
+    s.place('walks', 0, 0, Math.PI / 2);
+    const across = s.picture(1, -20);
+    s.frame();
+    await settle();
+    s.frame();
+    // It walks along +X: to the right for the first picture, to the left for the one from the other side.
+    expect(both(s, 'walks')).toMatchObject([{ x: 0.25, mirrored: false }, { x: 0.25, mirrored: true }]);
+    expect(both(s, 'stands')).toMatchObject([{ x: 0 }, { x: 0 }]);
+    expect(s.drawn()).toEqual([[0, 1]]);
+    expect([s.frame(), s.frame()]).toEqual([0, 0]);
+    // The further one comes round: only the figure whose side is another for it, and in no shadow.
+    s.heard();
+    across.position.set(0, 1, 20);
+    across.lookAt(0, 1, 0);
+    expect(s.frame()).toBe(4 * 16);
+    expect(both(s, 'walks')).toMatchObject([{ mirrored: false, changed: 2 }, { mirrored: false, changed: 5 }]);
+    expect([s.heard(), s.drawn()]).toEqual([[], [[0, 1]]]);
+    // Another picture is another one for both.
+    s.written.pictures.set('walks', picture('walk', 1));
+    s.frame();
+    expect(both(s, 'walks')).toMatchObject([{ x: 0.5, changed: 6 }, { x: 0.5, changed: 6 }]);
+  });
+
+  it('are drawn once more for a picture that sees a side on another page, and by that draw nowhere else', async () => {
+    const s = stage();
+    s.sheets.set('hero', TURNER);
+    s.add('a');
+    s.add('b', {}, 1);
+    const across = s.picture(1, -20);
+    s.frame();
+    await settle();
+    s.frame();
+    const beside = [0, 1].map((row) => drawForView(row, 1));
+    expect(s.drawn()).toEqual([[0, 1], beside]);
+    /** Whether picture 1 has `id` from the draw there for it alone. */
+    const apart = (id: string): boolean => s.row(id, 1)[1]![3]! < 0;
+    expect([apart('a'), apart('b'), s.row('a')[1]![3]]).toEqual([true, true, 1]);
+    // No shadow is thrown by it, and no ray meets it.
+    const [, second] = s.batches();
+    expect(second!.castShadow).toBe(false);
+    const ray = new THREE.Raycaster(new THREE.Vector3(0, 0.5, 9), new THREE.Vector3(0, 0, -1));
+    ray.layers.enable(BATCHED_LAYER);
+    expect(ray.intersectObject(s.graph.nodeFor('a')!, true).map((h) => h.object)).toEqual([s.sprites.meshOf('a')]);
+    // It comes round to the front: the figures' own draws have that, and the others stay where they are, unseen.
+    across.position.set(0, 1, 20);
+    across.lookAt(0, 1, 0);
+    s.frame();
+    expect([apart('a'), apart('b'), s.drawn()]).toEqual([false, false, [[0, 1], beside]]);
+    // The first picture goes to the back, and has them from the second page: the further one from the first.
+    s.camera.position.set(0, 1, -20);
+    s.camera.lookAt(0, 1, 0);
+    s.frame();
+    expect([apart('a'), shown(s.row('a')).x, s.drawn().flat().sort((x, y) => x - y)]).toEqual([true, 0, [0, 1, ...beside]]);
+    expect(s.drawn().map((d) => d.length)).toEqual([2, 2]);
+    // The picture goes, and what was there for it with it; it comes again and sees what it saw.
+    s.further.length = 0;
+    s.frame();
+    expect([s.drawn(), s.graph.nodeFor('a')!.children.length]).toEqual([[[0, 1]], 1]);
+    s.further.push(across);
+    s.frame();
+    expect([apart('a'), s.drawn().flat().length]).toEqual([true, 4]);
+    s.remove('a');
+    s.frame();
+    expect(s.drawn().flat().sort((x, y) => x - y)).toEqual([1, beside[1]]);
+  });
+
+  it('show a further picture what the first one sees until the images of its side are here, then its own', async () => {
+    let arrive: () => void = () => undefined;
+    const image = (): THREE.Texture => new THREE.Texture({ width: 4, height: 4 } as never);
+    const s = stage({ load: (id) => new Promise((r) => (id === 'hero-b' ? (arrive = () => r(image())) : r(image()))) });
+    s.sheets.set('hero', TURNER);
+    s.add('a');
+    s.picture(1, -20);
+    s.frame();
+    await settle();
+    s.frame();
+    expect([both(s, 'a').map((v) => v.x), s.drawn()]).toEqual([[0, 0], [[0]]]);
+    arrive();
+    await settle();
+    s.frame();
+    expect([s.row('a', 1)[1]![3], s.drawn()]).toEqual([-1, [[0], [drawForView(0, 1)]]]);
+    // It shows a picture of another sheet: what it wore goes, the further picture's draw of it too.
+    s.sheets.set('plain', { ...HERO, sheetId: 'plain', name: 'Plain' });
+    s.written.pictures.set('a', { ...picture('idle'), sheet: 'plain' });
+    s.frame();
+    arrive();
+    await settle();
+    s.frame();
+    expect([both(s, 'a').map((v) => v.x), s.drawn(), s.graph.nodeFor('a')!.children.length]).toEqual([[0, 0], [[0]], 1]);
   });
 });

@@ -15,7 +15,7 @@ import { markHostDrawing, occludeeKindOf, OccludeeRegistry } from './occludees';
 import { applyModelOccluders, standinFollowsSurfaces } from './occluders';
 import { OcclusionKeep } from './occlusion-keep';
 import { boxEdgeVertices } from './occlusion-overlay';
-import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_CUTAWAY, HIDDEN_BY_ISOLATION, HIDDEN_BY_OCCLUSION, HIDDEN_BY_OWN_VIEW, HIDDEN_BY_ROOM, hideFromView, keepFromOcclusion, keptFromOcclusion, occlusionMayTest } from './view-hidden';
+import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_CUTAWAY, HIDDEN_BY_ISOLATION, HIDDEN_BY_OCCLUSION, HIDDEN_BY_OWN_VIEW, HIDDEN_BY_ROOM, hideFromView, hideInViews, keepFromOcclusion, keptFromOcclusion, occlusionMayTest, occlusionMayTestFor, seesAsView, viewNumberOf, viewsLeftOut } from './view-hidden';
 
 const mesh = (name = 'm'): THREE.Mesh => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial());
@@ -49,6 +49,33 @@ describe('the order of culling', () => {
     m.visible = true;
     m.layers.set(5);
     expect(occlusionMayTest(m, camera)).toBe(false);
+  });
+
+  it('tests what some views leave out for those that see it, and only for them', () => {
+    const cameras = [0, 2].map((n) => {
+      const c = new THREE.PerspectiveCamera();
+      seesAsView(c, n);
+      return c;
+    });
+    const shadow = new THREE.OrthographicCamera();
+    expect([...cameras, shadow].map(viewNumberOf)).toEqual([0, 2, 0]);
+    const m = mesh();
+    const tested = (): boolean[] => [...cameras.map((c) => occlusionMayTest(m, c)), occlusionMayTestFor(m, cameras)];
+    expect(tested()).toEqual([true, true, true]);
+    hideInViews(m, 0b100);
+    expect([viewsLeftOut(m), ...tested()]).toEqual([0b100, true, false, true]);
+    // Occlusion's own hiding is asked again, in the views that see it.
+    hideFromView(m, HIDDEN_BY_OCCLUSION, true);
+    expect(tested()).toEqual([true, false, true]);
+    // Hidden for every view besides: in none.
+    hideFromView(m, HIDDEN_BY_CUTAWAY, true);
+    expect(tested()).toEqual([false, false, false]);
+    hideFromView(m, HIDDEN_BY_CUTAWAY, false);
+    hideFromView(m, HIDDEN_BY_OCCLUSION, false);
+    hideInViews(m, 0b101);
+    expect(tested()).toEqual([false, false, false]);
+    hideInViews(m, 0);
+    expect([viewsLeftOut(m), ...tested()]).toEqual([0, true, true, true]);
   });
 
   it('draws a stand-in only while one of its surfaces drawn on its own is shown', () => {

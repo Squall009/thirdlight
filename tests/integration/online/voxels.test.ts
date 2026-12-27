@@ -269,8 +269,7 @@ describe('a voxel world everybody changes', () => {
     expect(all.map((m) => m.at('raft')![1])).toEqual([1.5, 1.5, 1.5]);
     const drifts = (m: Machine): string[] => m.rt.entities.voxels.floating.adrift.map((a: Any) => a.id);
     await tap(ann, 'fire');
-    await party.run(1);
-    for (const m of all) expect(drifts(m)).toEqual(['raft']);
+    await until('it floats for everybody', () => all.every((m) => drifts(m).join() === 'raft'));
     await party.run(4);
     for (const m of all) expect(m.rt.uiView().model['heard']).toBe('fluidEnter fast');
     // Its height over the waves there, which are the same on every machine, whenever its game began.

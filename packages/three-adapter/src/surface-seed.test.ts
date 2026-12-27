@@ -48,7 +48,7 @@ function live(tiles: readonly SurfaceTile[], lights: readonly CacheLight[] = [],
   const probes = new LiveProbes(2, 1);
   relight.onStale((regions) => probes.markBoxes(regions));
   const by = new Map(tiles.map((t) => [t.key, t]));
-  const seeding = new SurfaceSeeding({ cache, relight, changes, probes, tile: (key) => by.get(key), listed: () => tiles, eye: EYE });
+  const seeding = new SurfaceSeeding({ cache, relight, changes, probes, tile: (key) => by.get(key), listed: () => tiles, eyes: EYE });
   changes.setLights(lights);
   cache.update(EYE, tiles, true);
   for (const key of cache.takeChanges().allocated) {

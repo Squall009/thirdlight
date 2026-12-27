@@ -17,6 +17,7 @@ import type { N } from './effects-tsl';
 import { RIPPLE_QUIET_S, RippleField } from './fluid-ripples';
 import { applyFluidShader, fluidGraphInputs, FluidUniforms } from './fluid-shader';
 import { InteractionField, STAMP_FLOATS, type InteractionStamps } from './interaction-field';
+import { eyesAt } from './eyes-fixture';
 import { createMaterialLibrary } from './material-library';
 import { computeWgsl, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { VoxelFluidLooks, voxelFluidSurface, VoxelLiquidDraws } from './voxel-liquid-draw';
@@ -108,7 +109,7 @@ describe('the ripple field', () => {
     /** A splash at the eye, `x` metres along: the passes run so far, and whether the field holds ripples. */
     const splashAt = (x: number): [number, boolean] => {
       library.ripples.splash(x, 0, 1);
-      library.fluidFrame(r as never, [x, 1.7, 0], (now += 1 / 60));
+      library.fluidFrame(r as never, eyesAt([x, 1.7, 0]), (now += 1 / 60));
       return [library.ripples.passes, library.ripples.isLive()];
     };
     expect(splashAt(0)).toEqual([0, false]);

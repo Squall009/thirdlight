@@ -25,7 +25,7 @@
  *   in their box stale; it stays stale for `PROBE_MIN_UPDATES` to
  *   `PROBE_MAX_UPDATES` updates, until one changes its light by less than
  *   `PROBE_SETTLE_SHARE`, and through any update while the cache's direct
- *   light is not settled. Stale probes are updated nearest the eye first.
+ *   light is not settled. Stale probes are updated nearest an eye first.
  *
  * A probe's record (`PROBE_FLOATS`): its first-order spherical harmonics
  * (four RGB coefficients, as the probe lighting reads them: band 0, then
@@ -37,6 +37,7 @@
  */
 import { PROBE_VALIDITY_THRESHOLD, ROOM_PROBE_INSET, type ProbeGridBox } from '@thirdlight/project-model';
 
+import { eyesMoved, type EyePlaces } from './eye-places';
 import { ProbeMarksSweep, SWEEP_GROUP, type MarkedBox } from './probe-marks-sweep';
 import { ProbeRecords } from './probe-records';
 import { EMPTY_BRICK_MAP, PROBE_BRICK_SIDE, PROBE_PLACED_DROPPED, PROBE_PLACED_MOVED, PLACE_STEP_ITEMS, brickMapAt, brickMapSteps, levelSpacing, placeProbeBricksSteps, type BrickMap, type LatticeIndex, type MapCube, type PlacedBricks, type ProbeMarks, type ProbeSolid } from './probe-bricks';
@@ -456,8 +457,8 @@ export class LiveProbes implements ProbeLookup {
   private words: ProbeLayoutWords = runSteps(layoutWordsSteps([], this.lattice, this.map));
   /** Scratch for `plan`: the stale probes' keys and indices. */
   private order = { keys: new Float32Array(0), order: new Uint32Array(0) };
-  /** The nearest stale probes of the last ordering (`plan` picks among them for a few updates): keys, indices, how many, plans since, and where the eye was. */
-  private queue = { keys: new Float32Array(0), order: new Uint32Array(0), length: 0, plans: 0, eye: [Infinity, Infinity, Infinity] };
+  /** The nearest stale probes of the last ordering (`plan` picks among them for a few updates): keys, indices, how many, plans since, and where the eyes were (none: no ordering yet). */
+  private queue = { keys: new Float32Array(0), order: new Uint32Array(0), length: 0, plans: 0, eyes: [] as number[] };
   /** Probes that took saved light since `takeSeeded`. */
   private seeded = 0;
   /** Probes whose records changed since `takeChangedGrids`, each once (`isChanged`). */
@@ -832,35 +833,37 @@ export class LiveProbes implements ProbeLookup {
   }
 
   /**
-   * This update's probes: stale ones nearest `eye` first (a waiting one's
+   * This update's probes: stale ones nearest `eyes` first (a waiting one's
    * distance halves every `PROBE_AGING_FRAMES`), as many as the budget
    * holds. Ordering every stale probe (tens of thousands in an open scene)
    * costs more main-thread time than the update it feeds, so one ordering
    * keeps the nearest `PLAN_AHEAD` updates' worth, and the next updates pick
-   * among them while the eye stays within a probe spacing.
+   * among them while the eyes stay within a probe spacing.
    */
-  plan(eye: readonly number[], now: number): Uint32Array {
+  plan(eyes: EyePlaces, now: number): Uint32Array {
     this.frame += 1;
     if (this.settling === -1) this.settling = now;
     if (this.staleCount === 0 || this.budgetMs <= 0 || this.owed > 0) return new Uint32Array(0);
     const q = this.queue;
-    const near = Math.max(Math.abs(eye[0]! - q.eye[0]!), Math.abs(eye[1]! - q.eye[1]!), Math.abs(eye[2]! - q.eye[2]!)) <= this.spacing;
-    if (q.plans < PLAN_AHEAD && near) {
+    if (q.plans < PLAN_AHEAD && eyesMoved(eyes, q.eyes) <= this.spacing) {
       const out = this.takeQueued(this.perUpdate);
       if (out.length > 0) return out;
     }
     if (this.order.keys.length < this.staleCount) this.order = { keys: new Float32Array(this.count), order: new Uint32Array(this.count) };
     const { keys, order } = this.order;
     const P = this.positions;
-    const [ex, ey, ez] = [eye[0]!, eye[1]!, eye[2]!];
     let n = 0;
     // Squared distances, aged by the square of the halving (the order is the same; tens of thousands may wait).
     for (let i = 0; i < this.count; i += 1) {
       if (this.stale[i] === 0) continue;
-      const dx = P[i * 3]! - ex;
-      const dy = P[i * 3 + 1]! - ey;
-      const dz = P[i * 3 + 2]! - ez;
-      keys[n] = (dx * dx + dy * dy + dz * dz) * agingOf(this.frame - this.since[i]!);
+      let near = Infinity;
+      for (let e = 0; e < eyes.length; e += 3) {
+        const dx = P[i * 3]! - eyes[e]!;
+        const dy = P[i * 3 + 1]! - eyes[e + 1]!;
+        const dz = P[i * 3 + 2]! - eyes[e + 2]!;
+        near = Math.min(near, dx * dx + dy * dy + dz * dz);
+      }
+      keys[n] = near * agingOf(this.frame - this.since[i]!);
       order[n] = i;
       n += 1;
     }
@@ -875,7 +878,7 @@ export class LiveProbes implements ProbeLookup {
     q.order.set(order.subarray(0, keep));
     q.length = keep;
     q.plans = 0;
-    q.eye = [ex, ey, ez];
+    q.eyes = Array.from(eyes);
     return this.takeQueued(this.perUpdate);
   }
 

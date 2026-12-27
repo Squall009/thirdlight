@@ -9,7 +9,9 @@
  *   eye reads the gas part's): in a fluid, or a little over one (so the
  *   waterline can cross the near plane). The first view with the eye inside
  *   wins, else the nearest surface under it. Its fluid block gives the pass
- *   its waves, fog, tint and caustics, and the listener its muffle.
+ *   its waves, fog, tint and caustics, and the listener its muffle. Each of
+ *   several pictures (one a player at the machine) has its own: the pass's
+ *   numbers are set for a picture just before it is drawn.
  * - **The waterline.** Each pixel's point on the near plane is under the
  *   fluid when it lies below the still surface plus the waves' height there
  *   (project-model's wave sum, the height over a world point as `ctx.water`
@@ -80,7 +82,7 @@ export interface FluidEyeAnswer {
   readonly fluid: ResolvedVoxelFluid;
 }
 
-/** The eye as the page last drew it: in a fluid or just over one, and how much the fluid muffles sound (what the listener's filter reads). */
+/** The eye of a picture as it was last drawn: in a fluid or just over one, and how much the fluid muffles sound (what the listener's filter reads). */
 export interface UnderwaterEye {
   readonly inside: boolean;
   readonly material: number;
@@ -136,12 +138,12 @@ class UnderwaterUniforms {
 
 /**
  * The eye under a fluid's surface and the pass that draws it: the views register as sources ({@link watch}), the
- * post stack builds the stage ({@link stage}), the page's sound reads {@link eye}.
+ * post stack builds the stage ({@link stage}), the page's sound asks {@link eyeOf}.
  */
 export class Underwater {
   private readonly sources = new Map<FluidEyeSource, { readonly drawing: () => boolean; readonly expects: () => boolean }>();
-  /** The eye as the last frame found it (null: in no fluid and over none). */
-  eye: UnderwaterEye | null = null;
+  /** The eye of each camera a picture was drawn with, as its last frame found it (absent: in no fluid and over none). */
+  private readonly eyes = new WeakMap<THREE.Camera, UnderwaterEye>();
   readonly u = new UnderwaterUniforms();
   /** The eye's fluid's waves (and absorption) as the shader's uniforms. */
   readonly fluid = new FluidUniforms();
@@ -204,6 +206,11 @@ export class Underwater {
     return best;
   }
 
+  /** The eye of the picture that `camera` sees, as its last frame found it (null: in no fluid and over none). */
+  eyeOf(camera: THREE.Camera): UnderwaterEye | null {
+    return this.eyes.get(camera) ?? null;
+  }
+
   /** The stage the post stack draws. */
   stage(): UnderwaterStage {
     return { node: (color, depth, invProjection, cameraWorld, reversed) => this.node(color, depth, invProjection, cameraWorld, reversed), update: (camera, keyLight) => this.update(camera, keyLight) };
@@ -215,14 +222,14 @@ export class Underwater {
     const a = this.eyeAt(this.eyePos.set(e[12]!, e[13]!, e[14]!));
     const u = this.u;
     if (a === null) {
-      this.eye = null;
+      this.eyes.delete(camera);
       u.active.value = 0;
       u.inside.value = 0;
       return;
     }
     const f = a.fluid;
     const W = f.underwater;
-    this.eye = { inside: a.inside, material: a.material, surfaceY: a.surfaceY, muffle: W.muffle ?? FLUID_DEFAULTS.underwater.muffle };
+    this.eyes.set(camera, { inside: a.inside, material: a.material, surfaceY: a.surfaceY, muffle: W.muffle ?? FLUID_DEFAULTS.underwater.muffle });
     const key = JSON.stringify([a.material, f]);
     if (key !== this.fluidKey) {
       this.fluidKey = key;

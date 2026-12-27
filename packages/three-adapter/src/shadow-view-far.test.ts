@@ -13,7 +13,7 @@ import { ClusterLights } from './cluster-build';
 import { createSceneLights } from './lights-shadows';
 import { AdapterShadowAtlas, type AtlasLight } from './shadow-atlas-draw';
 import { StaticShadowRevision } from './shadow-casters';
-import { recordingRenderer } from './shadow-renderer-fixture';
+import { recordingRenderer, shadowInside } from './shadow-renderer-fixture';
 import { STATIC_KEY } from './static-merge';
 
 const EYE = new THREE.Vector3(0, 2, 0);
@@ -49,18 +49,19 @@ function viewCamera(far: number): THREE.PerspectiveCamera {
 }
 
 interface KeyNode {
-  staticDirty: boolean;
   setup(builder: unknown): unknown;
   roll(): void;
   updateBefore(frame: unknown): void;
-  staticNode: { shadowMap: THREE.RenderTarget | null; ensureTarget(builder: unknown): THREE.RenderTarget };
+}
+interface KeyMaps {
+  staticNode: { shadowMap: THREE.RenderTarget | null };
   dynamicNode: { shadowMap: THREE.RenderTarget | null; ensureTarget(builder: unknown): THREE.RenderTarget };
 }
 
 /** The cached shadow node under the key light's wrappers (the sun field's, the contact shadows'). */
 function keyNode(light: THREE.DirectionalLight): KeyNode {
-  let n = light.shadow.shadowNode as unknown as { inner?: unknown; staticDirty?: boolean };
-  while (n.staticDirty === undefined && n.inner !== undefined) n = n.inner as typeof n;
+  let n = light.shadow.shadowNode as unknown as { inner?: unknown };
+  while (n.inner !== undefined) n = n.inner as typeof n;
   return n as unknown as KeyNode;
 }
 
@@ -78,14 +79,15 @@ function keyLightFrame(far: number) {
   const node = keyNode(light);
   const builder = { renderer, camera, createRenderTarget: (w: number, h: number) => new THREE.RenderTarget(w, h) };
   node.setup(builder);
-  node.dynamicNode.ensureTarget(builder);
+  const maps = shadowInside<KeyMaps>(node);
+  maps.dynamicNode.ensureTarget(builder);
   lights.followCamera(camera);
   node.roll();
   node.updateBefore({ renderer, scene, camera, frameId: 1 });
   const names = (t: THREE.RenderTarget | null): string[] => (drawn.get(t) ?? []).filter((o) => o.name.startsWith('box')).map((o) => o.name).sort();
   const s = light.shadow.camera;
   const plan = { halfExtent: s.right, near: s.near, far: s.far, position: light.position.toArray(), target: light.target.position.toArray() };
-  const result = { plan, dynamic: names(node.dynamicNode.shadowMap), static: names(node.staticNode.shadowMap) };
+  const result = { plan, dynamic: names(maps.dynamicNode.shadowMap), static: names(maps.staticNode.shadowMap) };
   lights.dispose();
   return result;
 }
@@ -107,7 +109,7 @@ function atlasFrames(far: number) {
   const gpu = { setAtlas: () => undefined };
   const frames: unknown[] = [];
   for (let f = 0; f < 12; f += 1) {
-    atlas.prepare(renderer as never, gpu as never, camera, lamps, input);
+    atlas.prepare(renderer as never, gpu as never, [camera], lamps, input);
     const a = atlas as unknown as { requests: { key: { distance: number }; rank: number; fade: number; dirty: number; faces: number }[]; draws: { tile: { x: number; y: number; size: number } }[]; drawCount: number };
     frames.push({
       requests: a.requests.map((r) => ({ light: r.key.distance, rank: r.rank, fade: r.fade, dirty: r.dirty, faces: r.faces })),

@@ -28,6 +28,7 @@ import { coverShareSteps } from './cover-placement';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { writeRowArgs } from './occlusion-dispatches';
+import type { EyeNodes } from './view-eyes';
 
 const TSL: N = TSLTyped;
 
@@ -89,10 +90,13 @@ export interface SelectBuffers {
   readonly args: StorageBufferAttribute;
 }
 
+/** The planes of a frustum. */
+export const FRUSTUM_PLANES = 6;
+
 /** The frame's view as the select pass reads it (uniform nodes, set by the table each frame). */
 export interface SelectView {
-  readonly eye: N;
-  /** The frustum's six planes (normal, constant), pointing inwards. */
+  readonly eyes: EyeNodes;
+  /** The six planes (normal, constant) of each eye's frustum, pointing inwards. */
   readonly planes: N;
   /** How far a fade runs down since the last select (`copyFadeStep`, a uint). */
   readonly fadeStep: N;
@@ -174,7 +178,8 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         const world = TSL.mat4(...Array.from({ length: 16 }, (_, i) => fl(F_WORLD + i))).toVar();
         const wp = world.mul(TSL.vec4(v0.xyz, 1)).xyz.toVar();
         const s = v3.x.mul(fl(F_SCALE)).toVar();
-        const metres = TSL.length(wp.sub(v.eye)).toVar();
+        const eye = v.eyes.nearest(wp);
+        const metres = TSL.length(wp.sub(eye)).toVar();
         const d = metres.mul(fl(F_TO_DISTANCE)).toVar();
         // The level: the shared rule, step by step over the group's switches (state: level + 1, left + 1, fade left).
         const was = state.element(stateAt).toVar();
@@ -214,7 +219,7 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
           nextLeft.assign(0);
         });
         // How much of it is gone (`copyGoneSteps`): on its way in or out (its presence word), or past its end.
-        const across = TSL.length(wp.xz.sub(v.eye.xz)).toVar();
+        const across = TSL.length(wp.xz.sub(eye.xz)).toVar();
         const goneF = copyGoneSteps(o, v3.z, v.now, fl(F_PRESENCE_FADE), across, s, fl(F_END), fl(F_END + 1), fl(F_END + 2), fl(F_END + 3));
         const gone = TSL.uint(TSL.min(TSL.float(COPY_GONE_FULL), TSL.ceil(goneF.mul(COPY_GONE_FULL).sub(1e-6)))).toVar();
         // Masked to its 5 bits, as `packCopyState`: a level never spills into the level left or the share gone.
@@ -236,15 +241,28 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
           spheres.element(sharedAt.add(c)).assign(TSL.vec4(sc, r));
         });
         const inView = TSL.bool(true).toVar();
-        for (let p = 0; p < 6; p += 1) {
-          const plane = v.planes.element(p);
-          inView.assign(inView.and(plane.xyz.dot(sc).add(plane.w).greaterThanEqual(r.negate())));
-        }
+        const within = (first: N | null, seen: N): void => {
+          for (let p = 0; p < FRUSTUM_PLANES; p += 1) {
+            const plane = v.planes.element(first === null ? p : first.add(p));
+            seen.assign(seen.and(plane.xyz.dot(sc).add(plane.w).greaterThanEqual(r.negate())));
+          }
+        };
+        within(null, inView);
+        // In view of any: each picture's own pass leaves out what only another sees.
+        TSL.If(v.eyes.more.greaterThan(0), () => {
+          TSL.Loop({ start: TSL.int(1), end: v.eyes.more.add(1), type: 'int', condition: '<', name: 'viewOf' }, ({ viewOf }: { viewOf: N }) => {
+            TSL.If(inView.not(), () => {
+              const seen = TSL.bool(true).toVar();
+              within(viewOf.mul(FRUSTUM_PLANES), seen);
+              inView.assign(seen);
+            });
+          });
+        });
         const thins = flags.bitAnd(SELECT_THINS).notEqual(0);
         const cover = flags.bitAnd(SELECT_COVER).notEqual(0);
         const share = TSL.float(1).toVar();
         TSL.If(cover, () => {
-          share.assign(coverShareSteps(o, TSL.length(wp.xz.sub(v.eye.xz)), fl(F_DENSITY), fl(F_DENSITY + 1), fl(F_DENSITY + 2)));
+          share.assign(coverShareSteps(o, across, fl(F_DENSITY), fl(F_DENSITY + 1), fl(F_DENSITY + 2)));
         }).ElseIf(thins, () => {
           share.assign(copyDensitySteps(o, d, fl(F_DENSITY).mul(s), fl(F_DENSITY + 1).mul(s), fl(F_DENSITY + 2)));
         });

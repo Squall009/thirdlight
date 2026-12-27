@@ -42,7 +42,12 @@ function setup() {
     graph.update();
     return mesh;
   };
-  return { graph, ids, objects, add, regrouped, shadows: () => shadows };
+  /** A frame begins, and these are held in its view. */
+  const frame = (held: readonly HeldObject[] | undefined, between = 1): void => {
+    objects.begin();
+    objects.place(camera, held, between);
+  };
+  return { graph, ids, objects, add, frame, regrouped, shadows: () => shadows };
 }
 
 /** Where a mesh stands before the camera: right, up and ahead of it. */
@@ -66,7 +71,7 @@ describe('held objects are placed', () => {
     s.ids.add('tool');
     for (const [x, yaw, pitch] of [[5000.123, 0.4, 0.2], [5000.187, 0.33, 0.24]] as const) {
       look(x, 1.7, 40, yaw, pitch);
-      s.objects.place(camera, [held('tool', place(0.2, -0.1, -0.5, HALF))], 0.37);
+      s.frame([held('tool', place(0.2, -0.1, -0.5, HALF))], 0.37);
       near(inView(tool), [0.2, -0.1, 0.5]);
       // What is below it goes with it: 0.3 m in front of an object that faces ahead.
       near(inView(tip), [0.2, -0.1, 0.8]);
@@ -80,7 +85,7 @@ describe('held objects are placed', () => {
     s.ids.add('tool');
     look(3, 2, 1, 1);
     const moved = { id: 'tool', was: place(0, -0.2, -0.5), now: place(0.2, -0.1, -0.3, QUARTER, [3, 1, 1]) };
-    s.objects.place(camera, [moved], 0.25);
+    s.frame([moved], 0.25);
     near(inView(tool), [0.05, -0.175, 0.45]);
     const turn = new THREE.Quaternion();
     const size = new THREE.Vector3();
@@ -95,7 +100,7 @@ describe('held objects are placed', () => {
     const watch = s.add('watch', 'hands', [9, 9, 9]);
     s.ids.add('hands').add('watch');
     look(0, 1.6, 0, 0.5);
-    s.objects.place(camera, [held('hands', place(0, -0.3, -0.4, QUARTER)), held('watch', place(-0.2, -0.2, -0.3))], 1);
+    s.frame([held('hands', place(0, -0.3, -0.4, QUARTER)), held('watch', place(-0.2, -0.2, -0.3))]);
     near(inView(hands), [0, -0.3, 0.4]);
     near(inView(watch), [-0.2, -0.2, 0.3]);
   });
@@ -104,8 +109,8 @@ describe('held objects are placed', () => {
     const s = setup();
     const tool = s.add('tool', null, [1, 2, 3]);
     look(0, 1.6, 0, 0);
-    s.objects.place(camera, [held('tool', place(0, 0, -1))], 1);
-    s.objects.place(camera, undefined, 1);
+    s.frame([held('tool', place(0, 0, -1))]);
+    s.frame(undefined);
     // The same transform again, as the simulation gives it each frame.
     s.graph.world.setLocal('tool', [1, 2, 3], [0, 0, 0, 1], [1, 1, 1]);
     s.graph.update();
@@ -167,11 +172,11 @@ describe('the meshes of held objects', () => {
     s.ids.add('hands');
     look(0, 1.6, 0, 0);
     const both = [held('hands', place(0, 0, -0.5), { fovY: 45 }), held('knife', place(0, 0, -0.8), { fovY: 45 })];
-    s.objects.place(camera, both, 1);
+    s.frame(both);
     s.objects.mark(camera);
     expect(knife.castShadow).toBe(false);
     expect(heldSightOf(knife)?.across).toBeCloseTo(Math.tan(Math.PI / 6) / Math.tan(Math.PI / 8), 12);
-    s.objects.place(camera, both.slice(0, 1), 1);
+    s.frame(both.slice(0, 1));
     const before = s.shadows();
     s.objects.mark(camera);
     asBefore(knife);
@@ -185,7 +190,7 @@ describe('the meshes of held objects', () => {
     const wide = (fov: number, own = 45): number => Math.tan((fov * Math.PI) / 360) / Math.tan((own * Math.PI) / 360);
     const frame = (fov: number, shown = true): number[] => {
       camera.fov = fov;
-      s.objects.place(camera, shown ? [held('tool', place(0, 0, -0.5), { fovY: 45 })] : undefined, 1);
+      s.frame(shown ? [held('tool', place(0, 0, -0.5), { fovY: 45 })] : undefined);
       s.objects.mark(camera);
       const sight = heldSightOf(tool)!;
       return [sight.across, sight.acrossWas];
@@ -205,10 +210,41 @@ describe('the meshes of held objects', () => {
     s.ids.add('tool');
     const leftOut = new LeftOutView({ nodes: (id) => s.graph.subtreeNodes(id), regroup: () => undefined });
     s.objects.mark(camera);
-    leftOut.beforeBatch(['hero']);
+    leftOut.beforeBatch([{ slot: 0, view: { leftOut: ['hero'] } }], []);
     leftOut.hide();
     expect([body.layers.isEnabled(0), body.layers.isEnabled(OFF_VIEW_LAYER)]).toEqual([false, true]);
     expect(tool.layers.isEnabled(0)).toBe(true);
+  });
+
+  it('of several players are each in the view of their own', () => {
+    const s = setup();
+    const [mine, theirs, away, both] = ['mine', 'theirs', 'away', 'both'].map((id) => s.add(id)) as [THREE.Mesh, THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    for (const id of ['mine', 'theirs', 'away', 'both']) s.ids.add(id);
+    look(0, 1.6, 0, 0);
+    const other = new THREE.PerspectiveCamera(60, 0.8, 0.1, 400);
+    other.position.set(40, 1.6, 7);
+    other.rotation.y = 1.2;
+    const seenBy = (c: THREE.Camera, m: THREE.Mesh): number[] => {
+      const p = new THREE.Vector3().setFromMatrixPosition(m.matrixWorld).applyMatrix4(c.matrixWorldInverse);
+      return [p.x, p.y, -p.z];
+    };
+    for (let i = 0; i < 2; i += 1) {
+      s.frame([held('mine', place(0.2, -0.1, -0.5)), held('both', place(0, 0, -0.4))]);
+      s.objects.place(other, [held('theirs', place(-0.2, -0.1, -0.6)), held('both', place(0, 0, -0.9))], 1);
+      s.objects.mark(camera);
+      near(seenBy(camera, mine), [0.2, -0.1, 0.5]);
+      near(seenBy(other, theirs), [-0.2, -0.1, 0.6]);
+      // In both (two views of one camera): where the first has it.
+      near(seenBy(camera, both), [0, 0, 0.4]);
+      // What is in no view is built as the first would have it.
+      expect([mine, theirs, away, both].map((m) => heldSightOf(m)?.camera === camera)).toEqual([true, false, true, true]);
+      expect(heldSightOf(theirs)?.camera).toBe(other);
+    }
+    // The other player puts it away, and this one takes it.
+    s.frame([held('theirs', place(0.1, 0, -0.5))]);
+    s.objects.mark(camera);
+    near(seenBy(camera, theirs), [0.1, 0, 0.5]);
+    expect(heldSightOf(theirs)?.camera).toBe(camera);
   });
 
   it('have their effects where they are seen: at the end of a tool drawn by its own field of view', () => {
@@ -222,9 +258,9 @@ describe('the meshes of held objects', () => {
       const p = toSeenPlace(o, world()).applyMatrix4(camera.matrixWorldInverse);
       return [p.x, p.y, -p.z];
     };
-    s.objects.place(camera, [held('tool', place(0.2, -0.1, -0.5))], 1);
+    s.frame([held('tool', place(0.2, -0.1, -0.5))]);
     near(place3(s.graph.node('tool')!), [...tip]);
-    s.objects.place(camera, [held('tool', place(0.2, -0.1, -0.5), { fovY: 45 })], 1);
+    s.frame([held('tool', place(0.2, -0.1, -0.5), { fovY: 45 })]);
     const across = Math.tan(Math.PI / 6) / Math.tan(Math.PI / 8);
     near(place3(s.graph.node('tool')!), [0.2 * across, -0.1 * across, 0.9]);
     // On what is not held an effect stays where it is.

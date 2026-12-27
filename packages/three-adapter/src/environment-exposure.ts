@@ -87,17 +87,13 @@ export class EnvironmentExposure {
 
   /**
    * From here on it is drawn so near (`share`: 0-1, in stops) to `value`, another picture's exposure: the two are on
-   * their way to one picture, and what each of them meters is no reason for a step where they meet.
+   * their way to one picture, and what each of them meters is no reason for a step where they meet. All of the way (1)
+   * they are one: where they part this one goes on from there, whatever it metered before.
    */
   near(value: number | null, share: number): void {
     this.beside = value;
     this.nearness = Math.min(1, Math.max(0, share));
-  }
-
-  /** It goes on from `value`, what another picture of the same view is drawn with, whatever this one metered before. */
-  goOnFrom(value: number): void {
-    this.current = value;
-    this.target = null;
+    if (value !== null && this.nearness === 1) [this.current, this.target] = [value, null];
   }
 
   /** Whether a camera's look adapts now (the picture is metered after each frame). */

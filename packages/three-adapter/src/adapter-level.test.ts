@@ -30,7 +30,7 @@ function page() {
     effectiveMaterials: () => undefined, components: () => undefined, realization: () => null, lightmaps: () => null,
     staticShadows: null, batcher: null, viewCull: new ViewCuller(), renderer: () => null,
     qualityLevel: () => null, machine: () => null, lights: {} as never, precompile: () => gate,
-    startModelsIn: () => true, interactors: () => [], interactorWrites: () => new Map(),
+    startModelsIn: () => true, interactors: () => [], interactorWrites: () => new Map(), view: () => null,
   });
   const { renderer, renders } = recordingRenderer();
   const atlas = new AdapterShadowAtlas({ movers: (lamps) => level.movers.movers(lamps), staticRevision: () => 0 }, 2048);
@@ -51,7 +51,7 @@ function page() {
     level.movers.update();
     level.warmer.frame();
     gate.holds(() => false, compile);
-    atlas.prepare(renderer as never, { setAtlas: () => undefined } as never, camera, [lamp], input);
+    atlas.prepare(renderer as never, { setAtlas: () => undefined } as never, [camera], [lamp], input);
     atlas.draw(renderer as never, scene, camera);
     await Promise.resolve();
     await Promise.resolve();

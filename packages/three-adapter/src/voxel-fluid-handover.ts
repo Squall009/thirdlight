@@ -8,7 +8,9 @@
  *   near field does not draw at level 0 (the ring's ragged rim, and whatever
  *   has not streamed in yet). So the rim is never seen, and while a world
  *   loads far water stands in for the chunks to come. It draws in at once
- *   when an edge comes nearer, and goes out again over a second or two.
+ *   when an edge comes nearer, and goes out again over a second or two. Each
+ *   picture of a split screen has an eye, a part of the near field and so an
+ *   end of its own; what gives way and what far water learns is one for all.
  * - **What gives way** is near water the far field holds: each top's
  *   vertices are looked up in the far rectangles over them, again whenever
  *   those change, a few chunks a frame. The rest (a brook narrower than the
@@ -18,7 +20,8 @@
  */
 import type * as THREE from 'three';
 import { VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin } from '@thirdlight/voxel';
-import { FLUID_HELD_ATTRIBUTE, NO_FLUID_BAND_M, type FluidBandEnd } from './fluid-band';
+import { FLUID_HELD_ATTRIBUTE, NO_FLUID_BAND_M, type FluidBandEnds } from './fluid-band';
+import { MOST_VIEWS } from './view-cull';
 import type { FarCover } from './voxel-far-common';
 import type { FarLiquidView } from './voxel-far-liquid';
 import { LIQUID_TOPS_KEY, type LiquidTops } from './voxel-liquid-draw';
@@ -43,9 +46,17 @@ export interface HandoverWater {
   /** The liquid meshes drawn now. */
   readonly drawn: Iterable<THREE.Mesh>;
   /** What those meshes read the end from. */
-  readonly band: FluidBandEnd;
-  /** Leaves a mesh out of the frame while it has nothing to draw (or takes it in again). */
-  rest(mesh: THREE.Mesh, resting: boolean): void;
+  readonly band: FluidBandEnds;
+  /** Leaves a mesh out of the pictures (bits by their numbers) it has nothing to draw in, and of no others. */
+  rest(mesh: THREE.Mesh, pictures: number): void;
+}
+
+/** A picture's eye. */
+export interface PictureEye {
+  /** The picture's number. */
+  readonly slot: number;
+  /** Where it is (metres, the page's). */
+  readonly at: readonly number[];
 }
 
 export interface FluidHandoverOptions {
@@ -67,9 +78,11 @@ interface NearWater {
   coverVersion: number;
   /** All it draws is water the far field holds. */
   held: boolean;
-  /** The sides it is cut at: segments (x0, z0, x1, z1). */
-  edges: ReadonlyArray<readonly [number, number, number, number]>;
+  /** The sides it is cut at in each picture, by the picture's number: segments (x0, z0, x1, z1). */
+  readonly edges: ReadonlyArray<readonly [number, number, number, number]>[];
 }
+
+const NO_EDGES: NearWater['edges'][number] = [];
 
 /** Metres over the ground from a point to an axis-aligned box (a segment is one). */
 function away(x: number, z: number, b: readonly [number, number, number, number]): number {
@@ -78,58 +91,68 @@ function away(x: number, z: number, b: readonly [number, number, number, number]
 
 export class FluidHandover {
   private readonly known = new WeakMap<THREE.Mesh, NearWater>();
-  private end: number | null = null;
+  /** By picture number: where the near water ends in it (null: nowhere). */
+  private readonly ends: (number | null)[] = new Array<number | null>(MOST_VIEWS).fill(null);
   private at = 0;
   /** The detail ring's reach (metres; null: not known). */
   ringM: number | null = null;
 
   constructor(private readonly o: FluidHandoverOptions) {}
 
-  /** Where the near water ends now (metres from the eye; null: it is drawn to its chunks' edges). */
-  get endM(): number | null {
-    return this.end;
+  /** Where the near water ends now in picture `slot` (metres from its eye; null: it is drawn to its chunks' edges). */
+  endIn(slot: number): number | null {
+    return this.ends[slot] ?? null;
   }
 
   /**
-   * Before a frame at `now` (ms): `eye` the eye (metres, the page's; null: none known), which {@link ringM} lies round.
-   * True: the picture changes with it.
+   * Before a frame at `now` (ms): `eyes` the pictures' eyes (none: not known), which {@link ringM} lies round.
+   * True: a picture changes with it.
    */
-  frame(eye: ArrayLike<number> | null, now: number): boolean {
+  frame(eyes: readonly PictureEye[], now: number): boolean {
     const { cover, far, near, origin } = this.o;
     far.refresh();
-    if (eye === null || far.quads === 0 || !cover.sent) return this.put(null);
-    const x = eye[0]! + origin.origin.x * VOXEL_SIZE_M;
-    const z = eye[2]! + origin.origin.z * VOXEL_SIZE_M;
+    const seconds = Math.min(Math.max(now - this.at, 0), 100) / 1000;
+    this.at = now;
+    const on = far.quads > 0 && cover.sent;
     let changed = false;
+    // A picture that is no more, or has no far water to hand over to.
+    for (let slot = 0; slot < MOST_VIEWS; slot++) if (!on || !eyes.some((e) => e.slot === slot)) changed = this.put(slot, null) || changed;
+    if (!on || eyes.length === 0) {
+      if (changed) for (const mesh of near.drawn) near.rest(mesh, 0);
+      return changed;
+    }
     let looks = LOOKS_A_FRAME;
-    let edge = Infinity;
     for (const mesh of near.drawn) {
       const w = this.waterOf(mesh);
       if (w.coverVersion !== cover.version) {
-        w.edges = this.edgesOf(w);
+        w.edges.length = 0;
+        for (const { slot } of eyes) w.edges[slot] = this.edgesOf(w, slot);
         w.coverVersion = cover.version;
       }
-      for (const e of w.edges) edge = Math.min(edge, away(x, z, e));
       if (w.farVersion !== far.version && (w.farVersion < 0 || looks-- > 0)) changed = this.look(mesh, w) || changed;
     }
-    const reach = Math.max(LEAST_END_M, Math.min(this.ringM === null ? Infinity : this.ringM * RING_SHARE, edge - EDGE_MARGIN_M));
-    const grown = this.end === null ? reach : this.end + (GROW_M_S * Math.min(Math.max(now - this.at, 0), 100)) / 1000;
-    this.at = now;
-    changed = this.put(Number.isFinite(reach) ? Math.min(reach, grown) : null) || changed;
-    const end = this.end ?? Infinity;
+    const places = eyes.map(({ slot, at }) => ({ slot, x: at[0]! + origin.origin.x * VOXEL_SIZE_M, z: at[2]! + origin.origin.z * VOXEL_SIZE_M }));
+    for (const { slot, x, z } of places) {
+      let edge = Infinity;
+      for (const mesh of near.drawn) for (const e of this.known.get(mesh)!.edges[slot] ?? NO_EDGES) edge = Math.min(edge, away(x, z, e));
+      const reach = Math.max(LEAST_END_M, Math.min(this.ringM === null ? Infinity : this.ringM * RING_SHARE, edge - EDGE_MARGIN_M));
+      const was = this.endIn(slot);
+      const grown = was === null ? reach : was + GROW_M_S * seconds;
+      changed = this.put(slot, Number.isFinite(reach) ? Math.min(reach, grown) : null) || changed;
+    }
     for (const mesh of near.drawn) {
       const w = this.known.get(mesh)!;
-      near.rest(mesh, w.held && away(x, z, w.ground) >= end);
+      let resting = 0;
+      if (w.held) for (const { slot, x, z } of places) if (away(x, z, w.ground) >= (this.endIn(slot) ?? Infinity)) resting |= 1 << slot;
+      near.rest(mesh, resting);
     }
     return changed;
   }
 
-  private put(end: number | null): boolean {
-    if (end === this.end) return false;
-    this.end = end;
-    this.o.near.band.endM = end ?? NO_FLUID_BAND_M;
-    this.o.far.setBandEnd(end);
-    if (end === null) for (const mesh of this.o.near.drawn) this.o.near.rest(mesh, false);
+  private put(slot: number, end: number | null): boolean {
+    if (end === this.ends[slot]) return false;
+    this.ends[slot] = end;
+    this.o.near.band.endM[slot] = this.o.far.ends.endM[slot] = end ?? NO_FLUID_BAND_M;
     return true;
   }
 
@@ -152,9 +175,9 @@ export class FluidHandover {
     return w;
   }
 
-  /** The sides of its chunk a mesh's water reaches, past which the near field draws no level-0 chunk. */
-  private edgesOf(w: NearWater): NearWater['edges'] {
-    if (w.tops.tops.length === 0) return [];
+  /** The sides of its chunk a mesh's water reaches, past which picture `slot` shows no level-0 chunk. */
+  private edgesOf(w: NearWater, slot: number): NearWater['edges'][number] {
+    if (w.tops.tops.length === 0) return NO_EDGES;
     const side = this.o.grid.edge * VOXEL_SIZE_M;
     const [x0, z0, x1, z1] = w.ground;
     const [ax, , az] = w.at;
@@ -162,18 +185,18 @@ export class FluidHandover {
     const mz = (z0 + z1) / 2;
     const near = 1e-3;
     const out: Array<readonly [number, number, number, number]> = [];
-    if (x0 <= ax + near && !this.whole(ax - side / 2, w, mz)) out.push([ax, z0, ax, z1]);
-    if (x1 >= ax + side - near && !this.whole(ax + side * 1.5, w, mz)) out.push([ax + side, z0, ax + side, z1]);
-    if (z0 <= az + near && !this.whole(mx, w, az - side / 2)) out.push([x0, az, x1, az]);
-    if (z1 >= az + side - near && !this.whole(mx, w, az + side * 1.5)) out.push([x0, az + side, x1, az + side]);
+    if (x0 <= ax + near && !this.whole(ax - side / 2, w, mz, slot)) out.push([ax, z0, ax, z1]);
+    if (x1 >= ax + side - near && !this.whole(ax + side * 1.5, w, mz, slot)) out.push([ax + side, z0, ax + side, z1]);
+    if (z0 <= az + near && !this.whole(mx, w, az - side / 2, slot)) out.push([x0, az, x1, az]);
+    if (z1 >= az + side - near && !this.whole(mx, w, az + side * 1.5, slot)) out.push([x0, az + side, x1, az + side]);
     return out;
   }
 
-  /** Whether the near field draws the chunk at a ground point (metres from the world's cell 0) at level 0, in a mesh's own row of chunks. */
-  private whole(x: number, w: NearWater, z: number): boolean {
+  /** Whether picture `slot` shows the chunk at a ground point (metres from the world's cell 0) at level 0, in a mesh's own row of chunks. */
+  private whole(x: number, w: NearWater, z: number, slot: number): boolean {
     const o = this.o.origin.origin;
     const y = w.at[1] + (this.o.grid.edge * VOXEL_SIZE_M) / 2;
-    return this.o.cover.levelAt(x - o.x * VOXEL_SIZE_M, y - o.y * VOXEL_SIZE_M, z - o.z * VOXEL_SIZE_M) === 0;
+    return this.o.cover.levelIn(slot, x - o.x * VOXEL_SIZE_M, y - o.y * VOXEL_SIZE_M, z - o.z * VOXEL_SIZE_M) === 0;
   }
 
   /** Looks a mesh's tops up in the far water: its vertices the far field holds the water of, and the level it lies at. True: its vertices changed. */

@@ -196,9 +196,9 @@ describe('spring joints', () => {
 
   it('swing only when the view shows them large enough', () => {
     const f = figure();
-    const view = { seconds: 0, at: 0, held: 0, eye: new THREE.Vector3(0, 1, 3), tanHalf: 0.5, wind: null };
+    const view = { seconds: 0, at: 0, held: 0, lenses: [0, 1, 3, 0.5], wind: null };
     expect(f.springs.frame(view, {})).toBe(true);
-    view.eye.set(0, 1, 300);
+    view.lenses[2] = 300;
     for (let i = 1; i < 60; i += 1) {
       view.seconds = i / 60;
       f.springs.restore();

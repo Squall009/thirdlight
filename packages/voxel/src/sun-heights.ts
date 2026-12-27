@@ -366,6 +366,17 @@ export class SunHeightWindow {
     this.changed.set(tileKey(tx, tz), [tx, tz]);
   }
 
+  /** Holds what `w` holds, where it is, the same tiles waiting: to go another way from there. (Whoever reads its data takes all of it anew.) */
+  startFrom(w: SunHeightWindow): void {
+    this.data.set(w.data);
+    this.tileX = w.tileX;
+    this.tileZ = w.tileZ;
+    this.topMax = w.topMax;
+    this.dirty.clear();
+    for (const [k, t] of w.dirty) this.dirty.set(k, t);
+    this.changed.clear();
+  }
+
   /** The runs of {@link data} whose columns changed since the last call (a tile each: its offset and length). */
   takeChanged(): Array<{ readonly offset: number; readonly count: number }> {
     const out: Array<{ offset: number; count: number }> = [];
@@ -385,18 +396,25 @@ export class SunHeightWindow {
   }
 }
 
+/** The tops of the far field's drawn nodes, and every window composed from them. */
+class FarNodes {
+  readonly nodes = new Map<string, FarTopsNode>();
+  /** Node keys by level and node column (`level:nx,nz`). */
+  readonly columns = new Map<string, Set<string>>();
+  /** Nodes there are of each level. */
+  readonly levels = new Map<number, number>();
+  readonly windows = new Set<FarSunTops>();
+  bytes = 0;
+}
+
 /**
  * The far field's tops by node and the far window composed from them: a node drawn adds its tops, a node gone takes
- * them away, and the tiles under either are composed again (each column the highest of the nodes over it).
+ * them away, and the tiles under either are composed again (each column the highest of the nodes over it). Several
+ * windows can be composed from the same nodes, each round a place of its own (`beside`): a node is told to one of them.
  */
 export class FarSunTops {
   readonly window: SunHeightWindow;
-  private readonly nodes = new Map<string, FarTopsNode>();
-  /** Node keys by level and node column (`level:nx,nz`). */
-  private readonly columns = new Map<string, Set<string>>();
-  private readonly levels = new Map<number, number>();
-  /** Bytes the nodes' tops hold. */
-  bytes = 0;
+  private readonly of: FarNodes;
   /** While held: tiles already composed whose nodes changed since, composed again once let go ({@link hold}). */
   private readonly later = new Map<number, readonly [number, number]>();
   private holding = false;
@@ -409,51 +427,75 @@ export class FarSunTops {
     cellM = SUN_FAR_CELL_M,
     /** Where the window keeps its columns (absent: an array of its own). */
     data?: Float32Array,
+    /** Composed from the same nodes as this one (absent: from nodes of its own). */
+    beside?: FarSunTops,
   ) {
     this.window = new SunHeightWindow(cellM, SUN_WINDOW_TEXELS, SUN_TILE_TEXELS, data);
+    this.of = beside?.of ?? new FarNodes();
+    this.of.windows.add(this);
   }
 
   get count(): number {
-    return this.nodes.size;
+    return this.of.nodes.size;
+  }
+
+  /** Bytes the nodes' tops hold. */
+  get bytes(): number {
+    return this.of.bytes;
+  }
+
+  /** Its window as `from`'s is, to go another way from there. */
+  startFrom(from: FarSunTops): void {
+    this.window.startFrom(from.window);
+    this.holding = from.holding;
+    this.later.clear();
+    for (const [k, t] of from.later) this.later.set(k, t);
+  }
+
+  /** Its window is not composed any more. */
+  dispose(): void {
+    this.of.windows.delete(this);
   }
 
   /** A node drawn (again: its tops replaced) with these bricks. */
   add(key: string, at: FarTopsPlace, bricks: FarBricks): void {
     this.remove(key);
+    const { nodes, columns, levels } = this.of;
     const cellM = 2 ** at.level * this.voxelM;
     const tops = farBrickTops(bricks);
     const n = bricks.side * DISTANCE_BRICK_CELLS + 1;
     const span = this.edge * cellM;
     const node: FarTopsNode = { level: at.level, nx: at.nx, nz: at.nz, x0: at.nx * span, z0: at.nz * span, y0: at.ny * span, cellM, n, tops };
-    this.nodes.set(key, node);
+    nodes.set(key, node);
     const ck = `${at.level}:${at.nx},${at.nz}`;
-    let col = this.columns.get(ck);
-    if (col === undefined) this.columns.set(ck, (col = new Set()));
+    let col = columns.get(ck);
+    if (col === undefined) columns.set(ck, (col = new Set()));
     col.add(key);
-    this.levels.set(at.level, (this.levels.get(at.level) ?? 0) + 1);
-    this.bytes += tops.byteLength;
-    this.markNode(node);
+    levels.set(at.level, (levels.get(at.level) ?? 0) + 1);
+    this.of.bytes += tops.byteLength;
+    for (const w of this.of.windows) w.markNode(node);
   }
 
   /** Every node whose key starts with `prefix` taken away (a world closed). */
   removePrefixed(prefix: string): void {
-    for (const k of [...this.nodes.keys()]) if (k.startsWith(prefix)) this.remove(k);
+    for (const k of [...this.of.nodes.keys()]) if (k.startsWith(prefix)) this.remove(k);
   }
 
   /** A node no longer drawn. */
   remove(key: string): void {
-    const node = this.nodes.get(key);
+    const { nodes, columns, levels } = this.of;
+    const node = nodes.get(key);
     if (node === undefined) return;
-    this.nodes.delete(key);
+    nodes.delete(key);
     const ck = `${node.level}:${node.nx},${node.nz}`;
-    const col = this.columns.get(ck)!;
+    const col = columns.get(ck)!;
     col.delete(key);
-    if (col.size === 0) this.columns.delete(ck);
-    const c = this.levels.get(node.level)! - 1;
-    if (c === 0) this.levels.delete(node.level);
-    else this.levels.set(node.level, c);
-    this.bytes -= node.tops.byteLength;
-    this.markNode(node);
+    if (col.size === 0) columns.delete(ck);
+    const c = levels.get(node.level)! - 1;
+    if (c === 0) levels.delete(node.level);
+    else levels.set(node.level, c);
+    this.of.bytes -= node.tops.byteLength;
+    for (const w of this.of.windows) w.markNode(node);
   }
 
   private markNode(node: FarTopsNode): void {
@@ -502,6 +544,7 @@ export class FarSunTops {
   /** A world tile's columns again from the nodes over it. */
   compose(tx: number, tz: number): void {
     const w = this.window;
+    const { nodes, columns, levels } = this.of;
     w.fillTile(tx, tz, SUN_HEIGHT_UNKNOWN);
     const x0 = tx * w.tileM;
     const z0 = tz * w.tileM;
@@ -509,13 +552,13 @@ export class FarSunTops {
     const z1 = z0 + w.tileM;
     const i0 = tx * w.tile;
     const j0 = tz * w.tile;
-    for (const level of this.levels.keys()) {
+    for (const level of levels.keys()) {
       const span = this.edge * 2 ** level * this.voxelM;
       for (let nz = Math.floor(z0 / span); nz * span < z1; nz++) {
         for (let nx = Math.floor(x0 / span); nx * span < x1; nx++) {
-          const col = this.columns.get(`${level}:${nx},${nz}`);
+          const col = columns.get(`${level}:${nx},${nz}`);
           if (col === undefined) continue;
-          for (const key of col) this.splat(this.nodes.get(key)!, i0, j0);
+          for (const key of col) this.splat(nodes.get(key)!, i0, j0);
         }
       }
     }

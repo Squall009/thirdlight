@@ -34,16 +34,16 @@ import { resolveVoxelWorld, type QualityLevelConfig, type VoxelWorldComponent } 
 import { frameArbiter, pageFlagOn } from '@thirdlight/shared';
 import { createResourceManager, type ResourceManager } from '@thirdlight/runtime';
 
-import { AimedCamera } from './aimed-camera';
 import { AdapterEffects } from './adapter-effects';
 import { AdapterEntities, type EntityDoc } from './adapter-entities';
 import { AdapterEnvironment } from './adapter-environment';
-import { AdapterFrame, NO_HIDDEN } from './adapter-frame';
+import { AdapterFrame } from './adapter-frame';
 import { createAdapterLevel } from './adapter-level';
 import { AdapterMaterials } from './adapter-materials';
 import { AdapterModels } from './adapter-models';
 import type { AdapterParts, AdapterState } from './adapter-parts';
-import { AdapterRenderer, type CanvasLike } from './adapter-renderer';
+import { AdapterRenderer } from './adapter-renderer';
+import type { CanvasFitHost, CanvasLike } from './canvas-fit';
 import { AdapterScenes } from './adapter-scenes';
 import { AdapterSprites } from './adapter-sprites';
 import { createAdapterSurface } from './adapter-surface';
@@ -87,6 +87,8 @@ import { RenderGraph } from './render-graph';
 import { pageSearch, type AnyRenderer } from './renderer-factory';
 import { PROBES_URL_PARAM } from './probe-lighting';
 import { createScenePreparations } from './scene-preparation';
+import { NO_HIDDEN } from './pictures-hidden';
+import { ScenePicture, ScenePictures, type PictureRuntime } from './scene-picture';
 import { attachSceneShadows, isStaticCaster, StaticShadowRevision } from './shadow-casters';
 import { markStatic, staticScopeOf } from './static-merge';
 import { textureHolds } from './texture-holds';
@@ -243,6 +245,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     qualityLevel: () => qualityControl.level(),
     machine: () => qualityControl.memory.machine(),
     precompile: () => precompile, startModelsIn: () => models.startIn, interactors: () => entities.interactorsNow(), interactorWrites: () => entities.interactorOverrides,
+    view: (slot) => pictures.shown.find((q) => q.slot === slot)?.view ?? null,
   });
   // An object a decal comes to reach keeps its own program until the one with decals is built.
   const buildAwaited = (kind: 'decals' | 'first-draw') => (object: THREE.Object3D, done: (tried: boolean) => void): void => {
@@ -279,9 +282,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     const own = (opts.snapshot.scene as { sceneId?: string }).sceneId ?? null;
     for (const e of opts.snapshot.scene.entities) entities.realize(e, sceneOf.get(e.id) ?? own);
   }
-  // The view's camera, posed every frame from the camera brain. Aspect is a viewport property, updated per frame.
-  state.camera = new AimedCamera(60, 1, 0.1, 100);
-  state.camera.position.set(startView[0], startView[1], startView[2]);
   materials.createSwaps({
     components: (id) => entityDocs.get(id)?.components,
     disposed: () => state.disposed,
@@ -299,9 +299,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   }, opts.materials?.textureRefs);
   let unlistenBuildReleased: (() => void) | null = null;
   // The renderer, made on the first frame (WebGPURenderer initialises asynchronously; set up once ready).
+  const canvasFit: CanvasFitHost = { pixelRatioCap: () => qualityControl.pixelRatioCap(), sharpPixels: () => renderControl.sharpPixels() };
   const renderer: AdapterRenderer = new AdapterRenderer(canvas as CanvasLike | null, opts, {
-    pixelRatioCap: () => qualityControl.pixelRatioCap(),
-    sharpPixels: () => renderControl.sharpPixels(),
+    ...canvasFit,
     dropRendererState: () => {
       unlistenBuildReleased?.();
       unlistenBuildReleased = null;
@@ -319,6 +319,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       qualityControl.setDevice(deviceGpuInfoOf(r, api));
     },
   });
+  const pictures = new ScenePictures(new ScenePicture(renderer.fit, () => opts.runtime as unknown as PictureRuntime));
+  state.camera = pictures.first.camera;
+  state.camera.position.set(startView[0], startView[1], startView[2]);
   // Occlusion culling (occlusion.ts): the project's or quality level's setting, the renderer's path, the page's pin.
   const occlusion = new OcclusionCuller({ scene, setting: () => renderControl.occlusionCulling(), renderer: () => renderer.backend, pinned: opts.occlusion ?? null, showPyramid: opts.occlusionPyramid ?? null, lateCopies: opts.lateCopies ?? 'next', rowMerge: opts.rowMerge ?? true, view: viewCull.view, gpu: () => (renderer.backend === 'webgpu' ? renderer.current() : null), computeMs: () => gpuTiming.computeMs(), canvas: renderer.canvas, changed: () => opts.onChange?.(), keep: { scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), drawOf: (m) => batcher?.drawOf(m) ?? null }, fades: (o, c) => level.seeThrough.bitsFor(o, c) !== 0, ...(opts.occlusionProblem !== undefined ? { onProblem: opts.occlusionProblem } : {}) });
   /** Scenes prepared ahead of their load (released once realized). */
@@ -331,8 +334,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const scenes: AdapterScenes = new AdapterScenes({
     runtime: opts.runtime, entities, realization: () => models.realization, lightmaps: () => state.lightmaps, forgetLook: (id) => frame.forgetLook(id), preparations,
     requestPrecompile: () => precompile.want(), arrived: () => precompile.arrived(),
-    realizeMs: () => (opts.slicedScenes === true && (precompile.goesOn() || renderer.joins) ? frameArbiter.grant('sceneRealize', frameArbiter.intervalMs ?? 1000 / 60) : Infinity),
-    joins: () => renderer.joins,
+    realizeMs: () => (opts.slicedScenes === true && precompile.goesOn() ? frameArbiter.grant('sceneRealize', frameArbiter.intervalMs ?? 1000 / 60) : Infinity),
     releaseLights: (ids) => {
       for (const id of ids) lights.release(id);
     },
@@ -404,7 +406,10 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       renderControl, lodTuning: graph.lodTuning,
       setLightLimits: (limits) => lights.setLimits(limits),
       programsChanged: () => void rebuildPrograms(scene, precompile, level.warmer),
-      setPixelRatioCap: (cap) => renderer.setPixelRatioCap(cap),
+      setPixelRatioCap: (cap) => {
+        renderer.setPixelRatioCap(cap);
+        for (const q of pictures.further) q.canvas.setCap(cap);
+      },
       environment: () => environment.renderer,
       setShadowAtlas: (side: number) => clusters.setShadowAtlas(side),
       ...(opts.textureStreamer !== undefined ? { setTextureBudget: (bytes: number) => opts.textureStreamer!.setBudget(bytes) } : {}),
@@ -484,7 +489,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, held, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, pictures, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, held, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {
@@ -506,6 +511,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     compileFrame: (r: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!, objects) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT(), objects)),
   };
   const frame: AdapterFrame = new AdapterFrame(parts);
-  const surface: SceneAdapter = createAdapterSurface(parts, frame, { lightmapSetOf, unitBox, preparations, ownResources: opts.resources === undefined ? resources : null });
+  const surface: SceneAdapter = createAdapterSurface(parts, frame, { lightmapSetOf, unitBox, preparations, canvasFit, ownResources: opts.resources === undefined ? resources : null });
   return surface;
 }

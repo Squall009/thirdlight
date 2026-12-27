@@ -179,7 +179,6 @@ export interface ReflectionStats {
  */
 export class ReflectionsLight extends ScreenHistoryLight {
   readonly isReflections = true;
-  readonly depthTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   /** Read where the history is: the last frame's picture in both. */
   readonly depth: N = partTexture(this.depthTarget.texture, this.part);
   stats: ReflectionStats = { width: 0, height: 0, spacing: 0, rays: 0, every: 1, traceMs: null, resting: false };
@@ -188,9 +187,17 @@ export class ReflectionsLight extends ScreenHistoryLight {
     super('reflections', REFLECTION_HISTORY_LAYERS);
   }
 
-  override dispose(): void {
-    this.depthTarget.dispose();
-    super.dispose();
+  override get depthTarget(): THREE.RenderTarget {
+    return super.depthTarget!;
+  }
+
+  protected override get keepsDepth(): boolean {
+    return true;
+  }
+
+  protected override read(kept: { readonly target: THREE.RenderTarget; readonly depth: THREE.RenderTarget | null }): void {
+    super.read(kept);
+    this.depth.value = kept.depth!.texture;
   }
 }
 

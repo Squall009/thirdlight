@@ -75,7 +75,7 @@ describe('the far water', () => {
     const looks = new VoxelFluidLooks(null, () => 0x123456, false);
     looks.setRecords([record()]);
     const v = farView(looks);
-    v.apply({ added: [pond()], removed: [] }, undefined);
+    v.apply({ added: [pond()], removed: [] });
     const water = v.media.liquid!;
     expect([water.nodes, water.quads]).toEqual([1, 1]);
     expect(v.nodes, 'no node draw for a node of water and air').toBe(0);
@@ -93,7 +93,7 @@ describe('the far water', () => {
     expect([...(depth.array as Uint8Array).slice(0, 4)].map((b) => b * FAR_LIQUID_DEPTH_STEP_M)).toEqual([1, 1, 1, 1]);
     // Lit by the light volume as the near water is, and receiving no shadow in a view that draws none.
     for (const m of draws) expect([(m.material as THREE.Material).userData[VOLUME_READ_KIND_KEY], m.castShadow, m.receiveShadow]).toEqual(['surface', false, false]);
-    v.apply({ added: [], removed: [{ level: 2, nx: 0, ny: 0, nz: 0 }] }, undefined);
+    v.apply({ added: [], removed: [{ level: 2, nx: 0, ny: 0, nz: 0 }] });
     expect([water.nodes, water.quads, water.bytes, drawsOf(v).length]).toEqual([0, 0, 0, 0]);
     v.dispose();
     looks.dispose();
@@ -128,11 +128,11 @@ describe('the far water', () => {
   it('writes a far change into the buffers it has, in larger ones only when they are full, one pair of draws a liquid', () => {
     const looks = new VoxelFluidLooks(null, () => 0x123456, false);
     const v = farView(looks);
-    v.apply({ added: [row(0, 40)], removed: [] }, undefined);
+    v.apply({ added: [row(0, 40)], removed: [] });
     const [first] = drawsOf(v);
     const geometry = geometryOf(first!);
     const programs = looks.programs;
-    v.apply({ added: [row(1, 20)], removed: [] }, undefined);
+    v.apply({ added: [row(1, 20)], removed: [] });
     expect(drawsOf(v)[0], 'the same draw').toBe(first);
     expect([geometry.instanceCount, v.media.liquid!.quads, v.media.liquid!.nodes]).toEqual([60, 60, 2]);
     // Only what is drawn is handed to the GPU.
@@ -140,19 +140,19 @@ describe('the far water', () => {
     expect(area.updateRanges).toEqual([{ start: 0, count: 240 }]);
     expect(area.version).toBeGreaterThan(0);
     // More than there is room for: larger buffers, the same programs, and room to spare in them.
-    v.apply({ added: [row(2, 100)], removed: [] }, undefined);
+    v.apply({ added: [row(2, 100)], removed: [] });
     const grown = drawsOf(v);
     expect(grown.length).toBe(2);
     expect(grown[0]!.geometry).not.toBe(geometry);
     expect(grown[0]!.material).toBe(first!.material);
     expect(geometryOf(grown[0]!).instanceCount).toBe(160);
     expect(grown[0]!.geometry.getAttribute('farLiquidArea').count).toBeGreaterThanOrEqual(240);
-    v.apply({ added: [], removed: [{ level: 2, nx: 2, ny: 0, nz: 0 }] }, undefined);
+    v.apply({ added: [], removed: [{ level: 2, nx: 2, ny: 0, nz: 0 }] });
     expect(drawsOf(v)[0]!.geometry, 'kept when some of it goes').toBe(grown[0]!.geometry);
     expect(geometryOf(drawsOf(v)[0]!).instanceCount).toBe(60);
     expect(looks.programs).toBe(programs);
     // Another liquid is another pair of draws.
-    v.apply({ added: [row(3, 4, LAVA)], removed: [] }, undefined);
+    v.apply({ added: [row(3, 4, LAVA)], removed: [] });
     expect(drawsOf(v).length).toBe(4);
     expect(v.media.liquid!.quads).toBe(64);
     v.dispose();
@@ -164,7 +164,7 @@ describe('the far water', () => {
     looks.setRecords([record()]);
     const v = farView(looks);
     const water = v.media.liquid!;
-    v.apply({ added: [row(0, 2)], removed: [] }, undefined);
+    v.apply({ added: [row(0, 2)], removed: [] });
     const materials = drawsOf(v).map((m) => m.material);
     const versions = materials.map((m) => (m as THREE.Material).version);
     looks.setRecords([record({ color: '#ff0000' })]);
@@ -206,7 +206,7 @@ describe('the far water', () => {
     looks.setRecords([{ materialId: 'water', shader: 'standard', params: {}, graph, voxel: { id: WATER, use: 'liquid' } } as never]);
     await settle();
     const v = farView(looks);
-    v.apply({ added: [pond()], removed: [] }, undefined);
+    v.apply({ added: [pond()], removed: [] });
     const [mesh, more] = drawsOf(v);
     expect(more).toBeUndefined();
     expect((mesh!.material as THREE.Material).name).toBe('water');
@@ -235,7 +235,8 @@ describe('the far water', () => {
       const looks = new VoxelFluidLooks(library.fluid, () => 0x2a5fc0, false);
       const v = farView(looks);
       // The near field draws level 0 in the pond's chunk.
-      v.apply({ added: [pond()], removed: [] }, { min: [0, 0, 0], size: [2, 1, 2], cells: new Uint8Array(4), levels: Uint8Array.of(0, NEAR_LEVEL_NONE, NEAR_LEVEL_NONE, NEAR_LEVEL_NONE) });
+      v.cover.set({ min: [0, 0, 0], size: [2, 1, 2], cells: new Uint8Array(4), levels: Uint8Array.of(0, NEAR_LEVEL_NONE, NEAR_LEVEL_NONE, NEAR_LEVEL_NONE) });
+      v.apply({ added: [pond()], removed: [] });
       const scene = litScene();
       scene.add(v.root);
       const r = wgslRenderer();

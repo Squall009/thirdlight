@@ -409,6 +409,53 @@ describe('cluster lists', () => {
     expect(g.slices).toBe(CLUSTER_SLICES);
   });
 
+  it('of several cameras are one behind the other in one buffer, each read as if it were alone', () => {
+    const lights = new ClusterLights();
+    const shadows = new ClusterShadows();
+    for (let i = 0; i < 40; i += 1) {
+      const position: V3 = [(i % 8) * 6 - 20, 1, Math.floor(i / 8) * -6];
+      const matrix = new THREE.Matrix4().makeRotationY(i).setPosition(i, 2, 3).elements;
+      const shadow = i % 5 === 0 ? shadows.add({ matrix, rect: [0.1, 0.2, 0.3], intensity: 1, near: 0.5, far: 9, bias: 0.001, normalBias: 0.02 }) : -1;
+      lights.add({ kind: 'point', position, reach: 7, color: [1, i, 2], shadow });
+    }
+    // 400 lamps in one place: a long list there.
+    for (let i = 0; i < 400; i += 1) lights.add({ kind: 'point', position: [0, 1, -3], reach: 1, color: [1, 1, 1] });
+    const seen = [[0, 10, 1.6], [-20, 4, 0.8], [14, 30, 2.1]].map(([x, z, aspect]) => {
+      const cam = new THREE.PerspectiveCamera(60, aspect, 0.1, 100);
+      cam.position.set(x!, 2, z!);
+      cam.updateMatrixWorld();
+      return cam;
+    });
+    const tex = new ClusterTextures();
+    const alone = (cam: THREE.PerspectiveCamera) => {
+      const build = new ClusterBuilder().build(lights, clusterCamera(cam), CLUSTER_INDEX_WORDS);
+      const own = new ClusterTextures();
+      own.pack(build, lights, shadows);
+      return { build, own };
+    };
+    let texels = 0;
+    const places = seen.map((cam) => {
+      const { build, own } = alone(cam);
+      const packed = tex.pack(build, lights, shadows, texels);
+      expect(packed.texels).toBeGreaterThan(texels);
+      texels = packed.texels;
+      return { build, own, listWord: packed.listWord };
+    });
+    // Read once all are written: none wrote over another.
+    for (const { build, own, listWord } of places) {
+      const { clusters } = build.grid;
+      for (let cell = 0; cell < clusters; cell += 1) {
+        const [here, there] = [decodeClusterList(tex.data, listWord, clusters, cell), decodeClusterList(own.data, own.listWord, clusters, cell)];
+        expect(here.length).toBe(there.length);
+        for (let k = 0; k < here.length; k += k < 3 ? 1 : 97) {
+          const [a, b] = [decodeClusterLight(tex.data, here[k]!), decodeClusterLight(own.data, there[k]!)];
+          expect({ ...a, shadow: a.shadow >= 0 }).toEqual({ ...b, shadow: b.shadow >= 0 });
+          if (b.shadow >= 0) expect(decodeClusterShadow(tex.data, a.shadow)).toEqual(decodeClusterShadow(own.data, b.shadow));
+        }
+      }
+    }
+  });
+
   it('over the index budget, leave out the lowest-ranked lights, never the nearest', () => {
     const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 300);
     cam.position.set(0, 2, 0);

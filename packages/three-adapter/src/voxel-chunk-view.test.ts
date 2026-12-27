@@ -64,6 +64,7 @@ import { createVoxelSurface, VOXEL_SURFACE_KEY, type VoxelSurfaceObject } from '
 import { isStaticCaster, StaticShadowRevision } from './shadow-casters';
 import { viewsHolding } from './shadow-atlas-draw';
 import { placeCubeFace } from './shadow-cube';
+import { viewsLeftOut } from './view-hidden';
 
 const grid = chunkGrid(32);
 const R = jobRadius(PLACEHOLDER_RULES);
@@ -459,6 +460,47 @@ describe('the voxel chunk view', () => {
     emit();
     expect(view.root.getObjectByName('voxel liquid')).toBeUndefined();
     expect(at(5.25, 3.2, 5.25)).toEqual({ inside: true, material: 6, surfaceY: expect.closeTo(7 * VOXEL_SIZE_M, 9) });
+    view.dispose();
+  });
+
+  it('leaves the ground, its water and its seams that are not of a picture\'s part out of that picture, those drawn later too; all of it is in each until parts are told', () => {
+    const s = world();
+    for (let x = 8; x <= 12; x++) for (let z = 8; z <= 12; z++) s.setVoxel(x, 5, z, { material: 6, role: VOXEL_ROLE.liquid, shape: 15, wetness: 0 });
+    const { view } = setup();
+    const draw = (cx: number): void => void view.set(cx, 0, 0, joined(s, cx, 0, 0, view.cells));
+    draw(-1);
+    draw(0);
+    const { ground, base } = deriveMipNode(new MipTree(s), { level: 1, nx: -1, ny: -1, nz: 0 }, PLACEHOLDER_RULES);
+    view.setSeam(1, -1, -1, 0, 1, [{ origin: [-8, -40, -8], ground, base }]);
+    const seam = view.root.children.at(-1) as THREE.Mesh;
+    const chunk = (cx: number): THREE.Mesh => surfaceOf(view.root.getObjectByName(`voxel-chunk ${cx},0,0`)!);
+    const out = (): number[] => [chunk(-1), chunk(0), view.root.getObjectByName('voxel liquid')!, seam].map(viewsLeftOut);
+    const camera = new THREE.PerspectiveCamera();
+    const [main, second] = [{ slot: 0, name: 'main', camera }, { slot: 1, name: 'player-2', camera }];
+    view.shown.seat([main, second]);
+    expect(out()).toEqual([0, 0, 0, 0]);
+    // The first looks at the chunk west of x 0 (and the coarse node whose seam that is), the second at the one east of it, where the water is.
+    const nearCover = { min: [0, 0, 0], size: [1, 1, 1], cells: new Uint8Array(1), levels: new Uint8Array(1) } as const;
+    const west = { view: 'main', at: [-16, 16], reach: 8, nearCover } as const;
+    const east = { view: 'player-2', at: [16, 16], reach: 8, nearCover } as const;
+    view.shown.tell(undefined, [west, east]);
+    expect(out()).toEqual([0b10, 0b01, 0b01, 0b10]);
+    // Each new draw goes where its chunk is; the water replaced alone too.
+    draw(0);
+    draw(-1);
+    expect(out()).toEqual([0b10, 0b01, 0b01, 0b10]);
+    expect(view.liquids.set(0, 0, 0, joined(s, 0, 0, 0, view.cells).liquid)).toBeGreaterThan(0);
+    expect(out()).toEqual([0b10, 0b01, 0b01, 0b10]);
+    // The second comes up to x 0: what lies west of it is in both.
+    view.shown.tell(undefined, [west, { ...east, at: [4, 16] }]);
+    expect(out()).toEqual([0, 0b01, 0b01, 0]);
+    // The first leaves, and the second's picture is the only one, now the first by its number.
+    view.shown.seat([{ ...second, slot: 0 }]);
+    view.shown.tell(undefined, [{ ...east, at: [36, 16] }]);
+    expect([chunk(-1), chunk(0), seam].map(viewsLeftOut)).toEqual([1, 0, 1]);
+    // Everybody's again.
+    view.shown.tell(nearCover, undefined);
+    expect(out()).toEqual([0, 0, 0, 0]);
     view.dispose();
   });
 

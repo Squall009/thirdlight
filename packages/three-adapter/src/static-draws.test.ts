@@ -13,7 +13,7 @@ import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 import { createAttributeInstancedMesh, installAttributeInstancing } from './attribute-instancing';
 import { cameraRelative, cameraRelativeModelView } from './camera-relative';
 import { buildGpuCopySet, type GpuCopySetOptions } from './copies-gpu';
-import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
+import { installMotionVectors, MOTION_TARGET, motionFrameBegins } from './motion-vectors';
 import { NO_FIXED_NODES_KEY } from './observer-refresh';
 import { decalVariant, DECAL_LAYERS_KEY, ProjectedDecals } from './projected-decals';
 import { SKIN_DRAW_KEY } from './skin-draw';
@@ -79,6 +79,7 @@ function stage(material: THREE.Material, opts: { motion?: boolean; own?: boolean
     /** One frame of one pass: how many of the set's draws were refreshed fully. */
     pass(): number {
       staticDrawsFrame(renderer);
+      motionFrameBegins();
       renderId += 1;
       let full = 0;
       for (const d of draws) if (d.observer.needsRefresh(d.renderObject, { renderer, renderId }) === FULL) full += 1;
@@ -353,7 +354,10 @@ describe('static set draws', () => {
 
     let renderId = 0;
     const runPass = (kind: 'color' | 'shadow', renderer: object, tickFrame = true): number[] => {
-      if (tickFrame) staticDrawsFrame(renderer);
+      if (tickFrame) {
+        staticDrawsFrame(renderer);
+        motionFrameBegins();
+      }
       renderId += 1;
       return batches.map((b) => b[kind].observer.needsRefresh(b[kind].renderObject, { renderer, renderId }));
     };
@@ -621,6 +625,30 @@ describe('static set draws', () => {
     surface.setRelief({ focus: new THREE.Vector3(10, 0, 0) });
     expect(pass()).toEqual([SHARED, NONE, FULL]);
     expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    // Several players, a ring round each: a picture's draw reads the one its camera is nearest to, another when that changes.
+    const pictures = [10, 200].map((x) => {
+      const camera = new THREE.PerspectiveCamera();
+      camera.position.x = x;
+      camera.updateMatrixWorld();
+      return { ...roOf(reliefMesh), camera };
+    });
+    const each = (): number[] => {
+      staticDrawsFrame(renderer);
+      return pictures.map((ro) => observer.needsRefresh(ro, { renderer, renderId: ++renderId }));
+    };
+    surface.setRelief({ focus: [new THREE.Vector3(12, 0, 0), new THREE.Vector3(204, 0, 0)] });
+    each();
+    expect(each()).toEqual([SHARED, SHARED]);
+    pictures[1]!.camera.position.x = 120;
+    pictures[1]!.camera.updateMatrixWorld();
+    expect(each()).toEqual([SHARED, SHARED]);
+    pictures[1]!.camera.position.x = 40;
+    pictures[1]!.camera.updateMatrixWorld();
+    expect(each()).toEqual([SHARED, FULL]);
+    expect(each()).toEqual([SHARED, SHARED]);
+    surface.setRelief({ focus: new THREE.Vector3(10, 0, 0) });
+    pass();
 
     // Table upload (setLooks), grids.onTexture, setBlendMetres, and setCoverReach refresh all chunks once.
     surface.setLooks(() => ({ colour: 0x404040, pattern: 1 }));

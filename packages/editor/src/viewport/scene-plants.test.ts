@@ -19,7 +19,7 @@ function tilePlants(tx: number, tz: number): { tile: [number, number]; plants: S
 /** A stand-in for the adapter's plants: what the view hands it, and its watch, called as its frame update would. */
 function adapterPlants(): { plants: VoxelPlants; tiles: Map<string, number>; tell: (world: string, reach: number | null) => void } {
   const tiles = new Map<string, number>();
-  let watcher: ((world: string, x: number, z: number, reach: number | null) => void) | null = null;
+  let watcher: Parameters<VoxelPlants['watch']>[0] | null = null;
   const plants = {
     setTable: () => undefined,
     setTiles: (world: string, list: Iterable<PlantTileDraw>) => {
@@ -28,7 +28,7 @@ function adapterPlants(): { plants: VoxelPlants; tiles: Map<string, number>; tel
     watch: (fn: typeof watcher) => void (watcher = fn),
     close: () => undefined,
   } as unknown as VoxelPlants;
-  return { plants, tiles, tell: (world, reach) => watcher?.(world, 0, 0, reach) };
+  return { plants, tiles, tell: (world, reach) => watcher?.(world, [[0, 0]], reach) };
 }
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

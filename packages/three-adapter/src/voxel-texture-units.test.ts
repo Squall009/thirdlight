@@ -71,6 +71,7 @@ import { VoxelIndoorLight } from './voxel-indoor-light';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
 import { FogMarch } from './fog-march';
 import { countingRenderer, gasSource, marchWith, walkThrough } from './fog-march-fixture';
+import { EyeNodes } from './view-eyes';
 
 const grid = chunkGrid(32);
 const GROUND = 1;
@@ -148,7 +149,7 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
   view.set(0, 0, 0, { ground: j.ground, base: j.base, instances: j.instances, solid: j.solid, liquid: j.liquid ?? null, gas: j.gas ?? null }, 0);
   const far = new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: gpuLike(), gasLook: (id) => view.gases.gasLook(id) });
   // The brick node with a bank of mist over it (its gas channel's boxes): the far fog's own program beside the shade.
-  far.apply({ added: [{ ...brickNode(), gas: Uint16Array.of(0, 0, 8, 8, 0, 40, 128, MIST) }], removed: [] }, undefined);
+  far.apply({ added: [{ ...brickNode(), gas: Uint16Array.of(0, 0, 8, 8, 0, 40, 128, MIST) }], removed: [] });
   scene.add(far.root);
   scene.updateMatrixWorld();
   const programs: Record<string, THREE.Mesh> = {};
@@ -174,7 +175,7 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
   if (fog !== undefined) programs['far fog'] = fog;
   // The visibility pass off: the bricks march and shade each fragment in the frame; a node drawn as a mesh beside them.
   const direct = new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: gpuLike(), visibility: false });
-  direct.apply({ added: [brickNode(), meshNode()], removed: [] }, undefined);
+  direct.apply({ added: [brickNode(), meshNode()], removed: [] });
   scene.add(direct.root);
   scene.updateMatrixWorld();
   direct.root.traverse((o) => {
@@ -192,7 +193,7 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
   const cover = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.1), meshes[foliage.materialId]!.material as THREE.Material);
   const blocks = new THREE.DataTexture(new Float32Array(1024 * 4), 1024, 1, THREE.RGBAFormat, THREE.FloatType);
   const points = new THREE.DataTexture(new Float32Array(1024 * 4 * 16), 1024, 16, THREE.RGBAFormat, THREE.FloatType);
-  cover.userData[COVER_DRAW_KEY] = coverPointsPlacement({ ring: plan.rings[0]!, plan, rule: { ...GRASS, align: 1 }, blocks, points, chunk: [16, 16], eye: TSL.uniform(new THREE.Vector2()), local: new THREE.Matrix4() });
+  cover.userData[COVER_DRAW_KEY] = coverPointsPlacement({ ring: plan.rings[0]!, plan, rule: { ...GRASS, align: 1 }, blocks, points, chunk: [16, 16], eyes: new EyeNodes(true), local: new THREE.Matrix4() });
   (cover as unknown as { count: number }).count = 512;
   scene.add(cover);
   programs['ground cover'] = cover;

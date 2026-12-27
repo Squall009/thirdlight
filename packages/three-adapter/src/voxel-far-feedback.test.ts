@@ -4,7 +4,8 @@
  * form the GPU pass is checked against in the browser), the region owners'
  * versions (a late round never speaks for a region given after its frame or
  * given back), and the rounds through the far view's own pass hook: a round
- * every few passes, never a second while one is out, its nodes handed on.
+ * every few frames, never a second while one is out, its nodes handed on,
+ * and one round for all the pictures of a frame.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -13,6 +14,7 @@ import { chunkGrid, createWorldStore, DISTANCE_BRICK_SIDE, farBricksFromFaces, F
 
 import { computeTestRenderer, settled } from './compute-device-fixture';
 import type { N } from './effects-tsl';
+import { motionFrameBegins } from './motion-vectors';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { FAR_FEEDBACK_EVERY_FRAMES, FAR_FEEDBACK_NO_DEPTH, FAR_FEEDBACK_PIXEL_STEP, FarFeedback, farFeedbackFromUrl, farFeedbackIndex, farFeedbackMismatch, FarRegionOwners, reduceFarVisibility } from './voxel-far-feedback';
 import { VoxelFarView } from './voxel-far-mesh';
@@ -20,6 +22,7 @@ import { packFarVisibility } from './voxel-far-visibility';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { createVoxelSurface } from './voxel-surface';
 
+const TSL: N = TSLTyped;
 const grid = chunkGrid(32);
 
 /** The test's hit bricks back to their regions (as the page stores would answer). */
@@ -113,7 +116,6 @@ describe('the far field\'s visibility feedback', () => {
   });
 
   it('makes its first round once its programs are built, and needs no others for another target or a larger atlas', async () => {
-    const TSL: N = TSLTyped;
     const reads: ((b: ArrayBuffer) => void)[] = [];
     const r = Object.assign(computeTestRenderer(), { getArrayBufferAsync: () => new Promise<ArrayBuffer>((ok) => reads.push(ok)) });
     const feedback = new FarFeedback(() => undefined, () => ({ region: TSL.uvec3(0, 0, 0), held: TSL.bool(true) }));
@@ -141,10 +143,10 @@ describe('the far field\'s visibility feedback', () => {
     feedback.dispose(r);
   });
 
-  it('makes a round after every few visibility passes, never a second while one is out, and hands its nodes on with the far event its frame drew', async () => {
+  it('makes a round after every few frames, never a second while one is out, and hands its nodes on with the far event its frame drew', async () => {
     const seen: FarSeenWire[] = [];
     const v = view(gpuRecorder(), (s) => seen.push(s));
-    v.apply({ added: [brickNode(0)], removed: [], seq: 4 }, undefined);
+    v.apply({ added: [brickNode(0)], removed: [], seq: 4 });
     const shade = v.root.children[0] as THREE.Mesh;
     const scene = new THREE.Scene();
     scene.add(v.root);
@@ -162,19 +164,22 @@ describe('the far field\'s visibility feedback', () => {
       getArrayBufferAsync: (_a: unknown, _t: unknown, _o: number, count: number) => new Promise<ArrayBuffer>((ok) => reads.push({ ok, count })),
     };
     const cam = new THREE.PerspectiveCamera(60, 2, 0.5, 400);
-    const pass = (): void => shade.onBeforeRender(fake as never, scene, cam, shade.geometry, shade.material as THREE.Material, null as never);
-    for (let i = 0; i < FAR_FEEDBACK_EVERY_FRAMES - 1; i++) pass();
+    const frame = (): void => {
+      motionFrameBegins();
+      shade.onBeforeRender(fake as never, scene, cam, shade.geometry, shade.material as THREE.Material, null as never);
+    };
+    for (let i = 0; i < FAR_FEEDBACK_EVERY_FRAMES - 1; i++) frame();
     expect(computes.length).toBe(0);
-    pass();
+    frame();
     // One compute call: the clear and the reduction in one pass.
     expect(computes.length).toBe(1);
     expect(computes[0]!.length).toBe(2);
     expect(reads.length).toBe(1);
-    // The round is out: more passes make none.
-    for (let i = 0; i < 3 * FAR_FEEDBACK_EVERY_FRAMES; i++) pass();
+    // The round is out: more frames make none.
+    for (let i = 0; i < 3 * FAR_FEEDBACK_EVERY_FRAMES; i++) frame();
     expect(computes.length).toBe(1);
     // A node given after the round's frame: its regions are not the round's to name.
-    v.apply({ added: [brickNode(1)], removed: [], seq: 5 }, undefined);
+    v.apply({ added: [brickNode(1)], removed: [], seq: 5 });
     const regions = (v as unknown as { regions: Map<string, THREE.Vector3[]> }).regions;
     const dims = (v as unknown as { atlas: { distance: { regionDims: readonly [number, number, number] } } }).atlas.distance.regionDims;
     const data = new Uint32Array(reads[0]!.count / 4);
@@ -193,15 +198,58 @@ describe('the far field\'s visibility feedback', () => {
     expect(seen.length).toBe(1);
     expect(seen[0]).toEqual({ round: 1, farSeq: 4, nodes: [2, 0, 1, 0, 12 * FAR_FEEDBACK_PIXEL_STEP ** 2, 280 / VOXEL_SIZE_M] });
     expect(v.feedbackStats).toMatchObject({ rounds: 1, readBack: 1, sent: 1, stale: 1, bricks: 2, nodes: 1 });
-    // Back: the next round comes on its pass count.
-    for (let i = 0; i < FAR_FEEDBACK_EVERY_FRAMES; i++) pass();
+    // Back: the next round comes on its frame count.
+    for (let i = 0; i < FAR_FEEDBACK_EVERY_FRAMES; i++) frame();
     expect(computes.length).toBe(2);
     v.dispose();
     // Without a place to send rounds to, none is made.
     const quiet = view(gpuRecorder());
-    quiet.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    quiet.apply({ added: [brickNode(0)], removed: [] });
     expect(quiet.feedbackStats).toBeNull();
     quiet.dispose();
+  });
+
+  it('is one round for all the pictures of a frame: each reduced into it before the next is drawn over it, a node\'s pixels added up and its depth the nearest', async () => {
+    const sent: { gpu: Uint32Array; cpu: Uint32Array | undefined; frames: number }[] = [];
+    const calls: unknown[][] = [];
+    const texels = target(16, 8);
+    const renderer = {
+      compute: (nodes: unknown[]) => void calls.push(nodes),
+      getArrayBufferAsync: () => Promise.resolve(new ArrayBuffer(32)),
+      readRenderTargetPixelsAsync: (_t: unknown, _x: number, _y: number, w: number, h: number) => Promise.resolve(texels.texels.slice(0, w * h * 4)),
+    };
+    const feedback = new FarFeedback((of) => sent.push({ gpu: of.data, cpu: of.cpu, frames: of.frames }), () => ({ region: TSL.uvec3(0, 0, 0), held: TSL.bool(true) }), 1);
+    // Its programs are there from the start.
+    const pass = (): N => ({ dispose: () => undefined });
+    Object.assign(feedback, { clearPass: pass(), reducePass: pass(), seen: {} });
+    const atlas = { dims: [2, 1, 1] as const, version: 0, farSeq: 0, regionOf: (b: number) => [b % 8, 0, 0] as const };
+    const picture = (w: number, h: number, of: { first: boolean; last: boolean }): void => feedback.frame(renderer as never, new THREE.RenderTarget(w, h), atlas, of);
+    for (let i = 1; i < FAR_FEEDBACK_EVERY_FRAMES; i++) {
+      picture(16, 4, { first: true, last: false });
+      picture(16, 8, { first: false, last: true });
+    }
+    expect(calls).toEqual([]);
+    feedback.checkNext = true;
+    texels.hit(1, 1, [0, 0, 0], -90);
+    texels.hit(2, 1, [1, 0, 0], -30);
+    picture(16, 4, { first: true, last: false });
+    texels.texels.fill(0);
+    texels.hit(5, 6, [0, 0, 0], -50);
+    texels.hit(6, 6, [0, 0, 0], -70);
+    picture(16, 8, { first: false, last: true });
+    // The first empties the buffer; it is read back once.
+    expect(calls.map((c) => c.length)).toEqual([2, 1]);
+    expect(feedback.stats.rounds).toBe(1);
+    await settled();
+    expect(sent.length).toBe(1);
+    expect([...sent[0]!.cpu!]).toEqual([3, bitsOf(50), 1, bitsOf(30)]);
+    // A frame whose last picture was not drawn: its round goes once the next begins.
+    for (let i = 1; i < FAR_FEEDBACK_EVERY_FRAMES; i++) picture(16, 8, { first: true, last: true });
+    picture(16, 4, { first: true, last: false });
+    expect(feedback.stats.rounds).toBe(1);
+    picture(16, 8, { first: true, last: true });
+    expect(feedback.stats.rounds).toBe(2);
+    feedback.dispose(Object.assign(computeTestRenderer(), { getArrayBufferAsync: renderer.getArrayBufferAsync }));
   });
 });
 

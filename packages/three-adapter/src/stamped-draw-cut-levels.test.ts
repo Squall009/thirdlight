@@ -18,6 +18,7 @@ import { applyStampedCut, propCellsFromUrl, StampedDrawCut, type VoxelDrawnLevel
 import { FarCover } from './voxel-far-common';
 import { drawnLevelsOf } from './voxel-world-draws';
 import type { SceneAdapterModels } from './models';
+import { eyeAt } from './view-eyes';
 
 const LOW = DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low')!;
 const WORLD = { world: 'far' };
@@ -104,12 +105,11 @@ function walk(w: Walk): Array<{ x: number; neither: number; both: number; models
     const { drawn } = chooseLevels({ grid, maxLevel: MAX_LEVEL, rings: chosen, foci, roots: roots(x, 0, DRAW.meshRingsEndM + 64), ready: () => true, previous, standIns: true });
     previous = drawn;
     p.choose(drawn);
-    const camera = new THREE.PerspectiveCamera();
-    camera.position.set(x, 1.7, 0);
+    const eyes = eyeAt(x, 1.7, 0);
     const now = 10 * (x + 30);
-    applyStampedCut(s.cut, fakeGraph(s.graph, (c) => void (cutSet = c)), MODELS, LOW, camera, p.levels, now);
+    applyStampedCut(s.cut, fakeGraph(s.graph, (c) => void (cutSet = c)), MODELS, LOW, eyes, p.levels, now);
     const fading = s.cut.counts.fading;
-    applyStampedCut(s.cut, fakeGraph(s.graph, (c) => void (cutSet = c)), MODELS, LOW, camera, p.levels, now + DRAW.fadeS + 0.01);
+    applyStampedCut(s.cut, fakeGraph(s.graph, (c) => void (cutSet = c)), MODELS, LOW, eyes, p.levels, now + DRAW.fadeS + 0.01);
     let neither = 0;
     let both = 0;
     let models = 0;
@@ -184,11 +184,10 @@ function walkToLoadRing(): Array<{ x: number; neither: number; both: number; bot
     const { drawn } = chooseLevels({ grid, maxLevel: MAX_LEVEL, rings, foci: [eye], roots: roots(x, 0, DRAW.unloadM + 64), ready, previous, standIns: true });
     previous = drawn;
     p.choose(drawn);
-    const camera = new THREE.PerspectiveCamera();
-    camera.position.set(x, 1.7, 0);
+    const eyes = eyeAt(x, 1.7, 0);
     const now = 10 * (step + 1);
-    applyStampedCut(cut, fakeGraph(graph, (c) => void (cutSet = c)), MODELS, LOW, camera, p.levels, now);
-    applyStampedCut(cut, fakeGraph(graph, (c) => void (cutSet = c)), MODELS, LOW, camera, p.levels, now + DRAW.fadeS + 0.01);
+    applyStampedCut(cut, fakeGraph(graph, (c) => void (cutSet = c)), MODELS, LOW, eyes, p.levels, now);
+    applyStampedCut(cut, fakeGraph(graph, (c) => void (cutSet = c)), MODELS, LOW, eyes, p.levels, now + DRAW.fadeS + 0.01);
     const row = { x, neither: 0, both: 0, bothEdge: 0, models: 0, cellsFar: 0 };
     for (const [id, tx, tz] of trees) {
       const level = p.cover.levelAt(tx, Y, tz);
@@ -248,10 +247,9 @@ describe('the stamped models cut by the levels drawn', () => {
     for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 3; cz++) listener!({ type: 'chunk', cx, cy: 0, cz, shaderOnly: false, reliefOnly: false, parts: 0xff } as unknown as StreamEvent);
     flush();
     const s = stand(20);
-    const camera = new THREE.PerspectiveCamera();
-    camera.position.set(0, 1.7, 0);
+    const eyes = eyeAt(0, 1.7, 0);
     let cutSet: ReadonlySet<string> = new Set();
-    applyStampedCut(s.cut, fakeGraph(s.graph, (c) => void (cutSet = c)), MODELS, LOW, camera, { at: (_w, x, y, z) => cover.levelAt(x, y, z), version: () => cover.version });
+    applyStampedCut(s.cut, fakeGraph(s.graph, (c) => void (cutSet = c)), MODELS, LOW, eyes, { at: (_w, x, y, z) => cover.levelAt(x, y, z), version: () => cover.version });
     let models = 0;
     for (const [id, tx, tz] of s.trees) {
       const level = cover.levelAt(tx, 0.25, tz);
@@ -267,15 +265,12 @@ describe('the stamped models cut by the levels drawn', () => {
 
   it('draws what the first near cover finds at once: no model fades in when a world opens', () => {
     const rings = worldLevelRings({ level0: DRAW.detailM, level1: DRAW.level1M }, DRAW.collisionM, DRAW.levelHysteresisM);
-    const camera = new THREE.PerspectiveCamera();
-    camera.position.set(0, 1.7, 0);
     const opened = (levelsOf: (p: ReturnType<typeof page>) => VoxelDrawnLevels): { before: number; first: { fading: number; fades: number; drawn: number } } => {
       const s = stand(20);
       const p = page();
       const levels = levelsOf(p);
       const cut = (nowS: number, x = 0): void => {
-        camera.position.set(x, 1.7, 0);
-        applyStampedCut(s.cut, fakeGraph(s.graph, () => undefined), MODELS, LOW, camera, levels, nowS);
+        applyStampedCut(s.cut, fakeGraph(s.graph, () => undefined), MODELS, LOW, eyeAt(x, 1.7, 0), levels, nowS);
       };
       // Frames before the first cover arrives.
       cut(1, -24);

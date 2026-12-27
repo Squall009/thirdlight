@@ -16,14 +16,17 @@
  *   ({@link FLUID_HELD_ATTRIBUTE}): a brook too narrow for the far field, or
  *   water under a bridge, stays whole to the ring's end.
  *
- * The band lies round the eye the world is drawn near for, whichever camera
- * looks (a mirror's, a map's): both sides agree on it in every picture.
+ * The band lies round the eye the world is drawn near for: a picture's own,
+ * and for a camera that is no picture's (a mirror's, a map's) the first
+ * one's. So both sides agree on it in every picture.
  */
 import type * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
 import { ditherThreshold } from './dither-fade';
 import type { N } from './effects-tsl';
+import { MOST_VIEWS } from './view-cull';
+import { viewNumberOf } from './view-hidden';
 
 const TSL: N = TSLTyped;
 const { float, length, mix, smoothstep, uniform } = TSL;
@@ -38,9 +41,14 @@ export const NO_FLUID_BAND_M = 1e8;
 /** `mesh.userData[FLUID_BAND_KEY]`: what holds how far from the eye a near water mesh ends (absent: it never does). */
 export const FLUID_BAND_KEY = '__tlFluidBand';
 
-/** What a view's near water meshes share: where the last of them is gone (metres from the eye over the ground). */
-export interface FluidBandEnd {
-  endM: number;
+/** What a world's near and far water share: where the last of the near water is gone (metres from the eye over the ground), by picture number. */
+export class FluidBandEnds {
+  readonly endM: number[] = new Array<number>(MOST_VIEWS).fill(NO_FLUID_BAND_M);
+
+  /** In what `camera` draws. */
+  of(camera: THREE.Camera): number {
+    return this.endM[viewNumberOf(camera)]!;
+  }
 }
 
 /** A near water vertex the far field holds the water of (1), or not (0): only the first give way. */
@@ -55,7 +63,7 @@ export interface FluidBand {
 }
 
 /** The drawn mesh's own band end (one node for every near water program). */
-export const objectBandEnd: N = uniform(NO_FLUID_BAND_M).onObjectUpdate(({ object }: { object: THREE.Object3D }) => (object.userData[FLUID_BAND_KEY] as FluidBandEnd | undefined)?.endM ?? NO_FLUID_BAND_M);
+export const objectBandEnd: N = uniform(NO_FLUID_BAND_M).onObjectUpdate(({ object, camera }: { object: THREE.Object3D; camera: THREE.Camera }) => (object.userData[FLUID_BAND_KEY] as FluidBandEnds | undefined)?.of(camera) ?? NO_FLUID_BAND_M);
 
 /** Metres from the band's eye to a world point, over the ground (as the detail ring is measured). */
 const bandDistance = (b: FluidBand, world: N): N => length(world.xz.sub(b.eye));

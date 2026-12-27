@@ -36,6 +36,7 @@ import { fragmentWgslOf, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { CullView, ViewCuller } from './view-cull';
 import type { ModelInstance } from './visual';
 import { syncWindStill, WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
+import { shadowInside } from './shadow-renderer-fixture';
 
 function rendererWithFeature(hasFirstInstance: boolean) {
   const r = wgslRenderer();
@@ -339,11 +340,11 @@ describe('copy merged draws integration', () => {
 
     // Wire PassShadowNode directly via setup() and override target/updateShadow to run mockRenderer.render.
     const builder = { renderer: mockRenderer, camera };
-    const priv = cached as unknown as {
+    const priv = shadowInside<{
       staticNode: { shadowMap: THREE.RenderTarget; staticReach: ((o: THREE.Object3D) => boolean) | null; drawn: number; drawnWith: { has(o: THREE.Object3D): boolean }; updateShadow: (f: unknown) => void; draw: (f: unknown) => void };
       dynamicNode: { shadowMap: THREE.RenderTarget; staticReach: ((o: THREE.Object3D) => boolean) | null; drawn: number; missed: boolean; updateShadow: (f: unknown) => void; draw: (f: unknown) => void };
       underlay: { mesh: THREE.Mesh; offset: { value: THREE.Vector2 }; scale: { value: number }; shift: { value: number } };
-    };
+    }>(cached);
     const origSetup = cached.setup.bind(cached);
     // Call setup once with a minimal ensureTarget override via temporary spy on ShadowNode.prototype.setupRenderTarget.
     const snProto = ShadowNode.prototype as unknown as { setupRenderTarget?: () => unknown; updateShadow?: (f: unknown) => void };

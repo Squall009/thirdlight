@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { BATCH_KEY, createAutoBatcher } from './batching';
 import { STATIC_KEY } from './static-merge';
-import { SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
+import { acrossLight, SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
 
 /** A camera at the origin looking down −Z. */
 const viewCamera = (): THREE.PerspectiveCamera => {
@@ -131,6 +131,79 @@ describe('view culling inside a draw', () => {
   });
 });
 
+describe('a view of several cameras', () => {
+  /** A camera at x, z that looks down −Z, or up +Z. */
+  const standing = (x: number, z: number, back = false): THREE.PerspectiveCamera => {
+    const c = viewCamera();
+    c.position.set(x, 0, z);
+    if (back) c.rotation.y = Math.PI;
+    c.updateMatrixWorld();
+    return c;
+  };
+
+  it('has in view what any of them sees; how near and how far ahead something is counts from the nearest', () => {
+    const culler = new ViewCuller();
+    const a = standing(0, 0);
+    const b = standing(100, 0, true);
+    culler.update([a, b]);
+    const { view } = culler;
+    expect([view.count, view.viewOf(a), view.viewOf(b), view.is(viewCamera())]).toEqual([2, 0, 1, false]);
+    // Ahead of the first alone, of the second alone, and of neither.
+    expect(view.side(0, 0, -20, 1)).toBe(SphereSide.Inside);
+    expect(view.side(100, 0, 20, 1)).toBe(SphereSide.Inside);
+    expect(view.side(100, 0, -20, 1)).toBe(SphereSide.Outside);
+    expect([view.sideOf(0, 100, 0, 20, 1), view.sideOf(1, 100, 0, 20, 1)]).toEqual([SphereSide.Outside, SphereSide.Inside]);
+    expect([view.nearSq(100, 3, 4), view.nearSq(0, 3, 4), view.acrossSq(100, 4)]).toEqual([25, 25, 16]);
+    expect(view.depth(100, 0, 20)).toBeCloseTo(20);
+    // The same cameras again are the same view; one that moved, or went, is another.
+    const { stamp } = view;
+    culler.update([a, b]);
+    expect(view.stamp).toBe(stamp);
+    b.position.x = 90;
+    b.updateMatrixWorld();
+    expect(view.viewOf(b)).toBe(-1);
+    culler.update([a, b]);
+    expect(view.stamp).not.toBe(stamp);
+    culler.update(a);
+    expect([view.count, view.viewOf(b), view.side(90, 0, 20, 1)]).toEqual([1, -1, SphereSide.Outside]);
+  });
+
+  it('fills a shared draw once with what any of them sees, for the pass of each', () => {
+    const inst = createAttributeInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 4);
+    [at(0, -50), at(0, 30), at(100, 5), at(300, -10)].forEach((m, i) => m.toArray(inst.array, i * 16));
+    inst.count = 4;
+    inst.markChanged();
+    inst.mesh.updateMatrixWorld();
+    const culler = new ViewCuller();
+    culler.add(inst);
+    const a = standing(0, 0);
+    const b = standing(100, 0, true);
+    culler.update([a, b]);
+    expect([inst.inView, drawnFor(inst.mesh, a), drawnFor(inst.mesh, b), drawnFor(inst.mesh, viewCamera())]).toEqual([2, 2, 2, 4]);
+    const drawn = (inst.mesh.geometry.getAttribute('tlInstanceMatrix3') as THREE.InterleavedBufferAttribute).data.array as Float32Array;
+    expect([drawn[12], drawn[16 + 12]]).toEqual([100, 0]);
+    culler.update([a, b]);
+    expect(culler.diagnostics().reorders).toBe(0);
+  });
+
+  it('is guarded for each of them: held while all stay in their bands, taken again when one leaves its own', () => {
+    const culler = new ViewCuller();
+    const a = standing(0, 0);
+    const b = standing(100, 0, true);
+    culler.update([a, b]);
+    const guard = culler.view.guard!;
+    const { stamp } = guard;
+    b.position.x += 0.3;
+    b.updateMatrixWorld();
+    culler.update([a, b]);
+    expect([guard.stamp, guard.viewOf(b)]).toEqual([stamp, 1]);
+    b.position.x += 2;
+    b.updateMatrixWorld();
+    culler.update([a, b]);
+    expect(guard.stamp).not.toBe(stamp);
+  });
+});
+
 describe('the guarded view', () => {
   it('is held while the camera stays in its band, never calls outside what the view sees, and is taken again past it', () => {
     const culler = new ViewCuller();
@@ -229,6 +302,25 @@ describe('the guarded view', () => {
     expect(frame(cover(0.7, 0))).toBe(taken);
     expect(frame(cover(0.3, 0.008))).toBe(taken);
     expect(frame(cover(0.7, 0.008))).not.toBe(taken);
+  });
+
+  it("asks of the nearest of the key light's maps, and is taken again when one of them moved past the band or came", () => {
+    const down: ShadowCover = { point: [0, 0, 0], direction: [0, -1, 0], across: 20, beside: [[100, 0, 0], [0, 0, 60]] };
+    expect([acrossLight(down, 3, 50, 4), acrossLight(down, 97, 0, 4), acrossLight(down, 0, -9, 70)]).toEqual([5, 5, 10]);
+    const culler = new ViewCuller();
+    const cam = viewCamera();
+    const frame = (beside?: ShadowCover['beside']): number => {
+      culler.view.setShadowCover({ point: [0, 0, 0], direction: [0, -1, 0], across: 20, ...(beside === undefined ? {} : { beside }) });
+      culler.update(cam);
+      return culler.view.guard!.stamp;
+    };
+    const alone = frame();
+    const came = frame([[100, 0, 0]]);
+    expect(came).not.toBe(alone);
+    expect(frame([[100.5, 0, 0]])).toBe(came);
+    const moved = frame([[102, 0, 0]]);
+    expect(moved).not.toBe(came);
+    expect(frame()).not.toBe(moved);
   });
 
   it('leaves a draw at rest to its turn while the camera walks within the band', () => {
