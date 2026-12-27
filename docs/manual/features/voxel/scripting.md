@@ -327,14 +327,16 @@ the pointer.
 
 `materialAt(x, y, z)` gives the material record of the voxel at a point,
 `materialOf(id)` the one a voxel material id is: `{id, materialId, name,
-use, kit, physical, gameData, climb}`, with the physics resolved against the
-material's profile (`physical.density`, `friction`, `restitution`, and
-`flowRate` for liquids) and the game's own `gameData` (the material's keys
-over its profile's), as the build ships them, and what may be
-[climbed](../climbing.md) of its cells (`climb`, null: not marked). Null where the world is not
-loaded, the cell is air, or no material in the build has that id. The
-engine never reads `gameData`: it is yours (a footstep sound, how many hits
-a block takes).
+use, kit, physical, gameData, climb, damage}`, with the physics resolved
+against the material's profile (`physical.density`, `friction`,
+`restitution`, and `flowRate` for liquids) and the game's own `gameData` (the
+material's keys over its profile's), as the build ships them, what may be
+[climbed](../climbing.md) of its cells (`climb`, null: not marked), and what
+they [turn into as they break](breaking.md) (`damage`: `{cracks, looks, hole,
+rubble}` with voxel material ids, null: it says nothing). Null where the
+world is not loaded, the cell is air, or no material in the build has that
+id. The engine never reads `gameData`: it is yours (a footstep sound, how
+many hits a block takes).
 
 ```js
 const m = ctx.voxels.materialAt(feet.x, feet.y - 0.1, feet.z);
