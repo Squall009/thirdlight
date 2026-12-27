@@ -221,7 +221,6 @@ export interface PlayerDeviceInfo {
   readonly pad?: PadAbilities;
 }
 
-
 /**
  * The project's input map as the binding reads it (`configure` rebinds at runtime): the action
  * evaluator, every key an action uses, the `ui` actions' keys and whether the view keeps its

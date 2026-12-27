@@ -123,7 +123,9 @@ color** draw the line between them.
 
 A script on a player's character, or on anything under it, is that player's:
 
-- `ctx.input` is their input, on their device.
+- `ctx.input` is their input, on their device. It also shakes their gamepad
+  and no other ([rumble, triggers, touchpad](input.md#past-the-buttons));
+  `player.input` does the same from any script.
 - `ctx.camera` is their view, and `ctx.ui` what they see: a shake, a lock-on
   camera or a health value is for them alone. (With one picture for
   everybody the camera is everybody's.)

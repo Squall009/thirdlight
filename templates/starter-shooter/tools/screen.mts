@@ -1,7 +1,8 @@
 /**
  * What the screen shows over the game: the reticle that opens as the aim
  * does, the mark of a hit, the weapon's rounds, health, what to do next,
- * and the result at the end. The scripts give the values by name.
+ * and the result at the end. The scripts give the values by name. And the
+ * pause, with what the player sets to their liking: the engine keeps it.
  */
 import type { Command } from './commands.mts';
 
@@ -85,4 +86,37 @@ const RESULT = {
   },
 };
 
-export const SCREEN: readonly Command[] = [HUD, RESULT].map((document): Command => ({ op: 'setUiDocument', args: { document } })).concat([{ op: 'setShell', args: { shell: { hud: ['hud'] } } }]);
+const LIT = { background: '#ffffff2e', borderColor: LIGHT };
+const press = (id: string, label: string, action: Widget, more: Widget = {}): Widget => ({
+  id, type: 'button', text: label, onClick: { do: 'engine', ...action },
+  css: { background: '#ffffff14', color: LIGHT, fontSize: 17, align: 'center', padding: [8, 12, 9, 12], radius: 4, borderWidth: 2, borderColor: '#ffffff00', hover: LIT, focus: LIT }, ...more,
+});
+/** Something of the engine's from 0 to 1 that the player turns down and up (`at`: where the shell has it). */
+const turned = (name: string, setting: string, at: string, more: Widget = {}): Widget => ({
+  type: 'stack', direction: 'row', gap: 10, align: 'center', stretch: 'x', ...more,
+  children: [
+    text(name, { fontSize: 16, color: DIM }, { size: [170, null] }),
+    press(`${setting}-less`, '−', { action: 'setSetting', setting, step: -1 }, { size: [42, null] }),
+    { type: 'bar', grow: 1, size: [60, 7], value: bind(`$flow.shell.${at}`), fillColor: WARM, css: { background: '#ffffff30', radius: 2 } },
+    press(`${setting}-more`, '+', { action: 'setSetting', setting, step: 1 }, { size: [42, null] }),
+  ],
+});
+const PAUSE = {
+  uiDocumentId: 'pause', name: 'The pause', layer: 20, modal: true, initialFocus: 'resume', onCancel: { do: 'engine', action: 'resume' }, scale: { reference: [1280, 720], mode: 'expand' },
+  root: {
+    type: 'panel', stretch: 'both', css: { background: '#05060799' },
+    children: [{
+      type: 'stack', anchor: [0.5, 0.45], pivot: [0.5, 0.5], size: [430, null], gap: 11, align: 'stretch', css: { background: '#101316f0', radius: 6, padding: [22, 28, 24, 28] },
+      children: [
+        text('Paused', { fontSize: 26, bold: true, color: WARM }), press('resume', 'Go on', { action: 'resume' }), turned('Sound', 'master', 'volumes.master'),
+        // What the gamepad in hand can do. A browser gives a page the triggers and the touchpad once the player says so.
+        turned('Gamepad: rumble', 'rumble', 'rumble', { visible: bind('$flow.input.rumble') }), turned('Gamepad: triggers', 'triggerEffects', 'triggerEffects', { visible: bind('$flow.input.triggers') }),
+        press('connect', 'Use its triggers and touchpad', { action: 'connectPad' }, { visible: bind('$flow.input.connectable') }),
+        text('Pick the gamepad in the browser\'s list. If none shows up, click here once or press a key.', { fontSize: 14, lineHeight: 1.35, color: DIM }, { visible: bind('$flow.input.connecting') }),
+        text('The browser could not open it. Close what else uses the gamepad, plug it in again and try once more.', { fontSize: 14, lineHeight: 1.35, color: DIM }, { visible: bind('$flow.input.connectFailed') }),
+      ],
+    }],
+  },
+};
+
+export const SCREEN: readonly Command[] = [HUD, RESULT, PAUSE].map((document): Command => ({ op: 'setUiDocument', args: { document } })).concat([{ op: 'setShell', args: { shell: { hud: ['hud'], screens: { pause: 'pause' } } } }]);

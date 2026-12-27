@@ -1,6 +1,7 @@
 /**
- * Which weapon the player has in hand: the number keys, the wheel or the
- * gamepad's button choose it, and the weapons (their `slot`) do the rest.
+ * Which weapon the player has in hand: the number keys, the wheel, the
+ * gamepad's button or a swipe over its touchpad choose it, and the weapons
+ * (their `slot`) do the rest.
  * Shows a mark in the middle of the view when a shot or a strike counts.
  */
 import type { BehaviorContext } from '@thirdlight/runtime';
@@ -24,7 +25,7 @@ export default {
     const { first, slots, mark_sound } = ctx.properties as { first: number; slots: number; mark_sound: string };
     let wanted = s.slot === 0 ? first : s.slot;
     for (let n = 1; n <= slots; n += 1) if (ctx.input.pressed(`weapon${n}`)) wanted = n;
-    const turned = Math.sign(ctx.input.value('wheel')) + (ctx.input.pressed('nextWeapon') ? 1 : 0);
+    const turned = Math.sign(ctx.input.value('wheel')) + Number(ctx.input.pressed('nextWeapon')) - Number(ctx.input.pressed('previousWeapon'));
     if (turned !== 0) wanted = ((wanted - 1 + turned + slots) % slots) + 1;
     if (wanted !== s.slot) {
       s.slot = wanted;

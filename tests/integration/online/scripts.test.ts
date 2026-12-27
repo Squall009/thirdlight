@@ -216,6 +216,63 @@ describe('a game\'s scripts and playing together', () => {
     nothingWrong(server, ann, bob, cat);
   });
 
+  it('have a player\'s gamepad shake where that player sits, and everybody\'s for what happens to all', async () => {
+    party = await Party.of({
+      entities: [FLOOR, START, object('trap', 'trap', SHARED), object('gun', 'gun')],
+      settings: SETTINGS,
+      content: PLAYERS,
+      scripts: {
+        // The server's: who touches it feels it, then whoever it speaks to, then everybody.
+        trap: does(`
+          for (const p of players.list) {
+            if (p.input.pressed('fire')) p.input.rumble(1, 0, 0.5);
+            if (p.input.pressed('interact')) { online.showTo(p.slot); input.rumble(0, 1, 0.5); online.showTo(0); }
+            if (p.input.pressed('crouch')) { input.rumble(1, 1, 2); input.setTriggerResistance('right', 0.25, 0.5); }
+          }`),
+        // Every machine's: whoever pulls the trigger there feels it at once.
+        gun: does(`if (input.pressed('jump')) input.setTriggerClick('left', 0.25, 0.5, 1);`),
+      },
+    });
+    /** What the gamepads at a machine are asked to do from now on. */
+    const felt = (m: Machine): string[] => {
+      const all: string[] = [];
+      const take = m.rt.takePadRequests.bind(m.rt);
+      m.rt.takePadRequests = () => {
+        const taken = take();
+        for (const { op, player, strong, weak, side, effect } of taken.requests as Any[]) {
+          if (op !== 'newRun') all.push([op, ...(op === 'rumble' ? [strong, weak] : [side, effect.kind]), ...(player === null ? [] : [`of ${player}`])].join(' '));
+        }
+        return taken;
+      };
+      return all;
+    };
+    const server = await party.serve();
+    const ann = await party.player('ann');
+    const bob = await party.player('bob');
+    await party.gather(ann, bob);
+    const [atServer, atAnn, atBob] = [server, ann, bob].map(felt) as [string[], string[], string[]];
+    await tap(bob, 'fire');
+    await party.run(0.5);
+    await tap(ann, 'interact');
+    await party.run(0.5);
+    expect([atAnn, atBob]).toEqual([['rumble 0 1'], ['rumble 1 0']]);
+    await tap(ann, 'jump');
+    expect([atAnn.at(-1), atBob.length]).toEqual(['trigger left click', 1]);
+    await party.run(0.5);
+    await tap(ann, 'crouch');
+    await party.run(0.5);
+    for (const at of [atAnn.slice(2), atBob.slice(1)]) expect(at.sort()).toEqual(['rumble 1 1', 'trigger right resistance']);
+    // Whoever comes later finds the trigger as it is by now; the shaking is over.
+    const cat = await party.player('cat');
+    await party.run(0.1);
+    const atCat = felt(cat);
+    await party.gather(cat);
+    await party.run(0.5);
+    expect(atCat).toEqual(['trigger right resistance']);
+    expect(atServer.filter((what) => what.includes(' of '))).toEqual([]);
+    nothingWrong(server, ann, bob, cat);
+  });
+
   it('end the game of the player who wants to quit, not everybody\'s', async () => {
     party = await Party.of({
       entities: [FLOOR, START, object('menu', 'menu'), object('boss', 'boss', SHARED)],

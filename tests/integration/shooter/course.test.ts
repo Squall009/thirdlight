@@ -279,8 +279,10 @@ describe('the shooter starter\'s course', () => {
       yield* p.walk(13.2, 1.5);
       yield* p.walk(12.9, -1.2);
       yield* p.walk(11.4, -1.2);
+      p.felt.length = 0;
       for (let i = 0; i < 20 * RATE && p.screen('player.health') > 0; i += 1) yield {};
       told.down = p.screen('player.health');
+      told.felt = p.felt.some((what) => what.startsWith('shakes'));
       yield* p.wait(0.7, ['aim', 'fire']);
       told.dark = p.screen('player.dark');
       told.rounds = p.screen('weapon.rounds');
@@ -289,8 +291,45 @@ describe('the shooter starter\'s course', () => {
     }, 40 * RATE, [13.2, 0.91, 3.6]);
     await harness.dispose();
     expect(errors).toEqual([]);
-    expect(told).toEqual({ down: 0, dark: 1, rounds: '30', back: [[13.2, 0.9, 3.4], 1, 0, 'stand'] });
+    expect(told).toEqual({ down: 0, felt: true, dark: 1, rounds: '30', back: [[13.2, 0.9, 3.4], 1, 0, 'stand'] });
   }, 200_000);
+
+  it('has a gamepad feel the weapon in hand: where its trigger gives way, that it fires, and that it is empty', async () => {
+    const told: Record<string, unknown> = {};
+    const { harness, errors } = await played(function* (p) {
+      /** What is in hand, and what the gamepad was told since the last look (the same again and again: once). */
+      const now = (): unknown[] => [p.screen('weapon.title'), ...new Set(p.felt.splice(0))];
+      yield* p.wait(1);
+      told.out = now();
+      yield* p.wait(0.5, ['fire']);
+      told.fires = now();
+      yield* p.wait(0.5);
+      told.stops = now();
+      yield* p.wait(3, ['fire']);
+      yield* p.wait(0.1);
+      told.empty = [p.screen('weapon.rounds'), now().at(-1)];
+      yield* p.tap('previousWeapon');
+      yield* p.wait(1);
+      told.before = now();
+      yield* p.tap('previousWeapon');
+      yield* p.wait(1);
+      told.beforeThat = now();
+      yield* p.tap('fire');
+      yield* p.wait(0.3);
+      told.once = now();
+    }, 12 * RATE);
+    await harness.dispose();
+    expect(errors).toEqual([]);
+    expect(told).toEqual({
+      out: ['Rifle', 'right trigger: click 0.5'],
+      fires: ['Rifle', 'shakes 0.45', 'right trigger: vibration 0.5'],
+      stops: ['Rifle', 'right trigger: click 0.5'],
+      empty: ['0', 'right trigger: free'],
+      before: ['Knife', 'right trigger: free'],
+      beforeThat: ['Pistol', 'right trigger: click 0.8'],
+      once: ['Pistol', 'shakes 0.7'],
+    });
+  }, 60_000);
 
   it('has a body that stands, leans and holds the weapon that is out as the player does', async () => {
     const told: Record<string, unknown> = {};

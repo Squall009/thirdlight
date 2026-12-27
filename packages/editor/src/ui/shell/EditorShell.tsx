@@ -202,7 +202,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
             className="tl-app__preview-frame"
             src={previewSrc}
             title="Thirdlight play preview"
-            allow="autoplay; gamepad; cross-origin-isolated"
+            allow="autoplay; gamepad; hid; cross-origin-isolated"
           />
         </div>
       )}

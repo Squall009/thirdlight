@@ -226,6 +226,7 @@ declare module 'electron' {
     readonly webRequest: WebRequest;
     flushStorageData(): void;
     on(event: 'will-download', listener: (event: Event, item: DownloadItem, webContents: WebContents) => void): this;
+    setDevicePermissionHandler(handler: ((details: { readonly deviceType: string; readonly origin: string; readonly device: { readonly vendorId?: number; readonly productId?: number } }) => boolean) | null): void;
     setPermissionCheckHandler(handler: ((webContents: WebContents | null, permission: PermissionName, requestingOrigin: string) => boolean) | null): void;
     setPermissionRequestHandler(handler: ((webContents: WebContents, permission: PermissionName, callback: (permissionGranted: boolean) => void) => void) | null): void;
   }

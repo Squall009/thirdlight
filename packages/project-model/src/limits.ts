@@ -40,7 +40,7 @@ export { CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, FIRST_PERSON_PITCH_DE
 export { MODE_LIMITS } from './modes';
 export { MATCH_BLEND, MAX_ANIMATOR_LAYERS, MAX_MATCH_CLIPS } from './animator';
 export { MATERIAL_DATA_MAX } from './material-graph-kinds';
-export { isPadBinding, PROJECT_SAVE_FORMAT, SAVE_LIMITS, SAVE_SECTIONS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS } from './save-schema';
+export { isPadBinding, PROJECT_SAVE_FORMAT, SAVE_LIMITS, SAVE_SECTIONS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, SETTINGS_PAD_BINDINGS } from './save-schema';
 // Loose objects, people and animals, and what pushes them (the MCP docs name the defaults).
 export { ANIMATION_RANGE_DEFAULT, ANIMATION_RANGE_MAX, ANIMATION_RANGE_MIN } from './animation-range';
 export { BUMP_RANGE_DEFAULT, BUMP_RANGE_MAX, BUMP_RANGE_MIN } from './bump-range';

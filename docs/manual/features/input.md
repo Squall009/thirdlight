@@ -1,6 +1,7 @@
 # Input
 
-Named input actions, pointer input and 3D queries, collision layers, and
+Named input actions, pointer input and 3D queries, collision layers, what a
+gamepad does past its buttons (rumble, adaptive triggers, a touchpad), and
 rebinding with glyphs. Step by step: [the input guide](../guides/input.md);
 the fields: [the input document](../reference/content-blocks-environment.md#content-input).
 
@@ -11,7 +12,9 @@ The game reads named **actions**, not keys (File → Project Settings… → Inp
 `interact` (E, pad Y), and for menus `pause` (Esc, Start), `submit` (Enter,
 pad A), `cancel` (Backspace, pad B), `navigate` (arrows/WASD, stick). "+ key"
 listens for the next key (an axis asks for two or four keys), "+ pad" for
-the next gamepad button; × removes a binding; new actions can be added. The
+the next gamepad button, and "+ gamepad" lists what else fits the action (a
+stick, [how far a trigger is pulled](#past-the-buttons), a swipe over the
+touchpad); × removes a binding; new actions can be added. The
 first edit makes the controls the project's own; "Reset to defaults" goes
 back. The character controller moves and jumps with the actions it names
 (`moveAction`, `jumpAction`; defaults `move` and `jump`). In a game of
@@ -96,6 +99,116 @@ MCP: `setCollisionLayers {layers}`; collider `{ layers: [...] }`.
 and `hidden` (the objects scripts hid). Headless browsers may refuse pointer
 lock; the `data-tl-pointer-lock` attribute on the game canvas shows whether
 the browser granted it.
+
+## Past the buttons
+
+A gamepad also shakes and tells how far its triggers are pulled. The triggers
+of a DualSense (PlayStation 5) push back, and it has a touchpad.
+
+**How far a trigger is pulled.** A 1D axis bound to a trigger (**+ gamepad**:
+*left trigger pull*, *right trigger pull*, or both as one axis) goes from 0 to
+1 with the finger. Below the action's dead zone (0.05 unless it has its own)
+it is 0; past half way the action also counts as pressed. A button action on
+a trigger is only pressed or not.
+
+**Rumble.** `ctx.input.rumble(strong, weak, seconds)` shakes the player's
+gamepad: the strong motor slowly and heavily, the weak one fast and finely,
+0–1 each, for at most 10 seconds. Rumbles at the same time do not add up: the
+strongest is felt. `stopRumble()` ends them.
+
+**Triggers that push back** (adaptive triggers). Places and strengths are 0–1,
+the side is `'left'`, `'right'` or `'both'`:
+
+| Call | The trigger |
+|---|---|
+| `setTriggerResistance(side, from, strength)` | pushes back from a place on: a brake, a bow |
+| `setTriggerClick(side, from, to, strength)` | pushes back between two places and then gives way: a gun |
+| `setTriggerVibration(side, from, strength, frequency)` | shakes from a place on, so many times a second (at most 200): an automatic, an engine |
+| `clearTrigger(side)` | moves freely |
+
+An effect stays until the next one, so ask for it when something is taken in
+hand, or at every step: the gamepad is told only what is new. Let a click give
+way at half the way when an axis action fires there.
+
+**The touchpad** of a DualSense. A button action can be bound to a swipe up,
+down, left or right (a quick stroke; pressed for one step), a 2D axis to the
+finger's movement (percent of the touchpad's width a step, up positive: right
+for turning a view or moving a cursor). Scripts read the fingers themselves:
+`ctx.input.touch(0)` is the first, `{ id, x, y, dx, dy }` with x and y 0–1
+from the top left, or null; `touches()` has both. The touchpad pressed in is
+button 17, which a DualShock 4 has too.
+
+Each of these is there for every player (`player.input`), on the gamepad
+they have in hand: who takes another one goes on with it there, and who plays
+on the keyboard feels nothing. While the game is paused or its page is hidden
+nothing is felt either. The visual script nodes are **Rumble**, **Stop
+rumble**, **Trigger resistance**, **Trigger click**, **Trigger vibration**,
+**Clear trigger** and **Touchpad finger**. A script cannot tell whether a
+gamepad shook: asked of one that cannot, nothing happens, and a recording
+plays the same with any gamepad.
+
+### Which gamepad does what
+
+| | Buttons, sticks, how far the triggers are pulled | Rumble | Triggers that push back, fingers on the touchpad |
+|---|---|---|---|
+| Xbox and most others | every browser | Chrome, Edge, Safari on a Mac | – |
+| DualSense, as the browser has it | every browser | Chrome and Edge on a Mac or Linux, Safari on a Mac; not on Windows | – |
+| DualSense, used directly | – | Chrome and Edge on a computer, desktop builds | the same |
+
+**Used directly** means that the game talks to the DualSense itself, by cable
+or Bluetooth. A desktop build does so by itself. In a browser the player
+allows it once: a button of your menu with the engine action `connectPad` has
+the browser show its list, and from then on the browser remembers. (By cable
+a DualSense tells no number of its own, so the browser may ask again once it
+was unplugged.) A game that asks for none of this never opens the gamepad.
+
+`ctx.input.device()` says what the gamepad in hand can do now: `rumble`,
+`triggers`, `touchpad`; `connectable` when it would do more once the player
+allows it, `connecting` while the browser is about to ask, `connectFailed`
+when it did not work. Menus read the same as `$flow.input.rumble` and so on,
+so a button shows only where it is of use:
+
+```json
+{ "id": "connect", "type": "button", "text": "Use its triggers and touchpad",
+  "visible": { "bind": "$flow.input.connectable" },
+  "onClick": { "do": "engine", "action": "connectPad" } }
+```
+
+**How strong, by the player.** The engine keeps two strengths on the player's
+machine, `rumble` and `triggerEffects` (0–1; 1 as long as nobody changed
+them). A menu's buttons turn them with the engine action `setSetting`
+(`setting: "rumble"`, a `value`, or `step` 1 or −1 for a tenth more or less)
+and show them from `$flow.shell.rumble` and `$flow.shell.triggerEffects`. In
+a game with a [save schema](saves.md#project-save-documents) a settings field
+can drive them instead. Give players both: not everybody likes a trigger that
+pushes back. The pause screen of the **Shooter starter** has them, and its
+weapons use all of this ([the guide](../guides/first-person-shooter.md)).
+
+What to know before you count on it:
+
+- **A browser asks only after a click or a key.** To it a gamepad's button is
+  neither. When the player presses your button with the gamepad, `connecting`
+  is true and the browser asks at their next click or key (for 20 seconds):
+  say so on the screen.
+- **The page has to come over https**, or from `localhost`. A page inside
+  another one needs `allow="gamepad; hid"` on the frame around it. Play in
+  the editor has it.
+- **On Linux** a browser may open the gamepad only when the system lets it.
+  Steam brings the rule for that. Without Steam, put this line into
+  `/etc/udev/rules.d/70-dualsense.rules` and plug the gamepad in again (the
+  DualSense Edge has the product `0df2`):
+  `KERNEL=="hidraw*", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0ce6", MODE="0660", TAG+="uaccess"`
+- **On Bluetooth** a DualSense that was used directly keeps reporting in its
+  own way until it is switched off, and on Windows other games in a browser
+  do not read it before that.
+- **Through Steam Input** it is an Xbox gamepad to the game: it rumbles and
+  no more ([desktop builds](../guides/desktop-export.md#a-dualsense)).
+- **Not in it**: the fine haptics of a DualSense (sound for its grips, by
+  cable only), its light bar, its speaker and its motion sensors.
+
+**Trying it without one.** `tl_input_exercise`'s virtual gamepad takes
+`touches: [{ x, y }]`; `tl_game_observe` lists under `gamepads` what each
+player's gamepad is made to do.
 
 ## Input rebinding and glyphs
 
