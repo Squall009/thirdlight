@@ -51,7 +51,7 @@ class World {
       o.matrixWorld.copy(o.matrix);
       for (const c of o.children) c.matrixWorld.multiplyMatrices(o.matrixWorld, c.matrix);
     }
-    this.bodies.look(this.deps, this.subjects);
+    this.bodies.look(this.deps, this.subjects, 1 / 60);
   }
 
   of(id: string): TouchBody[] {
@@ -74,6 +74,9 @@ function drawn(x: number, y: number, z: number, bones = false): THREE.Object3D {
   mesh.updateMatrix();
   return new THREE.Group().add(mesh);
 }
+
+/** Half of how large a body is over the ground, across and along (m). */
+const half = (b: TouchBody): number[] => [b.flat!.side + b.radius, b.flat!.along + b.radius].map((v) => Math.round(v * 1e6) / 1e6);
 
 describe('who cloth gives way to', () => {
   it('is as wide and tall as the body itself, not as its interactor', () => {
@@ -102,39 +105,87 @@ describe('who cloth gives way to', () => {
     expect(w.of('player')[0]!.from.x).toBe(50);
   });
 
-  it('measures what an object draws where nothing says its size: a crate, a figure with its arms out, one that lies', () => {
+  it('is the box of what an object draws where nothing says its size, and as large as that when it lies', () => {
     const w = new World();
-    w.put('crate', {}, 0, 0, drawn(1, 0.8, 1));
-    w.put('figure', {}, 5, 0, drawn(1.6, 1.8, 0.4, true));
+    w.put('crate', {}, 0, 0, drawn(1, 0.8, 0.6)).size.set(2, 2, 2);
     w.put('fallen', {}, 10, 0, drawn(0.5, 2, 0.5)).turn.x = Math.PI / 2;
-    w.things.get('crate')!.size.set(2, 2, 2);
     w.frame();
-    const [crate] = w.of('crate'), [figure] = w.of('figure');
-    expect(crate!.radius).toBeCloseTo(1, 5);
-    expect(crate!.height).toBeCloseTo(1.6, 5);
-    // Its arms hang when it walks: as wide as somebody that tall.
-    expect(w.of('figure')).toHaveLength(1);
-    expect(figure!.radius).toBeCloseTo(0.3, 5);
-    expect(figure!.height).toBeCloseTo(1.8, 5);
-    // Along the ground it is long and low.
-    const fallen = w.of('fallen');
-    expect(fallen.length).toBeGreaterThan(4);
-    expect(fallen[0]!.height).toBeCloseTo(0.5, 5);
+    expect(half(w.of('crate')[0]!)).toEqual([1, 0.6]);
+    expect(w.of('crate')[0]!.height).toBeCloseTo(1.6, 5);
+    expect(half(w.of('fallen')[0]!)).toEqual([0.25, 1]);
+    expect(w.of('fallen')[0]!.height).toBeCloseTo(0.5, 5);
   });
 
-  it('is a row of bodies where it is longer than wide, turned as it stands', () => {
+  it('is as wide as somebody that tall when a figure\'s arms are out to its sides at rest', () => {
+    const w = new World();
+    w.put('figure', {}, 5, 0, drawn(1.6, 1.8, 0.4, true));
+    w.frame();
+    expect(half(w.of('figure')[0]!)).toEqual([0.3, 0.3]);
+    expect(w.of('figure')[0]!.height).toBeCloseTo(1.8, 5);
+  });
+
+  it('is round where what it draws is: a barrel with its hoops, and a ball, the same however it rolls', () => {
+    const w = new World();
+    const barrel = new THREE.Group().add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.3, 1, 24).translate(0, 0.5, 0)), new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.05, 24).translate(0, 0.8, 0)));
+    w.put('barrel', {}, 0, 0, barrel);
+    const ball = w.put('ball', {}, 5, 0, new THREE.Group().add(new THREE.Mesh(new THREE.SphereGeometry(0.5))));
+    for (const turn of [0, 0.7, 2]) {
+      ball.turn.set(turn, 0, turn / 2);
+      w.frame();
+      const [b] = w.of('ball');
+      expect(b!.radius).toBeCloseTo(0.5, 2);
+      expect(b!.height).toBeCloseTo(1, 2);
+      expect([b!.flat!.side, b!.flat!.along]).toEqual([0, 0]);
+    }
+    expect(w.of('barrel')[0]!.radius).toBeCloseTo(0.4, 2);
+    expect(w.of('barrel')[0]!.flat!.side).toBeCloseTo(0, 2);
+  });
+
+  it('is as long as it is, turned as it stands, and turns the shorter way', () => {
     const w = new World();
     const cow = w.put('cow', { characterBody: { capsule: { radius: 0.4, height: 1.4, offset: [0, 0.7] }, length: 2.4 } }, 3, 0);
     cow.turn.y = Math.PI / 2;
-    w.put('plank', {}, -10, 0, drawn(3, 0.2, 0.5));
     w.frame();
-    const row = w.of('cow').map((b) => b.to.x - 3);
-    expect(Math.min(...row)).toBeCloseTo(-0.8, 5);
-    expect(Math.max(...row)).toBeCloseTo(0.8, 5);
-    for (const b of w.of('cow')) expect(b.to.z).toBeCloseTo(0, 5);
-    // No gap between two of them that cloth could hang through.
-    row.sort((a, b) => a - b).forEach((x, i) => i > 0 && expect(x - row[i - 1]!).toBeLessThanOrEqual(0.4 + 1e-9));
-    expect(Math.max(...w.of('plank').map((b) => b.to.x))).toBeCloseTo(-10 + 1.5 - 0.25, 5);
+    const [b] = w.of('cow');
+    expect(b!.radius).toBeCloseTo(0.4, 5);
+    expect(b!.flat!.along).toBeCloseTo(0.8, 5);
+    expect(b!.flat!.now).toBeCloseTo(Math.PI / 2, 5);
+    const [there] = w.stirred();
+    expect([there!.min.x, there!.max.x, there!.min.z, there!.max.z].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([1.8, 4.2, -0.4, 0.4]);
+    // From just before half about to just after it: a little, not nearly all the way round.
+    cow.turn.y = Math.PI - 0.1;
+    w.frame();
+    cow.turn.y = Math.PI + 0.1;
+    w.frame();
+    expect(Math.abs(w.of('cow')[0]!.flat!.now - w.of('cow')[0]!.flat!.was)).toBeCloseTo(0.2, 5);
+  });
+
+  it('reaches ahead and behind as far as hands and feet do while it walks, and not when it stands', () => {
+    const w = new World();
+    const p = w.put('player', { controller: { capsule: { radius: 0.3, height: 1.8, offset: [0, 0.9] } } });
+    const go = (speed: number, frames: number): void => {
+      for (let f = 0; f < frames; f += 1) {
+        p.at.x += speed / 60;
+        w.frame();
+      }
+    };
+    go(0, 2);
+    expect(w.of('player')).toHaveLength(1);
+    go(1.6, 60);
+    const [, walking] = w.of('player');
+    const reach = (b: TouchBody): number => b.flat!.along + b.radius;
+    expect(reach(walking!)).toBeGreaterThan(0.45);
+    expect(reach(walking!)).toBeLessThan(0.6);
+    // Along its way, no wider than the body, and no higher than hands swing.
+    expect(Math.abs(Math.sin(walking!.flat!.now))).toBeCloseTo(1, 5);
+    expect(walking!.flat!.side + walking!.radius).toBeCloseTo(0.3, 5);
+    expect(walking!.height).toBeLessThan(1.3);
+    go(6, 60);
+    expect(reach(w.of('player')[1]!)).toBeCloseTo(0.6, 5);
+    go(0, 60);
+    expect(w.of('player')).toHaveLength(1);
+    w.frame();
+    expect(w.stirred()).toHaveLength(0);
   });
 
   it('is nobody without strength, set or written by a script, and nobody who is not there', () => {

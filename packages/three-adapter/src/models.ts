@@ -1391,8 +1391,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     if (rec.disposed) return;
     rec.disposed = true;
     // A brush preview and the painted geometries go before the instance (they share its geometry's attributes).
-    previews.byEntity.get(rec.entityId)?.remove();
-    previews.forget(rec.entityId);
+    previews.takeOff(rec.entityId);
     rec.undoPaint?.();
     rec.undoPaint = null;
     ctx.onDetached?.(rec.entityId);

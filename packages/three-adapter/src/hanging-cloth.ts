@@ -138,7 +138,7 @@ export class HangingCloth {
     this.passed = paused || !(passed > 0) ? 0 : Math.min(FRAME_MOST_S, passed);
     if (this.yielding === 0) return this.bodies.clear();
     if (paused) return;
-    this.bodies.look(pressing.deps, [...this.subjects.values()].flat());
+    this.bodies.look(pressing.deps, [...this.subjects.values()].flat(), this.passed);
     this.bodies.stirred((box) => this.asleep.near(box, (cloth) => void (cloth.box.intersectsBox(box) && this.wake(cloth))));
   }
 

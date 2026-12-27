@@ -64,24 +64,38 @@ export function somebody(x: number, z: number, fromX = x, fromZ = z, radius = 0.
   return { id, from: new THREE.Vector3(fromX, 0, fromZ), to: new THREE.Vector3(x, 0, z), radius, height };
 }
 
-/** How deep the drawn cloth lies in a body (m): along the strips, and in a sheet on the flat pieces between them. */
-export function deepestIn(c: Curtain, body: TouchBody): number {
+/** A crate of this size with its middle over (x, z), which was over (fromX, fromZ) a frame ago, turned by `turn`: its edges are a little round. */
+export function crate(x: number, z: number, fromX: number, fromZ: number, [width, height, depth]: readonly [number, number, number], turn = 0): TouchBody {
+  const radius = 0.05;
+  return { ...somebody(x, z, fromX, fromZ, radius, height, 'crate'), flat: { side: width / 2 - radius, along: depth / 2 - radius, was: turn, now: turn } };
+}
+
+/** How deep the drawn cloth lies in a body (m), whose corners are taken as sharp as those of a crate. */
+export function deepestIn(c: Curtain, { to, radius, height, flat }: TouchBody): number {
+  const { side, along, now } = flat ?? { side: 0, along: 0, now: 0 };
+  return deepest(c, (p) => {
+    const dx = p.x - to.x, dz = p.z - to.z;
+    if (p.y < to.y) return 0;
+    if (flat === undefined) return radius - Math.hypot(dx, Math.max(0, p.y - (to.y + height - radius)), dz);
+    const u = Math.abs(dx * Math.cos(now) - dz * Math.sin(now)), v = Math.abs(dx * Math.sin(now) + dz * Math.cos(now));
+    return Math.min(side + radius - u, along + radius - v, to.y + height - p.y);
+  });
+}
+
+/** The most that `depth` says of a place of the drawn cloth: along the strips, and in a sheet on the flat pieces between them. */
+function deepest(c: Curtain, depth: (p: THREE.Vector3) => number): number {
   const strands = strandsOf(c);
   const at = new THREE.Vector3(), beside = new THREE.Vector3();
   let deep = 0;
-  const look = (p: THREE.Vector3): void => {
-    const over = Math.max(0, p.y - (body.to.y + body.height - body.radius));
-    if (p.y >= body.to.y) deep = Math.max(deep, body.radius - Math.hypot(p.x - body.to.x, over, p.z - body.to.z));
-  };
   strands.forEach((own, s) => {
     for (let k = 0; k + 1 < own.length; k += 1) {
       for (let a = 0; a <= 1; a += 0.25) {
-        look(at.lerpVectors(own[k]!, own[k + 1]!, a));
+        deep = Math.max(deep, depth(at.lerpVectors(own[k]!, own[k + 1]!, a)));
         const next = strands[s + 1];
         if (!c.sheet || next === undefined) continue;
         beside.lerpVectors(next[k]!, next[k + 1]!, a);
         const p = at.clone();
-        for (const m of [0.25, 0.5, 0.75]) look(at.lerpVectors(p, beside, m));
+        for (const m of [0.25, 0.5, 0.75]) deep = Math.max(deep, depth(at.lerpVectors(p, beside, m)));
       }
     }
   });

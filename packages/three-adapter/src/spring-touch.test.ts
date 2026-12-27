@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { curtain, deepestIn, somebody, strandsOf, type Curtain, type CurtainShape } from './curtain-fixture';
+import { crate, curtain, deepestIn, somebody, strandsOf, type Curtain, type CurtainShape } from './curtain-fixture';
 import { parseSprings, SpringBones } from './spring-bones';
 import type { TouchBody } from './spring-touch';
 
@@ -116,10 +116,34 @@ describe('cloth that gives way', () => {
   });
 
   it('lies still on the back of a long animal that stands in it', () => {
-    const at = (t: number, k: number): number => Math.min(0.1, 1.4 * t - 2.5) + 0.33 * k;
-    const p = play({}, 14, (t, before) => [-2, -1, 0, 1, 2].map((k) => somebody(0.07, at(t, k), 0.07, at(before, k), 0.35, 1.45)));
-    expect(p.deepest).toBeLessThan(0.02);
+    const at = (t: number): number => Math.min(0.1, 1.4 * t - 2.5);
+    const cow = (t: number, before: number): TouchBody => ({ ...somebody(0.07, at(t), 0.07, at(before), 0.35, 1.45), flat: { side: 0, along: 0.65, was: 0, now: 0 } });
+    const p = play({}, 14, (t, before) => [cow(t, before)]);
     expect(p.last).toBeLessThan(0.02);
+    // Over its back, not through it: the hem hangs in front of it or behind.
+    for (const q of hem(p)) if (Math.abs(q.x - 0.07) < 0.3) expect(q.y).toBeGreaterThan(1.4);
+  });
+
+  it('lies on the flat sides of a crate, and none of its corners comes through', () => {
+    for (const sheet of [true, false]) {
+      for (const [turn, size] of [[0, [0.62, 1.1, 0.62]], [0.6, [0.9, 1.3, 0.5]], [0, [1.4, 1.2, 2.4]]] as const) {
+        const at = (t: number): number => 1.6 * t - 2;
+        const p = play({ sheet }, 2.6, (t, before) => [crate(0.05, at(t), 0.05, at(before), size, turn)]);
+        expect(p.deepest).toBeLessThan(0.02);
+      }
+    }
+  });
+
+  it('goes along with a leaf that turns, however far its end goes', () => {
+    // A leaf of 0.9 m on a hinge at the cloth's edge swings through half a turn in half a second.
+    const leaf = (t: number, before: number): TouchBody => {
+      const [turn, was] = [t, before].map((s) => Math.PI * (Math.min(1, Math.max(0, s - 0.5) * 2) - 0.5)) as [number, number];
+      const middle = (a: number): [number, number] => [-0.6 + 0.45 * Math.cos(a), 0.45 * Math.sin(a)];
+      return { ...somebody(...middle(turn), ...middle(was), 0.03, 2, 'leaf'), flat: { side: 0, along: 0.42, was: Math.PI / 2 - was, now: Math.PI / 2 - turn } };
+    };
+    const p = play({}, 0.9, (t, before) => [leaf(t, before)]);
+    expect(p.deepest).toBeLessThan(0.03);
+    expect(Math.max(...hem(p).map((q) => q.z))).toBeGreaterThan(0.3);
   });
 
   it('goes to one side of whoever is suddenly in the middle of it, without a jump', () => {
@@ -130,11 +154,13 @@ describe('cloth that gives way', () => {
     for (const q of hem(p)) if (Math.abs(q.x - 0.03) < 0.25) expect(q.z).toBeGreaterThan(0.1);
   });
 
-  it('hangs calmly in somebody taller than its rail', () => {
-    const at = (t: number): number => Math.min(0, 1.4 * t - 1.5);
-    const p = play({}, 8, (t, before) => [somebody(0.07, at(t), 0.07, at(before), 0.5, 3)]);
-    expect(p.fastest).toBeLessThan(8);
-    expect(p.last).toBeLessThan(0.03);
+  it('hangs calmly in somebody taller than its rail, and beside whose head is a little higher', () => {
+    for (const [radius, height, stop] of [[0.5, 3, 0], [0.5, 3, 0.1], [0.35, 2.3, 0.1], [0.35, 2.3, 0.25]] as const) {
+      const at = (t: number): number => Math.min(stop, 1.4 * t - 1.5);
+      const p = play({}, 8, (t, before) => [somebody(0.07, at(t), 0.07, at(before), radius, height)]);
+      expect(p.fastest).toBeLessThan(8);
+      expect(p.last).toBeLessThan(0.02);
+    }
   });
 
   it('keeps its lengths while it is pushed', () => {

@@ -51,15 +51,22 @@ export class PaintPreviews {
     p.life.finish();
   }
 
+  /** Take an entity's brush preview off what it is drawn on, without drawing anything again. */
+  takeOff(entityId: string): void {
+    const p = this.byEntity.get(entityId);
+    if (p === undefined) return;
+    this.byEntity.delete(entityId);
+    p.remove();
+    p.life.finish();
+  }
+
   private end(entityId: string, p: PaintPreviewRec, keep: boolean): Promise<void> {
     if (this.byEntity.get(entityId) !== p || p.life.state === 'gone') return p.life.gone;
     if (keep) {
       if (p.life.state === 'live') p.life.state = 'held';
       return p.life.gone;
     }
-    this.byEntity.delete(entityId);
-    p.remove();
-    p.life.finish();
+    this.takeOff(entityId);
     const root = this.d.modelRoot(entityId);
     if (root !== null) this.d.repainted(entityId, root);
     return p.life.gone;
@@ -70,12 +77,7 @@ export class PaintPreviews {
     if (root === null) return null;
     // What is drawn now is where the stroke starts (a held preview's paint included), then the held one goes.
     const meshes = modelPreviewMeshes(root);
-    const old = this.byEntity.get(entityId);
-    if (old !== undefined) {
-      this.byEntity.delete(entityId);
-      old.remove();
-      old.life.finish();
-    }
+    this.takeOff(entityId);
     if (meshes.length === 0) return null;
     let swap = swapInPreview(meshes);
     const life = new PreviewLife();

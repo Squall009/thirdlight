@@ -1,8 +1,9 @@
 /**
  * Cloth that gives way to whoever walks into it (the `touch` of a file's spring joints, spring-bones.ts).
  *
- * - A body is an upright capsule from its feet to its top, as wide as the body itself. It goes along its path since the
- *   last step in strides of at most half its radius, so whoever runs, or drives, never skips through.
+ * - A body is an upright capsule from its feet to its top, as wide as the body itself; one that is not round (a crate, a
+ *   cow) has a flat middle that it reaches past on every side. It goes along its path since the last step in strides of at
+ *   most half of the way to its middle, so whoever runs, or drives, never skips through.
  * - Each stride the cloth's points, the middles of its joints and the flat pieces between two strips are put out of the
  *   bodies the shortest way, and what hangs together is drawn back together: lengths, neighbours, no point further from
  *   its rail than the cloth is long. The pulls go both ways, so a strip that a body holds in front of itself comes tight
@@ -25,6 +26,17 @@ export interface TouchBody {
   readonly to: THREE.Vector3;
   readonly radius: number;
   readonly height: number;
+  /** What is not round has a flat middle, which it reaches its radius past on every side (absent: it is an upright capsule). */
+  readonly flat?: TouchFlat;
+}
+
+/** The flat middle of a body: half its size (m), and how it is turned. */
+export interface TouchFlat {
+  readonly side: number;
+  readonly along: number;
+  /** The way it is `along`, as an angle about up from +Z (radians), a frame ago and now. */
+  readonly was: number;
+  readonly now: number;
 }
 
 /** One chain that can be touched, its points in the springs' array from `at` (the first is its fixed end). */
@@ -43,7 +55,7 @@ export interface TouchLink {
   readonly rest: number;
 }
 
-/** How far a body goes in one stride, in its radii: no point can be on its other side before it is met. */
+/** How far a body goes in one stride, as a share of the way to its middle: no point can be on its other side before it is met. */
 const STRIDE = 0.5;
 /** Strides a step at most: past that a body is a shot, and may skip. */
 const STRIDES_MOST = 16;
@@ -56,7 +68,7 @@ const LINK_LEAST = 0.6;
 const LINK_MOST = 1.2;
 /** How tall the round top of a body is at most, as a share of its height: that of a person is half a ball, a crate's is flat. */
 const DOME_MOST = 0.25;
-/** Bodies are taken this share of their radius to one side of their way: one that goes exactly along a sheet passes it on one side, not every strip on another. */
+/** Bodies are taken this share of the way to their middle to one side of their way: one that goes exactly along a sheet passes it on one side, not every strip on another. */
 const ASIDE = 0.01;
 /** How soon the cloth goes along with a body it lies on (1/s). */
 const RUB = 8;
@@ -64,11 +76,15 @@ const RUB = 8;
 const RUB_HOLDS = 2;
 /** What a body moved goes on this much faster than the body at most (m/s). */
 const THROW = 1;
-/** A joint met this near to its start (as a share of it) is moved by the joint above. */
+/** A joint met this near to its start (as a share of it) is moved by the joint above; further on it is turned out of a body bit by bit up to twice that. */
 const JOINT_START = 0.05;
+/** Looks for the way out of a body along one direction at most: each goes as far as the nearest side is. */
+const LOOKS = 8;
 
 /** A body as it stands in this stride. */
 interface Placed {
+  /** Whether it is round: it has no flat middle. */
+  round: boolean;
   x: number;
   z: number;
   feet: number;
@@ -76,6 +92,13 @@ interface Placed {
   neck: number;
   radius: number;
   dome: number;
+  /** Half of its flat middle (0: it is round), and that one's turn. */
+  side: number;
+  along: number;
+  cos: number;
+  sin: number;
+  /** How far its middle is from its nearest side. */
+  deep: number;
   /** The way it goes over the ground (0, 0: it stands), and how far it goes in the whole step. */
   wayX: number;
   wayZ: number;
@@ -83,6 +106,11 @@ interface Placed {
   /** How far from its path it starts, when it comes in from the side. */
   offX: number;
   offZ: number;
+  /** Per strip: whether it hangs from a place in this body (1). */
+  readonly held: Uint8Array;
+  /** Per joint, by the point at its end: how far off this body it stays, to its side and over its round top. */
+  readonly wide: Float64Array;
+  readonly tall: Float64Array;
 }
 
 export class SpringTouch {
@@ -94,21 +122,31 @@ export class SpringTouch {
   /** Per point: half of how far its neighbours can be from it (in the model's units), and its strip, by index. */
   private readonly gap: Float64Array;
   private readonly strip: Int16Array;
-  /** Per strip: whether it hangs from a place in the body asked about (1). */
-  private readonly held: Uint8Array;
-  /** The thickest strip (in the model's units). */
+  /** The thickest strip, and the longest way between two neighbours (in the model's units). */
   private readonly thick: number;
-  /** The middles of two neighbours' joints (scratch). */
-  private readonly middle = new Float64Array(6);
+  private readonly widest: number;
   private scale = 1;
-  /** How far off a body the strip asked about stays: to its side, and over its round top. */
+  /** How far off a body the cloth asked about stays: to its side, and over its round top. */
   private wide = 0;
   private tall = 0;
-  /** The way out that the last question found, and how far (squared) it was from the body's middle line. */
+  /** The way out that the last question found, how far in it was, and how far (squared) over the ground from the flat middle. */
   private goX = 0;
   private goY = 0;
   private goZ = 0;
-  private apart = 0;
+  private sunk = 0;
+  private level = 0;
+  /**
+   * The piece of cloth asked about, from a body's middle and in its own directions: where it begins, how it goes, and the
+   * part of it that is asked about, as shares of it. (In an array, and points by where they are in one: a number given to
+   * a function costs more than what it does with it.)
+   */
+  private readonly piece = new Float64Array(8);
+  /** The place on it nearest so far to the body's middle, as a share of it, and how far (squared) it is. */
+  private best = 0;
+  private least = 0;
+  private readonly cuts = new Float64Array(5);
+  private readonly place3 = new Float64Array(3);
+  private readonly middle = new Float64Array(6);
 
   /** How far the cloth reaches past its points (in the model's units): its thickness, and half of the way to a neighbour. */
   readonly beside: number;
@@ -124,9 +162,9 @@ export class SpringTouch {
     this.gap = new Float64Array(x.length / 3);
     this.strip = new Int16Array(x.length / 3);
     strips.forEach((s, i) => this.strip.fill(i, s.at, s.at + s.length.length + 1));
-    this.held = new Uint8Array(strips.length);
     for (const l of links) for (const p of [l.a, l.b]) this.gap[p] = Math.max(this.gap[p]!, (l.rest * LINK_MOST) / 2);
     this.thick = Math.max(0, ...strips.map((s) => s.thick));
+    this.widest = links.reduce((most, l) => Math.max(most, l.rest * LINK_MOST), 0);
     this.beside = this.thick + this.gap.reduce((most, g) => Math.max(most, g), 0);
   }
 
@@ -134,20 +172,15 @@ export class SpringTouch {
   give(bodies: readonly TouchBody[], from: number, to: number, scale: number): void {
     this.scale = scale;
     this.hit.fill(-1);
-    while (this.bodies.length < bodies.length) this.bodies.push({ x: 0, z: 0, feet: 0, neck: 0, radius: 0, dome: 0, wayX: 0, wayZ: 0, step: new THREE.Vector3(), offX: 0, offZ: 0 });
+    while (this.bodies.length < bodies.length) this.bodies.push(this.nobody());
     this.bodies.length = bodies.length;
     let far = 0;
     for (let i = 0; i < bodies.length; i += 1) {
       const b = bodies[i]!, at = this.bodies[i]!;
-      const wayX = b.to.x - b.from.x, wayZ = b.to.z - b.from.z;
-      const way = Math.hypot(wayX, wayZ) || 1;
-      at.radius = b.radius;
-      at.dome = Math.min(b.radius, b.height * DOME_MOST);
-      at.wayX = wayX / way;
-      at.wayZ = wayZ / way;
+      this.shape(b, at);
       at.step.subVectors(b.to, b.from).multiplyScalar(to - from);
       this.enter(b, at, from);
-      far = Math.max(far, (b.from.distanceTo(b.to) * (to - from) + Math.hypot(at.offX, at.offZ)) / b.radius);
+      far = Math.max(far, (wayOf(b) * (to - from) + Math.hypot(at.offX, at.offZ)) / at.deep);
     }
     const strides = Math.max(1, Math.min(STRIDES_MOST, Math.ceil(far / STRIDE)));
     const rounds = bodies.length > 0 ? strides + ROUNDS + this.longest : ALONE_ROUNDS;
@@ -161,16 +194,15 @@ export class SpringTouch {
 
   /** Where joint `k` of strip `s` still lies in a body, its end is moved out of it (its start stays); whether it did. */
   clear(s: number, k: number): boolean {
-    const strip = this.strips[s]!;
-    const o = (strip.at + k) * 3;
+    const o = (this.strips[s]!.at + k) * 3;
     let moved = false;
     for (this.by = 0; this.by < this.bodies.length; this.by += 1) {
       const b = this.bodies[this.by]!;
-      if (this.fixedIn(b, strip)) continue;
-      this.keep(b, strip, k);
-      const t = this.inside(b, o, o + 3);
+      if (b.held[s] === 1) continue;
+      this.keep(b, o + 3);
+      const t = this.inside(b, this.x, o, o + 3);
       if (t < JOINT_START) continue;
-      this.shift(o + 3, 1 / t);
+      this.shift(o + 3, turns(t));
       moved = true;
     }
     return moved;
@@ -179,7 +211,7 @@ export class SpringTouch {
   /** How far the fastest of `bodies` goes in this frame (m). */
   static furthest(bodies: readonly TouchBody[]): number {
     let far = 0;
-    for (const b of bodies) far = Math.max(far, b.from.distanceTo(b.to));
+    for (const b of bodies) far = Math.max(far, wayOf(b));
     return far;
   }
 
@@ -215,65 +247,125 @@ export class SpringTouch {
     }
   }
 
+  private nobody(): Placed {
+    const points = this.x.length / 3;
+    return { round: true, x: 0, z: 0, feet: 0, neck: 0, radius: 0, dome: 0, side: 0, along: 0, cos: 1, sin: 0, deep: 0, wayX: 0, wayZ: 0, step: new THREE.Vector3(), offX: 0, offZ: 0, held: new Uint8Array(this.strips.length), wide: new Float64Array(points), tall: new Float64Array(points) };
+  }
+
+  /** What stays the same of a body over a step. A joint stays off it by its thickness, and so far that the flat cloth between it and its neighbours does not cut into the body. */
+  private shape(b: TouchBody, at: Placed): void {
+    const wayX = b.to.x - b.from.x, wayZ = b.to.z - b.from.z;
+    const way = Math.hypot(wayX, wayZ) || 1;
+    at.wayX = wayX / way;
+    at.wayZ = wayZ / way;
+    at.radius = b.radius;
+    at.dome = Math.min(b.radius, b.height * DOME_MOST);
+    at.side = b.flat?.side ?? 0;
+    at.along = b.flat?.along ?? 0;
+    at.round = at.side === 0 && at.along === 0;
+    at.deep = b.radius + Math.min(at.side, at.along);
+    for (const s of this.strips) {
+      const wide = at.radius + s.thick * this.scale, tall = at.dome + s.thick * this.scale;
+      for (let i = s.at + 1; i <= s.at + s.length.length; i += 1) {
+        const gap = this.gap[i]! * this.scale;
+        at.wide[i] = Math.sqrt(wide * wide + gap * gap);
+        at.tall[i] = Math.sqrt(tall * tall + gap * gap);
+      }
+    }
+  }
+
   /** Body `b` as it stands at the share `t` of the frame, `off` of its way in from the side still before it. */
   private place(b: TouchBody, at: Placed, t: number, off: number): void {
-    const aside = ASIDE * b.radius;
+    const aside = ASIDE * at.deep;
     at.x = b.from.x + (b.to.x - b.from.x) * t + at.offX * off - at.wayZ * aside;
     at.z = b.from.z + (b.to.z - b.from.z) * t + at.offZ * off + at.wayX * aside;
     at.feet = b.from.y + (b.to.y - b.from.y) * t;
     at.neck = at.feet + b.height - at.dome;
+    if (!at.round) {
+      const turn = b.flat!.was + (b.flat!.now - b.flat!.was) * t;
+      at.cos = Math.cos(turn);
+      at.sin = Math.sin(turn);
+    }
+    const { held, wide, tall } = at;
+    for (let n = 0; n < this.strips.length; n += 1) {
+      const s = this.strips[n]!, o = s.at * 3, i = s.at + 1;
+      // A place in the body itself (a giant under a low rail): nothing that hangs from it can get out, so it hangs where it would.
+      this.wide = at.radius;
+      this.tall = at.dome;
+      held[n] = this.wayOut(at, this.x, o) ? 1 : 0;
+      // The first joint can stay no further off than the place it hangs on is.
+      const gap = this.gap[i]! * this.scale;
+      this.wide = Math.sqrt((at.radius + s.thick * this.scale) ** 2 + gap * gap);
+      this.tall = Math.sqrt((at.dome + s.thick * this.scale) ** 2 + gap * gap);
+      const less = this.wayOut(at, this.x, o) ? 1 - this.sunk / this.wide : 1;
+      wide[i] = this.wide * less;
+      tall[i] = this.tall * less;
+    }
+  }
+
+  /** The joint with its end at `i` is what is asked about next. */
+  private keep(at: Placed, i: number): void {
+    this.wide = at.wide[i / 3]!;
+    this.tall = at.tall[i / 3]!;
   }
 
   /** A body the cloth lies deep in already, as it never does behind one that walked in: it starts beside the cloth, on the side of it where its middle is. */
   private enter(b: TouchBody, at: Placed, t: number): void {
     at.offX = at.offZ = 0;
     this.place(b, at, t, 0);
-    const { x } = this;
-    let least = (STRIDE * at.radius) ** 2, dirX = 0, dirZ = 0, wide = 0;
+    const { x, place3: p } = this;
+    let least = Number.POSITIVE_INFINITY, inX = 0, inY = 0, inZ = 0, dirX = 0, dirZ = 0, wide = 0, tall = 0;
     const near = (o: number, i: number): void => {
-      const s = this.inside(at, o, i);
-      if (s < 0 || this.apart >= least) return;
-      least = this.apart;
-      wide = this.wide;
-      dirX = x[o]! + (x[i]! - x[o]!) * s - at.x;
-      dirZ = x[o + 2]! + (x[i + 2]! - x[o + 2]!) * s - at.z;
-      if (Math.hypot(dirX, dirZ) > 1e-3 * at.radius) return;
+      if (!this.stands(at, x, o, i)) return;
+      this.nearest(at);
+      for (let c = 0; c < 3; c += 1) p[c] = x[o + c]! + (x[i + c]! - x[o + c]!) * this.best;
+      const px = p[0]! - at.x, pz = p[2]! - at.z;
+      const far = px * px + pz * pz;
+      if (far >= least || !this.wayOut(at, p, 0) || this.sunk <= this.wide - at.radius + (1 - STRIDE) * at.deep) return;
+      least = far;
+      ({ wide, tall } = this);
+      inX = p[0]!;
+      inY = p[1]!;
+      inZ = p[2]!;
+      dirX = px;
+      dirZ = pz;
+      if (Math.hypot(dirX, dirZ) > 1e-3 * at.deep) return;
       // Its middle is right in the cloth: ahead of it, or square to what lies there.
       dirX = at.wayX !== 0 || at.wayZ !== 0 ? at.wayX : x[o + 2]! - x[i + 2]!;
       dirZ = at.wayX !== 0 || at.wayZ !== 0 ? at.wayZ : x[i]! - x[o]!;
     };
-    for (const s of this.strips) {
-      if (this.fixedIn(at, s)) continue;
+    this.strips.forEach((s, n) => {
+      if (at.held[n] === 1) return;
       for (let k = 0; k < s.length.length; k += 1) {
-        this.keep(at, s, k);
-        near((s.at + k) * 3, (s.at + k + 1) * 3);
+        const o = (s.at + k) * 3;
+        this.keep(at, o + 3);
+        near(o, o + 3);
       }
-    }
+    });
     this.wide = at.radius;
     this.tall = at.dome;
-    for (const l of this.links) near(l.a * 3, l.b * 3);
+    for (const l of this.links) if (this.free(at, l)) near(l.a * 3, l.b * 3);
     const level = Math.hypot(dirX, dirZ);
     if (level < 1e-9) return;
-    const back = wide - Math.sqrt(least);
-    at.offX = (-dirX / level) * back;
-    at.offZ = (-dirZ / level) * back;
+    dirX /= level;
+    dirZ /= level;
+    this.wide = wide;
+    this.tall = tall;
+    let back = 0;
+    p[1] = inY;
+    for (let n = 0; n < LOOKS; n += 1) {
+      p[0] = inX + dirX * back;
+      p[2] = inZ + dirZ * back;
+      if (!this.wayOut(at, p, 0)) break;
+      back += this.sunk;
+    }
+    at.offX = -dirX * back;
+    at.offZ = -dirZ * back;
   }
 
-  /** Whether the place a strip hangs on lies in the body itself (a giant under a low rail): nothing of it can get out, so it hangs where it would. */
-  private fixedIn(at: Placed, s: TouchStrip): boolean {
-    const { x } = this;
-    const i = s.at * 3;
-    this.wide = at.radius;
-    this.tall = at.dome;
-    return this.wayOut(at, x[i]! - at.x, x[i + 1]!, x[i + 2]! - at.z);
-  }
-
-  /** Joint `k` of a strip is what is asked about next: it stays off a body by its thickness, and so far that the flat cloth between it and its neighbours does not cut into the body. */
-  private keep(at: Placed, s: TouchStrip, k: number): void {
-    const gap = this.gap[s.at + k + 1]! * this.scale;
-    const wide = at.radius + s.thick * this.scale, tall = at.dome + s.thick * this.scale;
-    this.wide = Math.sqrt(wide * wide + gap * gap);
-    this.tall = Math.sqrt(tall * tall + gap * gap);
+  /** Whether neither of the strips a link is between is held. */
+  private free(at: Placed, { a, b }: TouchLink): boolean {
+    return at.held[this.strip[a]!] === 0 && at.held[this.strip[b]!] === 0;
   }
 
   /** Out of the bodies. */
@@ -282,21 +374,18 @@ export class SpringTouch {
     for (this.by = 0; this.by < this.bodies.length; this.by += 1) {
       const b = this.bodies[this.by]!;
       for (let n = 0; n < this.strips.length; n += 1) {
-        const s = this.strips[n]!;
-        if ((this.held[n] = this.fixedIn(b, s) ? 1 : 0) === 1) continue;
-        const first = s.at * 3;
-        for (let k = 0; k < s.length.length; k += 1) {
-          const i = first + (k + 1) * 3;
-          this.keep(b, s, k);
-          if (this.wayOut(b, x[i]! - b.x, x[i + 1]!, x[i + 2]! - b.z)) this.shift(i, 1);
+        if (b.held[n] === 1) continue;
+        const s = this.strips[n]!, first = s.at * 3, end = first + s.length.length * 3;
+        for (let i = first + 3; i <= end; i += 3) {
+          this.keep(b, i);
+          if (this.wayOut(b, x, i)) this.shift(i, 1);
         }
-        for (let k = 0; k < s.length.length; k += 1) {
-          const o = first + k * 3;
-          this.keep(b, s, k);
-          const t = this.inside(b, o, o + 3);
+        for (let i = first + 3; i <= end; i += 3) {
+          this.keep(b, i);
+          const t = this.inside(b, x, i - 3, i);
           if (t < JOINT_START) continue;
-          if (k === 0) this.shift(o + 3, 1 / t);
-          else this.lever(o, o + 3, t);
+          if (i === first + 3) this.shift(i, turns(t));
+          else this.lever(i - 3, i, t);
         }
       }
       this.whole(b);
@@ -311,29 +400,30 @@ export class SpringTouch {
     const { x, middle } = this;
     this.wide = b.radius + this.thick * this.scale;
     this.tall = b.dome + this.thick * this.scale;
-    for (const { a, b: other } of this.links) {
-      const s = this.strip[a]!;
-      if (this.held[s] === 1 || this.held[this.strip[other]!] === 1) continue;
-      const o = a * 3, i = other * 3;
-      const t = this.over(b, o, i, x);
+    // Further off than this none of a piece that begins here can be in it.
+    const far = (this.wide + Math.hypot(b.side, b.along) + this.widest * this.scale) ** 2;
+    for (const link of this.links) {
+      const o = link.a * 3, i = link.b * 3;
+      const ax = x[o]! - b.x, az = x[o + 2]! - b.z, ux = x[o - 3]! - b.x, uz = x[o - 1]! - b.z;
+      if ((ax * ax + az * az > far && ux * ux + uz * uz > far) || !this.free(b, link)) continue;
+      const t = this.over(b, x, o, i);
       if (t >= 0) this.lever(o, i, t);
       for (let c = 0; c < 3; c += 1) {
         middle[c] = (x[o - 3 + c]! + x[o + c]!) / 2;
         middle[3 + c] = (x[i - 3 + c]! + x[i + c]!) / 2;
       }
-      const half = this.over(b, 0, 3, middle);
+      const half = this.over(b, middle, 0, 3);
       if (half < 0) continue;
       this.lever(o, i, half);
-      if (a - 1 > this.strips[s]!.at) this.lever(o - 3, i - 3, half);
+      if (link.a - 1 > this.strips[this.strip[link.a]!]!.at) this.lever(o - 3, i - 3, half);
     }
   }
 
   /** As {@link inside}, with the way out over a body's top where that is nearer. */
-  private over(b: Placed, o: number, i: number, x: Float64Array): number {
-    const t = this.inside(b, o, i, x);
+  private over(b: Placed, x: Float64Array, o: number, i: number): number {
+    const t = this.inside(b, x, o, i);
     if (t < 0) return t;
-    const dx = x[o]! + (x[i]! - x[o]!) * t - b.x, y = x[o + 1]! + (x[i + 1]! - x[o + 1]!) * t, dz = x[o + 2]! + (x[i + 2]! - x[o + 2]!) * t - b.z;
-    const up = b.neck + this.tall * Math.sqrt(Math.max(0, 1 - (dx * dx + dz * dz) / (this.wide * this.wide))) - y;
+    const up = b.neck + this.tall * Math.sqrt(Math.max(0, 1 - this.level / (this.wide * this.wide))) - (x[o + 1]! + (x[i + 1]! - x[o + 1]!) * t);
     if (up < Math.hypot(this.goX, this.goY, this.goZ)) {
       this.goX = this.goZ = 0;
       this.goY = up;
@@ -401,64 +491,184 @@ export class SpringTouch {
   }
 
   /**
-   * Where the cloth from point `o` to point `i` lies in a body, as a share of the way (-1: it does not): the place on it
-   * nearest to the body's middle line, which goes from its feet up to where its top is round. The way out is `go`.
+   * Where the cloth from the place `o` of `x` to the place `i` lies in a body, as a share of the way (-1: it does not): the
+   * place on it nearest to the body's middle, which goes from its feet up to where its top is round. The way out is `go`.
    */
-  private inside(at: Placed, o: number, i: number, x = this.x): number {
-    const ax = x[o]! - at.x, ay = x[o + 1]!, az = x[o + 2]! - at.z;
-    const ex = x[i]! - x[o]!, ey = x[i + 1]! - ay, ez = x[i + 2]! - x[o + 2]!;
-    // What of it is above the feet, and of that what is beside the body and what is beside its round top.
+  private inside(at: Placed, x: Float64Array, o: number, i: number): number {
+    if (!this.stands(at, x, o, i)) return -1;
+    if (at.round) this.nearest(at);
+    else this.past(at);
+    if (this.least >= this.wide * this.wide) return -1;
+    const { place3: p, best } = this;
+    p[0] = x[o]! + (x[i]! - x[o]!) * best;
+    p[1] = x[o + 1]! + (x[i + 1]! - x[o + 1]!) * best;
+    p[2] = x[o + 2]! + (x[i + 2]! - x[o + 2]!) * best;
+    return this.wayOut(at, p, 0) ? best : -1;
+  }
+
+  /** The cloth from `o` to `i` as a `piece` from a body's middle, what of it stands no lower than the body's feet; whether any does that is not over its top. */
+  private stands(at: Placed, x: Float64Array, o: number, i: number): boolean {
+    const { piece } = this;
+    const y = x[o + 1]!, ey = x[i + 1]! - y, low = Math.min(y, y + ey);
+    if (low >= at.neck + this.tall) return false;
     let lo = 0, hi = 1;
-    if (ay < at.feet || ay + ey < at.feet) {
-      if (Math.abs(ey) < 1e-9 || Math.max(ay, ay + ey) < at.feet) return -1;
-      const cut = (at.feet - ay) / ey;
-      if (ey < 0) hi = cut;
-      else lo = cut;
+    if (low < at.feet) {
+      if (Math.abs(ey) < 1e-9 || Math.max(y, y + ey) < at.feet) return false;
+      if (ey < 0) hi = (at.feet - y) / ey;
+      else lo = (at.feet - y) / ey;
     }
-    const up = this.wide / this.tall;
+    piece[0] = x[o]! - at.x;
+    piece[1] = y;
+    piece[2] = x[o + 2]! - at.z;
+    piece[3] = x[i]! - x[o]!;
+    piece[4] = ey;
+    piece[5] = x[i + 2]! - x[o + 2]!;
+    piece[6] = lo;
+    piece[7] = hi;
+    this.least = Number.POSITIVE_INFINITY;
+    return true;
+  }
+
+  /**
+   * The place on the `piece` nearest to a flat middle. Beside that middle it is as far as from its edge, so from one of
+   * the edges' lines to the next the piece goes past something round.
+   */
+  private past(at: Placed): void {
+    const { cuts, piece } = this;
+    const { cos, sin, side, along } = at;
+    const u = piece[0]! * cos - piece[2]! * sin, v = piece[0]! * sin + piece[2]! * cos;
+    const eu = piece[3]! * cos - piece[5]! * sin, ev = piece[3]! * sin + piece[5]! * cos;
+    const lo = piece[6]!, hi = piece[7]!;
+    // Where it crosses those lines, in order.
+    let n = 0;
+    for (let e = 0; e < 4; e += 1) {
+      const edge = e < 2 ? side : along;
+      if (edge === 0) continue;
+      const t = ((e % 2 === 0 ? -edge : edge) - (e < 2 ? u : v)) / (e < 2 ? eu : ev);
+      if (!(t > lo && t < hi)) continue;
+      let k = n;
+      for (; k > 0 && cuts[k - 1]! > t; k -= 1) cuts[k] = cuts[k - 1]!;
+      cuts[k] = t;
+      n += 1;
+    }
+    cuts[n] = hi;
+    let from = lo;
+    for (let k = 0; k <= n; k += 1) {
+      const to = cuts[k]!, m = (from + to) / 2;
+      const mu = u + eu * m, mv = v + ev * m;
+      const besideU = Math.abs(mu) > side, besideV = Math.abs(mv) > along;
+      piece[0] = besideU ? u - Math.sign(mu) * side : 0;
+      piece[2] = besideV ? v - Math.sign(mv) * along : 0;
+      piece[3] = besideU ? eu : 0;
+      piece[5] = besideV ? ev : 0;
+      piece[6] = from;
+      piece[7] = to;
+      this.nearest(at);
+      from = to;
+    }
+  }
+
+  /** The place on the `piece` nearest to a round body's middle line, if it is nearer than `least`. */
+  private nearest(at: Placed): void {
+    const { piece } = this;
+    const ax = piece[0]!, ay = piece[1]!, az = piece[2]!, ex = piece[3]!, ey = piece[4]!, ez = piece[5]!, lo = piece[6]!, hi = piece[7]!;
     const flat = ex * ex + ez * ez, level = ax * ex + az * ez;
     const rises = ey > 0 || Math.abs(ey) < 1e-9;
     const neck = Math.abs(ey) < 1e-9 ? (ay <= at.neck ? 2 : -1) : (at.neck - ay) / ey;
-    let best = 0, least = Number.POSITIVE_INFINITY;
     // Below the neck: before it on what rises, after it on what falls.
     const low = rises ? lo : Math.max(lo, neck), high = rises ? Math.min(hi, neck) : hi;
     if (low <= high) {
       const t = flat < 1e-9 ? (low + high) / 2 : Math.min(high, Math.max(low, -level / flat));
       const dx = ax + ex * t, dz = az + ez * t;
-      least = dx * dx + dz * dz;
-      best = t;
+      const apart = dx * dx + dz * dz;
+      if (apart < this.least) {
+        this.least = apart;
+        this.best = t;
+      }
     }
     const from = rises ? Math.max(lo, neck) : lo, to = rises ? hi : Math.min(hi, neck);
-    if (from < to) {
-      const uy = (ay - at.neck) * up, vy = ey * up;
-      const all = flat + vy * vy;
-      const t = all < 1e-12 ? from : Math.min(to, Math.max(from, -(level + uy * vy) / all));
-      const dx = ax + ex * t, dy = uy + vy * t, dz = az + ez * t;
-      if (dx * dx + dy * dy + dz * dz < least) best = t;
-    }
-    return this.wayOut(at, ax + ex * best, ay + ey * best, az + ez * best) ? best : -1;
+    if (from >= to) return;
+    // Beside its round top, which is as high as the body is wide when up and down are taken so much larger.
+    const up = this.wide / this.tall;
+    const uy = (ay - at.neck) * up, vy = ey * up;
+    const all = flat + vy * vy;
+    const t = all < 1e-12 ? from : Math.min(to, Math.max(from, -(level + uy * vy) / all));
+    const dx = ax + ex * t, dy = uy + vy * t, dz = az + ez * t;
+    const apart = dx * dx + dy * dy + dz * dz;
+    if (apart >= this.least) return;
+    this.least = apart;
+    this.best = t;
   }
 
-  /** Whether cloth at (dx, y, dz) from a body's middle, y in the world, lies in it; the shortest way out is `go`. */
-  private wayOut(at: Placed, dx: number, y: number, dz: number): boolean {
+  /** Whether the place `i` of `x` lies in a body; the shortest way out is `go`. */
+  private wayOut(at: Placed, x: Float64Array, i: number): boolean {
+    const y = x[i + 1]!;
     if (y < at.feet) return false;
-    const { wide } = this;
-    const up = wide / this.tall;
+    const { wide, tall } = this;
+    const dx = x[i]! - at.x, dz = x[i + 2]! - at.z;
+    const up = wide / tall;
     const high = Math.max(0, y - at.neck) * up;
-    const apart = (this.apart = dx * dx + dz * dz + high * high);
+    if (!at.round) return this.wayOutOfFlat(at, dx, y, dz);
+    const level = dx * dx + dz * dz, apart = level + high * high;
     if (apart >= wide * wide) return false;
+    this.level = level;
     const near = Math.sqrt(apart);
     if (near < 1e-3 * wide) {
       // Dead in the middle: ahead of the body, or anywhere.
+      this.sunk = wide;
       this.goX = (at.wayX !== 0 || at.wayZ !== 0 ? at.wayX : 1) * wide;
       this.goY = 0;
       this.goZ = at.wayZ * wide;
       return true;
     }
     const more = wide / near - 1;
+    this.sunk = wide - near;
     this.goX = dx * more;
     this.goY = (high * more) / up;
     this.goZ = dz * more;
     return true;
   }
+
+  /** The same for a body with a flat middle, the place at (dx, dz) from it and at the height y. */
+  private wayOutOfFlat({ side, along, cos, sin, neck }: Placed, dx: number, y: number, dz: number): boolean {
+    const { wide, tall } = this;
+    const up = wide / tall;
+    const high = Math.max(0, y - neck) * up;
+    const u = dx * cos - dz * sin, v = dx * sin + dz * cos;
+    const pu = Math.sign(u) * Math.max(0, Math.abs(u) - side), pv = Math.sign(v) * Math.max(0, Math.abs(v) - along);
+    const level = pu * pu + pv * pv, apart = level + high * high;
+    if (apart >= wide * wide) return false;
+    this.level = level;
+    const near = Math.sqrt(apart);
+    if (near >= 1e-3 * wide) {
+      const more = wide / near - 1;
+      this.sunk = wide - near;
+      this.goX = (pu * cos + pv * sin) * more;
+      this.goY = (high * more) / up;
+      this.goZ = (pv * cos - pu * sin) * more;
+      return true;
+    }
+    // In its middle: out through the nearest side of it, or over it.
+    const beside = side - Math.abs(u) + wide, ahead = along - Math.abs(v) + wide, over = neck - y + tall;
+    this.sunk = Math.min(beside, ahead, over);
+    this.goX = this.goY = this.goZ = 0;
+    if (over <= this.sunk) {
+      this.goY = over;
+      return true;
+    }
+    const gu = beside <= ahead ? (u < 0 ? -beside : beside) : 0, gv = beside <= ahead ? 0 : v < 0 ? -ahead : ahead;
+    this.goX = gu * cos + gv * sin;
+    this.goZ = gv * cos - gu * sin;
+    return true;
+  }
+}
+
+/** How much further a joint's end goes than the place at the share `t` of it that is put out of a body. */
+function turns(t: number): number {
+  return Math.min(1, t / JOINT_START - 1) / t;
+}
+
+/** How far the part of a body that goes furthest goes in a frame (m): on its way, and as it turns. */
+function wayOf({ from, to, flat }: TouchBody): number {
+  return from.distanceTo(to) + (flat === undefined ? 0 : Math.abs(flat.now - flat.was) * Math.max(flat.side, flat.along));
 }
