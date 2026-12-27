@@ -44,6 +44,13 @@ export const GLYPH_ICONS = [
   'pad-home',
   'pad-stick-left',
   'pad-stick-right',
+  'pad-touchpad',
+  'pad-touchpad-move',
+  'pad-swipe-up',
+  'pad-swipe-down',
+  'pad-swipe-left',
+  'pad-swipe-right',
+  'pad-capture',
   'pad-button',
   'pad-axis',
 ] as const;
@@ -73,15 +80,18 @@ export function padFamily(style: PadStyle, gamepadId: string | null | undefined)
 /** Standard-mapping button index → the generic icon. */
 const PAD_ICONS: readonly GlyphIcon[] = ['pad-south', 'pad-east', 'pad-west', 'pad-north', 'pad-shoulder-left', 'pad-shoulder-right', 'pad-trigger-left', 'pad-trigger-right', 'pad-select', 'pad-start', 'pad-stick-left-press', 'pad-stick-right-press', 'pad-dpad-up', 'pad-dpad-down', 'pad-dpad-left', 'pad-dpad-right', 'pad-home'];
 const DPAD = ['D-pad up', 'D-pad down', 'D-pad left', 'D-pad right'];
+/** The one button past the standard layout (index 17) that browsers give, by family: what is there differs from gamepad to gamepad. */
+const EXTRA_BUTTON = 17;
+const EXTRA_ICONS: Readonly<Partial<Record<GamepadFamily, GlyphIcon>>> = { xbox: 'pad-capture', playstation: 'pad-touchpad', switch: 'pad-capture' };
 /**
  * Standard-mapping button labels per family. Generic uses the letters most
  * PC pads print; Switch pads in
  * the standard mapping put B at the bottom and A on the right.
  */
 const PAD_LABELS: Readonly<Record<GamepadFamily, readonly string[]>> = {
-  xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'LS', 'RS', ...DPAD, 'Xbox'],
-  playstation: ['Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Share', 'Options', 'L3', 'R3', ...DPAD, 'PS'],
-  switch: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'LS', 'RS', ...DPAD, 'Home'],
+  xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'LS', 'RS', ...DPAD, 'Xbox', 'Share'],
+  playstation: ['Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Share', 'Options', 'L3', 'R3', ...DPAD, 'PS', 'Touchpad'],
+  switch: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'LS', 'RS', ...DPAD, 'Home', 'Capture'],
   generic: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'LS', 'RS', ...DPAD, 'Home'],
 };
 
@@ -134,7 +144,7 @@ export function keyName(code: string): string {
 /** A pad button's label and icon for a family. */
 export function padButtonGlyph(button: number, family: GamepadFamily): { label: string; icon: GlyphIcon } {
   const label = PAD_LABELS[family][button];
-  const icon = PAD_ICONS[button];
+  const icon = button === EXTRA_BUTTON ? EXTRA_ICONS[family] : PAD_ICONS[button];
   return label !== undefined && icon !== undefined ? { label, icon } : { label: `Button ${button}`, icon: 'pad-button' };
 }
 
@@ -227,6 +237,10 @@ export function bindingGlyph(b: BindingData, family: GamepadFamily, overrides?: 
       const g = icon !== null ? { label: STICK_NAMES[icon]!, icon } : { label: `Stick ${x}/${Number(b['y'])}`, icon: 'pad-axis' };
       return base(withImage(g, overrides, family));
     }
+    case 'gamepadSwipe':
+      return base(withImage({ label: `Swipe ${String(b['direction'])}`, icon: `pad-swipe-${String(b['direction'])}` }, overrides, family));
+    case 'gamepadTouchMove':
+      return base(withImage({ label: 'Touchpad', icon: 'pad-touchpad-move' }, overrides, family));
     case 'keys1d': {
       const n = keyGlyph(String(b['negative']), overrides, family);
       const p = keyGlyph(String(b['positive']), overrides, family);
@@ -298,6 +312,14 @@ function dpad(which: number | null): string {
     [28, 18, 16, 12],
   ];
   return `<rect x="18" y="18" width="12" height="12" fill="${FACE}"/>` + arms.map(([x, y, w, h], i) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${i === which ? MARK : FACE}" stroke="${INK}" stroke-width="2"/>`).join('');
+}
+
+/** Four arrows' tips by direction, on a touchpad 38 wide and 22 high in the middle of the icon. */
+const SWIPES = { up: 'M24 16 l6 7 h-12 z M22 23 h4 v8 h-4 z', down: 'M24 32 l6 -7 h-12 z M22 17 h4 v8 h-4 z', left: 'M13 24 l7 -6 v12 z M20 22 h13 v4 h-13 z', right: 'M35 24 l-7 -6 v12 z M15 22 h13 v4 h-13 z' } as const;
+const SMALL_ARROWS = 'M24 15 l4 5 h-8 z M24 33 l4 -5 h-8 z M12 24 l6 -4 v8 z M36 24 l-6 -4 v8 z';
+/** A gamepad's touchpad: pressed (filled), or with what a finger does on it. */
+function touchpad(mark: string | null): string {
+  return `<rect x="5" y="13" width="38" height="22" rx="5" fill="${mark === null ? MARK : FACE}" stroke="${INK}" stroke-width="2"/>` + (mark === null ? '' : `<path d="${mark}" fill="${MARK}"/>`);
 }
 
 function mouse(which: 'left' | 'right' | 'middle' | 'wheel' | 'move' | 'position'): string {
@@ -374,6 +396,20 @@ export function glyphSvg(icon: string, text = ''): string {
       return svg(stick('L', true));
     case 'pad-stick-right-press':
       return svg(stick('R', true));
+    case 'pad-touchpad':
+      return svg(touchpad(null));
+    case 'pad-touchpad-move':
+      return svg(touchpad(SMALL_ARROWS));
+    case 'pad-swipe-up':
+      return svg(touchpad(SWIPES.up));
+    case 'pad-swipe-down':
+      return svg(touchpad(SWIPES.down));
+    case 'pad-swipe-left':
+      return svg(touchpad(SWIPES.left));
+    case 'pad-swipe-right':
+      return svg(touchpad(SWIPES.right));
+    case 'pad-capture':
+      return svg(`<rect x="11" y="11" width="26" height="26" rx="6" fill="${FACE}" stroke="${INK}" stroke-width="2"/><circle cx="24" cy="24" r="7" fill="${MARK}" stroke="${INK}" stroke-width="2"/>`);
     case 'mouse-left':
       return svg(mouse('left'));
     case 'mouse-right':

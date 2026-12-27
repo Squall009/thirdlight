@@ -22,6 +22,8 @@
 import { GAMEPAD_FAMILIES, INPUT_ACTIONS_BOUND, isPlayerSlot, MAX_INPUT_BINDINGS } from '@thirdlight/project-model';
 import { deepFreeze, isPlainObject } from '@thirdlight/shared';
 
+import { PadRequests, type PadOutput } from './pad-output';
+
 /** The device the player used last: keyboard and mouse are one device. */
 export type InputDeviceKind = 'keyboardMouse' | 'gamepad';
 /** The gamepad families glyphs distinguish (from the pad's id; `generic` when unknown). */
@@ -44,6 +46,16 @@ export interface InputDeviceStatus {
   readonly detectedFamily?: GamepadFamily;
   /** No gamepad is there for this player now: theirs was unplugged, or they have pressed nothing on one yet (the next free gamepad a button is pressed on is theirs). */
   readonly missing?: true;
+  /** What the gamepad can do past its buttons and sticks: shake (`ctx.input.rumble`), push back with its triggers (`setTriggerResistance`, …), tell of the fingers on its touchpad (`touches`). */
+  readonly rumble?: true;
+  readonly triggers?: true;
+  readonly touchpad?: true;
+  /** It could do more than it does: the game may use it directly once the player allows it (a button with the engine action `connectPad`). */
+  readonly connectable?: true;
+  /** The browser is about to ask the player for it, or waits for a click or a key to do so (a gamepad's button is neither). */
+  readonly connecting?: true;
+  /** It could not be used directly the last time that was tried. */
+  readonly connectFailed?: true;
 }
 
 /** One part of a composite binding's glyph. */
@@ -179,6 +191,8 @@ export const KEY_CODE_RE = /^[A-Za-z0-9]{1,32}$/;
 const CODE_RE = KEY_CODE_RE;
 const PARTS: readonly string[] = ['negative', 'positive', 'up', 'down', 'left', 'right'];
 const FAMILIES: readonly string[] = GAMEPAD_FAMILIES;
+/** What only a gamepad can be: each true or absent. */
+export const PAD_FLAGS = ['missing', 'rumble', 'triggers', 'touchpad', 'connectable', 'connecting', 'connectFailed'] as const;
 const EVENT_TYPES: readonly string[] = ['started', 'rebound', 'cancelled', 'timeout', 'refused', 'reset', 'profile'];
 
 type Fail = { ok: false; field: string; message: string };
@@ -197,15 +211,15 @@ function glyphFields(o: Record<string, unknown>, at: string): Fail | null {
 }
 
 function checkDevice(d: unknown, at = 'input/device'): Fail | null {
-  if (!isPlainObject(d)) return { ok: false, field: at, message: 'device is { kind: keyboardMouse | gamepad, id?, family?, detectedFamily?, missing? }' };
-  const k = onlyKeys(d, ['kind', 'id', 'family', 'detectedFamily', 'missing'], at);
+  if (!isPlainObject(d)) return { ok: false, field: at, message: `device is { kind: keyboardMouse | gamepad, id?, family?, detectedFamily?, ${PAD_FLAGS.join('?, ')}? }` };
+  const k = onlyKeys(d, ['kind', 'id', 'family', 'detectedFamily', ...PAD_FLAGS], at);
   if (k !== null) return k;
   if (d['kind'] !== 'keyboardMouse' && d['kind'] !== 'gamepad') return { ok: false, field: `${at}/kind`, message: 'device kind is keyboardMouse or gamepad' };
   if (d['id'] !== undefined && !text(d['id'])) return { ok: false, field: `${at}/id`, message: `a device id is text of at most ${MAX_TEXT} characters` };
   if (d['family'] !== undefined && !FAMILIES.includes(d['family'] as string)) return { ok: false, field: `${at}/family`, message: `family is ${FAMILIES.join(', ')}` };
-  for (const f of ['detectedFamily', 'missing'] as const) if (d[f] !== undefined && d['kind'] !== 'gamepad') return { ok: false, field: `${at}/${f}`, message: f === 'missing' ? 'only a gamepad can be missing' : 'only a gamepad has a detected family' };
+  if (d['detectedFamily'] !== undefined && d['kind'] !== 'gamepad') return { ok: false, field: `${at}/detectedFamily`, message: 'only a gamepad has a detected family' };
   if (d['detectedFamily'] !== undefined && !FAMILIES.includes(d['detectedFamily'] as string)) return { ok: false, field: `${at}/detectedFamily`, message: `detectedFamily is ${FAMILIES.join(', ')}` };
-  if (d['missing'] !== undefined && d['missing'] !== true) return { ok: false, field: `${at}/missing`, message: 'missing is true or absent' };
+  for (const f of PAD_FLAGS) if (d[f] !== undefined && (d[f] !== true || d['kind'] !== 'gamepad')) return { ok: false, field: `${at}/${f}`, message: `${f} is a gamepad's, true or absent` };
   return null;
 }
 
@@ -369,6 +383,8 @@ export interface InputStatusView {
   /** Whether the game's page is hidden (the last `hidden` the host sent). */
   hidden(): boolean;
   request(r: InputBindingRequest): void;
+  /** Something a script has this player's gamepad do. */
+  pad(output: PadOutput): void;
 }
 
 /** The runtime's copy of what the host last sent, this step's events and the queued requests. */
@@ -384,6 +400,9 @@ export class RuntimeInputStatus {
   private queue: InputBindingRequest[] = [];
   /** Requests dropped over the per-step limit since the last take (the host warns). */
   private dropped = 0;
+
+  /** (`pads`: what scripts have the gamepads do.) */
+  constructor(readonly pads: PadRequests) {}
 
   /** One sampled step's frame entry (absent: nothing changed, no events). */
   apply(entry: InputStatusEntry | undefined): void {
@@ -428,6 +447,7 @@ export class RuntimeInputStatus {
     profile: (): string => this.profileNow,
     hidden: (): boolean => this.hiddenNow,
     request: (r: InputBindingRequest): void => this.push(r),
+    pad: (output: PadOutput): void => this.pads.ask(null, output),
   });
 
   /** The same as one player reads it: their own device with its labels where the host named one, else the first player's. */
@@ -438,6 +458,7 @@ export class RuntimeInputStatus {
         ...this.view,
         device: (): InputDeviceStatus => this.playersNow[slot]?.device ?? this.deviceNow,
         actions: (): readonly InputActionStatus[] => this.playersNow[slot]?.actions ?? this.actionsNow,
+        pad: (output: PadOutput): void => this.pads.ask(slot, output),
       });
       this.playerViews.set(slot, view);
     }

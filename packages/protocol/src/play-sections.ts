@@ -56,6 +56,8 @@ export const GAME_OBSERVATION_SECTIONS = [
   'cursor',
   'hidden',
   'inputBindings',
+  // What scripts have the players' gamepads do now: how they rumble, what their triggers do.
+  'gamepads',
   'counters',
   'health',
   'resources',

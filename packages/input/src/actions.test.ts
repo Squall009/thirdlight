@@ -64,6 +64,36 @@ describe('input actions', () => {
     expect(at(Number.POSITIVE_INFINITY)).toBe(0);
   });
 
+  it('an axis on a gamepad\'s trigger follows how far it is pulled; a button action is down or up', () => {
+    const [LT, RT] = [6, 7];
+    const cfg: InputConfigLike = {
+      actions: [
+        { name: 'gas', type: 'axis1d', map: 'gameplay', bindings: [{ kind: 'gamepadButton', button: RT }, { kind: 'key', code: 'KeyW' }] },
+        { name: 'drive', type: 'axis1d', map: 'gameplay', bindings: [{ kind: 'gamepadButtons1d', negative: LT, positive: RT }] },
+        { name: 'late', type: 'axis1d', map: 'gameplay', deadZone: 0.5, bindings: [{ kind: 'gamepadButton', button: RT }] },
+        { name: 'fire', type: 'button', map: 'gameplay', bindings: [{ kind: 'gamepadButton', button: RT }] },
+      ],
+    };
+    const e = createActionEvaluator(cfg);
+    /** Both triggers pulled so far; a browser takes one for pressed soon after it leaves its place. */
+    const pull = (left: number, right: number, keys: string[] = []): number[] => {
+      const values = Array.from({ length: 17 }, (_, i) => (i === LT ? left : i === RT ? right : 0));
+      const a = e.sample(raw(keys, [], { buttons: values.map((v) => v > 0.1), values, axes: [0, 0, 0, 0] }));
+      return ['gas', 'drive', 'late', 'fire'].map((name) => a[name]!.v);
+    };
+    expect(pull(0, 0)).toEqual([0, 0, 0, 0]);
+    // (A trigger at rest may stand a little off its place.)
+    expect(pull(0.04, 0.04)).toEqual([0, 0, 0, 0]);
+    expect(pull(0, 0.525)).toEqual([0.5, 0.5, 0.05, 1]);
+    expect(pull(0.525, 0)).toEqual([0, -0.5, 0, 0]);
+    expect(pull(1, 0.525)).toEqual([0.5, -0.5, 0.05, 1]);
+    expect(pull(0, 1)).toEqual([1, 1, 1, 1]);
+    // The strongest binding wins: a key is a pull all the way.
+    expect(pull(0, 0.525, ['KeyW'])[0]).toBe(1);
+    // A gamepad that only tells up from down: nothing or all the way.
+    expect(e.sample(raw([], [], pad([RT])))['gas']!.v).toBe(1);
+  });
+
   it('values sit on the 1e-4 grid and a zero is never -0 (inverted or not)', () => {
     const cfg: InputConfigLike = {
       actions: [

@@ -1,8 +1,8 @@
 # Input and rebinding
 
 **Goal:** a new action `dash` on Left Shift and a pad button, a script
-that reads it, a pointer click, and a **Rebind** button so players choose
-their own key. Everything about input:
+that reads it, a pointer click, a **Rebind** button so players choose
+their own key, and a gamepad that is felt. Everything about input:
 [Input](../features/input.md); the fields:
 [the input document](../reference/content-blocks-environment.md#content-input);
 the calls: [`ctx.input`](../reference/script-api.md#ctx-input).
@@ -48,6 +48,17 @@ the bindings are.
    Scripts can do the same with `ctx.input.rebind('dash', {device, policy})`
    and read the outcome in `ctx.input.rebindEvents()`.
 5. **▶ play**, press Left Shift.
+6. **Rumble and triggers.** Add to the script's `step`:
+   ```ts
+   if (ctx.input.pressed('dash')) ctx.input.rumble(0.7, 0.3, 0.15);
+   ctx.input.setTriggerClick('right', 0.3, 0.5, 0.8);
+   ```
+   The dash shakes the gamepad for 0.15 s. The right trigger of a DualSense
+   now gives way like a gun's, once the game may use the gamepad directly: a
+   desktop build may, a browser asks the player. Add a button with the
+   engine action `connectPad`, visible while `$flow.input.connectable`.
+   What works on which gamepad and in which browser:
+   [Past the buttons](../features/input.md#past-the-buttons).
 
 ## Through the API
 
@@ -84,6 +95,10 @@ input. Use `setInput` to share one control set between projects. Test with
   `actionMap: "ui"` stops the character while a menu is open.
 - **Pointer picks need colliders.** `ctx.physics.pickAtPointer` and the
   other queries hit colliders only, in every scene, side views included.
+- **A gamepad that does not shake or push back.** Look at
+  `ctx.input.device()`: without `rumble` or `triggers` this one cannot, here.
+  A DualSense in a browser on Windows does neither until the player allowed
+  the game to use it directly.
 - **A rebind listens to the real device.** Test input cannot answer it;
   `inputBindings.listening` shows it is waiting.
 - **No count of actions:** the input settings fit one 64 KiB command (over a

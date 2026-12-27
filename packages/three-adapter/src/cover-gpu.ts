@@ -151,11 +151,11 @@ export function coverPointsPlacement(d: CoverPointDrawInputs): CoverPlacement {
       const sc = rule.scale ?? [1, 1];
       const size = float(sc[0]).add(size01.mul(sc[1] - sc[0]));
       const quat = copyTurnNode(normal, hangHalfNode(normal, turn01, rule), rule.align ?? 0).toVar();
-      const placed = local.mul(vec4(positionLocal, 1)).xyz.mul(size);
       const ground = vec3(x, p.y.sub(rule.sink ?? 0), z).toVar();
-      setCopyRoot(builder, ground);
+      const point = (v: N): N => rotateNode(quat, local.mul(vec4(v, 1)).xyz.mul(size)).add(ground);
+      setCopyRoot(builder, ground, point);
       setCopyBend(builder, float(rule.bendAway ?? INTERACTOR_DEFAULTS.ruleBend));
-      positionLocal.assign(select(kept, rotateNode(quat, placed).add(ground), vec3(x, DROPPED_Y, z)));
+      positionLocal.assign(select(kept, point(positionLocal), vec3(x, DROPPED_Y, z)));
       if (needsPreviousPlace(builder)) positionPrevious.assign(positionLocal);
       normalLocal.assign(rotateNode(quat, normalize(local.mul(vec4(normalLocal, 0)).xyz)));
       // A normal map's own frame turns with the copy.

@@ -69,6 +69,16 @@ describe('the project save schema', () => {
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'pads', type: 'string', default: 'auto', engine: 'padStyle' }] })).toEqual(['/saveSchema/settings/0/engine']);
   });
 
+  it.each(['rumble', 'triggerEffects'])('how strongly the gamepad answers (%s) is a checkbox or a strength from 0 to 1', (engine) => {
+    const field = (f: object): string[] => problems({ version: 1, slots: 1, settings: [{ key: 'pad', engine, ...f }] });
+    expect(field({ type: 'bool', default: true })).toEqual([]);
+    expect(field({ type: 'number', default: 0.5 })).toEqual([]);
+    expect(field({ type: 'number', min: 0.25, max: 0.75, default: 0.5 })).toEqual([]);
+    expect(field({ type: 'number', default: 1.5 })).toEqual(['/saveSchema/settings/0/default']);
+    expect(field({ type: 'number', min: 0, max: 100, default: 1 })).toEqual(['/saveSchema/settings/0/engine']);
+    expect(field({ type: 'enum', values: ['on', 'off'], default: 'on' })).toEqual(['/saveSchema/settings/0/engine']);
+  });
+
   it('a settings document keeps stored values that still fit, defaults for the rest', () => {
     const fields: SaveSchema['settings'] = [
       { key: 'volume', type: 'number', default: 0.8, engine: 'music' },

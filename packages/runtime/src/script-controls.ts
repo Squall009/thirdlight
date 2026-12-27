@@ -121,6 +121,11 @@ export function saveStoreControl(store: Map<string, unknown>) {
   });
 }
 
+/** The start's injected variables into `ctx.save` (at the start and at every restart). */
+export function setStartVariables(save: Pick<ReturnType<typeof saveStoreControl>, 'set'>, variables: Readonly<Record<string, unknown>> | undefined): void {
+  for (const [k, v] of Object.entries(variables ?? {})) save.set(k, v);
+}
+
 /** `ctx.sockets`. */
 export function socketControlOf(sockets: SocketSystem): BehaviorSockets {
   const vec = (v: unknown): readonly number[] | undefined => (Array.isArray(v) ? (v as number[]) : undefined);

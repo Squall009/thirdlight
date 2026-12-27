@@ -9,8 +9,8 @@
  *
  * - the first step of the tick gets the sampled frame (edges included);
  * - further steps of the same tick get its continuation — a `pressed` button
- *   is `held`, a `released` one is `none`, a press (`anyPressed`) is gone (exactly what a second sample of the
- *   browser owner would return in the same frame: no new device events);
+ *   is `held`, a `released` one is `none`, a press (`anyPressed`) is gone, a finger on the touchpad rests (exactly
+ *   what a second sample of the browser owner would return in the same frame: no new device events);
  * - a tick that runs no step (a display faster than the step rate, a paused
  *   game) keeps its frame for the next tick, merged with the next sample so
  *   no press or release is lost.
@@ -22,7 +22,7 @@
  * the MCP input exercise) is per step and runs in the worker as recorded.
  */
 import { clampActionValue } from '@thirdlight/project-model/input';
-import { mergeInputStatus, upgradeActionFrameV1, type ActionFrame, type ActionSource, type ActionValue, type JumpPhase, type PlayerInput, type PointerSample } from '@thirdlight/runtime';
+import { mergeInputStatus, upgradeActionFrameV1, type ActionFrame, type ActionSource, type ActionValue, type JumpPhase, type PlayerInput, type PointerSample, type TouchSample } from '@thirdlight/runtime';
 
 /**
  * The pointer on a further step of the same tick — where it is
@@ -63,6 +63,23 @@ export function mergePointer(a: PointerSample | undefined, b: PointerSample | un
   };
 }
 
+/** The fingers on the touchpad on a further step of the same tick: where they are, without the sample's movement. */
+const continueTouches = (touches: readonly TouchSample[]): readonly TouchSample[] =>
+  touches.every((t) => t.dx === undefined && t.dy === undefined) ? touches : touches.map(({ id, x, y }) => ({ id, x, y }));
+
+/** Two samples of the touchpad with no step between them: the newer one's fingers, with what each moved in both. */
+function mergeTouches(before: readonly TouchSample[] | undefined, next: readonly TouchSample[] | undefined): readonly TouchSample[] | undefined {
+  if (before === undefined || next === undefined) return next;
+  const share = (v: number): number => q4(Math.min(1, Math.max(-1, v)));
+  return next.map((t) => {
+    const was = before.find((b) => b.id === t.id);
+    if (was === undefined) return t;
+    const dx = share((was.dx ?? 0) + (t.dx ?? 0));
+    const dy = share((was.dy ?? 0) + (t.dy ?? 0));
+    return { id: t.id, x: t.x, y: t.y, ...(dx !== 0 ? { dx } : {}), ...(dy !== 0 ? { dy } : {}) };
+  });
+}
+
 /** An action value that is an amount per sample (`i`) without its amount — what a further step of the same sample sees. */
 function spent(a: ActionValue, p: JumpPhase): ActionValue {
   return { v: 0, ...(a.x !== undefined ? { x: 0 } : {}), ...(a.y !== undefined ? { y: 0 } : {}), p, i: a.i ?? 1 };
@@ -83,7 +100,7 @@ export function continueInput(input: PlayerInput): PlayerInput {
     if (a.i !== undefined) actions[name] = a.v === 0 && (a.x ?? 0) === 0 && (a.y ?? 0) === 0 && p === a.p ? a : spent(a, p);
     else actions[name] = p === a.p ? a : withPhase(a, p);
   }
-  return { ...(input.actions !== undefined ? { actions } : {}), ...(input.pointer !== undefined ? { pointer: continuePointer(input.pointer) } : {}) };
+  return { ...(input.actions !== undefined ? { actions } : {}), ...(input.pointer !== undefined ? { pointer: continuePointer(input.pointer) } : {}), ...(input.touch !== undefined ? { touch: continueTouches(input.touch) } : {}) };
 }
 
 /** An action value with another phase. */
@@ -132,8 +149,9 @@ function mergeInput(before: PlayerInput | undefined, next: PlayerInput): { reado
   const pointer = mergePointer(before.pointer, next.pointer);
   // The first press of both samples (a second one before a step is not seen, as two presses in one sample).
   const press = before.press ?? next.press;
+  const touch = mergeTouches(before.touch, next.touch);
   return {
-    input: { ...(next.actions !== undefined || before.actions !== undefined ? { actions } : {}), ...(pointer !== undefined ? { pointer } : {}), ...(press !== undefined ? { press } : {}) },
+    input: { ...(next.actions !== undefined || before.actions !== undefined ? { actions } : {}), ...(pointer !== undefined ? { pointer } : {}), ...(press !== undefined ? { press } : {}), ...(touch !== undefined ? { touch } : {}) },
     owed: owed.size > 0 ? owed : null,
   };
 }

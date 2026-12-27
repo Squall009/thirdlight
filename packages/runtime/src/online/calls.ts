@@ -17,7 +17,8 @@
  *   at once, and the others are told when no script of theirs does the same.
  * - What is on the **screen** (the interface, the camera, the music) stays on
  *   the machine it is asked on. What an object of the server's asks for is on
- *   everybody's, and on that of who joins later when it stays so.
+ *   everybody's, and on that of who joins later when it stays so. A player's
+ *   **gamepad** is at their machine: what a script has it do is done there.
  *
  * A script on an object that is not networked does the same everywhere only
  * as long as it sees the same. What a player presses is seen on their machine
@@ -35,6 +36,7 @@
 import { isPlainObject } from '@thirdlight/shared';
 
 import type { BehaviorSpawnControl } from '../types';
+import { padRequestOf, type PadRequest } from '../pad-output';
 import type { PrimitiveEventRecord } from '../types-behavior';
 import { EVENT, type OnlineGame } from './game';
 import { MACHINES_MAX, serialOf } from './numbers';
@@ -136,6 +138,8 @@ const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
     activate: stays('camera', 1), deactivate: stays('camera', 1), setPriority: stays('priority', 1), setTarget: stays('target', 1), set: stays('camera.set', 1, { merged: 1 }),
     setSeeThrough: stays('seeThrough', 0, { merged: 0 }), turn: screen(), shake: screen(), kick: screen(),
   },
+  // (A gamepad's trigger stays as it was set, the rest passes.)
+  pads: { play: screen({ answer: undefined }), hold: screen({ answer: undefined, stays: (a) => `trigger/${(a[0] as Extract<PadRequest, { op: 'trigger' }>).side}` }) },
   modes: { switch: stays('mode') },
   dialogue: { start: screen(), stop: screen(), advance: screen(), choose: screen(), resume: screen(), set: game() },
   voxel: { set: edit, dig: edit, paint: edit, restore: edit },
@@ -376,6 +380,23 @@ export class OnlineCalls {
     const table = this.host.table();
     const those = this.only !== null ? [this.only.machine] : table !== null && !this.alone(table) && this.reads.size > 0 ? [...this.reads] : null;
     return those === null ? this.host.machines() : new Set(those.filter((machine) => machine !== NOWHERE));
+  }
+
+  /** A script has a player's gamepad do something (`player` null: that of whoever it speaks to, else of the first player at each machine it is for): their machine does it. */
+  pad(asked: PadRequest): void {
+    const { game } = this.host;
+    const request = { ...asked, player: asked.player ?? this.only?.slot ?? null };
+    const make = (): void => game.pads.push(request);
+    const table = this.host.table();
+    if (table === null) return make();
+    const api = 'pads';
+    const method = request.op === 'trigger' ? 'hold' : 'play';
+    const call: Call = { api, method, args: [request], make };
+    const alike = this.alike(table);
+    if (request.player === null) return void this.route(table, ruleOf(api, method)!, call, alike, 0);
+    const machine = this.host.machineOf(request.player);
+    if (machine === table.machine) make();
+    else if (machine !== undefined && alike?.includes(machine) === false) table.tell(EVENT.call, { ...pack(call), w: 1 }, machine);
   }
 
   /** What a script reads of what players at other machines did. */
@@ -619,6 +640,10 @@ export class OnlineCalls {
     if (api === 'sprite') return on((fields['animators']?.value as { sprite(id: unknown): unknown } | undefined)?.sprite(first), rest);
     if (api === 'entity') return on((fields['entities']?.value as { handle(writer: string, id: unknown): unknown } | undefined)?.handle(WRITER, first), rest);
     if (api === 'voxel') return on((fields['voxels']?.value as { world(name: unknown): unknown } | undefined)?.world(first), rest);
+    if (api === 'pads') {
+      const request = padRequestOf(first);
+      return request === null ? false : this.host.game.pads.push(request);
+    }
     if (api === 'audio' && owner !== undefined) return on((fields['audioOwned']?.value as ((id: string) => unknown) | undefined)?.(owner), args);
     return on(fields[api]?.value, args);
   }

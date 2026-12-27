@@ -27,7 +27,7 @@
  * No browser API here: the binding polls the devices and hands their state in.
  */
 import type { InputPress, PlayerInput, PointerSample } from '@thirdlight/runtime';
-import { createActionEvaluator, type InputActionLike, type InputConfigLike, type RawDeviceState } from './actions';
+import { createActionEvaluator, type InputActionLike, type InputConfigLike, type PadState, type RawDeviceState } from './actions';
 import { PAD_IN_USE_AXIS } from './virtual-pad';
 
 /** One device: a gamepad by its slot in the browser's list, or the keyboard with the mouse. */
@@ -43,7 +43,6 @@ export interface LocalPlayers {
   readonly joinAction: string | null;
 }
 
-type PadState = NonNullable<RawDeviceState['gamepad']>;
 type Pads = readonly (PadState | null)[];
 type Evaluator = ReturnType<typeof createActionEvaluator>;
 
@@ -71,6 +70,8 @@ const NO_INPUT: RawDeviceState = { keys: NO_KEYS, pressedKeys: NO_KEYS, gamepad:
 
 const pushed = (p: PadState): boolean => p.axes.some((v) => Math.abs(v) > PAD_IN_USE_AXIS);
 const atRest = (p: PadState): boolean => !p.buttons.includes(true) && !pushed(p);
+/** The fingers on a gamepad's touchpad as a frame carries them (none: nothing). */
+export const touchOf = (pad: PadState | null): Pick<PlayerInput, 'touch'> => (pad?.touch === undefined || pad.touch.fingers.length === 0 ? {} : { touch: pad.touch.fingers });
 
 /** A player besides the first. */
 interface Other {
@@ -174,26 +175,31 @@ export function createPlayerDevices(given: InputConfigLike) {
     },
     /** The first player's slot (null: nobody plays here). */
     first,
-    /** Who plays here now (null: a game of one player, every device is theirs). Called every frame; the same object again changes nothing. */
-    set(next: LocalPlayers | null): void {
-      if (next === players) return;
+    /**
+     * Who plays here now (null: a game of one player, every device is theirs). Called every frame; the same object again changes nothing.
+     * Returns what another player goes on playing on who is the first one now (null: nobody is, or they have nothing yet).
+     */
+    set(next: LocalPlayers | null): PlayerDevice | null {
+      if (next === players) return null;
       const nobody = first() === null;
+      let theirs: PlayerDevice | null = null;
       players = next;
       const [lead, ...rest] = next?.slots ?? [];
       if (nobody && lead !== undefined) {
         // They play on what they joined with; what they hold of it is let go first.
-        const device = asked.shift()?.device ?? null;
-        settle(device);
-        free(device);
+        theirs = asked.shift()?.device ?? null;
+        settle(theirs);
+        free(theirs);
       }
       for (const o of [...others.values()]) {
         if (rest.includes(o.slot)) continue;
         others.delete(o.slot);
         // Who is the first now goes on playing on their device.
-        if (o.slot === lead) settle(o.device);
+        if (o.slot === lead) settle((theirs = o.device));
         else free(o.device);
       }
       for (const slot of rest) if (!others.has(slot)) others.set(slot, { slot, device: asked.shift()?.device ?? null, evaluator: newcomer(), press: null });
+      return theirs;
     },
     /** The first player uses a device (told at every look at it while they do). */
     firstPlaysOn(device: PlayerDevice, now: number): void {
@@ -292,7 +298,7 @@ export function createPlayerDevices(given: InputConfigLike) {
         const keyboard = o.device === 'keyboard';
         const raw: RawDeviceState = keyboard ? { ...NO_INPUT, keys: hand.keys, pressedKeys: hand.pressedKeys, pointer: hand.pointer, now } : { ...NO_INPUT, gamepad: pad, pads: pads.map((p, i) => (i === o.device ? p : null)), now };
         const actions = o.evaluator.sample(raw, active(o.slot));
-        out[o.slot] = { actions, ...(keyboard && hand.sample !== null ? { pointer: hand.sample } : {}), ...(o.press !== null ? { press: o.press } : {}) };
+        out[o.slot] = { actions, ...(keyboard && hand.sample !== null ? { pointer: hand.sample } : {}), ...(o.press !== null ? { press: o.press } : {}), ...touchOf(pad) };
         o.press = null;
       }
       return out;

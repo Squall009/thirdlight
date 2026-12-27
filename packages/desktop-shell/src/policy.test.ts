@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { machineMemoryFromQuery } from '@thirdlight/shared';
-import { allowNavigation, allowPermission, deniedUrlPatterns, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, GRAPHICS_START_MS, GRAPHICS_STARTS_MAX, graphicsGoneAction, PAGE_DIES_AGAIN_MS, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { allowDevice, allowNavigation, allowPermission, deniedUrlPatterns, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, GRAPHICS_START_MS, GRAPHICS_STARTS_MAX, graphicsGoneAction, PAGE_DIES_AGAIN_MS, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 
 const key = (k: string, mods: Partial<{ alt: boolean; control: boolean; meta: boolean; shift: boolean }> = {}, type = 'keyDown') => ({ type, key: k, alt: false, control: false, meta: false, shift: false, ...mods });
 
@@ -18,6 +18,18 @@ describe('policy: what the desktop window lets through', () => {
     expect(allowPermission('pointerLock')).toBe(true);
     const refused = ['geolocation', 'media', 'notifications', 'openExternal', 'clipboard-read', 'hid', 'usb', 'unknown'];
     expect(refused.filter((p) => !allowPermission(p))).toHaveLength(refused.length);
+  });
+
+  it('gives the game a DualSense to use directly and no other device, and not one Steam hands on as its own pad', () => {
+    const [dualSense, edge, otherPad, keyboard] = [[0x054c, 0x0ce6], [0x054c, 0x0df2], [0x045e, 0x0b13], [0x046d, 0xc31c]].map(([vendorId, productId]) => ({ vendorId, productId }));
+    const allowed = (device: { vendorId?: number; productId?: number }, steamPads?: string, over = {}): boolean => allowDevice({ deviceType: 'hid', origin: 'tlgame://game', device, ...over }, steamPads);
+    expect([dualSense, edge, otherPad, keyboard, {}].map((d) => allowed(d!))).toEqual([true, true, false, false, false]);
+    expect(allowed(dualSense!, undefined, { deviceType: 'usb' })).toBe(false);
+    expect(['https://example.com', 'tlgame://other', 'null', ''].filter((origin) => allowed(dualSense!, undefined, { origin }))).toEqual([]);
+
+    expect([dualSense, edge].map((d) => allowed(d!, '0x28de/0x1142,0x054c/0x0ce6,0x045e/0x0b13'))).toEqual([false, true]);
+    expect([dualSense, edge].map((d) => allowed(d!, '0x054C/0x0CE6, 0x054C/0x0DF2'))).toEqual([false, false]);
+    expect(['', '0x28de/0x1142', '@file', ',,/'].map((steamPads) => allowed(dualSense!, steamPads))).toEqual([true, true, true, true]);
   });
 
   it('cancels http, https, ws, file and ftp requests, never wss and the game scheme; a game played online may open ws', () => {

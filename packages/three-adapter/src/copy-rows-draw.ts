@@ -234,14 +234,14 @@ export const rowsPlacement = {
     const pos = c.v[0]!.xyz;
     const quat = c.v[1]!;
     const scale = c.v[2]!.xyz.mul(shrinkOf(pos, c.shrinkReach)).toVar();
-    setCopyRoot(builder, pos);
+    const point = (p: N): N => rotate(quat, c.local.mul(TSL.vec4(p, 1)).xyz.mul(scale)).add(pos);
+    setCopyRoot(builder, pos, point);
     setCopyBend(builder, c.bend);
     if (dropsFaded(builder.material!)) rowFade.assign(c.fade);
-    const p = c.local.mul(TSL.vec4(TSL.positionLocal, 1)).xyz;
-    TSL.positionLocal.assign(rotate(quat, p.mul(scale)).add(pos));
+    TSL.positionLocal.assign(point(TSL.positionLocal));
     const b = builder as unknown as { needsPreviousData?: () => boolean; hasGeometryAttribute?: (name: string) => boolean };
     // Velocity passes: the copies stand still (their previous place is this one).
-    if (b.needsPreviousData?.() === true) TSL.positionPrevious.assign(rotate(quat, c.local.mul(TSL.vec4(TSL.positionPrevious, 1)).xyz.mul(scale)).add(pos));
+    if (b.needsPreviousData?.() === true) TSL.positionPrevious.assign(point(TSL.positionPrevious));
     if (b.hasGeometryAttribute?.('normal') !== false) TSL.normalLocal.assign(TSL.normalize(rotate(quat, TSL.normalize(c.local.mul(TSL.vec4(TSL.normalLocal, 0)).xyz).div(safeScale(scale)))));
     // A normal map's own frame turns with the copy (its scale without the shrink: a copy shrunk to nothing draws nothing).
     if (b.hasGeometryAttribute?.('tangent') === true) TSL.tangentLocal.assign(rotate(quat, c.local.mul(TSL.vec4(TSL.tangentLocal, 0)).xyz.mul(c.v[2]!.xyz)));

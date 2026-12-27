@@ -29,7 +29,7 @@ import type { ModelErrorV2 } from './errors';
 import { DEFAULT_INPUT, DEFAULT_INPUT_3D, PAD_STYLES, padStyleOf, projectInputMaps } from './input';
 import { richTextGlyphAction } from './rich-text';
 import { frameRateCapOf } from './frame-rate-cap';
-import { SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, type SettingsEngineBinding } from './save-schema';
+import { isPadBinding, SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, type SettingsEngineBinding } from './save-schema';
 import { MEMORY_SCALE_MAX, QUALITY_LEVEL_ID_RE } from './quality-levels';
 
 // ---------------------------------------------------------------------------
@@ -134,6 +134,8 @@ export type UiEngineAction =
   | 'rebind'
   | 'cancelRebind'
   | 'resetBindings'
+  // Let the game use the player's gamepad directly (adaptive triggers, the touchpad): the browser asks them, so it takes a click or a key.
+  | 'connectPad'
   // The game shell — open one of its screens (`screen`); move on to the next listed scene (deprecated: the game loads its levels).
   | 'open'
   | 'nextScene'
@@ -410,7 +412,7 @@ export const UI_INPUT_MAX_KEYS = 8;
 
 export const UI_WIDGET_TYPES: readonly UiWidgetType[] = ['panel', 'stack', 'grid', 'text', 'image', 'bar', 'button', 'list', 'input'];
 /** The engine actions, in the order the editor offers them (the scene actions before the deprecated flow actions they replace). */
-export const UI_ENGINE_ACTIONS: readonly UiEngineAction[] = Object.freeze(['resume', 'pause', 'reloadScene', 'loadScene', 'unloadScene', 'restartLevel', 'newGame', 'continue', 'quitToTitle', 'settings', 'load', 'save', 'back', 'setSetting', 'mute', 'unmute', 'rebind', 'cancelRebind', 'resetBindings', 'open', 'online', 'nextScene', 'quit'] as const);
+export const UI_ENGINE_ACTIONS: readonly UiEngineAction[] = Object.freeze(['resume', 'pause', 'reloadScene', 'loadScene', 'unloadScene', 'restartLevel', 'newGame', 'continue', 'quitToTitle', 'settings', 'load', 'save', 'back', 'setSetting', 'mute', 'unmute', 'rebind', 'cancelRebind', 'resetBindings', 'connectPad', 'open', 'online', 'nextScene', 'quit'] as const);
 /**
  * Engine actions that decide a game's flow — the engine does not know what a
  * level restart, a new game or the next level is. They keep working (a run
@@ -654,6 +656,8 @@ function validateActions(errors: ModelErrorV2[], v: unknown, path: string, refs:
             if (frameRateCapOf(a['value']) === undefined) err(errors, 'field_value', `${p}/value`, 'a frame-rate cap is 30, 60, 120 or none', a['value'], '30 | 60 | 120 | none');
           } else if (a['setting'] === 'textureMemory') {
             if (!isNum(a['value'], 1, MEMORY_SCALE_MAX)) err(errors, 'field_value', `${p}/value`, `a texture memory is a scale 1–${MEMORY_SCALE_MAX}`, a['value'], `1..${MEMORY_SCALE_MAX}`);
+          } else if (isPadBinding(a['setting'])) {
+            if (!isNum(a['value'], 0, 1)) err(errors, 'field_value', `${p}/value`, `${String(a['setting'])} is a strength 0–1 (0: off)`, a['value'], '0..1');
           } else if (a['setting'] === 'padStyle') {
             if (padStyleOf(a['value']) === undefined) err(errors, 'field_value', `${p}/value`, `a pad button style is one of ${PAD_STYLES.join(', ')}`, a['value'], PAD_STYLES.join(' | '));
           } else if (!isNum(a['value'], 0, 1) && !(typeof a['value'] === 'string' && QUALITY_LEVEL_ID_RE.test(a['value']))) err(errors, 'field_value', `${p}/value`, 'a setting value is 0–1 (a volume) or a quality level id (low, medium, high or the project\'s own)', a['value'], '0..1 | a level id');

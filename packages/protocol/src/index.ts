@@ -236,6 +236,7 @@ export {
   RELAY_MAX_UI_EDGES,
   RELAY_GAMEPAD_BUTTONS,
   RELAY_GAMEPAD_AXES,
+  RELAY_GAMEPAD_TOUCHES,
   type RelayGamepad,
   type RelayUiEdge,
   type RelayPointer,

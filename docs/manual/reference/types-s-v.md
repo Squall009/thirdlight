@@ -1,4 +1,4 @@
-# Types (StairFacing to VoxelKitSlot)
+# Types (StairFacing to VoxelKitSheetLayout)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -163,6 +163,25 @@ Declared in `packages/commands/src/change-types.ts`.
 ```ts
 /** The three built-in surface-preset names. */
 type SurfacePresetName = 'matte-ground' | 'signal-red' | 'emissive-accent';
+```
+
+<a id="type-swipe-directions"></a>
+### SWIPE_DIRECTIONS
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+/** The way a finger swipes over a gamepad's touchpad. */
+const SWIPE_DIRECTIONS: readonly ["up", "down", "left", "right"];
+```
+
+<a id="type-swipe-direction"></a>
+### SwipeDirection
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+type SwipeDirection = (typeof SWIPE_DIRECTIONS)[number];
 ```
 
 <a id="type-three-player-layouts"></a>
@@ -636,6 +655,8 @@ type UiEngineAction =
   | 'rebind'
   | 'cancelRebind'
   | 'resetBindings'
+  // Let the game use the player's gamepad directly (adaptive triggers, the touchpad): the browser asks them, so it takes a click or a key.
+  | 'connectPad'
   // The game shell — open one of its screens (`screen`); move on to the next listed scene (deprecated: the game loads its levels).
   | 'open'
   | 'nextScene'
@@ -1435,20 +1456,5 @@ interface VoxelKitSheetLayout {
   /** Authored pixels a metre. */
   pxPerMetre: number;
   regions: Array<{ id: string; kind: TrimRegion['kind']; metres: number; y: [number, number]; x?: [number, number] }>;
-}
-```
-
-<a id="type-voxel-kit-slot"></a>
-### VoxelKitSlot
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-/** One filled slot: its meshes, and the game's data for it. */
-interface VoxelKitSlot {
-  /** One or more meshes (an empty slot is not stored: leave the slot out). */
-  meshes: VoxelKitSlotMesh[];
-  /** The game's own data for this slot (break, sound, physics …), never read by the engine. */
-  gameData?: VoxelKitJson;
 }
 ```

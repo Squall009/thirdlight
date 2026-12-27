@@ -1,18 +1,18 @@
 /**
  * Test-only: the interaction field on the CPU — the pass and the foliage
  * read of `interaction-field.ts` run with numbers over the same steps
- * (`stampSteps`, `decaySteps`, `bendPushSteps`, `bendOffsetSteps`) and the
- * same window (`CameraWindow`), with float32 state and the sampler's
+ * (`stampSteps`, `leanSteps`, `decaySteps`, `plantPressSteps`,
+ * `plantBendSteps`) and the same window (`CameraWindow`), with float32 state and the sampler's
  * bilinear filter (clamped to the edge). NOT part of the public surface —
  * imported only by .test.ts files.
  */
 import { CameraWindow, scrolledSourceAt } from './camera-window';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
-import { bendCapacity, bendOffsetSteps, bendPushSteps, decaySteps, INTERACTION_CELL_M, INTERACTION_TEXELS, PRESSED_EPSILON, stampSteps, STAMP_FLOATS, type InteractionStamps } from './interaction-field';
+import { decaySteps, INTERACTION_CELL_M, INTERACTION_TEXELS, leanSteps, plantBendSteps, plantPressSteps, PRESSED_EPSILON, stampSteps, STAMP_FLOATS, type InteractionStamps, type PlantVertex } from './interaction-field';
 
 export class InteractionFieldReference {
   readonly window: CameraWindow;
-  /** A: velocity x, z, pressed, foot; B: top, rate, radius, press as stamped (heights relative to `base`). */
+  /** A: velocity x, z, pressed, foot; B: top, rate, lean x, lean z (heights relative to `base`). */
   a: Float32Array;
   b: Float32Array;
   base: number | null = null;
@@ -42,21 +42,21 @@ export class InteractionFieldReference {
           const left = decaySteps(CPU_SCALAR_OPS, pressed, this.b[s + 1]!, dt);
           const keep = pressed > PRESSED_EPSILON ? left / Math.max(pressed, PRESSED_EPSILON) : 0;
           a.set([this.a[s]! * keep, this.a[s + 1]! * keep, left, this.a[s + 3]! + shift], o);
-          b.set([this.b[s]! + shift, this.b[s + 1]!, this.b[s + 2]!, this.b[s + 3]!], o);
+          b.set([this.b[s]! + shift, this.b[s + 1]!, this.b[s + 2]! * keep, this.b[s + 3]! * keep], o);
         }
         const [px, pz] = this.window.texelCentre(i, j);
         for (let k = 0; k < stamps.count; k++) {
           const q = stamps.packed.subarray(k * STAMP_FLOATS, (k + 1) * STAMP_FLOATS);
           const foot = q[4]! - base;
           const top = q[5]! - base;
-          const st = stampSteps(CPU_SCALAR_OPS, px, pz, { ax: q[0]!, az: q[1]!, bx: q[2]!, bz: q[3]!, radius: q[6]!, strength: q[7]! });
+          const st = stampSteps(CPU_SCALAR_OPS, px, pz, { ax: q[0]!, az: q[1]!, bx: q[2]!, bz: q[3]!, radius: q[6]!, strength: q[7]!, before: q[11]! });
           if (st.value > a[o + 2]!) {
+            const lain = leanSteps(CPU_SCALAR_OPS, b[o + 2]!, b[o + 3]!, a[o + 2]!, st);
             a.set([q[8]!, q[9]!, st.value, foot], o);
-            b.set([top, st.value * q[10]!, q[6]!, st.value], o);
+            b.set([top, st.value * q[10]!, lain.x, lain.z], o);
           } else if (a[o + 2]! < PRESSED_EPSILON && st.d < q[6]! + this.cellM * 2) {
             a[o + 3] = foot;
             b[o] = top;
-            b[o + 2] = q[6]!;
           }
         }
       }
@@ -81,18 +81,15 @@ export class InteractionFieldReference {
     return top * (1 - fy) + bottom * fy;
   }
 
-  /** The bend offset (world) of a foliage vertex at `p`, `height` above its root, bend weight `weight` (null: none), rule factor `ruleBend`. */
-  bendAt(p: readonly [number, number, number], height: number, weight: number | null, ruleBend = 1): [number, number, number] {
-    const [u, v] = this.window.uvAt(p[0], p[2]);
-    const T = this.texels;
-    const edge = Math.min(Math.min(u, v), Math.min(1 - u, 1 - v)) * T;
-    const pressed = this.sample('a', 2, u, v);
+  /** The bend offset (world) of a plant's vertex `v` whose stem's foot stands at `foot`, rule factor `ease`. */
+  bendAt(foot: readonly [number, number, number], v: PlantVertex<number>, ease = 1): [number, number, number] {
+    const [u, w] = this.window.uvAt(foot[0], foot[2]);
+    const edge = Math.min(Math.min(u, w), Math.min(1 - u, 1 - w)) * this.texels;
+    const pressed = this.sample('a', 2, u, w);
     if (edge <= 1 || pressed <= PRESSED_EPSILON || this.base === null) return [0, 0, 0];
-    const e = 1 / T;
-    const read = { pressed, gx: this.sample('b', 3, u + e, v) - this.sample('b', 3, u - e, v), gz: this.sample('b', 3, u, v + e) - this.sample('b', 3, u, v - e), foot: this.sample('a', 3, u, v), top: this.sample('b', 0, u, v), radius: this.sample('b', 2, u, v) };
-    const h = Math.max(height, 0);
-    const push = bendPushSteps(CPU_SCALAR_OPS, read, p[1] - this.base, bendCapacity(weight, h) * ruleBend);
-    const o = bendOffsetSteps(CPU_SCALAR_OPS, push, h);
+    const read = { pressed, lx: this.sample('b', 2, u, w), lz: this.sample('b', 3, u, w), foot: this.sample('a', 3, u, w), top: this.sample('b', 0, u, w) };
+    const p = plantPressSteps(CPU_SCALAR_OPS, read, foot[1] - this.base, v);
+    const o = plantBendSteps(CPU_SCALAR_OPS, { ...p, amount: p.amount * ease }, v);
     return [o.x, o.y, o.z];
   }
 }

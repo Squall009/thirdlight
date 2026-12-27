@@ -1,6 +1,7 @@
 /**
  * What one player's input in a step is made of: the named actions, the
- * pointer, and the key or button that went down. A frame carries these for
+ * pointer, the key or button that went down, and the fingers on a gamepad's
+ * touchpad. A frame carries these for
  * the first local player as its own fields and for everybody else under
  * `players` (player-input.ts), checked by the same rules.
  */
@@ -71,6 +72,24 @@ export interface InputPress {
   readonly device: 'keyboard' | 'mouse' | 'gamepad';
   readonly code: string;
 }
+
+/**
+ * A finger on the player's gamepad's touchpad. Its place is a share of the
+ * touchpad from the top left, quantized to 1e-4.
+ */
+export interface TouchSample {
+  /** The same for as long as the finger stays down. */
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  /** Movement since the last sample, as shares of the touchpad's width / height (y down); absent 0. */
+  readonly dx?: number;
+  readonly dy?: number;
+}
+/** Fingers a touchpad tells apart at once. */
+export const MAX_TOUCHES = 2;
+const TOUCH_ID_MAX = 255;
+const TOUCH_KEYS = new Set(['id', 'x', 'y', 'dx', 'dy']);
 
 /** The pointer's button bits (DOM `buttons`). */
 export const POINTER_BUTTON_BITS = Object.freeze({ left: 1, right: 2, middle: 4 } as const);
@@ -145,6 +164,23 @@ export function validatePointerSample(value: unknown): { ok: true; pointer: Poin
   const out: Record<string, number | boolean> = { x: value['x'] as number, y: value['y'] as number };
   for (const k of ['dx', 'dy', 'wheel', 'buttons', 'pressed', 'released', 'over', 'locked', 'overUi'] as const) if (value[k] !== undefined) out[k] = value[k] as number | boolean;
   return { ok: true, pointer: Object.freeze(out) as unknown as PointerSample };
+}
+
+/** Validate a sample of the touchpad strictly: the fingers on it (frozen copies with only the fields given). */
+export function validateTouches(raw: unknown): { ok: true; touches: readonly TouchSample[] } | { ok: false; field: string; message: string } {
+  if (!Array.isArray(raw) || raw.length > MAX_TOUCHES) return { ok: false, field: 'touch', message: `touch lists at most ${MAX_TOUCHES} fingers on the touchpad` };
+  const unit = (v: unknown): boolean => typeof v === 'number' && v >= 0 && v <= 1;
+  const moved = (v: unknown): boolean => v === undefined || (typeof v === 'number' && v >= -1 && v <= 1);
+  const touches: TouchSample[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const t: unknown = raw[i];
+    if (!isPlainObject(t) || !Number.isInteger(t['id']) || (t['id'] as number) < 0 || (t['id'] as number) > TOUCH_ID_MAX || !unit(t['x']) || !unit(t['y']) || !moved(t['dx']) || !moved(t['dy'])) {
+      return { ok: false, field: `touch/${i}`, message: `a finger on the touchpad is { id: 0-${TOUCH_ID_MAX}, x, y (0-1 from the top left), dx?, dy? (-1 to 1) }` };
+    }
+    for (const k in t) if (hasOwn.call(t, k) && !TOUCH_KEYS.has(k)) return { ok: false, field: `touch/${i}/${k}`, message: `unknown field "${k}" of a finger on the touchpad` };
+    touches.push(Object.freeze({ id: t['id'] as number, x: t['x'] as number, y: t['y'] as number, ...(t['dx'] !== undefined ? { dx: t['dx'] as number } : {}), ...(t['dy'] !== undefined ? { dy: t['dy'] as number } : {}) }));
+  }
+  return { ok: true, touches: Object.freeze(touches) };
 }
 
 /**

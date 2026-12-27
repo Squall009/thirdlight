@@ -208,6 +208,8 @@ export interface Runtime {
    * limit; the host carries them out after the frame.
    */
   takeBindingRequests?(): { readonly requests: readonly import('./input-status').InputBindingRequest[]; readonly dropped: number };
+  /** What scripts asked of the players' gamepads since the last call (`ctx.input.rumble`, …), and how many were dropped over the limit; the page plays them. */
+  takePadRequests?(): { readonly requests: readonly import('./pad-output').PadRequest[]; readonly dropped: number };
   getCamera():{ ok: true; camera: CameraInfo } | { ok: false; error: RuntimeError };
   /** Idempotent: second call ⇒ `{ ok: true, alreadyDisposed: true }`. */
   dispose(): { ok: true; alreadyDisposed?: true } | { ok: false; error: RuntimeError };

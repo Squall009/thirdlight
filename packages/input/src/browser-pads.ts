@@ -4,6 +4,7 @@
  * listeners and the pads' fresh presses for `anyPressed`. What a lost or unsupported pad means
  * for the rest of the binding (menus, held state, diagnostics) is the host's.
  */
+import type { PadState } from './actions';
 import { GAMEPAD_DEAD_ZONE } from './types';
 
 const DEVICE_ID_MAX = 64;
@@ -19,6 +20,12 @@ export function clipDeviceId(id: unknown): string {
 
 export const padButtons = (gp: Gamepad): boolean[] => Array.from(gp.buttons, (b) => b?.pressed === true);
 export const padAxes = (gp: Gamepad): number[] => Array.from(gp.axes, (a) => (typeof a === 'number' && Number.isFinite(a) ? a : 0));
+/** A gamepad's state as a sample reads it. */
+export const padState = (gp: Gamepad): PadState => ({
+  buttons: padButtons(gp),
+  values: Array.from(gp.buttons, (b) => (typeof b?.value === 'number' && Number.isFinite(b.value) ? Math.min(1, Math.max(0, b.value)) : Number(b?.pressed === true))),
+  axes: padAxes(gp),
+});
 
 /** What the pad tracker tells and asks the rest of the binding. */
 export interface PadHost {

@@ -158,6 +158,7 @@ where it belongs, once:
 | the world | `ctx.signals.emit`, `ctx.effects.play`, `ctx.decals.spawn`, `ctx.timeline.play`, a sound at a place | everybody sees and hears it |
 | a block world | `ctx.voxels.dig`, `set`, `paint` | everybody makes the same changes in the same order |
 | the screen | `ctx.ui.set`, `ctx.ui.show`, `ctx.camera.shake`, `ctx.audio.music` | on the machine the script runs on; from a script on a shared object of the server's, on every screen |
+| a gamepad | `ctx.input.rumble`, `setTriggerClick` | as on the screen; asked of one player (`player.input.rumble`, or after `showTo`), on theirs alone |
 
 - **For one player only.** What a script shows comes up on every screen: it runs
   on the server and is told to all, or it runs on every machine.

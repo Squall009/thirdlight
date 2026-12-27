@@ -5,7 +5,7 @@
  * it, the game shell's save seam and the UI's slot pictures. Kept apart from
  * `host.ts` so the host only wires it in.
  */
-import { ambientOcclusionOf, renderScaleOf, type Runtime, type SaveSchema, type SaveStorageInfo, type SettingsFieldValue, type SettingsVolumeBinding } from '@thirdlight/runtime';
+import { ambientOcclusionOf, isPadBinding, padStrengthOf, renderScaleOf, type Runtime, type SaveSchema, type SaveStorageInfo, type SettingsFieldValue, type SettingsPadBinding, type SettingsVolumeBinding } from '@thirdlight/runtime';
 
 import { padStyleOf, type PadStyle } from '@thirdlight/project-model';
 
@@ -44,6 +44,8 @@ export interface HostSavesConfig {
   readonly setTextureMemory?: (scale: number) => void;
   /** Apply a player's pad button style (the labels glyphs show). */
   readonly setPadStyle?: (style: PadStyle) => void;
+  /** Apply how strongly a player's gamepad answers (its rumble, its triggers; 0–1, 0: off). */
+  readonly setPadStrength?: (of: SettingsPadBinding, strength: number) => void;
   /** True once the host is gone (answers are dropped). */
   readonly disposed: () => boolean;
 }
@@ -83,6 +85,9 @@ export function startHostSaves(c: HostSavesConfig): ProjectSaveService {
       } else if (binding === 'padStyle') {
         const style = padStyleOf(value);
         if (style !== undefined) c.setPadStyle?.(style);
+      } else if (isPadBinding(binding)) {
+        const strength = padStrengthOf(value);
+        if (strength !== undefined) c.setPadStrength?.(binding, strength);
       } else if (typeof value === 'number') c.setVolume?.(binding, value);
     },
     log: (message) => console.warn(`[game-host] ${message}`),

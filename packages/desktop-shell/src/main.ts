@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { app, BrowserWindow, contentTracing, dialog, Menu, protocol, session, utilityProcess } from 'electron';
-import { allowNavigation, allowPermission, deniedUrlPatterns, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, graphicsGoneAction, PAGE_GONE_MESSAGE, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { allowDevice, allowNavigation, allowPermission, deniedUrlPatterns, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, graphicsGoneAction, PAGE_GONE_MESSAGE, pageGoneAction, shellKeyAction, STEAM_PADS_VARIABLE, WINDOW_OPEN_ANSWER } from './policy';
 import { installCaptureSaves } from './captures';
 import { startCpuProfiles, type CpuProfiles } from './cpu-profile';
 import { Hosting, type HostProcess } from './hosting';
@@ -111,6 +111,7 @@ function start(cfg: ShellConfig): void {
     protocol.handle(GAME_SCHEME, (req) => serveRequest(req, { root, fs, host: GAME_HOST, allowEval: cfg.allowEval, ...(hosting !== null ? { online: (query) => hosting.ask(query) } : {}) }));
     ses.setPermissionRequestHandler((_wc, permission, done) => done(allowPermission(permission)));
     ses.setPermissionCheckHandler((_wc, permission) => allowPermission(permission));
+    ses.setDevicePermissionHandler((details) => allowDevice(details, process.env[STEAM_PADS_VARIABLE]));
     ses.webRequest.onBeforeRequest({ urls: deniedUrlPatterns(online !== null) }, (_details, done) => done({ cancel: true }));
     // Only with --tl-capture: the page's capture downloads go into the captures folder; other downloads as before.
     // A saved capture ends the current CPU profile, if any.

@@ -1082,7 +1082,7 @@
       },
       {
        "name": "fire",
-       "type": "button",
+       "type": "axis1d",
        "map": "gameplay",
        "bindings": [
         {
@@ -1181,6 +1181,21 @@
         {
          "kind": "gamepadButton",
          "button": 3
+        },
+        {
+         "kind": "gamepadSwipe",
+         "direction": "right"
+        }
+       ]
+      },
+      {
+       "name": "previousWeapon",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "gamepadSwipe",
+         "direction": "left"
         }
        ]
       },
@@ -5141,12 +5156,533 @@
    }
   },
   {
+   "op": "setUiDocument",
+   "args": {
+    "document": {
+     "uiDocumentId": "pause",
+     "name": "The pause",
+     "layer": 20,
+     "modal": true,
+     "initialFocus": "resume",
+     "onCancel": {
+      "do": "engine",
+      "action": "resume"
+     },
+     "scale": {
+      "reference": [
+       1280,
+       720
+      ],
+      "mode": "expand"
+     },
+     "root": {
+      "type": "panel",
+      "stretch": "both",
+      "css": {
+       "background": "#05060799"
+      },
+      "children": [
+       {
+        "type": "stack",
+        "anchor": [
+         0.5,
+         0.45
+        ],
+        "pivot": [
+         0.5,
+         0.5
+        ],
+        "size": [
+         430,
+         null
+        ],
+        "gap": 11,
+        "align": "stretch",
+        "css": {
+         "background": "#101316f0",
+         "radius": 6,
+         "padding": [
+          22,
+          28,
+          24,
+          28
+         ]
+        },
+        "children": [
+         {
+          "type": "text",
+          "text": "Paused",
+          "css": {
+           "color": "#ffa24d",
+           "font": "sans",
+           "textShadow": "#000000c0",
+           "fontSize": 26,
+           "bold": true
+          }
+         },
+         {
+          "id": "resume",
+          "type": "button",
+          "text": "Go on",
+          "onClick": {
+           "do": "engine",
+           "action": "resume"
+          },
+          "css": {
+           "background": "#ffffff14",
+           "color": "#f4f1ea",
+           "fontSize": 17,
+           "align": "center",
+           "padding": [
+            8,
+            12,
+            9,
+            12
+           ],
+           "radius": 4,
+           "borderWidth": 2,
+           "borderColor": "#ffffff00",
+           "hover": {
+            "background": "#ffffff2e",
+            "borderColor": "#f4f1ea"
+           },
+           "focus": {
+            "background": "#ffffff2e",
+            "borderColor": "#f4f1ea"
+           }
+          }
+         },
+         {
+          "type": "stack",
+          "direction": "row",
+          "gap": 10,
+          "align": "center",
+          "stretch": "x",
+          "children": [
+           {
+            "type": "text",
+            "text": "Sound",
+            "css": {
+             "color": "#c9c8c2",
+             "font": "sans",
+             "textShadow": "#000000c0",
+             "fontSize": 16
+            },
+            "size": [
+             170,
+             null
+            ]
+           },
+           {
+            "id": "master-less",
+            "type": "button",
+            "text": "−",
+            "onClick": {
+             "do": "engine",
+             "action": "setSetting",
+             "setting": "master",
+             "step": -1
+            },
+            "css": {
+             "background": "#ffffff14",
+             "color": "#f4f1ea",
+             "fontSize": 17,
+             "align": "center",
+             "padding": [
+              8,
+              12,
+              9,
+              12
+             ],
+             "radius": 4,
+             "borderWidth": 2,
+             "borderColor": "#ffffff00",
+             "hover": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             },
+             "focus": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             }
+            },
+            "size": [
+             42,
+             null
+            ]
+           },
+           {
+            "type": "bar",
+            "grow": 1,
+            "size": [
+             60,
+             7
+            ],
+            "value": {
+             "bind": "$flow.shell.volumes.master"
+            },
+            "fillColor": "#ffa24d",
+            "css": {
+             "background": "#ffffff30",
+             "radius": 2
+            }
+           },
+           {
+            "id": "master-more",
+            "type": "button",
+            "text": "+",
+            "onClick": {
+             "do": "engine",
+             "action": "setSetting",
+             "setting": "master",
+             "step": 1
+            },
+            "css": {
+             "background": "#ffffff14",
+             "color": "#f4f1ea",
+             "fontSize": 17,
+             "align": "center",
+             "padding": [
+              8,
+              12,
+              9,
+              12
+             ],
+             "radius": 4,
+             "borderWidth": 2,
+             "borderColor": "#ffffff00",
+             "hover": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             },
+             "focus": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             }
+            },
+            "size": [
+             42,
+             null
+            ]
+           }
+          ]
+         },
+         {
+          "type": "stack",
+          "direction": "row",
+          "gap": 10,
+          "align": "center",
+          "stretch": "x",
+          "visible": {
+           "bind": "$flow.input.rumble"
+          },
+          "children": [
+           {
+            "type": "text",
+            "text": "Gamepad: rumble",
+            "css": {
+             "color": "#c9c8c2",
+             "font": "sans",
+             "textShadow": "#000000c0",
+             "fontSize": 16
+            },
+            "size": [
+             170,
+             null
+            ]
+           },
+           {
+            "id": "rumble-less",
+            "type": "button",
+            "text": "−",
+            "onClick": {
+             "do": "engine",
+             "action": "setSetting",
+             "setting": "rumble",
+             "step": -1
+            },
+            "css": {
+             "background": "#ffffff14",
+             "color": "#f4f1ea",
+             "fontSize": 17,
+             "align": "center",
+             "padding": [
+              8,
+              12,
+              9,
+              12
+             ],
+             "radius": 4,
+             "borderWidth": 2,
+             "borderColor": "#ffffff00",
+             "hover": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             },
+             "focus": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             }
+            },
+            "size": [
+             42,
+             null
+            ]
+           },
+           {
+            "type": "bar",
+            "grow": 1,
+            "size": [
+             60,
+             7
+            ],
+            "value": {
+             "bind": "$flow.shell.rumble"
+            },
+            "fillColor": "#ffa24d",
+            "css": {
+             "background": "#ffffff30",
+             "radius": 2
+            }
+           },
+           {
+            "id": "rumble-more",
+            "type": "button",
+            "text": "+",
+            "onClick": {
+             "do": "engine",
+             "action": "setSetting",
+             "setting": "rumble",
+             "step": 1
+            },
+            "css": {
+             "background": "#ffffff14",
+             "color": "#f4f1ea",
+             "fontSize": 17,
+             "align": "center",
+             "padding": [
+              8,
+              12,
+              9,
+              12
+             ],
+             "radius": 4,
+             "borderWidth": 2,
+             "borderColor": "#ffffff00",
+             "hover": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             },
+             "focus": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             }
+            },
+            "size": [
+             42,
+             null
+            ]
+           }
+          ]
+         },
+         {
+          "type": "stack",
+          "direction": "row",
+          "gap": 10,
+          "align": "center",
+          "stretch": "x",
+          "visible": {
+           "bind": "$flow.input.triggers"
+          },
+          "children": [
+           {
+            "type": "text",
+            "text": "Gamepad: triggers",
+            "css": {
+             "color": "#c9c8c2",
+             "font": "sans",
+             "textShadow": "#000000c0",
+             "fontSize": 16
+            },
+            "size": [
+             170,
+             null
+            ]
+           },
+           {
+            "id": "triggerEffects-less",
+            "type": "button",
+            "text": "−",
+            "onClick": {
+             "do": "engine",
+             "action": "setSetting",
+             "setting": "triggerEffects",
+             "step": -1
+            },
+            "css": {
+             "background": "#ffffff14",
+             "color": "#f4f1ea",
+             "fontSize": 17,
+             "align": "center",
+             "padding": [
+              8,
+              12,
+              9,
+              12
+             ],
+             "radius": 4,
+             "borderWidth": 2,
+             "borderColor": "#ffffff00",
+             "hover": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             },
+             "focus": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             }
+            },
+            "size": [
+             42,
+             null
+            ]
+           },
+           {
+            "type": "bar",
+            "grow": 1,
+            "size": [
+             60,
+             7
+            ],
+            "value": {
+             "bind": "$flow.shell.triggerEffects"
+            },
+            "fillColor": "#ffa24d",
+            "css": {
+             "background": "#ffffff30",
+             "radius": 2
+            }
+           },
+           {
+            "id": "triggerEffects-more",
+            "type": "button",
+            "text": "+",
+            "onClick": {
+             "do": "engine",
+             "action": "setSetting",
+             "setting": "triggerEffects",
+             "step": 1
+            },
+            "css": {
+             "background": "#ffffff14",
+             "color": "#f4f1ea",
+             "fontSize": 17,
+             "align": "center",
+             "padding": [
+              8,
+              12,
+              9,
+              12
+             ],
+             "radius": 4,
+             "borderWidth": 2,
+             "borderColor": "#ffffff00",
+             "hover": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             },
+             "focus": {
+              "background": "#ffffff2e",
+              "borderColor": "#f4f1ea"
+             }
+            },
+            "size": [
+             42,
+             null
+            ]
+           }
+          ]
+         },
+         {
+          "id": "connect",
+          "type": "button",
+          "text": "Use the gamepad's triggers and touchpad",
+          "onClick": {
+           "do": "engine",
+           "action": "connectPad"
+          },
+          "css": {
+           "background": "#ffffff14",
+           "color": "#f4f1ea",
+           "fontSize": 17,
+           "align": "center",
+           "padding": [
+            8,
+            12,
+            9,
+            12
+           ],
+           "radius": 4,
+           "borderWidth": 2,
+           "borderColor": "#ffffff00",
+           "hover": {
+            "background": "#ffffff2e",
+            "borderColor": "#f4f1ea"
+           },
+           "focus": {
+            "background": "#ffffff2e",
+            "borderColor": "#f4f1ea"
+           }
+          },
+          "visible": {
+           "bind": "$flow.input.connectable"
+          }
+         },
+         {
+          "type": "text",
+          "text": "Pick the gamepad in the browser's list. If none shows up, click here once or press a key.",
+          "css": {
+           "color": "#c9c8c2",
+           "font": "sans",
+           "textShadow": "#000000c0",
+           "fontSize": 14,
+           "lineHeight": 1.35
+          },
+          "visible": {
+           "bind": "$flow.input.connecting"
+          }
+         },
+         {
+          "type": "text",
+          "text": "The browser could not open it. Close what else uses the gamepad, plug it in again and try once more.",
+          "css": {
+           "color": "#c9c8c2",
+           "font": "sans",
+           "textShadow": "#000000c0",
+           "fontSize": 14,
+           "lineHeight": 1.35
+          },
+          "visible": {
+           "bind": "$flow.input.connectFailed"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
    "op": "setShell",
    "args": {
     "shell": {
      "hud": [
       "hud"
-     ]
+     ],
+     "screens": {
+      "pause": "pause"
+     }
     }
    }
   },
@@ -13901,7 +14437,9 @@
       0,
       0.03,
       0.585
-     ]
+     ],
+     "pull": 0.5,
+     "shake": 0.45
     }
    }
   },
@@ -13986,7 +14524,9 @@
      "strike_damage": 45,
      "strike_reach": 1.6,
      "shot_sound": "pistol-shot",
-     "bolt_sound": "slide"
+     "bolt_sound": "slide",
+     "pull": 0.8,
+     "shake": 0.7
     }
    }
   },
@@ -14042,7 +14582,9 @@
      "spare": 0,
      "strike_damage": 75,
      "strike_reach": 1.9,
-     "strike_sound": "strike-blade"
+     "strike_sound": "strike-blade",
+     "pull": 0,
+     "shake": 0.4
     }
    }
   },

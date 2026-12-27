@@ -12,7 +12,7 @@ Every declaration the script API reaches, as the runtime declares it (doc commen
  * `ctx.input` — the step's input actions by name. Without named
  * actions in the frame, `move` and `jump` still answer from the frame.
  */
-export interface BehaviorInputView {
+export interface BehaviorInputView extends BehaviorGamepad {
   /**
    * A button 0/1, a 1D axis −1..1, a 2D axis's length; 0 for an unknown name.
    * @graphPure

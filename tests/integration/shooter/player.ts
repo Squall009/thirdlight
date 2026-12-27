@@ -7,7 +7,7 @@
  * What it does is written as generators: each `yield` is what it presses in
  * one step of the game.
  */
-import { worldToScreen, type ActionFrame, type PointerSample } from '@thirdlight/runtime';
+import { worldToScreen, type ActionFrame, type PadRequest, type PointerSample } from '@thirdlight/runtime';
 
 import type { Any, Game } from './kit';
 
@@ -35,6 +35,8 @@ export class Player {
   port: Any = null;
   /** What it pressed, step by step. */
   readonly frames: ActionFrame[] = [];
+  /** What its gamepad was made to do, one after the other. */
+  readonly felt: string[] = [];
   private readonly down = new Set<string>();
   readonly id: string;
 
@@ -46,6 +48,13 @@ export class Player {
   done = false;
   /** Why it could not go on (a game that asks for input stops at an error in it without saying which). */
   failed: unknown = null;
+
+  playPads(requests: readonly PadRequest[]): void {
+    for (const r of requests) {
+      if (r.op === 'rumble') this.felt.push(`shakes ${r.strong}`);
+      else if (r.op === 'trigger') this.felt.push(`${r.side} trigger: ${r.effect === null ? 'free' : `${r.effect.kind} ${r.effect.strength}`}`);
+    }
+  }
 
   // ---- what it knows
 

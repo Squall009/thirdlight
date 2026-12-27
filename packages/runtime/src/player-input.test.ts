@@ -21,12 +21,14 @@ const refusedAt = (raw: unknown): string => {
 const move = (v: number): Record<string, unknown> => ({ move: { v, x: v, y: 0, p: 'none' } });
 
 describe("a frame's players", () => {
-  it('holds the same three parts a frame has for its own player, frozen', () => {
+  it('holds the same parts a frame has for its own player, frozen', () => {
     const f = accepted({ stepIndex: 4, actions: move(1), players: { '2': { actions: move(-1), pointer: { x: 0.5, y: 0.5 }, press: { device: 'gamepad', code: 'button9' } }, '7': {} } });
     expect(f.actions?.['move']?.v).toBe(1);
     expect(f.players?.['2']?.actions?.['move']?.v).toBe(-1);
     expect(f.players?.['2']?.press).toEqual({ device: 'gamepad', code: 'button9' });
     expect(f.players?.['7']).toEqual({});
+    const touched = accepted({ stepIndex: 5, touch: [{ id: 1, x: 0, y: 1 }], players: { '2': { touch: [{ id: 0, x: 0.5, y: 0.5, dx: -0.1, dy: 0.1 }, { id: 1, x: 1, y: 1 }] } } });
+    expect([touched.touch, touched.players!['2']!.touch]).toEqual([[{ id: 1, x: 0, y: 1 }], [{ id: 0, x: 0.5, y: 0.5, dx: -0.1, dy: 0.1 }, { id: 1, x: 1, y: 1 }]]);
     expect(Object.isFrozen(f.players) && Object.isFrozen(f.players!['2']) && Object.isFrozen(f.players!['2']!.actions)).toBe(true);
   });
 
@@ -45,6 +47,9 @@ describe("a frame's players", () => {
     expect(refusedAt({ stepIndex: 0, players: { '2': { actions: { move: { v: 99, p: 'none' } } } } })).toBe('players/2/actions/move');
     expect(refusedAt({ stepIndex: 0, players: { '2': { pointer: { x: 2, y: 0 } } } })).toBe('players/2/pointer/x');
     expect(refusedAt({ stepIndex: 0, players: { '2': { press: { device: 'pad', code: 'a' } } } })).toBe('players/2/press/device');
+    expect(refusedAt({ stepIndex: 0, players: { '2': { touch: [{ id: 0, x: 0.5, y: 0.5 }, { id: 1, x: 1.5, y: 0.5 }] } } })).toBe('players/2/touch/1');
+    expect(refusedAt({ stepIndex: 0, touch: [{ id: 0, x: 0.5, y: 0.5, force: 1 }] })).toBe('touch/0/force');
+    expect(refusedAt({ stepIndex: 0, touch: Array.from({ length: 3 }, (_, id) => ({ id, x: 0.5, y: 0.5 })) })).toBe('touch');
   });
 });
 

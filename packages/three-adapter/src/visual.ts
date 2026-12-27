@@ -40,6 +40,7 @@ import { applyLodGroups, applyVertexColorMode, keepOnlyPiece, modelPieces, piece
   pieceCollider3D, pieceCollisionParts, stripCollisionNodes, type ModelCollider3D, type VertexColorMode } from './pieces';
 import { applyModelOccluders } from './occluders';
 import { markFileDecals } from './mesh-decals';
+import { noteLevels } from './plant-stems';
 import { disposeObjectTree } from './dispose';
 import { objectResidentBytes, type ObjectResidentBytes } from './resource-bytes';
 import type { ClipFacts } from './model-clips';
@@ -952,6 +953,7 @@ function createResource(descriptor: AssetVersionDescriptor, loaded: LoadedGlb, l
       // Its `_OCC` nodes become depth-only stand-ins (or are dropped) while the file's node names are as exported.
       applyModelOccluders(glbRoot, options.occluder);
       applyLodGroups(glbRoot, options.lod);
+      noteLevels(glbRoot);
       applyVertexColorMode(glbRoot, options.vertexColors ?? 'data');
       // The file's `*_decal` materials draw as mesh decals (a project material mapped over one replaces it).
       markFileDecals(glbRoot);

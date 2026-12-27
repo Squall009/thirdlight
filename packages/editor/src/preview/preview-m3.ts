@@ -622,6 +622,8 @@ export function bootstrapPreviewM3(): void {
       ...(o.hidden !== undefined ? { hidden: [...o.hidden] } : {}),
       // The player's bindings (device, profile, listening, changed actions, glyphs).
       ...(o.inputBindings !== undefined ? { inputBindings: structuredClone(o.inputBindings) } : {}),
+      // What scripts have the players' gamepads do (rumble, triggers).
+      ...(o.gamepads !== undefined ? { gamepads: structuredClone(o.gamepads) } : {}),
       // The named counters (collectibles and scripts add to them; at most 32) and every object's health (the host observes both).
       ...(o.counters !== undefined ? { counters: { ...o.counters } } : {}),
       ...(o.health !== undefined ? { health: structuredClone(o.health) } : {}),

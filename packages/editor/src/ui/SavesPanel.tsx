@@ -10,7 +10,7 @@
 import { useEffect, useState, type JSX } from 'react';
 
 import type { SaveSchema, SaveSection, SettingsField } from '@thirdlight/project-model';
-import { AMBIENT_OCCLUSION_KINDS, AMBIENT_OCCLUSION_NEW_PROJECT, FRAME_RATE_CAP_CHOICES, MEMORY_SCALE_MAX, PAD_STYLES, RENDER_SCALE_MAX, RENDER_SCALE_MIN, SETTINGS_ENGINE_BINDINGS } from '@thirdlight/project-model/limits';
+import { AMBIENT_OCCLUSION_KINDS, AMBIENT_OCCLUSION_NEW_PROJECT, FRAME_RATE_CAP_CHOICES, MEMORY_SCALE_MAX, PAD_STYLES, RENDER_SCALE_MAX, RENDER_SCALE_MIN, SETTINGS_ENGINE_BINDINGS, isPadBinding } from '@thirdlight/project-model/limits';
 
 interface Props {
   schema: SaveSchema | null;
@@ -50,8 +50,9 @@ const ENGINE = ['', ...SETTINGS_ENGINE_BINDINGS] as const;
 // A new schema keeps no world unless the game lists it (the always-on world is only kept for older projects).
 const DEFAULT_SCHEMA: SaveSchema = { version: 1, slots: 3, legacyWorld: false };
 
-function defaultFor(type: SettingsField['type'], values?: string[]): SettingsField['default'] {
-  return type === 'bool' ? false : type === 'number' ? 0 : type === 'enum' ? (values?.[0] ?? 'a') : '';
+/** (`on`: what the setting is for starts switched on, all the way.) */
+function defaultFor(type: SettingsField['type'], values?: string[], on = false): SettingsField['default'] {
+  return type === 'bool' ? on : type === 'number' ? Number(on) : type === 'enum' ? (values?.[0] ?? 'a') : '';
 }
 
 export function SavesPanel({ schema, error, onSave, onClearPlaySave, note }: Props): JSX.Element {
@@ -176,7 +177,7 @@ export function SavesPanel({ schema, error, onSave, onClearPlaySave, note }: Pro
                 const type = e.target.value as SettingsField['type'];
                 const values = type === 'enum' ? (f.values ?? ['a']) : undefined;
                 const { values: _v, min: _mi, max: _ma, ...rest } = f;
-                const next: SettingsField = { ...rest, type, default: defaultFor(type, values), ...(values !== undefined ? { values } : {}) };
+                const next: SettingsField = { ...rest, type, default: defaultFor(type, values, isPadBinding(f.engine)), ...(values !== undefined ? { values } : {}) };
                 set({ settings: fields.map((x, k) => (k === i ? next : x)) });
               }}
             >
@@ -202,7 +203,7 @@ export function SavesPanel({ schema, error, onSave, onClearPlaySave, note }: Pro
                 const { engine: _e, ...rest } = f;
                 const v = e.target.value;
                 // A field driving the frame-rate cap is an enum of its choices (none: the display's rate).
-                // The render settings' fields take their shapes too (AO an enum of its kinds, the scale a 0.5–1 number, dynamic resolution and sharp pixels a bool), the pad style an enum of its styles, the texture memory a 1–MEMORY_SCALE_MAX scale.
+                // The render settings' fields take their shapes too (AO an enum of its kinds, the scale a 0.5–1 number, dynamic resolution and sharp pixels a bool), the pad style an enum of its styles, the texture memory a 1–MEMORY_SCALE_MAX scale, a gamepad's strengths a 0–1 number.
                 const capField =
                   v === 'frameRateCap'
                     ? { type: 'enum' as const, values: [...FRAME_RATE_CAP_CHOICES], default: 'none' }
@@ -216,7 +217,9 @@ export function SavesPanel({ schema, error, onSave, onClearPlaySave, note }: Pro
                             ? { type: 'enum' as const, values: [...PAD_STYLES], default: 'auto' }
                             : v === 'textureMemory'
                               ? { type: 'number' as const, min: 1, max: MEMORY_SCALE_MAX, default: 1 }
-                              : {};
+                              : isPadBinding(v)
+                                ? { type: 'number' as const, min: 0, max: 1, default: 1 }
+                                : {};
                 set({ settings: fields.map((x, k) => (k === i ? (v === '' ? rest : { ...rest, ...capField, engine: v as NonNullable<SettingsField['engine']> }) : x)) });
               }}
             >

@@ -26,7 +26,7 @@
  * - `thumbnail`: the size and format of a slot's optional picture of the view;
  * - `settings`: the fields of the project settings document the game's own
  *   settings screen writes (with defaults); a field may be bound to an engine
- *   setting (master/music/sfx/ui/voice volume, quality, the frame-rate cap) the host applies.
+ *   setting (master/music/sfx/ui/voice volume, quality, the frame-rate cap, a gamepad's rumble) the host applies.
  *
  * Pure: no I/O.
  */
@@ -100,12 +100,18 @@ export const SAVE_SECTIONS = ['grid', 'materials', 'spawned', 'storage', 'enviro
 export type SaveSection = (typeof SAVE_SECTIONS)[number];
 
 /** Engine settings a settings field may drive (the host applies them). */
-export const SETTINGS_ENGINE_BINDINGS = ['music', 'sfx', 'ui', 'quality', 'frameRateCap', 'ambientOcclusion', 'renderScale', 'dynamicResolution', 'sharpPixels', 'master', 'voice', 'padStyle', 'textureMemory'] as const;
+export const SETTINGS_ENGINE_BINDINGS = ['music', 'sfx', 'ui', 'quality', 'frameRateCap', 'ambientOcclusion', 'renderScale', 'dynamicResolution', 'sharpPixels', 'master', 'voice', 'padStyle', 'textureMemory', 'rumble', 'triggerEffects'] as const;
 export type SettingsEngineBinding = (typeof SETTINGS_ENGINE_BINDINGS)[number];
 /** The bindings that are a volume (a number 0–1): the master over every bus, and each bus. */
 export const SETTINGS_VOLUME_BINDINGS = ['master', 'music', 'sfx', 'ui', 'voice'] as const satisfies readonly SettingsEngineBinding[];
 export type SettingsVolumeBinding = (typeof SETTINGS_VOLUME_BINDINGS)[number];
 export const isVolumeBinding = (b: unknown): b is SettingsVolumeBinding => (SETTINGS_VOLUME_BINDINGS as readonly unknown[]).includes(b);
+/** The bindings that are how strongly a gamepad answers: its rumble, and what its triggers do (a pad with adaptive triggers). */
+export const SETTINGS_PAD_BINDINGS = ['rumble', 'triggerEffects'] as const satisfies readonly SettingsEngineBinding[];
+export type SettingsPadBinding = (typeof SETTINGS_PAD_BINDINGS)[number];
+export const isPadBinding = (b: unknown): b is SettingsPadBinding => (SETTINGS_PAD_BINDINGS as readonly unknown[]).includes(b);
+/** How strong a stored or sent value of a pad binding makes it: a switch (on: 1, as the game asks for it), or a number 0–1 (undefined: neither). */
+export const padStrengthOf = (v: unknown): number | undefined => (typeof v === 'boolean' ? Number(v) : typeof v === 'number' && v >= 0 && v <= 1 ? v : undefined);
 
 export interface SaveMigration {
   /** The version this migration upgrades from (to `from + 1`). */
@@ -139,7 +145,8 @@ export interface SettingsField {
    * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown; textureMemory: a number
    * within 1–`MEMORY_SCALE_MAX`, the scale of the cache-like GPU budgets: it lowers the machine's, and raises it only
    * where the figure the GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none),
-   * a shared GPU's system memory. Raise it only on a card that has the memory: past it a game may slow down, not fail).
+   * a shared GPU's system memory. Raise it only on a card that has the memory: past it a game may slow down, not fail;
+   * rumble, triggerEffects: a bool, or a number 0–1, how strongly the gamepad answers).
    */
   engine?: SettingsEngineBinding;
 }
@@ -223,8 +230,11 @@ function validateField(f: unknown, path: string, errors: ModelErrorV2[]): void {
     } else if (engine === 'quality') {
       // Which levels the project has is the environment's (content.ts checks the two together).
       if (type !== 'enum' || !Array.isArray(f['values']) || !f['values'].every((v) => typeof v === 'string' && QUALITY_LEVEL_ID_RE.test(v))) errors.push(bad(`${path}/engine`, engine, 'a field driving the quality is an enum of quality level ids (the project\'s levels: low, medium and high unless it lists its own)', 'an enum of level ids'));
-    } else if (type !== 'number' || (f['min'] !== undefined && (f['min'] as number) < 0) || (f['max'] !== undefined && (f['max'] as number) > 1)) {
-      errors.push(bad(`${path}/engine`, engine, 'a field driving a volume is a number within 0–1', 'a number field (min ≥ 0, max ≤ 1)'));
+    } else {
+      const share = type === 'number' && (f['min'] === undefined || (f['min'] as number) >= 0) && (f['max'] === undefined || (f['max'] as number) <= 1);
+      if (isPadBinding(engine)) {
+        if (type !== 'bool' && !share) errors.push(bad(`${path}/engine`, engine, `a field driving ${engine === 'rumble' ? 'the rumble' : 'the trigger effects'} is a bool, or a number within 0–1`, 'a bool field, or a number field (min ≥ 0, max ≤ 1)'));
+      } else if (!share) errors.push(bad(`${path}/engine`, engine, 'a field driving a volume is a number within 0–1', 'a number field (min ≥ 0, max ≤ 1)'));
     }
   }
   // (the caller passes a fresh list per field: no problem so far means the field itself is sound)
@@ -340,9 +350,9 @@ export function settingsDocumentOf(fields: readonly SettingsField[], stored: unk
   return out;
 }
 
-/** A field with the implied 0–1 range of a volume binding. */
+/** A field with the implied 0–1 range of a volume, or of how strongly a gamepad answers. */
 export function effectiveField(f: SettingsField): SettingsField {
-  return isVolumeBinding(f.engine) ? { ...f, min: f.min ?? 0, max: f.max ?? 1 } : f;
+  return f.type === 'number' && (isVolumeBinding(f.engine) || isPadBinding(f.engine)) ? { ...f, min: f.min ?? 0, max: f.max ?? 1 } : f;
 }
 
 /**

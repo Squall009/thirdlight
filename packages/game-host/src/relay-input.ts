@@ -46,6 +46,8 @@ export interface RelayPlayerFrame {
   pointer?: ActionFrame['pointer'];
   /** A virtual pad's button that went down on the frame's first step (`ctx.input.anyPressed`). */
   press?: InputPress;
+  /** The fingers on a virtual pad's touchpad; held out with its actions. */
+  touch?: PlayerInput['touch'];
   /** A virtual pad was in use on this frame: a pad becomes the last-used device. */
   pad?: boolean;
 }
@@ -97,17 +99,17 @@ interface Run extends Part {
 }
 
 function partOf(f: RelayPlayerFrame): Part {
-  const first: PlayerInput = { ...(f.actions !== undefined ? { actions: f.actions } : {}), ...(f.pointer !== undefined ? { pointer: f.pointer } : {}), ...(f.press !== undefined ? { press: f.press } : {}) };
+  const first: PlayerInput = { ...(f.actions !== undefined ? { actions: f.actions } : {}), ...(f.pointer !== undefined ? { pointer: f.pointer } : {}), ...(f.press !== undefined ? { press: f.press } : {}), ...(f.touch !== undefined ? { touch: f.touch } : {}) };
   const padFirst = f.padActions !== undefined && Object.keys(f.padActions).length > 0 ? f.padActions : undefined;
   return { first, rest: continueInput(first), pad: f.pad === true, ...(padFirst !== undefined ? { padFirst, padRest: continueInput({ actions: padFirst }).actions } : {}) };
 }
 
 /** What a player does in one step of their part (`padOut`: a pad keyboard has the pad). */
 function inputOf(part: Part, isFirst: boolean, padOut: boolean): PlayerInput {
-  const { actions: own, pointer, press } = isFirst ? part.first : part.rest;
+  const { actions: own, pointer, press, touch } = isFirst ? part.first : part.rest;
   const pad = padOut ? undefined : isFirst ? part.padFirst : part.padRest;
   const actions = pad !== undefined ? { ...pad, ...own } : own;
-  return { ...(actions !== undefined ? { actions } : {}), ...(press !== undefined && !padOut ? { press } : {}), ...(pointer !== undefined ? { pointer } : {}) };
+  return { ...(actions !== undefined ? { actions } : {}), ...(press !== undefined && !padOut ? { press } : {}), ...(touch !== undefined && !padOut ? { touch } : {}), ...(pointer !== undefined ? { pointer } : {}) };
 }
 
 export class RelayActionSource implements ActionSource {

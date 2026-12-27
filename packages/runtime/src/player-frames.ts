@@ -1,6 +1,6 @@
 /**
- * Each player's own frame of a step. A frame's `actions`, `pointer` and
- * `press` are the first local player's and everybody else's are under
+ * Each player's own frame of a step. A frame's `actions`, `pointer`, `press`
+ * and `touch` are the first local player's and everybody else's are under
  * `players`; what reads one player's input (their character, their view, the
  * scripts on it) reads a frame that has that player's in place of the first
  * local one's, and the rest of the step's frame as it is.
@@ -16,7 +16,7 @@ const NO_INPUT: PlayerInput = Object.freeze({});
 const PHASES = Object.freeze({ none: 0, released: 1, held: 2, pressed: 3 });
 const strength = (a: ActionValue): number => Math.max(Math.abs(a.v), Math.hypot(a.x ?? 0, a.y ?? 0));
 
-/** Several players' input as one: an action is as whoever uses it most has it, and pressed when anybody presses it. (A pointer is on one screen: there is none.) */
+/** Several players' input as one: an action is as whoever uses it most has it, and pressed when anybody presses it. (A pointer is on one screen, a finger on one touchpad: there is none.) */
 function together(inputs: Iterable<PlayerInput>): PlayerInput {
   const actions: Record<string, ActionValue> = {};
   let press: PlayerInput['press'];
@@ -39,12 +39,13 @@ function together(inputs: Iterable<PlayerInput>): PlayerInput {
 
 /** A frame with one player's input in place of its own. */
 export function frameWithInput(frame: ActionFrame, input: PlayerInput): ActionFrame {
-  const { actions: _a, pointer: _p, press: _r, ...rest } = frame;
+  const { actions: _a, pointer: _p, press: _r, touch: _t, ...rest } = frame;
   return Object.freeze({
     ...rest,
     ...(input.actions !== undefined ? { actions: input.actions } : {}),
     ...(input.pointer !== undefined ? { pointer: input.pointer } : {}),
     ...(input.press !== undefined ? { press: input.press } : {}),
+    ...(input.touch !== undefined ? { touch: input.touch } : {}),
   });
 }
 

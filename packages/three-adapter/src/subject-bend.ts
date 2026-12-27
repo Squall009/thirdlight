@@ -18,11 +18,12 @@
  * plants stay parted. A subject entering or leaving the list eases in and
  * out over the same time, so nothing springs.
  *
- * The push on one vertex: within `radius` of the segment (horizontally, and
- * vertically outside the body's feet-to-top span), falling smoothly to 0 at
- * the radius; times the subject's strength, its ease and the vertex's bend
- * capacity. The pushes of all subjects add up and are held under the
- * vertex's height with the field's own lean and drop (`bendOffsetSteps`).
+ * The push on one vertex: within `radius` of the segment (of its stem's foot
+ * horizontally, so a stem leans as one, and of its own height vertically
+ * outside the body's feet-to-top span), falling smoothly to 0 at the radius;
+ * times the subject's strength and its ease. The pushes of all subjects add
+ * up, and the plant turns by them as by the field's press
+ * (`plantBendSteps`).
  * The subjects reach the shader as a few render-group uniforms written once
  * per frame (no program is built per subject).
  */
@@ -33,7 +34,7 @@ import { interactorOf, SEE_THROUGH_SUBJECTS } from '@thirdlight/project-model';
 
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
-import { bendCapacity, bendOffsetSteps } from './interaction-field';
+import { crownGiveSteps, plantBendSteps, unitPress, type PlantPress, type PlantVertex } from './interaction-field';
 import { subjectExtent, viewSubjects, type SeeThroughEntities, type SubjectExtent, type ViewTargets } from './see-through';
 
 const TSL: N = TSLTyped;
@@ -55,8 +56,8 @@ export interface BendSubject<F> {
   strength: F;
 }
 
-/** One subject's push on a vertex at (px, py, pz) of bend capacity `cap` (metres), added into `acc` (x, z). */
-export function subjectPushSteps<F, B>(o: ScalarOps<F, B>, px: F, py: F, pz: F, cap: F, s: BendSubject<F>, acc: { x: F; z: F }): void {
+/** One subject's push at (px, py, pz), added into `acc` (x, z). */
+export function subjectPushSteps<F, B>(o: ScalarOps<F, B>, px: F, py: F, pz: F, s: BendSubject<F>, acc: { x: F; z: F }): void {
   const zero = o.n(0);
   const one = o.n(1);
   const ex = o.sub(s.hx, s.tx);
@@ -73,7 +74,7 @@ export function subjectPushSteps<F, B>(o: ScalarOps<F, B>, px: F, py: F, pz: F, 
   const gap = o.max(o.max(o.sub(py, s.top), o.sub(s.feet, py)), zero);
   const q = o.min(o.div(o.sqrt(o.add(o.mul(d, d), o.mul(gap, gap))), o.max(s.radius, o.n(1e-4))), one);
   const fall = o.mul(o.sub(one, o.mul(q, q)), o.sub(one, o.mul(q, q)));
-  const amount = o.mul(o.mul(o.mul(s.strength, fall), share), cap);
+  const amount = o.mul(o.mul(s.strength, fall), share);
   // Straight under the body's axis: away along x (any way is as good, and it is the same for the whole frame).
   const near = o.lt(d, o.n(1e-4));
   const inv = o.div(one, o.max(d, o.n(1e-4)));
@@ -81,20 +82,24 @@ export function subjectPushSteps<F, B>(o: ScalarOps<F, B>, px: F, py: F, pz: F, 
   acc.z = o.add(acc.z, o.mul(amount, o.select(near, zero, o.mul(dz, inv))));
 }
 
+/** The press of the subjects' pushes `acc` together on a plant's vertex. */
+function subjectPressSteps<F, B>(o: ScalarOps<F, B>, acc: { readonly x: F; readonly z: F }, v: PlantVertex<F>): PlantPress<F> {
+  return unitPress(o, acc.x, acc.z, o.mul(o.sqrt(o.add(o.mul(acc.x, acc.x), o.mul(acc.z, acc.z))), crownGiveSteps(o, v)));
+}
+
 /**
- * The CPU reference: the offset (world metres) of a vertex at `p` standing `height` above its root with bend
- * weight `weight` (null: no COLOR_0), under the packed subjects `packed` (`count` slots) and the rule's `ruleBend`.
+ * The CPU reference: the offset (world metres) of a plant's vertex `v` whose stem's foot stands at `foot`, under the
+ * packed subjects `packed` (`count` slots) and the rule's `ease`.
  */
-export function subjectBendAt(p: readonly [number, number, number], height: number, weight: number | null, packed: ArrayLike<number>, count: number, ruleBend = 1): [number, number, number] {
-  const h = Math.max(height, 0);
-  const cap = bendCapacity(weight, h) * ruleBend;
+export function subjectBendAt(foot: readonly [number, number, number], v: PlantVertex<number>, packed: ArrayLike<number>, count: number, ease = 1): [number, number, number] {
   const acc = { x: 0, z: 0 };
   for (let i = 0; i < count; i++) {
     const b = i * SUBJECT_BEND_FLOATS;
     const s: BendSubject<number> = { hx: packed[b]!, feet: packed[b + 1]!, hz: packed[b + 2]!, radius: packed[b + 3]!, tx: packed[b + 4]!, top: packed[b + 5]!, tz: packed[b + 6]!, strength: packed[b + 7]! };
-    subjectPushSteps(CPU_SCALAR_OPS, p[0], p[1], p[2], cap, s, acc);
+    subjectPushSteps(CPU_SCALAR_OPS, foot[0], foot[1] + v.y, foot[2], s, acc);
   }
-  const off = bendOffsetSteps(CPU_SCALAR_OPS, acc, h);
+  const p = subjectPressSteps(CPU_SCALAR_OPS, acc, v);
+  const off = plantBendSteps(CPU_SCALAR_OPS, { ...p, amount: p.amount * ease }, v);
   return [off.x, off.y, off.z];
 }
 
@@ -123,16 +128,15 @@ export class SubjectBend {
     return (this.live.value as number) > 0;
   }
 
-  /** The offset (world) of a vertex at `world`, `height` above its root, of bend capacity `cap` (vertex stage). */
-  offset(world: N, height: N, cap: N): N {
+  /** How the subjects press a plant's vertex `v` whose stem's foot stands at `foot` (world; vertex stage). */
+  press(foot: N, v: PlantVertex<N>): PlantPress<N> {
     const acc = { x: TSL.float(0), z: TSL.float(0) };
     for (let i = 0; i < SEE_THROUGH_SUBJECTS; i++) {
       const a = this.slots[i * 2]!;
       const b = this.slots[i * 2 + 1]!;
-      subjectPushSteps(TSL_SCALAR_OPS, world.x, world.y, world.z, cap, { hx: a.x, feet: a.y, hz: a.z, radius: a.w, tx: b.x, top: b.y, tz: b.z, strength: b.w }, acc);
+      subjectPushSteps(TSL_SCALAR_OPS, foot.x, foot.y.add(v.y), foot.z, { hx: a.x, feet: a.y, hz: a.z, radius: a.w, tx: b.x, top: b.y, tz: b.z, strength: b.w }, acc);
     }
-    const o = bendOffsetSteps(TSL_SCALAR_OPS, acc, height);
-    return TSL.vec3(o.x, o.y, o.z);
+    return subjectPressSteps(TSL_SCALAR_OPS, acc, v);
   }
 }
 

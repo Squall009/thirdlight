@@ -2,16 +2,14 @@
  * The input prompts name the project's declared actions and their bindings.
  */
 import { describe, expect, it } from 'vitest';
-import { actionPrompts, actionWords, keyLabel, padButtonLabel } from './bindings';
+import { actionPrompts, actionWords, keyLabel } from './bindings';
 
 describe('labels', () => {
-  it('names keys and pad buttons as a player reads them', () => {
+  it('names keys as a player reads them', () => {
     expect(keyLabel('KeyJ')).toBe('J');
     expect(keyLabel('ArrowUp')).toBe('Up');
     expect(keyLabel('Digit7')).toBe('7');
     expect(keyLabel('ShiftLeft')).toBe('ShiftLeft');
-    expect(padButtonLabel(9)).toBe('Start');
-    expect(padButtonLabel(30)).toBe('button 30');
   });
 });
 
