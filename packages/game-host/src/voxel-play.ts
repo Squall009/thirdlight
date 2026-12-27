@@ -49,7 +49,7 @@
  */
 import type { QualityLevelConfig, VoxelCoverTable, VoxelMaterialSources, VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
 import { readAgain } from '@thirdlight/shared';
-import { ChunkCoverStream, ChunkDrawBatcher, clearBoxesInFrame, GridFrame, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, VOXEL_DETAIL_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, clearBoxesInFrame, GridFrame, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, RELIEF_STEPS, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, VOXEL_DETAIL_URL_PARAM, VOXEL_RELIEF_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
 
 /**
  * A change of a voxel world applied by the backend while a play runs, as the editor forwards it (its feed's
@@ -287,6 +287,13 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
 /** Whether the page's query holds level 0 back (`?voxelDetail=held`). */
 export function voxelDetailHeldFromUrl(search: string): boolean {
   return new URLSearchParams(search).get(VOXEL_DETAIL_URL_PARAM) === 'held';
+}
+
+/** `levels`, each with the relief the page's query names (`?voxelRelief=`), or as they are where it names none there is. */
+export function voxelReliefFromUrl(levels: readonly QualityLevelConfig[], search: string): readonly QualityLevelConfig[] {
+  const text = new URLSearchParams(search).get(VOXEL_RELIEF_URL_PARAM);
+  const n = text === null ? undefined : RELIEF_STEPS.find((s) => String(s) === text);
+  return n === undefined ? levels : levels.map((l) => ({ ...l, voxelRelief: n }));
 }
 
 /**

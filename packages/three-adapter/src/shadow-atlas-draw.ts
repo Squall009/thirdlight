@@ -250,8 +250,8 @@ class AtlasTarget {
           const { tile, camera, mask, leftOut, reach } = tiles[i]!;
           this.target.viewport.set(tile.x, tile.y, tile.size, tile.size);
           this.target.scissor.set(tile.x, tile.y, tile.size, tile.size);
-          // The view's layers, and what is drawn off the view (a cut-away roof, a room no portal shows, a voxel relief
-          // chunk's plain caster): the shadow cameras see it, as the key light's do.
+          // The view's layers, and what is drawn off the view (a cut-away roof, a room no portal shows): the shadow
+          // cameras see it, as the key light's do.
           camera.layers.mask = view.layers.mask;
           shadowSeesCutaways(camera);
           this.standIn.shadow.camera = camera;

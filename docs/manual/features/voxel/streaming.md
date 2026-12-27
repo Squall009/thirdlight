@@ -117,43 +117,48 @@ player characters, so a large view costs a fraction of drawing every cell:
 
 ## Relief
 
-**Off by default on every quality level** (the owner's choice for now: fewer
-triangles and a lighter mesher until the far field's bricks are done). No
-relief mesh is made, streamed or drawn unless a quality level asks for it
-with its own **Voxel relief**; the heights still shade every surface through
-the normal maps and the height blend. What follows is what a level that sets
-it gets.
+**Off by default on every quality level** until its cost is known on players'
+machines. A quality level asks for it with its own **Voxel relief**; on a game
+page `?voxelRelief=4` (or 2 or 8; 0: none) sets it for every level, to
+compare. Without it the heights still shade every surface through the normal
+maps and the height blend.
 
-Near the focus, surfaces are drawn **with relief**: their mesh is made finer
-(per 8 m section of the world) so the vertex stage can move it inward by each
-material's height (the albedo's alpha) times its **height depth**
-(see [Voxel materials](materials.md#voxel-materials)), fading to none toward the relief
-distance. What collides, what characters stand on and what scripts read stay
-the plain surfaces: relief only ever recesses.
+With it, the walls, floors and ceilings near the camera are **carved**: the
+graphics card splits their faces into small triangles and moves these inward
+by each material's height (the albedo's alpha) times its **height depth** (see
+[Voxel materials](materials.md#voxel-materials)). Joints, gaps and chips are
+then really there, so the outline of a building's corner, a window's edge or a
+step breaks at every joint, and outer corners look worn round. What collides,
+what characters stand on and what scripts read stay the flat surfaces: relief
+only ever recesses. It needs WebGPU.
 
-- **How fine, by quality level.** A quality level's **Voxel relief**
-  (`voxelRelief`: 0, 2 = 25 cm, 4 = 12.5 cm or 8 steps a cell; absent: its
-  tier's, 0 on every tier). At 0 no relief mesh is made at any distance; the
-  normal maps still shade the heights everywhere.
-- **How far.** The world's `levels.relief` (default 16 m, scaled by the quality
-  level's own relief scale: medium 16 m, high 24 m; a level's **Voxel ring
-  scale** scales it like every distance when the level sets one), changed at run time with
-  `ctx.voxels.setRings({ levels: { relief } })`. The ring moves with the focus;
-  a section turns relief or plain only where nothing of it is moved, and the
-  sections that change swap in together between two frames, so its edge
-  neither cracks nor pops.
-- **Memory.** Relief has its own share of the world's stream budget (one
-  eighth): the base world keeps the rest, so relief never pushes the world's
-  own chunks out. When the relief meshes outgrow their share (a dense town at
-  a fine setting), the relief ring shrinks to fit until the focus has moved
-  on, and the displacement ends where it now stops.
-- A material paint (material or wetness) never remeshes relief: heights and
-  depths are shader data.
-- **Where it is drawn.** Play (the simulation in its worker or on the page),
-  exports, the editor's Scene view (at the view's quality level, round the
-  point it orbits) and the voxel world page (the quality level's by default, none; `?relief=2` or `?relief=4` turns it on;
-  `?relief=0` none; its **relief** switch, bottom right, draws the relief
-  mesh flat to compare).
+- **What is carved.** The full cells of construction: walls, floors, ceilings
+  and pillars. Terrain, roof planes, kit pieces, liquids and grids of their own
+  (a ship, a lift) are not. Where a carved face meets one of those, it comes to
+  rest over some centimetres, so nothing gapes; an edge that wears a kit piece
+  stays straight under it. A material whose albedo has no height is drawn flat.
+- **How fine, by quality level.** `voxelRelief`: 0, or 2, 4 or 8 points along
+  16 pixels of the picture (absent: its tier's, 0 on every tier). So a wall is
+  split by how large it is on screen, never finer than a point every 4 mm, and
+  where a material's depth covers only a pixel or two, hardly at all.
+- **How far.** The world's `levels.relief` from the camera (default 16 m,
+  scaled by the quality level's own relief scale: medium 16 m, high 24 m; a
+  level's **Voxel ring scale** scales it like every distance when the level
+  sets one), changed at run time with
+  `ctx.voxels.setRings({ levels: { relief } })`. The carving fades out over the
+  last 4 m, so it neither ends in a line nor pops.
+- **Memory.** About 7 MB on the graphics card, whatever the world. Nothing is
+  rebuilt or sent as the camera moves; a change to a wall sends that section's
+  faces again. Where a dense town holds more faces than fit, the farthest
+  chunks stay flat.
+- A material paint (material or wetness), another height map or another height
+  depth shows at once and rebuilds nothing.
+- **Where it is drawn.** Play, exports and the editor's Scene view (at the
+  view's quality level). The voxel world page draws none.
+- **What draws a chunk flat.** A [projected decal](../decals.md) on it (a
+  bullet mark, a stain) or something see-through seen behind it: the whole 16 m
+  chunk is then drawn flat until that goes, and the walls beside it come to
+  rest toward it.
 - **Shadows.** In Play and exports a voxel world's surfaces and kit pieces
   cast and receive shadows like any lit object: the sun's (its cached map,
   drawn again only where chunks change: an edit, or chunks arriving and
@@ -178,14 +183,12 @@ the plain surfaces: relief only ever recesses.
   lights light the far field at the surface each pixel shows.
   `?voxelShadows=off` on the editor page draws Play without voxel shadows, and
   `?voxelSun=off` without the sun heights (to compare); the editor's Scene view draws the world without
-  shadows. The voxel world page casts with `?shadows=1`. A relief
-  chunk casts from its plain surfaces, not from the relief mesh: relief only
-  ever recesses the surface, so the plain shape holds it, and the shadow map
-  draws a fraction of the triangles. The relief surface looks its shadow up
-  where the plain surface is. What is lost: the small shadows inside the
-  relief itself (a stone's side in its own joint at a low sun); the
-  surface's normals still shade it. `?reliefShadow=relief` casts from the
-  relief meshes instead, to compare.
+  shadows. The voxel world page casts with `?shadows=1`. A carved
+  wall casts from its flat surfaces: relief only ever recesses the surface, so
+  the flat shape holds it, and the shadow map draws a fraction of the
+  triangles. The carved surface looks its shadow up where the flat one is. What
+  is lost: the small shadows inside the relief itself (a stone's side in its
+  own joint at a low sun); the surface's normals still shade it.
 
 ## The far field
 

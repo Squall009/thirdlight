@@ -20,7 +20,7 @@ import { DISTANCE_BRICK_INSIDE, SkyColumns, STREAM_DETAIL_SPEED, STREAM_STOPPED_
 import { computeTestRenderer } from './compute-device-fixture';
 import type { N } from './effects-tsl';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
-import { registerSunField, SunField, sunFieldCover, SunFieldLight, type SunFieldRenderer } from './voxel-sun-field';
+import { registerSunField, SUN_FIELD_SOFT_COVER_KEY, SunField, sunFieldCover, SunFieldLight, type SunFieldRenderer } from './voxel-sun-field';
 
 const { Fn, normalWorldGeometry, positionWorld, vec3 } = TSL as N;
 
@@ -201,5 +201,21 @@ describe('the roof read in a program', () => {
     };
     expect(errorsOf(false)).toBe('');
     expect(errorsOf(true)).toBe('');
+  });
+
+  it('goes over from column to column where a draw\'s vertices stand closer than they do', () => {
+    registerSunField();
+    const columnsRead = (soft: boolean): number => {
+      const scene = litScene();
+      scene.add(new SunFieldLight(new SunField(EDGE, VOXEL_M, () => [])));
+      const material = new THREE.MeshBasicNodeMaterial();
+      material.lights = true;
+      material.userData[SUN_FIELD_SOFT_COVER_KEY] = soft;
+      material.colorNode = Fn((builder: unknown) => vec3(sunFieldCover(builder, positionWorld, normalWorldGeometry, 64)))();
+      return wgslOf(wgslRenderer(), scene, new THREE.Mesh(new THREE.BoxGeometry(), material)).match(/value\[/g)?.length ?? 0;
+    };
+    const [hard, soft] = [columnsRead(false), columnsRead(true)];
+    // The eye's two and the far window's one either way; the near window's one under the vertex, or the four round it.
+    expect([hard, soft]).toEqual([4, 7]);
   });
 });

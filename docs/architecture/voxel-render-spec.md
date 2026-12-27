@@ -1,7 +1,7 @@
 # Voxel rendering and materials — format page (46d additions)
 
 Status: **complete for 46d** (checked against the code in 46d.8a): §1 material record (46d.3a, 46d.3b), §2 texture
-sets (46d.4a–46d.4d), §3 relief part (46d.5a, drawn 46d.5b, shadows 46d.6d), §4 far tree, far cache and both far
+sets (46d.4a–46d.4d), §3 relief part (46d.5a; carved by the GPU since 2026-12-27), §4 far tree, far cache and both far
 draw modes (46d.7a–46d.7c), §5 requirement traceability (46d.8b). This page holds every format addition of 46d (rendering and materials), each as a
 versioned, add-only step with its owner note, so the [format spec](voxel-format-spec.md) v1 (APPROVED by the owner
 on 2026-11-02) is not grown further; the derived steps 28 → 31 are also rows of its §3.7 history and its §3.8 table.
@@ -758,69 +758,72 @@ convention stays the layered surface's). Default chosen, owner to confirm (plan 
 
 ## 3. Relief part
 
-**Owner note (46d.5a, 2026-11-08):** derived data steps **28 → 29** (nothing stored, nothing to upgrade, no world
-regenerated; a worker of another version is refused as ever) and an add-only step inside project schema 8 (one
-optional distance on `voxelWorld.levels`, one optional quality level field). The relief part was the 46d.1 spike's
-switch; it is now a derived output a section carries when the relief ring holds it. Outside the canonical bytes:
-every other output and every hash are v28's, byte for byte. Nothing in the approved format spec, the role spec,
-the texture layout or kit format 1 changes. Default chosen, owner to confirm (plan 46d §9: the 46d.1b verdict and
-the 46d.5a defaults).
+**Owner note (2026-12-27):** the owner asked for the carved voxel materials of 46d to be tried again at medium and high
+now that the engine is WebGPU first, and said go. Derived data steps **47 → 48** (nothing stored, nothing to upgrade, no
+world regenerated; a worker of another version is refused as ever). The relief part is no longer the surfaces again in
+lattice steps, made by the workers round the focus (46d.5a, 46d.5b: withdrawn with its ring, its share of the stream
+budget and its shadow casters). It is the bodies' faces as patches, which the GPU splits and carves for the picture it
+is about to draw. The settings keep their names; `voxelRelief` now counts points along 16 pixels. **Off on every tier**
+(`RELIEF_STEPS_BY_TIER` 0) until the owner has seen it and what it costs on a graphics card. Defaults chosen, owner to
+confirm: the distances (16 m medium, 24 m high), one shadow for flat and carved, collision flat.
 
-**The part** (`DerivedData.relief`, `@thirdlight/voxel` `relief-mesh.ts`): a level-0 section's ground and base
-surfaces again, in the surface layout (12-byte vertex, u16/u32 indices), each triangle split until no edge spans
-more than 1.5 / n cells on any axis (n = 2, 4 or 8 lattice steps a cell: 25, 12.5, 6.25 cm; a base face an n × n
-lattice, roofs along their merged rows), plus a **crease weight** byte a vertex (0 fixed, 255 free; the vertex
-stage scales its displacement by it): 0 where the surface turns, at kit edge cells, wall–roof seams and roofs'
-one-cell stripe at section faces, and on every edge shared with a section drawn plain, which is kept whole
-(no T-junction). An edge splits by its two end positions alone, so two relief sections split a shared edge bit for
-bit alike. A job asks it per section (`DeriveInput.relief = {n, ids, plain}`: the sections of the chunk that are
-relief and, per section, its plain neighbours among the 26 round it); a section not named derives none. Collision,
-occupancy, navigation and light never read it. A shader-only derive (material or wetness) keeps it as it is:
-heights and depths are shader data (the feeds rule).
+**The part** (`DerivedData.relief`, `@thirdlight/voxel` `relief-patches.ts`): every face the bodies of a level-0
+section draw, 8 bytes each: its cell, the way it looks, whether it shows its own cell's material alone, its crack, and
+what its four edges and four corners may do. An edge is **flat** where the surface goes on, a **crease** where two
+bodies' faces meet at a right angle (the record says which way the other face looks), or **stays** where the bodies
+end at something that does not move with them (terrain, a liquid, a roof's planes, a beam), a kit piece's edge told
+apart. A corner is **free** where one plane or one crease runs through it, **carved** where surfaces looking along all
+three axes meet, one way along each (a wall's top at a building's corner, a step's end; the record says which ways),
+else it stays. It is read from the cells round the edge or corner alone, so every face at it says the same of it, in
+this section or the next. The patches cover exactly the faces of the
+bodies' merged surface, which stays what collides, casts, is picked, takes decals and is drawn far off. Outside the
+canonical bytes; a section derives it while its world asks for relief (`DeriveInput.relief`, `stream-relief.ts`), so
+turning relief on derives the resident sections once, and moving derives nothing.
 
-**The ring** (`relief-ring.ts`, `stream-relief.ts`): the streamer plans which sections are relief round its focus,
-per derive section (16³ = 8 m), not per chunk. A ring displacing to R (cells) holds a section whose centre lies
-within R + its half diagonal (6.9 m), and keeps it to R + its half diagonal + 4 m (`RELIEF_HYSTERESIS_CELLS`), 3D
-distances as the vertex fade's; the fade ends at R and starts 4 m inside (`reliefFade`). So a section changes
-state only where nothing of it is displaced, and every displaced point is in a relief section. A plan (the focus
-moved a cell, or new settings) derives again, in **one group** (one atomic swap, as an edit's), every section that
-changed and every relief section round one; the swap's `chunk` events say `reliefOnly` when only relief meshes
-changed (the canonical bytes are equal), so bodies stand. New lattice steps mesh every relief section again.
+**Carving** (three-adapter `voxel-relief-shape.ts`, one arithmetic for the shaders and the test that looks for cracks).
+A point sinks below its face by its material's height there (the albedo's A, blended as the pixels are, at the mip
+level of the points' distance). By a crease it also moves along its face as the other face sinks, and the height goes
+over to the one both faces take at the crease, so a building's corner is notched where a joint reaches it. By a carved
+corner it goes over to where that goes, as deep along all three axes (over three times the depth there, 5–25 cm), or
+the tip would stand out of the edges beside it. Toward an edge or a corner that stays it comes to rest (12 cm; beside a
+kit piece still for 8 cm, whole from 20 cm). **No
+crack, by construction**: whatever a point of an edge does is worked out from what both faces know of it, and an
+edge's points are its own level's, whatever the faces' insides are split to.
 
-**Owner note (46d.11, 2026-11-09): relief displacement off on every tier.** The owner turned the close-ring relief
-displacement off for now (fewer triangles, a lighter mesher) until the brick far field works; then it is
-reconsidered (or bevelled near edges). No format change: `RELIEF_STEPS_BY_TIER` is 0 on low, medium and high, so no
-relief part is derived, streamed, budgeted or drawn and no shadow caster is made; the relief part, the ring, the
-quality field `voxelRelief` (a level that sets 2, 4 or 8 still gets it) and the voxel world page's `?relief=n`
-switch stay. The heights still light every surface (the normal and the height blend from the albedo's A).
+**Splitting** (`voxel-relief-pass.ts`, a compute pass each frame). For every patch of the surfaces in view and in
+reach: culled by the view and by the side it shows; a level for each edge from its own middle and the deeper of the
+materials at it, so its points stand 16 / n pixels apart, farther where the material is too shallow to show it; the
+inside takes the finest of them. Up to 2⁷ stretches a face (a point every 4 mm), past 2⁵ as several lattices. The
+lattices are listed by level for one indirect draw. The lists have room for many times what a frame can afford; a face
+past them would be missing.
 
-**Settings.** `voxelWorld.levels.relief` (metres, 0: none; default 16 m = `DEFAULT_RELIEF_RADIUS_CELLS`, scaled per
-quality level like every distance, never past `level0`); a quality level's `voxelRelief` (lattice steps a cell,
-`RELIEF_STEPS` 0 | 2 | 4 | 8; absent its tier's `RELIEF_STEPS_BY_TIER`: 0 on every tier since 46d.11, owner note
-below; until then low 0, medium 2, high 4). A world resolved
-without a quality level has steps 0. The relief distance scales by its tier's own `RELIEF_RING_SCALES` (low 0.71,
-medium 1, high 1.5: 16 m and 24 m by default), or by the level's `voxelRings` when it sets one.
+**Drawing** (`voxel-relief-draw.ts`, `voxel-relief-program.ts`, `voxel-relief-store.ts`). The patches of the surfaces in
+reach lie in one store of pages (4 MB, the nearest first where it is full). Which chunks are carved changes with the
+ground pool's lists: the pool leaves the bodies' indices out of those surfaces' draws for the view (a second set of
+arguments) and the carved draw takes them; every other camera draws the surfaces whole. The program is the surface's
+own, its mesh attributes answered from the patch, so material, light and texture reads are the flat draw's. The points
+move, the faces' normals do not; two things are added to the texture's own: along an outer crease the normal leans
+toward the other face's, so the corner looks worn round (over 0.4 times the depth, `reliefWorn`; less where points
+stand farther apart), and one that turns away from the eye is bent into view (a stone's side seen over its face's edge
+would mirror the sky). Whether a point lies under a roof is read at each vertex; as these stand closer than the sun
+field's columns, it goes over from column to column there (`SUN_FIELD_SOFT_COVER_KEY`). The program is built ahead in
+the background like the pool's; until it is there everything is drawn flat. A chunk is carved whole or drawn flat
+whole. **Flat**: one a projected decal lies on, one with a see-through subject behind it, one whose patches
+have not come; beside it the carving comes to rest over 25 cm.
 
-**Drawn** (46d.5b, no format change). The streamer tells the draws its ring (a `relief` stream event; the chunk
-batch's `relief`: steps, where it displaces now and the ring's centre, cells; again when the centre moves
-`RELIEF_FOCUS_STEP_CELLS`, 1/8 m), and the vertex stage fades the displacement from that centre by `reliefFade` of
-that radius. Play, exports and the Scene view draw through `VoxelWorldDraws`; the Scene view derives the ring at
-its quality level round the point it orbits. `ctx.voxels.setRings({levels: {relief}})` changes the
-distance at run time; `rings()` reports it and `reliefSteps`.
+**Settings.** `voxelWorld.levels.relief` (metres from the camera, 0: none; default 16 m = `DEFAULT_RELIEF_RADIUS_CELLS`,
+never past `level0`): carved whole to 4 m before it, fading to flat at it (`reliefFade`). It scales by its tier's own
+`RELIEF_RING_SCALES` (low 0.71, medium 1, high 1.5), or by the level's `voxelRings` when it sets one. A quality level's
+`voxelRelief`: `RELIEF_STEPS` 0 | 2 | 4 | 8 points along 16 pixels; absent, its tier's. A page takes `?voxelRelief=n`
+for every level. `ctx.voxels.setRings({levels: {relief}})` changes the distance at run time; `rings()` reports it and
+`reliefSteps`. Play, exports and the Scene view draw it (`VoxelWorldDraws`); WebGPU with first-instance indirect draws
+only, elsewhere everything is drawn flat.
 
-**Shadows (46d.6d, D545; no format change).** A relief chunk sends its plain surfaces with its relief meshes
-(`ChunkDrawWire.caster`); with shadows on they are a shadow-only mesh (`VOXEL_CASTER_KEY`, on the off-view layer the
-shadow cameras see), the relief meshes cast none and read the shadow map at their plain, undisplaced place
-(`receivedShadowPositionNode`). So relief casts exactly the shadow the plain world casts; its own micro-shadows are
-lost. One draw path on both renderers. Play, exports and the Scene view cast no voxel shadows yet (46d.5b default).
+**Shadows and collision** are the flat surface's: carved surfaces cast none of their own, and a carved point asks for
+its shadow from where it would lie on its face (`receivedShadowPositionNode`), so a joint gets no shadow of its own.
 
-**Budget (D528).** Relief has its own share of the stream budget, `RELIEF_BUDGET_SHARE` (1/8: low 32, medium 64,
-high 128 MiB) while the ring is on: the base world's eviction counts the budget less that share and the base bytes
-without relief, so relief never evicts a chunk of the world. Relief bytes are the budget parts named `relief…`
-(`RELIEF_PART`): each section's relief part, and each chunk draw's relief share (`RELIEF_DRAW_PART`, the GPU's
-copy of the relief meshes it sent). Over its share the ring **shrinks**: its farthest sections drop until the
-rest hold 90 % of the share, sections join only nearer than the nearest dropped one, and the displacement ends a
-half diagonal inside that; once the focus has moved a section edge (8 m) it tries its full radius again.
+**Not carved:** roof planes, terrain, structure grids of their own, levels past 0, the far field; they keep their
+heights in their normals and blends.
 
 
 ## 4. Far-field data
@@ -1305,13 +1308,13 @@ Where each requirement 46d answers is built, where it is tested, and what is sti
 
 | Requirement | Built (item: code) | Tested | Status |
 |---|---|---|---|
-| R88 displacement (superseded "no displacement tessellation": shader displacement of worker topology) | 46d.1a/1b spike, 46d.5a/5b product: `@thirdlight/voxel` `relief-mesh.ts`, `relief-ring.ts`, `stream-relief.ts`; three-adapter `voxel-relief.ts`, `voxel-surface-sets.ts` (`textureHeightAt`); derived 29 (§3) | `relief-mesh.test.ts`, `tools/voxel-bench/relief.test.ts`, both `relief-ring.test.ts`, `voxel-relief.test.ts`, `voxel-world.e2e.ts` (Play and export: displaced vs flat pixels) | served; per-tier verdict (low off, medium 2 steps to 16 m, high 4 to 24 m, 8 rejected) awaits the owner |
-| R89 subdivision LOD separate from voxel shape LOD; displacement never touches collision/occupancy | relief ring `levels.relief` beside the level rings; relief only recesses; collision, occupancy, nav and light from the plain derive; shadows from plain casters (46d.6d) | `relief.test.ts` (every other output byte-equal relief on/off), `relief-ring.test.ts` (canonical bytes equal, `reliefOnly` swaps keep bodies), `voxel-relief.test.ts` (plain caster) | served |
+| R88 displacement (superseded "no displacement tessellation": the GPU splits and carves near faces) | §3: `@thirdlight/voxel` `relief-patches.ts`, `relief-settings.ts`, `stream-relief.ts`; three-adapter `voxel-relief-shape.ts`, `voxel-relief-pass.ts`, `voxel-relief-program.ts`, `voxel-relief-draw.ts`; derived 48 | `relief-patches.test.ts`, `voxel-relief-shape.test.ts` (no crack), `voxel-relief-draw.test.ts`, `voxel-ground-pool.test.ts` | on trial since 2026-12-27; off on every tier until the owner's verdict |
+| R89 subdivision LOD separate from voxel shape LOD; displacement never touches collision/occupancy | split by the picture alone (§3); relief only recesses; collision, occupancy, nav, light and shadows from the flat surface | `voxel-streamer.test.ts`, `chunk-batch.test.ts` (patches alone leave bodies as they are), `voxel-ground-pool.test.ts` (other cameras draw the whole surface) | served |
 | R111 wetness beyond darkening | 46d.4d `voxel-surface-wetness.ts` (`wetLook`: darker, smoother, flatter normals, water in the low parts by height); 46d.6a pieces wear their cell's wetness | `voxel-surface-wetness.test.ts` (levels 0–7 ordered), `voxel-piece-batches.test.ts` (wetness rider, no mesh) | served; seen (acc46d `wet0…7`); water reads dark, not mirror-like, until 46e's environment light |
 | R112 no trim sheet for terrain/construction voxels; wall/floor/ceiling arrays, triplanar | 46d.4a `voxel-surface-textures.ts`, `voxel-surface-sets.ts` (floor y > 0.95, ceiling < −0.95, wall else; terrain its wall set triplanar), Play/export `closure-voxel-maps.ts`, the page's material pool `voxel-material-pool.ts` | `voxel-surface-textures.test.ts`, `voxel-surface.test.ts`, `tests/voxel-material-pool.test.ts`, integration export (`voxelMaterialMaps` block) | served; trim layout only for kit sheets |
 | R27, R28 material id space and the material record | 46d.3a `voxel-materials.ts` (`voxel.id` 1–4,095 on the material record, `voxel_id_taken`) | `voxel-materials.test.ts`, `material-profile-ops.test.ts`, integration voxel-world | served |
 | R64 textures inside the memory budget | 46d.4b `voxelTexelDensity` slot size; 49h.2a the material pool within the tier's `voxelMaterials` memory (slots capped by the device's layers), streamed by distance | `tests/voxel-material-pool.test.ts`, `voxel-material-residency.test.ts` | served: 24 / 96 / 96–384 MiB by tier (46d.8a) |
-| Owner 2026-11-06: near-ring denser mesh for displacement, measured first | 46d.1a (topology, measured), 46d.1b (displacement, verdict) | as R88 | done; numbers plan 46d §8 |
+| Owner 2026-11-06: near-ring denser mesh for displacement, measured first | 46d.1a, 46d.1b; replaced 2026-12-27 by faces split on the GPU (§3) | as R88 | on trial |
 | Owner 2026-11-04 (6): far field, no draw cut-off, mountains from several km, cheap stand-ins | 46d.7a far tree + far cache (`far-tree.ts`, workspace `voxel-far-cache.ts`, derived 31), 46d.7b meshes (`far-field.ts`, `far-mesh.ts`, `voxel-far-mesh.ts`), 46d.7c bricks (`far-bricks.ts`, `voxel-far-bricks.ts`) | `far-tree.test.ts`, `tools/voxel-bench/far-world.test.ts`, `far-bricks*.test.ts`, `far-looks.test.ts`, `voxel-far-view.test.ts`, `voxel-world.e2e.ts` (bricks on the slice page, the mesh fallback, bricks past the near field in Play both renderers and the export with the backend stopped) | served (D463, D516, D555, D556, D558, D569, D577 fixed); open D550, D551, D553, D557, D573, D574 |
 | Owner 2026-11-08: build both far modes behind a switch, the owner picks | `voxelFarField` `bricks` \| `mesh` \| `off`, runtime switch; owner 2026-11-09: the brick way | as above | bricks v3 the default everywhere, meshes the fallback (46d.13c-1, after the 46d.13b bake-off); default chosen, owner to confirm |
 | Owner 2026-11-04: construction tile 4 × 4 m, grid-anchored | `voxel-surface-projection.ts` (grid U/V in metres), `tileMetres` | `voxel-surface.test.ts`, `voxel-material-looks.test.ts` | served; seen (courses line up round corners, 46d.4a) |
@@ -1322,7 +1325,7 @@ Where each requirement 46d answers is built, where it is tested, and what is sti
 | Owner R111 | as R111 | as R111 | served |
 | Owner B3: dirt/moss = decals + material swaps, no overlay | decals on voxel surfaces (46c.16f), now over real sets; the 9 reserved bits unused | `voxel-decals.test.ts`, `voxel-world.e2e.ts` | served; decals over real sets seen in acc46d |
 | Owner 2026-11-06: L1 door/window "legs" to the far-field work | derived 31: openings narrower than two of a level's cells close in the wall's material (`voxel-mips.ts`) | `far-tree.test.ts`, `far-world.test.ts` (1,000+ opening cells) | served; seen (46d.7a) |
-| Owner A5: detail-piece ring = level-0 ring, unchanged | not changed; relief has its own ring | `world-host.test.ts` | held |
+| Owner A5: detail-piece ring = level-0 ring, unchanged | not changed; relief has its own distance | `world-host.test.ts` | held |
 | Owner 2026-11-05: every distance per scene, runtime, quality-scaled | `levels.relief` (scaled by `RELIEF_RING_SCALES`), `setRings`; the far field has no distance (screen error `voxelFarError` per level) | `world-host.test.ts`, `voxel-world.test.ts`, project-model level tests | served |
 | §1c one material record, families, variants, profiles, badges | 46d.3a/3b (`MaterialDef` parts, `material-profiles.ts`, `materialFamilyOf`, `materialBadges`, Inspector voxel section) | `voxel-materials.test.ts`, `material-profile-ops.test.ts`, `voxel-material-looks.test.ts`, `voxel-world.e2e.ts` | served; texture sets and physics in the Inspector not built (API only) |
 | Iris Xe floor, measured at the cap | 46d.8a | staging scripts (`work/46d.8a`) | measured; misses with causes D550, D551, D555 |

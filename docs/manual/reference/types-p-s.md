@@ -1,4 +1,4 @@
-# Types (PartialTransformArgs to SpriteTurn)
+# Types (PartialTransformArgs to SpriteStepRow)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -682,7 +682,7 @@ interface QualityLevelConfig {
   voxelRings?: number;
   /** Texels a metre the voxel surfaces keep resident at most, one of `VOXEL_TEXEL_DENSITIES` (absent: the tier's, `VOXEL_TEXEL_DENSITY_BY_TIER`). */
   voxelTexelDensity?: number;
-  /** Relief lattice steps a voxel cell in the relief ring, one of `RELIEF_STEPS` (0: no relief mesh; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
+  /** How finely near voxel surfaces are carved to their materials' heights: points along 16 pixels of the picture, one of `RELIEF_STEPS` (0: they are drawn flat; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
   voxelRelief?: number;
   /** What lights voxel worlds beside the direct light, one of `VOXEL_LIGHT_MODES` (absent: the tier's, `voxelLightVolume.enabled`). */
   voxelLight?: VoxelLightMode;
@@ -1575,13 +1575,4 @@ Declared in `packages/project-model/src/sprite-sheet.ts`.
 ```ts
 /** A step as stored: its milliseconds, then the names of the events it sends as it starts. */
 type SpriteStepRow = [ms: number, ...events: string[]];
-```
-
-<a id="type-sprite-turn"></a>
-### SpriteTurn
-
-Declared in `packages/project-model/src/sprite.ts`.
-
-```ts
-type SpriteTurn = (typeof SPRITE_TURNS)[number];
 ```

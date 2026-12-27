@@ -32,7 +32,7 @@
  * of the lamps' atlas over those draws alone, one group a frame
  * (`wantShadows`; the driver makes their pipelines on its own threads once a
  * picture was drawn, and a group is built when they are there): a voxel
- * world's shadow stand-ins (`voxel-shadow`, `voxel-depth`), and the casting
+ * world's shadow stand-ins (`voxel-shadow`), and the casting
  * draws of an arriving instance set or shared model draw (`copies-shadow`,
  * one a shadow key not built yet: `shadowKeyOf`). Both stay hidden while
  * held, so their frames present, one draw a group; a world's before the first
@@ -265,10 +265,10 @@ export const WARM_GROUP_DRAWS = 16;
  * `decals`: an object's program with projected decals, drawn without them meanwhile; `effects`: an effect's particles,
  * before it first plays).
  */
-export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-ground' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'sprites' | 'decals' | 'first-draw' | 'effects' | 'rebuild';
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-ground' | 'voxel-shadow' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'sprites' | 'decals' | 'first-draw' | 'effects' | 'rebuild';
 
 /** The kinds a held draw may be, in the order diagnostics list them. */
-export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-ground', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'sprites', 'decals', 'first-draw', 'effects', 'rebuild']);
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-ground', 'voxel-shadow', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'sprites', 'decals', 'first-draw', 'effects', 'rebuild']);
 
 /**
  * The page flag for the same-hour comparison: `?warmSetShadows=off` builds held draws' shadow programs at their first
@@ -282,7 +282,7 @@ export function warmSetShadowsFromUrl(search: string): boolean {
 }
 
 /** Held draws whose objects are drawn only by shadow passes: built by the shadow warm, never by a colour precompile. */
-const SHADOW_KINDS: ReadonlySet<WarmKind> = new Set<WarmKind>(['voxel-shadow', 'voxel-depth']);
+const SHADOW_KIND: WarmKind = 'voxel-shadow';
 
 /**
  * The most draws one shadow group of a voxel world's stand-ins builds before the first picture: no frame presents then,
@@ -305,9 +305,9 @@ export const WARM_SET_SHADOW_GROUP_DRAWS = 1;
 export function shadowKeyOf(m: THREE.Mesh): string {
   const merged = mergedDrawIdentity(m);
   if (merged !== null) {
-    return `merged|${shadowSourceKeyOf(m.material as THREE.Material, m.geometry)}|${merged.layoutKey}|${merged.mergedPath}`;
+    return `merged|${shadowSourceKeyOf(m.material as THREE.Material)}|${merged.layoutKey}|${merged.mergedPath}`;
   }
-  return `${shadowSourceKeyOf(m.material as THREE.Material, m.geometry)}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.receiveShadow}`;
+  return `${shadowSourceKeyOf(m.material as THREE.Material)}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.receiveShadow}`;
 }
 
 /** A draw (or a view's set of them) whose programs are built ahead. */
@@ -678,7 +678,7 @@ export class ProgramWarmer {
         if (!this.waits.has(d)) this.waits.set(d, []);
         whole = true;
         handedCount = 1;
-      } else if (this.deps.wantShadows !== undefined && d.kind !== undefined && SHADOW_KINDS.has(d.kind)) {
+      } else if (this.deps.wantShadows !== undefined && d.kind === SHADOW_KIND) {
         this.held.push(d);
         drawn.push(d);
         if (!this.waits.has(d)) this.waits.set(d, []);

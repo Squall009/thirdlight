@@ -6,7 +6,7 @@ import { UnreachableError } from '@thirdlight/shared';
 import { chunkGrid, WorkerPool, type ChunkSource, type PlacedGrid } from '@thirdlight/voxel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { presentVoxelWorlds, type FollowedVoxelPorts } from './voxel-play';
+import { presentVoxelWorlds, voxelReliefFromUrl, type FollowedVoxelPorts } from './voxel-play';
 
 const air: ChunkSource = { read: async (cs) => cs.map((c) => ({ cx: c.cx, cy: c.cy, cz: c.cz, kind: 'air' as const })), memoryBytes: () => 0 };
 const house: PlacedGrid = { gridId: 1, position: [4, 0, 4], yawRad: 0, box: { minX: 0, minY: 0, minZ: 0, maxX: 8, maxY: 8, maxZ: 8 } };
@@ -52,5 +52,15 @@ describe('a world with structures', () => {
     await expect(w.opening).rejects.toThrow('a newer engine');
     expect(w.pool.open).toBe(false);
     expect(w.ended()).toBe(1);
+  });
+});
+
+describe('the relief a page asks for', () => {
+  it('goes over every quality level\'s own, and where there is none of the kind over nothing', () => {
+    const levels = [{ id: 'low' }, { id: 'high', voxelRelief: 8 }];
+    const asked = (search: string): unknown[] => voxelReliefFromUrl(levels, search).map((l) => l.voxelRelief);
+    expect(asked('?quality=high&voxelRelief=2')).toEqual([2, 2]);
+    expect(asked('?voxelRelief=0')).toEqual([0, 0]);
+    for (const search of ['', '?voxelRelief=', '?voxelRelief=3', '?voxelRelief=high']) expect(voxelReliefFromUrl(levels, search)).toBe(levels);
   });
 });

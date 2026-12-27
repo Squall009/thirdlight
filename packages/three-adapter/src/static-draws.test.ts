@@ -20,7 +20,7 @@ import { SKIN_DRAW_KEY } from './skin-draw';
 import { SkinPalettes } from './skin-palettes';
 import { FIXED_ORIGIN_WORLD_KEY, markFixedNodes, refreshStaticDraw, staticDrawsFrame } from './static-draws';
 import { VoxelPieceTint } from './voxel-piece-tint';
-import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_SURFACE_KEY } from './voxel-surface';
+import { createVoxelSurface, VOXEL_SURFACE_KEY } from './voxel-surface';
 import type { ModelInstance } from './visual';
 
 const { FULL } = RenderObjectRefreshType;
@@ -530,12 +530,12 @@ describe('static set draws', () => {
     expect(obs.needsRefresh(ro, { renderer: otherRenderer, renderId: 12 })).toBe(FULL);
   });
 
-  it('keeps VoxelSurface static chunks at NONE on camera moves and no-op updates, refreshing once on real edits and scoping reliefFocus to relief meshes', () => {
+  it('keeps VoxelSurface static chunks at NONE on camera moves and no-op updates, refreshing once on real edits', () => {
     installMotionVectors();
     const { SHARED, NONE } = RenderObjectRefreshType;
     const surface = createVoxelSurface(
       { cellMetres: 0.5, side: 34, border: 1, materialBits: 12, wetnessMax: 7, readDepthCells: 0.1 },
-      { look: () => ({ colour: 0x808080, pattern: 0 }), blendMetres: 0.25, relief: true },
+      { look: () => ({ colour: 0x808080, pattern: 0 }), blendMetres: 0.25 },
     );
     const scene = new THREE.Scene();
     const sun = new THREE.DirectionalLight();
@@ -556,13 +556,6 @@ describe('static set draws', () => {
     siblingMesh.static = true;
     siblingMesh.userData[VOXEL_SURFACE_KEY] = surface.objectValues();
     scene.add(siblingMesh);
-
-    const reliefGeo = new THREE.BoxGeometry(1, 1, 1);
-    reliefGeo.setAttribute(VOXEL_CREASE_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(reliefGeo.getAttribute('position').count), 1));
-    const reliefMesh = new THREE.Mesh(reliefGeo, surface.material);
-    reliefMesh.static = true;
-    reliefMesh.userData[VOXEL_SURFACE_KEY] = surface.objectValues();
-    scene.add(reliefMesh);
     scene.updateMatrixWorld(true);
 
     const builder = { material: surface.material, object: plainMesh, geometry: plainGeo, context: { modelViewMatrix: cameraRelativeModelView } };
@@ -582,7 +575,7 @@ describe('static set draws', () => {
       getVertexBuffers: () => [],
       getIndex: () => null,
     });
-    const draws = [roOf(plainMesh), roOf(siblingMesh), roOf(reliefMesh)];
+    const draws = [roOf(plainMesh), roOf(siblingMesh)];
     let renderId = 0;
     const pass = (): number[] => {
       staticDrawsFrame(renderer);
@@ -590,54 +583,48 @@ describe('static set draws', () => {
       return draws.map((ro) => observer.needsRefresh(ro, { renderer, renderId }));
     };
 
-    // First draw initializes all three meshes; steady frames give SHARED on first draw of renderId, NONE on siblings.
-    expect(pass()).toEqual([FULL, FULL, FULL]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    // First draw initializes both meshes; steady frames give SHARED on first draw of renderId, NONE on siblings.
+    expect(pass()).toEqual([FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE]);
+    expect(pass()).toEqual([SHARED, NONE]);
 
-    // No-op setCoverReach / setBlendMetres / setRelief trigger no FULL refreshes.
+    // No-op setCoverReach / setBlendMetres trigger no FULL refreshes.
     surface.setBlendMetres(0.25);
     surface.setCoverReach(1e9);
-    surface.setRelief({ n: 4 });
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    expect(pass()).toEqual([SHARED, NONE]);
 
     // Slot edit refreshes only the edited chunk.
     (siblingMesh.userData[VOXEL_SURFACE_KEY] as { slot: THREE.Vector4 }).slot.set(1, 2, 3, -1);
-    expect(pass()).toEqual([SHARED, FULL, NONE]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    expect(pass()).toEqual([SHARED, FULL]);
+    expect(pass()).toEqual([SHARED, NONE]);
 
     // DECAL_LAYERS_KEY change refreshes only that chunk.
     plainMesh.userData[DECAL_LAYERS_KEY] = 2;
-    expect(pass()).toEqual([FULL, NONE, NONE]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    expect(pass()).toEqual([FULL, NONE]);
+    expect(pass()).toEqual([SHARED, NONE]);
 
     // Matrix rebase refreshes only the moved chunk.
     plainMesh.position.x += 16;
     scene.updateMatrixWorld(true);
-    expect(pass()).toEqual([FULL, NONE, NONE]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
-
-    // Relief focus move refreshes only meshes carrying VOXEL_CREASE_ATTRIBUTE.
-    surface.setRelief({ focus: new THREE.Vector3(10, 0, 0) });
-    expect(pass()).toEqual([SHARED, NONE, FULL]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    expect(pass()).toEqual([FULL, NONE]);
+    expect(pass()).toEqual([SHARED, NONE]);
 
     // Table upload (setLooks), grids.onTexture, setBlendMetres, and setCoverReach refresh all chunks once.
     surface.setLooks(() => ({ colour: 0x404040, pattern: 1 }));
-    expect(pass()).toEqual([FULL, FULL, FULL]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    expect(pass()).toEqual([FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE]);
 
     surface.grids.onTexture?.(surface.grids.texture);
-    expect(pass()).toEqual([FULL, FULL, FULL]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    expect(pass()).toEqual([FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE]);
 
     surface.setBlendMetres(0.4);
-    expect(pass()).toEqual([FULL, FULL, FULL]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    expect(pass()).toEqual([FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE]);
 
     surface.setCoverReach(80);
-    expect(pass()).toEqual([FULL, FULL, FULL]);
-    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    expect(pass()).toEqual([FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE]);
 
     surface.dispose();
   });

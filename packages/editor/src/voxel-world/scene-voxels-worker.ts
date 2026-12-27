@@ -65,7 +65,7 @@ interface Streamed {
   readonly resident: Map<number, ChunkCoord>;
   /** Changes that arrived while the world opened. */
   readonly early: WorldChange[];
-  /** A relief ring that arrived while the world opened (it opens with it). */
+  /** A relief that arrived while the world opened (it opens with it). */
   relief: Extract<SceneVoxelsIn, { t: 'relief' }> | null;
   /** Kits that arrived while the world opened (it opens with these). */
   kits: Extract<SceneVoxelsIn, { t: 'kits' }> | null;
@@ -272,7 +272,7 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   });
   w.rooms = rooms;
   rooms.setWalk(overlays.views.walk);
-  if (w.relief !== null) streamer.relief?.set(w.relief.ring);
+  if (w.relief !== null) streamer.relief?.set(w.relief.relief);
   // Its ground cover grows as in a game: a job a chunk column in the world's pool after the column's chunks are drawn.
   // The batches answer the rooms the page's see-through subjects stand in from the regions (no sky heights: nothing here lights).
   const batcher = new ChunkDrawBatcher(m.world, streamer, m.sectionEdge, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), { cover: { drawn: (cx, cy, cz, parts) => w.cover?.drawn(cx, cy, cz, parts), removed: (cx, cy, cz) => w.cover?.removed(cx, cy, cz) }, rooms: rooms.stitch });
@@ -440,7 +440,7 @@ scope.onmessage = (e) => {
       if (w === undefined) break;
       if (w.streamer === null) w.relief = m;
       else {
-        w.streamer.relief?.set(m.ring);
+        w.streamer.relief?.set(m.relief);
         kick(w);
       }
       break;

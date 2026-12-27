@@ -32,10 +32,10 @@
  * per-material map files, as Play's stream from the build's, sized by the
  * view's quality level.
  *
- * Relief is the view's quality level's, as in Play: its lattice steps and
- * the world's relief distance scaled by it (the other distances stay the
- * scene's own); a level change re-plans each world's relief ring without
- * reopening it, and the draws displace round the point the view orbits.
+ * Relief is the view's quality level's, as in Play: how finely near
+ * surfaces are carved and the world's relief distance scaled by it (the
+ * other distances stay the scene's own); a level change reaches each world
+ * without reopening it.
  *
  * A world's structure grids are drawn where their `voxelStructure` objects
  * stand (their position and yaw), with the world's surface and piece batches
@@ -60,7 +60,7 @@ import { flowFieldOf } from '@thirdlight/project-model/fluid-flow';
 import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
 import { structureGridBox } from '@thirdlight/project-model/voxel-structure';
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
-import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, WORLD_GRID_ID, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
+import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, WORLD_GRID_ID, worldRelief, type GridPlacement, type PlacedGrid, type ReliefSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import { CoverTintsHeld, VoxelKitMeshes, VoxelWorldDraws, drawnLevelsOf, type VoxelDrawnLevels, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { backendCoverTintHost, pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
@@ -470,10 +470,10 @@ export class SceneVoxels {
       );
   }
 
-  /** A world's relief ring at the view's quality level now: its steps, the scene's relief distance scaled by the level (never past level 0). */
-  private reliefOf(c: VoxelWorldComponent): ReliefRingSettings {
+  /** A world's relief at the view's quality level now: its points, the scene's relief distance scaled by the level (never past level 0). */
+  private reliefOf(c: VoxelWorldComponent): ReliefSettings {
     const at = resolveVoxelWorld(c, this.host.adapter().qualityLevelSettings?.() ?? null);
-    return worldReliefRing({ levels: { ...at.levels, relief: Math.min(at.levels.relief, at.levels.level0) }, reliefSteps: at.reliefSteps });
+    return worldRelief({ levels: { ...at.levels, relief: Math.min(at.levels.relief, at.levels.level0) }, reliefSteps: at.reliefSteps });
   }
 
   private post(m: SceneVoxelsIn): void {
@@ -760,14 +760,14 @@ export class SceneVoxels {
       this.clearWait = 0;
       this.syncClear(this.clearFrom);
     }
-    // The view's quality level changed: a world whose rings the level changes opens again with them; every other's relief ring follows it.
+    // The view's quality level changed: a world whose rings the level changes opens again with them; every other's relief follows it.
     const level = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
     if (level !== this.level.relief) {
       this.level.relief = level;
       if (this.synced !== null) this.sync(this.synced);
       for (const name of this.posted) {
         const c = this.components.get(name);
-        if (c !== undefined) this.post({ t: 'relief', world: name, ring: this.reliefOf(c) });
+        if (c !== undefined) this.post({ t: 'relief', world: name, relief: this.reliefOf(c) });
       }
     }
     const f = this.sent.focus;

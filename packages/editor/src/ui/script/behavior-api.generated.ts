@@ -6160,7 +6160,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "reliefSteps",
       "kind": "property",
       "detail": "number",
-      "doc": "Relief lattice steps a cell within `levels.relief` (the quality level's; 0: no relief)."
+      "doc": "How finely surfaces within `levels.relief` are carved to their materials' heights: points along 16 pixels of the picture (the quality level's; 0: they are drawn flat)."
     }
   ],
   "VoxelRings.collision": [

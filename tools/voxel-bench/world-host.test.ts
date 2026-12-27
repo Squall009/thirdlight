@@ -686,22 +686,21 @@ describe('voxel worlds in the runtime (ctx.voxels)', () => {
     expect(h.rt.setStats!(pageStats('small'))).toBe(true);
     const small = await h.inStep((v) => v.rings());
     expect(small).toEqual({ ring: { loadRadius: 8, unloadRadius: 8, loadHeight: 16, unloadHeight: 32 }, collision: { radius: 10, height: 8 }, levels: { level0: 1, level1: 50, relief: 1 }, quality: 'small', budgetBytes: VOXEL_STREAM_BUDGET_BYTES.low, reliefSteps: 0 });
-    // The low tier draws no relief mesh at any distance.
-    expect(s().relief!.ring.n).toBe(0);
+    // The low tier carves nothing at any distance.
+    expect(s().relief!.settings.n).toBe(0);
     expect([s().ring.loadRadius, s().budgetBytes]).toEqual([cells(8), VOXEL_STREAM_BUDGET_BYTES.low]);
     // `big` (the high tier, scale 2): twice the distances, its own full-detail distance from the scene, the high tier's budget.
     expect(h.rt.setStats!(pageStats('big'))).toBe(true);
     const big = await h.inStep((v) => v.rings());
     expect(big).toEqual({ ring: { loadRadius: 32, unloadRadius: 32, loadHeight: 64, unloadHeight: 128 }, collision: { radius: 40, height: 32 }, levels: { level0: 20, level1: 200, relief: 20 }, quality: 'big', budgetBytes: VOXEL_STREAM_BUDGET_BYTES.high, reliefSteps: 4 });
-    // The big level's own relief (no tier draws any by default): 4 steps a cell to the scene's 16 m doubled, within level 0; a script's own distance re-plans the ring.
-    expect([s().relief!.ring.n, s().relief!.radius]).toEqual([4, cells(20)]);
+    // The big level's own relief (no tier draws any by default): 4 points along 16 pixels to the scene's 16 m doubled, within level 0; a script's own distance reaches it.
+    expect(s().relief!.settings).toEqual({ n: 4, radius: cells(20) });
     // A script's relief distance scales by the level's ring scale against its tier's, times relief's own tier scale.
     const rel = await h.inStep((v) => v.setRings({ levels: { relief: 6 } }));
     const relM = 6 * (2 / VOXEL_RING_SCALES.high) * RELIEF_RING_SCALES.high;
     expect(rel.ok && rel.rings.levels.relief).toBe(relM);
-    expect(s().relief!.radius).toBe(cells(relM));
+    expect(s().relief!.settings.radius).toBe(cells(relM));
     await s().settle();
-    expect(s().relief!.ring.size).toBeGreaterThan(0);
     // The ring shrank to nothing and grew to 32 m round a chunk corner, where every chunk has a neighbour across a
     // corner outside the ring: each reloaded chunk still derives the sections that do not reach it, and is drawn at
     // level 0 with a body under the focus (a section waits only for the chunks it reads).

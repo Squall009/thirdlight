@@ -2101,6 +2101,8 @@ and radius). Every owner note is "default chosen, owner to confirm" unless it na
 
 The owner notes of 3 → 9, as each step recorded them:
 
+**Derived data 47 → 48 (owner 2026-12-27; never stored).** `relief` (`ReliefPart`, `relief-patches.ts`), per level-0 derive unit (a section) while its world asks for relief: `patches`, two u32 words a face the unit's bodies draw (cell, direction, still, owned; its edges' and corners' kinds, its crack), and `bodyIndices`, how many of the base surface's last indices draw the same faces. It takes the place of v29's subdivided surfaces with their crease bytes. Outside the canonical bytes; what it is for: [render spec §3](voxel-render-spec.md#3-relief-part).
+
 **Derived data 3 → 4 (46b.3b, owner note: default chosen, owner to confirm).** The layout is unchanged (12-byte
 vertices, u16/u32 indices); the meaning of the ground's vertex positions changed (the terrain mesher's placement,
 §3.7, instead of the mean of the crossings), so the version steps and a v3 result is never taken for a v4 one.
@@ -2525,7 +2527,7 @@ Every R-id from [voxel-format-requirements.md](voxel-format-requirements.md), ma
 | R84, R85 | §3.7 mips | 45.6; `derived.test.ts` | served (no paint layer, O16 closed) |
 | R86 | [kit page](voxel-kit-format.md) edge pieces | 45.6, 46c.4, 46c R3, 46c.16b | served: edges one instance a lattice edge, no merged runs; beams/banisters moved out of the voxel phases by the owner (2026-11-05/06), run sections removed; D485 (draws) open |
 | R87 | [kit page](voxel-kit-format.md) §3.9 `trimLayout` / `sheetLayout` (optional), slot rotation, kit check T1–T7, T9, T10 | 46c.8, 46c R3b, R5, R7, 46c.16b, 46c.16k | served: trim optional per kit, U along an edge's world axis (the mesh axis its slot rotation turns onto it); texture layout v1 (owner 2026-11-06); D507 fixed |
-| R88, R89, R111 | [render spec](voxel-render-spec.md) §3 relief part, §2 wetness, §5 trace | 46d.1a–46d.6d | served in 46d (relief ring, plain collision; wetness R111); per-tier relief verdict awaits the owner |
+| R88, R89, R111 | [render spec](voxel-render-spec.md) §3 relief part, §2 wetness, §5 trace | 46d.1a–46d.6d | served in 46d (plain collision; wetness R111); near faces carved by the GPU on trial since 2026-12-27, off on every tier |
 | R90 | §3.7 levels (pieces at L0 only); [kit page](voxel-kit-format.md) levels (`relayRoofs`) | 46b.9, 46c.6, 46c R6b, 46c.16a; `kit-pieces.test.ts`, `roof-mesher.test.ts` | served as revised (owner 2026-11-05: two detail states): pieces at L0, flat voxels from L1, no low meshes; coarse roofs re-laid; D479 open |
 | R91 | §3.7 surface vertex v2, shader data on the GPU | 45.6, 45.10b; `voxel-surface.test.ts`, `voxel-world.e2e.ts` | replaced (owner 2026-11-02): vertices carry no material; the shader blends from the shader data |
 | R92 | §3.7 shader data, surface shader | 45.10a, 45.10b; `derived.test.ts`, `stream.test.ts` | served: blending in the shader, triplanar in world space for terrain, construction from the build grid in metres (4 m repeat, 46c R4); no paint layer (O16 closed) |

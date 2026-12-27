@@ -36,7 +36,7 @@ export interface VoxelRings {
   readonly quality: string | null;
   /** The stream memory budget in bytes (null: the host's). */
   readonly budgetBytes: number | null;
-  /** Relief lattice steps a cell within `levels.relief` (the quality level's; 0: no relief). */
+  /** How finely surfaces within `levels.relief` are carved to their materials' heights: points along 16 pixels of the picture (the quality level's; 0: they are drawn flat). */
   readonly reliefSteps: number;
 }
 ```
@@ -51,7 +51,7 @@ export interface VoxelRingChange {
   readonly ring?: { readonly loadRadius?: number; readonly unloadRadius?: number; readonly loadHeight?: number; readonly unloadHeight?: number };
   /** Where loaded chunks have colliders round a focus. */
   readonly collision?: { readonly radius?: number; readonly height?: number };
-  /** Where level 0 (full detail, with the kit pieces) and level 1 are drawn, past level 1 level 2; within `relief` (0: none) surfaces are drawn with relief. */
+  /** Where level 0 (full detail, with the kit pieces) and level 1 are drawn, past level 1 level 2; within `relief` of the camera (0: none) surfaces are carved to their materials' heights. */
   readonly levels?: { readonly level0?: number; readonly level1?: number; readonly relief?: number };
 }
 ```

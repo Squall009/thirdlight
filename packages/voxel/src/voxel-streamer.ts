@@ -82,7 +82,7 @@ import { StreamFlow } from './stream-flow';
 import type { CellWrites } from './water/body';
 import type { FlowField } from './water/flow';
 import { writeCells } from './water/write-cells';
-import type { ReliefRing, ReliefRingSettings } from './relief-ring';
+import type { ReliefSettings } from './relief-settings';
 import { StreamRelief, type ReliefEvent } from './stream-relief';
 import { quietReach as quietReachOf } from './stream-quiet';
 import { chunkInWorld, chunkKey, chunkKeyOrNone, DEFAULT_SECTION_EDGE, type CellGrid, type ChunkCoord, type ChunkGrid, type SectionEdge } from './coords';
@@ -208,14 +208,11 @@ export interface VoxelStreamerOptions {
    */
   readonly flow?: FlowField | null;
   /**
-   * The relief ring, with `rules` (relief-ring.ts; absent or n 0: none):
-   * level-0 sections round the focus also derive a relief mesh `n` lattice
-   * steps a cell, drawn in place of their surfaces, displaced to `radius`
-   * cells; collision and every other output stay the plain derive's. The
-   * ring is planned again as the focus moves (`relief.set` changes it) and holds at most its share of the budget
-   * (`RELIEF_BUDGET_SHARE`), shrinking to fit; the base world keeps the rest.
+   * The world's relief, with `rules` (relief-settings.ts; absent or n 0: none): level-0 sections also derive their
+   * relief patches, which the draws carve near the eye; collision and every other output stay the plain derive's
+   * (`relief.set` changes it).
    */
-  readonly relief?: ReliefRingSettings;
+  readonly relief?: ReliefSettings;
   /**
    * The far field as voxel-mip meshes, with `rules` (far-field.ts; absent:
    * nothing is drawn past the near rings): the far cache's nodes selected by
@@ -327,7 +324,7 @@ export interface StreamCounters {
   refreshed: number;
   /** Refreshes not swapped in: damaged, superseded by a later refresh, or the chunk was edited here meanwhile. */
   refreshDropped: number;
-  /** Edits (and relief ring changes, `relief.plans`) whose rebuilt sections were swapped in together. */
+  /** Edits whose rebuilt sections were swapped in together. */
   swaps: number;
   /** Of the derives, sections answered empty without a job (air with air all round). */
   airDerives: number;
@@ -354,18 +351,18 @@ export interface StreamMetrics {
   readonly damaged: number;
   readonly deriving: number;
   /** Bytes counted against the budget: chunks (store + bookkeeping), derived parts, the runtime overlay, open tables (and region files a source holds whole), the chunk tree's nodes, the page's kit meshes and textures. */
-  readonly bytes: { readonly total: number; readonly chunks: number; readonly derived: number; readonly overlay: number; readonly tables: number; readonly mips: number; readonly kits: number; readonly budget: number; readonly relief: number; readonly reliefShare: number };
+  readonly bytes: { readonly total: number; readonly chunks: number; readonly derived: number; readonly overlay: number; readonly tables: number; readonly mips: number; readonly kits: number; readonly budget: number };
   /** The store's own count of its arrays (to check the streamer's sum). */
   readonly storeBytes: number;
   readonly counters: Readonly<StreamCounters>;
   /** Worker µs a level-0 section evaluating the rules, all sections and those drawing pieces (null: nothing derived). */
   readonly evaluateUs: { readonly all: SampleSummary; readonly pieces: SampleSummary } | null;
-  /** Worker µs a level-0 section building its relief mesh (null: none asked for, or nothing derived). */
+  /** Worker µs a level-0 section building its relief patches (null: none asked for, or nothing derived). */
   readonly reliefUs: SampleSummary | null;
   /** Worker µs a level-0 section's open regions took, beside its mesh producers and its whole derive (null: none yet). */
   readonly regionsUs: { readonly regions: SampleSummary; readonly mesh: SampleSummary; readonly derive: SampleSummary } | null;
-  /** The relief ring (cells; null: the streamer derives no sections with rules). */
-  readonly relief: ReturnType<ReliefRing['state']> | null;
+  /** The world's relief (null: the streamer derives no sections with rules). */
+  readonly relief: ReliefSettings | null;
   /** Updates counted, those where the ground under the focus or its lead point was not resident and derived, and those with no ground within the ring's height (stream-coverage.ts). */
   readonly coverage: Readonly<GroundCoverage>;
 }
@@ -450,11 +447,7 @@ export class VoxelStreamer {
   /** The chunk tree's coarser levels: their nodes' derived results, metrics and bytes (null without rules or levels). */
   readonly mips: StreamMips | null;
   private wake: (() => void) | null = null;
-  /**
-   * The relief ring (null: no sections derived with rules): `relief.set`
-   * changes it without a reload (the next update plans it; the sections it
-   * changes swap in together), `relief.radius` is where it displaces now.
-   */
+  /** The world's relief (null: no sections derived with rules): `relief.set` changes it without a reload. */
   readonly relief: StreamRelief | null;
   /** The kit piece table the derives choose pieces from ({@link StreamPieces.set} changes it). */
   readonly pieces: StreamPieces;
@@ -580,7 +573,7 @@ export class VoxelStreamer {
               pieceTable: () => this.pieces.table,
               passNear: (cx, cy, cz) => this.passNear(cx, cy, cz),
               flowNear: (cx, cy, cz) => this.flow.near(cx, cy, cz),
-              relief: (sx, sy, sz) => this.relief?.ring.optionsFor(sx, sy, sz) ?? null,
+              relief: () => this.relief?.on === true,
               counters: this.counters,
               rings: { apronMs: this.apronMs, apronBytes: this.apronBytes, deriveUs: this.deriveUs, joinUs: this.joinUs },
               isResident: (cx, cy, cz) => this.isResident(cx, cy, cz),
@@ -648,7 +641,13 @@ export class VoxelStreamer {
             counters: this.counters,
           })
         : null;
-    this.relief = this.derives !== null && opts.rules !== undefined ? new StreamRelief(this.derives, this.grid, (cx, cy, cz) => this.chunks.get(chunkKey(this.grid, cx, cy, cz))?.parts ?? null) : null;
+    this.relief =
+      derives !== null && opts.rules !== undefined
+        ? new StreamRelief(() => {
+            derives.rederiveRelief();
+            this.poke();
+          })
+        : null;
     if (opts.relief !== undefined && opts.relief.n !== 0) {
       if (this.relief === null) throw new RangeError('relief needs a streamer deriving with assembly rules');
       this.relief.set(opts.relief);
@@ -939,7 +938,6 @@ export class VoxelStreamer {
     else c.parts.delete(part);
     c.bytes += bytes - old;
     this.held.derived += bytes - old;
-    if (this.relief !== null && StreamRelief.isPart(part)) this.relief.bytes += bytes - old;
     return true;
   }
 
@@ -968,13 +966,13 @@ export class VoxelStreamer {
       decoding,
       damaged,
       deriving,
-      bytes: { total: this.held.total, chunks: this.held.chunks, derived: this.held.derived, overlay: this.held.overlay, tables, mips, kits, budget: this.budgetBytes, relief: this.relief?.bytes ?? 0, reliefShare: this.relief?.share(this.budgetBytes) ?? 0 },
+      bytes: { total: this.held.total, chunks: this.held.chunks, derived: this.held.derived, overlay: this.held.overlay, tables, mips, kits, budget: this.budgetBytes },
       storeBytes: this.store.memoryBytes(),
       counters: { ...this.counters, ground: copyCoverage(this.counters.ground) },
       evaluateUs: this.derives === null ? null : { all: summarize(this.derives.evaluateUs.all), pieces: summarize(this.derives.evaluateUs.pieces) },
       reliefUs: this.derives === null || this.derives.reliefUs.count === 0 ? null : summarize(this.derives.reliefUs),
       regionsUs: this.derives === null || this.derives.regionsUs.regions.count === 0 ? null : { regions: summarize(this.derives.regionsUs.regions), mesh: summarize(this.derives.regionsUs.mesh), derive: summarize(this.derives.regionsUs.derive) },
-      relief: this.relief?.ring.state() ?? null,
+      relief: this.relief?.settings ?? null,
       coverage: copyCoverage(this.counters.ground),
     };
   }
@@ -1047,12 +1045,9 @@ export class VoxelStreamer {
         else this.heldOutside.delete(key);
       }
     }
-    const places = this.plan.views.map((v) => v.at);
-    this.relief?.plan(...places);
     this.enforceBudget();
-    // The draws' fade follows the ring's centres and where it displaces now.
-    const told = this.relief?.drawState(...places) ?? null;
-    if (told !== null) this.emit(told);
+    const relief = this.relief?.news() ?? null;
+    if (relief !== null) this.emit(relief);
     // Loads leave room for bodies' ground while it waits (looked at once an update: the collision foci's chunks).
     this.collision?.look();
     this.source.decodeRefreshes();
@@ -1181,7 +1176,7 @@ export class VoxelStreamer {
    * How far (cells) a view (its place in their order) may move from where it was at the last {@link update} before an
    * update could choose anything else (stream-quiet.ts), for a streamer with an extent that is {@link idle}(true)
    * after it; 0 when it cannot say so cheaply: no extent, other foci for the level choice, level 0 held or a ring
-   * narrowed for speed, near only, relief, a far field, or loads held back by the budget. Every ring compares the
+   * narrowed for speed, near only, a far field, or loads held back by the budget. Every ring compares the
    * distance from the nearest view, so while each stays within its own reach none of the comparisons change. `held`:
    * the chunks of the extent that hold cells; `collision`: the view is also a focus of the collision ring, with these
    * bounds.
@@ -1190,7 +1185,7 @@ export class VoxelStreamer {
     const e = this.opts.extent ?? null;
     const mips = this.mips;
     if (e === null || mips === null || this.far !== null || !this.plan.atRest || this.detail.nearOnly || this.source.horizon !== Infinity) return 0;
-    if ((this.relief?.ring.n ?? 0) !== 0 || mips.lod.extraFoci.length > 0) return 0;
+    if (mips.lod.extraFoci.length > 0) return 0;
     const { at, lead, ring } = this.plan.views[view] ?? this.plan.first;
     return quietReachOf({ grid: this.grid, extent: e, focus: at, lead, ring, levelRings: mips.lod.levelRings, maxLevel: mips.maxLevel, mipRadii: mips.ringRadii, ...(held === undefined ? {} : { held }), ...(collision === undefined ? {} : { collision }) });
   }
@@ -1223,7 +1218,6 @@ export class VoxelStreamer {
       this.tracker.unload(ref);
       this.held.chunks -= c.bytes - partBytes(c);
       this.held.derived -= partBytes(c);
-      if (this.relief !== null) this.relief.bytes -= reliefPartBytes(c);
       this.source.unloaded(c.key);
       this.counters.unloads++;
       if (evict) this.counters.evictions++;
@@ -1240,12 +1234,10 @@ export class VoxelStreamer {
 
   private enforceBudget(): void {
     const tables = this.opts.source.memoryBytes();
-    // Relief keeps to its own share: its ring shrinks, the world's chunks are never evicted for it.
-    this.relief?.fit(this.budgetBytes);
-    const budget = this.budgetBytes - (this.relief?.share(this.budgetBytes) ?? 0);
+    const budget = this.budgetBytes;
     // The overlay counts but is never evicted: it is the game's changes, not a copy of the files.
     // Mip nodes count too; they leave with the chunks under them. The kit meshes stay as long as the kits do.
-    let total = this.held.chunks + this.held.derived - (this.relief?.bytes ?? 0) + this.held.overlay + tables + (this.mips?.bytes ?? 0) + this.pieces.gpuBytes;
+    let total = this.held.chunks + this.held.derived + this.held.overlay + tables + (this.mips?.bytes ?? 0) + this.pieces.gpuBytes;
     if (total <= budget) {
       if (total < budget * RESUME_BELOW && this.source.horizon !== Infinity) {
         this.source.horizon = Infinity;
@@ -1257,7 +1249,7 @@ export class VoxelStreamer {
     candidates.sort((a, b) => b.d2 - a.d2 || a.wantedTick - b.wantedTick);
     for (const c of candidates) {
       if (total <= budget * EVICT_TO) break;
-      const bytes = c.bytes - reliefPartBytes(c);
+      const bytes = c.bytes;
       const mips = this.mips?.bytes ?? 0;
       if (!this.drop(c, true)) continue;
       total -= bytes + mips - (this.mips?.bytes ?? 0);
@@ -1496,13 +1488,6 @@ export class VoxelStreamer {
     out.push(...this.restoring.entries());
     return out;
   }
-}
-
-/** Bytes of a chunk's relief parts (its sections' relief meshes and their draw). */
-function reliefPartBytes(c: StreamChunk): number {
-  let n = 0;
-  if (c.parts !== null) for (const [name, b] of c.parts) if (StreamRelief.isPart(name)) n += b;
-  return n;
 }
 
 function resolver(stamps?: readonly { readonly id: string; readonly shape: StampShape }[]): ((id: string) => { shape: StampShape; hash: string } | undefined) | undefined {

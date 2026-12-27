@@ -77,6 +77,12 @@ const TILES_SPAN = threadProfiler.span('voxel sun tiles', 'lighting');
 export const SUN_FIELD_NORMAL_KEY = 'tlSunFieldNormal';
 /** The same for one read at its vertices, whose normal says nothing of what it stands on (a picture that turns with the view). */
 export const SUN_FIELD_VERTEX_NORMAL_KEY = 'tlSunFieldVertexNormal';
+/**
+ * `material.userData[SUN_FIELD_SOFT_COVER_KEY]` true: its vertices stand far closer together than the field's columns.
+ * Between those of a large face the cover fades by itself; here a roof's edge would be drawn as a line along the
+ * columns, so the cover goes over from each column to the next.
+ */
+export const SUN_FIELD_SOFT_COVER_KEY = 'tlSunFieldSoftCover';
 
 /** What of a window can be read: its columns' tops, and once every row was marched their lines as well. */
 const TOPS_KNOWN = 1;
@@ -532,16 +538,26 @@ export class SunField {
    * top in the near window (the worlds' sky heights, 0.5 m columns) above it, the point taken off its surface along its
    * normal past the eaves (so a wall's outer face reads the column outside it, its inner face the room's); where the near
    * window does not know the column, the far window's (4 m columns), only while the eye (`eye`) is under a roof by the
-   * same rule and the point within `reachM` of it across. 1 or 0.
+   * same rule and the point within `reachM` of it across. 1 or 0; `soft` ({@link SUN_FIELD_SOFT_COVER_KEY}): between the
+   * answers of the four columns nearest the point.
    */
-  covered(p: N, n: N, eye: N, reachM: number): N {
+  covered(p: N, n: N, eye: N, reachM: number, soft = false): N {
     const T = SUN_WINDOW_TEXELS;
     const s = p.add(n.mul(this.nearRect.z.mul(SUN_COVER_OFFSET)));
     const nearTop = (q: N): N => this.top(this.nearRect, 0, this.near.tile, q.x.div(this.nearRect.z).floor(), q.z.div(this.nearRect.z).floor());
     const farTop = (q: N): N => this.top(this.farRect, T * T, this.far.window.tile, q.x.div(this.farRect.z).floor(), q.z.div(this.farRect.z).floor());
     const across = max(s.x.sub(eye.x).abs(), s.z.sub(eye.z).abs());
     const inReach = select(across.lessThan(reachM), float(1), float(0));
-    return sunCoveredStandIn(TSL_SCALAR_OPS, s.y, nearTop(s), farTop(s), eye.y, nearTop(eye), farTop(eye), inReach);
+    if (!soft) return sunCoveredStandIn(TSL_SCALAR_OPS, s.y, nearTop(s), farTop(s), eye.y, nearTop(eye), farTop(eye), inReach);
+    const [far, eyeNear, eyeFar] = [farTop(s).toVar(), nearTop(eye).toVar(), farTop(eye).toVar()];
+    const between = s.xz.div(this.nearRect.z).sub(0.5).toVar();
+    const first = between.floor().toVar();
+    const t = between.sub(first).toVar();
+    const at = (i: number, j: number): N => {
+      const top = this.top(this.nearRect, 0, this.near.tile, first.x.add(i), first.y.add(j)).toVar();
+      return sunCoveredStandIn(TSL_SCALAR_OPS, s.y, top, far, eye.y, eyeNear, eyeFar, inReach);
+    };
+    return mix(mix(at(0, 0), at(1, 0), t.x), mix(at(0, 1), at(1, 1), t.x), t.y);
   }
 
   /** The CPU twin of {@link covered} on the windows as composed here (the eye `eye`; metres): 1 or 0. */
@@ -615,7 +631,8 @@ const vertexNormal = (builder: N, n: N): N => (builder.material?.userData?.[SUN_
 export function sunFieldCover(builder: N, p: N, n: N, reachM: number): N | null {
   const field = sunFieldOf(builder);
   if (field === null || builder.renderer?.backend?.isWebGPUBackend !== true) return null;
-  return varying(Fn(() => field.covered(vec3(p), vec3(vertexNormal(builder, n)).normalize(), cameraPosition, reachM))(), 'tlSunCovered');
+  const soft = builder.material?.userData?.[SUN_FIELD_SOFT_COVER_KEY] === true;
+  return varying(Fn(() => field.covered(vec3(p), vec3(vertexNormal(builder, n)).normalize(), cameraPosition, reachM, soft))(), 'tlSunCovered');
 }
 
 /** The key light's shadow node with the field's march over it, and the map's square it hands over at. */

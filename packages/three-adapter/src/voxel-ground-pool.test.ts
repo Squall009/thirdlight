@@ -1,10 +1,11 @@
 /**
  * Near voxel surfaces drawn as one: what the pool's draws hold for the view and for another camera, what each
- * surface's row says, and when a surface draws on its own again.
+ * surface's row says, when a surface draws on its own again, and what is left of one whose bodies are drawn carved.
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
+import { MATERIAL_BITS, NO_RELIEF, RELIEF_PATCH_WORDS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
+import type { WebGPURenderer } from 'three/webgpu';
 
 import { firstDrawStage } from './first-draw-fixture';
 import { attachFirstDraws, FirstDraws } from './first-draws';
@@ -14,11 +15,13 @@ import { attachProjectedDecals, decalBoxesSince, decalReaches, decalReachStamp, 
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
 import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
-import { groundPoolsOf, VoxelGroundPool, type OwnDraws } from './voxel-ground-pool';
+import { GROUND_RENDER_ORDER, groundPoolsOf, VoxelGroundPool, type OwnDraws } from './voxel-ground-pool';
 import { voxelStandInLook } from './voxel-chunk-view';
-import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_SURFACE_KEY } from './voxel-surface';
+import { VoxelReliefDraw } from './voxel-relief-draw';
+import { RELIEF_PAGE_PATCHES, RELIEF_PAGES } from './voxel-relief-store';
+import { createVoxelSurface, VOXEL_SURFACE_KEY } from './voxel-surface';
 
-/** A row's words (`voxel-ground-rows.ts`): two slope phases, cell and grid phase, the slot at 8, the place at 12. */
+/** A row's words (`voxel-ground-rows.ts`): two slope phases, cell and grid phase, the slot at 8, the place at 12, the flat neighbours at 15. */
 const ROW_WORDS = 16;
 
 type Drawn = THREE.Mesh<THREE.BufferGeometry & { indirect: { array: Uint32Array }; indirectOffset: number[] }>;
@@ -36,7 +39,7 @@ function setup() {
   const own = new Set<THREE.Object3D>();
   const owns: OwnDraws = { any: () => own.size > 0, of: (o) => own.has(o), stamp: () => null, changedSince: () => null };
   /** A chunk's surface at (x, 0, z), in a group that holds its place. */
-  const add = (x: number, z: number, slot: number): THREE.Mesh => {
+  const add = (x: number, z: number, slot: number, bodies: Parameters<VoxelGroundPool['add']>[1] = null): THREE.Mesh => {
     const g = new THREE.BoxGeometry();
     g.deleteAttribute('uv');
     const m = new THREE.Mesh(g, surface.material);
@@ -46,7 +49,7 @@ function setup() {
     at.add(m);
     root.add(at);
     at.updateMatrixWorld(true);
-    pool.add(m);
+    pool.add(m, bodies);
     return m;
   };
   const frame = (): void => {
@@ -123,18 +126,15 @@ describe('the voxel ground pool', () => {
     expect([s.draws().length, groundPoolsOf(s.scene).size, s.pool.stats().bytes]).toEqual([0, 0, 0]);
   });
 
-  it('pools nothing before its programs are built, nor a relief surface ever', () => {
+  it('pools nothing before its programs are built', () => {
     const s = setup();
     s.pool.ready = false;
     const a = s.add(0, -10, 1);
     s.frame();
     expect([s.draws().length, a.layers.isEnabled(0)]).toEqual([0, true]);
     s.pool.ready = true;
-    const relief = s.add(0, -12, 2);
-    relief.geometry.setAttribute(VOXEL_CREASE_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(24), 1));
     s.frame();
     expect(s.slots(s.camera)).toEqual([1]);
-    expect(relief.layers.isEnabled(0)).toBe(true);
   });
 
   it('asks again whether a surface draws itself only when the answer may have changed, or the surfaces did', () => {
@@ -194,6 +194,110 @@ describe('the voxel ground pool', () => {
     const b = s.add(0, -20, 2);
     s.frame();
     expect([s.draws().length, b.layers.isEnabled(0)]).toEqual([0, true]);
+  });
+});
+
+describe('near surfaces whose bodies are drawn carved', () => {
+  /** Chunks on their 16 m grid, each a box whose last 24 of 36 indices are its bodies', and what carves them, 16 m round the eye. */
+  function carved() {
+    const s = setup();
+    const relief = new VoxelReliefDraw(s.root, s.surface, false, GROUND_RENDER_ORDER);
+    relief.set({ n: 4, radius: 32 });
+    relief.built = true;
+    s.pool.carveWith(relief);
+    // It runs nothing, and its compute programs count as built.
+    const renderer = { compute: () => undefined } as unknown as WebGPURenderer;
+    return {
+      ...s,
+      relief,
+      /** The chunk (cx, 0, cz), its bodies as `patches` patches (null: they have not come). */
+      chunk: (cx: number, cz: number, slot: number, patches: number | null = 1, bodyIndices = 24) =>
+        s.add(cx * 16, cz * 16, slot, { at: [cx, 0, cz], part: patches === null ? null : { patches: new Uint32Array(patches * RELIEF_PATCH_WORDS), bodyIndices } }),
+      /** Two frames: what the first finds built is drawn in the second. */
+      frames: () => {
+        for (let i = 0; i < 2; i += 1) {
+          s.frame();
+          s.pool.carve(renderer, s.culler.view, 1080);
+        }
+      },
+      /** The surfaces the shared draws hold for `c`: slot, indices. */
+      drawn: (c: THREE.Camera): [number, number][] =>
+        s.draws().filter((d) => d.visible).flatMap((d) => {
+          d.onBeforeRender(null as never, s.scene, c, d.geometry, d.material as THREE.Material, null as never);
+          return d.geometry.indirectOffset.map((bytes): [number, number] => {
+            const args = d.geometry.indirect.array.subarray(bytes / 4, bytes / 4 + 5);
+            return [s.surface.groundRows.table.array[args[4]! * ROW_WORDS + 8]!, args[0]!];
+          });
+        }),
+      /** The places round the surface of `slot` whose surfaces are drawn flat, as its row says. */
+      flat: (slot: number): number[][] => {
+        const t = s.surface.groundRows.table.array;
+        for (let row = 0; row * ROW_WORDS < t.length; row += 1)
+          if (t[row * ROW_WORDS + 8] === slot) return Array.from({ length: 27 }, (_, k) => k).filter((k) => ((t[row * ROW_WORDS + 15]! >> k) & 1) === 1).map((k) => [(k % 3) - 1, (Math.floor(k / 3) % 3) - 1, Math.floor(k / 9) - 1]);
+        throw new Error(`no surface ${slot}`);
+      },
+    };
+  }
+
+  it('are drawn without them for the view, whole for every other camera, and whole again once nothing is carved', () => {
+    const s = carved();
+    s.chunk(0, -1, 1);
+    s.chunk(0, -1.25, 2, 1, 36);
+    s.chunk(0, -4, 3);
+    s.frames();
+    // The second holds nothing but bodies; the third lies past where the carving ends.
+    expect(s.drawn(s.camera)).toEqual([[1, 12], [3, 36]]);
+    expect(s.drawn(new THREE.OrthographicCamera()).sort()).toEqual([[1, 36], [2, 36], [3, 36]]);
+    expect([s.relief.mesh.visible, s.relief.stats().surfaces, s.relief.stats().inView, s.relief.stats().pages]).toEqual([true, 2, 2, 2]);
+    s.relief.set(NO_RELIEF);
+    s.pool.recarve();
+    s.frames();
+    expect(s.drawn(s.camera)).toEqual([[1, 36], [2, 36], [3, 36]]);
+    expect([s.relief.mesh.visible, s.relief.stats().surfaces, s.relief.stats().pages]).toEqual([false, 0, 0]);
+  });
+
+  it('stay whole where they draw themselves or their patches have not come, and the carving beside them is told so', () => {
+    const s = carved();
+    s.chunk(0, -1, 1);
+    const waiting = s.chunk(-1, -1, 2, null);
+    const own = s.chunk(1, -1, 3);
+    s.chunk(0, 0, 4);
+    s.own.add(own);
+    s.frames();
+    expect(s.drawn(s.camera)).toEqual([[4, 12], [1, 12]]);
+    expect(s.flat(1)).toEqual([[-1, 0, 0], [1, 0, 0]]);
+    expect(s.flat(4)).toEqual([[-1, 0, -1], [1, 0, -1]]);
+    s.pool.remove(waiting);
+    waiting.removeFromParent();
+    s.chunk(-1, -1, 2);
+    s.own.clear();
+    s.frames();
+    expect([s.flat(1), s.flat(4), s.relief.stats().surfaces]).toEqual([[], [], 4]);
+  });
+
+  it('are carved nearest first where the patches of all of them have no room, the room going with the eye', () => {
+    const s = carved();
+    const most = Math.ceil(RELIEF_PAGES * 0.6) * RELIEF_PAGE_PATCHES;
+    s.chunk(0, -1, 1, most);
+    s.chunk(0, -2, 2, most);
+    s.frames();
+    expect(s.drawn(s.camera)).toEqual([[1, 12], [2, 36]]);
+    expect(s.flat(1)).toEqual([[0, 0, -1]]);
+    s.camera.position.z = -34;
+    s.camera.rotation.y = Math.PI;
+    s.frames();
+    expect(s.drawn(s.camera)).toEqual([[2, 12], [1, 36]]);
+    expect(s.relief.stats().pages).toBe(most / RELIEF_PAGE_PATCHES);
+  });
+
+  it('give their room back as they go', () => {
+    const s = carved();
+    const a = s.chunk(0, -1, 1, RELIEF_PAGE_PATCHES + 1);
+    s.frames();
+    expect(s.relief.stats().pages).toBe(2);
+    s.pool.remove(a);
+    s.frames();
+    expect([s.relief.stats().pages, s.relief.stats().inView, s.relief.mesh.visible]).toEqual([0, 0, false]);
   });
 });
 

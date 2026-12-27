@@ -16,7 +16,8 @@
  */
 import { wallClock } from '@thirdlight/shared';
 
-import type { ChunkDrawBatch, ChunkDrawWire, ChunkReliefWire, SeamDrawWire, ShutOpeningWire, ViewPartWire } from './chunk-batch';
+import type { ChunkDrawBatch, ChunkDrawWire, SeamDrawWire, ShutOpeningWire, ViewPartWire } from './chunk-batch';
+import type { ReliefSettings } from './relief-settings';
 import { VOXEL_SIZE_M } from './coords';
 import type { ChunkCoverWire } from './cover-stream';
 import type { FarNodeDraw } from './far-field';
@@ -52,7 +53,7 @@ interface DrawnWorld {
   walkFeed: number;
   readonly sky: Map<string, SkyColumnWire>;
   readonly cover: Map<string, ChunkCoverWire>;
-  relief: ChunkReliefWire | null;
+  relief: ReliefSettings | null;
   nearCover: NearCoverWire | null;
   /** The views' parts of the near field, each with where it draws (null: not told yet); none until several look: every picture draws it all. */
   parts: readonly HeldPart[];
@@ -62,7 +63,7 @@ interface DrawnWorld {
 const sizeOf = (...of: readonly (ArrayBufferView | null | undefined)[]): number => of.reduce((n, a) => n + (a?.byteLength ?? 0), 0);
 
 const chunkBytes = (c: ChunkDrawWire | undefined): number =>
-  c === undefined ? 0 : sizeOf(c.ground?.vertices, c.ground?.indices, c.ground?.crease, c.base?.vertices, c.base?.indices, c.base?.crease, c.caster?.ground.vertices, c.caster?.ground.indices, c.caster?.base.vertices, c.caster?.base.indices, c.cells);
+  c === undefined ? 0 : sizeOf(c.ground?.vertices, c.ground?.indices, c.base?.vertices, c.base?.indices, c.relief?.patches, c.cells);
 
 const seamBytes = (s: SeamDrawWire | undefined): number => (s?.pieces ?? []).reduce((n, p) => n + sizeOf(p.ground.vertices, p.ground.indices, p.base.vertices, p.base.indices), 0);
 
@@ -72,7 +73,7 @@ const fineBytes = (n: FarNodeDraw | undefined): number => sizeOf(n?.fine?.cells,
 
 /** `c`'s draw after a change of a part of it. */
 function changed(c: ChunkDrawWire, by: ChunkDrawWire): ChunkDrawWire {
-  const { level, cx, cy, cz, ground, base, caster, instances } = c;
+  const { level, cx, cy, cz, ground, base, relief, instances } = c;
   const shader = by.kind === 'shader' ? by : c;
   const liquid = (by.kind === 'liquid' ? by : c).liquid;
   const gas = (by.kind === 'gas' ? by : c).gas;
@@ -85,7 +86,7 @@ function changed(c: ChunkDrawWire, by: ChunkDrawWire): ChunkDrawWire {
     kind: 'draw',
     ...(ground !== undefined ? { ground } : {}),
     ...(base !== undefined ? { base } : {}),
-    ...(caster !== undefined ? { caster } : {}),
+    ...(relief !== undefined ? { relief } : {}),
     ...(instances !== undefined ? { instances } : {}),
     ...(shader.solid !== undefined ? { solid: shader.solid } : {}),
     ...(shader.cells !== undefined ? { cells: shader.cells } : {}),

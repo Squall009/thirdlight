@@ -1,8 +1,17 @@
-# Types (StairFacing to VoxelKitSheetLayout)
+# Types (SpriteTurn to VoxelKitSheetLayout)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-sprite-turn"></a>
+### SpriteTurn
+
+Declared in `packages/project-model/src/sprite.ts`.
+
+```ts
+type SpriteTurn = (typeof SPRITE_TURNS)[number];
+```
 
 <a id="type-stair-facing"></a>
 ### StairFacing

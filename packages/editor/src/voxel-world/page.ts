@@ -107,7 +107,7 @@ import {
 } from '@thirdlight/voxel';
 import { applyChunkDrawBatch, createGpuTiming, createRenderer, createVoxelSurface, fineTextureFromUrl, rendererMemory, resolveRendererPreference, settleFarPalette, STORE_COPY_BYTES, VoxelChunkView, VoxelKitMeshes, type FarPaletteState, type VoxelGridRenderer } from '@thirdlight/three-adapter';
 import { VOXEL_MATERIAL_LIMITS } from '@thirdlight/project-model/limits';
-import { bindViewInput, cellPicker, walkByKeys, pageFar, pageFarHooks, pageFarState, pageLevel, pageOcclusion, pageQualityHook, PageRelief, PageSun, reliefParams } from './page-view';
+import { bindViewInput, cellPicker, walkByKeys, pageFar, pageFarHooks, pageFarState, pageLevel, pageOcclusion, pageLooks, pageQualityHook, PageSun } from './page-view';
 import { pageKitPieces, readVoxelKits } from './kit-pieces';
 import { backendMapFiles, PageMaterials, pagePoolView } from './page-materials';
 import { kitSceneHooks } from './kit-scene-labels';
@@ -142,21 +142,8 @@ const sectionParam = Number(params.get('section') ?? DEFAULT_SECTION_EDGE) as Se
 const sectionEdge: SectionEdge = SECTION_EDGES.includes(sectionParam) ? sectionParam : DEFAULT_SECTION_EDGE;
 /** `?levels=a,b`: level 0 drawn within a metres, level 1 within b (default the engine's rings). */
 const levelsParam = params.get('levels');
-/**
- * `?relief=n` (0, 2, 4, 8) or `?relief=tier` (the default, as Play: the quality level's steps, none unless the level sets `voxelRelief`): the streamer's relief ring (its
- * sections within `?reliefRadius=` metres of the focus, default the quality level's distance, re-planned as the
- * focus moves, inside its share of the stream budget) derives the relief mesh n lattice steps a cell, drawn in place
- * of the surfaces and moved in the vertex stage by their materials' heights (the albedos' A) and height depths;
- * under `?patterns=1` by the engine's relief test heights (`voxelTestRelief`), which there also bend every surface's
- * lighting normal (`?bump=0` off). The displacement fades to none over the 4 m up to where the ring displaces now
- * (`?reliefFade=a,b` metres instead). `?displace=0` and `?bump=0` start with either off (the hook's `setRelief`
- * switches them); the hook's `setQuality` also sets the stream budget, and with `tier` the ring, of that level.
- */
-const relief = new PageRelief(reliefParams(params));
 /** `?shadows=1`: the sun casts shadows (a map over the view round the focus), surfaces and pieces cast and receive them. */
 const shadows = params.get('shadows') === '1';
-/** `?reliefShadow=relief`: relief chunks cast from their displaced meshes (to compare) instead of their plain surfaces. */
-const reliefCasters = params.get('reliefShadow') === 'relief' ? 'relief' : 'plain';
 const levelRings = (metres: readonly number[]): { radii: number[]; hysteresis: number } => ({ radii: metres.map((m) => Math.round(m / VOXEL_SIZE_M)), hysteresis: DEFAULT_LEVEL_RINGS.hysteresis });
 /** A brush dab's half size in cells (a 1 m sphere). */
 const BRUSH_CELLS = 2;
@@ -325,21 +312,20 @@ async function main(): Promise<void> {
   const project = await readVoxelKits(kitRoute).catch((e: unknown) => fail(`voxel kits: ${e instanceof Error ? e.message : String(e)}`));
   // `?trimDebug=1`: kit pieces draw the labelled debug UV textures (a trim layout's debug set) instead of their kits' sheets.
   const kits = pageKitPieces(kitRoute, params.get('kits') === '0' ? null : project, new VoxelKitMeshes({ debug: params.get('trimDebug') === '1' }));
-  // Each material's look from its record, over the stand-in (and the relief's test layer) for what it leaves out.
-  const reliefOptions = relief.surfaceOptions(patterns);
-  const materials = new PageMaterials(async () => (await readVoxelKits(kitRoute)).materials ?? [], reliefOptions.look, patterns ? null : backendMapFiles(api, headers), textureResidency.quality);
+  // Each material's look from its record, over the stand-in for what it leaves out.
+  const looks = pageLooks(patterns);
+  const materials = new PageMaterials(async () => (await readVoxelKits(kitRoute)).materials ?? [], looks.look, patterns ? null : backendMapFiles(api, headers), textureResidency.quality);
   materials.take(project.materials ?? []);
-  if (hudShown) document.body.append(materials.select, relief.toggle());
+  if (hudShown) document.body.append(materials.select);
   // Drawn per storage chunk (the sections joined), so the grids are a chunk's.
-  const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { ...reliefOptions, look: materials.look(), blendMetres: blendM, shading, bands, patterns });
+  const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { ...looks, look: materials.look(), blendMetres: blendM, shading, bands, patterns });
   materials.attach(surface);
-  const level = pageLevel(textureResidency.quality, relief.params);
+  const level = pageLevel(textureResidency.quality);
   const far = pageFar(params, level);
-  const streamer = new VoxelStreamer({ store: createWorldStore(grid), source: world.source, pool: world.pool, budgetBytes: level.budgetBytes, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES, sectionEdge, pieces: kits.table, relief: level.relief, far: { source: world.far, enabled: far.enabled, ...(far.draw !== undefined ? { draw: far.draw } : {}), errorPixels: far.errorPixels, gpuBudgetBytes: level.far.gpuBudgetBytes, ...(level.far.fineHoldM !== undefined ? { fineHoldM: level.far.fineHoldM } : {}), ...(far.fine && backendName === 'webgpu' ? { fine: true } : {}) }, ...(levelsParam !== null ? { levels: levelRings(levelsParam.split(',').map(Number)) } : {}) });
+  const streamer = new VoxelStreamer({ store: createWorldStore(grid), source: world.source, pool: world.pool, budgetBytes: level.budgetBytes, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES, sectionEdge, pieces: kits.table, far: { source: world.far, enabled: far.enabled, ...(far.draw !== undefined ? { draw: far.draw } : {}), errorPixels: far.errorPixels, gpuBudgetBytes: level.far.gpuBudgetBytes, ...(level.far.fineHoldM !== undefined ? { fineHoldM: level.far.fineHoldM } : {}), ...(far.fine && backendName === 'webgpu' ? { fine: true } : {}) }, ...(levelsParam !== null ? { levels: levelRings(levelsParam.split(',').map(Number)) } : {}) });
   world.streamedBy(streamer);
-  relief.attach(surface, streamer.relief, level.relief);
   const fineTexture = fineTextureFromUrl(location.search);
-  const meshes = new VoxelChunkView({ grid, origin, surface, renderer: renderer as unknown as VoxelGridRenderer, kits: kits.set, shadows, reliefCasters, farLooks: materials.farLooks(), ...(fineTexture !== null ? { fineTexture } : {}) });
+  const meshes = new VoxelChunkView({ grid, origin, surface, renderer: renderer as unknown as VoxelGridRenderer, kits: kits.set, shadows, farLooks: materials.farLooks(), ...(fineTexture !== null ? { fineTexture } : {}) });
   materials.view = pagePoolView(renderer, () => [target.x * VOXEL_SIZE_M, target.y * VOXEL_SIZE_M, target.z * VOXEL_SIZE_M], () => meshes.materialUses());
   const gpu = createGpuTiming();
   // `?occlusion=`: drawn through the engine's culler and a scene pass (none: the page draws the scene itself).
@@ -432,7 +418,6 @@ async function main(): Promise<void> {
     const c = Math.cos(view.pitch);
     camera.position.set(tx + Math.sin(view.yaw) * c * view.distM, ty + Math.sin(view.pitch) * view.distM, tz + Math.cos(view.yaw) * c * view.distM);
     camera.lookAt(tx, ty, tz);
-    relief.follow(tx, ty, tz);
     sun.follow(tx, ty, tz);
     streamer.setFocus(target.x, target.y, target.z);
     ring?.ring.setFoci([target]);
@@ -604,10 +589,6 @@ async function main(): Promise<void> {
       await streamer.settle();
     },
     ...pageFarHooks(streamer, meshes.far),
-    /** Relief displacement and the height-bent lighting normal on or off (no new program; `?relief=` must be on). */
-    setRelief(s: { displace?: boolean; bump?: boolean }): void {
-      relief.set(s);
-    },
     /** Metres two neighbouring cells' materials blend over where neither sets its own (a uniform: no new program, mesh or table upload). */
     setBlend(m: number): void {
       surface.setBlendMetres(m);
@@ -637,7 +618,7 @@ async function main(): Promise<void> {
     /** The picker's voxel materials, the one shift-click adds, picking one, and reading the records again. */
     materials: () => ({ entries: materials.entries, picked: materials.material, options: [...materials.select.options].map((o) => o.text) }),
     ...materials.hooks(),
-    setQuality: pageQualityHook(materials.hooks()['setQuality'] as (id: string) => unknown, streamer, relief, far.pinned),
+    setQuality: pageQualityHook(materials.hooks()['setQuality'] as (id: string) => unknown, streamer, far.pinned),
     tableEntry: (m: number) => surface.tableEntry(m),
     settle: (): Promise<void> => settleAtRest(kits.loaded, streamer, world, ring, meshes.far),
     voxelAt(x: number, y: number, z: number): { material: number; role: number; shape: number; wetness: number } {
@@ -661,21 +642,19 @@ async function main(): Promise<void> {
         seams: meshes.seamCount,
         seamTriangles: meshes.seamTriangles,
         lod: mips === null ? null : { ...mips.lod.counters, radii: mips.lod.levelRings.radii, swapMs: { p50: q(mips.lod.swapMs, 0.5), p95: q(mips.lod.swapMs, 0.95), n: mips.lod.swapMs.count } },
-        triangles: meshes.triangles, casterTriangles: meshes.casterTriangles, vertices: meshes.vertices, reliefVertices: meshes.reliefVertices,
+        triangles: meshes.triangles, vertices: meshes.vertices,
         pieces: meshes.instances, kitPieces: meshes.piecesDrawn.kit, pieceDraws: meshes.pieceDraws, pieceDrawsInView: meshes.pieces.drawsInView, piecesInView: meshes.pieces.instancesInView, drawCalls: (renderer.info as unknown as { render: { drawCalls: number } }).render.drawCalls,
         kits: { ids: kits.table?.kits.map((k) => k.id) ?? [], meshes: kits.meshes.states() },
         streamBytes: m.bytes,
         heapMB: Number((heap / 1e6).toFixed(1)),
         gpu: rendererMemory(renderer),
         deriveUs: { p50: q(streamer.deriveUs, 0.5), p95: q(streamer.deriveUs, 0.95), n: streamer.deriveUs.count },
-        evaluateUs: m.evaluateUs, reliefUs: m.reliefUs,
+        evaluateUs: m.evaluateUs,
         kitBytes: kits.meshes.bytes(), occlusion: occlusion?.diagnostics() ?? null,
         mips: mips === null ? null : { nodes: mips.nodeCount, bytes: mips.bytes, cellBytes: mips.cellBytes(), seamBytes: mips.seams.bytes, gpuBytes: mips.gpuBytes, downsampleUs: { p50: q(mips.downsampleUs, 0.5), p95: q(mips.downsampleUs, 0.95), n: mips.downsampleUs.count }, deriveUs: { p50: q(mips.deriveUs, 0.5), p95: q(mips.deriveUs, 0.95), n: mips.deriveUs.count }, counters: { ...mips.counters } },
         meshMs: { p50: q(meshMs, 0.5), p95: q(meshMs, 0.95), n: meshMs.count },
-        relief: relief.state(m.relief),
         far: pageFarState(streamer, meshes.far),
         shadows,
-        reliefCasters,
         textures: { ...materials.textures, textured: surface.textured },
         liquid: { triangles: meshes.liquids.triangles, sets: meshes.liquids.sets, program: meshes.liquids.looks.built },
         gas: { sets: meshes.gases.sets, window: meshes.gases.window !== null, eye: meshes.gases.eyeRun },

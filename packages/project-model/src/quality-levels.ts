@@ -463,7 +463,7 @@ export interface QualityLevelConfig {
   voxelRings?: number;
   /** Texels a metre the voxel surfaces keep resident at most, one of `VOXEL_TEXEL_DENSITIES` (absent: the tier's, `VOXEL_TEXEL_DENSITY_BY_TIER`). */
   voxelTexelDensity?: number;
-  /** Relief lattice steps a voxel cell in the relief ring, one of `RELIEF_STEPS` (0: no relief mesh; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
+  /** How finely near voxel surfaces are carved to their materials' heights: points along 16 pixels of the picture, one of `RELIEF_STEPS` (0: they are drawn flat; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
   voxelRelief?: number;
   /** What lights voxel worlds beside the direct light, one of `VOXEL_LIGHT_MODES` (absent: the tier's, `voxelLightVolume.enabled`). */
   voxelLight?: VoxelLightMode;
@@ -477,8 +477,8 @@ export interface QualityLevelConfig {
 
 /**
  * What a level sets for the voxel worlds: the scale of their ring distances, their stream memory budget (bytes), the
- * most texels a metre their surfaces keep resident, the relief lattice steps a cell in their relief rings, how their
- * far field draws and the lowest level drawing prop cells, each by its tier unless the level sets it.
+ * most texels a metre their surfaces keep resident, how finely their near surfaces are carved, how their far field
+ * draws and the lowest level drawing prop cells, each by its tier unless the level sets it.
  */
 export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelRings' | 'voxelTexelDensity' | 'voxelRelief' | 'voxelFarField' | 'voxelFarError'>): { readonly ringScale: number; readonly reachScale: number; readonly reliefScale: number; readonly budgetBytes: number; readonly texelDensity: number; readonly relief: number; readonly farField: FarFieldMode; readonly farError: number; readonly farGpuBudget: number; readonly farFineHoldM: number; readonly propCellsLevel: number } {
   const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;

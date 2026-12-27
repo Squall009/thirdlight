@@ -991,12 +991,19 @@ page in the same commit.
   first instance names (read in the vertex stage, so the fragment stage binds no more). A city's ground is about ten
   draws in place of over a hundred. The shared draw comes after every other opaque draw but the kit pieces: it has no
   place of its own by distance, and drawn first or among the props it shades what they hide (a quarter more GPU time
-  in the first pass). A surface draws alone where a decal reaches it, where a see-through subject fades it, with
-  relief (its vertices have more to them), and until the shared programs are built in the background. A live frame
+  in the first pass). A surface draws alone where a decal reaches it, where a see-through subject fades it, and until
+  the shared programs are built in the background. A live frame
   leaves out a draw without its program (`first-draws.ts`), never the ground: the surfaces are drawn in place of their
   shared draw until it has one, and that goes on drawing a surface that is to draw alone and has none yet.
-- **Relief displacement** is off on every tier and **detail-piece LODs** do not exist: both deferred by the
-  owner. The **mesh far field** is a fallback behind a switch.
+- **Near walls, floors and ceilings carved** to their materials' heights (on trial since 2026-12-27, WebGPU, off on every
+  tier until the owner's verdict: a quality level's `voxelRelief`, a page's `?voxelRelief=`;
+  [render spec §3](voxel-render-spec.md#3-relief-part)). A section's derive hands its bodies' faces out as patches
+  (voxel `relief-patches.ts`); within `levels.relief` of the camera the ground pool leaves the bodies out of its draws
+  and `voxel-relief-draw.ts` draws them from the patches: a compute pass splits each face by how much of the picture it
+  takes (`voxel-relief-pass.ts`), the vertex stage moves its points by the heights (`voxel-relief-shape.ts`: corners
+  notched, no crack by construction). Nothing is derived or sent as the camera moves; the flat mesh stays what
+  collides, casts, is picked, takes decals and is drawn far off or for another camera.
+- **Detail-piece LODs** do not exist: deferred by the owner. The **mesh far field** is a fallback behind a switch.
 - **Lighting of voxels**: in Play and exports the near field's surfaces (level 0 and the level 1–2 mesh rings) and
   kit pieces cast and receive like any lit draw, as static casters of the key light's cached map and the shadow
   atlas, casting with their faces toward the sun (`shadowSide` front: with three's default, back faces, a wall's
@@ -1199,8 +1206,8 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   nor for what grows on it (a loading screen held on ready does). The program
   warmer keeps a foreground built-key cache (`fgColourBuilt`) cleared on precompile generation changes (including
   failed compiles and give-ups) and evicted per object when build reuse finally releases a node build or pipeline
-  (`listenBuildReleased`). Relief surface and plain shadow caster programs warm lazily if a quality switch turns
-  relief on after world open (`VoxelChunkView.warmRelief`). A program a drawn frame still builds after ready is counted by material and pass in the
+  (`listenBuildReleased`). The program that carves near surfaces is built in the background once a quality level asks
+  for it, at the world's opening or later (`VoxelChunkView.setRelief`). A program a drawn frame still builds after ready is counted by material and pass in the
   adapter's diagnostics (`programsAfterReady`; the aim is none). What three keys every lit program by is there before
   the first is built (`adapter-frame.ts`: the scene's lights, the lamps' one light, its fog and the light of its sky, a
   black one while the sky's picture is on its way): one that came with the first picture would have all of them built

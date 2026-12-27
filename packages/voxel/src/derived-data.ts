@@ -60,7 +60,7 @@
 import { evaluateAssembly, rulesRef, ASSEMBLY_CLASS, CLASS_MASK, type AssemblyRulesRef, type AssemblyRuleSet, type Neighbourhood } from './assembly';
 import { classForm, evaluateForms, rulesDrawDamage, FORM_BODY, FORM_SHAPE, FORM_STEPS, formBox, formCoverage, formShapeOf, formSupports } from './case-forms';
 import { BRICK_EDGE } from './brick-layout';
-import { baseCreaseRule, baseSurface } from './base-surface';
+import { baseSurface } from './base-surface';
 import { detailInstances, levelDrawsPieces, SURFACE_ISO, type InstanceList, type SurfaceBuffer } from './derived-mesh';
 import { collisionForms } from './collision-pass';
 import { cellPiecesRunner, NO_PIECES, type DerivePieces, type PieceInputs } from './derive-pieces';
@@ -77,7 +77,7 @@ import { evaluateCases, evaluateEdges } from './kit-rules';
 import { appendSurface, roofSurface } from './roof-mesher';
 import { classifyRoofs } from './roof-words';
 import { terrainSurface } from './terrain-mesher';
-import { appendRelief, checkReliefOptions, groundCreaseRule, markGroundNearBodies, reliefBytes, reliefTransfer, roofCreaseRule, subdivideSurface, type ReliefOptions, type ReliefPart } from './relief-mesh';
+import { reliefPatches, type ReliefPart } from './relief-patches';
 import { crc32U32LE, crc32Update, threadProfiler, utf8Encode } from '@thirdlight/shared';
 import { openRegionsArrays, openRegionsBytes, openRegionsOf, solidRegions, type OpenRegionsOut } from './open-regions';
 
@@ -228,7 +228,7 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * reaches a plane cell. Surfaces and ramps differ from v27's; the layout
  * is v27's.
  *
- * v29: the relief part (relief-mesh.ts) is a derived output: a level-0
+ * v29: the relief part is a derived output: a level-0
  * section in a relief ring carries its ground and base surfaces again,
  * subdivided n lattice steps a cell (n 2, 4 or 8), each vertex with a
  * crease weight byte; its edges toward sections drawn plain are kept
@@ -341,8 +341,13 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * apart from the drawn cells' and counted (`undrawnBoxes`, the full run's
  * last), so a wall and a barrier beside it no longer share a box. Every other
  * output is v46's.
+ *
+ * v48: the relief part is the bodies' faces as patches (relief-patches.ts),
+ * asked for by world, where v29's was the surfaces again in lattice steps,
+ * asked for by section. Outside the canonical bytes, as it was; every other
+ * output is v47's.
  */
-export const DERIVED_FORMAT_VERSION = 47;
+export const DERIVED_FORMAT_VERSION = 48;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
@@ -441,10 +446,10 @@ export interface DerivedData {
   readonly shader: ShaderOut;
   readonly counts: DerivedCounts;
   /**
-   * The denser copy of the ground and base surfaces a relief draw
-   * displaces (relief-mesh.ts; asked for per level-0 section by the relief
-   * ring, relief-ring.ts; outside the canonical bytes). Every other output
-   * is the same with or without it.
+   * The base surface's body faces as patches the GPU splits and carves
+   * (relief-patches.ts; level 0, asked for while the world draws relief;
+   * outside the canonical bytes). Every other output is the same with or
+   * without it.
    */
   readonly relief?: ReliefPart;
   /**
@@ -858,7 +863,7 @@ export interface DeriveTimes {
   evaluateUs: number;
   consumersUs: number;
   meshUs: number;
-  /** The relief mesh, when one was asked for. */
+  /** The relief patches, when they were asked for. */
   reliefUs?: number;
   /** The open regions (level 0). */
   regionsUs?: number;
@@ -945,11 +950,10 @@ export function collisionPartBytes(c: CollisionPart): number {
  * the same way from its own cells (`level` > 0): the rule set's thresholds
  * and the mesher read cells, whatever their size.
  */
-export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: Uint8Array, times?: DeriveTimes, level = 0, pieces: DerivePieces = NO_PIECES, relief: ReliefOptions | null = null, flow: UnitFlow | null = null): DerivedData {
+export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: Uint8Array, times?: DeriveTimes, level = 0, pieces: DerivePieces = NO_PIECES, relief = false, flow: UnitFlow | null = null): DerivedData {
   if (!Number.isInteger(level) || level < 0) throw new RangeError(`derive: level ${level}`);
   // The cells are read at this level: which roles are bodies (the rule sets, the forms, the light, the shader data).
   n.level = level;
-  if (relief !== null) checkReliefOptions(relief);
   const table = pieces.table;
   if (table !== null && (table.rules.id !== rules.id || table.rules.version !== rules.version)) throw new RangeError(`derive: a piece table of rules ${table.rules.id} v${table.rules.version} for rules ${rules.id} v${rules.version}`);
   const classes = scratch !== undefined && scratch.length === n.values.length ? scratch : new Uint8Array(n.values.length);
@@ -972,7 +976,8 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   const t1 = performance.now();
   const pieced = levelDrawsPieces(level);
   const { ground, roofs, crackOf, ramps } = groundAndRamps(n, rules, classes, table, pieced);
-  const base = appendSurface(baseSurface(n, classes, forms, !pieced, roofs, crackOf), ramps);
+  const bodies = baseSurface(n, classes, forms, !pieced, roofs, crackOf);
+  const base = appendSurface(bodies, ramps);
   let instances: InstanceList;
   if (pieced && table !== null && rules.catalogue !== undefined) {
     let edges = edgeScratches.get(classes.length);
@@ -984,8 +989,7 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
     instances = { count: 0, data: new Uint8Array(0) };
   }
   const t2 = performance.now();
-  // Natural ground has no creases of its own: the relief keeps only those near bodies.
-  const reliefPart = relief === null || !pieced ? undefined : reliefOf(n, classes, forms, roofs, crackOf, ground, new Uint8Array(ground.vertexCount), ramps, relief);
+  const reliefPart: ReliefPart | undefined = !relief || !pieced ? undefined : { patches: reliefPatches(n, classes, forms, roofs, crackOf, table === null || rules.catalogue === undefined ? null : { table, catalogue: rules.catalogue }), bodyIndices: bodies.indices.length };
   const t3 = performance.now();
   const collision = collisionOf(n, level === 0 ? collisionForms(n, forms, pieces.origin, pieces.pass) : forms, roofs, ramps);
   const occupancy = occupancyOf(n, classes, forms);
@@ -1018,28 +1022,6 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   return out;
 }
 
-function markedFlags(n: Neighbourhood, classes: Uint8Array, ground: SurfaceBuffer, flags: Uint8Array): Uint8Array {
-  markGroundNearBodies(n, classes, ground, flags);
-  return flags;
-}
-
-/**
- * A level-0 unit's relief part: its ground subdivided with the terrain
- * mesher's creases, its bodies drawn unmerged and subdivided with the
- * voxels' creases, its roof planes subdivided with their own.
- */
-function reliefOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, roofs: Uint32Array, crackOf: ((v: number) => number) | null, ground: SurfaceBuffer, groundFlags: Uint8Array, ramps: SurfaceBuffer, o: ReliefOptions): ReliefPart {
-  const e = n.edge;
-  const plain = o.plainNeighbours ?? 0;
-  const bodies = baseSurface(n, classes, forms, false, roofs, crackOf, false);
-  const base = subdivideSurface(bodies, e, o.n, plain, baseCreaseRule(n, classes, forms, false, roofs, bodies));
-  return {
-    n: o.n,
-    ground: subdivideSurface(ground, e, o.n, plain, groundCreaseRule(markedFlags(n, classes, ground, groundFlags))),
-    base: appendRelief(base, subdivideSurface(ramps, e, o.n, plain, roofCreaseRule(ramps, e, n, classes, roofs))),
-  };
-}
-
 /** Every array of a derived chunk, in a fixed order (canonical bytes, transfer lists, byte counts). */
 function arraysOf(d: DerivedData): ArrayBufferView[] {
   const out: ArrayBufferView[] = [d.occupancy.bricks];
@@ -1056,7 +1038,7 @@ function arraysOf(d: DerivedData): ArrayBufferView[] {
 
 /** Bytes a derived chunk holds in memory (its arrays; what the streaming budget counts). */
 export function derivedBytes(d: DerivedData): number {
-  let n = (d.relief === undefined ? 0 : reliefBytes(d.relief)) + liquidBytes(d.liquid) + gasBytes(d.gas);
+  let n = (d.relief?.patches.byteLength ?? 0) + liquidBytes(d.liquid) + gasBytes(d.gas);
   for (const a of arraysOf(d)) n += a.byteLength;
   return n;
 }
@@ -1082,8 +1064,7 @@ export function derivedPartBytes(d: DerivedData): { occupancy: number; light: nu
 /** A derived chunk's buffers, for a postMessage transfer list. */
 export function derivedTransfer(d: DerivedData, out: ArrayBuffer[] = []): ArrayBuffer[] {
   for (const a of arraysOf(d)) if (a.buffer instanceof ArrayBuffer && !out.includes(a.buffer)) out.push(a.buffer);
-  if (d.relief !== undefined) reliefTransfer(d.relief, out);
-  for (const q of [...liquidBuffers(d.liquid).map((b) => b.buffer), d.gas?.runs.buffer, d.gas?.densities.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
+  for (const q of [d.relief?.patches.buffer, ...liquidBuffers(d.liquid).map((b) => b.buffer), d.gas?.runs.buffer, d.gas?.densities.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
   return out;
 }
 

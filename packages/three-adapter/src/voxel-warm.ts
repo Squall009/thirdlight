@@ -9,15 +9,13 @@
  *
  * - **Surfaces in the view** (`voxel-colour`): one draw each program a
  *   chunk, node or seam takes (`VoxelSurface.materialFor`'s paths, or the
- *   one full program), plain and with relief creases, receiving shadows as
- *   the chunks do. They are compiled alone (the warmer's groups); the depth
- *   pyramid's two passes draw a chunk with the same program as one pass, so
- *   these are its programs too.
- * - **Surfaces in the shadow maps** (`voxel-shadow`) and **the plain
- *   casters** (`voxel-depth`, depth only): drawn only by the shadow cameras
- *   (`OFF_VIEW_LAYER`); the program warmer builds them by a real pass of the
- *   key light's shadow maps and the lamps' atlas over them alone (a precompile
- *   draws no shadow pass).
+ *   one full program), receiving shadows as the chunks do. They are compiled
+ *   alone (the warmer's groups); the depth pyramid's two passes draw a chunk
+ *   with the same program as one pass, so these are its programs too.
+ * - **Surfaces in the shadow maps** (`voxel-shadow`): drawn only by the
+ *   shadow cameras (`OFF_VIEW_LAYER`); the program warmer builds them by a
+ *   real pass of the key light's shadow maps and the lamps' atlas over them
+ *   alone (a precompile draws no shadow pass).
  * - **Kit pieces** (`kit-piece`): every piece the world's kits can place,
  *   one held piece draw a program key not built yet (a kit's pieces share
  *   its one material, so a kit of forty meshes is a few programs).
@@ -34,7 +32,7 @@ import { PieceDraw } from './voxel-piece-draw';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
 import { programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY } from './projected-decals';
-import { VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfaceObject } from './voxel-surface';
+import { VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfaceObject } from './voxel-surface';
 
 /** `mesh.userData[WARM_ONLY_KEY]`: a draw made only for its programs (disposed with its view: {@link disposeWarmDraws}). */
 export const WARM_ONLY_KEY = '__tlWarmOnly';
@@ -58,15 +56,14 @@ export function disposeWarmDraws(root: THREE.Object3D): void {
 /** The held piece draws by their meshes (their disposal). */
 const pieceDraws = new WeakMap<THREE.Object3D, PieceDraw>();
 
-/** One triangle with no area in a voxel surface's vertex layout (`creases`: a relief chunk's, with crease weights). */
-export function surfaceWarmGeometry(creases: boolean): THREE.BufferGeometry {
+/** One triangle with no area in a voxel surface's vertex layout. */
+export function surfaceWarmGeometry(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
   g.setAttribute(VOXEL_CRACK_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(3), 1));
   g.setAttribute(VOXEL_OWNER_ATTRIBUTE, new THREE.BufferAttribute(new Int8Array(12), 4, true));
   g.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2]), 1));
-  if (creases) g.setAttribute(VOXEL_CREASE_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(3), 1));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);
   return g;
 }
@@ -77,23 +74,16 @@ export interface VoxelSurfaceWarmSource {
   readonly root: THREE.Object3D;
   /** Every program a surface draw takes. */
   readonly materials: readonly THREE.Material[];
-  /** Relief chunks are drawn (their crease attribute is another layout). */
-  readonly relief: boolean;
-  /** Warm only the relief surface layout and plain caster (used when relief turns on after world open). */
-  readonly reliefOnly?: boolean;
   /** Surfaces cast and receive shadows. */
   readonly shadows: boolean;
-  /** The plain casters' material when relief chunks cast through plain casters (null: none). */
-  readonly caster: THREE.Material | null;
   /** The per-object values the surface's shader reads. */
   readonly surface: VoxelSurfaceObject;
 }
 
-/** A view's surfaces' held draws, one a pass kind (colour, shadow, depth); none for a pass the view never draws. */
+/** A view's surfaces' held draws, one a pass kind (colour, shadow); none for a pass the view never draws. */
 export function voxelSurfaceWarm(src: VoxelSurfaceWarmSource, built: Set<string>, alive: () => boolean): WarmDraw[] {
-  const layouts = src.reliefOnly === true ? [true] : src.relief ? [false, true] : [false];
-  const geometries = new Map(layouts.map((c) => [c, surfaceWarmGeometry(c)] as const));
-  const make = (geometry: THREE.BufferGeometry, material: THREE.Material, pass: 'colour' | 'shadow' | 'depth'): THREE.Mesh => {
+  const geometry = surfaceWarmGeometry();
+  const make = (material: THREE.Material, pass: 'colour' | 'shadow'): THREE.Mesh => {
     const m = new THREE.Mesh(geometry, material);
     m.name = `voxel warm ${pass}`;
     m.userData[WARM_ONLY_KEY] = true;
@@ -101,42 +91,33 @@ export function voxelSurfaceWarm(src: VoxelSurfaceWarmSource, built: Set<string>
     m.matrixAutoUpdate = false;
     m.frustumCulled = false;
     m.castShadow = pass !== 'colour';
-    // As the chunks it stands for: a surface receives (three keys a shadow pass's program by it too); a plain caster does not.
-    m.receiveShadow = pass !== 'depth' && src.shadows;
+    // As the chunks it stands for: three keys a shadow pass's program by it too.
+    m.receiveShadow = src.shadows;
     if (pass !== 'colour') m.layers.set(OFF_VIEW_LAYER);
-    if (pass !== 'depth') m.userData[VOXEL_SURFACE_KEY] = src.surface;
+    m.userData[VOXEL_SURFACE_KEY] = src.surface;
     src.root.add(m);
     return m;
   };
   const colour: THREE.Mesh[] = [];
   const shadow: THREE.Mesh[] = [];
   const seenShadowKeys = new Set<string>();
-  for (const material of src.materials)
-    for (const [creases, g] of geometries) {
-      colour.push(make(g, material, 'colour'));
-      if (src.shadows && !(creases && src.caster !== null)) {
-        const key = `${shadowSourceKeyOf(material, g)}|${Object.keys(g.attributes).sort().join(',')}|${g.index !== null}|${src.shadows}`;
-        if (!seenShadowKeys.has(key)) {
-          seenShadowKeys.add(key);
-          shadow.push(make(g, material, 'shadow'));
-        }
-      }
-    }
+  for (const material of src.materials) {
+    colour.push(make(material, 'colour'));
+    const key = shadowSourceKeyOf(material);
+    if (!src.shadows || seenShadowKeys.has(key)) continue;
+    seenShadowKeys.add(key);
+    shadow.push(make(material, 'shadow'));
+  }
   const out = [meshWarmDraw('voxel-colour', () => colour, built, { alive })];
   if (shadow.length > 0) out.push(meshWarmDraw('voxel-shadow', () => shadow, built, { alive }));
-  if (src.shadows && src.caster !== null) {
-    const depth = [make(geometries.get(false) ?? surfaceWarmGeometry(false), src.caster, 'depth')];
-    out.push(meshWarmDraw('voxel-depth', () => depth, built, { alive }));
-  }
   return out;
 }
 
 /**
  * The programs of a view's surfaces drawn together, built in the background (until `ready` is told, each surface
- * draws on its own; it is not told when the device refused one).
+ * draws on its own; it is not told when the device refused one). `geometry`: what they draw, where that is no surface.
  */
-export function voxelGroundWarm(root: THREE.Object3D, materials: readonly THREE.Material[], shadows: boolean, alive: () => boolean, ready: () => void): WarmDraw {
-  const geometry = surfaceWarmGeometry(false);
+export function voxelGroundWarm(root: THREE.Object3D, materials: readonly THREE.Material[], shadows: boolean, alive: () => boolean, ready: () => void, geometry: THREE.BufferGeometry = surfaceWarmGeometry()): WarmDraw {
   const meshes = materials.map((material) => {
     const m = new THREE.Mesh(geometry, material);
     m.name = 'voxel warm ground';

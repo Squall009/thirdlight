@@ -152,7 +152,7 @@ export { socketTransport } from './net-socket';
 // The way of a machine to a game's server: the address as a player types it, and the sockets of its online session.
 export { serverAddresses, type ServerAddresses, type ServerAddressOptions } from './online-address';
 export { JoinPort } from './online-port';
-export { gridPlacementsFromUrl, voxelDetailHeldFromUrl, gridPlacementsOf, gridStampFromUrl, presentVoxelWorlds, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
+export { gridPlacementsFromUrl, voxelDetailHeldFromUrl, voxelReliefFromUrl, gridPlacementsOf, gridStampFromUrl, presentVoxelWorlds, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
 export { shippedVoxelPorts, type ShippedVoxelPortsOptions } from './voxel-shipped';
 export { startRemoteSimulation, remoteStartError, type RemoteSimulation, type RemoteSimulationOptions, type SimPipelineStats } from './sim-remote';
 export { createLocalSimAccess, type RelayPage, type SimAccess, type SimRay } from './sim-access';

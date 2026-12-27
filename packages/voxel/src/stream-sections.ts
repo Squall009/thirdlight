@@ -41,8 +41,6 @@ import { partsApronRadius, SURFACE_KEEPING_PARTS, type SectionResult } from './d
 import { cutByCost, sectionCostUnits } from './derive-cost';
 import type { SectionCollision } from './derived-collision';
 import { derivedBytes, hashDerived, type DerivedData } from './derived-data';
-import { reliefBytes, type ReliefOptions } from './relief-mesh';
-import { RELIEF_PART } from './relief-ring';
 import { EDGE_REACH } from './edge-cases';
 import type { DirtyTracker } from './dirty-tracker';
 import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
@@ -94,8 +92,8 @@ export type SectionEvent =
    * `shaderOnly`: the surfaces, collision, navigation, light and occupancy
    * stand: only the shader data or the liquid part (or both) changed, as
    * `parts` says. `reliefOnly`: only the
-   * relief meshes changed (the relief ring moved): the surfaces drawn are
-   * new, but collision, navigation, light and occupancy are byte for byte
+   * relief patches came (relief was turned on): the surfaces, collision,
+   * navigation, light and occupancy are byte for byte
    * what they were, so bodies stand. `last`: the last of those told of
    * together (a swap's, a job's: what goes with all of them can go now).
    */
@@ -128,8 +126,8 @@ export interface SectionHost {
   passNear?(cx: number, cy: number, cz: number): Float32Array | undefined;
   /** The world's flow records a derive of chunk (cx, cy, cz) hands its liquid (absent, or null: none reach it; stream-flow.ts). */
   flowNear?(cx: number, cy: number, cz: number): FlowField | null;
-  /** The relief mesh a level-0 section derives beside its surfaces (absent, or null for the section: none; relief-ring.ts). */
-  relief?(sx: number, sy: number, sz: number): ReliefOptions | null;
+  /** Whether level-0 sections derive their relief patches beside their surfaces (absent: never). */
+  relief?(): boolean;
   readonly counters: { derives: number; shaderDerives: number; liquidDerives: number; gasDerives: number; staleRefused: number; deriveChecks: number; swaps: number; airDerives: number; cancelledDerives: number; cutDerives: number; cutJobs: number };
   readonly rings: { readonly apronMs: SampleRing; readonly apronBytes: SampleRing; readonly deriveUs: SampleRing; readonly joinUs: SampleRing };
   isResident(cx: number, cy: number, cz: number): boolean;
@@ -194,7 +192,7 @@ interface Section {
   /** A new result waiting for its group to swap. */
   held: DeriveOutput | null;
   heldTimes: SectionResult['times'] | null;
-  /** The pending derive is wanted only because the relief ring changed round it (its other outputs cannot change). */
+  /** The pending derive is wanted only for its relief patches (its other outputs cannot change). */
   reliefOnly: boolean;
   /** It reaches a chunk past the streamer's extent, which is never resident (worked out when first asked). */
   pastExtent?: boolean;
@@ -247,21 +245,6 @@ export function sectionsOfChunk(grid: ChunkGrid, sections: CellGrid, cx: number,
   const out: Array<{ sx: number; sy: number; sz: number }> = [];
   for (let x = 0; x < n; x++) for (let z = 0; z < n; z++) for (let y = 0; y < n; y++) out.push({ sx: cx * n + x, sy: cy * n + y, sz: cz * n + z });
   return out;
-}
-
-/** What a chunk's job asks of relief for its sections (null: none of them has relief). */
-function reliefWire(list: readonly Section[], of: (s: Section) => ReliefOptions | null): DeriveInput['relief'] | null {
-  let n = 0;
-  const ids: number[] = [];
-  const plain: number[] = [];
-  for (const s of list) {
-    const o = of(s);
-    if (o === null) continue;
-    n = o.n;
-    ids.push(s.id);
-    plain.push(o.plainNeighbours ?? 0);
-  }
-  return ids.length === 0 ? null : { n, ids, plain };
 }
 
 function cloneApron(a: Apron): Apron {
@@ -419,7 +402,7 @@ export class SectionDerives {
    * result draws pieces: what the case pass costs where the world runs.
    */
   readonly evaluateUs = { all: new SampleRing(), pieces: new SampleRing() };
-  /** Worker µs a level-0 section building its relief mesh (when the streamer asks for one). */
+  /** Worker µs a level-0 section building its relief patches (when the streamer asks for them). */
   readonly reliefUs = new SampleRing();
   /** Per level-0 section derived (worker µs): its open regions, its mesh producers, and its whole derive. */
   readonly regionsUs = { regions: new SampleRing(), mesh: new SampleRing(), derive: new SampleRing() };
@@ -639,8 +622,7 @@ export class SectionDerives {
       if (r === null && this.stranded(s)) continue;
       if (r === null) return undefined;
       const a = r.assembly;
-      // Seams join the surfaces as drawn: the relief mesh where there is one.
-      if (a !== null && (a.ground.vertexCount > 0 || a.base.vertexCount > 0)) out.push({ x0: lo[0]!, y0: lo[1]!, z0: lo[2]!, ground: a.relief?.ground ?? a.ground, base: a.relief?.base ?? a.base });
+      if (a !== null && (a.ground.vertexCount > 0 || a.base.vertexCount > 0)) out.push({ x0: lo[0]!, y0: lo[1]!, z0: lo[2]!, ground: a.ground, base: a.base });
     }
     return out;
   }
@@ -850,37 +832,18 @@ export class SectionDerives {
     }
   }
 
-  /**
-   * The relief ring changed round these sections (relief-ring.ts
-   * `affected`): each resident one is derived again in `groupId`'s swap,
-   * so a section and the relief neighbours meshed against it change in one
-   * frame. What they derive is asked of the host at the time they are sent.
-   */
-  rederiveRelief(coords: Iterable<{ readonly sx: number; readonly sy: number; readonly sz: number }>, groupId: number): number {
-    let g = this.group(groupId);
-    let n = 0;
-    for (const c of coords) {
-      if (!chunkInWorld(this.sections, c.sx, c.sy, c.sz)) continue;
-      const s = this.bySection.get(chunkKey(this.sections, c.sx, c.sy, c.sz));
-      if (s === undefined) continue;
-      g = this.stale(s, 'yes', ALL_DERIVED_PARTS, g, true);
-      n++;
+  /** Relief was turned on: every section drawing a modular surface without its patches is derived again for them (each goes in as it lands: a chunk is carved once all of its have come). */
+  rederiveRelief(): void {
+    for (const s of this.bySection.values()) {
+      const a = (s.held ?? s.derived)?.assembly;
+      if (a != null && a.relief === undefined && a.base.indices.length > 0) this.stale(s, 'yes', ALL_DERIVED_PARTS, null, true);
     }
-    return n;
   }
 
-  /** Bytes of a section's relief part as drawn (0: none, or no result). */
-  reliefBytesOf(sx: number, sy: number, sz: number): number {
-    const k = chunkKeyIfInt(this.sections, sx, sy, sz);
-    if (k < 0) return 0;
-    const r = this.bySection.get(k)?.derived?.assembly?.relief;
-    return r === undefined ? 0 : reliefBytes(r);
-  }
-
-  /** A section's inputs changed: its stamp moves (results on their way are refused), it is wanted again, in group `g` when given; `relief`: only its relief ring did. */
+  /** A section's inputs changed: its stamp moves (results on their way are refused), it is wanted again, in group `g` when given; `relief`: only its patches are missing. */
   private stale(s: Section, why: 'yes' | 'edit', parts: number, g: EditGroup | null, relief = false): EditGroup | null {
     s.stamp = ++this.stampSeq;
-    // Only a ring change on a section with nothing else pending keeps its plain outputs as they are.
+    // Only a section with nothing else pending keeps its other outputs as they are.
     s.reliefOnly = relief && (s.derive === 'no' || s.reliefOnly);
     this.want(s, why, parts);
     if (g !== null) return this.join(g, s);
@@ -1010,7 +973,7 @@ export class SectionDerives {
     s.reliefOnly = false;
     const counters = this.host.counters;
     if (out.assembly === null && (out.shader !== null || out.liquid !== undefined || out.gas !== undefined) && s.derived?.assembly != null) {
-      // Only surface-keeping parts were rebuilt: each replaces that part of the full result (its relief mesh stays:
+      // Only surface-keeping parts were rebuilt: each replaces that part of the full result (its relief patches stay:
       // heights are shader data; the media's parts lie outside the canonical bytes).
       let assembly: DerivedData = s.derived.assembly;
       let hash = s.derived.hash;
@@ -1039,24 +1002,19 @@ export class SectionDerives {
       this.touch(s, parts, false);
       return parts;
     }
-    // A ring change gives the same canonical bytes (the relief part lies outside them): bodies and the rest stand.
+    // Patches alone leave the canonical bytes as they were (the relief part lies outside them): bodies and the rest stand.
     this.touch(s, ALL_DERIVED_PARTS, reliefOnly && s.derived?.assembly != null && out.assembly !== null && s.derived.hash === out.hash);
     s.derived = out;
     counters.derives++;
     if (out.assembly !== null) this.setParts(s, out.assembly);
-    else {
-      this.host.setPart(s.cx, s.cy, s.cz, `derive#${s.id}`, out.mask?.byteLength ?? 0);
-      this.host.setPart(s.cx, s.cy, s.cz, `${RELIEF_PART}#${s.id}`, 0);
-    }
+    else this.host.setPart(s.cx, s.cy, s.cz, `derive#${s.id}`, out.mask?.byteLength ?? 0);
     this.host.emit({ type: 'derived', cx: s.sx, cy: s.sy, cz: s.sz });
     return ALL_DERIVED_PARTS;
   }
 
-  /** A section's budget parts: its derived data, and apart from it its relief mesh (the relief share's). */
+  /** A section's budget part: its derived data. */
   private setParts(s: Section, a: DerivedData): void {
-    const relief = a.relief === undefined ? 0 : reliefBytes(a.relief);
-    this.host.setPart(s.cx, s.cy, s.cz, `derive#${s.id}`, derivedBytes(a) - relief);
-    this.host.setPart(s.cx, s.cy, s.cz, `${RELIEF_PART}#${s.id}`, relief);
+    this.host.setPart(s.cx, s.cy, s.cz, `derive#${s.id}`, derivedBytes(a));
   }
 
   /** A section of a chunk took a new result changing `parts` (every part for a whole derive). */
@@ -1343,7 +1301,7 @@ export class SectionDerives {
     const ref = { grid: host.gridId, key: list[0]!.chunk };
     const pass = host.passNear?.(cx, cy, cz);
     const flow = keeping && (partial & DERIVED_PART.liquid) === 0 ? null : (host.flowNear?.(cx, cy, cz) ?? null);
-    const relief = keeping || rules === undefined || host.relief === undefined ? null : reliefWire(list, (s) => host.relief!(s.sx, s.sy, s.sz));
+    const relief = !keeping && rules !== undefined && host.relief?.() === true;
     for (let j = 0; j < k; j++) {
       const part = parts[j]!;
       const t1 = performance.now();
@@ -1372,7 +1330,7 @@ export class SectionDerives {
         ...(keeping ? { parts: partial } : rules === undefined ? {} : { rules: rulesRef(rules) }),
         ...(keeping || rules === undefined || pieces === null ? {} : { pieces: pieces.bytes }),
         ...(keeping || rules === undefined || pass === undefined ? {} : { pass }),
-        ...(relief == null ? {} : { relief }),
+        ...(relief ? { relief } : {}),
         ...(flow === null ? {} : { flow }),
         ...(sections === undefined ? {} : { sections }),
       };

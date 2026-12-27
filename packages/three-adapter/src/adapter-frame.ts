@@ -11,6 +11,7 @@ import { frameTimeMs } from './frame-time';
 import type { SpringView } from './spring-bones';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
+import type { WebGPURenderer } from 'three/webgpu';
 import type { CameraViewInfo, DrawnLens } from '@thirdlight/runtime';
 import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
@@ -755,7 +756,11 @@ export class AdapterFrame {
     p.occlusion.update();
     level.seeThrough.update(renderer, camera);
     // The voxel worlds' surfaces drawn together, all but those a decal or a see-through subject has to find on their own.
-    for (const pool of groundPoolsOf(p.scene)) pool.update(viewCull.view, this.ownDraws);
+    // The nearest of them are carved for this view, as finely as its picture shows.
+    for (const pool of groundPoolsOf(p.scene)) {
+      pool.update(viewCull.view, this.ownDraws);
+      pool.carve(renderer as unknown as WebGPURenderer, viewCull.view, this.pictureSize(renderer).y);
+    }
     // What presses into the interaction field, and its pass (after see-through has followed the scripts' subject list).
     P.begin(FS.interaction);
     level.interactors.update(renderer as never, camera);
@@ -772,9 +777,14 @@ export class AdapterFrame {
     if (batcher?.pending() === true) p.opts.onChange?.();
   }
 
+  /** The picture's size in pixels, whatever the scene is drawn at. */
+  private pictureSize(renderer: AnyRenderer): THREE.Vector2 {
+    return (renderer as unknown as { getDrawingBufferSize(v: THREE.Vector2): THREE.Vector2 }).getDrawingBufferSize(this.passSize);
+  }
+
   /** The size the scene pass draws at: the canvas's at the render scale drawn now. */
   private scenePassSize(renderer: AnyRenderer): [number, number] {
-    const size = (renderer as unknown as { getDrawingBufferSize(v: THREE.Vector2): THREE.Vector2 }).getDrawingBufferSize(this.passSize);
+    const size = this.pictureSize(renderer);
     const s = this.p.renderControl.diagnostics().scale;
     return [size.x * s, size.y * s];
   }

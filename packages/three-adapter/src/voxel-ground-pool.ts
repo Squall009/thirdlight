@@ -7,9 +7,9 @@
  *
  * A pooled surface is hidden from the view ({@link HIDDEN_BY_POOL}) and stays what it was to everything else: the
  * shadow cameras draw it, rays hit it. It draws on its own again while something reads it as an object of its own:
- * a decal over it, a see-through subject behind it ({@link OwnDraws}). A relief surface (displaced, its own vertex
- * layout) is never pooled, nor is anything until the pooled programs are built ({@link VoxelGroundPool.ready}), nor
- * from when the device refuses one on: the same surfaces drawn alone need less of it.
+ * a decal over it, a see-through subject behind it ({@link OwnDraws}). Nothing is pooled until the pooled programs are
+ * built ({@link VoxelGroundPool.ready}), nor from when the device refuses one on: the same surfaces drawn alone need
+ * less of it.
  *
  * What was built ahead may be of no use when a draw comes (the scene's lights are others by then), and a live frame
  * leaves out a draw without its program (`first-draws.ts`). The ground is in every picture all the same: the surfaces
@@ -17,9 +17,13 @@
  *
  * The lists are made for the view's guarded twin (`view-cull.ts`) and hold while the camera stays in its band.
  * Another camera (a probe's) draws every surface.
+ *
+ * The near chunks' bodies may be drawn carved instead (`voxel-relief-draw.ts`): those surfaces are drawn here without
+ * them, by a second set of arguments.
  */
 import * as THREE from 'three';
-import { IndirectStorageBufferAttribute } from 'three/webgpu';
+import type { ReliefPart } from '@thirdlight/voxel';
+import { IndirectStorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import { CopyGeometryPools, type CopyGeometryPoolLease } from './copy-geometry-pool';
 import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorage } from './dispose';
@@ -30,7 +34,8 @@ import { SphereSide, type CullView } from './view-cull';
 import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_POOL, hiddenFromView, hideFromView } from './view-hidden';
 import { GROUND_ROWS } from './voxel-ground-rows';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
-import { VOXEL_CREASE_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
+import { reliefPlaceKey, type ReliefSurface, type VoxelReliefDraw } from './voxel-relief-draw';
+import { VOXEL_SURFACE_KEY, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 
 /** A shared buffer's room: a few hold a world's near field, so its draws are a few. */
 const CHUNK_VERTICES = 1 << 18;
@@ -43,7 +48,7 @@ const ARGS = 5;
  * has no place of its own in the order by distance; its shader costs more than most of what stands on the ground, so
  * it goes where the depth test leaves unshaded what the props hide.
  */
-const GROUND_RENDER_ORDER = PIECE_RENDER_ORDER / 2;
+export const GROUND_RENDER_ORDER = PIECE_RENDER_ORDER / 2;
 
 /** Which draws must be drawn as objects of their own this frame. */
 export interface OwnDraws {
@@ -96,6 +101,8 @@ interface Member {
   by: 'group' | 'itself' | null;
   readonly sphere: THREE.Sphere;
   distance: number;
+  /** A level-0 chunk's surface with bodies, which may be drawn carved (null: another's). */
+  readonly relief: ReliefSurface | null;
 }
 
 /** The pools of the voxel worlds a scene draws (its frame brings them up to date). */
@@ -111,8 +118,9 @@ type IndirectGeometry = THREE.BufferGeometry & { indirect: IndirectStorageBuffer
 
 const _place = new THREE.Vector3();
 const nearFirst = (a: Member, b: Member): number => a.distance - b.distance;
-/** Where a surface's arguments stand (bytes). */
+/** Where a surface's arguments stand (bytes), and those that draw it without its bodies. */
 const offsetOf = (m: Member): number => m.row * ARGS * Uint32Array.BYTES_PER_ELEMENT;
+const bodilessOf = (m: Member): number => offsetOf(m) + GROUND_ROWS * ARGS * Uint32Array.BYTES_PER_ELEMENT;
 
 /**
  * `view` with those of `alone` this live frame of `scene` left out: the shared draw comes after theirs. (Where it comes
@@ -133,8 +141,12 @@ export class VoxelGroundPool {
   /** The pooled programs are built and the device draws them: surfaces are pooled from the next frame on. */
   ready = false;
   private readonly pools = new CopyGeometryPools({ chunkVertices: CHUNK_VERTICES, chunkIndices: CHUNK_INDICES });
-  private readonly args = new IndirectStorageBufferAttribute(new Uint32Array(GROUND_ROWS * ARGS), 1);
+  private readonly args = new IndirectStorageBufferAttribute(new Uint32Array(2 * GROUND_ROWS * ARGS), 1);
   private readonly members = new Map<THREE.Mesh, Member>();
+  /** The chunks' surfaces with bodies, by place, and what carves them (null: nothing does). */
+  private readonly bodied = new Map<number, ReliefSurface>();
+  private relief: VoxelReliefDraw | null = null;
+  private readonly carved: ReliefSurface[] = [];
   private readonly groups = new Map<string, Group>();
   private readonly freeRows: number[] = [];
   private rowsUsed = 0;
@@ -161,10 +173,31 @@ export class VoxelGroundPool {
     this.scene = scene;
   }
 
-  /** A surface is drawn from now on. */
-  add(mesh: THREE.Mesh): void {
-    this.members.set(mesh, { mesh, material: null, group: null, lease: null, row: -1, alone: false, by: null, sphere: new THREE.Sphere(), distance: 0 });
+  /**
+   * A surface is drawn from now on. `bodies`: a level-0 chunk's that holds any: the chunk, and its bodies as patches
+   * where they have come (the last `bodyIndices` of its triangles' indices draw the same).
+   */
+  add(mesh: THREE.Mesh, bodies: { readonly at: readonly [number, number, number]; readonly part: ReliefPart | null } | null = null): void {
+    const relief: ReliefSurface | null = bodies === null ? null : { mesh, at: bodies.at, part: bodies.part, row: -1, place: new THREE.Vector3(), together: false, lease: null, away: 0, carved: false };
+    if (relief !== null) this.bodied.set(reliefPlaceKey(...relief.at), relief);
+    this.members.set(mesh, { mesh, material: null, group: null, lease: null, row: -1, alone: false, by: null, sphere: new THREE.Sphere(), distance: 0, relief });
     this.changed = true;
+  }
+
+  /** `relief` carves the near surfaces' bodies from now on (null: all are drawn flat). */
+  carveWith(relief: VoxelReliefDraw | null): void {
+    this.relief = relief;
+    this.relist = true;
+  }
+
+  /** What is carved, or how, changed: the lists are made again. */
+  recarve(): void {
+    this.relist = true;
+  }
+
+  /** After {@link update}, with what the picture is drawn with: the carved surfaces' faces are split for this frame. */
+  carve(renderer: WebGPURenderer, view: CullView, heightPx: number): void {
+    if (this.relief !== null && this.relief.frame(renderer, view, heightPx)) this.relist = true;
   }
 
   /** A surface went (before its geometry is let go). */
@@ -173,6 +206,11 @@ export class VoxelGroundPool {
     if (m === undefined) return;
     this.members.delete(mesh);
     this.leave(m);
+    if (m.relief !== null) {
+      this.relief?.drop(m.relief);
+      const key = reliefPlaceKey(...m.relief.at);
+      if (this.bodied.get(key) === m.relief) this.bodied.delete(key);
+    }
     this.changed = true;
   }
 
@@ -194,6 +232,7 @@ export class VoxelGroundPool {
       if (!programRefused(g.mesh.material as THREE.Material)) continue;
       this.ready = false;
       for (const m of this.members.values()) this.leave(m);
+      this.relief?.list([], view.camera);
       return;
     }
     const { camera } = view;
@@ -221,6 +260,7 @@ export class VoxelGroundPool {
       const by = !shown ? null : alone ? 'itself' : 'group';
       if (by === m.by) continue;
       m.by = by;
+      if (m.relief !== null) m.relief.together = by === 'group';
       this.relist = true;
     }
     const seen = view.guard ?? view;
@@ -228,7 +268,10 @@ export class VoxelGroundPool {
     this.relist = false;
     this.stamp = seen.stamp;
     this.viewCamera = camera;
+    this.relief?.choose(this.bodied, seen.eye, seen.guardM);
+    this.carved.length = 0;
     for (const g of this.groups.values()) this.list(g, seen);
+    this.relief?.list(this.carved, camera);
   }
 
   /** The draws made now, the surfaces in them and in view, and the shared buffers' bytes (diagnostics). */
@@ -260,7 +303,7 @@ export class VoxelGroundPool {
     if (m.group === null) {
       const pooled = this.surface.pooledFor(material);
       const g = mesh.geometry;
-      if (pooled === null || g.index === null || g.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined) return;
+      if (pooled === null || g.index === null) return;
       const row = this.freeRows.pop() ?? (this.rowsUsed < GROUND_ROWS ? this.rowsUsed++ : -1);
       if (row < 0) return;
       const lease = this.pools.acquire(g);
@@ -269,14 +312,18 @@ export class VoxelGroundPool {
       m.lease = lease;
       m.group = this.groupOf(pooled, lease, mesh);
       m.group.members.add(m);
-      (this.args.array as Uint32Array).set([lease.indexCount, 1, lease.firstIndex, lease.baseVertex, row], row * ARGS);
-      this.args.addUpdateRange(row * ARGS, ARGS);
-      this.args.needsUpdate = true;
+      this.writeArgs(row, lease, lease.indexCount);
+      const bodies = m.relief?.part?.bodyIndices ?? 0;
+      if (bodies > 0) this.writeArgs(GROUND_ROWS + row, lease, lease.indexCount - bodies, row);
     }
     // A chunk's mesh lies in its group, which holds the place; a seam's holds its own.
     _place.copy(mesh.position);
     if (mesh.parent !== null && mesh.parent !== this.root) _place.add(mesh.parent.position);
     this.surface.groundRows.write(m.row, mesh.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject, _place);
+    if (m.relief !== null) {
+      m.relief.row = m.row;
+      m.relief.place.copy(_place);
+    }
     const g = mesh.geometry;
     if (g.boundingSphere === null) g.computeBoundingSphere();
     m.sphere.copy(g.boundingSphere!).applyMatrix4(mesh.matrixWorld);
@@ -294,12 +341,23 @@ export class VoxelGroundPool {
     m.lease = null;
     m.row = -1;
     m.by = null;
+    if (m.relief !== null) {
+      m.relief.row = -1;
+      m.relief.together = m.relief.carved = false;
+    }
     this.relist = true;
     if (g.members.size > 0) return;
     this.groups.delete(g.key);
     g.mesh.removeFromParent();
     disposeObjectTree(g.mesh);
     disposeSharingGeometry(g.mesh.geometry, []);
+  }
+
+  /** The arguments at `at` (a row, or as far past the rows): `lease`'s first `count` indices, drawn by row `row`. */
+  private writeArgs(at: number, lease: CopyGeometryPoolLease, count: number, row = at): void {
+    (this.args.array as Uint32Array).set([count, 1, lease.firstIndex, lease.baseVertex, row], at * ARGS);
+    this.args.addUpdateRange(at * ARGS, ARGS);
+    this.args.needsUpdate = true;
   }
 
   private groupOf(material: THREE.Material, lease: CopyGeometryPoolLease, like: THREE.Mesh): Group {
@@ -353,8 +411,15 @@ export class VoxelGroundPool {
       (m.by === 'group' ? inView : alone).push(m);
     }
     inView.sort(nearFirst);
-    g.view.length = inView.length;
-    for (let i = 0; i < inView.length; i += 1) g.view[i] = offsetOf(inView[i]!);
+    g.view.length = 0;
+    for (let i = 0; i < inView.length; i += 1) {
+      const m = inView[i]!;
+      if (m.relief?.carved !== true) g.view.push(offsetOf(m));
+      else {
+        this.carved.push(m.relief);
+        if (m.lease!.indexCount > m.relief.part!.bodyIndices) g.view.push(bodilessOf(m));
+      }
+    }
     g.mesh.visible = g.all.length > 0 || alone.length > 0;
   }
 }

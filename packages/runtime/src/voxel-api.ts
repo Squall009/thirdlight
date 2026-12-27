@@ -30,8 +30,7 @@
  * indoor part small, the open land large); the quality level still applies
  * on top. The change is applied without a reload: the levels drawn change
  * in one swap, chunks past the new load ring go and those inside it load,
- * and the relief ring (`levels.relief`) is planned again, its sections
- * swapping together.
+ * and near surfaces are carved as far as `levels.relief` now says.
  *
  * Rays: `raycast` walks the world's occupancy cell face by cell face to the
  * first voxel that stops it (a body, or what blocks light), on into the
@@ -465,7 +464,7 @@ export interface VoxelRingChange {
   readonly ring?: { readonly loadRadius?: number; readonly unloadRadius?: number; readonly loadHeight?: number; readonly unloadHeight?: number };
   /** Where loaded chunks have colliders round a focus. */
   readonly collision?: { readonly radius?: number; readonly height?: number };
-  /** Where level 0 (full detail, with the kit pieces) and level 1 are drawn, past level 1 level 2; within `relief` (0: none) surfaces are drawn with relief. */
+  /** Where level 0 (full detail, with the kit pieces) and level 1 are drawn, past level 1 level 2; within `relief` of the camera (0: none) surfaces are carved to their materials' heights. */
   readonly levels?: { readonly level0?: number; readonly level1?: number; readonly relief?: number };
 }
 
@@ -478,7 +477,7 @@ export interface VoxelRings {
   readonly quality: string | null;
   /** The stream memory budget in bytes (null: the host's). */
   readonly budgetBytes: number | null;
-  /** Relief lattice steps a cell within `levels.relief` (the quality level's; 0: no relief). */
+  /** How finely surfaces within `levels.relief` are carved to their materials' heights: points along 16 pixels of the picture (the quality level's; 0: they are drawn flat). */
   readonly reliefSteps: number;
 }
 

@@ -21,7 +21,8 @@ const TSL = TSLTyped as any;
 export const GROUND_ROWS = 4096;
 /**
  * Uvec4s a row: a slope's phase and the cell's metres; the other slope's phase and the grid phase (whole cells); the
- * slot; the place (vertex stage only). Floats by their bits.
+ * slot; the place (vertex stage only) and, for its carved faces, which surfaces round it are drawn flat. Floats by
+ * their bits.
  */
 const ROW_VEC4S = 4;
 /** Bits of one axis of the grid phase. */
@@ -39,27 +40,64 @@ export interface GroundRowNodes {
   readonly place: N;
 }
 
+const slotOf = (v: N): N => TSL.vec4(TSL.vec3(v.xyz), TSL.float(v.w).sub(1));
+
+/** What a compute pass or a vertex stage reads of a row for its carved faces. */
+export interface CarvedRowNodes {
+  /** The surface's grid corner and its one entry (−1: it has a grid), as {@link GroundRowNodes.slot}. */
+  readonly slot: N;
+  readonly place: N;
+  /** The surfaces round it that are drawn flat ({@link GroundRows.setFlat}). */
+  readonly flat: N;
+}
+
 export class GroundRows {
   readonly table = new THREE.StorageBufferAttribute(new Uint32Array(GROUND_ROWS * ROW_WORDS), 4);
   readonly nodes: GroundRowNodes;
+  private readonly storage: N = TSL.storage(this.table, 'uvec4', GROUND_ROWS * ROW_VEC4S).toReadOnly();
   private readonly scratch = new Uint32Array(ROW_WORDS);
   private readonly floats = new Float32Array(this.scratch.buffer);
 
   constructor() {
-    const table: N = TSL.storage(this.table, 'uvec4', GROUND_ROWS * ROW_VEC4S).toReadOnly();
-    const at = (k: number): N => table.element(TSL.instanceIndex.mul(ROW_VEC4S).add(k));
+    this.nodes = this.nodesAt(TSL.instanceIndex);
+  }
+
+  /** What a draw's program reads of the row `row` (a node of its vertex stage). */
+  nodesAt(row: N): GroundRowNodes {
+    const at = (k: number): N => this.storage.element(row.mul(ROW_VEC4S).add(k));
     const flat = (k: number, name: string): N => TSL.varying(at(k), name).setInterpolation('flat');
     const f = (v: N): N => TSL.uintBitsToFloat(v);
     const [slope, slope5, slot] = [flat(0, 'vGroundSlope'), flat(1, 'vGroundSlope5'), flat(2, 'vGroundSlot')];
     const axis = (k: number): N => TSL.float(slope5.w.shiftRight(TSL.uint(k * PHASE_BITS)).bitAnd(TSL.uint(PHASE_CELLS - 1)));
-    this.nodes = {
-      slot: TSL.vec4(TSL.vec3(slot.xyz), TSL.float(slot.w).sub(1)),
+    return {
+      slot: slotOf(slot),
       phase: TSL.vec3(axis(0), axis(1), axis(2)),
       cell: f(slope.w),
       slopePhase: f(slope.xyz),
       slope5Phase: f(slope5.xyz),
       place: f(at(3).xyz),
     };
+  }
+
+  /** What the carved faces of row `row` read of it (any stage). */
+  carvedAt(row: N): CarvedRowNodes {
+    const at = (k: number): N => this.storage.element(row.mul(ROW_VEC4S).add(k)).toVar();
+    const place = at(3);
+    return { slot: slotOf(at(2)), place: TSL.uintBitsToFloat(place.xyz), flat: place.w };
+  }
+
+  /**
+   * The surfaces round row `i`'s that are drawn flat, one bit each of the 3 × 3 × 3 places about it (x fastest, then y,
+   * then z; its own unused): its carved faces come to rest toward them. True when that changed it.
+   */
+  setFlat(i: number, bits: number): boolean {
+    const t = this.table.array as Uint32Array;
+    const at = i * ROW_WORDS + ROW_WORDS - 1;
+    if (t[at] === bits) return false;
+    t[at] = bits;
+    this.table.addUpdateRange(at, 1);
+    this.table.needsUpdate = true;
+    return true;
   }
 
   /** Row `i`: a surface's values and its place; true when that changed it (only then is it sent). */
@@ -77,6 +115,7 @@ export class GroundRows {
     place.toArray(f, 12);
     const t = this.table.array as Uint32Array;
     const o = i * ROW_WORDS;
+    s[ROW_WORDS - 1] = t[o + ROW_WORDS - 1]!;
     let same = true;
     for (let k = 0; k < ROW_WORDS && same; k += 1) same = t[o + k] === s[k];
     if (same) return false;

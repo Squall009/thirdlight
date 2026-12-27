@@ -56,7 +56,7 @@
  * kits and detail art come later.
  */
 import * as THREE from 'three';
-import { MeshBasicNodeMaterial, MeshLambertNodeMaterial } from 'three/webgpu';
+import { MeshBasicNodeMaterial, MeshLambertNodeMaterial, type WebGPURenderer } from 'three/webgpu';
 import {
   chunkKey,
   chunkKeyOrNone,
@@ -73,15 +73,16 @@ import {
   type FloatingOrigin,
   type JoinedDraw,
   type SeamPieceWire,
-  type DrawSurface,
+  type SurfaceBuffer,
   type GasPart,
   type LiquidPart,
   type FarGlowPalette,
+  type ReliefPart,
+  type ReliefSettings,
 } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import { awaitedWarmDraw } from './decal-programs';
 import { applyObjectDecalLayers, DECAL_LAYERS_KEY, DECAL_SURFACE_KEY } from './projected-decals';
-import { OFF_VIEW_LAYER } from './view-hidden';
 import type { SurfaceListener } from './render-graph';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { VoxelPieceBatches } from './voxel-piece-batches';
@@ -92,20 +93,21 @@ import type { FarFineTexture } from './voxel-far-fine-shade';
 import { VoxelFarView } from './voxel-far-mesh';
 import { gridPhases, PHASE_CELLS } from './voxel-surface-projection';
 import { AXIS_PROJECTION_LEVEL, voxelDrawPath } from './voxel-surface-path';
-import { MOVING_CASTER_KEY, STATIC_CASTER_KEY, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
+import { STATIC_CASTER_KEY, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { disposeObjectTree } from './dispose';
 import { VoxelGasDraws } from './voxel-gas-draw';
 import { FluidHandover } from './voxel-fluid-handover';
 import { VOXEL_LIQUID_KEY, VoxelLiquidDraws, type VoxelFluidLooks } from './voxel-liquid-draw';
 import { geometryBytes } from './voxel-medium-geometry';
 import { drawsFirstInstance } from './occlusion-instances-rule';
-import { VoxelGroundPool } from './voxel-ground-pool';
+import { GROUND_RENDER_ORDER, VoxelGroundPool } from './voxel-ground-pool';
+import { VoxelReliefDraw, type VoxelReliefStats } from './voxel-relief-draw';
 import { followOccludees, markOccludee, markOccludeeGroup } from './occludees';
 import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 import { markStaticDraw } from './static-draws';
 import type { VoxelGridRenderer } from './voxel-grid-store';
-import { FULL_PATH, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
+import { FULL_PATH, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 import type { FarLooks } from './voxel-far-palette';
 import { heldDraw } from './quality-programs';
 
@@ -119,7 +121,7 @@ export function voxelStandInLook(material: number): VoxelMaterialLook {
 
 /** A surface buffer to place: metres a position step, and the metres added to every position. */
 interface PlacedSurface {
-  readonly buf: DrawSurface;
+  readonly buf: SurfaceBuffer;
   readonly stepMetres: number;
   readonly offset: readonly [number, number, number];
 }
@@ -139,19 +141,13 @@ function tellDecalSurfaceAdded(surfaces: VoxelDecalSurfaces | null, m: THREE.Mes
  * `cellMetres`: the buffers' cells (a coarser level's for a mip node);
  * positions count from one cell below the object's corner.
  */
-export function voxelSurfaceGeometry(bufs: readonly DrawSurface[], cellMetres = VOXEL_SIZE_M, reliefDepthM = 0): THREE.BufferGeometry | null {
+export function voxelSurfaceGeometry(bufs: readonly SurfaceBuffer[], cellMetres = VOXEL_SIZE_M): THREE.BufferGeometry | null {
   const offset: [number, number, number] = [-cellMetres, -cellMetres, -cellMetres];
-  return placedGeometry(bufs.map((buf) => ({ buf, stepMetres: cellMetres / POSITION_STEPS_PER_CELL, offset })), reliefDepthM);
+  return placedGeometry(bufs.map((buf) => ({ buf, stepMetres: cellMetres / POSITION_STEPS_PER_CELL, offset })));
 }
 
-/**
- * The buffers' vertices placed; a relief mesh's crease weights become the
- * {@link VOXEL_CREASE_ATTRIBUTE} (0 for a part without them), and its
- * culling bounds grow by the deepest relief, `reliefDepthM`: the vertex
- * stage moves its vertices up to that far, so a bound of the plain
- * positions would cull (or leave out of a shadow) a displaced edge.
- */
-function placedGeometry(parts: readonly PlacedSurface[], reliefDepthM = 0): THREE.BufferGeometry | null {
+/** The buffers' vertices placed. */
+function placedGeometry(parts: readonly PlacedSurface[]): THREE.BufferGeometry | null {
   let n = 0;
   let indexCount = 0;
   for (const { buf } of parts) {
@@ -164,8 +160,6 @@ function placedGeometry(parts: readonly PlacedSurface[], reliefDepthM = 0): THRE
   const nor = new Float32Array(n * 3);
   const crack = new Float32Array(n);
   const owner = new Int8Array(n * 4);
-  const relief = parts.some((p) => p.buf.crease !== undefined);
-  const crease = relief ? new Float32Array(n) : null;
   const index = n < 65536 ? new Uint16Array(indexCount) : new Uint32Array(indexCount);
   let v0 = 0;
   let i0 = 0;
@@ -183,7 +177,6 @@ function placedGeometry(parts: readonly PlacedSurface[], reliefDepthM = 0): THRE
       const own = surfaceOwnerOf(view, o);
       if (own !== null) owner.set([own[0], own[1], own[2], 1], (v0 + i) * 4);
     }
-    if (crease !== null && b.crease !== undefined) for (let i = 0; i < b.vertexCount; i++) crease[v0 + i] = b.crease[i]! / 255;
     const src = b.indices;
     if (v0 === 0) index.set(src, i0);
     else for (let k = 0; k < src.length; k++) index[i0 + k] = src[k]! + v0;
@@ -197,17 +190,12 @@ function placedGeometry(parts: readonly PlacedSurface[], reliefDepthM = 0): THRE
   // snorm8x4 (four bytes a vertex): quarter cells and the owned flag, read back whole by the shader.
   geo.setAttribute(VOXEL_OWNER_ATTRIBUTE, new THREE.BufferAttribute(owner, 4, true));
   geo.setIndex(new THREE.BufferAttribute(index, 1));
-  if (crease !== null) geo.setAttribute(VOXEL_CREASE_ATTRIBUTE, new THREE.BufferAttribute(crease, 1));
   geo.computeBoundingSphere();
-  if (crease !== null) geo.boundingSphere!.radius += reliefDepthM;
   return geo;
 }
 
 /** What a chunk's (or node's) draw is made of: its joined sections' surfaces, pieces and shader grid (a join, or a batch's copy of one). */
-export type VoxelChunkDraw = Pick<JoinedDraw, 'instances' | 'solid' | 'materials'> & { readonly ground: DrawSurface; readonly base: DrawSurface; readonly caster?: { readonly ground: DrawSurface; readonly base: DrawSurface }; readonly liquid?: LiquidPart | null; readonly gas?: GasPart | null };
-
-/** `mesh.userData[VOXEL_CASTER_KEY]`: a chunk's plain shadow caster (drawn only by the shadow cameras, for its relief mesh). */
-export const VOXEL_CASTER_KEY = '__tlVoxelCaster';
+export type VoxelChunkDraw = Pick<JoinedDraw, 'ground' | 'base' | 'relief' | 'instances' | 'solid' | 'materials'> & { readonly liquid?: LiquidPart | null; readonly gas?: GasPart | null };
 
 /** `mesh.userData[VOXEL_CHUNK_KEY]`: a voxel chunk's surface draw (its chunk's key). */
 export const VOXEL_CHUNK_KEY = 'voxelChunk';
@@ -233,17 +221,6 @@ export function landTopsBox(near: readonly THREE.Object3D[]): THREE.Box3 {
   return out;
 }
 
-/**
- * The plain casters' material: nothing but depth is read from it (three's
- * shadow pass draws its back faces, as for every front-sided surface), so no
- * colour, grid or texture is shaded for a caster's shadow pixels.
- */
-function casterMaterial(): THREE.Material {
-  const m = new MeshBasicNodeMaterial();
-  m.name = 'voxel shadow caster';
-  return m;
-}
-
 /** Where a view reports its static casters' changes: within a sphere (world metres), or anywhere. */
 export type VoxelShadowChanges = Pick<StaticShadowRevision, 'changedWithin' | 'bump'>;
 
@@ -256,7 +233,7 @@ const DRAW_REACH_M = 1;
 const meshBox = new THREE.Box3();
 
 /**
- * The bounds of the meshes of `o` (itself, or its children: a chunk's surface, caster and liquid) in its own frame,
+ * The bounds of the meshes of `o` (itself, or its children: a chunk's surface and liquid) in its own frame,
  * written to `out`; false when it has none. Geometry boxes are made once and kept with the geometry.
  */
 function meshBounds(o: THREE.Object3D, out: THREE.Box3): boolean {
@@ -285,8 +262,6 @@ class DrawShadowReports {
     private readonly grid: ChunkGrid,
     private readonly origin: FloatingOrigin,
     private readonly root: THREE.Object3D,
-    /** How far a relief surface's vertex stage moves its vertices past their positions (metres). */
-    private readonly relief: () => number,
   ) {}
 
   /**
@@ -304,7 +279,7 @@ class DrawShadowReports {
     b.max.copy(b.min).addScalar(2 * half);
     const c = b.getCenter(this.at).applyMatrix4(this.root.matrixWorld);
     const corner = this.at2.copy(b.min);
-    if (drawn != null && meshBounds(drawn, this.meshes)) b.copy(this.meshes).translate(corner).expandByScalar(this.relief());
+    if (drawn != null && meshBounds(drawn, this.meshes)) b.copy(this.meshes).translate(corner);
     b.expandByScalar(DRAW_REACH_M).applyMatrix4(this.root.matrixWorld);
     this.to.changedWithin(c.x, c.y, c.z, half * Math.sqrt(3) + DRAW_REACH_M, source, b);
   }
@@ -331,6 +306,8 @@ export interface ChunkDraw extends KitDraw {
   readonly decalSurface: THREE.Mesh | null;
   /** Its surface mesh (null: none), whose program follows its grid ({@link voxelDrawPath}). */
   readonly mesh: THREE.Mesh | null;
+  /** A level-0 chunk's bodies in {@link mesh} (null: it has none): the chunk, and their faces as patches where they have come. */
+  readonly bodies: { readonly at: readonly [number, number, number]; readonly part: ReliefPart | null } | null;
   /** The material ids its grid holds (what the material pool asks texture sets for; empty: unknown or none). */
   gridMaterials: Uint16Array;
   /** Its liquid faces' mesh (a level-0 chunk's; null: none) and its liquid part (the runs the eye is looked up in), replaced alone when only the liquid part changes. */
@@ -405,13 +382,6 @@ export interface VoxelChunkViewOptions {
   /** The looks the far bricks' provisional colours read before their first palette is drawn (voxel-far-palette.ts). */
   readonly farLooks?: FarLooks;
   /**
-   * What casts a relief chunk's shadow: its plain surfaces (`plain`, the
-   * default; see {@link VoxelChunkView} `addCaster`) or the displaced relief
-   * mesh itself (`relief`: every lattice triangle drawn into each shadow map,
-   * kept to compare).
-   */
-  readonly reliefCasters?: 'plain' | 'relief';
-  /**
    * A structure grid's view: its kit pieces go into its world's view's batches, turned and moved to where the view's
    * root stands (the grid's place and yaw, set before its first draw), so the grids' pieces take no draws of their
    * own; the view never disposes them.
@@ -425,8 +395,6 @@ export interface VoxelChunkViewOptions {
   readonly fluids?: VoxelFluidLooks | null;
   /** Draw the chunks' gas parts (default true; false: a comparison of what drawing them costs). */
   readonly gas?: boolean;
-  /** Pre-warm relief surface programs and plain shadow casters (default true; false when the active quality level draws no relief meshes). */
-  readonly warmRelief?: boolean;
 }
 
 /** Scratch for the window's corners in world metres. */
@@ -457,6 +425,8 @@ export class VoxelChunkView {
   readonly far: VoxelFarView;
   /** The near surfaces drawn together (null: a structure grid's view, or a device that cannot: each draws alone). */
   readonly ground: VoxelGroundPool | null;
+  /** What carves the nearest of them (null: nothing asked for it yet). */
+  private relief: VoxelReliefDraw | null = null;
   /** The near water's hand-over to the far water (null: the view draws no far water). */
   readonly handover: FluidHandover | null;
   /** Whether the near field (everything under {@link root} but the far field) is drawn; draws added while hidden come hidden. */
@@ -474,21 +444,15 @@ export class VoxelChunkView {
   private readonly shadows: boolean;
   private readonly fastPaths: boolean;
   private readonly statics: DrawShadowReports | null;
-  private readonly plainCasters: boolean;
   /** Triangles drawn (seams included), and of them the seams'. */
   triangles = 0;
-  /** Vertices of the chunk and node surfaces drawn (seams not counted), and of them the relief meshes' (displaced). */
+  /** Vertices of the chunk and node surfaces drawn (seams not counted). */
   vertices = 0;
-  reliefVertices = 0;
   seamTriangles = 0;
-  /** Triangles of the plain shadow casters drawn for relief chunks (shadow passes only; not in {@link triangles}). */
-  casterTriangles = 0;
   /** The chunks' liquid meshes (their triangles not in {@link triangles}). */
   readonly liquids: VoxelLiquidDraws;
   /** The chunks' gas meshes and the eye's layer (their triangles not in {@link triangles}). */
   readonly gases: VoxelGasDraws;
-  /** The plain casters' material (made with the first caster). */
-  private caster: THREE.Material | null = null;
   /** Objects whose meshes were built (chunks and nodes), and shader grids uploaded or set (one solid entry). */
   meshBuilds = 0;
   shaderSets = 0;
@@ -500,18 +464,16 @@ export class VoxelChunkView {
    * Where its draws' programs are built ahead ({@link warm}; null: not asked), the surface programs handed, the piece
    * keys drawn or handed, the far draws' sink and keys, and whether it was disposed.
    */
-  private readonly warming: { sink: ((d: WarmDraw) => void) | null; readonly built: Set<string>; readonly pieceKeys: Set<string>; far: { readonly sink: (d: WarmDraw) => void; readonly built: Set<string> } | null; relief: boolean; disposed: boolean } = { sink: null, built: new Set(), pieceKeys: new Set(), far: null, relief: true, disposed: false };
+  private readonly warming: { sink: ((d: WarmDraw) => void) | null; readonly built: Set<string>; readonly pieceKeys: Set<string>; far: { readonly sink: (d: WarmDraw) => void; readonly built: Set<string> } | null; disposed: boolean } = { sink: null, built: new Set(), pieceKeys: new Set(), far: null, disposed: false };
 
   constructor(opts: VoxelChunkViewOptions) {
     this.grid = opts.grid;
     this.origin = opts.origin;
     this.shading = opts.surface;
     this.renderer = opts.renderer;
-    this.statics = opts.staticShadows == null ? null : new DrawShadowReports(opts.staticShadows, opts.grid, opts.origin, this.root, () => this.shading.reliefDepthM);
+    this.statics = opts.staticShadows == null ? null : new DrawShadowReports(opts.staticShadows, opts.grid, opts.origin, this.root);
     this.shadows = opts.shadows === true || this.statics !== null;
     this.fastPaths = opts.fastPaths !== false;
-    this.plainCasters = opts.reliefCasters !== 'relief';
-    this.warming.relief = opts.warmRelief !== false;
     // The eyes look chunks up wherever the camera is: past the world's box (the world map's camera) there is none.
     const levelZeroAt = (cx: number, cy: number, cz: number): ChunkDraw | undefined => {
       const key = chunkKeyOrNone(this.grid, cx, cy, cz);
@@ -603,27 +565,43 @@ export class VoxelChunkView {
     w.sink = sink;
     const s = this.shading;
     const materials = this.fastPaths ? [1, 2].flatMap((n) => (['axis', 'blend'] as const).map((projection) => s.materialFor({ materials: n as 1 | 2, projection }))) : [s.material];
-    const relief = s.reliefDepthM > 0 && w.relief;
-    const caster = this.shadows && this.plainCasters && relief ? (this.caster ??= casterMaterial()) : null;
     const alive = (): boolean => !w.disposed;
-    for (const d of voxelSurfaceWarm({ root: this.root, materials, relief, shadows: this.shadows, caster, surface: s.objectValues() }, w.built, alive)) sink(d);
+    for (const d of voxelSurfaceWarm({ root: this.root, materials, shadows: this.shadows, surface: s.objectValues() }, w.built, alive)) sink(d);
     const { ground } = this;
     if (ground !== null) sink(voxelGroundWarm(this.root, materials.map((m) => s.pooledFor(m)!), this.shadows, alive, () => (ground.ready = true)));
+    this.warmRelief();
     w.far = { sink, built: new Set() };
     this.warmKits();
   }
 
-  /** Warm relief surface variants and plain shadow caster when a quality change enables relief after world open. */
-  warmRelief(on: boolean): void {
-    const w = this.warming;
-    if (!on || w.relief || w.disposed) return;
-    w.relief = true;
-    if (w.sink === null || !(this.shading.reliefDepthM > 0)) return;
-    const s = this.shading;
-    const materials = this.fastPaths ? [1, 2].flatMap((n) => (['axis', 'blend'] as const).map((projection) => s.materialFor({ materials: n as 1 | 2, projection }))) : [s.material];
-    const caster = this.shadows && this.plainCasters ? (this.caster ??= casterMaterial()) : null;
-    const alive = (): boolean => !w.disposed;
-    for (const d of voxelSurfaceWarm({ root: this.root, materials, relief: true, reliefOnly: true, shadows: this.shadows, caster, surface: s.objectValues() }, w.built, alive)) w.sink(d);
+  /** The program that carves is built like the others, ahead of its first draw. */
+  private warmRelief(): void {
+    const { relief, warming: w } = this;
+    if (relief !== null) w.sink?.(voxelGroundWarm(this.root, [relief.material], this.shadows, () => !w.disposed, () => (relief.built = true), relief.warmGeometry));
+  }
+
+  /** The near bodies are carved to their materials' heights as `s` says from now on (`NO_RELIEF`: drawn flat). */
+  setRelief(s: ReliefSettings): void {
+    const { ground } = this;
+    // The patterns and the flat colour of a debug surface have no heights, and a view that pools nothing hands nothing over.
+    if (ground === null || !this.shading.textured) return;
+    if (this.relief === null) {
+      if (s.n === 0 || s.radius === 0) return;
+      this.relief = new VoxelReliefDraw(this.root, this.shading, this.shadows, GROUND_RENDER_ORDER);
+      ground.carveWith(this.relief);
+      this.warmRelief();
+    }
+    if (this.relief.set(s)) ground.recarve();
+  }
+
+  /** What is carved now (null: nothing ever was). */
+  reliefStats(): VoxelReliefStats | null {
+    return this.relief?.stats() ?? null;
+  }
+
+  /** The triangles it took in the last frame ({@link VoxelReliefDraw.triangles}). */
+  async reliefTriangles(renderer: WebGPURenderer): Promise<number> {
+    return this.relief?.triangles(renderer) ?? 0;
   }
 
   /** The kits' pieces not drawn nor handed yet, to the warmer {@link warm} was given (kit meshes arrived). */
@@ -795,7 +773,7 @@ export class VoxelChunkView {
     const surface = this.shading.objectValues(cellM);
     const cell = levelZeroCell(this.grid, level, cx, cy, cz);
     gridPhases(cell, VOXEL_SIZE_M, PHASE_CELLS, surface.phase, surface.slopePhase, surface.slope5Phase);
-    const geo = voxelSurfaceGeometry([d.ground, d.base], cellM, this.shading.reliefDepthM);
+    const geo = voxelSurfaceGeometry([d.ground, d.base], cellM);
     let decalSurface: THREE.Mesh | null = null;
     let surfaceMesh: THREE.Mesh | null = null;
     if (geo !== null) {
@@ -819,7 +797,6 @@ export class VoxelChunkView {
       }
       group.add(mesh);
       bytes += geometryBytes(geo);
-      if (geo.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined) bytes += this.addCaster(group, mesh, d, cellM);
     }
     const liquid = level === 0 ? this.liquids.mesh(d.liquid) : null;
     if (liquid !== null) {
@@ -829,7 +806,7 @@ export class VoxelChunkView {
     const gasPart = level === 0 ? this.gases.kept(d.gas) : null;
     const liquidPart = level === 0 ? this.liquids.kept(d.liquid) : null;
     const kept = keptInstances(d.instances, this.kitPieces.entriesOf(d.solid));
-    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, gridMaterials: d.materials ?? NO_MATERIALS, liquid, liquidPart, gasPart };
+    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, bodies: level === 0 && d.base.indices.length > 0 ? { at: [cx, cy, cz], part: d.relief ?? null } : null, gridMaterials: d.materials ?? NO_MATERIALS, liquid, liquidPart, gasPart };
     const runs = this.kitPieces.runs(m);
     // Gas (drawn by the march, from the parts) or liquid with no face to draw still keeps its chunk's draw.
     const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null && liquidPart === null;
@@ -854,9 +831,7 @@ export class VoxelChunkView {
       if (p.level === 0) this.pickable.push(m.mesh);
       this.triangles += (geo.index?.count ?? 0) / 3;
       this.vertices += geo.getAttribute('position').count;
-      if (geo.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined) this.reliefVertices += geo.getAttribute('position').count;
     }
-    for (const c of m.group.children) if (c instanceof THREE.Mesh && c.userData[VOXEL_CASTER_KEY] === true) this.casterTriangles += ((c.geometry as THREE.BufferGeometry).index?.count ?? 0) / 3;
     this.liquids.shown(m.liquid);
     if (m.gasPart !== null) this.gases.changed(p.cx, p.cy, p.cz);
     this.kitPieces.give(m, p.kits === this.kitPieces.set && !p.runs.waiting ? p.runs : this.kitPieces.runs(m));
@@ -866,7 +841,7 @@ export class VoxelChunkView {
     m.group.updateMatrixWorld(true);
     // A draw it replaced was reported as it went (the same box); a new one is reported here.
     this.statics?.changed(m.cell, m.level, undefined, m.group);
-    if (m.mesh !== null) this.ground?.add(m.mesh);
+    if (m.mesh !== null) this.ground?.add(m.mesh, m.bodies);
     if (m.decalSurface !== null) tellDecalSurfaceAdded(this.decals.surfaces, m.decalSurface);
     let map = this.levels[p.level];
     if (map === undefined) {
@@ -886,37 +861,6 @@ export class VoxelChunkView {
     if (m.region !== null) this.shading.grids.release(m.region);
     for (const c of m.group.children) if (c instanceof THREE.Mesh) (c.geometry as THREE.BufferGeometry).dispose();
     disposeObjectTree(m.group);
-  }
-
-  /**
-   * A relief mesh's shadow: with shadows on and the chunk's plain surfaces
-   * given, the relief mesh casts none and the plain surfaces cast in its
-   * place, drawn only by the shadow cameras ({@link OFF_VIEW_LAYER}). The
-   * relief only recesses the plain surface (inward along its normal, never
-   * out), so the plain solid holds the displaced one and its shadow is the
-   * one every chunk outside the ring casts: no edge or seam lets light
-   * through, and the shadow map draws the plain triangles (a sixteenth of
-   * the relief ring's at 4 steps a cell) instead of the lattice. The relief
-   * looks its shadow up at its plain place (the surface's received shadow
-   * position), so a recessed point is lit or shaded as the plain surface
-   * there. Returns the caster's bytes (0: none built).
-   */
-  private addCaster(group: THREE.Group, relief: THREE.Mesh, d: VoxelChunkDraw, cellM: number): number {
-    if (!this.shadows || !this.plainCasters || d.caster === undefined) return 0;
-    const geo = voxelSurfaceGeometry([d.caster.ground, d.caster.base], cellM);
-    if (geo === null) return 0;
-    relief.castShadow = false;
-    const mesh = new THREE.Mesh(geo, (this.caster ??= casterMaterial()));
-    mesh.name = 'voxel shadow caster';
-    mesh.matrixAutoUpdate = false;
-    markStaticDraw(mesh, true);
-    mesh.layers.set(OFF_VIEW_LAYER);
-    mesh.castShadow = true;
-    mesh.receiveShadow = false;
-    if (this.statics !== null) mesh.userData[STATIC_CASTER_KEY] = true;
-    mesh.userData[VOXEL_CASTER_KEY] = true;
-    group.add(mesh);
-    return geometryBytes(geo);
   }
 
   /**
@@ -1034,16 +978,12 @@ export class VoxelChunkView {
     for (const child of m.group.children) {
       const i = this.pickable.indexOf(child);
       if (i >= 0) this.pickable.splice(i, 1);
-      if (child instanceof THREE.Mesh && child.userData[VOXEL_CASTER_KEY] === true) {
-        this.casterTriangles -= ((child.geometry as THREE.BufferGeometry).index?.count ?? 0) / 3;
-        (child.geometry as THREE.BufferGeometry).dispose();
-      } else if (child instanceof THREE.Mesh && child.userData[VOXEL_LIQUID_KEY] === true) {
+      if (child instanceof THREE.Mesh && child.userData[VOXEL_LIQUID_KEY] === true) {
         this.liquids.gone(child, false);
       } else if (child instanceof THREE.Mesh) {
         const g = child.geometry as THREE.BufferGeometry;
         this.triangles -= (g.index?.count ?? 0) / 3;
         this.vertices -= g.getAttribute('position').count;
-        if (g.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined) this.reliefVertices -= g.getAttribute('position').count;
         (child.geometry as THREE.BufferGeometry).dispose();
       }
     }
@@ -1181,11 +1121,10 @@ export class VoxelChunkView {
     }
     for (const s of [...this.seams.values()]) this.removeSeam(s.level, ...s.node);
     this.ground?.dispose();
+    this.relief?.dispose();
     if (this.pieces.root.parent === this.root) this.pieces.dispose();
     else this.pieces.flush();
     this.far.dispose();
-    this.caster?.dispose();
-    this.caster = null;
     this.liquids.dispose();
     this.gases.dispose();
     this.usesCache.list.length = 0;
@@ -1195,13 +1134,10 @@ export class VoxelChunkView {
 
 /**
  * With {@link VoxelChunkViewOptions.staticShadows} (`statics` not null): `mesh` casts into the cached maps (it
- * changes only by being replaced, which is reported). A relief mesh casting its own displaced shape (the `relief`
- * casters kept to compare) moves with the ring's focus and fade, which nothing reports: it casts as a moving caster.
+ * changes only by being replaced, which is reported).
  */
 function castStatic(statics: DrawShadowReports | null, mesh: THREE.Mesh): void {
-  if (statics === null || !mesh.castShadow) return;
-  if (mesh.geometry.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined) mesh.userData[MOVING_CASTER_KEY] = true;
-  else mesh.userData[STATIC_CASTER_KEY] = true;
+  if (statics !== null && mesh.castShadow) mesh.userData[STATIC_CASTER_KEY] = true;
 }
 
 /** What applying a batch replaced: per level-0 chunk, its bytes now (`[cx, cy, cz, bytes]` repeated), the coarse draws' bytes, and the entries applied. */

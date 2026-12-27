@@ -335,7 +335,7 @@ describe('a page that lost its graphics device', () => {
     const w = world(place);
     show(w, [[0, 0, 0, 0], [0, 1, 0, 0], [1, 1, 0, 0]]);
     w.f.emit({ type: 'seams', built: [{ level: 1, nx: 1, ny: 0, nz: 0, face: 3 }], removed: [] } as unknown as StreamEvent);
-    w.f.emit({ type: 'relief', n: 2, radius: 40, foci: [[1, 2, 3]] } as unknown as StreamEvent);
+    w.f.emit({ type: 'relief', n: 2, radius: 40 });
     w.b.setShut([{ id: 'door', cells: [1, 1, 0] }]);
     w.flush();
     const first = w.sent.splice(0);
@@ -351,7 +351,7 @@ describe('a page that lost its graphics device', () => {
     const again = w.sent.splice(0);
     expect(keys(again)).toEqual(keys(first));
     expect(again.flatMap((x) => x.seams ?? []).map((s) => [s.kind, s.level, s.nx, s.face])).toEqual([['draw', 1, 1, 3]]);
-    expect(again.flatMap((x) => (x.relief === undefined ? [] : [x.relief]))).toEqual([{ n: 2, radius: 40, foci: [[1, 2, 3]] }]);
+    expect(again.flatMap((x) => (x.relief === undefined ? [] : [x.relief]))).toEqual([{ n: 2, radius: 40 }]);
     expect(again.flatMap((x) => (x.shut === undefined ? [] : [x.shut]))).toEqual([[{ id: 'door', cells: [1, 1, 0] }]]);
     expect(again.flatMap((x) => x.sky ?? [])).toEqual([{ cx: 1, cz: 2 }]);
     expect(again.every((x) => x.place === place)).toBe(true);

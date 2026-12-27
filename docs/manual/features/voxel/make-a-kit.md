@@ -166,13 +166,14 @@ texture sets and the physical block are set over the API for now.
 | | low | medium | high |
 |---|---|---|---|
 | Texel density kept (`voxelTexelDensity`) | 512 px/m (2048²) | 512 px/m (2048²) | 1024 px/m (4096²) |
-| Relief mesh (`voxelRelief`, steps a 0.5 m cell) | none: normal maps only | 2 (25 cm vertices) to 16 m | 4 (12.5 cm) to 24 m |
+| [Relief](streaming.md#relief) (`voxelRelief`, points along 16 pixels) | none: normal maps only | none unless the level sets it (2 fits), to 16 m | none unless the level sets it (4 fits), to 24 m |
 | Far field | one colour a material (mean albedo × `color`), wetness darkened | same | same |
 
 All three draw the normal map everywhere, so a material reads as itself on
-the low tier too; the mesh relief adds a moving silhouette only near (rock
-and terrain show it most; flat walls little). Within the tier's cap the
-texture budget streams levels by on-screen need.
+the low tier too; relief adds real joints and a broken outline to the walls,
+floors and ceilings near the camera (corners, window edges and steps show it
+most). Within the tier's cap the texture budget streams levels by on-screen
+need.
 
 ### Wetness
 
@@ -187,10 +188,9 @@ shine with their cell but never hold water.
 
 Open the voxel world page on a test world with the material painted on a
 wall and on the ground: `?quality=low|medium|high` shows each tier,
-`?relief=0` none, the **relief** switch (bottom right) the relief mesh flat,
-`?sun=12` a low sun that shows relief and normals, `?bands=1` the grid a
+`?sun=12` a low sun that shows heights and normals, `?bands=1` the grid a
 tile follows (a line every 0.5 m, thick lines at 0 and 2 m, a tick every
-metre). Check in Blender on the template's `wall-tile-4m` plane (4 × 4 m
+metre). That page draws no relief: see it in Play with `?voxelRelief=4`. Check in Blender on the template's `wall-tile-4m` plane (4 × 4 m
 with its 0.5 m grid, UV 0–1 over the plane) or in the Texture Designer's
 preview. **Report with every set:** the maps and their sizes, file sizes,
 the height depth, and the tile in metres.

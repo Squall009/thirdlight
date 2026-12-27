@@ -137,5 +137,5 @@ export class MipTree {
 export function deriveMipNode(tree: MipTree, n: MipNode, rules: AssemblyRuleSet, times?: DeriveTimes, table: PieceTable | null = null, propCellsLevel = 1): DerivedData {
   const view = tree.level(n.level);
   const apron = buildApron(view, n.nx, n.ny, n.nz, jobRadius(rules));
-  return deriveWithApron(tree.grid, rules, apron, (out) => view.exportChunk(n.nx, n.ny, n.nz, out), times, n.level, { table, chunk: [n.nx, n.ny, n.nz] }, null, null, propCellsLevel);
+  return deriveWithApron(tree.grid, rules, apron, (out) => view.exportChunk(n.nx, n.ny, n.nz, out), times, n.level, { table, chunk: [n.nx, n.ny, n.nz] }, false, null, propCellsLevel);
 }
