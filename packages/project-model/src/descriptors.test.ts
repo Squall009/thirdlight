@@ -1185,8 +1185,9 @@ describe('descriptor registry', () => {
       // drives a character, about 2.9 KB, and how those at one machine share its screen, about 4.3 KB; a walker with its
       // paces, about 3.8 KB; senses — eyes, ears, memory, whom they look out for — and a collider one sees through, about
       // 4.8 KB; how water lifts and holds a physics body, about 0.8 KB; one of a UI document for each player, about 0.3 KB;
-      // online play with a server's options and where it starts, and who decides an object, about 5.7 KB)
-      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(450_000);
+      // online play with a server's options and where it starts, and who decides an object, about 5.7 KB; a gamepad's
+      // buttons by their names and what a finger does on its touchpad, about 1 KB)
+      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(451_000);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 
