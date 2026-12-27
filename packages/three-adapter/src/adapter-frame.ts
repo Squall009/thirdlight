@@ -361,7 +361,7 @@ export class AdapterFrame {
       P.begin(FS.lights);
       const probing = p.lights.beforeFrame(renderer);
       p.surfaceLight?.prepare(renderer);
-      p.probes.beforeFrame(renderer as unknown as Parameters<typeof p.probes.beforeFrame>[0], camera);
+      p.probes.beforeFrame(renderer as unknown as Parameters<typeof p.probes.beforeFrame>[0], p.pictures.places);
       try {
         p.environment.beforeFrame(renderer, p.environmentFrame);
         for (const q of p.pictures.shown) {
@@ -572,10 +572,10 @@ export class AdapterFrame {
     // Splines released and not realized again go now (one realized again kept drawing until its new data is in).
     level.splines.update();
     P.end(FS.level);
-    // The static surfaces' light resident round the eye (what the views above hold now), and what of it the
-    // lights' changes since the last frame made stale.
+    // The static surfaces' light resident round the eyes, and what of it the lights' changes since the last frame
+    // made stale.
     P.begin(FS.surfaceLight);
-    this.p.surfaceLight?.beforeFrame(renderer, this.p.lights, viewCull.view.eyes, !this.goesOn && p.precompile.startWaits(this.startHeld));
+    this.p.surfaceLight?.beforeFrame(renderer, this.p.lights, p.pictures.places, !this.goesOn && p.precompile.startWaits(this.startHeld));
     P.end(FS.surfaceLight);
     // Clipped decals follow their surfaces (chunks made, objects realized) and themselves.
     P.begin(FS.decals);

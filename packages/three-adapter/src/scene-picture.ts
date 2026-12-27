@@ -9,6 +9,7 @@ import type { CameraViewInfo, DrawnLens } from '@thirdlight/runtime';
 import { AimedCamera, seenOf } from './aimed-camera';
 import { CameraSteps } from './camera-steps';
 import type { CanvasFit } from './canvas-fit';
+import type { EyePlaces } from './eye-places';
 import { ViewFarPlane } from './far-depth';
 import type { HeldObjects } from './held-objects';
 import type { RenderGraph } from './render-graph';
@@ -138,9 +139,10 @@ export class ScenePicture implements WorldPicture {
 export class ScenePictures {
   /** Those the frame draws, the first one first. */
   shown: readonly ScenePicture[];
-  /** Their cameras, and where these are. */
+  /** Their cameras, and where these are (`places`: the same, those of the shown ones alone). */
   cameras: readonly AimedCamera[];
-  readonly eyes: EyeList & { count: number } = { eyes: new Float64Array(MOST_VIEWS * EYE), count: 1 };
+  readonly eyes: EyeList & { readonly eyes: Float64Array; count: number } = { eyes: new Float64Array(MOST_VIEWS * EYE), count: 1 };
+  places: EyePlaces = this.eyes.eyes.subarray(0, EYE);
   /** The further ones, those that rest too (another list once one came or went). */
   further: readonly ScenePicture[] = [];
 
@@ -170,6 +172,7 @@ export class ScenePictures {
     this.shown = now;
     this.cameras = now.map((q) => q.camera);
     this.eyes.count = now.length;
+    this.places = this.eyes.eyes.subarray(0, now.length * EYE);
   }
 
   /** Each through its view as the game has it now. */

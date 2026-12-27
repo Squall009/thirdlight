@@ -23,7 +23,7 @@
  *   lights or geometry changed since the bake, are stale again.
  *
  * A bake's thousands of tiles and probes take their light over frames, the
- * tiles nearest the eye first: a page of texels a frame, a tile of several
+ * tiles nearest an eye first: a page of texels a frame, a tile of several
  * pages over as many frames. A tile that waits for its turn is lit as any
  * other is; one that has part of its saved light is not, until it has all of
  * it (the bake's would go over what was lit).
@@ -38,7 +38,8 @@ import { SURFACE_PAGE_BYTES, SURFACE_PAGE_TEXELS, SURFACE_TEXEL_BYTES, type Atla
 import type { SavedSurfaceTile, SurfaceCache, SurfaceTile } from './surface-cache';
 import { MARKED_BOXES, joinBoxes, type CacheLight, type ChangedBox, type SurfaceChanges } from './surface-changes';
 import type { LiveProbes, SavedProbeGrid } from './surface-probes';
-import { boxDistance, type SurfaceRelight } from './surface-relight';
+import { boxDistance, type EyePlaces } from './eye-places';
+import type { SurfaceRelight } from './surface-relight';
 
 /** A bake's surfaces, as the live light starts from them (one object for as long as the bake is loaded: it tells it from others). */
 export interface SeedPart {
@@ -105,8 +106,8 @@ export interface SurfaceSeedingDeps {
   tile(key: string): SurfaceTile | undefined;
   /** The tiles listed now, once every surface of the loaded scenes is made (null until then). */
   listed(): readonly SurfaceTile[] | null;
-  /** The drawn eye. */
-  readonly eye: readonly number[];
+  /** Where the frame is seen from. */
+  readonly eyes: EyePlaces;
 }
 
 /** Resident tiles looked up in the seed in one frame whether or not there is time for them. */
@@ -301,11 +302,11 @@ export class SurfaceSeeding {
   /** The resident tiles that are to be looked up in the seed: all of them, or those that a bake that came has the light of. */
   private residentsDue(): void {
     if (!this.residentDue && this.came.length === 0) return;
-    const { cache, eye } = this.d;
+    const { cache, eyes } = this.d;
     const keys: { readonly key: string; readonly d: number }[] = [];
     const add = (key: string): void => {
       const { min, max } = cache.residentOf(key)!;
-      keys.push({ key, d: boxDistance(min, max, eye) });
+      keys.push({ key, d: boxDistance(min, max, eyes) });
     };
     if (this.residentDue) {
       this.due.clear();
