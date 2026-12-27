@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AimedCamera } from './aimed-camera';
 import { buildPostPipeline, type PostPlan, type ScreenStageLights } from './environment-nodes';
 import { frameColor, frameDepth } from './frame-copy';
 import { drawInPart, partOf, partTexture, PicturePart, PictureRooms, textureSizeOf } from './picture-part';
@@ -14,7 +15,10 @@ import { drawnBeforeOf, fragmentWgslOf, wgslRenderer } from './test-wgsl';
 type N = any;
 const TSL: N = TSLTyped;
 
-afterEach(() => void vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 /** How often `target`'s texture was made again. */
 function remade(target: THREE.RenderTarget): () => number {
@@ -191,12 +195,16 @@ describe('a stack under a scale that steps', () => {
   };
 
   /** A stack on a renderer that draws nothing: a frame runs the nodes that would draw a pass, before the quad that reads it, as three does. */
-  function stack(plan: PostPlan) {
+  function stack(plan: PostPlan, camera = new THREE.PerspectiveCamera()) {
     const r = wgslRenderer() as N;
     r.setSize(1280, 720, false);
     const before = new Map<unknown, readonly unknown[]>();
     let seen = new Set<unknown>();
+    /** What each pass of a frame was drawn into, how large, and the box it was cut to (null: to none). */
+    const passes: { target: THREE.RenderTarget; width: number; height: number; box: number[] | null }[] = [];
     r.render = (object: THREE.Object3D) => {
+      const target = r.getRenderTarget() as THREE.RenderTarget | null;
+      if (target !== null) passes.push({ target, width: target.width, height: target.height, box: target.scissorTest ? target.scissor.toArray() : null });
       const material = (object as THREE.Mesh).material;
       if (material === undefined) return;
       let nodes = before.get(material);
@@ -212,12 +220,14 @@ describe('a stack under a scale that steps', () => {
     r.compute = vi.fn();
     r.getArrayBufferAsync = () => new Promise(() => undefined);
     const lights: ScreenStageLights = { aoLight: new ScreenSpaceOcclusion(null), contactLight: new ContactShadowsLight(), reflectionsLight: new ReflectionsLight() };
-    const pipeline = buildPostPipeline(r, new THREE.Scene(), new THREE.PerspectiveCamera(), plan, lights);
+    const pipeline = buildPostPipeline(r, new THREE.Scene(), camera, plan, lights);
     const made = vi.spyOn(THREE.RenderTarget.prototype, 'dispose');
     return {
       pipeline,
+      passes,
       frame(): number {
         seen = new Set();
+        passes.length = 0;
         made.mockClear();
         pipeline.render();
         return made.mock.calls.length;
@@ -236,6 +246,40 @@ describe('a stack under a scale that steps', () => {
       expect(pipeline.meterSource().part!.size.value.toArray()).toEqual(pipeline.internalSize());
     }
     pipeline.dispose();
+  });
+
+  it('draws every pass of a picture that is seen in part no further than the box round that part', () => {
+    // (three's SMAA loads its tables as pictures.)
+    vi.stubGlobal('Image', class {});
+    const camera = new AimedCamera(60, 16 / 9);
+    const plans: PostPlan[] = [ALL, { ...ALL, aa: 'smaa', ao: { kind: 'ssao', radius: 0.5, intensity: 1 }, upscale: { filter: 'fsr1', scale: 0.8, most: 0.8 } }, { ...ALL, aa: 'fxaa', upscale: null }];
+    for (const plan of plans) {
+      const { pipeline, frame, passes } = stack(plan, camera);
+      camera.seen.set(null, camera.aspect);
+      // (The first frame of a stack makes some of its pictures beforehand.)
+      frame();
+      frame();
+      const drawn = passes.length;
+      expect(drawn).toBeGreaterThan(20);
+      expect(passes.filter((p) => p.box !== null)).toEqual([]);
+      // Then the same passes at the same sizes, from a little left of what lies right of a slanted line to the picture's edge.
+      camera.seen.set([[0.5, 0], [1, 0], [1, 1], [0.7, 1]], camera.aspect);
+      for (const scale of plan.upscale === null ? [1] : [plan.upscale.scale, 0.61]) {
+        pipeline.setScale(scale, plan.upscale?.most ?? 1);
+        frame();
+        expect(passes.length).toBe(drawn);
+        for (const { target, width, height, box } of passes) {
+          const [x, y, w, h] = (box ?? [0, 0, 0, 0]) as [number, number, number, number];
+          expect([y, x + w, h], `${target.texture.name} ${width} × ${height}`).toEqual([0, width, height]);
+          expect(x).toBeLessThanOrEqual(0.5 * width);
+          expect(x).toBeGreaterThanOrEqual(0.477 * width - 5);
+        }
+      }
+      camera.seen.set(null, camera.aspect);
+      frame();
+      expect(passes.filter((p) => p.box !== null)).toEqual([]);
+      pipeline.dispose();
+    }
   });
 
   it('reads whole textures where it is drawn at the screen\'s size', () => {

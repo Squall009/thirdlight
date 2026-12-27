@@ -5,7 +5,8 @@
  * A pixel looks the map up at its own place (moved a little by the light's normal bias and the filter's reach), and
  * every place a view draws lies inside its four side planes. So the map's texels outside that polygon are read by
  * nothing in the view's frame, and what covers the whole map every frame (the static depths copied under the moving
- * casters: 16.8 million texels at 4,096 a side) is drawn inside it alone.
+ * casters: 16.8 million texels at 4,096 a side) is drawn inside it alone. Of a picture that is seen in part (a player's
+ * on a split screen) the planes are that part's.
  *
  * The overlap's corners are the box's faces cut by the four planes, and a perspective camera's own place where it
  * lies in the box (the pyramid's tip, the one corner no face of the box holds). The near and far planes are left out:
@@ -13,6 +14,9 @@
  * shadow lies where the caster does on the map: one whose sphere misses the polygon shades nothing the view reads.
  */
 import * as THREE from 'three';
+
+import { seenOf } from './aimed-camera';
+import { WHOLE_SIDES } from './seen-part';
 
 /** Metres round what the view reads that are drawn too: a receiver's own offsets besides the light's normal bias (a relief's recess, the camera's sub-pixel jitter far off). */
 export const FOOTPRINT_PAD_M = 1;
@@ -170,6 +174,8 @@ export class ViewFootprint {
   private readonly square = new Float64Array(4);
   /** The view last placed: its projection, then its way into view space. */
   private readonly seen = new Float64Array(32).fill(Number.NaN);
+  /** And what was seen of its picture ({@link SeenPart.stamp}). */
+  private part = 0;
 
   /**
    * Where `view` reads the map drawn by `map` (the matrices both are drawn with), `pad` metres round it. False: not
@@ -178,14 +184,14 @@ export class ViewFootprint {
   place(view: THREE.Camera, map: THREE.OrthographicCamera, pad: number): boolean {
     this.seen.set(view.projectionMatrix.elements);
     this.seen.set(view.matrixWorldInverse.elements, 16);
+    this.part = seenOf(view)?.stamp ?? 0;
     if ((view as THREE.ArrayCamera).isArrayCamera === true) return false;
     // The view's clip space from the map camera's own: its side planes there.
     const e = _m.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse).multiply(map.matrixWorld).elements;
     for (let i = 0; i < 16; i += 1) if (!Number.isFinite(e[i]!)) return false;
+    const sides = seenOf(view)?.sides ?? WHOLE_SIDES;
     for (let k = 0; k < PLANES; k += 1) {
-      const row = k >> 1;
-      const sign = (k & 1) === 0 ? 1 : -1;
-      for (let c = 0; c < 4; c += 1) _planes[k * 4 + c] = e[c * 4 + 3]! + sign * e[c * 4 + row]!;
+      for (let c = 0; c < 4; c += 1) _planes[k * 4 + c] = sides[k * 3]! * e[c * 4]! + sides[k * 3 + 1]! * e[c * 4 + 1]! + sides[k * 3 + 2]! * e[c * 4 + 3]!;
     }
     const { left, right, top, bottom, near, far } = map;
     const z0 = -far - pad;
@@ -221,6 +227,7 @@ export class ViewFootprint {
   isFor(view: THREE.Camera): boolean {
     const lens = view.projectionMatrix.elements;
     const place = view.matrixWorldInverse.elements;
+    if (this.part !== (seenOf(view)?.stamp ?? 0)) return false;
     for (let i = 0; i < 16; i += 1) {
       if (!(Math.abs(lens[i]! - this.seen[i]!) <= (i === 8 || i === 9 ? JITTER : 0)) || place[i] !== this.seen[16 + i]) return false;
     }
