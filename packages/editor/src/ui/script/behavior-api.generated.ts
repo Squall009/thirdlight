@@ -2423,7 +2423,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "BehaviorPlayerUi",
       "type": "BehaviorPlayerUi",
-      "doc": "The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads before everybody's values."
+      "doc": "The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads before everybody's values. (In a game without player settings everybody's: the one player is everybody.)"
     }
   ],
   "BehaviorPlayerUi": [

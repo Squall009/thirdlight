@@ -154,7 +154,7 @@ by then.
   ```
 
   Any weapon that already makes one ([noises](../features/senses.md#noises))
-  works at once, the [shooter's](first-person-shooter.md) too.
+  works at once, those of the pack [Guards](guards.md) too.
 - **What rolls at them** they step out of the way of, most of them, when they
   hear it: a script makes a noise for it with its id, as the street does for
   its barrels.
@@ -205,8 +205,7 @@ a player who stops in front of them goes into `lines.json` under *about*,
 **Other people.** A colour: a material of your own for `mat_Character` in the
 person's materials. A child: **Scale** 0.68, and **Weight** 30 in the
 Character body. Another character: change the **Model**; the movements fit
-when its bones have the same names (set **clips for rig of** to it in the
-pack's three files with movements).
+when its bones have the same names.
 
 ## Through the API
 
@@ -264,5 +263,6 @@ stood about. On a slow machine take people away first.
   shows the credit in a corner of the screen. A game that gives it in its own
   credits takes the line out of the UI document **Town**.
 
-Related: [a street full of people](street.md), [walkers](../features/walkers.md),
+Related: [a street full of people](street.md),
+[enemies and allies](guards.md), [walkers](../features/walkers.md),
 [senses](../features/senses.md), [dialogue](dialogue.md).

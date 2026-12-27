@@ -117,9 +117,11 @@ small game to take apart, whose rules are scripts of the project made from it:
   a rifle, a pistol and a knife, [held in the view](scenes-and-cameras.md#an-object-held-in-the-view);
   its body, seen by its shadow, does with them what the player does.
   Eleven scripts and the library they share are its rules; targets and guns
-  are prefabs. Its models, pictures and sounds are made by scripts too
-  (`templates/starter-shooter/tools/build-assets.mts`), its setup by
-  `build-template.mts` beside it.
+  are prefabs. The guards at its end are copies from the pack **Guards**
+  (`packs/guards`, made by its `tools/`), which [any
+  project](../guides/guards.md) can have. Its models, pictures and sounds are
+  made by scripts too (`templates/starter-shooter/tools/build-assets.mts`), its
+  setup by `build-template.mts` beside it.
 
 The engine itself knows no rules of any game: a game's rules are its own
 scripts, and games live in their own repositories.

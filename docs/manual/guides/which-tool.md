@@ -37,6 +37,7 @@ without them ([Retired level systems](../features/migration.md#retired-level-sys
 | Small wiring: open a door on a signal, play a sound on a trigger | A [visual script](visual-scripts.md) | Nodes in the editor, compiled to the same kind of script |
 | A door that opens on a signal, a platform that moves, a pickup | The engine's gameplay components (mover, switch, trigger, collectible) | No script at all |
 | People who live in a level: a village, a market, a camp | The pack [Townspeople](townspeople.md) | Each has a day in a line of text; they find their way, talk, work, go home, and react to the player and to noises. No script |
+| Enemies who shoot, or somebody who fights beside the player | The pack [Guards](guards.md) | They see, hear, take cover, take turns and come round your side in any level with colliders. No script |
 | A cutscene: cameras, a character walking to a mark, fades, sounds | A [timeline](timelines.md) (its Character track walks a player character) | Timed on a ruler and previewed in the editor; scripts play it, and `ctx.character` walks a character without one |
 | The next level, a title, a restart | A director script with [`ctx.scenes`](game-flow.md) | Your game owns its flow; the engine only loads, unloads and picks the active look |
 
