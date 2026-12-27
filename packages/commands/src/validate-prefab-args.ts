@@ -153,9 +153,9 @@ export function validateUpdatePrefabArgs(
 export function validateInstantiatePrefabArgs(
   args: Record<string, unknown>,
 ): PrefabArgsOk<InstantiatePrefabArgs> | { ok: false; error: CommandError } {
-  const KNOWN = 'prefabId, parentId (optional), transform (optional), overrides (optional)';
+  const KNOWN = 'prefabId, parentId (optional), name (optional), transform (optional), overrides (optional)';
   for (const key of Object.keys(args)) {
-    if (!['prefabId', 'parentId', 'transform', 'overrides'].includes(key)) {
+    if (!['prefabId', 'parentId', 'name', 'transform', 'overrides'].includes(key)) {
       return { ok: false, error: fieldUnexpected(`/args/${key}`, key, KNOWN) };
     }
   }
@@ -176,6 +176,10 @@ export function validateInstantiatePrefabArgs(
     }
     out.parentId = parentId as string | null;
   }
+  if (args['name'] !== undefined) {
+    if (typeof args['name'] !== 'string') return { ok: false, error: fieldType('/args/name', args['name'], 'string') };
+    out.name = args['name'];
+  }
   if (args['transform'] !== undefined) {
     const t = validateTransform(args['transform'], '/args/transform');
     if ('error' in t) return { ok: false, error: t.error };
@@ -184,7 +188,7 @@ export function validateInstantiatePrefabArgs(
   if (args['overrides'] !== undefined) {
     const raw = args['overrides'];
     if (!Array.isArray(raw)) {
-      return { ok: false, error: fieldType('/args/overrides', raw, 'array of { localId, key, value }') };
+      return { ok: false, error: fieldType('/args/overrides', raw, 'array of { localId (optional), key, value }') };
     }
     if (raw.length > MAX_OVERRIDES) {
       return {
@@ -198,18 +202,16 @@ export function validateInstantiatePrefabArgs(
       const path = `/args/overrides/${i}`;
       const o = raw[i];
       if (!isPlainObjectStrict(o)) {
-        return { ok: false, error: fieldType(path, o, 'object { localId, key, value }') };
+        return { ok: false, error: fieldType(path, o, 'object { localId (optional), key, value }') };
       }
       for (const key of Object.keys(o)) {
         if (!['localId', 'key', 'value'].includes(key)) {
           return { ok: false, error: fieldUnexpected(`${path}/${key}`, key, 'localId, key, value') };
         }
       }
-      if (o['localId'] === undefined) {
-        return { ok: false, error: fieldMissing(`${path}/localId`, 'localId') };
-      }
-      if (typeof o['localId'] !== 'string') {
-        return { ok: false, error: fieldType(`${path}/localId`, o['localId'], 'string (localId)') };
+      const localId = o['localId'];
+      if (localId !== undefined && typeof localId !== 'string') {
+        return { ok: false, error: fieldType(`${path}/localId`, localId, 'string (localId)') };
       }
       if (o['key'] === undefined) {
         return { ok: false, error: fieldMissing(`${path}/key`, 'key') };
@@ -220,7 +222,7 @@ export function validateInstantiatePrefabArgs(
       if (!Object.prototype.hasOwnProperty.call(o, 'value')) {
         return { ok: false, error: fieldMissing(`${path}/value`, 'value') };
       }
-      const pair = `${o['localId']}\u0000${o['key']}`;
+      const pair = `${localId ?? ''}\u0000${o['key']}`;
       if (seen.has(pair)) {
         return {
           ok: false,
@@ -234,7 +236,7 @@ export function validateInstantiatePrefabArgs(
       }
       seen.add(pair);
       overrides.push({
-        localId: o['localId'],
+        ...(localId !== undefined ? { localId } : {}),
         key: o['key'],
         value: o['value'] as PropertyOverride['value'],
       });

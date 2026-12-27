@@ -103,7 +103,7 @@ edit of the prefab reaches every copy, except what a copy overrides.
    `{"target": "prefabs", "prefabId": "barrel", "stage": true}` returns the
    prefab opened on its own; a `tl_command` that names those objects' ids
    changes the prefab, and every copy follows except what it overrides.
-8. Revert or apply ([`revertPrefabOverrides`](../reference/ops-detail-a-r.md#op-revertPrefabOverrides),
+8. Revert or apply ([`revertPrefabOverrides`](../reference/ops-detail-r-w.md#op-revertPrefabOverrides),
    [`applyPrefabOverrides`](../reference/ops-detail-a-r.md#op-applyPrefabOverrides)):
    `{"entityId": "<the copy>", "path": "components/box/material/color"}` for
    one field, `{"entityId": "<the copy>", "all": true}` for all.
@@ -131,7 +131,7 @@ always a script's job.
   `{"entityId": "<the copy>", "all": true}`, or `updatePrefab`
   `{"prefabId": "barrel", "fromEntity": "<the copy>"}`) writes it into the
   prefab: every copy and every `ctx.spawn("barrel")` from the next Play
-  use it. [`revertPrefabOverrides`](../reference/ops-detail-a-r.md#op-revertPrefabOverrides)
+  use it. [`revertPrefabOverrides`](../reference/ops-detail-r-w.md#op-revertPrefabOverrides)
   drops it instead.
 - **Some edits a link cannot hold.** Moving a copy's part to another
   parent or scene, or giving a part its own flags, is refused

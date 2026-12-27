@@ -395,7 +395,9 @@ who walks into them pushes them aside, who runs into them throws them back and
 stumbles, and afterwards they go back to where they belong. They bump into
 each other the same way, so two walkers who meet get past each other and a
 crowd parts for who comes through. The **Street starter** is a street of them
-to run through, and [its guide](../guides/street.md) says how to make one.
+to run through, and [its guide](../guides/street.md) says how to make one;
+people who also have something to do all day come
+[ready-made](../guides/townspeople.md).
 
 - **Their size** is an upright capsule like a player's, with a **Length** for
   what is longer than it is wide: a dog, a cow. **Fit to model** takes both

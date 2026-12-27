@@ -502,7 +502,8 @@ Declared in `packages/commands/src/types.ts`.
 ```ts
 /** One declared-property override at instantiation. */
 interface PropertyOverride {
-  localId: string;
+  /** The part of the prefab (absent: its own object, the copy itself). */
+  localId?: string;
   key: string;
   value: PropertyValue;
 }

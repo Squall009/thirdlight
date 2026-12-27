@@ -1,0 +1,2393 @@
+{
+ "format": 1,
+ "packId": "townspeople",
+ "name": "Townspeople",
+ "description": "People with a day of their own: they work, shop, talk, sit on benches, sweep, light the lamps in the evening and go home at night, each by a line of text. They greet players, mind being run into, run from danger and hide, call the guard and come back. With a clock of the day, meeting points, benches, lamps and front doors as prefabs, and their scripts to change.",
+ "folder": "assets/townspeople",
+ "assets": [
+  {
+   "assetId": "town-character",
+   "kind": "model",
+   "displayName": "Person (Townspeople)",
+   "file": "Person.glb",
+   "sha256": "aa1fba3071f5ed35a7cacef3a2757600e76b38214017e338bc7bca22197cb875",
+   "bytes": 948892
+  },
+  {
+   "assetId": "town-movement",
+   "kind": "model",
+   "displayName": "Movement (Townspeople)",
+   "file": "Movement.glb",
+   "sha256": "36c6d83659b4e3a4d1ed0f2c58554b7fc21273d46b612f3adb114502e769af1b",
+   "bytes": 1269008
+  },
+  {
+   "assetId": "town-pushes",
+   "kind": "model",
+   "displayName": "Pushes (Townspeople)",
+   "file": "Pushes.glb",
+   "sha256": "f3784ac797e96b67f88bd431b817a5ac8036afba80c3077ee89e07f0e3eb1e5a",
+   "bytes": 461836
+  },
+  {
+   "assetId": "town-clips",
+   "kind": "model",
+   "displayName": "What people do (Townspeople)",
+   "file": "Townspeople.glb",
+   "sha256": "80c033813c788753c22c1a4e59aeaaf5af6ea07bfe217133d8f5defe4328201f",
+   "bytes": 425728
+  },
+  {
+   "assetId": "town-things-picture",
+   "kind": "texture",
+   "displayName": "Things (Townspeople)",
+   "file": "things.ktx2",
+   "sha256": "6ff7e77b9727b09611bb1b2defff1f4931a508d947e8a5e80fc329c54959a96d",
+   "bytes": 62531
+  },
+  {
+   "assetId": "town-bench",
+   "kind": "model",
+   "displayName": "Bench (Townspeople)",
+   "file": "bench.glb",
+   "sha256": "24a6ee3b41a7d1ba7fa594f872451c6b40c8e80c4515f1047d555d4cca8db251",
+   "bytes": 10280
+  },
+  {
+   "assetId": "town-lamp-post",
+   "kind": "model",
+   "displayName": "Street lamp (Townspeople)",
+   "file": "lamp-post.glb",
+   "sha256": "57507975973e6c9c23dbad005a8ebdf076065faca83798bc1760c7dbfb66e2aa",
+   "bytes": 15156
+  },
+  {
+   "assetId": "town-lamp-glass",
+   "kind": "model",
+   "displayName": "Lamp glass (Townspeople)",
+   "file": "lamp-glass.glb",
+   "sha256": "258b060f5265f7a05514559fac0fe2cca3047743113e68de9c0a363083b21626",
+   "bytes": 1612
+  },
+  {
+   "assetId": "town-door-leaf",
+   "kind": "model",
+   "displayName": "Door (Townspeople)",
+   "file": "door-leaf.glb",
+   "sha256": "22ccdae3c66bf75944d9c250cf61cefcd2b39d3dadc8af24be54d8504fd00349",
+   "bytes": 1708
+  },
+  {
+   "assetId": "town-broom",
+   "kind": "model",
+   "displayName": "Broom (Townspeople)",
+   "file": "broom.glb",
+   "sha256": "b3354867a7b210719b3e668ff24a7b8f7364ebf063510cf22f53471dbca2f4f3",
+   "bytes": 5588
+  },
+  {
+   "assetId": "town-pole",
+   "kind": "model",
+   "displayName": "Pole (Townspeople)",
+   "file": "pole.glb",
+   "sha256": "e90c0abb6d52b4e5917fdddbeb3b8c1bf433e2db5d70fd2d371d8e53ab54d32d",
+   "bytes": 4260
+  },
+  {
+   "assetId": "town-flame",
+   "kind": "model",
+   "displayName": "Flame (Townspeople)",
+   "file": "flame.glb",
+   "sha256": "59d38367251790c8db8555196feeae1dbea1da0c39fe10f4ab7d832fe09f673e",
+   "bytes": 2848
+  },
+  {
+   "assetId": "town-door-sound",
+   "kind": "audio",
+   "displayName": "Door (Townspeople)",
+   "file": "door-sound.wav",
+   "sha256": "68a91324a8e01174ee01f0d0ff933311fe6dfda2549375bad7e6ad5886511a27",
+   "bytes": 29150
+  },
+  {
+   "assetId": "town-lamp-sound",
+   "kind": "audio",
+   "displayName": "Lamp (Townspeople)",
+   "file": "lamp-sound.wav",
+   "sha256": "45150d6339a433814ca70341480dca946abdac58128840793d1d68694ca6bb0b",
+   "bytes": 22976
+  },
+  {
+   "assetId": "town-scream",
+   "kind": "audio",
+   "displayName": "Cry (Townspeople)",
+   "file": "scream.wav",
+   "sha256": "1e894895bac7a3910613efd1af0236ede7bcc141f798af9ad586c7cc4548841b",
+   "bytes": 19448
+  },
+  {
+   "assetId": "town-bump",
+   "kind": "audio",
+   "displayName": "Bump (Townspeople)",
+   "file": "bump.wav",
+   "sha256": "22a5938c9323a9bdc755f54d94f62f4f057666ecafd0e6b57ec04dedfa836d6d",
+   "bytes": 11510
+  }
+ ],
+ "libraries": [
+  {
+   "libraryId": "town",
+   "name": "Town",
+   "files": [
+    "src/index.ts",
+    "src/clock.ts",
+    "src/lines.json",
+    "src/places.ts",
+    "src/plan.ts",
+    "src/vectors.ts",
+    "src/words.ts"
+   ]
+  }
+ ],
+ "scripts": [
+  {
+   "behaviorId": "town-day",
+   "displayName": "Day of a town",
+   "files": [
+    "src/index.ts",
+    "src/check.ts"
+   ]
+  },
+  {
+   "behaviorId": "town-person",
+   "displayName": "Townsperson",
+   "files": [
+    "src/index.ts",
+    "src/body.ts",
+    "src/day.ts",
+    "src/fear.ts",
+    "src/help.ts",
+    "src/manners.ts",
+    "src/state.ts"
+   ]
+  },
+  {
+   "behaviorId": "town-place",
+   "displayName": "Place in a town",
+   "files": [
+    "src/index.ts"
+   ]
+  },
+  {
+   "behaviorId": "town-door",
+   "displayName": "Front door",
+   "files": [
+    "src/index.ts"
+   ]
+  },
+  {
+   "behaviorId": "town-lamp",
+   "displayName": "Street lamp",
+   "files": [
+    "src/index.ts"
+   ]
+  }
+ ],
+ "commands": [
+  {
+   "op": "setAssetOptions",
+   "args": {
+    "assetId": "town-movement",
+    "clipsFor": "town-character"
+   }
+  },
+  {
+   "op": "setAssetOptions",
+   "args": {
+    "assetId": "town-pushes",
+    "clipsFor": "town-character"
+   }
+  },
+  {
+   "op": "setAssetOptions",
+   "args": {
+    "assetId": "town-clips",
+    "clipsFor": "town-character"
+   }
+  },
+  {
+   "op": "setAnimator",
+   "args": {
+    "controller": {
+     "events": [],
+     "controllerId": "town-person",
+     "name": "Townsperson",
+     "parameters": [
+      {
+       "name": "speed",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "bumped",
+       "type": "trigger"
+      }
+     ],
+     "states": [
+      {
+       "id": "stands",
+       "name": "Stands",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-character",
+         "clip": "Idle",
+         "duration": 2
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        200
+       ]
+      },
+      {
+       "id": "waits",
+       "name": "Waits",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Wait",
+         "duration": 6
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        270
+       ]
+      },
+      {
+       "id": "talks",
+       "name": "Talks",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Talk",
+         "duration": 4.400000095367432
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        340
+       ]
+      },
+      {
+       "id": "listens",
+       "name": "Listens",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Listen",
+         "duration": 5
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        410
+       ]
+      },
+      {
+       "id": "works",
+       "name": "Works",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Work",
+         "duration": 5.599999904632568
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        480
+       ]
+      },
+      {
+       "id": "shops",
+       "name": "Shops",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Shop",
+         "duration": 6.400000095367432
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        550
+       ]
+      },
+      {
+       "id": "looks",
+       "name": "Looks",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Look",
+         "duration": 7
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        620
+       ]
+      },
+      {
+       "id": "sweeps",
+       "name": "Sweeps",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Sweep",
+         "duration": 1.899999976158142
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        690
+       ]
+      },
+      {
+       "id": "lights",
+       "name": "Lights",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Light",
+         "duration": 2
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        80,
+        760
+       ]
+      },
+      {
+       "id": "cowers",
+       "name": "Cowers",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Cower",
+         "duration": 2.4000000953674316
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        80,
+        830
+       ]
+      },
+      {
+       "id": "sits-in",
+       "name": "Sits in",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Sit down",
+         "duration": 1.25
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        720,
+        200
+       ]
+      },
+      {
+       "id": "sits",
+       "name": "Sits",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Sit",
+         "duration": 6
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        720,
+        300
+       ]
+      },
+      {
+       "id": "sits-out",
+       "name": "Sits out",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "town-clips",
+         "clip": "Get up",
+         "duration": 1.100000023841858
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        720,
+        400
+       ]
+      },
+      {
+       "id": "move",
+       "name": "On foot",
+       "motion": {
+        "kind": "match",
+        "clips": [
+         {
+          "assetId": "town-movement",
+          "clip": "Stand",
+          "duration": 3.7666666507720947
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk start",
+          "duration": 3.5999999046325684
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk stop",
+          "duration": 3.5999999046325684
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk",
+          "duration": 4.400000095367432
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk left 90",
+          "duration": 5
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk left 45",
+          "duration": 4.900000095367432
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk left 135",
+          "duration": 5.5
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk right 90",
+          "duration": 5.333333492279053
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk right 135",
+          "duration": 6.300000190734863
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk right 45",
+          "duration": 4.900000095367432
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk about",
+          "duration": 6.833333492279053
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk change",
+          "duration": 7.133333206176758
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run start",
+          "duration": 3.6666667461395264
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run stop",
+          "duration": 2.1666667461395264
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run",
+          "duration": 1.8666666746139526
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run to walk",
+          "duration": 3.2666666507720947
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Walk to run",
+          "duration": 2.866666555404663
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run left 90",
+          "duration": 2.066666603088379
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run left 45",
+          "duration": 1.7000000476837158
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run left 135",
+          "duration": 2.5333333015441895
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run right 90",
+          "duration": 2.433333396911621
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run right 45",
+          "duration": 2.4666666984558105
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run right 135",
+          "duration": 2.566666603088379
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run about",
+          "duration": 3.433333396911621
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run change",
+          "duration": 2.5
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Side left",
+          "duration": 2.433333396911621
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Side right",
+          "duration": 2.9666666984558105
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Quick side left",
+          "duration": 1.9666666984558105
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Quick side right",
+          "duration": 1.9666666984558105
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Back start",
+          "duration": 4.566666603088379
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Back stop",
+          "duration": 6.199999809265137
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Leap",
+          "duration": 4.099999904632568
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run and jump",
+          "duration": 2.5
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Jump low",
+          "duration": 2.933333396911621
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Jump high",
+          "duration": 3.066666603088379
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Jump far",
+          "duration": 3.0333333015441895
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Hurdle low",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Hurdle long",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Hurdle high",
+          "duration": 3
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Jump on the spot",
+          "duration": 3.066666603088379
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Jump ahead",
+          "duration": 3
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Leap mirrored",
+          "duration": 4.099999904632568
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Run and jump mirrored",
+          "duration": 2.5
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Hurdle low mirrored",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Hurdle long mirrored",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "town-movement",
+          "clip": "Hurdle high mirrored",
+          "duration": 3
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard left 1",
+          "duration": 2.133333444595337,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard left 2",
+          "duration": 2.3333332538604736,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed firm left 1",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed firm left 2",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard ahead left 1",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard ahead left 2",
+          "duration": 2.4000000953674316,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed firm ahead left 1",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed firm ahead left 2",
+          "duration": 2.0333333015441895,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard ahead 1",
+          "duration": 2.133333444595337,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard ahead 2",
+          "duration": 2.200000047683716,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed firm ahead 1",
+          "duration": 2.200000047683716,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed firm ahead 2",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed light ahead 1",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed light ahead 2",
+          "duration": 1.0333333015441895,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard ahead right 1",
+          "duration": 1.600000023841858,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard ahead right 2",
+          "duration": 2,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed firm ahead right 1",
+          "duration": 1.8666666746139526,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed firm ahead right 2",
+          "duration": 1.5,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed light ahead right 1",
+          "duration": 2.133333444595337,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard right 1",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed hard right 2",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed firm right 1",
+          "duration": 2.0333333015441895,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed light right 1",
+          "duration": 0.8999999761581421,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed back",
+          "duration": 2.066666603088379,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-pushes",
+          "clip": "Pushed back mirrored",
+          "duration": 2.066666603088379,
+          "use": "pushed"
+         },
+         {
+          "assetId": "town-character",
+          "clip": "Airborne",
+          "duration": 0.800000011920929,
+          "use": "air"
+         }
+        ],
+        "root": "root",
+        "feet": [
+         "foot_L",
+         "foot_R"
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        400,
+        200
+       ]
+      }
+     ],
+     "transitions": [
+      {
+       "from": "*",
+       "to": "move",
+       "duration": 0.08,
+       "conditions": [
+        {
+         "parameter": "bumped",
+         "op": "trigger"
+        }
+       ]
+      },
+      {
+       "from": "stands",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "waits",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "talks",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "listens",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "works",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "shops",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "looks",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "sweeps",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "lights",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "cowers",
+       "to": "move",
+       "duration": 0.15,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.12
+        }
+       ]
+      },
+      {
+       "from": "sits-in",
+       "to": "move",
+       "duration": 0.2,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.3
+        }
+       ]
+      },
+      {
+       "from": "sits",
+       "to": "move",
+       "duration": 0.2,
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.3
+        }
+       ]
+      },
+      {
+       "from": "sits-in",
+       "to": "sits",
+       "duration": 0.2,
+       "conditions": [],
+       "exitTime": 0.98
+      },
+      {
+       "from": "sits-out",
+       "to": "stands",
+       "duration": 0.2,
+       "conditions": [],
+       "exitTime": 0.9
+      }
+     ],
+     "entry": "stands",
+     "layers": [
+      {
+       "name": "Arms",
+       "mask": [
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "shoulder_L",
+        "upperarm_L",
+        "lowerarm_L",
+        "hand_L",
+        "shoulder_R",
+        "upperarm_R",
+        "lowerarm_R",
+        "hand_R"
+       ],
+       "weight": 1,
+       "entry": "arms-rest",
+       "states": [
+        {
+         "id": "arms-rest",
+         "name": "Nothing",
+         "motion": {
+          "kind": "empty"
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          80,
+          60
+         ]
+        },
+        {
+         "id": "speaks",
+         "name": "Speaks",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "town-clips",
+           "clip": "Talk",
+           "duration": 4.400000095367432
+          }
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          560,
+          60
+         ]
+        },
+        {
+         "id": "greets",
+         "name": "Greets",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "town-clips",
+           "clip": "Greet",
+           "duration": 1.5
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          560,
+          130
+         ]
+        },
+        {
+         "id": "complains",
+         "name": "Complains",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "town-clips",
+           "clip": "Complain",
+           "duration": 1.7999999523162842
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          560,
+          200
+         ]
+        },
+        {
+         "id": "hands-over",
+         "name": "Hands over",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "town-clips",
+           "clip": "Hand over",
+           "duration": 1.399999976158142
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          560,
+          270
+         ]
+        },
+        {
+         "id": "starts",
+         "name": "Starts",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "town-clips",
+           "clip": "Start",
+           "duration": 0.6000000238418579
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          560,
+          340
+         ]
+        },
+        {
+         "id": "shoves",
+         "name": "Shoves",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "town-clips",
+           "clip": "Shove",
+           "duration": 0.6000000238418579
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          560,
+          410
+         ]
+        }
+       ],
+       "transitions": [
+        {
+         "from": "*",
+         "to": "arms-rest",
+         "duration": 0.08,
+         "conditions": [
+          {
+           "parameter": "bumped",
+           "op": "trigger"
+          }
+         ]
+        },
+        {
+         "from": "greets",
+         "to": "arms-rest",
+         "duration": 0.25,
+         "conditions": [],
+         "exitTime": 0.92
+        },
+        {
+         "from": "complains",
+         "to": "arms-rest",
+         "duration": 0.25,
+         "conditions": [],
+         "exitTime": 0.92
+        },
+        {
+         "from": "hands-over",
+         "to": "arms-rest",
+         "duration": 0.25,
+         "conditions": [],
+         "exitTime": 0.92
+        },
+        {
+         "from": "starts",
+         "to": "arms-rest",
+         "duration": 0.25,
+         "conditions": [],
+         "exitTime": 0.9
+        },
+        {
+         "from": "shoves",
+         "to": "arms-rest",
+         "duration": 0.25,
+         "conditions": [],
+         "exitTime": 0.85
+        }
+       ]
+      },
+      {
+       "name": "In the hand",
+       "mask": [
+        "shoulder_R",
+        "upperarm_R",
+        "lowerarm_R",
+        "hand_R"
+       ],
+       "weight": 1,
+       "entry": "hand-free",
+       "states": [
+        {
+         "id": "hand-free",
+         "name": "Nothing",
+         "motion": {
+          "kind": "empty"
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          80,
+          60
+         ]
+        },
+        {
+         "id": "carries",
+         "name": "Carries",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "town-clips",
+           "clip": "Carry",
+           "duration": 1
+          }
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          320,
+          60
+         ]
+        }
+       ],
+       "transitions": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "setUiDocument",
+   "args": {
+    "document": {
+     "uiDocumentId": "town",
+     "name": "Town",
+     "root": {
+      "type": "panel",
+      "stretch": "both",
+      "children": [
+       {
+        "type": "text",
+        "text": "{town.says1.words}",
+        "wrap": false,
+        "visible": {
+         "bind": "town.says1.shown"
+        },
+        "pivot": [
+         0.5,
+         1
+        ],
+        "worldAnchor": {
+         "entity": {
+          "bind": "town.says1.who"
+         },
+         "offset": [
+          0,
+          1.12,
+          0
+         ]
+        },
+        "css": {
+         "fontSize": 15,
+         "color": "#20262e",
+         "background": "#fffffff0",
+         "padding": [
+          5,
+          11,
+          6,
+          11
+         ],
+         "radius": 11
+        }
+       },
+       {
+        "type": "text",
+        "text": "{town.says2.words}",
+        "wrap": false,
+        "visible": {
+         "bind": "town.says2.shown"
+        },
+        "pivot": [
+         0.5,
+         1
+        ],
+        "worldAnchor": {
+         "entity": {
+          "bind": "town.says2.who"
+         },
+         "offset": [
+          0,
+          1.12,
+          0
+         ]
+        },
+        "css": {
+         "fontSize": 15,
+         "color": "#20262e",
+         "background": "#fffffff0",
+         "padding": [
+          5,
+          11,
+          6,
+          11
+         ],
+         "radius": 11
+        }
+       },
+       {
+        "type": "text",
+        "text": "{town.says3.words}",
+        "wrap": false,
+        "visible": {
+         "bind": "town.says3.shown"
+        },
+        "pivot": [
+         0.5,
+         1
+        ],
+        "worldAnchor": {
+         "entity": {
+          "bind": "town.says3.who"
+         },
+         "offset": [
+          0,
+          1.12,
+          0
+         ]
+        },
+        "css": {
+         "fontSize": 15,
+         "color": "#20262e",
+         "background": "#fffffff0",
+         "padding": [
+          5,
+          11,
+          6,
+          11
+         ],
+         "radius": 11
+        }
+       },
+       {
+        "type": "text",
+        "text": "{town.says4.words}",
+        "wrap": false,
+        "visible": {
+         "bind": "town.says4.shown"
+        },
+        "pivot": [
+         0.5,
+         1
+        ],
+        "worldAnchor": {
+         "entity": {
+          "bind": "town.says4.who"
+         },
+         "offset": [
+          0,
+          1.12,
+          0
+         ]
+        },
+        "css": {
+         "fontSize": 15,
+         "color": "#20262e",
+         "background": "#fffffff0",
+         "padding": [
+          5,
+          11,
+          6,
+          11
+         ],
+         "radius": 11
+        }
+       },
+       {
+        "type": "text",
+        "text": "{town.clock}",
+        "wrap": false,
+        "anchor": [
+         1,
+         0
+        ],
+        "offset": [
+         -16,
+         16
+        ],
+        "css": {
+         "fontSize": 22,
+         "bold": true,
+         "color": "#ffffff",
+         "background": "#12181fd9",
+         "padding": [
+          6,
+          14,
+          7,
+          14
+         ],
+         "radius": 8
+        }
+       },
+       {
+        "type": "stack",
+        "anchor": [
+         1,
+         1
+        ],
+        "offset": [
+         -12,
+         -10
+        ],
+        "gap": 2,
+        "css": {
+         "background": "#12181f8c",
+         "padding": [
+          4,
+          8,
+          4,
+          8
+         ],
+         "radius": 4
+        },
+        "children": [
+         {
+          "type": "text",
+          "wrap": false,
+          "text": "Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0",
+          "css": {
+           "fontSize": 11,
+           "align": "right",
+           "color": "#ffffffd9"
+          }
+         },
+         {
+          "type": "text",
+          "wrap": false,
+          "text": "Jumps: Environment-aware Motion Matching by J. L. Ponton et al., CC BY 4.0. Pushes: DeCIMo by T. Chatagnon et al., INRIA, CC BY 4.0",
+          "css": {
+           "fontSize": 11,
+           "align": "right",
+           "color": "#ffffffd9"
+          }
+         }
+        ]
+       },
+       {
+        "type": "panel",
+        "stretch": "both",
+        "opacity": {
+         "bind": "town.dark"
+        },
+        "css": {
+         "background": "#05070a"
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "town-things",
+     "name": "Things of the town",
+     "shader": "standard",
+     "params": {
+      "color": "#ffffff",
+      "roughness": 0.85
+     },
+     "textures": {
+      "map": "town-things-picture"
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "town-glass",
+     "name": "Lamp glass",
+     "shader": "standard",
+     "params": {
+      "color": "#f1ead8",
+      "roughness": 0.35
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "town-dark",
+     "name": "Dark doorway",
+     "shader": "standard",
+     "params": {
+      "color": "#07080a",
+      "roughness": 1
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "town-flame",
+     "name": "Flame",
+     "shader": "standard",
+     "params": {
+      "color": "#ffcf8a",
+      "roughness": 0.85,
+      "emissive": "#ff9c3a",
+      "emissiveIntensity": 3
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "group",
+    "name": "Day of the town",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {}
+   },
+   "ref": "town-day"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-day",
+    "behaviorId": "town-day",
+    "values": {}
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "town-day",
+    "displayName": "Day of the town",
+    "sourceEntityId": "$ref:town-day"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:town-day"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Townsperson",
+    "model": {
+     "asset": {
+      "assetId": "town-character"
+     }
+    },
+    "transform": {
+     "position": [
+      0,
+      0.91,
+      0
+     ]
+    },
+    "components": {
+     "animator": {
+      "controller": "town-person",
+      "randomStart": true,
+      "lookAt": {
+       "chest": {
+        "bone": "chest",
+        "yaw": 24,
+        "pitch": 30
+       },
+       "head": {
+        "bone": "head",
+        "yaw": 60,
+        "pitch": 25
+       },
+       "turnSpeed": 300
+      }
+     },
+     "characterBody": {
+      "impactSpeed": 2.5,
+      "impactSound": "town-bump",
+      "sway": 0.3
+     },
+     "walker": {
+      "speed": 1.35,
+      "acceleration": 6,
+      "turnSpeed": 300
+     },
+     "senses": {
+      "sight": 14,
+      "angle": 170,
+      "near": 1.5,
+      "notices": 0.4,
+      "remembers": 20
+     }
+    }
+   },
+   "ref": "town-person"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-person",
+    "behaviorId": "town-person",
+    "values": {}
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "town-person",
+    "displayName": "Townsperson",
+    "sourceEntityId": "$ref:town-person"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:town-person"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Street sweeper",
+    "model": {
+     "asset": {
+      "assetId": "town-character"
+     }
+    },
+    "transform": {
+     "position": [
+      0,
+      0.91,
+      0
+     ]
+    },
+    "components": {
+     "animator": {
+      "controller": "town-person",
+      "randomStart": true,
+      "lookAt": {
+       "chest": {
+        "bone": "chest",
+        "yaw": 24,
+        "pitch": 30
+       },
+       "head": {
+        "bone": "head",
+        "yaw": 60,
+        "pitch": 25
+       },
+       "turnSpeed": 300
+      }
+     },
+     "characterBody": {
+      "impactSpeed": 2.5,
+      "impactSound": "town-bump",
+      "sway": 0.3
+     },
+     "walker": {
+      "speed": 1.35,
+      "acceleration": 6,
+      "turnSpeed": 300
+     },
+     "senses": {
+      "sight": 14,
+      "angle": 170,
+      "near": 1.5,
+      "notices": 0.4,
+      "remembers": 20
+     }
+    }
+   },
+   "ref": "town-sweeper"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Broom",
+    "model": {
+     "asset": {
+      "assetId": "town-broom"
+     }
+    },
+    "parentId": "$ref:town-sweeper",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "town-things"
+     },
+     "socketAttach": {
+      "target": "$ref:town-sweeper",
+      "node": "hand_R",
+      "position": [
+       0.02121,
+       0.085,
+       -0.02121
+      ],
+      "rotation": [
+       -0.5,
+       0,
+       0.5,
+       0.70711
+      ]
+     }
+    }
+   },
+   "ref": "town-sweeper-tool"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-sweeper",
+    "behaviorId": "town-person",
+    "values": {
+     "day": "7 sweeps, 19 home",
+     "carries": true
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "town-sweeper",
+    "displayName": "Street sweeper",
+    "sourceEntityId": "$ref:town-sweeper"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:town-sweeper"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Lamplighter",
+    "model": {
+     "asset": {
+      "assetId": "town-character"
+     }
+    },
+    "transform": {
+     "position": [
+      0,
+      0.91,
+      0
+     ]
+    },
+    "components": {
+     "animator": {
+      "controller": "town-person",
+      "randomStart": true,
+      "lookAt": {
+       "chest": {
+        "bone": "chest",
+        "yaw": 24,
+        "pitch": 30
+       },
+       "head": {
+        "bone": "head",
+        "yaw": 60,
+        "pitch": 25
+       },
+       "turnSpeed": 300
+      }
+     },
+     "characterBody": {
+      "impactSpeed": 2.5,
+      "impactSound": "town-bump",
+      "sway": 0.3
+     },
+     "walker": {
+      "speed": 1.35,
+      "acceleration": 6,
+      "turnSpeed": 300
+     },
+     "senses": {
+      "sight": 14,
+      "angle": 170,
+      "near": 1.5,
+      "notices": 0.4,
+      "remembers": 20
+     }
+    }
+   },
+   "ref": "town-lamplighter"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Pole",
+    "model": {
+     "asset": {
+      "assetId": "town-pole"
+     }
+    },
+    "parentId": "$ref:town-lamplighter",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "town-things"
+     },
+     "socketAttach": {
+      "target": "$ref:town-lamplighter",
+      "node": "hand_R",
+      "position": [
+       0.02121,
+       0.085,
+       -0.02121
+      ],
+      "rotation": [
+       -0.5,
+       0,
+       0.5,
+       0.70711
+      ]
+     }
+    }
+   },
+   "ref": "town-lamplighter-tool"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Flame",
+    "model": {
+     "asset": {
+      "assetId": "town-flame"
+     }
+    },
+    "parentId": "$ref:town-lamplighter-tool",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "town-flame"
+     }
+    }
+   },
+   "ref": "town-lamplighter-flame"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-lamplighter",
+    "behaviorId": "town-person",
+    "values": {
+     "day": "18 lights, 21:30 home",
+     "walks": 1.9,
+     "carries": true
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "town-lamplighter",
+    "displayName": "Lamplighter",
+    "sourceEntityId": "$ref:town-lamplighter"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:town-lamplighter"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "group",
+    "name": "Meeting point",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {}
+   },
+   "ref": "town-meeting"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-meeting",
+    "behaviorId": "town-place",
+    "values": {
+     "what": "talks",
+     "people": 3,
+     "circle": true,
+     "gap": 1.25
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "town-meeting",
+    "displayName": "Meeting point",
+    "sourceEntityId": "$ref:town-meeting"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:town-meeting"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "group",
+    "name": "Stroll point",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {}
+   },
+   "ref": "town-stroll"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-stroll",
+    "behaviorId": "town-place",
+    "values": {
+     "what": "walks",
+     "people": 8,
+     "circle": true,
+     "gap": 0.6
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "town-stroll",
+    "displayName": "Stroll point",
+    "sourceEntityId": "$ref:town-stroll"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:town-stroll"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Bench",
+    "model": {
+     "asset": {
+      "assetId": "town-bench"
+     }
+    },
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "town-things"
+     },
+     "collider": {
+      "shape": {
+       "type": "compound",
+       "shapes": [
+        {
+         "type": "box",
+         "hx": 0.9,
+         "hy": 0.225,
+         "hz": 0.1,
+         "center": [
+          0,
+          0.225,
+          -0.12
+         ]
+        },
+        {
+         "type": "box",
+         "hx": 0.9,
+         "hy": 0.46,
+         "hz": 0.03,
+         "center": [
+          0,
+          0.46,
+          -0.24
+         ]
+        }
+       ]
+      }
+     }
+    }
+   },
+   "ref": "town-bench"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-bench",
+    "behaviorId": "town-place",
+    "values": {
+     "what": "sits",
+     "people": 2,
+     "gap": 0.8,
+     "before": 0.42
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "town-bench",
+    "displayName": "Bench",
+    "sourceEntityId": "$ref:town-bench"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:town-bench"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Street lamp",
+    "model": {
+     "asset": {
+      "assetId": "town-lamp-post"
+     }
+    },
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "town-things"
+     },
+     "collider": {
+      "shape": {
+       "type": "cylinder",
+       "radius": 0.09,
+       "height": 2.78,
+       "center": [
+        0,
+        1.39,
+        0
+       ]
+      }
+     }
+    }
+   },
+   "ref": "town-lamp"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Glass",
+    "model": {
+     "asset": {
+      "assetId": "town-lamp-glass"
+     }
+    },
+    "parentId": "$ref:town-lamp",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "town-glass"
+     }
+    }
+   },
+   "ref": "town-lamp-glass"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "group",
+    "name": "Light",
+    "parentId": "$ref:town-lamp",
+    "transform": {
+     "position": [
+      0,
+      2.78,
+      0
+     ]
+    },
+    "components": {
+     "light": {
+      "type": "point",
+      "color": "#ffc88c",
+      "intensity": 0,
+      "range": 11,
+      "decay": 2
+     }
+    }
+   },
+   "ref": "town-lamp-light"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-lamp",
+    "behaviorId": "town-lamp",
+    "values": {
+     "glass": "$ref:town-lamp-glass",
+     "light": "$ref:town-lamp-light"
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "town-lamp",
+    "displayName": "Street lamp",
+    "sourceEntityId": "$ref:town-lamp"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:town-lamp"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "group",
+    "name": "Front door",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {}
+   },
+   "ref": "town-door"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "model",
+    "name": "Door",
+    "model": {
+     "asset": {
+      "assetId": "town-door-leaf"
+     }
+    },
+    "parentId": "$ref:town-door",
+    "transform": {
+     "position": [
+      -0.49,
+      0.01,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "town-things"
+     }
+    }
+   },
+   "ref": "town-door-leaf"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "group",
+    "name": "Keeps others out",
+    "parentId": "$ref:town-door",
+    "transform": {
+     "position": [
+      0,
+      1.05,
+      0
+     ]
+    },
+    "components": {
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.5,
+       "hy": 1.05,
+       "hz": 0.06
+      }
+     }
+    }
+   },
+   "ref": "town-door-shuts"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "$ref:scene",
+    "kind": "box",
+    "name": "Dark",
+    "visible": false,
+    "parentId": "$ref:town-door",
+    "box": {
+     "size": [
+      1,
+      2.1,
+      0.01
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.05,
+      0.005
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "town-dark"
+     }
+    }
+   },
+   "ref": "town-door-dark"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:town-door",
+    "behaviorId": "town-door",
+    "values": {
+     "leaf": "$ref:town-door-leaf",
+     "shuts": "$ref:town-door-shuts",
+     "dark": "$ref:town-door-dark"
+    }
+   }
+  },
+  {
+   "op": "createPrefab",
+   "args": {
+    "prefabId": "town-door",
+    "displayName": "Front door",
+    "sourceEntityId": "$ref:town-door"
+   }
+  },
+  {
+   "op": "deleteEntity",
+   "args": {
+    "entityId": "$ref:town-door"
+   }
+  }
+ ]
+}

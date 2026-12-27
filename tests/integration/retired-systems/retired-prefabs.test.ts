@@ -129,7 +129,7 @@ describe('prefabs and the retired formats (real backend, a copy of the fixture w
     const r = await installer.install(PID, pack, new Map(), { kind: 'admin', clientId: 'retired-prefabs' });
     expect(r.ok, r.ok ? '' : r.message).toBe(true);
     if (!r.ok) return;
-    expect(r.skipped).toEqual([{ op: 'createPrefab', id: 'createPrefab' }]);
+    expect(r.skipped).toEqual([{ op: 'createPrefab', id: 'pack-hut' }]);
     expect(prefab('pack-hut')).toBeUndefined();
   });
 

@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { materialLightMap, uniform } from 'three/tsl';
 import { IrradianceNode } from 'three/webgpu';
 
-import { copyMaterialKeepingHooks, isNodeMaterial, toNodeMaterial, withoutAmbientLight, withoutProbeLighting } from './node-materials';
+import { renewMaterialCopy, isNodeMaterial, toNodeMaterial, withoutAmbientLight, withoutProbeLighting } from './node-materials';
 import { isOccluderStandin } from './occluders';
 import { textureHolds, type TextureHolds } from './texture-holds';
 import type { ProbeBakeLike } from './probe-grids';
@@ -131,13 +131,7 @@ export function refreshLightmappedMaterial(copy: THREE.Material, source: THREE.M
   const map = c.lightMap ?? null;
   const intensity = c.lightMapIntensity ?? 1;
   const bakeRange = c.userData['lightmapRange'] as unknown;
-  // NodeMaterial.copy copies INTO an object-valued property it already holds
-  // (`this.map.copy(source.map)`): that throws for a texture the source lacks
-  // (the lightmap) and would overwrite a texture shared with other materials.
-  // Emptied first, every texture is taken over by reference.
-  const slots = c as unknown as Record<string, unknown>;
-  for (const k of Object.keys(slots)) if ((slots[k] as { isTexture?: boolean } | null)?.isTexture === true) slots[k] = null;
-  copyMaterialKeepingHooks(c, source);
+  renewMaterialCopy(c, source);
   c.lightMap = map;
   c.lightMapIntensity = intensity;
   if (bakeRange !== undefined) c.userData['lightmapRange'] = bakeRange;

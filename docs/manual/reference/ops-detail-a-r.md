@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to revertPrefabOverrides)
+# Command op arguments (acknowledgeBehaviorTrust to renameVoxelWorld)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -677,9 +677,11 @@ interface InstantiatePrefabArgs {
   prefabId: string;
   /** Existing entity ID or `null` (default `null`). */
   parentId?: string | null;
+  /** What the copy is called (absent: as the prefab's own object). */
+  name?: string;
   /** Partial transform applied to the instance root only. */
   transform?: PartialTransformArgs;
-  /** ≤ 64 `{ localId, key, value }`; `(localId, key)` unique. */
+  /** ≤ 64 `{ localId?, key, value }`; `(localId, key)` unique. */
   overrides?: readonly PropertyOverride[];
 }
 ```
@@ -981,27 +983,4 @@ Arguments (`args`):
 
 ```ts
 { world: string; to: string }
-```
-
-<a id="op-revertPrefabOverrides"></a>
-## revertPrefabOverrides
-
-Arguments (`args`):
-
-```ts
-/**
- * Names the overrides of one copy: `entityId` is the copy (its root) or one
- * of its parts. `part` names a part of the copy by its part path (a removed
- * part has no object to name); `path` one field of that part (`name`,
- * `tags`, `components/<component>[/<field>…]`). `all` names every override
- * of the copy (and, to apply, the objects added to it). To apply, `entityId`
- * may also name an object added to a copy, alone: it becomes a part of that
- * copy's prefab (a linked copy added so nests in it).
- */
-interface PrefabOverrideTargetArgs {
-  entityId: string;
-  part?: string;
-  path?: string;
-  all?: boolean;
-}
 ```

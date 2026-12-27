@@ -15,6 +15,7 @@ import { createDecalProjectors, type DecalProjectors } from './decal-projectors'
 import type { LightmapSet } from './lightmaps';
 import { createMaterialLibrary, type MaterialLibrary } from './material-library';
 import { MaterialSwapView } from './material-swaps';
+import { releaseEmissiveLooks } from './node-materials';
 import { RuntimeMaterialView } from './runtime-materials';
 import { textureHolds } from './texture-holds';
 import { reportPaintStreamOverflow } from './vertex-paint-draw';
@@ -53,6 +54,8 @@ export class AdapterMaterials {
   swaps: MaterialSwapView | null = null;
   /** The values scripts set per object (the simulation's material changes; `trackRuntime`). */
   runtime: RuntimeMaterialView | null = null;
+  /** Moves whenever a material changed in place (a texture arrived) or objects were given other ones: the copies objects wear for a look follow it (entity-looks.ts). */
+  changes = 0;
   private readonly paintOverflow: (() => void) | null;
   private readonly stopDefinitions: (() => void) | undefined;
   private stopReassigned: (() => void) | undefined;
@@ -67,7 +70,10 @@ export class AdapterMaterials {
             resources,
             // A project material changed in place (a texture arrived): lightmapped
             // copies made before are clones and follow it (else they keep the texture-less look).
-            onChange: () => lightmaps()?.refresh(),
+            onChange: () => {
+              this.changes += 1;
+              lightmaps()?.refresh();
+            },
           })
         : null);
     this.library = library;
@@ -108,7 +114,10 @@ export class AdapterMaterials {
    * grouped).
    */
   listenReassigned(regroup: ((root: THREE.Object3D) => void) | null): void {
-    this.stopReassigned = regroup === null ? undefined : this.library?.onReassigned?.(regroup);
+    this.stopReassigned = this.library?.onReassigned?.((root) => {
+      this.changes += 1;
+      regroup?.(root);
+    });
   }
 
   /** The material swaps a running game makes (none without a library). */
@@ -134,7 +143,10 @@ export class AdapterMaterials {
     if (c !== undefined && !host.disposed() && host.restyleView(entityId, c)) return;
     const obj = host.node(entityId);
     if (c === undefined || obj === undefined || host.disposed()) return;
-    // The lightmapped copies are of the materials worn before: taken off, then made again over the new ones.
+    // The lightmapped copies are of the materials worn before: taken off, then made again over the new ones; so are
+    // the copies a look has, made over those (the frame puts the look on again).
+    releaseEmissiveLooks(obj);
+    this.changes += 1;
     host.lightmaps()?.release(entityId);
     let root: THREE.Object3D | null = null;
     if ((c as { box?: unknown }).box !== undefined) {
