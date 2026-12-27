@@ -26,7 +26,7 @@
  */
 import * as THREE from 'three';
 
-import { aimOf } from './aimed-camera';
+import { aimOf, seenFrustum, seenOf } from './aimed-camera';
 import { FAR_DEPTH_SPLIT } from './far-depth';
 
 import type { BatchMembership } from './batching';
@@ -95,7 +95,6 @@ export function acrossLight(cover: ShadowCover, x: number, y: number, z: number)
 /** Relative difference of a camera matrix entry below which the view counts as unchanged (far below a texel). */
 const VIEW_SAME_TOLERANCE = 1e-9;
 
-const _projScreen = new THREE.Matrix4();
 const _frustum = new THREE.Frustum();
 
 /** The view a frame is culled for: its camera, frustum planes and a stamp that changes with it. */
@@ -103,12 +102,13 @@ export class CullView {
   camera: THREE.Camera | null = null;
   /** Changes whenever the view changes (a draw culled at another stamp is out of date). */
   stamp = 0;
-  /** The frustum's six planes (normal xyz, constant), pointing inwards (a compute pass tests copies against them too). */
+  /** The six planes of what is seen (normal xyz, constant), pointing inwards (a compute pass tests copies against them too). */
   readonly planes = new Float64Array(24);
   /** The camera's matrices as culled (view and projection). */
   protected readonly snap = new Float64Array(32);
-  /** Where in its picture its view had its middle. */
+  /** Where in its picture its view had its middle, and what was seen of the picture ({@link SeenPart.stamp}). */
   private readonly aim = new THREE.Vector2();
+  private part = 0;
   /** The camera's world position and zoom as culled (levels of detail are picked from them). */
   readonly eye = new Float64Array(3);
   zoom = 1;
@@ -146,14 +146,13 @@ export class CullView {
     this.snap.set(camera.matrixWorldInverse.elements, 0);
     this.snap.set(camera.projectionMatrix.elements, 16);
     this.aim.copy(aimOf(camera));
+    this.part = seenOf(camera)?.stamp ?? 0;
     const w = camera.matrixWorld.elements;
     this.eye[0] = w[12]!;
     this.eye[1] = w[13]!;
     this.eye[2] = w[14]!;
     this.zoom = (camera as THREE.PerspectiveCamera).zoom ?? 1;
-    _projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const c = camera as THREE.Camera & { reversedDepth?: boolean };
-    _frustum.setFromProjectionMatrix(_projScreen, camera.coordinateSystem, c.reversedDepth === true);
+    seenFrustum(camera, _frustum);
     for (let i = 0; i < 6; i += 1) {
       const p = _frustum.planes[i]!;
       this.planes[i * 4] = p.normal.x;
@@ -191,10 +190,10 @@ export class CullView {
   }
 
   /** The same projection as culled, within the same tolerance. */
-  private sameLens(camera: THREE.Camera): boolean {
+  protected sameLens(camera: THREE.Camera): boolean {
     const p = camera.projectionMatrix.elements;
     const s = this.snap;
-    if (!this.aim.equals(aimOf(camera))) return false;
+    if (!this.aim.equals(aimOf(camera)) || this.part !== (seenOf(camera)?.stamp ?? 0)) return false;
     // A view offset's shift (the temporal upscale's sub-pixel jitter, set only while the frame draws) is not a new view.
     const shifted = (camera as THREE.PerspectiveCamera).view?.enabled === true;
     for (let k = 0; k < 16; k += 1) {
@@ -234,16 +233,15 @@ const GUARD_FAR_M = GUARD_M / FAR_DEPTH_SPLIT;
 /** Where a view's planes hold the far plane's constant. */
 const FAR_PLANE = 16;
 
-/** The angle (radians) by which the edge of a view farthest from where it was has moved, from one projection (`was`, from `o` on) to another: its lens zoomed, or its middle was moved in the picture. */
-function edgesMoved(was: ArrayLike<number>, o: number, now: ArrayLike<number>): number {
-  let most = 0;
-  for (let axis = 0; axis < 2; axis += 1) {
-    for (const side of [-1, 1]) {
-      const edge = (e: ArrayLike<number>, at: number): number => Math.atan((side + e[at + 8 + axis]!) / e[at + axis * 5]!);
-      most = Math.max(most, Math.abs(edge(was, o) - edge(now, 0)));
-    }
-  }
-  return most;
+/**
+ * The angle (radians) by which the plane of a view farthest from where it was has turned: its camera turned, its lens
+ * zoomed, its middle was moved in the picture, or another part of it is seen. A place's distance from a plane through the
+ * eye changes by no more than that angle's share of how far away it is.
+ */
+function planesTurned(was: ArrayLike<number>, now: ArrayLike<number>): number {
+  let least = 1;
+  for (let k = 0; k < 24; k += 4) least = Math.min(least, was[k]! * now[k]! + was[k + 1]! * now[k + 1]! + was[k + 2]! * now[k + 2]!);
+  return Math.acos(least);
 }
 
 /**
@@ -309,14 +307,9 @@ export class GuardedView extends CullView {
     if (near !== this.near || !(Math.abs(far - this.far) <= GUARD_FAR_M)) return false;
     const dx = e.eye[0]! - this.eye[0]!, dy = e.eye[1]! - this.eye[1]!, dz = e.eye[2]! - this.eye[2]!;
     if (dx * dx + dy * dy + dz * dz > GUARD_M * GUARD_M) return false;
-    const v = camera.matrixWorldInverse.elements;
-    const s = this.snap;
-    // The angle between two turns, from the trace of one by the other's inverse (1 + 2 cos).
-    let trace = 0;
-    for (let c = 0; c < 12; c += 4) trace += s[c]! * v[c]! + s[c + 1]! * v[c + 1]! + s[c + 2]! * v[c + 2]!;
-    // An edge of the picture that moved is as far from where it was as one of a camera turned by that angle.
-    const turned = Math.acos(Math.min(1, (trace - 1) / 2)) + edgesMoved(s, 16, camera.projectionMatrix.elements);
-    return turned <= GUARD_RAD && coverHeld(this.shadowCover, e.shadowCover);
+    // (The sides of a view without a vanishing point do not go through its eye: another lens moves them without turning them.)
+    if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera !== true && !this.sameLens(camera)) return false;
+    return planesTurned(this.planes, e.planes) <= GUARD_RAD && coverHeld(this.shadowCover, e.shadowCover);
   }
 }
 

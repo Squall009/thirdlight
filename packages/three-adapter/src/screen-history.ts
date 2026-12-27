@@ -190,6 +190,7 @@ export function scenePassViewZ(scenePass: ScenePicture): N {
 export interface ScreenHistoryStage {
   /** The node that draws this frame's result into the history (built into the pipeline's output). */
   readonly passes: N;
+  readonly target: THREE.RenderTarget;
   /** The history's share of the screen's resolution. */
   setShare(share: number): void;
   /**
@@ -228,6 +229,7 @@ export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: Screen
   let drawing = true;
   return {
     passes: history,
+    target,
     setShare(next) {
       share = next;
       history.setResolutionScale(share);

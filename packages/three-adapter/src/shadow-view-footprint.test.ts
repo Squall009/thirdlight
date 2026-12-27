@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@thirdlight/shared';
 
+import { AimedCamera } from './aimed-camera';
 import { deriveShadowCamera } from './lighting';
 import { FOOTPRINT_MAX_CORNERS, FOOTPRINT_PAD_M, lookupAsideM, looksUpAside, shadowViewFromUrl, ViewFootprint } from './shadow-view-footprint';
 
@@ -98,6 +99,35 @@ describe('what a view reads of the key light\'s map', () => {
     expect(f.place(top, map, 1)).toBe(true);
     // 10 × 8 m and the pad on every side, of the map's 52 m square.
     expect(f.share * 52 * 52).toBeCloseTo(12 * 10, 3);
+  });
+
+  it('of a picture that is seen in part is what that part reads', () => {
+    const f = new ViewFootprint();
+    const map = mapCamera(new THREE.Vector3(0.4, -1.1, 0.2).normalize(), new THREE.Vector3(1160, 3, 1240), 48);
+    const view = new AimedCamera(60, 16 / 9, 0.1, 1500);
+    view.position.set(1160, 6, 1240);
+    view.rotation.set(-0.15, 0.5, 0, 'YXZ');
+    view.updateMatrixWorld(true);
+    f.place(view, map, FOOTPRINT_PAD_M);
+    const whole = f.share;
+    // Right of a slanted line.
+    view.seen.set([[0.4, 0], [1, 0], [1, 1], [0.6, 1]], view.aspect);
+    expect(f.isFor(view)).toBe(false);
+    f.place(view, map, FOOTPRINT_PAD_M);
+    expect(f.isFor(view)).toBe(true);
+    expect(f.share).toBeLessThan(whole * 0.75);
+    const rnd = mulberry32(11);
+    const p = new THREE.Vector3();
+    let read = 0;
+    for (let i = 0; i < 2000; i += 1) {
+      const y = rnd();
+      const x = 0.4 + 0.2 * y + rnd() * (0.6 - 0.2 * y);
+      p.set(x * 2 - 1, 1 - y * 2, 0.5).unproject(view).sub(view.position).normalize().multiplyScalar(0.1 + rnd() * 60).add(view.position).applyMatrix4(map.matrixWorldInverse);
+      if (p.x < map.left || p.x > map.right || p.y < map.bottom || p.y > map.top || -p.z < map.near || -p.z > map.far) continue;
+      read += 1;
+      expect(inside(f, p.x, p.y)).toBe(true);
+    }
+    expect(read).toBeGreaterThan(300);
   });
 
   it('leaves out a caster only where its shadow cannot reach what the view reads', () => {

@@ -14,6 +14,11 @@ import { pageSizeOf, STAGE_ATTRIBUTE, type PagePart, type ScreenSplit, type Scre
 
 /** The screen may open this far before a picture is shown that is not warm yet: further, its player would miss it. */
 const OPENS_UNSEEN = 0.1;
+/**
+ * Less open than this the first picture is drawn whole: once the screen has closed all of it is seen, and what steadies
+ * and smooths a picture over some frames has then begun on the rest of it.
+ */
+const FIRST_WHOLE = 0.3;
 
 /** A piece of the line: its middle, its length and the way it is turned from upright (radians, clockwise). */
 interface Bar {
@@ -88,12 +93,14 @@ export class JoiningStage implements ScreenStage {
     const there = further.filter((p) => p.placed);
     const partsOf = (count: number): readonly DynamicPart[] => dynamicParts(this.screen, count, split.turn, width, height);
     const [parts, coming] = [partsOf(1 + there.length), partsOf(1 + further.length)];
-    this.aims.set(this.first, aimShare(parts[0]!.aim, split.open));
     const open = there.length > 0 && there.every((p) => p.warm || split.open > OPENS_UNSEEN) ? split.open : 0;
+    /** How a player's picture is aimed, and drawn (`cut`: no more of it than its part). */
+    const aimed = ({ aim, outline }: DynamicPart, cut: boolean): ScreenAim => ({ ...aimShare(aim, split.open), ...(cut ? { seen: outline.map(([x, y]) => [x / width, y / height] as const) } : {}) });
+    this.aims.set(this.first, aimed(parts[0]!, open > FIRST_WHOLE));
     further.forEach((p, i) => {
       const at = there.indexOf(p) + 1;
       const part = at > 0 ? parts[at]! : coming[i + 1]!;
-      this.aims.set(p.canvas, aimShare(part.aim, split.open));
+      this.aims.set(p.canvas, aimed(part, split.open > 0));
       const seen = at > 0 && open > 0;
       this.style(p.canvas, `position:fixed;inset:auto;left:0px;top:0px;width:${width}px;height:${height}px;display:block;pointer-events:none;${seen ? `clip-path:${polygon(part.outline)};` : 'visibility:hidden;'}`);
     });

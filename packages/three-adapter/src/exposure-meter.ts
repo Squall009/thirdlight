@@ -29,6 +29,7 @@ import type { N } from './effects-tsl';
 import { readbackOwner } from './frame-parts';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { partTexture, PicturePart } from './picture-part';
+import { type SeenPart, WHOLE_CORNERS } from './seen-part';
 
 const TSL = TSLTyped as unknown as Record<string, N>;
 const { Fn, clamp, float, ivec2, log2, luminance, mix, screenCoordinate, texture, uniform, uv, vec2, vec4 } = TSL;
@@ -43,6 +44,8 @@ export interface MeterSource {
   readonly background: THREE.Texture | THREE.Color | null;
   /** The part of both textures the frame took (absent or null: all of them). */
   readonly part?: PicturePart | null;
+  /** What is seen of the picture (absent or null: all of it): the grid lies over that alone, its middle in the middle of it. */
+  readonly seen?: Pick<SeenPart, 'corners'> | null;
 }
 
 /** The metered grid read back (texels across and down). */
@@ -61,6 +64,9 @@ const WHOLE = new PicturePart();
 interface ReadingRenderer extends OwnTargetRenderer {
   readRenderTargetPixelsAsync(t: THREE.RenderTarget, x: number, y: number, w: number, h: number): Promise<ArrayBufferView>;
 }
+
+/** The place of a picture under `on` (0 … 1 across and down) of a grid that lies between four corners: two above (x, y each), and two below. */
+export const betweenCorners = (upper: N, lower: N, on: N): N => mix(mix(upper.xy, upper.zw, on.x), mix(lower.xy, lower.zw, on.x), on.y);
 
 /** A pass whose texels are the mean of `n` × `n` samples `f(i, j)`, written to red. */
 function meanPass(name: string, n: number, f: (i: number, j: number) => N): THREE.QuadMesh {
@@ -91,11 +97,15 @@ export class ExposureMeter {
   private readonly backColor: N = uniform(new THREE.Color());
   private readonly backFromTexture: N = uniform(0);
   private readonly backWeight: N = uniform(0);
+  /** The corners of what is metered (x, y): the upper two, and the lower two under them. */
+  private readonly upper: N = uniform(new THREE.Vector4(0, 0, 1, 0));
+  private readonly lower: N = uniform(new THREE.Vector4(0, 1, 1, 1));
   private readonly fine = target(METER_WIDTH * BLOCK, METER_HEIGHT * BLOCK);
   private readonly coarse = target(METER_WIDTH, METER_HEIGHT);
   // Taps spread over each texel's share of the frame (filtered: each a 2 × 2 pixel mean of the scene colour).
   private readonly finePass = meanPass('exposure-meter', TAPS, (i, j) => {
-    const at = uv().add(vec2(((i + 0.5) / TAPS - 0.5) / (METER_WIDTH * BLOCK), ((j + 0.5) / TAPS - 0.5) / (METER_HEIGHT * BLOCK)));
+    const on = uv().add(vec2(((i + 0.5) / TAPS - 0.5) / (METER_WIDTH * BLOCK), ((j + 0.5) / TAPS - 0.5) / (METER_HEIGHT * BLOCK)));
+    const at = betweenCorners(this.upper, this.lower, on);
     const front: N = this.source.sample(at);
     const back: N = mix(this.backColor, this.backTexture.sample(at).rgb, this.backFromTexture);
     // (An alpha above 1 is a sprite's mark, sprite-mark.ts.)
@@ -111,10 +121,14 @@ export class ExposureMeter {
    * Meter `scene` (the scene pass's colour, just drawn) and start its read-back — unless a read-back is in
    * flight: a grid that would never be read is not drawn, so the meter runs once per read-back (every few frames).
    */
-  measure(renderer: unknown, { scene, background, part }: MeterSource): void {
+  measure(renderer: unknown, { scene, background, part, seen }: MeterSource): void {
     if (this.disposed || this.busy) return;
     const r = renderer as ReadingRenderer;
     this.part.copy(part ?? WHOLE);
+    // (In turn: the second of the lower two comes before the first.)
+    const at = seen?.corners ?? WHOLE_CORNERS;
+    (this.upper.value as THREE.Vector4).set(at[0]!, at[1]!, at[2]!, at[3]!);
+    (this.lower.value as THREE.Vector4).set(at[6]!, at[7]!, at[4]!, at[5]!);
     this.source.value = scene;
     const image = background !== null && (background as THREE.Texture).isTexture === true ? (background as THREE.Texture) : null;
     // Without an image the texture slot still binds a live texture (the scene's), weighted out.
