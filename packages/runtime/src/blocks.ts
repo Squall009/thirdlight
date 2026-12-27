@@ -332,6 +332,8 @@ export class GameplayBlocks {
   private step = 0;
   /** Each player character's capsule box (its own capsule and skin), in controller order. */
   private readonly chars: CharacterBoxSpec[];
+  /** A character left the game since the triggers and switches were last tested. */
+  private someoneLeft = false;
   /** The generic primitives (health on any object, collectibles, patrols, hitbox contacts). */
   readonly primitives: Primitives;
   /** What a character may hold: the objects marked for it, the placed ledges, the voxel materials. */
@@ -534,7 +536,7 @@ export class GameplayBlocks {
   /** Entities of an unloaded scene. */
   remove(ids: ReadonlySet<string>, forGood = false): void {
     // Objects that never come back (destroyed spawned copies) take their player characters along; an unloaded scene's come back with it.
-    if (forGood) for (let i = this.chars.length - 1; i >= 0; i--) if (ids.has(this.chars[i]!.id)) this.chars.splice(i, 1);
+    if (forGood) for (const id of ids) this.leaves(id);
     for (const id of ids) {
       this.carry.forget(id);
       this.movers.delete(id);
@@ -554,9 +556,15 @@ export class GameplayBlocks {
 
   /** A player character leaves the game while its object stays (its player went). */
   removeCharacter(id: string): void {
-    const i = this.chars.findIndex((c) => c.id === id);
-    if (i >= 0) this.chars.splice(i, 1);
+    this.leaves(id);
     this.carry.forget(id);
+  }
+
+  private leaves(id: string): void {
+    const i = this.chars.findIndex((c) => c.id === id);
+    if (i < 0) return;
+    this.chars.splice(i, 1);
+    this.someoneLeft = true;
   }
 
   /** A new run (start/replay): everything back as authored. */
@@ -960,7 +968,9 @@ export class GameplayBlocks {
     this.primitives.afterPhysics(true);
     if (this.facers.size > 0) this.facers.step(1 / this.host.hz, idle);
     const caps = capsulesOf(this.chars, this.host.curr);
-    if (caps.length === 0) return;
+    // (Also when nobody is left: whoever went was in some of them.)
+    if (caps.length === 0 && !this.someoneLeft) return;
+    this.someoneLeft = false;
     this.testTriggers(caps, idle);
     // A player character's capsule in a switch's box (turned with its entity; the trigger box's test) is on it.
     for (const s of this.switches.values()) {
@@ -1011,11 +1021,13 @@ export class GameplayBlocks {
     if (!inside && t.inside && t.exitSignal !== null) this.emit(t.exitSignal, t.id);
     // Every real entry and exit (whatever `once` says about the signal), in controller order.
     // `stepIndex` counts as scripts' `ctx.stepIndex` does (this.step is the 1-based ordinal).
-    for (const c of this.chars) {
-      const was = t.by.has(c.id);
-      if (now.has(c.id) === was) continue;
-      this.triggerEventsNow.push(Object.freeze({ type: was ? 'exit' : 'enter', trigger: t.id, by: c.id, stepIndex: this.step - 1 }));
+    const tell = (type: 'enter' | 'exit', by: string): void => void this.triggerEventsNow.push(Object.freeze({ type, trigger: t.id, by, stepIndex: this.step - 1 }));
+    for (const { id } of this.chars) {
+      const was = t.by.delete(id);
+      if (now.has(id) !== was) tell(was ? 'exit' : 'enter', id);
     }
+    // Who is left of those inside left the game there.
+    for (const id of t.by) tell('exit', id);
     if (inside !== t.inside) this.cueLog?.events.push({ name: inside ? 'enter' : 'exit', entity: t.id });
     t.by.clear();
     for (const id of now) t.by.add(id);

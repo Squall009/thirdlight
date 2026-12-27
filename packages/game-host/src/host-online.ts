@@ -63,6 +63,10 @@ export function createHostOnline(o: HostOnline | undefined, parts: HostOnlinePar
     },
     online: () => runtime()?.online ?? null,
     players: () => runtime()?.players?.view() ?? [],
+    namesHere: () => {
+      const players = runtime()?.players;
+      return players?.here().map((slot) => players.view().find((p) => p.slot === slot)?.name ?? '') ?? [];
+    },
     now: () => performance.now(),
     turned: parts.turned,
     entered: parts.entered,

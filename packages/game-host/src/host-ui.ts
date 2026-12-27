@@ -13,6 +13,7 @@ import { actionPrompts, type InputConfigLike } from './bindings';
 import type { HostDom } from './dom';
 import { glyphDataUrl, padButtonGlyph, padFamily, promptLabel } from './glyphs';
 import type { HostMaps } from './host-maps';
+import { placedCharacters } from './host-players';
 import { slotPictures } from './host-saves';
 import { createHostSeats } from './host-seats';
 import type { GameHostConfig, HostInputOwner, HostRenderAdapter } from './host-types';
@@ -180,6 +181,7 @@ export function createHostUi(o: HostUiDeps): HostUi {
     return createPlayerUiLayers(deps, {
       perPlayer,
       players: () => runtime.players?.view() ?? [],
+      placed: placedCharacters(snapshot, runtime),
       seats,
       page: () => pageUiView(),
       of: (slot) => ({

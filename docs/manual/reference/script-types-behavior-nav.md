@@ -743,9 +743,9 @@ export interface BehaviorNet {
  * (`ctx.character.impulse(v)`, `ctx.lifecycle.respawn()`) means that
  * character, its `ctx.camera` is the view that player looks through and its
  * `ctx.ui` what that player sees: a character's script needs no word about
- * who plays it. Every other script reads the first local player's input,
- * means the first player's character, moves every player's view and tells
- * everybody what it publishes.
+ * who plays it. Every other script reads the first local player's input (whoever
+ * has been at this machine longest), means the first player's character, moves
+ * every player's view and tells everybody what it publishes.
  */
 export interface BehaviorPlayers {
   /**
@@ -754,7 +754,8 @@ export interface BehaviorPlayers {
    */
   readonly list: readonly BehaviorPlayer[];
   /**
-   * The players at this machine, by number (none on a dedicated server).
+   * The players at this machine, who has been here longest first (none on a dedicated server). So `local[0]` is the first
+   * player: the keyboard and the mouse are theirs, and a script on nobody's character reads their input.
    * @graphNode skip a list of players; a graph reads Player count and Player
    */
   readonly local: readonly BehaviorPlayer[];

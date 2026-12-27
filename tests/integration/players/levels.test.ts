@@ -69,6 +69,44 @@ describe('players and levels', () => {
   }, 60_000);
 });
 
+describe('players and a change of level', () => {
+  it('who sits down while everybody is on the way to it comes along, on the character placed for them or a copy', async () => {
+    const door = { id: 'door-1', components: { transform: T([2, 1, 0]), trigger: { size: [1, 2, 2], signal: 'through', sceneTransition: { scene: 'level-b', spawn: 'spawn-b', fade: 0.3 } } } };
+    const NEXT = [FLOOR('floor-b', 100), { id: 'spawn-b', components: { transform: T([100, STAND_Y, 0]), playerSpawn: {} } }];
+    const entities = [
+      { id: 'hero-1', components: { transform: T([0, STAND_Y, 0]), controller: {} } },
+      { id: 'hero-2', components: { transform: T([-6, STAND_Y, 0]), controller: { player: 2 } } },
+      FLOOR('floor-1', 0),
+      door,
+      director(),
+    ];
+    let arrive: () => void = () => undefined;
+    const level: Level = {
+      entities,
+      players: { max: 3, character: 'friend' },
+      scripts: { director: noting(`if (ctx.scenes.transition() !== null) note(ctx, 'way', n);`) },
+      snapshot: { scenes: [{ sceneId: 'scene-main', start: true, entityIds: entities.map((e) => e.id) }, { sceneId: 'level-b', start: false }] },
+      // It is read for as long as the test says.
+      harness: { loadScene: () => new Promise((resolve) => void (arrive = () => resolve(structuredClone(NEXT)))) },
+    };
+    let left = 0;
+    const run = await play('single', level, 400, (s) => ({ ...(s === 150 ? { roster: [join(2)] } : s === 180 ? { roster: [join(3)] } : {}), ...(s >= 10 && s < 110 ? { own: { move: stick(1) } } : {}) }), (_h, step) => {
+      if (step < 220) left = step;
+      else arrive();
+    });
+    expect(run.errors).toEqual([]);
+    const way = Object.values(run.notes['way']!);
+    expect([way[0]! < 150, way.at(-1)! > left]).toEqual([true, true]);
+    // On the way nobody sees them yet, wherever the first is.
+    expect([at(run.notes, 210, 2), at(run.notes, 210, 3)]).toEqual([[2, null, null], [3, null, null]]);
+    const [one, two, three] = [1, 2, 3].map((slot) => at(run.notes, 390, slot)) as [Any[], Any[], Any[]];
+    expect(one[2][0]).toBeCloseTo(100, 0);
+    expect([two[1], three[1].replace(/\d+$/, '')]).toEqual(['hero-2', 'spawn-']);
+    for (const them of [two, three]) expect(near(one[2], them[2])).toBeCloseTo(0.95, 1);
+    expect(near(two[2], three[2])).toBeGreaterThan(0.5);
+  }, 60_000);
+});
+
 describe('players and runs', () => {
   it('a restarted run starts everybody where a first one would, told nothing to drive', async () => {
     const entities = [

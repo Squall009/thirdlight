@@ -83,6 +83,7 @@ function page(o: { desktop?: boolean; stored?: Map<string, string>; options?: re
     game: { name: 'Marble Run', maxPlayers: 4, port: 27750, keepsSaves: true, options: o.options ?? OPTIONS },
     online: () => ({ view: () => view, join: (to) => (heard.push(`join ${JSON.stringify(to)}`), null), leave: () => void heard.push('leave') }),
     players: () => players,
+    namesHere: () => players.filter((p) => p.local).map((p) => p.name),
     hosting: o.desktop === true ? hosting : null,
     addressProblem: (a) => (a.trim() === '' ? 'Type the address of a server.' : null),
     knock: (address) => {

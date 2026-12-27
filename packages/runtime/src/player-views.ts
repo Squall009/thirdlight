@@ -37,7 +37,6 @@ export class PlayerViews implements ViewPlayers {
   /** Each player at this machine looks through a view of their own. */
   readonly own: boolean;
   readonly joins: ResolvedPlayerScreen | null;
-  private seated: { readonly list: unknown; readonly slots: readonly number[] } = { list: null, slots: [] };
   /** What stands for an object in a player's view, until objects come or go. */
   private readonly stands = new Map<string, string>();
   private order: readonly string[] | null = null;
@@ -52,9 +51,7 @@ export class PlayerViews implements ViewPlayers {
   }
 
   here(): readonly number[] {
-    const list = this.players.roster.local;
-    if (this.seated.list !== list) this.seated = { list, slots: list.map((s) => s.slot) };
-    return this.seated.slots;
+    return this.players.roster.localSlots;
   }
 
   frameOf(slot: number | null): ActionFrame {

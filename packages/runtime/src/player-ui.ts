@@ -27,6 +27,8 @@ import { applyShownEvent, readUiPath, stackOf, uiPathSegments, UiState, uiViewOf
 export interface UiPlayers {
   /** Everybody in the game, by slot (a new list whenever somebody came or went). */
   readonly list: readonly { readonly slot: number; readonly id: string }[];
+  /** The slots of those at this machine, the first player's first. */
+  here(): readonly number[];
   /** The player whose character's script runs now (null: a character nobody plays; undefined: any other script, or none). */
   calling(): number | null | undefined;
 }
@@ -262,6 +264,12 @@ export class GameUi implements UiSurface {
     return this.own.values();
   }
 
+  /** These players left the game: whoever gets their numbers begins from nothing. */
+  forget(slots: ReadonlySet<number>): void {
+    for (const slot of slots) if (this.own.delete(slot)) this.gone.add(slot);
+    this.list = null;
+  }
+
   /** One player's (null: they are not in the game). */
   private playerOf(slot: number): PlayerUi | null {
     this.each();
@@ -302,7 +310,10 @@ export class GameUi implements UiSurface {
   get(path: unknown): unknown {
     const segs = uiPathSegments(path);
     if (segs === null) return null;
-    return readUiOver([...[...this.each()].map((p) => p.model), this.all.view().model], segs) ?? null;
+    // The first player's, else the next one's who has a value there.
+    const first = this.players?.here()[0];
+    const own = [...this.each()].sort((a, b) => Number(b.slot === first) - Number(a.slot === first));
+    return readUiOver([...own.map((p) => p.model), this.all.view().model], segs) ?? null;
   }
 
   show(doc: unknown, options?: { layer?: unknown; modal?: unknown }): boolean {

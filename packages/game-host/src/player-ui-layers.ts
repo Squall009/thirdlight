@@ -23,6 +23,7 @@ import { applyUiOutput, readUiOver, type PlayerUiOutput, type PlayerView, type U
 
 import { roomOfBox, type AnchorRoom } from './anchor-room';
 import { styleNode, type HostDomNode, type UiEdges } from './dom';
+import type { PlacedCharacters } from './host-players';
 import type { PagePart } from './picture-stage';
 import type { UiHitTarget } from './ui-hit';
 import { createUiLayer, hitUiTargets, type UiElementObservation, type UiLayer, type UiLayerDeps, type UiLayerObservation, type UiProjector } from './ui-layer';
@@ -47,6 +48,8 @@ export interface PlayerUiDeps {
   readonly perPlayer: ReadonlySet<string>;
   /** Everybody in the game, by number. */
   readonly players: () => readonly PlayerView[];
+  /** The characters placed for the players (the same record until one changes). */
+  readonly placed: () => PlacedCharacters;
   /** The parts the screen has now, in the players' order (the same list until one changes). */
   readonly seats: () => readonly UiSeat[];
   /** The page's size (CSS px). */
@@ -101,12 +104,12 @@ class Layers implements PlayerUiLayer {
   /** The views whose pictures the seats have. */
   private views: readonly string[] = NOTHING;
   private ui: UiStateView = { model: {}, shown: [] };
-  /** The models the documents over the whole screen read: the players' own at this machine, the others', everybody's. */
+  /** The models the documents over the whole screen read: the first player's own, the others' at this machine, those elsewhere, everybody's. */
   private models: readonly Model[] = [];
   private hud: readonly string[] = [];
   /** Where a relayed pointer went down. */
   private pressed: UiLayer | null = null;
-  private flow: { key: string; named: readonly Flow[]; whole: Flow; readonly own: Map<number | null, Flow> } = { key: '', named: NOTHING, whole: {}, own: new Map() };
+  private flow: { key: string; placed: PlacedCharacters | null; named: readonly Flow[]; whole: Flow; readonly own: Map<number | null, Flow> } = { key: '', placed: null, named: NOTHING, whole: {}, own: new Map() };
   /** Whose menu button the whole screen's documents handle now (null: the first player's, or the mouse is at work). */
   private presses: number | null = null;
   /** Each character's player, as last read. */
@@ -148,6 +151,10 @@ class Layers implements PlayerUiLayer {
     });
     for (const s of this.seats) if (!next.includes(s)) this.end(s);
     this.seats = next;
+    const [was] = this.models;
+    this.readModels();
+    // Somebody else is the first here: what is there once shows theirs.
+    if (this.models[0] !== was) this.whole.applyOutput({ reset: true, set: NOTHING, commands: NOTHING });
   }
 
   private begin(at: UiSeat): Seat {
@@ -184,11 +191,9 @@ class Layers implements PlayerUiLayer {
     s.box.remove();
   }
 
-  /** The object a document in a player's part means by an id. */
+  /** The object a document in a player's part means by an id: one made for a player's character means that of whoever has the part. */
   private standsFor(slot: number | null, id: string): string {
-    const whose = this.characters.find((p) => p.entityId === id);
-    const own = this.characters.find((p) => p.slot === slot)?.entityId ?? null;
-    return whose === undefined || own === null ? id : own;
+    return (this.o.placed().players.has(id) ? this.characters.find((p) => p.slot === slot)?.entityId : null) ?? id;
   }
 
   // ---- values ------------------------------------------------------------------------------
@@ -199,9 +204,11 @@ class Layers implements PlayerUiLayer {
   }
 
   private readModels(): void {
+    const { first } = this;
     const here = new Set(this.o.players().filter((p) => p.local).map((p) => p.slot));
-    const own = this.ui.players ?? [];
-    this.models = [...own.filter((p) => here.has(p.slot)), ...own.filter((p) => !here.has(p.slot)), this.ui].map((p) => p.model);
+    const place = (slot: number): number => (slot === first ? 0 : here.has(slot) ? 1 : 2);
+    const own = [...(this.ui.players ?? [])].sort((a, b) => place(a.slot) - place(b.slot));
+    this.models = [...own, this.ui].map((p) => p.model);
     for (const s of this.seats) s.models = this.modelsOf(s.at.slot);
   }
 
@@ -238,17 +245,18 @@ class Layers implements PlayerUiLayer {
     const slots = this.seats.map((s) => s.at.slot);
     const named = slots.map((slot) => (slot === null ? NO_FLOW : this.o.flow(slot)));
     const key = `${JSON.stringify(values)}${slots.join()}`;
-    if (key === this.flow.key && list === this.characters && named.every((f, i) => f === this.flow.named[i])) return;
+    const placed = this.o.placed();
+    if (key === this.flow.key && list === this.characters && placed === this.flow.placed && named.every((f, i) => f === this.flow.named[i])) return;
     this.characters = list;
     const health = (values['health'] ?? {}) as Readonly<Record<string, unknown>>;
     const players = list.map((p) => ({ player: p.slot, name: p.name, local: p.local, entity: p.entityId, health: (p.entityId !== null ? health[p.entityId] : undefined) ?? null }));
-    const whole = { ...values, players, player: players.find((p) => p.local) ?? null };
+    const whole = { ...values, players, player: players.find((p) => p.player === this.first) ?? null };
     const own = slots.map((slot, i): [number | null, Flow] => {
       const player = players.find((p) => p.player === slot) ?? null;
-      const theirs = player === null || player.health === null ? health : { ...health, ...Object.fromEntries(players.flatMap((p) => (p.entity === null ? [] : [[p.entity, player.health]]))) };
+      const theirs = player === null || player.health === null ? health : { ...health, ...Object.fromEntries([...placed.players].map((id) => [id, player.health])) };
       return [slot, { ...whole, ...named[i], player, health: theirs }];
     });
-    this.flow = { key, named, whole, own: new Map(own) };
+    this.flow = { key, placed, named, whole, own: new Map(own) };
   }
 
   // ---- what the host asks of its layer --------------------------------------------------------
@@ -283,6 +291,11 @@ class Layers implements PlayerUiLayer {
     return this.all.some((l) => l.hasFocus());
   }
 
+  /** The first player at this machine (null: nobody plays here). */
+  private get first(): number | null {
+    return this.o.seats()[0]?.slot ?? null;
+  }
+
   handleEdges(edges: UiEdges): UiEdges {
     if (this.whole.hasFocus()) {
       this.presses = edges.player ?? null;
@@ -290,7 +303,7 @@ class Layers implements PlayerUiLayer {
       this.presses = null;
       return left;
     }
-    const slot = edges.player ?? this.o.players().find((p) => p.local)?.slot ?? null;
+    const slot = edges.player ?? this.first;
     const own = this.seats.find((s) => s.at.slot === slot)?.layer;
     return own?.hasFocus() === true ? own.handleEdges(edges) : edges;
   }
@@ -298,11 +311,13 @@ class Layers implements PlayerUiLayer {
   /**
    * What a player has hanging in the world is seen in that player's picture; what several of them have over the same
    * place of one picture shows once, as the first of them has it. What is there once hangs in the picture of the first of
-   * them who sees its place (the first player's while nobody does).
+   * them who sees its place (the first player's while nobody does). Nothing hangs on a character whose player is away.
    */
-  updateAnchors(project: ViewProjector): void {
+  updateAnchors(anywhere: ViewProjector): void {
     // (The pictures were laid out for this frame since the last one of the interface.)
     this.follow();
+    const { away } = this.o.placed();
+    const project: ViewProjector = (target, out, view) => (target.entityId === undefined || !away.has(target.entityId)) && anywhere(target, out, view);
     const { width, height } = this.o.page();
     this.whole.updateAnchors((target, out) => {
       for (const view of this.views.length > 1 ? this.views : NOTHING) if (project(target, out, view) && out[2]! > 0 && out[3] === 1) return true;

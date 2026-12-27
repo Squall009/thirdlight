@@ -100,7 +100,7 @@ export class OnlineGuest {
       if (news !== null) table.tell(EVENT.input, news, SERVER);
     }
     for (const click of InputsTold.clicks(game.ui.events())) table.tell(EVENT.click, click, SERVER);
-    const first = game.players.firstHere;
+    const first = game.players.here()[0] ?? 1;
     for (const { player: _, conversation: _number, ...e } of game.dialogue.api.events()) table.tell(EVENT.talk, [first, e], SERVER);
   }
 
@@ -141,10 +141,11 @@ export class OnlineGuest {
     if (table === null) return;
     this.followPlayers(table);
     if (!this.followScenes(table)) return;
-    // Everything is in: where the server put this machine's characters.
+    // Everything is in: where the server put this machine's characters (one whose player does not have it yet, once they do).
     for (const p of this.places.splice(0)) {
       const id = table.idOf(p.ref);
-      if (id !== null && !this.host.elsewhere(id)) this.game.chars.placement.of(id)?.requestRespawn([...p.position], p.yaw);
+      if (id !== null && this.isBeingTaken(id)) this.places.push(p);
+      else if (id !== null && !this.host.elsewhere(id)) this.game.chars.placement.of(id)?.requestRespawn([...p.position], p.yaw);
     }
     const here = this.scenes!.in.filter((s) => this.objects.isIn(s.s)).map((s): [number, number] => [s.s, this.objects.times.get(s.s) ?? s.n]);
     const said = JSON.stringify(here);
@@ -177,6 +178,18 @@ export class OnlineGuest {
     this.seated = now;
     if (found) this.settled = news;
     if (out.length > 0) this.game.players.deliver(out);
+  }
+
+  /** Whether an object is, or is under, what the server has a player at this machine drive who does not drive it here yet. */
+  isBeingTaken(id: string): boolean {
+    const { table, game } = this;
+    const taken = (this.players ?? []).filter((p) => p.machine === table?.machine && p.ref !== 0).flatMap((p) => {
+      const drives = table?.idOf(p.ref) ?? null;
+      return drives === null || game.players.roster.get(p.slot)?.drives === drives ? [] : [drives];
+    });
+    if (taken.length === 0) return false;
+    for (let at: string | null = id; at !== null; at = game.sim.parentOf(at) ?? null) if (taken.includes(at)) return true;
+    return false;
   }
 
   /** What the players drive may have left the game: it is looked for again. */

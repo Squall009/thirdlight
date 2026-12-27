@@ -308,4 +308,24 @@ describe('gamepads coming and going', () => {
     t.press(0, START);
     expect(t.d.takeRequests()).toBe(1);
   });
+
+  it('who joins then with the number they gave back has the gamepad they joined with, and the first keeps theirs', () => {
+    const t = table(3);
+    t.firstPlays('keyboard', 3000);
+    t.press(1, START);
+    t.letIn(only([1]));
+    t.d.set(only([2]));
+    // On another gamepad than theirs; and with the keyboard's owner gone, that is the first's too.
+    t.press(2, START);
+    expect(t.d.takeRequests()).toBe(1);
+    t.d.set(only([2, 1]));
+    expect(t.d.first()).toBe(2);
+    expect(t.d.devices()).toEqual([{ slot: 1, device: 2 }]);
+    expect([t.d.isTaken(1), t.d.isTaken(2), t.d.keyboardTaken]).toEqual([false, true, false]);
+    t.push(2, 1);
+    t.push(1, -1);
+    t.look();
+    // (What the first does is in the frame's own part, never here.)
+    expect(t.sample()).toEqual({ 1: expect.objectContaining({ actions: expect.objectContaining({ move: expect.objectContaining({ x: 1 }) }) }) });
+  });
 });
