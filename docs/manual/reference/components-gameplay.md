@@ -115,7 +115,7 @@ Moves the object along waypoints (a moving platform, a door); with a collider it
 - Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): a mover and the view would both place it
 - Cannot share an object with [`walker`](#component-walker): a mover follows its waypoints, whatever is in its way
 - Icon: mover
-- Rule: startOn, stopOn and toggleOn name different signals.
+- Rule: startOn, stopOn, toggleOn and returnOn name different signals.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -130,6 +130,7 @@ Moves the object along waypoints (a moving platform, a door); with a collider it
 | `stopOn` | signal name |  |  | **Stop on signal.** This signal holds it where it is (still solid); its start or toggle signal moves it again. (scripts read) |
 | `toggleOn` | signal name |  |  | **Toggle on signal.** This signal moves it if it is held, and holds it if it moves. (scripts read) |
 | `reverseOn` | signal name |  |  | **Reverse on signal.** This signal turns it around, back the way it came (a finished once-mover goes back to its start). (scripts read) |
+| `returnOn` | signal name |  |  | **Return on signal.** This signal sends it back to its start from wherever it is; its start signal then sends it out again, and wins when both come at once (a door that a plate holds open). (applies when `mode` is `once`; scripts read) |
 
 Scene-view handles:
 
