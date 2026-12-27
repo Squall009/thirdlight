@@ -21,7 +21,7 @@ function setup(): { rv: RuntimeVoxels; env: EnvironmentDirector; pose: { x: numb
   const env = new EnvironmentDirector(HZ, [], () => undefined);
   const pose = { x: 40 };
   const rv = new RuntimeVoxels(null, undefined, {
-    camera: () => null,
+    cameras: () => [],
     positionOf: () => [0, 0, 0],
     characters: () => [],
     worldTransform: (id): WorldTransform | undefined => (id === 'gully' ? { position: [pose.x, 3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } : undefined),

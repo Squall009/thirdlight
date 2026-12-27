@@ -97,6 +97,7 @@ function split(o: { screen?: PlayerScreen; players?: number; born?: (a: Any) => 
       frameStats: () => ({ frame: { drawCalls: 10, triangles: 100 } }),
       lastFrame: () => ({ drawCalls: 10, triangles: 100, samples: 4, batching: null }),
       projectToScreen: (_t: Any, out: number[]) => (([out[0], out[1], out[2]] = [0.5, 0.25, 1]), true),
+      underwaterEye: () => a.eye ?? null,
       rendererHandle: () => 'the renderer',
       renderScale: () => 0.75,
       prepareScene: () => ({ ready: Promise.resolve(), release: () => a.heard.push(['released']) }),
@@ -249,6 +250,17 @@ describe('a picture for each player at the machine', () => {
     s.views['player-2'] = { ...SHOT };
     s.frame();
     expect([at(), at('player-2')]).toEqual([[0.5, 0.25, 1], [0.5, 0.25, 1]]);
+  });
+
+  it('the one sound for everybody is muffled once all of them are under water, as little as any of them', () => {
+    const s = split({ players: 2 });
+    s.frame();
+    const [a, b] = ['first', 'player-2'].map((v) => s.adapters.get(v));
+    const [out, pond, tar] = [{ inside: false, muffle: 0.5 }, { inside: true, muffle: 0.5 }, { inside: true, muffle: 0.9 }];
+    const heard = (first: Any, second: Any): Any => (([a.eye, b.eye] = [first, second]), s.adapter.underwaterEye!());
+    expect([heard(null, null), heard(pond, null), heard(null, tar)]).toEqual([null, null, null]);
+    expect([heard(pond, out), heard(out, tar)]).toEqual([out, out]);
+    expect([heard(pond, tar), heard(tar, pond)]).toEqual([pond, pond]);
   });
 
   it('says whose part of the page is where, and where their pictures are now', () => {

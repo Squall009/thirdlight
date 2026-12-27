@@ -279,6 +279,11 @@ export class RuntimeViews {
     }
   }
 
+  /** Where each view looks: at what its camera follows (`at`: where an object is), else from where it stands (none without a live camera). */
+  looks(at: (id: string) => readonly number[] | undefined): (readonly number[])[] {
+    return this.seated.flatMap(({ brain }) => (brain.hasView() && brain.live() !== null ? [(brain.follows !== null ? at(brain.follows) : undefined) ?? brain.pose.position] : []));
+  }
+
   /** The viewport a view is drawn in (its projection's aspect). */
   setViewport(width: number, height: number, view: string = DEFAULT_VIEW_ID): boolean {
     return this.at(view)?.brain.setViewport(width, height) ?? false;

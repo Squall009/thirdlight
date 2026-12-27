@@ -213,6 +213,13 @@ export function listenerRelative(lp: readonly number[], lq: readonly number[], s
   return { pan, distance, local: [x, y, z] };
 }
 
+/** The place in the world that lies at `local` round a listener (what {@link listenerRelative} gives for it). */
+export function listenerPlace(lp: readonly number[], lq: readonly number[], local: readonly number[]): [number, number, number] {
+  const back = [-lq[0]!, -lq[1]!, -lq[2]!, lq[3]!];
+  const [x, y, z] = listenerRelative([0, 0, 0], back, local).local;
+  return [lp[0]! + x, lp[1]! + y, lp[2]! + z];
+}
+
 /** A caller's lateness bound (ms, whole, 0–the limit), or undefined when it gave none (the host's default applies). */
 export function lateBoundOf(v: unknown): number | undefined {
   if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;

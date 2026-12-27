@@ -66,6 +66,7 @@ const SETTLE_WAIT_MS = 6000;
 
 type FrameResult = ReturnType<SceneAdapter['renderFrame']>;
 type Lighting = ReturnType<NonNullable<SceneAdapter['lightingState']>>;
+type Eye = ReturnType<NonNullable<SceneAdapter['underwaterEye']>>;
 
 class SplitScreen {
   /** What the page has: the first picture's adapter, answering for all. */
@@ -139,6 +140,7 @@ class SplitScreen {
         return frame === undefined ? own : { ...own, frame: summed(all((a) => a.frameStats?.().frame)) };
       },
       lastFrame: () => ({ ...first.lastFrame!(), ...summed(all((a) => a.lastFrame?.())) }),
+      underwaterEye: () => hearingBest(all((a) => a.underwaterEye?.() ?? null)),
       prepareScene: (...of) => {
         const made = [first, ...this.pictures.map((p) => p.adapter)].map((a) => a.prepareScene!(...of));
         return { ready: Promise.all(made.map((m) => m.ready)).then(() => undefined), release: () => made.forEach((m) => m.release()) };
@@ -295,6 +297,13 @@ const settled = (l: Lighting | undefined): boolean => l === undefined || ((l.nea
 function together(of: readonly Lighting[]): Lighting {
   const programs = Math.max(...of.map((l) => PROGRAMS_STATES.indexOf(l.programs ?? 'settled')));
   return { ...of[0]!, settled: of.every((l) => l.settled), nearSettled: of.every((l) => l.nearSettled ?? true), programs: PROGRAMS_STATES[programs] as ProgramsState };
+}
+
+/** Whose eye decides how muffled the one sound for everybody is: one out of every fluid, else the one in the clearest. */
+function hearingBest(eyes: readonly Eye[]): Eye {
+  const under = eyes.filter((e) => e?.inside === true);
+  if (under.length < eyes.length) return eyes.find((e) => e?.inside === false) ?? null;
+  return under.reduce((a, b) => (b!.muffle < a!.muffle ? b : a));
 }
 
 function summed(of: readonly { readonly drawCalls: number; readonly triangles: number }[]): { drawCalls: number; triangles: number } {

@@ -14,7 +14,7 @@ describe('lit props stamped as they move', () => {
     let shapes = 0;
     const box: PropShape = { inside: () => true, min: [-1, -0.5, -0.5], max: [1, 0.5, 0.5], position: [0, 0, 0], yaw: [1, 0], scale: 1 };
     const rv = new RuntimeVoxels(null, undefined, {
-      camera: () => null,
+      cameras: () => [],
       positionOf: () => [0, 0, 0],
       characters: () => [],
       worldTransform: (): WorldTransform => ({ position: [...pose.position], rotation: [...pose.rotation], scale: [1, 1, 1] }),
@@ -86,7 +86,7 @@ describe('the water the worlds\' settles refill from', () => {
       return Object.fromEntries(given);
     };
     try {
-      const rv = new RuntimeVoxels(null, undefined, { camera: () => null, positionOf: () => [0, 0, 0], characters: () => [], worldTransform: (): WorldTransform => ({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }), propShape: () => null, warn: () => undefined });
+      const rv = new RuntimeVoxels(null, undefined, { cameras: () => [], positionOf: () => [0, 0, 0], characters: () => [], worldTransform: (): WorldTransform => ({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }), propShape: () => null, warn: () => undefined });
       const river = (id: string): EntityV3 => ({ id, components: { transform: { position: [0, 0, 0] }, spline: { points: [{ at: [0, 2, 0] }, { at: [20, 2, 0] }], width: 4, voxels: { kind: 'river', material: 5 } } } }) as unknown as EntityV3;
       // Two scenes, each with its world and a river; a third scene's river comes with no world.
       rv.add([{ id: 'wa', components: { voxelWorld: { world: 'a' } } } as unknown as EntityV3, river('ra')]);
@@ -112,7 +112,7 @@ describe('stamped objects whose cells do not collide', () => {
     try {
       const at: WorldTransform = { position: [4, 1, -2], rotation: [0, Math.sin(0.25), 0, Math.cos(0.25)], scale: [2, 1, 1] };
       const rv = new RuntimeVoxels({ stampedModels: ['deck'], open: () => new Promise(() => undefined) } as unknown as ConstructorParameters<typeof RuntimeVoxels>[0], undefined, {
-        camera: () => null,
+        cameras: () => [],
         positionOf: () => [0, 0, 0],
         characters: () => [],
         worldTransform: () => at,

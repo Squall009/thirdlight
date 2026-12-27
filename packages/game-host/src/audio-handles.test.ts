@@ -7,7 +7,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { AUDIO_PANNING_MODEL, createGameAudioOwner, type AudioCommandLike } from './audio';
+import { createGameAudioOwner, type AudioCommandLike } from './audio';
+import { AUDIO_PANNING_MODEL } from './audio-space';
 
 type Any = any;
 
@@ -108,15 +109,15 @@ describe('audio owner: script sound handles', () => {
     await owner.unlock();
     owner.registerCue('late', new Uint8Array([5]));
     await flush();
-    owner.spatialFrame!(null, () => null);
+    owner.spatialFrame!([], () => null);
     expect(owner.observeAudio!()!.voices.map((v) => [v.handle, v.state])).toEqual([[1, 'playing'], [2, 'playing']]);
     // A one-shot for an asset that never arrives is dropped once it is later than its bound (500 ms by default).
     owner.command!(play(3, 'never'));
     t += 400;
-    owner.spatialFrame!(null, () => null);
+    owner.spatialFrame!([], () => null);
     expect(owner.observeAudio!()!.voices.map((v) => v.handle)).toEqual([1, 2, 3]);
     t += 200;
-    owner.spatialFrame!(null, () => null);
+    owner.spatialFrame!([], () => null);
     expect(owner.observeAudio!()!.voices.map((v) => v.handle)).toEqual([1, 2]);
     expect(owner.observeAudio!()!.late).toEqual({ started: 0, dropped: 1, recent: [{ handle: 3, assetId: 'never', outcome: 'dropped', lateMs: 600, maxLateMs: 500, waitedFor: 'file' }] });
   });
@@ -206,7 +207,7 @@ describe('audio owner: positional sound', () => {
     expect(p1.to).toBe(sfx);
     // The camera 10 m back on +Z looking down −Z; the cart at x = −4.
     const carts: Record<string, number[]> = { cart: [-4, 0, 0] };
-    owner.spatialFrame!({ position: [0, 0, 10], rotation: [0, 0, 0, 1] }, (id) => carts[id] ?? null);
+    owner.spatialFrame!([{ view: 'main', position: [0, 0, 10], rotation: [0, 0, 0, 1] }], (id) => carts[id] ?? null);
     expect(f.ctx.listener.positionZ.value).toBe(10);
     expect(f.ctx.listener.forwardZ.value).toBe(-1);
     expect([p3.positionX.value, p3.positionY.value, p3.positionZ.value]).toEqual([-4, 1, 0]);
@@ -217,7 +218,7 @@ describe('audio owner: positional sound', () => {
     expect(v[2]!.pan).toBeLessThan(0);
     // The cart moves right past the camera.
     carts['cart'] = [6, 0, 10];
-    owner.spatialFrame!({ position: [0, 0, 10], rotation: [0, 0, 0, 1] }, (id) => carts[id] ?? null);
+    owner.spatialFrame!([{ view: 'main', position: [0, 0, 10], rotation: [0, 0, 0, 1] }], (id) => carts[id] ?? null);
     expect(owner.observeAudio!()!.voices[2]!.pan).toBeGreaterThan(0.95);
     void p2;
   });
