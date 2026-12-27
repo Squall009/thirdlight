@@ -1,6 +1,7 @@
 {
   "name": "Street starter",
-  "description": "A street full of people and animals who can be bumped into: they step aside, stagger the way recorded people did, and go back to what they were doing. With crates and barrels to run through, a cow in the way, and barrels to let go down a ramp. No game rules.",
+  "description": "A street full of people who live there: they work, shop, talk, sit in the sun, light the lamps and go home at night. They greet you, stagger the way recorded people did when you run into them, and run from a bang. With animals, crates to run through and barrels to let go down a ramp. No game rules.",
   "picture": "picture.webp",
-  "requiredModules": []
+  "requiredModules": [],
+  "packs": ["townspeople"]
 }

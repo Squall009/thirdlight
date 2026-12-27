@@ -327,6 +327,31 @@ describe('copies are linked: an edit of one is its override, a prefab edit reach
     expect(edited.state.content?.prefabs).toEqual(state.content?.prefabs);
   });
 
+  it('a copy is placed with a name and values of its own: a value that names no part is the copy\'s own', () => {
+    let state = stateThrough('M5');
+    const DECLARED = { properties: [{ key: 'day', label: 'Day', type: 'string', default: 'rests' }, { key: 'pace', label: 'Pace', type: 'number', default: 1 }] };
+    state = ok(mutation(state, 'publishBehavior', { behaviorId: 'somebody', displayName: 'Somebody', mode: 'declaration-create', declaration: DECLARED })).state;
+    state = ok(mutation(state, 'createEntity', { kind: 'group', name: 'Person', transform: { position: [0, 0, 0] } })).state;
+    const person = state.scene.entities.find((e) => e.name === 'Person')!.id;
+    state = ok(mutation(state, 'setBehaviorProperties', { entityId: person, behaviorId: 'somebody', values: { pace: 2 } })).state;
+    state = ok(mutation(state, 'createPrefab', { prefabId: 'person', displayName: 'Person', sourceEntityId: person })).state;
+    const place = (args: Record<string, unknown>): ReturnType<typeof applyMutation> => mutation(state, 'instantiatePrefab', { prefabId: 'person', ...args });
+    const placed = ok(place({ name: 'Baker', overrides: [{ key: 'day', value: 'bakes' }] }));
+    const { rootId } = instantiateChange(placed.result);
+    const baker = assembled(placed.state).get(rootId)!;
+    expect([baker.name, baker.components.behavior]).toEqual(['Baker', { behaviorId: 'somebody', values: { day: 'bakes', pace: 2 } }]);
+    // Stored as naming the part would, and the name as the copy's own: without one it has the prefab's.
+    const root = state.content!.prefabs.find((p) => p.prefabId === 'person')!.entities[0]!.localId;
+    const named = ok(place({ overrides: [{ localId: root, key: 'day', value: 'bakes' }] }));
+    const stored = (r: typeof placed): Record<string, unknown> => r.state.scene.entities.find((e) => e.id === rootId) as never;
+    expect(stored(placed)).toEqual({ ...stored(named), name: 'Baker' });
+    expect(assembled(named.state).get(rootId)!.name).toBe('Person');
+    // One value given twice, once by the part's name, is refused, and so is a name that is no text.
+    expect(failCode(place({ overrides: [{ key: 'day', value: 'bakes' }, { localId: root, key: 'day', value: 'sings' }] }))).toBeTruthy();
+    expect(failError(place({ overrides: [{ key: 'day', value: 'bakes' }, { key: 'day', value: 'sings' }] }))).toMatchObject({ code: 'field_value', path: '/args/overrides/1/key' });
+    expect(failError(place({ name: 7 }))).toMatchObject({ code: 'field_type', path: '/args/name' });
+  });
+
   it('a capture of new objects leaves the copies as they are', () => {
     const state = stateThrough('M5');
     const fresh = ok(mutation(state, 'createPrefab', { prefabId: 'prefab-0002', displayName: 'Pedestal', sourceEntityId: 'box-0001' }));

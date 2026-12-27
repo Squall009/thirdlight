@@ -660,7 +660,8 @@ export interface UpdatePrefabArgs {
 
 /** One declared-property override at instantiation. */
 export interface PropertyOverride {
-  localId: string;
+  /** The part of the prefab (absent: its own object, the copy itself). */
+  localId?: string;
   key: string;
   value: PropertyValue;
 }
@@ -671,9 +672,11 @@ export interface InstantiatePrefabArgs {
   prefabId: string;
   /** Existing entity ID or `null` (default `null`). */
   parentId?: string | null;
+  /** What the copy is called (absent: as the prefab's own object). */
+  name?: string;
   /** Partial transform applied to the instance root only. */
   transform?: PartialTransformArgs;
-  /** ≤ 64 `{ localId, key, value }`; `(localId, key)` unique. */
+  /** ≤ 64 `{ localId?, key, value }`; `(localId, key)` unique. */
   overrides?: readonly PropertyOverride[];
 }
 

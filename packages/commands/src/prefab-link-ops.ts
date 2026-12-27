@@ -61,6 +61,7 @@ import {
   idPrefix,
   nextFreeEntityId,
   nextLocalNumberOf,
+  overridesOf,
   prefabDepth,
   prefabEntitiesOf,
   sceneEntityDepth,
@@ -107,8 +108,9 @@ export function applyInstantiateLinked(input: OpInput, args: InstantiatePrefabAr
   const partOf = new Map([...trial.partIds].map(([key, id]) => [key, trial.entities.find((e) => e.id === id) as Obj]));
   const declarations = declarationsOf(catalog);
   const ctx: ValueContext = { entityIds: new Set([...partOf.keys(), ...byId.keys()]), assetIds: new Set(catalog.assets.map((a) => a.assetId)) };
+  const rootKey = [...trial.partIds].find(([, id]) => id === 'copy')?.[0] as string;
   const pending: { key: string; prop: DeclaredProperty; value: PropertyValue }[] = [];
-  for (const o of args.overrides ?? []) {
+  for (const o of overridesOf(args, rootKey)) {
     const part = partOf.get(o.localId);
     if (part === undefined) return { ok: false, error: prefabLocalUnknown(args.prefabId, o.localId) };
     const behavior = (part['components'] as { behavior?: { behaviorId: string } }).behavior;
@@ -138,7 +140,7 @@ export function applyInstantiateLinked(input: OpInput, args: InstantiatePrefabAr
       path: `components/behavior/values/${p.prop.key}`,
       value: p.prop.type === 'entityRef' && typeof p.value === 'string' && made.partIds.has(p.value) ? (made.partIds.get(p.value) as string) : p.value,
     }));
-    const entity = { id, ...(parentId !== null ? { parentId } : {}), components: { transform, prefab: { prefabId: definition.prefabId, ...(overrides.length > 0 ? { overrides } : {}) } } };
+    const entity = { id, ...(args.name !== undefined ? { name: args.name } : {}), ...(parentId !== null ? { parentId } : {}), components: { transform, prefab: { prefabId: definition.prefabId, ...(overrides.length > 0 ? { overrides } : {}) } } };
     const resultScene = { ...scene, revision: scene.revision + 1, entities: [...scene.entities, entity] };
     const gate = gateResultState({ scene, content: catalog, manifest: input.manifest }, resultScene, catalog);
     if (!gate.ok) return gate;

@@ -1,8 +1,18 @@
-# Types (StampEdit to VoxelLightMode)
+# Types (StairFacing to VoxelKitSlotMesh)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-stair-facing"></a>
+### StairFacing
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+/** Which way a stair climbs. */
+type StairFacing = '+x' | '-x' | '+z' | '-z';
+```
 
 <a id="type-stamp-edit"></a>
 ### StampEdit
@@ -1455,13 +1465,4 @@ interface VoxelKitSlotMesh {
    */
   mirror?: boolean;
 }
-```
-
-<a id="type-voxel-light-mode"></a>
-### VoxelLightMode
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
 ```

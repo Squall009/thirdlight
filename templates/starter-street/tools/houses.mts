@@ -1,6 +1,9 @@
 /**
  * The houses of the street: bays of a door, a shop or a window under a tiled
- * roof, all painted from one picture of sixteen fields.
+ * roof, all painted from one picture of sixteen fields. A second picture of
+ * the same fields says what glows when there is light within. Where a door is
+ * the wall is open, with room behind it: the door itself is a model of its
+ * own, so that it can swing.
  */
 import { MADE_BY, Model, PAINTED, type Paint } from './mesh.mts';
 import { drawn, hash, lit, mixed, noise, wood, type Rgb } from './paint.mts';
@@ -22,6 +25,8 @@ const bay = (plaster: number, what: Bay): Paint => at(plaster, BAYS.indexOf(what
 const part = (what: (typeof PARTS)[number]): Paint => at(3, PARTS.indexOf(what));
 
 const STONE: Rgb = [168, 162, 150];
+/** The door in its field, in its pixels: how wide it is, and where it begins from the left and from above. */
+const LEAF = { wide: 98, left: 79, top: 59 };
 const FRAME: Rgb = [240, 236, 226];
 /** Inside a rectangle round (cx, cy), and how far inside its edge. */
 const inside = (x: number, y: number, cx: number, cy: number, wide: number, high: number): number => Math.min(wide / 2 - Math.abs(x - cx), high / 2 - Math.abs(y - cy));
@@ -40,7 +45,7 @@ function facade(kind: Bay, plaster: number, x: number, y: number): Rgb {
   if (kind === 'door') {
     const frame = inside(x, y, 128, 150, 122, 214);
     if (frame <= 0) return base();
-    const door = inside(x, y, 128, 158, 98, 198);
+    const door = inside(x, y, 128, 158, LEAF.wide, 198);
     if (door <= 0) return lit(STONE, frame < 2 ? 0.7 : 1.08);
     if (y < 92) return door < 4 || Math.abs(x - 128) < 2 ? FRAME : glass(x, y, 60, 60);
     if (Math.hypot(x - 164, y - 168) < 4) return [214, 178, 84];
@@ -105,12 +110,34 @@ function house(x: number, y: number): Rgb {
 }
 export const houses = (): Promise<Uint8Array> => drawn(SIDE, house);
 
+/** Light within, on a pixel of a bay: what of it is glass, brighter where the lamp is and with a curtain at the sides (black: nothing). */
+function glow(kind: Bay, x: number, y: number): Rgb {
+  const lamp = (cx: number, cy: number, wide: number): Rgb => lit([255, 196, 116], Math.max(0.45, 1.05 - (0.6 * Math.hypot(x - cx, y - cy)) / wide));
+  if (kind === 'door') return y < 91 && inside(x, y, 128, 158, LEAF.wide, 198) > 4 && Math.abs(x - 128) > 2 ? lamp(128, 76, 60) : [0, 0, 0];
+  if (kind === 'shop') return inside(x, y, 128, 134, 212, 128) > 7 && Math.abs(x - 92) > 3 && Math.abs(x - 164) > 3 && !(Math.abs((y > 168 ? 192 : 148) - y) < 4) ? lit(lamp(128, 96, 120), 0.8) : [0, 0, 0];
+  if (kind !== 'window' || inside(x, y, 128, 120, 92, 128) < 6 || Math.abs(x - 128) < 3 || Math.abs(y - 104) < 2.5 || y > 170) return [0, 0, 0];
+  const curtain = Math.abs(x - 128) > 24 + 6 * Math.sin(y / 30);
+  return curtain ? lit([214, 126, 74], 0.62 + 0.12 * Math.sin(x * 1.3)) : lamp(128, 96, 80);
+}
+export const housesGlow = (): Promise<Uint8Array> => drawn(SIDE, (x, y) => {
+  const [column, row] = [Math.floor(x / FIELD), Math.floor(y / FIELD)];
+  const within = (v: number): number => Math.max(0, Math.min(FIELD - 1, (((v % FIELD) - GUTTER) * FIELD) / (FIELD - 2 * GUTTER)));
+  return column < 3 ? glow(BAYS[row]!, within(x), within(y)) : [0, 0, 0];
+});
+
 // ---- the model ---------------------------------------------------------------------------
 
 /** m: a bay's width, a floor's height, and how deep a house is. */
 export const BAY = 2.6;
 const FLOOR = 2.8;
 export const DEEP = 5.2;
+/** m: a doorway, in the middle of its bay, and how far one can go in. */
+export const DOORWAY = { wide: (LEAF.wide / FIELD) * BAY, high: ((FIELD - LEAF.top) / FIELD) * FLOOR, deep: 1.5 };
+/** A part of a field, its edges in the field's pixels. */
+const cut = ({ from, to }: Paint, left: number, top: number, right: number, bottom: number): Paint => {
+  const [u, v] = [(px: number) => from[0] + ((to[0] - from[0]) * px) / FIELD, (px: number) => from[1] + ((to[1] - from[1]) * px) / FIELD];
+  return { from: [u(left), v(top)], to: [u(right), v(bottom)] };
+};
 /** m: how far the roof goes up over a metre, and out over the walls in front and at the sides. */
 const PITCH = 0.9;
 const EAVES = 0.4;
@@ -127,6 +154,43 @@ export interface House {
 }
 export const widthOf = (h: House): number => h.ground.length * BAY;
 export const heightOf = (h: House): number => h.floors * FLOOR;
+/** m: how far the middle of its doorway is to the right of its own middle, seen from outside. */
+export const doorOf = (h: House): number => (h.ground.indexOf('door') + 0.5) * BAY - widthOf(h) / 2;
+
+/** What of a house is solid: all but the room behind its door. */
+export function solidOf(h: House): Record<string, unknown> {
+  const [half, high, x, { wide, high: head, deep }] = [widthOf(h) / 2, heightOf(h), doorOf(h), DOORWAY];
+  const from = (left: number, right: number, low: number, up: number, back: number, front: number): object => ({ type: 'box', hx: (right - left) / 2, hy: (up - low) / 2, hz: (front - back) / 2, center: [(left + right) / 2, (low + up) / 2, (back + front) / 2] });
+  return { type: 'compound', shapes: [from(-half, x - wide / 2, 0, high, -deep, 0), from(x + wide / 2, half, 0, high, -deep, 0), from(x - wide / 2, x + wide / 2, head, high, -deep, 0), from(-half, half, 0, high, -DEEP, -deep)] };
+}
+
+/** The door of the houses with this plaster: its hinge at the origin, the leaf to the right of it seen from outside (+Z), its face in the wall's. */
+export function doorModel(plaster: number): Uint8Array {
+  const m = new Model('Door');
+  const [w, h, z] = [DOORWAY.wide, DOORWAY.high, 0.05];
+  const face = cut(bay(plaster, 'door'), LEAF.left, LEAF.top, LEAF.left + LEAF.wide, FIELD);
+  const edge = cut(face, 8, 100, 40, 240);
+  m.flat([[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0]], face);
+  m.flat([[w, 0, -z], [0, 0, -z], [0, h, -z], [w, h, -z]], { from: [face.to[0], face.from[1]], to: [face.from[0], face.to[1]] });
+  m.flat([[w, 0, 0], [w, 0, -z], [w, h, -z], [w, h, 0]], edge);
+  m.flat([[0, 0, -z], [0, 0, 0], [0, h, 0], [0, h, -z]], edge);
+  return m.glb(PAINTED, MADE_BY);
+}
+
+/** The bay with the door: the wall round the doorway, and the room behind it. */
+function entrance(m: Model, h: House): void {
+  const { wide, high, deep } = DOORWAY;
+  const [x, half] = [doorOf(h), BAY / 2];
+  const [left, right, field] = [x - wide / 2, x + wide / 2, bay(h.plaster, 'door')];
+  m.wall([x - half, 0, 0], [half - wide / 2, 0, 0], [0, FLOOR, 0], [1, 1], () => cut(field, 0, 0, LEAF.left, FIELD));
+  m.wall([right, 0, 0], [half - wide / 2, 0, 0], [0, FLOOR, 0], [1, 1], () => cut(field, LEAF.left + LEAF.wide, 0, FIELD, FIELD));
+  m.wall([left, high, 0], [wide, 0, 0], [0, FLOOR - high, 0], [1, 1], () => cut(field, LEAF.left, 0, LEAF.left + LEAF.wide, LEAF.top));
+  const boards = part('timber');
+  m.wall([left, 0, 0], [0, 0, -deep], [0, high, 0], [1, 1], () => boards);
+  m.wall([right, 0, -deep], [0, 0, deep], [0, high, 0], [1, 1], () => boards);
+  m.wall([left, 0, -deep], [wide, 0, 0], [0, high, 0], [1, 1], () => boards);
+  m.flat([[left, high, -deep], [right, high, -deep], [right, high, 0], [left, high, 0]], boards);
+}
 
 /** A house whose front stands over the origin and looks along +Z. */
 export function houseModel(h: House): Uint8Array {
@@ -134,7 +198,9 @@ export function houseModel(h: House): Uint8Array {
   const [wide, high, ridge] = [widthOf(h) / 2, heightOf(h), heightOf(h) + (DEEP / 2) * PITCH];
   const bays = h.ground.length;
   const plain = bay(h.plaster, 'plain');
-  m.wall([-wide, 0, 0], [BAY, 0, 0], [0, FLOOR, 0], [bays, h.floors], (i, j) => bay(h.plaster, j === 0 ? h.ground[i]! : 'window'));
+  m.wall([-wide, FLOOR, 0], [BAY, 0, 0], [0, FLOOR, 0], [bays, h.floors - 1], () => bay(h.plaster, 'window'));
+  h.ground.forEach((what, i) => what !== 'door' && m.wall([-wide + i * BAY, 0, 0], [BAY, 0, 0], [0, FLOOR, 0], [1, 1], () => bay(h.plaster, what)));
+  entrance(m, h);
   m.wall([wide, 0, -DEEP], [-BAY, 0, 0], [0, FLOOR, 0], [bays, h.floors], () => plain);
   for (const s of [1, -1] as const) {
     m.wall([s * wide, 0, s > 0 ? 0 : -DEEP], [0, 0, (-s * DEEP) / 2], [0, FLOOR, 0], [2, h.floors], () => plain);

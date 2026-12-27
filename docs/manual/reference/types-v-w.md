@@ -1,8 +1,17 @@
-# Types (VoxelMaterialUse to WindOctave)
+# Types (VoxelLightMode to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-voxel-light-mode"></a>
+### VoxelLightMode
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
+```
 
 <a id="type-voxel-material-use"></a>
 ### VoxelMaterialUse

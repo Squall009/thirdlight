@@ -27,13 +27,13 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to revertPrefabOverrides)](ops-detail-a-r.md) | 69 sections |
-| [Command op arguments (revokeBehaviorTrust to writeKitTestScene)](ops-detail-r-w.md) | 52 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to renameVoxelWorld)](ops-detail-a-r.md) | 68 sections |
+| [Command op arguments (revertPrefabOverrides to writeKitTestScene)](ops-detail-r-w.md) | 53 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 98 sections |
 | [Types (FLUID_FIELDS to PaintVerticesArgs)](types-f-p.md) | 97 sections |
-| [Types (PartialTransformArgs to StairFacing)](types-p-s.md) | 99 sections |
-| [Types (StampEdit to VoxelLightMode)](types-s-v.md) | 70 sections |
-| [Types (VoxelMaterialUse to WindOctave)](types-v-w.md) | 6 sections |
+| [Types (PartialTransformArgs to SpriteTurn)](types-p-s.md) | 98 sections |
+| [Types (StairFacing to VoxelKitSlotMesh)](types-s-v.md) | 70 sections |
+| [Types (VoxelLightMode to WindOctave)](types-v-w.md) | 7 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |

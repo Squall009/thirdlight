@@ -12,7 +12,8 @@ Every call: [`ctx.walker`](../reference/script-api.md#ctx-walker) and its types
 The ways themselves, for scripts that move their objects on their own, are
 [`ctx.nav`](navigation.md). Whom it should run from or after, and where there is
 cover, [Senses](senses.md) and [places to go to](navigation.md#places-to-go-to)
-tell.
+tell. People who use all of it, ready to be put into a level, are
+[a pack](../guides/townspeople.md).
 
 ## Put one into the level
 

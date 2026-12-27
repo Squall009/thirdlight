@@ -1,4 +1,4 @@
-# Types (PartialTransformArgs to StairFacing)
+# Types (PartialTransformArgs to SpriteTurn)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -502,7 +502,8 @@ Declared in `packages/commands/src/types.ts`.
 ```ts
 /** One declared-property override at instantiation. */
 interface PropertyOverride {
-  localId: string;
+  /** The part of the prefab (absent: its own object, the copy itself). */
+  localId?: string;
   key: string;
   value: PropertyValue;
 }
@@ -1579,14 +1580,4 @@ Declared in `packages/project-model/src/sprite.ts`.
 
 ```ts
 type SpriteTurn = (typeof SPRITE_TURNS)[number];
-```
-
-<a id="type-stair-facing"></a>
-### StairFacing
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-/** Which way a stair climbs. */
-type StairFacing = '+x' | '-x' | '+z' | '-z';
 ```
