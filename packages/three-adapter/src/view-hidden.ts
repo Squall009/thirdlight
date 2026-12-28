@@ -99,11 +99,20 @@ export function hideInViews(o: THREE.Object3D, views: number): void {
   if (!hideFromView(o, HIDDEN_BY_OWN_VIEW, views !== 0)) layOut(o);
 }
 
+/** Meshes hidden, or no longer, for a reason decided before occlusion culling, on the page so far. */
+let hidings = 0;
+
+/** Changes whenever {@link mayBeShown} may answer otherwise for something whose own and whose group's `visible` stayed as they were. */
+export function hidingStamp(): number {
+  return hidings;
+}
+
 /** Hide `o` from the view for `reason` (or stop hiding it for that reason); true when that changed whether it is drawn (in the view or the shadows). */
 export function hideFromView(o: THREE.Object3D, reason: number, hidden: boolean): boolean {
   const was = reasonsOf(o);
   const now = hidden ? was | reason : was & ~reason;
   if (now === was) return false;
+  if ((reason & HIDDEN_BEFORE_OCCLUSION) !== 0) hidings += 1;
   if (now === 0) delete o.userData[HIDDEN_BY_KEY];
   else o.userData[HIDDEN_BY_KEY] = now;
   const same = (was === 0) === (now === 0) && (was & HIDDEN_FROM_SHADOWS) === (now & HIDDEN_FROM_SHADOWS) && (was === HIDDEN_BY_OWN_VIEW) === (now === HIDDEN_BY_OWN_VIEW);

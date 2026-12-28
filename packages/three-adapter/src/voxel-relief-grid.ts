@@ -24,7 +24,7 @@ export interface NearSurfaces {
   remove(mesh: THREE.Mesh): void;
   /** A surface's place, program or values changed (a seam's follow its node's). */
   touch(): void;
-  /** Surfaces are in other pictures than they were. */
+  /** Surfaces are in other pictures than they were, or were shown or hidden (`visible`). */
   listAgain(): void;
   dispose(): void;
 }

@@ -185,6 +185,31 @@ describe('the voxel ground pool', () => {
     expect(s.slots(s.camera)).toEqual([1]);
   });
 
+  it('looks at its surfaces again only once one of them was shown, hidden or changed', () => {
+    const s = setup();
+    const a = s.add(0, -10, 1);
+    const b = s.add(0, -20, 2);
+    let looks = 0;
+    let shown = true;
+    Object.defineProperty(a.parent, 'visible', { get: () => ((looks += 1), shown), set: (on: boolean) => void (shown = on) });
+    s.frame();
+    expect([looks > 0, s.slots(s.camera)]).toEqual([true, [1, 2]]);
+    looks = 0;
+    for (const x of [-1, 1, 0]) {
+      s.camera.position.x = x;
+      s.frame();
+    }
+    expect([looks, s.slots(s.camera)]).toEqual([0, [1, 2]]);
+    hideFromView(b, HIDDEN_BY_ROOM, true);
+    s.frame();
+    expect(s.slots(s.camera)).toEqual([1]);
+    hideFromView(b, HIDDEN_BY_ROOM, false);
+    a.parent!.visible = false;
+    s.pool.listAgain();
+    s.frame();
+    expect(s.slots(s.camera)).toEqual([2]);
+  });
+
   it('asks again whether a surface draws itself only when the answer may have changed, or the surfaces did', () => {
     const s = setup();
     const a = s.add(0, -10, 1);

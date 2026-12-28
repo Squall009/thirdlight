@@ -411,7 +411,8 @@ export class GpuSystem {
   readonly buffers: GpuParticleBuffers;
   readonly sortSize: number;
   readonly sorted: boolean;
-  private readonly updatePass: N;
+  /** The pass that moves its particles on, and the first of a step that reads their plays' slots for certain. */
+  readonly updatePass: N;
   private readonly spawnPass: N;
   private readonly sortFill: N | null;
   private readonly sortSteps: N[];
@@ -1109,11 +1110,12 @@ export class GpuSystem {
     return [...(this.flock?.stepPasses(slots) ?? []), ...over([this.updatePass, this.spawnPass], slots * this.capacity)];
   }
 
-  /** The passes that sort the first `slots` slots back to front for this camera (alpha-blended outputs; none when unsorted), in order. */
-  sortPasses(camera: THREE.Vector3, slots: number): N[] {
-    if (this.sortFill === null) return [];
+  /** The passes that sort the first `slots` slots back to front for this camera (alpha-blended outputs; null: unsorted): the one that reads it, then the steps of the sort, in order. */
+  sortPasses(camera: THREE.Vector3, slots: number): { readonly fill: N; readonly steps: readonly N[] } | null {
+    if (this.sortFill === null) return null;
     (this.cameraPosition.value as THREE.Vector3).copy(camera);
-    return over([this.sortFill, ...this.sortSteps], slots * this.sortSize);
+    over([this.sortFill, ...this.sortSteps], slots * this.sortSize);
+    return { fill: this.sortFill, steps: this.sortSteps };
   }
 
   /** Every pass the system can run (its draws' gathers aside). */

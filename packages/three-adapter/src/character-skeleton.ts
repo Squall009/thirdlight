@@ -163,6 +163,12 @@ export class CharacterSkeleton extends THREE.Skeleton {
     this.followed?.by.settle();
   }
 
+  /** Where its bones stand while it follows a pose (null: read them themselves): the list, and where in it each is. */
+  get posedAt(): { readonly places: Float64Array; readonly from: Int32Array } | null {
+    const { followed } = this;
+    return followed === null ? null : { places: followed.by.places, from: followed.from };
+  }
+
   /** Its bone matrices into `out` ({@link writeBones}). */
   write(out: Float32Array, at: number): boolean {
     return this.followed === null || this.inverses === null ? fromBones(this, out, at) : fromPlaces(this.followed.by.places, this.followed.from, this.inverses, out, at);

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { CharacterSkeleton } from './character-skeleton';
+import { CharacterSkeleton, PLACE_FLOATS, placeOf } from './character-skeleton';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { SceneMovers } from './scene-movers';
 import { MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
@@ -30,7 +30,7 @@ function at(o: THREE.Object3D, x: number): void {
 
 /**
  * A figure 2 m tall with a spine and an arm, modelled in units of `scale` metres, posed by its joints' world matrices;
- * `asked`: its skeleton follows a pose, which writes those only when it is asked to.
+ * `asked`: its skeleton follows a pose, which has them in its list and leaves the joints' own as they were.
  */
 function figure(x: number, scale = 1, asked = false) {
   const skin = new THREE.SkinnedMesh(new THREE.CapsuleGeometry(0.4, 1.2), new THREE.MeshBasicMaterial());
@@ -44,16 +44,16 @@ function figure(x: number, scale = 1, asked = false) {
   const e = new THREE.Euler();
   const q = new THREE.Quaternion();
   const places = bones.map(() => new THREE.Matrix4());
-  const settle = (): void => bones.forEach((b, i) => void b.matrixWorld.copy(places[i]!));
+  const list = new Float64Array(bones.length * PLACE_FLOATS);
   const pose = (px: number, lift = 0, turn = 0): void => {
     skin.matrixWorld.compose(new THREE.Vector3(px, 0, 0), new THREE.Quaternion(), new THREE.Vector3(scale, scale, scale));
     places[0]!.copy(skin.matrixWorld);
     places[1]!.compose(new THREE.Vector3(px + 0.3, lift, 0), q.setFromEuler(e.set(0, 0, turn)), new THREE.Vector3(scale, scale, scale));
-    if (!asked) settle();
+    places.forEach((m, i) => (asked ? placeOf(m.elements, list, i * PLACE_FLOATS) : void bones[i]!.matrixWorld.copy(m)));
   };
   pose(x);
   const skeleton = new CharacterSkeleton(bones, bones.map(() => new THREE.Matrix4()));
-  if (asked) skeleton.follow({ places: new Float64Array(24), settle }, (bone) => bones.indexOf(bone as THREE.Bone) * 12);
+  if (asked) skeleton.follow({ places: list, settle: () => undefined }, (bone) => bones.indexOf(bone as THREE.Bone) * PLACE_FLOATS);
   skin.skeleton = skeleton;
   return { skin, pose };
 }
@@ -121,6 +121,24 @@ describe('what moves near the lamps', () => {
     }
     expect(counted).toBeGreaterThanOrEqual(15);
     expect(counted).toBeLessThanOrEqual(20);
+  });
+
+  it('is told by the joints a figure\'s outline hangs on: a finger goes where its hand does, in whatever order they are listed', () => {
+    const { skin } = figure(2);
+    const [spine, hand, finger] = [new THREE.Bone(), new THREE.Bone(), new THREE.Bone()];
+    spine.add(hand);
+    hand.add(finger);
+    at(spine, 2);
+    at(hand, 2.3);
+    at(finger, 2.35);
+    skin.skeleton = new CharacterSkeleton([finger, hand, spine], [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()]);
+    const m = new SceneMovers();
+    m.listed(skin);
+    frame(m);
+    at(finger, 2.37);
+    expect(frame(m)).toEqual([[], [2]]);
+    at(hand, 2.32);
+    expect(frame(m)).toEqual([[2], []]);
   });
 
   it('looks only at figures near the lamps, each once a frame, and once for the meshes that share a skeleton', () => {
