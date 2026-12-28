@@ -126,7 +126,7 @@ describe('desktop builds', () => {
     ...over,
   });
 
-  it('Windows: <Game>/<Game>.exe, Electron files without default_app.asar, resources/app and the export byte for byte', async () => {
+  it('Windows: <Game>/<Game>.exe (the program without spaces: the shell names it in a command that takes none), Electron files without default_app.asar, resources/app and the export byte for byte', async () => {
     const exportRoot = join(root, 'win');
     const ex = fakeExport(exportRoot, PID, 4, { debug: true, basis: true });
     const r = await assembleDesktopBuild(input(exportRoot, ex.dir, 'windows-x64'));
@@ -145,7 +145,7 @@ describe('desktop builds', () => {
     };
     const top = 'My Game Deluxe';
     const expected = [
-      `${top}/My Game Deluxe.exe`,
+      `${top}/MyGameDeluxe.exe`,
       `${top}/ffmpeg.dll`,
       `${top}/locales/en-US.pak`,
       `${top}/LICENSE`,
@@ -159,14 +159,14 @@ describe('desktop builds', () => {
     expect(listed.value.map((e) => e.name).sort()).toEqual(expected);
     // Electron's entries are copied raw: the program's bytes are the release's under its new name.
     const src = fakeElectronFiles('windows-x64');
-    expect(sha(read(`${top}/My Game Deluxe.exe`))).toBe(sha(src.find((f) => f.name === 'electron.exe')!.bytes));
+    expect(sha(read(`${top}/MyGameDeluxe.exe`))).toBe(sha(src.find((f) => f.name === 'electron.exe')!.bytes));
     expect(sha(read(`${top}/LICENSE`))).toBe(sha(src.find((f) => f.name === 'LICENSE')!.bytes));
     for (const [rel, bytes] of Object.entries(ex.files)) expect(sha(read(`${top}/resources/app/game/${rel}`)), rel).toBe(sha(bytes));
     expect(sha(read(`${top}/resources/app/main.cjs`))).toBe(sha(readFileSync(SHELL)));
     expect(JSON.parse(new TextDecoder().decode(read(`${top}/resources/app/app.json`)))).toEqual({ projectId: PID, name: top, revision: 4, buildId: 'build-4', debug: true, allowEval: true, online: null, shellVersion: 3 });
     expect(JSON.parse(new TextDecoder().decode(read(`${top}/resources/app/package.json`)))).toEqual({ name: PID, productName: top, version: '1.0.4', private: true, main: 'main.cjs' });
     const readme = new TextDecoder().decode(read(`${top}/README.txt`));
-    for (const line of ['Unblock', 'Extract the WHOLE zip', 'Run anyway', `%APPDATA%\\Thirdlight\\${PID}`, 'flags.txt']) expect(readme).toContain(line);
+    for (const line of ['Unblock', 'Extract the WHOLE zip', 'Run MyGameDeluxe.exe', 'Run anyway', `%APPDATA%\\Thirdlight\\${PID}`, 'flags.txt']) expect(readme).toContain(line);
     expect(readdirSync(join(exportRoot, DESKTOP_BUILD_DIR))).toEqual([r.file]);
   });
 

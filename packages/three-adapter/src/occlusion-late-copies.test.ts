@@ -66,4 +66,13 @@ describe('late copies', () => {
     expect(late).toMatch(/\]\.w \+ object\.\w+ \)/);
     occ.dispose();
   });
+
+  it('words its programs alike however much was made before them (the browser keeps what a text was compiled to)', () => {
+    const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
+    const kernel = kernelsOf(occ);
+    const pyramid = { storage: () => new StorageBufferAttribute(new Float32Array(16), 1), generation: 0 };
+    const lists = (): string[] => [computeWgsl(kernel('early', null, false, false, true).node), computeWgsl(kernel('late', pyramid, false, false, true, false, false).node)];
+    expect(lists()).toEqual(lists());
+    occ.dispose();
+  });
 });

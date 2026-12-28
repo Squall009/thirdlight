@@ -1,6 +1,6 @@
 /**
  * A desktop build: a published export, byte for byte, inside the pinned Electron release with the desktop shell.
- * Windows gets a zip (`<Game>/<Game>.exe`), Linux and the Steam Deck a tar.gz that keeps file modes
+ * Windows gets a zip (`<Game>/<Game>.exe`, the program's name without spaces), Linux and the Steam Deck a tar.gz that keeps file modes
  * (`<game>/<game>`, `run.sh`). The game's files are checked against the export's recorded `outputDigest` before one
  * is copied, and the shell's own files get a small scan of their own; the game scan is the export's and is not run
  * again.
@@ -210,7 +210,7 @@ function electronFiles(zip: Uint8Array, platform: DesktopPlatform, names: GameNa
     let { name } = entry;
     if (entry.name === program) {
       sawProgram = true;
-      name = platform === 'windows-x64' ? `${names.display}.exe` : names.file;
+      name = platform === 'windows-x64' ? `${names.program}.exe` : names.file;
       mode = EXECUTABLE;
     } else if (entry.name === CHROME_SANDBOX) mode = EXECUTABLE;
     out.push({ name, mode, from: { raw: raw.value, entry } });

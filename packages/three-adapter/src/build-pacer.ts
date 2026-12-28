@@ -4,7 +4,9 @@
  * Three builds a program ahead in steps, giving the page back after 8 ms of them: more than a frame at 60 Hz has left
  * once its own work is done, so a build "in the background" still cost frames. Here a build's steps run after a drawn
  * frame, while the next one's time is not touched; what does not fit waits for the frame after. While no frame is
- * drawn (the start, a held present, a hidden page) nothing is waited for: the build has the page.
+ * drawn (the start, a held present, a hidden page) nothing is waited for: the build has the page. What is built in one
+ * piece gives it back even then, after a few ms of such pieces (`unseen`): a start asks for hundreds of them in one
+ * frame, and the page has its menu to show and its files to take in.
  *
  * A model that arrives (its file put together, its instances and a character's parts attached) is the same: steps of
  * a few ms each, which a burst of them would otherwise do in one task (`arrivals`). Each kind of work has a step
@@ -26,6 +28,8 @@ const HURRY_MS = 100;
 const CROWDED_FRAMES = 6;
 /** What a build takes after each frame of such a page (ms), as three's own pauses give it. */
 const CROWDED_MS = 8;
+/** What pieces built while no frame is drawn take of one task (ms). */
+const UNSEEN_MS = 8;
 /** Frames builds are given that time before the page is judged anew. */
 const CROWDED_GRANTS = 30;
 /** A frame begun this many intervals after the one before is late. */
@@ -52,6 +56,8 @@ export class BuildPacer {
   private stepped = false;
   private hurried = Number.NEGATIVE_INFINITY;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** Pieces to do while no frame is drawn, in the order asked; a task is under way while there are any. */
+  private readonly pieces: (() => void)[] = [];
 
   constructor(
     private readonly now: () => number = () => performance.now(),
@@ -129,6 +135,30 @@ export class BuildPacer {
       }
     });
     return true;
+  }
+
+  /** `run` as one piece of what is built while no frame is drawn, in the order asked; settled once it is done. */
+  unseen(run: () => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.pieces.push(() => {
+        try {
+          resolve(run());
+        } catch (e) {
+          reject(e as Error);
+        }
+      });
+      if (this.pieces.length === 1) this.later(() => this.takePieces());
+    });
+  }
+
+  private takePieces(): void {
+    const from = this.now();
+    // The one being done stays in the list: what it asks for itself waits its turn like any other.
+    do {
+      this.pieces[0]!();
+      this.pieces.shift();
+    } while (this.pieces.length > 0 && this.now() - from < UNSEEN_MS);
+    if (this.pieces.length > 0) this.later(() => this.takePieces());
   }
 
   private wake(): void {

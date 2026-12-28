@@ -106,9 +106,11 @@ export const GRAPHICS_STARTS_MAX = 3;
  * What the shell does when the graphics process is gone (`gone`: how many are by now; `sinceStart`: ms since the start).
  * Chromium starts another and the game draws again on it, in the same graphics mode (switches.ts). A mode that never
  * came up would go on dying behind a black window: there the program starts again and leaves Chromium its lesser modes
- * (`fallback`: it was started so).
+ * (`fallback`: it was started so). One that could not be started at all (`unlaunched`) by the shell's own command
+ * (`launcher`) never will be: the program starts again without that command.
  */
-export function graphicsGoneAction(gone: number, sinceStart: number, fallback: boolean): 'none' | 'fallback' {
+export function graphicsGoneAction(gone: number, sinceStart: number, fallback: boolean, unlaunched = false, launcher = false): 'none' | 'fallback' | 'no-launcher' {
+  if (unlaunched && launcher) return 'no-launcher';
   return !fallback && gone >= GRAPHICS_STARTS_MAX && sinceStart <= GRAPHICS_START_MS ? 'fallback' : 'none';
 }
 

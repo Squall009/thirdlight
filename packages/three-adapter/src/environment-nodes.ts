@@ -30,6 +30,7 @@ import {
   equirectUV,
   exp,
   float,
+  floatBitsToUint,
   Fn,
   getViewPosition,
   If,
@@ -50,6 +51,7 @@ import {
   smoothstep,
   texture,
   toneMappingExposure,
+  uint,
   uniform,
   uniformArray,
   uv,
@@ -1066,6 +1068,9 @@ const BLOOM_RESOLUTION_SCALE = 0.5;
 /** The soft knee's width as a share of the threshold: glow fades in from threshold × (1 − knee) (Unity's default). */
 const BLOOM_SOFT_KNEE = 0.5;
 
+/** The exponent's bits of a float: all of them are set where it is no number, or more than one can hold. */
+const FLOAT_EXPONENT = 0x7f800000;
+
 /**
  * Bloom's bright-pass on the exposed colour. Bloom runs before tone mapping,
  * on the scene's HDR colour, so its luminance is scaled by the renderer's
@@ -1076,16 +1081,20 @@ const BLOOM_SOFT_KNEE = 0.5;
  * high-pass passes the whole colour of anything over the threshold, which
  * made a bright sky glow at its full brightness over the whole frame.
  * The colour that passes stays unexposed: the output step exposes it with
- * the picture.
+ * the picture. A colour that is no number (a model's normal of no length)
+ * does not pass: it is one pixel of the picture, and the blur would make a
+ * large black square of it.
  */
-const exposedBrightPass = Fn(({ input, threshold }: { input: N; threshold: N }) => {
+export const exposedBrightPass = Fn(({ input, threshold }: { input: N; threshold: N }) => {
   const exposure: N = toneMappingExposure;
   const brightness: N = luminance(input.rgb).mul(exposure);
   const knee: N = threshold.mul(BLOOM_SOFT_KNEE).max(1e-4);
   const soft: N = clamp(brightness.sub(threshold).add(knee), 0, knee.mul(2));
   const curve: N = soft.mul(soft).div(knee.mul(4));
   const share = max(curve, brightness.sub(threshold)).div(brightness.max(1e-4));
-  return vec4(input.rgb.mul(share), input.a);
+  // Asked of the bits: a compiler may take every value for a number, and drop a comparison that asks.
+  const number: N = (floatBitsToUint(brightness) as N).bitAnd(uint(FLOAT_EXPONENT)).notEqual(uint(FLOAT_EXPONENT));
+  return select(number, vec4(input.rgb.mul(share), input.a), vec4(0));
 });
 
 /**

@@ -73,6 +73,15 @@ describe('policy: what the desktop window lets through', () => {
     // Started again already: Chromium chooses, and the shell starts nothing a second time.
     expect(graphicsGoneAction(GRAPHICS_STARTS_MAX, 1500, true)).toBe('none');
   });
+
+  it("starts again without its own command for the graphics process where that starts none, and leaves Chromium's own start alone", () => {
+    expect(graphicsGoneAction(1, 200, false, true, true)).toBe('no-launcher');
+    // It started and crashed: that is not the command's doing.
+    expect(graphicsGoneAction(1, 200, false, false, true)).toBe('none');
+    // Without the command already.
+    expect(graphicsGoneAction(1, 200, false, true, false)).toBe('none');
+    expect(graphicsGoneAction(GRAPHICS_STARTS_MAX, 600, false, true, false)).toBe('fallback');
+  });
 });
 
 describe("the game's URL and the machine's memory", () => {

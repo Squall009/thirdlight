@@ -1167,7 +1167,7 @@ surface or kit piece under a roof inside the level-0 window reads its coarse lev
 had not arrived, read a room as the street (D1000, open: the cap holds only where the sun field's cover reads the
 point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a street (the read's presence in the lit program, not its
   loads: one cell costs what eight do); a lower-rate read is not built (D724). Lit particles (an effect output whose
-  shading is `lit` or a lit project material) read it in the vertex stage at the particle's centre facing the eye
+  shading is `lit` or a lit project material) read it in the vertex stage at the particle's centre facing the eye (straight up at the eye itself, `towardEyeSteps`)
   (level 0's one cell there, the coarse levels' eight round it) and their pixels take that: particles overdraw, so a
   read a pixel would be paid many times; `?surfaceRead=particlepixel` reads them per pixel for a comparison. Unlit
   particles read nothing. The sun's and lamps' direct light stay per pixel. Measured: plan-46e §8a 46e.6b, §8b, §8d (46e.14).
@@ -1530,7 +1530,9 @@ ahead. The sky itself is a dome, or a colour or a cube three draws behind the sc
 `sky-images.ts`): what was drawn for the sky before stands in until the next can be drawn. The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
 drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits,
-and a compute pass's text is written in one go (`compilePass`). Before the first picture every effect that plays starts
+and a compute pass's text is written in one piece (`compilePass`), a few ms of such pieces a task (`BuildPacer.unseen`):
+a town's start asks for hundreds in one frame, and the page has its menu to show and its files to take in meanwhile.
+Before the first picture every effect that plays starts
 in one frame and has all its passes' programs asked for side by side, and the picture waits for them
 (`EffectsPlayer.opening`); a play a forced capture steps first makes them at once (one made ahead never does).
 One build is begun at a time (`precompile-turns.ts`: three keeps one build state a renderer), and one whose material
@@ -1559,7 +1561,9 @@ pixel writes 2 into the scene colour's alpha (`sprite-mark.ts`), which also keep
 that always stays in focus writes 3, and the depth of field (`post-dof.ts`, on `own-target-draw.ts` and `picture-part.ts`,
 its arithmetic in `dof-gather.ts`) takes no such pixel into its blur. A draw that adds light leaves that alpha as it was
 (`addLight`). A stack that goes is freed once the one in its place has drawn, so
-passes of the same code share their programs. A precompile draws no shadow pass, so held draws' shadow programs (a
+passes of the same code share their programs. A program's text hangs on what it draws alone, not on what a start made
+first (`program-text.ts`): browsers keep what a text was compiled to for the next start, and find it by the text; an
+exported desktop game keeps enough of them for a large town (`desktop-shell`'s `SHADER_STORE_KIB`). A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a
 one-texel stand-in of each target (`CachedShadowNode.warmCasters`, `AdapterShadowAtlas.warmCasters`; a pipeline is made

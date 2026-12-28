@@ -349,7 +349,7 @@ export class DepthPyramid {
     const levels = this.tileLevels;
     const levelCount = this.levelCount;
     // Level 1 onwards in workgroup memory, ping-pong: level k reads one array and writes the other.
-    const shared = [TSL.workgroupArray('float', (TILE * TILE) / 4), TSL.workgroupArray('float', (TILE * TILE) / 16)];
+    const shared = [TSL.workgroupArray('float', (TILE * TILE) / 4).setName('tlOddLevels'), TSL.workgroupArray('float', (TILE * TILE) / 16).setName('tlEvenLevels')];
     const half = TILE / 2;
     const node: N = TSL.Fn(() => {
       const lx = TSL.localId.x;

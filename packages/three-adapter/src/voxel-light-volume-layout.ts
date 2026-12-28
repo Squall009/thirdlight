@@ -435,9 +435,21 @@ export function volumeReadLevels(p: readonly number[], n: readonly number[], fac
  * beside a surface finds its 0.5 m cell), the coarse levels from their eight cells round it (open air).
  */
 export function volumeParticleRead(centre: readonly number[], eye: readonly number[], faces: (level: number, x: number, y: number, z: number) => readonly (readonly number[])[] | null | undefined, o: ScalarOps<number, boolean>): { light: [number, number, number]; weight: number; shares: number[] } {
-  const d = [0, 1, 2].map((a) => eye[a]! - centre[a]!);
-  const len = Math.hypot(d[0]!, d[1]!, d[2]!) || 1;
-  return volumeReadLevels(centre, d.map((v) => v / len), faces, o, true, [0, 0, 0]);
+  return volumeReadLevels(centre, towardEyeSteps(o, eye[0]! - centre[0]!, eye[1]! - centre[1]!, eye[2]! - centre[2]!), faces, o, true, [0, 0, 0]);
+}
+
+/** Shorter than this (m, squared) the way to the eye has no direction. */
+const AT_EYE_M2 = 1e-12;
+
+/**
+ * The direction of (`x`, `y`, `z`), the way from a point to the eye; straight up at the eye itself, where a march through
+ * fog may begin: a way of no length has none, and dividing by it gives a colour that is no number.
+ */
+export function towardEyeSteps<F, B>(o: ScalarOps<F, B>, x: F, y: F, z: F): [F, F, F] {
+  const far = o.add(o.add(o.mul(x, x), o.mul(y, y)), o.mul(z, z));
+  const at = o.lt(far, o.n(AT_EYE_M2));
+  const length = o.sqrt(o.max(far, o.n(AT_EYE_M2)));
+  return [o.select(at, o.n(0), o.div(x, length)), o.select(at, o.n(1), o.div(y, length)), o.select(at, o.n(0), o.div(z, length))];
 }
 
 // ---------------------------------------------------------------------------------------------------------------

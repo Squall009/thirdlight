@@ -53,6 +53,7 @@ import { installLocalLightModes } from './local-lights';
 import { installTextureUnitGuard } from './texture-unit-guard';
 import { installAttributeRelease, installBindingRelease, installUnbuiltRelease, trackRenderer } from './dispose';
 import { listenGpuErrors, type GpuErrorSource } from './gpu-errors';
+import { installProgramText } from './program-text';
 import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, installProgramKeys, type BuildReuse } from './node-builds';
 import { installPrecompileTurns } from './precompile-turns';
 import { installLightsCompare } from './observer-refresh';
@@ -559,6 +560,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         initialised = true;
         // Node programs and pipelines made from now on, as marks (what a changing scene still builds).
         installProgramKeys(r);
+        installProgramText(r);
         installBuildMarks(r);
         // A precompile's draws are built for their target as it is when they are built (see node-builds.ts).
         installPrecompileTargets(r);

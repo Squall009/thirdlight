@@ -29,11 +29,12 @@ type PassCompiler = Pick<THREE.WebGPURenderer, 'compileComputeAsync'> & { _nodes
 
 /**
  * Have the device make `pass`'s program beside everything else. three writes a pass's text a few ms at a time and lets a
- * frame go by after each; while none is drawn (a start: its frames are held, and long) it is written in one go instead,
- * and the device has it at once.
+ * frame go by after each; while none is drawn (a start: its frames are held, and long) it is written in one piece
+ * instead, among the others asked for (`BuildPacer.unseen`), and the device has it as soon as it is written.
  */
 export async function compilePass(renderer: PassCompiler, pass: ComputePass): Promise<void> {
-  if (!buildPacerOf(renderer).live) renderer._nodes?.getForCompute?.(pass);
+  const pacer = buildPacerOf(renderer);
+  if (!pacer.live) await pacer.unseen(() => void renderer._nodes?.getForCompute?.(pass));
   await renderer.compileComputeAsync(pass);
 }
 
