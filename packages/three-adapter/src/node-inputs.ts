@@ -70,7 +70,8 @@ interface ProgramBinding {
   readonly textureNode: { readonly value: THREE.Texture };
 }
 
-type Buffered = { readonly version: number; readonly usage: number; readonly isIndirectStorageBufferAttribute?: boolean };
+/** A buffer a program reads as storage. */
+export type Buffered = { readonly version: number; readonly usage: number; readonly isIndirectStorageBufferAttribute?: boolean };
 
 export interface ProgramState {
   readonly bindings: readonly { readonly bindings: readonly ProgramBinding[] }[];
@@ -86,7 +87,16 @@ export interface InputsDraw extends RefreshDraw {
   readonly material: object;
   getNodeBuilderState(): ProgramState;
   /** three's record of the buffers it holds: the bindings' too. */
-  readonly _geometries: { readonly attributes: { readonly disposeVersion: number; has(attribute: Buffered): boolean; update(attribute: Buffered, type: number): void } };
+  readonly _geometries: { readonly attributes: HeldBuffers };
+}
+
+/** What is used of three's record of its buffers. */
+export interface HeldBuffers {
+  readonly disposeVersion: number;
+  has(attribute: Buffered): boolean;
+  /** `generation`: another number for each time the buffer was made. */
+  get(attribute: Buffered): { readonly generation?: number };
+  update(attribute: Buffered, type: number): void;
 }
 
 /** three's node frame: one for all draws, aimed at the draw it is asked for. */
@@ -104,6 +114,14 @@ export interface AimedFrame {
 const STORAGE = 3;
 const INDIRECT = 4;
 const DYNAMIC = 35048 satisfies typeof THREE.DynamicDrawUsage;
+
+/** Whether what a buffer holds is to be sent for every draw, written or not. */
+export const sentAlways = (b: Buffered): boolean => b.usage === DYNAMIC;
+
+/** Send what was written into a buffer that programs read as storage since it was last sent. */
+export function sendWritten(attributes: HeldBuffers, b: Buffered): void {
+  attributes.update(b, b.isIndirectStorageBufferAttribute === true ? INDIRECT : STORAGE);
+}
 
 /** The floats of each kind of uniform. */
 const FLOATS = { number: 1, xy: 2, xyz: 3, xyzw: 4, rgb: 3, m3: 9, m4: 16 } as const;
@@ -129,6 +147,8 @@ export interface Inputs {
   readonly common: readonly InputNode[];
   readonly commonUniforms: readonly InputUniform[];
   readonly commonFloats: number;
+  /** Those of `common` that choose a texture: draws of other materials put theirs in the same node. */
+  readonly commonTextures: readonly InputNode[];
 }
 
 /** What a draw was last given. */
@@ -227,10 +247,12 @@ export function programInputs(state: ProgramState): Inputs | null {
   const byObject = new Set(ownRuns.map(givesTo));
   const ownUniforms = uniforms.filter((u) => byObject.has(u.node));
   const commonUniforms = uniforms.filter((u) => !byObject.has(u.node) && !byPlace.has(u.node));
+  const common = reading('common');
   return {
     before: state.updateBeforeNodes, runs, uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
     own: ownRuns, ownUniforms, ownFloats: floatsOf(ownUniforms),
-    common: reading('common'), commonUniforms, commonFloats: floatsOf(commonUniforms),
+    common, commonUniforms, commonFloats: floatsOf(commonUniforms),
+    commonTextures: common.filter((n) => n.isTextureNode === true || givesTo(n)?.isTextureNode === true),
   };
 }
 
@@ -267,7 +289,10 @@ function take(values: Float64Array, at: number, kind: Kind, v: Value | null | un
   return true;
 }
 
-function newGiven(floats: number, { textures, buffers }: Inputs): Given {
+/** What draws bind: the textures and the storage buffers their program reads. */
+type Binds = Pick<Inputs, 'textures' | 'buffers'>;
+
+function newGiven(floats: number, { textures, buffers }: Binds): Given {
   return {
     values: new Float64Array(floats).fill(Number.NaN),
     textures: textures.map(() => null),
@@ -323,7 +348,7 @@ function changedInputs(p: Inputs, g: Given, d: InputsDraw, frame: unknown): bool
 }
 
 /** Bring the textures and buffers `d` was given up to those its program reads now: whether they are to be bound again. */
-function changedBinds(p: Inputs, g: Given, d: InputsDraw): boolean {
+function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
   let changed = false;
   const { versions } = g;
   const { attributes } = d._geometries;
@@ -348,9 +373,9 @@ function changedBinds(p: Inputs, g: Given, d: InputsDraw): boolean {
     if (g.buffers[i] !== b) {
       g.buffers[i] = b;
       changed = true;
-    } else if (versions[n * 2 + i] !== b.version || b.usage === DYNAMIC) {
+    } else if (versions[n * 2 + i] !== b.version || sentAlways(b)) {
       // New contents of the same buffer: sent once for all who read it, and nothing to bind again.
-      attributes.update(b, b.isIndirectStorageBufferAttribute === true ? INDIRECT : STORAGE);
+      sendWritten(attributes, b);
     }
     versions[n * 2 + i] = b.version;
   }
@@ -364,25 +389,87 @@ function changedBinds(p: Inputs, g: Given, d: InputsDraw): boolean {
   return changed;
 }
 
+/** A texture or a buffer that the nodes of the object drawn set on the way to their own value (the pools its copies are in), and what a draw was given there. */
+export interface OwnBind {
+  readonly node: { value: unknown };
+  readonly value: unknown;
+  /** A texture's version and its record of disposals, as they were (null: a buffer, whose new contents are only sent). */
+  readonly texture: { readonly version: number; readonly disposals: { readonly count: number }; readonly count: number } | null;
+}
+
+/** Put where a program's textures and buffers go, to see which of them a draw's own nodes set. */
+const UNSET = {};
+
+/** What the nodes of the object `frame` is aimed at set on the way. */
+export function ownBindsOf(p: Inputs, frame: AimedFrame): readonly OwnBind[] {
+  if (p.own.length === 0) return [];
+  // (The picture a node draws itself is no one's to set.)
+  const textures = p.textures.filter((t) => (t as { isRTTNode?: boolean }).isRTTNode !== true);
+  const nodes = [...textures, ...p.buffers] as { value: unknown }[];
+  const were = nodes.map((n) => n.value);
+  for (const n of nodes) n.value = UNSET;
+  // Two reads of one texture share their value: all are looked at before any is given back.
+  let set: readonly boolean[] = [];
+  try {
+    run(p.own, frame);
+    set = nodes.map((n) => n.value !== UNSET);
+  } finally {
+    for (let i = 0; i < nodes.length; i += 1) if (set[i] !== true) nodes[i]!.value = were[i];
+  }
+  return nodes.flatMap((node, i): OwnBind[] => {
+    if (set[i] !== true) return [];
+    const { value } = node;
+    if (i >= textures.length) return [{ node, value, texture: null }];
+    const t = value as THREE.Texture;
+    const disposals = textureDisposals(t);
+    return [{ node, value, texture: { version: settled(t) ? t.version : Number.NaN, disposals, count: disposals.count } }];
+  });
+}
+
+/** Whether a draw's own nodes, having run, set something else than it was given. */
+export function ownBindsChanged(binds: readonly OwnBind[]): boolean {
+  for (let i = 0; i < binds.length; i += 1) {
+    const { node, value, texture } = binds[i]!;
+    if (node.value !== value) return true;
+    if (texture !== null && ((value as THREE.Texture).version !== texture.version || texture.disposals.count !== texture.count)) return true;
+  }
+  return false;
+}
+
 /** What the draws of one program in one material are given alike, looked at once a render for all of them (`kept-draws.ts`). */
 export class CommonInputs {
-  private readonly given: Given;
+  private given: Given;
+  private binds: Binds;
   private renderId = Number.NaN;
   private valuesAt = Number.NaN;
   private changes = 0;
 
   constructor(readonly inputs: Inputs) {
+    this.binds = inputs;
     this.given = newGiven(inputs.commonFloats, inputs);
   }
 
-  /** Whether the material's values are to be looked at again: once for each `at` (`static-draws.ts`: a frame, as every draw's material is). */
-  due(at: number): boolean {
-    return this.valuesAt !== at;
+  /** Leave out what each draw's own nodes set: it holds what the last one drawn was given. */
+  leave(own: readonly OwnBind[]): void {
+    const set = new Set<unknown>(own.map((b) => b.node));
+    const { textures, buffers } = this.binds;
+    if (!textures.some((t) => set.has(t)) && !buffers.some((b) => set.has(b))) return;
+    this.binds = { textures: textures.filter((t) => !set.has(t)), buffers: buffers.filter((b) => !set.has(b)) };
+    this.given = { ...newGiven(0, this.binds), values: this.given.values };
+    this.renderId = Number.NaN;
+  }
+
+  /**
+   * Whether the material is to be asked again: for its values once for each `at` (`static-draws.ts`: a frame, as every
+   * draw's material is), for the textures it chooses once a render.
+   */
+  due(renderId: number, at: number): boolean {
+    return this.valuesAt !== at || (this.renderId !== renderId && this.inputs.commonTextures.length > 0);
   }
 
   /**
    * A number that is another one once anything they are given alike changed. `d`: any draw of them; `frame` aimed at it
-   * (null: the values are not {@link due}). What they bind is looked at once a render.
+   * (null: the material is not {@link due}). What they bind is looked at once a render.
    */
   stamp(d: InputsDraw, frame: AimedFrame | null, renderId: number, at: number): number {
     let changed = false;
@@ -390,10 +477,10 @@ export class CommonInputs {
       this.valuesAt = at;
       run(this.inputs.common, frame);
       changed = takeAll(this.inputs.commonUniforms, this.given.values);
-    }
+    } else if (frame !== null && this.renderId !== renderId) run(this.inputs.commonTextures, frame);
     if (this.renderId !== renderId) {
       this.renderId = renderId;
-      if (changedBinds(this.inputs, this.given, d)) changed = true;
+      if (changedBinds(this.binds, this.given, d)) changed = true;
     }
     if (changed) this.changes += 1;
     return this.changes;

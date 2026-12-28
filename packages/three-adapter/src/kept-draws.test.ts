@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { attribute, attributeArray, instanceIndex, mrt, output, positionLocal, texture, uniform, vec3 } from 'three/tsl';
-import { MeshStandardNodeMaterial, WebGPURenderer } from 'three/webgpu';
+import { MeshStandardNodeMaterial, NodeMaterial, WebGPURenderer } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
@@ -14,7 +14,8 @@ import { LAST_PLACES_KEY, LastPlaces } from './last-places';
 import { installMotionVectors, motionVectorOutput } from './motion-vectors';
 import { setInputRefresh } from './node-inputs';
 import { addRefreshRule } from './observer-refresh';
-import { installInputRefresh, staticDrawsFrame } from './static-draws';
+import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
+import { FIXED_NODES_KEY, installInputRefresh, staticDrawsFrame } from './static-draws';
 
 interface Record3 {
   readonly object: THREE.Object3D;
@@ -66,8 +67,10 @@ describe('kept draws', () => {
     Object.assign(i._currentRenderContext, { width: 64, height: 64, camera });
     card.drawn.length = 0;
     takeKeptDrawCounts(card.r);
-    const draw = card.r as unknown as { renderObject(...a: unknown[]): void };
-    for (const m of meshes) draw.renderObject(m, scene, camera, m.geometry, m.material, null, i.lighting.getNode(scene), null, undefined);
+    const three: ShadowRenderObjectFn = (...a) => (card.r as unknown as { renderObject(...a: unknown[]): void }).renderObject(...a);
+    // (A shadow pass hands on what stands in for each caster's material.)
+    const draw = scene.overrideMaterial === null ? three : withShadowSources(three, card.r);
+    for (const m of meshes) draw(m, scene, camera, m.geometry, m.material, null, i.lighting.getNode(scene), null, undefined);
     return takeKeptDrawCounts(card.r)!.kept;
   };
   const still = (material: THREE.Material): THREE.Mesh => {
@@ -194,6 +197,92 @@ describe('kept draws', () => {
     mesh.geometry.setDrawRange(0, 3);
     expect(frame(mesh)).toBe(1);
     expect((card.drawn[0] as unknown as { drawRange: { count: number } }).drawRange.count).toBe(3);
+  });
+
+  it('have what is written into a buffer their program reads sent before they are drawn, whether three asks what it reads or not', () => {
+    for (const fixed of [false, true]) {
+      const rows = attributeArray(4, 'vec4');
+      const m = new MeshStandardNodeMaterial();
+      m.positionNode = positionLocal.add(rows.element(instanceIndex).xyz);
+      if (fixed) m.userData[FIXED_NODES_KEY] = { changed: () => false };
+      const [a, b] = [settled(m), settled(m)];
+      for (let i = 0; i < 3; i += 1) frame(a, b);
+      card.written.length = 0;
+      const places = a.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const values = rows.value as unknown as THREE.BufferAttribute;
+      const sent = (): number[] => [places, values].map((x) => card.written.filter((w) => w === x).length);
+      // A new row, and the vertices that name it.
+      values.needsUpdate = true;
+      places.needsUpdate = true;
+      expect(frame(a, b)).toBe(2);
+      expect(sent()).toEqual([1, 1]);
+      // A second time in one frame, between two passes.
+      values.needsUpdate = true;
+      expect(render(a, b)).toBe(2);
+      expect(sent()).toEqual([1, 2]);
+      expect(frame(a, b)).toBe(2);
+      expect(sent()).toEqual([1, 2]);
+      // Made anew, it is another one to be bound.
+      (values as unknown as { dispose(): void }).dispose();
+      const bound = card.bound;
+      for (let i = 0; i < 5; i += 1) frame(a, b);
+      expect(card.bound).toBeGreaterThan(bound);
+      expect(frame(a, b)).toBe(2);
+    }
+  });
+
+  it('are told by the buffer their own object binds, whichever the last draw of their program was given', () => {
+    const pools = [attributeArray(4, 'vec4').value, attributeArray(4, 'vec4').value, attributeArray(4, 'vec4').value];
+    const pool = attributeArray(4, 'vec4');
+    const place = uniform(0, 'uint').onObjectUpdate(({ object }) => {
+      const { pool: of } = (object as THREE.Object3D).userData as { pool: number };
+      pool.value = pools[of]!;
+      return 0;
+    });
+    const m = new MeshStandardNodeMaterial();
+    m.positionNode = positionLocal.add(pool.element(place).xyz);
+    const [a, b] = [still(m), still(m)];
+    a.userData['pool'] = 0;
+    b.userData['pool'] = 1;
+    for (let i = 0; i < 6; i += 1) frame(a, b);
+    expect(frame(a, b)).toBe(2);
+    // The last one drawn is another one now: nothing of either changed.
+    expect(frame(b, a)).toBe(2);
+    expect(frame(a, b)).toBe(2);
+    // What is written into either is sent.
+    card.written.length = 0;
+    (pools[0] as unknown as THREE.BufferAttribute).needsUpdate = true;
+    expect(frame(a, b)).toBe(2);
+    expect(card.written).toEqual([pools[0]]);
+    // The first one's is another: only it goes through three, and is bound to that.
+    a.userData['pool'] = 2;
+    const { bound } = card;
+    expect(frame(a, b)).toBe(1);
+    expect(card.bound).toBe(bound + 1);
+    for (let i = 0; i < 4; i += 1) frame(a, b);
+    expect(frame(a, b)).toBe(2);
+  });
+
+  it('are told by the picture their own caster is cut out by, though one material stands in for all of them in a shadow pass', () => {
+    scene.overrideMaterial = withPlainShadow(Object.assign(new NodeMaterial(), { isShadowPassMaterial: true }));
+    const cut = (map: THREE.Texture): THREE.Mesh => still(new THREE.MeshStandardMaterial({ map, alphaTest: 0.5 }));
+    const [first, second] = [pixel(), pixel()];
+    const [a, b] = [cut(first), cut(second)];
+    for (let i = 0; i < 6; i += 1) frame(a, b);
+    // Two lights' passes of a frame.
+    expect([frame(a, b), render(a, b), render(b, a)]).toEqual([2, 2, 2]);
+    // A larger picture takes the place of the second one's: what is bound for it is gone from the card.
+    second.dispatchEvent({ type: 'dispose' });
+    second.needsUpdate = true;
+    const { bound } = card;
+    expect(frame(a, b)).toBe(1);
+    expect(card.bound).toBe(bound + 1);
+    for (let i = 0; i < 4; i += 1) frame(a, b);
+    expect(frame(a, b)).toBe(2);
+    // The first one wears another's material: it is cut out by that one's picture.
+    a.material = new THREE.MeshStandardMaterial({ map: second, alphaTest: 0.5 });
+    expect(frame(a, b)).toBe(1);
+    expect(card.bound).toBe(bound + 2);
   });
 
   it('have the copies a pass wrote for itself sent in that pass, though the frame has looked at their geometry before', () => {
