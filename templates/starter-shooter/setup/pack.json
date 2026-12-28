@@ -5253,6 +5253,38 @@
           }
          },
          {
+          "id": "graphics",
+          "type": "button",
+          "text": "Graphics",
+          "onClick": {
+           "do": "engine",
+           "action": "graphics"
+          },
+          "css": {
+           "background": "#ffffff14",
+           "color": "#f4f1ea",
+           "fontSize": 17,
+           "align": "center",
+           "padding": [
+            8,
+            12,
+            9,
+            12
+           ],
+           "radius": 4,
+           "borderWidth": 2,
+           "borderColor": "#ffffff00",
+           "hover": {
+            "background": "#ffffff2e",
+            "borderColor": "#f4f1ea"
+           },
+           "focus": {
+            "background": "#ffffff2e",
+            "borderColor": "#f4f1ea"
+           }
+          }
+         },
+         {
           "type": "stack",
           "direction": "row",
           "gap": 10,

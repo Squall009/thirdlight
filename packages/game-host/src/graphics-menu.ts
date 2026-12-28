@@ -187,20 +187,21 @@ export class GraphicsMenu {
   }
 
   private costLine(): string {
-    const cost = this.deps.cost();
-    if (cost === null || cost.fps <= 0) return '';
-    return `${Math.round(cost.fps)} frames a second${cost.gpuMs === null ? '' : ` · GPU ${cost.gpuMs.toFixed(1)} ms`}`;
+    const { fps, gpuMs } = this.deps.cost() ?? { fps: 0, gpuMs: null };
+    if (Math.round(fps) < 1) return '';
+    // (A renderer that draws in software times its graphics card at nothing.)
+    return `${Math.round(fps)} frames a second${gpuMs === null || gpuMs < 0.05 ? '' : ` · GPU ${gpuMs.toFixed(1)} ms`}`;
   }
 
-  /** What the picked preset is, beside the one this machine is advised. */
+  /** What the picked preset is, beside the one that is recommended: the project's, or what this machine can draw. */
   private about(changed: readonly GraphicsSettingKey[]): string {
     const { graphics, config } = this.deps;
     const name = graphics.level.name ?? graphics.level.id;
     const advised = graphics.starting.name ?? graphics.starting.id;
     if (config.pinned === true) return `${name}, set by the address of this page.`;
     const mine = changed.length === 0 ? '' : ` with ${changed.length} ${changed.length === 1 ? 'change' : 'changes'} of yours`;
-    if (graphics.automatic) return `Automatic picks ${name} for this machine${mine}.`;
-    return name === advised && mine === '' ? `${name}, as recommended for this machine.` : `${name}${mine}. ${advised} is recommended for this machine.`;
+    if (graphics.automatic) return `Automatic picks ${name}${mine}.`;
+    return name === advised && mine === '' ? `${name}, as recommended.` : `${name}${mine}. ${advised} is recommended.`;
   }
 
   // ---- What is pressed in it ---------------------------------------------------------

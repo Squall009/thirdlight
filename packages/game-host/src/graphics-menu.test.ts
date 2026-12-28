@@ -97,7 +97,7 @@ describe('the graphics menu', () => {
     expect(p.presets()).toEqual(['Automatic', ...DEFAULT_QUALITY_LEVELS.map((l) => l.name ?? l.id)]);
     expect(p.tabs()).toEqual(['Display', 'Light and shadows', 'Effects', 'World']);
     expect(p.rows()[0]).toBe(`${graphicsSetting('renderScale').label} ${Math.round(Number(p.graphics.value('renderScale')) * 100)}%`);
-    expect(p.text()).toContain('Automatic picks Medium for this machine.');
+    expect(p.text()).toContain('Automatic picks Medium.');
     // The first row has the focus, and says what it does.
     expect(p.focus()).toEqual({ widget: 'row', index: 0 });
     expect(p.text()).toContain(graphicsSetting('renderScale').help);
@@ -117,7 +117,7 @@ describe('the graphics menu', () => {
     expect(p.told.choices).toEqual({});
     p.press({ submit: true });
     expect(p.told.choices).toEqual({ dynamicResolution: false });
-    expect(p.text()).toContain('Automatic picks Medium for this machine with 1 change of yours.');
+    expect(p.text()).toContain('Automatic picks Medium with 1 change of yours.');
   });
 
   it('takes the arrows beside a value, which are off where there is nothing further', () => {
@@ -140,11 +140,11 @@ describe('the graphics menu', () => {
     expect(p.disabled('reset')).toEqual([true]);
     p.click('preset', 3);
     expect(p.told.quality).toBe('high');
-    expect(p.text()).toContain('High. Medium is recommended for this machine.');
+    expect(p.text()).toContain('High. Medium is recommended.');
     p.click('more', 0);
     p.click('preset', 2);
     expect(p.told).toMatchObject({ quality: 'medium', choices: {} });
-    expect(p.text()).toContain('Medium, as recommended for this machine.');
+    expect(p.text()).toContain('Medium, as recommended.');
     p.click('preset', 0);
     expect(p.told.quality).toBeNull();
     p.click('preset', 1);
@@ -197,6 +197,9 @@ describe('the graphics menu', () => {
     p.cost.now = { fps: 59.6, gpuMs: null };
     p.frame();
     expect(p.text()).toContain('60 frames a second');
+    p.cost.now = { fps: 59.6, gpuMs: 0 };
+    p.frame();
+    expect(p.text()).not.toContain('GPU');
     p.cost.now = { fps: 59.6, gpuMs: 7.26 };
     p.frame();
     expect(p.text()).toContain('60 frames a second · GPU 7.3 ms');

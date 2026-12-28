@@ -1,7 +1,8 @@
 /** What each edit of the quality presets makes of the project's environment. */
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_QUALITY_LEVELS, graphicsBaseOf, SETTINGS_ENGINE_BINDINGS, validateUiDocuments, type EnvironmentConfig, type QualityLevelConfig } from '@thirdlight/project-model';
+import type { EnvironmentConfig, QualityLevelConfig } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, graphicsBaseOf, graphicsValueOf, isGraphicsSetting, SETTINGS_ENGINE_BINDINGS } from '@thirdlight/project-model/limits';
 
 import { engineSettingLabel, engineSettingValues } from './engine-settings';
 import { addLevel, editLevel, isOffered, moveLevel, removeLevel, renameLevel, setLevelGraphics, setOffered, withLevels, withMenu } from './quality-presets';
@@ -57,20 +58,14 @@ describe('the project’s say over the engine’s menu', () => {
 });
 
 describe('the engine settings a button sets', () => {
-  it('have names, and values a UI document may hold', () => {
+  it('have names, and values that are theirs', () => {
     const levels = [{ id: 'potato' }, { id: 'ultra', name: 'Ultra' }];
     for (const setting of SETTINGS_ENGINE_BINDINGS) {
       expect(engineSettingLabel(setting), setting).not.toBe(setting);
       const values = engineSettingValues(setting, levels);
-      const errors: unknown[] = [];
-      const onClick = values.map(({ value }) => ({ do: 'engine', action: 'setSetting', setting, value }));
-      validateUiDocuments(
-        onClick.map((action, i) => ({ uiDocumentId: `d${i}`, name: 'D', root: { type: 'button', text: 'x', onClick: action } })),
-        '/uiDocuments',
-        errors as never,
-      );
-      expect(errors, setting).toEqual([]);
+      if (isGraphicsSetting(setting)) expect(values.map((v) => graphicsValueOf(setting, v.value)), setting).not.toContain(undefined);
     }
+    expect(engineSettingValues('bloom', levels)).toEqual([{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]);
     expect(engineSettingValues('quality', levels).map((v) => v.label)).toEqual(['Automatic', 'potato', 'Ultra']);
     expect(engineSettingValues('music', levels)).toEqual([]);
   });

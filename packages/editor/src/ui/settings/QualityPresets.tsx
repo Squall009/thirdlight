@@ -64,9 +64,13 @@ function Cell(p: { setting: GraphicsSetting; level: QualityLevelConfig; base: Gr
             {range !== undefined && <option value={OTHER}>Other…</option>}
           </select>
         )}
-        <button type="button" className="tl-presets__clear" aria-label={`${label}: not the preset's own`} title="Follow the lighting tier, the project's settings or the scene again" disabled={!own} onClick={() => onSet(undefined)}>
-          ×
-        </button>
+        <span className="tl-presets__clear">
+          {own && (
+            <button type="button" aria-label={`clear ${label}`} title="Follow the lighting tier, the project's settings or the scene again" onClick={() => onSet(undefined)}>
+              ×
+            </button>
+          )}
+        </span>
       </span>
     </td>
   );
@@ -94,8 +98,6 @@ function LevelHead(p: { level: QualityLevelConfig; at: number; count: number; on
 
 export function QualityPresets({ environment: env, base, onSave }: Props): JSX.Element {
   const levels = qualityLevelsOf(env);
-  // The engine's presets are none of the project's own: nothing in them to take back.
-  const engine = env?.qualityLevels === undefined;
   const offered = (settings: readonly GraphicsSetting[], label: string): ReactNode => {
     const on = settings.filter((s) => isOffered(env, s.key)).length;
     return (
@@ -126,6 +128,7 @@ export function QualityPresets({ environment: env, base, onSave }: Props): JSX.E
               <br />
               change it
             </th>
+            <th scope="col">What it does</th>
           </tr>
         </thead>
         {GRAPHICS_GROUPS.map((g) => {
@@ -137,20 +140,20 @@ export function QualityPresets({ environment: env, base, onSave }: Props): JSX.E
                   {g.label}
                 </th>
                 {offered(settings, `players change: ${g.label}`)}
+                <td />
               </tr>
               {settings.map((s) => (
                 <tr key={s.key} data-setting={s.key}>
-                  <th scope="row" title={s.help}>
-                    {s.label}
-                  </th>
+                  <th scope="row">{s.label}</th>
                   {s.inLevel ? (
-                    levels.map((l) => <Cell key={l.id} setting={s} level={l} base={base} own={!engine && levelSetsGraphics(s.key, l)} onSet={(v) => onSave(setLevelGraphics(env, l.id, s.key, v, base))} />)
+                    levels.map((l) => <Cell key={l.id} setting={s} level={l} base={base} own={levelSetsGraphics(s.key, l)} onSet={(v) => onSave(setLevelGraphics(env, l.id, s.key, v, base))} />)
                   ) : (
                     <td className="tl-presets__same" colSpan={levels.length}>
                       {graphicsText(s.key, graphicsValue(s.key, levels[0]!, base))} at every preset, until the player changes it
                     </td>
                   )}
                   {offered([s], `players change: ${s.label}`)}
+                  <td className="tl-presets__help">{s.help}</td>
                 </tr>
               ))}
             </tbody>
@@ -161,7 +164,7 @@ export function QualityPresets({ environment: env, base, onSave }: Props): JSX.E
         <button type="button" className="tl-btn" onClick={() => onSave(addLevel(env, base))}>
           + Preset
         </button>
-        <button type="button" className="tl-btn" disabled={engine} title="Remove the project's presets: the engine's Low, Medium and High again" onClick={() => onSave(withLevels(env, null))}>
+        <button type="button" className="tl-btn" disabled={env?.qualityLevels === undefined} title="Remove the project's presets: the engine's Low, Medium and High again" onClick={() => onSave(withLevels(env, null))}>
           Use the engine&apos;s presets
         </button>
       </div>

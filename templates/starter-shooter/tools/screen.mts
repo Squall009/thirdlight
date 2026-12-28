@@ -107,7 +107,9 @@ const PAUSE = {
     children: [{
       type: 'stack', anchor: [0.5, 0.45], pivot: [0.5, 0.5], size: [430, null], gap: 11, align: 'stretch', css: { background: '#101316f0', radius: 6, padding: [22, 28, 24, 28] },
       children: [
-        text('Paused', { fontSize: 26, bold: true, color: WARM }), press('resume', 'Go on', { action: 'resume' }), turned('Sound', 'master', 'volumes.master'),
+        text('Paused', { fontSize: 26, bold: true, color: WARM }), press('resume', 'Go on', { action: 'resume' }),
+        // The engine's own graphics menu.
+        press('graphics', 'Graphics', { action: 'graphics' }), turned('Sound', 'master', 'volumes.master'),
         // What the gamepad in hand can do. A browser gives a page the triggers and the touchpad once the player says so.
         turned('Gamepad: rumble', 'rumble', 'rumble', { visible: bind('$flow.input.rumble') }), turned('Gamepad: triggers', 'triggerEffects', 'triggerEffects', { visible: bind('$flow.input.triggers') }),
         press('connect', "Use the gamepad's triggers and touchpad", { action: 'connectPad' }, { visible: bind('$flow.input.connectable') }),

@@ -73,13 +73,16 @@ export function QualityPanel(p: Props): JSX.Element {
     <div className="tl-panel tl-quality">
       <div className="tl-panel__title">Quality</div>
       <p className="tl-note">Players pick a preset in the game&apos;s graphics menu and change any setting over it. The game keeps what they chose.</p>
-      <StartingPreset environment={env} onSave={save} />
-      {menuDesc !== null && (
-        <>
-          <ObjectFields desc={menuDesc} value={{ ...env?.graphicsMenu }} path={[]} component="graphicsMenu" ctx={p.fieldContext} skip={['hidden']} onFail={setError} onEdit={(path, next) => save(withMenu(env, { ...env?.graphicsMenu, [String(path[0])]: next }))} />
-          <p className="tl-note">A button of your own opens the menu too: give it the engine action “graphics” in the UI editor.</p>
-        </>
-      )}
+      <div className="tl-quality__game">
+        <StartingPreset environment={env} onSave={save} />
+        {menuDesc !== null && (
+          <div>
+            <span className="tl-field__label">Graphics menu in the game</span>
+            <ObjectFields desc={menuDesc} value={{ ...env?.graphicsMenu }} path={[]} component="graphicsMenu" ctx={p.fieldContext} skip={['hidden']} onFail={setError} onEdit={(path, next) => save(withMenu(env, { ...env?.graphicsMenu, [String(path[0])]: next }))} />
+            <p className="tl-note">A button of your own opens the menu too: give it the engine action “graphics” in the UI editor.</p>
+          </div>
+        )}
+      </div>
       <div className="tl-panel__subtitle">Presets</div>
       <p className="tl-note">
         What each setting is at each preset, the lowest preset first. Dimmed values are not the preset&apos;s own: they follow its lighting tier, the project&apos;s settings below or the scene&apos;s look. A preset turns an effect of a scene off, never one on that the scene does not have.
