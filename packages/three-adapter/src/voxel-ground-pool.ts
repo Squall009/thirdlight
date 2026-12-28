@@ -226,6 +226,16 @@ export class VoxelGroundPool implements NearSurfaces {
     if (this.relief !== null && this.relief.frame(renderer, view, pictures)) this.relist = true;
   }
 
+  /**
+   * Whether what is to be carved shows only in a frame after this one, so that a view drawing on demand draws on: it is
+   * still being built, or it is drawn for the first time, with the flat bodies over it (it might have been left out).
+   */
+  get coming(): boolean {
+    const { relief, scene } = this;
+    if (!this.ready || relief === null) return false;
+    return this.relist || relief.starting || (relief.mesh.visible && scene !== null && mayBeLeftOut(scene, relief.mesh));
+  }
+
   remove(mesh: THREE.Mesh): void {
     const m = this.members.get(mesh);
     if (m === undefined) return;

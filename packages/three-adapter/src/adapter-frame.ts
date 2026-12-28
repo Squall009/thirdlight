@@ -702,8 +702,11 @@ export class AdapterFrame {
     P.end(FS.interaction);
     // Draws made hidden this frame are shown to the precompile below (after every view wrote its draws).
     level.warmer.frame();
-    // Merged cells still building in the background, or a moved static object waiting to rejoin its cell: a host drawing on demand draws again.
-    if (batcher?.pending() === true) p.opts.onChange?.();
+    // Merged cells still building in the background, a moved static object waiting to rejoin its cell, or near ground
+    // about to be carved: a host drawing on demand draws again.
+    let again = batcher?.pending() === true;
+    for (const pool of groundPoolsOf(p.scene)) again ||= pool.coming;
+    if (again) p.opts.onChange?.();
   }
 
   /** Draw what `camera` sees: programs that are missing yet are built beside the frames, where these go on (`live`). */

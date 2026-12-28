@@ -412,6 +412,11 @@ function levelZeroCell(grid: ChunkGrid, level: number, nx: number, ny: number, n
   return [chunkOrigin(grid, nx) * s, chunkOrigin(grid, ny) * s, chunkOrigin(grid, nz) * s];
 }
 
+/** Every program a near surface that draws alone takes: one a path (`fastPaths`), or the one that does all. */
+function surfacePrograms(s: VoxelSurface, fastPaths: boolean): THREE.Material[] {
+  return fastPaths ? [1, 2].flatMap((n) => (['axis', 'blend'] as const).map((projection) => s.materialFor({ materials: n as 1 | 2, projection }))) : [s.material];
+}
+
 /** Every drawn chunk, mip node and seam of a voxel world, in one scene group. */
 export class VoxelChunkView {
   /** Held for a quality change's programs (quality-programs.ts): every draw below is built before the present. */
@@ -470,10 +475,11 @@ export class VoxelChunkView {
   /** The decal layers every draw is in (undefined: every layer), and who hears of the chunks' surfaces. */
   private readonly decals: { layers: number | undefined; surfaces: VoxelDecalSurfaces | null } = { layers: undefined, surfaces: null };
   /**
-   * Where its draws' programs are built ahead ({@link warm}; null: not asked), the surface programs handed, the piece
-   * keys drawn or handed, the far draws' sink and keys, and whether it was disposed.
+   * Where its draws' programs are built ahead ({@link warm}; null: not asked), and those of what near surfaces are drawn
+   * with together (`near`; `shared`: handed), the surface programs handed, the piece keys drawn or handed, the far draws'
+   * sink and keys, and whether it was disposed.
    */
-  private readonly warming: { sink: ((d: WarmDraw) => void) | null; readonly built: Set<string>; readonly pieceKeys: Set<string>; far: { readonly sink: (d: WarmDraw) => void; readonly built: Set<string> } | null; disposed: boolean } = { sink: null, built: new Set(), pieceKeys: new Set(), far: null, disposed: false };
+  private readonly warming: { sink: ((d: WarmDraw) => void) | null; near: ((d: WarmDraw) => void) | null; shared: boolean; readonly built: Set<string>; readonly pieceKeys: Set<string>; far: { readonly sink: (d: WarmDraw) => void; readonly built: Set<string> } | null; disposed: boolean } = { sink: null, near: null, shared: false, built: new Set(), pieceKeys: new Set(), far: null, disposed: false };
 
   constructor(opts: VoxelChunkViewOptions) {
     this.grid = opts.grid;
@@ -575,26 +581,29 @@ export class VoxelChunkView {
   /**
    * Hand what this view will draw to `sink` (the program warmer) now, before its chunks arrive: its surfaces in each
    * pass once, and its kits' pieces (again whenever {@link setKits} or {@link warmKits} finds pieces not handed yet).
+   * `carving`: only what carving needs, once there is something to carve; the rest is built at its first draw.
    */
-  warm(sink: (d: WarmDraw) => void): void {
+  warm(sink: (d: WarmDraw) => void, carving = false): void {
     const w = this.warming;
-    if (w.sink !== null) return;
+    if (w.near !== null) return;
+    w.near = sink;
+    if (carving) return this.warmNear();
     w.sink = sink;
-    const s = this.shading;
-    const materials = this.fastPaths ? [1, 2].flatMap((n) => (['axis', 'blend'] as const).map((projection) => s.materialFor({ materials: n as 1 | 2, projection }))) : [s.material];
-    const alive = (): boolean => !w.disposed;
-    for (const d of voxelSurfaceWarm({ root: this.root, materials, shadows: this.shadows, surface: s.objectValues() }, w.built, alive)) sink(d);
-    const { ground } = this;
-    if (ground !== null) sink(voxelGroundWarm(this.root, materials.map((m) => s.pooledFor(m)!), this.shadows, alive, () => (ground.ready = true)));
-    this.warmRelief();
+    for (const d of voxelSurfaceWarm({ root: this.root, materials: surfacePrograms(this.shading, this.fastPaths), shadows: this.shadows, surface: this.shading.objectValues() }, w.built, () => !w.disposed)) sink(d);
+    this.warmNear();
     w.far = { sink, built: new Set() };
     this.warmKits();
   }
 
-  /** The program that carves is built like the others, ahead of its first draw. */
-  private warmRelief(): void {
-    const { relief, warming: w } = this;
-    if (relief !== null) w.sink?.(voxelGroundWarm(this.root, [relief.material], this.shadows, () => !w.disposed, () => (relief.built = true), relief.warmGeometry));
+  /** Hand what near surfaces are drawn with together (with everything, or as there is something to carve), and what carves them. */
+  private warmNear(): void {
+    const { ground, relief, warming: w } = this;
+    const { near } = w;
+    if (ground === null || near === null || (w.sink === null && relief === null)) return;
+    const hand = (materials: readonly THREE.Material[], ready: () => void, geometry?: THREE.BufferGeometry): void => near(voxelGroundWarm(this.root, materials, this.shadows, () => !w.disposed, ready, geometry));
+    if (!w.shared) hand(surfacePrograms(this.shading, this.fastPaths).map((m) => this.shading.pooledFor(m)!), () => (ground.ready = true));
+    w.shared = true;
+    if (relief !== null) hand([relief.material], () => (relief.built = true), relief.warmGeometry);
   }
 
   /** The near bodies are carved to their materials' heights as `s` says from now on (`NO_RELIEF`: drawn flat). */
@@ -606,7 +615,7 @@ export class VoxelChunkView {
       if (s.n === 0 || s.radius === 0) return;
       this.relief = new VoxelReliefDraw(this.root, this.shading, this.shadows, GROUND_RENDER_ORDER);
       ground.carveWith(this.relief);
-      this.warmRelief();
+      this.warmNear();
     }
     if (this.relief.set(s)) ground.recarve();
   }

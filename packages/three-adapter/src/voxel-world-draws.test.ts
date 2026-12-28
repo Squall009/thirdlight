@@ -1,10 +1,11 @@
 /** When a game page makes and shows the batches of voxel draws the simulation sends (voxel-world-draws.ts). */
 import { frameArbiter } from '@thirdlight/shared';
-import { NEAR_COVER_HIDDEN, NO_RELIEF, VOXEL_SIZE_M, type ChunkDrawBatch, type NearCoverWire } from '@thirdlight/voxel';
+import { NEAR_COVER_HIDDEN, NO_RELIEF, VOXEL_SIZE_M, type ChunkDrawBatch, type NearCoverWire, type ReliefSettings } from '@thirdlight/voxel';
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { gpuPassHides } from './gpu-pass-hides';
+import type { WarmDraw } from './program-warmer';
 import { VoxelChunkView } from './voxel-chunk-view';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { drawnLevelsOf, VoxelWorldDraws } from './voxel-world-draws';
@@ -39,6 +40,25 @@ describe('a page that shows its worlds in several pictures', () => {
     expect(draws.nearSettled()).toBe(true);
     // The farthest corner of each one's own cover.
     expect([reach(0), reach(1)]).toEqual([expect.closeTo(Math.hypot(1, 1, 1) * chunkM, 6), expect.closeTo(Math.hypot(21, 1, 1) * chunkM, 6)]);
+    draws.dispose();
+  });
+});
+
+describe('a page that builds its programs at their first draw', () => {
+  it('is handed what carving needs once a world asks for relief, and nothing before or beside it', () => {
+    const scene = new THREE.Scene();
+    const renderer = { backend: { isWebGPUBackend: true, device: { features: new Set(['indirect-first-instance']) } }, initTexture: () => undefined } as unknown as VoxelGridRenderer;
+    const handed: WarmDraw[] = [];
+    const draws = new VoxelWorldDraws({ scene: () => scene, renderer: () => renderer, report: () => undefined, warmCarving: (d) => handed.push(d) });
+    const told = (relief: ReliefSettings): number => {
+      draws.receive({ world: 'w', edge: 32, chunks: [], swaps: [], sentAt: 0, joinMs: 0, relief });
+      return handed.length;
+    };
+    expect(told(NO_RELIEF)).toBe(0);
+    expect(told({ n: 4, radius: 32 })).toBe(2);
+    // The programs of the draw near surfaces share, and the one that carves.
+    expect(handed.map((d) => [d.kind, d.background, d.wanted() && d.objects!().length])).toEqual([['voxel-ground', true, 4], ['voxel-ground', true, 1]]);
+    expect([told({ n: 2, radius: 32 }), told(NO_RELIEF), told({ n: 4, radius: 32 })]).toEqual([2, 2, 2]);
     draws.dispose();
   });
 });

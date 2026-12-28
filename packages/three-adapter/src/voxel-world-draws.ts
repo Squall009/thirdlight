@@ -169,6 +169,8 @@ export interface VoxelWorldDrawsOptions {
    * and its kits' pieces when the world is opened, its far draws as they are made (absent: built at their first draw).
    */
   warm?(d: WarmDraw): void;
+  /** Without {@link warm}: where what carving needs is handed, once a world asks for relief (absent: nothing is carved). */
+  warmCarving?(d: WarmDraw): void;
   /** The rooms the page's see-through subjects stand in: the batches' answers go to it (absent: none are kept). */
   readonly rooms?: Pick<VoxelFocusRooms, 'answer' | 'drop'>;
   /** The kit pieces every world draws (absent: none until {@link VoxelWorldDraws.setKits}). */
@@ -991,8 +993,9 @@ export class VoxelWorldDraws {
     scene.add(view.root);
     view.ground?.drawIn(scene);
     view.root.updateMatrixWorld(true);
-    const warm = this.opts.warm;
-    if (warm !== undefined) view.warm((d) => warm(d));
+    const { warm, warmCarving } = this.opts;
+    const to = warm ?? warmCarving;
+    if (to !== undefined) view.warm((d) => to(d), warm === undefined);
     const decals = voxelWorldDecalsOf(scene);
     view.setDecalLayers(decals?.layersOf(name));
     view.setDecalSurfaces(decals?.surfaces ?? null);

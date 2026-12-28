@@ -444,6 +444,8 @@ export class SceneVoxels {
       renderer: () => (adapter().rendererStarting() ? null : ((adapter().currentRenderer?.() ?? null) as VoxelGridRenderer | null)),
       report: (world, bytes, coarse, kits) => this.post({ t: 'drawn', world, bytes, coarse, kits }),
       applied: () => requestRender(),
+      // Near walls are carved once a world asks for relief and what that needs is built; the rest is built at its first draw.
+      warmCarving: (d) => adapter().warm?.(d),
       // The view's loader hands each array over to the caller: the draws dispose those they stop drawing.
       ...(this.host.mapBytes !== undefined ? { mapFile: this.mapFiles(this.host.mapBytes) } : {}),
       // The material pool's lines (a texture refused a slot, a full pool) beside the worlds' own, once each.

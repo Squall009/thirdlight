@@ -829,7 +829,9 @@ never past `level0`): carved whole to 4 m before it, fading to flat at it (`reli
 `voxelRelief`: `RELIEF_STEPS` 0 | 2 | 4 | 8 points along 16 pixels; absent, its tier's. A page takes `?voxelRelief=n`
 for every level. `ctx.voxels.setRings({levels: {relief}})` changes the distance at run time; `rings()` reports it and
 `reliefSteps`. Play, exports and the Scene view draw it (`VoxelWorldDraws`); WebGPU with first-instance indirect draws
-only, elsewhere everything is drawn flat.
+only, elsewhere everything is drawn flat. The Scene view builds its other programs at their first draw: it hands the
+warmer the shared ground draw's and the carving's once a world asks for relief (`warmCarving`), so without relief it
+draws as before, and, drawing on demand, it draws on until they are there (`VoxelGroundPool.coming`).
 
 **Shadows and collision** are the flat surface's: carved surfaces cast none of their own, and a carved point asks for
 its shadow from where it would lie on its face (`receivedShadowPositionNode`), so a joint gets no shadow of its own. The

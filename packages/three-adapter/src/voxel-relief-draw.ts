@@ -202,6 +202,11 @@ export class VoxelReliefDraw {
     return this.ready && this.asked;
   }
 
+  /** It is to carve and its program is there: what it waits for are the pass's, which are asked for in each frame. */
+  get starting(): boolean {
+    return this.asked && this.built && !this.ready && !programRefused(this.material);
+  }
+
   /** Whether one of the surfaces within reach may be carved now that might not be when they were chosen, or the reverse. */
   get outdated(): boolean {
     for (const [s, free] of this.reached) if (s.free() !== free) return true;

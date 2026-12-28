@@ -515,6 +515,46 @@ describe('near surfaces whose bodies are drawn carved', () => {
       expect([live, s.draws(wall, s.camera)]).toEqual([36, 12]);
     });
 
+    it('come to be carved with the world\'s, and whole again, in a view that draws a frame only when asked', async () => {
+      const s = placed();
+      s.chunk(0, -1, 1);
+      const wall = s.grid(-8, -20).chunk(0, 0, 2);
+      const renderer = Object.assign(s.renderer, { compileComputeAsync: async () => undefined });
+      // What a frame drew once is left out of none after it.
+      const seen = new Set<THREE.Object3D>();
+      attachFirstDraws(s.scene, { draws: (o: THREE.Object3D) => seen.has(o) } as unknown as FirstDraws);
+      let picture: { world: [number, number][]; wall: number } | null = null;
+      /** The next frame; true when it asks for another. */
+      const frame = (): boolean => {
+        s.frame();
+        s.pool.carve(renderer, s.culler.view, [{ lines: 1080 }]);
+        const again = s.pool.coming;
+        picture = drawWithAsyncPipelines(renderer, s.scene, s.camera, [], () => ({ world: s.drawn(s.camera), wall: s.draws(wall, s.camera) }));
+        if (s.relief.mesh.visible) seen.add(s.relief.mesh);
+        return again;
+      };
+      const rest = async (): Promise<void> => {
+        while (frame()) await new Promise((r) => setTimeout(r));
+      };
+      // The carving's program is not there yet: whoever builds it asks for the frame that finds it.
+      s.relief.built = false;
+      expect(frame()).toBe(false);
+      s.relief.built = true;
+      expect(s.pool.coming).toBe(true);
+      await rest();
+      expect(picture).toEqual({ world: [[1, 12]], wall: 12 });
+      s.relief.set(NO_RELIEF);
+      s.pool.recarve();
+      await rest();
+      expect(picture).toEqual({ world: [[1, 36]], wall: 36 });
+      // One the device refused is waited for no longer.
+      s.relief.set({ n: 4, radius: 32 });
+      s.pool.recarve();
+      markRefused(s.relief.material);
+      await rest();
+      expect(picture).toEqual({ world: [[1, 36]], wall: 36 });
+    });
+
     it('are asked nothing while nothing is carved', () => {
       const s = placed();
       const asked: THREE.Object3D[] = [];
