@@ -73,7 +73,7 @@ describe('placed models at rest', () => {
         batcher.touch(root);
       },
     });
-    graph.onEntityMoves((id) => rest.moves(id));
+    graph.onEntityMoved('before', (id) => rest.moves(id));
     const material = new THREE.MeshStandardMaterial();
     const place = (id: string, x: number): void => void graph.world.setLocal(id, [x, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
     const arrive = (id: string): THREE.Mesh => {

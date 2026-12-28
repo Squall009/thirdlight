@@ -17,6 +17,7 @@ import type * as THREE from 'three';
 import { pageFlagOn } from '@thirdlight/shared';
 
 import { chainStandsAsPlaced } from './entity-refs';
+import type { RenderGraph } from './render-graph';
 import { pageSearch } from './renderer-factory';
 import { isStaticCaster } from './shadow-casters';
 import { unmarkStatic } from './static-merge';
@@ -84,7 +85,10 @@ export class AtRest {
   }
 }
 
-/** The objects at rest of an adapter that merges what is static as it loads (null: only what is marked counts as static). */
-export function createAtRest(merges: boolean, host: AtRestHost): AtRest | null {
-  return merges && pageFlagOn(pageSearch(), AT_REST_URL_PARAM) ? new AtRest(host) : null;
+/** The objects at rest of an adapter that merges what is static as it loads, which `graph` places (null: only what is marked counts as static). */
+export function createAtRest(merges: boolean, graph: RenderGraph, host: Omit<AtRestHost, 'node'>): AtRest | null {
+  if (!merges || !pageFlagOn(pageSearch(), AT_REST_URL_PARAM)) return null;
+  const rest = new AtRest({ ...host, node: (id) => graph.node(id) });
+  graph.onEntityMoved('before', (id) => rest.moves(id));
+  return rest;
 }

@@ -162,6 +162,11 @@ export class AdapterEntities {
     return boxMesh;
   }
 
+  /** The scene a model of `id` is static in, by its author's mark or as long as nothing moves it (undefined: in none). */
+  staticScopeOf(id: string): string | undefined {
+    return this.staticScopes.get(id) ?? this.deps.atRest?.scopeFor(id);
+  }
+
   /** Realize an entity's document (`sceneId`: the scene it came with; null for a spawned or scene-less one). */
   realize(e: EntityDoc, sceneId: string | null = null): void {
     const { graph, materials } = this.deps;
