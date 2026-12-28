@@ -725,9 +725,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const m = d.handle.mesh;
     if (!occlusionMayTestFor(m, this.cameras)) return;
     const vd = d.handle.viewDraw();
-    // Too few triangles in view to win back the draw's second encode and upkeep: drawn whole this frame.
+    // Too few triangles in view to win back the draw's second encode and upkeep: drawn whole this frame (which draws
+    // more than those in view where the columns do not lead with them).
     // A draw whose cost is its fragments is listed even with none in view (it draws none then, not all).
-    if (vd === null || (d.handle.fragmentBound !== true && !copiesInViewWorthCulling(vd.count, d.triangles))) return;
+    if (vd === null || (d.handle.fragmentBound !== true && !copiesInViewWorthCulling(vd.whole ?? vd.count, d.triangles))) return;
     // How far wind moves its copies now (asked each frame: the wind changes); no known bound: drawn whole.
     const reach = d.box ? 0 : vertexReachOf(m);
     if (reach === null) return;
@@ -736,13 +737,25 @@ export class InstanceOcclusion implements InstanceCullerHost {
       d.copied = Number.NaN;
       d.copiedSlots = Number.NaN;
     }
-    // No range within the pools' limit: drawn whole this frame.
-    if (d.base < 0 && !this.place(d)) return;
+    // No range within the pools' limit: drawn whole this frame. A draw whose columns do not lead with the copies in view
+    // is let go of for good: it puts them first again, as without culling.
+    if (d.base < 0 && !this.place(d)) {
+      if (vd.whole !== undefined) this.letGo(d);
+      return;
+    }
     this.copy(d, vd);
     d.n = vd.count;
     d.firstPass = this.passes.firstPass(m);
     d.row = this.frameRows.length;
     this.frameRows.push(d);
+  }
+
+  /** `d` is not culled any more, nor taken again while it wears what it wears. */
+  private letGo(d: Draw): void {
+    this.forget(d);
+    d.handle.indirect = null;
+    d.handle.markCulled(false);
+    this.passed.set(d.handle, d.handle.mesh.material);
   }
 
   /** Nothing of the picture drawn next has run. */
@@ -997,11 +1010,22 @@ export class InstanceOcclusion implements InstanceCullerHost {
     if (bySlot !== undefined) {
       if (d.copiedSlots !== bySlot.version) {
         const k = Math.min(bySlot.count, d.cap);
-        bySlot.write(m, d.copies);
-        s.set(spheres.subarray(0, k * 4), d.copies * 4);
-        if (d.reach > 0) for (let i = 0; i < k; i += 1) s[(d.copies + i) * 4 + 3] = s[(d.copies + i) * 4 + 3]! + d.reach;
-        this.dirty.matrices.add(d.copies * COPY_FLOATS, (d.copies + k) * COPY_FLOATS);
-        this.dirty.spheres.add(d.copies * 4, (d.copies + k) * 4);
+        const parts = bySlot.parts?.since(d.copiedSlots) ?? null;
+        if (parts === null) {
+          bySlot.write(m, d.copies);
+          this.copySpheres(d, spheres, 0, k);
+        } else {
+          for (let i = 0; i < parts.length; i += 2) {
+            const start = parts[i]!;
+            const end = Math.min(k, parts[i + 1]!);
+            if (end <= start) continue;
+            bySlot.parts!.write(m, d.copies, start, end);
+            this.copySpheres(d, spheres, start, end);
+            // Another copy may be at a slot now: what was seen of the one before says nothing of it.
+            (p.visible.array as Uint32Array).fill(0, d.base + start, d.base + end);
+            this.dirty.visible.add(d.base + start, d.base + end);
+          }
+        }
         d.copiedSlots = bySlot.version;
       }
       if (d.copied !== vd.version) {
@@ -1026,6 +1050,15 @@ export class InstanceOcclusion implements InstanceCullerHost {
     }
     this.dirty.slots.add(d.base, d.base + n);
     d.copied = vd.version;
+  }
+
+  /** The world spheres of the draw's slots `start` to `end` beside its copies, which were just written: both go to the GPU. */
+  private copySpheres(d: Draw, spheres: Float32Array, start: number, end: number): void {
+    const s = this.pools.spheres.array as Float32Array;
+    s.set(spheres.subarray(start * 4, end * 4), (d.copies + start) * 4);
+    if (d.reach > 0) for (let i = start; i < end; i += 1) s[(d.copies + i) * 4 + 3] = s[(d.copies + i) * 4 + 3]! + d.reach;
+    this.dirty.matrices.add((d.copies + start) * COPY_FLOATS, (d.copies + end) * COPY_FLOATS);
+    this.dirty.spheres.add((d.copies + start) * 4, (d.copies + end) * 4);
   }
 
   /** The table the copy sets' rows were last written to, and whether one of them was fresh then (it is written again). */

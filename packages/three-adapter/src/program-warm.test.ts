@@ -153,7 +153,7 @@ describe('a scene\'s programs warmed at its load', () => {
     v.dispose();
   });
 
-  it('compiles no group over the bound: 40 model programs go as 16, 16 and 8, one compile a frame, the present held until the last; ready\'s programs settle the frame after', async () => {
+  it('builds 40 model programs handed before the first picture as one compile, the present held until it is through; ready\'s programs settle the frame after', async () => {
     const p = page();
     await p.settleAll();
     const graph = new RenderGraph(new THREE.Scene(), () => false);
@@ -173,17 +173,17 @@ describe('a scene\'s programs warmed at its load', () => {
       const held = await p.frame();
       states.push(`${held ? 'held' : 'shown'}:${programsStateOf(p.gate.idle(), p.warmer.stats())}`);
     }
-    expect(p.groups().map((g) => g.length)).toEqual([16, 16, 8]);
-    expect(p.gate.diagnostics()!.groups).toBe(3);
-    // Three held frames (a group each), then the frame that releases the held draws: settled, presented.
-    expect(states).toEqual(['held:waiting', 'held:waiting', 'held:waiting', 'shown:settled', 'shown:settled', 'shown:settled']);
+    expect(p.groups().map((g) => g.length)).toEqual([40]);
+    expect(p.gate.diagnostics()!.groups).toBe(1);
+    // One held frame, then the one that releases the held draws: settled, presented.
+    expect(states).toEqual(['held:waiting', 'shown:settled', 'shown:settled', 'shown:settled', 'shown:settled', 'shown:settled']);
     // A model of programs already built adds no compile and holds no frame.
     graph.addEntity('again', null);
     const again = new THREE.Group();
     for (const m of model.children) again.add(new THREE.Mesh(geo, (m as THREE.Mesh).material));
     graph.nodeFor('again')!.add(again);
     expect(await p.frame()).toBe(false);
-    expect(p.groups().length).toBe(3);
+    expect(p.groups().length).toBe(1);
   });
 
   it('stops no frame for a world opened while frames present: its shadow stand-ins stay hidden, their programs built one draw a frame', async () => {

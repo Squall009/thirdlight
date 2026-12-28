@@ -19,7 +19,7 @@ import type { InstanceOcclusion } from './occlusion-instances';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { passCastersOf } from './pass-casters';
 import { passDrawListOf, type PassDrawList } from './pass-draw-list';
-import { casterMeetsRegion, casterSphereOf, DrawnCasters, isStaticCaster } from './shadow-casters';
+import { casterMeetsRegion, casterSphereOf, DrawnCasters, isStaticCaster, type CasterRegionTest } from './shadow-casters';
 import { withPlainShadow, withShadowSources } from './shadow-source';
 import { FOOTPRINT_MAX_CORNERS, type ViewFootprint } from './shadow-view-footprint';
 import { MOST_VIEWS, STATIC_SHADOW_CAMERA_KEY } from './view-cull';
@@ -116,6 +116,8 @@ export class PassShadowNode extends ShadowNodeBase {
     for (const v of this.views!) if (v.meetsSphere(sp)) return true;
     return false;
   };
+  /** What the drawing at hand asks of the parts of a draw cast part by part: the strip or slice drawn, or what the views read (null: the whole map); one function a drawing. */
+  private meetsPart: CasterRegionTest | null = null;
   /** The casters three walks for the dynamic map: a static one is the filter's to judge (the map it is missing from is told). */
   private readonly walked = (o: THREE.Object3D): boolean => isStaticCaster(o) || this.shadesView(o);
   /** Scratch bounds for per-strip reach tests during a shift. */
@@ -178,8 +180,11 @@ export class PassShadowNode extends ShadowNodeBase {
         } else if (want && this.staticReach !== null && !this.staticReach(object)) {
           return;
         } else if (!want && !this.shadesView(object)) return;
-        // A batch cast member by member draws those this map takes.
-        if (passCastersOf(object)?.pick(rest[1] as THREE.Camera, this.views === null ? null : this.meetsView) === 0) return;
+        // A draw cast part by part draws what this map takes of it (none of it now: the map is not without it).
+        if (passCastersOf(object)?.pick(rest[1] as THREE.Camera, this.meetsPart) === 0) {
+          if (want && !this.checkPass) this.recordDrawn(object);
+          return;
+        }
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance') {
           if (want && !this.checkPass) this.recordDrawn(object);
@@ -406,6 +411,7 @@ export class PassShadowNode extends ShadowNodeBase {
         shadowMap.scissor.set(strip.x, strip.y, strip.width, strip.height);
         shadowMap.scissorTest = true;
         this.staticReach = stripReach;
+        this.meetsPart = testStrip;
         this.drawn = 0;
         withEmptyInstanceDraws(() => {
           if (merged !== null) {
@@ -428,7 +434,7 @@ export class PassShadowNode extends ShadowNodeBase {
       }
     } finally {
       this.staticReach = baseReach;
-      this.mergedDraws = null;
+      this.meetsPart = this.mergedDraws = null;
       nodeFrame.scene = prevFrameScene;
       if (prevFrameCamera !== undefined) nodeFrame.camera = prevFrameCamera;
       scene.name = prevSceneName;
@@ -505,6 +511,7 @@ export class PassShadowNode extends ShadowNodeBase {
       shadowMap.scissor.set(rect.x, rect.y, rect.width, rect.height);
       shadowMap.scissorTest = true;
       this.staticReach = regionReach;
+      this.meetsPart = testSphere;
       this.drawn = 0;
       withEmptyInstanceDraws(() => {
         if (merged !== null) {
@@ -525,7 +532,7 @@ export class PassShadowNode extends ShadowNodeBase {
       }, regionReach);
     } finally {
       this.staticReach = baseReach;
-      this.mergedDraws = null;
+      this.meetsPart = this.mergedDraws = null;
       nodeFrame.scene = prevFrameScene;
       if (prevFrameCamera !== undefined) nodeFrame.camera = prevFrameCamera;
       scene.name = prevSceneName;
@@ -706,6 +713,7 @@ export class PassShadowNode extends ShadowNodeBase {
     this.underlaid = false;
     this.drawnWith.clear();
     this.leftOut.clear();
+    this.meetsPart = this.views === null ? null : (sp) => this.meetsView(sp);
     const span = this.staticPass ? STATIC_MAP_SPAN : DYNAMIC_MAP_SPAN;
     threadProfiler.begin(span);
     const at = frameParts.on ? performance.now() : 0;

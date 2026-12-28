@@ -47,6 +47,10 @@ export interface TestGlbOptions {
   readonly extensionsRequired?: readonly string[];
   /** Override the JSON chunk text (for malformed-JSON cases). */
   readonly rawJson?: string;
+  /** A kit file: the scene's own nodes by these names, each the same triangle, in place of the one hierarchy (no clips). */
+  readonly pieces?: readonly string[];
+  /** The one of `pieces` whose triangle is skinned, by a bone that is a node of the scene beside them (`Hips`). */
+  readonly skinnedPiece?: string;
 }
 
 interface BufferViewRef {
@@ -108,6 +112,8 @@ export function buildGlb(options: TestGlbOptions = {}): Uint8Array {
     rotations.push(bin.push(float32([0, 0, 0, 1, 0, 0, Math.SQRT1_2, Math.SQRT1_2])));
   }
   const image = withImage ? bin.push(decodeBase64(ONE_PIXEL_PNG_BASE64)) : null;
+  const joints = options.skinnedPiece !== undefined ? bin.push(new Array<number>(12).fill(0)) : null;
+  const weights = joints !== null ? bin.push(float32([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])) : null;
   const bufferByteLength = bin.byteLength();
 
   const bufferViews: Record<string, unknown>[] = [
@@ -182,6 +188,20 @@ export function buildGlb(options: TestGlbOptions = {}): Uint8Array {
     json.images = [{ name: 'px', bufferView: bufferViews.length - 1, mimeType: 'image/png' }];
     json.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }];
     json.textures = [{ source: 0, sampler: 0 }];
+  }
+  if (options.pieces !== undefined) {
+    const meshes = json.meshes as Record<string, unknown>[];
+    const nodes: Record<string, unknown>[] = options.pieces.map((name) => ({ name, mesh: 0 }));
+    if (joints !== null && weights !== null) {
+      bufferViews.push({ buffer: 0, byteOffset: joints.offset, byteLength: joints.length }, { buffer: 0, byteOffset: weights.offset, byteLength: weights.length });
+      accessors.push({ bufferView: bufferViews.length - 2, componentType: 5121, count: 3, type: 'VEC4' }, { bufferView: bufferViews.length - 1, componentType: 5126, count: 3, type: 'VEC4' });
+      meshes.push({ name: 'Skinned', primitives: [{ attributes: { ...attributes, JOINTS_0: accessors.length - 2, WEIGHTS_0: accessors.length - 1 }, indices: 1, material: 0, mode: 4 }] });
+      nodes[options.pieces.indexOf(options.skinnedPiece!)] = { name: options.skinnedPiece, mesh: 1, skin: 0 };
+      nodes.push({ name: 'Hips' });
+      json.skins = [{ joints: [nodes.length - 1] }];
+    }
+    json.nodes = nodes;
+    json.scenes = [{ name: 'Scene', nodes: nodes.map((_, i) => i) }];
   }
   if (options.extensionsUsed !== undefined) json.extensionsUsed = [...options.extensionsUsed];
   if (options.extensionsRequired !== undefined) json.extensionsRequired = [...options.extensionsRequired];

@@ -302,6 +302,20 @@ function shareSurfaceWeights(root: Object3D): void {
   });
 }
 
+/** Whether anything under `root` is skinned: its bones may hang anywhere in its file. */
+function hasSkinnedMesh(root: Object3D): boolean {
+  let found = false;
+  root.traverse((o) => void ((o as { isSkinnedMesh?: boolean }).isSkinnedMesh === true && (found = true)));
+  return found;
+}
+
+/** A copy of `scene` with copies of `children` alone: a kit file's one piece, without the dozens beside it. */
+function copyWith(scene: Object3D, children: readonly Object3D[]): Object3D {
+  const copy = scene.clone(false);
+  for (const child of children) copy.add(child.clone());
+  return copy;
+}
+
 /** The nodes the file's clips move, as the loader made them (one outside the scene is made here, as the loader would for its clip). */
 async function nodesOf(gltf: GLTF, file: ModelFile): Promise<Map<number, Object3D>> {
   const out = new Map<number, Object3D>();
@@ -458,11 +472,16 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
         animations,
         ...(packed !== null ? { clipFacts: packed.facts } : {}),
         // SkeletonUtils.clone rebinds skinned meshes to the clone's own bones
-        // (Object3D.clone would leave them driven by the original skeleton).
-        createInstance: () => {
-          if (!measured) setRestBounds(gltf.scene);
-          measured = true;
-          const copy = cloneSkinned(gltf.scene);
+        // (Object3D.clone would leave them driven by the original skeleton): what is skinned is copied with its whole file.
+        createInstance: (keeps) => {
+          const kept = keeps === undefined ? null : gltf.scene.children.filter(keeps);
+          let copy: Object3D;
+          if (kept !== null && !kept.some(hasSkinnedMesh)) copy = copyWith(gltf.scene, kept);
+          else {
+            if (!measured) setRestBounds(gltf.scene);
+            measured = true;
+            copy = cloneSkinned(gltf.scene);
+          }
           shareSurfaceWeights(copy);
           return copy;
         },

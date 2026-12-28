@@ -124,6 +124,8 @@ export interface AdapterClustersDeps {
   readonly staticRevision: () => number;
   /** The static casters' changes reported where they happened since the last frame (null: none kept): a tile whose view one reaches is drawn again. */
   readonly staticChanges?: () => LocalShadowChanges | null;
+  /** Since when a caster that is no static one stands where it is (0: it moves; absent: all do). */
+  readonly standsSince?: (o: THREE.Object3D) => number;
   /** Draw another frame (a host drawing on demand: a shadow is still fading in or out, a cookie's tile arrived). */
   readonly drawAgain: () => void;
 }
@@ -221,7 +223,7 @@ export class AdapterClusters {
   constructor(private readonly d: AdapterClustersDeps, heatView = false) {
     this.heat.wanted = heatView;
     this.abilities = new LightAbilities(CLUSTER_ABILITIES, d.turns ?? NO_TURNS);
-    this.atlas = new AdapterShadowAtlas({ movers: d.movers, staticRevision: d.staticRevision, ...(d.staticChanges !== undefined ? { staticChanges: d.staticChanges } : {}) }, DEFAULT_SHADOW_ATLAS);
+    this.atlas = new AdapterShadowAtlas({ movers: d.movers, staticRevision: d.staticRevision, ...(d.staticChanges !== undefined ? { staticChanges: d.staticChanges } : {}), ...(d.standsSince !== undefined ? { standsSince: d.standsSince } : {}) }, DEFAULT_SHADOW_ATLAS);
     this.cookieAtlas = new CookieAtlas(() => d.drawAgain());
   }
 

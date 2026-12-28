@@ -40,7 +40,7 @@ function crowd(places: readonly Place[]): { batch: AttributeInstancedMesh; caste
   batch.count = places.length;
   batch.mesh.castShadow = true;
   batch.markChanged();
-  return { batch, casters: castByPass(batch, source), put };
+  return { batch, casters: castByPass(batch, source, () => undefined), put };
 }
 
 /** The characters a draw of `mesh` draws now, by number. */
@@ -193,7 +193,7 @@ describe('a crowd spread wider than the maps', () => {
     scene.add(batch.mesh);
     const { renderer } = recordingRenderer();
     const casts = castsOf(renderer, casters);
-    const atlas = new AdapterShadowAtlas({ movers: () => ({ changed: [], moved: [], still: [] }), staticRevision: () => 0 }, 2048);
+    const atlas = new AdapterShadowAtlas({ movers: () => ({ changed: [], shown: [], moved: [], still: [] }), staticRevision: () => 0 }, 2048);
     const input = new ClusterLights();
     const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 200);
     camera.position.set(0, 2, 20);

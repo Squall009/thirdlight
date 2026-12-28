@@ -15,12 +15,17 @@
  * a door whose animation has ended. It counts as moved once a joint, or the
  * part itself, has gone {@link MOVED_M} from where it was when it last did: a
  * shadow is as fine as a lamp's texels, not finer.
+ *
+ * What nobody marked static may still never move: most of a level's placed
+ * models. One the graph has not moved for a while stands (`standsSince`), and
+ * the atlas keeps its shadow as it does a static caster's until it moves.
  */
 import * as THREE from 'three';
 
 import type { BatchMembership } from './batching';
 import { CharacterSkeleton } from './character-skeleton';
-import { castsWithin, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
+import { castsWithin, isStaticCaster, MOVING_CASTER_KEY, shadowMovesByMaterial } from './shadow-casters';
+import { SPRITE_ROW_KEY } from './sprite-rows';
 
 /** How far a part goes before it counts as moved (m): about a texel of a lamp's largest tile, a metre or two from the lamp. */
 const MOVED_M = 0.005;
@@ -28,18 +33,43 @@ const MOVED_M = 0.005;
 const JOINT_REACH = 0.25;
 /** The numbers kept of where a part was: its place and two of its axes. */
 const PART_NUMBERS = 9;
+/** Drawn frames a mesh stays where it is before it counts as standing: what moves is told of every frame. */
+const STANDS_AFTER = 20;
 
 const _sphere = new THREE.Sphere();
 const _origin = new THREE.Vector3();
 
 /** What moves near the lamps (x, y, z, r each). */
 export interface FrameMovers {
-  /** Where the lamps see something else since the last drawn frame: something came, left, was shown, or was moved from there or to there. */
+  /** Where the lamps see something else since the last drawn frame that is no static caster: it came, left, or was moved from there or to there. */
   readonly changed: ArrayLike<number>;
+  /** Where something was shown again that was kept from the frames: static casters among it. */
+  readonly shown: ArrayLike<number>;
   /** Posed every frame, and moved since the last drawn one: where it is now (the views it was in are known by having shown it). */
   readonly moved: ArrayLike<number>;
   /** Posed every frame, and stands as it did when it last moved. */
   readonly still: ArrayLike<number>;
+}
+
+/** Where a mesh was when it was last told of, in which drawn frame, and the shape it had. */
+interface Told {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  frame: number;
+  shape: number;
+}
+
+/** What a mesh draws of its geometry, as a number: another one once its vertices were written again. */
+function shapeOf(o: THREE.Object3D): number {
+  const { id, attributes, index, drawRange } = (o as THREE.Mesh).geometry;
+  const p = attributes['position'] as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+  const written = p === undefined ? 0 : (p as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute === true ? (p as THREE.InterleavedBufferAttribute).data.version : (p as THREE.BufferAttribute).version;
+  let n = Math.imul(id, 31) + written;
+  n = Math.imul(n, 31) + (index?.version ?? 0);
+  n = Math.imul(n, 31) + drawRange.start;
+  return (Math.imul(n, 31) + (Number.isFinite(drawRange.count) ? drawRange.count : -1)) | 0;
 }
 
 /** Whether a part placed by the matrix `e` left the place `was` has of it (from `at`), or turned so that a point `arm` metres from its origin did. */
@@ -90,11 +120,15 @@ export class SceneMovers implements BatchMembership {
   private readonly posed = new Set<THREE.Object3D>();
   /** Where each of those was when it last moved: a skeleton's joints, or the mesh itself. */
   private readonly places = new WeakMap<object, Float64Array>();
-  /** Where each of the others was when it was last told of (x, y, z, r). */
-  private readonly told = new WeakMap<THREE.Object3D, Float64Array>();
+  /** Where each of the others was when it was last told of. */
+  private readonly told = new WeakMap<THREE.Object3D, Told>();
+  /** The drawn frames so far. */
+  private frame = 1;
   /** Spheres of what changed the frame before (what `movers` answers) and this frame (filling). */
   private changed: number[] = [];
   private changedFrame: number[] = [];
+  private shownLast: number[] = [];
+  private shownFrame: number[] = [];
   /** Spheres of the posed meshes looked at since the last drawn frame: those that moved, and those that stand. */
   private readonly moving: number[] = [];
   private readonly still: number[] = [];
@@ -141,7 +175,7 @@ export class SceneMovers implements BatchMembership {
         if (!o.castShadow || (o as THREE.Mesh).isMesh !== true) return;
         // A draw of many objects that does not say where they are: anywhere.
         if (!(this.tracked.has(o) && placeSphere(o)) && castsWithin(o, _sphere) === null) _sphere.set(_origin, Infinity);
-        this.noteSphere();
+        this.noteSphere(this.shownFrame);
       });
     }
   }
@@ -153,12 +187,30 @@ export class SceneMovers implements BatchMembership {
 
   /** Once a drawn frame: what changed since the last one becomes what `movers` answers. */
   update(): void {
+    this.frame += 1;
     [this.changed, this.changedFrame] = [this.changedFrame, this.changed];
     this.changedFrame.length = 0;
+    [this.shownLast, this.shownFrame] = [this.shownFrame, this.shownLast];
+    this.shownFrame.length = 0;
     this.moving.length = 0;
     this.still.length = 0;
     this.looked.clear();
     this.skeletons.clear();
+  }
+
+  /**
+   * The drawn frame since which the mesh `o`, which is no static caster, stands as it is: it was not moved for a while,
+   * and nothing else changes its shadow either (0: it moves, moved just now, or is not known here).
+   */
+  standsSince(o: THREE.Object3D): number {
+    const t = this.told.get(o);
+    if (t === undefined || shadowMovesByMaterial(o) || o.userData[SPRITE_ROW_KEY] !== undefined || (o as THREE.Mesh).morphTargetInfluences !== undefined) return 0;
+    const shape = shapeOf(o);
+    if (shape !== t.shape) {
+      t.shape = shape;
+      t.frame = this.frame;
+    }
+    return this.frame - t.frame < STANDS_AFTER ? 0 : t.frame;
   }
 
   /** What moved since the last drawn frame, and what could have and did not, within the spheres `lamps` (x, y, z, r each). */
@@ -169,7 +221,7 @@ export class SceneMovers implements BatchMembership {
       const { center: c, radius } = _sphere;
       (this.left(o, radius) ? this.moving : this.still).push(c.x, c.y, c.z, radius);
     }
-    return { changed: this.changed, moved: this.moving, still: this.still };
+    return { changed: this.changed, shown: this.shownLast, moved: this.moving, still: this.still };
   }
 
   /** Whether a posed mesh left the place it was in when it last did (it is there from now on). */
@@ -197,25 +249,26 @@ export class SceneMovers implements BatchMembership {
   /** A static caster is not a mover: what changes of it is reported to the static shadows, which the lamps hear too. */
   private noteMover(o: THREE.Object3D): void {
     if (!o.castShadow || isStaticCaster(o) || !placeSphere(o)) return;
-    this.noteSphere();
+    this.noteSphere(this.changedFrame);
     if (this.posed.has(o)) return;
     const { center: c, radius } = _sphere;
     const was = this.told.get(o);
     if (was === undefined) {
-      this.told.set(o, Float64Array.of(c.x, c.y, c.z, radius));
+      this.told.set(o, { x: c.x, y: c.y, z: c.z, radius, frame: this.frame, shape: shapeOf(o) });
       return;
     }
     // A view that holds only the place it left would keep its shadow there.
-    if (was[0] !== c.x || was[1] !== c.y || was[2] !== c.z) this.changedFrame.push(was[0]!, was[1]!, was[2]!, was[3]!);
-    was[0] = c.x;
-    was[1] = c.y;
-    was[2] = c.z;
-    was[3] = radius;
+    if (was.x !== c.x || was.y !== c.y || was.z !== c.z) this.changedFrame.push(was.x, was.y, was.z, was.radius);
+    was.x = c.x;
+    was.y = c.y;
+    was.z = c.z;
+    was.radius = radius;
+    was.frame = this.frame;
   }
 
-  private noteSphere(): void {
+  private noteSphere(into: number[]): void {
     const { center: c, radius } = _sphere;
-    this.changedFrame.push(c.x, c.y, c.z, radius);
+    into.push(c.x, c.y, c.z, radius);
   }
 }
 

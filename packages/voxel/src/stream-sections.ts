@@ -138,8 +138,11 @@ export interface SectionHost {
   /** Lane and distance² for a chunk's work outside an edit. */
   lane(cx: number, cy: number, cz: number): JobLane;
   distance2(cx: number, cy: number, cz: number): number;
-  /** Monotonic token that bumps whenever the streaming chunk distance order may have changed ({@link OrderStamp}). */
-  restOrderStamp?(): number;
+  /**
+   * A number that is another one whenever the order of the streaming chunks may have changed enough to be worked out
+   * again ({@link OrderStamp}). `dry`: nothing of the last order is left, so any change counts, however small.
+   */
+  restOrderStamp?(dry: boolean): number;
   setPart(cx: number, cy: number, cz: number, part: string, bytes: number): boolean;
   emit(e: SectionEvent): void;
   poke(): void;
@@ -251,15 +254,26 @@ function cloneApron(a: Apron): Apron {
   return { edge: a.edge, radius: a.radius, dense: a.dense.slice(), uniform: a.uniform.slice(), offsets: a.offsets.slice(), values: a.values.slice() };
 }
 
-/** A number that changes whenever one of the numbers it is told does: what is ordered by them is ordered again only then. */
+/**
+ * A number that changes whenever what it is told does: what is ordered by that is ordered again only then. Places may
+ * drift up to `slack` (on each axis) from where they were when it last changed: every soldier of a crowd is a place,
+ * and one of them always moves.
+ */
 export class OrderStamp {
   private stamp = 0;
   private was: readonly number[] = [];
+  private stood: readonly number[] = [];
 
-  of(now: readonly number[]): number {
-    if (now.length !== this.was.length || now.some((v, i) => !Object.is(v, this.was[i]))) this.stamp++;
+  of(now: readonly number[], places: readonly number[] = [], slack = 0): number {
+    const same =
+      now.length === this.was.length &&
+      places.length === this.stood.length &&
+      now.every((v, i) => Object.is(v, this.was[i])) &&
+      places.every((v, i) => Math.abs(v - this.stood[i]!) <= slack);
+    if (same) return this.stamp;
     this.was = now;
-    return this.stamp;
+    this.stood = places;
+    return ++this.stamp;
   }
 
   /** A new number whatever the last one was told. */
@@ -1091,11 +1105,11 @@ export class SectionDerives {
         room = this.dispatchChunk(list, split, Infinity, room);
       }
     }
-    if (editsOnly || room <= 0 || st.byChunk.size === 0 || performance.now() - t0 > msPerUpdate) return;
+    if (editsOnly || room <= 0 || st.byChunk.size === 0) return;
     // Streaming derives nearest the pool's key first (the focus, or the way ahead of a moving one): keep separate
     // near and far min-heaps ordered by distance and rebuild only when the focus, lead, detail mode or mip state moves.
     const now = this.host.deriveNow;
-    const stamp = this.host.restOrderStamp?.() ?? -1;
+    const stamp = this.host.restOrderStamp?.(st.nearHeap.length === 0 && st.farHeap.length === 0 && st.added.length === 0) ?? -1;
     if (!st.built || stamp < 0 || stamp !== st.stamp) {
       st.nearHeap.length = 0;
       st.farHeap.length = 0;
@@ -1124,25 +1138,23 @@ export class SectionDerives {
       }
       st.added.length = 0;
     }
-    while (st.nearHeap.length > 0) {
-      if (room <= 0 || performance.now() - t0 > msPerUpdate) break;
-      const ck = restHeapPop(st.nearHeap).ck;
-      if (st.edits.has(ck)) continue;
-      const list = takeWantedChunk(this.wanted, st, ck);
-      if (list === undefined) continue;
-      this.host.counters.deriveChecks++;
-      // A streaming derive whose estimate passes the line is cut into the fewest jobs that fit, as far as the pool has room.
-      room = this.dispatchChunk(list, 1, room, room);
-    }
-    while (st.farHeap.length > 0) {
-      if (room <= farRoomFloor || performance.now() - t0 > msPerUpdate) break;
-      const ck = restHeapPop(st.farHeap).ck;
-      if (st.edits.has(ck)) continue;
-      const list = takeWantedChunk(this.wanted, st, ck);
-      if (list === undefined) continue;
-      this.host.counters.deriveChecks++;
-      room = this.dispatchChunk(list, 1, room, room);
-    }
+    // One is looked at whatever the edits and the order took of the update: a world whose order alone costs more than an
+    // update has would otherwise never be built.
+    let any = false;
+    const send = (heap: RestEntry[], floor: number): void => {
+      while (heap.length > 0 && room > floor && !(any && performance.now() - t0 > msPerUpdate)) {
+        const ck = restHeapPop(heap).ck;
+        if (st.edits.has(ck)) continue;
+        const list = takeWantedChunk(this.wanted, st, ck);
+        if (list === undefined) continue;
+        any = true;
+        this.host.counters.deriveChecks++;
+        // A streaming derive whose estimate passes the line is cut into the fewest jobs that fit, as far as the pool has room.
+        room = this.dispatchChunk(list, 1, room, room);
+      }
+    };
+    send(st.nearHeap, 0);
+    send(st.farHeap, farRoomFloor);
   }
 
   /**

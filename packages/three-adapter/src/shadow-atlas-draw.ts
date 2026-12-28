@@ -42,6 +42,19 @@
  *   movers), and those a posed one was drawn in and has left. A tile drawn
  *   before the pipeline of one of its casters was there is drawn again once
  *   it is (`left-out-draws.ts`).
+ * - **What stands still is kept.** A view that something moves in is drawn
+ *   again every few frames, and nearly all it holds has not changed. So the
+ *   second time its casters that stand are due unchanged they are drawn into
+ *   a texture of their own, at the tile's place; from then on a redraw copies
+ *   their depth from there (one quad, in place of the wipe) and draws only
+ *   what moves over it. What stands is what is marked static
+ *   (`isStaticCaster`) and any placed model that has not moved for a while
+ *   (`scene-movers.ts`). They are drawn there again when a static change is
+ *   reported in the view, when those near the light are others, stand
+ *   elsewhere or wear something else, or when the light moved. A light that
+ *   moves all the time, or stands in a place still being built, never comes
+ *   to the second time: its casters are drawn at once, as in a view nothing
+ *   moves in. The texture, as large as the atlas, is made at the first need.
  * - **A light that waits for its turn after it moved** is sampled from where
  *   its tiles were drawn (its record keeps that place): depth drawn from one
  *   place and compared from another shades whole walls for a frame. A spot
@@ -72,16 +85,16 @@ import { buildingAhead } from './node-builds';
 import type { InstanceOcclusion } from './occlusion-instances';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { passCastersOf } from './pass-casters';
-import { PassDrawList } from './pass-draw-list';
+import { PassDrawList, type CasterPart, type StandsSince } from './pass-draw-list';
 import type { FrameMovers } from './scene-movers';
 import { ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { AREA_BACK_FACE, CUBE_FACES, cubeDepthTerms, placeCubeFace } from './shadow-cube';
-import { castsNear, isPreCompiling, type LocalShadowChanges } from './shadow-casters';
+import { BOX_NUMBERS, castsNear, isPreCompiling, isStaticCaster, type LocalShadowChanges } from './shadow-casters';
 import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
 import { CastersAlone } from './shadow-warm';
 
 const TSL: N = TSLTyped;
-const { float, positionGeometry, vec4 } = TSL;
+const { float, ivec2, positionGeometry, screenCoordinate, textureLoad, vec4 } = TSL;
 
 type StateFns = { resetRendererAndSceneState(r: unknown, s: THREE.Scene, state: object): object; restoreRendererAndSceneState(r: unknown, s: THREE.Scene, state: object): void };
 /** three's own save, reset and restore of the renderer and scene state around a shadow pass. */
@@ -107,14 +120,57 @@ export interface AtlasRenderer extends OwnTargetRenderer {
 
 type RenderObjectFn = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, ...rest: unknown[]) => void;
 
+type DepthTarget = THREE.RenderTarget & { depthTexture: THREE.DepthTexture };
+
 /** A square target of the atlas's formats (a pipeline is made for those): a 16-bit depth texture and nothing else. */
-function atlasTarget(side: number, reversed: boolean): THREE.RenderTarget & { depthTexture: THREE.DepthTexture } {
+function atlasTarget(side: number, reversed: boolean): DepthTarget {
   const target = depthOnlyTarget(side, 'ShadowAtlasDepth');
   const depth = target.depthTexture!;
   depth.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
   depth.minFilter = THREE.LinearFilter;
   depth.magFilter = THREE.LinearFilter;
-  return target as THREE.RenderTarget & { depthTexture: THREE.DepthTexture };
+  return target as DepthTarget;
+}
+
+/** A quad over a whole tile that writes `depth` whatever was there: drawn before a tile's casters. */
+class TileQuad {
+  readonly mesh: THREE.Mesh;
+  /** It alone, for a tile with nothing to draw over it. */
+  readonly scene = new THREE.Scene();
+
+  constructor(name: string, depth: N) {
+    const m = new THREE.MeshBasicNodeMaterial();
+    m.name = name;
+    // Drawn with this material in the shadow pass, not the pass's override.
+    (m as unknown as { allowOverride: boolean }).allowOverride = false;
+    m.colorWrite = false;
+    m.depthFunc = THREE.AlwaysDepth;
+    m.side = THREE.DoubleSide;
+    m.fog = false;
+    m.lights = false;
+    m.vertexNode = vec4(positionGeometry.xy, 0, 1);
+    (m as unknown as { depthNode: N }).depthNode = depth;
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
+    this.mesh.name = name;
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = true;
+    this.scene.add(this.mesh);
+    this.scene.matrixWorldAutoUpdate = false;
+    this.mesh.updateMatrixWorld();
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}
+
+/** The casters of the views that stand, each view's at its tile's place, and the quad that copies them into the atlas. */
+interface StandingLayers {
+  readonly target: DepthTarget;
+  readonly copy: TileQuad;
+  /** The pipeline the quad waits for (none: it can be drawn). */
+  readonly lacks: LeftOutDraws;
 }
 
 /** One renderer's atlas: the render target, three's shadow material and render-object function, the wiping quad. */
@@ -124,17 +180,21 @@ class AtlasTarget {
   /** A light that is only a shadow: three's shadow material and render-object function are kept per light. */
   private readonly standIn = new THREE.SpotLight();
   private readonly shadowNode: { getShadowMaterial(): THREE.Material; getShadowRenderObjectFunction(renderer: unknown, shadow?: unknown): RenderObjectFn; dispose(): void };
-  private readonly wipe: THREE.Mesh;
-  private readonly wipeScene = new THREE.Scene();
+  private readonly wipe: TileQuad;
+  /** The casters that stand, drawn apart (none yet: null). */
+  private layers: StandingLayers | null = null;
   /** Three's own function, it with each caster drawn from its shadow source, and that with the tile's wipe and filter. */
   private three: RenderObjectFn | null = null;
   private sourced: RenderObjectFn | null = null;
   private filtered: RenderObjectFn | null = null;
   /** One texel of the atlas's formats, for the passes that only build programs (made at the first). */
-  private warmTarget: ReturnType<typeof atlasTarget> | null = null;
-  /** The layers casting into the tile drawn now, and whether its tile was wiped yet. */
+  private warmTarget: DepthTarget | null = null;
+  /** The layers casting into the tile drawn now and which of its casters are drawn; its quad, and whether that was drawn yet. */
   private mask = LIGHT_LAYERS_ALL;
-  private wiped = false;
+  private part: CasterPart = 'all';
+  private readonly takesMember = (member: THREE.Object3D): boolean => this.takes(member);
+  private quad: TileQuad;
+  private laid = false;
   /** Active merged copy-row draws while rendering a tile (null when unmerged). */
   private mergedDraws: CopyMergedDraws | null = null;
   /** The frame's casters, looked up once for all its tiles. */
@@ -146,6 +206,8 @@ class AtlasTarget {
    * record points into it.
    */
   needsWipe = true;
+  /** The views whose standing casters the last frame that drew drew apart. */
+  layersDrawn = 0;
 
   constructor(
     readonly side: number,
@@ -155,24 +217,7 @@ class AtlasTarget {
     this.target = target;
     this.depth = target.depthTexture;
     this.shadowNode = new (THREE.ShadowNode as unknown as new (l: THREE.Light, s: THREE.LightShadow) => AtlasTarget['shadowNode'])(this.standIn, this.standIn.shadow);
-    const m = new THREE.MeshBasicNodeMaterial();
-    m.name = 'shadow atlas wipe';
-    // Drawn with this material in the shadow pass, not the pass's override.
-    (m as unknown as { allowOverride: boolean }).allowOverride = false;
-    m.colorWrite = false;
-    m.depthFunc = THREE.AlwaysDepth;
-    m.side = THREE.DoubleSide;
-    m.fog = false;
-    m.lights = false;
-    m.vertexNode = vec4(positionGeometry.xy, 0, 1);
-    (m as unknown as { depthNode: N }).depthNode = float(reversed ? 0 : 1);
-    this.wipe = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
-    this.wipe.name = 'shadow atlas wipe';
-    this.wipe.frustumCulled = false;
-    this.wipe.castShadow = true;
-    this.wipeScene.add(this.wipe);
-    this.wipeScene.matrixWorldAutoUpdate = false;
-    this.wipe.updateMatrixWorld();
+    this.wipe = this.quad = new TileQuad('shadow atlas wipe', float(reversed ? 0 : 1));
   }
 
   /** Three's shadow render-object function, each caster drawn from its shadow source. */
@@ -196,28 +241,32 @@ class AtlasTarget {
       scene.overrideMaterial = withPlainShadow(this.shadowNode.getShadowMaterial());
       renderer.setRenderObjectFunction(this.casters(renderer));
       this.standIn.shadow.camera = camera;
-      drawIntoOwnTarget(renderer, (this.warmTarget ??= atlasTarget(1, this.reversed)), () => renderer.render(scene, camera));
+      drawIntoOwnTarget(renderer, this.oneTexel(), () => renderer.render(scene, camera));
     } finally {
       RendererUtils.restoreRendererAndSceneState(renderer, scene, state);
     }
   }
 
-  /** Draw the first `count` of `tiles` (their views' cameras placed) of `scene` into the atlas. */
-  draw(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, tiles: readonly Draw[], count: number): void {
+  /** Draw the first `count` of `tiles` (their views' cameras placed) of `scene` into the atlas; `standsSince`: which casters stand though they are not marked static. */
+  draw(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, tiles: readonly Draw[], count: number, standsSince?: StandsSince): void {
     const state = RendererUtils.resetRendererAndSceneState(renderer, scene, {});
     const base = this.casters(renderer);
     if (this.filtered === null) {
       this.filtered = (object, s, camera, geometry, material, group, ...rest) => {
         this.list.end();
-        // The tile's old depth wiped first (the render-object calls come in draw order).
-        if (!this.wiped) {
-          this.wiped = true;
-          base(this.wipe, s, camera, this.wipe.geometry, this.wipe.material as THREE.Material, null, ...rest);
+        // What the tile held goes first (the render-object calls come in draw order).
+        const quad = this.quad.mesh;
+        if (!this.laid) {
+          this.laid = true;
+          base(quad, s, camera, quad.geometry, quad.material as THREE.Material, null, ...rest);
         }
-        if (object === this.wipe) return;
+        if (object === quad) return;
         if (this.mask !== LIGHT_LAYERS_ALL && (objectLightLayers(object) & this.mask) === 0) return;
-        // A batch cast member by member draws those this face sees.
-        if (passCastersOf(object)?.pick(camera, null) === 0) return;
+        // A batch cast member by member draws those this face sees, of the part drawn now.
+        const batch = passCastersOf(object);
+        const some = this.part !== 'all' && batch?.eachMember !== undefined && !isStaticCaster(object);
+        if (!some && !this.takes(object)) return;
+        if (batch?.pick(camera, null, some ? this.takesMember : null) === 0) return;
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance') {
           const taken = merged.takeForPass(object, 'other');
@@ -235,54 +284,124 @@ class AtlasTarget {
     scene.name = 'Shadow atlas';
     // The casters are placed by their world matrices: a scene three brings up to date itself is walked by three.
     const listed = count > 0 && !scene.matrixWorldAutoUpdate;
-    if (listed) this.list.collectCasters(scene);
+    if (listed) this.list.collectCasters(scene, standsSince);
     try {
       renderer.autoClear = false;
       scene.overrideMaterial = withPlainShadow(this.shadowNode.getShadowMaterial());
       renderer.setRenderObjectFunction(this.filtered);
+      const layers = listed ? this.layersFor(renderer, tiles, count) : null;
+      this.layersDrawn = 0;
+      if (layers !== null) {
+        drawIntoOwnTarget(renderer, layers.target, () => {
+          for (let i = 0; i < count; i += 1) {
+            const { layer } = tiles[i]!;
+            if (layer === null || this.holds(layer, tiles[i]!, view)) continue;
+            this.tile(renderer, scene, view, tiles[i]!, layers.target, 'standing', this.wipe, layer.leftOut);
+            layer.tile = tiles[i]!.tile;
+            layer.casters = this.list.steadyNear(tiles[i]!.reach);
+            layer.seen = view.layers.mask;
+            this.layersDrawn += 1;
+          }
+        });
+      }
       drawIntoOwnTarget(renderer, this.target, () => {
         if (this.needsWipe) {
           this.needsWipe = false;
-          this.wiped = false;
-          renderer.render(this.wipeScene, view);
+          this.quad = this.wipe;
+          this.laid = false;
+          renderer.render(this.wipe.scene, view);
         }
         for (let i = 0; i < count; i += 1) {
-          const { tile, camera, mask, leftOut, reach } = tiles[i]!;
-          this.target.viewport.set(tile.x, tile.y, tile.size, tile.size);
-          this.target.scissor.set(tile.x, tile.y, tile.size, tile.size);
-          // The view's layers, and what is drawn off the view (a cut-away roof, a room no portal shows): the shadow
-          // cameras see it, as the key light's do.
-          camera.layers.mask = view.layers.mask;
-          shadowSeesCutaways(camera);
-          this.standIn.shadow.camera = camera;
-          this.mask = mask;
-          this.wiped = false;
-          const host = scene.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
-          const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
-          if (merged !== null) {
-            merged.beginPass('other', (row) => row.mesh.castShadow && (mask === LIGHT_LAYERS_ALL || (objectLightLayers(row.mesh) & mask) !== 0) && castsNear(row.mesh, reach));
-            this.mergedDraws = merged;
-          }
-          leftOut.clear();
-          if (listed) this.list.beginCastersNear(reach);
-          try {
-            notingLeftOut(renderer, leftOut, () => renderer.render(scene, camera));
-          } finally {
-            this.list.end();
-            this.mergedDraws = null;
-          }
-          // Nothing in the tile's view to draw: the wipe alone.
-          if (!this.wiped) renderer.render(this.wipeScene, camera);
+          const d = tiles[i]!;
+          if (layers !== null && d.layer !== null) this.tile(renderer, scene, view, d, this.target, 'moving', layers.copy, d.leftOut);
+          else this.tile(renderer, scene, view, d, this.target, listed ? 'all' : null, this.wipe, d.leftOut);
         }
       });
     } finally {
       this.list.clear();
       this.mask = LIGHT_LAYERS_ALL;
+      this.part = 'all';
       scene.name = name;
       this.target.viewport.set(0, 0, this.side, this.side);
       this.target.scissor.set(0, 0, this.side, this.side);
       RendererUtils.restoreRendererAndSceneState(renderer, scene, state);
     }
+  }
+
+  /** Whether the part drawn now takes `object`. */
+  private takes(object: THREE.Object3D): boolean {
+    return this.part === 'all' || this.list.stands(object) === (this.part === 'standing');
+  }
+
+  /** Whether `layer` holds the casters of `d`'s view that stand as they are now. */
+  private holds(layer: StandingLayer, d: Draw, view: THREE.Camera): boolean {
+    return layer.tile === d.tile && layer.seen === view.layers.mask && layer.casters === this.list.steadyNear(d.reach);
+  }
+
+  /** One view into its tile of `target`: `quad`, then `part` of its casters over it (null: three walks the scene for all of them). What is left out for want of a pipeline goes into `leftOut`. */
+  private tile(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, target: THREE.RenderTarget, part: CasterPart | null, quad: TileQuad, leftOut: LeftOutDraws): void {
+    const { tile, camera, mask, reach } = d;
+    target.viewport.set(tile.x, tile.y, tile.size, tile.size);
+    target.scissor.set(tile.x, tile.y, tile.size, tile.size);
+    // The view's layers, and what is drawn off the view (a cut-away roof, a room no portal shows): the shadow
+    // cameras see it, as the key light's do.
+    camera.layers.mask = view.layers.mask;
+    shadowSeesCutaways(camera);
+    this.standIn.shadow.camera = camera;
+    this.mask = mask;
+    this.part = part ?? 'all';
+    this.quad = quad;
+    this.laid = false;
+    const host = scene.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
+    const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
+    if (merged !== null) {
+      merged.beginPass('other', (row) => row.mesh.castShadow && (mask === LIGHT_LAYERS_ALL || (objectLightLayers(row.mesh) & mask) !== 0) && this.takes(row.mesh) && castsNear(row.mesh, reach));
+      this.mergedDraws = merged;
+    }
+    leftOut.clear();
+    if (part !== null) this.list.beginCastersNear(reach, part);
+    try {
+      notingLeftOut(renderer, leftOut, () => {
+        renderer.render(scene, camera);
+        // Nothing in the tile's view to draw: the quad alone.
+        if (!this.laid) renderer.render(quad.scene, camera);
+      });
+    } finally {
+      this.list.end();
+      this.mergedDraws = null;
+    }
+  }
+
+  /**
+   * The layers, when one of the first `count` of `tiles` is drawn over its own: made at the first need, and used once
+   * the quad that copies them can be drawn (a tile it is left out of would keep what it held).
+   */
+  private layersFor(renderer: AtlasRenderer, tiles: readonly Draw[], count: number): StandingLayers | null {
+    let asked = false;
+    for (let i = 0; i < count && !asked; i += 1) asked = tiles[i]!.layer !== null;
+    if (!asked) return null;
+    if (this.layers === null) {
+      const target = depthOnlyTarget(this.side, 'ShadowAtlasStanding') as DepthTarget;
+      const copy = new TileQuad('shadow atlas standing', textureLoad(target.depthTexture, ivec2(screenCoordinate.xy.floor())));
+      this.layers = { target, copy, lacks: new LeftOutDraws() };
+      this.quad = this.wipe;
+      this.laid = false;
+      drawIntoOwnTarget(renderer, target, () => renderer.render(this.wipe.scene, tiles[0]!.camera));
+      this.quad = copy;
+      this.laid = false;
+      drawIntoOwnTarget(renderer, this.oneTexel(), () => notingLeftOut(renderer, this.layers!.lacks, () => renderer.render(copy.scene, tiles[0]!.camera)));
+    }
+    const { lacks } = this.layers;
+    return !lacks.any() || lacks.ready() ? this.layers : null;
+  }
+
+  /** The texels of the atlas and, once made, of the layers. */
+  get texels(): number {
+    return this.side * this.side * (this.layers === null ? 1 : 2);
+  }
+
+  private oneTexel(): DepthTarget {
+    return (this.warmTarget ??= atlasTarget(1, this.reversed));
   }
 
   dispose(): void {
@@ -291,8 +410,10 @@ class AtlasTarget {
     this.warmTarget?.depthTexture.dispose();
     this.warmTarget?.dispose();
     this.shadowNode.dispose();
-    this.wipe.geometry.dispose();
-    (this.wipe.material as THREE.Material).dispose();
+    this.wipe.dispose();
+    this.layers?.target.depthTexture.dispose();
+    this.layers?.target.dispose();
+    this.layers?.copy.dispose();
   }
 }
 
@@ -334,6 +455,8 @@ export interface AtlasFrameDeps {
    * again, a static object listed): the views that one reaches are drawn again; `all`: every view.
    */
   staticChanges?(): LocalShadowChanges | null;
+  /** Since when a caster that is no static one stands where it is (0, or absent: it moves). */
+  readonly standsSince?: StandsSince;
 }
 
 interface Kept {
@@ -343,8 +466,12 @@ interface Kept {
   readonly reach: THREE.Sphere;
   /** What each view's tile was drawn without (its caster's pipeline was not there yet). */
   readonly leftOut: readonly LeftOutDraws[];
-  /** The static revision its views were told to the plan at. */
+  /** Each view's casters that stand, drawn apart, and the views (bits) that something which is no static caster is in, or was when it changed. */
+  readonly layers: readonly StandingLayer[];
+  stirred: number;
+  /** The static revision its views were told to the plan at, and the layers casting then. */
   revision: number;
+  mask: number;
   /** What its cameras were placed from (`poseOf`): unchanged, they are not placed again. */
   readonly pose: Float64Array;
   /** Its wish this frame (kept, rewritten each frame). */
@@ -377,19 +504,39 @@ const _pose = new Float64Array(POSE_NUMBERS);
  */
 const UNBOUNDED_ROOM = 1.25;
 
-/** A tile drawn this frame: the view's camera, the sphere its casters reach into, their layers, and where what it lacks is noted. */
+/** A view's casters that stand in the layers, or on the way there. */
+interface StandingLayer {
+  /** The tile whose place holds them as they were last reported (null: none does). */
+  tile: AtlasTile | null;
+  /** Which they were and what they wore ({@link PassDrawList.steadyNear}), and the layers of objects they were drawn through. */
+  casters: number;
+  seen: number;
+  /** What they were drawn without. */
+  readonly leftOut: LeftOutDraws;
+  /** The tile the view was drawn into with all its casters since they last changed: the next redraw draws them apart (null: none, all are drawn at once again). */
+  whole: AtlasTile | null;
+}
+
+/** A view's static casters changed, or its camera did. */
+function forgetLayer(l: StandingLayer): void {
+  l.tile = l.whole = null;
+}
+
+/** A tile drawn this frame: the view's camera, the sphere its casters reach into, their layers, where what it lacks is noted, and the layer of what stands when only what moves is drawn (null: all is). */
 interface Draw {
   tile: AtlasTile;
   camera: THREE.PerspectiveCamera;
   reach: THREE.Sphere;
   mask: number;
   leftOut: LeftOutDraws;
+  layer: StandingLayer | null;
 }
 
 /** What each picture's camera sees (scratch). */
 const _frusta: THREE.Frustum[] = [];
 const _pv = new THREE.Matrix4();
 const _sphere = new THREE.Sphere();
+const _box = new THREE.Box3();
 const _target = new THREE.Vector3();
 const _toTile = new THREE.Matrix4();
 /** A spot record's tile rectangle, and a face record's corners (one a face), rewritten per light. */
@@ -501,7 +648,7 @@ export class AdapterShadowAtlas {
       if (g === undefined && !a.cookie) continue;
       const k = this.keptFor(a);
       const faces = facesOf(a);
-      if (g !== undefined && g.draw !== null) for (let i = 0; i < faces.length; i += 1) if ((g.views & (1 << i)) !== 0) this.addDraw(g.draw[i]!, k, faces[i]!, a.casterMask);
+      if (g !== undefined && g.draw !== null) for (let i = 0; i < faces.length; i += 1) if ((g.views & (1 << i)) !== 0) this.addDraw(g.draw[i]!, k, faces[i]!, a.casterMask, (k.stirred & (1 << i)) !== 0);
       if (!k.here && (g === undefined || g.inPlace || a.cookie)) drawnFromHere(k, a, zs, zo);
       const tiles = g !== undefined && g.tiles !== null && g.intensity > 0 ? g.tiles : null;
       const from = k.from;
@@ -549,9 +696,9 @@ export class AdapterShadowAtlas {
     return r.rank > 0 || this.plan.holds(r.key);
   }
 
-  /** What changed in each light's views since the last frame, into its request. */
+  /** What changed in each light's views since the last frame, into its request; a layer whose static casters did is forgotten. */
   private noteChanges(lights: readonly AtlasLight[]): void {
-    const { changed, moved, still } = this.d.movers(this.near);
+    const { changed, shown, moved, still } = this.d.movers(this.near);
     const revision = this.d.staticRevision();
     const statics = this.d.staticChanges?.() ?? null;
     for (const a of lights) {
@@ -560,22 +707,38 @@ export class AdapterShadowAtlas {
       const r = k.request;
       r.dirty = 0;
       r.moving = 0;
-      if (!this.asked(r)) continue;
+      if (!this.asked(r)) {
+        // Nothing of it is drawn, and what happens there meanwhile is not told.
+        k.layers.forEach(forgetLayer);
+        continue;
+      }
       const faces = facesOf(a);
       const all = (1 << faces.length) - 1;
       const movers = viewsHolding(k, faces, moved);
+      const came = viewsHolding(k, faces, changed);
       r.moving = movers | viewsHolding(k, faces, still);
-      r.dirty = movers | viewsHolding(k, faces, changed) | lateViews(k, faces);
-      if (k.revision !== revision || statics?.all === true) r.dirty = all;
-      else if (statics !== null) r.dirty |= viewsHolding(k, faces, statics.spheres);
+      k.stirred = r.moving | came;
+      const anywhere = k.revision !== revision || statics?.all === true || k.mask !== a.casterMask;
+      let built = anywhere ? all : viewsHolding(k, faces, shown);
+      if (!anywhere && statics !== null) built |= viewsHolding(k, faces, statics.spheres, statics.boxes);
+      for (let i = 0; i < faces.length; i += 1) {
+        const l = k.layers[faces[i]!]!;
+        if ((built & (1 << i)) !== 0) forgetLayer(l);
+        else if (l.tile !== null && l.leftOut.ready()) {
+          l.tile = null;
+          built |= 1 << i;
+        }
+      }
+      r.dirty = movers | came | built | lateViews(k, faces);
       k.revision = revision;
+      k.mask = a.casterMask;
     }
   }
 
   /** Draw the planned tiles (before the frame's own render). */
   draw(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera): void {
     if (this.gpu === null || (this.drawCount === 0 && !this.gpu.needsWipe) || isPreCompiling(renderer)) return;
-    this.gpu.draw(renderer, scene, view, this.draws, this.drawCount);
+    this.gpu.draw(renderer, scene, view, this.draws, this.drawCount, this.d.standsSince);
     this.drawCount = 0;
   }
 
@@ -598,29 +761,34 @@ export class AdapterShadowAtlas {
     return this.plan.moving();
   }
 
-  diagnostics(): (ShadowAtlasDiagnostics & { mib: number }) | null {
+  /** The plan's, the memory of its textures, and the views whose standing casters were drawn apart by the last frame that drew. */
+  diagnostics(): (ShadowAtlasDiagnostics & { mib: number; layersDrawn: number }) | null {
     if (this.gpu === null) return null;
-    const side = this.plan.side;
     // Two bytes a texel: 16-bit depth.
-    return { ...this.plan.diagnostics(), mib: (side * side * 2) / (1024 * 1024) };
+    return { ...this.plan.diagnostics(), mib: (this.gpu.texels * 2) / (1024 * 1024), layersDrawn: this.gpu.layersDrawn };
   }
 
   dispose(): void {
     this.dropGpu();
   }
 
-  private addDraw(tile: AtlasTile, k: Kept, face: number, mask: number): void {
+  /** A view to draw into `tile` (`stirred`: something that is no static caster is in it, or was). */
+  private addDraw(tile: AtlasTile, k: Kept, face: number, mask: number, stirred: boolean): void {
     const camera = k.cameras[face]!;
     const leftOut = k.leftOut[face]!;
     const { reach } = k;
+    const l = k.layers[face]!;
+    const layer = l.tile === tile || (stirred && l.whole === tile) ? l : null;
+    if (layer === null) l.whole = tile;
     const d = this.draws[this.drawCount];
-    if (d === undefined) this.draws.push({ tile, camera, reach, mask, leftOut });
+    if (d === undefined) this.draws.push({ tile, camera, reach, mask, leftOut, layer });
     else {
       d.tile = tile;
       d.camera = camera;
       d.reach = reach;
       d.mask = mask;
       d.leftOut = leftOut;
+      d.layer = layer;
     }
     this.drawCount += 1;
   }
@@ -640,6 +808,9 @@ export class AdapterShadowAtlas {
         frusta: cameras.map(() => new THREE.Frustum()),
         reach: new THREE.Sphere(),
         leftOut: cameras.map(() => new LeftOutDraws()),
+        layers: cameras.map(() => ({ tile: null, casters: 0, seen: 0, leftOut: new LeftOutDraws(), whole: null })),
+        stirred: 0,
+        mask: a.casterMask,
         revision: -1,
         pose: new Float64Array(POSE_NUMBERS).fill(Number.NaN),
         request: { key: a.key, rank: 0, fade: 0, faces: views, dirty: 0, moving: 0, moved: false },
@@ -737,6 +908,7 @@ function placeViews(k: Kept, a: AtlasLight, renderer: Pick<AtlasRenderer, 'coord
       placeCubeFace(c, f, a.position, a.turn);
     }
     k.frusta[f]!.setFromProjectionMatrix(_pv.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem, c.reversedDepth);
+    forgetLayer(k.layers[f]!);
   }
   k.reach.set(a.position, far);
 }
@@ -769,8 +941,8 @@ function lateViews(k: Kept, faces: readonly number[]): number {
   return bits;
 }
 
-/** The views (bits, in the order of `faces`) of a light that hold one of `spheres` (x, y, z, r each). */
-export function viewsHolding(light: { readonly frusta: readonly THREE.Frustum[]; readonly reach: THREE.Sphere }, faces: readonly number[], spheres: ArrayLike<number>): number {
+/** The views (bits, in the order of `faces`) of a light that hold one of `spheres` (x, y, z, r each), and the part of it in its box where `boxes` has one (`LocalShadowChanges`). */
+export function viewsHolding(light: { readonly frusta: readonly THREE.Frustum[]; readonly reach: THREE.Sphere }, faces: readonly number[], spheres: ArrayLike<number>, boxes?: ArrayLike<number>): number {
   const { center, radius } = light.reach;
   const all = (1 << faces.length) - 1;
   let bits = 0;
@@ -779,7 +951,17 @@ export function viewsHolding(light: { readonly frusta: readonly THREE.Frustum[];
     const at = _sphere.center.set(spheres[m]!, spheres[m + 1]!, spheres[m + 2]!);
     if (at.distanceToSquared(center) >= (radius + r) ** 2) continue;
     _sphere.radius = r;
-    for (let i = 0; i < faces.length; i += 1) if ((bits & (1 << i)) === 0 && light.frusta[faces[i]!]!.intersectsSphere(_sphere)) bits |= 1 << i;
+    const b = (m / 4) * BOX_NUMBERS;
+    const boxed = boxes !== undefined && !Number.isNaN(boxes[b]!);
+    if (boxed) {
+      _box.min.set(boxes[b]!, boxes[b + 1]!, boxes[b + 2]!);
+      _box.max.set(boxes[b + 3]!, boxes[b + 4]!, boxes[b + 5]!);
+      if (!_box.intersectsSphere(light.reach)) continue;
+    }
+    for (let i = 0; i < faces.length; i += 1) {
+      const sees = light.frusta[faces[i]!]!;
+      if ((bits & (1 << i)) === 0 && sees.intersectsSphere(_sphere) && (!boxed || sees.intersectsBox(_box))) bits |= 1 << i;
+    }
   }
   return bits;
 }

@@ -508,6 +508,8 @@ export function withEmptyInstanceDraws(draw: () => void, reach?: (m: THREE.Mesh)
 export interface InstanceViewDraw {
   readonly version: number;
   readonly count: number;
+  /** The copies a pass draws from the columns when it does not draw the list, where the columns do not lead with those in view (absent: `count`). */
+  readonly whole?: number;
   readonly drawn: Float32Array;
   readonly order: Uint32Array;
   readonly spheres: Float32Array;
@@ -517,7 +519,17 @@ export interface InstanceViewDraw {
    * the view only puts them in another order (a moving camera), so a culler keeps them by slot and takes only
    * the order each frame. Absent: only the drawn places are known (they are copied as drawn).
    */
-  readonly slots?: { readonly version: number; readonly count: number; write(target: Float32Array, at: number): void };
+  readonly slots?: {
+    readonly version: number;
+    readonly count: number;
+    write(target: Float32Array, at: number): void;
+    /**
+     * Where slots change a few at a time: those changed since they were at `version`, as [start, end) pairs valid
+     * until the next call (null: not known, take them all), and `write` for slots `start` to `end` alone (slot `start`
+     * at copy `at + start`).
+     */
+    readonly parts?: { since(version: number): readonly number[] | null; write(target: Float32Array, at: number, start: number, end: number): void };
+  };
 }
 
 /** How a draw culled on the GPU is drawn by one pass (the culler's; occlusion-instances.ts). */

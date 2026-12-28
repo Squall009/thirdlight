@@ -284,6 +284,8 @@ const EVICT_TO = 0.95;
 const RESUME_BELOW = 0.85;
 /** Distance offset placing far-ring level-0 derives behind mip-node work in the mip lane. */
 const FAR_DERIVE_DISTANCE_OFFSET = 1e12;
+/** How far (chunks) a view or a focus moves before the chunks waiting to be derived are ordered again round it. */
+const REST_ORDER_SLACK = 0.5;
 /** Share of pool queue capacity kept free of far-ring level-0 derives so loads, collision and mips never starve. */
 const FAR_DERIVE_ROOM_RESERVE_SHARE = 0.5;
 
@@ -588,14 +590,14 @@ export class VoxelStreamer {
                 if (this.mips === null || this.mips.isDormant || isNearDerive(cx, cy, cz)) return d2;
                 return FAR_DERIVE_DISTANCE_OFFSET + d2;
               },
-              restOrderStamp: () => {
-                if (this.detail.nearOnly) return restOrder.next();
+              restOrderStamp: (dry) => {
+                if (dry && this.detail.nearOnly) return restOrder.next();
                 const lod = this.mips?.lod;
-                return restOrder.of([
-                  Number(this.mips?.isDormant ?? true), lod?.levelRings.radii[0] ?? -1,
-                  ...this.plan.views.flatMap(({ at, lead, detailFast }) => [at.x, at.y, at.z, lead.x, lead.y, lead.z, Number(detailFast)]),
-                  ...(lod?.extraFoci ?? []).flatMap((f) => [f.x, f.y, f.z]),
-                ]);
+                return restOrder.of(
+                  [Number(this.detail.nearOnly), Number(this.mips?.isDormant ?? true), lod?.levelRings.radii[0] ?? -1, ...this.plan.views.map(({ detailFast }) => Number(detailFast))],
+                  [...this.plan.views.flatMap(({ at, lead }) => [at, lead]), ...this.plan.kept.points, ...(lod?.extraFoci ?? [])].flatMap(({ x, y, z }) => [x, y, z]),
+                  dry ? 0 : this.grid.edge * REST_ORDER_SLACK,
+                );
               },
               setPart: (cx, cy, cz, part, bytes) => this.setPart(cx, cy, cz, part, bytes),
               emit: (e) => {

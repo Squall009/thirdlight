@@ -168,40 +168,35 @@ describe('kit pieces as the camera swings', () => {
       expect(new Set(derived.map((c) => c.key.split('|')[0])).size).toBe(3);
       expect(derived.length).toBeGreaterThan(40);
       const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 500);
-      const shadow = new THREE.OrthographicCamera(-30, 30, 30, -30, 1, 200);
-      shadow.position.set(20, 60, 20);
-      shadow.lookAt(20, 0, 8);
-      shadow.updateMatrixWorld(true);
       const r = {} as never;
-      const pass = (camera: THREE.Camera, override: boolean, mesh: THREE.Mesh): number => {
-        scene.overrideMaterial = override ? new THREE.MeshBasicMaterial() : null;
+      const pass = (camera: THREE.Camera, mesh: THREE.Mesh): number => {
         mesh.onBeforeRender(r, scene, camera, mesh.geometry, mesh.material as THREE.Material, null as never);
         const n = pieceDrawCopies(mesh);
         mesh.onAfterRender(r, scene, camera, mesh.geometry, mesh.material as THREE.Material, null as never);
-        scene.overrideMaterial = null;
         return n;
       };
-      /** One frame: the shadow map, the culler's update, the view; what the view drew (and what the culler holds). */
+      /** One frame: the culler's update, then the view; what the view drew (its culled draws: the copies the culler is handed). */
       const frame = (): { drawn: Set<string>; pooled: Set<string> | null } => {
         const drawn = new Set<string>();
-        for (const mesh of draws(v)) pass(shadow, true, mesh);
         occ?.update([], cam);
         let pooled: Set<string> | null = null;
         for (const mesh of draws(v)) {
-          const n = pass(cam, false, mesh);
+          const n = pass(cam, mesh);
           const cols = pieceDrawColumns(mesh).array as Float32Array;
-          for (let i = 0; i < n; i++) drawn.add(copyOf(mesh, cols, i).key);
           const c = mesh.userData[CULLED_COPIES_KEY] as (CulledCopies & { n: number; row: number }) | undefined;
-          if (occ === null || c === undefined || c.row < 0) continue;
+          if (occ === null || c === undefined || c.row < 0) {
+            for (let i = 0; i < n; i++) drawn.add(copyOf(mesh, cols, i).key);
+            continue;
+          }
           // What the culler tests and draws: the slot at each place, the copy at that slot in its pools.
           pooled ??= new Set();
           const pool = c.matrices.array as Float32Array;
           const pools = (occ as unknown as { pools: { spheres: THREE.BufferAttribute; slots: THREE.BufferAttribute } }).pools;
           const spheres = pools.spheres.array as Float32Array;
           const slots = pools.slots.array as Uint32Array;
-          expect(c.n).toBe(n);
           for (let at = 0; at < c.n; at++) {
             const slot = slots[c.base + at]!;
+            drawn.add(copyOf(mesh, cols, slot).key);
             const copy = copyOf(mesh, pool, c.base + slot);
             pooled.add(copy.key);
             const o = (c.base + slot) * 4;

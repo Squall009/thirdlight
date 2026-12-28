@@ -8,15 +8,19 @@ import * as THREE from 'three/webgpu';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
+import { createAutoBatcher, markBatchable } from './batching';
 import { ClusterLights } from './cluster-build';
+import { passCastersOf } from './pass-casters';
+import { SceneMovers } from './scene-movers';
 import { ATLAS_REDRAW_WAIT_FRAMES, ShadowAtlasPlan } from './shadow-atlas';
 import { AdapterShadowAtlas, viewsHolding, type AtlasLight } from './shadow-atlas-draw';
 import { CUBE_DIRECTIONS, CUBE_FACES, placeCubeFace } from './shadow-cube';
+import { MOVING_CASTER_KEY, STATIC_CASTER_KEY } from './shadow-casters';
 import { recordingRenderer } from './shadow-renderer-fixture';
 
 const SIDE = 2048;
 const FACES = [0, 1, 2, 3, 4, 5];
-const NO_ONE = { changed: [], moved: [], still: [] };
+const NO_ONE = { changed: [], shown: [], moved: [], still: [] };
 const count = (bits: number): number => FACES.filter((f) => (bits & (1 << f)) !== 0).length;
 
 /** What a point light at `at` sees through its six faces, as far as `far`. */
@@ -50,11 +54,15 @@ function street(): THREE.Scene {
   return scene;
 }
 
-/** The atlas over `scene`, seen from (0, 2, 20), a frame at a time. */
-function lamps(scene: THREE.Scene) {
+/** The atlas over `scene`, seen from (0, 2, 20), a frame at a time; `heard`: what moves in it (else what the test says does). */
+function lamps(scene: THREE.Scene, heard: SceneMovers | null = null) {
   const { renderer, renders } = recordingRenderer();
-  const changes = { movers: NO_ONE as { changed: number[]; moved: number[]; still: number[] } };
-  const atlas = new AdapterShadowAtlas({ movers: () => changes.movers, staticRevision: () => 0 }, SIDE);
+  const changes = { movers: NO_ONE as { changed: number[]; shown: number[]; moved: number[]; still: number[] }, revision: 0, statics: [] as number[], boxes: undefined as number[] | undefined };
+  const statics = () => ({ spheres: changes.statics, all: false, ...(changes.boxes !== undefined ? { boxes: changes.boxes } : {}) });
+  const atlas = new AdapterShadowAtlas(
+    { movers: (near) => heard?.movers(near) ?? changes.movers, staticRevision: () => changes.revision, staticChanges: statics, ...(heard !== null ? { standsSince: (o: THREE.Object3D) => heard.standsSince(o) } : {}) },
+    SIDE,
+  );
   const input = new ClusterLights();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 200);
   camera.position.set(0, 2, 20);
@@ -63,6 +71,7 @@ function lamps(scene: THREE.Scene) {
   const cameras = [camera];
   return {
     atlas,
+    renderer,
     changes,
     cameras,
     /** How large a lamp's tiles are (a share of the atlas). */
@@ -185,7 +194,7 @@ describe('the shadow atlas drawn over frames', () => {
     s.point(0, 12);
     const carried = s.point(4, -6);
     s.settle();
-    s.changes.movers = { changed: [], moved: [0, 0.5, 12, 0.3], still: [] };
+    s.changes.movers = { ...NO_ONE, moved: [0, 0.5, 12, 0.3] };
     let drawnAt = s.drawnFrom(carried);
     let turns = 0;
     let waits = 0;
@@ -242,5 +251,200 @@ describe('the shadow atlas drawn over frames', () => {
     let views = 0;
     for (let f = 0; f < 4; f += 1) views += s.frame().length;
     expect(views).toBe(6);
+  });
+
+  describe('with somebody walking by a lamp', () => {
+    /** A spot over a street of boxes that never move, and a walker under it: what each render of a frame draws, and into which texture. */
+    function lit() {
+      const scene = street();
+      // As the frames' scene: its matrices are brought up to date once a frame, not by three.
+      scene.matrixWorldAutoUpdate = false;
+      scene.traverse((o) => void ((o as THREE.Mesh).isMesh === true && (o.userData[STATIC_CASTER_KEY] = true)));
+      const walker = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.8, 0.5), new THREE.MeshStandardNodeMaterial());
+      walker.name = 'walker';
+      walker.castShadow = true;
+      scene.add(walker);
+      const s = lamps(scene);
+      const lamp = s.point(3, 3, 6);
+      const at = (x: number, z: number): void => {
+        walker.position.set(x, 0.9, z);
+        walker.updateMatrixWorld(true);
+        s.changes.movers = { ...NO_ONE, moved: [x, 0.9, z, 1] };
+      };
+      at(3, 3);
+      let atlas: THREE.RenderTarget | null = null;
+      /** A frame's renders: whether into the atlas, and how many boxes, walkers and quads each drew. */
+      const frame = () =>
+        s.frame().map((r) => {
+          atlas ??= r.target;
+          const names = r.drawn.map((o) => o.name);
+          return { atlas: r.target === atlas, tile: r.tile.join(), boxes: names.filter((n) => n.startsWith('box')).length, walker: names.includes('walker'), quads: names.filter((n) => n.startsWith('shadow atlas')) };
+        });
+      return { s, scene, lamp, walker, at, frame };
+    }
+
+    it('draws the boxes round it apart once, and from then on the walker alone over a copy of them', () => {
+      const { s, at, frame } = lit();
+      // All its views at first, then those the walker is in, whole once more, then apart.
+      const seen = [];
+      for (let f = 0; f < 12; f += 1) seen.push(...frame());
+      const apart = seen.filter((r) => !r.atlas);
+      expect(apart.length).toBeGreaterThan(0);
+      expect(apart.every((r) => r.boxes > 0 && !r.walker && r.quads.join() === 'shadow atlas wipe')).toBe(true);
+      // A view's boxes are drawn apart at the place they have in the atlas, once.
+      expect(new Set(apart.map((r) => r.tile)).size).toBe(apart.length);
+      expect(seen.filter((r) => r.atlas).map((r) => r.tile)).toEqual(expect.arrayContaining(apart.map((r) => r.tile)));
+      for (let f = 0; f < 10; f += 1) {
+        at(3 + f * 0.01, 3);
+        const views = frame();
+        expect(views.length).toBeGreaterThan(0);
+        for (const v of views) expect(v).toMatchObject({ atlas: true, boxes: 0, quads: ['shadow atlas standing'] });
+        expect(views.some((v) => v.walker)).toBe(true);
+      }
+      expect(s.atlas.diagnostics()).toMatchObject({ mib: 16, layersDrawn: 0 });
+    });
+
+    it('draws them apart again when one is reported changed, looks otherwise, turns to moving or is gone, and all at once while the lamp moves', () => {
+      const { s, scene, lamp, frame } = lit();
+      const settle = (): void => {
+        for (let f = 0; f < 12; f += 1) frame();
+        expect(frame().every((v) => v.atlas && v.boxes === 0)).toBe(true);
+      };
+      const box = scene.getObjectByName('box 0 6') as THREE.Mesh;
+      const again = (what: string): void => {
+        const boxes = [frame(), frame(), frame()].flat().reduce((n, v) => n + v.boxes, 0);
+        expect(boxes, what).toBeGreaterThan(0);
+        s.changes.statics = [];
+        settle();
+      };
+      settle();
+      s.changes.statics = [0, 1, 6, 1];
+      again('reported where it stands');
+      s.changes.revision += 1;
+      again('changed anywhere');
+      s.changes.movers = { ...s.changes.movers, shown: [0, 1, 6, 1] };
+      frame();
+      s.changes.movers = { ...s.changes.movers, shown: [] };
+      again('shown after it was kept from the frames');
+      (box.material as THREE.Material).needsUpdate = true;
+      again('its material changed in place');
+      box.userData[MOVING_CASTER_KEY] = true;
+      box.name = 'cart';
+      again('it moves from now on');
+      expect([frame(), frame()].flat().length).toBeGreaterThan(0);
+      // Far from the lamp: none of its business; nor is a wide change whose box lies beside what the lamp reaches.
+      s.changes.statics = [200, 1, 0, 1];
+      expect(frame().every((v) => v.atlas && v.boxes === 0)).toBe(true);
+      s.changes.statics = [20, 1, 3, 14];
+      s.changes.boxes = [12, -7, -5, 28, 9, 11];
+      expect(frame().every((v) => v.atlas && v.boxes === 0)).toBe(true);
+      s.changes.boxes = [Number.NaN, 0, 0, 0, 0, 0];
+      again('wide, and no box of it is known');
+      s.changes.boxes = undefined;
+      for (let f = 0; f < 6; f += 1) {
+        lamp.position.x += 0.05;
+        const views = frame();
+        expect(views.length).toBeGreaterThanOrEqual(6);
+        expect(views.every((v) => v.atlas && !v.quads.includes('shadow atlas standing'))).toBe(true);
+      }
+      settle();
+    });
+  });
+
+  describe('with placed models nobody marked static', () => {
+    /** Six crates of one look and a barrel under a lamp, placed as the render graph places them, and a walker: what a frame's renders draw, by name. */
+    function placed() {
+      const scene = new THREE.Scene();
+      scene.matrixWorldAutoUpdate = false;
+      const movers = new SceneMovers();
+      const batcher = createAutoBatcher(scene, { merging: 'off' });
+      const put = (o: THREE.Object3D, x: number, z: number): void => void o.matrixWorld.makeTranslation(x, 1, z);
+      const model = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material, x: number, z: number): THREE.Mesh => {
+        const m = new THREE.Mesh(geometry, material);
+        m.name = name;
+        m.castShadow = true;
+        m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
+        put(m, x, z);
+        scene.add(m);
+        markBatchable(m);
+        batcher.listed(m);
+        movers.listed(m);
+        return m;
+      };
+      const wood = new THREE.MeshStandardNodeMaterial();
+      const one = new THREE.BoxGeometry(1, 1, 1);
+      const crates = Array.from({ length: 6 }, (_, i) => model(`crate ${i}`, one, wood, 1 + i, 2 + (i % 2) * 2));
+      model('barrel', new THREE.CylinderGeometry(0.5, 0.5, 1), new THREE.MeshStandardNodeMaterial(), 5, 5);
+      const s = lamps(scene, movers);
+      s.point(3, 3, 6);
+      const walker = model('walker', new THREE.BoxGeometry(0.5, 1.8, 0.5), new THREE.MeshStandardNodeMaterial(), 3, 3);
+      const move = (o: THREE.Object3D, x: number, z: number): void => {
+        put(o, x, z);
+        batcher.moved(o);
+        movers.moved(o);
+      };
+      // The crates a render draws of their batch, by where its copies stand.
+      const copies = new Map<THREE.Object3D, string[][]>();
+      const { renderObject } = s.renderer;
+      s.renderer.renderObject = (o) => {
+        const g = (o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
+        if (g.isInstancedBufferGeometry === true) {
+          const at = (g.getAttribute('tlInstanceMatrix3') ?? g.getAttribute('tlInstanceMatrix')) as THREE.InterleavedBufferAttribute;
+          const { array } = at.data;
+          const names = Array.from({ length: g.instanceCount }, (_, i) => crates.find((c) => c.matrixWorld.elements[12] === array[i * 16 + 12] && c.matrixWorld.elements[14] === array[i * 16 + 14])?.name ?? 'nobody');
+          copies.set(o, [...(copies.get(o) ?? []), names]);
+        }
+        renderObject(o);
+      };
+      let atlas: THREE.RenderTarget | null = null;
+      /** What a frame draws apart, and over the copy or at once: names, each once. */
+      const frame = (): { apart: string[]; atlas: string[]; views: number } => {
+        copies.clear();
+        batcher.update(s.cameras[0]!);
+        movers.update();
+        const renders = s.frame();
+        const out = { apart: new Set<string>(), atlas: new Set<string>() };
+        for (const r of renders) {
+          atlas ??= r.target;
+          for (const o of r.drawn) for (const n of (copies.get(o) === undefined ? [o.name] : copies.get(o)!.shift()!)) (r.target === atlas ? out.atlas : out.apart).add(n);
+        }
+        return { apart: [...out.apart].filter((n) => !n.startsWith('shadow')).sort(), atlas: [...out.atlas].filter((n) => !n.startsWith('shadow')).sort(), views: renders.length };
+      };
+      let step = 0;
+      const walk = (): ReturnType<typeof frame> => {
+        step += 1;
+        move(walker, 3 + (step % 7) * 0.01, 3);
+        return frame();
+      };
+      return { scene, crates, walk, move, walker, frame };
+    }
+    const CRATES = Array.from({ length: 6 }, (_, i) => `crate ${i}`);
+
+    it('keeps those that have not moved for a while with the static ones, a batch copy by copy, until they move', () => {
+      const { scene, crates, walk, move } = placed();
+      // At first nobody knows that they stand: they are drawn with the walker.
+      const first = [walk(), walk(), walk()];
+      expect(new Set(first.flatMap((f) => f.atlas))).toEqual(new Set([...CRATES, 'barrel', 'walker']));
+      const later = Array.from({ length: 40 }, () => walk());
+      expect(new Set(later.flatMap((f) => f.apart))).toEqual(new Set([...CRATES, 'barrel']));
+      expect(scene.children.some((o) => passCastersOf(o) !== null)).toBe(true);
+      for (let f = 0; f < 5; f += 1) {
+        const now = walk();
+        expect(now).toMatchObject({ apart: [], atlas: ['walker'] });
+        expect(now.views).toBeGreaterThan(0);
+      }
+      // One is pushed: it is drawn over the copy, which is made again without it, once.
+      move(crates[2]!, 3.5, 2.25);
+      const pushed = walk();
+      expect(pushed.atlas).toEqual(['crate 2', 'walker']);
+      expect(pushed.apart).not.toContain('crate 2');
+      expect(pushed.apart).toEqual(expect.arrayContaining(['crate 0', 'crate 4']));
+      // The views it was in and is in; then only the walker's, until it stands again.
+      walk();
+      expect(walk()).toMatchObject({ apart: [], atlas: ['crate 2', 'walker'] });
+      const rest = Array.from({ length: 30 }, () => walk());
+      expect(rest.flatMap((f) => f.apart)).toContain('crate 2');
+      expect(walk()).toMatchObject({ apart: [], atlas: ['walker'] });
+    });
   });
 });

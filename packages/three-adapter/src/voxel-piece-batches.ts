@@ -7,37 +7,35 @@
  * and the shadow pass drew them all again.
  *
  * - **Chunk runs.** Each chunk gives, per kind, its instances' matrices and
- *   data (`pieceU`: trim U offset and factor, wetness) as one run. A draw's
- *   buffer is its chunks' runs one after another; a chunk added, removed or
- *   replaced marks the kinds it holds, and {@link VoxelPieceBatches.flush}
- *   writes those buffers again. A chunk view flushes once at the end of a
- *   batch of chunk draws, so a swap's pieces change between the same two
- *   frames as its surfaces.
- * - **Culled by chunk.** Each pass's camera is tested against the chunks'
- *   spheres (a few hundred tests, shared by every kind), not against each
- *   instance. A draw's buffer holds the chunks the view sees first, then those
- *   only another camera (a shadow map) sees, then the rest, and each pass
- *   draws the leading part it needs: the view its own chunks, a shadow camera
- *   the first two parts (its chunks as it last drew are among them), any
- *   other camera all. The order changes only when a chunk crosses a frustum's
- *   edge; the buffers are written then, never between two passes of a frame
- *   (see `cull`), so every pass of a frame reads the same order.
+ *   data (`pieceU`: trim U offset and factor, wetness) as one run, which has
+ *   its slots in the kind's draw (voxel-piece-draw.ts) for as long as the
+ *   chunk is drawn: a chunk added, removed or replaced is written at the next
+ *   {@link VoxelPieceBatches.flush}, and no other chunk's copies are. A chunk
+ *   view flushes once at the end of a batch of chunk draws, so a swap's pieces
+ *   change between the same two frames as its surfaces.
+ * - **Culled by chunk.** The view is tested against the chunks' spheres (a few
+ *   hundred tests, shared by every kind), not against each instance. A draw's
+ *   order holds the runs of the chunks the view sees, nearest first; it is
+ *   written again only when a chunk crosses the view's edge, and never between
+ *   two passes of a frame (see `cull`), so every pass of a frame reads the
+ *   same. A shadow map draws the runs of the chunks it sees
+ *   (voxel-piece-casters.ts), any other camera every copy.
  * - **Culled on the GPU too** (WebGPU, occlusion culling's depth pyramid
  *   path): each draw is a {@link PieceDraw}, its copies placed by instance
  *   columns, which the culler tests one by one against the pyramid among
- *   the view's chunks (voxel-piece-draw.ts). WebGL 2 has no such path (no
- *   compute, storage buffers or indirect draws) and draws the view's chunks.
+ *   the view's chunks: the order is then a list of slots. WebGL 2 has no such
+ *   path (no compute, storage buffers or indirect draws): the columns hold the
+ *   copies in the order themselves, the view's chunks first, then the rest,
+ *   and the view's pass draws the first part.
  * - **Which camera is the view.** Those the host names ({@link
  *   VoxelPieceBatches.look}), one for each picture it draws: what any of them
  *   sees is the view's. A host that names none: the camera of the last pass
  *   drawn without an override material (a shadow pass draws with one). A
- *   camera that moved since its chunks were picked draws everything (never
- *   too little): the view is culled again before the next pass of any kind,
- *   another camera once the frame is drawn.
+ *   view that moved is culled again before the next pass of any kind.
  * - **Placed** from one anchor cell: matrices are metres from it, so they stay
  *   small in 32 bits; the group is placed from the anchor in 64 bits
  *   (camera-relative draws), and a chunk further than
- *   {@link PIECE_ANCHOR_REACH_CELLS} from it moves the anchor (every buffer
+ *   {@link PIECE_ANCHOR_REACH_CELLS} from it moves the anchor (every copy
  *   written again, as rarely as the world is crossed).
  * - **Structure grids** draw in their world's batches: a grid's chunk is set
  *   with where its grid stands ({@link PiecePlace}), each copy's matrix
@@ -50,10 +48,11 @@ import { VOXEL_SIZE_M, type FloatingOrigin } from '@thirdlight/voxel';
 import { INSTANCE_MATRIX_FLOATS } from './attribute-instancing';
 import { disposeObjectTree } from './dispose';
 import { applyObjectDecalLayers } from './projected-decals';
+import { PieceCasters, type CasterRun } from './voxel-piece-casters';
 import { PieceDraw, VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 import { TRIM_RUN_ATTRIBUTE } from './voxel-trim-u';
 import { CullView, maxScaleOf, SphereSide } from './view-cull';
-import { setCasterBoundsTest, STATIC_CASTER_KEY } from './shadow-casters';
+import { setCasterBoundsTest, STATIC_CASTER_KEY, type CasterRegionTest } from './shadow-casters';
 import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 
@@ -66,12 +65,11 @@ export const PIECE_ANCHOR_REACH_CELLS = 2048;
 /** Metres a chunk's sphere is grown by for the pieces reaching past its cells (a flush cut, a stagger, an eave). */
 const PIECE_REACH_M = 1;
 
-/**
- * The fewest instances a draw makes room for. Room comes in powers of two (a draw shrinks below a quarter of
- * its room): a small draw's matrices are a uniform array whose length is part of its program, so its program
- * changes only when its room does, and only to one of a few.
- */
+/** The fewest instances a draw makes room for. Room comes in powers of two, and a draw shrinks below a quarter of its room. */
 const MIN_CAPACITY = 64;
+
+/** Room is made for this much more than a draw holds: runs come and go in ranges, and some of what is free lies in pieces too short for the next. */
+const ROOM_SPARE = 9 / 8;
 
 /**
  * The draws' render order: after the world's surfaces (order 0). A draw holds a kind's pieces of every chunk in
@@ -80,14 +78,6 @@ const MIN_CAPACITY = 64;
  * little themselves (rails, frames, eaves), so the surfaces lose nothing by going first.
  */
 export const PIECE_RENDER_ORDER = 1;
-
-/** The other cameras remembered (a shadow map each); the oldest are forgotten past this. */
-const MAX_OTHER_CAMERAS = 8;
-
-/** A chunk's class in the drawn order: the view sees it, only another camera does, or none. */
-const VIEW = 0;
-const OTHER = 1;
-const REST = 2;
 
 /** One kind of piece: what its draw draws with. */
 export interface PieceKind {
@@ -112,33 +102,49 @@ export interface PiecePlace {
 }
 
 interface Chunk {
-  /** The chunk's corner (level-0 cells) and its extent (metres a side). */
-  readonly cell: readonly [number, number, number];
-  readonly sizeM: number;
-  /** Its runs, matrices moved to the anchor, and each run's spheres (the piece's bounds through each matrix). */
-  runs: readonly PieceRun[];
-  readonly spheres: readonly Float32Array[];
-  cls: number;
-  /** How far ahead of the view its centre was when its class was last found (metres). */
+  readonly runs: Run[];
+  /** The view sees it, as last culled. */
+  inView: boolean;
+  /** How far ahead of the view its centre was then (metres). */
   depth: number;
   /** Its sphere's centre (metres from the anchor) and radius. */
   readonly centre: [number, number, number];
   readonly radius: number;
 }
 
-interface Batch {
-  readonly kind: PieceKind;
-  readonly chunks: Set<Chunk>;
-  total: number;
-  /** Instances of the chunks the view sees, and of those only another camera sees (they follow). */
-  inView: number;
-  inOther: number;
-  draw: PieceDraw | null;
-  capacity: number;
-  dirty: boolean;
+/** A chunk's copies of one kind: `n` slots of the kind's draw from `slot` on (-1: none yet, `given` is written at the next flush). */
+interface Run extends CasterRun {
+  readonly batch: Batch;
+  readonly chunk: Chunk;
+  readonly n: number;
+  slot: number;
+  /** What it holds, matrices in metres from the anchor (null: in its slots). */
+  given: PieceRun | null;
 }
 
-const sphere = new THREE.Vector3();
+interface Batch {
+  readonly kind: PieceKind;
+  readonly runs: Set<Run>;
+  /** Slots of runs taken away since the last flush (start, length, …). */
+  readonly gone: number[];
+  /** Instances as of the last flush, and of them those of the chunks the view sees. */
+  total: number;
+  inView: number;
+  draw: PieceDraw | null;
+  casters: PieceCasters | null;
+  /** Its runs changed since the last flush. */
+  changed: boolean;
+  /** Its order is to be written again. */
+  unordered: boolean;
+  /** Round its chunks' spheres (metres from the anchor). */
+  readonly bounds: THREE.Box3;
+  /** Its runs in the chunks the last shadow pass takes. */
+  readonly near: Run[];
+}
+
+const point = new THREE.Vector3();
+const sphere = new THREE.Sphere();
+const nearestFirst = (p: Chunk, q: Chunk): number => p.depth - q.depth;
 
 export interface VoxelPieceBatchesOptions {
   readonly origin: FloatingOrigin;
@@ -160,15 +166,23 @@ export class VoxelPieceBatches {
   private readonly shadows: boolean;
   private readonly staticCasters: boolean;
   private anchor: [number, number, number];
-  /** The view, the cameras it is culled for (whether the host named them), and the other cameras by their last frustum. */
+  /** The view, and the cameras it is culled for (whether the host named them). */
   private readonly view = new CullView();
   private viewCameras: readonly THREE.Camera[] = [];
   private named = false;
-  private readonly others = new Map<THREE.Camera, CullView>();
-  /** A cull for a camera met in a pass is waiting for the frame's end. */
-  private cullQueued = false;
+  /** The chunks the view sees, nearest first, when an order was last written. */
+  private readonly seen: Chunk[] = [];
+  /** The shadow pass whose runs the batches hold as near: its camera, what more it asked of them, and the flush they were found after. */
+  private readonly caster = new CullView();
+  private casterMeets: CasterRegionTest | null = null;
+  private casterAt = -1;
+  private readonly nearKinds: Batch[] = [];
+  /** Flushes that changed something. */
+  private flushes = 0;
+  /** A culler draws the view's draws (as the last draw that met a scene found): new ones are made for it. */
+  private bySlot = false;
   private decalLayers: number | undefined = undefined;
-  /** Chunk spheres tested and buffers written by culling since made (diagnostics). */
+  /** Times the chunks were tested against the view, and times that changed an order, since made (diagnostics). */
   culls = 0;
   reorders = 0;
 
@@ -257,15 +271,16 @@ export class VoxelPieceBatches {
         for (let a = 0; a < 3; a++) m[o + 12 + a]! += at[a]!;
       }
     }
-    const spheres = runs.map((r) => pieceSpheres(r));
     const mid = toWorld((cell[0] * VOXEL_SIZE_M) + half, cell[1] * VOXEL_SIZE_M + half, cell[2] * VOXEL_SIZE_M + half).map((v, a) => v - this.anchor[a]! * VOXEL_SIZE_M) as [number, number, number];
-    const chunk: Chunk = { cell: [cell[0], cell[1], cell[2]], sizeM, runs, spheres, cls: REST, depth: 0, centre: mid, radius: half * Math.sqrt(3) + PIECE_REACH_M };
-    chunk.cls = this.classOf(chunk);
+    const chunk: Chunk = { runs: [], inView: false, depth: 0, centre: mid, radius: half * Math.sqrt(3) + PIECE_REACH_M };
+    chunk.inView = this.seesNow(chunk);
     this.chunks.set(id, chunk);
-    for (const r of runs) {
-      const b = this.batchOf(r.kind);
-      b.chunks.add(chunk);
-      b.dirty = true;
+    for (const given of runs) {
+      const batch = this.batchOf(given.kind);
+      const run: Run = { batch, chunk, n: given.n, slot: -1, given };
+      chunk.runs.push(run);
+      batch.runs.add(run);
+      batch.changed = true;
     }
   }
 
@@ -275,10 +290,9 @@ export class VoxelPieceBatches {
     if (c === undefined) return;
     this.chunks.delete(id);
     for (const r of c.runs) {
-      const b = this.batches.get(r.kind.key);
-      if (b === undefined) continue;
-      b.chunks.delete(c);
-      b.dirty = true;
+      r.batch.runs.delete(r);
+      if (r.slot >= 0) r.batch.gone.push(r.slot, r.n);
+      r.batch.changed = true;
     }
   }
 
@@ -289,22 +303,18 @@ export class VoxelPieceBatches {
     return n;
   }
 
-  /** Writes every draw whose chunks changed: grown or shrunk, made or dropped. */
+  /** Writes what changed of the chunks: each run that came into slots of its draw (made, or made larger, where it has none left), those that went freed. */
   flush(): void {
-    for (const [key, b] of this.batches) {
-      if (!b.dirty) continue;
-      b.dirty = false;
-      let total = 0;
-      for (const c of b.chunks) for (const r of c.runs) if (r.kind.key === key) total += r.n;
-      b.total = total;
-      if (total === 0) {
-        this.drop(b);
-        this.batches.delete(key);
-        continue;
-      }
-      if (b.draw === null || total > b.capacity || (total < b.capacity / 4 && b.capacity > MIN_CAPACITY)) this.make(b, Math.max(MIN_CAPACITY, 2 ** Math.ceil(Math.log2(total))));
-      this.write(b);
+    let any = false;
+    for (const b of this.batches.values()) {
+      if (!b.changed) continue;
+      b.changed = false;
+      any = true;
+      this.settle(b);
     }
+    if (!any) return;
+    this.flushes++;
+    this.writeOrders();
   }
 
   /** After a floating-origin re-base: the group placed again (the matrices are the anchor's). */
@@ -316,7 +326,7 @@ export class VoxelPieceBatches {
     for (const b of this.batches.values()) this.drop(b);
     this.batches.clear();
     this.chunks.clear();
-    this.others.clear();
+    this.seen.length = this.nearKinds.length = 0;
   }
 
   private place(): void {
@@ -326,49 +336,87 @@ export class VoxelPieceBatches {
     this.root.updateMatrixWorld(true);
   }
 
-  /** The anchor moves to `cell`: every chunk's matrices and sphere move with it, every draw is written again. */
+  /** The anchor moves to `cell`: every chunk's matrices and sphere move with it. */
   private moveAnchor(cell: readonly number[]): void {
     const d = [0, 1, 2].map((a) => (this.anchor[a]! - cell[a]!) * VOXEL_SIZE_M);
     this.anchor = [cell[0]!, cell[1]!, cell[2]!];
     for (const c of this.chunks.values()) {
       for (let a = 0; a < 3; a++) c.centre[a]! += d[a]!;
-      for (const r of c.runs) for (let i = 0; i < r.n; i++) for (let a = 0; a < 3; a++) r.matrices[i * INSTANCE_MATRIX_FLOATS + 12 + a]! += d[a]!;
-      for (const s of c.spheres) for (let i = 0; i < s.length; i += 4) for (let a = 0; a < 3; a++) s[i + a]! += d[a]!;
+      for (const r of c.runs) if (r.given !== null) for (let i = 0; i < r.n; i++) for (let a = 0; a < 3; a++) r.given.matrices[i * INSTANCE_MATRIX_FLOATS + 12 + a]! += d[a]!;
     }
-    for (const b of this.batches.values()) b.dirty = true;
+    for (const b of this.batches.values()) {
+      b.draw?.shift(d);
+      b.changed = true;
+    }
     this.place();
   }
 
   private batchOf(kind: PieceKind): Batch {
     let b = this.batches.get(kind.key);
-    if (b === undefined) this.batches.set(kind.key, (b = { kind, chunks: new Set(), total: 0, inView: 0, inOther: 0, draw: null, capacity: 0, dirty: true }));
+    if (b === undefined) this.batches.set(kind.key, (b = { kind, runs: new Set(), gone: [], total: 0, inView: 0, draw: null, casters: null, changed: true, unordered: true, bounds: new THREE.Box3(), near: [] }));
     return b;
   }
 
-  /** A draw with room for `capacity` instances (the old one dropped). */
-  private make(b: Batch, capacity: number): void {
+  /** A kind's changes since the last flush, in its draw. */
+  private settle(b: Batch): void {
+    for (let i = 0; i < b.gone.length; i += 2) b.draw?.free(b.gone[i]!, b.gone[i + 1]!);
+    b.gone.length = 0;
+    b.total = 0;
+    b.bounds.makeEmpty();
+    for (const r of b.runs) {
+      b.total += r.n;
+      const { centre: c, radius } = r.chunk;
+      b.bounds.expandByPoint(point.set(c[0] - radius, c[1] - radius, c[2] - radius));
+      b.bounds.expandByPoint(point.set(c[0] + radius, c[1] + radius, c[2] + radius));
+    }
+    if (b.total === 0) {
+      this.drop(b);
+      this.batches.delete(b.kind.key);
+      return;
+    }
+    b.unordered = true;
+    const room = b.draw?.capacity ?? 0;
+    const fits = b.total <= room && (b.total >= room / 4 || room <= MIN_CAPACITY);
+    if (fits) for (const r of b.runs) if (r.given !== null && !this.put(b.draw!, r)) break;
+    // No range left for a run: a draw with more room, every run in it one after another.
+    for (const r of b.runs) if (r.given !== null) return this.make(b);
+  }
+
+  /** The run given is written into slots of `draw`; false: it has no range of so many. */
+  private put(draw: PieceDraw, r: Run): boolean {
+    const slot = draw.take(r.n);
+    if (slot < 0) return false;
+    const { matrices, data } = r.given!;
+    draw.put(slot, r.n, matrices, data, pieceSpheres(r.given!));
+    r.slot = slot;
+    r.given = null;
+    return true;
+  }
+
+  /** A draw with room for all of the kind's runs, which are put in it one after another (the old one dropped). */
+  private make(b: Batch): void {
+    const was = b.draw;
+    const capacity = Math.max(MIN_CAPACITY, 2 ** Math.ceil(Math.log2(b.total * ROOM_SPARE)));
+    const draw = new PieceDraw(b.kind.geometry, b.kind.material, capacity, { viewCount: () => this.viewCountOf(b) }, was?.bySlot ?? this.bySlot);
+    for (const r of b.runs) {
+      if (r.given !== null) {
+        this.put(draw, r);
+        continue;
+      }
+      const slot = draw.take(r.n);
+      draw.putFrom(was!, r.slot, slot, r.n);
+      r.slot = slot;
+    }
     this.drop(b);
-    const draw = new PieceDraw(b.kind.geometry, b.kind.material, capacity, { viewCount: () => this.viewCountOf(b) });
+    b.draw = draw;
     const mesh = draw.mesh;
     mesh.name = `voxel-pieces ${b.kind.key}`;
     mesh.castShadow = mesh.receiveShadow = this.shadows;
+    if (this.shadows) b.casters = new PieceCasters(draw, b.kind.geometry, (camera, meets) => this.runsNear(b, camera, meets));
     if (this.staticCasters) {
       mesh.userData[STATIC_CASTER_KEY] = true;
       setCasterBoundsTest(mesh, (meets, out) => {
-        if (b.chunks.size === 0) return false;
-        const w = this.root.matrixWorld.elements;
-        for (const c of b.chunks) {
-          const cx = c.centre[0];
-          const cy = c.centre[1];
-          const cz = c.centre[2];
-          out.center.set(
-            cx * w[0]! + cy * w[4]! + cz * w[8]! + w[12]!,
-            cx * w[1]! + cy * w[5]! + cz * w[9]! + w[13]!,
-            cx * w[2]! + cy * w[6]! + cz * w[10]! + w[14]!,
-          );
-          out.radius = c.radius;
-          if (meets(out)) return true;
-        }
+        for (const r of b.runs) if (meets(this.worldSphere(r.chunk, out))) return true;
         return false;
       });
     }
@@ -380,21 +428,23 @@ export class VoxelPieceBatches {
     mesh.userData[PIECE_SOURCE_KEY] = b.kind.geometry;
     if (b.kind.geometry.getAttribute(TRIM_RUN_ATTRIBUTE) !== undefined) mesh.userData['voxelTrimGeometry'] = true;
     mesh.onBeforeRender = (_r, scene, camera) => {
-      const n = this.countFor(b, scene, camera);
-      draw.beforeDraw(scene, n, n === b.inView && scene.overrideMaterial === null && this.view.is(camera));
+      if (draw.meet(scene)) {
+        this.bySlot = draw.bySlot;
+        b.unordered = true;
+        this.writeOrders();
+      }
+      const seen = this.seenBy(scene, camera);
+      draw.beforeDraw(seen ? b.inView : null, seen && scene.overrideMaterial === null);
     };
-    // Outside a pass the draw holds all of its instances (what a reader of the count expects).
-    mesh.onAfterRender = () => {
-      draw.geometry.instanceCount = b.total;
-    };
-    b.draw = draw;
-    b.capacity = capacity;
+    mesh.onAfterRender = () => draw.afterDraw();
     if (this.decalLayers !== undefined) applyObjectDecalLayers(mesh, this.decalLayers);
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);
   }
 
   private drop(b: Batch): void {
+    b.casters?.dispose();
+    b.casters = null;
     if (b.draw === null) return;
     setCasterBoundsTest(b.draw.mesh, null);
     this.root.remove(b.draw.mesh);
@@ -402,7 +452,6 @@ export class VoxelPieceBatches {
     disposeObjectTree(b.draw.mesh);
     b.draw.dispose();
     b.draw = null;
-    b.capacity = 0;
   }
 
   /**
@@ -422,119 +471,126 @@ export class VoxelPieceBatches {
     this.viewCameras = [...cameras];
   }
 
-  /** Writes a draw's buffers in the chunks' order: the view's, the other cameras', the rest; and its bounds. */
-  private write(b: Batch): void {
-    const draw = b.draw!;
-    const key = b.kind.key;
-    let at = 0;
-    const counts = [0, 0, 0];
-    // The view's chunks nearest first (each pixel shaded once where pieces overlap), then the others as they come.
-    const seen = [...b.chunks].filter((c) => c.cls === VIEW).sort((p, q) => p.depth - q.depth);
-    for (let cls = VIEW; cls <= REST; cls++) {
-      for (const c of cls === VIEW ? seen : b.chunks) {
-        if (c.cls !== cls) continue;
-        c.runs.forEach((r, i) => {
-          if (r.kind.key !== key) return;
-          draw.put(at, r.n, r.matrices, r.data, c.spheres[i]!);
-          at += r.n;
-          counts[cls]! += r.n;
-        });
+  /**
+   * Writes the order of every draw that is to be: the runs of the chunks the view sees, nearest first (each pixel
+   * shaded once where pieces overlap); where the columns are in that order themselves, then the others as they come.
+   */
+  private writeOrders(): void {
+    let any = false;
+    for (const b of this.batches.values()) {
+      if (!b.unordered || b.draw === null) continue;
+      any = true;
+      b.inView = 0;
+      b.draw.begin();
+    }
+    if (!any) return;
+    const { seen } = this;
+    seen.length = 0;
+    for (const c of this.chunks.values()) if (c.inView) seen.push(c);
+    seen.sort(nearestFirst);
+    for (const c of seen) {
+      for (const r of c.runs) {
+        const b = r.batch;
+        if (!b.unordered || r.slot < 0) continue;
+        if (b.inView === 0) this.boundsFrom(b, c);
+        b.draw!.add(r.slot, r.n);
+        b.inView += r.n;
       }
     }
-    b.inView = counts[VIEW]!;
-    b.inOther = counts[OTHER]!;
-    draw.written(at);
-    draw.geometry.instanceCount = b.total;
-    // The bounds three culls the whole draw by in every pass: round its chunks' spheres.
-    const box = new THREE.Box3();
-    for (const c of b.chunks) {
-      box.expandByPoint(sphere.set(c.centre[0] - c.radius, c.centre[1] - c.radius, c.centre[2] - c.radius));
-      box.expandByPoint(sphere.set(c.centre[0] + c.radius, c.centre[1] + c.radius, c.centre[2] + c.radius));
+    for (const b of this.batches.values()) {
+      if (!b.unordered || b.draw === null) continue;
+      b.unordered = false;
+      if (b.inView === 0) this.boundsFrom(b, null);
+      if (!b.draw.bySlot) for (const r of b.runs) if (!r.chunk.inView && r.slot >= 0) b.draw.add(r.slot, r.n);
+      b.draw.end();
     }
-    const bounds = draw.geometry.boundingSphere!;
-    box.getBoundingSphere(bounds);
-    // three sorts the piece draws among themselves (after the surfaces) by their spheres' centres: at the nearest
-    // chunk in view, the kinds nearest the camera go first (the whole ring's centre would order them at random);
-    // grown to keep every chunk inside.
-    const near = seen[0];
-    if (near !== undefined) {
-      sphere.set(near.centre[0], near.centre[1], near.centre[2]);
-      bounds.radius += sphere.distanceTo(bounds.center);
-      bounds.center.copy(sphere);
-    }
-  }
-
-  /** A chunk's class against the view and the other cameras as they were last culled for. */
-  private classOf(c: Chunk): number {
-    const w = this.root.matrixWorld.elements;
-    const x = c.centre[0] * w[0]! + c.centre[1] * w[4]! + c.centre[2] * w[8]! + w[12]!;
-    const y = c.centre[0] * w[1]! + c.centre[1] * w[5]! + c.centre[2] * w[9]! + w[13]!;
-    const z = c.centre[0] * w[2]! + c.centre[1] * w[6]! + c.centre[2] * w[10]! + w[14]!;
-    if (this.view.camera !== null) c.depth = this.view.depth(x, y, z);
-    if (this.view.camera !== null && this.view.side(x, y, z, c.radius) !== SphereSide.Outside) return VIEW;
-    for (const o of this.others.values()) if (o.side(x, y, z, c.radius) !== SphereSide.Outside) return OTHER;
-    return REST;
   }
 
   /**
-   * The chunks' classes for the view's cameras as they are now and the other cameras as they are now, the draws holding
-   * a chunk whose class changed written again. Runs before a pass draws when the view moved (its matrices change
-   * only between frames, so no pass of this frame drew yet), and after the frame (a microtask) when a pass met
-   * another camera: a buffer rewritten after a pass of the same frame drew part of it would change that pass's
-   * draw too, on a backend that uploads before the frame's commands run.
+   * The bounds three culls a whole draw by in every pass: round its chunks' spheres. three sorts the piece draws
+   * among themselves (after the surfaces) by their spheres' centres: at the nearest chunk in view, the kinds nearest
+   * the camera go first (the whole ring's centre would order them at random); grown to keep every chunk inside.
    */
-  private cull(force = false): void {
-    if (this.viewCameras.length === 0) return;
-    const moved = this.view.set(this.viewCameras);
-    if (!moved && !force) return;
-    for (const [c, o] of this.others) o.set(c);
+  private boundsFrom(b: Batch, nearest: Chunk | null): void {
+    const bounds = b.draw!.geometry.boundingSphere!;
+    b.bounds.getBoundingSphere(bounds);
+    if (nearest === null) return;
+    point.set(nearest.centre[0], nearest.centre[1], nearest.centre[2]);
+    bounds.radius += point.distanceTo(bounds.center);
+    bounds.center.copy(point);
+  }
+
+  /** A chunk's sphere in the world, written to `out`. */
+  private worldSphere(c: Chunk, out: THREE.Sphere): THREE.Sphere {
+    const w = this.root.matrixWorld.elements;
+    const [x, y, z] = c.centre;
+    out.center.set(x * w[0]! + y * w[4]! + z * w[8]! + w[12]!, x * w[1]! + y * w[5]! + z * w[9]! + w[13]!, x * w[2]! + y * w[6]! + z * w[10]! + w[14]!);
+    out.radius = c.radius;
+    return out;
+  }
+
+  /** Whether the view, as it was last culled for, sees a chunk (its depth in it noted). */
+  private seesNow(c: Chunk): boolean {
+    if (this.view.camera === null) return false;
+    const { center: at, radius } = this.worldSphere(c, sphere);
+    c.depth = this.view.depth(at.x, at.y, at.z);
+    return this.view.side(at.x, at.y, at.z, radius) !== SphereSide.Outside;
+  }
+
+  /**
+   * What the view sees of the chunks as its cameras are now, and the order of the draws holding a chunk that came
+   * into view or left it. Runs before a pass draws when the view moved: its matrices change only between frames, so
+   * no pass of this frame drew yet (what is written after a pass of the same frame drew it would change that pass's
+   * draw too, on a backend that uploads before the frame's commands run).
+   */
+  private cull(): void {
+    if (this.viewCameras.length === 0 || !this.view.set(this.viewCameras)) return;
     this.culls++;
     let changed = false;
     for (const c of this.chunks.values()) {
-      const cls = this.classOf(c);
-      if (cls === c.cls) continue;
-      c.cls = cls;
+      const inView = this.seesNow(c);
+      if (inView === c.inView) continue;
+      c.inView = inView;
       changed = true;
-      for (const r of c.runs) {
-        const b = this.batches.get(r.kind.key);
-        if (b !== undefined) b.dirty = true;
-      }
+      for (const r of c.runs) r.batch.unordered = true;
     }
     if (!changed) return;
     this.reorders++;
-    for (const b of this.batches.values()) {
-      if (!b.dirty || b.draw === null) continue;
-      b.dirty = false;
-      this.write(b);
-    }
+    this.writeOrders();
   }
 
-  /** How many of a draw's instances the pass of `camera` draws (see the file's note). */
-  private countFor(b: Batch, scene: THREE.Scene, camera: THREE.Camera): number {
-    const plain = scene.overrideMaterial === null;
-    if (plain && !this.named && camera !== this.viewCameras[0]) {
+  /** Whether the pass of `camera` sees what the view does (else it draws every copy). */
+  private seenBy(scene: THREE.Scene, camera: THREE.Camera): boolean {
+    if (scene.overrideMaterial === null && !this.named && camera !== this.viewCameras[0]) {
       // A new view: everything this pass, culled for it from the next pass on.
       this.viewCameras = [camera];
       this.view.clear();
-      return b.total;
+      return false;
     }
     this.cull();
-    if (plain) return this.view.is(camera) ? b.inView : b.total;
-    const o = this.others.get(camera);
-    if (o !== undefined && o.camera !== null && o.is(camera)) return b.inView + b.inOther;
-    if (o === undefined) {
-      if (this.others.size >= MAX_OTHER_CAMERAS) this.others.delete(this.others.keys().next().value!);
-      this.others.set(camera, new CullView());
+    return this.view.is(camera);
+  }
+
+  /** A kind's runs in the chunks a shadow pass takes: found for every kind at once, when the first of them asks. */
+  private runsNear(b: Batch, camera: THREE.Camera, meets: CasterRegionTest | null): readonly Run[] {
+    const moved = this.caster.set(camera);
+    if (moved || this.casterMeets !== meets || this.casterAt !== this.flushes) {
+      this.casterMeets = meets;
+      this.casterAt = this.flushes;
+      for (const k of this.nearKinds) k.near.length = 0;
+      this.nearKinds.length = 0;
+      for (const c of this.chunks.values()) {
+        const at = this.worldSphere(c, sphere);
+        if (this.caster.side(at.center.x, at.center.y, at.center.z, at.radius) === SphereSide.Outside) continue;
+        if (meets !== null && !meets(at)) continue;
+        for (const r of c.runs) {
+          if (r.slot < 0) continue;
+          if (r.batch.near.length === 0) this.nearKinds.push(r.batch);
+          r.batch.near.push(r);
+        }
+      }
     }
-    // Drawn whole now; its own chunks are picked once the frame is drawn, for its next pass.
-    if (!this.cullQueued) {
-      this.cullQueued = true;
-      queueMicrotask(() => {
-        this.cullQueued = false;
-        this.cull(true);
-      });
-    }
-    return b.total;
+    return b.near;
   }
 }
 
