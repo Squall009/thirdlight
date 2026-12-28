@@ -159,7 +159,7 @@ describe('a picture made ready beside the frames', () => {
   it('comes as soon as its programs are there where the driver takes longer for some than the gate waits for them', async () => {
     vi.useFakeTimers({ toFake: ['performance'], now: 0 });
     const gate = new PrecompileGate(() => false);
-    const s = stage((groups, done) => gate.wantBackground(groups, done, false, true));
+    const s = stage((groups, done) => gate.wantBackground(groups, done, 'ahead', true));
     for (let i = 0; i < 20; i += 1) s.add(`draw ${i}`, `kind ${i}`);
     const made: (() => void)[] = [];
     const frame = async (ms: number): Promise<boolean> => {

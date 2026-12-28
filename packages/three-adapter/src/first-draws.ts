@@ -22,7 +22,7 @@
  */
 import type * as THREE from 'three';
 
-import { buildPacerOf } from './build-pacer';
+import { buildPacerOf, MISSED_MS } from './build-pacer';
 import { texturesThere } from './first-textures';
 import { LeftOutDraws, notingLeftOut } from './left-out-draws';
 import type { LightingTurns } from './lighting-turns';
@@ -30,8 +30,6 @@ import { variantSource } from './material-variant';
 import { perfMark } from './perf-marks';
 import { collectsDraws, drawnLive, drawProgram, type DrawArgs } from './node-builds';
 
-/** How long (ms) an object is left out before its program is hurried: built a step a frame, whether the frame has room or not. */
-export const FIRST_DRAW_HURRY_MS = 2_000;
 /** How long (ms) it is left out at all; past it the draw builds the program itself. */
 export const FIRST_DRAW_WAIT_MS = 10_000;
 /**
@@ -255,7 +253,7 @@ export class FirstDraws {
       perfMark(LATE_FIRST_DRAW_MARK, { object: object.name, material: material.name, asked: wait.building });
       return false;
     }
-    if (wait?.building === true && waited >= FIRST_DRAW_HURRY_MS) buildPacerOf(renderer).hurry();
+    if (wait?.building === true && waited >= MISSED_MS) buildPacerOf(renderer).hurry();
     if (wait === undefined || (!wait.building && wait.asks < FIRST_DRAW_ASKS)) {
       // One from long ago says nothing: its program was there and has been let go since.
       if (wait === undefined || waited >= FIRST_DRAW_WAIT_MS) this.waits.set(missing, (wait = { since: now, asks: 0, building: false }));
@@ -340,14 +338,11 @@ export class FirstDraws {
 
   /** The key of a program this draw needs and that is not there (undefined: none, or nothing can be told). */
   private missing(renderer: object, draw: DrawArgs, material: THREE.Material): unknown {
+    // One that is built is enough, though the build it was asked for in goes on with others: where its pipeline is
+    // still on the way, three leaves the draw out until it is there ({@link comes}).
     const lacks = (d: DrawArgs): unknown => {
       const p = drawProgram(renderer, d, material);
-      if (p === null || p.built) {
-        // Built while others waited for it: its pipeline may still be on the way, waited for to the end.
-        const wait = p === null ? undefined : this.waits.get(p.key);
-        return wait !== undefined && wait.building && this.now() - wait.since < FIRST_DRAW_WAIT_MS ? p!.key : undefined;
-      }
-      return p.key;
+      return p === null || p.built ? undefined : p.key;
     };
     // Its back faces, then its front ones: two programs, as three draws it.
     if (!(material.transparent && material.side === DOUBLE_SIDE && !material.forceSinglePass)) return lacks(draw);

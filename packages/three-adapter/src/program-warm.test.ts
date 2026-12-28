@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildApron,
   chunkGrid,
@@ -29,6 +29,8 @@ import {
   type FarNodeDraw,
 } from '@thirdlight/voxel';
 
+import { MISSED_MS } from './build-pacer';
+import { awaitedWarmDraw } from './decal-programs';
 import { compileIntoTarget, type Precompile } from './environment-nodes';
 import { PrecompileGate } from './precompile-gate';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
@@ -643,6 +645,90 @@ describe('a scene\'s programs warmed at its load', () => {
     warmer.frame();
     expect([second.visible, cutout.visible]).toEqual([true, false]);
     expect(asked).toHaveLength(2);
+  });
+
+  it('keeps characters from the frames only while nobody sees any: seen, a frame draws each as soon as it can by itself', () => {
+    let seen = false;
+    const asked: THREE.Object3D[] = [];
+    const shown: THREE.Object3D[] = [];
+    const built = new Set<string>();
+    const warm = kindBatchWarm('skinned-batch', built);
+    const warmer = new ProgramWarmer({
+      idle: () => false,
+      want: () => undefined,
+      wantGroups: () => undefined,
+      wantBackground: (g) => void asked.push(...g.flat()),
+      goesOn: () => seen,
+      shown: (objects) => void shown.push(...objects),
+    });
+    const scene = new THREE.Scene();
+    const batch = (material: THREE.Material): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), material);
+      scene.add(m);
+      warmer.add(warm(m));
+      warmer.frame();
+      return m;
+    };
+    const unseen = batch(new THREE.MeshStandardMaterial());
+    expect([unseen.visible, asked]).toEqual([false, [unseen]]);
+    seen = true;
+    const late = batch(new THREE.MeshStandardMaterial({ alphaTest: 0.5 }));
+    // Both are the frames' now; the first one's program goes on being built, and counts for none before it is.
+    expect([unseen.visible, late.visible, asked, shown, built.size, warmer.stats().waiting]).toEqual([true, true, [unseen], [unseen], 0, 0]);
+  });
+
+  it('asks for what the picture lacks, for what is kept from it and for the rest as such, each in the order it came', () => {
+    const asked: string[] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => false,
+      want: () => undefined,
+      wantGroups: () => undefined,
+      wantBackground: (g, _done, need) => void asked.push(...g.map((objs) => `${need} ${objs.map((o) => o.name).join('+')}`)),
+      goesOn: () => true,
+    });
+    const scene = new THREE.Scene();
+    const mesh = (name: string, material: THREE.Material): THREE.Mesh => {
+      const m = Object.assign(new THREE.Mesh(new THREE.BoxGeometry(), material), { name });
+      scene.add(m);
+      return m;
+    };
+    warmer.add(hiddenWarmDraw([], [mesh('spark', new THREE.MeshBasicMaterial())], { kind: 'effects' }));
+    warmer.add(kindBatchWarm('sprites', new Set())(mesh('fern', new THREE.MeshLambertMaterial())));
+    for (const name of ['sleeve', 'glass']) warmer.add(awaitedWarmDraw('first-draw', mesh(name, new THREE.MeshNormalMaterial()), () => undefined));
+    warmer.frame();
+    expect(asked).toEqual(['missing sleeve', 'missing glass', 'kept fern', 'ahead spark']);
+  });
+
+  it('has builds hurried while something a draw keeps from the picture has been missing for a moment, not for what nobody misses', () => {
+    let now = 1000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let hurried = 0;
+    const built: (() => void)[] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => false,
+      want: () => undefined,
+      wantGroups: () => undefined,
+      wantBackground: (_g, done) => void built.push(() => done?.(true)),
+      hurry: () => void (hurried += 1),
+    });
+    const frame = (later: number): number => {
+      now += later;
+      hurried = 0;
+      warmer.frame();
+      return hurried;
+    };
+    const mesh = (): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    const scene = new THREE.Scene();
+    // An effect that may play later is missing from no picture.
+    warmer.add(hiddenWarmDraw([], [mesh()], { kind: 'effects' }));
+    expect([frame(0), frame(MISSED_MS)]).toEqual([0, 0]);
+    const character = mesh();
+    scene.add(character);
+    warmer.add(kindBatchWarm('skinned-batch', new Set())(character));
+    expect([frame(0), frame(MISSED_MS - 1), frame(1), frame(16)]).toEqual([0, 0, 1, 1]);
+    built.at(-1)!();
+    expect([frame(16), character.visible]).toEqual([0, true]);
+    clock.mockRestore();
   });
 
   it('hands a batch of sprites over with its shadow\'s program, and says when it is drawn from then on', () => {

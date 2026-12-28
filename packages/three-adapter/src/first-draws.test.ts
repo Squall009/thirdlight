@@ -6,6 +6,7 @@ import { frameArbiter } from '@thirdlight/shared';
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { buildPacerOf, MISSED_MS } from './build-pacer';
 import { awaitedWarmDraw } from './decal-programs';
 import { firstDrawStage } from './first-draw-fixture';
 import { attachFirstDraws, drawnAnew, drawnBefore, FIRST_DRAW_WAIT_MS, FirstDraws, mayBeLeftOut, STAND_INS_KEY } from './first-draws';
@@ -39,16 +40,47 @@ describe('what a live frame draws for the first time', () => {
     expect(group(b, true)).toEqual({ drawn: [m], builds: 0 });
   });
 
-  it('is left out until its program is built and usable, and the frame builds none', () => {
+  it('is left out until its program is built, and the frame builds none', () => {
     const m = s.mesh();
     for (let i = 0; i < 3; i += 1) expect(s.draw(m)).toEqual({ drawn: [], builds: 0 });
     expect(asked.map((a) => a.object)).toEqual([m]);
     // The background build is no live frame.
     expect(s.draw(m, false)).toEqual({ drawn: [m], builds: 1 });
-    // Its pipeline may still be on the way.
-    expect(s.draw(m).drawn).toEqual([]);
     asked[0]!.done(true);
     expect(s.draw(m)).toEqual({ drawn: [m], builds: 0 });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('is drawn once its own program is there, whatever is still being built with it', () => {
+    const [a, b] = [s.mesh(), s.mesh(new THREE.MeshNormalMaterial())];
+    const frame = (): THREE.Object3D[] => [a, b].flatMap((m) => s.draw(m).drawn);
+    expect(frame()).toEqual([]);
+    expect(asked.map((x) => x.object)).toEqual([a, b]);
+    // One build takes both: neither is told of before both are through.
+    s.precompile(a);
+    expect(frame()).toEqual([a]);
+    s.precompile(b);
+    expect(frame()).toEqual([a, b]);
+    for (const x of asked) x.done(true);
+    expect(frame()).toEqual([a, b]);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('has its program hurried once it has been missing for a moment, in every frame that lacks it', () => {
+    const hurry = vi.spyOn(buildPacerOf(s.renderer), 'hurry');
+    const m = s.mesh();
+    s.draw(m);
+    now += MISSED_MS - 1;
+    s.draw(m);
+    expect(hurry).not.toHaveBeenCalled();
+    now += 1;
+    s.draw(m);
+    s.draw(m);
+    expect(hurry).toHaveBeenCalledTimes(2);
+    s.draw(m, false);
+    asked[0]!.done(true);
+    s.draw(m);
+    expect(hurry).toHaveBeenCalledTimes(2);
   });
 
   it('is drawn at once when another draw has the program already', () => {
@@ -193,6 +225,17 @@ describe('what a live frame draws for the first time', () => {
       device.makes();
       expect([s.draw(m), s.worn()]).toEqual([{ drawn: [m], builds: 0 }, [next]]);
       expect(asked).toEqual([]);
+    });
+
+    it('shows as soon as that is made, though the build it was asked for in is not through', () => {
+      const m = s.mesh(new THREE.MeshNormalMaterial());
+      expect(s.draw(m).drawn).toEqual([]);
+      known(m.material as THREE.Material);
+      const device = s.slowDevice();
+      expect(s.draw(m)).toEqual({ drawn: [], builds: 0 });
+      device.makes();
+      expect(s.draw(m)).toEqual({ drawn: [m], builds: 0 });
+      expect(asked).toHaveLength(1);
     });
 
     it('was not drawn where it had none: what it stands for is, in its place', () => {

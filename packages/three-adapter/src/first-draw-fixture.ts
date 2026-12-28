@@ -91,7 +91,7 @@ export async function firstDrawStage(scene: THREE.Scene = new THREE.Scene(), cam
     return { makes: () => void making.splice(0).forEach((make) => make()) };
   };
   return {
-    scene, draw, drawAs, precompile, mesh, sent, slowDevice,
+    renderer: r, scene, draw, drawAs, precompile, mesh, sent, slowDevice,
     /** The materials the last frame drew with. */
     worn: (): readonly THREE.Material[] => worn,
   };

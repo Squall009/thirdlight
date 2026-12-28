@@ -8,29 +8,47 @@
  * piece gives it back even then, after a few ms of such pieces (`unseen`): a start asks for hundreds of them in one
  * frame, and the page has its menu to show and its files to take in.
  *
+ * Some builds cannot wait for room: a page that cannot keep its rate has none, and what is missing from the picture for
+ * want of a program is missed (`hurry`). There a frame gives builds a time of their own, and they go on until it is
+ * over, however long their steps are.
+ *
  * A model that arrives (its file put together, its instances and a character's parts attached) is the same: steps of
  * a few ms each, which a burst of them would otherwise do in one task (`arrivals`). Each kind of work has a step
- * cost of its own.
+ * cost of its own, and a line of its own: a game that begins has dozens of models arrive at once, a mesh and a material
+ * at a time, and the one program its picture lacks stood behind all of them. The two take turns, and while a program is
+ * missed the builds go first.
  */
 
 /** Kept free before the next frame is due (ms). */
 const RESERVE_MS = 1.5;
 /** A step's cost while none was measured (ms). */
 const FIRST_STEP_MS = 3;
-/** Frames a build waits for room before it takes a step all the same (a page with no room at all still builds). */
+/** Frames a build waits for room before it is given time all the same (a page with no room at all still builds). */
 const MOST_FRAMES_WAITED = 6;
-/** How long (ms) builds are hurried once asked to be: asked again each frame for as long as they are. */
-const HURRY_MS = 100;
+/** What builds take at least after a frame whose time is given to them (ms), as three's own pauses give it. */
+const GIVEN_MS = 8;
+/**
+ * And the share of a frame they take where that is more: a machine that needs long for a frame needs long for a
+ * program too, which would otherwise be missing for as many frames more.
+ */
+const GIVEN_SHARE = 0.25;
+/** But never more than this (ms): one long frame says little about the next. */
+const MOST_GIVEN_MS = 40;
+/**
+ * Tasks asked for at the end of such a frame, a turn in each: the page's next frame is due by then, and would come
+ * before any asked for later. A turn may be short (a material of a file), and the time was given to be used.
+ */
+const GIVEN_TURNS = 8;
+/** How long (ms) something may be missing from the picture before the program it waits for is hurried ({@link BuildPacer.hurry}). */
+export const MISSED_MS = 250;
 /**
  * Frames in a row that were late by themselves before builds stop waiting for room: a page that cannot keep its rate
  * (a world filling in under a loading screen) has no smooth picture to protect, and the builds are what it waits for.
  */
 const CROWDED_FRAMES = 6;
-/** What a build takes after each frame of such a page (ms), as three's own pauses give it. */
-const CROWDED_MS = 8;
 /** What pieces built while no frame is drawn take of one task (ms). */
 const UNSEEN_MS = 8;
-/** Frames builds are given that time before the page is judged anew. */
+/** Frames of such a page that are given to builds before it is judged anew. */
 const CROWDED_GRANTS = 30;
 /** A frame begun this many intervals after the one before is late. */
 const LATE_SHARE = 1.3;
@@ -40,10 +58,24 @@ const QUIET_MS = 100;
 /** What is fitted between frames: programs built ahead, models that arrive. */
 export type PacedWork = 'build' | 'arrival';
 
+const BUILDS_FIRST: readonly PacedWork[] = Object.freeze(['build', 'arrival']);
+const ARRIVALS_FIRST: readonly PacedWork[] = Object.freeze(['arrival', 'build']);
+
 export class BuildPacer {
-  private waiting: { readonly kind: PacedWork; readonly go: () => void; frames: number }[] = [];
+  /** What waits for a turn, each kind of work in the order it asked. */
+  private readonly lines: Record<PacedWork, (() => void)[]> = { build: [], arrival: [] };
+  /** Frames each kind has waited since it had a turn. */
+  private readonly waited: Record<PacedWork, number> = { build: 0, arrival: 0 };
+  /** The kind that had the last turn. */
+  private last: PacedWork = 'arrival';
   /** When the time after the last frame ends (0: no frames are drawn). */
   private until = 0;
+  /** That time is given to builds, whether the frame left it or not. */
+  private given = false;
+  /** How much of it (ms), as the frames go now. */
+  private givenMs = GIVEN_MS;
+  /** It is given for something that is missed ({@link hurry}). */
+  private missed = false;
   private lastFrame = Number.NEGATIVE_INFINITY;
   private stepFrom = 0;
   private readonly stepMs: Record<PacedWork, number> = { build: FIRST_STEP_MS, arrival: FIRST_STEP_MS };
@@ -54,7 +86,8 @@ export class BuildPacer {
   private lastStart = 0;
   /** A build did a step since the last frame. */
   private stepped = false;
-  private hurried = Number.NEGATIVE_INFINITY;
+  /** The frame being drawn is to give builds their time ({@link hurry}). */
+  private hurried = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Pieces to do while no frame is drawn, in the order asked; a task is under way while there are any. */
   private readonly pieces: (() => void)[] = [];
@@ -72,7 +105,9 @@ export class BuildPacer {
 
   /** A frame was drawn, begun at `start`, the next one due `intervalMs` after it. */
   frameDrawn(start: number, intervalMs: number): void {
-    const late = start - this.lastStart > intervalMs * LATE_SHARE;
+    const took = start - this.lastStart;
+    const late = took > intervalMs * LATE_SHARE;
+    this.givenMs = Math.min(Math.max(took * GIVEN_SHARE, GIVEN_MS), MOST_GIVEN_MS);
     this.lastStart = start;
     this.lastFrame = this.now();
     this.until = start + intervalMs - RESERVE_MS;
@@ -80,18 +115,21 @@ export class BuildPacer {
     if (this.lastFrame > this.until || (late && !this.stepped)) this.crowded += 1;
     else if (!late) this.crowded = 0;
     this.stepped = false;
-    if (this.crowded >= CROWDED_FRAMES) {
-      this.until = this.lastFrame + CROWDED_MS;
-      this.granted += 1;
-      // The steps themselves make frames late from here on: look again now and then.
-      if (this.granted >= CROWDED_GRANTS) this.crowded = this.granted = 0;
-    } else this.granted = 0;
-    if (this.waiting.length > 0) this.later(() => this.wake());
+    const crowded = this.crowded >= CROWDED_FRAMES;
+    this.granted = crowded ? this.granted + 1 : 0;
+    // The steps themselves make frames late from here on: look again now and then.
+    if (this.granted >= CROWDED_GRANTS) this.crowded = this.granted = 0;
+    this.missed = this.hurried;
+    this.given = crowded || this.missed;
+    this.hurried = false;
+    if (!this.waits()) return;
+    this.later(() => this.wake());
+    if (this.given) for (let i = 1; i < GIVEN_TURNS; i += 1) this.later(() => this.goOn());
   }
 
-  /** Something has been waited for too long: a step is done after every frame for now, with room or without. */
+  /** Something is missed in the frame being drawn: builds are given time after it, with room or without. Asked again each frame for as long as it is. */
   hurry(): void {
-    this.hurried = this.now() + HURRY_MS;
+    this.hurried = true;
   }
 
   /** No frame is drawn now (the present is held for a build): what waits goes on. */
@@ -108,7 +146,12 @@ export class BuildPacer {
     const ms = now - this.stepFrom;
     this.stepMs[kind] = Math.max(ms, this.stepMs[kind] * 0.8 + ms * 0.2);
     this.stepFrom = now;
-    return now + this.stepMs[kind] > this.until;
+    return !this.fits(kind, now);
+  }
+
+  /** Whether a step begun `now` belongs to this frame's time: it fits what is left, or that was given. */
+  private fits(kind: PacedWork, now: number): boolean {
+    return now + (this.given ? 0 : this.stepMs[kind]) <= this.until;
   }
 
   /** The work's next turn: at once while no frames are drawn, else after a drawn frame that left room. */
@@ -119,7 +162,9 @@ export class BuildPacer {
         resolve();
         return;
       }
-      this.waiting.push({ kind, go: resolve, frames: 0 });
+      const line = this.lines[kind];
+      if (line.length === 0) this.waited[kind] = 0;
+      line.push(resolve);
       this.watch();
     });
   }
@@ -161,39 +206,55 @@ export class BuildPacer {
     if (this.pieces.length > 0) this.later(() => this.takePieces());
   }
 
-  private wake(): void {
-    if (!this.live) {
-      const all = this.waiting;
-      this.waiting = [];
-      this.stepFrom = this.now();
-      for (const w of all) w.go();
-      return;
-    }
-    const first = this.waiting[0];
-    if (first === undefined) return;
-    first.frames += 1;
-    if (this.next()) return;
-    if (first.frames < MOST_FRAMES_WAITED && this.now() > this.hurried) return;
-    // No room as steps go: a dearer one was measured than most are.
-    this.stepMs[first.kind] = Math.max(FIRST_STEP_MS, this.stepMs[first.kind] * 0.5);
-    this.give(0);
+  private waits(): boolean {
+    return this.lines.build.length > 0 || this.lines.arrival.length > 0;
   }
 
-  /** The first that waits and fits what is left of this frame gets its turn. */
+  /** The kinds of work in the order they are asked now: in turn, builds first while one is missed (but for arrivals that waited long). */
+  private order(): readonly PacedWork[] {
+    const arrivals = this.missed ? this.waited.arrival >= MOST_FRAMES_WAITED : this.last === 'build';
+    return arrivals ? ARRIVALS_FIRST : BUILDS_FIRST;
+  }
+
+  private wake(): void {
+    if (!this.live) {
+      const all = BUILDS_FIRST.flatMap((kind) => this.lines[kind].splice(0));
+      this.stepFrom = this.now();
+      for (const go of all) go();
+      return;
+    }
+    if (!this.waits()) return;
+    for (const kind of BUILDS_FIRST) if (this.lines[kind].length > 0) this.waited[kind] += 1;
+    if (!this.given) {
+      if (this.next()) return;
+      const long = this.order().find((kind) => this.lines[kind].length > 0 && this.waited[kind] >= MOST_FRAMES_WAITED);
+      if (long === undefined) return;
+      // No room as steps go: a dearer one was measured than most are.
+      this.stepMs[long] = Math.max(FIRST_STEP_MS, this.stepMs[long] * 0.5);
+      this.given = true;
+    }
+    // (Counted from here: other tasks may have run since the frame.)
+    this.until = Math.max(this.until, this.now() + this.givenMs);
+    this.next();
+  }
+
+  /** The next that waits and fits what is left of this frame gets its turn. */
   private next(): boolean {
-    const at = this.waiting.findIndex((w) => this.now() + this.stepMs[w.kind] <= this.until);
-    if (at < 0) return false;
-    this.give(at);
+    const now = this.now();
+    const kind = this.order().find((k) => this.lines[k].length > 0 && this.fits(k, now));
+    if (kind === undefined) return false;
+    this.waited[kind] = 0;
+    this.last = kind;
+    this.stepFrom = now;
+    this.stepped = true;
+    this.lines[kind].shift()!();
+    // What the step leaves goes to the next that waits, in a task of its own: input and the frame come first.
+    if (this.waits()) this.later(() => this.goOn());
     return true;
   }
 
-  private give(at: number): void {
-    const [w] = this.waiting.splice(at, 1);
-    this.stepFrom = this.now();
-    this.stepped = true;
-    w!.go();
-    // What the step leaves goes to the next that waits, in a task of its own: input and the frame come first.
-    if (this.waiting.length > 0) this.later(() => void (this.live && this.next()));
+  private goOn(): void {
+    if (this.live) this.next();
   }
 
   /** Frames stopped while something waits for one: it goes on. */
@@ -202,7 +263,7 @@ export class BuildPacer {
     this.timer = setTimeout(() => {
       this.timer = null;
       if (!this.live) this.wake();
-      if (this.waiting.length > 0) this.watch();
+      if (this.waits()) this.watch();
     }, QUIET_MS);
   }
 }

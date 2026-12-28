@@ -198,7 +198,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const turns = sceneTurns({ scene, unseen: () => unseen.on, gate: () => precompile, warmer: () => level.warmer, camera: () => state.camera, drawAgain: () => opts.onChange?.() });
   const nextPicture = new NextPicture({
     turns,
-    build: (groups, done) => precompile.wantBackground(groups, done, false, true),
+    build: (groups, done) => precompile.wantBackground(groups, done, 'ahead', true),
     besides: () => level.warmer.representatives(),
     landed: () => precompile.turned(),
     drawAgain: () => opts.onChange?.(),

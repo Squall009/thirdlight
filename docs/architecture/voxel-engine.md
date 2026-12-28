@@ -1522,8 +1522,13 @@ program is not there keeps its work for the frames until it is, and where a larg
 runs on; a frame that lacks one of the pyramid's or the tests' is drawn in the same two passes with nothing tested. Live frames build
 nothing themselves and take no long task
 (`first-draws.ts`): a draw whose program is not there is left out of the frame, what it stands in for (a batch's or a
-merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background (hurried
-past `FIRST_DRAW_HURRY_MS`; past `FIRST_DRAW_WAIT_MS` the draw builds it, one at a time). It waits for its textures the
+merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background, in what the frames
+leave (`build-pacer.ts`). What the picture lacks is built before what the warmer keeps from it until it is built, and that
+before what may be drawn later (`BackgroundNeed`), a few draws a run, first come first; a draw shows as soon as its own
+program is there, whatever is built with it, and a batch of characters is left to the frames as well as soon as any is
+seen (`WarmDraw.leftOut`: its program is mostly there already). What has been missing for a quarter of a second
+(`MISSED_MS`) has builds given time after every frame, whether it left any or not: a few milliseconds, or a quarter of a
+frame where the frames are long. Past `FIRST_DRAW_WAIT_MS` the draw builds its program itself, one at a time. It waits for its textures the
 same way (`first-textures.ts`): three sends all a draw wears in the frame that first draws it, so while a game's frames
 are shown they go ahead of it, as many a frame as the arbiter's `firstTextures` slice holds (one larger than that in a
 frame that sent nothing before it); those of a draw built ahead go before its turn. What is on the screen and is given
@@ -1553,7 +1558,9 @@ the GPU reads for it), into a second map, copied into the first once it is whole
 ahead. The sky itself is a dome, or a colour or a cube three draws behind the scene (`environment-sky.ts`,
 `sky-images.ts`): what was drawn for the sky before stands in until the next can be drawn. The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
-drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits,
+drawn frame, as far as the time to the next one lets them (`build-pacer.ts`; builds and arrivals wait in a line each and
+take turns, so the one program a game's first picture lacks does not wait behind the dozens of models that arrive with
+it); while no frame is drawn nothing waits,
 and a compute pass's text is written in one piece (`compilePass`), a few ms of such pieces a task (`BuildPacer.unseen`):
 a town's start asks for hundreds in one frame, and the page has its menu to show and its files to take in meanwhile.
 Before the first picture every effect that plays starts
