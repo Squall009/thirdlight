@@ -1582,8 +1582,8 @@ export class RuntimeInstance implements Runtime {
     if (this.sim.stateName === 'disposed' || !this.engineStats.set(stats)) return false;
     // The simulation's time slices follow the frame rate and the tier the page draws at.
     arbiterFollows(this.engineStats.now().frameRateCap, this.engineStats.now().lighting.tier);
-    // The voxel worlds' distances and budgets follow the quality level the page draws at, the far field's GPU bytes the page's.
-    this.entities.voxels.setQuality(this.engineStats.now().quality, this.engineStats.farGpuBytes());
+    // The voxel worlds' distances and budgets follow the quality level the page draws at with the player's own choices over it, the far field's GPU bytes the page's.
+    this.entities.voxels.setQuality(this.engineStats.now().quality, this.engineStats.farGpuBytes(), this.engineStats.graphics());
     return true;
   }
 

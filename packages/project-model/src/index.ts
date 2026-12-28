@@ -1421,6 +1421,7 @@ export {
   GRAPHICS_SETTINGS,
   graphicsBaseOf,
   graphicsChoicesOf,
+  NO_GRAPHICS_CHOICES,
   graphicsSetting,
   graphicsStep,
   graphicsText,

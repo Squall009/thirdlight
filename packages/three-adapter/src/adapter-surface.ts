@@ -137,6 +137,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     },
     setQuality: (level: QualityLevel | null): boolean => p.qualityControl.choose(level),
     setGraphics: (choices) => p.qualityControl.customize(choices),
+    graphicsChoices: () => p.qualityControl.choices(),
     startingQuality: () => p.qualityControl.starting(),
     qualityLevel: (): QualityLevel => p.qualityControl.level().id,
     qualityLevelSettings: () => p.qualityControl.level(),

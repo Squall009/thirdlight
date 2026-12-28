@@ -27,7 +27,7 @@
  * it the project's environment and LOD tuning and a player's choice; a change
  * applies at once (nothing per frame).
  */
-import { DEFAULT_QUALITY_LEVELS, deviceLightingTier, deviceQualityLevel, drawnQualityLevel, levelLeastScaleShare, levelLighting, levelScalingIsEngineDefault, memoryBudgetBytes, playerRenderSettings, qualityLevelOf, qualityLevelsOf, type DeviceGpuInfo, type DeviceLightingTier, type DrawnQualityLevel, type GraphicsChoices, type LightingTier, type QualityLevelConfig } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, deviceLightingTier, deviceQualityLevel, drawnQualityLevel, levelLeastScaleShare, levelLighting, levelScalingIsEngineDefault, memoryBudgetBytes, NO_GRAPHICS_CHOICES, playerRenderSettings, qualityLevelOf, qualityLevelsOf, type DeviceGpuInfo, type DeviceLightingTier, type DrawnQualityLevel, type GraphicsChoices, type LightingTier, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { MAX_RENDER_PIXEL_RATIO, type EnvironmentRenderer } from './environment';
 import { PageMemory, type PageMemoryDiagnostics } from './page-memory-machine';
@@ -138,6 +138,8 @@ export interface QualityControl {
   choose(id: string | null): boolean;
   /** What a player chose by themselves over the level, all of it (an empty record: nothing). */
   customize(choices: GraphicsChoices): void;
+  /** The choices as last given. */
+  choices(): GraphicsChoices;
   /** The level drawn: the one picked with the player's own choices over it. */
   level(): DrawnQualityLevel;
   /** The level a game starts at here while nobody picks one: the project's, else the device's, else the highest. */
@@ -163,7 +165,7 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
   let project: QualityProjectLike | null = o.project;
   let projectLod: { bias?: number; hysteresis?: number } = { ...(o.lod ?? {}) };
   let chosen: string | null = null;
-  let choices: GraphicsChoices = {};
+  let choices = NO_GRAPHICS_CHOICES;
   const pinned = o.pinned ?? null;
   let device: DeviceLightingTier | null = null;
   let api: DeviceGpuInfo['api'] | null = null;
@@ -257,6 +259,7 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
       // A choice the level does not hold (a render scale) is drawn too.
       if (applied === was) targets.changed();
     },
+    choices: () => choices,
     level: current,
     starting: () => qualityLevelOf(levels(), known(project?.quality) ?? deviceLevel()).id,
     settled: () => device !== null || wanted() !== null,

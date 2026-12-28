@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { EntityV3 } from '@thirdlight/project-model';
+import type { EntityV3, GraphicsChoices } from '@thirdlight/project-model';
 import { PROP_SAMPLES_PER_AXIS, VOXEL_SIZE_M, type PropShape } from '@thirdlight/voxel';
 import { modelBoundsBox, type TurnedBox } from './prop-light-shape';
 import { voxelPortalInfo, voxelRegionInfo, type VoxelChange } from './voxel-api';
@@ -51,6 +51,25 @@ describe('lit props stamped as they move', () => {
     // Standing still: never again.
     for (let i = 0; i < 30; i++) rv.beginStep();
     expect(shapes).toBe(turned + 1);
+    rv.dispose();
+  });
+});
+
+describe('the distances a world is drawn at', () => {
+  it('follow the quality level the page draws at with what the player chose over it; the collision distances stay the level\'s', () => {
+    const rv = new RuntimeVoxels(null, undefined, { cameras: () => [], positionOf: () => [0, 0, 0], characters: () => [], warn: () => undefined } as never);
+    rv.add([{ id: 'world', components: { voxelWorld: { world: 'w' } } }] as unknown as EntityV3[]);
+    const at = (id: string, choices?: GraphicsChoices): { load: number; stands: number } => {
+      rv.setQuality(id, null, choices);
+      const r = rv.api.world('w')!.rings();
+      return { load: r.ring.loadRadius, stands: r.collision.radius };
+    };
+    const high = at('high');
+    const half = at('high', { drawDistance: 0.5 });
+    expect(half.load).toBeLessThan(high.load);
+    expect(half.stands).toBe(high.stands);
+    // Cleared again: the level's own.
+    expect(at('high', {})).toEqual(high);
     rv.dispose();
   });
 });

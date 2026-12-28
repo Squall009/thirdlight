@@ -81,6 +81,8 @@ export const isGraphicsSetting = (k: unknown): k is GraphicsSettingKey => (GRAPH
 export type GraphicsValue = number | string | boolean | null;
 /** What a player chose by themselves, setting by setting (one left out: the preset's). */
 export type GraphicsChoices = Readonly<Partial<Record<GraphicsSettingKey, GraphicsValue>>>;
+/** Nothing chosen: every setting is the preset's. */
+export const NO_GRAPHICS_CHOICES: GraphicsChoices = Object.freeze({});
 
 /**
  * What a game has to hold or do for a setting to change its picture: a menu leaves out the settings of what is not

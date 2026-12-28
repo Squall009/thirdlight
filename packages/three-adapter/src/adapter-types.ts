@@ -592,6 +592,8 @@ export interface SceneAdapter {
   setRenderSettings?(settings: RenderSettingsLike): void;
   /** What a player chose by themselves over the quality level, all of it each time (project-model graphics-settings.ts; an empty record: nothing). */
   setGraphics?(choices: GraphicsChoices): void;
+  /** Those choices as last given (what the simulation's voxel worlds are told beside the level). */
+  graphicsChoices?(): GraphicsChoices;
   /** The level a game starts at here while nobody picks one: the project's, else the one the device fits. */
   startingQuality?(): QualityLevel;
   /** The quality level drawn (the page's, else the chosen one, else the project's, else the device's; the highest without any). */
