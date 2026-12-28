@@ -144,7 +144,7 @@ describe('draw packs', () => {
     const material = new THREE.MeshStandardMaterial();
     const [a, b] = [still(material), still(material)];
     settle(a, b);
-    a.position.x = 1;
+    a.position.x = 0.2;
     a.updateMatrixWorld(true);
     expect(frame(a, b)).toEqual([a]);
     expect(recorded()).toHaveLength(1);
@@ -192,6 +192,21 @@ describe('draw packs', () => {
     expect(recorded()).toHaveLength(1);
   });
 
+  it('not record a draw that waited for it and reads what was destroyed since', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const [a, b] = [still(material), still(material)];
+    // Both wait for the recording.
+    for (let i = 0; i < 24; i += 1) expect(frame(a, b)).toEqual([a, b]);
+    expect(packs.takeCounts().recordings).toBe(0);
+    // Another buffer takes the place of one that `b` read while it is out of the picture (as a texture's does that is streamed).
+    const place = backend().get(b.geometry.getAttribute('position'));
+    (place['buffer'] as { destroy(): void }).destroy();
+    place['buffer'] = { destroy: () => undefined };
+    settle(a);
+    expect(packs.takeCounts().recordings).toBeGreaterThan(0);
+    expect(frame(a, b)).toEqual([b]);
+  });
+
   it('take a draw back soon when its recording ended through no change of its own', () => {
     const material = new THREE.MeshStandardMaterial();
     const [a, b] = [still(material), still(material)];
@@ -214,6 +229,21 @@ describe('draw packs', () => {
     count = 0;
     frame(mesh);
     expect(recorded()).toEqual([]);
+  });
+
+  it('leave out what lies outside the view, by the bounds it has now', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const [a, b] = [still(material), still(material)];
+    settle(a, b);
+    camera.position.set(0, 0, -50);
+    camera.updateMatrixWorld(true);
+    near.visible = false;
+    expect(frame(a, b)).toEqual([]);
+    expect(recorded()).toEqual([]);
+    const { boundingSphere } = b.geometry;
+    boundingSphere!.radius = 100;
+    near.visible = true;
+    expect(frame(a, b)).toEqual([b]);
   });
 
   it('come after the sky, which covers what was drawn before it', () => {

@@ -26,6 +26,7 @@
  * with a stencil reference or a blend colour (a bundle cannot set them), and those clipped otherwise than the pass.
  */
 import * as THREE from 'three';
+import { OCCLUSION_MIN_TRIANGLES } from '@thirdlight/runtime';
 
 import { seenFrustum } from './aimed-camera';
 import { NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
@@ -96,25 +97,47 @@ interface BoundGroup {
 }
 
 interface Member {
+  /** The pass and target it is recorded for. */
+  readonly of: PassPacks;
   readonly k: Kept;
   readonly part: Part;
   readonly object: THREE.Mesh;
+  /** What it was recorded with (`k`'s, held here: they are asked of every recorded draw in every frame). */
+  readonly geometry: THREE.BufferGeometry;
+  readonly receives: boolean;
+  readonly before: unknown;
+  readonly after: unknown;
+  readonly order: number;
+  readonly matrix: THREE.Matrix4;
+  /** Where it was, 16 numbers. */
+  readonly world: Float64Array;
+  readonly now: ArrayLike<number>;
   /** What it wears for the scene (a decal's variant of it may be what is drawn). */
   readonly worn: THREE.Material;
   pack: Pack | null;
   slot: number;
+  /** Its bind groups as they were when it was drawn last before it joined, and those of them that are not all its pack's. */
+  readonly bound: readonly BoundGroup[];
   groups: readonly BoundGroup[];
-  /** The buffers and textures its recorded draw reads. */
-  names: readonly Named[];
+  /** Its sphere in the world (x, y, z, r; null: it is not left out by it), and the geometry's it was made from. */
+  readonly sphere: Float64Array | null;
+  readonly local: Float64Array;
+  /** Whether it may be tested whole on the card (`occlusion-whole.ts`: one of enough triangles). */
+  readonly testable: boolean;
+  /** The buffers and textures its draw read then. (Asked later, three's records may name others already, which its bind groups do not hold.) */
+  readonly names: readonly Named[];
   /** The frame it is to be drawn in (another: it is not in the picture). */
   wanted: number;
-  /** The decals' revision its answer (`k.material`) is of. */
+  /** Which of the decals' changes ({@link DecalNews}) its answer (`k.material`) is of. */
   decalsAt: number;
   /** Its numbers as they are written. */
   start: number;
   count: number;
   shown: boolean;
 }
+
+/** A recorded object carries its record: it is asked for at every walk of the scene. */
+type Recorded = THREE.Object3D & { tlRecorded?: Member | null };
 
 /** Draws that share all but what is their own. */
 interface Pack {
@@ -125,6 +148,9 @@ interface Pack {
   /** Its draws' render order: what hides most is drawn first. */
   readonly order: number;
   readonly storage: Storage[];
+  /** The bind groups all its draws name, and whether they were as recorded when the pack was asked in the frame `wanted`. */
+  shared: readonly BoundGroup[];
+  sharedHolds: boolean;
   readonly members: (Member | null)[];
   /** Those that come with the next recording. */
   readonly waiting: Member[];
@@ -137,6 +163,8 @@ interface Pack {
   /** Its first place in the page. */
   at: number;
   wanted: number;
+  /** The frame it was last asked in. */
+  asked: number;
   readonly want: Member[];
   dissolved: boolean;
   /** The buffers and textures its bundle names, and those of them that were destroyed. */
@@ -190,11 +218,66 @@ const newCounts = (): PackCounts => ({ drawn: 0, packs: 0, recorded: 0, recordin
 
 /** Whether `m` is where it was recorded. */
 function placed(m: Member): boolean {
-  const w = m.object.matrixWorld.elements;
-  const { world } = m.k;
-  for (let i = 0; i < 16; i += 1) if (world[i] !== w[i]) return false;
+  if (m.object.matrixWorld !== m.matrix) return false;
+  const { now, world } = m;
+  for (let i = 0; i < 16; i += 1) if (world[i] !== now[i]) return false;
   return true;
 }
+
+function groupsHold(groups: readonly BoundGroup[]): boolean {
+  for (let i = 0; i < groups.length; i += 1) if (groups[i]!.data.group !== groups[i]!.group) return false;
+  return true;
+}
+
+/** The sphere three tests `o` by against the view (null: it asks another, or none). */
+function sphereOf(o: THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingSphere?: unknown }): THREE.Sphere | null {
+  if (!o.frustumCulled || o.isSkinnedMesh === true || o.isInstancedMesh === true || o.boundingSphere !== undefined) return null;
+  const g = o.geometry;
+  if (g.boundingSphere === null) g.computeBoundingSphere();
+  return g.boundingSphere;
+}
+
+/** What became of a scene's decals from one frame to the next: a draw no box came to or left is not asked again. */
+class DecalNews {
+  decals: ProjectedDecals | null = null;
+  /** Counts the frames that found them changed; and as it was the frame before. */
+  revision = 0;
+  before = 0;
+  private last = -1;
+  private all = false;
+  private readonly box = new THREE.Box3();
+
+  read(decals: ProjectedDecals | null): void {
+    this.before = this.revision;
+    const known = decals === this.decals;
+    if (decals === null || (known && decals.revision === this.last)) {
+      if (!known) this.last = -1;
+      this.decals = decals;
+      return;
+    }
+    const boxes = known && this.last >= 0 ? decals.boxesSince(this.last) : null;
+    this.decals = decals;
+    this.last = decals.revision;
+    this.revision += 1;
+    this.all = boxes === null;
+    this.box.makeEmpty();
+    for (const { min, max } of boxes ?? []) this.box.union(_box.set(_min.fromArray(min), _max.fromArray(max)));
+  }
+
+  /** Whether a box came to the sphere `s` or left it, as far as is known. */
+  reach(s: Float64Array): boolean {
+    if (this.all) return true;
+    const { min, max } = this.box;
+    const r = s[3]!;
+    return s[0]! + r >= min.x && s[0]! - r <= max.x && s[1]! + r >= min.y && s[1]! - r <= max.y && s[2]! + r >= min.z && s[2]! - r <= max.z;
+  }
+}
+
+const _box = new THREE.Box3();
+const _min = new THREE.Vector3();
+const _max = new THREE.Vector3();
+const _sphere = new THREE.Sphere();
+const PLANES = 6;
 
 /** The packs of one pass of one render target. */
 class PassPacks {
@@ -221,44 +304,56 @@ class PassPacks {
     return this.r.backend as unknown as Backend;
   }
 
-  /** Whether `o`, which the pass would draw, is as it was recorded: it is not to be listed. */
-  take(o: THREE.Object3D, frame: number, decals: ProjectedDecals | null): boolean {
-    const m = this.members.get(o);
-    if (m === undefined || m.pack === null) return false;
-    const { k, pack } = m;
-    if (pack.dissolved || !this.same(m, pack, decals)) {
+  /** Whether `m`, which the pass would draw, is as it was recorded: it is not to be listed (`seen`: it is in view, and drawn). */
+  take(m: Member, frame: number, news: DecalNews, seen: boolean): boolean {
+    const { pack } = m;
+    if (pack === null) return false;
+    if (pack.asked !== frame) {
+      pack.asked = frame;
+      pack.sharedHolds = groupsHold(pack.shared);
+    }
+    if (pack.dissolved || !pack.sharedHolds || !this.same(m) || (seen && !this.marked(m, news))) {
       // (What moves now and then settles each time anew.)
-      if (!placed(m)) this.known.delete(o);
+      if (!placed(m)) this.known.delete(m.object);
       this.leave(m);
       return false;
     }
+    if (!seen) return true;
     m.wanted = frame;
     if (pack.wanted !== frame) {
       pack.wanted = frame;
       pack.want.length = 0;
     }
     pack.want.push(m);
-    return k.object === o;
+    return true;
   }
 
-  /** What is its own of a draw. */
-  private same(m: Member, pack: Pack, decals: ProjectedDecals | null): boolean {
-    const { k, object } = m;
-    if (k.stale || m.part.life.gone || object.material !== m.worn || object.geometry !== k.geometry || object.receiveShadow !== k.receives || object.renderOrder !== pack.order || object.onBeforeRender !== k.before || object.onAfterRender !== k.after) return false;
-    if (!placed(m)) return false;
-    const { groups } = m;
-    for (let i = 0; i < groups.length; i += 1) if (groups[i]!.data.group !== groups[i]!.group) return false;
-    if (decals === null) return k.material === m.worn;
-    if (m.decalsAt !== decals.revision) {
-      if ((receivesDecals(m.worn) && decals.hits(object)) !== (k.material !== m.worn)) return false;
-      m.decalsAt = decals.revision;
-    }
+  /** What is its own of a draw and may change with nothing told of it (the rest: {@link ready}, of those in view). */
+  private same(m: Member): boolean {
+    const { object } = m;
+    if (object.material !== m.worn || object.geometry !== m.geometry || object.receiveShadow !== m.receives || object.renderOrder !== m.order || object.onBeforeRender !== m.before || object.onAfterRender !== m.after || !placed(m)) return false;
     return true;
+  }
+
+  /** Whether `m`, in view, still is what the decals of now leave of its material. */
+  private marked(m: Member, news: DecalNews): boolean {
+    const { decals } = news;
+    if (decals === null) return m.k.material === m.worn;
+    if (m.decalsAt === news.revision) return true;
+    if ((m.decalsAt !== news.before || m.sphere === null || news.reach(m.sphere)) && (receivesDecals(m.worn) && decals.hits(m.object)) !== (m.k.material !== m.worn)) return false;
+    m.decalsAt = news.revision;
+    return true;
+  }
+
+  private forget(m: Member): void {
+    this.members.delete(m.object);
+    const o = m.object as Recorded;
+    if (o.tlRecorded === m) o.tlRecorded = null;
   }
 
   /** `m` is drawn as before from now on. */
   private leave(m: Member): void {
-    this.members.delete(m.object);
+    this.forget(m);
     const { pack } = m;
     if (pack === null) return;
     this.counts.left += 1;
@@ -277,7 +372,7 @@ class PassPacks {
     for (const m of [...pack.members, ...pack.waiting]) {
       if (m === null) continue;
       m.pack = null;
-      this.members.delete(m.object);
+      this.forget(m);
     }
     this.unname(pack);
     pack.members.length = pack.waiting.length = 0;
@@ -295,7 +390,13 @@ class PassPacks {
 
   /** Something `pack` names was destroyed: it is recorded again without the draws that read it, or dissolved. */
   private repair(pack: Pack): void {
-    for (const m of [...pack.members]) if (m !== null && m.names.some((n) => pack.ended.has(n))) this.leave(m);
+    const ended = (m: Member): boolean => m.names.some((n) => pack.ended.has(n));
+    for (const m of pack.waiting.filter(ended)) {
+      m.pack = null;
+      this.forget(m);
+      pack.waiting.splice(pack.waiting.indexOf(m), 1);
+    }
+    for (const m of [...pack.members]) if (m !== null && ended(m)) this.leave(m);
     if (!pack.dissolved) this.encode(pack);
   }
 
@@ -326,7 +427,9 @@ class PassPacks {
     const clipping = this.context.clippingContext ?? null;
     const { renderId } = r._nodes!.nodeFrame;
     const target = r.getRenderTarget() ?? r.getOutputRenderTarget() ?? r.getCanvasTarget();
-    const here = scene === this.scene && lightsNode === this.lightsNode && target === this.target && this.context.width === this.width && this.context.height === this.height;
+    // (The first time there is nothing recorded for anything else.)
+    const here = this.scene === null || (scene === this.scene && lightsNode === this.lightsNode && target === this.target && this.context.width === this.width && this.context.height === this.height);
+    if (this.scene === null) Object.assign(this, { scene, lightsNode, target, width: this.context.width, height: this.context.height });
     if (!here) {
       Object.assign(this, { scene, lightsNode, target, width: this.context.width, height: this.context.height });
     }
@@ -434,6 +537,7 @@ class PassPacks {
   private ready(m: Member, scene: THREE.Scene, camera: THREE.Camera, renderId: number, mark: number): boolean {
     const { k, part, object } = m;
     const { r, kept } = this;
+    if (k.stale || part.life.gone || !groupsHold(m.groups)) return false;
     const { geometry } = k;
     const hooked = k.before !== NO_BEFORE_RENDER;
     if (hooked) object.onBeforeRender(r as never, scene, camera, geometry, m.worn, null as never);
@@ -491,12 +595,22 @@ class PassPacks {
     }
     const part = k.parts[0]!;
     const { drawRange } = k.geometry;
-    const m: Member = { k, part, object, worn, pack: null, slot: -1, groups: [], names: [], wanted: -1, decalsAt: decals?.revision ?? 0, start: drawRange.start, count: drawRange.count, shown: false };
+    const bounds = sphereOf(object);
+    const sphere = bounds === null ? null : _sphere.copy(bounds).applyMatrix4(object.matrixWorld);
+    const { index } = k.geometry;
+    const vertices = index === null ? (k.geometry.getAttribute('position')?.count ?? 0) : index.count;
+    const m: Member = {
+      of: this, sphere: sphere === null ? null : Float64Array.of(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius), testable: vertices / 3 >= OCCLUSION_MIN_TRIANGLES,
+      local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
+      geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
+      k, part, object, worn, pack: null, slot: -1, bound: this.boundOf(part.record), groups: [], names: this.namesOf(part.record), wanted: -1, decalsAt: -1, start: drawRange.start, count: drawRange.count, shown: false,
+    };
     this.members.set(object, m);
     this.known.add(object);
     const pack = this.packFor(m);
     if (pack.waiting.length === 0) pack.waitsSince = frame;
     pack.waiting.push(m);
+    for (const n of m.names) watchEnd(n, pack);
   }
 
   /** Why the draw `k` is in no pack (null: it may be). */
@@ -532,7 +646,7 @@ class PassPacks {
       page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
-    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, want: [], dissolved: false, names: new Set(), ended: new Set() };
+    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], dissolved: false, names: new Set(), ended: new Set() };
     alike.push(pack);
     this.packs.add(pack);
     return pack;
@@ -559,11 +673,11 @@ class PassPacks {
   /** Record `pack` with those that wait for it. */
   private encode(pack: Pack): void {
     const { backend } = this;
-    const now = [...pack.members.filter((m) => m !== null), ...pack.waiting].filter((m) => !m.k.stale && !m.part.life.gone);
+    const now = [...pack.members.filter((m) => m !== null), ...pack.waiting].filter((m) => !m.k.stale && !m.part.life.gone && groupsHold(m.bound));
     for (const m of [...pack.members, ...pack.waiting]) {
       if (m === null) continue;
       m.pack = null;
-      this.members.delete(m.object);
+      this.forget(m);
     }
     pack.members.length = pack.waiting.length = 0;
     this.unname(pack);
@@ -580,14 +694,18 @@ class PassPacks {
     for (const m of now) {
       m.slot = pack.members.length;
       m.pack = pack;
-      m.names = [];
-      m.groups = this.encodeDraw(e, sets, m, pack);
+      for (const n of m.names) watchEnd(n, pack);
+      this.encodeDraw(e, sets, m, pack);
       m.shown = false;
       pack.members.push(m);
       this.members.set(m.object, m);
+      (m.object as Recorded).tlRecorded = m;
       this.write(pack, m, false);
       for (const s of m.part.storage) stored.add(s);
     }
+    const all = now[0]!.bound.filter(({ data, group }, i) => now.every((m) => m.bound[i]?.data === data && m.bound[i]!.group === group));
+    for (const m of now) m.groups = m.bound.filter(({ data }) => !all.some((g) => g.data === data));
+    pack.shared = all;
     (pack.storage as Storage[]).splice(0, pack.storage.length, ...stored);
     pack.bundle = e.finish();
     pack.recorded = pack.members.length;
@@ -596,45 +714,47 @@ class PassPacks {
   }
 
   /** One draw, as three's backend makes it (`WebGPUBackend._draw`), from the numbers of its place. */
-  private encodeDraw(e: PassEncoder, sets: { pipeline: GpuObject | null; index: GpuObject | null; groups: GpuObject[]; vertices: GpuObject[] }, m: Member, pack: Pack): BoundGroup[] {
+  private encodeDraw(e: PassEncoder, sets: { pipeline: GpuObject | null; index: GpuObject | null; groups: GpuObject[]; vertices: GpuObject[] }, m: Member, pack: Pack): void {
     const { backend } = this;
     const { record } = m.part;
-    const names = (thing: Named): void => {
-      (m.names as Named[]).push(thing);
-      watchEnd(thing, pack);
-    };
     const pipeline = backend.get(record.pipeline)['pipeline'] as GpuObject;
     if (sets.pipeline !== pipeline) e.setPipeline((sets.pipeline = pipeline));
-    const groups = record.getBindings().map((bindGroup, i): BoundGroup => {
-      const data = backend.get(bindGroup) as { group: GpuObject };
-      const { group } = data;
+    m.bound.forEach(({ group }, i) => {
       if (sets.groups[i] !== group) e.setBindGroup(i, (sets.groups[i] = group));
-      for (const b of bindGroup.bindings) this.nameBinding(b, names);
-      return { data, group };
     });
     const index = record.getIndex() as { array: ArrayLike<number> } | null;
     if (index !== null) {
-      const buffer = backend.get(index)['buffer'] as GpuObject & Named;
+      const buffer = backend.get(index)['buffer'] as GpuObject;
       if (sets.index !== buffer) e.setIndexBuffer((sets.index = buffer), index.array instanceof Uint16Array ? 'uint16' : 'uint32');
-      names(buffer);
     }
     record.getVertexBuffers().forEach((v, i) => {
-      const buffer = backend.get(v)['buffer'] as GpuObject & Named;
+      const buffer = backend.get(v)['buffer'] as GpuObject;
       if (sets.vertices[i] !== buffer) e.setVertexBuffer(i, (sets.vertices[i] = buffer));
-      names(buffer);
     });
     const at = (pack.at + m.slot) * ARGS_BYTES;
     if (index !== null) e.drawIndexedIndirect(pack.page.buffer, at);
     else e.drawIndirect(pack.page.buffer, at);
-    return groups;
   }
 
-  /** Watch what a binding binds for its end: a uniform or storage buffer, or a texture. */
-  private nameBinding(b: object, names: (thing: Named) => void): void {
+  private boundOf(record: DrawRecord): BoundGroup[] {
+    return record.getBindings().map((g) => {
+      const data = this.backend.get(g) as { group: GpuObject };
+      return { data, group: data.group };
+    });
+  }
+
+  /** What a draw reads that may be destroyed: its indices and vertices, uniform and storage buffers, and textures. */
+  private namesOf(record: DrawRecord): Named[] {
     const { backend } = this;
-    const { texture, attribute } = b as { texture?: object | null; attribute?: object };
-    const things = [backend.get(b)['buffer'], attribute === undefined ? undefined : backend.get(attribute)['buffer'], texture === undefined || texture === null ? undefined : backend.get(texture)['texture']];
-    for (const t of things) if (typeof (t as Named | undefined)?.destroy === 'function') names(t as Named);
+    const index = record.getIndex();
+    const things: unknown[] = [...(index === null ? [] : [index]), ...record.getVertexBuffers()].map((v) => backend.get(v)['buffer']);
+    for (const g of record.getBindings()) {
+      for (const b of g.bindings) {
+        const { texture, attribute } = b as { texture?: object | null; attribute?: object };
+        things.push(backend.get(b)['buffer'], attribute === undefined ? undefined : backend.get(attribute)['buffer'], texture === undefined || texture === null ? undefined : backend.get(texture)['texture']);
+      }
+    }
+    return [...new Set(things.filter((t): t is Named => typeof (t as Named | undefined)?.destroy === 'function'))];
   }
 
   /** Draws nobody saw for long give their places up. */
@@ -651,11 +771,13 @@ export class DrawPacks {
   private frame = 0;
   private taken = 0;
   private readonly view = new THREE.Frustum();
+  private readonly planes = new Float64Array(PLANES * 4);
+  private elsewhere: ((o: THREE.Object3D) => boolean) | null = null;
   /** Whether a recorded draw was listed in this frame. */
   private one = false;
   private due = false;
   private camera: THREE.Camera | null = null;
-  private decals: ProjectedDecals | null = null;
+  private readonly news = new DecalNews();
   private readonly kept: KeptDraws | null;
 
   private constructor(private readonly r: RendererParts) {
@@ -669,31 +791,52 @@ export class DrawPacks {
     return new DrawPacks(r);
   }
 
-  /** A pass of `scene` is about to be listed. */
-  begin(scene: THREE.Object3D, camera: THREE.Camera): void {
+  /** A pass of `scene` is about to be listed; `elsewhere`: whether a draw of enough triangles to be tested whole is another pass's this once. */
+  begin(scene: THREE.Object3D, camera: THREE.Camera, elsewhere: ((o: THREE.Object3D) => boolean) | null = null): void {
+    this.elsewhere = elsewhere;
     this.frame += 1;
     this.taken = 0;
     this.one = false;
     this.camera = camera;
     this.due = !collectsDraws(this.r) && (camera as THREE.ArrayCamera).isArrayCamera !== true;
-    this.decals = projectedDecalsOf(scene);
-    if (this.due) seenFrustum(camera, this.view);
+    this.news.read(projectedDecalsOf(scene));
+    if (!this.due) return;
+    seenFrustum(camera, this.view);
+    this.view.planes.forEach(({ normal, constant }, i) => this.planes.set([normal.x, normal.y, normal.z, constant], i * 4));
   }
 
-  /** Whether `o` is in a recording of the target drawn last. */
-  holds(o: THREE.Object3D): boolean {
-    return this.due && this.now !== null && this.now.members.has(o);
-  }
-
-  /** Whether the pass's draw of `o` comes out of a recording: it is not to be listed. (One in view is listed in any case: the recordings are drawn at a draw of the pass.) */
+  /** Whether the pass's draw of `o`, which is shown, comes out of a recording or lies outside the view: it is not to be listed. (One in view is listed in any case: the recordings are drawn at a draw of the pass.) */
   take(o: THREE.Object3D): boolean {
-    if (!this.due || this.now === null) return false;
-    if (!this.one && this.now.members.has(o) && o.layers.test(this.camera!.layers) && (!o.frustumCulled || this.view.intersectsObject(o))) {
+    const m = (o as Recorded).tlRecorded;
+    if (m === undefined || m === null || !this.due || m.of !== this.now) return false;
+    if (m.testable && this.elsewhere?.(o) === true) return false;
+    const seen = this.sees(m);
+    if (seen && !this.one) {
       this.one = true;
       return false;
     }
-    if (!this.now.take(o, this.frame, this.decals)) return false;
-    this.taken += 1;
+    if (!this.now.take(m, this.frame, this.news, seen)) return false;
+    if (seen) this.taken += 1;
+    return true;
+  }
+
+  /** Whether `m`, if it is where it was recorded, is in view, as three tests it. */
+  private sees(m: Member): boolean {
+    const { sphere } = m;
+    if (sphere === null || !m.object.frustumCulled) return true;
+    const { local } = m;
+    const { center, radius } = m.k.geometry.boundingSphere!;
+    if (local[3] !== radius || local[0] !== center.x || local[1] !== center.y || local[2] !== center.z) {
+      local.set([center.x, center.y, center.z, radius]);
+      _sphere.copy(m.k.geometry.boundingSphere!).applyMatrix4(m.object.matrixWorld);
+      sphere.set([_sphere.center.x, _sphere.center.y, _sphere.center.z, _sphere.radius]);
+    }
+    const p = this.planes;
+    const x = sphere[0]!;
+    const y = sphere[1]!;
+    const z = sphere[2]!;
+    const r = -sphere[3]!;
+    for (let k = 0; k < PLANES * 4; k += 4) if (p[k]! * x + p[k + 1]! * y + p[k + 2]! * z + p[k + 3]! < r) return false;
     return true;
   }
 

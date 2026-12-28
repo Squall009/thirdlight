@@ -55,7 +55,6 @@ import { drawnAsTransparent, PassDrawList } from './pass-draw-list';
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
 import type { Occludee, OccludeeRegistry } from './occludees';
-import { NOT_OCCLUDER_KEY } from './occluders';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
 import { WholeOcclusion } from './occlusion-whole';
@@ -171,6 +170,8 @@ export class TwoPassFrame implements ScenePasses {
   private readonly r: PassRenderer;
   /** The first pass's draws that stay as they are, recorded (undefined: not asked yet; null: none are). */
   private recorded: DrawPacks | null | undefined;
+  /** The second pass's, of what does not fill the depth. */
+  private recordedSecond: DrawPacks | null = null;
   /** Each render's draws, handed to three in place of the whole scene. */
   private readonly list = new PassDrawList();
   /** The first pass's draws, hidden while the second render looks for its draws (and shown before it draws anything). */
@@ -233,6 +234,8 @@ export class TwoPassFrame implements ScenePasses {
     // The opaque list again: only what the first pass left (three's background mesh, drawn first, is not drawn twice),
     // and the culled instanced occluders' copies it left out.
     if (!drawnAsTransparent(material) && !this.secondPass(object) && !this.instances.bothPasses(object)) return;
+    const packs = this.recordedSecond;
+    packs?.first(scene, camera, material, (lightsNode ?? null) as never, this.drawAlone);
     if (this.wholes.second(object)) {
       this.wholes.drawSecond(object, geometry, () => this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
       return;
@@ -245,7 +248,13 @@ export class TwoPassFrame implements ScenePasses {
         return;
       }
     }
+    if (drawnAsTransparent(material)) {
+      this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+      return;
+    }
+    packs?.drawing();
     this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+    packs?.drew(object, material);
   };
 
   /** The pass's render-object function, counted and timed on a page that measures the frame's parts. */
@@ -300,7 +309,15 @@ export class TwoPassFrame implements ScenePasses {
     const listed = !s.matrixWorldAutoUpdate;
     try {
       P.begin(FIRST_RENDER_SPAN);
-      if (listed) this.list.collect(scene, camera);
+      if (this.recorded === undefined) {
+        this.recorded = DrawPacks.for(this.r);
+        this.recordedSecond = DrawPacks.for(this.r);
+      }
+      if (listed) {
+        this.recorded?.begin(scene, camera, this.testedWhole);
+        this.recordedSecond?.begin(scene, camera, this.testedWhole);
+        this.list.collect(scene, camera, this);
+      }
       const depth: PyramidSource | null = target.depthTexture === null ? null : { depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples };
       const pyramid = depth !== null && this.pyramid.ready(depth);
       const tests = depth !== null && this.instances.begin(this.pyramid, camera, pyramid);
@@ -312,8 +329,6 @@ export class TwoPassFrame implements ScenePasses {
       this.drawing = 1;
       r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
       if (measure) frameParts.passRendered(1);
-      if (this.recorded === undefined) this.recorded = DrawPacks.for(this.r);
-      if (listed) this.recorded?.begin(scene, camera);
       if (listed) this.list.beginView(this.inFirst, false);
       render(scene, camera);
       this.list.end();
@@ -364,6 +379,7 @@ export class TwoPassFrame implements ScenePasses {
       }
       render(scene, camera);
       this.list.end();
+      if (listed) this.recordedSecond?.end();
       P.end(SECOND_RENDER_SPAN);
     } finally {
       this.list.clear();
@@ -378,14 +394,14 @@ export class TwoPassFrame implements ScenePasses {
   }
 
   /** What each render's object function may draw of what is not only see-through (an object with several materials: by each, so it is asked there). */
-  private readonly inFirst = (o: THREE.Object3D): boolean => {
-    // (One that is recorded was the first pass's: its role is another only with another material, geometry or mark, which takes it out of its recording.)
-    if (this.recorded?.holds(o) === true && o.userData[AFTER_PYRAMID_KEY] !== true && o.userData[NOT_OCCLUDER_KEY] !== true) {
-      if (this.wholes.second(o)) return false;
-      if (this.recorded.take(o)) return false;
-    }
-    return !this.secondPass(o);
-  };
+  /** Whether `o`, in view, comes out of a recording of either pass (the draw list asks). */
+  take(o: THREE.Object3D): boolean {
+    return this.recorded?.take(o) === true || this.recordedSecond?.take(o) === true;
+  }
+
+  private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o);
+  /** (A recorded draw was the first pass's: only the card's test of it makes it the second's with nothing about it changed.) */
+  private readonly testedWhole = (o: THREE.Object3D): boolean => this.wholes.second(o);
   private readonly inSecond = (o: THREE.Object3D): boolean => hasTransparentMaterial(o) || this.secondPass(o) || this.instances.bothPasses(o);
 
   private showLifted(): void {
@@ -404,6 +420,7 @@ export class TwoPassFrame implements ScenePasses {
 
   dispose(): void {
     this.recorded?.dispose();
+    this.recordedSecond?.dispose();
     this.wholes.clear();
     if (this.ownsInstances) this.instances.dispose();
     this.pyramid.dispose();
