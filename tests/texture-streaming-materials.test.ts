@@ -77,4 +77,55 @@ describe('the levels meshes ask for', () => {
     expect([wanted(camera), wanted(camera, near, away), wanted(near), wanted(away, camera)]).toEqual([far.tail, 0, 0, far.tail]);
     streamer.dispose();
   });
+
+  it('the scene is looked through over some frames: a level is asked for in the frame its mesh is looked at, and no longer once all of it was', async () => {
+    const enc = await encodeKtx2(png(256), 'color');
+    if (!enc.ok) throw new Error('the test texture did not encode');
+    let clock = 0;
+    const streamer = createTextureStreamer({ budgetBytes: 1 << 30, now: () => clock, intervalMs: 100, decode });
+    const map = await streamer.open('t', wholeKtx2Source(new Uint8Array(enc.ktx2))!);
+    let looks = 0;
+    const scene = new THREE.Scene();
+    const material = new THREE.MeshStandardMaterial({ map });
+    for (let i = 0; i < 50; i += 1) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+      mesh.position.set(0, 0, -400);
+      const { matrixWorld } = mesh;
+      Object.defineProperty(mesh, 'matrixWorld', { get: () => ((looks += 1), matrixWorld) });
+      scene.add(mesh);
+    }
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2000);
+    const views = [{ camera, lines: 720 }];
+    const at = (z: number): void => {
+      scene.children[24]!.position.z = z;
+      scene.updateMatrixWorld();
+    };
+    const state = () => streamer.observe().textures[0]!;
+    /** What is wanted after each of `n` frames of 20 ms, and the most meshes looked at in one. */
+    const frames = (n: number): number[] =>
+      Array.from({ length: n }, () => {
+        clock += 20;
+        looks = 0;
+        streamer.update(scene, views);
+        return state().wanted;
+      });
+    // The first look is at all of it.
+    streamer.update(scene, views);
+    const { tail } = state();
+    expect(frames(4)).toEqual([tail, tail, tail, tail]);
+    at(-1);
+    // A fifth of it a frame: the 25th mesh is in the third.
+    expect(frames(5)).toEqual([tail, tail, 0, 0, 0]);
+    at(-400);
+    expect(frames(5)).toEqual([0, 0, 0, 0, tail]);
+    at(-1);
+    frames(2);
+    const before = looks;
+    // A cap set meanwhile is heeded in the next frame, whole.
+    streamer.limit(map, 1);
+    frames(1);
+    expect(state()).toMatchObject({ wanted: 0, top: 1 });
+    expect(looks).toBeGreaterThan(before * 2);
+    streamer.dispose();
+  });
 });

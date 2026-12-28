@@ -32,17 +32,10 @@
  *   of its own in three's WebGPURenderer. A copy of a streamed texture
  *   joins its stream, so every copy changes level together, and the budget
  *   counts each copy.
- * - The level a texture needs is worked out from each visible mesh that
- *   draws with it: the mesh's UV density (UV units per unit of its surface,
- *   measured once per geometry, as Unity's mesh UV distribution metric) with
- *   the texture's size and tiling gives texels per world unit; the camera's
- *   pixels per world unit at the mesh's distance (its bounding sphere's
- *   nearest point) turn that into texels per pixel, and the level is its
- *   base-2 logarithm. Of several views (a split screen has one a player) the
- *   one that shows the mesh largest decides. A material that samples textures in world space
- *   (triplanar or on a build grid, without UVs) names them with their tile
- *   ({@link WORLD_MAPPED_TEXTURES_KEY}): their texels per world unit are the
- *   texture's edge over the tile.
+ * - The level a texture needs is worked out from the meshes in view that draw
+ *   with it (`texture-needs.ts`), a share of the scene a frame: a finer level
+ *   is asked for in the frame its mesh is looked at, a coarser one once the
+ *   whole scene was.
  * - A texture array (a KTX2 with layers) streams the same way: a level of
  *   the file holds that level of every layer, so a part is still one level,
  *   and the array's chain moves as one.
@@ -54,10 +47,10 @@ import * as THREE from 'three';
 import { buildKtx2Subset, ktx2LevelSize, planKtx2Parts, readKtx2Layout, TEXTURE_STREAM_TAIL_PX, type Ktx2Layout, type Ktx2Range } from '@thirdlight/project-model';
 
 import { decodeKtx2, type TexelSize } from './ktx2';
-import { texturesOf } from './material-textures';
 import { planMipLevels, residentBytes, type MipCandidate } from './texture-budget';
 import { updateSceneMatrices } from './scene-matrices';
 import type { TakeTextureRenderer } from './region-texture';
+import { TextureNeeds, type AskedTexture } from './texture-needs';
 import { TextureStages } from './texture-stages';
 import type { ViewLens } from './view-eyes';
 
@@ -76,19 +69,6 @@ export interface StreamSource {
   read(index: number): Promise<Uint8Array>;
 }
 
-/**
- * Material user data key: textures the material samples in world space, one repeat every `tileMetres` world units
- * ({@link WorldMappedTextures}); the streamer measures their need from that instead of a UV set.
- */
-export const WORLD_MAPPED_TEXTURES_KEY = 'worldMappedTextures';
-
-/** What a material lists under {@link WORLD_MAPPED_TEXTURES_KEY}. */
-export interface WorldMappedTextures {
-  readonly textures: readonly THREE.Texture[];
-  /** World units one repeat of the textures spans (the finest tile any of its surfaces draws them at). */
-  readonly tileMetres: number;
-}
-
 interface Mip {
   readonly data: ArrayBufferView;
   readonly width: number;
@@ -98,7 +78,7 @@ interface Mip {
 /** A streamed texture of any kind. */
 export type AnyStreamed = StreamedTexture | StreamedDataTexture | StreamedArrayTexture;
 
-interface TextureStream {
+interface TextureStream extends AskedTexture {
   readonly id: string;
   readonly root: AnyStreamed;
   readonly copies: Set<AnyStreamed>;
@@ -113,9 +93,9 @@ interface TextureStream {
   readonly levelBytes: number[];
   readonly format: THREE.CompressedPixelFormat | THREE.PixelFormat;
   resident: number;
+  /** The largest level its size on screen asks for, and how much (`MipCandidate`). */
   wanted: number;
   weight: number;
-  lastSeen: number;
   loading: number | null;
   closed: boolean;
   /** Drawn by something other than a mesh's material (a sky, a cookie, a lightmap): wanted at full size. */
@@ -269,7 +249,7 @@ export interface TextureStreamerOptions {
   readonly onResize?: (id: string, texture: AnyStreamed, bytes: number) => void;
   /** Level reads and decodes at once. */
   readonly inFlight?: number;
-  /** How often the needs are worked out again (ms). */
+  /** How often the needs are worked out again (ms): the frames in between look at a share of the scene each. */
   readonly intervalMs?: number;
   readonly now?: () => number;
   /**
@@ -312,9 +292,6 @@ export interface TextureStreamer {
 /** The sizes a stream's GPU texture is made at: any of its levels down to the tail may be the largest one it holds. */
 const madeAt = (sizes: readonly TexelSize[], tail: number): readonly TexelSize[] => sizes.slice(0, tail + 1);
 
-/** A stream's largest level worth reading: never below 0. */
-const clampLevel = (l: number, n: number): number => Math.max(0, Math.min(n - 1, l));
-
 /** The page's renderer where textures can be filled a part at a time (WebGPU). */
 function fillingRenderer(renderer: unknown): TakeTextureRenderer | null {
   const b = (renderer as { backend?: { isWebGLBackend?: boolean; device?: unknown; has?: unknown } } | null | undefined)?.backend;
@@ -324,47 +301,12 @@ function fillingRenderer(renderer: unknown): TakeTextureRenderer | null {
 /** Whether a stream is of an array: its levels are on the GPU alone once drawn there (`texture-stages.ts`). */
 const isArray = (s: TextureStream): boolean => s.root instanceof StreamedArrayTexture;
 
-const TRIANGLE_SAMPLES = 4096;
+/** How long (ms) the scene is looked through once: about what a level takes to be read. */
+const INTERVAL_MS = 200;
+/** The least of the scene looked at in a frame, however soon it follows the one before (a share). */
+const LEAST_SHARE = 1 / 60;
 /** After a level failed to read or decode, the texture waits this long before the next try (a lost connection is not hammered). */
 const LEVEL_RETRY_MS = 2000;
-const uvDensityCache = new WeakMap<THREE.BufferGeometry, Map<number, number>>();
-
-/** UV units per unit of surface (square root of UV area over surface area) of a geometry's UV set. */
-function uvDensity(g: THREE.BufferGeometry, channel: number): number {
-  let per = uvDensityCache.get(g);
-  if (per === undefined) uvDensityCache.set(g, (per = new Map()));
-  const known = per.get(channel);
-  if (known !== undefined) return known;
-  const pos = g.getAttribute('position') as THREE.BufferAttribute | undefined;
-  const uv = g.getAttribute(channel === 0 ? 'uv' : `uv${channel}`) as THREE.BufferAttribute | undefined;
-  let density = 0;
-  if (pos !== undefined && uv !== undefined && pos.itemSize >= 3) {
-    const index = g.index;
-    const triangles = Math.floor((index !== null ? index.count : pos.count) / 3);
-    const step = Math.max(1, Math.floor(triangles / TRIANGLE_SAMPLES));
-    const a = new THREE.Vector3();
-    const b = new THREE.Vector3();
-    const c = new THREE.Vector3();
-    let world = 0;
-    let tex = 0;
-    for (let t = 0; t < triangles; t += step) {
-      const i0 = index !== null ? index.getX(t * 3) : t * 3;
-      const i1 = index !== null ? index.getX(t * 3 + 1) : t * 3 + 1;
-      const i2 = index !== null ? index.getX(t * 3 + 2) : t * 3 + 2;
-      a.fromBufferAttribute(pos, i0);
-      b.fromBufferAttribute(pos, i1);
-      c.fromBufferAttribute(pos, i2);
-      world += b.sub(a).cross(c.sub(a)).length() / 2;
-      const u0 = uv.getX(i0);
-      const v0 = uv.getY(i0);
-      tex += Math.abs((uv.getX(i1) - u0) * (uv.getY(i2) - v0) - (uv.getX(i2) - u0) * (uv.getY(i1) - v0)) / 2;
-    }
-    density = world > 0 ? Math.sqrt(tex / world) : 0;
-  }
-  per.set(channel, density);
-  return density;
-}
-
 /** Levels `first..last` of a stream, decoded from its head and the `parts` read (by their index). */
 async function decodeLevels(decode: NonNullable<TextureStreamerOptions['decode']>, s: TextureStream, first: number, last: number, parts: ReadonlyMap<number, Uint8Array>): Promise<Mip[]> {
   const read = (range: Ktx2Range): Uint8Array => {
@@ -385,28 +327,12 @@ async function decodeLevels(decode: NonNullable<TextureStreamerOptions['decode']
   }
 }
 
-/** A view as the sizes on it are measured. */
-interface Sight {
-  readonly frustum: THREE.Frustum;
-  readonly from: THREE.Vector3;
-  camera: THREE.Camera;
-  lines: number;
-}
-
-/** How many pixels of a view a metre of what fills `sphere` covers at most. */
-function pixelsPerMetre({ from, camera, lines }: Sight, sphere: THREE.Sphere): number {
-  const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true ? (camera as THREE.PerspectiveCamera) : null;
-  const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera === true ? (camera as THREE.OrthographicCamera) : null;
-  const dist = Math.max(persp?.near ?? 0.01, from.distanceTo(sphere.center) - sphere.radius, 1e-4);
-  return persp !== null ? lines / (2 * dist * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2)) : ortho !== null ? (lines * ortho.zoom) / Math.max(1e-6, ortho.top - ortho.bottom) : lines / dist;
-}
-
 export function createTextureStreamer(options: TextureStreamerOptions): TextureStreamer {
   const bound = options.boundBytes ?? Infinity;
   let budget = Math.max(0, Math.min(bound, options.budgetBytes));
   const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   const inFlight = Math.max(1, options.inFlight ?? 2);
-  const interval = options.intervalMs ?? 100;
+  const interval = options.intervalMs ?? INTERVAL_MS;
   const streams = new Set<TextureStream>();
   /** When the scene was measured last (−Infinity: it is to be at its next frame, whatever the time). */
   let lastUpdate = -Infinity;
@@ -539,11 +465,25 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     }
   };
 
-  const projScreen = new THREE.Matrix4();
-  const sphere = new THREE.Sphere();
-  const sights: Sight[] = [];
-  const found: AnyStreamed[] = [];
-  const mapped: [AnyStreamed, number][] = [];
+  /** What the scene asks for, and when it was last looked at. */
+  const needs = new TextureNeeds();
+  let looked = -Infinity;
+
+  /** What the round has found so far is asked for (`whole`: it is through, so what it did not find no longer is); whether that asks for more than before. */
+  const heed = (whole: boolean): boolean => {
+    let more = false;
+    for (const s of streams) {
+      if (s.pinned) {
+        s.wanted = 0;
+        s.weight = Number.MAX_SAFE_INTEGER;
+        continue;
+      }
+      more ||= s.asked < s.wanted;
+      s.wanted = whole ? s.asked : Math.min(s.wanted, s.asked);
+      s.weight = whole ? s.askedWeight : Math.max(s.weight, s.askedWeight);
+    }
+    return more;
+  };
 
   /** An array whose GPU textures all went holds no data above its tail: it starts again from there. */
   const recover = (): void => {
@@ -644,6 +584,8 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
         resident: tail,
         wanted: tail,
         weight: 0,
+        asked: tail,
+        askedWeight: 0,
         lastSeen: now(),
         loading: null,
         closed: false,
@@ -668,75 +610,26 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       if (streams.size === 0) return;
       if (gpu !== null) stages.step(gpu);
       const t = now();
-      if (!force && t - lastUpdate < interval) return;
-      lastUpdate = t;
-      for (const s of streams) {
-        s.wanted = s.pinned ? 0 : s.tail;
-        s.weight = s.pinned ? Number.MAX_SAFE_INTEGER : -1 - (t - s.lastSeen) / 1000;
+      // At once where that is asked for, and where what the plan goes by was changed; else a share of the scene a frame.
+      const whole = force || lastUpdate === -Infinity || interval <= 0;
+      const share = whole ? 1 : Math.max(LEAST_SHARE, (t - looked) / interval);
+      looked = t;
+      if (whole || !needs.going) {
+        if (!whole && t - lastUpdate < interval) return;
+        lastUpdate = t;
+        for (const s of streams) {
+          s.asked = s.tail;
+          s.askedWeight = -1 - (t - s.lastSeen) / 1000;
+        }
+        // World matrices as the draw will see them: an object added or moved this
+        // frame still holds its old (or identity) matrix until the renderer's own
+        // update, and a stale one measures it at the wrong distance — a far
+        // object placed at the origin asks for a large level it will keep.
+        updateSceneMatrices(scene);
+        needs.begin(scene, also);
       }
-      // World matrices as the draw will see them: an object added or moved this
-      // frame still holds its old (or identity) matrix until the renderer's own
-      // update, and a stale one measures it at the wrong distance — a far
-      // object placed at the origin asks for a large level it will keep.
-      updateSceneMatrices(scene);
-      views.forEach(({ camera, lines }, i) => {
-        const v = (sights[i] ??= { frustum: new THREE.Frustum(), from: new THREE.Vector3(), camera, lines });
-        camera.updateMatrixWorld();
-        projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-        v.frustum.setFromProjectionMatrix(projScreen, camera.coordinateSystem, camera.reversedDepth);
-        v.from.setFromMatrixPosition(camera.matrixWorld);
-        v.camera = camera;
-        v.lines = Math.max(1, lines);
-      });
-      sights.length = views.length;
-      // A material's textures are looked up once an update, however many meshes wear it.
-      const byMaterial = new Map<THREE.Material, { readonly found: AnyStreamed[]; readonly mapped: [AnyStreamed, number][] }>();
-      const measure = (o: THREE.Object3D): void => {
-        const mesh = o as THREE.Mesh;
-        if (mesh.isMesh !== true || mesh.material === undefined || mesh.userData['tlBatch'] === true) return;
-        found.length = 0;
-        mapped.length = 0;
-        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-          let of = byMaterial.get(m);
-          if (of === undefined) {
-            of = { found: [], mapped: [] };
-            for (const t of texturesOf(m)) if (isStreamedTexture(t) && t.stream !== null) of.found.push(t);
-            worldMappedOf(m, of.mapped);
-            byMaterial.set(m, of);
-          }
-          for (const t of of.found) found.push(t);
-          for (const t of of.mapped) mapped.push(t);
-        }
-        if (found.length === 0 && mapped.length === 0) return;
-        const g = mesh.geometry;
-        const bounds = (mesh as { boundingSphere?: THREE.Sphere | null }).boundingSphere ?? (g.boundingSphere ?? (g.computeBoundingSphere(), g.boundingSphere));
-        if (bounds === null || bounds === undefined) return;
-        sphere.copy(bounds).applyMatrix4(mesh.matrixWorld);
-        // As large as the view that shows it largest does.
-        let pxPerWorld = 0;
-        for (const v of sights) if (v.frustum.intersectsSphere(sphere)) pxPerWorld = Math.max(pxPerWorld, pixelsPerMetre(v, sphere));
-        if (pxPerWorld === 0) return;
-        const scale = Math.max(1e-6, mesh.matrixWorld.getMaxScaleOnAxis());
-        const radiusPx = sphere.radius * pxPerWorld;
-        const need = (s: TextureStream, texelsPerWorld: number): void => {
-          const ratio = texelsPerWorld / pxPerWorld;
-          const level = clampLevel(Math.floor(Math.log2(Math.max(1, ratio))), s.levels.length);
-          s.wanted = Math.min(s.wanted, level);
-          s.weight = Math.max(s.weight, radiusPx);
-          s.lastSeen = t;
-        };
-        for (const tex of found) {
-          const s = tex.stream!;
-          const density = uvDensity(g, tex.channel);
-          if (density <= 0) continue;
-          const repeat = Math.max(Math.abs(tex.repeat.x), Math.abs(tex.repeat.y), 1e-6);
-          need(s, (Math.max(s.layout.width, s.layout.height || 1) * density * repeat) / scale);
-        }
-        for (const [tex, tile] of mapped) need(tex.stream!, Math.max(tex.stream!.layout.width, tex.stream!.layout.height || 1) / tile);
-      };
-      scene.traverseVisible(measure);
-      if (also !== undefined) for (const o of also) o.traverseVisible(measure);
-      plan();
+      const through = needs.look(views, share, t);
+      if (heed(through) || through) plan();
     },
 
     pin(texture) {
@@ -794,13 +687,6 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
 /** Whether a texture is a streamed one (its size changes as levels stream). */
 export function isStreamedTexture(t: unknown): t is AnyStreamed {
   return t instanceof StreamedTexture || t instanceof StreamedDataTexture || t instanceof StreamedArrayTexture;
-}
-
-/** The streamed textures a material samples in world space, each with its tile (world units a repeat). */
-function worldMappedOf(m: THREE.Material, out: [AnyStreamed, number][]): void {
-  const w = (m.userData as Record<string, unknown> | undefined)?.[WORLD_MAPPED_TEXTURES_KEY] as WorldMappedTextures | undefined;
-  if (w === undefined || !(w.tileMetres > 0)) return;
-  for (const v of w.textures) if (isStreamedTexture(v) && v.stream !== null) out.push([v, w.tileMetres]);
 }
 
 /**
