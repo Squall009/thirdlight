@@ -15,7 +15,7 @@ import type { WebGPURenderer } from 'three/webgpu';
 import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
-import { PRECOMPILE_STALL_MS } from './adapter-types';
+import { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS } from './adapter-types';
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
 import { seenFrustum } from './aimed-camera';
 import type { AutoBatcher } from './batching';
@@ -142,7 +142,7 @@ export class AdapterFrame {
 
   private readonly ownDraws: OwnDraws = {
     any: () => this.p.level.seeThrough.fading || drawsDecals(this.p.scene),
-    of: (o, camera) => (this.p.level.seeThrough.fading && this.p.level.seeThrough.bitsFor(o, camera) !== 0) || decalReaches(this.p.scene, o),
+    of: (o, camera) => (this.p.level.seeThrough.fading && this.p.level.seeThrough.bitsFor(o, camera) !== 0 ? 'whole' : decalReaches(this.p.scene, o) ? 'marks' : null),
     stamp: () => (this.p.level.seeThrough.fading ? null : decalReachStamp(this.p.scene)),
     changedSince: (stamp) => decalBoxesSince(this.p.scene, stamp),
   };
@@ -153,6 +153,8 @@ export class AdapterFrame {
   private beside: { readonly of: readonly ScenePicture[]; readonly list: PictureBeside[] } = { of: [], list: [] };
   /** Since when the first picture waits for its stored copies alone. */
   private copiesSince: number | null = null;
+  /** The quality change a paused game's picture waits for: since when, and the game's clock then (null: none). */
+  private rebuild: { readonly since: number; readonly at: number | undefined } | null = null;
 
   get pipelinesReady(): boolean {
     return this.pendingPipelines === 0;
@@ -294,6 +296,26 @@ export class AdapterFrame {
     return !this.drawn && !models.startIn && now - this.worked.at < this.worked.ms / UNSEEN_SHARE && precompile.startWaits(this.startHeld, now);
   }
 
+  /**
+   * A paused game's picture stands still anyway: after a quality change the last one stays until everything in it has
+   * its programs again, and nothing is seen to go and come back. No longer than for any precompile, and not in a game
+   * that goes on behind the menu, for others play in it.
+   */
+  private pausedHold(now: number): boolean {
+    const { isPaused, drawnSeconds } = this.rt;
+    if (isPaused !== true || !this.p.level.warmer.rebuilding()) {
+      this.rebuild = null;
+      return false;
+    }
+    this.rebuild ??= { since: now, at: drawnSeconds };
+    return drawnSeconds === this.rebuild.at && now - this.rebuild.since < PRECOMPILE_WAIT_MS;
+  }
+
+  /** The picture stands still until a quality change is ready. */
+  get preparing(): boolean {
+    return this.skipped && this.rebuild !== null;
+  }
+
   /** The start's content is still on its way: the first present waits for it. */
   private readonly startHeld = (): boolean => !this.p.models.startIn || this.p.level.clipped?.holdsStart() === true || this.p.sprites?.holdsStart === true;
 
@@ -374,6 +396,7 @@ export class AdapterFrame {
       const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
       // The lights a named voxel world brings join before this frame's programs are built.
       voxelWorldDecalsOf(p.scene)?.beforePrograms?.();
+      const stands = !force && this.pausedHold(performance.now());
       const heldByPrecompile =
         !force &&
         (p.precompile.holds(
@@ -423,7 +446,7 @@ export class AdapterFrame {
               },
           shadows,
           chainPrecompile,
-        ) || this.copiesHold(performance.now()));
+        ) || this.copiesHold(performance.now()) || stands);
       if (!force && !heldByPrecompile && this.syncCompileJob !== null) {
         this.syncCompileJob = null;
         setPrecompileSyncBuild(renderer as unknown as object, false);
@@ -648,6 +671,7 @@ export class AdapterFrame {
     p.level.scatter.plants.update(eyes, (world) => cut.reachOf(world, level), mask);
     const covers = this.cutCovers;
     covers.clear();
+    p.level.scatter.cover.setDensity(level.groundCover ?? 1);
     p.level.scatter.cover.setReach((world) => {
       if (!covers.has(world)) covers.set(world, cut.reachOf(world, level, coverReach));
       return covers.get(world)!;
@@ -697,8 +721,8 @@ export class AdapterFrame {
     p.materials.library?.setWindZones(p.entities.windZonesNow());
     p.materials.library?.setViewEyes({ eyes: viewCull.view.eyes, count: viewCull.view.eyeCount });
     p.materials.library?.setPictures(cameras);
-    // The fluid programs draw the costly terms the view's lighting tier has (made again only when it changes).
-    p.materials.library?.fluid.setTier(p.qualityControl.tier());
+    // The fluid programs draw the costly terms of the level's tier for them (made again only when it changes), the fog its own tier's.
+    p.materials.library?.fluid.setTier(p.qualityControl.tier('water'), p.qualityControl.tier('fog'));
     // Then what is hidden behind what is in front of it (what the frustum, the rooms and isolation left drawn, and
     // the cover chosen for this view).
     p.occlusion.update();

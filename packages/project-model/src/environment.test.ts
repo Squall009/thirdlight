@@ -19,6 +19,20 @@ const checkProject = (value: unknown): { path: string; message: string }[] => {
   return errors;
 };
 
+describe("the project's graphics menu", () => {
+  it('may keep out of the pause menu and leave settings out, each once', () => {
+    expect(checkProject({ graphicsMenu: {} })).toEqual([]);
+    expect(checkProject({ graphicsMenu: { inPauseMenu: false, hidden: ['surfaceRelief', 'bloom'] } })).toEqual([]);
+    expect(checkProject({ graphicsMenu: { inPauseMenu: 'no', hidden: ['bloom', 'glow', 'bloom'], colour: 1 } }).map((e) => e.path).sort()).toEqual(['/environment/graphicsMenu/colour', '/environment/graphicsMenu/hidden/1', '/environment/graphicsMenu/hidden/2', '/environment/graphicsMenu/inPauseMenu']);
+    expect(checkProject({ graphicsMenu: { hidden: 'bloom' } }).map((e) => e.path)).toEqual(['/environment/graphicsMenu/hidden']);
+  });
+  it('is stored with its settings in the order of the menu, and not at all where it says nothing', () => {
+    expect(canonicalEnvironment({ graphicsMenu: { hidden: ['groundCover', 'bloom'], inPauseMenu: true } })).toEqual({ graphicsMenu: { hidden: ['bloom', 'groundCover'] } });
+    expect(canonicalEnvironment({ quality: 'low', graphicsMenu: { inPauseMenu: true, hidden: [] } })).toEqual({ quality: 'low' });
+    expect(canonicalEnvironment({ graphicsMenu: { inPauseMenu: false } })).toEqual({ graphicsMenu: { inPauseMenu: false } });
+  });
+});
+
 describe('environment sky, fog and post', () => {
   it('accepts every sky mode, fog and a full post stack', () => {
     expect(check({ sky: { mode: 'procedural', turbidity: 8, sunFromLight: true } })).toEqual([]);

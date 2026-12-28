@@ -20,8 +20,9 @@
  * camera (a probe's) draws every surface.
  *
  * The near chunks' bodies may be drawn carved instead (`voxel-relief-draw.ts`): those surfaces are drawn here without
- * them, by a second set of arguments. The world's structure grids have theirs carved with them ({@link
- * VoxelGroundPool.grid}); all else of a grid's surfaces they draw themselves.
+ * them, by a second set of arguments, and so does one that draws itself for a decal's sake. One that a see-through subject
+ * stands behind is drawn whole. The world's structure grids have theirs carved with them ({@link VoxelGroundPool.grid});
+ * all else of a grid's surfaces they draw themselves.
  */
 import * as THREE from 'three';
 import { IndirectStorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
@@ -30,12 +31,12 @@ import { CopyGeometryPools, type CopyGeometryPoolLease } from './copy-geometry-p
 import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorage } from './dispose';
 import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { drawnLive, programRefused } from './node-builds';
-import { DECAL_LAYERS_KEY } from './projected-decals';
+import { DECAL_LAYERS_KEY, DRAWS_SURFACES_KEY } from './projected-decals';
 import { EYE, SphereSide, type CullView } from './view-cull';
 import { HIDDEN_BY_POOL, hideFromView, mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
 import { GROUND_ROWS } from './voxel-ground-rows';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
-import { reliefPlaceKey, reliefSurface, type ReliefLines, type ReliefSurface, type VoxelReliefDraw } from './voxel-relief-draw';
+import { reliefPlaceKey, reliefSurface, type OwnReason, type ReliefLines, type ReliefSurface, type VoxelReliefDraw } from './voxel-relief-draw';
 import { ReliefGrid, type AskedSurface, type NearSurfaces, type SurfaceBodies } from './voxel-relief-grid';
 import { VOXEL_SURFACE_KEY, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 
@@ -56,7 +57,7 @@ export const GROUND_RENDER_ORDER = PIECE_RENDER_ORDER / 2;
 export interface OwnDraws {
   /** Whether any may (false: none is asked). */
   any(): boolean;
-  of(o: THREE.Object3D, camera: THREE.Camera): boolean;
+  of(o: THREE.Object3D, camera: THREE.Camera): OwnReason;
   /** Changes whenever `of` may answer otherwise for an object that stayed as it was (null: it may every frame). */
   stamp(): number | null;
   /** The world boxes outside which `of` answers as it did at `stamp` (null: it may answer otherwise anywhere). */
@@ -103,10 +104,10 @@ interface Member {
   group: Group | null;
   lease: CopyGeometryPoolLease | null;
   row: number;
-  /** It must draw itself, as last asked ({@link OwnDraws}). */
-  alone: boolean;
-  /** What the view draws it with now (null: it is hidden for another reason). */
-  by: 'group' | 'itself' | null;
+  /** Why it must draw itself, as last asked ({@link OwnDraws}). */
+  why: OwnReason;
+  /** That, or that it is hidden for another reason, as the lists have it (null: the shared draw has it). */
+  now: OwnReason | 'hidden';
   readonly sphere: THREE.Sphere;
   distance: number;
   /** A level-0 chunk's surface with bodies, which may be drawn carved (null: another's). */
@@ -126,29 +127,36 @@ type IndirectGeometry = THREE.BufferGeometry & { indirect: IndirectStorageBuffer
 
 const _place = new THREE.Vector3();
 const nearFirst = (a: Member, b: Member): number => a.distance - b.distance;
-/** Where a surface's arguments stand (bytes), and those that draw it without its bodies. */
+/** Where a surface's arguments stand (bytes), and those that draw what is not carved of it (null: all of it is). */
 const offsetOf = (m: Member): number => m.row * ARGS * Uint32Array.BYTES_PER_ELEMENT;
-const bodilessOf = (m: Member): number => offsetOf(m) + GROUND_ROWS * ARGS * Uint32Array.BYTES_PER_ELEMENT;
+function restOf(m: Member): number | null {
+  if (m.relief?.carved !== true) return offsetOf(m);
+  return m.lease!.indexCount > m.relief.part!.bodyIndices ? offsetOf(m) + GROUND_ROWS * ARGS * Uint32Array.BYTES_PER_ELEMENT : null;
+}
 
 /**
  * `view` with those of `alone` this live frame of `scene` left out: the shared draw comes after theirs. (Where it comes
- * first, in a frame drawn in two halves, one drawn now lies over what is drawn of it here.)
+ * first, in a frame drawn in two halves, one drawn now lies over what is drawn of it here.) What `relief` carves of them
+ * is drawn flat here too where that draw may be left out as well.
  */
-function withLeftOut(view: number[], alone: readonly Member[], scene: THREE.Object3D): number[] {
+function withLeftOut(view: number[], alone: readonly Member[], scene: THREE.Object3D, relief: VoxelReliefDraw | null): number[] {
+  const whole = relief === null || relief.mayBeMissing(scene);
   let out = view;
   for (let i = 0; i < alone.length; i += 1) {
     const m = alone[i]!;
-    if (!mayBeLeftOut(scene, m.mesh)) continue;
+    const at = whole ? offsetOf(m) : restOf(m);
+    if (at === null || !mayBeLeftOut(scene, m.mesh)) continue;
     if (out === view) out = [...view];
-    out.push(offsetOf(m));
+    out.push(at);
   }
   return out;
 }
 
-/** Whether any picture must draw `mesh` as an object of its own (then all of them do). */
-function ownOfAny(own: OwnDraws, mesh: THREE.Mesh, view: CullView): boolean {
-  for (let i = 0; i < view.count; i += 1) if (own.of(mesh, view.cameraOf(i)!)) return true;
-  return false;
+/** Why `mesh` must be an object of its own in any picture (then it is one in all of them). */
+function reasonOf(own: OwnDraws, mesh: THREE.Mesh, view: CullView): OwnReason {
+  let why: OwnReason = null;
+  for (let i = 0; i < view.count && why !== 'whole'; i += 1) why = own.of(mesh, view.cameraOf(i)!) ?? why;
+  return why;
 }
 
 export class VoxelGroundPool implements NearSurfaces {
@@ -189,8 +197,8 @@ export class VoxelGroundPool implements NearSurfaces {
   }
 
   add(mesh: THREE.Mesh, bodies: SurfaceBodies | null = null): void {
-    const relief = bodies === null ? null : reliefSurface(mesh, bodies, false, () => m.by === 'group');
-    const m: Member = { mesh, material: null, group: null, lease: null, row: -1, alone: false, by: null, sphere: new THREE.Sphere(), distance: 0, relief };
+    const relief = bodies === null ? null : reliefSurface(mesh, bodies, false, () => m.now);
+    const m: Member = { mesh, material: null, group: null, lease: null, row: -1, why: null, now: 'hidden', sphere: relief?.sphere ?? new THREE.Sphere(), distance: 0, relief };
     if (relief !== null) this.bodied.set(reliefPlaceKey(...relief.at), relief);
     this.members.set(mesh, m);
     this.changed = true;
@@ -199,7 +207,7 @@ export class VoxelGroundPool implements NearSurfaces {
   /** Who is told of the near surfaces of a structure grid in this world, which hang below `root`: they are carved with the world's own. */
   grid(root: THREE.Object3D): ReliefGrid {
     const g = new ReliefGrid(root, {
-      drawsItself: (s) => this.drawsItself(s),
+      reasonFor: (s) => this.reasonFor(s),
       listAgain: () => {
         if (this.relief?.asked === true) this.relist = true;
       },
@@ -233,7 +241,7 @@ export class VoxelGroundPool implements NearSurfaces {
   get coming(): boolean {
     const { relief, scene } = this;
     if (!this.ready || relief === null) return false;
-    return this.relist || relief.starting || (relief.mesh.visible && scene !== null && mayBeLeftOut(scene, relief.mesh));
+    return this.relist || relief.starting || (relief.mesh.visible && scene !== null && relief.mayBeMissing(scene));
   }
 
   remove(mesh: THREE.Mesh): void {
@@ -257,11 +265,11 @@ export class VoxelGroundPool implements NearSurfaces {
     this.relist = true;
   }
 
-  /** The draws take no decal (after a mask was put on everything below the root). */
-  noDecals(): void {
+  /** A mask was put on everything below the root: the shared draws take no decal all the same, and what the surfaces take is asked again. */
+  decalLayersSet(): void {
     for (const g of this.groups.values()) g.mesh.userData[DECAL_LAYERS_KEY] = 0;
-    this.relief?.noDecals();
     this.asked = null;
+    this.relist = true;
   }
 
   /** Before a frame's draw, after what hides draws from the view was decided. */
@@ -291,13 +299,13 @@ export class VoxelGroundPool implements NearSurfaces {
       if (m.group === null) continue;
       const { mesh } = m;
       // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
-      if (!asks) m.alone = false;
-      else if (again && (near === null || meetsAny(m.sphere, near))) m.alone = ownOfAny(own, mesh, view);
-      const { alone } = m;
-      hideFromView(mesh, HIDDEN_BY_POOL, !alone);
-      const by = !mayBeShown(mesh) ? null : alone ? 'itself' : 'group';
-      if (by === m.by) continue;
-      m.by = by;
+      if (!asks) m.why = null;
+      else if (again && (near === null || meetsAny(m.sphere, near))) m.why = reasonOf(own, mesh, view);
+      const { why } = m;
+      hideFromView(mesh, HIDDEN_BY_POOL, why === null);
+      const now = mayBeShown(mesh) ? why : 'hidden';
+      if (now === m.now) continue;
+      m.now = now;
       this.relist = true;
     }
     if (!this.relist && this.relief?.outdated === true) this.relist = true;
@@ -318,16 +326,16 @@ export class VoxelGroundPool implements NearSurfaces {
     this.relief?.list(carved, [...this.cameras]);
   }
 
-  /** Whether a structure grid's surface must be drawn whole by its own mesh in this frame ({@link OwnDraws}). */
-  private drawsItself(s: AskedSurface): boolean {
+  /** What {@link OwnDraws} says in this frame of a structure grid's surface (which draws itself whatever it is). */
+  private reasonFor(s: AskedSurface): OwnReason {
     const { turn, own, view, again, near } = this.asking;
-    if (s.asked === turn) return s.whole;
+    if (s.asked === turn) return s.why;
     // As it was answered in the frame before, unless something changed near it.
     const stands = s.asked === turn - 1 && !(again && (near === null || meetsAny(s.sphere, near)));
     s.asked = turn;
-    if (own === null) s.whole = false;
-    else if (!stands) s.whole = ownOfAny(own, s.mesh, view!);
-    return s.whole;
+    if (own === null) s.why = null;
+    else if (!stands) s.why = reasonOf(own, s.mesh, view!);
+    return s.why;
   }
 
   /** Whether the lists are those of the view's cameras. */
@@ -403,10 +411,10 @@ export class VoxelGroundPool implements NearSurfaces {
     m.group = null;
     m.lease = null;
     m.row = -1;
-    m.by = null;
+    m.now = 'hidden';
     if (m.relief !== null) {
+      this.relief?.flatten(m.relief);
       m.relief.row = -1;
-      m.relief.carved = false;
     }
     this.relist = true;
     if (g.members.size > 0) return;
@@ -444,13 +452,14 @@ export class VoxelGroundPool implements NearSurfaces {
     mesh.renderOrder = GROUND_RENDER_ORDER;
     // A surface a decal reaches draws on its own: nothing drawn here takes one.
     mesh.userData[DECAL_LAYERS_KEY] = 0;
+    mesh.userData[DRAWS_SURFACES_KEY] = true;
     mesh.userData[STAND_INS_KEY] = () => new Set(views.flatMap((v) => v.inView.map((m) => m.mesh)));
     // Picking runs against the surfaces themselves.
     mesh.raycast = () => undefined;
     mesh.onBeforeRender = (renderer, scene, camera) => {
       const seen = views[this.cameras.indexOf(camera)];
       if (seen === undefined) geometry.indirectOffset = all;
-      else geometry.indirectOffset = seen.alone.length > 0 && drawnLive(renderer, scene, camera) ? withLeftOut(seen.offsets, seen.alone, scene) : seen.offsets;
+      else geometry.indirectOffset = seen.alone.length > 0 && drawnLive(renderer, scene, camera) ? withLeftOut(seen.offsets, seen.alone, scene, this.relief) : seen.offsets;
     };
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);
@@ -462,7 +471,7 @@ export class VoxelGroundPool implements NearSurfaces {
   /** What each picture draws of a group; the surfaces of it that are drawn carved go into `carved`, by picture. */
   private list(g: Group, view: CullView, carved: readonly ReliefSurface[][]): void {
     g.all.length = 0;
-    for (const m of g.members) if (m.by === 'group') g.all.push(offsetOf(m));
+    for (const m of g.members) if (m.now === null) g.all.push(offsetOf(m));
     while (g.views.length < view.count) g.views.push({ inView: [], alone: [], offsets: [] });
     g.views.length = view.count;
     let any = g.all.length > 0;
@@ -472,21 +481,19 @@ export class VoxelGroundPool implements NearSurfaces {
       inView.length = alone.length = 0;
       const ex = view.eyes[i * EYE]!, ey = view.eyes[i * EYE + 1]!, ez = view.eyes[i * EYE + 2]!;
       for (const m of g.members) {
-        if (m.by === null || (viewsLeftOut(m.mesh) & picture) !== 0) continue;
+        if (m.now === 'hidden' || (viewsLeftOut(m.mesh) & picture) !== 0) continue;
         const { center: c, radius } = m.sphere;
         if (view.sideOf(i, c.x, c.y, c.z, radius) === SphereSide.Outside) continue;
         m.distance = Math.hypot(c.x - ex, c.y - ey, c.z - ez) - radius;
-        (m.by === 'group' ? inView : alone).push(m);
+        (m.now === null ? inView : alone).push(m);
       }
       inView.sort(nearFirst);
       offsets.length = 0;
       for (const m of inView) {
-        if (m.relief?.carved !== true) offsets.push(offsetOf(m));
-        else {
-          carved[i]!.push(m.relief);
-          if (m.lease!.indexCount > m.relief.part!.bodyIndices) offsets.push(bodilessOf(m));
-        }
+        const rest = restOf(m);
+        if (rest !== null) offsets.push(rest);
       }
+      for (const m of [...inView, ...alone].sort(nearFirst)) if (m.relief?.carved === true) carved[i]!.push(m.relief);
       any ||= alone.length > 0;
     }
     g.mesh.visible = any;

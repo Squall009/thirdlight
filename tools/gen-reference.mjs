@@ -12,6 +12,7 @@
  *   with the structure commands' union, with the declarations the shapes name;
  * - the script API: the runtime's `BehaviorContext` and what it reaches
  *   (the model tools/gen-behavior-api.mjs builds the editor's typings from);
+ * - the graphics settings: every setting a player may change, with its values (`GRAPHICS_SETTINGS`);
  * - node graphs: every registered graph kind's catalogue (`GRAPH_KINDS`);
  * - limits and defaults: the constants the packages export, each under the
  *   file that defines it;
@@ -34,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { behaviorApiModel } from './gen-behavior-api.mjs';
 import { GENERATED_NOTE, code, pageText, table } from './reference/markdown.mjs';
 import { descriptorPages } from './reference/pages-descriptors.mjs';
+import { graphicsPages } from './reference/pages-graphics.mjs';
 import { graphPages } from './reference/pages-graphs.mjs';
 import { limitPages } from './reference/pages-limits.mjs';
 import { descriptorShapeNames } from './reference/fields.mjs';
@@ -117,6 +119,7 @@ export async function generateReference() {
     ...opPages(shapes, types, { project: commands.MUTATION_OPS, voxel: commands.VOXEL_WORLD_OPS, structure: commands.STRUCTURE_OPS, retiredEdit: pm.RETIRED_EDIT_OPS, retiredRemove: pm.RETIRED_REMOVE_OPS }, pm.DESCRIPTORS, { request, results: `${success}\n\n${failure}` }, values['workspace/scene-routing']),
     ...typePages(types),
     ...scriptPages(behaviorApiModel()),
+    ...graphicsPages(pm),
     ...graphPages(pm.GRAPH_KINDS),
     ...limitPages(values, owners),
     ...toolPages(values['mcp-adapter/tool-docs']),

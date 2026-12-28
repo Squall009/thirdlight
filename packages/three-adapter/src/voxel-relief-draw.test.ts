@@ -7,12 +7,15 @@ import type { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 
+import { decalVariant, installProjectedDecalSteps, ProjectedDecals } from './projected-decals';
 import { computeWgsl, litScene, settle, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { VoxelReliefDraw } from './voxel-relief-draw';
 import { createVoxelSurface, VOXEL_SURFACE_KEY } from './voxel-surface';
 
 const LAYOUT = { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(32), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS };
+installProjectedDecalSteps();
+
 /** Storage buffers a shader stage may bind on any WebGPU device. */
 const STORAGE_BUFFERS = 8;
 
@@ -69,6 +72,21 @@ describe('the carved faces\' programs', () => {
     expect(vertex).toMatch(/\breliefVertex\b/);
     expect(pixel).not.toMatch(/\breliefVertex\b/);
     expect(count(pixel, /\btextureSampleLevel\s*\(/g)).toBe(0);
+  });
+
+  it('take decals as the flat face over them does: each point looks its marks up where that lies above it, and they fade by the way that looks', async () => {
+    await settle();
+    const { draw, program } = carved();
+    draw.mesh.material = decalVariant(draw.mesh.material as THREE.Material, new ProjectedDecals());
+    const { pixel } = program(draw.mesh);
+    const value = (name: string): string => new RegExp(`\\b${name} = ([^;]+);`).exec(pixel)![1]!;
+    // From the point along the way its face looks, to the plane that is in.
+    const up = /^\( v_positionWorld \+ \( (\w+) \* vec3<f32>\( \( bitcast<f32>\( vReliefFace\.w \) - dot\( v_positionWorld, \1 \) \) \) \) \)$/.exec(value('tlDecalPos'));
+    expect(up?.[1]).toBe(value('tlDecalFacing'));
+    // The size of a pixel on it is taken outside every branch, and nothing of the carving is done again for it.
+    expect(count(pixel, /\b(?:dpdx|dpdy)\( tlDecalPos \)/g)).toBe(2);
+    expect(count(pixel, /^\ttlDecalDp[xy] = (?:- )?dpd[xy]\( tlDecalPos \);$/gm)).toBe(2);
+    expect(pixel).not.toMatch(/\breliefVertex\b/);
   });
 
   it('are split by a pass that reads a face\'s own depth and what lies beyond its four edges, and binds no more than a stage may', async () => {

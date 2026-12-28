@@ -888,6 +888,22 @@ export class ProgramWarmer {
     if (fresh > 0) this.handed['copies-shadow'] = (this.handed['copies-shadow'] ?? 0) + fresh;
   }
 
+  /** Something that was in the picture is kept from it until its programs are built again (a quality change's rest of the scene). */
+  rebuilding(): boolean {
+    return this.held.some(hidesForRebuild) || this.fresh.some(hidesForRebuild);
+  }
+
+  /** What a quality change still hides is shown as it was, for the change that follows it to hide and build again. */
+  endRebuild(): void {
+    for (const d of this.held) {
+      if (!hidesForRebuild(d)) continue;
+      d.release();
+      this.waits.delete(d);
+    }
+    this.held = this.held.filter((d) => !hidesForRebuild(d));
+    this.fresh = this.fresh.filter((d) => !hidesForRebuild(d));
+  }
+
   /** A draw in the scene for each program built ahead for models that came: drawn now or not (a level of detail out of use). */
   representatives(): THREE.Object3D[] {
     return [...this.fgColourReps.values()].filter(isAttachedToScene);
@@ -900,6 +916,8 @@ export class ProgramWarmer {
     return { warmed: this.warmed, waiting: this.held.length + this.fresh.length, waitingFar: far, handed: { ...this.handed }, groups: this.groups, setsShown: { count: this.shown.count, meanMs: this.shown.count === 0 ? 0 : Math.round(this.shown.sumMs / this.shown.count), maxMs: Math.round(this.shown.maxMs) } };
   }
 }
+
+const hidesForRebuild = (d: WarmDraw): boolean => d.kind === 'rebuild' && d.keeps !== undefined && d.keeps.length > 0;
 
 function isAttachedToScene(o: THREE.Object3D): boolean {
   let p: THREE.Object3D | null = o;

@@ -4,6 +4,7 @@
  * then it takes over. three's pipeline needs a live renderer, so a recorder stands for it; which stack draws each
  * frame, when, and with which of the screen's lights is this engine's own.
  */
+import { DEFAULT_QUALITY_LEVELS, qualityLevelOf } from '@thirdlight/project-model';
 import type { ExposureLook } from '@thirdlight/runtime';
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
@@ -188,7 +189,7 @@ describe('a look with other picture effects', () => {
     p.env.atOnce();
     expect(p.frame()).toEqual(['build 1', 'draw 1 under ReflectionsLight+ScreenSpaceOcclusion+ContactShadowsLight', 'dispose 0']);
     p.env.set({ quality: 'high', post: SMAA });
-    p.env.setQuality('medium');
+    p.env.setQuality(qualityLevelOf(DEFAULT_QUALITY_LEVELS, 'medium'));
     const changed = p.frame();
     expect([changed[0], changed.at(-1)]).toEqual(['build 2', 'dispose 1']);
     expect(changed.some((e) => e.startsWith('rehearse'))).toBe(false);

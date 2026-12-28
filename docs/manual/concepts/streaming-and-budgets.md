@@ -30,7 +30,8 @@ each:
   `voxel_workers` setting lowers it (to leave room for a game's own heavy
   work, or to keep a laptop quieter while it loads); it never raises it.
 - **Quality levels** let the player trade picture for speed (render scale,
-  shadows, effects); with **dynamic resolution** on (`dynamic_resolution`),
+  shadows, effects), and change [every setting by
+  itself](../features/graphics-settings.md); with **dynamic resolution** on (`dynamic_resolution`),
   the game lowers its render scale by itself while frames run long. A change
   while playing keeps the picture moving: at most a short hold while the
   world's new shaders build, then shadows and effects come in over a second
@@ -46,12 +47,11 @@ volume, the fog window, ripples) and the page's own memory do not. The
 desktop build reports the system's memory, so a desktop with plenty gets
 more than a laptop; a web page gets only the browser's
 coarse hint and stays near the floor. A project's `texture_budget_mb` is an
-upper bound on the texture budget, never a raise. A player's **texture
-memory** setting (a [settings field](../features/saves.md) bound to
-`textureMemory`) always lowers the budgets, and raises them only where the
+upper bound on the texture budget, never a raise. A player's **Texture
+memory** setting (in the [graphics menu](../features/graphics-settings.md))
+always lowers the budgets, and raises them only where the
 machine reported nothing for its GPU (a graphics card's own memory, which
-the desktop build does not know): offer it with a note that it is only for
-a card that has the memory. If the GPU refuses memory, the budgets drop back
+the desktop build does not know). A project may leave it out of the menu. If the GPU refuses memory, the budgets drop back
 to the floor for the rest of the session.
 
 What stays fixed are **engine limits** that protect the running game: the

@@ -80,9 +80,11 @@ export function qualityGroups(scene: THREE.Object3D, size: number = WARM_GROUP_D
 
 /**
  * A quality change changed the programs: the scene's held draws asked of the precompile (the present waits for them),
- * the rest handed to the warmer hidden, built in the background. The split made.
+ * the rest handed to the warmer hidden, built in the background. What an earlier change still hides is in it too: its
+ * programs so far are for a look that is gone. The split made.
  */
-export function rebuildPrograms(scene: THREE.Object3D, gate: { wantQuality(world: readonly (readonly THREE.Object3D[])[]): void }, warmer: { add(d: WarmDraw): void }): QualityGroups {
+export function rebuildPrograms(scene: THREE.Object3D, gate: { wantQuality(world: readonly (readonly THREE.Object3D[])[]): void }, warmer: { add(d: WarmDraw): void; endRebuild(): void }): QualityGroups {
+  warmer.endRebuild();
   const g = qualityGroups(scene);
   gate.wantQuality(g.world);
   if (g.rest.length > 0) warmer.add(hiddenWarmDraw(g.hide, g.rest.flat()));

@@ -10,10 +10,13 @@
 import { useEffect, useState, type JSX } from 'react';
 
 import type { SaveSchema, SaveSection, SettingsField } from '@thirdlight/project-model';
-import { AMBIENT_OCCLUSION_KINDS, AMBIENT_OCCLUSION_NEW_PROJECT, FRAME_RATE_CAP_CHOICES, MEMORY_SCALE_MAX, PAD_STYLES, RENDER_SCALE_MAX, RENDER_SCALE_MIN, SETTINGS_ENGINE_BINDINGS, isPadBinding } from '@thirdlight/project-model/limits';
+import { drivingField, isPadBinding, SETTINGS_ENGINE_BINDINGS } from '@thirdlight/project-model/limits';
+import { engineSettingLabel, type LevelName } from '../session/engine-settings';
 
 interface Props {
   schema: SaveSchema | null;
+  /** The project's quality levels (a field that drives the preset lists them). */
+  levels: readonly LevelName[];
   error: string | null;
   onSave: (next: SaveSchema | null) => void;
   /** Forget Play's saves in this browser (null: Play is not running). */
@@ -55,7 +58,7 @@ function defaultFor(type: SettingsField['type'], values?: string[], on = false):
   return type === 'bool' ? on : type === 'number' ? Number(on) : type === 'enum' ? (values?.[0] ?? 'a') : '';
 }
 
-export function SavesPanel({ schema, error, onSave, onClearPlaySave, note }: Props): JSX.Element {
+export function SavesPanel({ schema, levels, error, onSave, onClearPlaySave, note }: Props): JSX.Element {
   const [draft, setDraft] = useState<SaveSchema | null>(schema);
   useEffect(() => setDraft(schema), [schema]);
   if (draft === null) {
@@ -202,30 +205,15 @@ export function SavesPanel({ schema, error, onSave, onClearPlaySave, note }: Pro
               onChange={(e) => {
                 const { engine: _e, ...rest } = f;
                 const v = e.target.value;
-                // A field driving the frame-rate cap is an enum of its choices (none: the display's rate).
-                // The render settings' fields take their shapes too (AO an enum of its kinds, the scale a 0.5–1 number, dynamic resolution and sharp pixels a bool), the pad style an enum of its styles, the texture memory a 1–MEMORY_SCALE_MAX scale, a gamepad's strengths a 0–1 number.
-                const capField =
-                  v === 'frameRateCap'
-                    ? { type: 'enum' as const, values: [...FRAME_RATE_CAP_CHOICES], default: 'none' }
-                    : v === 'ambientOcclusion'
-                      ? { type: 'enum' as const, values: [...AMBIENT_OCCLUSION_KINDS], default: AMBIENT_OCCLUSION_NEW_PROJECT }
-                      : v === 'renderScale'
-                        ? { type: 'number' as const, min: RENDER_SCALE_MIN, max: RENDER_SCALE_MAX, default: RENDER_SCALE_MAX }
-                        : v === 'dynamicResolution' || v === 'sharpPixels'
-                          ? { type: 'bool' as const, default: false }
-                          : v === 'padStyle'
-                            ? { type: 'enum' as const, values: [...PAD_STYLES], default: 'auto' }
-                            : v === 'textureMemory'
-                              ? { type: 'number' as const, min: 1, max: MEMORY_SCALE_MAX, default: 1 }
-                              : isPadBinding(v)
-                                ? { type: 'number' as const, min: 0, max: 1, default: 1 }
-                                : {};
-                set({ settings: fields.map((x, k) => (k === i ? (v === '' ? rest : { ...rest, ...capField, engine: v as NonNullable<SettingsField['engine']> }) : x)) });
+                // What it was by itself goes: a field that drives an engine setting has that setting's values.
+                const { values: _v, min: _min, max: _max, ...plain } = rest;
+                const driving = v as NonNullable<SettingsField['engine']>;
+                set({ settings: fields.map((x, k) => (k === i ? (v === '' ? rest : { ...plain, ...drivingField(driving, levels), engine: driving }) : x)) });
               }}
             >
               {ENGINE.map((e) => (
                 <option key={e} value={e}>
-                  {e === '' ? 'no engine setting' : `drives ${e}`}
+                  {e === '' ? 'no engine setting' : engineSettingLabel(e)}
                 </option>
               ))}
             </select>

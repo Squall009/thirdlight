@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { applyMutation, createCommandState, type CommandState } from '../packages/commands/src/index';
 import { m2EnvelopeV4 } from '../packages/commands/src/test-fixtures';
 import type { EnvironmentConfig, SceneV4 } from '../packages/project-model/src/index';
-import { levelsWithLighting } from '../packages/editor/src/ui/tools/SceneToolWindows';
+import { editLevel } from '../packages/editor/src/session/quality-presets';
 import { createQualityControl } from '../packages/three-adapter/src/quality-control';
 import { createRenderControl } from '../packages/three-adapter/src/render-control';
 import { LodTuning } from '../packages/three-adapter/src/lod-switch';
@@ -33,8 +33,7 @@ describe('lighting levels edited in the Lighting window', () => {
   it('an edited lighting field keeps the project\'s own render scale and dynamic resolution at medium', () => {
     const own = { renderScale: 1, dynamicResolution: false };
     expect(drawn(undefined, own)).toMatchObject({ level: 'medium', renderScale: 1, dynamicResolution: false });
-    const levels = levelsWithLighting(undefined, 'medium', { surfaceCacheMiB: 48 });
-    expect(levels).toBeDefined();
+    const levels = editLevel(null, 'medium', (l) => ({ ...l, surfaceCacheMiB: 48 })).qualityLevels!;
     const state = createCommandState(structuredClone(BEFORE.scene), structuredClone(BEFORE.content)) as CommandState<SceneV4>;
     const r = applyMutation(state, { op: 'setEnvironment', projectId: BEFORE.projectId, expectedRevision: state.scene.revision, requestId: `req-${'4216d'.padStart(32, '0')}`, args: { environment: { qualityLevels: levels } } });
     expect(r.ok, JSON.stringify(r.result)).toBe(true);

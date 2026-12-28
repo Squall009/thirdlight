@@ -50,7 +50,7 @@
  * stamp read again, its links and body following its swap), and saves
  * holding every grid's changes, restored into each grid by its id.
  */
-import { canonicalVoxelWorldRings, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, VOXEL_FAR_CACHE_BUILDING_PROBLEM, type WindConfig } from '@thirdlight/project-model';
+import { canonicalVoxelWorldRings, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type DrawnQualityLevel, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, VOXEL_FAR_CACHE_BUILDING_PROBLEM, type WindConfig } from '@thirdlight/project-model';
 import {
   COLUMN_BODY_SIDE_CELLS,
   applyWorldRings,
@@ -446,7 +446,7 @@ export class VoxelWorldHost {
   /** The scene's ring distances as a script set them (the object's own until `setRings`). */
   private rings0: VoxelWorldRings;
   /** The quality level the page draws at (null: none known) and the far field's GPU bytes it told (null: the tier's floor). */
-  private quality: { readonly level: QualityLevelConfig | null; readonly farGpuBytes: number | null };
+  private quality: { readonly level: DrawnQualityLevel | null; readonly farGpuBytes: number | null };
   private conn: VoxelWorldConnection | null = null;
   private streamer: VoxelStreamer | null = null;
   /** The flow records last given ({@link setFlow}), handed to the streamer once it is made. */
@@ -497,7 +497,7 @@ export class VoxelWorldHost {
   constructor(
     /** The `voxelWorld` component of the object that brought the world. */
     readonly component: VoxelWorldComponent,
-    level: QualityLevelConfig | null,
+    level: DrawnQualityLevel | null,
     ports: VoxelWorldPorts | null,
     private readonly physics: PhysicsPort3D | undefined,
     private readonly events: VoxelHostEvents,
@@ -676,7 +676,7 @@ export class VoxelWorldHost {
    * The quality level the page draws at (null: none known) and the far field's GPU bytes the page holds to (null: the
    * tier's floor): the distances and budgets follow them, without a reload.
    */
-  setQuality(level: QualityLevelConfig | null, farGpuBytes: number | null = null): void {
+  setQuality(level: DrawnQualityLevel | null, farGpuBytes: number | null = null): void {
     this.quality = { level, farGpuBytes };
     this.applyRings();
   }

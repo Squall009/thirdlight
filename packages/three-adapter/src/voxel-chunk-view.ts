@@ -647,8 +647,7 @@ export class VoxelChunkView {
     if (mask === this.decals.layers) return;
     this.decals.layers = mask;
     applyObjectDecalLayers(this.root, mask);
-    // What is drawn together takes no decal, whatever its surfaces take.
-    this.ground?.noDecals();
+    this.ground?.decalLayersSet();
     this.pieces.setDecalLayers(mask);
     // A clipped decal reads its surfaces' layers when it cuts: each surface comes again, so the decals over it look again.
     for (const m of levelZeroSurfaces(this.levels)) {

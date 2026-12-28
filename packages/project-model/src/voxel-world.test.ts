@@ -200,8 +200,8 @@ describe('the voxelWorld component', () => {
   it("scales every distance by the quality level (the scene's scale for the level, else the level's, else its tier's), a scene's own distance at a level replacing the scaled one, and takes the tier's stream budget", () => {
     const [low, medium, high] = DEFAULT_QUALITY_LEVELS as QualityLevelConfig[];
     // Medium keeps the scene's distances (the defaults are the integrated GPU's); the tiers' own numbers are pinned below.
-    expect(levelVoxels(medium!)).toEqual({ ringScale: 1, reachScale: 1, reliefScale: 1, budgetBytes: VOXEL_STREAM_BUDGET_BYTES.medium, texelDensity: 512, relief: 0, farField: 'bricks', farError: 4, farGpuBudget: G.medium, farFineHoldM: FAR_FINE_HOLD_M_BY_TIER.medium, propCellsLevel: PROP_CELLS_LEVEL_BY_TIER.medium });
-    expect(levelVoxels(high!)).toEqual({ ringScale: Math.SQRT2, reachScale: Math.SQRT2, reliefScale: 1.5, budgetBytes: VOXEL_STREAM_BUDGET_BYTES.high, texelDensity: 1024, relief: 0, farField: 'bricks', farError: 3, farGpuBudget: G.high, farFineHoldM: FAR_FINE_HOLD_M_BY_TIER.high, propCellsLevel: PROP_CELLS_LEVEL_BY_TIER.high });
+    expect(levelVoxels(medium!)).toEqual({ ringScale: 1, reachScale: 1, reliefScale: 1, collisionScale: 1, playerScale: 1, budgetBytes: VOXEL_STREAM_BUDGET_BYTES.medium, texelDensity: 512, relief: 0, farField: 'bricks', farError: 4, farGpuBudget: G.medium, farFineHoldM: FAR_FINE_HOLD_M_BY_TIER.medium, propCellsLevel: PROP_CELLS_LEVEL_BY_TIER.medium });
+    expect(levelVoxels(high!)).toEqual({ ringScale: Math.SQRT2, reachScale: Math.SQRT2, reliefScale: 1.5, collisionScale: Math.SQRT2, playerScale: 1, budgetBytes: VOXEL_STREAM_BUDGET_BYTES.high, texelDensity: 1024, relief: 0, farField: 'bricks', farError: 3, farGpuBudget: G.high, farFineHoldM: FAR_FINE_HOLD_M_BY_TIER.high, propCellsLevel: PROP_CELLS_LEVEL_BY_TIER.high });
     // A level's own ring scale moves relief by its factor against the tier's ring scale, relief's own tier scale kept.
     expect(levelVoxels({ ...high!, voxelRings: 2 * Math.SQRT2 }).reliefScale).toBeCloseTo(3, 12);
     expect(levelVoxels({ lighting: 'medium', voxelRings: 0.5 }).reliefScale).toBe(0.5);

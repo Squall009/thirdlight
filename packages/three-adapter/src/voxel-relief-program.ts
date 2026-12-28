@@ -12,6 +12,10 @@
  *
  * One draw holds the faces of a world and of the structure grids in it. All of a face is worked out in the frame of its
  * own grid; its points and normals are then put where that stands.
+ *
+ * All else takes the surface as flat: what casts its shadow is, and a decal is put on it so. A pixel therefore asks for
+ * its shadow and its marks at the place of the flat face that it lies below, and a mark runs over the stones and through
+ * the joints between them.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -20,6 +24,7 @@ import { RELIEF_EDGE, SURFACE_OWNER_STEPS_PER_CELL, VOXEL_SIZE_M } from '@thirdl
 import { cameraRelativeModelView } from './camera-relative';
 import type { N } from './effects-tsl';
 import { needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
+import { DECAL_FACING, DECAL_PLACE } from './projected-decals';
 import type { GroundRows } from './voxel-ground-rows';
 import { SUN_FIELD_SOFT_COVER_KEY } from './voxel-sun-field';
 import { faceOf, levelStep, TSL_RELIEF_OPS as o, turnedBy, unpackLattice, type FaceNodes, type ReliefViewNodes } from './voxel-relief-nodes';
@@ -183,6 +188,8 @@ export function reliefProgram(surface: VoxelSurfaceShader, rows: GroundRows, vie
     // From a point of the face into its own cell.
     [VOXEL_OWNER_ATTRIBUTE]: TSL.vec4(face.normal.mul(-SURFACE_OWNER_STEPS_PER_CELL / 4), 1).mul(float(face.owned)).mul(OWNER_UNIT),
   };
+  const looks = turnedBy(face.normal, cos, sin);
+  const onFlat = TSL.positionWorld.add(looks.mul(TSL.uintBitsToFloat(same.w).sub(TSL.positionWorld.dot(looks))));
 
   const m = new THREE.MeshStandardNodeMaterial();
   m.contextNode = TSL.context({
@@ -190,6 +197,8 @@ export function reliefProgram(surface: VoxelSurfaceShader, rows: GroundRows, vie
     // (What the faces hang below is not turned itself.)
     modelNormalViewMatrix: TSL.mat4(viewX.mul(cos).sub(viewZ.mul(sin)), viewY, viewX.mul(sin).add(viewZ.mul(cos)), TSL.vec4(0, 0, 0, 1)),
     getAttribute: (name: string) => answers[name] ?? null,
+    [DECAL_PLACE]: onFlat,
+    [DECAL_FACING]: looks,
   });
   m.metalness = 0;
   m.name = 'voxel surface carved';
@@ -208,8 +217,6 @@ export function reliefProgram(surface: VoxelSurfaceShader, rows: GroundRows, vie
     if (needsPreviousPlace(builder)) TSL.positionPrevious.assign(vertex.element(1).xyz);
     return vertex.element(0).xyz;
   })();
-  // What casts is the flat surface, so a point asks for its shadow from the place on it that it lies below.
-  const looks = turnedBy(face.normal, cos, sin);
-  m.receivedShadowPositionNode = TSL.positionWorld.add(looks.mul(TSL.uintBitsToFloat(same.w).sub(TSL.positionWorld.dot(looks))));
+  m.receivedShadowPositionNode = onFlat;
   return m;
 }

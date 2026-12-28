@@ -2,7 +2,7 @@
  * The adapter's render settings: the kind of ambient occlusion, the render
  * scale, dynamic resolution and sharp pixels (the project's
  * `ambient_occlusion`, `render_scale`, `dynamic_resolution`, `sharp_pixels`,
- * or a player's settings fields), applied to the environment renderer, and
+ * or a player's own graphics settings), applied to the environment renderer, and
  * occlusion culling (`occlusion_culling`, read by the occlusion culler), with
  * dynamic resolution fed from each drawn frame's GPU time (`gpu-timing.ts`)
  * and frame interval, and what the GPU needs told to the pacing, which picks
@@ -75,8 +75,10 @@ export interface RenderControlDiagnostics {
 }
 
 export interface RenderControl {
-  /** New settings of the project's or a player's layer (the default; unset parts keep their value). */
-  set(next: RenderSettingsLike, layer?: 'project' | 'player'): void;
+  /** New settings of the project's (unset parts keep their value). */
+  set(next: RenderSettingsLike): void;
+  /** A player's own settings, all of them (a part left out is the level's or the project's again). */
+  setPlayer(own: RenderSettingsLike): void;
   /**
    * A measurement's hold over the player's layer (null: let go, the layers
    * below as they were): the GPU measurement holds the scale and turns
@@ -194,9 +196,12 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
     dirty = true;
   };
   return {
-    set(next, layer = 'player') {
-      if (layer === 'project') project = { ...project, ...defined(next) };
-      else player = { ...player, ...defined(next) };
+    set(next) {
+      project = { ...project, ...defined(next) };
+      update();
+    },
+    setPlayer(own) {
+      player = defined(own);
       update();
     },
     hold(settings) {

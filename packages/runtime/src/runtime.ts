@@ -234,25 +234,36 @@ export class RuntimeInstance implements Runtime {
       this.sim.stateName = 'failed';
       this.frame.clock.alpha = 0;
     });
-    // A step isolates the scripts' errors itself. One the engine throws round them would leave every later tick the
-    // same way, the game standing still with nothing said: it fails the run too, with its reason.
-    const guarded = (step: () => boolean): boolean => {
-      P.begin(S.step);
+    // A step isolates the scripts' errors itself. One the engine throws round them (or while the game is paused) would
+    // leave every later tick the same way, the game standing still with nothing said: it fails the run too, with its reason.
+    const guarded = (boundary: () => boolean): boolean => {
       this.sim.currentPhase = undefined;
       this.sim.currentModuleId = undefined;
       try {
-        return step();
+        return boundary();
       } catch (e) {
         this.faults.failStopFromError(e, this.sim.stepIndex);
         return false;
+      }
+    };
+    const oneStep = (step: () => boolean): boolean => {
+      P.begin(S.step);
+      try {
+        return guarded(step);
       } finally {
         P.end(S.step);
       }
     };
     this.frame = new FrameDriver(this.sim, {
-      step: () => guarded(() => (this.stepping.m2 ? this.stepOnceM2() : this.stepOnce())),
-      prerollStep: () => guarded(() => this.stepOnceM2(neutralFrame(this.sim.stepIndex))),
-      pausedBoundary: () => this.scenes.applyOps(false),
+      step: () => oneStep(() => (this.stepping.m2 ? this.stepOnceM2() : this.stepOnce())),
+      prerollStep: () => oneStep(() => this.stepOnceM2(neutralFrame(this.sim.stepIndex))),
+      pausedBoundary: () => guarded(() => {
+        if (!this.scenes.applyOps(false)) return false;
+        P.begin(S.voxels);
+        this.entities.voxels.stream();
+        P.end(S.voxels);
+        return true;
+      }),
       timeScale: () => (!this.modes.active ? null : this.online?.goesOn === true ? 1 : this.modes.timeScale()),
       goesOn: () => this.online?.goesOn === true,
       frameDone: () => this.run.onFrame?.(),
@@ -1582,8 +1593,8 @@ export class RuntimeInstance implements Runtime {
     if (this.sim.stateName === 'disposed' || !this.engineStats.set(stats)) return false;
     // The simulation's time slices follow the frame rate and the tier the page draws at.
     arbiterFollows(this.engineStats.now().frameRateCap, this.engineStats.now().lighting.tier);
-    // The voxel worlds' distances and budgets follow the quality level the page draws at, the far field's GPU bytes the page's.
-    this.entities.voxels.setQuality(this.engineStats.now().quality, this.engineStats.farGpuBytes());
+    // The voxel worlds' distances and budgets follow the quality level the page draws at with the player's own choices over it, the far field's GPU bytes the page's.
+    this.entities.voxels.setQuality(this.engineStats.now().quality, this.engineStats.farGpuBytes(), this.engineStats.graphics());
     return true;
   }
 

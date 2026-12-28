@@ -207,6 +207,12 @@ describe('the setSetting engine action', () => {
     expect(errs(docWith({ do: 'engine', action: 'setSetting', setting: 'music', value: 60 })).map((e) => e.path)).toEqual(['/root/onClick/value']);
     expect(errs(docWith({ do: 'engine', action: 'setSetting', setting: 'fps' })).map((e) => e.path)).toEqual(['/root/onClick/setting']);
   });
+  it('sets a graphics setting to one of its values, or steps through them; the graphics action opens the menu of them', () => {
+    const set = (setting: string, value: unknown): string[] => errs(docWith({ do: 'engine', action: 'setSetting', setting, value })).map((e) => e.path);
+    for (const [setting, value] of [['bloom', 'off'], ['reflections', 'high'], ['shadows', 1024], ['drawDistance', 1.2], ['groundCover', 0], ['textureMemory', 'auto'], ['antialias', 'taau'], ['quality', 'auto']] as const) expect(set(setting, value), setting).toEqual([]);
+    for (const [setting, value] of [['bloom', 0.5], ['reflections', 'low'], ['shadows', 1000], ['drawDistance', 9], ['antialias', 'msaa']] as const) expect(set(setting, value), setting).toEqual(['/root/onClick/value']);
+    expect(errs(docWith([{ do: 'engine', action: 'setSetting', setting: 'surfaceRelief', step: 1 }, { do: 'engine', action: 'graphics' }]))).toEqual([]);
+  });
   it('sets how strongly the gamepad answers, from 0 (not at all) to 1', () => {
     for (const setting of ['rumble', 'triggerEffects']) {
       for (const value of [0, 0.5, 1]) expect(errs(docWith({ do: 'engine', action: 'setSetting', setting, value })), `${setting} ${value}`).toEqual([]);

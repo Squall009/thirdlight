@@ -844,6 +844,13 @@ export interface ProjectSaveFile {
 }
 ```
 
+<a id="script-type-settings-field-value"></a>
+## `SettingsFieldValue`
+
+```ts
+export type SettingsFieldValue = boolean | number | string;
+```
+
 <a id="script-type-player-device-status"></a>
 ## `PlayerDeviceStatus`
 

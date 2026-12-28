@@ -20,7 +20,7 @@ import { NumberField } from './NumberField';
 const L = VOXEL_DAMAGE_LIMITS;
 const INTEGRITY = 'a built voxel’s integrity: 15 whole, 0 gone';
 const whole = (v: number | undefined): number | undefined => (v === undefined ? undefined : Math.round(v));
-const EDGES: Readonly<Record<DamageEdge, string>> = { square: 'square cells', ragged: 'ragged chunks', rebar: 'ragged chunks with steel bars' };
+const EDGES: Readonly<Record<DamageEdge, string>> = { square: 'square cells', ragged: 'ragged chunks', rebar: 'ragged chunks with steel bars', sheet: 'torn thin sheets' };
 
 /** A choice among the voxel materials (one that is not among them any more is still named). */
 function MaterialSelect(p: { aria: string; value: string; none: string; materials: readonly MaterialDef[]; onPick: (materialId: string) => void }): JSX.Element {
@@ -83,7 +83,7 @@ export function DamageCard(p: { self: string; own: VoxelDamage | undefined; inhe
           </label>
         </>
       )}
-      <label className="tl-field" title="how what is left of it ends round a hole: as whole cells, or cut along ragged chunks, with or without its steel">
+      <label className="tl-field" title="how what is left of it ends round a hole: as whole cells, cut along ragged chunks with or without its steel, or as torn thin sheets with a hollow between them (sheet metal)">
         <span className="tl-field__label">broken edge</span>
         <select className="tl-input" aria-label="voxel damage edge" value={own?.edge ?? ''} onChange={(e) => onSet(withEdge(own, DAMAGE_EDGES.find((k) => k === e.target.value)))}>
           <option value="">{`— ${EDGES[edgeShown(own?.looks === undefined ? undefined : { looks: own.looks }, inherited)]}${inherited?.edge !== undefined ? " (the parent's)" : ''} —`}</option>
@@ -95,7 +95,7 @@ export function DamageCard(p: { self: string; own: VoxelDamage | undefined; inhe
         </select>
       </label>
       {edge !== 'square' && (
-        <label className="tl-field" title="the voxel material its broken faces show: what it is made of">
+        <label className="tl-field" title="the voxel material its broken faces, or the backs of its torn sheets, show: what it is made of">
           <span className="tl-field__label">inside</span>
           <MaterialSelect aria="voxel damage inside" value={own?.inside ?? ''} none={`— ${inside} —`} materials={choices} onPick={(id) => onSet(withInside(own, id))} />
         </label>

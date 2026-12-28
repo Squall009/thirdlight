@@ -185,6 +185,8 @@ export interface UiLayer {
   showScreen(docId: string | null): void;
   /** The HUD documents the host shows while the game plays (under the simulation's; never focused). */
   setHud(docIds: readonly string[]): void;
+  /** Hide everything it draws (true), as it is, until it is shown again: one of the engine's screens has the view alone. */
+  cover(on: boolean): void;
   /** Once per frame: $flow values and the view size. */
   frame(): void;
   /** The view the documents are drawn over (`$flow.view`, what the host reports for `ctx.ui.view()`). */
@@ -1436,6 +1438,10 @@ class LayerImpl implements UiLayer {
 
   view(): UiView {
     return pageUiView(this.viewport());
+  }
+
+  cover(on: boolean): void {
+    setProp(this.root, 'visibility', on ? 'hidden' : null);
   }
 
   frame(): void {

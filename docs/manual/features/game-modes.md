@@ -28,8 +28,10 @@ through MCP. The first mode is the one a run starts in.
   Nothing is loaded: the switch happens in one step and replays exactly.
 - Pause: a game with modes pauses with the pause key when its mode allows
   it — the mode's pause screen document (buttons with the engine actions
-  resume, reloadScene or the game's own events), the game shell's pause screen or the engine's
-  small pause panel; a mode that does not allow the pause keeps it closed.
+  resume, reloadScene, [graphics](graphics-settings.md) or the game's own events), the game shell's pause screen or the engine's
+  small pause panel (Resume and Graphics); a mode that does not allow the pause keeps it closed.
+  A game without modes and without a shell has that panel too, unless
+  [the project says no](graphics-settings.md#in-your-project).
 - Every game has these lifecycle calls: `ctx.lifecycle.respawn(spawnId?)` puts the character at a
   Player spawn object (from rest, facing its **Yaw** if it has one), `setSpawn` picks the spawn respawns use
   (`restart()` is deprecated: see [Migration notes](migration.md#the-run-restart-and-the-engines-new-game-deprecated); `ctx.scenes.reload`

@@ -83,7 +83,8 @@ exported games.
   edge with an indicator when off screen.
 - The game shell (`setShell`) shows documents as the title, pause,
   settings, controls, save and load screens and as HUDs; their buttons use
-  engine actions (resume, quit to title, save, load, a setting…).
+  engine actions (resume, quit to title, save, load, a setting, the engine's
+  [graphics menu](graphics-settings.md)…).
 - Fonts (TTF, OTF, WOFF2, WOFF) import as `font` assets and are used by name
   in a style's `font`.
 - Bound size and gauge angle: each axis of a widget's `size`

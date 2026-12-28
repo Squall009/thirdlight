@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { DescriptorRegistry } from '@thirdlight/project-model';
-import { RENDERING_SETTINGS_GROUP } from '@thirdlight/project-model/limits';
+import { GRAPHICS_GROUPS, GRAPHICS_SETTINGS, RENDERING_SETTINGS_GROUP } from '@thirdlight/project-model/limits';
 import type { ProjectedEntity } from '../../session/projection';
 import type { WorkspaceState } from '../../session/editor-window';
 import type { FieldContext } from '../DescriptorFields';
@@ -55,7 +55,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: stri
   { id: 'layers', label: 'Collision layers', keywords: ['physics', 'collision', 'layers', 'masks'] },
   { id: 'lightLayers', label: 'Light layers', keywords: ['lighting', 'layers', 'light mask', 'shadow caster mask', 'rendering layers', 'lighting channels'] },
   { id: 'network', label: 'Network', keywords: ['endpoints', 'servers', 'online', 'websocket', 'connection', 'multiplayer'] },
-  { id: 'quality', label: 'Quality', keywords: ['graphics', 'rendering', 'quality level'] },
+  { id: 'quality', label: 'Quality', keywords: ['graphics menu', 'rendering', 'quality level', 'presets', ...GRAPHICS_GROUPS.map((g) => g.label), ...GRAPHICS_SETTINGS.flatMap((s) => [s.label, s.key])] },
   { id: 'audio', label: 'Audio', keywords: ['sound', 'event sounds', 'cues', 'signals'] },
   { id: 'dialogue', label: 'Dialogue', keywords: ['speakers', 'portraits', 'voice', 'text speed', 'backlog', 'conversations'] },
   { id: 'saves', label: 'Saves', keywords: ['save', 'slots', 'schema', 'migrations', 'settings document'] },
@@ -262,7 +262,7 @@ function Section(props: ProjectSettingsWindowProps & { id: SettingsSection }): J
         />
       );
     case 'saves':
-      return <SavesPanel schema={s.saveSchema} error={s.saveSchemaError} onSave={(next) => void s.saveSaveSchema(next)} note={props.play.playSaveNote} onClearPlaySave={props.play.clearPlaySave} />;
+      return <SavesPanel schema={s.saveSchema} levels={props.fieldContext.qualityLevels} error={s.saveSchemaError} onSave={(next) => void s.saveSaveSchema(next)} note={props.play.playSaveNote} onClearPlaySave={props.play.clearPlaySave} />;
     case 'modes':
       return (
         <ModesPanel

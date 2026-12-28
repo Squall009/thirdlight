@@ -34,7 +34,7 @@
  * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { type FluidWaves, type WaveAnswer, controllerCapsuleOf, fluidSoundsById, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, stampCellsPass, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { type DrawnQualityLevel, type FluidWaves, type GraphicsChoices, type WaveAnswer, controllerCapsuleOf, drawnQualityLevel, fluidSoundsById, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, NO_GRAPHICS_CHOICES, stampCellsPass, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
 import { courseIndex, fallPointsIn, PROP_SAMPLES_PER_AXIS, propClearances, surfaceSoundsIn, VOXEL_SIZE_M, type CellBox, type FallPoint, type SurfaceSoundPoint, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
@@ -215,9 +215,8 @@ export class RuntimeVoxels {
   private editSeq = 0;
   private waitSeq = 0;
   private saveSeq = 0;
-  /** The quality level the page draws at (null: not reported yet). */
-  /** The quality level the page draws at (null: none known) and the far field's GPU bytes it told beside it (null: the tier's floor). */
-  private quality: { readonly level: QualityLevelConfig | null; readonly farGpuBytes: number | null } = { level: null, farGpuBytes: null };
+  /** The quality level the page draws at (null: none known), with what the player chose over it, and the far field's GPU bytes it told beside it (null: the tier's floor). */
+  private quality: { readonly level: DrawnQualityLevel | null; readonly farGpuBytes: number | null; readonly choices: GraphicsChoices } = { level: null, farGpuBytes: null, choices: NO_GRAPHICS_CHOICES };
   /** The build's voxel materials by id (frozen: scripts read them, never change them). */
   readonly materials: ReadonlyMap<number, VoxelMaterialInfo>;
   readonly api: BehaviorVoxels;
@@ -519,7 +518,7 @@ export class RuntimeVoxels {
   beginStep(step?: number, hz?: number, ahead = 0): void {
     if (step !== undefined && hz !== undefined) this.seconds = step / hz + ahead;
     this.followSceneWind();
-    this.streamAll();
+    this.stream();
     // The settle after streaming (the chunks that arrived wake what was parked on them), before the step's scripts.
     if (step !== undefined && hz !== undefined) for (const held of this.worlds.values()) held.host.settleStep(step, hz);
     this.servePaths();
@@ -574,7 +573,12 @@ export class RuntimeVoxels {
     }
   }
 
-  private streamAll(): void {
+  /**
+   * Every world streams round where the game is seen from and played: at a step's start, and in each frame of a paused
+   * game, whose world goes on arriving behind its menu and follows the distances chosen there. What arrives and
+   * what is answered meanwhile is the next step's.
+   */
+  stream(): void {
     if (this.worlds.size === 0) return;
     const v = this.view;
     const characters: (readonly [number, number, number])[] = [];
@@ -753,16 +757,18 @@ export class RuntimeVoxels {
   }
 
   /**
-   * The quality level the page draws at, by id (its frame stats name it), and the far field's GPU bytes the page holds
-   * to on its machine beside it (null: none told, the tier's floor): a change of either re-resolves every world's
-   * distances and budgets, applied without a reload. An id the project's levels lack changes nothing.
+   * The quality level the page draws at, by id (its frame stats name it), the far field's GPU bytes the page holds to
+   * on its machine beside it (null: none told, the tier's floor) and what the player chose over the level: a change of
+   * any re-resolves every world's distances and budgets, applied without a reload. An id the project's levels lack
+   * changes nothing.
    */
-  setQuality(id: string, farGpuBytes: number | null = null): void {
+  setQuality(id: string, farGpuBytes: number | null = null, choices = NO_GRAPHICS_CHOICES): void {
     const was = this.quality;
-    if (was.level?.id === id && was.farGpuBytes === farGpuBytes) return;
-    const level = was.level?.id === id ? was.level : qualityLevelsOf(this.ports).find((l) => l.id === id);
-    if (level === undefined) return;
-    this.quality = { level, farGpuBytes };
+    if (was.level?.id === id && was.farGpuBytes === farGpuBytes && was.choices === choices) return;
+    const picked = qualityLevelsOf(this.ports).find((l) => l.id === id);
+    if (picked === undefined) return;
+    const level = drawnQualityLevel(picked, choices);
+    this.quality = { level, farGpuBytes, choices };
     for (const held of this.worlds.values()) held.host.setQuality(level, farGpuBytes);
   }
 

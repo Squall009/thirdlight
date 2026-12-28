@@ -13,7 +13,8 @@
  * computes the values from the dressings when it hands the table its looks.
  *
  * The thinning is the cover's own (`coverShareSteps`, the share of clumps kept across the ground), so the colour comes in
- * exactly as the clumps go out.
+ * exactly as the clumps go out; where a quality level or a player draws only a share of the cover, the ground takes the
+ * colour of the clumps left out there too.
  *
  * Only where the view grazes the ground: there the cover, had it been drawn, would hide its ground and show its own
  * colour, and the tint joins the meadow past the clumps into one field. Seen from above or on a hillside facing the eye
@@ -48,11 +49,12 @@ export function coverTintWord(share: number, reachM: number): number {
 }
 
 /**
- * How far the ground is tinted (0 … the share) at `d` metres from the eye across the ground for cover reaching `reach`:
- * the share of clumps thinned away there times the cover's share; the whole share at the reach and past it.
+ * How far the ground is tinted (0 … the share) at `d` metres from the eye across the ground for cover reaching `reach`,
+ * of whose clumps `density` (0 … 1) is drawn at most: the share of clumps not drawn there times the cover's share; the
+ * whole share at the reach and past it.
  */
-export function coverTintSteps<F, B>(o: ScalarOps<F, B>, d: F, reach: F, share: F): F {
-  return o.mul(share, o.sub(o.n(1), coverShareSteps(o, d, reach, reach, o.n(0))));
+export function coverTintSteps<F, B>(o: ScalarOps<F, B>, d: F, reach: F, share: F, density: F): F {
+  return o.mul(share, o.sub(o.n(1), o.min(density, coverShareSteps(o, d, reach, reach, o.n(0)))));
 }
 
 /** The cosine between the surface and the eye below which the tint is whole: the view grazes the ground. */
@@ -77,8 +79,8 @@ export function coverGrazeAt(nv: number): number {
 export const viewGrazeCosine = (n: N): N => dot(normalize(transformNormalToView(n)), normalize(positionView.negate()));
 
 /** {@link coverTintSteps} on numbers. */
-export function coverTintAt(d: number, reachM: number, share: number): number {
-  return coverTintSteps(CPU_SCALAR_OPS, d, reachM, share);
+export function coverTintAt(d: number, reachM: number, share: number, density = 1): number {
+  return coverTintSteps(CPU_SCALAR_OPS, d, reachM, share, density);
 }
 
 /** A colour (linear rgb) tinted toward `tint` by `w` (0 … 1): what the surface and the far colour draw. */
@@ -112,6 +114,9 @@ export class CoverTintNodes {
   /** The world's cover reach (metres; until the host says, far past any: each material's own reach ends it). */
   readonly worldReach: N = uniform(1e9);
 
+  /** The share of the clumps drawn at most (the drawn level's ground cover: where fewer stand, more of the ground takes their colour). */
+  readonly density: N = uniform(1);
+
   /** The tints last written (a new map writes the block again; the same map, every frame, writes nothing). */
   private written: ReadonlyMap<number, CoverTint> | null = null;
 
@@ -135,7 +140,7 @@ export class CoverTintNodes {
     const graze = coverGrazeSteps(TSL_SCALAR_OPS, nv);
     if (full) return { rgb: t.rgb, w: share.mul(graze) };
     const d = positionWorld.xz.sub(cameraPosition.xz).length();
-    return { rgb: t.rgb, w: coverTintSteps(TSL_SCALAR_OPS, d, min(own, this.worldReach), share).mul(graze) };
+    return { rgb: t.rgb, w: coverTintSteps(TSL_SCALAR_OPS, d, min(own, this.worldReach), share, this.density).mul(graze) };
   }
 
   /**

@@ -14,6 +14,8 @@
  * by drawing smaller), and they stay pinned until set again.
  */
 
+import type { GraphicsChoices } from '@thirdlight/project-model';
+
 /** What of the voxel worlds' draws the meter drives (three-adapter's VoxelWorldDraws, its roots three objects; this module stays free of three). */
 interface MeterDraws<R> {
   showNear(on: boolean): void;
@@ -21,10 +23,11 @@ interface MeterDraws<R> {
   roots(): { readonly near: readonly R[]; readonly far: readonly R[] };
 }
 
-/** What of the scene adapter the meter drives (its GPU load and the player's render settings). */
+/** What of the scene adapter the meter drives (its GPU load and the player's graphics choices). */
 interface MeterAdapter<R> {
   gpuLoad?(): { set(s: { ballast: number; copies: number; copyOf: () => readonly R[] }): void; state(): object; record(seconds: number, clock?: 'presented' | 'gpu'): Promise<number[]>; setKnownPass?(pass: { category: VoxelMeterKnownPass['category']; units: number } | null): void };
-  setRenderSettings?(settings: { renderScale?: number; dynamicResolution?: boolean }, layer?: 'project' | 'player'): void;
+  setGraphics?(choices: GraphicsChoices): void;
+  graphicsChoices?(): GraphicsChoices;
 }
 
 /** A voxel world's passes a run can draw again or hide. */
@@ -73,7 +76,7 @@ export function voxelMeter<R>(draws: MeterDraws<R>, adapter: () => MeterAdapter<
         copyOf: s.copy === 'far' ? () => draws.roots().far : () => draws.roots().near,
       });
       load.setKnownPass?.(s.knownPass ?? null);
-      if (s.renderScale !== undefined || s.dynamicResolution !== undefined) a.setRenderSettings?.({ ...(s.renderScale !== undefined ? { renderScale: s.renderScale } : {}), dynamicResolution: s.dynamicResolution === true }, 'player');
+      if (s.renderScale !== undefined || s.dynamicResolution !== undefined) a.setGraphics?.({ ...a.graphicsChoices?.(), ...(s.renderScale !== undefined ? { renderScale: s.renderScale } : {}), dynamicResolution: s.dynamicResolution === true });
       return true;
     },
     state() {

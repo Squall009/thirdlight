@@ -109,9 +109,10 @@ there is nothing to wait for and no blotches. A game raises its lamps or its
 exposure for brighter rooms; there is no minimum brightness.
 
 A project's quality level chooses for itself with `voxelLight`
-(Project Settings → Quality, *Voxel light*: *Light volume* or *Direct
-only*; absent, the tier's): a game can keep the volume at low, or draw
-direct light only at medium or high. On WebGL 2 there is no volume: worlds
+(Project Settings → Quality, *Bounced light*; absent, the tier's): a game can
+keep the volume at low, or draw
+direct light only at medium or high. So can a player, with *Bounced light* in
+the [graphics menu](../graphics-settings.md). On WebGL 2 there is no volume: worlds
 keep the flat ambient term. The editor's Scene view does not run it; Play and
 exports do. For a comparison a page's query overrides the level and the tier:
 `?voxelLight=off` or `?voxelLight=volume`.
@@ -127,14 +128,18 @@ view, in Play and in an exported game, on WebGPU and WebGL 2:
   terrain and construction faces at every distance level, and kit pieces —
   blended into the surface's material before it is lit. Use them for marks
   on terrain, for marks that must follow the surface whatever is dug or
-  built under them, and for marks on kit pieces.
+  built under them, and for marks on kit pieces. Where walls and floors are
+  carved to their materials' heights ([Relief](streaming.md#relief)) such a
+  mark runs over the stones and through the joints between them.
 - **Clipped decals** are cut from the world's full-detail chunks (level 0,
   the near ring) and drawn as their own mesh. A dig, a build or a paint
   that changes a chunk under a mark cuts it again from the new surface
   (a few milliseconds a mark on a worker, 3–5 ms on this engine's test host; the old mark stays drawn
   until the new one is in, never both); a chunk drawn coarser (past the
   full-detail distance) has no clipped marks, they come back with level 0.
-  Kit pieces take no clipped marks (they are instanced).
+  Kit pieces take no clipped marks (they are instanced). On a carved wall a
+  clipped mark stays where the flat wall is, over the joints, as a plate or a
+  poster hangs: use a projected one there for dirt, cracks and paint.
 
 A world 8 km from the origin takes both: projected marks as exactly as at the origin, clipped marks within half a millimetre.
 The voxel object's **Decal layers** choose which decals mark the world.

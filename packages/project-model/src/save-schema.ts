@@ -26,16 +26,15 @@
  * - `thumbnail`: the size and format of a slot's optional picture of the view;
  * - `settings`: the fields of the project settings document the game's own
  *   settings screen writes (with defaults); a field may be bound to an engine
- *   setting (master/music/sfx/ui/voice volume, quality, the frame-rate cap, a gamepad's rumble) the host applies.
+ *   setting (master/music/sfx/ui/voice volume, quality, a graphics setting, a gamepad's rumble) the host applies.
  *
  * Pure: no I/O.
  */
 import { isPlainObject, utf8Encode } from '@thirdlight/shared';
 import type { ModelErrorV2 } from './errors';
-import { FRAME_RATE_CAP_CHOICES } from './frame-rate-cap';
+import { GRAPHICS_SETTING_KEYS, graphicsBaseOf, graphicsSetting, graphicsValue, graphicsValueName, graphicsValueOf, isGraphicsSetting, isGraphicsSwitch, type GraphicsSettingKey } from './graphics-settings';
 import { PAD_STYLES } from './input';
-import { MEMORY_SCALE_MAX, QUALITY_LEVEL_ID_RE } from './quality-levels';
-import { AMBIENT_OCCLUSION_KINDS, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
+import { DEFAULT_QUALITY_LEVELS, QUALITY_AUTOMATIC, QUALITY_LEVEL_ID_RE, qualityLevelOf } from './quality-levels';
 import { fieldType, unexpectedField, withFound } from './validate';
 
 /** The save document's format marker (and its engine format version; 2, with `world` when the game keeps it). */
@@ -99,8 +98,8 @@ export function saveSlotMetaProblem(v: unknown): string | null {
 export const SAVE_SECTIONS = ['grid', 'materials', 'spawned', 'storage', 'environment', 'dialogue', 'components', 'world'] as const;
 export type SaveSection = (typeof SAVE_SECTIONS)[number];
 
-/** Engine settings a settings field may drive (the host applies them). */
-export const SETTINGS_ENGINE_BINDINGS = ['music', 'sfx', 'ui', 'quality', 'frameRateCap', 'ambientOcclusion', 'renderScale', 'dynamicResolution', 'sharpPixels', 'master', 'voice', 'padStyle', 'textureMemory', 'rumble', 'triggerEffects'] as const;
+/** Engine settings a settings field may drive (the host applies them): the volumes, the quality level and every graphics setting over it, the gamepad's. */
+export const SETTINGS_ENGINE_BINDINGS = ['master', 'music', 'sfx', 'ui', 'voice', 'quality', ...GRAPHICS_SETTING_KEYS, 'padStyle', 'rumble', 'triggerEffects'] as const;
 export type SettingsEngineBinding = (typeof SETTINGS_ENGINE_BINDINGS)[number];
 /** The bindings that are a volume (a number 0–1): the master over every bus, and each bus. */
 export const SETTINGS_VOLUME_BINDINGS = ['master', 'music', 'sfx', 'ui', 'voice'] as const satisfies readonly SettingsEngineBinding[];
@@ -140,13 +139,15 @@ export interface SettingsField {
   /** enum: the choices. */
   values?: string[];
   /**
-   * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
-   * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution, sharpPixels: a bool;
-   * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown; textureMemory: a number
-   * within 1–`MEMORY_SCALE_MAX`, the scale of the cache-like GPU budgets: it lowers the machine's, and raises it only
-   * where the figure the GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none),
-   * a shared GPU's system memory. Raise it only on a card that has the memory: past it a game may slow down, not fail;
+   * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own) and auto, the one the game starts at on the player's device;
+   * a graphics setting (`GRAPHICS_SETTINGS`), laid over the quality level: a switch is a bool, a setting with a range a number inside it, any
+   * setting an enum of its values (frameRateCap: 30/60/120/none; ambientOcclusion: off/ssao/gtao);
+   * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown;
    * rumble, triggerEffects: a bool, or a number 0–1, how strongly the gamepad answers).
+   *
+   * textureMemory scales the cache-like GPU budgets: it lowers the machine's, and raises it only where the figure the
+   * GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none), a shared GPU's
+   * system memory. Raise it only on a card that has the memory: past it a game may slow down, not fail.
    */
   engine?: SettingsEngineBinding;
 }
@@ -187,6 +188,33 @@ export function settingsValueFits(field: SettingsField, v: unknown): v is Settin
   }
 }
 
+/** What a settings field has to be to drive a graphics setting (null: every value it can have is one of the setting's). */
+function graphicsFieldProblem(key: GraphicsSettingKey, f: Record<string, unknown>): string | null {
+  const { choices, range } = graphicsSetting(key);
+  if (isGraphicsSwitch(key)) return f['type'] === 'bool' ? null : 'a bool';
+  const list = f['type'] === 'enum' && Array.isArray(f['values']) && f['values'].every((v) => graphicsValueOf(key, v) !== undefined);
+  const inside = range !== undefined && f['type'] === 'number' && typeof f['min'] === 'number' && typeof f['max'] === 'number' && f['min'] >= range.min && f['max'] <= range.max;
+  if (list || inside) return null;
+  const names = `an enum of ${choices.map((c) => graphicsValueName(key, c.value)).join(', ')}`;
+  return range === undefined ? names : `a number with min ≥ ${range.min} and max ≤ ${range.max}, or ${names}`;
+}
+
+/**
+ * What a new field that drives an engine setting is: its type, its values or its range, and a default. (A graphics
+ * setting's field shows what the player's game draws with, so its default is only what it holds until then; not so the
+ * frame-rate limit's, which is the game's own.) `levels`: the project's quality levels.
+ */
+export function drivingField(engine: SettingsEngineBinding, levels: readonly { readonly id: string }[] = DEFAULT_QUALITY_LEVELS): Pick<SettingsField, 'type' | 'default' | 'min' | 'max' | 'values'> {
+  if (engine === 'quality') return { type: 'enum', values: [QUALITY_AUTOMATIC, ...levels.map((l) => l.id)], default: QUALITY_AUTOMATIC };
+  if (engine === 'padStyle') return { type: 'enum', values: [...PAD_STYLES], default: 'auto' };
+  if (!isGraphicsSetting(engine)) return { type: 'number', min: 0, max: 1, default: 1 };
+  const { choices, range } = graphicsSetting(engine);
+  const value = graphicsValue(engine, qualityLevelOf(DEFAULT_QUALITY_LEVELS, null), graphicsBaseOf(null));
+  if (typeof value === 'boolean') return { type: 'bool', default: value };
+  if (typeof value === 'number' && range !== undefined) return { type: 'number', min: range.min, max: range.max, default: value };
+  return { type: 'enum', values: choices.map((c) => graphicsValueName(engine, c.value)), default: graphicsValueName(engine, value) };
+}
+
 function validateField(f: unknown, path: string, errors: ModelErrorV2[]): void {
   if (!isPlainObject(f)) {
     errors.push(fieldType(path, f, 'object'));
@@ -215,18 +243,11 @@ function validateField(f: unknown, path: string, errors: ModelErrorV2[]): void {
   const engine = f['engine'];
   if (engine !== undefined) {
     if (!(SETTINGS_ENGINE_BINDINGS as readonly unknown[]).includes(engine)) errors.push(bad(`${path}/engine`, engine, `engine is one of ${SETTINGS_ENGINE_BINDINGS.join(', ')}`, SETTINGS_ENGINE_BINDINGS.join(' | ')));
-    else if (engine === 'frameRateCap') {
-      if (type !== 'enum' || !Array.isArray(f['values']) || !f['values'].every((v) => (FRAME_RATE_CAP_CHOICES as readonly unknown[]).includes(v))) errors.push(bad(`${path}/engine`, engine, `a field driving the frame-rate cap is an enum of ${FRAME_RATE_CAP_CHOICES.join(', ')}`, `an enum of ${FRAME_RATE_CAP_CHOICES.join(' | ')}`));
-    } else if (engine === 'ambientOcclusion') {
-      if (type !== 'enum' || !Array.isArray(f['values']) || !f['values'].every((v) => (AMBIENT_OCCLUSION_KINDS as readonly unknown[]).includes(v))) errors.push(bad(`${path}/engine`, engine, `a field driving the ambient occlusion is an enum of ${AMBIENT_OCCLUSION_KINDS.join(', ')}`, `an enum of ${AMBIENT_OCCLUSION_KINDS.join(' | ')}`));
-    } else if (engine === 'renderScale') {
-      if (type !== 'number' || typeof f['min'] !== 'number' || typeof f['max'] !== 'number' || f['min'] < RENDER_SCALE_MIN || f['max'] > RENDER_SCALE_MAX) errors.push(bad(`${path}/engine`, engine, `a field driving the render scale is a number with min ≥ ${RENDER_SCALE_MIN} and max ≤ ${RENDER_SCALE_MAX}`, `a number field (min ≥ ${RENDER_SCALE_MIN}, max ≤ ${RENDER_SCALE_MAX})`));
+    else if (isGraphicsSetting(engine)) {
+      const wanted = graphicsFieldProblem(engine, f);
+      if (wanted !== null) errors.push(bad(`${path}/engine`, engine, `a field driving "${graphicsSetting(engine).label}" is ${wanted}`, wanted));
     } else if (engine === 'padStyle') {
       if (type !== 'enum' || !Array.isArray(f['values']) || !f['values'].every((v) => (PAD_STYLES as readonly unknown[]).includes(v))) errors.push(bad(`${path}/engine`, engine, `a field driving the pad button style is an enum of ${PAD_STYLES.join(', ')}`, `an enum of ${PAD_STYLES.join(' | ')}`));
-    } else if (engine === 'textureMemory') {
-      if (type !== 'number' || typeof f['min'] !== 'number' || typeof f['max'] !== 'number' || f['min'] < 1 || f['max'] > MEMORY_SCALE_MAX) errors.push(bad(`${path}/engine`, engine, `a field driving the texture memory is a number with min ≥ 1 and max ≤ ${MEMORY_SCALE_MAX} (the scale of the texture budgets)`, `a number field (min ≥ 1, max ≤ ${MEMORY_SCALE_MAX})`));
-    } else if (engine === 'dynamicResolution' || engine === 'sharpPixels') {
-      if (type !== 'bool') errors.push(bad(`${path}/engine`, engine, `a field driving ${engine === 'sharpPixels' ? 'sharp pixels' : 'dynamic resolution'} is a bool`, 'a bool field'));
     } else if (engine === 'quality') {
       // Which levels the project has is the environment's (content.ts checks the two together).
       if (type !== 'enum' || !Array.isArray(f['values']) || !f['values'].every((v) => typeof v === 'string' && QUALITY_LEVEL_ID_RE.test(v))) errors.push(bad(`${path}/engine`, engine, 'a field driving the quality is an enum of quality level ids (the project\'s levels: low, medium and high unless it lists its own)', 'an enum of level ids'));
@@ -367,14 +388,15 @@ export function saveWorldMode(s: Pick<SaveSchema, 'sections' | 'legacyWorld'>): 
 
 /**
  * The settings fields bound to the quality name only the project's levels
- * (`environment.qualityLevels`, else the engine's low, medium and high).
+ * (`environment.qualityLevels`, else the engine's low, medium and high) and
+ * `auto`, the one the game starts at on the player's device.
  */
 export function validateQualityBindings(saveSchema: unknown, levelIds: readonly string[], path: string, errors: ModelErrorV2[]): void {
   const fields = isPlainObject(saveSchema) && Array.isArray(saveSchema['settings']) ? (saveSchema['settings'] as unknown[]) : [];
   fields.forEach((f, i) => {
     if (!isPlainObject(f) || f['engine'] !== 'quality' || !Array.isArray(f['values'])) return;
     for (const v of f['values']) {
-      if (!levelIds.includes(v as string)) errors.push(bad(`${path}/settings/${i}/values`, v, `"${String(v)}" is not one of the project's quality levels (${levelIds.join(', ')})`, levelIds.join(' | ')));
+      if (v !== QUALITY_AUTOMATIC && !levelIds.includes(v as string)) errors.push(bad(`${path}/settings/${i}/values`, v, `"${String(v)}" is not one of the project's quality levels (${levelIds.join(', ')}) nor ${QUALITY_AUTOMATIC}`, [...levelIds, QUALITY_AUTOMATIC].join(' | ')));
     }
   });
 }

@@ -23,12 +23,13 @@
  *    names.
  *
  * `edge` says how what is left of it ends round a hole: `square`, the cells'
- * own cubes, or cut along ragged chunks, `rebar` with steel bars left in the
- * break (voxel carved-break.ts). A material that names looks is cut unless it
+ * own cubes; cut along ragged chunks, `rebar` with steel bars left in the
+ * break (voxel carved-break.ts); or `sheet`, torn thin sheets with a hollow
+ * between them, for sheet metal. A material that names looks is cut unless it
  * says `square`; one without looks is cut only where it says so, by its kit's
  * stages. A cut wall is never drawn as a hole: from `hole` down hardly
  * anything of the cell is left. `inside` is what the broken faces show, the
- * stuff the wall is made of.
+ * stuff the wall is made of (of torn sheets, their backs).
  *
  * Looks, the inside and rubble name project materials with a voxel part of
  * the construction or terrain use. An instance takes its parent's field by
@@ -66,7 +67,7 @@ export interface VoxelDamage {
   hole?: number;
   /** How what is left of it ends round a hole (absent: `ragged` with looks, `square` without). */
   edge?: DamageEdge;
-  /** What the broken faces of a cut wall show: a materialId of the project, one with a voxel part (absent: its first look, without looks itself). A square edge has none to show it on. */
+  /** What the broken faces of a cut wall, or the backs of its torn sheets, show: a materialId of the project, one with a voxel part (absent: its first look, without looks itself). A square edge has none to show it on. */
   inside?: string;
   /** What it leaves when it breaks (absent: nothing). */
   rubble?: VoxelRubble;

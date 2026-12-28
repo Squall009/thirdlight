@@ -70,12 +70,12 @@ import type { HostDom, HostDomNode } from './dom';
 import type { InputConfigLike } from './bindings';
 import { dialogueObservation, socketsObservation } from './host-observations';
 import { HostMaps } from './host-maps';
-import { createHostOnline, opensOnline } from './host-online';
+import { Graphics } from './graphics';
+import { HostMenus } from './host-menus';
 import { HostOverlays } from './host-overlays';
 import { createHostPlayers, playersObservation } from './host-players';
 import { asPointed, camerasObservation, pointedAt, pointerAreaOf, type PointerArea } from './host-seats';
 import { createHostUi, HostPrompts, padKeyboardInput, type HostUi } from './host-ui';
-import type { OnlineMenu } from './online-menu';
 import { createHostPads } from './host-pads';
 import { createInputBindings, createPadStyleHolder, type InputBindingsController } from './rebind';
 import { createSettingsStore } from './storage';
@@ -92,10 +92,10 @@ import { threadProfiler as P } from '@thirdlight/shared';
 import { overlayNetOf, type StatsOverlay } from './stats-overlay';
 import { pageUiView, type UiLayerDeps } from './ui-layer';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
-import { createPausePanel, type PausePanel } from './pause-panel';
 import { createShellController, type ShellController } from './shell';
 import { createReadAhead } from './scene-read-ahead';
 import { isPlainObject } from '@thirdlight/shared';
+import { DEFAULT_QUALITY_LEVELS, graphicsBaseOf, type FrameRateCap } from '@thirdlight/project-model';
 import type {
   DialogueObservation,
   GameControlAction,
@@ -489,11 +489,10 @@ export function createGameHost(config: GameHostConfig): GameHost {
   const pads = createHostPads(config.input);
   const servicePlayers = createHostPlayers(config.snapshot, config.input);
   /** The input maps in effect (a focused document's, else the game mode's) and the cursor that goes with them. */
-  const maps = new HostMaps({
+  const maps: HostMaps = new HostMaps({
     input: config.input,
     config: config.inputConfig as InputConfigLike | undefined,
-    // A session goes on under a menu: what is pressed there is not for the game.
-    held: () => onlineMenu !== null && (onlineMenu.open || (scenePaused && onlineMenu.playing)),
+    held: () => menus.held,
     first: () => runtime?.players?.here()[0] ?? null,
   });
   const prompts = new HostPrompts({ config: () => promptInput, bindings: () => bindings, input: config.input, maps });
@@ -537,60 +536,45 @@ export function createGameHost(config: GameHostConfig): GameHost {
   /** The project's UI on this page (made at mount), and its layer (null without UI documents). */
   let ui: HostUi | null = null;
   let uiLayer: HostUi['layer'] = null;
-  /**
-   * The engine pause of a game with game modes and no shell (the
-   * mode allows it) and the engine's pause panel (a mode without a pause
-   * screen of its own).
-   */
-  let scenePaused = false;
+  /** The player's graphics settings: the preset they picked and what they changed of it. */
+  const graphics = new Graphics({
+    config: config.graphics ?? { levels: DEFAULT_QUALITY_LEVELS, base: graphicsBaseOf(config.settings) },
+    adapter: () => adapter,
+    frameRateCap: () => (runtime?.frameRateCap?.() ?? null) as FrameRateCap | null,
+    setFrameRateCap: (fps) => void runtime?.setFrameRateCap?.(fps),
+    ...(config.saveStorage !== undefined ? { storage: config.saveStorage } : {}),
+    namespace: saveNamespace,
+    log: (message) => console.warn(`[game-host] ${message}`),
+  });
+  /** The engine's pause and the menus of its own (the pause panel, the screens for playing online, the graphics settings). */
+  const menus: HostMenus = new HostMenus({
+    config,
+    runtime: () => runtime,
+    graphics,
+    layer: () => uiLayer,
+    shell: () => shellCtl,
+    maps: () => maps,
+    cost: () => {
+      const s = hostStats.snapshot();
+      return s === null ? null : { fps: s.fps, gpuMs: s.gpuMs?.avg ?? null, preparing: adapter?.preparing?.() === true };
+    },
+  });
   /** A shell screen whose scripts run holds the game (told to the simulation once per change). */
   let screenHeld = false;
-  let pausePanel: PausePanel | null = null;
-  /** The engine's own screens for playing online (null: none), and whether a button of the project opens them. */
-  let onlineMenu: OnlineMenu | null = null;
-  let onlineButton = false;
   /** The current mode (null: the game has none); its input maps become the input's active maps. */
   const serviceModes = (rt: Runtime): ModeView | null => {
     const mv = rt.modeView?.() ?? null;
     maps.setMode(mv === null ? null : mv.inputMaps);
     return mv;
   };
-  /** The game stands still: a menu of its own is open, or one of the online screens. */
-  const applyPause = (): void => {
-    runtime?.setPaused?.(scenePaused || onlineMenu?.open === true);
-    if (onlineMenu === null) return;
-    maps.apply();
-    pausePanel?.cover(onlineMenu.open);
-  };
   /** A restart of the game; back to the title of a game that is a server's now is out of it. */
   const restartGame = (cause: string): void => {
-    if (cause === 'quitToTitle' && onlineMenu?.playing === true) runtime?.online?.leave();
+    if (cause === 'quitToTitle' && menus.goesOn) runtime?.online?.leave();
     else queueRestart(runtime, cause);
   };
   const sceneRestart = (cause: string): void => {
     restartGame(cause);
-    setScenePause(false);
-  };
-  /** The engine's pause panel over this game, made when it is first asked for (null: no page to draw it on). */
-  const enginePause = (resume: () => void): PausePanel | null => {
-    if (hostDom === null) return null;
-    const online = onlineMenu === null ? {} : { online: { label: () => onlineMenu?.label ?? '', open: () => onlineMenu?.show(), playing: () => onlineMenu?.playing === true } };
-    return (pausePanel ??= createPausePanel(hostDom, config.container, { resume, ...online }));
-  };
-  const setScenePause = (on: boolean): void => {
-    const rt = runtime;
-    if (rt === null || on === scenePaused) return;
-    const mv = rt.modeView?.() ?? null;
-    if (on && (mv === null || !mv.pause)) return;
-    scenePaused = on;
-    applyPause();
-    if (on) {
-      if (mv!.pauseScreen !== undefined && uiLayer !== null) uiLayer.showScreen(mv!.pauseScreen);
-      else enginePause(() => setScenePause(false))?.show();
-    } else {
-      uiLayer?.showScreen(null);
-      pausePanel?.hide();
-    }
+    menus.setScenePause(false);
   };
   /** The game shell over this runtime (its seams: the engine pause, UI events, project saves, the UI layer). */
   const makeShell = (rt: Runtime): ShellController =>
@@ -598,10 +582,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
       shell: config.shell!,
       showScreen: (docId) => uiLayer?.showScreen(docId),
       setHud: (ids) => uiLayer?.setHud(ids),
-      setPaused: (on) => {
-        scenePaused = on;
-        applyPause();
-      },
+      setPaused: (on) => menus.setPaused(on),
       setHold: (on) => {
         if (on === screenHeld) return;
         screenHeld = on;
@@ -622,12 +603,9 @@ export function createGameHost(config: GameHostConfig): GameHost {
         return mv === null || mv.pause;
       },
       modePauseScreen: () => rt.modeView?.()?.pauseScreen,
-      pausePanel: () => enginePause(() => shellCtl?.engine({ do: 'engine', action: 'resume' })),
+      pausePanel: () => menus.pausePanel(() => shellCtl?.engine({ do: 'engine', action: 'resume' })),
       setVolume: (bus, value) => config.audio.setVolume?.(bus, value),
-      setQuality: (q) => void config.setQuality?.(q),
-      ...(config.qualityLevels !== undefined ? { qualityLevels: config.qualityLevels } : {}),
-      frameRateCap: () => rt.frameRateCap?.() ?? null,
-      setFrameRateCap: (fps) => void rt.setFrameRateCap?.(fps),
+      graphics,
       padStyle, pads,
       ...(config.saveStorage !== undefined ? { storage: config.saveStorage } : {}),
       namespace: saveNamespace,
@@ -640,7 +618,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
 
   /** A project UI document's engine action in a game without a shell. */
   const sceneEngineAction = (a: { readonly action: string; readonly scene?: string }): void =>
-    runSceneEngineAction(a, { setPaused: setScenePause, restart: sceneRestart, sceneOp: (op, sceneId) => queueSceneOp(runtime, op, sceneId), quit: () => void quitCtl.request() });
+    runSceneEngineAction(a, { setPaused: (on) => menus.setScenePause(on), restart: sceneRestart, sceneOp: (op, sceneId) => queueSceneOp(runtime, op, sceneId), quit: () => void quitCtl.request() });
   /** A project UI document's engine action. */
   const uiEngineAction: UiLayerDeps['engineAction'] = (a) => {
     // Rebinding from project UI (the same bindings API as scripts and the settings screen).
@@ -652,10 +630,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
       else if (ex.input !== undefined) bindings.listen(ex.input, { ...(ex.device !== undefined ? { device: ex.device } : {}), ...(ex.index !== undefined ? { index: ex.index } : {}), ...(ex.part !== undefined ? { part: ex.part } : {}), ...(ex.policy !== undefined ? { policy: ex.policy } : {}) });
     } else if (a.action === 'mute' || a.action === 'unmute') void control(a.action);
     else if (a.action === 'connectPad') config.input.connectPad?.();
-    else if (a.action === 'online') {
-      if (onlineMenu !== null) onlineMenu.show();
-      else console.warn('[game-host] the online action has nothing to open here: the game is not played online, or not from this page');
-    }
+    else if (a.action === 'online' || a.action === 'graphics') menus.open(a.action);
+    else if (a.action === 'setSetting' && graphics.act(a)) return;
     // A game without a shell has the engine pause (with modes) and the restart.
     else if (shellCtl !== null) shellCtl.engine(a);
     else sceneEngineAction(a);
@@ -737,23 +713,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // (1) The menu/control channel — serviced BETWEEN frames, never on a tick. What it asks for (a restart, a UI
     // event) rides on the next step's input frame.
     const menu: MenuSample = config.input.sampleMenu();
-    // A focused project UI document takes the ui edges it uses (navigation, submit, its cancel) first.
-    const uiFocus = uiLayer !== null && uiLayer.hasFocus();
-    // The game modes (their input maps); a game with modes has the engine pause.
-    const modeView = serviceModes(runtime);
-    // Read every frame, dropped when nothing takes menu edges: a press belongs to what had the focus when it went down.
-    const pressed = config.input.sampleUi?.(shellCtl === null && modeView === null && !uiFocus && onlineMenu === null) ?? { up: false, down: false, left: false, right: false, submit: menu.confirm, cancel: false, pause: false };
-    // The online screens over everything take them first; a direction the project's document has no use for leads to their button.
-    const edges = onlineMenu?.first(pressed) ?? pressed;
-    const left = uiFocus ? uiLayer!.handleEdges(edges) : edges;
-    const rest = onlineMenu?.last(left) ?? left;
-    // The game shell, or the engine pause of a game with modes, takes what the document left (pause, cancel, the pause panel's navigation).
-    if (shellCtl !== null) shellCtl.handleEdges(rest);
-    else if (modeView !== null && rest.pause) setScenePause(!scenePaused);
-    else if (modeView !== null && pausePanel?.shown === true) pausePanel.handleEdges(rest);
-    // A game with no menu of its own has this one.
-    else if (modeView === null && rest.pause) onlineMenu?.show();
-    onlineMenu?.frame(!onlineButton && pausePanel?.shown !== true && (shellCtl !== null ? shellCtl.screen === 'title' || shellCtl.screen === 'pause' : scenePaused));
+    // Whoever has the focus takes the frame's menu presses first: a menu of the engine's, a document of the project's; what is left is the pause's.
+    menus.frame((drop) => config.input.sampleUi?.(drop) ?? { up: false, down: false, left: false, right: false, submit: menu.confirm, cancel: false, pause: false }, serviceModes(runtime));
     if (menu.mute) {
       const st = config.audio.status();
       void control(st.state === 'ready' && st.muted ? 'unmute' : 'mute');
@@ -801,7 +762,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     if (disposed) return 'stopped';
     const d = runtime?.getDiagnostics();
     if (d?.ok === true && d.diagnostics.state === 'failed') return 'failed';
-    return (runtime?.isPaused === true || scenePaused) && onlineMenu?.playing !== true ? 'paused' : 'running';
+    return (runtime?.isPaused === true || menus.isPaused) && !menus.goesOn ? 'paused' : 'running';
   };
 
   const control = (action: GameControlAction): GameControlResult => {
@@ -910,6 +871,9 @@ export function createGameHost(config: GameHostConfig): GameHost {
       adapter = null; // a malformed factory result degrades to headless (the game keeps playing)
     }
 
+    // Drawn as the player set it from the first frame on.
+    graphics.start();
+
     // The page's profile reads this host's stats and adapter.
     pageProfile.attach({ stats: () => hostStats.snapshot(), diagnostics: () => adapter?.diagnostics?.(), gpuPasses: () => adapter?.gpuPasses?.() ?? null, gpuMeasure: () => adapter?.gpuMeasure?.() ?? null });
     // The document the overlays (letterbox bars, fade, UI documents) are made in.
@@ -941,10 +905,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.saveStorage !== undefined ? { settingsStorage: config.saveStorage } : {}),
         captureThumbnail: (w, h, type, q) => adapter?.captureThumbnail?.(w, h, type, q) ?? null,
         pictureWaits: () => adapter?.rendererStarting?.() === true,
-        ...(config.setQuality !== undefined ? { setQuality: config.setQuality } : {}),
+        graphics,
         ...(config.audio.setVolume !== undefined ? { setVolume: (bus: SettingsVolumeBinding, v: number) => config.audio.setVolume?.(bus, v) } : {}),
-        setFrameRateCap: (fps) => void res.runtime.setFrameRateCap?.(fps),
-        setRenderSettings: (s) => adapter?.setRenderSettings?.(s), setTextureMemory: (scale) => adapter?.setTextureMemory?.(scale),
         setPadStyle: padStyle.set, setPadStrength: pads.setStrength,
         disposed: () => disposed,
       });
@@ -991,6 +953,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
         const rtNow = runtime;
         return {
           ...(shellCtl !== null ? { shell: shellCtl.values() } : {}),
+          // The preset, and every graphics setting as a player reads it.
+          graphics: graphics.values(),
           counters: rtNow?.gameCounters?.().counters ?? {},
           // Scene loading for a loading screen (`$flow.scenes.loading`, `.transition`).
           ...(rtNow?.sceneLoadingView !== undefined ? { scenes: sceneFlowValues(rtNow) } : {}),
@@ -1005,27 +969,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // The game shell (a title, pause, settings, controls, save/load screens and the HUD as UI documents).
     if (config.shell !== undefined) shellCtl = makeShell(res.runtime);
     if (res.runtime.online != null) config.online?.started?.(res.runtime.online);
-    onlineButton = opensOnline(config.ui?.documents ?? []);
-    if (hostDom !== null) {
-      onlineMenu = createHostOnline(config.online, {
-        dom: hostDom,
-        container: config.container,
-        drawn,
-        runtime: () => runtime,
-        turned: applyPause,
-        entered: () => {
-          if (shellCtl !== null) shellCtl.engine({ do: 'engine', action: 'resume' });
-          else setScenePause(false);
-          applyPause();
-        },
-        over: () => {
-          if (shellCtl !== null) shellCtl.start();
-          else setScenePause(false);
-          applyPause();
-        },
-      });
-      if (onlineMenu !== null) applyPause();
-    }
+    if (hostDom !== null) menus.mount(hostDom, drawn);
     mounted = true;
     watchdog.start();
     // The project's preloaded sounds are read now, after the mount (the scenes' as they load).
@@ -1034,13 +978,6 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // A start given by a test or the debugger begins in play (no title).
     shellCtl?.start(config.start !== undefined);
     return { ok: true };
-  };
-
-  /** The game modes, the engine pause and its panel (a project with modes). */
-  const modeObservation = (rt: Runtime): { mode?: ModeView; paused?: boolean; pausePanel?: { focus: PausePanel['focus'] } } => {
-    const mv = rt.modeView?.() ?? null;
-    if (mv === null) return {};
-    return { mode: mv, paused: scenePaused, ...(pausePanel?.shown === true ? { pausePanel: { focus: pausePanel.focus } } : {}) };
   };
 
   /** The environment blend, once a script changed it or the active scene changed (weights by key: '' the base look, a preset id, a patched preset's key). */
@@ -1076,9 +1013,9 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(uiLayer !== null ? { ui: uiLayer.observe() } : {}),
         ...dialogueObservation(runtime),
         ...inputObservation(runtime),
-        ...modeObservation(runtime),
+        ...menus.observe(runtime),
         ...timelineObservation(runtime),
-        ...(shellCtl !== null ? { shell: shellCtl.observe(), paused: scenePaused } : {}),
+        ...(shellCtl !== null ? { shell: shellCtl.observe() } : {}),
         ...countersAndHealth(runtime),
         resources: assets.observe(),
       },
@@ -1142,12 +1079,9 @@ export function createGameHost(config: GameHostConfig): GameHost {
     if (open.length > 0) console.warn(`[game-host] ${open.length} asset handle(s) were not released when the play ended: ${open.slice(0, 8).map((h) => `${h.handle} "${h.key}"`).join(', ')}`);
     uiLayer?.dispose();
     [ui, uiLayer] = [null, null];
-    onlineMenu?.dispose();
-    onlineMenu = null;
+    menus.dispose();
     shellCtl?.dispose();
     shellCtl = null;
-    pausePanel?.dispose();
-    pausePanel = null;
     maps.dispose();
     overlays.dispose();
     if (adapter !== null) {
@@ -1165,19 +1099,13 @@ export function createGameHost(config: GameHostConfig): GameHost {
   };
 
   const pointerArea = (): PointerArea => pointerAreaOf(adapter?.pictureParts?.() ?? null, pageUiView());
-  /** The engine pause panel's targets (keys `pause:<which>`), then the project UI's, as the pointer is measured. */
+  /** The targets of the engine's menus, then the project UI's, as the pointer is measured. */
   const uiHitTargets = (): readonly UiHitTarget[] => {
-    const vp = pageUiView();
-    const panel = pausePanel?.shown === true ? pausePanel.hitTargets(vp).map((t) => ({ key: `pause:${t.key}`, rect: t.rect })) : [];
+    const own = menus.hitTargets(pageUiView());
     const layer = uiLayer?.hitTargets() ?? [];
-    const online = onlineMenu?.hitTargets() ?? [];
-    return asPointed(panel.length + online.length === 0 ? layer : [...online, ...panel, ...layer], pointerArea());
+    return asPointed(own.length === 0 ? layer : [...own, ...layer], pointerArea());
   };
-  const clickUi = (key: string): boolean => {
-    if (quitCtl.quitting) return false;
-    if (key.startsWith('pause:')) return pausePanel?.click(key.slice('pause:'.length)) ?? false;
-    return onlineMenu?.click(key) ?? uiLayer?.click(key) ?? false;
-  };
+  const clickUi = (key: string): boolean => !quitCtl.quitting && (menus.click(key) ?? uiLayer?.click(key) ?? false);
   config.input.setUiHitTest?.((x, y) => hitUiTargets(uiHitTargets(), x, y) !== null);
 
   return {
@@ -1190,7 +1118,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     setQuality: (level: string): GameControlResult => {
       if (disposed) return { ok: false, error: { code: 'host_disposed', message: 'the host is disposed' } };
       if (!mounted || runtime === null) return { ok: false, error: { code: 'host_not_mounted', message: 'the host is not mounted' } };
-      if (config.setQuality?.(level) !== true) return { ok: false, error: { code: 'game_command_invalid', reason: 'quality_level', message: `the project has no quality level "${level}"${config.qualityLevels !== undefined ? ` (its levels: ${config.qualityLevels.ids.join(', ')})` : ''}` } };
+      if (!graphics.compare(level)) return { ok: false, error: { code: 'game_command_invalid', reason: 'quality_level', message: `the project has no quality level "${level}" (its levels: ${graphics.levels.map((l) => l.id).join(', ')})` } };
       return { ok: true, state: playState(), acceptedAtStep: stepNow(runtime) };
     },
     uiHitTargets,

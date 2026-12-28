@@ -15,7 +15,7 @@ import * as THREE from 'three/webgpu';
 
 import { INSTANCE_SET_KEY } from './instancing';
 import type { DecalRow } from './decal-index';
-import { boundsOf, meets, objectDecalLayers, receivesDecals, worldBoundsOf, type DecalHitBox } from './projected-decals';
+import { boundsOf, DRAWS_SURFACES_KEY, meets, objectDecalLayers, receivesDecals, worldBoundsOf, type DecalHitBox } from './projected-decals';
 import { VOXEL_CHUNK_KEY } from './voxel-chunk-view';
 import { VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 
@@ -86,7 +86,7 @@ export function decalReceivers(root: THREE.Object3D): DecalReceiver[] {
   root.updateMatrixWorld();
   root.traverseVisible((o) => {
     const mesh = o as THREE.Mesh;
-    if (mesh.isMesh !== true) return;
+    if (mesh.isMesh !== true || mesh.userData[DRAWS_SURFACES_KEY] === true) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     if (!mats.some((m) => m !== undefined && receivesDecals(m))) return;
     out.push(receiverOf(o));
