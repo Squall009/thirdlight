@@ -23,7 +23,7 @@ import type { LodTuning } from './lod-switch';
 import type { WarmDraw } from './program-warmer';
 import type { CullView } from './view-cull';
 import type { ModelInstance } from './visual';
-import { VoxelCover, type VoxelCoverStats } from './voxel-cover';
+import { coverSetShare, VoxelCover, type VoxelCoverStats } from './voxel-cover';
 
 export interface CoverViewDeps {
   /** A model instance to draw a rule's copies with (null while it loads; `onReady` then; `lod`: a rule's own switch points, a template of their own). */
@@ -80,6 +80,8 @@ export class CoverView {
   private hiddenObjects: ReadonlySet<string> = new Set();
   /** Voxel worlds' cover: the point sets their draw batches bring, as point sources of the same path (voxel-cover.ts). */
   readonly voxels: VoxelCover;
+  /** The share of each mesh's points drawn ({@link setDensity}). */
+  private density = 1;
 
   constructor(private readonly deps: CoverViewDeps) {
     this.gpu = new CoverGpu({
@@ -91,7 +93,7 @@ export class CoverView {
       ...(deps.warm !== undefined ? { warm: deps.warm } : {}),
       ...(deps.scene !== undefined ? { scene: deps.scene } : {}),
       // A voxel world's sets came with its draws; the others' are baked when asked for.
-      points: (id, rule, cx, cz, reply) => (this.voxels.owns(id) ? this.voxels.ask(id, cx, cz, reply) : this.ask({ t: 'coverPoints', job: 0, id, rule: rule.id, cx, cz }, (r) => reply(r.t === 'coverPointed' ? r.points : null))),
+      points: (id, rule, cx, cz, reply) => (this.voxels.owns(id) ? this.voxels.ask(id, cx, cz, reply) : this.ask({ t: 'coverPoints', job: 0, id, rule: rule.id, cx, cz }, (r) => reply(r.t === 'coverPointed' ? coverSetShare(r.points, this.density) : null))),
     });
     this.voxels = new VoxelCover(this.gpu);
     const worldMatrix = deps.worldMatrix;
@@ -168,6 +170,17 @@ export class CoverView {
       const world = this.voxels.worldOf(id);
       return world === null ? null : of(world);
     });
+  }
+
+  /**
+   * The share of every source's copies that is drawn (0–1; the drawn level's ground cover): when it changes each set is
+   * asked for again, and keeps drawing as it is until its thinner or fuller one arrives.
+   */
+  setDensity(share: number): void {
+    if (share === this.density) return;
+    this.density = share;
+    this.voxels.setDensity(share);
+    for (const id of this.meshSources.keys()) this.gpu.invalidatePoints(id, null);
   }
 
   /** List the GPU's patches and blocks round the view's eye (call once a frame). */

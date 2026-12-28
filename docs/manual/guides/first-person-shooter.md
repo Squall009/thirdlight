@@ -21,7 +21,7 @@ guards, machines in the shape of people, who fight together.
 | Q, E | | lean by hand |
 | right button, held behind cover | left trigger | over it or round it, and back |
 | N | View | skip to the next part |
-| Esc | Start | pause: go on, sound, the gamepad |
+| Esc | Start | pause: go on, [graphics](../features/graphics-settings.md), sound, the gamepad |
 
 ## The way through the course
 

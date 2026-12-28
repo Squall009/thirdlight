@@ -107,7 +107,9 @@ const PAUSE = {
     children: [{
       type: 'stack', anchor: [0.5, 0.45], pivot: [0.5, 0.5], size: [430, null], gap: 11, align: 'stretch', css: { background: '#101316f0', radius: 6, padding: [22, 28, 24, 28] },
       children: [
-        text('Paused', { fontSize: 26, bold: true, color: WARM }), press('resume', 'Go on', { action: 'resume' }), turned('Sound', 'master', 'volumes.master'),
+        text('Paused', { fontSize: 26, bold: true, color: WARM }), press('resume', 'Go on', { action: 'resume' }),
+        // The engine's own graphics menu.
+        press('graphics', 'Graphics', { action: 'graphics' }), turned('Sound', 'master', 'volumes.master'),
         // What the gamepad in hand can do. A browser gives a page the triggers and the touchpad once the player says so.
         turned('Gamepad: rumble', 'rumble', 'rumble', { visible: bind('$flow.input.rumble') }), turned('Gamepad: triggers', 'triggerEffects', 'triggerEffects', { visible: bind('$flow.input.triggers') }),
         press('connect', "Use the gamepad's triggers and touchpad", { action: 'connectPad' }, { visible: bind('$flow.input.connectable') }),
@@ -118,4 +120,22 @@ const PAUSE = {
   },
 };
 
-export const SCREEN: readonly Command[] = [HUD, RESULT, PAUSE].map((document): Command => ({ op: 'setUiDocument', args: { document } })).concat([{ op: 'setShell', args: { shell: { hud: ['hud'], screens: { pause: 'pause' } } } }]);
+/** The engine's graphics menu in the pause's colours: a style named as one of its parts takes that part's place. */
+const MENUS = {
+  uiThemeId: 'menus', name: 'Menus',
+  styles: {
+    graphicsPanel: { background: '#101316f0', color: LIGHT, radius: 6, padding: [18, 20, 18, 20] },
+    graphicsTitle: { fontSize: 26, bold: true, color: WARM },
+    graphicsButton: { background: '#ffffff14', color: LIGHT, fontSize: 16, align: 'center', radius: 4, borderWidth: 2, borderColor: '#ffffff00', hover: LIT, focus: LIT, disabled: { opacity: 0.45 } },
+    graphicsPicked: { background: '#ffa24d2e', radius: 4, borderWidth: 2, borderColor: WARM },
+    graphicsMark: { background: WARM, radius: 2 },
+    graphicsRow: { background: '#ffffff0d', color: LIGHT, padding: [0, 40, 0, 12], radius: 4, borderWidth: 2, borderColor: '#ffffff00', hover: { background: '#ffffff1f' }, focus: { background: '#ffffff1f', borderColor: LIGHT } },
+    graphicsChanged: { fontSize: 16, lineHeight: 1.25, align: 'center', color: WARM },
+  },
+};
+
+export const SCREEN: readonly Command[] = [
+  { op: 'setUiTheme', args: { theme: MENUS } },
+  ...[HUD, RESULT, PAUSE].map((document): Command => ({ op: 'setUiDocument', args: { document } })),
+  { op: 'setShell', args: { shell: { hud: ['hud'], screens: { pause: 'pause' } } } },
+];

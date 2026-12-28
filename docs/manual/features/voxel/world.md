@@ -109,9 +109,10 @@ there is nothing to wait for and no blotches. A game raises its lamps or its
 exposure for brighter rooms; there is no minimum brightness.
 
 A project's quality level chooses for itself with `voxelLight`
-(Project Settings → Quality, *Voxel light*: *Light volume* or *Direct
-only*; absent, the tier's): a game can keep the volume at low, or draw
-direct light only at medium or high. On WebGL 2 there is no volume: worlds
+(Project Settings → Quality, *Bounced light*; absent, the tier's): a game can
+keep the volume at low, or draw
+direct light only at medium or high. So can a player, with *Bounced light* in
+the [graphics menu](../graphics-settings.md). On WebGL 2 there is no volume: worlds
 keep the flat ambient term. The editor's Scene view does not run it; Play and
 exports do. For a comparison a page's query overrides the level and the tier:
 `?voxelLight=off` or `?voxelLight=volume`.

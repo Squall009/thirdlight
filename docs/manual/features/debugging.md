@@ -1,9 +1,10 @@
 # Testing, debugging and quality settings
 
 Starting Play somewhere else, debug commands and the in-game console, frame
-statistics, the frame-rate cap, and the render settings a player may
-change: ambient occlusion, render scale, dynamic resolution and quality
-levels. Play-testing step by step: [the play-testing guide](../guides/playtesting.md);
+statistics, the frame-rate cap, and the render settings: ambient occlusion,
+render scale, dynamic resolution and quality levels. What players change of
+them, and the menu they do it in: [Graphics settings for players](graphics-settings.md).
+Play-testing step by step: [the play-testing guide](../guides/playtesting.md);
 measuring: [Performance](performance.md).
 
 <a id="test-and-debug-entry-points"></a>
@@ -152,15 +153,15 @@ ways set it, all live:
 
 - the project setting **Quality → Rendering → Frame-rate cap** (`frame_rate_cap`: 0
   none, 30, 60, 120; Project Settings → Quality) — the start value;
-- a player's setting: a field of the save schema's settings document bound to
-  the engine with `engine: 'frameRateCap'` — an enum of `30`, `60`, `120`
-  and/or `none` — applies its value from the start (its default until the
-  player changes it), again whenever the document is written, and is kept with
-  the player's settings in the browser;
-- the UI action `{ do: 'engine', action: 'setSetting', setting:
+- the player: *Frame rate limit* in the [graphics menu](graphics-settings.md),
+  the UI action `{ do: 'engine', action: 'setSetting', setting:
   'frameRateCap', value: 30 | 60 | 120 | 'none' }` (no value: `step` ±1 moves
-  along 30 → 60 → 120 → none); the game shell keeps the player's choice with
-  its volumes and quality and shows it as `$flow.shell.frameRateCap`;
+  along 30 → 60 → 120 → none), or a field of the save schema's settings
+  document bound with `engine: 'frameRateCap'` (an enum of `30`, `60`, `120`
+  and/or `none`). The choice is kept for the next start, and picking another
+  quality level leaves it;
+- a game's own default: that field's default, which is the game's cap until
+  the player chooses one;
 - scripts: `ctx.display.frameRateCap` (30, 60, 120 or null) and
   `ctx.display.setFrameRateCap(fps | null)` (false for another value; in a
   visual script the **Frame-rate cap** and **Set frame-rate cap** nodes, 0 for
@@ -275,7 +276,7 @@ player may change:
     1920 × 1080 whatever it is scaled to. A larger one is drawn at its own
     pixels as long as they are at most twice those the level would draw, and
     else at one for each 2 × 2 of them: a 4K screen at 150 % or 200 % is drawn
-    at 1920 × 1080. A level's **Pixel ratio cap** above 1 allows more.
+    at 1920 × 1080. A level's **Pixel density** above 1 allows more.
   - *Edges of the 3D world* stay smooth: multisampled where the look has no
     post effect, and by SMAA where it has one, which leaves the sprites'
     pixels as they were drawn.
@@ -288,17 +289,12 @@ player may change:
     export's address compare the two), or leave the choice to the player.
   The Scene view draws with it too.
 
-A player's setting: a field of the save schema's settings document bound to
-the engine with `engine: 'ambientOcclusion'` (an enum of `off`, `ssao`,
-`gtao`), `'renderScale'` (a number field with `min` ≥ 0.5 and `max` ≤ 1),
-`'dynamicResolution'` or `'sharpPixels'` (a bool) applies the value the player set — from the
-start and whenever the document is written (the game's settings screen, or a
-script's `ctx.saves.setSetting`). A field the player never changed leaves the
-quality level and the project's setting alone: its default is what the
-settings screen shows, not an override (the same for a `quality` field and
-the project's starting level; volume and `frameRateCap` fields apply their
-default from the start). The stored settings document keeps only the fields
-the player set. The Saves panel gives a new binding its shape.
+A player sets each of these for themselves in the engine's
+[graphics menu](graphics-settings.md), or in a menu of the game's own: with
+the `setSetting` action, or a field of the save schema's settings document
+bound to one (`engine: 'renderScale'`). Such a field reads what is drawn now;
+its default overrides nothing (a `quality` field's neither; volume and
+`frameRateCap` fields apply theirs from the start). The Saves panel gives a new binding its shape.
 Play diagnostics report `renderer.render` (`ambientOcclusion`, `renderScale`,
 `dynamicResolution`, `sharpPixels`, the `scale` drawn now, `upscale` (`fsr1`, `bilinear` or
 `taau`), `internal`: the scene's size in pixels, `taauHolding`: temporal
@@ -307,9 +303,11 @@ state: its source `gpu` or `frame`, the last load, steps down and up).
 
 ## Quality levels
 
-A project lists its own quality levels in **Project
-Settings → Quality → Quality levels** (`environment.qualityLevels`, lowest
-first; *Customize levels* starts from the engine's three); a project that
+A quality level is a preset of the graphics settings: what a player picks in
+the [graphics menu](graphics-settings.md). A project makes its own in **Project
+Settings → Quality → Presets**, one table of every setting at every level
+(`environment.qualityLevels`, lowest first; the first change starts from the
+engine's three); a project that
 lists none has the engine's three, one per [lighting tier](#lighting-tiers):
 low (the integrated-GPU target: no bloom, ambient occlusion or depth of
 field; drawn at render scale 0.667 with dynamic resolution, a 720p screen
@@ -335,12 +333,12 @@ one is tried again only when the page's work and the GPU's time fit it. Low is d
 (`LOW_MEMORY_BUDGET_MIB`: about 4 GB of an 8 GB minimum-spec machine, page
 heap 1.5 GiB and GPU memory 2.5 GiB), which the voxel headroom and coverage
 benches report against; the other levels have none of their own yet, and none
-of their budgets is below low's. *Starting level* is
+of their budgets is below low's. *Players start at* is
 `environment.quality` (absent: the device's level, below). Each level has an
 `id` (what a player's setting and game control name), a `name`, and changes
 only what it sets:
 
-- `post` — per effect (`bloom`, `ssao`, `dof`) the fields it lays over each
+- `post` — per effect (`bloom`, `ssao`, `dof`, `vignette`) the fields it lays over each
   scene's look *where the look has the effect on* (a smaller AO radius, a
   weaker bloom); `enabled: false` (Off) turns the effect off; `antialias`
   replaces the look's kind where the look has anti-aliasing (`none`: off; the
@@ -354,10 +352,15 @@ only what it sets:
   is lowered to it — point, spot and area lights have no maps of their own,
   see `shadowAtlas` below),
   `ambientOcclusion` (off/ssao/gtao), `lodBias` (0.25–4, over `lod_bias`) and
-  `dynamicResolution`. What a level leaves out is the project's setting; a
-  value the player set in a settings field bound to `renderScale`,
-  `ambientOcclusion` or `dynamicResolution` lays over the level, and the page flags (`?ao=`,
+  `dynamicResolution`. What a level leaves out is the project's setting; what
+  the player chose by themselves lays over the level, and the page flags (`?ao=`,
   `?renderScale=`, `?dynamicResolution=`) over everything.
+- the world — `voxelRings` (0.25–4: how far a voxel world is drawn in
+  detail), `voxelTexelDensity`, `voxelRelief`, `voxelFarError` (each its
+  lighting tier's where absent; see [Streaming](voxel/streaming.md)),
+  `water` and `fog` (`low`, `medium`, `high`: that tier's liquids and
+  drifting fog, so a level may draw better water than its light) and
+  `groundCover` (0–1: the share of the grass, flowers and small stones drawn).
 - `lighting` — the level's lighting tier (`low`, `medium`, `high`; absent
   medium) and the settings it sets, each of which the level may name
   itself: `surfaceCacheMiB` (16–2048: the memory the surface cache, the
@@ -430,14 +433,16 @@ round the camera has settled (`nearSettled`, what `ctx.scenes.ready` waits
 for until the scene is first ready after its load; it may turn false again
 after an edit or a lamp change beside the camera while the flag stays true).
 
-The player's quality setting picks the level: a settings field bound with
-`engine: 'quality'` (an enum of the project's level ids — the project check
-refuses one it lacks), or the game shell's quality setting, which steps
-through the levels in order. A running Play switches level for the rest of
+The player picks the level in the [graphics menu](graphics-settings.md), with
+the `setSetting` action (`quality`: a level's id, or `auto` for the one the
+game starts at) or in a settings field bound with `engine: 'quality'` (an enum
+of the project's level ids and `auto` — the project check refuses one it
+lacks), and changes single settings over it. A running Play switches level for the rest of
 the session with game control — `tl_game_control {command: 'setQuality',
 level}` or `POST …/play/<id>/control {"command":"setQuality","level":"low"}`
-(presentation only: not simulation input, not the player's saved setting;
-a level the project lacks is refused) — to compare levels in one session.
+(presentation only: not simulation input, not the player's saved setting, and
+without the changes they made to theirs; a level the project lacks is
+refused) — to compare levels in one session.
 Scripts read the level drawn in `ctx.stats.quality` (UI documents:
 `$flow.stats.quality`). Play diagnostics report `renderer.quality` (`level`,
 `levels`, `source` page/chosen/project/device/highest, `tier`, `device` (the device's tier, its GPU class and the rule's line), `pixelRatioCap`,

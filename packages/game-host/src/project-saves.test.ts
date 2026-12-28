@@ -7,8 +7,10 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import type { SaveSchema } from '@thirdlight/project-model';
 import type { SaveEvent } from '@thirdlight/runtime';
 
+import { graphicsFixture } from './graphics-fixture';
 import { startHostSaves } from './host-saves';
 import { createProjectSaveService, memoryProjectSaveBackend, unavailableProjectSaveBackend, type DeviceStorage, type ProjectSaveBackend } from './project-saves';
 
@@ -165,70 +167,141 @@ describe('project saves: refused writes', () => {
   });
 });
 
+/** A game whose settings fields drive the engine, over what the browser kept of the visits before. */
+function visit(settings: NonNullable<SaveSchema['settings']>, kept: Map<string, string>) {
+  const { graphics, told } = graphicsFixture({ kept, starts: 'medium' });
+  const applied: [string, unknown][] = [];
+  const heard: Extract<SaveEvent, { kind: 'settings'; ok: true }>[] = [];
+  const page = { paused: false };
+  const svc = createProjectSaveService({
+    schema: { version: 1, slots: 1, settings },
+    backend: memoryProjectSaveBackend(),
+    namespace: 'game',
+    settingsStorage: { get: (k) => kept.get(k) ?? null, set: (k, v) => void kept.set(k, v), remove: (k) => void kept.delete(k) },
+    queue: (e) => {
+      if (e.kind === 'settings' && e.ok) heard.push(e);
+    },
+    applyEngine: (b, v) => void applied.push([b, v]),
+    graphics,
+    paused: () => page.paused,
+  });
+  const document = (): unknown => JSON.parse(kept.get('game:project-settings') ?? 'null');
+  return { svc, graphics, told, applied, heard: () => heard.splice(0).map((e) => e.values), page, document };
+}
+
 describe('project saves: engine-bound settings fields', () => {
-  it("a field's default does not override the quality level or the project's render settings; only what the player set does, also on the next run", async () => {
-    const kv = new Map<string, string>();
-    const storage = { get: (k: string) => kv.get(k) ?? null, set: (k: string, v: string) => void kv.set(k, v), remove: (k: string) => void kv.delete(k) };
-    const schema = {
-      version: 1,
-      slots: 1,
-      settings: [
-        { key: 'quality', type: 'enum' as const, default: 'high', values: ['low', 'medium', 'high'], engine: 'quality' as const },
-        { key: 'scale', type: 'number' as const, default: 1, min: 0.5, max: 1, engine: 'renderScale' as const },
-        { key: 'music', type: 'number' as const, default: 0.8, engine: 'music' as const },
-        { key: 'all', type: 'number' as const, default: 0.6, engine: 'master' as const },
-        { key: 'talk', type: 'number' as const, default: 0.9, engine: 'voice' as const },
-      ],
-    };
-    const start = () => {
-      const applied: [string, unknown][] = [];
-      const svc = createProjectSaveService({ schema, backend: memoryProjectSaveBackend(), namespace: 'n', settingsStorage: storage, queue: () => undefined, applyEngine: (b, v) => void applied.push([b, v]) });
-      return { svc, applied };
-    };
-    // First run, nothing stored: only the volumes' defaults apply (they have nothing under them).
-    const a = start();
-    expect(a.applied).toEqual([['music', 0.8], ['master', 0.6], ['voice', 0.9]]);
-    // The game writes its whole document with the player's new scale: only that one is the player's.
-    a.applied.length = 0;
-    a.svc.handle([{ op: 'settings', values: { quality: 'high', scale: 0.75, music: 0.8, all: 0.3, talk: 0.9 } }]);
-    expect(a.applied).toEqual([['renderScale', 0.75], ['music', 0.8], ['master', 0.3], ['voice', 0.9]]);
-    expect(JSON.parse(kv.get('n:project-settings')!)).toEqual({ scale: 0.75, all: 0.3 });
-    expect(a.svc.settings()).toEqual({ quality: 'high', scale: 0.75, music: 0.8, all: 0.3, talk: 0.9 });
-    // The next run applies the scale the player set; the quality field's default still leaves the level alone.
-    const b = start();
-    expect(b.applied).toEqual([['renderScale', 0.75], ['music', 0.8], ['master', 0.3], ['voice', 0.9]]);
-    expect(b.svc.settings()).toEqual({ quality: 'high', scale: 0.75, music: 0.8, all: 0.3, talk: 0.9 });
+  it('apply their defaults at the start and what the game changes after it, and keep what the player set', () => {
+    const kept = new Map<string, string>();
+    const fields = [
+      { key: 'music', type: 'number' as const, default: 0.8, engine: 'music' as const },
+      { key: 'all', type: 'number' as const, default: 0.6, engine: 'master' as const },
+    ];
+    const a = visit(fields, kept);
+    expect(a.applied.splice(0)).toEqual([['music', 0.8], ['master', 0.6]]);
+    // The game writes its whole document: what it changed of it is the player's.
+    a.svc.handle([{ op: 'settings', values: { music: 0.8, all: 0.3 } }]);
+    expect(a.applied).toEqual([['master', 0.3]]);
+    expect(a.document()).toEqual({ all: 0.3 });
+    const b = visit(fields, kept);
+    expect(b.applied).toEqual([['music', 0.8], ['master', 0.3]]);
+    expect(b.svc.settings()).toEqual({ music: 0.8, all: 0.3 });
+  });
+});
+
+describe('project saves: settings fields that drive graphics settings', () => {
+  const FIELDS: NonNullable<SaveSchema['settings']> = [
+    { key: 'look', type: 'enum', default: 'high', values: ['low', 'medium', 'high'], engine: 'quality' },
+    { key: 'scale', type: 'number', default: 1, min: 0.5, max: 1, engine: 'renderScale' },
+    { key: 'glow', type: 'bool', default: true, engine: 'bloom' },
+    { key: 'hints', type: 'bool', default: true },
+  ];
+
+  it('read what is in effect, not their defaults, and tell the game', () => {
+    const { svc, told, heard, graphics } = visit(FIELDS, new Map());
+    svc.handle([]);
+    expect(told).toMatchObject({ quality: null, choices: {} });
+    expect(svc.settings()).toMatchObject({ look: 'medium', scale: graphics.value('renderScale') });
+    expect(heard()).toEqual([{ look: 'medium', scale: graphics.value('renderScale') }]);
+    svc.handle([]);
+    expect(heard()).toEqual([]);
+  });
+
+  it('change the one record every menu changes, and keep nothing of it in the document', () => {
+    const kept = new Map<string, string>();
+    const a = visit(FIELDS, kept);
+    a.svc.handle([]);
+    a.svc.handle([{ op: 'settings', values: { ...a.svc.settings(), scale: 0.75, hints: false }, heard: 1 }]);
+    expect(a.told).toMatchObject({ quality: null, choices: { renderScale: 0.75 } });
+    expect(a.document()).toEqual({ hints: false });
+    // The engine's menu changes it too, and the game hears of it.
+    a.heard();
+    a.graphics.choose('bloom', false);
+    a.svc.handle([]);
+    expect(a.heard()).toEqual([{ glow: false }]);
+    // The next visit starts with both.
+    const b = visit(FIELDS, kept);
+    expect(b.told.choices).toEqual({ renderScale: 0.75, bloom: false });
+    expect(b.svc.settings()).toMatchObject({ scale: 0.75, glow: false, hints: false });
+  });
+
+  it('put a preset under what is set beside it, whichever the project lists first', () => {
+    const { svc, told } = visit([...FIELDS].reverse(), new Map());
+    svc.handle([]);
+    svc.handle([{ op: 'settings', values: { ...svc.settings(), scale: 0.5, look: 'low' }, heard: 1 }]);
+    expect(told).toMatchObject({ quality: 'low', choices: { renderScale: 0.5 } });
+  });
+
+  it('do not undo what the page changed while the game was writing them', () => {
+    const { svc, told, graphics, heard } = visit(FIELDS, new Map());
+    svc.handle([]);
+    const before = svc.settings();
+    // The player picks a preset in the engine's menu; the game, which has not heard of it yet, turns its hints off.
+    graphics.pick('low');
+    svc.handle([]);
+    heard();
+    svc.handle([{ op: 'settings', values: { ...before, hints: false }, heard: 1 }]);
+    expect(told.quality).toBe('low');
+    expect(svc.settings()).toMatchObject({ look: 'low', hints: false });
+    // One written after it heard means what it says.
+    svc.handle([{ op: 'settings', values: { ...before, hints: false, look: 'high' }, heard: 2 }]);
+    expect(told.quality).toBe('high');
+  });
+
+  it('are told of a menu’s changes when the game goes on', () => {
+    const { svc, graphics, heard, page } = visit(FIELDS, new Map());
+    svc.handle([]);
+    heard();
+    page.paused = true;
+    graphics.pick('low');
+    svc.handle([]);
+    graphics.pick('high');
+    svc.handle([]);
+    expect(heard()).toEqual([]);
+    page.paused = false;
+    svc.handle([]);
+    expect(heard()).toEqual([expect.objectContaining({ look: 'high' })]);
   });
 });
 
 describe('project saves: the frame-rate cap a player picks', () => {
-  it("a field bound to the cap applies its default at start, a write live, and the player's choice on the next run", () => {
-    const kv = new Map<string, string>();
-    const storage = { get: (k: string) => kv.get(k) ?? null, set: (k: string, v: string) => void kv.set(k, v), remove: (k: string) => void kv.delete(k) };
-    const schema = { version: 1, slots: 1, settings: [{ key: 'fps', type: 'enum' as const, values: ['30', '60', '120', 'none'], default: '120', engine: 'frameRateCap' as const }] };
+  it("a field bound to it is the game's own limit by its default, and the player's by what they set, also on the next run", () => {
+    const kept = new Map<string, string>();
+    const schema: SaveSchema = { version: 1, slots: 1, settings: [{ key: 'fps', type: 'enum', values: ['30', '60', '120', 'none'], default: '120', engine: 'frameRateCap' }] };
     const start = () => {
-      const caps: string[] = [];
-      const svc = startHostSaves({
-        schema,
-        runtime: { queueSaveEvent: () => ({ ok: true }) } as never,
-        namespace: 'cap',
-        settingsStorage: storage,
-        captureThumbnail: () => null,
-        pictureWaits: () => false,
-        setFrameRateCap: (fps) => void caps.push(fps),
-        disposed: () => false,
-      });
-      return { svc, caps };
+      const { graphics, told } = graphicsFixture({ kept });
+      const svc = startHostSaves({ schema, runtime: { queueSaveEvent: () => ({ ok: true }) } as never, namespace: 'game', captureThumbnail: () => null, pictureWaits: () => false, graphics, disposed: () => false });
+      return { svc, told };
     };
     const first = start();
-    expect(first.caps).toEqual(['120']);
+    expect(first.told.cap).toBe(120);
     first.svc.handle([{ op: 'settings', values: { fps: '30' } }]);
+    expect(first.told.cap).toBe(30);
     first.svc.handle([{ op: 'settings', values: { fps: '60' } }]);
-    expect(first.caps).toEqual(['120', '30', '60']);
+    expect(first.told.cap).toBe(60);
     // The next run starts at the player's 60, not the field's default.
     const next = start();
-    expect(next.caps).toEqual(['60']);
-    expect(next.svc.settings()).toEqual({ fps: '60' });
+    next.svc.handle([]);
+    expect([next.told.cap, next.svc.settings()]).toEqual([60, { fps: '60' }]);
   });
 });
 

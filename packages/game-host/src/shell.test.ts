@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { graphicsFixture } from './graphics-fixture';
 import { createShellController, type ShellConfigLike, type ShellDeps } from './shell';
 
 const NONE = { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
@@ -48,6 +49,7 @@ function harness(shell: ShellConfigLike, over: Partial<ShellDeps> = {}) {
       },
       handleEdges: () => log.push('panel edges'),
     }),
+    graphics: graphicsFixture().graphics,
     storage: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v), remove: (k) => void kv.delete(k) },
     namespace: 'ns',
     prompts: () => 'A/D move',
@@ -213,27 +215,13 @@ describe('the game shell controller', () => {
     expect(off.ctl.screen).toBe('playing');
   });
 
-  it('sets the frame-rate cap a player picks (a value or a step from the game\'s), keeps it, and applies it again next time', () => {
-    let cap: number | null = 60;
-    const applied: (number | null)[] = [];
-    const deps = { frameRateCap: () => cap, setFrameRateCap: (fps: number | null) => void applied.push((cap = fps)) };
-    const first = harness({}, deps);
-    // A player who never chose leaves the game's cap alone.
-    expect(applied).toEqual([]);
-    expect(first.ctl.values()['frameRateCap']).toBe(60);
-    // A step moves from the cap in effect along 30 → 60 → 120 → none.
-    first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'frameRateCap' });
-    first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'frameRateCap', step: 1 });
-    first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'frameRateCap', step: 1 });
-    first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'frameRateCap', value: 'none' });
-    first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'frameRateCap', value: 30 });
-    first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'frameRateCap', value: 45 });
-    expect(applied).toEqual([120, null, 30, null, 30]);
-    expect(first.ctl.values()['frameRateCap']).toBe(30);
-    cap = null;
-    const again = harness({}, { ...deps, storage: { get: (k) => first.kv.get(k) ?? null, set: () => undefined, remove: () => undefined } });
-    expect(applied.at(-1)).toBe(30);
-    expect(again.ctl.values()['frameRateCap']).toBe(30);
+  it('tells the preset drawn and the frame-rate limit to its screens', () => {
+    const { graphics } = graphicsFixture({ starts: 'medium' });
+    const { ctl } = harness({}, { graphics });
+    expect(ctl.values()).toMatchObject({ quality: 'medium', frameRateCap: 'none' });
+    graphics.pick('low');
+    graphics.choose('frameRateCap', 30);
+    expect(ctl.values()).toMatchObject({ quality: 'low', frameRateCap: 30 });
   });
 
   it('calls quit when canQuit is true; logs and reports refusal when false', () => {

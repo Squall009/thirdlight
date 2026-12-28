@@ -44,14 +44,15 @@ import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
 import { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS } from './voxel-materials';
 import { GAME_DATA_DEPTH_MAX } from './game-data';
-import { ANTIALIAS_KINDS, BLOOM_DEFAULTS, BLOOM_LIMITS, DEFAULT_WIND, HEIGHT_FOG_DEFAULTS, HEIGHT_FOG_LIMITS, SKY_CLOUD_DEFAULTS, SKY_CLOUD_TIME_MAX, SKY_ROTATION_MAX, MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS, MATERIAL_LAYER_NAME_MAX, type MaterialParamType } from './materials';
+import { BLOOM_DEFAULTS, BLOOM_LIMITS, DEFAULT_WIND, HEIGHT_FOG_DEFAULTS, HEIGHT_FOG_LIMITS, SKY_CLOUD_DEFAULTS, SKY_CLOUD_TIME_MAX, SKY_ROTATION_MAX, MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS, MATERIAL_LAYER_NAME_MAX, type MaterialParamType } from './materials';
 import { MATERIAL_DATA_MAX, MATERIAL_PARAMETER_TYPES } from './material-graph-kinds';
 import { TRIM_DENSITY_MAX, TRIM_DENSITY_MIN, TRIM_PADDING_MAX, TRIM_SHEET_DEFAULTS, TRIM_SHEET_SIZE_MAX, TRIM_STARTER_LAYOUT } from './trim-sheet';
 import { LOD_BIAS_MAX, LOD_BIAS_MIN } from './model-lod';
 import { DEFAULT_LIGHTING_TIER, LIGHTING_TIERS, lightingTierValues, LOW_FRAME_RATE_CAP, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_POST_EFFECTS, UPSCALED_RENDER_SCALE, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN, levelLeastScaleShare, levelVoxels, VOXEL_LIGHT_MODES, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, VOXEL_TEXEL_DENSITIES } from './quality-levels';
 import { FRAME_RATE_CAPS } from './frame-rate-cap';
 import { VOXEL_AUTHORED_TEXEL_DENSITY } from './voxel-surface-textures';
-import { AMBIENT_OCCLUSION_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
+import { AMBIENT_OCCLUSION_KINDS, ANTIALIAS_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
+import { GRAPHICS_SETTING_KEYS, graphicsSetting, type GraphicsSettingKey } from './graphics-settings';
 import { LIGHT_TYPES, MAX_TAGS } from './types-v3';
 import { WIND_DEFAULTS, WIND_LIMITS } from './wind';
 import { asset, bool, color, enm, entity, ID, int, json, list, map, NAME, num, obj, ref, scene, str, vec2, vec3, when } from './descriptor-builders';
@@ -210,38 +211,48 @@ const LEVEL_POST = obj(
     .map((f) => (f.type === 'object' ? { ...f, fields: f.fields.map((x) => (x.key === 'enabled' ? bool('enabled', 'On', 'Off: off at this level.', { default: true }) : x)) } : f)),
 );
 
+/** A level's field goes by the name of the graphics setting it holds (the one Project Settings → Quality and players see). */
+const named = (key: GraphicsSettingKey): string => graphicsSetting(key).label;
+
 /** One quality level (quality-levels.ts): the look's post per effect and renderer settings, each absent one the project's. */
 const QUALITY_LEVEL = obj('level', 'Quality level', 'Graphics settings players pick from.', [
   str('id', 'Id', 'Named by environment.quality, a player\'s setting and game-control setQuality.', { required: true, minLength: 1, maxLength: 32 }),
   str('name', 'Name', 'Shown to players (absent: the id).', { minLength: 1, maxLength: 64 }),
   LEVEL_POST,
-  num('renderScale', 'Render scale', 'Drawn at this share of the resolution, FSR 1 upscaled (absent: render_scale).', { min: RENDER_SCALE_MIN, max: RENDER_SCALE_MAX, step: 0.05 }),
-  num('pixelRatio', 'Pixel ratio cap', 'Most pixels per CSS pixel on HiDPI displays (absent: 1).', { min: PIXEL_RATIO_CAP_MIN, max: PIXEL_RATIO_CAP_MAX, step: 0.25 }),
+  num('renderScale', named('renderScale'), 'Drawn at this share of the resolution, FSR 1 upscaled (absent: render_scale).', { min: RENDER_SCALE_MIN, max: RENDER_SCALE_MAX, step: 0.05 }),
+  num('pixelRatio', named('pixelRatio'), 'Most pixels per CSS pixel on HiDPI displays (absent: 1).', { min: PIXEL_RATIO_CAP_MIN, max: PIXEL_RATIO_CAP_MAX, step: 0.25 }),
   int('msaa', 'MSAA', 'Multisampling without a post stack (absent: 4).', { values: [...MSAA_SAMPLE_COUNTS], valueLabels: MSAA_SAMPLE_COUNTS.map((n) => (n === 0 ? 'Off' : `${n}×`)) }),
-  int('shadowMapSize', 'Largest shadow map', 'Larger light shadow maps are lowered to it (absent: each light\'s own).', { values: [...SHADOW_MAP_SIZES] }),
-  enm('ambientOcclusion', 'Ambient occlusion', 'Where a look has AO (absent: ambient_occlusion).', [...AMBIENT_OCCLUSION_KINDS], { labels: { off: 'Off', ssao: 'SSAO', gtao: 'GTAO' } }),
-  num('lodBias', 'LOD bias', 'Above 1 keeps finer LODs further (absent: lod_bias).', { min: LOD_BIAS_MIN, max: LOD_BIAS_MAX, step: 0.05 }),
-  bool('dynamicResolution', 'Dynamic resolution', 'Lower the scale while the GPU is over budget (absent: dynamic_resolution).'),
+  int('shadowMapSize', named('shadows'), 'Larger light shadow maps are lowered to it (absent: each light\'s own).', { values: [...SHADOW_MAP_SIZES] }),
+  enm('ambientOcclusion', named('ambientOcclusion'), 'Where a look has AO (absent: ambient_occlusion).', [...AMBIENT_OCCLUSION_KINDS], { labels: { off: 'Off', ssao: 'SSAO', gtao: 'GTAO' } }),
+  num('lodBias', named('modelDetail'), 'Above 1 keeps finer LODs further (absent: lod_bias).', { min: LOD_BIAS_MIN, max: LOD_BIAS_MAX, step: 0.05 }),
+  bool('dynamicResolution', named('dynamicResolution'), 'Lower the scale while the GPU is over budget (absent: dynamic_resolution).'),
   enm('occlusionCulling', 'Occlusion culling', 'Leave out what solid objects hide: On culls, Auto none yet (absent: occlusion_culling).', [...OCCLUSION_CULLING_MODES], { labels: { off: 'Off', auto: 'Auto', on: 'On' } }),
   enm('lighting', 'Lighting tier', `How much light runs live: low the saved light only, medium live within a GPU budget, high more rays, reach and memory; sets the five settings below where the level leaves them out (absent: ${DEFAULT_LIGHTING_TIER}). A device starts at the highest level whose tier it fits.`, [...LIGHTING_TIERS], { labels: { low: 'Low', medium: 'Medium', high: 'High' } }),
   num('surfaceCacheMiB', 'Surface cache (MiB)', `Memory the static surfaces' light may hold around the view (absent: the tier's, ${lightingTierValues((t) => t.surfaceCacheMiB)}).`, { min: SURFACE_CACHE_MIB_MIN, max: SURFACE_CACHE_MIB_MAX, step: 16 }),
   num('surfaceLightMs', 'Live light (ms)', `GPU time a frame may spend lighting what changed, nearest first; 0 draws saved light only (absent: the tier's, ${lightingTierValues((t) => t.surfaceLightMs)}).`, { min: SURFACE_LIGHT_MS_MIN, max: SURFACE_LIGHT_MS_MAX, step: 0.25 }),
-  bool('contactShadows', 'Contact shadows', `Screen-space contact shadows on the sun's light, with the look's post effects (absent: the tier's, ${lightingTierValues((t) => (t.contactShadows ? 'on' : 'off'))}).`),
-  enm('reflections', 'Reflections', `Glossy surfaces reflect what the screen shows, and where it misses the static world traced and lit from the surface cache; WebGPU, with the look's post effects (absent: the tier's, ${lightingTierValues((t) => t.reflections)}).`, [...REFLECTION_QUALITIES], { labels: { off: 'Off', medium: 'Medium', high: 'High' } }),
-  int('shadowAtlas', 'Shadow atlas', `Side in texels of the depth texture every shadowed point and spot light shares: lights largest on screen get the larger tiles, a light without room draws unshadowed (absent: the tier's, ${lightingTierValues((t) => t.shadowAtlas)}).`, { values: [...SHADOW_ATLAS_SIZES] }),
-  num('voxelRings', 'Voxel ring scale', `Scales every voxel world's distances at this level: where chunks load, where they collide and where each detail level is drawn (a scene may set its own per level). The stream memory budget is the tier's (absent: the tier's scale, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).ringScale.toFixed(2)}`).join(', ')}, the area loaded halving or doubling from medium's; the tier's stream budget ${LIGHTING_TIERS.map((t) => `${levelVoxels({ lighting: t }).budgetBytes / (1024 * 1024)} MiB`).join(' / ')}; a tier never scales the load ring and level 1 under 1).`, { min: VOXEL_RING_SCALE_MIN, max: VOXEL_RING_SCALE_MAX, step: 0.05, unit: '×' }),
-  int('voxelTexelDensity', 'Voxel texel density', `The most texels a metre the voxel surfaces' texture sets keep resident (authored at ${VOXEL_AUTHORED_TEXEL_DENSITY}; the texture budget may keep fewer; absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).texelDensity}`).join(', ')}).`, { values: [...VOXEL_TEXEL_DENSITIES] }),
-  int('voxelRelief', 'Voxel relief', `How finely each voxel world's walls, floors and ceilings near the camera (within its \`levels.relief\`) are carved to their materials' heights: points along 16 pixels of the picture (2: one every 8 pixels). The graphics card carves them as it draws (WebGPU); what characters stand on stays flat. 0 draws them flat, their normal maps still shade the heights (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).relief}`).join(', ')}).`, { values: [...RELIEF_STEPS] }),
+  bool('contactShadows', named('contactShadows'), `Screen-space contact shadows on the sun's light, with the look's post effects (absent: the tier's, ${lightingTierValues((t) => (t.contactShadows ? 'on' : 'off'))}).`),
+  enm('reflections', named('reflections'), `Glossy surfaces reflect what the screen shows, and where it misses the static world traced and lit from the surface cache; WebGPU, with the look's post effects (absent: the tier's, ${lightingTierValues((t) => t.reflections)}).`, [...REFLECTION_QUALITIES], { labels: { off: 'Off', medium: 'Medium', high: 'High' } }),
+  int('shadowAtlas', named('lampShadows'), `Side in texels of the depth texture every shadowed point and spot light shares: lights largest on screen get the larger tiles, a light without room draws unshadowed (absent: the tier's, ${lightingTierValues((t) => t.shadowAtlas)}).`, { values: [...SHADOW_ATLAS_SIZES] }),
+  num('voxelRings', named('drawDistance'), `Scales every voxel world's distances at this level: where chunks load, where they collide and where each detail level is drawn (a scene may set its own per level). The stream memory budget is the tier's (absent: the tier's scale, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).ringScale.toFixed(2)}`).join(', ')}, the area loaded halving or doubling from medium's; the tier's stream budget ${LIGHTING_TIERS.map((t) => `${levelVoxels({ lighting: t }).budgetBytes / (1024 * 1024)} MiB`).join(' / ')}; a tier never scales the load ring and level 1 under 1).`, { min: VOXEL_RING_SCALE_MIN, max: VOXEL_RING_SCALE_MAX, step: 0.05, unit: '×' }),
+  int('voxelTexelDensity', named('surfaceTextures'), `The most texels a metre the voxel surfaces' texture sets keep resident (authored at ${VOXEL_AUTHORED_TEXEL_DENSITY}; the texture budget may keep fewer; absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).texelDensity}`).join(', ')}).`, { values: [...VOXEL_TEXEL_DENSITIES] }),
+  int('voxelRelief', named('surfaceRelief'), `How finely each voxel world's walls, floors and ceilings near the camera (within its \`levels.relief\`) are carved to their materials' heights: points along 16 pixels of the picture (2: one every 8 pixels). The graphics card carves them as it draws (WebGPU); what characters stand on stays flat. 0 draws them flat, their normal maps still shade the heights (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).relief}`).join(', ')}).`, { values: [...RELIEF_STEPS] }),
   enm('voxelLight', 'Voxel light', `What lights voxel worlds beside the sun, lamps and their shadows (WebGPU): Light volume keeps sky occlusion, bounce and glow round the camera, settling over seconds after a start or a change; Direct only draws no volume, the sky's flat light taken at a share under a roof, so rooms are evenly dim (absent: the tier's, ${lightingTierValues((t) => (t.voxelLightVolume.enabled ? 'volume' : 'off'))}).`, [...VOXEL_LIGHT_MODES], { labels: { volume: 'Light volume', off: 'Direct only' } }),
   enm('voxelFarField', 'Voxel far field', `How each voxel world is drawn past its near rings, as far as the world reaches: bricks ray-marches the far tree's nodes as distance bricks built from their children's cells (the far field); mesh draws them meshed from their voxel mips (the fallback); off draws nothing past the load ring (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).farField}`).join(', ')}).`, [...FAR_FIELD_MODES], { labels: { off: 'Off', mesh: 'Meshes', bricks: 'Bricks' } }),
-  num('voxelFarError', 'Voxel far detail (px)', `How large a far node's cell may look on screen before finer nodes are drawn; smaller is sharper and costs more nodes (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).farError}`).join(', ')}).`, { min: FAR_ERROR_PIXELS_RANGE.min, max: FAR_ERROR_PIXELS_RANGE.max, step: 0.5, unit: 'px' }),
-  int('frameRateCap', 'Frame-rate cap', 'The most frames a second drawn at this level; under a game\'s own cap the lower one holds (absent: none).', { values: [...FRAME_RATE_CAPS] }),
+  num('voxelFarError', named('distantDetail'), `How large a far node's cell may look on screen before finer nodes are drawn; smaller is sharper and costs more nodes (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).farError}`).join(', ')}).`, { min: FAR_ERROR_PIXELS_RANGE.min, max: FAR_ERROR_PIXELS_RANGE.max, step: 0.5, unit: 'px' }),
+  enm('water', named('water'), `Which tier's water and other liquids are drawn: refraction and light shafts from medium up, waves (${lightingTierValues((t) => t.fluid.waveRows)}) and how far ripples spread (absent: the lighting tier's).`, [...LIGHTING_TIERS], { labels: { low: 'Low', medium: 'Medium', high: 'High' } }),
+  enm('fog', named('fog'), `Which tier's drifting fog is drawn: the steps through it (${lightingTierValues((t) => t.fog.marchSteps)}), light shafts and what moves stirring it from medium up (absent: the lighting tier's).`, [...LIGHTING_TIERS], { labels: { low: 'Low', medium: 'Medium', high: 'High' } }),
+  num('groundCover', named('groundCover'), 'The share of the grass, flowers and small stones a scene grows that is drawn; 0 draws none (absent: 1).', { min: 0, max: 1, step: 0.05 }),
+  int('frameRateCap', named('frameRateCap'), 'The most frames a second drawn at this level; under a game\'s own cap the lower one holds (absent: none).', { values: [...FRAME_RATE_CAPS] }),
 ], { rules: ['Level ids are unique.'] });
 
 const ENVIRONMENT: FieldDescriptor = obj('environment', 'Environment', 'The quality levels, the one a game starts at, and the presets; each scene has its own sky, fog, post-processing and wind.', [
   str('quality', 'Quality', 'The quality level a game starts at, one of the levels\' ids (players change it in Settings; absent: the highest level whose lighting tier the device fits, an untiered level counting as medium).', { minLength: 1 }),
   list('qualityLevels', 'Quality levels', `The project's quality levels, lowest first (absent: the engine's low, medium and high, one per lighting tier: low draws no bloom, capped at ${LOW_FRAME_RATE_CAP} fps; low and medium no AO or depth of field, at a ${UPSCALED_RENDER_SCALE} render scale with dynamic resolution and temporal upscaling; high at the project's render scale, down to ${Math.round(100 * levelLeastScaleShare({ lighting: 'high' }))} % of it while the GPU is over budget).`, QUALITY_LEVEL, { minItems: 1 }),
   list('presets', 'Presets', 'Named looks scripts switch or blend to at run time (ctx.environment), laid over the active scene\'s look.', PRESET),
+  obj('graphicsMenu', 'Graphics menu', 'The engine\'s in-game graphics menu: the quality levels as presets, and each setting by itself (absent: in the pause menu, with every setting the game has a use for). A button with the graphics action opens it whatever is set here.', [
+    bool('inPauseMenu', 'In the pause menu', 'The engine\'s pause panel has a Graphics button, and a game with no pause menu of its own has that panel (Escape or Start).', { default: true }),
+    list('hidden', 'Not offered', 'Settings players do not find in the menu.', enm('*', 'Setting', 'A graphics setting.', GRAPHICS_SETTING_KEYS, { labels: Object.fromEntries(GRAPHICS_SETTING_KEYS.map((k) => [k, graphicsSetting(k).label])) })),
+  ]),
 ]);
 
 /** A scene's look (`SceneV4.environment`): with several scenes loaded the active scene's applies. */
@@ -671,7 +682,7 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
     value: obj('shell', 'Game shell', 'Menus, HUD and the scene list of a game without the game session.', [
       obj('screens', 'Screens', 'The UI document drawn for each shell screen. Its buttons use the engine actions: resume, continue, back, open a screen, save or load a slot, set a setting, rebind, next scene (deprecated), load, unload or reload a scene.', [
         ref('title', 'Title', 'Shown before play (the game waits behind it); absent: the game starts at once.', 'uiDocument'),
-        ref('pause', 'Pause', 'Shown while paused (absent: the engine\'s pause panel, with Resume only).', 'uiDocument'),
+        ref('pause', 'Pause', 'Shown while paused (absent: the engine\'s pause panel, with Resume and Graphics).', 'uiDocument'),
         ref('settings', 'Settings', 'Opened by the settings or open action (volumes, quality).', 'uiDocument'),
         ref('controls', 'Controls', 'The rebinding screen (rebind actions; $flow.input lists the actions and their keys).', 'uiDocument'),
         ref('save', 'Save', 'Save slots (project saves; $flow.saves lists them).', 'uiDocument'),

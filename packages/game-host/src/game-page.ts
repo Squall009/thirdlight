@@ -31,8 +31,8 @@
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
 import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/shared';
-import { audioSpatialOf, resolvePlayerScreen, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
-import { assetVersionKey, createResourceManager, fixedStepHzOf, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
+import { audioSpatialOf, resolvePlayerScreen, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, graphicsBaseOf, type MaterialDef, type PadStyle, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
+import { assetVersionKey, createResourceManager, fixedStepHzOf, type VoxelCoverTable, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, SPRINGS_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
@@ -112,7 +112,7 @@ import { pageAudio } from './page-audio';
 import { mipPartsOf, modelBricksOf, type StartAssetSources } from './asset-reader';
 import { composeOverlay } from './overlay-capture';
 import { createRunNotice, type RunNotice } from './run-notice';
-import { statsOverlayModeOf } from './stats-overlay';
+import { graphicsNeeds } from './graphics-needs';
 import { pageProfile } from './page-profile';
 import { PageSplineBlobs } from './spline-blobs';
 import { defaultInputOf, loadableNamesOf, moduleIdsOf, physicsConfigOf, runtimeSnapshotOf, sceneWindOf, startPlaneOf, voxelCoverOf, voxelKitsOf, voxelMaterialsOf, voxelStampedModelsOf, type GamePageManifest } from './game-content';
@@ -171,8 +171,6 @@ export interface GamePageOptions {
   /** Where this game's saves live in the player's browser (Play and exported games keep separate ones). */
   readonly saveNamespace: string;
   readonly debugConsole: boolean;
-  /** Measure the GPU's frame time (timestamp queries, where the device has them) — Play; an export only with the stats overlay. */
-  readonly measureGpu?: boolean;
   /**
    * The input exercise's relay (Play: tools drive the game through it and
    * read the simulation through `access`); absent, the physical input only.
@@ -729,8 +727,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   const manifest = content.manifest;
   const onProgress = o.onProgress ?? (() => undefined);
   const settings = manifest.settings;
-  // The project's render settings; the page's flags pin theirs over a quality level and a player's fields.
-  const renderSettings = renderSettingsOf(settings);
+  // The project's render settings; the page's flags pin theirs over a quality level and a player's choices.
+  const graphicsBase = graphicsBaseOf(settings);
   const pinnedRender = renderSettingsFromUrl(pageSearch());
   const qualityLevels = voxelReliefFromUrl(qualityLevelsOf(manifest.environment), pageSearch());
   const pinnedQuality = qualityFromUrl(pageSearch());
@@ -884,6 +882,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // Until the host owns it (its runtime is the mirror, disposed with the host): released on failure.
     if (started !== null) releases.push(() => void started.dispose());
 
+    /** The graphics API the picture is drawn with (null: not known yet). */
+    let api: RendererInfo['api'] = null;
     // The physics port in single-thread mode (in worker mode the worker has its own).
     let physics: PhysicsPort3D | undefined;
     if (remote === null && physicsConfig !== null) {
@@ -942,13 +942,13 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             ...(o.meshWorkerUrl !== undefined ? { meshWorkerUrl: o.meshWorkerUrl } : {}),
             resources,
             // The page's ?renderer= flag, else the project's render_backend setting.
-            // GPU timestamps for the perf harness, the stats overlay and dynamic resolution (a project's, or a player's field that may turn it on).
-            renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), onChange: (info: RendererInfo) => (notice.renderer(info), voxels?.renderer(info.state)), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
+            // The frame's time on the graphics card is always taken: dynamic resolution follows it, which any player may turn on, and the graphics menu shows it.
+            renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), onChange: (info: RendererInfo) => ((api = info.api), notice.renderer(info), voxels?.renderer(info.state)), depthBuffer: depthBufferOf(settings), trackTimestamp: true },
             // The project's AO kind, render scale, dynamic resolution and sharp pixels (the quality level's, then a player's
             // settings fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels= (over all of them),
             // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
             // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
-            render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu) },
+            render: { ...graphicsBase.render, pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu) },
             // The page's ?quality= pins a level (a diagnostic comparison).
             qualityPinned: pinnedQuality,
             // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared, sets in the static shadow map, unless the page says ?batching=off, ?skinBatching=off, ?shareRows=off or ?setShadows=dynamic (diagnostic comparisons).
@@ -1006,9 +1006,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       assetPaths: assetPathsById,
       ...(manifest.shell !== undefined ? { shell: manifest.shell } : {}),
       inputConfig: structuredClone(manifest.input ?? defaultInputOf(startPlaneOf(manifest.scenes))) as unknown as NonNullable<GameHostConfig['inputConfig']>,
-      setQuality: (level) => adapterRef.current?.setQuality?.(level) ?? false,
-      // The game shell's quality setting steps through the project's levels.
-      qualityLevels: { ids: qualityLevels.map((l) => l.id), start: qualityLevelOf(qualityLevels, pinnedQuality ?? manifest.environment?.quality).id, now: () => adapterRef.current?.qualityLevel?.() ?? qualityLevelOf(qualityLevels, pinnedQuality ?? manifest.environment?.quality).id },
+      // The player's graphics settings: the project's levels as presets, and the engine's menu of them.
+      graphics: { levels: qualityLevels, base: graphicsBase, pinned: pinnedQuality !== null, ...(manifest.environment?.graphicsMenu !== undefined ? { menu: manifest.environment.graphicsMenu } : {}), needs: graphicsNeeds({ manifest, start: snapshot.scene.entities, looks: sceneLooks, runtime: () => hostRef.current?.runtime ?? null, webgpu: () => api !== 'webgl2', sharp: graphicsBase.render.sharpPixels, sharpNow: () => (adapterRef.current?.graphicsChoices?.().sharpPixels ?? graphicsBase.render.sharpPixels) === true }) },
       // The player's settings in this browser's localStorage, and project save slots in its IndexedDB.
       ...(browserSaveStorage() !== null ? { saveStorage: browserSaveStorage()!, saveNamespace: o.saveNamespace } : {}),
       // Without IndexedDB every save is refused as storage_unavailable (the game can say so) rather than kept for the page's life.
@@ -1026,8 +1025,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}),
       ...(startVariables !== undefined ? { variables: startVariables } : {}),
       ...(o.start?.options !== undefined ? { start: o.start.options } : {}),
-      // The project UI documents and themes (the host draws them).
-      ...(uiDocs !== undefined && uiDocs.length > 0 ? { ui: { documents: uiDocs, ...(manifest.uiThemes !== undefined ? { themes: manifest.uiThemes } : {}) } } : {}),
+      // The project UI documents (the host draws them) and themes (which dress the engine's own menus too, in a project without documents).
+      ui: { documents: uiDocs ?? [], ...(manifest.uiThemes !== undefined ? { themes: manifest.uiThemes } : {}) },
     };
     const host = (hostRef.current = createGameHost(config));
     // Sound starts at the game's start where the browser allows it (the editor's Play click), else on the player's

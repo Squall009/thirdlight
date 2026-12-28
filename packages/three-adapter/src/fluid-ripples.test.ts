@@ -223,6 +223,10 @@ describe('the ripple field', () => {
     // Back to low: the ripples dropped, the field smaller.
     library.fluid.setTier('low');
     expect([field.size, field.isLive()]).toEqual([128, false]);
+    // Another tier for the fog alone: the fluids' programs stay.
+    const made = seen.length;
+    library.fluid.setTier('low', 'high');
+    expect([seen.length, field.size]).toEqual([made, 128]);
     off();
     library.dispose();
   });

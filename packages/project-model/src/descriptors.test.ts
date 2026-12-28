@@ -680,7 +680,7 @@ const ENV_BASES: J[] = [
       {
         id: 'low',
         name: 'Low',
-        post: { bloom: { enabled: false, strength: 0.3, radius: 0.2, threshold: 1 }, ssao: { enabled: true, radius: 0.3, intensity: 1 }, dof: { enabled: false, focus: 5, followTarget: false, aperture: 0.001, maxBlur: 0.005 }, antialias: 'fxaa' },
+        post: { bloom: { enabled: false, strength: 0.3, radius: 0.2, threshold: 1 }, ssao: { enabled: true, radius: 0.3, intensity: 1 }, dof: { enabled: false, focus: 5, followTarget: false, aperture: 0.001, maxBlur: 0.005 }, vignette: { enabled: false, darkness: 0.4, offset: 1 }, antialias: 'fxaa' },
         renderScale: 0.75,
         pixelRatio: 1,
         msaa: 0,
@@ -701,11 +701,16 @@ const ENV_BASES: J[] = [
         voxelLight: 'volume',
         voxelFarField: 'mesh',
         voxelFarError: 2,
+        water: 'medium',
+        fog: 'high',
+        groundCover: 0.5,
         frameRateCap: 30,
       },
       { id: 'high' },
     ],
   },
+  // The engine's graphics menu.
+  { graphicsMenu: { inPauseMenu: false, hidden: ['surfaceRelief'] } },
   // Environment presets.
   {
     presets: [
@@ -1187,8 +1192,10 @@ describe('descriptor registry', () => {
       // 4.8 KB; how water lifts and holds a physics body, about 0.8 KB; one of a UI document for each player, about 0.3 KB;
       // online play with a server's options and where it starts, and who decides an object, about 5.7 KB; a gamepad's
       // buttons by their names and what a finger does on its touchpad, about 1 KB; what a voxel material breaks into — its
-      // cracks, looks, hole and rubble —, about 2.4 KB, and how what is left of it ends and what is inside, about 0.7 KB)
-      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(454_100);
+      // cracks, looks, hole and rubble —, about 2.4 KB, and how what is left of it ends and what is inside, about 0.7 KB;
+      // a quality level's vignette, water, fog and ground cover, and the graphics menu with the settings it may leave out,
+      // about 2.9 KB)
+      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(457_100);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

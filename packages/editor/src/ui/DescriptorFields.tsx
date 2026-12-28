@@ -26,6 +26,7 @@ import { SpriteShownField } from './sprite/SpriteFields';
 import { OpenItemButton } from './catalog/item-opener';
 import { FieldMarksContext } from './field-marks';
 import { DIFFERS, DIFFERS_LABEL, DIFFERS_OPTION, useOtherValues } from './other-values';
+import type { LevelName } from '../session/engine-settings';
 import { ValueCheckbox } from './ValueCheckbox';
 import {
   assetPickerQuery,
@@ -78,6 +79,8 @@ export interface FieldContext extends PickerData {
   readonly selfModel?: string;
   /** The project's light layer names by number (a light layer mask's checkboxes are labelled with them). */
   readonly lightLayerNames?: readonly string[];
+  /** The project's quality levels (a button may set one). */
+  readonly qualityLevels: readonly LevelName[];
 }
 
 export type Edit = (path: FieldPath, next: unknown) => void;

@@ -25,7 +25,8 @@ import { MATERIAL_LAYER_MAX } from './material-layers';
 import { LOD_BIAS_MAX, LOD_BIAS_MIN } from './model-lod';
 import { LIGHTING_TIERS, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_LEVEL_ID_RE, QUALITY_POST_EFFECTS, qualityLevelsOf, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN, VOXEL_LIGHT_MODES, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, VOXEL_TEXEL_DENSITIES, type QualityLevelConfig } from './quality-levels';
 import { FRAME_RATE_CAPS } from './frame-rate-cap';
-import { AMBIENT_OCCLUSION_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
+import { AMBIENT_OCCLUSION_KINDS, ANTIALIAS_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, RENDER_SCALE_MIN, type AntialiasKind } from './render-settings';
+import { canonicalGraphicsMenu, validateGraphicsMenu, type GraphicsMenuConfig } from './graphics-menu';
 import { canonicalTrimSheet, trimSheetErrors, type TrimSheet } from './trim-sheet';
 import { canonicalDecalPageRef, validateDecalPageRef, type DecalPageRef } from './decal-pages';
 import { validateDecalCellRef, type DecalCellRef } from './decals';
@@ -887,14 +888,6 @@ export interface PostConfig {
 }
 
 /**
- * The anti-aliasing kinds a look draws with: none (MSAA only), FXAA, SMAA,
- * or temporal upscaling (`taau`: anti-aliased and upscaled from the render
- * scale over frames; where a view cannot run it, SMAA).
- */
-export const ANTIALIAS_KINDS = ['none', 'fxaa', 'smaa', 'taau'] as const;
-export type AntialiasKind = (typeof ANTIALIAS_KINDS)[number];
-
-/**
  * A scene's look (sky, fog, post-processing, wind): each scene document
  * carries its own (`SceneV4.environment`). With several scenes loaded the
  * active scene's applies.
@@ -917,17 +910,23 @@ export interface SceneEnvironment {
 /**
  * The project's part of the environment (`content.environment`): the quality
  * levels and the one a game starts at (the player's setting, so
- * project-wide) and the presets (named looks scripts switch or blend to,
- * laid over the active scene's look).
+ * project-wide), what the engine's graphics menu offers players, and the
+ * presets (named looks scripts switch or blend to, laid over the active
+ * scene's look).
  */
 export interface EnvironmentConfig {
-  /** The level a game starts at, one of the levels' ids (absent: the highest; players change it in the settings menu). */
+  /** The level a game starts at, one of the levels' ids (absent: the highest the device fits; players change it in the graphics menu). */
   quality?: string;
   /** Named looks scripts switch or blend to at run time (environment-presets.ts). */
   presets?: EnvironmentPreset[];
   /** The project's quality levels, lowest first (quality-levels.ts; absent: the engine's low, medium and high). */
   qualityLevels?: QualityLevelConfig[];
+  /** The engine's in-game graphics menu (graphics-menu.ts; absent: in the pause menu, with every setting). */
+  graphicsMenu?: GraphicsMenuConfig;
 }
+
+/** The project's fields of the environment. */
+const ENVIRONMENT_FIELDS: readonly (keyof EnvironmentConfig)[] = ['quality', 'qualityLevels', 'presets', 'graphicsMenu'];
 
 /** The fields of a scene's look (the rest of the environment is the project's). */
 export const SCENE_ENVIRONMENT_FIELDS: readonly (keyof SceneEnvironment)[] = ['wind', 'sky', 'fog', 'post', 'wetness', 'heightFog'];
@@ -939,10 +938,11 @@ export function validateEnvironment(value: unknown, path: string, errors: ModelE
     return;
   }
   for (const k of Object.keys(value)) {
-    if ((SCENE_ENVIRONMENT_FIELDS as readonly string[]).includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `"${k}" is part of a scene's look: each scene has its own sky, fog, post-processing and wind (setEnvironment {sceneId, environment})`, k, 'quality, qualityLevels, presets');
-    else if (!['quality', 'qualityLevels', 'presets'].includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown environment field "${k}"`, k, 'quality, qualityLevels, presets');
+    if ((SCENE_ENVIRONMENT_FIELDS as readonly string[]).includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `"${k}" is part of a scene's look: each scene has its own sky, fog, post-processing and wind (setEnvironment {sceneId, environment})`, k, ENVIRONMENT_FIELDS.join(', '));
+    else if (!(ENVIRONMENT_FIELDS as readonly string[]).includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown environment field "${k}"`, k, ENVIRONMENT_FIELDS.join(', '));
   }
   if (value['presets'] !== undefined) validateEnvironmentPresets(value['presets'], `${path}/presets`, errors);
+  if (value['graphicsMenu'] !== undefined) validateGraphicsMenu(value['graphicsMenu'], `${path}/graphicsMenu`, errors);
   const before = errors.length;
   if (value['qualityLevels'] !== undefined) validateQualityLevels(value['qualityLevels'], `${path}/qualityLevels`, errors);
   if (value['quality'] !== undefined && errors.length === before) {
@@ -954,7 +954,7 @@ export function validateEnvironment(value: unknown, path: string, errors: ModelE
 /** `environment.qualityLevels`: at least one level, unique ids, each field in its range (quality-levels.ts). */
 export function validateQualityLevels(value: unknown, path: string, errors: ModelErrorV2[]): void {
   if (!Array.isArray(value) || value.length === 0) {
-    err(errors, 'field_type', path, 'qualityLevels is a list of at least one level { id, name?, post?, renderScale?, pixelRatio?, msaa?, shadowMapSize?, ambientOcclusion?, lodBias?, dynamicResolution?, occlusionCulling?, lighting?, surfaceCacheMiB?, surfaceLightMs?, contactShadows?, reflections?, shadowAtlas?, voxelRings?, voxelTexelDensity?, voxelRelief?, voxelLight?, voxelFarField?, voxelFarError?, frameRateCap? }, lowest first', value);
+    err(errors, 'field_type', path, 'qualityLevels is a list of at least one level { id, name?, post?, renderScale?, pixelRatio?, msaa?, shadowMapSize?, ambientOcclusion?, lodBias?, dynamicResolution?, occlusionCulling?, lighting?, surfaceCacheMiB?, surfaceLightMs?, contactShadows?, reflections?, shadowAtlas?, voxelRings?, voxelTexelDensity?, voxelRelief?, voxelLight?, voxelFarField?, voxelFarError?, water?, fog?, groundCover?, frameRateCap? }, lowest first', value);
     return;
   }
   const seen = new Set<string>();
@@ -987,6 +987,9 @@ export function validateQualityLevels(value: unknown, path: string, errors: Mode
         voxelLight: { kind: 'enum', values: VOXEL_LIGHT_MODES },
         voxelFarField: { kind: 'enum', values: FAR_FIELD_MODES },
         voxelFarError: { kind: 'num', min: FAR_ERROR_PIXELS_RANGE.min, max: FAR_ERROR_PIXELS_RANGE.max },
+        water: { kind: 'enum', values: LIGHTING_TIERS },
+        fog: { kind: 'enum', values: LIGHTING_TIERS },
+        groundCover: { kind: 'num', min: 0, max: 1 },
         frameRateCap: { kind: 'other' },
       },
       ['id'],
@@ -1081,12 +1084,14 @@ function canonicalObject<T extends object>(o: T): T {
 }
 
 export function canonicalEnvironment(e: EnvironmentConfig): EnvironmentConfig {
+  const menu = e.graphicsMenu === undefined ? undefined : canonicalGraphicsMenu(e.graphicsMenu);
   return {
     ...(e.quality !== undefined ? { quality: e.quality } : {}),
     // A level's fields in a fixed order (the levels' own order is the project's: lowest first).
     ...(e.qualityLevels !== undefined && e.qualityLevels.length > 0 ? { qualityLevels: e.qualityLevels.map((l) => canonicalObject(l)) } : {}),
-    // Last, so an environment without presets keeps its exact bytes.
+    // Last, so an environment without them keeps its exact bytes.
     ...(e.presets !== undefined && e.presets.length > 0 ? { presets: canonicalEnvironmentPresets(e.presets) } : {}),
+    ...(menu !== undefined ? { graphicsMenu: menu } : {}),
   };
 }
 

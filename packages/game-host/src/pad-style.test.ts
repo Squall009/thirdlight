@@ -10,6 +10,7 @@ import { PAD_STYLES, VIRTUAL_PAD_ID, type PadStyle, type SaveSchema } from '@thi
 import { validateInputStatus, type InputStatusEntry, type Runtime } from '@thirdlight/runtime';
 
 import { bindingGlyph, gamepadFamily, padButtonGlyph, padFamily } from './glyphs';
+import { graphicsFixture } from './graphics-fixture';
 import { startHostSaves } from './host-saves';
 import type { ConfigData } from './input-bindings';
 import { createInputBindings, createPadStyleHolder } from './rebind';
@@ -172,6 +173,7 @@ describe('the saved setting', () => {
       settingsStorage: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v), remove: (k) => void kv.delete(k) },
       captureThumbnail: () => null,
       pictureWaits: () => false,
+      graphics: graphicsFixture().graphics,
       setPadStyle: (s) => void applied.push(s),
       disposed: () => false,
     });
@@ -202,6 +204,7 @@ describe('the shell\'s setSetting', () => {
         pauseAllowed: () => true,
         modePauseScreen: () => undefined,
         pausePanel: () => null,
+        graphics: graphicsFixture().graphics,
         padStyle: holder,
         storage: { get: (k: string) => kv.get(k) ?? null, set: (k: string, v: string) => void kv.set(k, v), remove: (k: string) => void kv.delete(k) },
         namespace: 'g',

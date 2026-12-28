@@ -214,7 +214,7 @@ old test patterns instead.
 
 **Texture detail by quality level.** Author one set, at 1024 texels a
 metre (4096 × 4096 for a 4 × 4 m wall). Each quality level draws the
-textures near the camera down to its **Voxel texel density**
+textures near the camera down to its **Surface textures**
 (`voxelTexelDensity` on a
 [quality level](../../reference/content-blocks-environment.md), 64–4096 in
 powers of two; else its lighting tier's: low and medium 512, high 1024

@@ -862,6 +862,8 @@ export type SaveEvent =
   | { readonly kind: 'loaded'; readonly slot: number; readonly ok: boolean; readonly reason?: string; readonly save?: ProjectSaveFile; readonly code?: SaveStorageCode }
   /** The settings document was not kept (it still applies for this session). */
   | { readonly kind: 'settings'; readonly ok: false; readonly reason: string; readonly code: SaveStorageCode }
+  /** Fields of the settings document the player changed at the page (the engine's own menus): the document reads so from this step. */
+  | { readonly kind: 'settings'; readonly ok: true; readonly values: Readonly<Record<string, SettingsFieldValue>> }
   | ({ readonly kind: 'storage' } & SaveStorageInfo);
 ```
 

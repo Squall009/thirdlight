@@ -1,6 +1,6 @@
 /**
  * The material library's side of the fluid shader (fluid-shader.ts): the
- * clock and the waves' wind every fluid draws with, the lighting tier its
+ * clock and the waves' wind every fluid draws with, the tier its
  * costly terms follow (each fluid program made again when it changes), the
  * clock kept running while a fluid draw holds it (a voxel world's liquid,
  * which no applied mesh says), the graphs a fluid draw holds in place of
@@ -37,9 +37,9 @@ export interface FluidLibrary {
   readonly env: FluidEnv;
   /** The tier's fluid settings the fluid programs draw at now (the lighting tier table's `fluid` row). */
   terms(): FluidTierSettings;
-  /** The view's lighting tier (each frame; a change makes the fluid programs again). */
-  setTier(tier: LightingTier): void;
-  /** Called after the tier changed (a draw makes its fluid programs again); returns the unsubscribe. */
+  /** The tiers the view draws its fluids and its fog by (each frame; another tier for the fluids makes their programs again). */
+  setTier(tier: LightingTier, fog?: LightingTier): void;
+  /** Called after the fluids' tier changed (a draw makes its fluid programs again); returns the unsubscribe. */
   onTier(listener: () => void): () => void;
   /**
    * A fluid draw keeps the clock running while it holds (the voxel worlds' liquid); returns the release. `near` says
@@ -91,6 +91,7 @@ interface FluidGraphEntry {
 
 export class LibraryFluids {
   private tier: LightingTier = DEFAULT_LIGHTING_TIER;
+  private fogTier: LightingTier = DEFAULT_LIGHTING_TIER;
   /** The mesh fluids' programs, made again when the tier changes. */
   private readonly refresh = new Map<THREE.Material, () => void>();
   private readonly tierListeners = new Set<() => void>();
@@ -121,7 +122,7 @@ export class LibraryFluids {
     // The page's flag may set interactive fog on or off at every tier (`?fogInteractive=`).
     const interactive = fogInteractiveFromUrl(pageSearch());
     const fogRows = Object.fromEntries(LIGHTING_TIERS.map((t) => [t, interactive === null ? LIGHTING_TIER_SETTINGS[t].fog : { ...LIGHTING_TIER_SETTINGS[t].fog, interactive }])) as Record<LightingTier, FogTierSettings>;
-    this.fogMarch = new FogMarch(() => fogRows[this.tier], () => this.changed(), env.interactions ?? null);
+    this.fogMarch = new FogMarch(() => fogRows[this.fogTier], () => this.changed(), env.interactions ?? null);
     env.ripples.resize(this.terms().rippleTexels);
     this.rippleFields = new PerGroup(env.ripples, () => env.ripples.another(), (field) => field.dispose());
     this.offBytes = residentBytes.register('fluidRipples', () => this.rippleFields.all.reduce((n, f) => n + f.bytes(), 0));
@@ -218,7 +219,7 @@ export class LibraryFluids {
     return {
       env: this.env,
       terms: () => this.terms(),
-      setTier: (tier) => this.setTier(tier),
+      setTier: (tier, fog = tier) => this.setTier(tier, fog),
       onTier: (listener) => {
         this.tierListeners.add(listener);
         return () => void this.tierListeners.delete(listener);
@@ -252,16 +253,20 @@ export class LibraryFluids {
     };
   }
 
-  private setTier(tier: LightingTier): void {
-    if (tier === this.tier) return;
+  private setTier(tier: LightingTier, fog: LightingTier): void {
+    if (tier === this.tier && fog === this.fogTier) return;
+    const fluids = tier !== this.tier;
     this.tier = tier;
-    // The field first: the programs made again below read its new targets.
-    for (const field of this.rippleFields.all) field.resize(this.terms().rippleTexels);
-    for (const [m, refresh] of this.refresh) {
-      refresh();
-      m.needsUpdate = true;
+    this.fogTier = fog;
+    if (fluids) {
+      // The field first: the programs made again below read its new targets.
+      for (const field of this.rippleFields.all) field.resize(this.terms().rippleTexels);
+      for (const [m, refresh] of this.refresh) {
+        refresh();
+        m.needsUpdate = true;
+      }
+      for (const l of this.tierListeners) l();
     }
-    for (const l of this.tierListeners) l();
     this.changed();
   }
 

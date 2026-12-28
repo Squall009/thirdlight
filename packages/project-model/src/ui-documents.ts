@@ -28,9 +28,9 @@ import type { PlayersConfig } from './players';
 import type { ModelErrorV2 } from './errors';
 import { DEFAULT_INPUT, DEFAULT_INPUT_3D, PAD_STYLES, padStyleOf, projectInputMaps } from './input';
 import { richTextGlyphAction } from './rich-text';
-import { frameRateCapOf } from './frame-rate-cap';
+import { graphicsSetting, graphicsValueName, graphicsValueOf, isGraphicsSetting } from './graphics-settings';
 import { isPadBinding, SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, type SettingsEngineBinding } from './save-schema';
-import { MEMORY_SCALE_MAX, QUALITY_LEVEL_ID_RE } from './quality-levels';
+import { QUALITY_LEVEL_ID_RE } from './quality-levels';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -141,6 +141,8 @@ export type UiEngineAction =
   | 'nextScene'
   // The engine's own screens for playing online: joining and hosting, who plays, leaving (a game with `content.online`).
   | 'online'
+  // The engine's own graphics menu: the quality levels as presets, and every graphics setting by itself.
+  | 'graphics'
   // A scene's objects as authored again (`scene`; absent: the active scene) — `ctx.scenes.reload`.
   | 'reloadScene'
   // Load or unload the scene named by `scene` — `ctx.scenes.load` / `ctx.scenes.unload` for a button.
@@ -412,7 +414,7 @@ export const UI_INPUT_MAX_KEYS = 8;
 
 export const UI_WIDGET_TYPES: readonly UiWidgetType[] = ['panel', 'stack', 'grid', 'text', 'image', 'bar', 'button', 'list', 'input'];
 /** The engine actions, in the order the editor offers them (the scene actions before the deprecated flow actions they replace). */
-export const UI_ENGINE_ACTIONS: readonly UiEngineAction[] = Object.freeze(['resume', 'pause', 'reloadScene', 'loadScene', 'unloadScene', 'restartLevel', 'newGame', 'continue', 'quitToTitle', 'settings', 'load', 'save', 'back', 'setSetting', 'mute', 'unmute', 'rebind', 'cancelRebind', 'resetBindings', 'connectPad', 'open', 'online', 'nextScene', 'quit'] as const);
+export const UI_ENGINE_ACTIONS: readonly UiEngineAction[] = Object.freeze(['resume', 'pause', 'reloadScene', 'loadScene', 'unloadScene', 'restartLevel', 'newGame', 'continue', 'quitToTitle', 'settings', 'load', 'save', 'back', 'setSetting', 'mute', 'unmute', 'rebind', 'cancelRebind', 'resetBindings', 'connectPad', 'open', 'graphics', 'online', 'nextScene', 'quit'] as const);
 /**
  * Engine actions that decide a game's flow — the engine does not know what a
  * level restart, a new game or the next level is. They keep working (a run
@@ -652,10 +654,11 @@ function validateActions(errors: ModelErrorV2[], v: unknown, path: string, refs:
         oneOf(errors, a['setting'], `${p}/setting`, SETTINGS_ENGINE_BINDINGS, 'setting');
         if (a['action'] === 'setSetting' && a['setting'] === undefined) err(errors, 'field_missing', `${p}/setting`, 'setSetting names its setting', undefined, SETTINGS_ENGINE_BINDINGS.join(' | '));
         if (a['value'] !== undefined) {
-          if (a['setting'] === 'frameRateCap') {
-            if (frameRateCapOf(a['value']) === undefined) err(errors, 'field_value', `${p}/value`, 'a frame-rate cap is 30, 60, 120 or none', a['value'], '30 | 60 | 120 | none');
-          } else if (a['setting'] === 'textureMemory') {
-            if (!isNum(a['value'], 1, MEMORY_SCALE_MAX)) err(errors, 'field_value', `${p}/value`, `a texture memory is a scale 1–${MEMORY_SCALE_MAX}`, a['value'], `1..${MEMORY_SCALE_MAX}`);
+          if (isGraphicsSetting(a['setting'])) {
+            const key = a['setting'];
+            const { label, choices, range } = graphicsSetting(key);
+            const values = [...choices.map((c) => graphicsValueName(key, c.value)), ...(range !== undefined ? [`a number from ${range.min} to ${range.max}`] : [])];
+            if (graphicsValueOf(key, a['value']) === undefined) err(errors, 'field_value', `${p}/value`, `"${label}" is one of ${values.join(', ')}`, a['value'], values.join(' | '));
           } else if (isPadBinding(a['setting'])) {
             if (!isNum(a['value'], 0, 1)) err(errors, 'field_value', `${p}/value`, `${String(a['setting'])} is a strength 0–1 (0: off)`, a['value'], '0..1');
           } else if (a['setting'] === 'padStyle') {

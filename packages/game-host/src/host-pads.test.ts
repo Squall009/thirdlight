@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SaveSchema } from '@thirdlight/project-model';
 import type { PadRequest, Runtime } from '@thirdlight/runtime';
 
+import { graphicsFixture } from './graphics-fixture';
 import { createHostPads } from './host-pads';
 import { startHostSaves } from './host-saves';
 import { createShellController, type ShellDeps } from './shell';
@@ -27,6 +28,7 @@ describe('the saved setting', () => {
       settingsStorage: memory(new Map(stored === null ? [] : [['n:project-settings', JSON.stringify(stored)]])),
       captureThumbnail: () => null,
       pictureWaits: () => false,
+      graphics: graphicsFixture().graphics,
       setPadStrength: (of, strength) => void (applied[of] = strength),
       disposed: () => false,
     });
@@ -57,6 +59,7 @@ describe('the shell\'s setSetting', () => {
       pauseAllowed: () => true,
       modePauseScreen: nothing,
       pausePanel: () => null,
+      graphics: graphicsFixture().graphics,
       pads,
       storage: memory(kv),
       namespace: 'g',

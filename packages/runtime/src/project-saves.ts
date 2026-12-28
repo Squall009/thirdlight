@@ -214,6 +214,8 @@ export type SaveEvent =
   | { readonly kind: 'loaded'; readonly slot: number; readonly ok: boolean; readonly reason?: string; readonly save?: ProjectSaveFile; readonly code?: SaveStorageCode }
   /** The settings document was not kept (it still applies for this session). */
   | { readonly kind: 'settings'; readonly ok: false; readonly reason: string; readonly code: SaveStorageCode }
+  /** Fields of the settings document the player changed at the page (the engine's own menus): the document reads so from this step. */
+  | { readonly kind: 'settings'; readonly ok: true; readonly values: Readonly<Record<string, SettingsFieldValue>> }
   | ({ readonly kind: 'storage' } & SaveStorageInfo);
 
 /** A request for the host (the storage owner), in the order scripts made them. */
@@ -227,7 +229,8 @@ export type SaveRequest =
     }
   | { readonly op: 'load'; readonly slot: number }
   | { readonly op: 'delete'; readonly slot: number }
-  | { readonly op: 'settings'; readonly values: Readonly<Record<string, SettingsFieldValue>> }
+  /** The game changed the settings document; `heard`: after how many of the page's own changes of it (absent: none). */
+  | { readonly op: 'settings'; readonly values: Readonly<Record<string, SettingsFieldValue>>; readonly heard?: number }
   /** What became of a save that was loaded (null: it is in the game), for whoever asked for it at the host. */
   | { readonly op: 'loaded'; readonly slot: number; readonly reason: string | null };
 
@@ -445,7 +448,13 @@ export function validateSaveEvents(value: unknown): { ok: true; events: readonly
         break;
       }
       case 'settings': {
-        if (e['ok'] !== false || reason === undefined || code === undefined) return fail('a settings entry is { ok: false, reason, code }');
+        if (e['ok'] === true) {
+          const values = e['values'];
+          if (!isPlainObject(values) || !Object.values(values).every((x) => typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x)) || text(x, SAVE_LIMITS.settingsText))) return fail('a settings entry that is ok is { ok: true, values }: settings fields by their key');
+          out.push(Object.freeze({ kind: 'settings' as const, ok: true as const, values: Object.freeze({ ...(values as Record<string, SettingsFieldValue>) }) }));
+          break;
+        }
+        if (e['ok'] !== false || reason === undefined || code === undefined) return fail('a settings entry is { ok: false, reason, code } or { ok: true, values }');
         out.push(Object.freeze({ kind: 'settings' as const, ok: false as const, reason: reason as string, code }));
         break;
       }
@@ -470,7 +479,7 @@ export function validateSaveEvents(value: unknown): { ok: true; events: readonly
       default:
         return fail('kind is slots, saved, deleted, loaded, settings or storage');
     }
-    for (const k of Object.keys(e)) if (!['kind', 'slots', 'slot', 'ok', 'reason', 'save', 'code', 'persisted', 'usage', 'quota'].includes(k)) return fail(`unknown saves entry field "${k}"`);
+    for (const k of Object.keys(e)) if (!['kind', 'slots', 'slot', 'ok', 'reason', 'save', 'code', 'persisted', 'usage', 'quota', 'values'].includes(k)) return fail(`unknown saves entry field "${k}"`);
   }
   return { ok: true, events: Object.freeze(out) };
 }
@@ -501,6 +510,8 @@ export class RuntimeSaves {
   private docText = 'null';
   private settingsDoc: Record<string, SettingsFieldValue>;
   private settingsDirty = false;
+  /** How many changes the page made to it so far. */
+  private settingsHeard = 0;
   private slotList: readonly SaveSlotInfo[] = NO_SLOTS;
   private slotsReady = false;
   private storageInfo: SaveStorageInfo = STORAGE_UNKNOWN;
@@ -546,6 +557,10 @@ export class RuntimeSaves {
         this.slotsReady = true;
       } else if (e.kind === 'saved' || e.kind === 'deleted') {
         now.push(Object.freeze({ op: e.kind === 'saved' ? ('save' as const) : ('delete' as const), slot: e.slot, ok: e.ok, ...(e.reason !== undefined ? { reason: e.reason } : {}), ...(e.code !== undefined ? { code: e.code } : {}) }));
+      } else if (e.kind === 'settings' && e.ok) {
+        // The page knows them: nothing to send back.
+        this.settingsHeard += 1;
+        for (const [key, value] of Object.entries(e.values)) this.set(key, value);
       } else if (e.kind === 'settings') {
         now.push(Object.freeze({ op: 'settings' as const, slot: 0, ok: false, reason: e.reason, code: e.code }));
       } else if (e.kind === 'storage') {
@@ -584,7 +599,7 @@ export class RuntimeSaves {
     }
     if (this.settingsDirty) {
       this.settingsDirty = false;
-      this.ready.push({ op: 'settings', values: Object.freeze({ ...this.settingsDoc }) });
+      this.ready.push({ op: 'settings', values: Object.freeze({ ...this.settingsDoc }), ...(this.settingsHeard > 0 ? { heard: this.settingsHeard } : {}) });
     }
   }
 
@@ -626,6 +641,16 @@ export class RuntimeSaves {
     this.outbox = this.outbox.filter((r) => !('pending' in r));
     this.loads = [];
     this.migrations.clear();
+  }
+
+  /** Change a field of the settings document: whether it read something else (null: there is no such field, or the value does not fit it). */
+  private set(key: string, value: unknown): boolean | null {
+    const f = this.schema?.settings?.find((x) => x.key === key);
+    if (f === undefined || !settingsValueFits(effectiveField(f), value)) return null;
+    if (this.settingsDoc[key] === value) return false;
+    this.settingsDoc = { ...this.settingsDoc, [key]: value };
+    this.active = true;
+    return true;
   }
 
   /** The project settings document now. */
@@ -799,14 +824,9 @@ export class RuntimeSaves {
       },
       settings: (): Record<string, boolean | number | string> => ({ ...r.settingsDoc }),
       setSetting(key: string, value: boolean | number | string): boolean {
-        const f = r.schema?.settings?.find((x) => x.key === key);
-        if (f === undefined || !settingsValueFits(effectiveField(f), value)) return false;
-        if (r.settingsDoc[key] !== value) {
-          r.settingsDoc = { ...r.settingsDoc, [key]: value };
-          r.settingsDirty = true;
-          r.active = true;
-        }
-        return true;
+        const changed = r.set(key, value);
+        if (changed === true) r.settingsDirty = true;
+        return changed !== null;
       },
     });
   }

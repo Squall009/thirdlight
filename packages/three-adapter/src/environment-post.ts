@@ -17,7 +17,7 @@
  */
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
-import { BLOOM_DEFAULTS, levelLighting, levelPost, type QualityLevelConfig } from '@thirdlight/project-model';
+import { BLOOM_DEFAULTS, levelLighting, levelPost, type DrawnQualityLevel, type QualityLevelConfig } from '@thirdlight/project-model';
 import type { CameraFocus } from '@thirdlight/runtime';
 import { frameArbiter } from '@thirdlight/shared';
 
@@ -84,8 +84,13 @@ function taauFromUrl(): TaauFlag {
  * in its place sharpens the far field's fine contour bands and rims every
  * edge, where the temporal one resolves them. Where TAAU cannot draw such a
  * frame keeps the spatial upscale over MSAA it had (no FXAA or SMAA added).
+ *
+ * The anti-aliasing a player named for themselves is drawn over any look, as
+ * the level's temporal upscale is: it smooths the picture and brings no
+ * effect the look leaves out.
  */
-function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['antialias'], renderer: WebGPURenderer, render: RenderOptions, level: QualityLevelConfig): 'none' | 'fxaa' | 'smaa' | 'taau' {
+function drawnAntialias(look: NonNullable<PostLike['antialias']>, own: PostLike['antialias'], renderer: WebGPURenderer, render: RenderOptions, level: DrawnQualityLevel): 'none' | 'fxaa' | 'smaa' | 'taau' {
+  const aa = look === 'none' && level.player?.antialias === true ? (level.post?.antialias ?? 'none') : look;
   const upscaleTaau = aa === 'none' && level.post?.antialias === 'taau' && upscaled(render);
   if (aa !== 'taau' && !upscaleTaau) return aa;
   const webgpu = (renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend === true;
@@ -272,7 +277,7 @@ export interface EnvironmentPostHost {
   readonly options: EnvironmentRendererOptions;
   readonly exposure: Pick<EnvironmentExposure, 'wanted' | 'metering'>;
   /** The quality level drawn. */
-  level(): QualityLevelConfig;
+  level(): DrawnQualityLevel;
   /** The drawn look's post as its level leaves it. */
   post(): PostLike | undefined;
   /** The drawn look's post as it is authored. */

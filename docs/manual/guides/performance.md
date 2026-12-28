@@ -96,7 +96,8 @@ old and new in turn, because two runs of one build differ too.
   120 Hz display does not burn its battery drawing a game that needs 60.
   Game time does not change with the cap.
 - **Quality levels** let the player trade picture for speed (render scale,
-  the sun's shadow map, the shadow atlas lamps share, ambient occlusion);
+  the sun's shadow map, the shadow atlas lamps share, ambient occlusion),
+  and change [every setting by itself](../features/graphics-settings.md);
   **dynamic resolution**
   (`dynamic_resolution` 1) lowers the render scale by itself while frames
   run long. See [lighting](lighting.md). [Sharp pixels](../features/debugging.md#ambient-occlusion-render-scale-and-dynamic-resolution)

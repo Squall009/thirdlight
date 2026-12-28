@@ -499,8 +499,8 @@ export interface VoxelSurface {
   readonly pieceTint: VoxelPieceTint;
   /** Each voxel material's ground cover tint from now on (by id; every other none; the same map again writes nothing): voxel-cover-tint.ts. */
   setCoverTints(tints: ReadonlyMap<number, CoverTint>): void;
-  /** The world's cover reach (metres from the eye across the ground): no material's cover passes it. */
-  setCoverReach(m: number): void;
+  /** The world's cover reach (metres from the eye across the ground: no material's cover passes it), and the share of the cover drawn at most (0–1, absent: all of it). */
+  setCoverReach(m: number, density?: number): void;
   dispose(): void;
 }
 
@@ -1158,9 +1158,10 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     grids,
     gridRoom,
     setCoverTints: (tints) => void ((r) => r !== null && table.upload([r]))(coverTint.write(table.data, tints)),
-    setCoverReach(m) {
-      if (coverTint.worldReach.value === m) return;
+    setCoverReach(m, density = 1) {
+      if (coverTint.worldReach.value === m && coverTint.density.value === density) return;
       coverTint.worldReach.value = m;
+      coverTint.density.value = density;
       surfaceStamp += 1;
     },
     setBlendMetres(m) {

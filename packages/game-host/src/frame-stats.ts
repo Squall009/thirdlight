@@ -16,6 +16,8 @@
 import { pageProfile } from './page-profile';
 import { ENGINE_STATS_NONE, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsAudio, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime, type ProgramsState } from '@thirdlight/runtime';
 
+import { NO_GRAPHICS_CHOICES, type GraphicsChoices } from '@thirdlight/project-model';
+
 /** What one window's snapshot is made from, read when the window ends. */
 export interface FrameStatsSources {
   /** The last frame's draw calls and triangles (absent: no frame drawn yet). */
@@ -33,6 +35,8 @@ export interface FrameStatsSources {
    * floor): carried beside the quality id for the simulation's far field, never into scripts' stats.
    */
   readonly farGpuBudgetBytes?: () => number | null;
+  /** What the player chose by themselves over that level (absent or empty: nothing): carried the same way, for the simulation's worlds. */
+  readonly graphics?: () => GraphicsChoices;
   /** The frame-rate cap the page draws under (null: none). */
   readonly frameRateCap: () => number | null;
   /** Occlusion culling in the last frame (absent: none, on no path). */
@@ -60,8 +64,8 @@ export interface FrameStats {
   amend(part: Partial<Pick<BehaviorStats, 'lighting' | 'audio'>>): FrameStatsReport;
 }
 
-/** A window's report: the stats scripts read, and the far field's GPU bytes beside the quality id (absent: the floor). */
-export type FrameStatsReport = BehaviorStats & { readonly farGpuBudgetBytes?: number };
+/** A window's report: the stats scripts read, and the far field's GPU bytes (absent: the floor) and the player's own choices (absent: none) beside the quality id. */
+export type FrameStatsReport = BehaviorStats & { readonly farGpuBudgetBytes?: number; readonly graphics?: GraphicsChoices };
 
 const round = (v: number): number => Math.round(v * 100) / 100;
 const time = (sum: number, n: number, worst: number): BehaviorStatsTime => ({ avg: n > 0 ? round(sum / n) : 0, worst: round(worst) });
@@ -95,6 +99,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
       const tex = sources.textures();
       const f = sources.frame();
       const far = sources.farGpuBudgetBytes?.() ?? null;
+      const graphics = sources.graphics?.() ?? NO_GRAPHICS_CHOICES;
       current = {
         fps: round((intervals * 1000) / Math.max(1, intervalSum)),
         frameMs: time(intervalSum, intervals, intervalWorst),
@@ -116,6 +121,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
         // The connections' counters are the simulation's (joined where scripts read ctx.stats).
         net: ENGINE_STATS_NONE.net,
         ...(far !== null ? { farGpuBudgetBytes: far } : {}),
+        ...(Object.keys(graphics).length > 0 ? { graphics } : {}),
       };
       windowStart = now;
       frames = 0;
@@ -142,6 +148,7 @@ export interface HostStatsDeps {
     takeGpuTime?(): { ms: number; frames: number; worst: number } | null;
     qualityLevel?(): string;
     farGpuBudgetBytes?(): number;
+    graphicsChoices?(): GraphicsChoices;
     prepared?(): { readonly done: number; readonly total: number };
     lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean; readonly programs?: ProgramsState };
   } | null;
@@ -214,6 +221,7 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
     entities: deps.entities,
     quality: () => deps.adapter()?.qualityLevel?.() ?? 'high',
     farGpuBudgetBytes: () => deps.adapter()?.farGpuBudgetBytes?.() ?? null,
+    graphics: () => deps.adapter()?.graphicsChoices?.() ?? NO_GRAPHICS_CHOICES,
     frameRateCap: deps.frameRateCap,
     lighting: () => lit,
     prepared: () => deps.adapter()?.prepared?.(),

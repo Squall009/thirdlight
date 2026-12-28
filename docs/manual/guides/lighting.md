@@ -54,8 +54,11 @@ detail is in [Lighting](../features/lighting.md).
    level's lighting budgets ([In the Scene view](../features/lighting.md#in-the-scene-view)).
 4. **File → Project Settings… → Light layers** names the layers; each
    object's and light's Inspector then shows them as checkboxes.
-5. **Project Settings → Quality** lists the quality levels (*Customize
-   levels* starts from the engine's low, medium and high).
+5. **Project Settings → Quality** has the quality levels as presets: one
+   table of every graphics setting at each, the light and shadow settings
+   among them, and under **More of each preset** their lighting tiers and
+   budgets. Players [pick one and change single
+   settings](../features/graphics-settings.md) in the game.
 
 ## Through the API
 

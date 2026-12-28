@@ -38,6 +38,13 @@ describe('the tint across the ground (CPU twin of the near program)', () => {
     for (let d = 0; d <= 60; d += 0.25) expect(coverTintAt(d, reach, share) + share * coverShare(thinning, d)).toBeCloseTo(share, 12);
   });
 
+  it('stands for the clumps a level leaves out as well: tint plus the clumps drawn is the share at every distance', () => {
+    const [reach, share, density] = [40, 0.6, 0.25];
+    const thinning = { full: reach, reach, min: 0 };
+    for (let d = 0; d <= 60; d += 0.25) expect(coverTintAt(d, reach, share, density) + share * Math.min(density, coverShare(thinning, d))).toBeCloseTo(share, 12);
+    expect(coverTintAt(0, reach, share, 0)).toBe(share);
+  });
+
   it("equals the cover's mean at the given share past the reach, near and far alike", () => {
     const share = 0.7;
     const near = coverTinted(ground, grass, coverTintAt(100, reach, share));

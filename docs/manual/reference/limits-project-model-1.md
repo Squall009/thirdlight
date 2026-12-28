@@ -315,13 +315,6 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-fog-body-patch-metres-max"></a>`FOG_BODY_PATCH_METRES_MAX` | `256` |  |
 | <a id="limit-fog-body-patch-metres-min"></a>`FOG_BODY_PATCH_METRES_MIN` | `1` | The smallest patch is two cells across; the largest a hill's. |
 
-<a id="limits-project-model--frame-rate-cap"></a>
-## `frame-rate-cap.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-frame-rate-cap-choices"></a>`FRAME_RATE_CAP_CHOICES` | `["30","60","120","none"]` | What a settings field bound to the cap may choose: each cap as text, and 'none' (no cap). |
-
 <a id="limits-project-model--game-data"></a>
 ## `game-data.ts`
 
@@ -336,3 +329,11 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-graph-curve-limits"></a>`GRAPH_CURVE_LIMITS` | `{"minKeys":2,"maxKeys":16,"minStops":1,"maxStops":8}` | The bounds of the `curve` and `gradient` field types. |
 | <a id="limit-graph-limits"></a>`GRAPH_LIMITS` | `{"nodes":4096,"edgesPerNode":4,"groups":256,"comments":256,"reroutesPerEdge":16,"titleLength":64,"commentLength":2000,"coordinate":1000000,"size":100000,"ops":512}` | Engine limits that protect the editor and the backend (not tuning values). |
+
+<a id="limits-project-model--impact-fields"></a>
+## `impact-fields.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-impact-defaults"></a>`IMPACT_DEFAULTS` | `{"impactSpeed":1,"impactVolume":1,"impactFullSpeed":8,"impactRange":30}` | The values of absent fields (`impactSound` has none). |
+| <a id="limit-impact-limits"></a>`IMPACT_LIMITS` | `{"impactSpeed":{"min":0,"max":100},"impactVolume":{"min":0,"max":1},"impactFullSpeed":{"min":0.1,"max":100},"impactRange":{"min":0.5,"max":500}}` |  |

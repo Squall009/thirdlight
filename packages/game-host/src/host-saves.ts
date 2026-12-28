@@ -5,12 +5,13 @@
  * it, the game shell's save seam and the UI's slot pictures. Kept apart from
  * `host.ts` so the host only wires it in.
  */
-import { ambientOcclusionOf, isPadBinding, padStrengthOf, renderScaleOf, type Runtime, type SaveSchema, type SaveStorageInfo, type SettingsFieldValue, type SettingsPadBinding, type SettingsVolumeBinding } from '@thirdlight/runtime';
+import { isPadBinding, padStrengthOf, type Runtime, type SaveSchema, type SaveStorageInfo, type SettingsFieldValue, type SettingsPadBinding, type SettingsVolumeBinding } from '@thirdlight/runtime';
 
 import { padStyleOf, type PadStyle } from '@thirdlight/project-model';
 
+import type { Graphics } from './graphics';
 import type { ShellDeps } from './shell';
-import { createProjectSaveService, memoryProjectSaveBackend, type DeviceStorage, type ProjectSaveBackend, type ProjectSaveService, type ProjectSlotObservation, type SaveStorageKind, type ThumbnailCapture } from './project-saves';
+import { createProjectSaveService, memoryProjectSaveBackend, type BoundGraphics, type DeviceStorage, type ProjectSaveBackend, type ProjectSaveService, type ProjectSlotObservation, type SaveStorageKind, type ThumbnailCapture } from './project-saves';
 import type { SaveStorage } from './storage';
 
 /** The project saves as observers see them (a project with a save schema). */
@@ -33,15 +34,9 @@ export interface HostSavesConfig {
   readonly settingsStorage?: SaveStorage;
   readonly captureThumbnail: ThumbnailCapture;
   readonly pictureWaits: () => boolean;
-  /** Apply a player's quality level (false: the project has no such level). */
-  readonly setQuality?: (level: string) => boolean;
+  /** The player's graphics settings (settings fields may drive them). */
+  readonly graphics: BoundGraphics & Pick<Graphics, 'setGameCap'>;
   readonly setVolume?: (bus: SettingsVolumeBinding, value: number) => void;
-  /** Apply a player's frame-rate cap (30, 60, 120 or 'none'). */
-  readonly setFrameRateCap?: (fps: string) => void;
-  /** Apply a player's render settings (AO kind, render scale, dynamic resolution, sharp pixels). */
-  readonly setRenderSettings?: (settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean; readonly sharpPixels?: boolean }) => void;
-  /** Apply a player's "texture memory" (a scale of the cache-like GPU budgets, 1 to `MEMORY_SCALE_MAX`). */
-  readonly setTextureMemory?: (scale: number) => void;
   /** Apply a player's pad button style (the labels glyphs show). */
   readonly setPadStyle?: (style: PadStyle) => void;
   /** Apply how strongly a player's gamepad answers (its rumble, its triggers; 0–1, 0: off). */
@@ -52,6 +47,9 @@ export interface HostSavesConfig {
 
 /** Start the save service of a mounted game (it reads the slot list at once). */
 export function startHostSaves(c: HostSavesConfig): ProjectSaveService {
+  // A field's default is a frame-rate limit of the game's own. It is no other graphics setting: those have the preset under them, which a default must not hide.
+  const limit = c.schema.settings?.find((f) => f.engine === 'frameRateCap');
+  if (limit !== undefined) c.graphics.setGameCap(limit.default);
   const service = createProjectSaveService({
     schema: c.schema,
     backend: c.backend ?? memoryProjectSaveBackend(),
@@ -65,24 +63,10 @@ export function startHostSaves(c: HostSavesConfig): ProjectSaveService {
     ...(c.device !== undefined ? { device: c.device } : {}),
     captureThumbnail: c.captureThumbnail,
     pictureWaits: c.pictureWaits,
+    graphics: c.graphics,
+    paused: () => c.runtime.isPaused === true,
     applyEngine: (binding, value) => {
-      if (binding === 'quality') {
-        if (typeof value === 'string' && c.setQuality?.(value) === false) console.warn(`[game-host] the quality setting names no level of the project: ${value}`);
-      } else if (binding === 'frameRateCap') {
-        if (typeof value === 'string') c.setFrameRateCap?.(value);
-      } else if (binding === 'ambientOcclusion') {
-        const kind = ambientOcclusionOf(value);
-        if (kind !== undefined) c.setRenderSettings?.({ ambientOcclusion: kind });
-      } else if (binding === 'renderScale') {
-        const scale = renderScaleOf(value);
-        if (scale !== undefined) c.setRenderSettings?.({ renderScale: scale });
-      } else if (binding === 'dynamicResolution') {
-        if (typeof value === 'boolean') c.setRenderSettings?.({ dynamicResolution: value });
-      } else if (binding === 'sharpPixels') {
-        if (typeof value === 'boolean') c.setRenderSettings?.({ sharpPixels: value });
-      } else if (binding === 'textureMemory') {
-        if (typeof value === 'number' && Number.isFinite(value)) c.setTextureMemory?.(value);
-      } else if (binding === 'padStyle') {
+      if (binding === 'padStyle') {
         const style = padStyleOf(value);
         if (style !== undefined) c.setPadStyle?.(style);
       } else if (isPadBinding(binding)) {

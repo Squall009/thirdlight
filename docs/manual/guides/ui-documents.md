@@ -26,9 +26,11 @@ switch a game mode, or a dialogue input.
 2. **A script value.** Add a second text `Dash: {dashGlyph}`. A script
    publishes the value: `ctx.ui.set('dashGlyph', ctx.input.glyph('dash')?.label ?? '')`.
 3. **The pause menu.** Another document `Pause`: a **stack** in the centre
-   with three **buttons**. Select each and set **On click**: *engine
+   with four **buttons**. Select each and set **On click**: *engine
    action* `resume`; *event* `restart-level` then *engine action*
-   `resume`; *event* `quit-to-title` then `resume`. In **Document**, tick
+   `resume`; *engine action* `graphics`, which opens the engine's
+   [graphics menu](../features/graphics-settings.md); *event*
+   `quit-to-title` then `resume`. In **Document**, tick
    **Modal** and set **First focus** to the Resume button, so Enter and the
    pad reach it.
 4. **Show them.** **File → Project Settings… → Game shell**: a project
@@ -57,7 +59,8 @@ switch a game mode, or a dialogue input.
        "children": [
          {"type": "button", "id": "resume", "size": [220, 48], "text": "Resume", "onClick": {"do": "engine", "action": "resume"}},
          {"type": "button", "id": "restart", "size": [220, 48], "text": "Restart level",
-          "onClick": [{"do": "event", "name": "restart-level"}, {"do": "engine", "action": "resume"}]}]}}}
+          "onClick": [{"do": "event", "name": "restart-level"}, {"do": "engine", "action": "resume"}]},
+         {"type": "button", "id": "graphics", "size": [220, 48], "text": "Graphics", "onClick": {"do": "engine", "action": "graphics"}}]}}}
    ```
 2. [`setShell`](../reference/ops-detail-r-w.md#op-setShell):
    `{"shell": {"screens": {"pause": "pause"}, "hud": ["hud"]}}`.

@@ -564,7 +564,7 @@ Arguments (`args`):
 { sheet: SpriteSheet }
 ```
 
-Types: [`SpriteSheet`](types-p-s.md#type-sprite-sheet).
+Types: [`SpriteSheet`](types-s-v.md#type-sprite-sheet).
 
 <a id="op-setStartScenes"></a>
 ## setStartScenes
@@ -671,7 +671,7 @@ Arguments (`args`):
 { kit: VoxelKit }
 ```
 
-Types: [`VoxelKit`](types-s-v.md#type-voxel-kit).
+Types: [`VoxelKit`](types-v-w.md#type-voxel-kit).
 
 <a id="op-setVoxelLayer"></a>
 ## setVoxelLayer
