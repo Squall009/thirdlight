@@ -54,12 +54,14 @@ import { DrawPacks } from './draw-packs';
 import { drawnAsTransparent, PassDrawList } from './pass-draw-list';
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
+import { HiddenThings } from './hidden-things';
 import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
 import { WholeOcclusion } from './occlusion-whole';
 import type { Resting } from './resting';
 import { transparentRunsOf } from './transparent-runs';
+import type { WorldSphere } from './world-sphere';
 
 /**
  * `object.userData[AFTER_PYRAMID_KEY] = true`: a draw below the scene's drawables (so no occludee) that hides
@@ -154,6 +156,8 @@ export class TwoPassFrame implements ScenePasses {
   readonly instances: InstanceOcclusion;
   /** The draws culled whole against it. */
   readonly wholes: WholeOcclusion;
+  /** What something stands in front of, left out on the page. */
+  readonly hidden: HiddenThings;
   /** The table is this frame's own (made by it, disposed with it). */
   private readonly ownsInstances: boolean;
   /** The pass drawing now (0: neither): the stand-ins draw in the first only. */
@@ -191,6 +195,7 @@ export class TwoPassFrame implements ScenePasses {
     this.ownsInstances = instances === undefined;
     this.instances = instances ?? new InstanceOcclusion(renderer, { get drawing() { return frame.drawing; }, firstPass: (o) => !this.secondPass(o) });
     this.wholes = new WholeOcclusion(this.instances);
+    this.hidden = new HiddenThings(renderer);
     this.r = renderer as unknown as PassRenderer;
   }
 
@@ -322,6 +327,7 @@ export class TwoPassFrame implements ScenePasses {
       if (listed) {
         this.recorded?.begin(scene, camera, this.testedByCard);
         this.recordedSecond?.begin(scene, camera, this.testedByCard);
+        this.hidden.begin(scene, camera);
         this.list.collect(scene, camera, this);
       }
       if (this.instances.mergedPath === 'first-instance') {
@@ -339,8 +345,15 @@ export class TwoPassFrame implements ScenePasses {
       this.drawing = 0;
       P.end(FIRST_RENDER_SPAN);
       P.begin(PYRAMID_SPAN);
-      if (pyramid) this.pyramid.build(depth, () => (tests ? this.instances.lateNode(this.pyramid, camera) : null));
+      if (pyramid) {
+        this.pyramid.build(depth, () => {
+          const late = tests ? this.instances.lateNode(this.pyramid, camera) : null;
+          const asks = listed ? this.hidden.ask(this.pyramid, camera) : [];
+          return late === null ? asks : [late, ...asks];
+        });
+      }
       if (tests) this.instances.runFresh();
+      if (pyramid && listed) this.hidden.asked();
       this.drawing = 2;
       // No clear: three clears without autoClear only for a colour background, so it is lifted for this render.
       // (The flags `autoClearColor` / `Depth` stay: a shadow map drawn inside this render sets autoClear for its
@@ -400,6 +413,14 @@ export class TwoPassFrame implements ScenePasses {
     return this.recorded?.take(o, inView) === true || this.recordedSecond?.take(o, inView) === true;
   }
 
+  hides(o: THREE.Object3D, sphere: WorldSphere): boolean {
+    return this.hidden.hides(o, sphere);
+  }
+
+  hidesResting(resting: Resting): void {
+    this.hidden.hidesResting(resting);
+  }
+
   takeResting(resting: Resting): void {
     this.recorded?.takeResting(resting);
     this.recordedSecond?.takeResting(resting);
@@ -429,6 +450,7 @@ export class TwoPassFrame implements ScenePasses {
     this.recorded?.dispose();
     this.recordedSecond?.dispose();
     this.wholes.clear();
+    this.hidden.dispose();
     if (this.ownsInstances) this.instances.dispose();
     this.pyramid.dispose();
   }

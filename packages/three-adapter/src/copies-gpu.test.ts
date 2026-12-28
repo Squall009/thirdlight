@@ -22,6 +22,7 @@ import { InstanceOcclusion } from './occlusion-instances';
 import { buildTaau } from './post-taau';
 import { StaticShadowRevision } from './shadow-casters';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
+import { isUnseen } from './unseen-draw';
 import { CullView, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
 import type { ModelInstance } from './visual';
 import { PAINT_MESH_KEY, vertexPaintDiagnostics, type PaintStream } from './vertex-paint-draw';
@@ -177,6 +178,27 @@ describe('stored copies on the GPU', () => {
     const stats = set.stats();
     expect(stats.byLevel.slice(0, 2)).toEqual([nearListed.length, farListed.size]);
     expect(stats.culled).toBe(5000 - nearListed.length - farListed.size);
+    set.dispose();
+  });
+
+  it('a draw that only a shadow map may need is shown, and the view makes nothing of it: a level none of its blocks in view draws', () => {
+    const { template, near, far } = lodTemplate();
+    const set = buildGpuCopySet(template, copies(5000, 2), 5000, 'unseen', { tuning: new LodTuning() });
+    const scene = new THREE.Scene();
+    scene.add(set.group);
+    scene.updateMatrixWorld(true);
+    for (const m of set.meshes) m.castShadow = true;
+    const drawn = (cam: THREE.Camera): [boolean, boolean][] => {
+      cullFor(set.meshes, cam);
+      return [near, far].map((g) => {
+        const m = set.meshes.find((x) => drawsGeometry(x, g))!;
+        return [m.visible, !isUnseen(m)];
+      });
+    };
+    // The set runs from x 0 to 200: its near level is about the eye, its far one ahead or behind.
+    expect(drawn(camera([-1, 2, 50], [100, 0, 50]))).toEqual([[true, true], [true, true]]);
+    expect(drawn(camera([-10, 2, 50], [-100, 0, 50])), 'looking away').toEqual([[true, false], [true, false]]);
+    expect(drawn(camera([-100, 2, 50], [100, 0, 50])), 'all of it far, the near level still held for the maps').toEqual([[true, false], [true, true]]);
     set.dispose();
   });
 

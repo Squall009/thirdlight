@@ -116,6 +116,8 @@ export interface OcclusionDiagnostics {
   /** On the two-pass path: items left out of the first pass by the last answer (copies, and draws culled whole moved to the second), and items drawn in the second. */
   readonly pass1Culled: number;
   readonly pass2Drawn: number;
+  /** On the two-pass path: the draws the page asks for by their boxes, and those it left out of the last frame (hidden-things.ts; null: no two-pass frame). */
+  readonly things: { readonly asked: number; readonly leftOut: number } | null;
   /** Instanced copies culled on the GPU (`hiz`; null: none). */
   readonly instances: InstanceOcclusionDiagnostics | null;
   /** Stored copies' sets drawn as the table's rows (WebGPU, every path; null: no table). */
@@ -371,7 +373,7 @@ export class OcclusionCuller implements OcclusionSwitch {
     const gpuMs = this.applied === 'hiz' ? (this.deps.computeMs?.() ?? null) : null;
     const all = this.table?.diagnostics() ?? null;
     const instances = this.applied === 'hiz' && this.frame !== null ? all : null;
-    return { setting: this.deps.setting(), path: c.path, source: c.source, pinned: this.pinned, occludees: this.registry.size, byKind: this.registry.counts(), byRole: this.registry.roleCounts(), standins: this.counts.standins, tested: this.counts.tested, culled: this.counts.culled, pass1Culled: this.counts.pass1Culled, pass2Drawn: this.counts.pass2Drawn, instances, copies: all?.copies ?? null, gpuMs: gpuMs === null ? null : Math.round(gpuMs * 1000) / 1000, pyramid, ms: Math.round(this.counts.ms * 1000) / 1000, kept: this.kept?.size ?? 0, culledBoxes: this.overlay.on ? this.overlay.boxes : null };
+    return { setting: this.deps.setting(), path: c.path, source: c.source, pinned: this.pinned, occludees: this.registry.size, byKind: this.registry.counts(), byRole: this.registry.roleCounts(), standins: this.counts.standins, tested: this.counts.tested, culled: this.counts.culled, pass1Culled: this.counts.pass1Culled, pass2Drawn: this.counts.pass2Drawn, things: this.applied === 'hiz' ? (this.frame?.hidden.diagnostics() ?? null) : null, instances, copies: all?.copies ?? null, gpuMs: gpuMs === null ? null : Math.round(gpuMs * 1000) / 1000, pyramid, ms: Math.round(this.counts.ms * 1000) / 1000, kept: this.kept?.size ?? 0, culledBoxes: this.overlay.on ? this.overlay.boxes : null };
   }
 
   /** Whether a draw tested whole was answered hidden at its last read-back in every picture (false: seen, untested, or no pyramid path). */

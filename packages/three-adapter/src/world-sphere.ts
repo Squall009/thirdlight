@@ -8,6 +8,8 @@
  */
 import type * as THREE from 'three';
 
+import type { Thing } from './hidden-things';
+
 const MATRIX = 16;
 
 type Placed = THREE.Mesh & {
@@ -27,6 +29,10 @@ export class WorldSphere {
   /** Whether the mesh reports its own casts (`castsForMany`), and the count of reports that was asked at (kept for the draw list). */
   many = false;
   reports = -1;
+  /** Counts what it was worked out anew for. */
+  version = 0;
+  /** What is known of whether the mesh is hidden (hidden-things.ts). */
+  thing: Thing | null = null;
   private lx = Number.NaN;
   private ly = 0;
   private lz = 0;
@@ -39,6 +45,7 @@ export class WorldSphere {
     let same = this.lx === c.x && this.ly === c.y && this.lz === c.z && this.lr === radius;
     for (let i = 0; same && i < MATRIX; i += 1) same = at[i] === e[i];
     if (same) return;
+    this.version += 1;
     this.lx = c.x;
     this.ly = c.y;
     this.lz = c.z;

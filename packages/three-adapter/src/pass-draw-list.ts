@@ -26,6 +26,7 @@ import { LOD_OWNER_KEY } from './lod-switch';
 import { passCastersOf } from './pass-casters';
 import type { Resting } from './resting';
 import { casterMeetsRegion, castReports, castsForMany, castsWithin, isStaticCaster } from './shadow-casters';
+import { isUnseen } from './unseen-draw';
 import { worldSphereOf, type WorldSphere } from './world-sphere';
 
 const NONE: THREE.Object3D[] = [];
@@ -111,6 +112,10 @@ export interface DrawnOtherwise {
   take(o: THREE.Object3D, inView: boolean): boolean;
   /** The same of those at rest: `marks` is 1 for each in view, and is to be 0 for each that is drawn otherwise. */
   takeResting(resting: Resting): void;
+  /** Whether `o`, in the view by its sphere, is left out of it: something hides it. Asked before {@link take} (absent: nothing is). */
+  hides?(o: THREE.Object3D, sphere: WorldSphere): boolean;
+  /** The same of those at rest: `marks` is to be 0 for each that is. */
+  hidesResting?(resting: Resting): void;
 }
 
 /** The list of the frame being drawn, by scene. */
@@ -329,6 +334,7 @@ export class PassDrawList {
       }
       marks[row] = seen ? 1 : 0;
     }
+    if (culls) otherwise?.hidesResting?.(resting);
     otherwise?.takeResting(resting);
     for (let row = 0; row < count; row += 1) {
       if (marks[row] === 0) continue;
@@ -437,8 +443,8 @@ export class PassDrawList {
   private readonly visit = (o: THREE.Object3D): void => {
     const casts = o.castShadow;
     const sphere = worldSphereOf(o);
-    const inView = (o.layers.mask & this.viewMask) !== 0 && (sphere === null || !this.culls || !this.outside(sphere));
-    // (What is out of view is asked nothing more: a recorded draw is looked at again once it is seen.)
+    const inView = (o.layers.mask & this.viewMask) !== 0 && !isUnseen(o) && (sphere === null || !this.culls || (!this.outside(sphere) && this.otherwise?.hides?.(o, sphere) !== true));
+    // (What is out of view, or hidden, is asked nothing more: a recorded draw is looked at again once it is seen.)
     const seen = inView && this.otherwise?.take(o, sphere !== null && this.culls) !== true;
     if (casts) {
       this.casters.push(o);

@@ -32,6 +32,7 @@ import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-
 import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
 import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
 import { markStaticDraw } from './static-draws';
+import { setUnseen } from './unseen-draw';
 import { markOwnMatrices } from './scene-matrices';
 import { syncWindStill, WIND_STILL_ATTRIBUTE, windKeyOf } from './wind-reach';
 
@@ -82,6 +83,8 @@ interface SharedDraw {
   readonly near: boolean;
   /** Members wanting it now. */
   wants: number;
+  /** Those of them whose copies the view may see in it. */
+  seen: number;
   windKey: string;
 }
 
@@ -113,6 +116,10 @@ export function ownDrawKeys(): ReadonlySet<string> {
 
 /** A shared draw's pools before it has any (never read: it draws nothing then). */
 const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
+
+/** What a member says of a draw: it is wanted, and the view may see a copy of it there (bits). */
+const WANTED = 1;
+const SEEN = 2;
 
 /** The shared draws of one model (see the module's header). */
 export class ModelShare {
@@ -225,7 +232,7 @@ export class ModelShare {
           return index === 0 && share.table !== null ? share.table.copySets.inViewOfShare(share.rows) : 0;
         },
       };
-      const entry: SharedDraw = { mesh, geometry, binding, row, near: spec.near, wants: 0, windKey: '' };
+      const entry: SharedDraw = { mesh, geometry, binding, row, near: spec.near, wants: 0, seen: 0, windKey: '' };
       mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => this.beforeDraw(entry, scene, camera));
       // The static map reaches it while its members' blocks meet the map; its members report what changes under it.
       if (!spec.near && hooks.staticShadows != null) {
@@ -339,30 +346,34 @@ export class ModelShare {
     this.pending.delete(m);
     this.parkOwn(m, false);
     const w = this.wanted.get(m);
-    if (w !== undefined) for (let i = 0; i < w.length; i += 1) if (w[i] === 1) this.setWant(i, -1);
+    if (w !== undefined) for (let i = 0; i < w.length; i += 1) this.setWant(i, 0, w[i]!);
     this.wanted.delete(m);
     this.touched();
     this.memberCastChanged();
     if (this.members.size === 0) this.hooks.empty(this);
   }
 
-  /** Whether `m` wants draw `i` now (its cull's answer for its own mesh `i`). */
-  want(m: ShareMember, i: number, on: boolean): void {
+  /** Whether `m` wants draw `i` now (its cull's answer for its own mesh `i`), and whether the view may see a copy of it there. */
+  want(m: ShareMember, i: number, on: boolean, seen = on): void {
     const w = this.wanted.get(m);
-    if (w === undefined || i >= w.length || (w[i] === 1) === on) return;
-    w[i] = on ? 1 : 0;
-    this.setWant(i, on ? 1 : -1);
+    const now = (on ? WANTED : 0) | (seen ? SEEN : 0);
+    if (w === undefined || i >= w.length || w[i] === now) return;
+    const was = w[i]!;
+    w[i] = now;
+    this.setWant(i, now, was);
   }
 
-  private setWant(i: number, delta: number): void {
+  private setWant(i: number, now: number, was: number): void {
     const d = this.draws[i]!;
-    d.wants += delta;
+    d.wants += (now & WANTED) - (was & WANTED);
+    d.seen += ((now & SEEN) - (was & SEEN)) / SEEN;
     this.showDraw(d);
   }
 
   /** A shared draw shown while a member wants it, else kept for the static shadow map's pass while it casts there. */
   private showDraw(d: SharedDraw): void {
     d.mesh.visible = d.wants > 0 && !this.holding;
+    setUnseen(d.mesh, d.seen === 0);
     showForStaticPass(d.mesh, !d.mesh.visible && !this.holding && !this.disposed && this.castsStatic && !d.near && d.mesh.castShadow && isStaticCaster(d.mesh));
   }
 

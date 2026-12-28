@@ -21,7 +21,7 @@ import type { N } from './effects-tsl';
 import { farNdcDepthOf } from './far-depth';
 import { COPY_BOX_FLOAT, COPY_FLOATS, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_STAMP_SHIFT, KEPT_STAMPS, KEPT_VIEWS } from './occlusion-instances-rule';
 import type { LateCopiesFrame } from './occlusion-late';
-import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
+import { depthOfViewZNode, farthestOver, type DepthPyramid } from './occlusion-pyramid';
 import { MOST_VIEWS } from './view-cull';
 
 /** TSL untyped (see effects-tsl.ts). */
@@ -467,8 +467,6 @@ export class CullDispatches {
    */
   private rectTest(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): (corners: N[], nearest: N, farthestZ: N, farRow: N | null, off: N) => N {
     const { projection, near, far } = this;
-    const { width: W, height: H, levels: levelCount } = this.source;
-    const farther = reversed ? (a: N, b: N) => TSL.min(a, b) : (a: N, b: N) => TSL.max(a, b);
     return (corners: N[], nearest: N, farthestZ: N, farRow: N | null, off: N): N => {
       const show = TSL.bool(true).toVar();
       const nearZ = TSL.float(nearest).add(HIDDEN_NEAR_MARGIN_M).sub(TSL.float(nearest).mul(HIDDEN_NEAR_MARGIN_SHARE)).toVar();
@@ -488,35 +486,7 @@ export class CullDispatches {
         }
         // Every corner is ahead of the near plane here, so a projection wholly off the screen is outside the frustum.
         const inside = x1.greaterThanEqual(-1).and(x0.lessThanEqual(1)).and(y1.greaterThanEqual(-1)).and(y0.lessThanEqual(1));
-        const fw = TSL.float(W);
-        const fh = TSL.float(H);
-        const px = (v: N, size: N, f: N): N => TSL.min(TSL.uint(TSL.floor(TSL.clamp(v, 0, 1).mul(f))), size.sub(1));
-        const px0 = px(x0.mul(0.5).add(0.5), W, fw).toVar();
-        const px1 = px(x1.mul(0.5).add(0.5), W, fw).toVar();
-        // Screen rows run down: the top of the box is the smallest row.
-        const py0 = px(TSL.float(0.5).sub(y1.mul(0.5)), H, fh).toVar();
-        const py1 = px(TSL.float(0.5).sub(y0.mul(0.5)), H, fh).toVar();
-        const span = TSL.max(px1.sub(px0), py1.sub(py0));
-        const l = TSL.select(span.greaterThan(0), TSL.uint(TSL.max(TSL.ceil(TSL.log2(TSL.float(span.add(1)))).sub(2), 0)), TSL.uint(0)).toVar();
-        TSL.If(px1.shiftRight(l.add(1)).sub(px0.shiftRight(l.add(1))).greaterThan(1).or(py1.shiftRight(l.add(1)).sub(py0.shiftRight(l.add(1))).greaterThan(1)), () => {
-          l.addAssign(1);
-        });
-        l.assign(TSL.min(l, levelCount.sub(1)));
-        // The level's place in the buffer: each level half the last, rounded up.
-        const offset = TSL.uint(0).toVar();
-        const lw = W.add(1).div(2).toVar();
-        const lh = H.add(1).div(2).toVar();
-        TSL.Loop({ start: TSL.uint(0), end: l, type: 'uint', condition: '<', name: 'k' }, () => {
-          offset.addAssign(lw.mul(lh));
-          lw.assign(lw.add(1).div(2));
-          lh.assign(lh.add(1).div(2));
-        });
-        const tx0 = TSL.min(px0.shiftRight(l.add(1)), lw.sub(1));
-        const tx1 = TSL.min(px1.shiftRight(l.add(1)), lw.sub(1));
-        const ty0 = TSL.min(py0.shiftRight(l.add(1)), lh.sub(1));
-        const ty1 = TSL.min(py1.shiftRight(l.add(1)), lh.sub(1));
-        const at = (x: N, y: N): N => levels.element(offset.add(y.mul(lw)).add(x));
-        const farthest = farther(farther(at(tx0, ty0), at(tx1, ty0)), farther(at(tx0, ty1), at(tx1, ty1)));
+        const farthest = farthestOver(levels, this.source, reversed, x0, x1, y0, y1);
         const own = depthOfViewZNode(nearZ, near, far, { perspective, reversed, logarithmic });
         const depth = farRow === null ? own : TSL.select(farRow, farNdcDepthOf(nearZ, projection.element(2).z, projection.element(3).z, far), own);
         const hidden = reversed ? depth.lessThan(farthest.sub(HIDDEN_DEPTH_MARGIN)) : depth.greaterThan(farthest.add(HIDDEN_DEPTH_MARGIN));

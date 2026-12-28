@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { PassDrawList, passDrawListOf } from './pass-draw-list';
 import { reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
+import { setUnseen } from './unseen-draw';
 
 const mesh = (name: string, x: number, z: number, o: { transparent?: boolean; casts?: boolean; layer?: number } = {}): THREE.Mesh => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ transparent: o.transparent === true }));
@@ -207,5 +208,21 @@ describe('the frame\'s draw list', () => {
     expect(names()).toEqual(['ordered', 'shadow only', 'strewn']);
     list.clear();
     expect(tree(scene)).toEqual(before);
+  });
+
+  it('leaves out of the view what its owner says the view sees nothing of, and hands it to a shadow camera', () => {
+    const { scene, camera } = city();
+    const o = mesh('level', 0, -7, { casts: true });
+    scene.add(o);
+    scene.updateMatrixWorld(true);
+    const list = new PassDrawList();
+    list.collect(scene, camera);
+    expect(list.inView).toContain(o);
+    list.clear();
+    setUnseen(o, true);
+    list.collect(scene, camera);
+    expect(list.inView).not.toContain(o);
+    expect(list.casters).toContain(o);
+    list.clear();
   });
 });

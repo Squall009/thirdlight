@@ -179,6 +179,9 @@ export class Resting {
   flags = new Uint8Array(0);
   /** A mark a row for whoever walks them. */
   marks = new Uint8Array(0);
+  /** For who asks whether they are hidden (hidden-things.ts; `askedBy`: who that is): its number for each (0: none yet). */
+  slots = new Int32Array(0);
+  askedBy: object | null = null;
   /** Their world matrices, as they are and as they were, a page of rows each. */
   private readonly places: Float64Array[] = [];
   private readonly at: Float64Array[] = [];
@@ -200,6 +203,7 @@ export class Resting {
     this.drawnBy[row] = drawnBy;
     this.drawn[row] = drawn;
     this.flags[row] = 0;
+    this.slots[row] = 0;
     this.rests[row] = rest;
     this.objects[row] = m;
     this.keep(rest, row, m.matrixWorld.elements);
@@ -286,7 +290,7 @@ export class Resting {
       rests[row] = moved;
       objects[row] = objects[last]!;
       spheres.copyWithin(row * 4, last * 4, last * 4 + 4);
-      for (const list of [this.casts, this.masks, this.drawnBy, this.drawn, this.flags, this.marks]) list[row] = list[last]!;
+      for (const list of [this.casts, this.masks, this.drawnBy, this.drawn, this.flags, this.marks, this.slots]) list[row] = list[last]!;
       // (One that was written to since the look: the row says so after the next one too.)
       const { elements } = moved.was[MATRIX_WORLD] as THREE.Matrix4;
       const page = Math.floor(last / PAGE);
@@ -308,6 +312,7 @@ export class Resting {
     this.drawnBy = larger(this.drawnBy, new Int32Array(rows));
     this.drawn = larger(this.drawn, new Int32Array(rows));
     this.flags = larger(this.flags, new Uint8Array(rows));
+    this.slots = larger(this.slots, new Int32Array(rows));
     this.marks = larger(this.marks, new Uint8Array(rows));
   }
 }

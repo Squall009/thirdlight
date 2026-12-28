@@ -1438,6 +1438,14 @@ what a frame asks holds until something it reads changed:
   visited as before, waits four times as long before it may rest again if the change was its own, and stays awake after the fourth such time. Only
   a mesh placed by hand (`matrixAutoUpdate` and `matrixWorldAutoUpdate` false), without children and with a sphere of
   its own rests.
+- *Hidden things* (`hidden-things.ts`, the depth pyramid's path): what a frame tests in itself (copies, draws tested whole)
+  still costs the page its draw when it is hidden, which pays only for many triangles. Single draws and see-through ones of any
+  size are therefore also asked for by their boxes, all in one dispatch behind the pyramid; the answers are read back, and what was
+  hidden in two running is not listed, prepared or drawn in the view (it casts its shadow all the same). An answer is a few frames
+  old, so the question is whether it is hidden from everywhere the eye may be until then (`hidden-things-rule.ts`: a rim round it as
+  wide as that way over the distance of what hides it), at least 0.25 m; a moving thing's box holds where it is going. Drawn as before: what crosses
+  the edge of the screen, whatever the eye or the thing itself outran the answer of, what shows through walls or moves its vertices without
+  a bound, and everything when two views take turns. `?hiddenThings=off` leaves nothing out; the diagnostics' `occlusion.things` count.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
