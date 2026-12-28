@@ -173,16 +173,20 @@ any faster display (144 Hz at 60 alternates two and three refreshes); a frame
 less than half a refresh early still draws, so vsync jitter never halves a
 60 Hz display at 30, and a drawn frame a whole refresh late starts the grid
 again there (a 50 ms frame is followed by 33, not by a quick 17). The
-display's rate is the shortest cluster of the recent callback intervals, and
-rises only on intervals after a skipped callback: a page whose frames take
+display's rate is the shortest cluster of the recent callback intervals or of
+those after a skipped callback, and rises only on the latter, once they stay longer: a page whose frames take
 longer than a refresh gets no callbacks for the refreshes it works through, so
 its own interval is never taken for the display's. A cap at (or within 10 % above)
-the display's rate draws every frame, as does a cap above it. With the simulation in its worker the
+the display's rate draws every frame, as does a cap above it. A page that keeps missing
+refreshes is drawn every second, third or fourth one instead of a mix, down to
+the quality level's cap, or 30 a second where it has none (`steadyEvery`). Where
+more than a fifth of its frames miss even that one, each is drawn as soon as it can be
+(`steadyMissed`), until nearly all of them would be in time again. With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the
 worker computes one frame per drawn frame and the input it samples reaches the
 screen a display refresh later. Play diagnostics report `framePacing`
 (`frameRateCap`, `drawnFrames`, `skippedFrames`, `displayMs`, `callbackMs`
-(the last intervals' least, median and most), and `pinned`),
+(the last intervals' least, median and most), `steadyEvery`, `steadyMissed` and `pinned`),
 the stats overlay shows the cap. The page URL flag `?frameRateCap=none|30|60|120`
 pins the pacing whatever the game sets (Play takes the editor's); the
 performance harness always runs with `none`.
@@ -258,7 +262,11 @@ player may change:
   a frame costs the GPU: frames that keep coming late while the page waits for
   them (in 4 of the last 16 windows) count as a GPU at its limit whatever the
   timestamps add up to, until half a minute has passed without one
-  (`unseenMs`: what was added). When frames are to come faster again the scale
+  (`unseenMs`: what was added). Where the page's own work takes more than 60 % of
+  the frame, what it does besides is as likely late, and at most half of what is
+  timed and 2 ms are added. Late frames that go on at the lowest scale, though less
+  than half of the frame is timed, are not the GPU's: for eight minutes they are
+  not counted, and the scale goes back up. When frames are to come faster again the scale
   that fits the shorter time is taken at once. On WebGPU a step costs no more
   than any frame: the pictures' textures keep the size of the highest scale and
   a smaller picture uses a part of them (so GPU memory does not shrink with the

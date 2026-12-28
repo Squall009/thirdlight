@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { FramePacer, frameTargetMs, pacedIntervalMs } from './frame-pacing';
 
-/** A page on a display of `hz` whose frames take `workMs(t)`: refreshes it works through give no callback. Drawn times. */
-function play(p: FramePacer, hz: number, seconds: number, workMs: (t: number) => number, from: number): number[] {
+/** A page on a display of `hz` whose frames take `workMs(t)`: refreshes it works through give no callback. `each`: what its host does before every callback. Drawn times. */
+function play(p: FramePacer, hz: number, seconds: number, workMs: (t: number) => number, from: number, each: () => void = () => undefined): number[] {
   const refresh = 1000 / hz;
   const drawn: number[] = [];
   let n = 0;
   while (n * refresh < seconds * 1000) {
     const t = from + n * refresh;
+    each();
     if (!p.frame(t)) {
       n += 1;
       continue;
@@ -103,6 +104,87 @@ describe('the rate a page holds on a fast display', () => {
     // Work past a 30 Hz frame as well: 20 would be worse than 30 with misses.
     play(p, 60, 30, () => 40, 10_000);
     expect(p.stats().steadyEvery).toBe(2);
+  });
+
+  /** A page whose frames take three refreshes of a 120 Hz display, `share` of them five; the first second shows it how fast that is. */
+  function heavy(p: FramePacer, from: number, seconds: number, share: number): number[] {
+    let i = 0;
+    if (from === 0) play(p, 120, 1, () => 3, 0);
+    // (A host tells it the level's cap before every frame.)
+    return play(p, 120, seconds, () => ((i++ * share) % 1 < share ? 37 : 20), from + 1000, () => void p.setLevelCap(null));
+  }
+
+  it('frames wait for the slowest rate no more once many of them miss it, and again once nearly all would be in time', () => {
+    const p = new FramePacer();
+    p.setLevelCap(null);
+    const missed = heavy(p, 0, 30, 0.5).filter((t) => t > 20_000);
+    expect(p.stats()).toMatchObject({ steadyEvery: 4, steadyMissed: true });
+    // As they come: nothing is put off to the fourth refresh.
+    expect(new Set(gaps(missed))).toEqual(new Set([25, 42]));
+    // The page's own work is no reason to draw fewer pixels: they are budgeted as before.
+    expect(frameTargetMs(p.stats())).toBeCloseTo(1000 / 30, 1);
+    const held = gaps(heavy(p, 30_000, 30, 0.05).filter((t) => t > 50_000));
+    expect(p.stats()).toMatchObject({ steadyEvery: 4 });
+    expect(p.stats().steadyMissed).toBeUndefined();
+    expect(held.filter((g) => g === 33).length).toBeGreaterThan(held.length * 0.9);
+    // One in eight is still worth the wait.
+    heavy(p, 60_000, 30, 1 / 8);
+    expect(p.stats().steadyMissed).toBeUndefined();
+  });
+
+  it('a held rate keeps to its refreshes though the display is read from few callbacks, each a little off', () => {
+    const p = new FramePacer();
+    p.setLevelCap(null);
+    const refresh = 1000 / 119;
+    let seed = 7;
+    const drawn: number[] = [];
+    // The page works through three refreshes, but for one frame in six; its callbacks come up to 2 ms late.
+    for (let n = 0; n < 119 * 120; ) {
+      const draws = p.frame(n * refresh + 2 * ((seed = (seed * 16807) % 2147483647) / 2147483647));
+      const slow = draws && n > 119 && drawn.length % 6 !== 0;
+      if (draws) {
+        p.worked(slow ? 27 : 3);
+        drawn.push(n);
+      }
+      n += slow ? 4 : 1;
+    }
+    const gapsHeld = drawn.slice(1).map((n, i) => n - drawn[i]!).slice(-2000);
+    expect(p.stats().steadyEvery).toBe(4);
+    expect(gapsHeld.filter((g) => g !== 4)).toEqual([]);
+    expect(p.stats().displayMs / refresh).toBeGreaterThan(0.95);
+    expect(p.stats().displayMs / refresh).toBeLessThan(1.05);
+  });
+
+  it('for a moment of longer intervals the display is not taken to have slowed, nor drawn slower than the least rate; for good it is', () => {
+    const p = new FramePacer();
+    p.setLevelCap(null);
+    heavy(p, 0, 20, 1 / 8);
+    expect(p.stats()).toMatchObject({ steadyEvery: 4 });
+    const was = p.stats().displayMs;
+    expect(was).toBeCloseTo(1000 / 120, 1);
+    // Half a second of callbacks a third further apart, now and then.
+    let t = 21_000;
+    const drawn: number[] = [];
+    const callbacks = (n: number, apart: number): void => {
+      for (let i = 0; i < n; i += 1) {
+        if (p.frame(t)) {
+          p.worked(3);
+          drawn.push(t);
+        }
+        t += apart;
+      }
+    };
+    for (let k = 0; k < 10; k += 1) {
+      callbacks(40, 11.2);
+      callbacks(120, 1000 / 120);
+    }
+    expect(p.stats().displayMs / was).toBeLessThan(1.1);
+    expect(Math.max(...gaps(drawn))).toBeLessThan(40);
+    // A display that stays slower is one, and it is not drawn at fewer frames a second for that.
+    drawn.length = 0;
+    callbacks(600, 11.2);
+    expect(p.stats().displayMs).toBeCloseTo(11.2, 1);
+    expect(Math.max(...gaps(drawn))).toBeLessThan(35);
   });
 
   it('a level that promises a rate takes it back at once from one that was held lower', () => {

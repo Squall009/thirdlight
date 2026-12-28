@@ -98,6 +98,9 @@ export interface ProfileCapturePacing {
   readonly displayMs: number;
   /** The pacer's last callback intervals (ms): shortest, median, longest. */
   readonly callbackMs?: { readonly least: number; readonly median: number; readonly most: number };
+  /** Refreshes a frame was shown for at the window's end because the page could not hold more (absent: 1), and whether so many missed even that rate that each was drawn as it came. */
+  readonly steadyEvery?: number;
+  readonly steadyMissed?: true;
   /** Animation frames drawn and skipped (early for the cap) in the window. */
   readonly drawn: number;
   readonly skipped: number;

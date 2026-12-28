@@ -12,7 +12,13 @@
  * Timestamps do not hold everything a frame costs the GPU (what no pass is
  * timed for, the browser's own drawing). Frames that keep coming late though
  * the page was ready for them say what is missing: the GPU then needs the
- * whole budget, and the difference is counted on top from there on.
+ * whole budget, and the difference is counted on top from there on. Where the
+ * page's own work fills most of the budget, what it does besides and the
+ * browser's thread that takes its draws are as likely late, and no more is
+ * counted than goes with what is timed ({@link unseenMost}): a card timed at a
+ * fifth of the budget is not what those frames waited for. And where the
+ * lowest scale did not end them it was not the pixels: they are let be for a
+ * while, and the picture is drawn at the scale its timed work allows.
  * Without GPU timing (WebGL 2 without the disjoint timer extension) it reads
  * the time between frames, and only counts a slow frame as the GPU's when
  * the page's own work was well inside the budget (a frame slow on the CPU
@@ -64,7 +70,7 @@ export function upTarget(budget: number): number {
 }
 /** Without GPU timing: a frame interval past this share of the budget is a missed frame. */
 export const DRS_FRAME_SLOW = 1.2;
-/** Without GPU timing: the page's work under this share of the budget leaves the slow frame to the GPU. */
+/** The page's work under this share of the budget leaves the slow frame to the GPU. */
 export const DRS_CPU_SHARE = 0.6;
 /** Without GPU timing: the fixed step (there is no load to aim at). */
 export const DRS_FRAME_STEP = 0.1;
@@ -75,6 +81,13 @@ const WAIT_LEAST = 4;
 /** What they said is missing from the timestamps is forgotten after this long without one, twice as long each time it had to be learned again. */
 const UNSEEN_HOLD_MS = 30_000;
 const UNSEEN_HOLD_MAX_MS = 480_000;
+/** What the timestamps may miss of a frame (ms) where the page is busy too: so much, and this share of what they hold. */
+const UNSEEN_MOST_MS = 2;
+const UNSEEN_MOST_SHARE = 0.5;
+const unseenMost = (timedMs: number): number => UNSEEN_MOST_MS + UNSEEN_MOST_SHARE * timedMs;
+/** Late frames that go on at the lowest scale are not the pixels' while what is timed fills less than this share of the budget, and are let be for this long (ms). */
+const PIXELS_LEAST_SHARE = 0.5;
+const LET_BE_MS = 480_000;
 /** The share of a frame's GPU time that does not follow the pixels (shadow maps, the light's update, the upscale), for what the lowest scale would need. */
 const FIXED_SHARE = 0.3;
 
@@ -149,6 +162,9 @@ export class DynamicResolution {
   private unseenHold = UNSEEN_HOLD_MS;
   private waitedAt = -Infinity;
   private forgotAt = -Infinity;
+  /** The late frames counted last came at the lowest scale, and until when none are counted since that did not end them. */
+  private atLeast = false;
+  private letBeUntil = -Infinity;
 
   constructor(min: number, max: number) {
     this.min = min;
@@ -173,6 +189,8 @@ export class DynamicResolution {
     this.waits = 0;
     this.unseen = 0;
     this.unseenHold = UNSEEN_HOLD_MS;
+    this.atLeast = false;
+    this.letBeUntil = -Infinity;
     this.clearWindow();
   }
 
@@ -254,11 +272,14 @@ export class DynamicResolution {
   private decide(now: number, budget: number): void {
     if (now - this.lastDownAt > DRS_SETTLE_MS) this.upWait = DRS_UP_WINDOWS;
     const waiting = this.keepsWaiting(now);
+    const cpu = this.cpuSum / Math.max(1, this.cpuN);
     if (this.measuresGpu) {
       // A window without a resolved GPU time (resolves lag a few frames) decides nothing.
       if (this.gpuN === 0) return;
       const timed = this.gpuSum / this.gpuN + this.besideSum / this.cpuN;
-      if (waiting) this.unseen = Math.max(this.unseen, budget - timed);
+      if (waiting) this.unseen = this.notThePixels(now, timed, budget) ? 0 : Math.max(this.unseen, budget - timed);
+      // (Also what was learned while the page had less to do.)
+      if (cpu >= budget * DRS_CPU_SHARE) this.unseen = Math.min(this.unseen, unseenMost(timed));
       const load = timed + this.unseen;
       this.source = 'gpu';
       this.loadMs = load;
@@ -283,7 +304,6 @@ export class DynamicResolution {
     }
     if (this.intervalN === 0) return;
     const interval = this.intervalSum / this.intervalN;
-    const cpu = this.cpuSum / Math.max(1, this.cpuN);
     this.source = 'frame';
     this.loadMs = interval;
     if (waiting || (interval > budget * DRS_FRAME_SLOW && cpu < budget * DRS_CPU_SHARE)) {
@@ -313,6 +333,7 @@ export class DynamicResolution {
    * (the scene that needed it may be gone).
    */
   private keepsWaiting(now: number): boolean {
+    if (now < this.letBeUntil) this.waited = false;
     this.waits = ((this.waits << 1) | (this.waited ? 1 : 0)) & ((1 << WAIT_WINDOWS) - 1);
     if (this.waited) this.waitedAt = now;
     this.waited = false;
@@ -328,6 +349,16 @@ export class DynamicResolution {
       this.forgotAt = now;
     }
     return false;
+  }
+
+  /** Whether late frames that keep coming (`timed`: what the timestamps hold of a frame) came at the lowest scale the last time already: fewer pixels do not end them. */
+  private notThePixels(now: number, timed: number, budget: number): boolean {
+    const before = this.atLeast;
+    this.atLeast = this.scale <= this.min + 1e-6;
+    if (!before || !this.atLeast || timed >= budget * PIXELS_LEAST_SHARE) return false;
+    this.atLeast = false;
+    this.letBeUntil = now + LET_BE_MS;
+    return true;
   }
 
   private down(now: number, to: number): void {

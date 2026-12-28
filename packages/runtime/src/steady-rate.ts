@@ -5,7 +5,8 @@
  * picture moves unevenly though it averages 100 frames a second, and 60 even ones look smoother. So a page that keeps
  * missing refreshes draws every second one (then every third) for as long as it needs to, never fewer a second than it
  * is told: a quality level that promises a rate keeps to it, late frames and all, and any other goes down to
- * {@link HELD_FRAME_RATE}.
+ * {@link HELD_FRAME_RATE}. Where many frames miss even that one, waiting for it evens nothing out: they are drawn as
+ * they come ({@link SteadyRate.missed}), the quick ones sooner, until nearly all of them would be in time for it again.
  *
  * A few late frames in every window, window after window, are a judder too: a GPU that needs 17.2 ms of a 16.7 ms
  * refresh misses one in thirty for as long as it runs. That rate is given up as well where the one below still is a
@@ -29,6 +30,8 @@ const WINDOW = 120;
 const TRIAL_WINDOW = 40;
 /** The share of a window's frames that may come late: past it the rate is given up. */
 const LATE_SHARE = 0.1;
+/** The share of them at the slowest rate past which no frame waits for it: several a second, whatever the others keep to. */
+const MISSED_SHARE = 0.2;
 /** The share past which a window judders, and the windows in a row that make it steady (8 s at 60 Hz). */
 const JUDDER_SHARE = 0.02;
 const JUDDER_WINDOWS = 4;
@@ -61,6 +64,8 @@ export class SteadyRate {
   least: number = HELD_FRAME_RATE;
   /** Refreshes a drawn frame is shown for. */
   every = 1;
+  /** So many frames take longer than that, the most there is, that they are drawn as they come. */
+  missed = false;
   private gpuMs: number | null = null;
   private gpuLeastMs: number | null = null;
   private last = Number.NaN;
@@ -80,6 +85,11 @@ export class SteadyRate {
   gpuNeeds(gpu: GpuNeeds): void {
     this.gpuMs = gpu.nowMs;
     this.gpuLeastMs = gpu.leastMs;
+  }
+
+  /** The time between frames at the rate held on a display of `displayMs`: that many refreshes, and never fewer frames a second than it goes down to, whatever the display is read as for a moment. */
+  heldMs(displayMs: number): number {
+    return Math.min(this.every * displayMs, 1000 / (this.least * LEAST_SHARE));
   }
 
   /** The page's own work in the frame just drawn (ms). */
@@ -104,7 +114,7 @@ export class SteadyRate {
     }
     this.frames += 1;
     // A cap between two divisions of the display alternates them: the longer of the two is on time.
-    const due = from + Math.max(this.every, Math.ceil(intervalMs / displayMs - 0.1)) * displayMs;
+    const due = from + Math.max(this.heldMs(displayMs), Math.ceil(intervalMs / displayMs - 0.1) * displayMs);
     const late = t > due + Math.max(LATE_BY * displayMs, LATE_BY_INTERVAL * intervalMs);
     if (late) this.late += 1;
     if (this.frames >= (this.trial ? TRIAL_WINDOW : WINDOW)) {
@@ -115,19 +125,21 @@ export class SteadyRate {
   }
 
   private judge(t: number, displayMs: number, intervalMs: number): void {
-    const interval = Math.max(this.every * displayMs, intervalMs);
+    const interval = Math.max(this.heldMs(displayMs), intervalMs);
     const late = this.late / this.frames;
+    if (this.missed && late > LATE_SHARE) return;
+    this.missed = false;
     const trial = this.trial;
     this.trial = false;
     this.juddered = late > JUDDER_SHARE ? this.juddered + 1 : 0;
     if (late > LATE_SHARE) {
       if (!trial && this.waited < RESOLUTION_WINDOWS && this.over(this.gpuMs, interval) === true && this.over(this.gpuLeastMs, interval) === false) this.waited += 1;
-      else this.slower(t, displayMs, intervalMs);
+      else this.slower(t, displayMs, intervalMs, late);
       return;
     }
     this.waited = 0;
     if (this.juddered >= JUDDER_WINDOWS) {
-      if (1000 / (this.below(displayMs, intervalMs) * displayMs) >= FAST_RATE * LEAST_SHARE || this.over(this.gpuLeastMs, interval) === true) this.slower(t, displayMs, intervalMs);
+      if (1000 / (this.below(displayMs, intervalMs) * displayMs) >= FAST_RATE * LEAST_SHARE || this.over(this.gpuLeastMs, interval) === true) this.slower(t, displayMs, intervalMs, late);
     } else if (this.every > 1) this.faster(t, displayMs);
   }
 
@@ -141,9 +153,12 @@ export class SteadyRate {
     return Math.max(this.every, Math.round(intervalMs / displayMs)) + 1;
   }
 
-  private slower(t: number, displayMs: number, intervalMs: number): void {
+  private slower(t: number, displayMs: number, intervalMs: number, late: number): void {
     const next = this.below(displayMs, intervalMs);
-    if (1000 / (next * displayMs) < this.least * LEAST_SHARE) return;
+    if (1000 / (next * displayMs) < this.least * LEAST_SHARE) {
+      this.missed = this.every > 1 && late > MISSED_SHARE;
+      return;
+    }
     // Missed again soon after it was tried: longer until the next try.
     this.hold = t - this.since < this.hold ? Math.min(HOLD_MAX_MS, this.hold * 2) : HOLD_MS;
     this.every = next;
