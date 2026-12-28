@@ -156,6 +156,33 @@ describe('dynamic resolution', () => {
       // One that is timed at two thirds is behind it all the same, and so is one the page leaves nearly all of the frame.
       expect(late(28, 22).current()).toBeLessThan(1);
       expect(late(8, 7).current()).toBeLessThan(1);
+      // Nor is what was learned while the page had little to do (a loading screen) kept once it is busy.
+      const after = new DynamicResolution(0.5, 1);
+      for (let i = 0; i < 120; i++) after.frame({ now: i * HELD, gpuMs: 7, measuresGpu: true, intervalMs: HELD, cpuMs: 8, budgetMs: HELD, waited: i % 5 === 0 ? 1 : 0 });
+      expect(after.state().unseenMs).toBeGreaterThan(HELD / 2);
+      for (let i = 120; i < 360; i++) after.frame({ now: i * HELD, gpuMs: 7, measuresGpu: true, intervalMs: HELD, cpuMs: 28, budgetMs: HELD, waited: i % 5 === 0 ? 1 : 0 });
+      expect(after.current()).toBe(1);
+      expect(after.state().unseenMs).toBeLessThan(HELD / 4);
+    });
+
+    it('where the lowest scale does not end them they are not the pixels: the picture is drawn at its own again', () => {
+      const d = new DynamicResolution(0.5, 1);
+      // Late once a second at any scale, 6 ms timed: a browser's thread that needs as long whatever is drawn.
+      waiting(d, 0, 20_000, pixels(6), everySecond);
+      expect(d.state().stepsDown).toBeGreaterThan(1);
+      waiting(d, 20_000, 40_000, pixels(6), everySecond);
+      expect(d.current()).toBe(1);
+      expect(d.state().unseenMs).toBe(0);
+      const downs = d.state().stepsDown;
+      waiting(d, 60_000, 240_000, pixels(6), everySecond);
+      expect(d.current()).toBe(1);
+      expect(d.state().stepsDown).toBe(downs);
+    });
+
+    it('a card timed at most of the budget stays at the lowest scale through them', () => {
+      const d = new DynamicResolution(0.8, 1);
+      waiting(d, 0, 60_000, pixels(14), everySecond);
+      expect(d.current()).toBe(0.8);
     });
 
     it('two or three hitches are not that', () => {

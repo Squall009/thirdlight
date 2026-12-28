@@ -87,6 +87,11 @@ export class SteadyRate {
     this.gpuLeastMs = gpu.leastMs;
   }
 
+  /** The time between frames at the rate held on a display of `displayMs`: that many refreshes, and never fewer frames a second than it goes down to, whatever the display is read as for a moment. */
+  heldMs(displayMs: number): number {
+    return Math.min(this.every * displayMs, 1000 / (this.least * LEAST_SHARE));
+  }
+
   /** The page's own work in the frame just drawn (ms). */
   did(ms: number): void {
     if (this.worked < WINDOW) this.work[this.worked++] = ms;
@@ -109,7 +114,7 @@ export class SteadyRate {
     }
     this.frames += 1;
     // A cap between two divisions of the display alternates them: the longer of the two is on time.
-    const due = from + Math.max(this.every, Math.ceil(intervalMs / displayMs - 0.1)) * displayMs;
+    const due = from + Math.max(this.heldMs(displayMs), Math.ceil(intervalMs / displayMs - 0.1) * displayMs);
     const late = t > due + Math.max(LATE_BY * displayMs, LATE_BY_INTERVAL * intervalMs);
     if (late) this.late += 1;
     if (this.frames >= (this.trial ? TRIAL_WINDOW : WINDOW)) {
@@ -120,7 +125,7 @@ export class SteadyRate {
   }
 
   private judge(t: number, displayMs: number, intervalMs: number): void {
-    const interval = Math.max(this.every * displayMs, intervalMs);
+    const interval = Math.max(this.heldMs(displayMs), intervalMs);
     const late = this.late / this.frames;
     if (this.missed && late > LATE_SHARE) return;
     this.missed = false;

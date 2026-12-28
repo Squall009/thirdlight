@@ -174,7 +174,7 @@ less than half a refresh early still draws, so vsync jitter never halves a
 60 Hz display at 30, and a drawn frame a whole refresh late starts the grid
 again there (a 50 ms frame is followed by 33, not by a quick 17). The
 display's rate is the shortest cluster of the recent callback intervals or of
-those after a skipped callback, and rises only on the latter: a page whose frames take
+those after a skipped callback, and rises only on the latter, once they stay longer: a page whose frames take
 longer than a refresh gets no callbacks for the refreshes it works through, so
 its own interval is never taken for the display's. A cap at (or within 10 % above)
 the display's rate draws every frame, as does a cap above it. A page that keeps missing
@@ -264,7 +264,9 @@ player may change:
   timestamps add up to, until half a minute has passed without one
   (`unseenMs`: what was added). Where the page's own work takes more than 60 % of
   the frame, what it does besides is as likely late, and at most half of what is
-  timed and 2 ms are added. When frames are to come faster again the scale
+  timed and 2 ms are added. Late frames that go on at the lowest scale, though less
+  than half of the frame is timed, are not the GPU's: for eight minutes they are
+  not counted, and the scale goes back up. When frames are to come faster again the scale
   that fits the shorter time is taken at once. On WebGPU a step costs no more
   than any frame: the pictures' textures keep the size of the highest scale and
   a smaller picture uses a part of them (so GPU memory does not shrink with the

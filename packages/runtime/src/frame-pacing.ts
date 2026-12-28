@@ -21,7 +21,8 @@
  * estimate is the shortest cluster of the recent intervals (a few alike), or
  * of those that start at a skipped callback (no frame's work in them: one
  * refresh), where a page that works through nearly all of its refreshes has
- * them; and it rises on such alone. A median of the intervals would read a slow
+ * them; and it rises on such alone, once they have been longer for a while (a
+ * busy page's are for moments). A median of the intervals would read a slow
  * page's 33 ms as the display's, draw every callback under a 30 cap, and
  * then draw a fast frame one refresh after a slow one (40 Hz, not 30). A
  * display that truly slows mid-run without a skipped callback keeps the old
@@ -62,10 +63,7 @@ const DISPLAY_MATCH = 0.9;
 const DISPLAY_SAMPLES = 30;
 /** Intervals that make a cluster: one or two short ones (a late callback's successor) are not the display. */
 const CLUSTER_MIN = 3;
-/**
- * A cluster's intervals lie within this ratio of its shortest (wide for vsync jitter, narrow enough that one
- * refresh and two never meet); a cluster this much above the estimate is the page's own interval, not the display's.
- */
+/** A cluster's intervals lie within this ratio of its shortest (wide for vsync jitter, narrow enough that one refresh and two never meet). */
 const CLUSTER_BAND = 1.5;
 /**
  * A cluster within this share of the estimate is the same display's: the estimate goes this far towards it a callback.
@@ -74,6 +72,8 @@ const CLUSTER_BAND = 1.5;
  */
 const SAME_DISPLAY = 0.2;
 const DISPLAY_FOLLOW = 0.01;
+/** Callbacks in a row whose clusters are all longer than that before the display is taken to have slowed. */
+const SLOWER_CALLBACKS = 60;
 /** A drawn frame this share of a refresh past the grid missed its refresh (on time is within half a refresh). */
 const LATE_SHARE = 0.75;
 /** Callbacks the display's rate needs before pacing starts (every frame draws until then: a few at the start). */
@@ -130,6 +130,8 @@ export class FramePacer {
   private idleAt = 0;
   private lastSkipped = false;
   private displayMs = 0;
+  /** The callbacks in a row whose clusters were longer than the estimate. */
+  private slowerFor = 0;
   private readonly steady = new SteadyRate();
   /** How long a draw and the page's jobs behind it hold up the next callback (ms): the longest of late, forgotten over a few seconds. */
   private heldMs = 0;
@@ -168,6 +170,8 @@ export class FramePacer {
   setLevelCap(fps: unknown): boolean {
     const cap = frameRateCapOf(fps);
     if (cap === undefined) return false;
+    // (A host tells it before every frame.)
+    if (cap === this.level) return true;
     this.level = cap;
     // A level's own cap is the rate it is made to hold: a miss now and then is better than half of it.
     this.steady.least = Math.min(cap ?? HELD_FRAME_RATE, UNCAPPED_TARGET_FPS);
@@ -200,8 +204,8 @@ export class FramePacer {
 
   /** The time between drawn frames (ms) asked for now (0: every refresh). */
   private interval(): number {
-    const every = this.pin === undefined && !this.steady.missed ? this.steady.every : 1;
-    return every > 1 ? Math.max(this.capped(), every * this.displayMs) : this.capped();
+    const held = this.pin === undefined && !this.steady.missed && this.steady.every > 1;
+    return held ? Math.max(this.capped(), this.steady.heldMs(this.displayMs)) : this.capped();
   }
 
   /** A frame is drawn at `t`, its callback run at `nowMs`. */
@@ -235,14 +239,20 @@ export class FramePacer {
     const cluster = Math.min(shortestCluster(s) ?? Number.POSITIVE_INFINITY, idleMs);
     if (cluster === Number.POSITIVE_INFINITY) {
       if (this.displayMs === 0) this.displayMs = s[s.length >> 1]!;
-    } else if (this.displayMs === 0 || cluster <= this.displayMs * CLUSTER_BAND) {
-      // The first estimate, or the short cluster where it was (or shorter): follow it.
-      const off = cluster - this.displayMs;
-      this.displayMs += Math.abs(off) < this.displayMs * SAME_DISPLAY ? off * DISPLAY_FOLLOW : off;
-    } else if (idleMs !== Number.POSITIVE_INFINITY) {
-      // The short intervals are gone, the idle ones too: the display itself slowed.
-      this.displayMs = idleMs;
+      return;
     }
+    const off = cluster - this.displayMs;
+    if (this.displayMs === 0 || off < -this.displayMs * SAME_DISPLAY) {
+      // The first estimate, or a faster display than the page's own intervals let it be taken for.
+      this.displayMs = cluster;
+    } else if (off < this.displayMs * SAME_DISPLAY) this.displayMs += off * DISPLAY_FOLLOW;
+    else if (idleMs !== Number.POSITIVE_INFINITY) {
+      // The short intervals are gone, the idle ones too: the display itself slowed, if that stays so.
+      this.slowerFor += 1;
+      if (this.slowerFor < SLOWER_CALLBACKS) return;
+      this.displayMs = idleMs;
+    } else return;
+    this.slowerFor = 0;
   }
 
   private sortedOf(ring: Float64Array, n: number): Float64Array {
