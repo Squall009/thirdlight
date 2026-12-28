@@ -71,13 +71,16 @@ export class HostOverlays {
       readonly dom: () => HostDom | null;
       readonly container: HostDomNode;
       readonly adapter: () => HostRenderAdapter | null;
+      /** Whether a screen of the project's lets nothing of the picture be seen (absent: it has none). */
+      readonly screenHides?: () => boolean;
     },
   ) {}
 
   /** Once per host frame, before the pictures are drawn. */
   frame(rt: Runtime): void {
     this.letterbox(rt);
-    this.fadeOver(rt);
+    const faded = this.fadeOver(rt) >= 1;
+    this.o.adapter()?.pictureCovered?.(faded || this.o.screenHides?.() === true);
   }
 
   dispose(): void {
@@ -171,14 +174,15 @@ export class HostOverlays {
     return { opacity: 1 - k, color: fadeIn.color };
   }
 
-  private fadeOver(rt: Runtime): void {
+  /** The fade over the pictures, and how opaque it is. */
+  private fadeOver(rt: Runtime): number {
     const screen = rt.timelineView?.()?.screen;
     const timelines = screen === undefined || !Number.isFinite(screen.opacity) ? 0 : Math.max(0, Math.min(1, screen.opacity));
     const transition = this.transitionFade(rt);
     const opacity = Math.max(timelines, transition?.opacity ?? 0);
     if (this.fade === null) {
       const dom = this.o.dom();
-      if (opacity <= 0 || dom === null) return;
+      if (opacity <= 0 || dom === null) return 0;
       const node = dom.createElement('div');
       node.setAttribute?.('data-tl-fade', '0');
       this.o.container.appendChild(node);
@@ -187,9 +191,10 @@ export class HostOverlays {
     const color = transition !== null && transition.opacity >= timelines ? transition.color : screen !== undefined && /^#[0-9a-f]{6}$/.test(screen.fade) ? screen.fade : '#000000';
     const shown = Math.round(opacity * 1000) / 1000;
     const key = `${color}|${shown}`;
-    if (this.fade.shown === key) return;
+    if (this.fade.shown === key) return shown;
     this.fade.shown = key;
     styleNode(this.fade.node, `position:fixed;inset:0;background:${color};opacity:${shown};pointer-events:none;z-index:5;${opacity > 0 ? '' : 'display:none;'}`);
     this.fade.node.setAttribute?.('data-tl-fade', String(shown));
+    return shown;
   }
 }

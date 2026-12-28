@@ -8,12 +8,14 @@ import { El, elementsOf, fakeDom } from './test-dom';
 
 function overlays() {
   const container = new El('div');
-  const now = { lenses: {} as Record<string, number>, screen: null as { letterbox: number; opacity: number; fade: string } | null, pictures: null as readonly PicturePart[] | null };
+  /** What the adapter was told before each frame: whether anything of its picture can be seen. */
+  const covered: boolean[] = [];
+  const now = { screenHides: false, lenses: {} as Record<string, number>, screen: null as { letterbox: number; opacity: number; fade: string } | null, pictures: null as readonly PicturePart[] | null };
   const runtime = {
     readCameraView: (_p: number[], _r: number[], view = 'main') => ({ fovY: 60, near: 0.1, far: 100, letterbox: now.lenses[view] ?? 0 }),
     timelineView: () => (now.screen === null ? null : { screen: now.screen }),
   } as unknown as Runtime;
-  const over = new HostOverlays({ dom: () => fakeDom as never, container: container as never, adapter: () => ({ pictureParts: () => now.pictures }) as unknown as HostRenderAdapter });
+  const over = new HostOverlays({ dom: () => fakeDom as never, container: container as never, adapter: () => ({ pictureParts: () => now.pictures, pictureCovered: (on: boolean) => void covered.push(on) }) as unknown as HostRenderAdapter, screenHides: () => now.screenHides });
   /** Where the bars that show are, a pair for each picture. */
   const bars = (): string[][] => {
     over.frame(runtime);
@@ -24,7 +26,7 @@ function overlays() {
       .filter(([top]) => !top!.includes('display:none'))
       .map((pair) => pair.map((c) => c.replace('position:fixed;', '').replace(';background:#000;pointer-events:none;z-index:4;', '')));
   };
-  return { over, container, now, bars, runtime };
+  return { over, container, now, bars, runtime, covered };
 }
 
 const LEFT = { left: 0, top: 0, width: 640, height: 720 };
@@ -79,5 +81,15 @@ describe('what the host lays over the pictures', () => {
     expect(fade.style['cssText']).toContain('display:none');
     over.dispose();
     expect(container.children).toEqual([]);
+  });
+
+  it('tells the adapter before each frame whether anything of its picture can be seen', () => {
+    const { over, now, runtime, covered } = overlays();
+    const fades = [null, 0.98, 1, 1, 0.5].map((opacity) => (opacity === null ? null : { letterbox: 0, opacity, fade: '#000000' }));
+    for (now.screen of fades) over.frame(runtime);
+    expect(covered).toEqual([false, false, true, true, false]);
+    // A screen of the project's that hides it does as much as a fade.
+    for (now.screenHides of [true, false]) over.frame(runtime);
+    expect(covered.slice(5)).toEqual([true, false]);
   });
 });

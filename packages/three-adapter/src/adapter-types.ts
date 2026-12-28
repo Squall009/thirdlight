@@ -628,6 +628,11 @@ export interface SceneAdapter {
   warm?(d: WarmDraw): void;
   /** Whether the host's scenes are ready now (no transition waiting, none loading): programs frames build from then on are counted. */
   scenesReady?(ready: boolean): void;
+  /**
+   * Whether something of the page lies over the whole picture now (a loading screen, the view faded out), told before
+   * each frame: nobody sees its frames, so what is made behind it (a scene put in its place, its programs) has the page.
+   */
+  pictureCovered?(covered: boolean): void;
   /** The page's local lights as the clusters gathered them last (point, spot, area and effect lights, world space; read, never written). */
   localLights?(): import('./cluster-build').ClusterLights;
   /** The GPU time (ms) and frames measured since the last call; null where nothing is measured (no timestamp queries). */

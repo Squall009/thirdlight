@@ -82,6 +82,10 @@ type FrameResult = { ok: true } | { ok: false; error: AdapterError };
 const THROWN_KEPT = 8;
 /** Of the time the start's models take to come in, how much goes to frames that prepare what nobody sees yet. */
 const UNSEEN_SHARE = 0.1;
+/** The same of the time the programs of a scene that comes in unseen take: its frames find the next ones to make. */
+const ARRIVAL_SHARE = 0.25;
+/** The longest (ms) no frame is drawn there. */
+const ARRIVAL_REST_MS = 250;
 /** No wind: the clouds stay where their start puts them. */
 const STILL_AIR = Object.freeze({ dirX: 1, dirZ: 0, speed: 0 });
 
@@ -300,6 +304,12 @@ export class AdapterFrame {
     return !this.drawn && !models.startIn && now - this.worked.at < this.worked.ms / UNSEEN_SHARE && precompile.startWaits(this.startHeld, now);
   }
 
+  /** Whether this frame leaves the page to the programs of a scene that comes in unseen: nobody misses it, and none of them waits for one. */
+  private leavesToPrograms(now: number): boolean {
+    const { unseen, precompile, scenes } = this.p;
+    return unseen.on && this.drawn && !scenes.underway && !precompile.idle() && now - this.worked.at < Math.min(ARRIVAL_REST_MS, this.worked.ms / ARRIVAL_SHARE);
+  }
+
   /**
    * A paused game's picture stands still anyway: after a quality change the last one stays until everything in it has
    * its programs again, and nothing is seen to go and come back. No longer than for any precompile, and not in a game
@@ -346,10 +356,11 @@ export class AdapterFrame {
     const renderer = this.liveRenderer(out);
     if (renderer === null) return out.result;
     p.afterReady.follow(renderer as unknown as object);
-    // While a precompile runs (or the start's models come in), a skipped frame does none of the frame's work (the
-    // transform sync, the batches): the compile gets the main thread, and the frame after it starts from now.
+    // While a precompile runs (or the start's models come in, or the programs of a scene nobody sees yet), a skipped
+    // frame does none of the frame's work (the transform sync, the batches): the compile gets the main thread, and the
+    // frame after it starts from now.
     const pacer = buildPacerOf(renderer as unknown as object);
-    if (!force && (p.precompile.running(performance.now()) || this.leavesToModels(frameStart))) {
+    if (!force && (p.precompile.running(performance.now()) || this.leavesToModels(frameStart) || this.leavesToPrograms(frameStart))) {
       this.skipped = true;
       frameArbiter.held();
       pacer.quiet();
@@ -366,6 +377,14 @@ export class AdapterFrame {
       const worldError = this.syncWorld();
       P.end(FS.sync);
       if (worldError !== null) return { ok: false, error: worldError };
+      // A scene that comes in unseen is put in its place, all of it, before anything is made for it: what is made for a
+      // part of it and the lights there are by then is made again once the rest is there.
+      if (!force && p.unseen.on && this.drawn && p.scenes.underway) {
+        this.skipped = true;
+        frameArbiter.held();
+        pacer.quiet();
+        return { ok: true };
+      }
       p.pictures.follow({ docs: p.entities.docs, graph: p.graph, held: p.held });
       this.stepPresentation(!force && !this.drawn);
       const { camera } = p.pictures.first;
@@ -397,7 +416,8 @@ export class AdapterFrame {
         p.clusters.warmShadowCasters(renderer, objects, pipelines);
         return pipelines === null || pipelines.length === 0 ? SETTLED_PRECOMPILE : { ...SETTLED_PRECOMPILE, pipelines: Promise.allSettled(pipelines) };
       };
-      const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
+      const unseen = (): boolean => !this.drawn || p.unseen.on;
+      const chainPrecompile = unseen() ? () => unseen() && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true : null;
       // The lights a named voxel world brings join before this frame's programs are built.
       voxelWorldDecalsOf(p.scene)?.beforePrograms?.();
       const stands = !force && this.pausedHold(performance.now());
@@ -477,8 +497,10 @@ export class AdapterFrame {
           p.turns.frameDrawn();
           // A running game: what works beside the drawing shares what the next frames have left.
           if (p.opts.slicedScenes === true) frameArbiter.shown(performance.now());
-          // Programs being built ahead go on in what this frame leaves.
-          pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
+          // Programs being built ahead go on in what this frame leaves; those of a scene nobody sees yet have the page.
+          p.unseen.presented();
+          if (p.unseen.on) pacer.quiet();
+          else pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
           ktx2FrameDrawn(pacer);
         }
       }

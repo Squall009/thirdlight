@@ -586,6 +586,72 @@ describe('the precompile gate', () => {
     vi.restoreAllMocks();
   });
 
+  /** A gate whose frames present, and whether what will be in the picture comes in unseen. */
+  const presenting = async (): Promise<{ gate: PrecompileGate; now: { unseen: boolean } }> => {
+    const now = { unseen: false };
+    const gate = new PrecompileGate(() => false, () => true, undefined, () => now.unseen);
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    gate.holds(() => false, null);
+    gate.presented();
+    return { gate, now };
+  };
+
+  it('holds the frames nobody sees for a change of the scene, as before the first picture, and lets them go once they are seen', async () => {
+    const { gate, now } = await presenting();
+    const ran: unknown[] = [];
+    const whole = job();
+    const compile = (objects: unknown, reason: unknown): Precompile => (ran.push([objects, reason]), whole.job);
+    const holds = (): boolean => gate.holds(() => false, compile as never);
+    // Seen: the frames go on with the programs they have.
+    gate.turned();
+    gate.arrived();
+    expect([gate.goesOn(), holds(), ran]).toEqual([true, false, []]);
+    now.unseen = true;
+    gate.turned();
+    gate.arrived();
+    expect([gate.goesOn(), gate.presents(), holds(), ran]).toEqual([false, true, true, [[undefined, 'scene']]]);
+    expect([holds(), gate.active()]).toEqual([true, true]);
+    // The screen goes before all of it is there: the rest is built beside the frames.
+    now.unseen = false;
+    expect([holds(), gate.active(), gate.idle()]).toEqual([false, false, false]);
+    whole.settle();
+    await flush();
+    expect([holds(), gate.idle(), ran.length]).toEqual([false, true, 1]);
+  });
+
+  it('builds what comes in unseen in long runs, one behind the other without a frame between them', async () => {
+    const { gate, now } = await presenting();
+    const ran: number[] = [];
+    const compile = (objects: unknown[]): Precompile => (ran.push(objects.length), { ...job().job, done: Promise.resolve() });
+    const goOn = async (): Promise<void> => {
+      for (let i = 0; i < 10; i += 1) await new Promise((go) => setTimeout(go, 0));
+    };
+    const some = (n: number): never => Array.from({ length: n }, (_, i) => [{ i }]) as never;
+    gate.wantBackground(some(80));
+    const frame = (): boolean => gate.holds(() => false, compile as never, null, () => now.unseen);
+    // Seen: a short run a frame.
+    expect(frame()).toBe(false);
+    await goOn();
+    expect(ran).toHaveLength(1);
+    const short = ran[0]!;
+    expect(short).toBeLessThan(10);
+    now.unseen = true;
+    expect(frame()).toBe(false);
+    await goOn();
+    expect(ran).toEqual([short, 64, 80 - 64 - short]);
+    expect(gate.idle()).toBe(true);
+    // One that is to be built by itself is; and none goes on by itself once the picture is seen.
+    gate.wantBackground(some(1), () => void (now.unseen = false), false, true);
+    gate.wantBackground(some(2));
+    frame();
+    await goOn();
+    expect(ran.slice(3)).toEqual([1]);
+    expect(gate.idle()).toBe(false);
+  });
+
   it('bumps generation and passes false to group done callbacks when a compile throws or rejects', async () => {
     const gate = new PrecompileGate(() => false);
     // Complete the initial 'start' compile so queued background groups run next.

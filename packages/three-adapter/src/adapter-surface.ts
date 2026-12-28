@@ -72,6 +72,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     if (state.disposed) return { ok: true, alreadyDisposed: true };
     state.disposed = true;
     p.afterReady.dispose();
+    p.unseen.cover(false);
     p.scenes.dispose();
     channelView?.dispose();
     p.isolation.dispose();
@@ -162,7 +163,9 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
       // The loading screen still covers this frame: the room a walk will ask for is made now.
       if (ready && !p.afterReady.scenesReady) p.occlusion.spareRoom();
       p.afterReady.setReady(ready);
+      p.unseen.setReady(ready);
     },
+    pictureCovered: (covered) => p.unseen.cover(covered),
     localLights: () => p.clusters.lights,
     takeGpuTime: () => p.gpuTiming.take(),
     gpuPasses: () => p.gpuTiming.lastPasses(),

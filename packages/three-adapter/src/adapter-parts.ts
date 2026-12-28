@@ -41,6 +41,7 @@ import type { ScenePictures } from './scene-picture';
 import type { SkinPalettes } from './skin-palettes';
 import type { GpuLoad } from './gpu-headroom';
 import type { HeldObjects } from './held-objects';
+import type { UnseenScene } from './unseen-scene';
 
 /** What the parts share and change. */
 export interface AdapterState {
@@ -93,6 +94,8 @@ export interface AdapterParts {
   readonly held: HeldObjects;
   readonly occlusion: OcclusionCuller;
   readonly precompile: PrecompileGate;
+  /** Whether what will be in the picture comes in unseen: no frame is missed, and what is made for it has the page. */
+  readonly unseen: UnseenScene;
   /** The scene's lights as they change under the frames: what is on the screen keeps its programs until the others are built. */
   readonly turns: LightingTurns;
   /** Programs drawn frames built after the host's scenes were ready (counted by material and pass). */

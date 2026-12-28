@@ -41,6 +41,13 @@
  * reports itself built, so the draws handed first can show while later ones
  * still build.
  *
+ * While what will be in the picture comes in unseen (`unseen-scene.ts`: a
+ * loading screen over it) nobody misses a frame, and the programs are what
+ * is waited for: a change of the scene holds the present as before the first
+ * picture, until the picture is seen again, and what is built in the
+ * background is built in runs as large as the first picture's, one behind
+ * the other without a frame between them.
+ *
  * A quality change that changes programs (quality-control.ts) compiles the
  * voxel worlds' draws first, in groups, holding the present (the last picture
  * stays: QUALITY_HOLD_MS is the aim, PRECOMPILE_STALL_MS the cap since the
@@ -60,7 +67,7 @@ import type { Precompile } from './environment-nodes';
 
 /** Draws of waiting background groups built in one run. */
 const BACKGROUND_RUN_DRAWS = 6;
-/** Draws of the groups the first picture waits for built in one run: nothing is on the screen that a longer one could hold up. */
+/** Draws of the groups built in one run where nobody sees a picture that a longer one could hold up: before the first one, and for what comes in unseen. */
 const START_RUN_DRAWS = 64;
 
 /**
@@ -88,6 +95,8 @@ interface Run {
   readonly group: readonly THREE.Object3D[] | undefined;
   /** The present waits for it, and for what it leaves to the device. */
   readonly holds: boolean;
+  /** Begun for what comes in unseen: it holds the frames nobody sees, and none once they are seen again. */
+  readonly unseen: boolean;
 }
 
 export interface PrecompileStats {
@@ -149,7 +158,7 @@ export class PrecompileGate {
   private readonly late = new Set<OnItsWay>();
   /** Shadow groups still to build, one a held frame. */
   private shadows: { readonly group: readonly THREE.Object3D[]; readonly presents: boolean }[] = [];
-  /** Queued next held group run before the first present without sleeping for a frame-rate cap tick. */
+  /** Queued next group run without sleeping for a frame-rate cap tick: before the first present, and for what comes in unseen. */
   private chainTimer: ReturnType<typeof setTimeout> | null = null;
   /** Bumped when precompile state resets or a compile gives up so cached built keys are invalidated. */
   private epoch = 0;
@@ -160,11 +169,13 @@ export class PrecompileGate {
    * @param turns whether what is on the screen can go on with the programs it has while others are built for it.
    * @param drawAgain something was built while frames present (or could not be): what waited for it shows in the next
    *   frame, and the next group starts in one. A host that draws only when asked has to be asked for it.
+   * @param unseen whether what will be in the picture comes in unseen now (`unseen-scene.ts`).
    */
   constructor(
     private readonly disposed: () => boolean,
     private readonly turns: () => boolean = () => false,
     private readonly drawAgain: () => void = () => undefined,
+    private readonly unseen: () => boolean = () => false,
   ) {}
 
   /** Something changed the programs and the picture with them: compile before the next present (the first present's wait stays the first's). */
@@ -190,9 +201,17 @@ export class PrecompileGate {
     if (!this.goesOn()) this.want();
   }
 
-  /** Whether frames present and need not stop for a program. */
-  goesOn(): boolean {
+  /** Whether frames present, and could with the programs there are. */
+  presents(): boolean {
     return this.presenting && this.turns();
+  }
+
+  /**
+   * Whether frames present and need not stop for a program. For what comes in unseen they stop: nobody misses them,
+   * and what a scene brings is made once, for the light and the look it has when all of it is there.
+   */
+  goesOn(): boolean {
+    return this.presents() && !this.unseen();
   }
 
   /** Frames are presented from now on. */
@@ -268,12 +287,13 @@ export class PrecompileGate {
 
   /**
    * The next background groups as one compile ({@link together}). Those handed as awaited stay alone (nothing is to
-   * delay them), and none of a later turn than a waiting shadow group's is taken.
+   * delay them, where a picture that lacks them is seen), and none of a later turn than a waiting shadow group's is taken.
    */
   private takeBackground(): readonly THREE.Object3D[] {
     const first = this.background.shift()!;
-    if (this.seqOf.get(first) === 0 || this.alone.has(first)) return first;
-    return this.together(first, 'background', BACKGROUND_RUN_DRAWS, this.shadows.length > 0 ? (this.seqOf.get(this.shadows[0]!.group) ?? 0) : Infinity);
+    const unseen = this.unseen();
+    if (this.alone.has(first) || (!unseen && this.seqOf.get(first) === 0)) return first;
+    return this.together(first, 'background', unseen ? START_RUN_DRAWS : BACKGROUND_RUN_DRAWS, this.shadows.length > 0 ? (this.seqOf.get(this.shadows[0]!.group) ?? 0) : Infinity);
   }
 
   /** The next groups the present waits for: before the first picture as many as wait, as one compile. */
@@ -316,9 +336,19 @@ export class PrecompileGate {
     return this.wanted !== null || this.groups.length > 0 || this.world.length > 0 || (canShadows && this.shadows.length > 0 && !this.shadows[0]!.presents);
   }
 
+  /** Something waits that the next run may begin with though no frame came: what the present waits for, and all of it for what comes in unseen. */
+  private hasNext(canShadows: boolean): boolean {
+    return this.hasHeldWork(canShadows) || (this.unseen() && (this.background.length > 0 || (canShadows && this.shadows.length > 0)));
+  }
+
+  /** Whether the present waits for `run` now. */
+  private awaited(run: Run): boolean {
+    return run.holds && (!run.unseen || this.unseen());
+  }
+
   /** The device still makes something the present waits for. */
   private awaitsDevice(): boolean {
-    for (const m of this.making) if (m.run.holds) return true;
+    for (const m of this.making) if (this.awaited(m.run)) return true;
     return false;
   }
 
@@ -358,7 +388,7 @@ export class PrecompileGate {
 
   /** A precompile that holds the present runs now (frames that are not captures are skipped). */
   active(): boolean {
-    return this.run !== null && this.run.reason !== 'background';
+    return this.run !== null && this.run.reason !== 'background' && (!this.run.unseen || this.unseen());
   }
 
   /** The running compile, whose `aside` a capture draws through (null: none). */
@@ -382,7 +412,7 @@ export class PrecompileGate {
     const r = this.run;
     if (r === null) return false;
     const deadline = r.reason === 'quality' ? this.qualitySince! + PRECOMPILE_STALL_MS : r.startedAt + PRECOMPILE_WAIT_MS;
-    if (now < deadline && now - r.job.lastProgressAt() < PRECOMPILE_STALL_MS) return r.reason !== 'background';
+    if (now < deadline && now - r.job.lastProgressAt() < PRECOMPILE_STALL_MS) return r.reason !== 'background' && (!r.unseen || this.unseen());
     r.job.release();
     this.run = null;
     this.epoch += 1;
@@ -520,7 +550,7 @@ export class PrecompileGate {
       return this.awaitsDevice();
     }
     const holds = reason !== 'background' && !presents;
-    const run: Run = { startedAt: now, reason, job, group, holds };
+    const run: Run = { startedAt: now, reason, job, group, holds, unseen: this.unseen() };
     this.run = run;
     const settle = (failed: boolean): void => {
       if (this.run !== run) return;
@@ -541,8 +571,8 @@ export class PrecompileGate {
       if (this.groups.length === 0) this.groupsSince = null;
       // The last world group built: the hold ends and frames present (the rest builds in the background).
       if (run.reason === 'quality' && this.world.length === 0) this.endHold(endedAt, false);
-      if (!holds) this.drawAgain();
-      if (chain !== null && chain() && this.hasHeldWork(shadows !== null)) {
+      if (!this.awaited(run)) this.drawAgain();
+      if (chain !== null && chain() && this.hasNext(shadows !== null)) {
         this.clearChain();
         this.chainTimer = setTimeout(() => {
           this.chainTimer = null;

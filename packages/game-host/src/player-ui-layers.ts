@@ -278,6 +278,11 @@ class Layers implements PlayerUiLayer {
     styleNode(this.parts, on ? `${PARTS_CSS}visibility:hidden;` : PARTS_CSS);
   }
 
+  /** (What each player has in their part leaves the others' pictures to be seen.) */
+  hidesPicture(): boolean {
+    return this.whole.hidesPicture();
+  }
+
   view(): UiView {
     return this.whole.view();
   }

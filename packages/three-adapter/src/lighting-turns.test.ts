@@ -62,7 +62,8 @@ async function stage(withTurns = true) {
   const now = (): number => (clock.ms += clock.tick);
   const asked: (() => void)[] = [];
   const told = { lost: 0, again: 0 };
-  const turns = new LightingTurns({ build: (built) => void asked.push(built), lost: () => void (told.lost += 1), drawAgain: () => void (told.again += 1), now });
+  const seen = { now: true };
+  const turns = new LightingTurns({ build: (built) => void asked.push(built), lost: () => void (told.lost += 1), drawAgain: () => void (told.again += 1), now, unseen: () => !seen.now });
   const alone: THREE.Object3D[] = [];
   const first = new FirstDraws((o) => void alone.push(o), now, withTurns ? turns : null);
   attachFirstDraws(scene, first);
@@ -97,7 +98,7 @@ async function stage(withTurns = true) {
     return m;
   };
   const makes = (lights: readonly THREE.Light[] | null): void => void (making = lights);
-  return { r, inner, scene, turns, first, asked, alone, told, clock, meshes, frame, compile, pass, add, makes };
+  return { r, inner, scene, turns, first, asked, alone, told, seen, clock, meshes, frame, compile, pass, add, makes };
 }
 
 const sun = (): THREE.DirectionalLight => Object.assign(new THREE.DirectionalLight(), { castShadow: false });
@@ -505,6 +506,39 @@ describe('the scene\'s lights change while frames are drawn', () => {
       expect(f.builds).toBe(0);
       for (const lights of f.under.values()) expect(lights).toEqual([day, own]);
     });
+  });
+
+  it('is no turn where nobody sees the picture: what changed is there at once, and the next picture waits for its programs', () => {
+    const meshes = [s.add(), s.add()];
+    s.compile();
+    s.frame();
+    expect(s.turns.over(Infinity)).toBe(false);
+    s.seen.now = false;
+    // Whatever changes may be shown whole: it is seen with everything else.
+    expect(s.turns.over(Infinity)).toBe(true);
+    s.scene.add(new THREE.PointLight());
+    const without = s.frame();
+    // Nothing is kept as it was, nor built in the frame.
+    expect([without.under.size, without.builds, s.turns.underway, s.asked.length]).toEqual([0, 0, false, 0]);
+    expect(s.told.lost).toBe(1);
+    s.compile();
+    // Each asked for its program too, in the frame that found the lights changed.
+    s.clock.ms += FIRST_DRAW_WAIT_MS;
+    const { under } = s.frame();
+    expect(meshes.map((m) => under.get(m)?.length)).toEqual([2, 2]);
+    expect(s.told.lost).toBe(1);
+  });
+
+  it('ends where nobody sees the picture any more', () => {
+    s.add();
+    s.compile();
+    s.frame();
+    s.scene.add(new THREE.PointLight());
+    s.frame();
+    expect([s.turns.underway, s.turns.over(Infinity)]).toEqual([true, false]);
+    s.seen.now = false;
+    s.frame();
+    expect([s.turns.underway, s.turns.over(Infinity)]).toEqual([false, true]);
   });
 
   it('starts anew with another renderer', async () => {

@@ -33,6 +33,10 @@
  * renderer's, {@link LATE_ANYWAY}): held back to a part of an interval in frames
  * of many, what arrives there would pile up faster than it is worked off.
  *
+ * While something of the page lies over the whole picture (a loading screen,
+ * {@link FrameArbiter.cover}) nobody sees whether its frames come late, and
+ * what the systems do is what is waited for: each has {@link COVERED_SLICE_MS}.
+ *
  * One arbiter per thread (each page and worker has its own copy of this
  * module): the page's host installs its tier's slices on the page, the
  * simulation's on its own thread.
@@ -58,6 +62,8 @@ const NEXT_FRAME_SHARE = 0.75;
 const USUAL_INTERVAL_MS = 1000 / 60;
 /** A part under this share of a system's own slice is no use to it: it waits for a frame with more. */
 const LEAST_PART = 1 / 16;
+/** What each of the page's systems may take of a frame nobody sees (ms): most of what it has to do at a time, and what lies over the picture still moves. */
+export const COVERED_SLICE_MS = 25;
 /** Frames after which a system waits no longer for what it went beyond before to be made up for. */
 const MOST_WAITS = 8;
 /**
@@ -299,6 +305,8 @@ export class FrameArbiter {
   private readonly page = new PageWork();
   /** A game's frames are shown, one after the other. */
   private showing = false;
+  /** Something lies over the picture: nobody sees its frames. */
+  private covered = false;
 
   /** `frameAt`: when the page's frame began ({@link pageFrameAt}). */
   constructor(private readonly frameAt: () => number | null = pageFrameAt) {}
@@ -376,14 +384,19 @@ export class FrameArbiter {
     this.showing = false;
   }
 
+  /** Whether something lies over the whole picture from now on: its frames are nothing to leave time to ({@link COVERED_SLICE_MS}). */
+  cover(on: boolean): void {
+    this.covered = on;
+  }
+
   /** What the page's systems may take of this frame together (ms; null: each has its slice, whatever the others take). */
   get sharedMs(): number | null {
-    return this.showing && this.page.at !== null && !this.page.late ? this.page.room : null;
+    return this.showing && !this.covered && this.page.at !== null && !this.page.late ? this.page.room : null;
   }
 
   /** Whether the page's systems share its frames, the one they are in begun. */
   private shares(): boolean {
-    const at = this.showing ? this.frameAt() : null;
+    const at = this.showing && !this.covered ? this.frameAt() : null;
     if (at === null) return false;
     const interval = this.interval ?? USUAL_INTERVAL_MS;
     if (this.page.at === null || at < this.page.at || at - this.page.at >= NEXT_FRAME_SHARE * interval) this.page.open(at, interval);
@@ -393,10 +406,11 @@ export class FrameArbiter {
   /** The milliseconds a slice may take now; a share slice at `intervalMs`, else at the interval the host set. */
   sliceMs(id: FrameSliceId, intervalMs?: number): number {
     const s = this.slices[id];
-    if (s.ms !== undefined) return s.ms;
+    const least = this.covered && s.thread === 'page' ? COVERED_SLICE_MS : 0;
+    if (s.ms !== undefined) return Math.max(least, s.ms);
     const interval = intervalMs ?? this.interval;
     if (interval === null || !(interval > 0)) throw new RangeError(`the ${id} slice is a share of the frame interval, and no interval is known`);
-    return (s.share ?? 0) * interval;
+    return Math.max(least, (s.share ?? 0) * interval);
   }
 
   /** Every slice with its milliseconds now (a reader's view: the profile's budget table). */

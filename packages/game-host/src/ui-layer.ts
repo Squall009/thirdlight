@@ -37,6 +37,7 @@ import { drawIcon, drawImageWidget } from './ui-image';
 import { turn, turnedIn } from './ui-mirror';
 import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node';
 import { FieldFocus } from './ui-field-focus';
+import { liesOverAll, solidBackground } from './ui-over-picture';
 import { SliceCanvases, SliceDirtyTracker, pageSliceBackend } from './ui-slice-canvas';
 import { UiAssetCache, collectStyleImages, type UiAssetFlush } from './ui-assets';
 import { applyScroll, boxOf, cutBox, isScroller, nudgeIntoView, pointerRecs, viewRect, walkClipped, type ClipBox, type ScrollState } from './ui-clip';
@@ -187,6 +188,8 @@ export interface UiLayer {
   setHud(docIds: readonly string[]): void;
   /** Hide everything it draws (true), as it is, until it is shown again: one of the engine's screens has the view alone. */
   cover(on: boolean): void;
+  /** Whether a document shown now lets nothing be seen of the picture behind the layer (a loading screen). */
+  hidesPicture(): boolean;
   /** Once per frame: $flow values and the view size. */
   frame(): void;
   /** The view the documents are drawn over (`$flow.view`, what the host reports for `ctx.ui.view()`). */
@@ -351,6 +354,12 @@ class DocView {
     this.styleImages = collectStyleImages(doc, theme);
     this.installStyles();
     this.top = this.build(doc.root, this.content, {}, false);
+  }
+
+  /** Nothing behind the document is seen. */
+  hidesPicture(): boolean {
+    const { top } = this;
+    return top !== null && !this.leaving && top.visible && solidBackground(top.w, (n) => this.styleNamed(n)) && liesOverAll(this.layer.root, [top.el, this.content, this.root]);
   }
 
   /** Focus is wanted: a modal, a document that asks for it, a host screen. */
@@ -1151,7 +1160,7 @@ const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== f
 
 class LayerImpl implements UiLayer {
   readonly dom: HostDom;
-  private readonly root: UiNode;
+  readonly root: UiNode;
   private readonly docs: ReadonlyMap<string, UiDocument>;
   private readonly themes: ReadonlyMap<string, UiTheme>;
   private model: Record<string, unknown> = {};
@@ -1442,6 +1451,10 @@ class LayerImpl implements UiLayer {
 
   cover(on: boolean): void {
     setProp(this.root, 'visibility', on ? 'hidden' : null);
+  }
+
+  hidesPicture(): boolean {
+    return !this.disposed && this.views().some((v) => v.hidesPicture());
   }
 
   frame(): void {
