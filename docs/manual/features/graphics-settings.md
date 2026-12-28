@@ -138,7 +138,10 @@ and the hover, focus, pressed and disabled looks of that part.
 | `graphicsValue`, `graphicsChanged` | a value; one the player changed |
 | `graphicsStep`, `graphicsTrack` | the arrows beside a value; the bar under it |
 
-A font set on `graphicsPanel` holds for everything in it.
+A font set on `graphicsPanel` holds for everything in it. The theme needs no UI
+document that uses it: a project with no screens of its own can have one for
+the engine's menu alone. The Shooter starter's theme *Menus* gives the menu
+the colours of its pause screen.
 
 <a id="a-menu-of-your-own"></a>
 ## A menu of your own

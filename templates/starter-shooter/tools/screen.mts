@@ -120,4 +120,22 @@ const PAUSE = {
   },
 };
 
-export const SCREEN: readonly Command[] = [HUD, RESULT, PAUSE].map((document): Command => ({ op: 'setUiDocument', args: { document } })).concat([{ op: 'setShell', args: { shell: { hud: ['hud'], screens: { pause: 'pause' } } } }]);
+/** The engine's graphics menu in the pause's colours: a style named as one of its parts takes that part's place. */
+const MENUS = {
+  uiThemeId: 'menus', name: 'Menus',
+  styles: {
+    graphicsPanel: { background: '#101316f0', color: LIGHT, radius: 6, padding: [18, 20, 18, 20] },
+    graphicsTitle: { fontSize: 26, bold: true, color: WARM },
+    graphicsButton: { background: '#ffffff14', color: LIGHT, fontSize: 16, align: 'center', radius: 4, borderWidth: 2, borderColor: '#ffffff00', hover: LIT, focus: LIT, disabled: { opacity: 0.45 } },
+    graphicsPicked: { background: '#ffa24d2e', radius: 4, borderWidth: 2, borderColor: WARM },
+    graphicsMark: { background: WARM, radius: 2 },
+    graphicsRow: { background: '#ffffff0d', color: LIGHT, padding: [0, 40, 0, 12], radius: 4, borderWidth: 2, borderColor: '#ffffff00', hover: { background: '#ffffff1f' }, focus: { background: '#ffffff1f', borderColor: LIGHT } },
+    graphicsChanged: { fontSize: 16, lineHeight: 1.25, align: 'center', color: WARM },
+  },
+};
+
+export const SCREEN: readonly Command[] = [
+  { op: 'setUiTheme', args: { theme: MENUS } },
+  ...[HUD, RESULT, PAUSE].map((document): Command => ({ op: 'setUiDocument', args: { document } })),
+  { op: 'setShell', args: { shell: { hud: ['hud'], screens: { pause: 'pause' } } } },
+];

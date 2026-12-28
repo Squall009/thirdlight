@@ -1025,8 +1025,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}),
       ...(startVariables !== undefined ? { variables: startVariables } : {}),
       ...(o.start?.options !== undefined ? { start: o.start.options } : {}),
-      // The project UI documents and themes (the host draws them).
-      ...(uiDocs !== undefined && uiDocs.length > 0 ? { ui: { documents: uiDocs, ...(manifest.uiThemes !== undefined ? { themes: manifest.uiThemes } : {}) } } : {}),
+      // The project UI documents (the host draws them) and themes (which dress the engine's own menus too, in a project without documents).
+      ui: { documents: uiDocs ?? [], ...(manifest.uiThemes !== undefined ? { themes: manifest.uiThemes } : {}) },
     };
     const host = (hostRef.current = createGameHost(config));
     // Sound starts at the game's start where the browser allows it (the editor's Play click), else on the player's
