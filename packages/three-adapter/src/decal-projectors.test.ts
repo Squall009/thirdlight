@@ -13,7 +13,7 @@ import { DECAL_ROW_TEXELS, decalRowsAt, type DecalIndex } from './decal-index';
 import { createDecalProjectors, type DecalRequestLike } from './decal-projectors';
 import { createMaterialLibrary } from './material-library';
 import { INSTANCE_SET_KEY } from './instancing';
-import { DECAL_LAYERS_KEY, ProjectedDecals, projectedDecalsOf, registerProjectedDecals } from './projected-decals';
+import { DECAL_LAYERS_KEY, DRAWS_SURFACES_KEY, ProjectedDecals, projectedDecalsOf, registerProjectedDecals } from './projected-decals';
 import { VOXEL_CHUNK_KEY } from './voxel-chunk-view';
 import { settle, testTexture } from './test-wgsl';
 
@@ -322,6 +322,8 @@ describe('what each decal marks (diagnostics reach)', () => {
     const boxB = add(20, 0.5, 1);
     add(40, 0, 1, (m) => (m.userData[DECAL_LAYERS_KEY] = 0));
     add(60, 0, 1, (m) => (m.userData[DECAL_LAYERS_KEY] = 1));
+    // One draw of all the world's ground, whose chunks are counted themselves.
+    add(50, 0, 200, (m) => Object.assign(m.userData, { [DRAWS_SURFACES_KEY]: true, [DECAL_LAYERS_KEY]: 0 }));
     const objects = new Map<string, THREE.Object3D>([['a', boxA], ['b', boxB]]);
     const ring = { size: [1.7, 1.7, 1.7], material: 'stain' };
     h.beforeFrame(

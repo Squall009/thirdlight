@@ -8,7 +8,7 @@ import type { ReliefPart } from '@thirdlight/voxel';
 
 import { SphereSide, type CullView } from './view-cull';
 import { mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
-import { reliefPlaceKey, reliefSurface, type ReliefFrame, type ReliefSurface } from './voxel-relief-draw';
+import { reliefPlaceKey, reliefSurface, type OwnReason, type ReliefFrame, type ReliefSurface } from './voxel-relief-draw';
 
 /** A level-0 chunk's bodies in its surface: the chunk, and its bodies as patches where they have come. */
 export interface SurfaceBodies {
@@ -29,19 +29,19 @@ export interface NearSurfaces {
   dispose(): void;
 }
 
-/** A surface that is asked whether it must be drawn whole by its own mesh, and what was answered last. */
+/** A surface that is asked why it must be an object of its own, and what was answered last. */
 export interface AskedSurface {
   readonly mesh: THREE.Mesh;
   /** In the world. */
   readonly sphere: THREE.Sphere;
-  whole: boolean;
+  why: OwnReason;
   /** The turn it was asked in. */
   asked: number;
 }
 
 /** What a grid needs of the draws of its world. */
 export interface GridHost {
-  drawsItself(s: AskedSurface): boolean;
+  reasonFor(s: AskedSurface): OwnReason;
   listAgain(): void;
   drop(s: ReliefSurface): void;
   gone(g: ReliefGrid): void;
@@ -63,8 +63,8 @@ export class ReliefGrid implements NearSurfaces, ReliefFrame {
   add(mesh: THREE.Mesh, bodies: SurfaceBodies | null = null): void {
     if (bodies === null) return;
     const s: GridSurface = Object.assign(
-      reliefSurface(mesh, bodies, true, () => mayBeShown(mesh) && !this.host.drawsItself(s)),
-      { sphere: new THREE.Sphere(), whole: false, asked: -1 },
+      reliefSurface(mesh, bodies, true, () => (mayBeShown(mesh) ? this.host.reasonFor(s) : 'hidden')),
+      { why: null, asked: -1 },
     );
     this.byMesh.set(mesh, s);
     this.surfaces.set(reliefPlaceKey(...bodies.at), s);

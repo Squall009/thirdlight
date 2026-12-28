@@ -138,7 +138,7 @@ export class AdapterFrame {
 
   private readonly ownDraws: OwnDraws = {
     any: () => this.p.level.seeThrough.fading || drawsDecals(this.p.scene),
-    of: (o, camera) => (this.p.level.seeThrough.fading && this.p.level.seeThrough.bitsFor(o, camera) !== 0) || decalReaches(this.p.scene, o),
+    of: (o, camera) => (this.p.level.seeThrough.fading && this.p.level.seeThrough.bitsFor(o, camera) !== 0 ? 'whole' : decalReaches(this.p.scene, o) ? 'marks' : null),
     stamp: () => (this.p.level.seeThrough.fading ? null : decalReachStamp(this.p.scene)),
     changedSince: (stamp) => decalBoxesSince(this.p.scene, stamp),
   };
