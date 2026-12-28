@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { chunkGrid, chunkKey } from './coords';
+import { describe, expect, it, vi } from 'vitest';
+import { chunkGrid, chunkKey, chunkOfKey } from './coords';
 import { DirtyTracker } from './dirty-tracker';
 import { chooseLevels, DrawnLevels } from './lod-select';
 import { createWorldStore } from './palette-store';
@@ -68,7 +68,7 @@ function makeSectionHarness(opts: HarnessOptions = {}) {
     radius,
     rules: opts.useRules ? WORLD_RULES : undefined,
     pieceTable: () => null,
-    counters: { derives: 0, shaderDerives: 0, liquidDerives: 0, gasDerives: 0, staleRefused: 0, deriveChecks: 0, swaps: 0, airDerives: 0, cancelledDerives: 0, cutDerives: 0, cutJobs: 0 },
+    counters: { derives: 0, shaderDerives: 0, liquidDerives: 0, gasDerives: 0, staleRefused: 0, deriveChecks: 0, swaps: 0, airDerives: 0, oneValueDerives: 0, cancelledDerives: 0, cutDerives: 0, cutJobs: 0 },
     rings: { apronMs: new SampleRing(), apronBytes: new SampleRing(), deriveUs: new SampleRing(), joinUs: new SampleRing() },
     isResident: (cx, cy, cz) => resident.has(chunkKey(grid, cx, cy, cz)),
     coming: () => false,
@@ -467,6 +467,53 @@ describe('chooseLevels and StreamLod swap dirtiness', () => {
     ready.delete('2:0,0,0');
     swapped!();
     expect(lod.pending(false)).toBe(true);
+  });
+
+  it('chooses again for what became ready ten times a second at most, however much comes, and always for the last of it', () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    try {
+      const seams = { setSelection: (_sel: DrawnLevels, cb: () => void) => cb(), nodeChanged: () => {} } as unknown as StreamSeams;
+      const ready = new Set<number>();
+      const lod = new StreamLod(
+        {
+          grid,
+          maxLevel: 1,
+          seams,
+          views: () => [{ at: { x: 16, y: 16, z: 16 }, ring: { ...DEFAULT_STREAM_RING, unloadRadius: 1024, unloadHeight: 32 } }],
+          ready: (l, nx, ny, nz) => l === 0 && ny === 0 && ready.has(chunkKey(grid, nx, ny, nz)),
+          emit: () => {},
+        },
+        { radii: [1024], hysteresis: 16 },
+      );
+      lod.update();
+      const before = lod.counters.choices;
+      // A chunk in every update of a second, 5 ms apart.
+      for (let i = 0; i < 200; i++) {
+        ready.add(chunkKey(grid, (i % 20) - 10, 0, Math.floor(i / 20) - 5));
+        lod.changed();
+        lod.update();
+        vi.advanceTimersByTime(5);
+      }
+      const made = lod.counters.choices - before;
+      expect(made).toBeGreaterThan(5);
+      expect(made).toBeLessThanOrEqual(11);
+      // The last ones are waited for (the streamer is not idle), then drawn.
+      expect(lod.pending()).toBe(true);
+      vi.advanceTimersByTime(100);
+      lod.update();
+      expect(lod.pending()).toBe(false);
+      for (const k of ready) {
+        const c = chunkOfKey(grid, k, { cx: 0, cy: 0, cz: 0 });
+        expect(lod.drawn.drawn(0, c.cx, c.cy, c.cz)).toBe(true);
+      }
+      // A view that moves is followed at once.
+      const still = lod.counters.choices;
+      lod.setFoci([{ x: 80, y: 16, z: 16 }]);
+      lod.update();
+      expect(lod.counters.choices).toBe(still + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('matches inDetailReach in nearOnly mode and includes extra foci in inLevel0Reach', () => {

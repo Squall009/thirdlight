@@ -81,7 +81,7 @@ function rig(table: VoxelCoverTable = TABLE): {
   /** What stands on the world besides its voxels (a structure's stamp), as the stream asks it a chunk at a time. */
   stamps: { built: ((cx: number, cy: number, cz: number) => Uint8Array | null) | null };
   /** Jobs of the near field said to wait in the pool (what the stream reads before it asks). */
-  near: { queued: number };
+  near: { waiting: number };
   /** Every cover job's input as the stream asked it, in order. */
   inputs: VoxelCoverInput[];
 } {
@@ -90,7 +90,7 @@ function rig(table: VoxelCoverTable = TABLE): {
   const resident = new Set<string>();
   const joins = { count: 0 };
   const stamps: { built: ((cx: number, cy: number, cz: number) => Uint8Array | null) | null } = { built: null };
-  const near = { queued: 0 };
+  const near = { waiting: 0 };
   const inputs: VoxelCoverInput[] = [];
   const joined = (cx: number, cy: number, cz: number, cells: Uint16Array): JoinedDraw => {
     joins.count++;
@@ -119,7 +119,7 @@ function rig(table: VoxelCoverTable = TABLE): {
   );
   const made = new ChunkCoverStream({
     stream: { grid, gridId: 0, tracker: new DirtyTracker(), on: (l) => void listeners.push(l as (e: StreamEvent) => void), isResident: (cx, cy, cz) => resident.has(`${cx},${cy},${cz}`), store, overlay: new VoxelOverlay(store, 'runtime') },
-    pool: { submit: (job) => (inputs.push(job.input as VoxelCoverInput), pool.submit(job)), cancelQueued: (id) => pool.cancelQueued(id), size: pool.size, get queued() { return pool.queued + near.queued; } },
+    pool: { submit: (job) => (inputs.push(job.input as VoxelCoverInput), pool.submit(job)), cancelQueued: (id) => pool.cancelQueued(id), size: pool.size, get waiting() { return pool.waiting + near.waiting; } },
     send: (w) => batcher.cover(w),
     built: (cx, cy, cz) => stamps.built?.(cx, cy, cz) ?? null,
   });
@@ -369,13 +369,13 @@ describe('ground cover as a voxel world streams', () => {
     await r.settle();
     expect(r.cover.stats().jobs - jobs).toBe(16);
     // Coverage first: while work of the near field waits for a worker, cover asks for none; once it has gone, it does.
-    r.near.queued = 3;
+    r.near.waiting = 3;
     r.cover.setTable(TABLE);
     for (let i = 0; i < 100; i++) await tick();
     expect(r.cover.stats().jobs - jobs).toBe(16);
     expect(r.cover.stats().live).toBe(0);
     expect(r.cover.stats().waiting).toBe(16);
-    r.near.queued = 0;
+    r.near.waiting = 0;
     await r.settle();
     expect(r.cover.stats().jobs - jobs).toBe(32);
     r.cover.setTable(table);

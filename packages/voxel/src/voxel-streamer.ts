@@ -330,6 +330,8 @@ export interface StreamCounters {
   swaps: number;
   /** Of the derives, sections answered empty without a job (air with air all round). */
   airDerives: number;
+  /** Of the derives, sections of one voxel through and round about, given another's result without a job (one-value.ts). */
+  oneValueDerives: number;
   /** Derive jobs cancelled while still queued: their chunk unloaded, or left the collision ring while level 0 was held back. */
   cancelledDerives: number;
   /** Streaming derives whose estimate passed the line (derive-cost.ts), sent as several section jobs swapped in together; the jobs they sent. */
@@ -410,7 +412,7 @@ export class VoxelStreamer {
   readonly tracker: DirtyTracker;
   readonly radius: number;
   budgetBytes: number;
-  readonly counters: StreamCounters = { loads: 0, loadsStored: 0, loadsUniform: 0, loadsAir: 0, unloads: 0, evictions: 0, reloads: 0, cancelledLoads: 0, staleRefused: 0, retried: 0, damaged: 0, unreached: 0, derives: 0, shaderDerives: 0, liquidDerives: 0, gasDerives: 0, deriveChecks: 0, overBudgetTicks: 0, heldDirty: 0, mismatches: 0, refreshed: 0, refreshDropped: 0, swaps: 0, speedRings: 0, airDerives: 0, cancelledDerives: 0, cutDerives: 0, cutJobs: 0, detailHolds: 0, collisionDerives: 0, collisionAir: 0, collisionRefused: 0, activity: 0, ground: emptyCoverage() };
+  readonly counters: StreamCounters = { loads: 0, loadsStored: 0, loadsUniform: 0, loadsAir: 0, unloads: 0, evictions: 0, reloads: 0, cancelledLoads: 0, staleRefused: 0, retried: 0, damaged: 0, unreached: 0, derives: 0, shaderDerives: 0, liquidDerives: 0, gasDerives: 0, deriveChecks: 0, overBudgetTicks: 0, heldDirty: 0, mismatches: 0, refreshed: 0, refreshDropped: 0, swaps: 0, speedRings: 0, airDerives: 0, oneValueDerives: 0, cancelledDerives: 0, cutDerives: 0, cutJobs: 0, detailHolds: 0, collisionDerives: 0, collisionAir: 0, collisionRefused: 0, activity: 0, ground: emptyCoverage() };
   /** Main-thread milliseconds: planning per update, adopting a chunk, building an apron. */
   readonly planMs = new SampleRing();
   readonly adoptMs = new SampleRing();
@@ -549,6 +551,7 @@ export class VoxelStreamer {
       chunkForm: (cx, cy, cz) => this.overlay.chunkForm(cx, cy, cz),
       chunkReader: (cx, cy, cz, of) => this.overlay.chunkReader(cx, cy, cz, of),
       chunkPayload: (cx, cy, cz) => this.merged.payload(cx, cy, cz),
+      chunkBricks: (cx, cy, cz) => this.overlay.chunkBricks(cx, cy, cz),
     };
     const isComing = (cx: number, cy: number, cz: number): boolean => {
       const k = chunkKeyOrNone(this.grid, cx, cy, cz);
@@ -634,6 +637,10 @@ export class VoxelStreamer {
             passNear: (cx, cy, cz) => this.passNear(cx, cy, cz),
             isResident: (cx, cy, cz) => this.isResident(cx, cy, cz),
             fullReady: (cx, cy, cz) => derives.chunkReady(cx, cy, cz),
+            fullDerived: (cx, cy, cz) => derives.chunkReady(cx, cy, cz, false),
+            fullComing: (cx, cy, cz) => this.detail.deriveNow(cx, cy, cz),
+            fullComingRound: (at, radius) => !this.detail.someFast && (!this.detail.nearOnly || this.mips?.lod.detailReachHolds(at, radius) === true),
+            fullFirst: (cx, cy, cz, distance) => derives.first(cx, cy, cz, distance),
             fullCurrent: (cx, cy, cz) => derives.chunkCurrent(cx, cy, cz),
             stamps: (cx, cy, cz) => derives.stampsOf(cx, cy, cz),
             derivable: (cx, cy, cz) => derives.chunkDerivable(cx, cy, cz),

@@ -24,6 +24,7 @@ export {
   chunkOfKey,
   chunkOrigin,
   chunksPerRegionSide,
+  columnKey,
   isRegionFootprint,
   localIndex,
   REGION_FOOTPRINTS,

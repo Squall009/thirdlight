@@ -19,6 +19,7 @@
  * In memory, a chunk's overrides are two sorted arrays (cells as u16 local
  * indices, values as u32), found by binary search: 6 bytes a changed cell.
  */
+import { brickOfCell } from './brick-layout';
 import { decodeDenseChunk, denseValue, encodeDenseChunk, exportOrAir } from './cell-delta';
 import { chunkKey, chunkOfKey, localIndex, type ChunkCoord, type ChunkGrid } from './coords';
 import { createDenseChunk, type DenseChunk } from './dense-chunk';
@@ -206,6 +207,16 @@ export class VoxelOverlay implements VoxelStoreCandidate {
 
   chunkMayHold(cx: number, cy: number, cz: number, test: (value: number) => boolean): boolean {
     return this.chunks.get(chunkKey(this.grid, cx, cy, cz))?.holds(test) === true || (this.base.chunkMayHold?.(cx, cy, cz, test) ?? true);
+  }
+
+  chunkBricks(cx: number, cy: number, cz: number): number | ((brick: number) => number) {
+    const under = this.base.chunkBricks?.(cx, cy, cz) ?? ((): number => -1);
+    const o = this.chunks.get(chunkKey(this.grid, cx, cy, cz));
+    if (o === undefined) return under;
+    // What a brick with an override in it holds is told by its cells alone.
+    const changed = new Set<number>();
+    for (let k = 0; k < o.count; k++) changed.add(brickOfCell(this.grid, o.cells[k]!));
+    return (b) => (changed.has(b) ? -1 : typeof under === 'number' ? under : under(b));
   }
 
   exportChunk(cx: number, cy: number, cz: number, out: DenseChunk): boolean {

@@ -125,7 +125,7 @@ export async function startHeadlessGame(o: HeadlessGameOptions): Promise<Headles
     physics = made.port as PhysicsPort3D;
   }
 
-  let streamWork: ((ms: number) => void) | null = null;
+  let streamWork: ((ms: number) => boolean) | null = null;
   const voxels: VoxelWorldPorts | undefined =
     o.voxelPorts === undefined
       ? undefined
@@ -176,7 +176,7 @@ class Running implements HeadlessGame {
     readonly runtime: Runtime,
     private readonly loadScene: ((sceneId: string) => ReturnType<Awaited<ReturnType<typeof prepareSceneCatalog>>['loadScene']>) | null,
     private readonly splines: PageSplineBlobs,
-    private readonly streaming: () => ((ms: number) => void) | null,
+    private readonly streaming: () => ((ms: number) => unknown) | null,
   ) {
     const manifest = o.content.manifest;
     this.stepHz = fixedStepHzOf(manifest.settings);

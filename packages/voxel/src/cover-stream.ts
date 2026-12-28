@@ -173,7 +173,7 @@ export interface ChunkCoverFeed {
 
 export interface ChunkCoverStreamOptions {
   readonly stream: ChunkCoverFeed;
-  readonly pool: Pick<WorkerPool, 'submit' | 'cancelQueued' | 'size' | 'queued'>;
+  readonly pool: Pick<WorkerPool, 'submit' | 'cancelQueued' | 'size' | 'waiting'>;
   /** A column's cover leaves for where the world is drawn (the draw batcher's `cover`). */
   send(w: ChunkCoverWire): void;
   /** 1 a cell (a chunk's local index) where something not in the voxels stands (a structure's stamp); absent or null: nothing. */
@@ -410,7 +410,7 @@ export class ChunkCoverStream {
     const waiting = [...this.columns.values()].filter((c) => c.dirty && c.job === 0).sort((a, b) => a.order - b.order);
     // Coverage first: while a load or a derive waits for a worker, cover asks for none (a background job would take
     // one of them); asked again a little later.
-    if (waiting.length > 0 && this.table !== null && this.o.pool.queued > 0) {
+    if (waiting.length > 0 && this.table !== null && this.o.pool.waiting > 0) {
       this.later();
       return;
     }

@@ -42,6 +42,14 @@ export function bricksPerChunk(grid: ChunkGrid): number {
   return grid.cellsPerChunk / BRICK_CELLS;
 }
 
+/** The brick holding a chunk's cell `i` ({@link localIndex} order), numbered as {@link brickOrder} numbers them. */
+export function brickOfCell(grid: ChunkGrid, i: number): number {
+  const m = grid.mask;
+  const s = grid.shift;
+  const bs = s - BRICK_SHIFT;
+  return (((i >>> (s << 1)) >>> BRICK_SHIFT) << (bs << 1)) | ((((i >>> s) & m) >>> BRICK_SHIFT) << bs) | ((i & m) >>> BRICK_SHIFT);
+}
+
 const orders = new Map<number, Uint16Array>();
 
 /**
@@ -178,6 +186,11 @@ export class BrickLayout implements CellLayout {
     l.slots = w.slots;
     l.free.push(...w.free);
     return l;
+  }
+
+  /** The entry every cell of brick `b` points at, or -1 where they differ. */
+  oneEntry(b: number): number {
+    return ((this.mixed[b >>> 5]! >>> (b & 31)) & 1) === 0 ? this.brick[b]! : -1;
   }
 
   /** Bricks whose cells are stored (not one id). */

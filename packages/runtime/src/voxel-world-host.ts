@@ -300,9 +300,10 @@ export interface VoxelWorldPorts {
   sceneWind?(sceneId: string): WindConfig | null | undefined;
   /**
    * The host runs the worlds' streaming work itself, given here once: at most about `ms` of it at a time, when a
-   * frame's answer is out (a worker's page draws the answer and waits for nothing else). Absent: every step runs its own.
+   * frame's answer is out (a worker's page draws the answer and waits for nothing else); true: there is more, for a
+   * thread with nothing else to do. Absent: every step runs its own.
    */
-  streamWork?(run: (ms: number) => void): void;
+  streamWork?(run: (ms: number) => boolean): void;
 }
 
 /** Materials as the build ships them, the voxel ones read by voxel id. */
@@ -723,8 +724,10 @@ export class VoxelWorldHost {
     // The stamp channel, the open regions and the walk graph, as the editor's Scene view follows them too.
     const touched = followStream(e, this.props.channel, this.regions, this.walk);
     if (e.type === 'loaded' || e.type === 'unloaded') this.changes.residency(0, e.type === 'loaded', e.cx, e.cy, e.cz, (cx, cy, cz) => chunkBoxOf(this.conn!.grid, cx, cy, cz));
-    if (e.type === 'loaded') this.settler?.settle.resident(e.cx, e.cy, e.cz);
-    else if (e.type === 'unloaded') {
+    if (e.type === 'loaded') {
+      this.settler?.settle.resident(e.cx, e.cy, e.cz);
+      this.ring?.loaded(e.cx, e.cy, e.cz);
+    } else if (e.type === 'unloaded') {
       this.derived.delete(chunkKey(this.conn!.grid, e.cx, e.cy, e.cz));
       this.ring?.unloaded(e.cx, e.cy, e.cz);
     } else if (e.type === 'chunk') {
@@ -732,9 +735,11 @@ export class VoxelWorldHost {
       // The bodies follow the chunk's new results in this task, so they swap with the draw and the shader data; where
       // only the patches its surfaces are carved from came, what collides is as it was.
       if (touched) this.ring?.changed(e.cx, e.cy, e.cz);
+      this.floors?.groundChanged(e.cx, e.cz);
     } else if (e.type === 'collision') {
       // A collision-only result: its bodies are the chunk's ground; its full result has the same surfaces and leaves them.
       this.ring?.changed(e.cx, e.cy, e.cz);
+      this.floors?.groundChanged(e.cx, e.cz);
     } else if (e.type === 'mismatch') {
       this.events.mismatch(Object.freeze({ world: this.name, grid: 0, chunk: chunkBoxOf(this.conn!.grid, e.cx, e.cy, e.cz), kept: e.applied }));
     } else if (e.type === 'damaged') tellUnread(this.events, this.name, e.reason);
@@ -798,7 +803,7 @@ export class VoxelWorldHost {
         const floors = this.floors;
         // The rows a body can touch: the bodies and the points ahead of them, not the views.
         const standing = [...bodies, ...ahead];
-        floors.update(floorColumns(s.grid, collide, b.radius, b.keepRadius), (cx, cz) => ring.columnSettled(cx, cz, (x, y, z, lo, hi) => this.chunkCollides(x, y, z, lo, hi), undefined, columnSpans(s.grid.shift, floors.band(cx, cz), cx, cz, standing)));
+        floors.step(collide, b.radius, b.keepRadius, (cx, cz) => ring.columnSettled(cx, cz, (x, y, z, lo, hi) => this.chunkCollides(x, y, z, lo, hi), undefined, columnSpans(s.grid.shift, floors.band(cx, cz), cx, cz, standing)));
       }
     }
     for (let i = 0; i < this.waits.length; ) {

@@ -211,9 +211,12 @@ describe('streaming at racing speed', () => {
     s.collision!.setFoci([{ x, y: yAt(x), z: 0 }]);
     s.setFocus(x, yAt(x), 0);
     await s.settle();
-    expect(s.counters.collisionDerives + s.counters.collisionAir).toBeGreaterThan(0);
-    expect(peakWaiting, 'loads queued while a body\'s ground waits').toBeLessThanOrEqual(pool.capacity - reserve + pool.size);
     console.log(`reserve ${JSON.stringify({ filled, peakWaiting, reserve, collision: s.counters.collisionDerives })}`);
+    expect(peakWaiting, 'loads queued while a body\'s ground waits').toBeGreaterThan(0);
+    expect(peakWaiting, 'loads queued while a body\'s ground waits').toBeLessThanOrEqual(pool.capacity - reserve + pool.size);
+    // Level 0 is drawn there, so the ground is the full derive's: no chunk is derived twice.
+    expect(s.counters.collisionDerives).toBe(0);
+    expect(s.chunkReady(Math.floor(x / grid.edge), Math.floor((yAt(x) - 4) / grid.edge), 0)).toBe(true);
   }, 240_000);
 
   it('holds level 0 back at 150 m/s: no full level-0 derive, collision alone round a moving body and ahead of it (not round the camera), level 0 drawn only as a stand-in; stopped, level 0 comes back nearest first and takes over the bodies with the same surface (real workers)', async () => {

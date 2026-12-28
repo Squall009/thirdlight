@@ -40,6 +40,7 @@ import { FAR_BRICK_BUILD, farBricksBytes, type FarBricks } from './far-bricks';
 import { farBrickDirty, farBrickJobCells, farFineOf } from './far-bricks-baked';
 import { farBricksGpuBytes } from './far-bricks-shade';
 import { FarGpuLedger } from './far-gpu-ledger';
+import { FarShown, FarWork } from './far-work';
 import { FAR_SEEN_RELEASE_SHARE, FAR_SEEN_RESELECT_MS, FAR_SEEN_TURN_MS, FAR_UNSEEN_ERROR_SCALE, FarSeenLog, type FarSeenWire } from './far-seen';
 import { FAR_FINE_COMMIT_BYTES, FAR_FINE_GPU_FORESEEN_BYTES, farFineBytes, farFineDirty, farFineFade, isFarFine, type FarFineCells, type FarFineHost, type FarFineRefused } from './far-fine';
 import { FarFineNodes } from './far-fine-nodes';
@@ -103,9 +104,9 @@ export const FAR_VIEW_PIXELS_PER_RADIAN = 720 / (2 * Math.tan(Math.PI / 6));
 
 export { FAR_RESELECT_CELLS, type FarEyeAt, type FarNearRing } from './far-eye';
 
-/** Far mesh jobs in the pool at once: the near field's jobs keep the queue. */
+/** Far mesh jobs in the pool at once, a worker of it and at least: the near field's jobs keep the queue. */
+const FAR_JOBS_A_WORKER = 4;
 export const FAR_JOBS_IN_FLIGHT = 8;
-
 
 /** A selection task as a span of its thread (the simulation's) in the frame profiler. */
 const FAR_SELECT_SPAN = threadProfiler.span('far selection', 'voxelStream');
@@ -122,6 +123,12 @@ const FAR_READ_DONE_KEPT = 8192;
 
 /** Todo entries one pump looks through (the rest wait for the next). */
 const FAR_PUMP_SCAN = 512;
+
+/**
+ * ms between two orders of the far field's work while there is work left in the old one: each looks at every node the
+ * selection wants, and as nodes go in what is drawn changes many times a second.
+ */
+const FAR_ORDER_MS = 250;
 
 /** ms meshes that land are gathered before they go in together (one walk of the selection for all of them). */
 export const FAR_COMMIT_MS = 250;
@@ -477,15 +484,11 @@ export class FarField {
   /** The eye, the near ring round it and the selection made from there. */
   private readonly look = new FarEye();
   /** Nodes drawn now (null mesh: drawn as nothing, a node of air surfaces). */
-  private readonly shown = new Map<string, MipNode>();
+  private readonly shown = new FarShown();
   /** The drawn nodes that show water. */
   private readonly wet = new Set<string>();
   /** The drawn and made nodes' GPU bytes, and the budget's bookkeeping. */
   private readonly gpu = new FarGpuLedger();
-  /** Todo nodes that refine a drawn coarser node (more GPU bytes for detail); held while over the budget. */
-  private refines = new Set<string>();
-  /** Whether the drawn and made nodes were over the GPU budget when the todo was made. */
-  private todoOver = false;
   /** Meshes made for target nodes, waiting for their group. */
   private readonly ready = new Map<string, Ready>();
   /** Nodes whose draw must be made again (an edit): replaced alone when ready. */
@@ -497,11 +500,8 @@ export class FarField {
   private reading = false;
   /** When the last pump ran (an update between events pumps at most every {@link FAR_PUMP_MS}). */
   private pumpedAt = -Infinity;
-  /** Target nodes to mesh, nearest first, and how far {@link pump} got through them. */
-  private todo: FarDrawn[] | null = null;
-  /** Each todo node's place in the list (its job's order among the far field's). */
-  private rank = new Map<string, number>();
-  private cursor = 0;
+  /** Target nodes to mesh, in order ({@link todoList}), and how far {@link pump} got through them. */
+  private readonly work = new FarWork();
   /** A job came back unrun (a busy pool): nothing is sent for {@link FAR_RETRY_MS}. */
   private waitUpdate = false;
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -515,7 +515,7 @@ export class FarField {
    * read; ms the far field's own work took on the world's thread (a pump's scan, a commit's walk).
    */
   readonly samples = { selectMs: new SampleRing(), meshUs: new SampleRing(), queueMs: new SampleRing(), readMs: new SampleRing(), pumpMs: new SampleRing(), commitMs: new SampleRing() };
-  readonly counters = { selections: 0, meshes: 0, events: 0, reads: 0, edits: 0, triangles: 0, bricks: 0, unrun: 0, swappedIn: 0, swappedOut: 0, commitsCut: 0, seenReselects: 0, fineSent: 0, fineBytes: 0, readBytes: 0, bakedReads: 0, bakedReadBytes: 0 };
+  readonly counters = { selections: 0, orders: 0, meshes: 0, events: 0, reads: 0, edits: 0, triangles: 0, bricks: 0, unrun: 0, swappedIn: 0, swappedOut: 0, commitsCut: 0, seenReselects: 0, fineSent: 0, fineBytes: 0, readBytes: 0, bakedReads: 0, bakedReadBytes: 0 };
   /** The fine nodes (levels 0–1 from the streamer's chunks, far-fine.ts): `fineNodes.changed` after an edit, `residency` as chunks come and go. */
   readonly fineNodes: FarFineNodes;
   /** When (ms since the far field was made) its stages first happened: the index read, a job sent, a node drawn. */
@@ -554,7 +554,7 @@ export class FarField {
         this.commitSoon();
       },
       rework: () => {
-        this.todo = null;
+        this.work.todo = null;
         if (!this.closed) void this.pump();
       },
       reselect: () => {
@@ -656,7 +656,7 @@ export class FarField {
     for (const j of this.jobs.values()) this.host.pool.cancel(j.id);
     this.jobs.clear();
     this.ready.clear();
-    this.todo = null;
+    this.work.todo = null;
   }
 
   /** The page let go of every node it drew (its graphics device was lost): all are made and sent again. */
@@ -786,9 +786,11 @@ export class FarField {
    */
   private restep(): void {
     const next = new Map<string, FarDrawn>();
+    const over = (this.work.standIns = new Map());
     const ppr = this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN;
     for (const [key, d] of this.look.wanted) {
       const a = this.shown.has(key) ? null : drawnAbove(this.shown, d.node, this.index?.maxLevel ?? d.node.level);
+      if (a !== null) over.set(key, a);
       if (a === null || a - d.node.level < 2 || this.index === null) {
         next.set(key, d);
         continue;
@@ -802,6 +804,7 @@ export class FarField {
         continue;
       }
       const distance = farNodeDistance(this.host.grid, step, ...this.look.eyes.map((e) => e.at));
+      over.set(sk, a);
       next.set(sk, { node: step, errorPixels: farCellPixels(step.level, distance, ppr), distance, bytes: this.index.bytesOf(step), nearOverlap: false });
     }
     this.look.target = next;
@@ -811,7 +814,7 @@ export class FarField {
       this.jobs.delete(key);
     }
     for (const key of [...this.ready.keys()]) if (!this.look.target.has(key)) this.ready.delete(key);
-    this.todo = null;
+    this.work.old = true;
   }
 
 
@@ -846,47 +849,55 @@ export class FarField {
    * to the nodes round its edge first (not where the stand-in shows water: past its detail ring the near field draws
    * ground alone, and the far water over it is in full view). With visibility feedback a stand-in seen lately counts
    * by the error it was seen at (its nearest pixel's), and nodes the eye has not met for a turn window go after the
-   * seen ones: what the eye sees too coarse is refined first.
+   * seen ones: what the eye sees too coarse is refined first. Once what is drawn has changed the order is made again
+   * {@link FAR_ORDER_MS} after the last, or as soon as nothing of the old one is left (`now`: at once).
    */
-  private todoList(): FarDrawn[] {
-    if (this.todo === null) {
+  private todoList(now = false): FarDrawn[] {
+    if (this.work.todo !== null && this.work.old) {
+      while (this.work.cursor < this.work.todo.length && !this.needs(mipNodeKey(this.work.todo[this.work.cursor]!.node))) this.work.cursor++;
+      if (now || this.work.cursor >= this.work.todo.length || performance.now() - this.work.at >= FAR_ORDER_MS) this.work.todo = null;
+    }
+    if (this.work.todo === null) {
       const ppr = this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN;
       const coarsen = this.opts.errorPixels ?? FAR_ERROR_PIXELS;
-      const now = performance.now();
-      const fed = this.seen.running(now);
-      const list: Array<{ d: FarDrawn; error: number; hidden: boolean; unseen: boolean }> = [];
+      const at = performance.now();
+      this.work.at = at;
+      this.work.old = false;
+      this.counters.orders++;
+      const fed = this.seen.running(at);
+      const list: Array<{ key: string; d: FarDrawn; error: number; hidden: boolean; unseen: boolean }> = [];
       // Over the GPU budget, nodes closing over finer ones go before refinements: they give memory back.
       const over = this.liveGpu > this.gpuBudget;
-      this.todoOver = over;
-      this.refines = new Set();
+      this.work.over = over;
+      this.work.refines = new Set();
       for (const [key, d] of this.look.target) {
         if (!this.needs(key)) continue;
         let error: number;
         let wet = false;
         if (this.shown.has(key)) error = d.errorPixels;
         else {
-          const a = drawnAbove(this.shown, d.node, this.index?.maxLevel ?? d.node.level);
-          if (a !== null) {
+          const a = this.work.standIns.get(key);
+          if (a !== undefined) {
             const cell = 2 ** a;
             const up = a - d.node.level;
             const standIn = { level: a, nx: d.node.nx >> up, ny: d.node.ny >> up, nz: d.node.nz >> up };
-            const seenPx = fed ? this.seen.seenError(standIn, now, ppr) : null;
+            const seenPx = fed ? this.seen.seenError(standIn, at, ppr) : null;
             wet = this.wet.has(mipNodeKey(standIn));
             error = seenPx ?? (cell * ppr) / Math.max(d.distance, cell);
-            this.refines.add(key);
-          } else error = childDrawn(this.shown, d.node) ? (over ? Number.MAX_VALUE : coarsen) : Infinity;
+            this.work.refines.add(key);
+          } else error = this.shown.closesOver(key) ? (over ? Number.MAX_VALUE : coarsen) : Infinity;
         }
         // Only refinements wait for the eye: nothing drawn in its place is a hole, and a node closing over finer ones
         // gives memory back (first over the budget).
-        const unseen = fed && this.refines.has(key) && this.seen.unseen(d.node, now);
-        list.push({ d, error, hidden: !wet && underNear(this.host.grid, d.node, this.look.eyes), unseen });
+        const unseen = fed && this.work.refines.has(key) && this.seen.unseen(d.node, at);
+        list.push({ key, d, error, hidden: !wet && underNear(this.host.grid, d.node, this.look.eyes), unseen });
       }
       list.sort((a, b) => Number(a.hidden) - Number(b.hidden) || Number(a.unseen) - Number(b.unseen) || b.error - a.error || a.d.distance - b.d.distance);
-      this.todo = list.map((e) => e.d);
-      this.rank = new Map(this.todo.map((d, i) => [mipNodeKey(d.node), i]));
-      this.cursor = 0;
+      this.work.todo = list.map((e) => e.d);
+      this.work.rank = new Map(list.map((e, i) => [e.key, i]));
+      this.work.cursor = 0;
     }
-    return this.todo;
+    return this.work.todo;
   }
 
   /**
@@ -905,7 +916,7 @@ export class FarField {
       break;
     }
     if (!moved) return;
-    this.todo = null;
+    this.work.todo = null;
     // Below the release share a selection would draw the same nodes: only the order changes.
     if (this.liveGpu < FAR_SEEN_RELEASE_SHARE * this.gpuBudget && this.seen.selectedUnseen.size === 0) return;
     if (this.look.due || this.look.running !== null || now - this.seen.reselectedAt < FAR_SEEN_RESELECT_MS) return;
@@ -919,7 +930,7 @@ export class FarField {
   next(count: number): MipNode[] {
     if (this.index === null) return [];
     const out: MipNode[] = [];
-    for (const d of this.todoList()) {
+    for (const d of this.todoList(true)) {
       if (out.length >= count) break;
       if (this.needs(mipNodeKey(d.node))) out.push(d.node);
     }
@@ -936,7 +947,7 @@ export class FarField {
   /** Whether the far field still has selection, reads, or mesh/brick jobs in progress. */
   get working(): boolean {
     if (this.closed || this.failed !== null || this.index === null) return false;
-    return this.look.due || this.look.running !== null || this.reading || this.jobs.size > 0 || (this.todo !== null && this.cursor < this.todo.length);
+    return this.look.due || this.look.running !== null || this.reading || this.jobs.size > 0 || (this.work.todo !== null && this.work.cursor < this.work.todo.length);
   }
 
   /** Nodes still to mesh before what is drawn is the selection. */
@@ -975,15 +986,15 @@ export class FarField {
     const tp = performance.now();
     this.pumpedAt = tp;
     const todo = this.todoList();
-    while (this.cursor < todo.length && !this.needs(mipNodeKey(todo[this.cursor]!.node))) this.cursor++;
-    if (this.cursor >= todo.length && this.jobs.size === 0) return this.wake();
+    while (this.work.cursor < todo.length && !this.needs(mipNodeKey(todo[this.work.cursor]!.node))) this.work.cursor++;
+    if (this.work.cursor >= todo.length && this.jobs.size === 0) return this.wake();
     // Fine nodes take no worker: their blocks are read here, within a share of the thread an update, in the todo's order.
     if (this.fineNodes.on) {
       // The world's thread's time an update may spend reading fine nodes' blocks (each a few chunks exported).
       const slice = frameSliceMs('farFinePack');
       let spent = 0;
       let left = false;
-      for (let i = this.cursor, seen = 0; i < todo.length && seen < FAR_PUMP_SCAN; i++, seen++) {
+      for (let i = this.work.cursor, seen = 0; i < todo.length && seen < FAR_PUMP_SCAN; i++, seen++) {
         const n = todo[i]!.node;
         if (!this.fineNodes.built(n)) continue;
         const key = mipNodeKey(n);
@@ -997,7 +1008,7 @@ export class FarField {
       if (left) setTimeout(() => void this.pump(), 0);
     }
     // Background jobs: the near field's go first, yet a share of the workers is the far field's while it waits.
-    let room = Math.min(FAR_JOBS_IN_FLIGHT - this.jobs.size, this.host.pool.backgroundRoom());
+    let room = Math.min(Math.max(FAR_JOBS_IN_FLIGHT, FAR_JOBS_A_WORKER * this.host.pool.size) - this.jobs.size, this.host.pool.backgroundRoom());
     // Over the GPU budget refinements wait while other jobs (nodes closing over finer ones first) are out: those give
     // memory back. With none out they go, so a far field over its budget with nothing to close still fills.
     const hold = this.jobs.size > 0 && this.liveGpu > this.gpuBudget;
@@ -1005,10 +1016,10 @@ export class FarField {
     // A node is looked at once a scan by key alone: whether its neighbourhood was read (or asked for) is remembered,
     // and its 27 + fine reads are checked again only when it is sent. A scan of every node's reads at every update
     // took the world's thread whole (10 ms a pump, ~90 pumps a second in Play).
-    for (let i = this.cursor, seen = 0; i < todo.length && seen < FAR_PUMP_SCAN && (room > 0 || (!this.reading && unread.length < FAR_READ_BATCH)); i++, seen++) {
+    for (let i = this.work.cursor, seen = 0; i < todo.length && seen < FAR_PUMP_SCAN && (room > 0 || (!this.reading && unread.length < FAR_READ_BATCH)); i++, seen++) {
       const n = todo[i]!.node;
       const key = mipNodeKey(n);
-      if (this.fineNodes.built(n) || !this.needs(key) || this.jobs.has(key) || (hold && this.refines.has(key))) continue;
+      if (this.fineNodes.built(n) || !this.needs(key) || this.jobs.has(key) || (hold && this.work.refines.has(key))) continue;
       if (this.read.done.has(key)) {
         if (room <= 0) continue;
         if (this.neighbourhoodRead(n)) {
@@ -1117,7 +1128,7 @@ export class FarField {
     const stamp = this.stamps.get(key) ?? 0;
     this.jobs.set(key, { id, stamp });
     // Its place in the todo list (by the error drawn there now) orders it among the far field's jobs.
-    const distance = this.rank.get(key) ?? 0;
+    const distance = this.work.rank.get(key) ?? 0;
     const kind = this.draw;
     this.firsts.job ??= performance.now() - this.made;
     void this.host.pool.submit<FarMesh | FarBricks>({ id, kind: kind === 'bricks' ? 'far-bricks' : 'far-mesh', lane: 'mip', distance, input, transfer, background: true }).then((o) => this.meshed(n, key, id, stamp, kind, o));
@@ -1134,7 +1145,7 @@ export class FarField {
       if (o.status !== 'cancelled' && o.status !== 'queue_full' && o.status !== 'duplicate_id' && o.status !== 'timeout' && o.status !== 'worker_lost') this.failed = `far node ${key}: ${o.status}${'message' in o ? `: ${o.message}` : ''}`;
       // Asked again at the next update, never in this task: a busy pool answers at once, and asking again at once
       // would never give the near field's work the thread back.
-      this.todo = null;
+      this.work.todo = null;
       if (!this.waitUpdate) {
         this.waitUpdate = true;
         setTimeout(() => {
@@ -1218,7 +1229,7 @@ export class FarField {
       const g = groupOf(key);
       if (g === null) continue;
       g.fresh.push(key);
-      g.rank = Math.min(g.rank, this.rank.get(key) ?? Infinity);
+      g.rank = Math.min(g.rank, this.work.rank.get(key) ?? Infinity);
       g.bytes += readyBytes(this.ready.get(key)!);
       g.fine += readyFineBytes(this.ready.get(key)!);
     }
@@ -1281,7 +1292,7 @@ export class FarField {
     if (moved) this.restep();
     this.samples.commitMs.add(performance.now() - tc);
     // Over the budget or back under it: the todo's order changes (nodes closing over finer ones first, or not).
-    if (this.liveGpu > this.gpuBudget !== this.todoOver) this.todo = null;
+    if (this.liveGpu > this.gpuBudget !== this.work.over) this.work.todo = null;
     // All in, yet over the budget: the selection foresaw nodes it had not made smaller than they came. It selects
     // again with the drawn nodes' own bytes (a few times at most before the eye moves on).
     if (this.gpu.drawn > this.gpuBudget && this.ready.size === 0 && this.jobs.size === 0 && !this.look.due && this.look.running === null && this.gpu.overReselects < FAR_OVER_BUDGET_RESELECTS && [...this.look.wanted.keys()].every((k) => this.shown.has(k))) {
@@ -1441,7 +1452,7 @@ export class FarField {
         if (this.shown.has(key)) this.stale.add(key);
       }
     }
-    this.todo = null;
+    this.work.todo = null;
     this.look.due = true;
   }
 
@@ -1511,12 +1522,6 @@ function drawnAbove(shown: ReadonlyMap<string, MipNode>, n: MipNode, top: number
     if (shown.has(mipNodeKey({ level: l, nx: n.nx >> d, ny: n.ny >> d, nz: n.nz >> d }))) return l;
   }
   return null;
-}
-
-/** Whether one of `n`'s children is drawn (the node closes over finer ones). */
-function childDrawn(shown: ReadonlyMap<string, MipNode>, n: MipNode): boolean {
-  for (let i = 0; i < 8; i++) if (shown.has(mipNodeKey({ level: n.level - 1, nx: n.nx * 2 + (i & 1), ny: n.ny * 2 + ((i >> 1) & 1), nz: n.nz * 2 + (i >> 2) }))) return true;
-  return false;
 }
 
 /**

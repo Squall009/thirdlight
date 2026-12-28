@@ -428,6 +428,7 @@ describe('fine far bricks: the far field', () => {
         return Promise.resolve({ status: 'done', output: { side: 4, bricks: new Int32Array(64).fill(DISTANCE_BRICK_OUTSIDE), samples: new Uint8Array(0), looks: new Uint16Array(0), blocks: new Uint8Array(0), bounds: new Uint8Array(0) }, workerUs: 0, queueMs: 0, runMs: 0 });
       },
       cancel: () => true,
+      size: 2,
       backgroundRoom: () => 8,
       onClose: () => undefined,
     } as unknown as WorkerPool;
@@ -515,6 +516,7 @@ describe('a far cache behind a line that drops', () => {
     const pool = {
       submit: () => Promise.resolve({ status: 'done', output: { side: 4, bricks: new Int32Array(64).fill(DISTANCE_BRICK_OUTSIDE), samples: new Uint8Array(0), looks: new Uint16Array(0), blocks: new Uint8Array(0), bounds: new Uint8Array(0) }, workerUs: 0, queueMs: 0, runMs: 0 }),
       cancel: () => true,
+      size: 2,
       backgroundRoom: () => 8,
       onClose: () => undefined,
     } as unknown as WorkerPool;
@@ -635,6 +637,7 @@ describe('fine far bricks: baked levels read', () => {
         return Promise.resolve(handlers[job.kind]!(job.input)).then((r) => ({ status: 'done', output: r.output, workerUs: 0, queueMs: 0, runMs: 0 }));
       },
       cancel: () => true,
+      size: 2,
       backgroundRoom: () => 8,
       onClose: () => undefined,
       counts,

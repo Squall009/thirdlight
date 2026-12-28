@@ -257,7 +257,8 @@ export class VoxelGridHost {
   private onStream(e: StreamEvent): void {
     if (this.disposed) return;
     if ((e.type === 'loaded' || e.type === 'unloaded') && this.holds(e.cx, e.cy, e.cz)) this.stampDirty = true;
-    if (e.type === 'unloaded') {
+    if (e.type === 'loaded') this.ring?.loaded(e.cx, e.cy, e.cz);
+    else if (e.type === 'unloaded') {
       this.grounded.delete(chunkKey(this.streamer.grid, e.cx, e.cy, e.cz));
       this.ring?.unloaded(e.cx, e.cy, e.cz);
       this.walk.touch(e.cx, e.cy, e.cz);

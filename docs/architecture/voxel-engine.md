@@ -1269,10 +1269,29 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   Play runs with the Game view in front and the Scene view's canvas not lent, the editor yields
   (`VoxelWorkerBudget.setYielded`: its total is 1, its pools shrink to a worker each) and takes its count back when the
   Scene tab comes to the front or Play stops (both then capped at threads − 3; nothing crosses the bridge).
+- **Work ahead of a worker** (`worker-pool.ts`). The thread that owns a pool hears its answers between its own tasks, and
+  a frame or a step of a busy one is longer than many jobs. So each worker holds `aheadMs` (30 ms) of work, counted by
+  what jobs of that kind and level have lately taken; the rest waits in the pool, where it can be moved or cancelled.
+  An edit's job, or one a body waits for, is sent at once and goes before what the worker holds (`serveJobs` hears its
+  messages after every job). The background's share of the workers is a share of that work. One that has answered
+  nothing yet holds one job: it may never start. What asks only for spare workers (the ground cover) asks
+  `WorkerPool.waiting`, which counts what waits at the workers as well.
+- **Sections of one voxel** (`one-value.ts`). Most sections of a world are one voxel through and as far round about as the
+  rules reach (open air, the inside of a hill), and each derives to what the first of its kind gave: that result is
+  kept by its value and piece table, and the others take it without a job. An edit's sections, and those a passing box
+  reaches, are always derived.
 - **Order of the chunks waiting to be derived.** Nearest first round the views, their lead points and every body; put in
   order again only once one of these is `REST_ORDER_SLACK` (half a chunk) from where it was, or nothing of the order is
   left (`OrderStamp`): a crowd always moves a little, and the order of a town's thousands of chunks costs more than an
   update has to send them.
+- **The streaming's rounds** (runtime `voxel-stream-rounds.ts`). A step of the world brings one round of streaming:
+  what to load, derive and draw is planned, then what came is stitched. A simulation worker answers its page first and
+  runs the rounds of the tick's steps after that, for a few ms, then one in each task of its own while it waits for the
+  next tick (game-host `sim-streaming.ts`, `nextTask`: a tick that has come is heard before the next round), so a page
+  whose frames are long while a level loads does not hold up the level. A round costs what changed: whether something
+  became ready is asked only of what is not known to be, the levels are chosen again for what became ready at most
+  every `READY_REST_MS`, and the far field puts its work in order again at most every `FAR_ORDER_MS` while the old
+  order has some left (a view that moved is followed at once by both).
 - **Job size.** A streaming level-0 derive's cost is estimated on the page from the payload it sends (`derive-cost.ts`:
   a section counts its cells when it is not uniform, twice when it holds a kitted material; a packed payload counts
   every section; nothing stored). Over `JOB_COST_UNITS` the chunk's sections go as the fewest section jobs that fit
@@ -1286,8 +1305,13 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   next, so digging without a pause shows each swap and throws no result away. No swap shows part of an edit: edits
   that share a section go or wait together, what an update had no time left to send goes out before the next edit writes
   there, and a waiting edit goes along with any other rebuild of a section it reaches. They keep no undo record.
-- **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
-  falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
+- **Collision** is on its own path round moving bodies (`stream-collision.ts`): the full derive of a chunk within
+  `GROUND_FIRST_CELLS` (32 m) of one is sent before all streaming work, and those farther off have theirs in the usual
+  order; a job of the collision alone goes out only where no full derive is coming (round a view at speed, past where
+  level 0 is drawn), so no chunk is derived twice. The ring of bodies looks through the chunks round a focus once that has
+  gone 4 m (`COLLISION_RING_LOOK_CELLS`), and is told what comes and goes in between; the columns' floors are gone
+  through every eighth step (`FLOOR_LOOK_STEPS`), one whose ground came in the next. A **coarse floor** from the 2 m data
+  stops anything falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
   rows a body there can touch are in: from the floor's lowest corner (and each body's feet) less 4 m
   (`COLUMN_GROUND_DEPTH_CELLS`) to its top plus 4 m of reach, never the rows round a camera high over the ground; a
