@@ -7,6 +7,8 @@
  *   moving.
  * - **What nobody sees waits.** It stays as it is and goes on from there once some player's picture or a shadow shows it
  *   large enough. Only what somebody just went through swings out though everybody turned away from it.
+ * - **What is small in the picture goes on in long steps**, thirty times a second at most, unless somebody is in its way:
+ *   a street of flags costs the frames of a fast display little more than those of a slow one.
  * - Its meshes' bounds reach as far as it can swing, so it is never culled while some of it is in view.
  */
 import * as THREE from 'three';
@@ -34,10 +36,18 @@ const SWINGS_ON_S = 12;
 /** The share of the view's height it can swing over from which the wind moves it, and from which it gives way to somebody. */
 const SIZE_IN_WIND = 0.05;
 const SIZE_IN_THE_WAY = 0.025;
+/** Smaller than this, and with nobody in its way, it goes on every {@link SMALL_EVERY_S} at the soonest, in steps of {@link SMALL_STEP_S} at most. */
+const SIZE_SMALL = 0.12;
+const SMALL_EVERY_S = 1 / 30;
+const SMALL_STEP_S = 1 / 20;
+/** Spreads those small ones over the frames (the golden ratio's fraction). */
+const SPREAD = 0.618;
 /** How far past where it can get in the frame (m) somebody is taken to be near it. */
 const NEAR_M = 0.05;
 /** How much wider its meshes are bounded than its points can swing (a share): for the cloth beside them. */
 const BOUNDS_MARGIN = 0.1;
+/** Times (s) this near each other are the same. */
+const ABOUT_S = 1e-3;
 /** Cloths out of sight that are tried in one frame, whether they hang still by themselves: a level brings hundreds at once. */
 const TRIES = 8;
 
@@ -59,6 +69,8 @@ interface Cloth {
   asleep: boolean;
   /** Its own clock (s): it stands still while the cloth waits. */
   seconds: number;
+  /** How much of the time gone by (s) it has yet to be moved on by. */
+  behind: number;
   /** Its clock when it was last posed. */
   shown: number;
   /** The frame it was moved on in last, or slept until. */
@@ -134,7 +146,7 @@ export class HangingCloth {
     const springs = SpringBones.of(root);
     if (springs === null) return;
     const cloth: Cloth = {
-      id, springs, sphere: boundsOf(springs, root), asleep: false, seconds: 0, shown: Number.NaN, frame: 0, calm: CALM_S, tried: false,
+      id, springs, sphere: boundsOf(springs, root), asleep: false, seconds: 0, behind: ((this.cloths.size * SPREAD) % 1) * SMALL_EVERY_S, shown: Number.NaN, frame: 0, calm: CALM_S, tried: false,
       seenAt: -Infinity, touchedAt: -Infinity, moved: false, pace: 0, box: springs.bounds(new THREE.Box3()),
     };
     this.cloths.set(id, cloth);
@@ -264,28 +276,35 @@ export class HangingCloth {
     if (cloth.frame !== this.frame && this.passed > 0 && (seen || swingsOn || tries)) {
       const near = springs.touchable ? this.inTheWay(cloth.id, this.withinReach(cloth)) : NOBODY;
       if (near.length > 0) cloth.touchedAt = this.now;
-      if (size >= SIZE_IN_WIND || swingsOn || near.length > 0 || tries) this.step(cloth, view, near);
+      if (size >= SIZE_IN_WIND || swingsOn || near.length > 0 || tries) {
+        const small = size < SIZE_SMALL && near.length === 0 && !cloth.moved;
+        cloth.behind += this.passed;
+        if (small && cloth.behind < SMALL_EVERY_S - ABOUT_S) cloth.frame = this.frame;
+        else this.step(cloth, view, near, small ? SMALL_STEP_S : undefined);
+      }
     }
     if (seen && cloth.shown !== cloth.seconds) this.pose(cloth);
   }
 
-  private step(cloth: Cloth, view: SpringView, near: readonly TouchBody[]): void {
-    const { springs } = cloth;
+  /** Move a cloth on by the time it is behind, in steps of `most` (s) at most (absent: as its springs take them). */
+  private step(cloth: Cloth, view: SpringView, near: readonly TouchBody[], most?: number): void {
+    const { springs, behind } = cloth;
     // It waited, and its object went elsewhere or somebody is in it by now: from its pose, out of their way at once.
     if (cloth.frame < this.frame - 1 && (cloth.moved || near.length > 0)) springs.reset();
     cloth.moved = false;
     cloth.frame = this.frame;
-    cloth.seconds += this.passed;
+    cloth.seconds += behind;
+    cloth.behind = 0;
     if (near.length > 0) this.touched += 1;
     const amounts = springAmountsOf(this.componentsOf(cloth.id));
     springs.restore();
-    springs.update(cloth.seconds, amounts, springAir(springs.airy ? view.wind : null, _sphere.center.x, _sphere.center.z, _air), true, near);
+    springs.update(cloth.seconds, amounts, springAir(springs.airy ? view.wind : null, _sphere.center.x, _sphere.center.z, _air), true, near, most);
     springs.bounds(cloth.box);
     const pace = springs.pace();
     cloth.pace = pace ?? 0;
     if (pace === null) return;
     cloth.tried = true;
-    cloth.calm = pace < STILL_MS ? cloth.calm + this.passed : 0;
+    cloth.calm = pace < STILL_MS ? cloth.calm + behind : 0;
     if (cloth.calm >= CALM_S && !this.windy(cloth, view)) this.rest(cloth);
   }
 
@@ -321,7 +340,7 @@ export class HangingCloth {
   /** Where a cloth can be by the end of this frame: anywhere in `_sphere` where its object has moved. */
   private withinReach(cloth: Cloth): THREE.Box3 {
     if (cloth.moved) return _sphere.getBoundingBox(_box);
-    return _box.copy(cloth.box).expandByScalar(cloth.pace * this.passed + NEAR_M);
+    return _box.copy(cloth.box).expandByScalar(cloth.pace * (cloth.behind + this.passed) + NEAR_M);
   }
 
   /** The bodies in `box`, but the object's own and those of what it hangs on (valid until the next call). */

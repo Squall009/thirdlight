@@ -270,6 +270,36 @@ describe('hanging cloth', () => {
     expect(steps).toBe(0);
   });
 
+  it('small in the picture it goes on thirty times a second at most, and hangs in the wind as a near one does; with somebody in it, in every frame', () => {
+    const seen = [6, 25].map((z) => {
+      const g = new Game();
+      g.eyes[0]!.set(0, 1.6, z);
+      const c = g.hang('curtain');
+      g.hang('beside', {}, 3);
+      g.wind = breeze(0.6);
+      g.play(3);
+      steps = 0;
+      const moved: number[] = [];
+      g.play(1, () => moved.push(g.hanging.counts().swinging));
+      return { g, c, steps, moved };
+    }) as [{ g: Game; c: Curtain; steps: number; moved: number[] }, { g: Game; c: Curtain; steps: number; moved: number[] }];
+    const [near, far] = seen;
+    expect(near.steps).toBe(120);
+    expect(far.steps).toBeGreaterThanOrEqual(58);
+    expect(far.steps).toBeLessThanOrEqual(62);
+    // (The two take turns.)
+    expect(Math.max(...far.moved)).toBe(1);
+    const lean = (c: Curtain): number => Math.max(...strandsOf(c).flat().map((q) => q.x));
+    expect(lean(near.c)).toBeGreaterThan(0.62);
+    expect(Math.abs(lean(far.c) - lean(near.c))).toBeLessThan(0.02);
+    const who = far.g.walker('walker', 0.07, -1.5);
+    steps = 0;
+    far.g.play(1.2, (t) => (who.z = 1.4 * t - 1.5));
+    // The one beside it still goes on every other frame.
+    expect(steps).toBeGreaterThan(72);
+    expect(deepestIn(far.c, somebody(who.x, who.z))).toBeLessThan(0.05);
+  });
+
   it('is not pushed by its own object, nor by what it hangs on', () => {
     const g = new Game();
     const c = g.hang('curtain');
