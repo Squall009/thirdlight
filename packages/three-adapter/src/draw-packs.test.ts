@@ -29,7 +29,7 @@ describe('draw packs', () => {
   /** A thing in view that is listed first: the one recorded draw each pass starts with. */
   let near: THREE.Mesh;
   /** The recordings a frame executed. */
-  let executed: { calls: Call[] }[] = [];
+  let executed: { calls: Call[]; named: object[] }[] = [];
   /** What had gone to three when they were executed. */
   let before: THREE.Object3D[] = [];
   let made: { destroy(): void }[] = [];
@@ -101,9 +101,10 @@ describe('draw packs', () => {
       pipelineUtils: {
         createBundleEncoder: () => {
           const calls: Call[] = [];
+          const named: object[] = [];
           const nothing = (): void => undefined;
           const draw = (buffer: Buffer, at: number): void => void calls.push({ buffer, at });
-          return { setPipeline: nothing, setBindGroup: nothing, setIndexBuffer: nothing, setVertexBuffer: nothing, drawIndexedIndirect: draw, drawIndirect: draw, finish: () => ({ calls }) };
+          return { setPipeline: nothing, setBindGroup: nothing, setIndexBuffer: nothing, setVertexBuffer: (_: number, b: object) => void named.push(b), drawIndexedIndirect: draw, drawIndirect: draw, finish: () => ({ calls, named }) };
         },
       },
     });
@@ -209,6 +210,22 @@ describe('draw packs', () => {
     settle(a);
     expect(packs.takeCounts().recordings).toBeGreaterThan(0);
     expect(frame(a, b)).toEqual([b]);
+  });
+
+  it('record a draw anew with what it was watched with, whatever three has for it by then', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const [a, b, c] = [still(material), still(material), still(material)];
+    settle(a, b);
+    // Another buffer for `b`, which is out of the picture: nobody was told of it.
+    const place = backend().get(b.geometry.getAttribute('position'));
+    const was = place['buffer'] as object;
+    const other = { destroy: () => undefined };
+    place['buffer'] = other;
+    settle(a, c);
+    expect(executed).toHaveLength(1);
+    expect(executed[0]!.calls).toHaveLength(3);
+    expect(executed[0]!.named).toContain(was);
+    expect(executed[0]!.named).not.toContain(other);
   });
 
   describe('of what the card counts itself', () => {

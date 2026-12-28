@@ -128,7 +128,8 @@ interface Member {
   readonly local: Float64Array;
   /** Whether it may be tested whole on the card (`occlusion-whole.ts`: one of enough triangles). */
   readonly testable: boolean;
-  /** The buffers and textures its draw read then. (Asked later, three's records may name others already, which its bind groups do not hold.) */
+  /** What its draw is recorded with, and the buffers and textures it read then. (Asked later, three's records may name others already, which nobody watches and its bind groups do not hold.) */
+  readonly set: DrawnWith;
   readonly names: readonly Named[];
   /** The frame it is to be drawn in (another: it is not in the picture). */
   wanted: number;
@@ -141,6 +142,13 @@ interface Member {
   start: number;
   count: number;
   shown: boolean;
+}
+
+/** The card's own objects a draw is made with, but its bind groups. */
+interface DrawnWith {
+  readonly pipeline: GpuObject;
+  readonly index: { readonly buffer: GpuObject; readonly format: string } | null;
+  readonly vertices: readonly GpuObject[];
 }
 
 /** The places of a draw's numbers in a buffer the card writes. */
@@ -665,7 +673,8 @@ class PassPacks {
     const vertices = index === null ? (k.geometry.getAttribute('position')?.count ?? 0) : index.count;
     const indirect = indirectOf(k.geometry);
     const args = indirect === null ? null : { of: indirect, buffer: this.backend.get(indirect)['buffer'] as GpuBuffer, offsets: offsetsOf(k.geometry) };
-    const names = this.namesOf(part.record);
+    const set = this.drawnWith(part.record);
+    const names = this.namesOf(part.record, set);
     // (three takes a texture that is disposed out of what a draw is bound to: its bind groups still hold it.)
     if (names === null) return;
     if (args !== null) names.push(args.buffer);
@@ -674,7 +683,7 @@ class PassPacks {
       of: this, sphere: sphere === null ? null : Float64Array.of(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius), testable: vertices / 3 >= OCCLUSION_MIN_TRIANGLES,
       local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
       geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
-      k, part, object, worn, pack: null, slot: -1, bound: this.boundOf(part.record), groups: [], names, wanted: -1, decalsAt: -1, start: drawRange.start, count: drawRange.count, shown: false,
+      k, part, object, worn, pack: null, slot: -1, bound: this.boundOf(part.record), groups: [], set, names, wanted: -1, decalsAt: -1, start: drawRange.start, count: drawRange.count, shown: false,
     };
     this.members.set(object, m);
     this.known.add(object);
@@ -793,20 +802,13 @@ class PassPacks {
 
   /** One draw, as three's backend makes it (`WebGPUBackend._draw`), from the numbers of its place. */
   private encodeDraw(e: PassEncoder, sets: PassSets, m: Member, pack: Pack): void {
-    const { backend } = this;
-    const { record } = m.part;
-    const pipeline = backend.get(record.pipeline)['pipeline'] as GpuObject;
+    const { pipeline, index, vertices } = m.set;
     if (sets.pipeline !== pipeline) e.setPipeline((sets.pipeline = pipeline));
     m.bound.forEach(({ group }, i) => {
       if (sets.groups[i] !== group) e.setBindGroup(i, (sets.groups[i] = group));
     });
-    const index = record.getIndex() as { array: ArrayLike<number> } | null;
-    if (index !== null) {
-      const buffer = backend.get(index)['buffer'] as GpuObject;
-      if (sets.index !== buffer) e.setIndexBuffer((sets.index = buffer), index.array instanceof Uint16Array ? 'uint16' : 'uint32');
-    }
-    record.getVertexBuffers().forEach((v, i) => {
-      const buffer = backend.get(v)['buffer'] as GpuObject;
+    if (index !== null && sets.index !== index.buffer) e.setIndexBuffer((sets.index = index.buffer), index.format);
+    vertices.forEach((buffer, i) => {
       if (sets.vertices[i] !== buffer) e.setVertexBuffer(i, (sets.vertices[i] = buffer));
     });
     const buffer = m.args?.buffer ?? pack.page.buffer;
@@ -814,6 +816,17 @@ class PassPacks {
       if (index !== null) e.drawIndexedIndirect(buffer, at);
       else e.drawIndirect(buffer, at);
     }
+  }
+
+  private drawnWith(record: DrawRecord): DrawnWith {
+    const { backend } = this;
+    const buffer = (of: object): GpuObject => backend.get(of)['buffer'] as GpuObject;
+    const index = record.getIndex() as { array: ArrayLike<number> } | null;
+    return {
+      pipeline: backend.get(record.pipeline)['pipeline'] as GpuObject,
+      index: index === null ? null : { buffer: buffer(index), format: index.array instanceof Uint16Array ? 'uint16' : 'uint32' },
+      vertices: record.getVertexBuffers().map(buffer),
+    };
   }
 
   private boundOf(record: DrawRecord): BoundGroup[] {
@@ -824,10 +837,9 @@ class PassPacks {
   }
 
   /** What a draw reads that may be destroyed: its indices and vertices, uniform and storage buffers, and textures (null: one of those is gone). */
-  private namesOf(record: DrawRecord): Named[] | null {
+  private namesOf(record: DrawRecord, set: DrawnWith): Named[] | null {
     const { backend } = this;
-    const index = record.getIndex();
-    const things: unknown[] = [...(index === null ? [] : [index]), ...record.getVertexBuffers()].map((v) => backend.get(v)['buffer']);
+    const things: unknown[] = [set.index?.buffer, ...set.vertices];
     for (const g of record.getBindings()) {
       for (const b of g.bindings) {
         const { texture, attribute } = b as { texture?: object | null; attribute?: object };
