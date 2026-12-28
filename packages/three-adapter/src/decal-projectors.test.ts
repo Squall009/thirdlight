@@ -13,7 +13,7 @@ import { DECAL_ROW_TEXELS, decalRowsAt, type DecalIndex } from './decal-index';
 import { createDecalProjectors, type DecalRequestLike } from './decal-projectors';
 import { createMaterialLibrary } from './material-library';
 import { INSTANCE_SET_KEY } from './instancing';
-import { DECAL_LAYERS_KEY, DRAWS_SURFACES_KEY, ProjectedDecals, projectedDecalsOf, registerProjectedDecals } from './projected-decals';
+import { DECAL_LAYERS_KEY, DECALS_REACH_KEY, DRAWS_SURFACES_KEY, ProjectedDecals, projectedDecalsOf, registerProjectedDecals } from './projected-decals';
 import { VOXEL_CHUNK_KEY } from './voxel-chunk-view';
 import { settle, testTexture } from './test-wgsl';
 
@@ -295,6 +295,12 @@ describe('the objects a changed decal can reach', () => {
     decals.setBox(1, { min: [-1, -1, -1], max: [1, 1, 1], layerMask: 255 });
     expect(decals.hits(a)).toBe(true);
     expect(decals.hits(b)).toBe(true);
+    // One that draws others as one is marked as they are, wherever its own bounds lie, by the decals of its layers.
+    const others = new THREE.Mesh(new THREE.BufferGeometry());
+    others.userData[DECALS_REACH_KEY] = true;
+    expect(decals.hits(others)).toBe(true);
+    others.userData[DECAL_LAYERS_KEY] = 0;
+    expect(decals.hits(others)).toBe(false);
     // Both go.
     decals.setBox(0, undefined);
     decals.setBox(1, undefined);

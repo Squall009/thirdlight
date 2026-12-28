@@ -82,7 +82,8 @@ describe('the frame\'s draw list', () => {
     const list = new PassDrawList();
     list.collect(scene, camera);
     expect(passDrawListOf(scene)).toBe(list);
-    list.beginView(() => true);
+    expect([...list.transparent].map((o) => o.name)).toEqual(['glass']);
+    list.beginView(() => true, true);
     expect(found(scene, camera)).toEqual(view);
     list.end();
     expect(tree(scene)).toEqual(before);
@@ -92,20 +93,20 @@ describe('the frame\'s draw list', () => {
     expect(tree(scene)).toEqual(before);
     list.clear();
     expect(passDrawListOf(scene)).toBeNull();
-    expect([list.inView.length, list.casters.length]).toEqual([0, 0]);
+    expect([list.inView.length, list.transparent.length, list.casters.length]).toEqual([0, 0, 0]);
   });
 
-  it('leaves out what a render does not draw and what was hidden since the walk; a second begin before the end changes nothing', () => {
+  it('leaves out what a render does not draw, or what is only see-through, and what was hidden since the walk; a second begin before the end changes nothing', () => {
     const { scene, camera } = city();
     const before = tree(scene);
     const list = new PassDrawList();
     list.collect(scene, camera);
     scene.getObjectByName('ahead')!.visible = false;
-    list.beginView((o) => o.name !== 'glass');
+    list.beginView((o) => o.name !== 'scaled', false);
     const handed = scene.children;
     list.beginCasters();
     expect(scene.children).toBe(handed);
-    expect(found(scene, camera)).toEqual(['always@0', 'back in view@0', 'child@0', 'lamp', 'ordered@3', 'parent@0', 'scaled@0']);
+    expect(found(scene, camera)).toEqual(['always@0', 'back in view@0', 'child@0', 'lamp', 'ordered@3', 'parent@0']);
     list.clear();
     expect(tree(scene)).toEqual(before);
   });

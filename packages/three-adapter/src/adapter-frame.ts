@@ -41,6 +41,7 @@ import { HiddenInPictures } from './pictures-hidden';
 import type { PictureRuntime, ScenePicture } from './scene-picture';
 import { movedAnything } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
+import { transparentRunsOf } from './transparent-runs';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
 import { decalBoxesSince, decalReaches, decalReachStamp, drawsDecals } from './projected-decals';
 import { staticDrawsFrame } from './static-draws';
@@ -162,6 +163,7 @@ export class AdapterFrame {
 
   constructor(private readonly p: AdapterParts) {
     this.looks = new EntityLooks({ node: (id) => p.graph.node(id), regroup: (id) => p.regroupEntity(id), materialChanges: () => p.materials.changes });
+    transparentRunsOf(p.scene)?.heed(this.ownDraws);
   }
 
   private get rt(): FrameRuntime {

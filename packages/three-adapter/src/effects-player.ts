@@ -29,7 +29,7 @@ import * as THREE from 'three/webgpu';
 
 import { compileEffect, EffectInstance, type CompiledNode, type EffectMesh, type EffectMover, type EffectOrigin, type EffectProgram, type StepInput, type SystemState } from '@thirdlight/effects';
 
-import { CpuParticleSource, createOutputRenderer, emitsLight, GpuParticleSource, LightPool, outputSorted, type DrawContext, type FrameInfo, type OutputRenderer } from './effects-draw';
+import { CpuParticleSource, createOutputRenderer, emitsLight, GpuParticleSource, LightPool, outputSorted, placeEffectDraws, type DrawContext, type FrameInfo, type OutputRenderer } from './effects-draw';
 import { cpuSystemReasons, GPU_SORT_LIMIT, gpuUnsupportedReason } from './effects-gpu';
 import { EffectsAhead } from './effects-ahead';
 import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
@@ -570,6 +570,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     }
     for (const { rec, matrix } of ready) {
       const seen = rec.hidden ? 0 : views.seeing(boundsAt(rec.def, matrix, box));
+      if (seen !== 0) placeEffectDraws(rec.group, box);
       prepareEffectPlay(rec, renderer, matrix, { visible: seen !== 0, leftOut: seen === 0 ? 0 : views.every & ~seen }, dtAll);
       if (seen !== 0 && ordersParticles(rec)) {
         if (views.all.length === 1) orderEffectPlay(rec, renderer, matrix, views.all[0]!.eye);

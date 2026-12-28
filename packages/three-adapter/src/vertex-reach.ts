@@ -26,6 +26,9 @@ import { SKIN_DRAW_KEY } from './skin-draw';
  */
 export type VertexReach = (mesh?: THREE.Mesh, copyScale?: number) => number;
 
+/** `object.userData[DRAWN_WITHIN_KEY]`: the world box a draw keeps within whose geometry does not say where it is (a `Box3`, kept up to date by its owner). */
+export const DRAWN_WITHIN_KEY = '__tlDrawnWithin';
+
 const reaches = new WeakMap<THREE.Material, VertexReach>();
 
 /** Say that `material`'s position node moves a vertex of `mesh` at most `reach(mesh, copyScale)` metres (in the world, now). */
