@@ -363,13 +363,17 @@ export {
   type NavOut,
   type OccupancyOut,
 } from './derived-data';
-export { dressingWord, INSTANCE_BYTES, INSTANCE_DRESSING_OFFSET, instanceDressingCell, instanceFlushFaces, instanceScatter, INSTANCE_FLAG, INSTANCE_PLACE, INSTANCE_PLACE_SHIFT, instancePlaceOf, levelDrawsPieces, POSITION_STEPS_PER_CELL, snorm8, surfaceCrackOf, SURFACE_ISO, SURFACE_OWNER_STEPS_PER_CELL, surfaceOwnerOf, SURFACE_VERTEX_BYTES, writeSurfaceExtras, type CellPiece, type InstanceList, type SurfaceBuffer } from './derived-mesh';
+export { dressingWord, INSTANCE_BYTES, INSTANCE_DRESSING_OFFSET, instanceDressingCell, instanceFlushFaces, instanceScatter, INSTANCE_FLAG, INSTANCE_PLACE, INSTANCE_PLACE_SHIFT, instancePlaceOf, levelDrawsPieces, POSITION_STEPS_PER_CELL, snorm8, SURFACE_BAR, surfaceCrackOf, SURFACE_INSIDE, SURFACE_ISO, SURFACE_OWNER_STEPS_PER_CELL, surfaceOwnerOf, SURFACE_VERTEX_BYTES, writeSurfaceExtras, type CellPiece, type InstanceList, type SurfaceBuffer } from './derived-mesh';
 export { applyCubeRotation, CUBE_ROTATION_COUNT, CUBE_ROTATION_X90, CUBE_ROTATION_ZM90, CUBE_ROTATIONS, cubeRotationIndex, mirrorAxisOf, type CubeRotation } from './cube-rotations';
 export { caseFlushFaces, cutFlush, DAMAGE_SCATTER_REACH, damageScatter, isDamagePieceCase, meshRunAxis, PIECE_FLUSH_INSET, PIECE_JITTER_DEFAULT, PIECE_JITTER_MAX, PIECE_STAGGER, PIECE_STAGGER_FRAMES, pieceHalfRun, pieceRunAxis, pieceStagger, roofPitch, type Affine34, type PieceStaggerFrame } from './piece-placement';
 export {
+  brokenLookOf,
   buildPieceTable,
   cellDamageStages,
+  brokenCell,
   crackStrengthOf,
+  cutOf,
+  damageLookOf,
   damageStageOf,
   kitPieceList,
   NO_KIT,
@@ -436,7 +440,7 @@ export {
 export { EDGE_CASE_CATALOGUE } from './kit-case-catalogue';
 export { CASE_FINDERS, tableFinders, type CaseFinder, type CaseFinderInputs, type PutPiece, type TableFinders } from './case-finders';
 export { forEachSeam, SEAM_CASE_IDS, SEAM_KIND, SEAM_YAWS, seamFaceOpen, seamSides, type SeamCaseId, type SeamPlace } from './seam-cases';
-export { DAMAGE_PIECE_SLOTS, DAMAGE_PIECES_MAX, DAMAGE_STAGE, DAMAGE_STAGES, DAMAGE_STAGES_DEFAULT, integrityCoverage, resolveDamageStages, type DamageStages, type DamageStageSpan, type DamageStagesSource } from './damage-stages';
+export { CRACK_STRENGTH_MAX, DAMAGE_CRACKS_DEFAULT, DAMAGE_EDGES, DAMAGE_LOOKS_MAX, DAMAGE_PIECE_SLOTS, DAMAGE_PIECES_MAX, DAMAGE_STAGE, DAMAGE_STAGES, DAMAGE_STAGES_DEFAULT, damageEdgeOf, damageLooksProblems, integrityCoverage, resolveDamageLooks, resolveDamageStages, type DamageCut, type DamageEdge, type DamageLook, type DamageLooksSource, type DamageStages, type DamageStageSpan, type DamageStagesSource } from './damage-stages';
 export {
   CORNER_SLOTS,
   createEdgeMasks,
@@ -458,7 +462,7 @@ export {
   type EdgeMasks,
   type EdgePiece,
 } from './edge-cases';
-export { caseFormTable, classForm, evaluateForms, FORM_BASE, FORM_BASE_UNDRAWN, FORM_BODY, FORM_HOLE, FORM_NONE, FORM_PROP_WHOLE, isHoleCell, propForm, rulesDrawDamage, FORM_SHAPE, FORM_SHAPE_BOX, FORM_STEPS, formBaseOf, formBox, formCoverage, formFoldOf, formFullFaces, formShapeOf, formSupports, LIGHT_COVERAGE, packForm } from './case-forms';
+export { caseFormTable, classForm, evaluateForms, FORM_BASE, FORM_BASE_UNDRAWN, FORM_BODY, FORM_CUT, FORM_CUT_WHOLE, FORM_HOLE, FORM_NONE, FORM_PROP_WHOLE, isHoleCell, propForm, rulesDrawDamage, FORM_SHAPE, FORM_SHAPE_BOX, FORM_STEPS, formBaseOf, formBox, formCoverage, formFoldOf, formFullFaces, formShapeOf, formSupports, LIGHT_COVERAGE, packForm } from './case-forms';
 export { EDGE_RULES, evaluateCases, evaluateEdges, levelHasCases, withCases, withEdges } from './kit-rules';
 export { KIT_TEST_SAMPLER_PITCH, KIT_TEST_SCENE_PITCH, kitTestExhibits, kitTestScene, voxelRoleName, type KitTestExhibit, type KitTestLabel, type KitTestScene, type KitTestSceneOptions } from './kit-test-scene';
 export { RULE_CONFORMANCE_EXTRA_PAD, ruleRadiusMismatches, type RuleRadiusMismatch } from './rule-conformance';

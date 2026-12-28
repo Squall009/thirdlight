@@ -16,9 +16,9 @@
  *   face's side;
  * - an edge **stays** where the bodies end at something that does not move
  *   with them: terrain, a liquid, a roof's planes or the slab closing down
- *   under them, a beam or a hole's debris, two bodies touching only along
- *   the edge. One that carries a kit piece stays too, and is told apart: its
- *   piece reaches over the faces beside it;
+ *   under them, a beam or a hole's debris, a cell a break cuts, two bodies
+ *   touching only along the edge. One that carries a kit piece stays too, and
+ *   is told apart: its piece reaches over the faces beside it;
  * - a corner is **free** where the surface runs straight through it (one
  *   plane, or one crease). Where surfaces looking along all three axes meet,
  *   each along one way only (a wall's top at a building's corner, a step's
@@ -36,13 +36,13 @@
  * is.
  */
 import { ASSEMBLY_CLASS, CLASS_MASK, type Neighbourhood } from './assembly';
-import type { CrackOf } from './base-surface';
+import { groundCovers, type CrackOf } from './base-surface';
 import { tableFinders } from './case-finders';
 import { FORM_BASE, FORM_SHAPE, formBaseOf, formShapeOf } from './case-forms';
 import { SURFACE_ISO } from './derived-mesh';
 import { blockNeighbour, DRESSING_FLUSH_SHIFT, edgeCaseOf, slotDressing } from './edge-cases';
 import type { CaseCatalogueDef } from './kit-cases';
-import { NO_PIECE, tablePiece, type PieceTable } from './piece-table';
+import { brokenCell, NO_PIECE, tablePiece, type PieceTable } from './piece-table';
 import { isConstructionRole, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT } from './record';
 import { ROOF_WORD } from './roof-words';
 
@@ -69,9 +69,9 @@ export const RELIEF_CORNER = Object.freeze({ free: 0, stays: 1, carved: 2 });
  */
 export const RELIEF_PATCH_BITS = Object.freeze({ cell: 5, direction: 15, still: 18, owned: 19, edge: 3, corners: 12, corner: 3, crack: 24 });
 
-/** Kinds of a cell: a body the base surface draws; it hides the face of a body beside it; what a body meets there does not move with it. */
+/** Kinds of a cell: a body the base surface draws, which hides the face of a body beside it; ground, which may; what a body meets there does not move with it. */
 const BODY = 1;
-const HIDES = 2;
+const GROUND = 2;
 const STAYS = 4;
 
 const AXIS = [0, 0, 1, 1, 2, 2] as const;
@@ -157,13 +157,13 @@ function findKinds(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array, roo
       const form = forms[i]!;
       const base = formBaseOf(form);
       if (base === FORM_BASE.keep && formShapeOf(form) === FORM_SHAPE.box) {
-        kind |= BODY | HIDES;
+        kind |= BODY;
         any = true;
       } else if (base === FORM_BASE.suppress) kind |= STAYS;
       const c = classes[i]! & CLASS_MASK;
       if (c === ASSEMBLY_CLASS.ground) {
         if (shapes[i]! > 0) kind |= STAYS;
-        if (shapes[i]! >= SURFACE_ISO) kind |= HIDES;
+        if (shapes[i]! >= SURFACE_ISO) kind |= GROUND;
       } else if (c === ASSEMBLY_CLASS.liquid) kind |= STAYS;
       kinds[k] = kind;
     }
@@ -203,11 +203,17 @@ export function reliefPatches(n: Neighbourhood, classes: Uint8Array, forms: Uint
     const a = along === 0 ? 1 : 0;
     const b = along === 2 ? 1 : 2;
     let bodies = 0;
-    for (let o = 0; o < 4; o++) if ((kinds[k0 + (o & 1) * step[a]! + (o >> 1) * step[b]!]! & BODY) !== 0) bodies |= 1 << o;
+    let broken = false;
+    for (let o = 0; o < 4; o++) {
+      if ((kinds[k0 + (o & 1) * step[a]! + (o >> 1) * step[b]!]! & BODY) === 0) continue;
+      bodies |= 1 << o;
+      broken ||= brokenCell(kits.table, values[i0 + (o & 1) * pad[a]! + (o >> 1) * pad[b]!]!);
+    }
     let found = false;
     const single = [1, 2, 4, 8].indexOf(bodies);
     const open = [14, 13, 11, 7].indexOf(bodies);
-    if (single >= 0 || open >= 0) {
+    // The trim round a broken cell is broken off.
+    if (!broken && (single >= 0 || open >= 0)) {
       const inner = open >= 0;
       // The piece stands on the one body, or on the one across from the one open cell; its slot is the other way.
       const o = inner ? open ^ 3 : single;
@@ -270,7 +276,7 @@ export function reliefPatches(n: Neighbourhood, classes: Uint8Array, forms: Uint
       const axis = AXIS[d]!;
       const sign = SIGN[d]!;
       const front = k + sign * step[axis]!;
-      if ((kinds[front]! & HIDES) !== 0) continue;
+      if ((kinds[front]! & BODY) !== 0 || ((kinds[front]! & GROUND) !== 0 && groundCovers(n, i + sign * pad[axis]!, d))) continue;
       if (crack < 0) crack = crackOf === null ? 0 : crackOf(values[i]!);
       const u = (axis + (sign > 0 ? 1 : 2)) % 3;
       const v = (axis + (sign > 0 ? 2 : 1)) % 3;

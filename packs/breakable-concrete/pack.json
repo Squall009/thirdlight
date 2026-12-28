@@ -1,0 +1,311 @@
+{
+  "format": 1,
+  "packId": "breakable-concrete",
+  "name": "Breakable Concrete",
+  "description": "A concrete for voxel walls that shows its damage: cracks, then the skin broken off round bare reinforcement, then shattered with the bars standing free, holes that break off ragged with steel left in them, and the rubble it leaves on the ground. Give a wall the material Breakable concrete; a game breaks it with ctx.voxels.damage. Change the copies freely.",
+  "source": {
+    "note": "Original content: the textures are made by this pack’s script, from noise."
+  },
+  "folder": "assets/breakable-concrete",
+  "assets": [
+    {
+      "assetId": "breakable-concrete-albedo",
+      "kind": "texture",
+      "displayName": "Breakable concrete: colour and height",
+      "file": "textures/breakable-concrete-albedo.ktx2",
+      "sha256": "bbc761fd394558789eaa6c3d3d8410fb17a2902d7e287aa8f3d5bf5945879196",
+      "bytes": 608044
+    },
+    {
+      "assetId": "breakable-concrete-normal",
+      "kind": "texture",
+      "displayName": "Breakable concrete: normal",
+      "file": "textures/breakable-concrete-normal.ktx2",
+      "sha256": "9ea8f8da0353deeef335bb416602dcbf140b9a1a9153532fbc265c1ba9b77ef0",
+      "bytes": 333919
+    },
+    {
+      "assetId": "breakable-concrete-orm",
+      "kind": "texture",
+      "displayName": "Breakable concrete: occlusion, roughness, metal",
+      "file": "textures/breakable-concrete-orm.ktx2",
+      "sha256": "0b686403f745391304fbe220be376428d12843ad7a2addbb6c3734774626bd5b",
+      "bytes": 48233
+    },
+    {
+      "assetId": "breakable-concrete-broken-albedo",
+      "kind": "texture",
+      "displayName": "Breakable concrete, broken: colour and height",
+      "file": "textures/breakable-concrete-broken-albedo.ktx2",
+      "sha256": "a98f02307a1f0231938177c2630b21dd3c31454832eefbb57897bcdc79212836",
+      "bytes": 1317413
+    },
+    {
+      "assetId": "breakable-concrete-broken-normal",
+      "kind": "texture",
+      "displayName": "Breakable concrete, broken: normal",
+      "file": "textures/breakable-concrete-broken-normal.ktx2",
+      "sha256": "3ca257eb63b1d683ef737de06682aa60a8d8c39aaba8d346f5b81b9883aada07",
+      "bytes": 1055267
+    },
+    {
+      "assetId": "breakable-concrete-broken-orm",
+      "kind": "texture",
+      "displayName": "Breakable concrete, broken: occlusion, roughness, metal",
+      "file": "textures/breakable-concrete-broken-orm.ktx2",
+      "sha256": "f25178cc4057859e034977df0d1233e1c6436f9111967cd5d7b9e72158a05b81",
+      "bytes": 130844
+    },
+    {
+      "assetId": "breakable-concrete-shattered-albedo",
+      "kind": "texture",
+      "displayName": "Breakable concrete, shattered: colour and height",
+      "file": "textures/breakable-concrete-shattered-albedo.ktx2",
+      "sha256": "bb0438144409507329397d6d0807cb6288d7fe34a44afb4624014e38b62f3a22",
+      "bytes": 1577534
+    },
+    {
+      "assetId": "breakable-concrete-shattered-normal",
+      "kind": "texture",
+      "displayName": "Breakable concrete, shattered: normal",
+      "file": "textures/breakable-concrete-shattered-normal.ktx2",
+      "sha256": "de49ed65b431e35625105ad3a26cf84f8a2901fe2b11f9f731b11cc062d2b3b6",
+      "bytes": 1178864
+    },
+    {
+      "assetId": "breakable-concrete-shattered-orm",
+      "kind": "texture",
+      "displayName": "Breakable concrete, shattered: occlusion, roughness, metal",
+      "file": "textures/breakable-concrete-shattered-orm.ktx2",
+      "sha256": "b59dbfaff41103b0788a406f9e4d3958761897e102413cb6fbbd08d304801a02",
+      "bytes": 140659
+    },
+    {
+      "assetId": "breakable-concrete-inside-albedo",
+      "kind": "texture",
+      "displayName": "Breakable concrete, inside: colour and height",
+      "file": "textures/breakable-concrete-inside-albedo.ktx2",
+      "sha256": "d602b89483fafbd0445fd3c053aa4a9ff03bb7ae7e93621fcdb9a524a0ddfdda",
+      "bytes": 408241
+    },
+    {
+      "assetId": "breakable-concrete-inside-normal",
+      "kind": "texture",
+      "displayName": "Breakable concrete, inside: normal",
+      "file": "textures/breakable-concrete-inside-normal.ktx2",
+      "sha256": "bb8f13ddaa650b702ad6395528312b86efa3b1b288042228acdf3b0983f2b9fd",
+      "bytes": 226219
+    },
+    {
+      "assetId": "breakable-concrete-inside-orm",
+      "kind": "texture",
+      "displayName": "Breakable concrete, inside: occlusion, roughness, metal",
+      "file": "textures/breakable-concrete-inside-orm.ktx2",
+      "sha256": "99ad1258ef133f309180ba5c8889fc25cd49733947daf02096d6f27b99fdeb3a",
+      "bytes": 36991
+    },
+    {
+      "assetId": "breakable-concrete-rubble-albedo",
+      "kind": "texture",
+      "displayName": "Concrete rubble: colour and height",
+      "file": "textures/breakable-concrete-rubble-albedo.ktx2",
+      "sha256": "9de1767b9149191c464d171fa4fe685c96ccc022065d581389019f19c4c86218",
+      "bytes": 400217
+    },
+    {
+      "assetId": "breakable-concrete-rubble-normal",
+      "kind": "texture",
+      "displayName": "Concrete rubble: normal",
+      "file": "textures/breakable-concrete-rubble-normal.ktx2",
+      "sha256": "88b159ce6281c9514c99e3cc4611fec71fac0d61033603e8a65f1765ac7bd8f1",
+      "bytes": 310079
+    },
+    {
+      "assetId": "breakable-concrete-rubble-orm",
+      "kind": "texture",
+      "displayName": "Concrete rubble: occlusion, roughness, metal",
+      "file": "textures/breakable-concrete-rubble-orm.ktx2",
+      "sha256": "73e7a41501798eb3845bae85d4a51a1fa66c4f47997084403e2e939710eed395",
+      "bytes": 41590
+    }
+  ],
+  "commands": [
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "breakable-concrete-broken",
+          "name": "Breakable concrete, broken",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 1,
+            "metalness": 1
+          },
+          "textures": {},
+          "physical": {
+            "profile": "stone"
+          },
+          "voxel": {
+            "use": "construction",
+            "tileMetres": 4,
+            "heightDepth": 0.1,
+            "blendMetres": 0.4,
+            "surfaces": {
+              "wall": {
+                "albedo": "breakable-concrete-broken-albedo",
+                "normal": "breakable-concrete-broken-normal",
+                "orm": "breakable-concrete-broken-orm"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "breakable-concrete-shattered",
+          "name": "Breakable concrete, shattered",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 1,
+            "metalness": 1
+          },
+          "textures": {},
+          "physical": {
+            "profile": "stone"
+          },
+          "voxel": {
+            "use": "construction",
+            "tileMetres": 4,
+            "heightDepth": 0.1,
+            "blendMetres": 0.4,
+            "surfaces": {
+              "wall": {
+                "albedo": "breakable-concrete-shattered-albedo",
+                "normal": "breakable-concrete-shattered-normal",
+                "orm": "breakable-concrete-shattered-orm"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "breakable-concrete-inside",
+          "name": "Breakable concrete, inside",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 1,
+            "metalness": 1
+          },
+          "textures": {},
+          "physical": {
+            "profile": "stone"
+          },
+          "voxel": {
+            "use": "construction",
+            "tileMetres": 2,
+            "heightDepth": 0.04,
+            "blendMetres": 0.4,
+            "surfaces": {
+              "wall": {
+                "albedo": "breakable-concrete-inside-albedo",
+                "normal": "breakable-concrete-inside-normal",
+                "orm": "breakable-concrete-inside-orm"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "breakable-concrete-rubble",
+          "name": "Concrete rubble",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 1,
+            "metalness": 1
+          },
+          "textures": {},
+          "physical": {
+            "profile": "stone"
+          },
+          "voxel": {
+            "use": "terrain",
+            "tileMetres": 2,
+            "heightDepth": 0.12,
+            "blendMetres": 0.4,
+            "surfaces": {
+              "wall": {
+                "albedo": "breakable-concrete-rubble-albedo",
+                "normal": "breakable-concrete-rubble-normal",
+                "orm": "breakable-concrete-rubble-orm"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "setMaterial",
+      "args": {
+        "material": {
+          "materialId": "breakable-concrete",
+          "name": "Breakable concrete",
+          "shader": "standard",
+          "params": {
+            "color": "#ffffff",
+            "roughness": 1,
+            "metalness": 1
+          },
+          "textures": {},
+          "physical": {
+            "profile": "stone"
+          },
+          "voxel": {
+            "use": "construction",
+            "tileMetres": 4,
+            "heightDepth": 0.01,
+            "blendMetres": 0.4,
+            "surfaces": {
+              "wall": {
+                "albedo": "breakable-concrete-albedo",
+                "normal": "breakable-concrete-normal",
+                "orm": "breakable-concrete-orm"
+              }
+            },
+            "damage": {
+              "looks": [
+                {
+                  "material": "breakable-concrete-broken",
+                  "from": 11
+                },
+                {
+                  "material": "breakable-concrete-shattered",
+                  "from": 6
+                }
+              ],
+              "edge": "rebar",
+              "inside": "breakable-concrete-inside",
+              "rubble": {
+                "material": "breakable-concrete-rubble"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

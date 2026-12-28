@@ -572,6 +572,13 @@ export interface BehaviorVoxelWorld {
    */
   dig(region: VoxelRegion): VoxelEditResult;
   /**
+   * Hit what is built in a region: every built voxel there loses integrity and shows its material's next look
+   * (cracks, then what it breaks through), one with none left is gone, the voxels round it are worn too, and its
+   * rubble falls to the ground under it. Ground, water and openings are left as they are.
+   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
+   */
+  damage(region: VoxelRegion, hit: VoxelHit): VoxelDamageResult;
+  /**
    * Change the material or wetness of the non-air cells of a region (the world's and every structure's), keeping their
    * shape and role (only shader data changes).
    * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet

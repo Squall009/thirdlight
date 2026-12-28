@@ -985,6 +985,26 @@ page in the same commit.
   palettes and cells read whole only when the project loads or the pairs change, in a pass that yields to the backend's
   other work, and after a stroke only its changed chunks and those round them; nothing read while no two seam kits
   could meet).
+- **Breaking in layers** (`voxel.damage` on a material, `voxel-damage.ts`; `voxel-role-spec.md` §7): a built cell that
+  loses integrity shows cracks, then is **drawn in** other voxel materials (the derive writes the look's material into the
+  near shader data; the surface shader blends it as any), then is gone. `ctx.voxels.damage` (runtime `voxel-damage.ts`)
+  works a hit out once, over the world's grid and every structure's: what each cell loses, the rim of a break worn to
+  the last look, and the rubble (`voxel-rubble.ts`): grains thrown out to the open sides of what breaks, laid one by one
+  as ground down each column and off to the lowest beside it. The cell of ground under it takes its material too, since a
+  layer thinner than half a cell is drawn mostly in what it lies on. It writes cells and their values; online the server
+  alone works it out and tells those. The pack `packs/breakable-concrete` is the example set.
+- **The carved edge of a hole** (`voxel-role-spec.md` §7, "The edge of a hole"; `@thirdlight/voxel`
+  `carved-break.ts`): a derive unit finds its **break** once, what is left of each damaged cell as 4³ points that
+  stand or are gone (small pieces of them that hang on nothing taken away, the same ones in every unit), and
+  everything reads that: the forms (`markBreak`: the base surface leaves those cells out), their own closed surface
+  (`break-surface.ts`: a vertex a cube of eight points, where the planes between the nearest standing and gone chunks
+  meet), the steel bars (`break-bars.ts`), the collision (eighths of a cell), the walk's `cut` cells
+  (`occupancy-walk.ts`) and the ground's soft fit (a cut cell counts by the share of it that stands). It goes into the
+  base surface's own buffers, told apart by the crack byte (254 a broken face, 255 a bar), so there is no draw and no
+  program more: `voxel-surface-damage.ts` picks the inside's texture set (its id beside the cell's in the material
+  table) or rusty steel. A unit no damaged cell of a cut material is near pays a scan of its values. Measured on one
+  32³ chunk with one bomb: about 18 ms against 10 ms with square cells, 5.5 ms the worst section; 5,450 triangles
+  against 1,380; 44 collision boxes against 21. The coarser levels and the GPU's occupancy pages hold the cells whole.
 - **Near surfaces drawn as one** (`voxel-ground-pool.ts`, `voxel-ground-rows.ts`): every chunk, mip node and seam stays
   a mesh of its own (picking, decals, shadows, occlusion), but the view draws them from shared geometry buffers, one
   draw a program and buffer: a list of indirect draws, nearest first, each surface's own values in a storage row its

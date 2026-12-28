@@ -11,13 +11,14 @@ import { buildApron } from './apron';
 import { jobRadius } from './assembly';
 import { joinSectionsForDraw, type JoinedDraw } from './chunk-join';
 import { chunkGrid } from './coords';
+import type { DamageLooksSource } from './damage-stages';
 import { deriveSectionsWithApron } from './derive-assembly';
 import { encodeDerived } from './derived-data';
 import { POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES } from './derived-mesh';
 import { shaderGridSide } from './derived-shader';
 import { createWorldStore, type PaletteStore } from './palette-store';
 import type { PieceKitSource, PieceTable } from './piece-table';
-import { SHAPE_FULL, VOXEL_ROLE } from './record';
+import { SHAPE_FULL, voxel, VOXEL_ROLE } from './record';
 import { RELIEF_CORNER, RELIEF_EDGE, RELIEF_PATCH_BITS as BITS, RELIEF_PATCH_WORDS } from './relief-patches';
 import { WORLD_RULES } from './rule-registry';
 import { worldPieceTable } from './world-streamer';
@@ -29,6 +30,11 @@ const TILE = 5;
 const EARTH = 1;
 /** Trim on the standing corners of brick, none on stone. */
 const KITS: PieceKitSource[] = [{ voxelKitId: 'brick', materials: [BRICK], slots: { 'edge-out-vertical': { meshes: [{ weight: 1 }] } } }];
+/** Brick breaks along ragged chunks, stone in whole cells that wear a look of their own. */
+const LOOKS: DamageLooksSource[] = [
+  { material: BRICK, looks: [{ material: 40, from: 11 }, { material: 41, from: 6 }] },
+  { material: STONE, looks: [{ material: 42, from: 11 }], edge: 'square' },
+];
 
 const set = (s: PaletteStore, x: number, y: number, z: number, material: number, role: number, shape = SHAPE_FULL): void => s.setVoxel(x, y, z, { material, role, shape, wetness: 0 });
 
@@ -68,6 +74,24 @@ function rubble(s: PaletteStore): void {
     else if (r < 0.46) set(s, x, y, z, 7, VOXEL_ROLE.liquid, 8);
     else if (r < 0.47) set(s, x, y, z, TILE, VOXEL_ROLE.roof);
     else if (r < 0.48) set(s, x, y, z, BRICK, VOXEL_ROLE.pillar);
+  }
+}
+
+/** The house after hits at two of its corners, in a wall and by its doorway, holes with broken cells round them; and heaps of earth against its walls. */
+function broken(s: PaletteStore): void {
+  house(s);
+  const rnd = mulberry32(5);
+  const v = voxel();
+  for (const hit of [[20, 7, 8], [40, 6, 8], [20, 9, 20], [33, 8, 8], [27, 12, 26]] as const) for (let x = 14; x < 46; x++) for (let y = 4; y < 16; y++) for (let z = 4; z < 30; z++) {
+    s.voxelAt(x, y, z, v);
+    const far = Math.hypot(x - hit[0], y - hit[1], z - hit[2]) + 0.6 * rnd();
+    if (v.material === 0 || v.role === VOXEL_ROLE.terrain || far > 4) continue;
+    if (far < 1.4) s.setVoxel(x, y, z, voxel());
+    else set(s, x, y, z, v.material, v.role, Math.min(v.shape, Math.max(1, Math.round(far * 4))));
+  }
+  for (let x = 14; x < 46; x++) for (let z = 4; z < 30; z++) for (let y = 4, top = 3 + Math.floor(rnd() * 4); y < top; y++) {
+    s.voxelAt(x, y, z, v);
+    if (v.material === 0) set(s, x, y, z, EARTH, VOXEL_ROLE.terrain, y === top - 1 ? 1 + Math.floor(rnd() * SHAPE_FULL) : SHAPE_FULL);
   }
 }
 
@@ -184,14 +208,15 @@ function disagreements(faces: readonly Face[]): string[] {
   return bad;
 }
 
-const WORLDS = { house, rubble };
+const WORLDS = { house, rubble, broken };
+const TABLES = [null, worldPieceTable(KITS, 7), worldPieceTable(KITS, 7, LOOKS)];
 
 describe('relief patches', () => {
   for (const [name, build] of Object.entries(WORLDS)) {
     it(`cover the faces the bodies' triangles draw, once each (${name})`, () => {
       const s = world(build);
-      for (const cx of [0, 1]) {
-        const d = drawn(s, cx, 16, null);
+      for (const table of TABLES) for (const cx of [0, 1]) {
+        const d = drawn(s, cx, 16, table);
         const view = new DataView(d.base.vertices.buffer, d.base.vertices.byteOffset);
         const point = (i: number): number[] => [0, 1, 2].map((a) => view.getUint16(d.base.indices[i]! * SURFACE_VERTEX_BYTES + 2 * a, true) / POSITION_STEPS_PER_CELL - 1);
         // By direction, plane and cell: how much of the cell's face the triangles cover (their area, by the cell they lie over).
@@ -221,7 +246,7 @@ describe('relief patches', () => {
 
     it(`say the same of an edge or a corner on every face at it, across sections and chunks (${name})`, () => {
       const s = world(build);
-      for (const table of [null, worldPieceTable(KITS, 7)]) {
+      for (const table of TABLES) {
         const faces = [0, 1].flatMap((cx) => facesOf(drawn(s, cx, 16, table), cx));
         expect(disagreements(faces)).toEqual([]);
         // The sections' size changes nothing of what is said.
@@ -294,6 +319,19 @@ describe('relief patches', () => {
     };
     expect(corner(20, 0)).toBe(RELIEF_EDGE.piece);
     expect(corner(40, 1)).toBe(RELIEF_EDGE.creaseUp);
+  });
+
+  it('leave an edge straight for the trim that is drawn on it, and for none that is broken off', () => {
+    const s = world(broken);
+    const trims = [KITS, []].map((kits) => {
+      const table = worldPieceTable(kits, 7, LOOKS.map((l) => ({ ...l, edge: 'square' as const })));
+      const draws = [0, 1].map((cx) => drawn(s, cx, 16, table));
+      const under = [...edgesOf(draws.flatMap((d, cx) => facesOf(d, cx))).values()].filter((says) => says[0]!.code === RELIEF_EDGE.piece);
+      return [under.length, draws.reduce((n, d) => n + d.instances.count, 0)];
+    });
+    expect(trims[0]![0]).toBe(trims[0]![1]);
+    expect(trims[0]![0]).toBeGreaterThan(10);
+    expect(trims[1]).toEqual([0, 0]);
   });
 
   it('change nothing else of a derive, and draw a chunk plain until every section has its own', () => {

@@ -11,10 +11,10 @@ import { VOXEL_MATERIAL_LIMITS, VOXEL_ORM_ABSENT, type VoxelTextureMap } from '@
 
 import type { N } from './effects-tsl';
 import { VOXEL_QUARTER_LEVELS } from './voxel-material-levels';
-import { gridFrame, tileUv, type ProjectionOps } from './voxel-surface-projection';
+import { gridFrame, gridStep, tileUv, type ProjectionOps } from './voxel-surface-projection';
 
 const TSL: N = TSLTyped;
-const { If, abs, dFdx, dFdy, exp2, float, floor, int, log2, max, mix, mod, select, sqrt, step, texture, vec2, vec3, vec4 } = TSL;
+const { If, abs, exp2, float, floor, int, log2, max, mix, mod, select, sqrt, step, texture, vec2, vec3, vec4 } = TSL;
 
 /** A material pool array the surface binds: a map's full slots, or `quarter`, the albedo's quarter-edge slots. */
 export type VoxelArrayId = VoxelTextureMap | 'quarter';
@@ -66,10 +66,13 @@ export interface TextureSetSource {
   readonly bands?: N | null;
 }
 
-/** Where the pixel is: its unit normal, world metres from the phase, the grid's (U, V) in metres, the triplanar weights. */
+/** Where the pixel is: its unit normal, the direction a built material is laid by there (`gridNormal`), world metres from the phase, the grid's (U, V) in metres, the triplanar weights. */
 export interface TextureSetPoint {
   readonly n: N;
+  readonly gn: N;
   readonly p: N;
+  /** How far `p` moves to the next pixel across and to the next one up: the fragment's (a read without it says its mip level). */
+  readonly dp?: readonly [N, N];
   readonly gu: N;
   readonly gv: N;
   readonly bn: N;
@@ -95,14 +98,14 @@ interface SetProjection {
   readonly mean: N;
   readonly ormMean: N;
   readonly gt: N;
+  /** The directions U and V run in on the build grid's projection (`gridFrame`). */
+  readonly frame: { readonly u: readonly [N, N, N]; readonly v: readonly [N, N, N] };
   /**
    * Reads an array on the projection's three UVs from its slot (`level`: an explicit mip level of the full class's
    * slots; absent: the implicit one), never finer than the slot holds; `shift`: levels the array's slots sit below the
    * full class's (the quarter albedo's).
    */
   read(map: N, slot: SlotRead, level?: N, shift?: number): [N, N, N];
-  /** The screen derivatives the reads take, made at this point of the program (before a branch reads them). */
-  prepare(): void;
   /** The three reads weighted by the projection (construction: the first alone; terrain: triplanar). */
   weighted(r: [N, N, N]): N;
   /** One read a map (`axis`): the largest axis as a one-hot vector (its triplanar weights); null: triplanar. */
@@ -131,7 +134,10 @@ export const VOXEL_MID_HEIGHT = 0.5;
  * albedo then draws its colour times its mean, a normal map flat, an ORM neutral). Above any device's array layers.
  */
 export const VOXEL_SLOT_STRIDE = 1024;
-/** The table's blocks of the normal and ORM maps' layer values (wall, floor, ceiling in r, g, b), after the gas block. */
+/**
+ * The table's blocks of the normal and ORM maps' layer values (wall, floor, ceiling in r, g, b), after the gas block;
+ * the normal's a holds the voxel id its broken faces show (0: its own).
+ */
 export const NORMAL_LAYER_BLOCK = 5;
 export const ORM_LAYER_BLOCK = 6;
 /** The first of the table's three blocks of the albedos' mean colours (linear rgb; the wall's, then the floor's, the ceiling's). */
@@ -193,7 +199,7 @@ function limitedGrad(t: N, gx: N, gy: N, limit: N, edge: N | undefined): N {
 
 function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel): SetProjection {
   const { look, matMask } = src;
-  const { n, p, gu, gv, bn } = at;
+  const { n, gn, p, dp, gu, gv, bn } = at;
   const id = mod(m, matMask);
   const l = look(id, 0).toVar();
   const tiles = look(id, 1).toVar();
@@ -203,7 +209,7 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
   // alone, and the uv and frame are read again outside it (the band, the weights).
   const onBuilt = step(float(matMask), m).toVar();
   // The side: 1 the floor (a construction face looking up), 2 the ceiling (looking down), 0 the wall.
-  const side = select(built.and(n.y.greaterThan(LEVEL_FACE_NORMAL_Y)), float(1), select(built.and(n.y.lessThan(-LEVEL_FACE_NORMAL_Y)), float(2), float(0))).toVar();
+  const side = select(built.and(gn.y.greaterThan(LEVEL_FACE_NORMAL_Y)), float(1), select(built.and(gn.y.lessThan(-LEVEL_FACE_NORMAL_Y)), float(2), float(0))).toVar();
   const pick = (v: N): N => select(side.greaterThan(1.5), v.z, select(side.greaterThan(0.5), v.y, v.x));
   // The other arrays' layers and the side's means are read only where a program reads them (made on first use).
   const lazy = <T>(make: () => T): (() => T) => {
@@ -229,8 +235,10 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
     },
   };
   const has = albedoSlot.has;
-  const pt = p.div(max(tiles.y, MIN_TILE_METRES));
-  const gt = vec2(...tileUv(NODE_OPS, [gu, gv], max(tiles.x, MIN_TILE_METRES)));
+  const groundTile = max(tiles.y, MIN_TILE_METRES);
+  const gridTile = max(tiles.x, MIN_TILE_METRES);
+  const pt = p.div(groundTile);
+  const gt = vec2(...tileUv(NODE_OPS, [gu, gv], gridTile));
   const fixed = lod === undefined ? undefined : lod(max(select(built, tiles.x, tiles.y), MIN_TILE_METRES)).toVar();
   // An explicit level of the full class's slots, as an array `shift` levels below them reads it.
   const levelIn = (level: N, shift: number): N => (shift === 0 ? level : max(level.sub(shift), 0));
@@ -239,6 +247,20 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
   // An image's first row is its top (KTX2, no flip on upload): V up reads it bottom to top, so a texture stands
   // upright on a wall and its bottom edge lies on the grid's 0 m line.
   const up = (uv: N): N => vec2(uv.x, uv.y.negate());
+  // How far each projection's UV moves for a step of the point: what a read's screen derivatives are made of. Taken of
+  // the UV itself they would jump where a quad's pixels draw materials of other tiles or projections (a border), by as
+  // many tiles as lie between them and the phase, and the read would take the last mip: a speck.
+  const frame = gridFrame(NODE_OPS, [gn.x, gn.y, gn.z]);
+  /** The steps of the UVs `pick` makes of the X, Y, Z and grid projections', across and up each: variables of the function's own flow, for the reads sit in a branch. */
+  const stepsOf = (pick: (x: N, y: N, z: N, g: N) => readonly N[]): readonly (readonly [N, N])[] | undefined => {
+    const [across, above] = (dp ?? []).map((d) =>
+      pick(up(d.zy).div(groundTile), up(d.xz).div(groundTile), up(d.xy).div(groundTile), up(vec2(...gridStep(NODE_OPS, [d.x, d.y, d.z], frame))).div(gridTile)).map((v) => v.toVar()));
+    return across?.map((v, i) => [v, above![i]!]);
+  };
+  const byStep = (t: N, uv: readonly [N, N] | undefined, slot: SlotRead, shift: number): N => {
+    if (uv === undefined) throw new Error('voxel surface: a read without a mip level needs how far its point moves to the next pixel');
+    return limitedGrad(t, uv[0], uv[1], slot.limit, edgeIn(shift));
+  };
   const common = {
     l,
     tiles,
@@ -254,10 +276,10 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
       return ormMeanOf();
     },
     gt,
+    frame,
   };
   if (mode === 'axis') {
-    // One read: the grid's UV on construction, else the largest axis's. Its screen derivatives are taken from the
-    // three continuous UVs and picked with it, so the mip level does not jump where the axis changes.
+    // One read: the grid's UV on construction, else the largest axis's, and that projection's steps with it.
     const ax = abs(n);
     const isX = ax.x.greaterThanEqual(ax.y).and(ax.x.greaterThanEqual(ax.z)).toVar();
     const isY = isX.not().and(ax.y.greaterThanEqual(ax.z)).toVar();
@@ -267,16 +289,11 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
     const uz = up(pt.xy).toVar();
     const ug = up(gt).toVar();
     const uv = pick(ux, uy, uz, ug).toVar();
-    // With a level given no derivative is taken (the read may lie in a branch that varies per pixel). Otherwise every
-    // UV's derivatives are taken and picked by arithmetic: `select` builds a branch, the axis and construction vary
-    // per pixel, and a derivative inside such a branch is undefined where a quad's pixels take different arms (a face
-    // edge), which three's WGSL does not report (it turns the uniformity diagnostic off).
+    // Picked by arithmetic: `select` builds a branch, and what the steps are made of is read again outside it.
     const wx = step(ax.y, ax.x).mul(step(ax.z, ax.x)).toVar();
     const wy = wx.oneMinus().mul(step(ax.z, ax.y)).toVar();
     const wz = wx.oneMinus().mul(wy.oneMinus()).toVar();
-    const pickByWeights = (x: N, y: N, z: N, g: N): N => mix(x.mul(wx).add(y.mul(wy)).add(z.mul(wz)), g, onBuilt);
-    const gx = fixed === undefined ? pickByWeights(dFdx(ux), dFdx(uy), dFdx(uz), dFdx(ug)).toVar() : null;
-    const gy = fixed === undefined ? pickByWeights(dFdy(ux), dFdy(uy), dFdy(uz), dFdy(ug)).toVar() : null;
+    const steps = stepsOf((x, y, z, g) => [mix(x.mul(wx).add(y.mul(wy)).add(z.mul(wz)), g, onBuilt)]);
     const one = vec3(select(isX, float(1), float(0)), select(isY, float(1), float(0)), select(isX.or(isY), float(0), float(1)));
     return {
       ...common,
@@ -284,33 +301,26 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
       read: (map, slot, level, shift = 0) => {
         const t = texture(map, uv).depth(slot.layer);
         const at = level ?? fixed;
-        const r = (at === undefined ? limitedGrad(t, gx, gy, slot.limit, edgeIn(shift)) : t.level(max(levelIn(at, shift), slot.limit))).toVar();
+        const r = (at === undefined ? byStep(t, steps?.[0], slot, shift) : t.level(max(levelIn(at, shift), slot.limit))).toVar();
         return [r, r, r];
       },
       weighted: (r) => r[0],
-      prepare: () => undefined,
     };
   }
   const uvs = [mix(up(pt.zy), up(gt), onBuilt).toVar(), up(pt.xz).toVar(), up(pt.xy).toVar()];
   const wx = mix(bn.x, float(1), onBuilt);
   const wy = bn.y.mul(onBuilt.oneMinus());
   const wz = bn.z.mul(onBuilt.oneMinus());
-  // Each UV's derivatives: taken in the read (the vertex stage reads by level and takes none), or made once by
-  // `prepare` where the reads sit in a branch.
-  let grads: [N, N][] | null = null;
+  const steps = stepsOf((x, y, z, g) => [mix(x, g, onBuilt), y, z]);
   return {
     ...common,
     axis: null,
     read: (map, slot, level, shift = 0) => uvs.map((uv, i) => {
       const t = texture(map, uv).depth(slot.layer);
       const at = level ?? fixed;
-      const [gx, gy] = grads?.[i] ?? [dFdx(uv), dFdy(uv)];
-      return (at === undefined ? limitedGrad(t, gx, gy, slot.limit, edgeIn(shift)) : t.level(max(levelIn(at, shift), slot.limit))).toVar();
+      return (at === undefined ? byStep(t, steps?.[i], slot, shift) : t.level(max(levelIn(at, shift), slot.limit))).toVar();
     }) as [N, N, N],
     weighted: (r) => r[0].mul(wx).add(r[1].mul(wy)).add(r[2].mul(wz)),
-    prepare: () => {
-      if (fixed === undefined) grads ??= uvs.map((uv) => [dFdx(uv).toVar(), dFdy(uv).toVar()] as [N, N]);
-    },
   };
 }
 
@@ -330,15 +340,15 @@ export type SetMaps = 'full' | 'albedo';
  *
  * The near surface (`maps` `full`) reads in one branch: a set holding the full class (its full albedo whole) within
  * the fade reads its three full slots, any other one quarter albedo read a projection: a pixel never takes both, so
- * it samples no more than with one class. Its derivatives are taken before the branch and every read inside it by
- * explicit gradients or level. Past the near distance the normal fades to flat and the ORM to its side's mean
- * (`at.fade`) whichever class the set holds: a class move changes only how sharp the albedo is.
- * `lod`: the reads' mip level from the tile (absent: the projection's derivatives).
+ * it samples no more than with one class. Every read inside it is by explicit gradients, made before the branch of how
+ * far the point moves (`at.dp`), or by level. Past the near distance the normal fades to flat and the ORM to its side's
+ * mean (`at.fade`) whichever class the set holds: a class move changes only how sharp the albedo is.
+ * `lod`: the reads' mip level from the tile (absent: by `at.dp`).
  */
 export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel, maps: SetMaps = 'full'): { albedo: N; normal: N; orm: N; height: N; glowRB: N; glowMask: N } {
   const { n } = at;
   const P = setProjection(src, m, at, mode, lod);
-  const { l, tiles, ls, built, onBuilt, slots, gt, read, weighted, axis } = P;
+  const { l, tiles, ls, built, onBuilt, slots, gt, frame, read, weighted, axis } = P;
   // The glow's r and b ride the a of the tiles and layers texels read here (its g the relief texel's: the caller's).
   const glowRB = vec2(tiles.w, ls.w);
   const ormMean = P.ormMean;
@@ -354,7 +364,6 @@ export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, m
   }
   const fade = at.fade ?? float(0);
   const full = slots.albedo.has.and(fade.lessThan(1)).toVar();
-  P.prepare();
   const a = vec4(0).toVar();
   // The set's normal and ORM before the fade (its geometry normal and side's mean where it reads no slot).
   const sn = vec3(n).toVar();
@@ -366,7 +375,6 @@ export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, m
     const t = read(src.maps.normal, slots.normal).map((x) => x.xyz.mul(2).sub(1)) as [N, N, N];
     const o = weighted(read(src.maps.orm, slots.orm)).toVar();
     // The grid projection: tangent U, bitangent V (voxel-surface-projection.ts), the face normal.
-    const frame = gridFrame(NODE_OPS, [n.x, n.y, n.z]);
     const onGrid = vec3(...frame.u).mul(t[0].x).add(vec3(...frame.v).mul(t[0].y)).add(n.mul(t[0].z));
     // Three axes: X reads (z, y), Y (x, z), Z (x, y); each map's normal turned by its axis's frame, then weighted.
     const sideOf = (c: N): N => select(c.lessThan(0), float(-1), float(1));

@@ -135,8 +135,9 @@ only ever recesses. It needs WebGPU.
 - **What is carved.** The full cells of construction: walls, floors, ceilings
   and pillars, built in the world's own blocks or by a
   [structure](structures.md), wherever that stands, however it is turned and
-  while it moves (a ship, a lift). Terrain, roof planes, kit pieces and liquids
-  are not. Where a carved face meets one of those, it comes to rest over some
+  while it moves (a ship, a lift). Terrain, roof planes, kit pieces, liquids
+  and the broken cells [round a hole](breaking.md#the-edge-of-a-hole) are not.
+  Where a carved face meets one of those, it comes to rest over some
   centimetres, so nothing gapes; an edge that wears a kit piece stays straight
   under it. A material whose albedo has no height is drawn flat.
 - **How fine, by quality level.** `voxelRelief`: 0, or 2, 4 or 8 points along

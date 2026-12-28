@@ -14,17 +14,19 @@
  * - A change over a region acts on each grid's own cells whose centres lie in the region. `dig` and `paint` act on
  *   every grid's cells there, the world's and every structure's (a dig through a house's wall into the ground empties
  *   both); `set` replaces the structure cells that are not air and writes the world's cells everywhere else, never a
- *   world cell whose centre lies in a structure's solid cell (so no second solid is made inside a wall). The strokes
- *   go world grid first, then the structures by ascending grid id, as one change: one id, reported once every grid's
- *   swap is in.
+ *   world cell whose centre lies in a structure's solid cell (so no second solid is made inside a wall). `damage`
+ *   takes from the built cells of every grid there, and what breaks lies where it falls, in the cells of the grid that
+ *   bears it. The strokes go world grid first, then the structures by ascending grid id, as one change: one id,
+ *   reported once every grid's swap is in.
  *
  * Changes and their swaps are tracked here for the world grid and its structure grids alike ({@link VoxelChanges}):
  * a grid's swap groups are its own streamer's, so they are kept by (grid, group).
  */
-import { GridWalkIndex, MATERIAL_AIR, VOXEL_SIZE_M, lightCoverageAt, walkWithGrids, type GridWalk, type SwapReport, type VoxelRecord, type VoxelStreamer, type WalkRay, type WalkSource } from '@thirdlight/voxel';
+import { cellInWorld, GridWalkIndex, MATERIAL_AIR, valueOf, VOXEL_SIZE_M, lightCoverageAt, walkWithGrids, type GridWalk, type SwapReport, type VoxelRecord, type VoxelStreamer, type WalkRay, type WalkSource } from '@thirdlight/voxel';
 
 import { voxelRayHit, type RegionCells, type VoxelBox, type VoxelChange, type VoxelRayHit, type VoxelRegion } from './voxel-api';
 import type { VoxelGridHost } from './voxel-grid-host';
+import { FALL_MAX, NO_CELL, ROLL_MAX, type HitGrid } from './voxel-rubble';
 
 type P3 = readonly [number, number, number];
 
@@ -178,6 +180,47 @@ export function gridCellsIn(g: VoxelGridHost, region: VoxelRegion, r: RegionCell
     if (regionHolds(region, r, g.frame.toWorld((x + 0.5) * s, (y + 0.5) * s, (z + 0.5) * s))) take(x, y, z);
   }
   return out;
+}
+
+/** The world's own cells as a hit reads them. */
+export function worldHitGrid(s: VoxelStreamer): HitGrid {
+  const cell: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  const sh = s.grid.shift;
+  const same = (x: number, y: number, z: number): P3 => [x, y, z];
+  return { id: 0, value: (x, y, z) => (cellInWorld(x, y, z) && s.isResident(x >> sh, y >> sh, z >> sh) ? valueOf(s.voxelAt(x, y, z, cell)) : NO_CELL.unloaded), toWorld: same, toGrid: same };
+}
+
+/** A structure's cells as a hit reads them: past the chunks its files hold there is nothing, and nothing can be written. */
+export function structureHitGrid(g: VoxelGridHost): HitGrid {
+  const cell: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  const s = g.streamer;
+  const e = g.extent;
+  const sh = s.grid.shift;
+  const m = VOXEL_SIZE_M;
+  return {
+    id: g.frame.gridId,
+    value: (x, y, z) => {
+      const k = [x >> sh, y >> sh, z >> sh] as const;
+      if (e === null || k.some((v, a) => v < e.min[a]! || v > e.max[a]!)) return NO_CELL.outside;
+      return s.isResident(...k) ? valueOf(s.voxelAt(x, y, z, cell)) : NO_CELL.unloaded;
+    },
+    toWorld: (x, y, z) => g.frame.toWorld(x * m, y * m, z * m).map((v) => v / m) as [number, number, number],
+    toGrid: (x, y, z) => g.frame.toGrid(x * m, y * m, z * m).map((v) => v / m) as [number, number, number],
+  };
+}
+
+/** The structures a hit in a region reaches, or its rubble can: those standing over it, or beside where that falls and rolls. */
+export function gridsNear(grids: readonly VoxelGridHost[], r: RegionCells): VoxelGridHost[] {
+  const m = VOXEL_SIZE_M;
+  return grids.filter((g) => {
+    const e = g.extent;
+    if (e === null) return false;
+    const E = g.streamer.grid.edge * m;
+    const corners = [e.min[0] * E, (e.max[0] + 1) * E].flatMap((x) => [e.min[2] * E, (e.max[2] + 1) * E].map((z) => g.frame.toWorld(x, 0, z)));
+    const beside = (a: 0 | 2, lo: number, hi: number): boolean => Math.min(...corners.map((c) => c[a])) <= (hi + 1 + ROLL_MAX) * m && Math.max(...corners.map((c) => c[a])) >= (lo - ROLL_MAX) * m;
+    const foot = g.frame.position[1];
+    return beside(0, r.minX, r.maxX) && beside(2, r.minZ, r.maxZ) && foot + e.min[1] * E <= (r.maxY + 1) * m && foot + (e.max[1] + 1) * E >= (r.minY - FALL_MAX) * m;
+  });
 }
 
 /** Whether every chunk of a structure grid a region's world box reaches (within the chunks its files hold) is resident. */

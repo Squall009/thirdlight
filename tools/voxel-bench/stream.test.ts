@@ -45,6 +45,7 @@ import {
   VoxelStreamer,
   worldStreamer,
   liquidValue,
+  MATERIAL_BITS,
   writeCells,
   SHAPE_FULL,
   type FarNodeSource,
@@ -661,6 +662,31 @@ describe('streamer (workers, region files on disk)', () => {
     // its kit's stage-2 damage pieces.
     expect(at(dx, dy, dz)).toEqual([]);
     expect(sides.map((c) => at(...c).length)).toEqual(intactSides.map((n) => n + DAMAGE_STAGES.pieces[2]!));
+    // Stone that breaks through a look of its own: binding it derives the stone wall's chunks alone, and the damaged
+    // cell is drawn in the look, its neighbours' damage pieces gone.
+    const BROKEN = 95;
+    const looks = buildPieceTable([fullTestKit('log', [LOG, LOG2], 2), fullTestKit('stone', [STONE], 1)], WORLD_RULES, 0, [{ material: STONE, looks: [{ material: BROKEN, from: 11 }] }]).table;
+    const hitChunk = [dx >> 5, dy >> 5, dz >> 5] as const;
+    /** What the shader reads at world cell (x, y, z) in the drawn chunk that holds the hit, against the in-thread derive's grid. */
+    const worn = (): number => {
+      const drawn = s.joinedChunk(...hitChunk)!;
+      expect(encodeShader(drawn.shader)).toEqual(encodeShader(deriveFromStore(truth, ...hitChunk, WORLD_RULES, undefined, looks).shader));
+      const i = [dx & 31, dz & 31, dy & 31].reduce((o, v) => o * drawn.shader.side + v + SHADER_BORDER_CELLS, 0);
+      return shaderEntryAt(drawn.shader, i);
+    };
+    expect(s.pieces.set(looks).chunks.map((c) => `${c.cx},${c.cy},${c.cz}`).sort()).toEqual(holding(STONE));
+    await s.settle();
+    drawsLike(looks, holding(STONE));
+    expect(worn()).toBe(BROKEN | SHADER_CONSTRUCTION_BIT);
+    expect(sides.map((c) => at(...c).length)).toEqual(intactSides);
+    // Rain on it reads the shader data alone, and the cell keeps its look.
+    whole.length = 0;
+    const rain = canonicalEditCommand({ v: 2, grid: 0, kind: 'fill', min: [dx, dy, dz], max: [dx, dy, dz], mode: 'paint', voxel: { material: STONE, role: VOXEL_ROLE.wall, wetness: 6 } });
+    s.edit(rain);
+    applyEdit({ store: () => truth }, rain);
+    await s.settle();
+    expect(whole).toEqual([]);
+    expect(worn()).toBe(BROKEN | (6 << MATERIAL_BITS) | SHADER_CONSTRUCTION_BIT);
   }, 30_000);
 
   it('reads through the runtime overlay: the base never written, every derive a fresh derive of the merged view, digs kept over unload and reload, paints rebuild shader data only, saves keep the saved fields', async () => {

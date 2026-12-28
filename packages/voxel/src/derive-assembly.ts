@@ -235,9 +235,10 @@ export function partsApronRadius(parts: number): number {
 /**
  * Only the surface-keeping parts (`parts`, DERIVED_PART bits of {@link SURFACE_KEEPING_PARTS}) of sections of one
  * chunk, from its apron {@link partsApronRadius} deep: no assembly evaluation. Each is the full derive's, byte for
- * byte (`hash` the shader data's, 0 without it).
+ * byte (`hash` the shader data's, 0 without it). `table`: the piece table the full derive took (its materials'
+ * damaged looks are shader data).
  */
-export function deriveSectionPartsWithApron(grid: ChunkGrid, apron: Apron, exportChunk: (out: DenseChunk) => boolean, sectionEdge: number, ids: readonly number[], parts: number, flow: ChunkFlow | null = null): SectionResult[] {
+export function deriveSectionPartsWithApron(grid: ChunkGrid, apron: Apron, exportChunk: (out: DenseChunk) => boolean, sectionEdge: number, ids: readonly number[], parts: number, flow: ChunkFlow | null = null, table: PieceTable | null = null): SectionResult[] {
   checkSections(grid.edge, sectionEdge, ids);
   if ((parts & ~SURFACE_KEEPING_PARTS) !== 0 || parts === 0) throw new RangeError(`parts derive: parts ${parts} are not the shader data, the liquid part or the gas part`);
   const pad = partsApronRadius(parts);
@@ -248,7 +249,7 @@ export function deriveSectionPartsWithApron(grid: ChunkGrid, apron: Apron, expor
   return ids.map((id) => {
     const at = sectionLocalOrigin(grid.edge, sectionEdge, id);
     if (sub !== s) cropNeighbourhood(s.n, ...at, sub.n);
-    const shader = parts & DERIVED_PART.shader ? shaderOfNeighbourhood(sub.n) : null;
+    const shader = parts & DERIVED_PART.shader ? shaderOfNeighbourhood(sub.n, table) : null;
     const t0 = performance.now();
     const liquid = parts & DERIVED_PART.liquid ? liquidOfNeighbourhood(sub.n, unitFlow(grid.edge, flow, ...at)) : undefined;
     const t1 = performance.now();

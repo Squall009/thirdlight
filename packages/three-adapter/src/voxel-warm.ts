@@ -32,7 +32,8 @@ import { PieceDraw } from './voxel-piece-draw';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
 import { programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY } from './projected-decals';
-import { VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfaceObject } from './voxel-surface';
+import { VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfaceObject } from './voxel-surface';
+import { VOXEL_CRACK_ATTRIBUTE } from './voxel-surface-damage';
 
 /** `mesh.userData[WARM_ONLY_KEY]`: a draw made only for its programs (disposed with its view: {@link disposeWarmDraws}). */
 export const WARM_ONLY_KEY = '__tlWarmOnly';

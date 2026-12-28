@@ -1,4 +1,4 @@
-# Types (FLUID_FIELDS to PaintVerticesArgs)
+# Types (FLUID_FIELDS to PaintVec3)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1152,6 +1152,8 @@ interface MaterialVoxel {
   fluid?: VoxelFluid;
   /** What a character may hold of its cells (absent: not marked; never with liquid or gas). */
   climb?: ClimbMark;
+  /** What its built cells turn into as they break (absent: its kit's damage stages; never with liquid or gas). */
+  damage?: VoxelDamage;
 }
 ```
 
@@ -1534,16 +1536,4 @@ Declared in `packages/project-model/src/vertex-paint-stroke.ts`.
 
 ```ts
 type PaintVec3 = [number, number, number];
-```
-
-<a id="type-paint-vertices-args"></a>
-### PaintVerticesArgs
-
-Declared in `packages/commands/src/vertex-paint-ops.ts`.
-
-```ts
-/** `paintVertices` args: the object and one stroke. */
-interface PaintVerticesArgs extends VertexPaintStroke {
-  entityId: string;
-}
 ```

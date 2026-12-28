@@ -51,19 +51,24 @@ at once. The answer arrives in `ctx.voxels.waits` at the start of a later
 step (that step only): `resident` true once every cell is loaded, false
 when the world unloaded first (or no world was loaded to ask).
 
-## Change: `set`, `dig`, `paint`
+## Change: `set`, `dig`, `damage`, `paint`
 
 - `set(region, {material, role, shape?, wetness?})` writes one voxel into
   every cell (shape absent: full; wetness absent: dry). Writing material 0
   or shape 0 is a dig. A gas (role 10) takes its density as its shape and
   no wetness (a wet gas is refused as `invalid`).
 - `dig(region)` empties every cell to air.
-- **Damage** is a building cell's shape: for walls, floors, roofs,
-  foundations, stairs and pillars the shape is their integrity (15 intact).
-  `set` the same material and role with shape 1–14 and the cell draws as
-  debris with broken rims round it, while it still collides, blocks light
-  and is walked on as a whole block; `dig` it when it breaks. How much damage
-  a cell takes, and when, is the game's.
+- `damage(region, {amount, falloff?, rubble?})` hits what is built there: for
+  walls, floors, roofs, foundations, stairs and pillars the shape is their
+  integrity (15 intact), and a hit takes `amount` of it from each, less
+  toward a ball's rim. The cell shows its material's next stage while it still
+  collides, blocks light and is walked on as a whole block; at 0 it is gone,
+  the cells round it are worn too and its rubble lies on the ground under it.
+  It answers `damaged` and `broken`, the cells that still stand and those that
+  do not. The whole of it, with examples:
+  [Walls that break in layers](breaking.md#hit-it-from-a-script). `set` the
+  same material and role with another shape to write an integrity yourself
+  (15 mends it).
 - `paint(region, {material?, wetness?})` changes only material (1 or more)
   and wetness of the solid cells, keeping their shape and role: only the
   surface's shading is rebuilt, no mesh or collider. A gas cell in the
@@ -154,7 +159,8 @@ lets light through by the share it leaves
 `maxDistance` metres, or gives null. It steps from cell face to cell face, so it
 never slips between two voxels that touch only by an edge. `options.stop` says
 what stops it: `'solid'` (the default: a voxel drawn as a body, what a click
-picks) or `'light'` (a voxel that blocks light: ground at least half full, a
+picks; of a wall [broken ragged](breaking.md#the-edge-of-a-hole) what is left of
+it) or `'light'` (a voxel that blocks light: ground at least half full, a
 wall unless damaged past half). Water, openings and air never stop it. The
 answer has `distance`, the `point` met, `at` (the centre of the voxel hit, for
 `get`, `dig` or `set`), the face's `normal`, the `voxel` and `far`: past the
@@ -322,14 +328,16 @@ the pointer.
 
 `materialAt(x, y, z)` gives the material record of the voxel at a point,
 `materialOf(id)` the one a voxel material id is: `{id, materialId, name,
-use, kit, physical, gameData, climb}`, with the physics resolved against the
-material's profile (`physical.density`, `friction`, `restitution`, and
-`flowRate` for liquids) and the game's own `gameData` (the material's keys
-over its profile's), as the build ships them, and what may be
-[climbed](../climbing.md) of its cells (`climb`, null: not marked). Null where the world is not
-loaded, the cell is air, or no material in the build has that id. The
-engine never reads `gameData`: it is yours (a footstep sound, how many hits
-a block takes).
+use, kit, physical, gameData, climb, damage}`, with the physics resolved
+against the material's profile (`physical.density`, `friction`,
+`restitution`, and `flowRate` for liquids) and the game's own `gameData` (the
+material's keys over its profile's), as the build ships them, what may be
+[climbed](../climbing.md) of its cells (`climb`, null: not marked), and what
+they [turn into as they break](breaking.md) (`damage`: `{cracks, looks, hole,
+rubble}` with voxel material ids, null: it says nothing). Null where the
+world is not loaded, the cell is air, or no material in the build has that
+id. The engine never reads `gameData`: it is yours (a footstep sound, how
+many hits a block takes).
 
 ```js
 const m = ctx.voxels.materialAt(feet.x, feet.y - 0.1, feet.z);
@@ -403,7 +411,7 @@ answers `invalid`.
 The read calls are graph nodes (**Worlds**, **Voxel at**, **Light coverage
 at**, **Save voxel changes**, and the **changes**, **waits**, **saves** and
 **mismatches** lists), acting on the first world loaded. `set`, `dig`,
-`paint`, `isResident`, `whenResident`, `setSavedFields`, `restore` and
+`damage`, `paint`, `isResident`, `whenResident`, `setSavedFields`, `restore` and
 `world` are not nodes yet (a graph input cannot take a region or a save);
 call them from a TypeScript script.
 

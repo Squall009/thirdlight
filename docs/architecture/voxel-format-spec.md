@@ -1661,7 +1661,7 @@ chunk):
 
 | Offset | Format | Field |
 |---|---|---|
-| 0 | `uint16x4` | position in 1/1024 cell from one cell below the chunk corner; w: crack strength (low byte, derived v25), owner offset x and z (high byte, 4 bits each; derived v27) |
+| 0 | `uint16x4` | position in 1/1024 cell from one cell below the chunk corner; w: crack strength (low byte, derived v25; since v49 0–253, 254 a broken face of a carved break, 255 a steel bar), owner offset x and z (high byte, 4 bits each; derived v27) |
 | 8 | `snorm8x4` | normal; w: 0, or owner offset y (7 bits) over a set bit 0 (derived v27) |
 
 - **Owner offset** (derived v27, owner 2026-11-06 D519: no blend across the wall–roof seam; `derived-mesh.ts`
@@ -2099,9 +2099,9 @@ and radius). Every owner note is "default chosen, owner to confirm" unless it na
 
 **The surface fields (47b.4; G6; never stored, saved, exported or kept in the far cache).** `SurfaceFieldColumns` (`surface-fields.ts`): one value a cell column of a chunk column's footprint (index `x · edge + z`), the fields of the column's highest surface, made by one function from a box of record values and, where a structure stands, its stamp's stopping cells: `row` (i32, the surface cell's row; −2³¹ with no surface), `height` (f32, metres: the row plus the cell's fill, a block whole), `slope` (f32, degrees, from the four columns beside; a wall standing beside is left out), `material` (u16), `role` (u8), `wetness` (u8), `sky` (u8, 0 or 1: no closed cell over it in the box), `waterTop`, `waterDepth` (f32, metres; NaN and 0 with none) and `waterMaterial` (u16), `gasBottom`, `gasTop` (f32, metres; NaN with none), `gasDensity` (f32, 0 … 1: the mean of the lowest bank's cells) and `gasMaterial` (u16), `materialEdge` and `construction` (f32, metres between column centres, searched and capped at 8 m: 16 cells of 0.5 m, 4 of 2 m; on the surface's own sheet, a row a column of distance). A surface is a cell drawn as a body whose cell above is not closed; the same function answers any one of a column's surfaces (a cave's floor, a storey), which is the per-point form. A footprint reads the columns within the cap round it (a chunk column: the eight beside it). It runs at any level of the chunk tree: level 0 from chunks, the far cache's 2 m nodes from their stored bytes (what a 2 m cell cannot hold is not in its result: plan-47b §9 "47b.4"). **Not a derive part**: nothing is built a chunk and nothing is cached; a `surface-fields` job answers a column when a consumer asks, so it has no bit in the parts mask and the narrowed feeds stand. A consumer that keeps a result drops it when a change's parts are among mesh, shader, liquid and gas (`SURFACE_FIELDS_FED_BY`) in the column or one beside it. No world regenerated.
 
-The owner notes of 3 → 9, as each step recorded them:
+**Derived data 49 → 50 (owner 2026-12-27; never stored).** `relief` (`ReliefPart`, `relief-patches.ts`), per level-0 derive unit (a section) while its world asks for relief: `patches`, two u32 words a face the unit's bodies draw (cell, direction, still, owned; its edges' and corners' kinds, its crack), and `bodyIndices`, how many of the base surface's last indices draw the same faces. It takes the place of v29's subdivided surfaces with their crease bytes. Outside the canonical bytes; what it is for: [render spec §3](voxel-render-spec.md#3-relief-part).
 
-**Derived data 47 → 48 (owner 2026-12-27; never stored).** `relief` (`ReliefPart`, `relief-patches.ts`), per level-0 derive unit (a section) while its world asks for relief: `patches`, two u32 words a face the unit's bodies draw (cell, direction, still, owned; its edges' and corners' kinds, its crack), and `bodyIndices`, how many of the base surface's last indices draw the same faces. It takes the place of v29's subdivided surfaces with their crease bytes. Outside the canonical bytes; what it is for: [render spec §3](voxel-render-spec.md#3-relief-part).
+The owner notes of 3 → 9, as each step recorded them:
 
 **Derived data 3 → 4 (46b.3b, owner note: default chosen, owner to confirm).** The layout is unchanged (12-byte
 vertices, u16/u32 indices); the meaning of the ground's vertex positions changed (the terrain mesher's placement,
@@ -2192,7 +2192,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 2 (`FAR_LIQUID_CHANNEL_VERSION`; reads 2) | refused | none needed: derived, built again once (`farCacheStale` checks the manifest's `liquid.version`; §3.10) |
 | Far gas channel blob (F2; a node's entry in `G<level>/`) | first byte | 1 (`FAR_GAS_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.11) |
 | Far column file (L11; `columns/c.<rx>.<rz>.far` in the far cache) | `TLFC`, u8 version | 1 (`FAR_COLUMN_FILE_VERSION`) | refused: the column built again | none needed: derived, keyed by content (§3.13) |
-| Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 6 | refused | rebuilt from the kits, never stored |
+| Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 8 | refused | rebuilt from the kits and materials, never stored |
 | Voxel kit record ([kit page](voxel-kit-format.md) §3.9, final) | `kitFormat` | 1 | any other refused whole | add-only fields (v1 has none to lift); a withdrawn field (`wallTopFill`, owner 2026-11-27) is read past and never written, so no step |
 
 **Derived data 3 → 9 (46b), 9 → 28 (46c and its revision) and 28 → 31 (46d):** the steps and their owner notes are in §3.7, *Derived version history* (one table); 46d's owner notes are on the [render spec](voxel-render-spec.md). Kits, edges, roofs and damage changed no stored format.

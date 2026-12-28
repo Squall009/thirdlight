@@ -177,7 +177,8 @@ export interface DeriveInput {
   readonly propCellsLevel?: number;
   /**
    * The world's kit piece table (piece-table.ts bytes; absent: no kit, the
-   * default pieces), with the rules: a worker decodes it once and keeps it
+   * default pieces), with the rules, or with the shader data alone where its
+   * materials have damaged looks: a worker decodes it once and keeps it
    * by hash.
    */
   readonly pieces?: Uint8Array;

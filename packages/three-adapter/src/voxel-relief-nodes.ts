@@ -160,7 +160,7 @@ export interface FrameNodes {
   placedBefore(p: N): N;
 }
 
-function turnedBy(v: N, cos: N, sin: N): N {
+export function turnedBy(v: N, cos: N, sin: N): N {
   const [x, z] = reliefTurned(TSL_RELIEF_OPS, v.x, v.z, cos, sin);
   return vec3(x, v.y, z);
 }

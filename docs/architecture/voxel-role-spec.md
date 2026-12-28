@@ -504,10 +504,53 @@ for stages 2 and 3, a stage set to null is not used, an integrity in no stage dr
 - **The hole's kit decides the stage, the face's kit the pieces** (owner-confirmed default): a timber hole in a
   stone wall is a hole by timber's ranges, and the stone faces round it carry stone's pieces.
 - **Only exposed damage shows.** A damaged cell with every face against solid stays a plain block.
-- **Solid until air** (owner F4): collision and navigation keep the whole block at every stage. **Light** lets a
-  damaged cell through by its integrity (its light coverage is integrity / 15, as a prop's coverage fraction; 46e
-  reads it).
+- **Solid until air** (owner F4): collision and navigation keep the whole block at every stage (but for the collision
+  of a cut cell, below). **Light** lets a damaged cell through by its integrity (its light coverage is integrity / 15,
+  as a prop's coverage fraction; 46e reads it).
 - **Near only.** A level-1 cell made of damaged cells counts as intact. Terrain has no damage (its shape is its fill).
+
+**A material may break in layers of its own** (owner 2026-12-27; `voxel.damage` on the material record,
+`project-model` `voxel-damage.ts`; how to use it: `manual/features/voxel/breaking.md`). Its ranges then stand over its
+kit's:
+
+- **cracks** from integrity 14 (`cracks`) down to its first look, the stage 1 above;
+- **looks:** one to four other voxel materials, each from an integrity down. The cell is **drawn in** that material and
+  stays its own: its record, what a script reads, its collision and its mending are as before. It is a whole block without edge
+  pieces, blended into its neighbours as two voxel materials are, by weight and height (a face of the whole wall stands
+  over the broken stone beside it), with no crack overlay on it: its material has cracks of its own;
+- **a hole** only where it says so (`hole`); left out, the last look stays until the cell is air;
+- **rubble:** what a script's hit breaks (`ctx.voxels.damage`) falls and lies as ground of the material it names.
+
+The rim of a break always wears at least the last look: the call sets it, the drawing does not add it.
+
+**The edge of a hole** (owner 2026-12-27: "7. Carved break with steel bars", chosen from nine drawn side by side;
+`edge` and `inside` in the same record; `carved-break.ts`, `break-surface.ts`, `break-bars.ts`). `ragged` (a material
+with looks that says nothing) and `rebar` cut what is left of the damaged cells; `square` (one without looks) leaves
+their cubes.
+
+- **How whole a cell is** comes from its integrity: 1 above the first look, 0.82 from there (with several looks), 0.56
+  from the last look, 0.1 at the hole's integrity or at 1, in straight lines between. A material without looks goes by
+  its kit's two hole ranges in the same way, and shows its own material under the full crack pattern there.
+- **What is cut:** every cell of a cut material within one of a cell below 1, the whole ones too. Wholeness is read
+  between the cells' middles, a damaged cell's side toward the hole counting as −0.5; air says nothing of itself, so a
+  wall's own end stays as built.
+- **The shape:** 3³ chunks a cell, their places jittered in a lattice of the world; a chunk stands where the wall is
+  more than half whole there, give or take a noise, and hangs on one that is nearer the whole wall. The break runs
+  halfway between standing and gone chunks, in flat facets with sharp edges. The wall's own faces stay flat up to it.
+- **Nothing small hangs in the air:** a piece up to about 35 cm wide that touches nothing is taken away. A larger block
+  cut off between two holes stays (14 of them after 600 made-up blasts).
+- **The ground** closes onto a cut cell by the share of it that stands, onto a whole one as ever: no bank is left where
+  a wall was.
+- **Faces:** the broken ones show the material's `inside` (its first look, or itself), laid on three axes; the flat
+  ones what the cell shows.
+- **Bars** (`rebar`): two a cell and way (0.125 m and 0.375 m), 27 mm under each open face, leave the concrete only
+  where it broke; about a fifth are sheared off in the break, the rest end free and bent or cross a narrow gap. Drawn
+  only.
+- **Collision and rays** meet what stands: eighths of a cell at least half of whose points do, and for a ray through
+  the cells (`raycast`, a pick) the 4³ points' own boxes. **Navigation, light and the open regions** keep the whole
+  block until it is air.
+- **The same in every unit:** all of it is worked out from the cells' values and their places in the world, three cells
+  round a unit, so sections, chunks and the server agree to the bit.
 
 #### `damage-stage-2` · slot
 

@@ -3,7 +3,9 @@
  *
  * A change a script makes is made on its own machine at once and asked of the
  * server, which makes it too and tells everybody, whoever asked as well: in
- * the end every machine has made the same changes in the same order.
+ * the end every machine has made the same changes in the same order. A hit
+ * (`damage`) takes from what is there, so the server alone makes it, and
+ * everybody writes the cells it left.
  *
  * - A machine has only what is near its own players of a world. A change to
  *   what is not loaded waits here until it is, and so does every later change
@@ -20,6 +22,8 @@
 import { isPlainObject } from '@thirdlight/shared';
 
 import { regionCells, type BehaviorVoxelWorld, type RegionCells, type VoxelRegion } from '../voxel-api';
+import { heardCells, type ToldHit } from '../voxel-damage';
+import type { WorldEdits } from '../voxel-world-edits';
 import type { RuntimeVoxels } from '../voxel-worlds';
 import { EVENT } from './game';
 import { SERVER, type Replica } from './replica';
@@ -97,6 +101,21 @@ export class OnlineWorlds {
   edit(edit: WorldEdit, made?: (answer: unknown) => void): void {
     this.followed.get(edit.world)?.since?.push(edit);
     this.put(edit, made);
+  }
+
+  /** What a hit made here left, by the answer that names it (a server). */
+  hit(world: string, edit: number): readonly ToldHit[] {
+    return this.edits(world)?.toldHit(edit) ?? [];
+  }
+
+  /** The cells a hit left at the server are written here (false: that is not what they are, or no such world is loaded). */
+  write(world: string, told: unknown): boolean {
+    const cells = heardCells(told);
+    return cells !== null && this.edits(world)?.write(cells).ok === true;
+  }
+
+  private edits(world: string): WorldEdits | undefined {
+    return this.host.voxels().hosts().find((h) => h.name === world)?.edits;
   }
 
   private put(edit: WorldEdit, made?: (answer: unknown) => void): void {

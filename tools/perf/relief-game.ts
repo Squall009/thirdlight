@@ -1,15 +1,16 @@
 /**
  * The place the carved walls are looked at and measured in (relief-run.ts): on a paved square a brick house, a house of
  * cut stone and a rubble wall, and beside them a sample of each material with a stair, a wall with windows and a slab
- * overhead, which has every kind of edge a building has. Behind them stands a house of cut stone as the editor's
- * Structure tool makes one, turned: its blocks are a grid of its own. The materials' sets carry the heights the walls are carved to
+ * overhead, which has every kind of edge a building has. Behind them stand a house of cut stone as the editor's
+ * Structure tool makes one, turned (its blocks are a grid of its own), and a brick wall with a hole broken through it.
+ * The materials' sets carry the heights the walls are carved to
  * (relief-looks.ts). The space bar steps through the views. Engine-owned test data, the same on every build.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { canonicalStructureDefinition, chunkGrid, createWorldStore, VOXEL_ROLE, voxel, type PaletteStore, type StructureDefinition } from '@thirdlight/voxel';
+import { canonicalStructureDefinition, chunkGrid, createWorldStore, SHAPE_FULL, VOXEL_ROLE, voxel, type PaletteStore, type StructureDefinition } from '@thirdlight/voxel';
 import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 
 import { putVoxel } from '../voxel-bench/scenes';
@@ -50,6 +51,7 @@ export const RELIEF_VIEWS: readonly ReliefView[] = Object.freeze([
   { name: 'samples', eye: [6.5, 2.2, 19.5], at: [6.5, 1.4, 11.5], shows: 'the three samples: brick, cut stone, rubble' },
   { name: 'sample-stair', eye: [5.4, 2.3, 13.6], at: [6.1, 1.1, 11.2], shows: 'the stair and the platform of the cut stone' },
   { name: 'structure-corner', eye: [17.7, 1.65, 27.8], at: [18.6, 1.6, 25.3], shows: 'the corner of the turned house' },
+  { name: 'broken-wall', eye: [-15.2, 1.65, 22.9], at: [-15.8, 1.75, 20.5], shows: 'the hole in the brick wall, its broken edge in the carved bricks' },
 ]);
 
 /** Material ids of the square. */
@@ -131,6 +133,12 @@ export function reliefWorld(): PaletteStore {
     for (let z = 6; z < 12; z++) putVoxel(s, -6, y, z, M.rubble, R.wall);
   }
   for (let y = 0; y < 5; y++) for (const [x, z] of [[-6, 12], [-6, 13], [-5, 12], [-5, 13]] as const) putVoxel(s, x, y, z, M.rubble, R.wall);
+  // A brick wall and the hole in it, the bricks round that less and less whole toward it.
+  for (let x = -40; x < -24; x++) for (let y = 0; y < 8; y++) {
+    const off = Math.hypot(x + 32, y - 3.4) - 1.6;
+    const whole = off < 0 ? 0 : off < 0.6 ? 2 : off < 1.4 ? 5 : off < 2.4 ? 9 : off < 3.4 ? 13 : SHAPE_FULL;
+    if (whole > 0) putVoxel(s, x, y, 40, M.brick, R.wall, whole);
+  }
   sample(s, 0, 20, M.brick);
   sample(s, 16, 20, M.ashlar);
   sample(s, -16, 20, M.rubble);
@@ -217,8 +225,11 @@ export async function buildReliefGame(be: PerfBackend, projectId: string, size: 
     if (a === undefined) throw new Error(`${set}-${map}.ktx2 was not imported`);
     return [map, a.assetId];
   }));
-  for (const [set, id, name] of [['brick', M.brick, 'Brick'], ['ashlar', M.ashlar, 'Cut stone'], ['rubble', M.rubble, 'Rubble'], ['setts', M.setts, 'Setts']] as const) {
-    await cmd('setMaterial', { material: { materialId: `relief-${set}`, name, shader: 'standard', params: { color: '#ffffff' }, textures: {}, voxel: { id, use: 'construction', heightDepth: reliefLook(set).depthMetres, surfaces: { wall: mapsOf(set) } } } });
+  // Broken brick shows the rubble behind it (so that is there first).
+  const breaks = { looks: [{ material: 'relief-rubble', from: 7 }], edge: 'ragged', inside: 'relief-rubble' };
+  for (const [set, id, name] of [['rubble', M.rubble, 'Rubble'], ['brick', M.brick, 'Brick'], ['ashlar', M.ashlar, 'Cut stone'], ['setts', M.setts, 'Setts']] as const) {
+    const voxel = { id, use: 'construction', heightDepth: reliefLook(set).depthMetres, surfaces: { wall: mapsOf(set) }, ...(set === 'brick' ? { damage: breaks } : {}) };
+    await cmd('setMaterial', { material: { materialId: `relief-${set}`, name, shader: 'standard', params: { color: '#ffffff' }, textures: {}, voxel } });
   }
   for (const [id, name, color, use] of [[M.gravel, 'Gravel', '#8d8a82', 'terrain'], [M.plank, 'Plank', '#9a7b55', 'construction'], [M.roof, 'Roof tile', '#7d4a3a', 'construction'], [M.plaster, 'Plaster', '#d8d0bd', 'construction']] as const) {
     await cmd('setMaterial', { material: { materialId: `relief-${name.toLowerCase().replace(' ', '-')}`, name, shader: 'standard', params: { color }, textures: {}, voxel: { id, use } } });

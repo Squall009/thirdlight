@@ -11,7 +11,7 @@ import { MAX_TEXTURE_LAYERS } from './content-limits';
 import { FLAT_NORMAL_TEXEL, TEXTURE_ABSENT_VALUES } from './material-graph-kinds';
 import { fillLayerId, textureSlotSetKey } from './texture-slots';
 import type { MaterialVoxel } from './voxel-materials';
-import { VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelSurfaceTextures } from './voxel-surface-textures';
+import { VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelMaterialFaces, voxelSurfaceTextures } from './voxel-surface-textures';
 
 const mat = (voxel: MaterialVoxel, shader = 'standard'): { shader: string; voxel: MaterialVoxel } => ({ shader, voxel });
 
@@ -82,5 +82,28 @@ describe('the voxel surface texture arrays', () => {
     expect(t.layers.get(MAX_TEXTURE_LAYERS)).toEqual([MAX_TEXTURE_LAYERS - 1, MAX_TEXTURE_LAYERS - 1, MAX_TEXTURE_LAYERS - 1]);
     expect(t.layers.has(MAX_TEXTURE_LAYERS + 1)).toBe(false);
     expect(t.dropped).toEqual([MAX_TEXTURE_LAYERS + 1, MAX_TEXTURE_LAYERS + 2]);
+  });
+});
+
+describe("a voxel material's texture sets by side", () => {
+  const set = (albedo: string) => ({ wall: { albedo } });
+  const named = (materialId: string, voxel: MaterialVoxel) => ({ materialId, ...mat(voxel) });
+  const broken = named('broken', { id: 2, use: 'construction', surfaces: set('broken-a') });
+  const stone = named('stone', { id: 3, use: 'construction', surfaces: { ...set('stone-a'), floor: { albedo: 'stone-f' } } });
+
+  it("bring what a break shows with the looks a cut wall wears, never with the whole wall", () => {
+    const wall = named('wall', { id: 1, use: 'construction', surfaces: set('wall-a'), damage: { looks: [{ material: 'broken', from: 11 }], inside: 'stone' } });
+    const faces = voxelMaterialFaces([wall, broken, stone]);
+    const albedos = (id: number): (string | undefined)[] => faces.get(id)!.map((s) => s?.albedo);
+    expect(albedos(1)).toEqual(['wall-a', 'wall-a', 'wall-a']);
+    expect(albedos(2)).toEqual(['broken-a', 'broken-a', 'broken-a', 'stone-a']);
+    expect(albedos(3)).toEqual(['stone-a', 'stone-f', 'stone-a']);
+  });
+
+  it('bring it with the wall where it wears no look, and nothing where the edge is square or it shows itself', () => {
+    const bare = (damage: MaterialVoxel['damage']) => voxelMaterialFaces([named('wall', { id: 1, use: 'construction', surfaces: set('wall-a'), damage }), broken, stone]).get(1)!.length;
+    expect([bare({ edge: 'ragged', inside: 'stone' }), bare({ edge: 'ragged' }), bare({ edge: 'square', inside: 'stone' }), bare(undefined)]).toEqual([4, 3, 3, 3]);
+    // A wall that draws no texture of its own still asks for its inside's.
+    expect(voxelMaterialFaces([named('wall', { id: 1, use: 'construction', damage: { edge: 'ragged', inside: 'stone' } }), stone]).get(1)!.map((s) => s?.albedo)).toEqual([undefined, undefined, undefined, 'stone-a']);
   });
 });

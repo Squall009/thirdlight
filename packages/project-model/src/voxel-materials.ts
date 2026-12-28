@@ -32,7 +32,10 @@
  *   foam, caustics, underwater view and sound; only with the liquid use);
  * - `climb`: what a character may hold of its cells: their edges, their
  *   sides, and whether it jumps over them (climb-marks.ts; absent: not
- *   marked; never with liquid or gas).
+ *   marked; never with liquid or gas);
+ * - `damage`: what its built cells turn into as they break: the materials
+ *   they are drawn in and the rubble they leave (voxel-damage.ts; absent:
+ *   its kit's damage stages; never with liquid or gas).
  *
  * **Variants are material instances.** An instance inherits its chain's
  * physical block, game data and voxel fields and overrides any; a voxel
@@ -50,11 +53,12 @@
  * Pure value rules: no I/O.
  */
 import { isPlainObject, isPlainObjectStrict } from '@thirdlight/shared';
-import { CONSTRUCTION_TILE_METRES, MATERIAL_AIR, MATERIAL_ID_MAX, TERRAIN_TILE_METRES, VOXEL_SIZE_M } from '@thirdlight/voxel';
+import { CONSTRUCTION_TILE_METRES, MATERIAL_AIR, MATERIAL_ID_MAX, TERRAIN_TILE_METRES, VOXEL_SIZE_M, type DamageLooksSource } from '@thirdlight/voxel';
 import type { ModelErrorV2 } from './errors';
 import { canonicalClimbMark, climbMarkOf, validateClimbMark, type ClimbMark } from './climb-marks';
 import { PHYSICAL_DEFAULTS, type MaterialGameData, type ResolvedPhysical } from './material-profiles';
 import { ID_RE } from './validate';
+import { canonicalVoxelDamage, damageLooksOf, validateVoxelDamage, voxelDamageInfo, voxelDamageProblems, voxelDamageRefs, type VoxelDamage, type VoxelDamageInfo } from './voxel-damage';
 import { canonicalVoxelFluid, mergeVoxelFluid, validateVoxelFluid, voxelFluidRefs, type VoxelFluid } from './voxel-fluid';
 
 /** What a voxel material is used for. */
@@ -137,6 +141,8 @@ export interface MaterialVoxel {
   fluid?: VoxelFluid;
   /** What a character may hold of its cells (absent: not marked; never with liquid or gas). */
   climb?: ClimbMark;
+  /** What its built cells turn into as they break (absent: its kit's damage stages; never with liquid or gas). */
+  damage?: VoxelDamage;
 }
 
 export const VOXEL_MATERIAL_LIMITS = Object.freeze({
@@ -179,7 +185,7 @@ export const VOXEL_MATERIAL_LIMITS = Object.freeze({
   gasRegrowSecondsDefault: 4,
 });
 
-const VOXEL_FIELDS = ['id', 'use', 'kit', 'tileMetres', 'heightDepth', 'blendMetres', 'surfaces', 'gas', 'dressing', 'fluid', 'climb'];
+const VOXEL_FIELDS = ['id', 'use', 'kit', 'tileMetres', 'heightDepth', 'blendMetres', 'surfaces', 'gas', 'dressing', 'fluid', 'climb', 'damage'];
 /** The gas look's fields, in their canonical order. */
 const GAS_FIELDS = ['color', 'density', 'lit', 'glow', 'noiseMetres', 'interactive', 'regrowSeconds'] as const;
 const GAS_COLOR_RE = /^#[0-9a-f]{6}$/;
@@ -230,7 +236,7 @@ function textureSet(v: unknown, path: string, errors: ModelErrorV2[]): void {
  * whole list: {@link validateVoxelMaterialRules}). `instance`: an instance may leave `use` to its chain.
  */
 export function validateMaterialVoxel(v: unknown, path: string, errors: ModelErrorV2[], instance: boolean): void {
-  if (!isPlainObjectStrict(v)) return err(errors, 'field_type', path, 'voxel is {id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?, fluid?, climb?}', v, 'object');
+  if (!isPlainObjectStrict(v)) return err(errors, 'field_type', path, 'voxel is {id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?, fluid?, climb?, damage?}', v, 'object');
   for (const k of Object.keys(v)) if (!VOXEL_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown voxel field "${k}"`, k, VOXEL_FIELDS.join(', '));
   const L = VOXEL_MATERIAL_LIMITS;
   const id = v['id'];
@@ -276,6 +282,7 @@ export function validateMaterialVoxel(v: unknown, path: string, errors: ModelErr
   if (v['dressing'] !== undefined && (typeof v['dressing'] !== 'string' || !ID_RE.test(v['dressing']))) err(errors, 'id_invalid', `${path}/dressing`, 'dressing names a dressing asset id', v['dressing']);
   if (v['fluid'] !== undefined) validateVoxelFluid(v['fluid'], `${path}/fluid`, errors);
   if (v['climb'] !== undefined) validateClimbMark(v['climb'], `${path}/climb`, errors);
+  if (v['damage'] !== undefined) validateVoxelDamage(v['damage'], `${path}/damage`, errors);
 }
 
 function canonicalSet(s: VoxelTextureSet): VoxelTextureSet {
@@ -284,7 +291,7 @@ function canonicalSet(s: VoxelTextureSet): VoxelTextureSet {
   return out;
 }
 
-/** The voxel part in canonical form: fields in a fixed order, surfaces and maps in theirs, empty sets, an empty gas look and an empty fluid block left out. */
+/** The voxel part in canonical form: fields in a fixed order, surfaces and maps in theirs, empty sets, an empty gas look, an empty fluid block and an empty damage part left out. */
 export function canonicalMaterialVoxel(v: MaterialVoxel): MaterialVoxel {
   const surfaces: Partial<Record<VoxelSurface, VoxelTextureSet>> = {};
   for (const s of VOXEL_SURFACES) {
@@ -304,6 +311,7 @@ export function canonicalMaterialVoxel(v: MaterialVoxel): MaterialVoxel {
     ...(g?.regrowSeconds !== undefined ? { regrowSeconds: g.regrowSeconds } : {}),
   };
   const fluid = v.fluid !== undefined ? canonicalVoxelFluid(v.fluid) : null;
+  const damage = v.damage !== undefined ? canonicalVoxelDamage(v.damage) : null;
   return {
     id: v.id,
     ...(v.use !== undefined ? { use: v.use } : {}),
@@ -317,10 +325,11 @@ export function canonicalMaterialVoxel(v: MaterialVoxel): MaterialVoxel {
     ...(fluid !== null ? { fluid } : {}),
     // Kept when empty: a mark with nothing said takes the defaults (its edges held, jumped over).
     ...(v.climb !== undefined ? { climb: canonicalClimbMark(v.climb) } : {}),
+    ...(damage !== null ? { damage } : {}),
   };
 }
 
-/** Voxel parts along an instance chain (the root first, the instance last): each level's fields over the farther ones' (the kit and the dressing among them), sets map by map, the gas look, the fluid block and the climb mark field by field, the id the instance's own. */
+/** Voxel parts along an instance chain (the root first, the instance last): each level's fields over the farther ones' (the kit and the dressing among them), sets map by map, the gas look, the fluid block, the climb mark and the damage part field by field, the id the instance's own. */
 export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]): MaterialVoxel | undefined {
   const own = chain[chain.length - 1];
   if (own === undefined) return undefined;
@@ -329,6 +338,7 @@ export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]
   let gas: VoxelGasLook = {};
   let dressing: string | undefined;
   let climb: ClimbMark | undefined;
+  let damage: VoxelDamage | undefined;
   const fluids: (VoxelFluid | undefined)[] = [];
   for (const v of chain) {
     if (v === undefined) continue;
@@ -341,6 +351,7 @@ export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]
     if (v.gas !== undefined) gas = { ...gas, ...v.gas };
     if (v.dressing !== undefined) dressing = v.dressing;
     if (v.climb !== undefined) climb = { ...climb, ...v.climb };
+    if (v.damage !== undefined) damage = { ...damage, ...v.damage };
     fluids.push(v.fluid);
   }
   if (Object.keys(surfaces).length > 0) out.surfaces = surfaces;
@@ -349,6 +360,7 @@ export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]
   const fluid = mergeVoxelFluid(fluids);
   if (fluid !== undefined) out.fluid = fluid;
   if (climb !== undefined) out.climb = climb;
+  if (damage !== undefined) out.damage = damage;
   return out;
 }
 
@@ -441,6 +453,8 @@ export interface VoxelMaterialInfo {
   readonly gameData: MaterialGameData | null;
   /** What a character may hold of its cells (null: not marked). */
   readonly climb: Readonly<Required<ClimbMark>> | null;
+  /** What its built cells turn into as they break, in voxel material ids (null: it says nothing). */
+  readonly damage: VoxelDamageInfo | null;
 }
 
 /**
@@ -449,6 +463,7 @@ export interface VoxelMaterialInfo {
  */
 export function voxelMaterialInfos(materials: readonly { readonly materialId: string; readonly name: string; readonly shader: string; readonly voxel?: MaterialVoxel; readonly physical?: ResolvedPhysical | { readonly profile?: string }; readonly gameData?: MaterialGameData }[]): Map<number, VoxelMaterialInfo> {
   const out = new Map<number, VoxelMaterialInfo>();
+  const damage = voxelDamageInfos(materials);
   for (const m of materials) {
     const v = m.voxel;
     if (v === undefined || !isVoxelMaterial(m) || out.has(v.id)) continue;
@@ -460,9 +475,17 @@ export function voxelMaterialInfos(materials: readonly { readonly materialId: st
       restitution: p?.restitution ?? PHYSICAL_DEFAULTS.restitution,
       ...(p?.flowRate !== undefined ? { flowRate: p.flowRate } : {}),
     };
-    out.set(v.id, { id: v.id, materialId: m.materialId, name: m.name, use: v.use!, kit: v.kit ?? null, physical, gameData: m.gameData ?? null, climb: v.climb !== undefined ? climbMarkOf(v.climb) : null });
+    out.set(v.id, { id: v.id, materialId: m.materialId, name: m.name, use: v.use!, kit: v.kit ?? null, physical, gameData: m.gameData ?? null, climb: v.climb !== undefined ? climbMarkOf(v.climb) : null, damage: damage.get(v.id) ?? null });
   }
   return out;
+}
+
+/** What the materials of a resolved list (instances folded in) turn into as they break, by voxel id: those that say so. */
+export function voxelDamageInfos(materials: readonly { readonly materialId: string; readonly shader: string; readonly voxel?: MaterialVoxel }[]): Map<number, VoxelDamageInfo> {
+  const parts = new Map<number, { readonly materialId: string; readonly voxel: MaterialVoxel }>();
+  for (const m of materials) if (m.voxel !== undefined && isVoxelMaterial(m) && !parts.has(m.voxel.id)) parts.set(m.voxel.id, { materialId: m.materialId, voxel: m.voxel });
+  const ids = new Map([...parts].map(([id, p]) => [p.materialId, id] as const));
+  return new Map([...parts].flatMap(([id, { voxel }]) => (voxel.damage === undefined ? [] : [[id, voxelDamageInfo(id, voxel.damage, (m) => ids.get(m))] as const])));
 }
 
 /** What the project rules read of a resolved material. */
@@ -475,7 +498,8 @@ export interface VoxelRulesMaterial {
 /**
  * The rules between resolved materials, the voxel kits and the profiles (each reported at the material's index in
  * the stored list): a voxel id is used once (`voxel_id_taken`), a kit named exists (`kit_missing`), a liquid or a
- * gas names no kit, no dressing and no climb mark, only a gas has a gas look, only a liquid has a fluid block, a dressing named exists (`dressing_missing`), an
+ * gas names no kit, no dressing, no climb mark and no damage, only a gas has a gas look, only a liquid has a fluid block, a dressing named exists (`dressing_missing`), a
+ * damage part's integrities fall and what it names are voxel materials of the list that are bodies, an
  * instance's chain gives it a use, a profile named exists.
  */
 export function validateVoxelMaterialRules(
@@ -487,6 +511,7 @@ export function validateVoxelMaterialRules(
   dressingIds: ReadonlySet<string> = new Set(),
 ): void {
   const owner = new Map<number, string>();
+  const byId = new Map(resolved.map((m) => [m.materialId, m]));
   for (const m of resolved) {
     const at = `/materials/${indexOf(m.materialId)}`;
     const profile = m.physical?.profile;
@@ -504,6 +529,14 @@ export function validateVoxelMaterialRules(
     if (v.dressing !== undefined && !dressingIds.has(v.dressing)) err(errors, 'dressing_missing', `${at}/voxel/dressing`, `no dressing "${v.dressing}" in this project`, v.dressing);
     if (v.dressing !== undefined && v.use !== undefined && !voxelUseTakesKit(v.use)) err(errors, 'field_value', `${at}/voxel/dressing`, `a ${v.use} has no surface for plants to stand on: leave dressing out`, v.dressing);
     if (v.climb !== undefined && v.use !== undefined && !voxelUseTakesKit(v.use)) err(errors, 'field_value', `${at}/voxel/climb`, `a ${v.use} has nothing to hold: leave climb out`, v.climb);
+    if (v.damage === undefined) continue;
+    if (v.use !== undefined && !voxelUseTakesKit(v.use)) err(errors, 'field_value', `${at}/voxel/damage`, `a ${v.use} does not break: leave damage out`, v.damage);
+    for (const p of voxelDamageProblems(v.damage)) err(errors, 'field_value', `${at}/voxel/damage`, p, v.damage);
+    for (const r of voxelDamageRefs(v.damage)) {
+      const named = byId.get(r.material)?.voxel;
+      if (!byId.has(r.material)) err(errors, 'reference_missing', `${at}/voxel/damage/${r.path}`, `no material "${r.material}" in this project`, r.material);
+      else if (named?.use === undefined || !voxelUseTakesKit(named.use)) err(errors, 'field_value', `${at}/voxel/damage/${r.path}`, `material "${r.material}" is no voxel material of the construction or terrain use`, r.material);
+    }
   }
 }
 
@@ -587,6 +620,22 @@ export function voxelDressingIds(materials: readonly BindableMaterial[]): Map<nu
     if (!out.has(v.id)) out.set(v.id, v.dressing);
   }
   return out;
+}
+
+/**
+ * What the materials' damaged cells are drawn in, instance chains folded in, as the piece table reads it
+ * (`worldPieceTable`), by voxel id: the materials that name looks or whose edge is cut. What names a material the
+ * list lacks (refused by the project rules) is left out.
+ */
+export function voxelDamageLooks(materials: readonly BindableMaterial[]): DamageLooksSource[] {
+  const parts = resolvedVoxelParts(materials);
+  const out = new Map<number, DamageLooksSource>();
+  for (const v of parts.values()) {
+    if (v.damage === undefined || (v.use !== undefined && !voxelUseTakesKit(v.use)) || out.has(v.id)) continue;
+    const looks = damageLooksOf(v.id, voxelDamageInfo(v.id, v.damage, (id) => parts.get(id)?.id));
+    if (looks !== null) out.set(v.id, looks);
+  }
+  return [...out.values()].sort((a, b) => a.material - b.material);
 }
 
 /**

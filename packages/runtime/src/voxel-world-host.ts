@@ -53,17 +53,12 @@
 import { canonicalVoxelWorldRings, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, VOXEL_FAR_CACHE_BUILDING_PROBLEM, type WindConfig } from '@thirdlight/project-model';
 import {
   COLUMN_BODY_SIDE_CELLS,
-  heldWetness,
   applyWorldRings,
-  runtimeEditCommand,
   chunkInWorld,
   chunkKey,
   CollisionRing,
   collisionLeadPoints,
   collisionRingBounds,
-  editBoxes,
-  EditCommandError,
-  EditRefused,
   FarGround,
   isBodyRole,
   MATERIAL_AIR,
@@ -91,7 +86,6 @@ import {
   worldBudgetBytes,
   worldStreamer,
   writeSave,
-  type CellBox,
   type ChunkGrid,
   type ChunkSource,
   type FarNodeSource,
@@ -100,7 +94,6 @@ import {
   type PropShape,
   type SectionCollision,
   type StreamEvent,
-  type VoxelEditCommand,
   type VoxelPlane,
   type VoxelRecord,
   type WorkerPool,
@@ -138,16 +131,15 @@ import { stitchRound } from './voxel-stream-rounds';
 import { WorldPaths } from './voxel-world-paths';
 import { surfaceAt } from './voxel-surface-read';
 import type { ObservedWorld } from './voxel-observe';
-import { gridCellsIn, gridChunkBox, gridResident, raycastWithGrids, structureAt, structureBoxAt, VoxelChanges } from './voxel-grid-access';
+import { gridChunkBox, gridResident, raycastWithGrids, structureAt, structureBoxAt, VoxelChanges } from './voxel-grid-access';
+import { WorldEdits } from './voxel-world-edits';
 import type { TurnedBox } from './prop-light-shape';
 import {
-  regionCellList,
+  refused,
   regionCells,
-  validPaint,
   voxelPortalInfo,
   voxelRayHit,
   voxelRegionInfo,
-  writeRecord,
   type BehaviorVoxelWorld,
   type VoxelPortalInfo,
   type VoxelRayHit,
@@ -156,13 +148,11 @@ import {
   type RegionCells,
   type VoxelBox,
   type VoxelChange,
-  type VoxelEditResult,
   type VoxelField,
+  type VoxelHit,
   type VoxelMismatch,
   type VoxelMismatchChoice,
   type VoxelPaint,
-  type VoxelRefusal,
-  type VoxelRefused,
   type VoxelRegion,
   type VoxelRestoreResult,
   type VoxelRingChange,
@@ -487,6 +477,8 @@ export class VoxelWorldHost {
   private readonly waits: { readonly cells: RegionCells; readonly id: number }[] = [];
   /** Changes until their swaps, in the world grid and its structure grids. */
   private readonly changes: VoxelChanges;
+  /** What scripts and other machines of an online game change. */
+  readonly edits: WorldEdits;
   /** Resident chunks whose derive results arrived (their bodies are their ground, not a placeholder). */
   private readonly derived = new Set<number>();
   /**
@@ -520,6 +512,7 @@ export class VoxelWorldHost {
     this.settings = settings;
     this.changes = new VoxelChanges(this.name, (c) => events.changed(c));
     this.savedFields = settings.savedFields;
+    this.edits = new WorldEdits({ name: this.name, changes: this.changes, nextEdit: this.nextEdit, streamer: () => this.streamer, grids: () => this.grids, walk: () => this.walk, settler: () => this.settler, resident: (r) => this.resident(r) }, this.materials);
     this.api = Object.freeze({
       name: this.name,
       get: (x: number, y: number, z: number) => this.get(x, y, z),
@@ -540,9 +533,10 @@ export class VoxelWorldHost {
         return v === null ? null : (this.materials.get(v.material) ?? null);
       },
       materialOf: (id: number) => this.materials.get(id) ?? null,
-      set: (region: VoxelRegion, voxel: VoxelWrite) => this.set(region, voxel),
-      dig: (region: VoxelRegion) => this.dig(region),
-      paint: (region: VoxelRegion, paint: VoxelPaint) => this.paint(region, paint),
+      set: (region: VoxelRegion, voxel: VoxelWrite) => this.edits.set(region, voxel),
+      dig: (region: VoxelRegion) => this.edits.dig(region),
+      damage: (region: VoxelRegion, hit: VoxelHit) => this.edits.damage(region, hit),
+      paint: (region: VoxelRegion, paint: VoxelPaint) => this.edits.paint(region, paint),
       isResident: (region: VoxelRegion) => {
         const r = regionCells(region);
         return r !== null && this.resident(r);
@@ -716,7 +710,7 @@ export class VoxelWorldHost {
       for (const k of Object.keys(change)) if (k !== 'ring' && k !== 'collision' && k !== 'levels') errors.push({ code: 'field_unexpected', path: `/${k}`, message: `unknown ring group "${k}" (ring, collision, levels)` } as ModelErrorV2);
       validateVoxelWorldRings(change as Record<string, unknown>, '', errors);
     }
-    if (errors.length > 0) return this.refuse('invalid', errors.map((e) => `${e.path || '/'}: ${e.message}`).join('; '));
+    if (errors.length > 0) return refused('invalid', errors.map((e) => `${e.path || '/'}: ${e.message}`).join('; '));
     const next: VoxelWorldRings = {};
     canonicalVoxelWorldRings({ ring: { ...this.rings0.ring, ...change.ring }, collision: { ...this.rings0.collision, ...change.collision }, levels: { ...this.rings0.levels, ...change.levels } }, next);
     this.rings0 = next;
@@ -1225,10 +1219,6 @@ export class VoxelWorldHost {
     return id;
   }
 
-  private refuse(reason: VoxelRefusal, message: string): VoxelRefused {
-    return Object.freeze({ ok: false, reason, message });
-  }
-
   private setSavedFields(fields: readonly VoxelField[]): boolean {
     if (!Array.isArray(fields) || !fields.every((f) => (VOXEL_PLANES as readonly unknown[]).includes(f))) return false;
     this.savedFields = planeMask(fields as readonly VoxelPlane[]);
@@ -1268,17 +1258,17 @@ export class VoxelWorldHost {
    */
   private restore(save: Uint8Array | string, onMismatch: VoxelMismatchChoice): VoxelRestoreResult {
     const s = this.streamer;
-    if (s === null) return this.refuse('not_resident', `voxel world "${this.name}" is not loaded yet (whenResident tells when it is)`);
-    if (onMismatch !== 'save' && onMismatch !== 'base') return this.refuse('invalid', "onMismatch is 'save' (the player's cells over the new files) or 'base' (the new files)");
+    if (s === null) return refused('not_resident', `voxel world "${this.name}" is not loaded yet (whenResident tells when it is)`);
+    if (onMismatch !== 'save' && onMismatch !== 'base') return refused('invalid', "onMismatch is 'save' (the player's cells over the new files) or 'base' (the new files)");
     const bytes = typeof save === 'string' ? decodeBase64(save) : save instanceof Uint8Array ? save : null;
-    if (bytes === null) return this.refuse('invalid', 'a save is the bytes save() answered, or their text');
+    if (bytes === null) return refused('invalid', 'a save is the bytes save() answered, or their text');
     let chunks;
     try {
       chunks = readSave(bytes, s.grid, this.conn!.worldId, () => {
         throw new SaveFileError('a compressed voxel save is not read by the game runtime (saves it makes are not compressed)');
       }).chunks;
     } catch (e) {
-      if (e instanceof SaveFileError) return this.refuse('invalid', e.message);
+      if (e instanceof SaveFileError) return refused('invalid', e.message);
       throw e;
     }
     const change = this.changes.begin(this.nextEdit(), false);
@@ -1300,139 +1290,6 @@ export class VoxelWorldHost {
     }
     return Object.freeze({ ok: true, edit: change.edit, chunks: chunks.length });
   }
-
-  /** Applies commands (each in its grid: the world's, or a structure's) as one change (one id, one report once all their groups swapped). */
-  private apply(commands: readonly VoxelEditCommand[]): VoxelEditResult {
-    const s = this.streamer;
-    if (s === null) return this.refuse('not_resident', `voxel world "${this.name}" is not loaded yet`);
-    const checked: VoxelEditCommand[] = [];
-    try {
-      for (const c of commands) checked.push(runtimeEditCommand(c));
-    } catch (e) {
-      if (e instanceof EditCommandError) return this.refuse('invalid', e.message);
-      throw e;
-    }
-    const change = this.changes.begin(this.nextEdit(), true);
-    let cells = 0;
-    try {
-      for (const cmd of checked) {
-        const g = cmd.grid === 0 ? null : (this.grids.find((h) => h.frame.gridId === cmd.grid) ?? null);
-        const o = (g?.streamer ?? s).edit(cmd);
-        cells += o.cells;
-        if (o.cells === 0) continue;
-        this.changes.joined(change, cmd.grid, o.group);
-        // A path asked before the edit's swap reads its chunks as not current and waits for them.
-        (g?.walk ?? this.walk)?.editSent(o.group, walkEditChunks((g?.streamer ?? s).grid, cmd));
-        // A structure's cells changed: its stamp into the world's light, sun heights and rooms is read again.
-        if (g !== null) g.stampDirty = true;
-      }
-    } catch (e) {
-      // Residency was checked for the whole region first, so a refusal here is a command the format refuses.
-      if (e instanceof EditRefused) return this.refuse(e.code === 'chunk_not_loaded' ? 'not_resident' : 'invalid', e.message);
-      throw e;
-    } finally {
-      this.changes.end(change);
-    }
-    if (cells > 0) this.settler?.edited(checked);
-    return Object.freeze({ ok: true, edit: change.edit, cells });
-  }
-
-  private regionOrRefuse(region: VoxelRegion): RegionCells | VoxelEditResult {
-    const r = regionCells(region);
-    if (r === null) return this.refuse('invalid', 'a region is { at: [x, y, z] }, { min, max } or { center, radius } in metres, inside the world');
-    if (this.streamer === null) return this.refuse('not_resident', `voxel world "${this.name}" is not loaded yet`);
-    if (!this.resident(r)) return this.refuse('not_resident', 'the region is not loaded (whenResident tells when it is)');
-    return r;
-  }
-
-  /** The structure grids' cells of a region that are not air, a command each (`kind` made from a grid's id and cells). */
-  private gridCommands(region: VoxelRegion, r: RegionCells, make: (grid: number, cells: number[]) => VoxelEditCommand | readonly VoxelEditCommand[]): VoxelEditCommand[] {
-    const out: VoxelEditCommand[] = [];
-    for (const g of this.grids) {
-      const cells = gridCellsIn(g, region, r, (v) => v.material !== MATERIAL_AIR, SCRATCH_CELL);
-      if (cells.length > 0) out.push(...[make(g.frame.gridId, cells)].flat());
-    }
-    return out;
-  }
-
-  /** A set writes the structures' cells that are not air there, and the world's own cells whose centres lie in no structure's solid cell. */
-  private set(region: VoxelRegion, voxel: VoxelWrite): VoxelEditResult {
-    const r = this.regionOrRefuse(region);
-    if ('ok' in r) return r;
-    const v = writeRecord(voxel);
-    if (v === null) return this.refuse('invalid', 'a voxel is { material, role, shape?, wetness? } with each field in its range');
-    if (v.material === MATERIAL_AIR || v.shape === 0) return this.dig(region);
-    let cells = regionCellList(r);
-    if (this.grids.length > 0) {
-      const kept: number[] = [];
-      const s = VOXEL_SIZE_M;
-      const probe: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
-      for (let i = 0; i < cells.length; i += 3) if (structureAt(this.grids, (cells[i]! + 0.5) * s, (cells[i + 1]! + 0.5) * s, (cells[i + 2]! + 0.5) * s, probe) === null) kept.push(cells[i]!, cells[i + 1]!, cells[i + 2]!);
-      cells = kept;
-    }
-    const world: VoxelEditCommand[] = cells.length > 0 ? [{ v: 2, grid: 0, kind: 'set', cells, voxel: v }] : [];
-    return this.apply([...world, ...this.gridCommands(region, r, (grid, c) => ({ v: 2, grid, kind: 'set', cells: c, voxel: v }))]);
-  }
-
-  /** A dig empties the world's own cells and every structure's whose centres lie in the region. */
-  private dig(region: VoxelRegion): VoxelEditResult {
-    const r = this.regionOrRefuse(region);
-    if ('ok' in r) return r;
-    return this.apply([{ v: 2, grid: 0, kind: 'dig', cells: regionCellList(r) }, ...this.gridCommands(region, r, (grid, cells) => ({ v: 2, grid, kind: 'dig', cells }))]);
-  }
-
-  /**
-   * Paint keeps each cell's shape and role, which differ from cell to cell:
-   * the cells are written by one exact set a resulting voxel (each in its
-   * grid: the world's own cells, every structure's), all applied in this
-   * task so they swap together as one change.
-   */
-  private paint(region: VoxelRegion, paint: VoxelPaint): VoxelEditResult {
-    const r = this.regionOrRefuse(region);
-    if ('ok' in r) return r;
-    if (!validPaint(paint)) return this.refuse('invalid', 'a paint is { material?, wetness? } (at least one; material 1 or more)');
-    const v = SCRATCH_CELL;
-    const painted = (grid: number, st: VoxelStreamer, list: readonly number[]): VoxelEditCommand[] => {
-      const groups = new Map<string, { voxel: VoxelRecord; cells: number[] }>();
-      for (let i = 0; i < list.length; i += 3) {
-        st.voxelAt(list[i]!, list[i + 1]!, list[i + 2]!, v);
-        if (v.material === MATERIAL_AIR) continue;
-        const material = paint.material ?? v.material;
-        const wetness = heldWetness(v.role, paint.wetness ?? v.wetness);
-        if (material === v.material && wetness === v.wetness) continue;
-        const key = `${material},${v.role},${v.shape},${wetness}`;
-        let g = groups.get(key);
-        if (g === undefined) groups.set(key, (g = { voxel: { material, role: v.role, shape: v.shape, wetness }, cells: [] }));
-        g.cells.push(list[i]!, list[i + 1]!, list[i + 2]!);
-      }
-      return [...groups.values()].map((g) => ({ v: 2, grid, kind: 'set', cells: g.cells, voxel: g.voxel }) as const);
-    };
-    return this.apply([...painted(0, this.streamer!, regionCellList(r)), ...this.gridCommands(region, r, (grid, cells) => painted(grid, this.grids.find((h) => h.frame.gridId === grid)!.streamer, cells))]);
-  }
-}
-
-/**
- * The chunks whose walk an edit can change: its cells' box and a cell round it (a cell edited changes whether the one
- * over it stands, and the clearance of those under it), as chunks.
- */
-function walkEditChunks(grid: ChunkGrid, cmd: VoxelEditCommand): (readonly [number, number, number])[] {
-  let boxes: CellBox[];
-  try {
-    boxes = editBoxes(grid, cmd);
-  } catch {
-    return [];
-  }
-  const s = grid.shift;
-  const seen = new Set<string>();
-  const out: (readonly [number, number, number])[] = [];
-  // Each box apart: a moving copy's source and destination may lie far apart.
-  for (const b of boxes) for (let cx = (b.minX - 1) >> s; cx <= (b.maxX + 1) >> s; cx++) for (let cy = (b.minY - 1) >> s; cy <= (b.maxY + 1) >> s; cy++) for (let cz = (b.minZ - 1) >> s; cz <= (b.maxZ + 1) >> s; cz++) {
-    const k = `${cx},${cy},${cz}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push([cx, cy, cz]);
-  }
-  return out;
 }
 
 /** A world's resolved distances with its connection's word over the level its prop cells are drawn from (a bench switch). */

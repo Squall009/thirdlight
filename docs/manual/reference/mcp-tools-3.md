@@ -1,8 +1,13 @@
-# MCP tools (part 3, from tl_command: People, animals and cameras that notice others: sight, hearing, memory (senses))
+# MCP tools (part 3, from tl_command: People and animals that walk to places by themselves (walker))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 What each tool of the MCP server takes and returns. The descriptions an agent sees in `tools/list` are short summaries pointing here; read a tool with `tl_docs {topic: "tool.<name>"}` and an area of `tl_command` with `tool.tl_command.<area>`. Op argument shapes are on [Command ops](ops.md); component fields on the component pages.
+
+<a id="tool-tl_command-walkers"></a>
+### `tl_command`: People and animals that walk to places by themselves (walker)
+
+walker {speed? m/s (1.4), acceleration? m/s² (5), turnSpeed? deg/s (360), avoids? (true: it goes round others)} makes an object walk to places by itself, round walls, through doors, up steps of 0.3 m, out of other people's way, turned to where it goes; its characterBody says how wide and tall it is (none: an adult nobody bumps into). A patrol with waypoints on the same object sends it from point to point. Not with controller, mover, physicsBody, socketAttach or netTransform; with a collider it needs a characterBody. Scripts: ctx.walker.go(id, [x, y, z], speed?, within? m (0.1)) once (or every step after somebody who moves), stop(id), face(id, point?), avoid(id, [{at, radius, cost}]), get(id) -> {status: idle|walking|arrived|blocked, speed, left, to}; onWalk(state, e, ctx) with {type: "arrived" | "blocked", entity} in the step after (ctx.events lists it too; also for setEventCues). It does not jump, climb or open doors.
 
 <a id="tool-tl_command-senses"></a>
 ### `tl_command`: People, animals and cameras that notice others: sight, hearing, memory (senses)

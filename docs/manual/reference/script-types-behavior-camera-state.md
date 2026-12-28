@@ -1092,7 +1092,7 @@ export interface VoxelValue {
   readonly material: number;
   /** Role (0: air): what the voxel is to meshing and collision (ground, wall, beam, …). */
   readonly role: number;
-  /** Fill level, 0 (empty) to 15 (full). */
+  /** Fill level, 0 (empty) to 15 (full); of a built voxel (a wall, a floor, a roof …) its integrity, 15 intact. */
   readonly shape: number;
   /** Wetness, 0 (dry) to 7. */
   readonly wetness: number;
@@ -1317,6 +1317,8 @@ export interface VoxelMaterialInfo {
   readonly gameData: MaterialGameData | null;
   /** What a character may hold of its cells (null: not marked). */
   readonly climb: Readonly<Required<ClimbMark>> | null;
+  /** What its built cells turn into as they break, in voxel material ids (null: it says nothing). */
+  readonly damage: VoxelDamageInfo | null;
 }
 ```
 
@@ -1346,12 +1348,4 @@ export interface VoxelWrite {
   readonly shape?: number;
   readonly wetness?: number;
 }
-```
-
-<a id="script-type-voxel-edit-result"></a>
-## `VoxelEditResult`
-
-```ts
-/** A change's answer: its id (named again by its entry in `changes`) and the cells it changed (0: it changed nothing). */
-export type VoxelEditResult = { readonly ok: true; readonly edit: number; readonly cells: number } | VoxelRefused;
 ```

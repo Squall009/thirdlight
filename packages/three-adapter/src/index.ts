@@ -445,7 +445,8 @@ export { markHostDrawing, markOccludee, OCCLUDEE_KIND_KEY, occludeeFactsOf, occl
 // Voxel surfaces: the shader that blends materials from the shader data, and the grids' GPU home.
 export { CRACK_TEXELS, crackTexelsFromPixels, engineCrackTexels, browserCrackDecoder, type CrackImageDecoder } from './voxel-crack-texture';
 export { STORE_COPY_BYTES, VOXEL_GRID_MAX_EDGE, VoxelShaderGrids, type VoxelGridRenderer } from './voxel-grid-store';
-export { createVoxelSurface, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceLayout, type VoxelSurfaceObject, type VoxelSurfaceOptions, type VoxelSurfaceTextureArrays } from './voxel-surface';
+export { VOXEL_CRACK_ATTRIBUTE } from './voxel-surface-damage';
+export { createVoxelSurface, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceLayout, type VoxelSurfaceObject, type VoxelSurfaceOptions, type VoxelSurfaceTextureArrays } from './voxel-surface';
 export { SURFACE_READ_URL_PARAM } from './adapter-surface-light';
 export { VOLUME_SETTINGS_URL_PARAM } from './voxel-light-volume-settings';
 export { FLUID_LOOK_URL_PARAM } from './fluid-shader';

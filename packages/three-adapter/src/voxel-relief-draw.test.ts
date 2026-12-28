@@ -3,6 +3,7 @@
  * it hands on, what the pass that splits the faces reads and writes, and that both stay within what a device binds.
  */
 import * as THREE from 'three';
+import type { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 
@@ -56,6 +57,18 @@ describe('the carved faces\' programs', () => {
     expect(reads(a.pixel)).toEqual(reads(b.pixel));
     const handed = (vertex: string): number => count(/struct VaryingsStruct \{([^}]*)\}/.exec(vertex)![1]!, /@location/g);
     expect(handed(a.vertex)).toBeLessThanOrEqual(handed(b.vertex));
+  });
+
+  it('never carve a pixel\'s vertices over again, whatever its light asks for', async () => {
+    await settle();
+    const { draw, program } = carved();
+    // (No light of the test's looks a shadow up: the glow reads the place one would be looked up at.)
+    const material = draw.mesh.material as MeshStandardNodeMaterial;
+    material.emissiveNode = material.receivedShadowPositionNode as never;
+    const { vertex, pixel } = program(draw.mesh);
+    expect(vertex).toMatch(/\breliefVertex\b/);
+    expect(pixel).not.toMatch(/\breliefVertex\b/);
+    expect(count(pixel, /\btextureSampleLevel\s*\(/g)).toBe(0);
   });
 
   it('are split by a pass that reads a face\'s own depth and what lies beyond its four edges, and binds no more than a stage may', async () => {

@@ -87,16 +87,11 @@
  * depths; four more, their quarter layers and ORM means), three samples of each array
  * for each of the two materials, of one class a pixel (a construction
  * material takes one projection, through the first of its three samples; under `patterns` six pattern
- * samples) and one crack sample, two band samples more with the bands on.
+ * samples), on a cracked face the four crack texels round the pixel, two band samples more with the bands on.
  *
- * **Cracks.** A cracked block's faces (voxel damage stage 1) carry the
- * overlay's strength in a vertex attribute ({@link VOXEL_CRACK_ATTRIBUTE});
- * the crack texture (voxel-crack-texture.ts: the engine's, or the
- * material's kit's own) is one map a construction tile, laid on the build
- * grid exactly as the material's texture (its tile's metres, the same
- * phase), so cracked cells side by side show one pattern; a texel at or
- * above 1 − strength darkens the face there, so the cracks grow as the
- * integrity drops.
+ * **Damage.** Cracks laid over a cracked block's faces, and the faces and
+ * steel bars of a break, each told by a vertex attribute
+ * (voxel-surface-damage.ts).
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -107,19 +102,11 @@ import { VoxelMaterialTable } from './voxel-material-table';
 import { reliefHeightTexture } from './voxel-relief';
 
 /**
- * The surface geometry's attribute holding a face's crack overlay strength (0 … 1: the derive's position w / 255),
- * non-zero only on a cracked cell's faces (voxel damage stage 1).
- */
-export const VOXEL_CRACK_ATTRIBUTE = 'voxelCrack';
-
-/**
  * The surface geometry's attribute holding a vertex's owner offset (snorm8x4: x, y, z the offset in quarter cells
  * of its buffer's cells times 1/127, w 1/127 when it has one; voxel `surfaceOwnerOf`), all 0 on a blended face.
  */
 export const VOXEL_OWNER_ATTRIBUTE = 'voxelOwner';
 
-/** How much a crack darkens the face under it (0 … 1). */
-const CRACK_DARKEN = 0.7;
 
 import { cameraRelative } from './camera-relative';
 import { WORLD_MAPPED_TEXTURES_KEY, type WorldMappedTextures } from './texture-streaming';
@@ -128,7 +115,8 @@ import { texelTexture3D } from './texel-texture-node';
 import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import { freshTexture as fresh } from './region-texture';
 import { StoresInStep, VoxelShaderGrids } from './voxel-grid-store';
-import { BAND_TEXELS, bandTexels, gridUv, PHASE_CELLS, tileUv } from './voxel-surface-projection';
+import { BAND_TEXELS, bandTexels, gridNormal, gridUv, PHASE_CELLS, tileUv } from './voxel-surface-projection';
+import { BAR_ORM, crackDarkening, damagedColour, faceDamage, materialsShown } from './voxel-surface-damage';
 import { declareVertexReach } from './vertex-reach';
 import { VoxelPieceTint } from './voxel-piece-tint';
 import { CoverTintNodes, type CoverTint } from './voxel-cover-tint';
@@ -212,6 +200,8 @@ export interface VoxelMaterialLook {
   readonly heightDepthMetres?: number;
   /** Metres over which it blends into a neighbouring material (absent: the surface's, {@link VoxelSurface.setBlendMetres}); the smaller of two wins. */
   readonly blendMetres?: number;
+  /** The voxel id the faces of a break in its cells show (a cut wall's inside; absent: its own). */
+  readonly inside?: number;
   /** Under `patterns`, its layer of the relief test heights (absent: flat): the debug program has no texture sets. */
   readonly testHeightLayer?: number;
   /**
@@ -248,7 +238,7 @@ function tableEntryOf(tdata: Float32Array, gasLight: Float32Array, m: number): R
   const ly = (LAYER_BLOCK + m) * 4;
   const q = (QUARTER_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4;
   const block = (b: number, side: number, n: number): number[] => Array.from(tdata.subarray(((b + side) * TABLE_BLOCK_ENTRIES + m) * 4, ((b + side) * TABLE_BLOCK_ENTRIES + m) * 4 + n));
-  return { quarter: [tdata[q]!, tdata[q + 1]!, tdata[q + 2]!], ormMeans: [0, 1, 2].map((side) => block(ORM_MEAN_BLOCK, side, 4) as [number, number, number, number]), colour: [tdata[a]!, tdata[a + 1]!, tdata[a + 2]!], pattern: tdata[a + 3]!, constructionTileMetres: tdata[t]!, terrainTileMetres: tdata[t + 1]!, crackLayer: tdata[t + 2]!, reliefLayer: tdata[r]!, reliefDepthM: tdata[r + 1]!, blendM: tdata[r + 2]!, layers: [tdata[ly]!, tdata[ly + 1]!, tdata[ly + 2]!], glow: [tdata[t + 3]!, tdata[r + 3]!, tdata[ly + 3]!], gas: [tdata[GAS_BLOCK * 4 + a]!, tdata[GAS_BLOCK * 4 + a + 1]!, tdata[GAS_BLOCK * 4 + a + 2]!, tdata[GAS_BLOCK * 4 + a + 3]!], gasLight: [gasLight[m * 4]!, gasLight[m * 4 + 1]!, gasLight[m * 4 + 2]!, gasLight[m * 4 + 3]!], means: [0, 1, 2].map((side) => block(MEAN_BLOCK, side, 3) as [number, number, number]) };
+  return { quarter: [tdata[q]!, tdata[q + 1]!, tdata[q + 2]!], ormMeans: [0, 1, 2].map((side) => block(ORM_MEAN_BLOCK, side, 4) as [number, number, number, number]), colour: [tdata[a]!, tdata[a + 1]!, tdata[a + 2]!], pattern: tdata[a + 3]!, constructionTileMetres: tdata[t]!, terrainTileMetres: tdata[t + 1]!, crackLayer: tdata[t + 2]!, reliefLayer: tdata[r]!, reliefDepthM: tdata[r + 1]!, blendM: tdata[r + 2]!, inside: tdata[(NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 3]!, layers: [tdata[ly]!, tdata[ly + 1]!, tdata[ly + 2]!], glow: [tdata[t + 3]!, tdata[r + 3]!, tdata[ly + 3]!], gas: [tdata[GAS_BLOCK * 4 + a]!, tdata[GAS_BLOCK * 4 + a + 1]!, tdata[GAS_BLOCK * 4 + a + 2]!, tdata[GAS_BLOCK * 4 + a + 3]!], gasLight: [gasLight[m * 4]!, gasLight[m * 4 + 1]!, gasLight[m * 4 + 2]!, gasLight[m * 4 + 3]!], means: [0, 1, 2].map((side) => block(MEAN_BLOCK, side, 3) as [number, number, number]) };
 }
 
 /** A gas of a material whose look names none: the gas material record's defaults. */
@@ -364,7 +354,9 @@ function materialTable(): VoxelMaterialTable {
   // No material has a texture layer until the pool gives one, and none glows (the layer block's a).
   t.data.fill(-1, LAYER_BLOCK * 4, GAS_BLOCK * 4);
   for (let m = 0; m < TABLE_BLOCK_ENTRIES; m++) t.data[(LAYER_BLOCK + m) * 4 + 3] = 0;
+  // Nor has any an inside of its own (the normal block's a) until its look names one.
   t.data.fill(-1, NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES * 4, MEAN_BLOCK * TABLE_BLOCK_ENTRIES * 4);
+  for (let m = 0; m < TABLE_BLOCK_ENTRIES; m++) t.data[(NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 3] = 0;
   t.data.fill(-1, QUARTER_LAYER_BLOCK * TABLE_BLOCK_ENTRIES * 4, ORM_MEAN_BLOCK * TABLE_BLOCK_ENTRIES * 4);
   // No mean known: white, the material's own colour; the absent ORM.
   t.data.fill(1, MEAN_BLOCK * TABLE_BLOCK_ENTRIES * 4, COVER_TINT_BLOCK * TABLE_BLOCK_ENTRIES * 4);
@@ -374,7 +366,7 @@ function materialTable(): VoxelMaterialTable {
 
 /**
  * A material's slot values into the table (null: none: no layer, white means, the absent ORM), its glow (the layer
- * block's a) kept. An array not bound (`arrays` lacks it) writes no layer; the means are written all the same.
+ * block's a) and its inside (the normal block's) kept. An array not bound (`arrays` lacks it) writes no layer; the means are written all the same.
  */
 function writeSlotValues(tdata: Float32Array, m: number, v: VoxelSlotValues | null, arrays: VoxelSurfaceTextureArrays | null): void {
   const put = (at: number, x: readonly number[] | null | undefined, none: number, w: number | null): void => {
@@ -382,7 +374,7 @@ function writeSlotValues(tdata: Float32Array, m: number, v: VoxelSlotValues | nu
     if (w !== null) tdata[at + 3] = w;
   };
   put((LAYER_BLOCK + m) * 4, arrays?.albedo === undefined ? null : v?.layers.albedo, -1, null);
-  put((NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4, arrays?.normal === undefined ? null : v?.layers.normal, -1, 0);
+  put((NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4, arrays?.normal === undefined ? null : v?.layers.normal, -1, null);
   put((ORM_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4, arrays?.orm === undefined ? null : v?.layers.orm, -1, 0);
   put((QUARTER_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4, arrays?.quarter === undefined ? null : v?.quarter, -1, 0);
   for (let side = 0; side < 3; side++) {
@@ -482,7 +474,7 @@ export interface VoxelSurface {
   readonly tableUploads: number;
   readonly tableMs: number;
   /** What the table holds for a material (diagnostics): linear colour, pattern, tiles in metres, crack layer, relief layer (−1 none) and depth. */
-  tableEntry(material: number): { colour: [number, number, number]; pattern: number; constructionTileMetres: number; terrainTileMetres: number; crackLayer: number; reliefLayer: number; reliefDepthM: number; blendM: number; layers: [number, number, number]; quarter: [number, number, number]; glow: [number, number, number]; gas: [number, number, number, number]; gasLight: [number, number, number, number]; means: [number, number, number][]; ormMeans: [number, number, number, number][] };
+  tableEntry(material: number): { colour: [number, number, number]; pattern: number; constructionTileMetres: number; terrainTileMetres: number; crackLayer: number; reliefLayer: number; reliefDepthM: number; blendM: number; inside: number; layers: [number, number, number]; quarter: [number, number, number]; glow: [number, number, number]; gas: [number, number, number, number]; gasLight: [number, number, number, number]; means: [number, number, number][]; ormMeans: [number, number, number, number][] };
   /** The deepest height depth of any material that may have a height (metres): how far inward relief can move a surface. */
   readonly reliefDepthM: number;
   /** The values an object passes (made once per surface object; `slot.w` −1 until it is given a grid or an entry), its grid's cells `cellMetres` (default the layout's). */
@@ -531,10 +523,6 @@ export interface FarSurfacePoint {
   readonly nv: N;
 }
 
-/** A face's crack strength: the geometry's attribute (absent on a geometry without one: no cracks). */
-const crackStrength = (): N =>
-  Fn((builder: { hasGeometryAttribute(name: string): boolean }) => (builder.hasGeometryAttribute(VOXEL_CRACK_ATTRIBUTE) ? attribute(VOXEL_CRACK_ATTRIBUTE, 'float') : float(0)))();
-
 /** A vertex's owner offset (cells; w > 0: it has one), from the geometry's attribute (absent: none). */
 const ownerOffset = (): N =>
   Fn((builder: { hasGeometryAttribute(name: string): boolean }) => (builder.hasGeometryAttribute(VOXEL_OWNER_ATTRIBUTE) ? attribute(VOXEL_OWNER_ATTRIBUTE, 'vec4').mul(127) : vec4(0)))();
@@ -548,8 +536,9 @@ export interface SurfaceBlend {
   readonly wetness: N;
   /** Whether any solid cell was found. */
   readonly seen: N;
-  /** World metres of the point from the object's phase, the grid projection's (U, V), the triplanar weights. */
+  /** World metres of the point from the object's phase, the direction the grid projection lays by, its (U, V), the triplanar weights. */
   readonly p: N;
+  readonly gn: N;
   readonly gu: N;
   readonly gv: N;
   readonly bn: N;
@@ -698,12 +687,13 @@ function surfaceBlend(ctx: BlendInputs, pos: N, n: N, owner: N | null = ownerOff
   const p = phaseU.mul(layout.cellMetres).add(pos);
   const ps = slopePhaseU.add(pos);
   const ps5 = slope5PhaseU.add(pos);
-  const [gu, gv] = gridUv(NODE_OPS, [p.x, p.y, p.z], [ps.x, ps.y, ps.z], [ps5.x, ps5.y, ps5.z], [n.x, n.y, n.z]);
+  const gn = vec3(...gridNormal(NODE_OPS, [n.x, n.y, n.z])).toVar();
+  const [gu, gv] = gridUv(NODE_OPS, [p.x, p.y, p.z], [ps.x, ps.y, ps.z], [ps5.x, ps5.y, ps5.z], [gn.x, gn.y, gn.z]);
   // Triplanar weights by the normal (terrain); a construction material takes the grid projection alone.
   const bn = triplanarWeights(n);
   // Nothing solid among the eight cells (should not happen on a surface): a neutral grey shows it.
   const seen = (own === null ? solid : solid.or(own.is)).or(nw.greaterThan(0));
-  return { mA, mB, share, wetness, seen, p, gu, gv, bn };
+  return { mA, mB, share, wetness, seen, p, gn, gu, gv, bn };
 }
 
 /** What {@link farSurfaceRead} reads of a surface: its layout, arrays (null: none), table, entry decoding and far colour. */
@@ -732,8 +722,9 @@ function farSurfaceRead(s: FarSurfaceInputs, at: FarSurfacePoint): { albedo: N; 
   }
   const src = { maps: s.arrays, look, matMask };
   const { n, p, ps, ps5 } = at;
-  const [gu, gv] = gridUv(NODE_OPS, [p.x, p.y, p.z], [ps.x, ps.y, ps.z], [ps5.x, ps5.y, ps5.z], [n.x, n.y, n.z]);
-  const point = { n, p, gu, gv, bn: triplanarWeights(n) };
+  const gn = vec3(...gridNormal(NODE_OPS, [n.x, n.y, n.z])).toVar();
+  const [gu, gv] = gridUv(NODE_OPS, [p.x, p.y, p.z], [ps.x, ps.y, ps.z], [ps5.x, ps5.y, ps5.z], [gn.x, gn.y, gn.z]);
+  const point = { n, gn, p, gu, gv, bn: triplanarWeights(n) };
   // The level whose texels are as wide as the footprint (a tile is the array's width in texels).
   const lod = (tileM: N): N => log2(max(at.footprintM.mul(s.heightEdge).div(tileM), 1));
   // Terrain blends its three axes as the near surface does: a fine field's normal is its samples' gradient over 0.5–1 m,
@@ -779,6 +770,9 @@ function writeMaterialLooks(tdata: Float32Array, gasLight: Float32Array, ids: nu
     if (layer !== undefined && (!Number.isInteger(layer) || layer < 0 || layer >= opts.heights!.layers.length)) throw new RangeError(`voxel material ${m}: relief layer ${layer}`);
     const blend = l.blendMetres;
     if (blend !== undefined && !(blend >= 0 && Number.isFinite(blend))) throw new RangeError(`voxel material ${m}: a blend of ${blend} m`);
+    const inside = l.inside ?? 0;
+    if (!Number.isInteger(inside) || inside < 0 || inside >= ids) throw new RangeError(`voxel material ${m}: an inside of ${inside}`);
+    tdata[(NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 3] = inside;
     const glow = l.glow ?? [0, 0, 0];
     if (!glow.every((v) => v >= 0 && Number.isFinite(v))) throw new RangeError(`voxel material ${m}: a glow of ${glow.join(', ')}`);
     tdata.set([layer ?? -1, depth, blend ?? -1, glow[1]], (2 * TABLE_ROWS * TABLE_WIDTH + m) * 4);
@@ -803,7 +797,9 @@ function flatColourProgram(ctx: BlendInputs, look: (m: N, block: number) => N, m
   m.shadowSide = THREE.FrontSide;
   m.colorNode = Fn(() => {
     const b = surfaceBlend(ctx, positionLocal, normalLocal.normalize());
-    const colour = mix(look(mod(b.mA, matMask), 0).rgb, look(mod(b.mB, matMask), 0).rgb, b.share);
+    const damage = faceDamage();
+    const { mA, mB } = materialsShown(damage, look, matMask, b.mA, b.mB);
+    const colour = damagedColour(damage, mix(look(mod(mA, matMask), 0).rgb, look(mod(mB, matMask), 0).rgb, b.share), float(0.5));
     return vec4(select(b.seen, colour, vec3(0.5)), 1);
   })();
   declareVertexReach(m, () => 0);
@@ -988,7 +984,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     } else {
       const blendAt = (pos: N, n: N): SurfaceBlend => surfaceBlend(inputs, pos, n);
       /** A point's materials as the texture sets read them (the projection's inputs from the blend). */
-      const setPoint = (b: SurfaceBlend, n: N) => ({ n, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn });
+      const setPoint = (b: SurfaceBlend, n: N) => ({ n, gn: b.gn, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn });
       /** A material's height depth (metres: where its height 0 lies below its surface). */
       const depthOf = (m: N): N => look(mod(m, matMask), 2).y;
       /**
@@ -1023,7 +1019,9 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         const n = normalLocal.normalize();
         // A surface's own place is in its row: the grid is read where the vertex lies in the surface.
         const b = blendAt(rows !== null ? positionGeometry : positionLocal, n);
-        const { mA, mB, share, wetness, seen, p, gu, gv, bn } = b;
+        const { share, wetness, seen, p, gu, gv, bn } = b;
+        const damage = faceDamage();
+        const { mA, mB } = materialsShown(damage, look, matMask, b.mA, b.mB);
         // The relief texels (b's height depth in y; its glow's g in w).
         const rA = look(mod(mA, matMask), 2).toVar();
         const rB = look(mod(mB, matMask), 2).toVar();
@@ -1051,7 +1049,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         if (sets !== null) {
           // Past the near distance the sets' normals fade to flat and their ORMs to their means, and the full class is
           // read no more (voxel-surface-sets.ts).
-          const at = { ...setPoint(b, n), fade: smoothstep(VOXEL_POOL_NEAR_METRES, VOXEL_POOL_NEAR_METRES * VOXEL_LEVEL_HYSTERESIS, positionView.length()).toVar() };
+          const at = { ...setPoint(b, n), dp: [p.dFdx().toVar(), p.dFdy().toVar()] as const, fade: smoothstep(VOXEL_POOL_NEAR_METRES, VOXEL_POOL_NEAR_METRES * VOXEL_LEVEL_HYSTERESIS, positionView.length()).toVar() };
           const s1 = textureSetAt(sets, mA, at, path.projection);
           // One material in the draw: its second is never another set (its share is 0), so it is not read again.
             const s2 = path.materials === 1 ? s1 : textureSetAt(sets, mB, at, path.projection);
@@ -1064,9 +1062,9 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
           // (its texture × tint) and its glow mask (the A of the ORM read already), blended as the colour is.
           const glowA = vec3(s1.glowRB.x, rA.w, s1.glowRB.y);
           const glowB = vec3(s2.glowRB.x, rB.w, s2.glowRB.y);
-          glowOut.assign(select(seen, mix(glowA.mul(s1.albedo).mul(s1.glowMask), glowB.mul(s2.albedo).mul(s2.glowMask), hs), vec3(0)));
-          normalOut.assign(select(seen, mix(s1.normal, s2.normal, hs).normalize(), n));
-          ormOut.assign(select(seen, mix(s1.orm, s2.orm, hs), vec3(1, 0.8, 0)));
+          glowOut.assign(select(seen.and(damage.bar.not()), mix(glowA.mul(s1.albedo).mul(s1.glowMask), glowB.mul(s2.albedo).mul(s2.glowMask), hs), vec3(0)));
+          normalOut.assign(select(seen.and(damage.bar.not()), mix(s1.normal, s2.normal, hs).normalize(), n));
+          ormOut.assign(select(damage.bar, vec3(...BAR_ORM), select(seen, mix(s1.orm, s2.orm, hs), vec3(1, 0.8, 0))));
         } else {
           const a1 = albedo(mA).toVar();
           const a2 = albedo(mB).toVar();
@@ -1088,15 +1086,10 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         roughKeepOut.assign(wet.roughness);
         waterOut.assign(wet.water);
         flattenOut.assign(wet.flatten);
-        // Cracks (a damaged block's faces, damage stage 1): one crack map a construction tile, laid on the grid exactly as
-        // the material's texture (the same metres and phase), so neighbouring cracked cells show one continuous pattern;
-        // a texel shows once the face's strength reaches it (bright cracks first). Sampled outside any branch, as above.
+        // The crack map lies on the grid exactly as the material's texture does: a tile of it a construction tile.
         const crackLook = look(mod(mA, matMask), 1).toVar();
-        const crackLayer = int(floor(crackLook.z.add(0.5)));
-        const crackTexel = table.crack(vec2(...tileUv(NODE_OPS, [gu, gv], crackLook.x)), crackLayer).toVar();
-        const strength = crackStrength();
-        const cracked = select(strength.greaterThan(0.002).and(crackTexel.greaterThan(0.002)).and(crackTexel.greaterThanEqual(float(1).sub(strength))), float(CRACK_DARKEN), float(0));
-        const colour = mix(vec3(0.5), blended.mul(wet.albedo).mul(float(1).sub(cracked)), select(seen, float(1), float(0)));
+        const cracked = crackDarkening(damage, table, vec2(...tileUv(NODE_OPS, [gu, gv], crackLook.x)), int(floor(crackLook.z.add(0.5))));
+        const colour = mix(vec3(0.5), damagedColour(damage, blended, height).mul(wet.albedo).mul(float(1).sub(cracked)), select(seen, float(1), float(0)));
         return vec4(colour, 1);
       });
       material.colorNode = shade();

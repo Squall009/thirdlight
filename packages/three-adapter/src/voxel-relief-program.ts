@@ -22,9 +22,10 @@ import type { N } from './effects-tsl';
 import { needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import type { GroundRows } from './voxel-ground-rows';
 import { SUN_FIELD_SOFT_COVER_KEY } from './voxel-sun-field';
-import { faceOf, levelStep, TSL_RELIEF_OPS as o, unpackLattice, type FaceNodes, type ReliefViewNodes } from './voxel-relief-nodes';
+import { faceOf, levelStep, TSL_RELIEF_OPS as o, turnedBy, unpackLattice, type FaceNodes, type ReliefViewNodes } from './voxel-relief-nodes';
 import { RELIEF_MESH_LEVEL, RELIEF_UNIT_M, reliefEase, reliefShift, reliefSpacing, reliefVertex, reliefWorn } from './voxel-relief-shape';
-import { VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, type VoxelSurfaceShader } from './voxel-surface';
+import { VOXEL_OWNER_ATTRIBUTE, type VoxelSurfaceShader } from './voxel-surface';
+import { VOXEL_CRACK_ATTRIBUTE } from './voxel-surface-damage';
 import { NODE_OPS, textureHeightAt } from './voxel-surface-sets';
 import { heightBlend } from './voxel-surface-wetness';
 
@@ -56,7 +57,7 @@ const LEAST_TILE_M = 0.01;
 function recessAt(s: VoxelSurfaceShader, rows: ReturnType<GroundRows['nodesAt']>, view: ReliefViewNodes, pos: N, n: N, away: N): [N, N] {
   const sets = s.sets!;
   const b = s.blend(rows, pos, n);
-  const point = { n, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn };
+  const point = { n, gn: b.gn, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn };
   const read = (m: N): { height: N; depth: N } => {
     const id = TSL.mod(m, s.matMask).toVar();
     const depth = s.look(id, 2).y.toVar();
@@ -116,6 +117,13 @@ function creasePoint(face: FaceNodes, edge: N, along: N): { pos: N; normal: N } 
   };
 }
 
+/** The turn of a grid in one word, for a varying, and its cosine and sine out of it. */
+const packedTurn = ({ cos, sin }: { readonly cos: N; readonly sin: N }): N => TSL.packSnorm2x16(TSL.vec2(cos, sin));
+function turnOf(word: N): [N, N] {
+  const turn = TSL.unpackSnorm2x16(word).toVar();
+  return [turn.x, turn.y];
+}
+
 /** The program of a surface's carved faces: `lattices` as the pass lists them, `patches` the store's. */
 export function reliefProgram(surface: VoxelSurfaceShader, rows: GroundRows, view: ReliefViewNodes, lattices: { readonly nodes: N; readonly patches: N }): THREE.MeshStandardNodeMaterial {
   const cells = surface.layout.side - 2 * surface.layout.border;
@@ -123,9 +131,9 @@ export function reliefProgram(surface: VoxelSurfaceShader, rows: GroundRows, vie
   const values = rows.nodesAt(lattice.row);
   const patch = lattices.patches.element(lattice.patch);
   /**
-   * The vertex: where it goes and where it lay (metres), with the cosine and the sine of its grid's turn; where on its
-   * face its texture is read and how far its normal turns there, along the face's two axes each; where it went when it
-   * was last drawn.
+   * The vertex: where it goes and where it went when it was last drawn (metres), with the cosine and the sine of its
+   * grid's turn; where on its face its texture is read and how far its normal turns there, along the face's two axes
+   * each; how far out along the way the face looks its flat plane lies in the world.
    */
   const vertex = Fn(() => {
     const face = faceOf(patch.toVar());
@@ -155,13 +163,16 @@ export function reliefProgram(surface: VoxelSurfaceShader, rows: GroundRows, vie
     });
     const [turnU, turnV] = reliefWorn(o, point, depth, reliefSpacing(o, view.split, away, depth));
     const carvedPlace = flatPlace.add(u.mul(ds).add(v.mul(dt)).sub(face.normal.mul(down))).toVar();
-    return TSL.mat4(TSL.vec4(frame.placed(carvedPlace), frame.cos), TSL.vec4(frame.placed(flatPlace), frame.sin), TSL.vec4(s.add(ds), t.add(dt), turnU, turnV), TSL.vec4(frame.placedBefore(carvedPlace), 0));
+    const plane = TSL.modelWorldMatrix.mul(TSL.vec4(frame.placed(flatPlace), 1)).xyz.dot(turnedBy(face.normal, ...turnOf(packedTurn(frame))));
+    return TSL.mat4(TSL.vec4(frame.placed(carvedPlace), frame.cos), TSL.vec4(frame.placedBefore(carvedPlace), frame.sin), TSL.vec4(s.add(ds), t.add(dt), turnU, turnV), TSL.vec4(plane, 0, 0, 0));
   })().toVar('reliefVertex');
 
-  // The patch itself and how its grid is turned, the same at every vertex of a lattice, and what differs between them.
-  const same = TSL.varying(TSL.uvec4(patch, TSL.floatBitsToUint(vertex.element(0).w), TSL.floatBitsToUint(vertex.element(1).w)), 'vReliefFace').setInterpolation('flat');
+  // The patch itself, how its grid is turned and where its plane lies, the same at every vertex of a lattice, and what
+  // differs between them. (The pixels take all they need from these: what they name of the vertex itself, the whole of
+  // its work would be done again for.)
+  const same = TSL.varying(TSL.uvec4(patch, packedTurn({ cos: vertex.element(0).w, sin: vertex.element(1).w }), TSL.floatBitsToUint(vertex.element(3).x)), 'vReliefFace').setInterpolation('flat');
   const face = faceOf(same.xy);
-  const [cos, sin] = [TSL.uintBitsToFloat(same.z), TSL.uintBitsToFloat(same.w)];
+  const [cos, sin] = turnOf(same.z);
   const [viewX, viewY, viewZ] = [0, 1, 2].map((k) => TSL.cameraViewMatrix.element(k));
   const on = TSL.varying(vertex.element(2), 'vReliefPlace');
   const [u, v] = face.across;
@@ -194,10 +205,11 @@ export function reliefProgram(surface: VoxelSurfaceShader, rows: GroundRows, vie
   }
   m.positionNode = Fn((builder: unknown) => {
     // A grid that moves takes its faces along, which its draw's own place does not tell.
-    if (needsPreviousPlace(builder)) TSL.positionPrevious.assign(vertex.element(3).xyz);
+    if (needsPreviousPlace(builder)) TSL.positionPrevious.assign(vertex.element(1).xyz);
     return vertex.element(0).xyz;
   })();
-  // What casts is the flat surface, so a point asks for its shadow from where it would lie on it.
-  m.receivedShadowPositionNode = TSL.modelWorldMatrix.mul(TSL.vec4(vertex.element(1).xyz, 1)).xyz;
+  // What casts is the flat surface, so a point asks for its shadow from the place on it that it lies below.
+  const looks = turnedBy(face.normal, cos, sin);
+  m.receivedShadowPositionNode = TSL.positionWorld.add(looks.mul(TSL.uintBitsToFloat(same.w).sub(TSL.positionWorld.dot(looks))));
   return m;
 }

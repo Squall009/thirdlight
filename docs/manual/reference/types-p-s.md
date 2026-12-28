@@ -1,8 +1,20 @@
-# Types (PartialTransformArgs to SpriteStepRow)
+# Types (PaintVerticesArgs to SpriteSheetPatch)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-paint-vertices-args"></a>
+### PaintVerticesArgs
+
+Declared in `packages/commands/src/vertex-paint-ops.ts`.
+
+```ts
+/** `paintVertices` args: the object and one stroke. */
+interface PaintVerticesArgs extends VertexPaintStroke {
+  entityId: string;
+}
+```
 
 <a id="type-partial-transform-args"></a>
 ### PartialTransformArgs
@@ -1565,14 +1577,4 @@ interface SpriteSheetPatch {
   /** Animations added, or put in place of the one with their name. */
   animations?: SpriteAnimation[];
 }
-```
-
-<a id="type-sprite-step-row"></a>
-### SpriteStepRow
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-/** A step as stored: its milliseconds, then the names of the events it sends as it starts. */
-type SpriteStepRow = [ms: number, ...events: string[]];
 ```

@@ -414,7 +414,9 @@ on its planes.
   no crack, the brightest cracks show first). The crack map covers **one
   4 × 4 m construction tile** laid on the build grid like the base texture,
   so neighbouring cracked cells show one pattern: make it seamless at 4 m,
-  its bottom edge the 0 m line (the engine's is 512², 128 px/m).
+  its bottom edge the 0 m line (the engine's is 512², 128 px/m). A material
+  that [breaks in layers of its own](breaking.md) uses only the crack map of
+  its kit.
 - **Roof over walls**: no setting. Every roof closes down onto the walls
   under it. A kit saved with the old `wallTopFill` field still opens; the
   field is ignored and dropped the next time the kit is saved.

@@ -216,7 +216,7 @@ function derive(raw: unknown): JobResult {
     if ((parts & ~SURFACE_KEEPING_PARTS) === 0) {
       // Material and wetness feed only the shader data, a change between air and a medium only that medium's part:
       // each reads the chunk and a border one cell deep, no assembly evaluation.
-      const [one] = deriveSectionPartsWithApron(g, input.apron, (out) => store.exportChunk(c.cx, c.cy, c.cz, out), e, [0], parts, jobFlow(input));
+      const [one] = deriveSectionPartsWithApron(g, input.apron, (out) => store.exportChunk(c.cx, c.cy, c.cz, out), e, [0], parts, jobFlow(input), jobPieces(input).table);
       const output: DeriveOutput = { solid: 0, exposed: 0, mask: null, hash: one!.hash, assembly: null, shader: one!.shader, ...(one!.liquid === undefined ? {} : { liquid: one!.liquid }), ...(one!.gas === undefined ? {} : { gas: one!.gas }) };
       return { output, transfer: partsTransfer(one!, []) };
     }
@@ -252,7 +252,7 @@ function deriveSections(store: PaletteStore, input: DeriveInput, parts: number):
   const exportChunk = (out: DenseChunk): boolean => store.exportChunk(c.cx, c.cy, c.cz, out);
   let results: SectionResult[];
   if ((parts & ~SURFACE_KEEPING_PARTS) === 0) {
-    results = deriveSectionPartsWithApron(g, input.apron, exportChunk, edge, ids, parts, jobFlow(input));
+    results = deriveSectionPartsWithApron(g, input.apron, exportChunk, edge, ids, parts, jobFlow(input), jobPieces(input).table);
   } else if (parts === DERIVED_PART.collision) {
     // Collision alone (bodies waiting for ground): the same evaluation, none of the draws' outputs.
     if (input.rules === undefined) throw new RangeError('derive job: collision alone needs assembly rules');

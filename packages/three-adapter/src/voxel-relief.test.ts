@@ -29,7 +29,7 @@ describe('the heights a voxel surface\'s programs read', () => {
     const TSL: N = TSLTyped;
     const array = (name: string): THREE.DataArrayTexture => Object.assign(new THREE.DataArrayTexture(new Uint8Array(8), 1, 1, 2), { name });
     const src: TextureSetSource = { maps: { albedo: TSL.texture(array('albedo')), normal: TSL.texture(array('normal')), orm: TSL.texture(array('orm')), quarter: TSL.texture(array('quarter')) }, look: () => TSL.vec4(0, 0, 0, 0), matMask: 2 ** MATERIAL_BITS };
-    const at: TextureSetPoint = { n: TSL.vec3(0, 1, 0), p: TSL.vec3(0, 0, 0), gu: TSL.float(0), gv: TSL.float(0), bn: TSL.vec3(0, 1, 0) };
+    const at: TextureSetPoint = { n: TSL.vec3(0, 1, 0), gn: TSL.vec3(0, 1, 0), p: TSL.vec3(0, 0, 0), dp: [TSL.vec3(0, 0, 0), TSL.vec3(0, 0, 0)], gu: TSL.float(0), gv: TSL.float(0), bn: TSL.vec3(0, 1, 0) };
     const reads = (node: N): N[] => {
       const found = new Set<N>();
       node.traverse((x: N) => x.isTextureNode === true && found.add(x));

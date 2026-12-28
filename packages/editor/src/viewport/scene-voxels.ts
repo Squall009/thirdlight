@@ -134,7 +134,7 @@ function structureCells(c: Record<string, unknown>): { min: number[]; max: numbe
 const levelSettled = (adapter: SceneAdapter): boolean => adapter.qualityLevelSettled?.() !== false;
 
 /** What of a kit read the pieces depend on (the material records read with it reach the draws through `setMaterials`). */
-const kitsKeyOf = (k: ProjectVoxelKits): string => JSON.stringify([k.kits, k.seed]);
+const kitsKeyOf = (k: ProjectVoxelKits): string => JSON.stringify([k.kits, k.seed, k.damaged ?? []]);
 
 /** Frames between reads of the keep-clear boxes while a prop's model is still loading. */
 const CLEAR_RETRY_FRAMES = 30;
@@ -340,7 +340,7 @@ export class SceneVoxels {
       this.pending = { set: this.kitSet(kits), groups };
       for (const name of this.posted) {
         groups.set(name, -1);
-        this.post({ t: 'kits', world: name, kits: kits.kits, pieceSeed: kits.seed });
+        this.post({ t: 'kits', world: name, kits: kits.kits, pieceSeed: kits.seed, damaged: kits.damaged ?? [] });
       }
       this.drawPending();
     });
@@ -576,7 +576,7 @@ export class SceneVoxels {
         this.posted.add(name);
         const relief = this.reliefOf(c);
         this.level.relief = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
-        this.post({ t: 'open', world: name, url: source.url(name), headers: source.headers, workerUrl: new URL(DERIVE_SCRIPT, document.baseURI).href, ring: s.ring, levels: { ...s.levels, relief: relief.radius * VOXEL_SIZE_M }, collision: s.collision, sectionEdge: s.sectionEdge, reliefSteps: relief.n, kits: kits.kits, pieceSeed: kits.seed });
+        this.post({ t: 'open', world: name, url: source.url(name), headers: source.headers, workerUrl: new URL(DERIVE_SCRIPT, document.baseURI).href, ring: s.ring, levels: { ...s.levels, relief: relief.radius * VOXEL_SIZE_M }, collision: s.collision, sectionEdge: s.sectionEdge, reliefSteps: relief.n, kits: kits.kits, pieceSeed: kits.seed, damaged: kits.damaged ?? [] });
         if (this.sent.focus !== null) this.post({ t: 'focus', x: this.sent.focus[0], y: this.sent.focus[1], z: this.sent.focus[2] });
         this.plants?.opened(name);
         this.gridsSent.delete(name);

@@ -16,7 +16,7 @@ import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { createVoxelSurface, FULL_PATH, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfacePath } from './voxel-surface';
 import type { VoxelSlotValues } from './voxel-material-pool';
-import { gridPhases, gridUv, PHASE_CELLS, tileUv, type ProjectionOps } from './voxel-surface-projection';
+import { gridFrame, gridNormal, gridPhases, gridStep, gridUv, PHASE_CELLS, tileUv, type ProjectionOps } from './voxel-surface-projection';
 import { FarFineShade } from './voxel-far-fine-shade';
 import { CRACK_TEXELS, engineCrackTexels } from './voxel-crack-texture';
 import { occludeeKindOf } from './occludees';
@@ -49,21 +49,22 @@ const bufferReads = (wgsl: string): number => (wgsl.match(/\bnodeUniform\d+\.val
 const reads = (wgsl: string): number => (wgsl.match(/\btexture(?:Load|Sample\w*)\s*\(/g) ?? []).length;
 
 describe('the voxel surface program', () => {
-  it('reads ten grid texels (the eight round the pixel, the one under them for a pixel above its roof, an owned face\'s owner cell), fifteen table entries (the eight cells\' blend distances and the two materials\' cover tints among them) and one crack entry from the table\'s buffer, six pattern samples a pixel, and binds two textures (the bands: two samples and a texture more)', async () => {
+  it('reads ten grid texels (the eight round the pixel, the one under them for a pixel above its roof, an owned face\'s owner cell), sixteen table entries (the eight cells\' blend distances, the inside of a broken face\'s cell and the two materials\' cover tints among them) and, on a cracked face, four crack entries from the table\'s buffer, six pattern samples a pixel, and binds two textures (the bands: two samples and a texture more)', async () => {
     await settle();
     // Both programs also read three's BRDF table (the standard material's environment term): one read, one binding.
     const flat = program('flat');
     expect(reads(flat)).toBe(1);
     expect(bindings(flat)).toBe(1);
     const blend = program('blend');
-    // The crack overlay (a cracked block's faces): the material's crack layer from the table, one crack entry (the
-    // crack maps sit in the table's storage buffer, read by index: no texture).
+    // The crack overlay (a cracked block's faces): the material's crack layer from the table, the four crack entries
+    // round the pixel (the crack maps sit in the table's storage buffer, read by index: no texture).
     // An owned face (a roof plane, a wall under or beside a roof) reads its owner cell: one grid texel more. Each of the
     // eight cells' materials says how wide the blend is (the smallest wins): eight table entries. The two materials'
-    // ground cover tints (voxel-cover-tint.ts): two entries more.
+    // ground cover tints (voxel-cover-tint.ts): two entries more. What a broken face shows inside
+    // (voxel-surface-damage.ts): one.
     expect(reads(blend) - reads(flat)).toBe(16);
     expect((blend.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(10);
-    expect(bufferReads(blend) - bufferReads(flat)).toBe(16);
+    expect(bufferReads(blend) - bufferReads(flat)).toBe(20);
     // The grid is a 3D texture read at whole 3D texel coordinates (no flip, no transform).
     expect(blend).toMatch(/:\s*texture_3d<f32>\s*;/);
     expect((blend.match(/\btextureLoad\(\s*\w+,\s*vec3<i32>\(/g) ?? []).length).toBe(10);
@@ -163,6 +164,7 @@ describe('the voxel surface program', () => {
     // A read by explicit gradients may sit in a branch (one of its two forms taken a pixel); every other sample stays in
     // uniform control flow.
     const grads = (wgsl: string): number => (wgsl.match(/\btextureSampleGrad\s*\(/g) ?? []).length;
+    const derivatives = (wgsl: string): number => (wgsl.match(/\b(?:dpdx|dpdy)\w*\(/g) ?? []).length;
     for (const [materials, projection, sets] of expected) {
       const wgsl = of(materials, projection);
       expect(samples(full) - samples(wgsl), `${materials} ${projection}`).toBe(2 * (24 - sets));
@@ -174,6 +176,9 @@ describe('the voxel surface program', () => {
       // pixels take different arms (a face edge, where the axis changes) is undefined.
       for (const line of body.split('\n').filter((l) => /\b(?:textureSample(?!Grad)\w*|dpdx\w*|dpdy\w*|fwidth\w*)\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
       expect((body.match(/\b(?:dpdx|dpdy)\(/g) ?? []).length, `${materials} ${projection}`).toBeGreaterThan(0);
+      // They are the point's, as many whatever is read: one of a material's own coordinate jumps on a border, where a
+      // quad's pixels draw materials of other tiles, and the read there takes the last mip (specks along the border).
+      expect(derivatives(wgsl), `${materials} ${projection}`).toBe(derivatives(full));
     }
   });
 
@@ -308,6 +313,37 @@ const sameInTile = (a: number, b: number): boolean => Math.min(Math.abs(inTile(a
 const corner = (cell: readonly number[]): number[] => cell.map((c) => Math.floor(c / 32) * 32);
 
 describe('the grid projection of construction', () => {
+  it('lays by a face\'s own normal on walls, floors and both roofs\' slopes, and as on the floor under it where ground covers a built cell, however that tilts', () => {
+    const faces = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [1, 2, 0], [-1, 2, 0], [0, 2, 1], [0, 2, -1]];
+    for (const f of faces) {
+      const n = snorm(f);
+      expect(gridNormal(NUM, n).map((c, a) => Math.abs(c - n[a]!)).every((d) => d < 1e-9), f.join()).toBe(true);
+    }
+    // Far from the phase's origin, where a degree of tilt would move V by metres.
+    const world = [211.3, 0.4, 187.9];
+    const [u, v] = uvAt(world, [0, 1, 0], corner([422, 0, 375]));
+    for (const tilt of [[0.02, 1, 0.01], [0.1, 1, -0.3], [-0.5, 1, 0.2], [0.05, 1, 0.8]]) {
+      const laid = uvAt(world, gridNormal(NUM, snorm(tilt)), corner([422, 0, 375]));
+      expect(sameInTile(laid[0], u) && sameInTile(laid[1], v), tilt.join()).toBe(true);
+    }
+    expect(gridNormal(NUM, snorm([0.9, 0.2, -0.3])).map((c) => c + 0)).toEqual([1, 0, 0]);
+    expect(gridNormal(NUM, snorm([0.2, -0.3, -0.9])).map((c) => c + 0)).toEqual([0, 0, -1]);
+  });
+
+  it('knows how far (U, V) move for a step on a wall, a floor and both roofs\' slopes, wherever the face lies', () => {
+    for (const f of [[1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -1, 0], [1, 1, 0], [0, 1, -1], [-1, 2, 0], [0, 2, 1]]) {
+      const n = snorm(f);
+      const { u, v } = gridFrame(NUM, n);
+      for (const at of [[3.1, 1.7, 2.9], [211.3, 40.4, 187.9]]) {
+        const [cell, step] = [corner(at.map((m) => m * 2)), [0.013 * u[0] - 0.007 * v[0], 0.013 * u[1] - 0.007 * v[1], 0.013 * u[2] - 0.007 * v[2]] as const];
+        const [from, to] = [uvAt(at, n, cell), uvAt(at.map((m, a) => m + step[a]!), n, cell)];
+        const moved = gridStep(NUM, step, { u, v });
+        expect([to[0] - from[0], to[1] - from[1]].map((d, k) => Math.abs(d - moved[k]!)).every((d) => d < 1e-9), f.join()).toBe(true);
+        expect(moved.map((d) => Math.round(d * 1e6) / 1e6), f.join()).toEqual([0.013, -0.007]);
+      }
+    }
+  });
+
   it('lays the crack map with the material\'s 4 m tile: neighbouring cells of a wall read one continuous map, the base texture\'s coordinate, whichever chunk draws them', () => {
     const t = engineCrackTexels();
     const texel = (uv: readonly number[]): [number, number] => uv.map((c) => Math.floor(inTile(c * T) / T * CRACK_TEXELS) % CRACK_TEXELS) as [number, number];

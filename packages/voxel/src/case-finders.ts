@@ -14,12 +14,12 @@
  * The order is part of what a derive writes: append a finder, never move one.
  */
 import type { Neighbourhood } from './assembly';
-import { FORM_BASE, FORM_HOLE, FORM_SHAPE, formBaseOf, formShapeOf } from './case-forms';
+import { FORM_CUT, FORM_HOLE, formIsWholeBody } from './case-forms';
 import { DAMAGE_PIECE_SLOTS } from './damage-stages';
 import { INSTANCE_FLAG, INSTANCE_PLACE } from './derived-mesh';
 import { EDGE_CASE_IDS, edgeCaseOf, edgeYawOf, PIECE_SLOTS, SELF_BLOCK, slotDressing, type EdgeMasks } from './edge-cases';
 import type { CaseCatalogueDef } from './kit-cases';
-import { cellDamageStages, damageStageOf, type PieceTable } from './piece-table';
+import { brokenCell, cellDamageStages, damageStageOf, type PieceTable } from './piece-table';
 import { ROOF_EDGE_CASE_IDS, roofEdgesOf } from './roof-words';
 import { SEAM_CASE_IDS, SEAM_YAWS, seamFaceOpen, seamSides } from './seam-cases';
 import { isConstructionRole, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT } from './record';
@@ -69,13 +69,14 @@ const EDGES: CaseFinder = {
   },
 };
 
-/** A roof plane cell's ridge, eave, verge, hip and valley (roof-words.ts); such a cell takes no other piece. */
+/** A roof plane cell's ridge, eave, verge, hip and valley (roof-words.ts), none on a broken one (piece-table.ts `brokenCell`); such a cell takes no other piece. */
 const ROOF_EDGES: CaseFinder = {
   id: 'roof-edges',
   finds: ROOF_EDGE_CASE_IDS,
   run(f, i, cases, put) {
     const roof = f.roofs[i]!;
     if (roof === 0) return false;
+    if (brokenCell(f.table, f.n.values[i]!)) return true;
     for (const e of roofEdgesOf(roof)) {
       const flags = (e.half === true ? INSTANCE_FLAG.half : 0) | (e.shallow === true ? INSTANCE_FLAG.shallow : 0) | (e.high === true ? INSTANCE_FLAG.high : 0);
       put(cases[ROOF_EDGE_CASE_IDS.indexOf(e.caseId)] ?? -1, e.yaw, e.centred === true ? INSTANCE_PLACE.centred : INSTANCE_PLACE.upright, flags, e.mirror === true);
@@ -99,8 +100,7 @@ const DAMAGE: CaseFinder = {
   id: 'damage',
   finds: [DAMAGE_PIECE_SLOTS[2], DAMAGE_PIECE_SLOTS[3]],
   run(f, i, cases, put) {
-    const form = f.forms[i]!;
-    if (formBaseOf(form) !== FORM_BASE.keep || formShapeOf(form) !== FORM_SHAPE.box) return false;
+    if (!formIsWholeBody(f.forms[i]!)) return false;
     const s = f.n.side;
     const v = f.n.values[i]!;
     for (let d = 0; d < FACE_DIRS.length; d++) {
@@ -124,8 +124,9 @@ const SEAM_SIDE_BLOCKS = SEAM_YAWS.map(([, , tx, tz]) => (tx + 1) * 9 + 3 + (tz 
 
 /**
  * Material seams on flat walls (seam-cases.ts): the anchor places the seam once from each of the two materials'
- * kits (no winner: where both fill the slot both draw), once when both are one kit's. A hole or a roof plane cell on
- * the other side dresses no seam (they draw no flat face there).
+ * kits (no winner: where both fill the slot both draw), once when both are one kit's. A hole, a roof plane cell or
+ * one a break took something of on the other side dresses no seam (they draw no flat face there), nor does a broken
+ * cell on either.
  */
 const SEAMS: CaseFinder = {
   id: 'seams',
@@ -135,7 +136,7 @@ const SEAMS: CaseFinder = {
     const vals = n.values;
     const shapes = n.shapes;
     const a = vals[i]!;
-    if (!isConstructionRole((a >>> ROLE_SHIFT) & ROLE_MASK)) return false;
+    if (!isConstructionRole((a >>> ROLE_SHIFT) & ROLE_MASK) || brokenCell(f.table, a)) return false;
     const da = shapes[i]!;
     const s = n.side;
     const kit = f.table.materialKit;
@@ -148,7 +149,7 @@ const SEAMS: CaseFinder = {
         if (caseIndex < 0) continue;
         const j = i + (k === 0 ? 1 : (dir[2] * s + dir[3]) * s);
         const b = vals[j]!;
-        if (!seamSides(a, da, b, shapes[j]!) || f.forms[j] === FORM_HOLE || f.roofs[j] !== 0) continue;
+        if (!seamSides(a, da, b, shapes[j]!) || f.forms[j] === FORM_HOLE || f.forms[j] === FORM_CUT || f.roofs[j] !== 0 || brokenCell(f.table, b)) continue;
         if (!seamFaceOpen(vals[j + face]!, shapes[j + face]!)) continue;
         put(caseIndex, yaw, INSTANCE_PLACE.upright, 0, false, SELF_BLOCK);
         if (kit[a & MATERIAL_ID_MAX] !== kit[b & MATERIAL_ID_MAX]) put(caseIndex, yaw, INSTANCE_PLACE.upright, 0, false, k === 0 ? SEAM_UP_BLOCK : SEAM_SIDE_BLOCKS[yaw]!);
