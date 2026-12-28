@@ -700,6 +700,6 @@ export type VoxelRefusal = 'no_world' | 'not_resident' | 'invalid';
 ## `DAMAGE_EDGES`
 
 ```ts
-/** How a material's damaged cells end round a hole: as cubes, cut along ragged chunks, or that with steel bars left in the break. */
-export const DAMAGE_EDGES: readonly ["square", "ragged", "rebar"];
+/** How a material's damaged cells end round a hole: as cubes, cut along ragged chunks, that with steel bars left in the break, or as torn thin sheets with a hollow between them. */
+export const DAMAGE_EDGES: readonly ["square", "ragged", "rebar", "sheet"];
 ```

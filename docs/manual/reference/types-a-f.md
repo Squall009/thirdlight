@@ -845,8 +845,8 @@ type CursorMode = 'free' | 'locked';
 Declared in `packages/voxel/src/damage-stages.ts`.
 
 ```ts
-/** How a material's damaged cells end round a hole: as cubes, cut along ragged chunks, or that with steel bars left in the break. */
-const DAMAGE_EDGES: readonly ["square", "ragged", "rebar"];
+/** How a material's damaged cells end round a hole: as cubes, cut along ragged chunks, that with steel bars left in the break, or as torn thin sheets with a hollow between them. */
+const DAMAGE_EDGES: readonly ["square", "ragged", "rebar", "sheet"];
 ```
 
 <a id="type-damage-edge"></a>

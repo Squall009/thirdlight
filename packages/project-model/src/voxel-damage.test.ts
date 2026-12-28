@@ -105,10 +105,10 @@ describe("a material's damage part", () => {
   });
 
   it("ends in a break by its edge alone, cut by its kit's stages, and shows itself inside where it names nothing", () => {
-    const list = loaded(concrete({ edge: 'rebar' }), material('brick', { id: 51, use: 'construction', damage: { edge: 'ragged', inside: 'stone' } }), material('timber', { id: 52, use: 'construction', damage: { edge: 'square', inside: 'stone' } }));
+    const list = loaded(concrete({ edge: 'rebar' }), material('brick', { id: 51, use: 'construction', damage: { edge: 'ragged', inside: 'stone' } }), material('timber', { id: 52, use: 'construction', damage: { edge: 'square', inside: 'stone' } }), material('tin', { id: 53, use: 'construction', damage: { edge: 'sheet' } }));
     const infos = voxelMaterialInfos(list);
-    expect([40, 51, 52].map((id) => [infos.get(id)!.damage!.edge, infos.get(id)!.damage!.inside])).toEqual([['rebar', 40], ['ragged', 45], ['square', 0]]);
-    expect(voxelDamageLooks(list)).toEqual([{ material: 40, looks: [], edge: 'rebar' }, { material: 51, looks: [], edge: 'ragged' }]);
+    expect([40, 51, 52, 53].map((id) => [infos.get(id)!.damage!.edge, infos.get(id)!.damage!.inside])).toEqual([['rebar', 40], ['ragged', 45], ['square', 0], ['sheet', 53]]);
+    expect(voxelDamageLooks(list)).toEqual([{ material: 40, looks: [], edge: 'rebar' }, { material: 51, looks: [], edge: 'ragged' }, { material: 53, looks: [], edge: 'sheet' }]);
   });
 
   it('says what each material a cut wall is drawn in shows inside: the wall and its looks, the first wall that names a look deciding', () => {

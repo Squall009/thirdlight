@@ -370,8 +370,13 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * asked for by world, where v29's was the surfaces again in lattice steps,
  * asked for by section. Outside the canonical bytes, as it was; every other
  * output is v49's.
+ *
+ * v51: the cut cells of a material whose edge is `sheet` (damage-stages.ts)
+ * are thin sheets on their open sides with nothing between them
+ * (break-sheets.ts), their torn rims bent up to a cell out of the wall. The
+ * layout is v50's, and so is every world whose materials name no such edge.
  */
-export const DERIVED_FORMAT_VERSION = 50;
+export const DERIVED_FORMAT_VERSION = 51;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });

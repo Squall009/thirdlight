@@ -108,6 +108,7 @@ describe("how a material's damaged cells are cut", () => {
     expect([damageEdgeOf({ looks }), damageEdgeOf({ looks: [] }), damageEdgeOf({ looks, edge: 'square' }), damageEdgeOf({ looks: [], edge: 'rebar' })]).toEqual(['ragged', 'square', 'square', 'rebar']);
     const cut = (src: DamageLooksSource) => resolveDamageLooks(src).stages.cut;
     expect([cut({ material, looks })?.bars, cut({ material, looks, edge: 'rebar' })?.bars, cut(LOOKS)]).toEqual([false, true, null]);
+    expect((['ragged', 'rebar', 'sheet'] as const).map((edge) => cut({ material, looks, edge })!).map(({ bars, sheet }) => [bars, sheet])).toEqual([[false, false], [true, false], [false, true]]);
   });
 
   it('leaves less of a cell the lower its integrity: chipped from its first look, open from its last, hardly anything at the end', () => {
@@ -137,17 +138,17 @@ describe("how a material's damaged cells are cut", () => {
   });
 
   it('names what is wrong with an edge', () => {
-    expect(damageLooksProblems({ looks: LOOKS.looks, edge: 'jagged' as 'ragged' })).toEqual(['edge is one of square, ragged, rebar']);
+    expect(damageLooksProblems({ looks: LOOKS.looks, edge: 'jagged' as 'ragged' })).toEqual(['edge is one of square, ragged, rebar, sheet']);
     expect(damageLooksProblems({ looks: [], edge: 'ragged' })).toEqual([]);
     expect(damageLooksProblems({ looks: [], edge: 'rebar', cracks: 12, hole: 2 }).map((p) => p.split(' ')[0])).toEqual(['cracks', 'hole']);
     expect(damageLooksProblems({ looks: [], edge: 'square' })).toHaveLength(1);
   });
 
   it("rides in the piece table, and says which of its material's cells are broken", () => {
-    const made = table([{ ...LOOKS, edge: 'rebar' }, bare({ material: 9, edge: 'ragged' })]);
+    const made = table([{ ...LOOKS, edge: 'rebar' }, bare({ material: 9, edge: 'ragged' }), bare({ material: 10, edge: 'sheet' })]);
     for (const t of [made, readPieceTable(made.bytes)]) {
       expect(t.cuts).toBe(true);
-      expect([CONCRETE, 9, BRICK].map((m) => cutOf(t, wall(m, 5))?.bars)).toEqual([true, false, undefined]);
+      expect([CONCRETE, 9, 10, BRICK].map((m) => cutOf(t, wall(m, 5))).map((c) => [c?.bars, c?.sheet])).toEqual([[true, false], [false, false], [false, true], [undefined, undefined]]);
       expect([SHAPE_FULL, 12, 11].map((v) => brokenCell(t, wall(CONCRETE, v)))).toEqual([false, false, true]);
       expect([11, 10].map((v) => brokenCell(t, wall(9, v)))).toEqual([false, true]);
       expect(brokenCell(t, wall(BRICK, 5))).toBe(false);
