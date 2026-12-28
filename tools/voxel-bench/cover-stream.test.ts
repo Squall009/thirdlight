@@ -16,7 +16,9 @@ import {
   buildApron,
   ChunkCoverStream,
   ChunkDrawBatcher,
+  chunkDistance2,
   COVER_FED_BY,
+  COVER_NEAR_M,
   DERIVED_PART,
   deriveSectionsWithApron,
   DirtyTracker,
@@ -29,12 +31,14 @@ import {
   valueRole,
   valueShape,
   valueWetness,
+  VOXEL_SIZE_M,
   VoxelOverlay,
   WorkerPool,
   type ChunkCoverWire,
   type ChunkDrawBatch,
   type JoinedDraw,
   type PaletteStore,
+  type PoolJob,
   type StreamEvent,
 } from '@thirdlight/voxel';
 import { coverPointAt, voxelCoverPoints, voxelCoverTable, type CoverPoint, type VoxelCoverInput, type VoxelCoverSet, type VoxelCoverTable } from '@thirdlight/project-model';
@@ -65,8 +69,17 @@ const pointsOfAll = (sets: readonly VoxelCoverSet[]): number => sets.reduce((n, 
 const pointsOf = (set: VoxelCoverSet | undefined): CoverPoint[] => (set === undefined ? [] : Array.from({ length: set.points.count }, (_, i) => coverPointAt(set.points, i)));
 const sameBytes = (a: Float32Array, b: Float32Array): boolean => a.byteLength === b.byteLength && Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
 
-/** The made world streamed: every chunk loaded and drawn through the real batcher, its cover made by the real stream in the pool. */
-function rig(table: VoxelCoverTable = TABLE): {
+/** Where a view stands in the made world (cells), and the columns a chunk of is said to be still on its way. */
+interface RigView {
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  readonly coming: Set<string>;
+}
+
+/**
+ * The made world streamed: every chunk loaded and drawn through the real batcher, its cover made by the real stream in
+ * the pool. With a `view` the near field is said to be still streaming round it (`near.waiting`) from the start.
+ */
+function rig(table: VoxelCoverTable = TABLE, view: RigView | null = null): {
   store: PaletteStore;
   cover: ChunkCoverStream;
   batches: ChunkDrawBatch[];
@@ -82,16 +95,18 @@ function rig(table: VoxelCoverTable = TABLE): {
   stamps: { built: ((cx: number, cy: number, cz: number) => Uint8Array | null) | null };
   /** Jobs of the near field said to wait in the pool (what the stream reads before it asks). */
   near: { waiting: number };
-  /** Every cover job's input as the stream asked it, in order. */
+  /** Every cover job's input as the stream asked it, in order, and the jobs themselves. */
   inputs: VoxelCoverInput[];
+  jobs: PoolJob[];
 } {
   const store = world();
   const listeners: Array<(e: StreamEvent) => void> = [];
   const resident = new Set<string>();
   const joins = { count: 0 };
   const stamps: { built: ((cx: number, cy: number, cz: number) => Uint8Array | null) | null } = { built: null };
-  const near = { waiting: 0 };
+  const near = { waiting: view === null ? 0 : 1 };
   const inputs: VoxelCoverInput[] = [];
+  const jobs: PoolJob[] = [];
   const joined = (cx: number, cy: number, cz: number, cells: Uint16Array): JoinedDraw => {
     joins.count++;
     const n = grid.edge / SECTION;
@@ -118,8 +133,17 @@ function rig(table: VoxelCoverTable = TABLE): {
     { schedule: (f) => (flush = f), inPlace: true, cover: { drawn: (cx, cy, cz, parts) => cover?.drawn(cx, cy, cz, parts), removed: (cx, cy, cz) => cover?.removed(cx, cy, cz) } },
   );
   const made = new ChunkCoverStream({
-    stream: { grid, gridId: 0, tracker: new DirtyTracker(), on: (l) => void listeners.push(l as (e: StreamEvent) => void), isResident: (cx, cy, cz) => resident.has(`${cx},${cy},${cz}`), store, overlay: new VoxelOverlay(store, 'runtime') },
-    pool: { submit: (job) => (inputs.push(job.input as VoxelCoverInput), pool.submit(job)), cancelQueued: (id) => pool.cancelQueued(id), size: pool.size, get waiting() { return pool.waiting + near.waiting; } },
+    stream: {
+      grid,
+      gridId: 0,
+      tracker: new DirtyTracker(),
+      on: (l) => void listeners.push(l as (e: StreamEvent) => void),
+      isResident: (cx, cy, cz) => resident.has(`${cx},${cy},${cz}`),
+      store,
+      overlay: new VoxelOverlay(store, 'runtime'),
+      ...(view === null ? {} : { columns: { place: (cx: number, cy: number, cz: number) => chunkDistance2(grid, view.at, cx, cy, cz), coming: (cx: number, cz: number) => view.coming.has(key(cx, cz)) } }),
+    },
+    pool: { submit: (job) => (jobs.push(job), inputs.push(job.input as VoxelCoverInput), pool.submit(job)), cancelQueued: (id) => pool.cancelQueued(id), size: pool.size, get waiting() { return pool.waiting + near.waiting; } },
     send: (w) => batcher.cover(w),
     built: (cx, cy, cz) => stamps.built?.(cx, cy, cz) ?? null,
   });
@@ -139,7 +163,7 @@ function rig(table: VoxelCoverTable = TABLE): {
   };
   for (let cx = 0; cx < 4; cx++) for (let cy = 0; cy < 2; cy++) for (let cz = 0; cz < 4; cz++) emit({ type: 'loaded', cx, cy, cz });
   for (let cx = 0; cx < 4; cx++) for (let cy = 0; cy < 2; cy++) for (let cz = 0; cz < 4; cz++) emit({ type: 'chunk', cx, cy, cz, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
-  return { store, cover: made, batches, held, joins, emit, settle, wires: (from) => batches.slice(from).flatMap((b) => b.cover ?? []), resident, stamps, near, inputs };
+  return { store, cover: made, batches, held, joins, emit, settle, wires: (from) => batches.slice(from).flatMap((b) => b.cover ?? []), resident, stamps, near, inputs, jobs };
 }
 
 /** The cover of column (cx, cz) made in this thread from the store as it is (what a job answers for chunk rows 0 and 1). */
@@ -340,6 +364,69 @@ describe('ground cover as a voxel world streams', () => {
     expect(r.cover.stats().jobs).toBe(jobs);
     expect(r.wires(from)).toEqual([]);
     expect(r.batches.slice(from).flatMap((b) => b.chunks).map((c) => c.kind)).toEqual(['gas']);
+    r.cover.close();
+  });
+
+  it('asks for the ground near a view while the near field still streams: nearest first, each column once all it reads is there, and none further off', { timeout: 120_000 }, async () => {
+    // In the corner column, with a chunk of the column (2, 2) still on its way: it and the eight round it read that chunk.
+    const view: RigView = { at: { x: grid.edge / 2, y: grid.edge / 2, z: grid.edge / 2 }, coming: new Set([key(2, 2)]) };
+    const r = rig(TABLE, view);
+    // Long enough for a column asked too early to show.
+    const pause = async (): Promise<void> => {
+      for (let i = 0; i < 100; i++) await tick();
+    };
+    const made = async (n: number): Promise<string[]> => {
+      for (let i = 0; i < 20_000 && r.cover.stats().jobs < n; i++) await tick();
+      await pause();
+      return r.inputs.map((i) => key(i.fields.cx, i.fields.cz));
+    };
+    const away = (k: string): number => {
+      const [cx, cz] = k.split(',').map(Number) as [number, number];
+      return chunkDistance2(grid, view.at, cx, 0, cz);
+    };
+    const nearestFirst = (list: readonly string[]): void => expect(list.map(away)).toEqual([...list].map(away).sort((a, b) => a - b));
+    const rim = ['0,0', '0,1', '0,2', '0,3', '1,0', '2,0', '3,0'];
+    const first = await made(rim.length);
+    expect([...first].sort()).toEqual(rim);
+    nearestFirst(first);
+    // Nor are they asked in the background when the workers run out of work for a moment.
+    r.near.waiting = 0;
+    await pause();
+    expect(r.inputs.length).toBe(rim.length);
+    r.near.waiting = 1;
+    // The chunk is there: the columns round it follow; the far corner is past the reach and waits for the near field.
+    view.coming.clear();
+    const far = 3 * grid.edge * Math.SQRT2 * VOXEL_SIZE_M;
+    expect(far).toBeGreaterThan(COVER_NEAR_M);
+    const all = await made(15);
+    expect(all.length).toBe(15);
+    expect(all).not.toContain('3,3');
+    nearestFirst(all.slice(rim.length));
+    // Those went in line with the chunks' own jobs, by the same measure.
+    for (const [i, j] of r.jobs.entries()) expect([j.lane, j.background ?? false, j.distance], all[i]).toEqual(['near', false, away(all[i]!)]);
+    // A change of a column that has its cover waits as ever.
+    r.emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    await pause();
+    expect(r.inputs.length).toBe(15);
+    r.near.waiting = 0;
+    await r.settle();
+    expect(r.inputs.length).toBe(15 + 4 + 1);
+    expect(r.jobs.slice(15).every((j) => j.background === true)).toBe(true);
+    for (let cx = 0; cx < 4; cx++) for (let cz = 0; cz < 4; cz++) expectSame(r.held.get(key(cx, cz)), fresh(r.store, cx, cz), `${cx},${cz}`);
+    r.cover.close();
+  });
+
+  it('makes nothing again for a chunk of air that comes, and the columns round one that is read again', { timeout: 120_000 }, async () => {
+    const r = rig();
+    await r.settle();
+    const jobs = r.cover.stats().jobs;
+    r.emit({ type: 'loaded', cx: 1, cy: 2, cz: 1 });
+    await r.settle();
+    expect(r.cover.stats().jobs).toBe(jobs);
+    // Read again (its content was refreshed): what it held before is not known here.
+    r.emit({ type: 'loaded', cx: 1, cy: 2, cz: 1 });
+    await r.settle();
+    expect(r.cover.stats().jobs).toBe(jobs + 9);
     r.cover.close();
   });
 

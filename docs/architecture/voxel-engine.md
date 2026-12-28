@@ -820,13 +820,16 @@ page in the same commit.
   worker entry), asked once a chunk of the column is drawn at level 0, for the rows of its drawn chunks, from the
   column and the eight round it as the game sees them (its changes laid over), the build's cover table, the
   keep-clear boxes within 8 m of the column (binned by column once when the list changes, each box named by its
-  prop's id, `CoverClearBoxes`) and the structures' stamps. Not a derive part (the scatter core is above the voxel package):
-  the job waits in the pool's background queue, at most a quarter of the workers, and is not asked while a load or
-  a derive waits for a worker, so a mesh never waits for cover. **Carried by the chunk draw batch**
+  prop's id, `CoverClearBoxes`) and the structures' stamps. Not a derive part (the scatter core is above the voxel package).
+  **Its turn**: a column within 64 m of a view (`COVER_NEAR_M`) that has had no cover yet goes in line with the chunks'
+  own jobs, by the same distance, once every chunk of it and of the eight round it is loaded and its own are derived
+  (`stream-columns.ts`), as many at a time as the pool has workers: the ground a level starts on is not seen bare
+  until the whole ring has streamed. Every other column's job waits in the pool's background queue, at most a quarter of
+  the workers, and is not asked while a load or a derive waits for a worker. **Carried by the chunk draw batch**
   (`ChunkDrawBatch.cover`, applied after the batch's chunks): a column's cover comes after its chunks' draws and
   goes in the batch that removes the last of them. **Made again** when a drawn chunk of the column or of the eight
   round it changes in shape, material, wetness or liquid (`COVER_FED_BY`; never for a gas-only change), when a
-  chunk beside it loads, when one of its chunks is drawn or no longer drawn, when a structure's stamp lands or
+  chunk beside it loads that holds something (one of air changes nothing), when one of its chunks is drawn or no longer drawn, when a structure's stamp lands or
   leaves, when the table changes (a dressing, a material's dressing: every column, no chunk derived) and when a
   keep-clear box comes, goes or moves (the columns within 8 m); an answer equal to the one sent last is not sent.
   An edit inside one chunk is nine jobs of about 13–24 ms of a worker each. **Drawn** by `three-adapter`
