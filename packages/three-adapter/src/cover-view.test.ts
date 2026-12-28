@@ -81,6 +81,17 @@ describe('ground cover on meshes', () => {
     expect(g.pointsPending).toBe(0);
     expect(g.points / 128).toBeGreaterThan(0.85);
     expect(g.points / 128).toBeLessThan(1.15);
+    // A level or a player that draws a share of the cover: each set thins to it, and comes back whole.
+    cover.setDensity(0.5);
+    await run(4);
+    expect(cover.diagnostics().gpu!.points).toBeGreaterThanOrEqual(g.points / 2);
+    expect(cover.diagnostics().gpu!.points).toBeLessThanOrEqual(g.points / 2 + g.pointSets);
+    cover.setDensity(0);
+    await run(4);
+    expect(cover.diagnostics().gpu!.points).toBe(0);
+    cover.setDensity(1);
+    await run(4);
+    expect(cover.diagnostics().gpu!.points).toBe(g.points);
     // Its draws stand where the object stands.
     const drawsOf = (): THREE.Object3D[] => [...placed].filter((r) => r.name.includes(':rock'));
     const at = (): number[][] => drawsOf().map((r) => new THREE.Vector3().setFromMatrixPosition(r.matrixWorld).toArray());

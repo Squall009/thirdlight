@@ -44,14 +44,15 @@ import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
 import { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS } from './voxel-materials';
 import { GAME_DATA_DEPTH_MAX } from './game-data';
-import { ANTIALIAS_KINDS, BLOOM_DEFAULTS, BLOOM_LIMITS, DEFAULT_WIND, HEIGHT_FOG_DEFAULTS, HEIGHT_FOG_LIMITS, SKY_CLOUD_DEFAULTS, SKY_CLOUD_TIME_MAX, SKY_ROTATION_MAX, MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS, MATERIAL_LAYER_NAME_MAX, type MaterialParamType } from './materials';
+import { BLOOM_DEFAULTS, BLOOM_LIMITS, DEFAULT_WIND, HEIGHT_FOG_DEFAULTS, HEIGHT_FOG_LIMITS, SKY_CLOUD_DEFAULTS, SKY_CLOUD_TIME_MAX, SKY_ROTATION_MAX, MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS, MATERIAL_LAYER_NAME_MAX, type MaterialParamType } from './materials';
 import { MATERIAL_DATA_MAX, MATERIAL_PARAMETER_TYPES } from './material-graph-kinds';
 import { TRIM_DENSITY_MAX, TRIM_DENSITY_MIN, TRIM_PADDING_MAX, TRIM_SHEET_DEFAULTS, TRIM_SHEET_SIZE_MAX, TRIM_STARTER_LAYOUT } from './trim-sheet';
 import { LOD_BIAS_MAX, LOD_BIAS_MIN } from './model-lod';
 import { DEFAULT_LIGHTING_TIER, LIGHTING_TIERS, lightingTierValues, LOW_FRAME_RATE_CAP, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_POST_EFFECTS, UPSCALED_RENDER_SCALE, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN, levelLeastScaleShare, levelVoxels, VOXEL_LIGHT_MODES, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, VOXEL_TEXEL_DENSITIES } from './quality-levels';
 import { FRAME_RATE_CAPS } from './frame-rate-cap';
 import { VOXEL_AUTHORED_TEXEL_DENSITY } from './voxel-surface-textures';
-import { AMBIENT_OCCLUSION_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
+import { AMBIENT_OCCLUSION_KINDS, ANTIALIAS_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
+import { GRAPHICS_SETTING_KEYS, graphicsSetting } from './graphics-settings';
 import { LIGHT_TYPES, MAX_TAGS } from './types-v3';
 import { WIND_DEFAULTS, WIND_LIMITS } from './wind';
 import { asset, bool, color, enm, entity, ID, int, json, list, map, NAME, num, obj, ref, scene, str, vec2, vec3, when } from './descriptor-builders';
@@ -235,6 +236,9 @@ const QUALITY_LEVEL = obj('level', 'Quality level', 'Graphics settings players p
   enm('voxelLight', 'Voxel light', `What lights voxel worlds beside the sun, lamps and their shadows (WebGPU): Light volume keeps sky occlusion, bounce and glow round the camera, settling over seconds after a start or a change; Direct only draws no volume, the sky's flat light taken at a share under a roof, so rooms are evenly dim (absent: the tier's, ${lightingTierValues((t) => (t.voxelLightVolume.enabled ? 'volume' : 'off'))}).`, [...VOXEL_LIGHT_MODES], { labels: { volume: 'Light volume', off: 'Direct only' } }),
   enm('voxelFarField', 'Voxel far field', `How each voxel world is drawn past its near rings, as far as the world reaches: bricks ray-marches the far tree's nodes as distance bricks built from their children's cells (the far field); mesh draws them meshed from their voxel mips (the fallback); off draws nothing past the load ring (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).farField}`).join(', ')}).`, [...FAR_FIELD_MODES], { labels: { off: 'Off', mesh: 'Meshes', bricks: 'Bricks' } }),
   num('voxelFarError', 'Voxel far detail (px)', `How large a far node's cell may look on screen before finer nodes are drawn; smaller is sharper and costs more nodes (absent: the tier's, ${LIGHTING_TIERS.map((t) => `${t} ${levelVoxels({ lighting: t }).farError}`).join(', ')}).`, { min: FAR_ERROR_PIXELS_RANGE.min, max: FAR_ERROR_PIXELS_RANGE.max, step: 0.5, unit: 'px' }),
+  enm('water', 'Water', `Which tier's water and other liquids are drawn: refraction and light shafts from medium up, waves (${lightingTierValues((t) => t.fluid.waveRows)}) and how far ripples spread (absent: the lighting tier's).`, [...LIGHTING_TIERS], { labels: { low: 'Low', medium: 'Medium', high: 'High' } }),
+  enm('fog', 'Fog', `Which tier's drifting fog is drawn: the steps through it (${lightingTierValues((t) => t.fog.marchSteps)}), light shafts and what moves stirring it from medium up (absent: the lighting tier's).`, [...LIGHTING_TIERS], { labels: { low: 'Low', medium: 'Medium', high: 'High' } }),
+  num('groundCover', 'Ground cover', 'The share of the grass, flowers and small stones a scene grows that is drawn; 0 draws none (absent: 1).', { min: 0, max: 1, step: 0.05 }),
   int('frameRateCap', 'Frame-rate cap', 'The most frames a second drawn at this level; under a game\'s own cap the lower one holds (absent: none).', { values: [...FRAME_RATE_CAPS] }),
 ], { rules: ['Level ids are unique.'] });
 
@@ -242,6 +246,10 @@ const ENVIRONMENT: FieldDescriptor = obj('environment', 'Environment', 'The qual
   str('quality', 'Quality', 'The quality level a game starts at, one of the levels\' ids (players change it in Settings; absent: the highest level whose lighting tier the device fits, an untiered level counting as medium).', { minLength: 1 }),
   list('qualityLevels', 'Quality levels', `The project's quality levels, lowest first (absent: the engine's low, medium and high, one per lighting tier: low draws no bloom, capped at ${LOW_FRAME_RATE_CAP} fps; low and medium no AO or depth of field, at a ${UPSCALED_RENDER_SCALE} render scale with dynamic resolution and temporal upscaling; high at the project's render scale, down to ${Math.round(100 * levelLeastScaleShare({ lighting: 'high' }))} % of it while the GPU is over budget).`, QUALITY_LEVEL, { minItems: 1 }),
   list('presets', 'Presets', 'Named looks scripts switch or blend to at run time (ctx.environment), laid over the active scene\'s look.', PRESET),
+  obj('graphicsMenu', 'Graphics menu', 'The engine\'s in-game graphics menu: the quality levels as presets, and each setting by itself (absent: in the pause menu, with every setting the game has a use for). A button with the graphics action opens it whatever is set here.', [
+    bool('inPauseMenu', 'In the pause menu', 'The engine\'s pause panel has a Graphics button, and a game with no pause menu of its own has that panel (Escape or Start).', { default: true }),
+    list('hidden', 'Not offered', 'Settings players do not find in the menu.', enm('*', 'Setting', 'A graphics setting.', GRAPHICS_SETTING_KEYS, { labels: Object.fromEntries(GRAPHICS_SETTING_KEYS.map((k) => [k, graphicsSetting(k).label])) })),
+  ]),
 ]);
 
 /** A scene's look (`SceneV4.environment`): with several scenes loaded the active scene's applies. */

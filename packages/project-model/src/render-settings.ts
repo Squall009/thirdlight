@@ -50,6 +50,14 @@ export function ambientOcclusionSettingValue(kind: AmbientOcclusionKind): number
 }
 
 /**
+ * The anti-aliasing kinds a look draws with: none (MSAA only), FXAA, SMAA,
+ * or temporal upscaling (`taau`: anti-aliased and upscaled from the render
+ * scale over frames; where a view cannot run it, SMAA).
+ */
+export const ANTIALIAS_KINDS = ['none', 'fxaa', 'smaa', 'taau'] as const;
+export type AntialiasKind = (typeof ANTIALIAS_KINDS)[number];
+
+/**
  * Occlusion culling: what solid things in front hide is not drawn. `on`
  * culls with a depth pyramid on WebGPU (WebGL 2 has no culling path and
  * draws everything); `auto` (and a project that does not set it) culls where

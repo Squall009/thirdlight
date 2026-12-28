@@ -72,7 +72,7 @@
  * Pure data.
  */
 import { isPlainObject } from '@thirdlight/shared';
-import { DEFAULT_QUALITY_LEVELS, levelVoxels, QUALITY_LEVEL_ID_RE, qualityLevelOf, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, type QualityLevelConfig } from './quality-levels';
+import { DEFAULT_QUALITY_LEVELS, levelVoxels, QUALITY_LEVEL_ID_RE, qualityLevelOf, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, type DrawnQualityLevel, type QualityLevelConfig } from './quality-levels';
 import { DEFAULT_COLLISION_RING, DEFAULT_FAR_BAKE_LEVEL_M, DEFAULT_LEVEL_RINGS, FAR_BAKE_LEVELS_M, isFarBakeLevelM, DEFAULT_RELIEF_RADIUS_CELLS, DEFAULT_SAVED_FIELDS, DEFAULT_SECTION_EDGE, DEFAULT_STREAM_RING, PLANE_BIT, SECTION_EDGES, VOXEL_PLANES, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, type FarBakeLevelM, type FarFieldMode, type SectionEdge, type VoxelPlane } from '@thirdlight/voxel';
 import { validateDecalLayerMask } from './decals';
 import { isVoxelBlendMetres, VOXEL_MATERIAL_LIMITS } from './voxel-materials';
@@ -336,7 +336,9 @@ function baseRings(c: VoxelWorldRings): { ring: Required<VoxelWorldRing>; collis
  * budget). At a level every distance is scaled (the scene's `quality`
  * entry's `scale`, else the level's `voxelRings`, else its tier's: the
  * load ring's radii and level 1 by the tier's reach scale, the rest by its
- * ring scale), then replaced where the entry sets one of its own. An unload distance below
+ * ring scale), then replaced where the entry sets one of its own. A player's
+ * own distance (`DrawnQualityLevel`) moves both alike, all but the collision
+ * distances: what a game stands on is the level's. An unload distance below
  * its load distance is taken as the load distance (no hysteresis), since an
  * unload ring inside the load ring would drop chunks the ring just loaded.
  * Likewise a level-1 distance below the level-0 one is taken as it (no
@@ -347,29 +349,34 @@ function baseRings(c: VoxelWorldRings): { ring: Required<VoxelWorldRing>; collis
  * machine figure only the page knows), told to the simulation beside the quality id; absent, null or not a positive
  * number: the tier's floor.
  */
-export function resolveVoxelWorld(c: VoxelWorldComponent, level?: QualityLevelConfig | null, farGpuBytes?: number | null): ResolvedVoxelWorld {
+export function resolveVoxelWorld(c: VoxelWorldComponent, level?: DrawnQualityLevel | null, farGpuBytes?: number | null): ResolvedVoxelWorld {
   const D = VOXEL_WORLD_DEFAULTS;
   const b = baseRings(c);
   const at = level === null || level === undefined ? null : levelVoxels(level);
   const own = level === null || level === undefined ? undefined : c.quality?.[level.id];
-  const k = own?.scale ?? at?.ringScale ?? 1;
+  const player = at?.playerScale ?? 1;
+  const sceneScale = own?.scale === undefined ? undefined : own.scale * player;
+  const k = sceneScale ?? at?.ringScale ?? 1;
   // The relief distance has its tier's own scale (sized by what is seen, not by the budget's area).
-  const kRelief = own?.scale ?? at?.reliefScale ?? 1;
+  const kRelief = sceneScale ?? at?.reliefScale ?? 1;
   // The near field's reach (the load ring's radii, level 1) has its tier's own scale too (never under medium's).
-  const kReach = own?.scale ?? at?.reachScale ?? 1;
-  const factor = (group: keyof VoxelWorldRings, field: string): number => (field === 'relief' ? kRelief : (group === 'ring' && field.endsWith('Radius')) || field === 'level1' ? kReach : k);
+  const kReach = sceneScale ?? at?.reachScale ?? 1;
+  const kCollision = own?.scale ?? at?.collisionScale ?? 1;
+  const factor = (group: keyof VoxelWorldRings, field: string): number => (group === 'collision' ? kCollision : field === 'relief' ? kRelief : (group === 'ring' && field.endsWith('Radius')) || field === 'level1' ? kReach : k);
   const pick = (group: keyof VoxelWorldRings, field: string): number => {
     const set = (own?.[group] as Readonly<Record<string, number | undefined>> | undefined)?.[field];
-    if (set !== undefined) return set;
-    const scaled = (b[group] as Readonly<Record<string, number>>)[field]! * factor(group, field);
+    if (set !== undefined && (player === 1 || group === 'collision')) return set;
+    const scaled = set !== undefined ? set * player : (b[group] as Readonly<Record<string, number>>)[field]! * factor(group, field);
     if (scaled === 0 && ZERO_ALLOWED.has(field)) return 0;
     return Math.min(STREAMING_RADIUS_LIMITS.max, Math.max(STREAMING_RADIUS_LIMITS.min, scaled));
   };
-  const loadRadius = pick('ring', 'loadRadius');
-  const loadHeight = pick('ring', 'loadHeight');
+  const collision = Object.freeze({ radius: pick('collision', 'radius'), height: pick('collision', 'height') });
+  // Only loaded chunks have bodies: a player who sees less far keeps the ground the level gives them.
+  const least = player < 1 ? collision : { radius: 0, height: 0 };
+  const loadRadius = Math.max(least.radius, pick('ring', 'loadRadius'));
+  const loadHeight = Math.max(least.height, pick('ring', 'loadHeight'));
   const level0 = pick('levels', 'level0');
   const ring = Object.freeze({ loadRadius, unloadRadius: Math.max(loadRadius, pick('ring', 'unloadRadius')), loadHeight, unloadHeight: Math.max(loadHeight, pick('ring', 'unloadHeight')) });
-  const collision = Object.freeze({ radius: pick('collision', 'radius'), height: pick('collision', 'height') });
   const levels = Object.freeze({ level0, level1: Math.max(level0, pick('levels', 'level1')), relief: Math.min(level0, pick('levels', 'relief')) });
   const v = at ?? NO_LEVEL_VOXELS;
   const draw = resolveVoxelDraw({ ring, collision, levels, farErrorPixels: v.farError, fineHoldM: v.farFineHoldM, propCellsLevel: v.propCellsLevel });

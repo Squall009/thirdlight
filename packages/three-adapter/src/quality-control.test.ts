@@ -22,7 +22,7 @@ function harness(project: QualityProjectLike | null, o: { pinned?: string; lod?:
     surface.push(next);
     return next;
   };
-  const env = { setQuality: (id: string | null) => envQuality.push(id) } as unknown as EnvironmentRenderer;
+  const env = { setQuality: (level: { id: string } | null) => envQuality.push(level?.id ?? null) } as unknown as EnvironmentRenderer;
   const q = createQualityControl(
     {
       renderControl,
@@ -110,7 +110,7 @@ describe('quality control', () => {
     // Its AO, MSAA and upscale stage differ from mid's: one ask for the programs.
     expect(h.programs()).toBe(1);
     // A player's field lays over the level.
-    h.renderControl.set({ renderScale: 0.75 });
+    h.q.customize({ renderScale: 0.75 });
     expect(h.renderControl.diagnostics().renderScale).toBe(0.75);
     // ultra: dynamic resolution, but the page pins it off.
     expect(h.q.choose('ultra')).toBe(true);
@@ -237,5 +237,51 @@ describe('quality control', () => {
     const gone = harness({ quality: 'gone' });
     gone.q.setDevice(apple);
     expect(gone.q.diagnostics()).toMatchObject({ level: 'medium', source: 'device' });
+  });
+
+  it("draws a player's own choices over the level they picked, and the level again once they are gone", () => {
+    const h = harness(null, { render: { ambientOcclusion: 'gtao' } });
+    h.q.choose('low');
+    const low = h.q.level();
+    const [programs, changes] = [h.programs(), h.changes()];
+    // A larger shadow map and a further render scale build no program.
+    h.q.customize({ shadows: 4096, renderScale: 0.85 });
+    expect(h.programs()).toBe(programs);
+    expect(h.changes()).toBe(changes + 1);
+    expect(h.q.level()).toMatchObject({ id: 'low', lighting: 'low', shadowMapSize: 4096 });
+    expect(h.q.level()).toBe(h.q.level());
+    expect(h.limits.at(-1)!.shadowMapSize).toBe(4096);
+    expect(h.renderControl.diagnostics()).toMatchObject({ renderScale: 0.85, dynamicResolution: true });
+    // One the level does not hold is drawn as well.
+    h.q.customize({ shadows: 4096, renderScale: 0.6 });
+    expect(h.renderControl.diagnostics().renderScale).toBe(0.6);
+    // Bounced light, reflections and an effect are programs, asked for once.
+    h.q.customize({ indirectLight: true, reflections: 'medium', bloom: true, ambientOcclusion: 'ssao', frameRateCap: null, water: 'high', textureMemory: 2 });
+    expect(h.programs()).toBe(programs + 1);
+    expect(h.surface()).toMatchObject({ ms: LIGHTING_TIER_SETTINGS.medium.surfaceLightMs, mib: LIGHTING_TIER_SETTINGS.low.surfaceCacheMiB });
+    expect(h.renderControl.diagnostics()).toMatchObject({ ambientOcclusion: 'ssao', renderScale: 0.667 });
+    expect([h.q.tier(), h.q.tier('water'), h.q.tier('fog'), h.q.level().frameRateCap]).toEqual(['low', 'high', 'low', undefined]);
+    expect(h.q.diagnostics()).toMatchObject({ level: 'low', source: 'chosen', choices: { bloom: true } });
+    // Another level under the same choices, then the level alone.
+    h.q.choose('high');
+    expect(h.q.level()).toMatchObject({ id: 'high', reflections: 'medium', water: 'high' });
+    h.q.choose('low');
+    h.q.customize({});
+    expect(h.q.level()).toBe(low);
+    expect(h.renderControl.diagnostics()).toMatchObject({ ambientOcclusion: 'gtao', renderScale: 0.667 });
+    expect(h.limits.at(-1)!.shadowMapSize).toBe(2048);
+  });
+
+  it('says which level a game starts at here, whichever a player picked since', () => {
+    const h = harness(null);
+    expect(h.q.starting()).toBe('high');
+    h.q.setDevice({ api: 'webgpu', vendor: 'intel', architecture: 'gen-12lp' });
+    h.q.choose('high');
+    expect([h.q.level().id, h.q.starting()]).toEqual(['high', 'low']);
+    // The choices are drawn also before anything named a level.
+    const early = harness(null);
+    early.q.customize({ antialias: 'none' });
+    expect([early.q.needsEnvironment(), early.envQuality.at(-1)]).toEqual([true, 'high']);
+    expect(harness(LEVELS).q.starting()).toBe('mid');
   });
 });

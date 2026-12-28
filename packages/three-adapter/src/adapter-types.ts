@@ -9,7 +9,7 @@ import type * as THREE from 'three';
 import type { Runtime, RuntimeSnapshot, EnvironmentBlendView, ResourceManager, ProgramsState } from '@thirdlight/runtime';
 import type { ProgramWarmerStats, WarmDraw } from './program-warmer';
 import type { ProgramsAfterReadyReading } from './programs-after-ready';
-import type { LightingTier, QualityLevelConfig } from '@thirdlight/project-model';
+import type { DrawnQualityLevel, GraphicsChoices, LightingTier } from '@thirdlight/project-model';
 import type { MaterialFunctionLike } from './material-graph';
 import type { MaterialDefLike, MaterialLibrary, WindLike } from './material-library';
 import type { LightingBakeLike } from './lightmaps';
@@ -588,18 +588,20 @@ export interface SceneAdapter {
   setQuality?(level: QualityLevel | null): boolean;
   /** The project's LOD bias and hysteresis (`lod_bias`, `lod_hysteresis`); unset parts keep their value. */
   setLodTuning?(tuning: { readonly bias?: number; readonly hysteresis?: number }): void;
-  /** Render settings (AO kind, render scale, dynamic resolution, sharp pixels: a player's or the project's); unset parts keep their value. */
-  setRenderSettings?(settings: RenderSettingsLike, layer?: 'project' | 'player'): void;
+  /** The project's render settings (AO kind, render scale, dynamic resolution, sharp pixels); unset parts keep their value. */
+  setRenderSettings?(settings: RenderSettingsLike): void;
+  /** What a player chose by themselves over the quality level, all of it each time (project-model graphics-settings.ts; an empty record: nothing). */
+  setGraphics?(choices: GraphicsChoices): void;
+  /** The level a game starts at here while nobody picks one: the project's, else the one the device fits. */
+  startingQuality?(): QualityLevel;
   /** The quality level drawn (the page's, else the chosen one, else the project's, else the device's; the highest without any). */
   qualityLevel?(): QualityLevel;
-  /** The settings of the quality level drawn (what {@link qualityLevel} names, as the project or the engine lists it). */
-  qualityLevelSettings?(): QualityLevelConfig;
+  /** The settings of the quality level drawn: what {@link qualityLevel} names, as the project or the engine lists it, with the player's own choices over it. */
+  qualityLevelSettings?(): DrawnQualityLevel;
   /** Whether that level stays as it is once the renderer is up: false while nobody named one and the device that picks it is not known yet. */
   qualityLevelSettled?(): boolean;
   /** The page's machine figure the cache-like GPU budgets scale by, and its stop (page-memory-machine.ts). */
   pageMemory?(): import('./page-memory-machine').PageMemory;
-  /** A player's "texture memory" for that figure (a scale; null: none). */
-  setTextureMemory?(scale: number | null): void;
   /** The far field's GPU bytes at the level drawn on the page's machine (its `farGpu` memory row): what the simulation's far field is told. */
   farGpuBudgetBytes?(): number;
   /** The project materials' library the scene draws with (null: none), and its fluid side (the voxel liquid draws with it). */

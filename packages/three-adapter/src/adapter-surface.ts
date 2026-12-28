@@ -131,16 +131,17 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     setLodTuning(tuning: { readonly bias?: number; readonly hysteresis?: number }): void {
       p.qualityControl.setProjectLod(tuning);
     },
-    setRenderSettings(settings, layer) {
-      p.renderControl.set(settings, layer);
+    setRenderSettings(settings) {
+      p.renderControl.set(settings);
       opts.onChange?.();
     },
     setQuality: (level: QualityLevel | null): boolean => p.qualityControl.choose(level),
+    setGraphics: (choices) => p.qualityControl.customize(choices),
+    startingQuality: () => p.qualityControl.starting(),
     qualityLevel: (): QualityLevel => p.qualityControl.level().id,
     qualityLevelSettings: () => p.qualityControl.level(),
     qualityLevelSettled: () => p.qualityControl.settled() || p.renderer.failed(),
     pageMemory: () => p.qualityControl.memory,
-    setTextureMemory: (scale) => p.qualityControl.memory.setPlayer(scale),
     farGpuBudgetBytes: () => memoryBudgetBytes(p.qualityControl.level(), 'farGpu', p.qualityControl.memory.machine()),
     materialLibrary: () => p.materials.library,
     underwaterEye: () => p.materials.library?.fluid.underwater.eyeOf(p.pictures.first.camera) ?? null,

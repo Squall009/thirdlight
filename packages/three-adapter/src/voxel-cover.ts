@@ -23,6 +23,9 @@
  * ({@link VOXEL_COVER_POINT_BYTES} a point); past it every column hands over
  * only the share of its points with the lowest thresholds (the sets are
  * sorted by threshold), so the cover thins evenly and never ends at a place.
+ * A quality level's or a player's ground cover share
+ * ({@link VoxelCover.setDensity}) keeps no more than that share, the memory
+ * left or not.
  *
  * **A structure grid's cover** arrives with its own batches, its points in
  * the grid's frame: its species are sources placed where the grid stands
@@ -85,8 +88,10 @@ export interface VoxelCoverStats {
   readonly dropped: number;
 }
 
-/** The first `count` points of a set (it is sorted by threshold: the points kept longest as cover thins). */
-function prefixOf(set: CoverPointSet, count: number): CoverPointSet {
+/** The share `share` (0–1) of a set's points: its first ones (it is sorted by threshold: the points kept longest as cover thins); null: none. */
+export function coverSetShare(set: CoverPointSet | null, share: number): CoverPointSet | null {
+  if (set === null || share <= 0) return null;
+  const count = Math.ceil(set.count * share);
   if (count >= set.count) return set;
   return { ...set, count, data: set.data.subarray(0, count * COVER_POINT_FLOATS) };
 }
@@ -100,6 +105,7 @@ export class VoxelCover {
   private readonly asks: { id: string; cx: number; cz: number; reply: (set: CoverPointSet | null) => void }[] = [];
   private points = 0;
   private budget = Infinity;
+  private density = 1;
   private share = 1;
   private received = 0;
   private dropped = 0;
@@ -147,10 +153,18 @@ export class VoxelCover {
     this.weigh();
   }
 
+  /** The most of each set that is drawn whatever memory is left (0–1; the drawn level's ground cover share). */
+  setDensity(share: number): void {
+    if (share === this.density) return;
+    this.density = share;
+    this.weigh();
+  }
+
   /** The share of each set handed to the path for the points held now; when it moves a step every set is handed over again. */
   private weigh(): void {
     const need = this.points * VOXEL_COVER_POINT_BYTES;
-    const share = need <= this.budget ? 1 : Math.max(1, Math.floor((this.budget / need) * SHARE_STEPS)) / SHARE_STEPS;
+    const fits = need <= this.budget ? 1 : Math.max(1, Math.floor((this.budget / need) * SHARE_STEPS)) / SHARE_STEPS;
+    const share = Math.min(this.density, fits);
     if (share === this.share) return;
     this.share = share;
     for (const s of this.species.values()) this.path.invalidatePoints(s.id, null);
@@ -231,7 +245,7 @@ export class VoxelCover {
     while (n < this.asks.length && (n === 0 || performance.now() - t0 < ms)) {
       const a = this.asks[n++]!;
       const set = this.species.get(a.id)?.sets.get(`${a.cx},${a.cz}`) ?? null;
-      a.reply(set === null ? null : prefixOf(set, Math.ceil(set.count * this.share)));
+      a.reply(coverSetShare(set, this.share));
     }
     this.asks.splice(0, n);
     frameArbiter.took('voxelCover', performance.now() - t0);

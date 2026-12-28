@@ -6,6 +6,7 @@
  * generator and the pipeline itself need a live renderer, so they are
  * replaced by recorders here.
  */
+import { DEFAULT_QUALITY_LEVELS, drawnQualityLevel, qualityLevelOf } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -162,12 +163,26 @@ describe('environment renderer on WebGPURenderer', () => {
 
     // Low quality: bloom, AO and depth of field drop out; grading and the anti-aliasing stay (SMAA where no
     // temporal upscale draws, as in this view drawn on demand).
-    env.setQuality('low');
+    env.setQuality(qualityLevelOf(DEFAULT_QUALITY_LEVELS, 'low'));
     env.render(camera);
     expect(built).toHaveLength(2);
     expect(built[0]!.disposed).toBe(true);
     expect(built[1]!.plan).toMatchObject({ bloom: null, ao: null, dof: null, aa: 'smaa' });
     expect(env.diagnostics().passes).toEqual(['render', 'output', 'grading', 'smaa']);
+    env.dispose();
+  });
+
+  it("the anti-aliasing a player names is drawn over a look that has none, and brings no effect with it", () => {
+    const env = createEnvironmentRenderer(nodeRenderer(), new THREE.Scene(), { loadTexture: async () => null });
+    const camera = new THREE.PerspectiveCamera();
+    env.set({ post: {} });
+    env.setQuality(drawnQualityLevel(qualityLevelOf(DEFAULT_QUALITY_LEVELS, 'high'), { antialias: 'fxaa' }));
+    env.render(camera);
+    expect(built.at(-1)!.plan).toMatchObject({ aa: 'fxaa', contactShadows: false, reflections: null, samples: 0 });
+    // Off is off: not even the canvas's own samples; the level's temporal kind stays the look's to allow.
+    env.setQuality(drawnQualityLevel(qualityLevelOf(DEFAULT_QUALITY_LEVELS, 'high'), { antialias: 'none' }));
+    env.render(camera);
+    expect(built.at(-1)!.plan).toMatchObject({ aa: 'none', samples: 0 });
     env.dispose();
   });
 
@@ -609,8 +624,8 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(built).toHaveLength(1);
     expect(renderer.render).toHaveBeenCalledWith(scene, camera);
     // A level without MSAA: a plain scene pass without it.
-    env.set({ sky: { mode: 'color', color: '#7ec8ff' }, post: { toneMapping: 'none' }, qualityLevels: [{ id: 'lean', msaa: 0 }, { id: 'high' }] });
-    env.setQuality('lean');
+    env.set({ sky: { mode: 'color', color: '#7ec8ff' }, post: { toneMapping: 'none' } });
+    env.setQuality({ id: 'lean', msaa: 0 });
     env.render(camera);
     expect(built).toHaveLength(2);
     expect(built[1]!.plan).toMatchObject({ samples: 0, displayBackground: null });

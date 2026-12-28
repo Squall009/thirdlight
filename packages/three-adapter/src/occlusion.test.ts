@@ -361,7 +361,7 @@ describe('occlusion culler', () => {
     q.choose('high');
     expect(renderControl.occlusionCulling()).toBe('on');
     expect(h.c.path()).toBe('hiz');
-    renderControl.set({ occlusionCulling: 'off' }, 'project');
+    renderControl.set({ occlusionCulling: 'off' });
     expect(h.c.path()).toBe('off');
   });
 

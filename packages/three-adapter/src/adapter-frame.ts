@@ -632,6 +632,7 @@ export class AdapterFrame {
     p.level.scatter.plants.update(eyes, (world) => cut.reachOf(world, level), mask);
     const covers = this.cutCovers;
     covers.clear();
+    p.level.scatter.cover.setDensity(level.groundCover ?? 1);
     p.level.scatter.cover.setReach((world) => {
       if (!covers.has(world)) covers.set(world, cut.reachOf(world, level, coverReach));
       return covers.get(world)!;
@@ -681,8 +682,8 @@ export class AdapterFrame {
     p.materials.library?.setWindZones(p.entities.windZonesNow());
     p.materials.library?.setViewEyes({ eyes: viewCull.view.eyes, count: viewCull.view.eyeCount });
     p.materials.library?.setPictures(cameras);
-    // The fluid programs draw the costly terms the view's lighting tier has (made again only when it changes).
-    p.materials.library?.fluid.setTier(p.qualityControl.tier());
+    // The fluid programs draw the costly terms of the level's tier for them (made again only when it changes), the fog its own tier's.
+    p.materials.library?.fluid.setTier(p.qualityControl.tier('water'), p.qualityControl.tier('fog'));
     // Then what is hidden behind what is in front of it (what the frustum, the rooms and isolation left drawn, and
     // the cover chosen for this view).
     p.occlusion.update();
