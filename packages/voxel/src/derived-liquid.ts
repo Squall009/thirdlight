@@ -64,8 +64,10 @@
  *   and show the same face in its layer (rounded half up), a side's the
  *   column of its own cell.
  * - **shore** (u8, {@link LIQUID_SHORE_STEPS_PER_CELL} a cell): the distance
- *   in the vertex's layer from its corner to the nearest cell that is not
- *   liquid (0 on the waterline), capped at {@link LIQUID_SHORE_CAP}.
+ *   in the vertex's layer from its corner to the nearest cell that is no
+ *   water (0 on the waterline), capped at {@link LIQUID_SHORE_CAP}. An open
+ *   cell right over liquid is water yet: the surface goes on there a row
+ *   lower (a flood's slope, a river's), and no shore lies between.
  * - **flow** (3 × i8, x, y and z, eighths of a metre a second,
  *   liquid-kind.ts): the flow function's (water/flow.ts) answer at the
  *   vertex: a top's or a bottom's corner its surface flow (guides, then the
@@ -321,14 +323,15 @@ export class LiquidCells {
     return this.kind(x, y, z) > 0 && this.kind(x, y - 1, z) === OPEN;
   }
 
-  /** The shore distance of corner (cx, cz) (cells) in row y: to the nearest cell of the row that is not liquid. */
+  /** The shore distance of corner (cx, cz) (cells) in row y: to the nearest cell of the row that holds no liquid and is not open right over some. */
   shore(cx: number, y: number, cz: number): number {
     const r = this.r;
     let best = Infinity;
     for (let i = cx - r; i < cx + r; i++) {
       const dx = i >= cx ? i - cx : cx - i - 1;
       for (let k = cz - r; k < cz + r; k++) {
-        if (this.kind(i, y, k) > 0) continue;
+        const kind = this.kind(i, y, k);
+        if (kind > 0 || (kind === OPEN && this.kind(i, y - 1, k) > 0)) continue;
         const dz = k >= cz ? k - cz : cz - k - 1;
         const d2 = dx * dx + dz * dz;
         if (d2 < best) best = d2;

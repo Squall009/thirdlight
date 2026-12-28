@@ -8,12 +8,15 @@
  * cells the way a `ctx.voxels` edit writes them: into the runtime overlay
  * (so they read at once, swap in with their derives and save as cells), one
  * write a chunk so each chunk derives only round its own cells, all of a
- * tick one change. A ground edit wakes the liquid in and beside its boxes; a
+ * tick one change. Water moves near the places the world streams and collides
+ * round (the players and the views, {@link WorldSettle.setPlaces}): at the full
+ * rate within {@link SETTLE_NEAR_M}, slower out to {@link SETTLE_REACH_M}, and
+ * not at all beyond, where it costs nothing until somebody comes. A ground edit wakes the liquid in and beside its boxes; a
  * restore wakes every cell its save changed; a chunk arriving wakes the
  * cells parked on it. The world's edge (its region files' box) holds the
  * liquid as a wall: nothing flows out of the world.
  */
-import { editBoxes, FILL_OUTSIDE, FluidSettle, NO_SETTLE_SOURCES, SETTLE_TICK_HZ, valueOf, type CellWrites, type SettleSources, type VoxelEditCommand, type VoxelRecord, type VoxelStreamer, type WorldColumns } from '@thirdlight/voxel';
+import { editBoxes, FILL_OUTSIDE, FluidSettle, NO_SETTLE_SOURCES, SETTLE_NEAR_M, SETTLE_REACH_M, SETTLE_TICK_HZ, SettleNear, valueOf, VOXEL_SIZE_M, type CellWrites, type SettleSources, type VoxelEditCommand, type VoxelRecord, type VoxelStreamer, type WorldColumns } from '@thirdlight/voxel';
 
 /** Ticks one step may run at most (a step longer than several ticks of game time catches up over the next steps). */
 const TICKS_PER_STEP_MAX = 4;
@@ -24,6 +27,9 @@ export class WorldSettle {
   readonly settle: FluidSettle;
   /** The tick the last step reached (game time × {@link SETTLE_TICK_HZ}). */
   private reached = -1;
+  /** Where somebody plays or looks from (cells: x, z each; null: not told, everything is near). */
+  private places: readonly number[] | null = null;
+  private reach = SETTLE_REACH_M;
 
   constructor(
     private readonly streamer: VoxelStreamer,
@@ -47,7 +53,25 @@ export class WorldSettle {
       sh,
       rateOf,
       sources,
+      (x, z) => this.nearTo(x, z),
     );
+  }
+
+  /**
+   * Where the players and the views are now (metres), and how far round them the world is loaded: water stops short
+   * of where chunks come and go, a chunk's width inside it.
+   */
+  setPlaces(loaded: number, ...of: readonly (readonly (readonly [number, number, number])[])[]): void {
+    this.reach = Math.max(0, Math.min(SETTLE_REACH_M, loaded - this.streamer.grid.edge * VOXEL_SIZE_M));
+    this.places = of.flatMap((l) => l.flatMap((p) => [p[0] / VOXEL_SIZE_M, p[2] / VOXEL_SIZE_M]));
+  }
+
+  private nearTo(x: number, z: number): SettleNear {
+    if (this.places === null) return SettleNear.Near;
+    let least = Infinity;
+    for (let i = 0; i < this.places.length; i += 2) least = Math.min(least, (this.places[i]! - x) ** 2 + (this.places[i + 1]! - z) ** 2);
+    const m = Math.sqrt(least) * VOXEL_SIZE_M;
+    return m > this.reach ? SettleNear.Frozen : m <= SETTLE_NEAR_M ? SettleNear.Near : SettleNear.Far;
   }
 
   /** The world grid's commands of an edit applied: the liquid in and beside their boxes wakes. */

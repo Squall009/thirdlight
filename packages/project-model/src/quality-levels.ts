@@ -67,7 +67,7 @@
  * Pure: no I/O.
  */
 import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, type FrameSlice, type FrameSliceId, type MemoryBudgetId, type SpanCategory } from '@thirdlight/shared';
-import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, PROP_CELLS_LEVEL_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, SETTLE_CELLS_PER_TICK, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
+import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, PROP_CELLS_LEVEL_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, SETTLE_SPANS_PER_TICK, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
 import { TEXTURE_BUDGET_DEFAULT_MB, TEXTURE_BUDGET_MAX_MB } from './texture-streaming';
 import type { DeviceGpuClass } from './quality-device';
 import { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge } from './voxel-pool-size';
@@ -729,11 +729,11 @@ export interface FrameBudget {
   /** The frame arbiter's time slices at the tier. */
   readonly slices: Readonly<Record<FrameSliceId, FrameSlice>>;
   /**
-   * The most liquid cells the run-time settle moves a tick (its `fluidSettle` slice's work, counted, never cut by
+   * The most columns of liquid the run-time settle moves a tick (its `fluidSettle` slice's work, counted, never cut by
    * time): the voxel package's one bound at every tier, since the cells a game settles to must not depend on the
    * player's level or machine.
    */
-  readonly settleCellsPerTick: number;
+  readonly settleSpansPerTick: number;
 }
 
 /**
@@ -766,7 +766,7 @@ const GPU_PASS_SHARES: Readonly<Partial<Record<GpuPassCategory, number>>> = Obje
  */
 const GPU_IDLE_SHARES: Readonly<Partial<Record<GpuPassCategory, number>>> = Object.freeze({ lighting: 0.09 });
 
-const frameBudget = (tier: LightingTier, hz: number): FrameBudget => Object.freeze({ tier, hz, intervalMs: 1000 / hz, ...FRAME_SHARES, gpuPasses: GPU_PASS_SHARES, gpuIdle: GPU_IDLE_SHARES, slices: FRAME_SLICE_DEFAULTS, settleCellsPerTick: SETTLE_CELLS_PER_TICK });
+const frameBudget = (tier: LightingTier, hz: number): FrameBudget => Object.freeze({ tier, hz, intervalMs: 1000 / hz, ...FRAME_SHARES, gpuPasses: GPU_PASS_SHARES, gpuIdle: GPU_IDLE_SHARES, slices: FRAME_SLICE_DEFAULTS, settleSpansPerTick: SETTLE_SPANS_PER_TICK });
 
 /** Each tier's frame budget: the one place it is defined. */
 export const FRAME_BUDGET_BY_TIER: Readonly<Record<LightingTier, FrameBudget>> = Object.freeze({
@@ -949,11 +949,15 @@ export const FLUID_RIPPLE_TEXEL_BYTES = 16;
 /** Room the ripple field's budget keeps for its splashes' ring list (16 bytes a ring: 4,096 rings in a frame). */
 export const FLUID_RIPPLE_RING_ROOM_BYTES = 64 * 1024;
 
-/** The ripple field's GPU memory by tier (bytes): its targets at the tier's size and the rings' room. */
+/** Columns a side of the table the surface of moving water is drawn from (128 m), and its bytes: a height and which ground it is of, 32-bit floats. */
+export const MOVING_WATER_TEXELS = 256;
+export const MOVING_WATER_BYTES = MOVING_WATER_TEXELS ** 2 * 8;
+
+/** The GPU memory of what stirs the fluids by tier (bytes): the ripple field's targets at the tier's size, the rings' room and the moving water's table. */
 export const FLUID_RIPPLE_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({
-  low: LIGHTING_TIER_SETTINGS.low.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES,
-  medium: LIGHTING_TIER_SETTINGS.medium.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES,
-  high: LIGHTING_TIER_SETTINGS.high.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES,
+  low: LIGHTING_TIER_SETTINGS.low.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES + MOVING_WATER_BYTES,
+  medium: LIGHTING_TIER_SETTINGS.medium.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES + MOVING_WATER_BYTES,
+  high: LIGHTING_TIER_SETTINGS.high.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES + MOVING_WATER_BYTES,
 });
 
 /** GPU bytes a texel of the fog's density window holds: the density and the gas's material slot beside it. */
@@ -1044,7 +1048,7 @@ function memoryEntries(tier: LightingTier): readonly MemoryBudgetEntry[] {
     sunField: e('sunField', "voxel sun field (columns' tops and shade lines)", 'gpu', SUN_FIELD_BUDGET_BYTES, 'SUN_FIELD_BUDGET_BYTES'),
     voxelWalk: e('voxelWalk', "voxel occupancy walk's blocks on the GPU", 'gpu', VOXEL_WALK_GPU_BUDGET_BYTES, 'VOXEL_WALK_GPU_BUDGET_BYTES'),
     voxelCover: e('voxelCover', "voxel ground cover (chunk columns' point sets and their rows of the culled-instance table)", 'page', VOXEL_COVER_BUDGET_BYTES_BY_TIER[tier], 'VOXEL_COVER_BUDGET_BYTES_BY_TIER'),
-    fluidRipples: e('fluidRipples', "fluids' ripple field round the camera (its two height targets and splashes' rings)", 'gpu', FLUID_RIPPLE_BUDGET_BYTES_BY_TIER[tier], 'FLUID_RIPPLE_BUDGET_BYTES_BY_TIER'),
+    fluidRipples: e('fluidRipples', "fluids' ripple field round the camera (its two height targets and splashes' rings), and the table of moving water's surface", 'gpu', FLUID_RIPPLE_BUDGET_BYTES_BY_TIER[tier], 'FLUID_RIPPLE_BUDGET_BYTES_BY_TIER'),
     impostors: e('impostors', "impostor atlases (one a model asked for by a species' or an instance set's impostor size)", 'gpu', IMPOSTOR_BUDGET_BYTES_BY_TIER[tier], 'IMPOSTOR_BUDGET_BYTES_BY_TIER'),
     fogWindow: e('fogWindow', "fog's density window round the camera (a density and a material slot a cell)", 'gpu', FOG_WINDOW_BUDGET_BYTES_BY_TIER[tier], 'FOG_WINDOW_BUDGET_BYTES_BY_TIER'),
     fogPresence: e('fogPresence', "fog's presence field round the camera (where movers cleared interactive fog, the band and the regrow rate)", 'gpu', FOG_PRESENCE_BUDGET_BYTES_BY_TIER[tier], 'FOG_PRESENCE_BUDGET_BYTES_BY_TIER'),

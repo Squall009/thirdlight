@@ -91,6 +91,8 @@ export interface Runtime {
   takeEffectRequests?(): EffectRequest[];
   /** The decal requests since the last call (`ctx.decals`); presentation only. */
   takeDecalRequests?(): DecalRequest[];
+  /** The surfaces of the water that moved since the last call (`FluidSettle.takeSurfaces`, heights in voxels); presentation only. */
+  takeWaterSurfaces?(): Float32Array<ArrayBuffer>[];
   /** Splines' made data decoded on the page (by digest): their colliders are built (between steps). */
   addSplineData?(items: readonly import('./splines').SplineSimData[]): void;
   /** The material parameters scripts changed since the last call (one change per parameter); the adapter applies them. */

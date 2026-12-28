@@ -78,6 +78,7 @@ import { FLUID_DEFAULTS, WAVE_SET, waveFractions, waveHeightScale, waveSum, type
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
+import type { MovingWaterRead } from './moving-water';
 import type { N } from './effects-tsl';
 import { bandWaves, nearKeeps, type FluidBand } from './fluid-band';
 import { alongView2, facingEye, fluidFootprint, footprintAlong, footprintOn, raisedView, rougher, shownShare, type FluidFootprint, type RaisedView } from './fluid-filter';
@@ -154,6 +155,8 @@ export interface FluidEnv {
   readonly wind: WaveWindSample;
   /** The ripple field round the camera (absent: flat ripples, as on a page without one). */
   readonly ripples?: FluidRipples;
+  /** The surface of water that moves, near the eye (absent: water stands where its cells have it). */
+  readonly moving?: MovingWaterRead;
 }
 
 /** What the shader reads of the ripple field at a world ground point (vec2 x, z). */
@@ -518,8 +521,11 @@ function rippleRead(p: FluidUniforms, env: FluidEnv, at: N): { height: N; normal
 /** Builds the terms one program draws (vertex offset, the graph's inputs, the built-in look's pixel terms), its waves over `rows` rows. */
 function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap: THREE.Texture | null, rows: number): FluidTermsBuilt {
   const w = vertexWaves(p, s, env, rows);
+  // Water that moves: its top's vertices go to where the simulation holds it now, their slope there with them.
+  const risen = s.band === undefined || env.moving === undefined ? null : env.moving.riseNode(w.still).mul(s.top).toVar();
   // The move in world space, back to the mesh's own frame (a world placed with a yaw turns it).
-  const offsetWorld = vec3(w.sum.dx, w.sum.height, w.sum.dz).mul(w.share);
+  const waved = vec3(w.sum.dx, w.sum.height, w.sum.dz).mul(w.share);
+  const offsetWorld = risen === null ? waved : waved.add(vec3(0, risen.x, 0));
   const vertexOffset = modelWorldMatrixInverse.mul(vec4(offsetWorld, 0)).xyz;
   // What the pixels read, interpolated, in as few values as they go in (a program may hand a pixel sixteen): the still
   // surface's point seen there (world x, z), its shore and whether it faces up; the wind the waves swell with there,
@@ -545,7 +551,9 @@ function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap:
   const bend = detail.pattern.xy.mul(p.normalScale);
   // The ripples' slope on a top, by the fluid's interaction strength (read where the pixel lies on the ground plane).
   const ripple = rippleRead(p, env, positionWorld.xz);
-  const rippleSlope = vec2(ripple.normal.x, ripple.normal.z).div(max(ripple.normal.y, 1e-3)).mul(p.interaction).mul(top);
+  const stirred = vec2(ripple.normal.x, ripple.normal.z).div(max(ripple.normal.y, 1e-3)).mul(p.interaction).mul(top);
+  // A surge's slope bends and foams it as the ripples' do.
+  const rippleSlope = risen === null ? stirred : stirred.sub(varying(risen.yz));
   const rippleNormal = normalize(vec3(rippleSlope.x, 1, rippleSlope.y));
   const geometryNormal = varying(TSL.normalWorld);
   const topNormal = facingEye(waves.normal.add(vec3(bend.x.add(rippleSlope.x), 0, bend.y.add(rippleSlope.y))), foot, waves.flat2.add(detail.flat2), below);

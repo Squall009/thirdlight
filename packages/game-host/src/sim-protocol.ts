@@ -315,6 +315,8 @@ export interface FrameState {
   readonly effects?: readonly EffectRequest[];
   /** Scripts' decal requests since the last frame (presentation only). */
   readonly decals?: readonly DecalRequest[];
+  /** The surfaces of the water that moved since the last frame (`FluidSettle.takeSurfaces`; their buffers are transferred). */
+  readonly water?: readonly Float32Array<ArrayBuffer>[];
   /**
    * The resolved camera (virtual cameras), every frame while the game has one:
    * the view at the two steps the transforms are between (`CAMERA_POSE_FLOATS` each:

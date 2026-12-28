@@ -492,6 +492,9 @@ export class AdapterFrame {
     }
     const library = p.materials.library;
     const seconds = (frameTimeMs() - p.clockStart) / 1000;
+    // Water that moves is drawn where the simulation holds it now.
+    const moved = (this.rt as FrameRuntime & { takeWaterSurfaces?: () => Float32Array[] }).takeWaterSurfaces?.() ?? [];
+    library?.waterMoved(moved, p.state.camera === null ? [] : p.pictures.cameras, seconds);
     if (library !== null && library.animated()) library.tick(seconds, this.rt.drawnSeconds);
     // The sky's clouds on the same clock, along the global wind (still air without materials).
     p.environment.renderer?.driftClouds(seconds, library?.globalWind() ?? STILL_AIR);

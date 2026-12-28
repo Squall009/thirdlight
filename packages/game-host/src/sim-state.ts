@@ -19,6 +19,7 @@
  * Float64 throughout: the page reads exactly the values the simulation has
  * (the MCP observation, bots and the determinism tests compare them).
  */
+import { SETTLE_TICK_HZ } from '@thirdlight/voxel';
 import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, PAD_REQUESTS_MAX, type TransformState } from '@thirdlight/runtime';
 import { applyUiOutput, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiStateView, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { PosesSent } from './poses-sent';
@@ -395,6 +396,11 @@ export class FrameEncoder {
     if (effects.length > 0) out.effects = effects;
     const decals = rt.takeDecalRequests?.() ?? [];
     if (decals.length > 0) out.decals = decals;
+    const water = rt.takeWaterSurfaces?.() ?? [];
+    if (water.length > 0) {
+      out.water = water;
+      for (const w of water) transfer.push(w.buffer);
+    }
     // The views as their camera brains resolved them (from the first step on).
     Object.assign(out, this.views.collect(rt));
     // Project save requests (the page carries them out).
@@ -628,6 +634,8 @@ export class FrameMirror {
   audio: AudioCommand[] = [];
   effects: unknown[] = [];
   decals: unknown[] = [];
+  /** The moved water's surfaces not drawn yet (a later one of a tile stands over an earlier). */
+  water: Float32Array<ArrayBuffer>[] = [];
   /** The views as the last frame had them. */
   readonly views = new ViewsShown();
   /** The latest material change per object, material and parameter, until the adapter takes them. */
@@ -910,6 +918,10 @@ export class FrameMirror {
       for (const e of s.effects) this.effects.push(e);
       if (this.effects.length > MIRROR_EFFECT_LIMIT) this.effects.splice(0, this.effects.length - MIRROR_EFFECT_LIMIT);
     }
+    if (s.water !== undefined) {
+      this.water.push(...s.water);
+      if (this.water.length > MIRROR_WATER_LIMIT) this.water.splice(0, this.water.length - MIRROR_WATER_LIMIT);
+    }
     if (s.decals !== undefined) {
       for (const d of s.decals) this.decals.push(d);
       if (this.decals.length > MIRROR_EFFECT_LIMIT) this.decals.splice(0, this.decals.length - MIRROR_EFFECT_LIMIT);
@@ -951,7 +963,16 @@ export class FrameMirror {
 
 /** The runtime's own bounds for queued sound and effect requests. */
 export const MIRROR_AUDIO_LIMIT = AUDIO_MAX_QUEUED_COMMANDS;
+/** Water surfaces a page that draws none keeps at most (two seconds of them). */
+const MIRROR_WATER_LIMIT = 2 * SETTLE_TICK_HZ;
 export const MIRROR_EFFECT_LIMIT = EFFECT_MAX_QUEUED_REQUESTS;
+
+/** What one of a mirror's presentation lists held; it starts again empty. */
+export function takeList<K extends 'audio' | 'effects' | 'decals' | 'water'>(mirror: FrameMirror, list: K): FrameMirror[K] {
+  const out = mirror[list];
+  mirror[list] = [] as unknown as FrameMirror[K];
+  return out;
+}
 
 function readTransform(x: ArrayLike<number>, o: number, out: { position: number[]; rotation: number[]; scale: number[] }): void {
   out.position[0] = x[o]!;

@@ -54,7 +54,7 @@ import type {
 import type { GameControlError } from './host';
 import { remotePlayers } from './host-players';
 import { answerHosting, remoteOnline } from './online-wire';
-import { FrameMirror, takeAsked } from './sim-state';
+import { FrameMirror, takeAsked, takeList } from './sim-state';
 import { type FrameState, type MainToWorker, type SceneEntities, type SimCommand, type SimInitMessage, type SimQuery, type SimWorkerHandle, type WorkerToMain } from './sim-protocol';
 import type { RelayPage, SimAccess } from './sim-access';
 import type { UiHitTarget } from './ui-hit';
@@ -582,21 +582,10 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     materialSwaps: () => mirror.swapEntities,
     entityLooks: () => mirror.looks,
     animatorPoses: (): ReadonlyMap<string, AnimatorPose> => mirror.poses,
-    takeAudioRequests: () => {
-      const out = mirror.audio;
-      mirror.audio = [];
-      return out;
-    },
-    takeEffectRequests: () => {
-      const out = mirror.effects;
-      mirror.effects = [];
-      return out as ReturnType<NonNullable<Runtime['takeEffectRequests']>>;
-    },
-    takeDecalRequests: () => {
-      const out = mirror.decals;
-      mirror.decals = [];
-      return out as ReturnType<NonNullable<Runtime['takeDecalRequests']>>;
-    },
+    takeAudioRequests: () => takeList(mirror, 'audio'),
+    takeEffectRequests: () => takeList(mirror, 'effects') as ReturnType<NonNullable<Runtime['takeEffectRequests']>>,
+    takeWaterSurfaces: () => takeList(mirror, 'water'),
+    takeDecalRequests: () => takeList(mirror, 'decals') as ReturnType<NonNullable<Runtime['takeDecalRequests']>>,
     // The worker's environment blend (interpolated there with the frame's alpha).
     readEnvironmentBlend: () => (gone() ? null : mirror.env),
     // The material parameters the worker's scripts changed (the latest per parameter).

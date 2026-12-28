@@ -395,8 +395,14 @@ describe('the voxel chunk view', () => {
     const builds = view.meshBuilds;
     const shaders = view.shaderSets;
     const before = water();
+    view.root.position.set(16, 0, -32);
+    view.root.updateMatrix();
+    view.root.updateMatrixWorld(true);
     emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: true, reliefOnly: false, parts: DERIVED_PART.liquid });
     flush();
+    // The new mesh stands where its chunk is drawn.
+    expect(water()!.matrixWorld.elements.slice(12, 15)).toEqual(water()!.parent!.matrixWorld.elements.slice(12, 15));
+    expect(water()!.matrixWorld.elements[12]).toBe(16);
     expect(batches.at(-1)!.chunks.map((c) => c.kind)).toEqual(['liquid']);
     expect([view.meshBuilds, view.shaderSets, view.liquids.sets]).toEqual([builds, shaders, 1]);
     expect(water()).not.toBe(before);

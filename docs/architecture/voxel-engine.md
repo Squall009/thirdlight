@@ -603,24 +603,28 @@ page in the same commit.
   arrows read its point form (`flowArrowsIn`). Water bodies and river splines wet the ground over their shore
   (`bankWetness`), in the same undo step as their liquid; the shared course arithmetic of a river's writer and the
   guides is `structures/course.ts`.
-  **The settle** (`@thirdlight/voxel` `water/settle.ts`, runtime `voxel-world-settle.ts`): liquid moves at run time
-  only where the game runs (Play, exports), on the simulation thread, 20 ticks a second of game time on the fixed
-  step (`SETTLE_TICK_HZ`). Only an active set moves (the liquid in and beside a `ctx.voxels` edit's boxes, the cells
-  beside every cell it changed, a restored save's cells, cells parked on a chunk that was not resident until it
-  arrives); a world at rest never moves on its own. A tick takes the active cells in key order (from where the last
-  stopped), at most `SETTLE_CELLS_PER_TICK` (2,048, the same at every tier: the frame budget's `settleCellsPerTick`)
-  moving and its looks' level searches reading at most `SETTLE_SEARCH_CELLS_PER_TICK` cells (the rest wait in
-  order): a source fills first (the sea's, a `source` body's and a river's cells as shipped refill; ground the
-  world ships that a dig opened under the water table seeps full), then down, then sideways toward neighbours two
-  steps lower, a liquid's flow rate (W1 `flow.flowRate`, else its profile's: water 1, lava 0.05) setting how often
-  (each look adds it to the waiting cell's own share, so a slow liquid moves however large its active set; a rate of
-  0 only falls); a surface a step off its neighbours searches its row (at most `SETTLE_LEVEL_SEARCH_CELLS`) for a
-  low or high place a step goes to, so it comes level within a step. Fill steps are integers and kept exactly (only
-  sources add); the world's edge (the box its listed region files cover, `regionFilesColumns`) holds liquid as a
-  wall. The `fluidSettle` slice (2 ms) is a reading: a tick over it is counted, never cut, so the cells never depend
-  on the machine. Its writes are one change a tick, a write a chunk through the runtime overlay
-  (`VoxelStreamer.editCells`: liquid-only cells feed the liquid part, the banks it wets the shader data), so they
-  read at once and save as cells (W6: nothing else is saved; a restore wakes its cells). In the editor bodies
+  **The settle** (`@thirdlight/voxel` `water/settle.ts`, runtime `voxel-world-settle.ts`; `plan-local-water.md`): liquid
+  moves at run time only where the game runs (Play, exports), on the simulation thread, 20 ticks a second of game time on
+  the fixed step (`SETTLE_TICK_HZ`), with momentum: shallow water over **spans** (a column's open run from floor to roof
+  and the depth of one liquid in it) joined by **pipes** that keep their speed. Only what a change woke moves (the liquid
+  in and beside a `ctx.voxels` edit's boxes, a restored save's cells, spans beside a chunk that was not resident once it
+  arrives), by tiles of 4 m that sleep at rest; a world at rest never moves on its own. **Near only**: the full rate
+  within `SETTLE_NEAR_M` (48 m) of what the world streams and collides round, a quarter of it out to `SETTLE_REACH_M`
+  (96 m, or a chunk inside the loaded ring), and beyond it is frozen: its cells written, its spans let go, no work until
+  somebody comes. **Bounded** in counts, the same at every tier: `SETTLE_SPANS_PER_TICK` (5,120, the frame budget's
+  `settleSpansPerTick`), `SETTLE_READS_PER_TICK`, `SETTLE_CHUNK_WRITES_PER_TICK` (2 chunk columns, each at most every
+  fourth tick); what waits has its turn next, so more water moves slower, not dearer. The `fluidSettle` slice (2 ms) stays
+  a reading: a tick over it is counted, never cut. Sources stand at their level (the sea's, a `source` body's and a
+  river's cells as shipped; ground the world ships that a dig opened under the water table), giving and taking; a
+  liquid's flow rate (W1 `flow.flowRate`, else its profile's: water 1, lava 0.05) slows it and takes its momentum, 0 only
+  falls; a full roofed span is under pressure, so water rises past a wall it passes under; the world's edge (the box its
+  listed region files cover, `regionFilesColumns`) is a wall. Depths are integers (256 a fill step) and moves exact; the
+  cells follow within a step, and `ctx.water` answers the held surface and speed while it moves (`levelAt`). Its writes
+  are one change a tick, a write a chunk through the runtime overlay (`VoxelStreamer.editCells`: liquid-only cells feed
+  the liquid part, the banks it wets the shader data), so they read at once and save as cells (W6: nothing else is
+  saved; a restore wakes its cells). Between them the page draws the held surface: `FluidSettle.takeSurfaces` hands on the
+  tiles that moved (`Runtime.takeWaterSurfaces`), and three-adapter's `moving-water.ts` keeps them in a table round the
+  eye that the near fluid's vertex stage raises its tops to. In the editor bodies
   regenerate exactly when their ground is edited and the settle never runs; a stroke made with the water table's
   preview fills what it opened under the table in its own step (workspace `voxel-water-table.ts`).
   **Waves** (project-model `fluid-waves.ts`; render spec §1 *Waves*): one function (`waveAt`, `waveHeightAt`) of a

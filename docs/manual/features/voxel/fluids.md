@@ -146,15 +146,22 @@ channel off a lake watches the water run into it and the lake drop by what
 moved; a breached body drains; lava creeps at its own rate; a source, a
 river and the sea refill; a pit dug under the water table seeps full.
 
-- Liquid moves down first, then sideways toward lower neighbours, at its
-  `flowRate`, and comes to rest level within a fill step. Fill is kept
-  exactly: only sources add any.
+- Liquid runs downhill with momentum: it surges through a breach, runs up
+  the far wall, sloshes and comes to rest level within a fill step. A
+  `flowRate` under 1 makes it creep. Only sources add or take any.
+- **Only near somebody.** Water moves at its full speed within 48 m of a
+  player or a view and slower out to 96 m. Farther off it stands still as it
+  is, costs nothing, and goes on when somebody comes near. (Where the world
+  is loaded less far than that, it stops 16 m inside the loaded part.)
 - Only liquid an edit disturbed moves (a `ctx.voxels` edit and what it
-  touches, and the cells beside every cell that moved); a world at rest
-  stays as it is. The world's edge holds liquid as a wall.
-- Ticks run 20 times a second of game time, at most 2,048 cells moving a
-  tick at every tier (the rest wait their turn), so the same game gives
-  the same cells on any machine and at any quality level.
+  touches, and what the moving water reaches); a world at rest stays as it
+  is. The world's edge holds liquid as a wall.
+- **Its work has a limit.** It steps 20 times a second of game time and
+  moves at most 5,120 columns of half a metre a step, the same at every
+  quality level. A bigger flood than that moves slower; it never costs more.
+- `ctx.water.at` answers the moving surface and its `flow` as they are, so a
+  surge lifts and carries what floats and swims in it.
+- Played online, each machine moves the water near the players itself.
 - What it moves is written as a `ctx.voxels` edit (the overlay) and saved
   as cells with the game's save; nothing else is saved, and a restored save
   moves on from its cells.

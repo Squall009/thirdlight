@@ -8,7 +8,7 @@ import { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge } from './v
 import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, INSTANCE_SETS_READING_BYTES, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLeastScaleShare, levelLighting, levelPost, levelScalingIsEngineDefault, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig, DISCRETE_ASSUMED_GIB, gpuTarget, largestTransientBytes, memoryBudgetBytes, memoryBudgetOn, memoryScale, playerMayRaise, MEMORY_SCALE_MAX, MEMORY_SCALED_IDS, VOXEL_TEXEL_DENSITY_BY_TIER, type MachineMemory } from './quality-levels';
 import { validateQualityBindings } from './save-schema';
 import { bucketSystemMemoryGiB, FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
-import { SETTLE_CELLS_PER_TICK, FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
+import { SETTLE_SPANS_PER_TICK, FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
 import { SCENE_OBJECT_BUDGET_BYTES } from './scene-memory';
 import { FLUID_DEFAULTS } from './voxel-fluid';
 import { WAVE_SET } from './fluid-waves';
@@ -268,8 +268,8 @@ describe('the memory budget per tier', () => {
     expect(at('surfaceCache')).toEqual([32, 64, 128]);
     expect(at('probes')).toEqual([128, 128, 128]);
     expect(at('undo')).toEqual([64, 64, 64]);
-    // The ripple field: two 8-byte targets a texel at the tier's size, and 64 KiB for its rings.
-    expect(LIGHTING_TIERS.map((t) => MEMORY_BUDGET_BY_TIER[t].entries.find((e) => e.id === 'fluidRipples')!.bytes)).toEqual([128 ** 2 * 16 + 65536, 256 ** 2 * 16 + 65536, 512 ** 2 * 16 + 65536]);
+    // The ripple field: two 8-byte targets a texel at the tier's size, and 64 KiB for its rings; and the moving water's surface, one 256² table of 8-byte texels at every tier.
+    expect(LIGHTING_TIERS.map((t) => MEMORY_BUDGET_BY_TIER[t].entries.find((e) => e.id === 'fluidRipples')!.bytes)).toEqual([128, 256, 512].map((n) => n ** 2 * 16 + 65536 + 256 ** 2 * 8));
     // The scene-colour copy: none at low (no refraction); a 1080p screen at medium's render scale and at high's whole, 8 bytes a pixel.
     expect(LIGHTING_TIERS.map((t) => MEMORY_BUDGET_BY_TIER[t].entries.find((e) => e.id === 'sceneColour')!.bytes)).toEqual([0, 1281 * 720 * 8, 1920 * 1080 * 8]);
     // The same numbers as the constants the systems read (the table gathers them; it changes none).
@@ -309,11 +309,11 @@ describe('the memory budget per tier', () => {
     // The page: the stream, the regions' stitch, the walk graph, physics, far nodes, a scene, instance sets, voxel ground cover; the GPU: the far field, textures, the
     // surface cache and probes (the old scene kinds), the light volume, the sun field, the walk, the fluids' ripple field and
     // scene-colour copy (none at low), plants' impostor atlases, the fog's density window (and its presence field where the tier runs it).
-    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 16 + 32) * MIB, gpu: (384 + 512 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536 + 64 * 32 * 64 * 2 + FOG_PRESENCE_BUDGET_BYTES_BY_TIER.low });
+    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 16 + 32) * MIB, gpu: (384 + 512 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536 + 256 ** 2 * 8 + 64 * 32 * 64 * 2 + FOG_PRESENCE_BUDGET_BYTES_BY_TIER.low });
     expect(low.target).toEqual({ page: LOW_MEMORY_BUDGET_MIB.pageHeap * MIB, gpu: LOW_MEMORY_BUDGET_MIB.gpu * MIB });
     expect(low.sums.page).toBeLessThanOrEqual(low.target!.page!);
     expect(low.sums.gpu).toBeLessThanOrEqual(low.target!.gpu);
-    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 16 + 96) * MIB, gpu: (384 + 512 + 2048 + 128 + 128 + 48 + 64 + 16 + 120 + 8) * MIB + 512 ** 2 * 16 + 65536 + 1920 * 1080 * 8 + FOG_PRESENCE_BYTES });
+    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 16 + 96) * MIB, gpu: (384 + 512 + 2048 + 128 + 128 + 48 + 64 + 16 + 120 + 8) * MIB + 512 ** 2 * 16 + 65536 + 256 ** 2 * 8 + 1920 * 1080 * 8 + FOG_PRESENCE_BYTES });
     expect([MEMORY_BUDGET_BY_TIER.medium.target, MEMORY_BUDGET_BY_TIER.high.target]).toEqual([null, null]);
   });
 });
@@ -419,12 +419,12 @@ describe("the fluids' settings per tier", () => {
     expect(levelLighting({})).toMatchObject({ tier: 'medium', fluid: f('medium') });
   });
 
-  it("gives the settle one bound of cells a tick at every tier, in its own slice of the simulation's frame", () => {
+  it("gives the settle one bound of columns a tick at every tier, in its own slice of the simulation's frame", () => {
     for (const t of LIGHTING_TIERS) {
-      expect(FRAME_BUDGET_BY_TIER[t].settleCellsPerTick).toBe(SETTLE_CELLS_PER_TICK);
+      expect(FRAME_BUDGET_BY_TIER[t].settleSpansPerTick).toBe(SETTLE_SPANS_PER_TICK);
       expect(FRAME_BUDGET_BY_TIER[t].slices.fluidSettle).toEqual({ category: 'voxelStream', thread: 'sim', ms: 2 });
     }
-    expect(SETTLE_CELLS_PER_TICK).toBe(2048);
+    expect(SETTLE_SPANS_PER_TICK).toBe(5120);
   });
 });
 
