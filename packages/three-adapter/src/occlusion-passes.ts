@@ -58,6 +58,7 @@ import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
 import { WholeOcclusion } from './occlusion-whole';
+import type { Resting } from './resting';
 import { transparentRunsOf } from './transparent-runs';
 
 /**
@@ -394,12 +395,17 @@ export class TwoPassFrame implements ScenePasses {
     }
   }
 
-  /** What each render's object function may draw of what is not only see-through (an object with several materials: by each, so it is asked there). */
   /** Whether `o`, in view, comes out of a recording of either pass (the draw list asks). */
-  take(o: THREE.Object3D): boolean {
-    return this.recorded?.take(o) === true || this.recordedSecond?.take(o) === true;
+  take(o: THREE.Object3D, inView: boolean): boolean {
+    return this.recorded?.take(o, inView) === true || this.recordedSecond?.take(o, inView) === true;
   }
 
+  takeResting(resting: Resting): void {
+    this.recorded?.takeResting(resting);
+    this.recordedSecond?.takeResting(resting);
+  }
+
+  /** What each render's object function may draw of what is not only see-through (an object with several materials: by each, so it is asked there). */
   private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o);
   /** (A recorded draw was one pass's: only the card's test of it, or of its copies, makes it another's too with nothing about it changed.) */
   private readonly testedByCard = (o: THREE.Object3D): boolean => this.wholes.second(o) || this.instances.bothPasses(o);

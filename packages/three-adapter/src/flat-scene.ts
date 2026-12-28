@@ -7,8 +7,13 @@
  * node must still be the same child of the same parent, with as many children as it had. A branch (one of the scene's
  * children with all below it) that is not what it was is listed anew then and there. What is hidden is not looked
  * into, as in a walk; it is made sure of once it is shown.
+ *
+ * Of a child at rest (`resting.ts`) only its place among the scene's children is made sure of: it is not handed on,
+ * whoever looks takes it from the table of those.
  */
 import type * as THREE from 'three';
+
+import { restOf, Resting, type Rest } from './resting';
 
 type Node = THREE.Object3D & {
   isMesh?: boolean;
@@ -89,11 +94,21 @@ function holds(b: Branch): boolean {
   return true;
 }
 
+/** How far ahead a child is looked for among those of the last look, and how often in one look. */
+const AHEAD = 16;
+const SHIFTS_A_LOOK = 32;
+
 export class FlatScene {
   /** The scene's children as they were last looked through, what each is, and its branch (null: it has no children). */
   private readonly roots: THREE.Object3D[] = [];
   private readonly kinds: number[] = [];
   private readonly branches: (Branch | null)[] = [];
+  /** Its rest, of a child that is at rest. */
+  private readonly rests: (Rest | null)[] = [];
+  /** The children at rest. */
+  readonly resting = new Resting();
+  private laid = 0;
+  private woken = 0;
   /** The branches by their root: one that only came to another place among the children is not listed again. */
   private readonly known = new WeakMap<THREE.Object3D, Branch>();
   /** Branches listed since the list was made. */
@@ -105,10 +120,23 @@ export class FlatScene {
    */
   look(scene: THREE.Object3D, see: (o: THREE.Object3D) => void, whole: (o: THREE.Object3D) => void): void {
     const { children } = scene;
-    const { roots, kinds, branches } = this;
+    const { roots, kinds, branches, rests, resting } = this;
+    resting.look();
+    const laid = resting.laid !== this.laid;
+    this.laid = resting.laid;
+    // (A rest is not looked at unless one of them ended: that is one more thing to fetch for each.)
+    const woken = resting.woken !== this.woken;
+    this.woken = resting.woken;
+    let shifts = 0;
     for (let i = 0; i < children.length; i += 1) {
       const o = children[i]!;
-      if (roots[i] !== o) this.take(i, o);
+      if (roots[i] !== o && (shifts >= SHIFTS_A_LOOK || (shifts += 1, !this.shift(i, children)))) this.take(i, o);
+      if (laid && (rests[i] = restOf(o)) !== null) rests[i]!.placed = true;
+      const rest = rests[i]!;
+      if (rest !== null) {
+        if (!woken || !rest.over) continue;
+        rests[i] = null;
+      }
       if (!o.visible) continue;
       let b = branches[i]!;
       if (b === null) {
@@ -123,10 +151,48 @@ export class FlatScene {
       } else if (!holds(b)) b = this.branch(i, o);
       through(b, see, whole);
     }
-    roots.length = kinds.length = branches.length = children.length;
+    for (let i = children.length; i < rests.length; i += 1) this.gone(i);
+    // (Laid down below another object: such a one is gone through with its branch.)
+    if (laid) for (let row = resting.count - 1; row >= 0; row -= 1) if (!resting.rests[row]!.placed) resting.wake(resting.rests[row]!);
+    roots.length = kinds.length = branches.length = rests.length = children.length;
+  }
+
+  /** Those of the scene's children that may not be at rest as they were at the last look (`children`: of the scene as it is). */
+  eachAwake(children: readonly THREE.Object3D[], see: (o: THREE.Object3D) => void): void {
+    const { roots, rests, resting } = this;
+    const quiet = resting.noted.length === 0 && resting.woken === this.woken;
+    for (let i = 0; i < children.length; i += 1) {
+      const o = children[i]!;
+      const rest = roots[i] === o ? rests[i]! : restOf(o);
+      if (rest === null || (!quiet && (rest.over || rest.noted))) see(o);
+    }
+  }
+
+  /** Some of the last look's children are gone from the place `i`, or one came there: those after them are taken along (false: it is neither). */
+  private shift(i: number, children: readonly THREE.Object3D[]): boolean {
+    const { roots, kinds, branches, rests } = this;
+    const o = children[i]!;
+    for (let gone = 1; gone <= AHEAD && i + gone < roots.length; gone += 1) {
+      if (roots[i + gone] !== o) continue;
+      for (let k = 0; k < gone; k += 1) this.gone(i + k);
+      for (const list of [roots, kinds, branches, rests]) list.splice(i, gone);
+      return true;
+    }
+    if (i + 1 >= children.length || roots[i] === undefined || roots[i] !== children[i + 1]) return false;
+    for (const list of [roots, kinds, branches, rests] as unknown[][]) list.splice(i, 0, null);
+    this.take(i, o);
+    return true;
+  }
+
+  /** The last look's child `i` is not there any more: it is awake. */
+  private gone(i: number): void {
+    const rest = this.rests[i] ?? null;
+    if (rest !== null) this.resting.wake(rest);
   }
 
   private take(i: number, o: THREE.Object3D): void {
+    this.gone(i);
+    this.rests[i] = null;
     this.roots[i] = o;
     this.kinds[i] = kindOf(o);
     this.branches[i] = this.known.get(o) ?? null;
@@ -162,6 +228,11 @@ function through(b: Branch, see: (o: THREE.Object3D) => void, whole: (o: THREE.O
 }
 
 const flats = new WeakMap<THREE.Object3D, FlatScene>();
+
+/** The lists of `scene`, if anybody looked at it (null: nothing of it is at rest). */
+export function knownFlatScene(scene: THREE.Object3D): FlatScene | null {
+  return flats.get(scene) ?? null;
+}
 
 /** The lists of `scene`, one set for whoever looks. */
 export function flatSceneOf(scene: THREE.Object3D): FlatScene {

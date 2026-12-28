@@ -1400,6 +1400,15 @@ what a frame asks holds until something it reads changed:
   texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
   copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
   them out, to compare.
+- *Objects at rest* (`resting.ts`, `world-sphere.ts`): fetching thousands of scattered objects from memory costs a frame
+  more than what is asked of them, so an object whose recorded draw stayed what it is for 30 frames is laid to rest and
+  not visited at all. Its fields a walk would read are replaced by getters and setters that note a write; its sphere,
+  whether it casts, its layers and what draws it stand side by side in arrays, which the draw list, the second pass,
+  the shadow maps' lists of casters and the matrix walk read in one go. World matrices are written into, not replaced, so those of all at rest share
+  one array, compared with what it was. A write that changes something, a new child or a pack that lets it go wakes it: it has plain fields again and is
+  visited as before, waits four times as long before it may rest again, and stays awake after the fourth time. Only
+  a mesh placed by hand (`matrixAutoUpdate` and `matrixWorldAutoUpdate` false), without children and with a sphere of
+  its own rests.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part

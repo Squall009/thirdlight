@@ -47,7 +47,7 @@ import type { CopyRowsDiagnostics } from './copy-rows';
 import { CullView } from './view-cull';
 import { OcclusionKeep, type OcclusionKeepHost } from './occlusion-keep';
 import { OcclusionOverlay } from './occlusion-overlay';
-import { culledWhole } from './occlusion-whole';
+import { culledWhole, mayHaveEnough } from './occlusion-whole';
 import type { PyramidReadback } from './occlusion-pyramid';
 import { HIDDEN_BY_OCCLUSION, hideFromView } from './view-hidden';
 
@@ -311,7 +311,7 @@ export class OcclusionCuller implements OcclusionSwitch {
       this.wholeDraws = [];
       for (const o of this.registry.values()) {
         if (o.kind === 'instanced' || o.kind === 'terrain') this.instancedDraws.push(o.object);
-        else if (culledWhole(o.kind)) this.wholeDraws.push(o);
+        else if (culledWhole(o.kind) && mayHaveEnough(o)) this.wholeDraws.push(o);
       }
     }
     if (path === 'hiz') this.dressStandins();
