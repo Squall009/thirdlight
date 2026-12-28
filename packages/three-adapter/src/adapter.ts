@@ -73,6 +73,7 @@ import { rebuildPrograms } from './quality-programs';
 import { kindBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
 import { colourWriteMissed } from './surface-cache-read';
 import { NextPicture } from './next-picture';
+import { UnseenScene } from './unseen-scene';
 import { listenBuildReleased, pinBuilds } from './node-builds';
 import { HeldObjects } from './held-objects';
 import { INSTANCE_SET_KEY } from './instancing';
@@ -148,8 +149,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
         )
       : null;
   state.lightmaps = lightmapSetOf(opts.lighting?.bakes ?? null);
-  /** The loaded scenes' baked probe tiles (they follow the realized scenes) and the probe light every material samples. */
-  // `?probes=off` draws without baked probes (a diagnostic comparison): their files are not read.
+  /** The loaded scenes' baked probe tiles (they follow the realized scenes) and the probe light every material samples; `?probes=off` (a diagnostic comparison) reads none of their files. */
   const probes = createProbeLightingHost(scene, resources, pageFlagOn(pageSearch(), PROBES_URL_PARAM) ? opts.lighting?.loadBytes : undefined, { onChange: () => opts.onChange?.(), ...(opts.lighting?.onProblem !== undefined ? { onProblem: opts.lighting.onProblem } : {}) });
   probes.setBakes(opts.lighting?.bakes ?? null);
   /** The look drawn and the environment renderer (made with the renderer). */
@@ -193,8 +193,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   graph.onStaticChange(staticShadows === null ? null : (where, level) => (level ? staticShadows.levelled(where!) : staticChanged!(where)));
   // Draws under the scene outside the graph (voxel worlds) report their static casters' changes and the ground here.
   attachSceneShadows(scene, { revision: staticShadows, ground: null });
+  const unseen = new UnseenScene();
   // What is on the screen when the scene's lights change keeps the programs it has until the new ones are there.
-  const turns = sceneTurns({ scene, gate: () => precompile, warmer: () => level.warmer, camera: () => state.camera, drawAgain: () => opts.onChange?.() });
+  const turns = sceneTurns({ scene, unseen: () => unseen.on, gate: () => precompile, warmer: () => level.warmer, camera: () => state.camera, drawAgain: () => opts.onChange?.() });
   const nextPicture = new NextPicture({
     turns,
     build: (groups, done) => precompile.wantBackground(groups, done, false, true),
@@ -338,8 +339,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   let clustersNow: AdapterClusters | null = null;
   const scenes: AdapterScenes = new AdapterScenes({
     runtime: opts.runtime, entities, realization: () => models.realization, lightmaps: () => state.lightmaps, forgetLook: (id) => frame.forgetLook(id), preparations,
-    requestPrecompile: () => precompile.want(), arrived: () => precompile.arrived(),
-    realizeMs: () => (opts.slicedScenes === true && precompile.goesOn() ? frameArbiter.grant('sceneRealize', frameArbiter.intervalMs ?? 1000 / 60) : Infinity),
+    requestPrecompile: () => (unseen.came(), precompile.want()), arrived: () => (unseen.came(), precompile.arrived()),
+    realizeMs: () => (opts.slicedScenes === true && precompile.presents() ? frameArbiter.grant('sceneRealize', frameArbiter.intervalMs ?? 1000 / 60) : Infinity),
     releaseLights: (ids) => {
       for (const id of ids) lights.release(id);
     },
@@ -490,12 +491,12 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   tiledSet.of = (id) => models.realization?.isTiledSet?.(id) === true;
   scenes.followProbes();
   // Pipelines precompiled ahead of a present (precompile-gate.ts).
-  const precompile = new PrecompileGate(() => state.disposed, () => renderer.backend === 'webgpu', () => opts.onChange?.());
+  const precompile = new PrecompileGate(() => state.disposed, () => renderer.backend === 'webgpu', () => opts.onChange?.(), () => unseen.on);
   // The clustered lights' object for the lights realized so far (its shading change asks for the precompile).
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, pictures, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, held, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, pictures, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, held, occlusion, precompile, unseen, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {

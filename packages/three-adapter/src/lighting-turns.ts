@@ -65,6 +65,8 @@ export interface LightingTurnsHost {
   readonly lost: () => void;
   /** Draw another frame (a view drawn on demand: some of it is still to turn). */
   readonly drawAgain: () => void;
+  /** What will be in the picture comes in unseen (`unseen-scene.ts`): nobody misses what a frame lacks. */
+  readonly unseen?: () => boolean;
   readonly now?: () => number;
 }
 
@@ -92,6 +94,8 @@ export class LightingTurns {
   private turns = 0;
   private asked = true;
   private builtAt: number | null = null;
+  /** Lights went unseen in this frame, with everything drawn under them. */
+  private wentUnseen = false;
   /** Something was drawn under older lights in this frame. */
   private olderDrawn = false;
   /** ms this frame has for draws that turn (null: none asked yet), and spent on them. */
@@ -231,10 +235,14 @@ export class LightingTurns {
 
   /**
    * Whether what changed at `stamp` can be shown whole: a frame was drawn since with every draw under the lights as
-   * they are, or none is on the screen yet and the next picture has all its programs.
+   * they are, or none is on the screen yet (or none of it is seen) and the next picture has all its programs.
    */
   over(stamp: number): boolean {
-    return this.overAt > stamp || (!this.shown && this.older.length === 0);
+    return this.overAt > stamp || ((!this.shown || this.unseen()) && this.older.length === 0);
+  }
+
+  private unseen(): boolean {
+    return this.host.unseen?.() === true;
   }
 
   /**
@@ -260,7 +268,7 @@ export class LightingTurns {
     this.slice = null;
     this.spentMs = 0;
     if (this.older.length > 0) {
-      const left = this.builtAt !== null && this.now() - this.builtAt >= TURN_LEFT_MS;
+      const left = this.unseen() || (this.builtAt !== null && this.now() - this.builtAt >= TURN_LEFT_MS);
       if (left || (this.builtAt !== null && !this.olderDrawn)) this.dropOlder();
       else this.host.drawAgain();
     }
@@ -336,8 +344,11 @@ export class LightingTurns {
     } else this.age = this.begin(r, own, key);
     if (was === null) return;
     was.node.past = true;
-    if (this.shown) this.older.push(was);
-    else this.drop(was);
+    if (this.shown && !this.unseen()) this.older.push(was);
+    else {
+      this.drop(was);
+      this.wentUnseen ||= this.shown;
+    }
     this.shown = false;
     if (this.older.length === 0) return;
     this.turns += 1;
@@ -348,6 +359,10 @@ export class LightingTurns {
 
   /** Ask for the programs of a turn begun in this frame (after it, not in the middle of its draws). */
   private ask(): void {
+    if (this.wentUnseen) {
+      this.wentUnseen = false;
+      this.host.lost();
+    }
     if (this.asked) return;
     this.asked = true;
     if (this.older.length === 0) return;
@@ -419,6 +434,7 @@ export class LightingTurns {
 /** What a scene's turns are built with: its warmer, the gate that holds the picture, and the view it is drawn from. */
 export interface SceneTurnsParts {
   readonly scene: THREE.Scene;
+  readonly unseen: () => boolean;
   readonly gate: () => PrecompileGate;
   readonly warmer: () => ProgramWarmer;
   readonly camera: () => THREE.Camera | null;
@@ -437,5 +453,6 @@ export function sceneTurns(p: SceneTurnsParts): LightingTurns {
       p.drawAgain();
     },
     drawAgain: p.drawAgain,
+    unseen: p.unseen,
   });
 }

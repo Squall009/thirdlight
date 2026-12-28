@@ -10,6 +10,7 @@ import { createSimulationRegistry, instantiateRuntime, type Runtime, type Runtim
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EnvironmentLike } from './environment';
+import { STAND_INS_KEY } from './first-draws';
 import { createGltfLoaderPort } from './gltf-loader';
 import { createSceneAdapter, type SceneAdapter, type SceneAdapterOptions } from './index';
 import { setInputRefresh } from './node-inputs';
@@ -39,7 +40,7 @@ function litKey(r: WebGPURenderer, scene: THREE.Scene): unknown {
 }
 
 /** What a start is told of its scene, beside the scene itself. */
-interface Start extends Partial<Pick<SceneAdapterOptions, 'models' | 'modelsLoader' | 'onFrameDrawn'>> {
+interface Start extends Partial<Pick<SceneAdapterOptions, 'models' | 'modelsLoader' | 'onFrameDrawn' | 'slicedScenes'>> {
   readonly value: EnvironmentLike;
   /** An entity beside the sun. */
   readonly entity?: unknown;
@@ -161,5 +162,84 @@ describe('the page while the models of a start come in', () => {
     expect(await frames(10)).toBeGreaterThanOrEqual(10);
     dispose();
     vi.restoreAllMocks();
+  });
+});
+
+describe('a scene that joins while frames are drawn', () => {
+  type SceneSet = ReturnType<NonNullable<Runtime['sceneSet']>>;
+  const BOXES = 600;
+  const LAMP = { id: 'level-lamp', components: { transform: SUN.components.transform, light: { type: 'point', color: '#ffe0b0', intensity: 5, distance: 10 } } };
+  const box = (n: number): unknown => ({ id: `level-box-${n}`, components: { transform: { position: [n, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, box: { size: [1, 1, 1], material: { color: '#808080' } } } });
+
+  /** What the scene is as it stands: what three keys its lit programs by, and how many of the level's boxes are in it. */
+  interface Stand {
+    readonly key: unknown;
+    readonly boxes: number;
+  }
+
+  /** A level of boxes and a lamp joins the first scene, in view or behind a screen: the scene at each build since, how much of the level each picture since shows, and the scene at the end. */
+  async function joins(covered: boolean): Promise<{ built: Stand[]; pictures: number[]; end: Stand }> {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 0.2));
+    const built: Stand[] = [];
+    const pictures: number[] = [];
+    let set: SceneSet | null = null;
+    let stand: (() => Stand) | null = null;
+    const { adapter, dispose } = page({
+      value: { sky: { mode: 'color', color: '#4080ff' } },
+      slicedScenes: true,
+      built: (r, scene) => {
+        stand = () => {
+          let boxes = 0;
+          scene.traverse((o) => void (boxes += [...((o.userData[STAND_INS_KEY] as (() => Iterable<THREE.Mesh>) | undefined)?.() ?? [])].length));
+          return { key: litKey(r, scene), boxes };
+        };
+        built.push(stand());
+      },
+      onFrameDrawn: () => void pictures.push(stand!().boxes),
+      heard: (runtime) =>
+        new Proxy(runtime, {
+          get: (of, key) => {
+            if (key === 'sceneSet') return () => (set ??= of.sceneSet!());
+            const v = Reflect.get(of, key) as unknown;
+            return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(of) : v;
+          },
+        }),
+    });
+    const frames = async (n: number): Promise<void> => {
+      for (let i = 0; i < n; i += 1) {
+        now += 16;
+        expect(adapter.renderFrame()).toEqual({ ok: true });
+        await later();
+        await later();
+      }
+    };
+    for (let i = 0; i < 40 && pictures.length < 2; i += 1) await frames(1);
+    adapter.pictureCovered!(covered);
+    adapter.scenesReady!(false);
+    const { revision, batches } = set!;
+    set = { ...set!, revision: revision + 1, batches: [...batches, { sceneId: 'level', entities: [...Array.from({ length: BOXES }, (_, n) => box(n)), LAMP] }] } as unknown as SceneSet;
+    built.length = pictures.length = 0;
+    await frames(60);
+    adapter.scenesReady!(true);
+    adapter.pictureCovered!(false);
+    await frames(20);
+    const end = stand!();
+    dispose();
+    vi.restoreAllMocks();
+    return { built, pictures, end };
+  }
+
+  it('comes a part a frame where it is seen, and all of it before anything is built for it where a screen lies over the picture', async () => {
+    const seen = await joins(false);
+    expect(seen.end.boxes).toBe(BOXES);
+    expect(seen.pictures).toHaveLength(80);
+    expect(seen.pictures[0]).toBeLessThan(BOXES / 10);
+    const unseen = await joins(true);
+    expect(unseen.end).toEqual({ key: expect.anything(), boxes: BOXES });
+    expect(new Set(unseen.pictures)).toEqual(new Set([BOXES]));
+    // What is built for it is built for the light and the look it has at the end.
+    expect(unseen.built.length).toBeGreaterThan(0);
+    for (const at of unseen.built) expect(at).toEqual(unseen.end);
   });
 });

@@ -676,7 +676,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
 
   let hostDom: HostDom | null = null;
   /** The letterbox bars and the fade over the picture. */
-  const overlays = new HostOverlays({ dom: () => hostDom, container: config.container, adapter: () => adapter });
+  const overlays = new HostOverlays({ dom: () => hostDom, container: config.container, adapter: () => adapter, screenHides: () => ui?.layer?.hidesPicture() === true });
   /** The pointer and cursor as an observer sees them, and the objects scripts hid. */
   const inputObservation = (rt: Runtime): GameHostInputObservation => {
     const p = rt.readPointer?.() ?? null;

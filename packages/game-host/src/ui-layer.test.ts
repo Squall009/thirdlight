@@ -4,10 +4,10 @@
  * UI events and engine actions from buttons, keyboard focus navigation,
  * action-map switching, host screen documents and world anchors.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { UiDocument, UiEventRecord, UiOutput } from '@thirdlight/runtime';
-import { El, elementsOf as find, fakeDom, widgetOf as widget } from './test-dom';
+import { El, elementsOf as find, fakeDom, lieAt, widgetOf as widget } from './test-dom';
 import { createUiLayer } from './ui-layer';
 import { orderPick, spatialPick } from './ui-nav';
 import { parseRichText, uiValueText } from './ui-text';
@@ -37,7 +37,7 @@ const DOC: UiDocument = {
 };
 const HUD: UiDocument = { uiDocumentId: 'hud', name: 'HUD', root: { type: 'panel', children: [{ id: 'tag', type: 'text', text: 'Hi', worldAnchor: { entity: 'npc-1', clamp: true, margin: 10 } }] } };
 
-function layer() {
+function layer(documents: readonly UiDocument[] = [DOC, HUD]) {
   const container = new El('div');
   const events: UiEventRecord[] = [];
   const engine: string[] = [];
@@ -45,7 +45,7 @@ function layer() {
   const l = createUiLayer({
     dom: fakeDom as never,
     container: container as never,
-    documents: [DOC, HUD],
+    documents,
     readArtifact: async () => new ArrayBuffer(0),
     queueEvent: (e) => events.push(e),
     engineAction: (a) => engine.push(a.action),
@@ -86,6 +86,43 @@ describe('rich text, navigation and CSS helpers (pure)', () => {
     expect(placementProps({ type: 'panel', stretch: 'both', margin: [1, 2, 3, 4] }, false)).toContainEqual(['right', '3px']);
     expect(tweenKeyframes({ kind: 'stamp', duration: 0.3 }).keyframes[0]).toEqual({ scale: '1.8', opacity: 0 });
     expect(tweenKeyframes({ kind: 'slide', duration: 1, direction: 'left', distance: 20 }).keyframes).toEqual([{ translate: '-20px 0px' }, { translate: '0px 0px' }]);
+  });
+});
+
+describe('a document over the picture', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The document shown alone, its outermost widget over the whole view unless told otherwise. */
+  const hides = (doc: Partial<UiDocument>, box: readonly [number, number, number, number] = [0, 0, 1000, 500], drawn: Record<string, string> = {}): boolean => {
+    vi.stubGlobal('getComputedStyle', (el: El) => ({ opacity: '1', filter: 'none', visibility: 'visible', ...(el.attrs['data-widget'] === 'all' ? drawn : {}) }));
+    const { l, container, apply } = layer([{ uiDocumentId: 'loading', name: 'Loading', root: { id: 'all', type: 'panel', stretch: 'both', style: 'dark' }, styles: { dark: { background: '#101018' }, glass: { background: '#10101880' } }, ...doc }]);
+    apply({ shown: [{ doc: 'loading', layer: 0, modal: false }] });
+    l.frame();
+    const root = container.children[0]!;
+    lieAt(root, 0, 0, 1000, 500);
+    lieAt(widget(root, 'all'), ...box);
+    const before = l.hidesPicture();
+    apply({ shown: [] });
+    l.frame();
+    expect(l.hidesPicture(), 'gone').toBe(false);
+    return before;
+  };
+  const panel = { id: 'all', type: 'panel', stretch: 'both' } as const;
+
+  it('hides it where it lies over all of it in a solid colour, as it is drawn now', () => {
+    expect(hides({})).toBe(true);
+    expect(hides({ root: { ...panel, css: { background: '#000000ff' } } })).toBe(true);
+  });
+
+  it('does not where something of the picture can be seen beside it or through it', () => {
+    expect(hides({}, [0, 0, 1000, 400])).toBe(false);
+    expect(hides({}, [10, 0, 990, 500])).toBe(false);
+    expect(hides({ root: panel })).toBe(false);
+    expect(hides({ root: { ...panel, style: 'glass' } })).toBe(false);
+    expect(hides({ root: { ...panel, style: ['dark', 'glass'] } })).toBe(false);
+    // It fades in, or out.
+    expect(hides({}, undefined, { opacity: '0.7' })).toBe(false);
+    expect(hides({}, undefined, { visibility: 'hidden' })).toBe(false);
   });
 });
 

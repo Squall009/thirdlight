@@ -1,7 +1,7 @@
 /** The page's systems that spread work over frames share what each frame has for them (frame-arbiter.ts). */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FRAME_WORK_RESERVE_MS, FrameArbiter, FrameSpending, PAGE_WORK_SHARE, type FrameSliceId } from './frame-arbiter';
+import { COVERED_SLICE_MS, FRAME_WORK_RESERVE_MS, FrameArbiter, FrameSpending, PAGE_WORK_SHARE, type FrameSliceId } from './frame-arbiter';
 
 const FRAME_MS = 1000 / 60;
 
@@ -220,6 +220,25 @@ describe('the page\'s systems share what a frame has for them', () => {
     expect(more + 4).toBeLessThanOrEqual(room + 1e-9);
     at += interval / 2;
     expect(a.grant('voxelBatch')).toBeGreaterThan(0);
+  });
+
+  it('gives each the time it needs while its frames are covered, on the page alone', () => {
+    const { a, draw } = calm(12);
+    const shared = a.sharedMs;
+    expect(shared).toBeLessThan(FRAME_MS);
+    a.cover(true);
+    const all = (['voxelBatch', 'staticMerge', 'surfacePrepare'] as const).map((id) => {
+      const ms = a.grant(id);
+      a.took(id, ms);
+      return ms;
+    });
+    expect(all).toEqual([COVERED_SLICE_MS, COVERED_SLICE_MS, COVERED_SLICE_MS]);
+    expect(a.sharedMs).toBeNull();
+    // The simulation's own thread has its steps to keep.
+    expect(a.sliceMs('scenePrep')).toBe(4);
+    a.cover(false);
+    draw();
+    expect(a.grant('surfacePrepare')).toBeLessThanOrEqual(1);
   });
 
   it('holds nothing back while no frame is shown, or off a page', () => {
