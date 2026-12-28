@@ -12,6 +12,7 @@ import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 import { FRAME_SHADOW_RESERVE_MS, frameArbiter, threadProfiler } from '@thirdlight/shared';
 
 import { ShadowStandIn, ShadowUnderlay, PassShadowNode } from './cached-shadow-pass';
+import { StaticPatcher, type StaticPatchPlan } from './cached-shadow-patch';
 import { checkStaticCasters, StaticMapSchedule } from './cached-shadow-schedule';
 import {
   captureStaticPlacement,
@@ -24,7 +25,9 @@ import {
   type StaticShiftPlan,
   type StaticWholeSlicePlan,
 } from './cached-shadow-shift';
+import { wipeQuad, type DepthQuad } from './depth-quad';
 import type { N } from './effects-tsl';
+import { LeftOutDraws } from './left-out-draws';
 import { objectLightLayers } from './light-layers';
 import { perfMark } from './perf-marks';
 import { casterMeetsRegion, casterSphereOf, type ChangeReach, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
@@ -134,6 +137,8 @@ export interface SharedShadow {
   readonly dynamicLight: ShadowStandIn;
   dynamicNode: PassShadowNode | null;
   underlay: ShadowUnderlay | null;
+  /** What empties a place of a static map before it is drawn again, and what it waits for (none: it can be drawn). */
+  wipe: { readonly quad: DepthQuad; readonly lacks: LeftOutDraws } | null;
   reversedDepth: boolean;
   /** Whose square the dynamic map's stand-in light shines on, and whose part the dynamic map holds. */
   lit: ShadowSquare | null;
@@ -144,11 +149,21 @@ export interface SharedShadow {
 export interface ShadowSquareOptions {
   /** What a change reported where it happened must meet to draw the static map. */
   readonly reach: StaticReachMode;
-  /** Whether a step across the light shifts the previous static target (`on`, `off`, or bench-only `check`). */
+  /**
+   * Whether a step across the light shifts the previous static target (`on`, `off`, or bench-only `check`), and, `on`,
+   * whether a change is drawn into it in its place alone.
+   */
   readonly shift: StaticShiftMode;
   /** Whether the dynamic map is drawn where the views read it alone. */
   readonly view: boolean;
 }
+
+/** What a look over the static map found: the step that is a shift of it, and the places of it that are to be drawn again. */
+interface Found {
+  readonly shift: StaticShiftPlan | null;
+  readonly patch: StaticPatchPlan | null;
+}
+const NOTHING_FOUND: Found = { shift: null, patch: null };
 
 /** How a square comes to another light: its maps are as they were, drawn again whole, or drawn beside the shown ones by now. */
 type Way = 'kept' | 'again' | 'beside';
@@ -203,6 +218,11 @@ export class ShadowSquare {
   private readonly drawnFrustum = new THREE.Frustum();
   private lastStaticMs = 0;
   private deferCount = 0;
+  /** Where the static map is drawn again for a change that lies there, if it can be ({@link canPatch}). */
+  private readonly patcher: StaticPatcher;
+  private patching = false;
+  /** Static casters the static map lacks, as the dynamic pass met them: they are drawn over what is in it. */
+  private readonly lacking = new Set<THREE.Object3D>();
 
   /** `revision`: the static casters' changes as this square alone takes and forgets them. */
   constructor(
@@ -213,6 +233,7 @@ export class ShadowSquare {
   ) {
     this.staticSize = staticShadowSize(shared.params);
     this.schedule = new StaticMapSchedule(turnDegrees);
+    this.patcher = new StaticPatcher(revision);
     this.sizeStatic(shared.params);
   }
 
@@ -229,8 +250,8 @@ export class ShadowSquare {
     this.staticNode.ensureTarget(builder);
   }
 
-  /** Whether the static map holds a static caster. */
-  private readonly holdsStatic = (o: THREE.Object3D): boolean => this.staticNode?.drawnWith.has(o) === true;
+  /** Whether a static caster casts from the static map. */
+  private readonly holdsStatic = (o: THREE.Object3D): boolean => this.staticNode?.drawnWith.stands(o) === true;
 
   /** Whether a caster lies where the static map reaches (a pass looks its frustum up once: {@link reachFrustum}). */
   private readonly reaches = (o: THREE.Object3D): boolean => {
@@ -405,18 +426,44 @@ export class ShadowSquare {
     return false;
   }
 
-  /** The kept changes asked of the maps where they stand this frame: one within the static map's reach that the dynamic square takes texels from draws it. */
-  private squareTakes(shiftPlan: StaticShiftPlan | null): void {
+  /** Which kept changes the pictures can see where the maps stand this frame: those within the static map's reach that the dynamic square takes texels from, but for what `shiftPlan` draws. */
+  private seen(shiftPlan: StaticShiftPlan | null): ChangeReach {
     const frustum = this.staticLight.shadow.getFrustum();
     this.light();
     const square = this.shared.dynamicLight.shadow.getFrustum();
-    const from = this.withinFrom;
-    from.clear();
-    const takes: ChangeReach = (sp, box) => {
+    return (sp, box) => {
       if (shiftPlan !== null && shiftPlan.changeWhollyInStrips(sp, box)) return false;
       return (box !== null ? frustum.intersectsBox(box) : frustum.intersectsSphere(sp)) && meetsSquare(square, sp, box, SQUARE_REACH_PAD_M);
     };
-    if (this.revision.meets(takes, from)) this.schedule.dueWithin(from);
+  }
+
+  /** The kept changes that are {@link seen} draw the static map again. */
+  private squareTakes(shiftPlan: StaticShiftPlan | null): void {
+    const from = this.withinFrom;
+    from.clear();
+    if (this.revision.meets(this.seen(shiftPlan), from)) this.schedule.dueWithin(from);
+  }
+
+  /** The kept changes that are {@link seen} are drawn into the static map where they lie: the places of it to draw now (null: none, or all of it is due). */
+  private squarePatches(): StaticPatchPlan | null {
+    const from = this.withinFrom;
+    from.clear();
+    const next = this.patcher.next(this.lastPlacement, this.seen(null), this.centre, from);
+    if (next !== 'whole') return next;
+    this.schedule.dueWithin(from);
+    return null;
+  }
+
+  /** Whether a part of the static map can be drawn again by itself: there is a map, and what empties a place of it. */
+  private canPatch(renderer: object, s: PassShadowNode): boolean {
+    if (this.opts.reach !== 'square' || this.opts.shift !== 'on' || !this.lastPlacement.valid || this.ahead !== null) return false;
+    const { shared } = this;
+    if (shared.wipe === null) {
+      shared.wipe = { quad: wipeQuad('static shadow wipe', shared.reversedDepth), lacks: new LeftOutDraws() };
+      s.warmQuad(renderer, shared.wipe.quad, shared.wipe.lacks);
+    }
+    const { lacks } = shared.wipe;
+    return !lacks.any() || lacks.ready();
   }
 
   /** Line the underlay up for this frame: the shown static map, its texel under each dynamic one, and the depth moved between their ranges. */
@@ -489,6 +536,7 @@ export class ShadowSquare {
 
   /** The static map was drawn, or shifted, as it is placed now. */
   private staticDrawn(shifted: boolean): void {
+    if (!shifted) this.lacking.clear();
     this.staticDrawCount += 1;
     this.revision.markDrawnUpdated();
     captureStaticPlacement(this.lastPlacement, this.staticLight.target.position, this.staticLight.position, this.schedule.direction, this.staticSize.mapSize, this.staticLight.shadow.camera);
@@ -519,15 +567,17 @@ export class ShadowSquare {
     if (this.ahead?.drawn != null) return;
     // A static caster the map misses is drawn by the dynamic pass meanwhile; while changes are held it waits for their one redraw.
     threadProfiler.begin(STATIC_CHECK_SPAN);
-    const shiftPlan = renderer === this.drawnBy ? this.lookOver(s) : null;
+    const { shift, patch } = renderer === this.drawnBy ? this.lookOver(renderer, s) : NOTHING_FOUND;
     threadProfiler.end(STATIC_CHECK_SPAN);
     this.missed = false;
-    if (this.schedule.pending) this.drawStatic(frame, s, shiftPlan);
+    if (this.schedule.pending) this.drawStatic(frame, s, shift);
+    else if (patch !== null || (this.lacking.size > 0 && this.patching && !this.revision.holding && this.patcher.adds(false))) this.drawPlaces(frame, s, patch);
   }
 
-  /** What makes the static map due: a change kept for where it now stands, a caster that changed. The shift that brings it here, if one does. */
-  private lookOver(s: PassShadowNode): StaticShiftPlan | null {
+  /** What makes the static map due: a change kept for where it now stands, a caster that changed. The shift that brings it here, if one does; and the places of it alone that are to be drawn, if it is not due. */
+  private lookOver(renderer: object, s: PassShadowNode): Found {
     let shiftPlan: StaticShiftPlan | null = null;
+    let patch: StaticPatchPlan | null = null;
     if (this.opts.shift !== 'off' && this.schedule.canShift) {
       const sc = this.staticLight.shadow.camera;
       const result = planStaticShift({
@@ -543,14 +593,41 @@ export class ShadowSquare {
       });
       if (result.eligible) shiftPlan = result.plan;
     }
-    if (this.opts.reach === 'square' && !this.revision.holding) this.squareTakes(shiftPlan);
+    this.patching = this.canPatch(renderer, s);
+    if (this.opts.reach === 'square' && !this.revision.holding) {
+      if (!this.patching) this.squareTakes(shiftPlan);
+      // Else a step is drawn by itself: what changed is looked for where it lies after it.
+      else if (!this.schedule.pending) patch = this.squarePatches();
+    }
     checkStaticCasters(this.schedule, this.revision, this.drawnRevision, this.missed, s.drawnWith);
     // The casters it was drawn without can be drawn now; the dynamic map leaves them to it, so nothing else shows them.
     if (s.leftOut.ready()) {
       s.leftOut.clear();
       this.schedule.due('missed');
     }
-    return shiftPlan;
+    return { shift: shiftPlan, patch };
+  }
+
+  /** The places `plan` names are drawn again in the static map (null: none are), and what it lacks is drawn over what is in it: nothing else of it is drawn. */
+  private drawPlaces(frame: N, s: PassShadowNode, plan: StaticPatchPlan | null): void {
+    perfMark('tl:shadow:static');
+    this.reachFrustum = this.staticLight.shadow.getFrustum();
+    const { lacking } = this;
+    if (plan !== null) {
+      this.patcher.adds(true);
+      for (let i = 0; i < plan.rects.length; i += 1) for (const o of s.drawPatch(frame, plan, i, this.shared.wipe!.quad)) lacking.add(o);
+      this.schedule.patched(this.withinFrom);
+    }
+    for (const o of lacking) if (s.drawnWith.has(o)) lacking.delete(o);
+    if (lacking.size > 0) {
+      s.drawAdded(frame, lacking);
+      this.schedule.added();
+      lacking.clear();
+    }
+    this.staticDrawCount += 1;
+    this.revision.markDrawnUpdated();
+    this.counts.static += 1;
+    this.totals.static += 1;
   }
 
   /** The static map is due: drawn now, begun in slices, or put off a few frames where only casters changed and the frame has no time left. */
@@ -611,6 +688,7 @@ export class ShadowSquare {
     this.drawnRevision = this.revision.value;
     this.drawnBy = renderer;
     this.staticDrawn(false);
+    this.patching = this.canPatch(renderer, s);
   }
 
   /** The static map is drawn into its spare target a slice at a time, from this frame on. */
@@ -688,7 +766,9 @@ export class ShadowSquare {
     this.reachFrustum = this.ahead === null ? this.staticLight.shadow.getFrustum() : this.drawnFrustum.setFromProjectionMatrix(this.lastPlacement.viewProjection, camera.coordinateSystem, camera.reversedDepth === true);
     d.missed = false;
     d.draw(frame);
-    this.missed ||= d.missed;
+    // What the static map lacks is drawn over what is in it in a while; while nothing can be, it is drawn again whole.
+    if (this.patching) for (const o of d.lacking) this.lacking.add(o);
+    else this.missed ||= d.missed;
     shared.drawn = this;
     this.drawnIn = frame.frameId;
     this.counts.dynamic += 1;

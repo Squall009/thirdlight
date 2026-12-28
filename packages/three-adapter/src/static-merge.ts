@@ -56,7 +56,7 @@ import { SURFACE_READ_KEY, SURFACE_SLOT_ATTRIBUTE, surfaceSlotOf } from './surfa
 import { LOD_OWNER_KEY } from './lod-switch';
 import { OCCLUDER_EARLY_RENDER_ORDER, setOccluderMarks } from './occluders';
 import { DECAL_LAYERS_KEY } from './projected-decals';
-import { STATIC_CASTER_KEY } from './shadow-casters';
+import { setCasterBoundsTest, STATIC_CASTER_KEY } from './shadow-casters';
 import { PAINT_ATTRIBUTE } from './vertex-paint-draw';
 import { SphereSide, type CullView, type ViewCullable, type ViewCuller } from './view-cull';
 
@@ -316,6 +316,9 @@ interface Cell {
   builtAt: number;
   unlisten: () => void;
 }
+
+/** Where a member is, while a shadow map asks for it. */
+const memberCentre = new THREE.Vector3();
 
 export const sameMatrix = (a: Float64Array, e: readonly number[]): boolean => {
   for (let k = 0; k < 16; k += 1) if (a[k] !== e[k]) return false;
@@ -814,6 +817,13 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
     // changes no shadow: a member is drawn through it or alone at the same place, and entering or leaving the
     // scene, or moving, is reported by the host.
     mesh.userData[STATIC_CASTER_KEY] = true;
+    // A cell reaches over a good part of a town, its members do not: a shadow map asks for those it draws now.
+    if (cell.castShadow) {
+      setCasterBoundsTest(mesh, (meets, scratch) => {
+        for (const { sphere: s } of built.drawnSlots) if (meets(scratch.set(memberCentre.set(s[0]!, s[1]!, s[2]!), s[3]!))) return true;
+        return false;
+      });
+    }
     // A decal cell draws in its decal order, after the opaque scene (mesh-decals.ts).
     mesh.renderOrder = cell.decalOrder ?? MERGED_RENDER_ORDER;
     mesh.raycast = () => undefined;

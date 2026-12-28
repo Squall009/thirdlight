@@ -190,7 +190,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const staticShadows = opts.shadowCache === false ? null : new StaticShadowRevision();
   const staticSets = opts.staticSets !== false && staticShadows !== null;
   const staticChanged = staticShadows === null ? null : (where: Parameters<StaticShadowRevision['touched']>[0] | null) => (where === null ? staticShadows.bump() : staticShadows.touched(where));
-  graph.onStaticChange(staticChanged);
+  graph.onStaticChange(staticShadows === null ? null : (where, level) => (level ? staticShadows.levelled(where!) : staticChanged!(where)));
   // Draws under the scene outside the graph (voxel worlds) report their static casters' changes and the ground here.
   attachSceneShadows(scene, { revision: staticShadows, ground: null });
   // What is on the screen when the scene's lights change keeps the programs it has until the new ones are there.

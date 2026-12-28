@@ -521,17 +521,18 @@ export function showForStaticPass(mesh: THREE.Mesh, on: boolean): void {
  * shadow map) with the hidden draws it takes shown: a filtered group draws by
  * `InstanceFilter.full`, not by what the view kept; a static set draw by
  * every copy. `reach`: whether the pass reaches a draw (absent: every one).
+ * `draw` is told which are shown for it.
  */
-export function withEmptyInstanceDraws(draw: () => void, reach?: (m: THREE.Mesh) => boolean): void {
+export function withEmptyInstanceDraws(draw: (shown: readonly THREE.Mesh[]) => void, reach?: (m: THREE.Mesh) => boolean): void {
+  const shown: THREE.Mesh[] = [];
   if (emptyDraws.size === 0) {
-    draw();
+    draw(shown);
     return;
   }
-  const shown: THREE.Mesh[] = [];
   for (const m of emptyDraws) if (reach === undefined || reach(m)) shown.push(m);
   for (const m of shown) m.visible = true;
   try {
-    draw();
+    draw(shown);
   } finally {
     for (const m of shown) m.visible = !emptyDraws.has(m);
   }

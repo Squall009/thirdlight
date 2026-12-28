@@ -71,6 +71,12 @@ export type StandsSince = (o: THREE.Object3D) => number;
 /** Nobody knows of any: only what is marked static stands. */
 const NONE_STANDS: StandsSince = () => 0;
 
+/** Whether everything `o` hangs in is shown. */
+function visibleAbove(o: THREE.Object3D): boolean {
+  for (let p = o.parent; p !== null; p = p.parent) if (!p.visible) return false;
+  return true;
+}
+
 const PLANES = 6;
 const _frustum = new THREE.Frustum();
 const _sphere = new THREE.Sphere();
@@ -86,9 +92,9 @@ interface NearCasters {
   readonly moving: THREE.Object3D[];
   /** Batches with members that stand and members that move. */
   readonly mixed: THREE.Object3D[];
-  /** Which those that stand are and what they wear ({@link PassDrawList.steadyNear}), and which things they are of ({@link PassDrawList.thingsNear}; null: not asked). */
+  /** Which those that stand are and what they wear ({@link PassDrawList.steadyNear}), and those of them that are not marked static ({@link PassDrawList.unmarkedNear}; null: not asked). */
   steady: number;
-  things: number | null;
+  unmarked: number | null;
 }
 
 /** The list of the frame being drawn, by scene. */
@@ -165,10 +171,18 @@ export class PassDrawList {
     this.hand();
   }
 
-  /** The next render of the scene (a shadow map's) looks through the casters `drawn` takes (null: all), until {@link end}. */
-  beginCasters(drawn: ((o: THREE.Object3D) => boolean) | null = null): void {
+  /**
+   * The next render of the scene (a shadow map's) looks through the casters `drawn` takes (null: all), until {@link end},
+   * and through `shown`: draws that were hidden as the scene was walked and are not for this render.
+   */
+  beginCasters(drawn: ((o: THREE.Object3D) => boolean) | null = null, shown: readonly THREE.Object3D[] = NONE): void {
     if (!this.free()) return;
-    this.fill(this.casters, drawn);
+    if (shown.length === 0) this.fill(this.casters, drawn);
+    else {
+      const also = new Set(shown);
+      this.fill(this.casters, (o) => !also.has(o) && (drawn === null || drawn(o)));
+      for (const o of shown) if (visibleAbove(o)) this.handed.push(o);
+    }
     this.hand();
   }
 
@@ -202,34 +216,38 @@ export class PassDrawList {
     return this.nearTo(region).steady;
   }
 
-  /** The same, but for which level of detail each thing is drawn in: one number for all of them. */
-  thingsNear(region: THREE.Sphere): number {
+  /**
+   * The same of those that are not marked static alone, whichever level of detail each is drawn in. Of a static one it
+   * is reported where it comes, goes or changes; else it is only drawn otherwise, in another level of detail, alone or
+   * together with others, and casts nearly the same.
+   */
+  unmarkedNear(region: THREE.Sphere): number {
     const near = this.nearTo(region);
-    if (near.things !== null) return near.things;
-    let things = 0;
-    const count = (o: THREE.Object3D): void => {
+    if (near.unmarked !== null) return near.unmarked;
+    let sum = 0;
+    this.eachStanding(near, (o) => {
       const since = isStaticCaster(o) ? 0 : this.standsSince(o);
-      if (since === 0 && !isStaticCaster(o)) return;
+      if (since === 0) return;
       const lod = o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined;
-      if (lod === undefined) things = (things + lookOf(o, since)) | 0;
+      if (lod === undefined) sum = (sum + lookOf(o, since)) | 0;
       else if (!_lods.has(lod)) {
         _lods.add(lod);
-        things = (things + spread(lod.id, Math.imul(since, 31) + objectLightLayers(o))) | 0;
+        sum = (sum + spread(lod.id, Math.imul(since, 31) + objectLightLayers(o))) | 0;
       }
-    };
-    this.eachStanding(near, count);
+    });
     _lods.clear();
-    near.things = things;
-    return things;
+    near.unmarked = sum;
+    return sum;
   }
 
-  /** The casters of `near` that can stand, the members of its batches one by one. */
+  /** The casters of `near` that can stand though they are not marked static, the members of its batches one by one. */
   private eachStanding({ region, standing, mixed }: NearCasters, see: (o: THREE.Object3D) => void): void {
     const meets = (part: THREE.Sphere): boolean => part.intersectsSphere(region);
     for (const list of [standing, mixed]) {
       for (let i = 0; i < list.length; i += 1) {
         const o = list[i]!;
-        const batch = isStaticCaster(o) ? null : passCastersOf(o);
+        if (isStaticCaster(o)) continue;
+        const batch = passCastersOf(o);
         if (batch?.eachMember !== undefined) batch.eachMember(meets, see);
         else see(o);
       }
@@ -292,10 +310,10 @@ export class PassDrawList {
 
   private nearTo(region: THREE.Sphere): NearCasters {
     for (let i = 0; i < this.regions; i += 1) if (this.near[i]!.region === region) return this.near[i]!;
-    const near = (this.near[this.regions] ??= { region, standing: [], moving: [], mixed: [], steady: 0, things: null });
+    const near = (this.near[this.regions] ??= { region, standing: [], moving: [], mixed: [], steady: 0, unmarked: null });
     this.regions += 1;
     near.region = region;
-    near.things = null;
+    near.unmarked = null;
     const { casters, places } = this;
     const { x, y, z } = region.center;
     const meets = (part: THREE.Sphere): boolean => part.intersectsSphere(region);

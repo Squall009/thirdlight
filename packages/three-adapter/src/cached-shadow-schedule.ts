@@ -40,6 +40,10 @@ export interface StaticRedrawCauses {
   readonly stepAlong: number;
   /** Steps drawn by shifting the previous static target and drawing only uncovered strips. */
   readonly shift: number;
+  /** Changes (their `within` counts them too) drawn in the rectangles of the map they lie in alone. */
+  readonly patch: number;
+  /** Drawings of what the map lacked over what is in it (the other counts have none of them). */
+  readonly added: number;
   /** A caster changed: a draw with any of the four parts below, counted once. */
   readonly change: number;
   readonly other: number;
@@ -76,7 +80,7 @@ export class StaticMapSchedule {
   readonly centre = new THREE.Vector3(Number.NaN, 0, 0);
   readonly direction = new THREE.Vector3(Number.NaN, 0, 0);
   private causes = CAUSE_OTHER;
-  private readonly by = { turn: 0, step: 0, stepAlong: 0, shift: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0 };
+  private readonly by = { turn: 0, step: 0, stepAlong: 0, shift: 0, patch: 0, added: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0 };
   private readonly withinBy: Partial<Record<StaticChangeSource, number>> = {};
   /** Who reported the pending `within` part, and whether the centre moved across the light since the map was drawn. */
   private readonly withinFrom = new Set<StaticChangeSource>();
@@ -186,6 +190,18 @@ export class StaticMapSchedule {
     if ((c & CAUSE_OTHER) !== 0) this.by.other += 1;
     for (const part of STATIC_CHANGE_PARTS) if ((c & CAUSE_PART[part]) !== 0) this.by[part] += 1;
     this.causes = 0;
+  }
+
+  /** The rectangles of the map in which `sources` reported changes were drawn now, and nothing else was due. */
+  patched(sources: Iterable<StaticChangeSource>): void {
+    this.dueWithin(sources);
+    this.by.patch += 1;
+    this.drawn();
+  }
+
+  /** What the map lacked was drawn over what is in it. */
+  added(): void {
+    this.by.added += 1;
   }
 
   /** The draws so far by cause. */

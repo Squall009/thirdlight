@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { BATCH_KEY, BATCHED_LAYER, createAutoBatcher, type AutoBatcherOptions } from './batching';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { drawOwner } from './isolation-view';
+import { castsNear } from './shadow-casters';
 import { MERGED_RENDER_ORDER, mergedOwnerOf, mergeLayout, OBJECT_FRAME_KEY, STATIC_KEY } from './static-merge';
 
 const camera = (): THREE.PerspectiveCamera => new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
@@ -149,6 +150,22 @@ describe('static batching', () => {
     b.update(camera());
     expect(merged(scene)).toEqual([]);
     expect(b.diagnostics().merging!.slots).toBe(0);
+  });
+
+  it('casts where the members it draws now stand, not wherever it reaches', () => {
+    const mat = new THREE.MeshLambertMaterial();
+    const ms = [0, 25].map((x) => prop(mat, x));
+    for (const m of ms) m.castShadow = true;
+    const { scene, b } = setup(ms);
+    b.update(camera());
+    const [cell, ...rest] = merged(scene);
+    expect(rest).toEqual([]);
+    const casts = (): boolean[] => [0, 12, 25].map((x) => castsNear(cell!, new THREE.Sphere(new THREE.Vector3(x, 0, 0), 3)));
+    expect(casts()).toEqual([true, false, true]);
+    ms[1]!.visible = false;
+    b.touch(ms[1]!);
+    b.update(camera());
+    expect(casts()).toEqual([true, false, false]);
   });
 
   it('copies every level of a LOD with its member: a level switch rewrites the index only', () => {

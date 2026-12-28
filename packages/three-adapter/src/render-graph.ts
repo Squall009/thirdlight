@@ -47,8 +47,9 @@
  * table row and no Object3D at all.
  *
  * The cached static shadow map (`cached-shadow.ts`) hears from here when a
- * static caster enters or leaves the scene or is moved (`onStaticChange`),
- * and the parts of animated hierarchies are marked as moving casters.
+ * static caster enters or leaves the scene, is drawn in another level of
+ * detail or is moved (`onStaticChange`), and the parts of animated
+ * hierarchies are marked as moving casters.
  *
  * A listed drawable the batcher draws through an instanced batch or a merged
  * static cell is parked: it stays listed (the batcher keeps it as a member,
@@ -147,6 +148,9 @@ interface LodSwitch {
 /** The eyes LODs are picked for, {@link LENS} numbers each: where it is, and its lens's zoom. */
 const LENS = 4;
 type Lenses = Float64Array;
+
+/** Hears of a static shadow caster's change: where it stands (null: it may have been anywhere), and whether all that changes is the level of detail it is a part of. */
+export type StaticChanged = (where: THREE.Object3D | null, level: boolean) => void;
 
 /** How far a LOD is from the eye that is nearest to it as its lens shows it (metres; a zoom of two halves them). */
 function metresTo(sw: LodSwitch, lenses: Lenses, count: number): number {
@@ -403,14 +407,14 @@ export class RenderGraph {
   writes: MatrixWrites = { entities: 0, drawables: 0, posed: 0 };
   private writesTotal = 0;
   private placedNow = 0;
-  /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at. */
-  private readonly lodPick = { lenses: new Float64Array(MOST_VIEWS * LENS), swept: new Float64Array(MOST_VIEWS * LENS), count: 0, dirty: true, revision: -1, travel: 0, sweepAt: 0, near: new Set<LodSwitch>() };
+  /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at; `switching`: another level than before is being taken now. */
+  private readonly lodPick = { switching: false, lenses: new Float64Array(MOST_VIEWS * LENS), swept: new Float64Array(MOST_VIEWS * LENS), count: 0, dirty: true, revision: -1, travel: 0, sweepAt: 0, near: new Set<LodSwitch>() };
   /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same). */
   lodTuning = new LodTuning();
   /** LODs new here, placed or posed since the last pick: with the camera still, only they can change level. */
   private readonly movedSwitches = new Set<LodSwitch>();
   /** Told when a static shadow caster enters or leaves the scene (with it: where it stands) or moves (null: anywhere). */
-  private staticChanged: ((where: THREE.Object3D | null) => void) | null = null;
+  private staticChanged: StaticChanged | null = null;
   /** Told of an entity's node: `before` one that a frame has placed is placed elsewhere, and `after` any is placed. */
   private readonly entityMoved: Record<'before' | 'after', ((entityId: string) => void) | null> = { before: null, after: null };
   /** Told what enters and leaves the scene and whose matrix was written (the batcher regroups only on those). */
@@ -428,9 +432,10 @@ export class RenderGraph {
 
   /**
    * Call `fn` whenever a static shadow caster enters or leaves the scene (with the object: its world matrix is
-   * where it stands) or its matrix is written (null: it may have been anywhere before).
+   * where it stands; and whether that is another level of detail taken) or its matrix is written (null: it may have
+   * been anywhere before).
    */
-  onStaticChange(fn: ((where: THREE.Object3D | null) => void) | null): void {
+  onStaticChange(fn: StaticChanged | null): void {
     this.staticChanged = fn;
   }
 
@@ -752,11 +757,13 @@ export class RenderGraph {
       sw.dueOut = gap - out;
       if (sw.due < pick.sweepAt || sw.dueOut < LOD_SWEEP_M) near.add(sw);
       if (level === sw.active) continue;
-      if (sw.active >= 0) tuning.switches += 1;
+      pick.switching = sw.active >= 0;
+      if (pick.switching) tuning.switches += 1;
       sw.active = level;
       sw.lod.userData[LOD_LEVEL_KEY] = level;
       for (const p of sw.parts) this.gate(p);
     }
+    pick.switching = false;
     this.movedSwitches.clear();
   }
 
@@ -1204,7 +1211,7 @@ export class RenderGraph {
    * that casts no shadow (no mesh of it does) changes nothing there: a fade, hide or level switch of it draws no map.
    */
   private noteStatic(o: THREE.Object3D, moved = false): void {
-    if (this.staticChanged !== null && isStaticCaster(o) && castsAnyShadow(o)) this.staticChanged(moved ? null : o);
+    if (this.staticChanged !== null && isStaticCaster(o) && castsAnyShadow(o)) this.staticChanged(moved ? null : o, !moved && this.lodPick.switching);
   }
 
   /** Out of the scene's children (no longer in `inScene`). */

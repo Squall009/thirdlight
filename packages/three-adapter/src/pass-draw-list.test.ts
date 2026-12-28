@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { LOD_OWNER_KEY } from './lod-switch';
 import { PassDrawList, passDrawListOf } from './pass-draw-list';
-import { reportsOwnCasts } from './shadow-casters';
+import { reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
 
 const mesh = (name: string, x: number, z: number, o: { transparent?: boolean; casts?: boolean; layer?: number } = {}): THREE.Mesh => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ transparent: o.transparent === true }));
@@ -111,7 +111,7 @@ describe('the frame\'s draw list', () => {
     expect(tree(scene)).toEqual(before);
   });
 
-  it('tells which casters stand near a lamp, and of which things, whichever level of detail each is drawn in', () => {
+  it('tells which casters stand near a lamp, and apart from how they are drawn which of them are not marked static', () => {
     const scene = new THREE.Scene();
     const lod = new THREE.LOD();
     const [near, glass, far] = ['near', 'glass', 'far'].map((name) => {
@@ -128,7 +128,7 @@ describe('the frame\'s draw list', () => {
       scene.add(...shown);
       scene.updateMatrixWorld(true);
       list.collectCasters(scene, () => since);
-      const out: [number, number] = [list.steadyNear(lamp), list.thingsNear(lamp)];
+      const out: [number, number] = [list.steadyNear(lamp), list.unmarkedNear(lamp)];
       list.clear();
       return out;
     };
@@ -145,6 +145,12 @@ describe('the frame\'s draw list', () => {
     for (const some of [[near, glass], [crate]]) expect(told(...some)[1]).not.toBe(things);
     since = 9;
     expect(told(crate, near, glass)[1]).not.toBe(things);
+    since = 7;
+    // What becomes of those marked static is told elsewhere.
+    const wall = mesh('wall', 0, 0, { casts: true });
+    wall.userData[STATIC_CASTER_KEY] = true;
+    const walled = told(crate, near, glass, wall);
+    expect([walled[0] === casters, walled[1]]).toEqual([false, things]);
   });
 
   it('hands a lamp\'s render the casters that can reach into its region, wherever they hang, and those it cannot place', () => {

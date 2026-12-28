@@ -179,6 +179,37 @@ describe('the cached static shadow map', () => {
     expect(frame()).toBe(0);
   });
 
+  it('keeps another level of detail as a change that can wait, for each map on its own, and tells it to the lamps apart from the rest', () => {
+    let now = 5;
+    const revision = new StaticShadowRevision(() => now);
+    const beside = revision.beside();
+    const chair = box();
+    chair.position.set(3, 0, 0);
+    chair.updateMatrixWorld();
+    /** What is kept: since when a level of detail is, or that it is another change; the levels are taken. */
+    const kept = (r: StaticShadowRevision): unknown[] => {
+      const out: unknown[] = [];
+      r.takeKept(() => true, (k) => {
+        expect(k.sphere.center.toArray()).toEqual([3, 0, 0]);
+        out.push(k.level ? k.at : 'now');
+        return k.level;
+      });
+      return out;
+    };
+    revision.levelled(chair);
+    now = 9;
+    revision.touched(chair);
+    revision.levelled(chair);
+    expect(revision.takeLocal()).toMatchObject({ levels: [3, 0, 0, expect.any(Number), 3, 0, 0, expect.any(Number)], spheres: [3, 0, 0, expect.any(Number)], all: false });
+    expect(revision.takeLocal()).toMatchObject({ levels: [], spheres: [] });
+    expect(kept(revision)).toEqual([5, 'now', 9]);
+    expect(kept(revision)).toEqual(['now']);
+    expect(kept(beside)).toEqual([5, 'now', 9]);
+    // However many switch while nobody takes them, none is a change anywhere.
+    for (let i = 0; i < 5000; i += 1) revision.levelled(chair);
+    expect(revision.value).toBe(0);
+  });
+
   it('changes held back (a restyle arriving over several frames) draw the map nothing until the last hold goes, then once', () => {
     const revision = new StaticShadowRevision();
     const all = (): boolean => true;
@@ -298,5 +329,37 @@ describe('RenderGraph: LOD levels picked again only on a change', () => {
     graph.update();
     graph.updateLods(camera);
     expect(scene.children).toEqual([far1]);
+  });
+
+  it('says of a static thing which change is another level of detail: one in place of another, or none past its last', () => {
+    const scene = new THREE.Scene();
+    const graph = new RenderGraph(scene, () => false);
+    const told: [string, boolean][] = [];
+    graph.onStaticChange((where, level) => told.push([where?.name ?? 'anywhere', level]));
+    graph.addEntity('chair', null);
+    const lod = new THREE.LOD();
+    for (const [i, name] of ['near', 'far', 'none'].entries()) {
+      const m = name === 'none' ? new THREE.Object3D() : box();
+      m.name = name;
+      m.castShadow = true;
+      m.userData[STATIC_KEY] = 'scene-main';
+      lod.addLevel(m, i * 20);
+    }
+    graph.nodeFor('chair')!.add(lod);
+    const camera = new THREE.PerspectiveCamera();
+    const from = (z: number): typeof told => {
+      told.length = 0;
+      camera.position.z = z;
+      graph.update();
+      graph.updateLods(camera);
+      return told.slice().sort();
+    };
+    expect(from(5)).toEqual([['near', false]]);
+    expect(from(30)).toEqual([['far', true], ['near', true]]);
+    expect(from(60)).toEqual([['far', true]]);
+    expect(from(30)).toEqual([['far', true]]);
+    told.length = 0;
+    graph.setHidden(new Set(['chair']));
+    expect(told).toEqual([['far', false]]);
   });
 });
