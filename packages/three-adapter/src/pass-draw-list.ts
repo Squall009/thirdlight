@@ -20,6 +20,7 @@ import * as THREE from 'three';
 
 import { seenFrustum } from './aimed-camera';
 import { objectLightLayers } from './light-layers';
+import { LOD_OWNER_KEY } from './lod-switch';
 import { passCastersOf } from './pass-casters';
 import { casterMeetsRegion, castsWithin, isStaticCaster } from './shadow-casters';
 
@@ -43,14 +44,19 @@ const NONE: THREE.Object3D[] = [];
 /** An odd factor that spreads small numbers over 32 bits (the golden ratio's). */
 const SPREAD = 0x9e3779b1;
 
-/** A caster, what it wears, its light layers and since when it stands, as a number whose sum over a set does not depend on its order. */
+/** An object and a number that goes with it, as a number whose sum over a set does not depend on its order. */
+function spread(id: number, worn: number): number {
+  const n = Math.imul(id ^ Math.imul(worn, SPREAD), SPREAD);
+  return n ^ (n >>> 15);
+}
+
+/** A caster, what it wears, its light layers and since when it stands, as {@link spread} has them. */
 function lookOf(o: THREE.Object3D, since: number): number {
   const { material } = o as THREE.Mesh;
   let worn = Math.imul(since, 31) + objectLightLayers(o);
   if (Array.isArray(material)) for (const m of material) worn = Math.imul(worn, 31) + m.id * 97 + m.version;
   else worn = Math.imul(worn, 31) + material.id * 97 + material.version;
-  const n = Math.imul(o.id ^ Math.imul(worn, SPREAD), SPREAD);
-  return n ^ (n >>> 15);
+  return spread(o.id, worn);
 }
 
 /** Since when a caster that is not marked static stands where it is (0: it moves). */
@@ -61,6 +67,7 @@ const NONE_STANDS: StandsSince = () => 0;
 const PLANES = 6;
 const _frustum = new THREE.Frustum();
 const _sphere = new THREE.Sphere();
+const _lods = new Set<THREE.Object3D>();
 
 /** Which of a region's casters a render is handed: those that stand ({@link isStaticCaster}, {@link StandsSince}), those that move, or all. */
 export type CasterPart = 'standing' | 'moving' | 'all';
@@ -72,8 +79,9 @@ interface NearCasters {
   readonly moving: THREE.Object3D[];
   /** Batches with members that stand and members that move. */
   readonly mixed: THREE.Object3D[];
-  /** Which those that stand are and what they wear ({@link PassDrawList.steadyNear}). */
+  /** Which those that stand are and what they wear ({@link PassDrawList.steadyNear}), and which things they are of ({@link PassDrawList.thingsNear}; null: not asked). */
   steady: number;
+  things: number | null;
 }
 
 /** The list of the frame being drawn, by scene. */
@@ -184,6 +192,49 @@ export class PassDrawList {
     return this.nearTo(region).steady;
   }
 
+  /** The same, but for which level of detail each thing is drawn in: one number for all of them. */
+  thingsNear(region: THREE.Sphere): number {
+    const near = this.nearTo(region);
+    if (near.things !== null) return near.things;
+    let things = 0;
+    const count = (o: THREE.Object3D): void => {
+      const since = isStaticCaster(o) ? 0 : this.standsSince(o);
+      if (since === 0 && !isStaticCaster(o)) return;
+      const lod = o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined;
+      if (lod === undefined) things = (things + lookOf(o, since)) | 0;
+      else if (!_lods.has(lod)) {
+        _lods.add(lod);
+        things = (things + spread(lod.id, Math.imul(since, 31) + objectLightLayers(o))) | 0;
+      }
+    };
+    this.eachStanding(near, count);
+    _lods.clear();
+    near.things = things;
+    return things;
+  }
+
+  /** The casters of `near` that can stand, the members of its batches one by one. */
+  private eachStanding({ region, standing, mixed }: NearCasters, see: (o: THREE.Object3D) => void): void {
+    const meets = (part: THREE.Sphere): boolean => part.intersectsSphere(region);
+    for (const list of [standing, mixed]) {
+      for (let i = 0; i < list.length; i += 1) {
+        const o = list[i]!;
+        const batch = isStaticCaster(o) ? null : passCastersOf(o);
+        if (batch?.eachMember !== undefined) batch.eachMember(meets, see);
+        else see(o);
+      }
+    }
+    for (const w of this.whole) this.eachBelow(w, see);
+  }
+
+  /** The casters below what is handed on whole. */
+  private eachBelow(w: THREE.Object3D, see: (o: THREE.Object3D) => void): void {
+    if (w.children.length === 0) return;
+    w.traverseVisible((o) => {
+      if (o.castShadow && (o as THREE.Mesh).isMesh === true) see(o);
+    });
+  }
+
   /** The scene is its own again. */
   end(): void {
     if (this.children === null) return;
@@ -232,9 +283,10 @@ export class PassDrawList {
 
   private nearTo(region: THREE.Sphere): NearCasters {
     for (let i = 0; i < this.regions; i += 1) if (this.near[i]!.region === region) return this.near[i]!;
-    const near = (this.near[this.regions] ??= { region, standing: [], moving: [], mixed: [], steady: 0 });
+    const near = (this.near[this.regions] ??= { region, standing: [], moving: [], mixed: [], steady: 0, things: null });
     this.regions += 1;
     near.region = region;
+    near.things = null;
     const { casters, places } = this;
     const { x, y, z } = region.center;
     const meets = (part: THREE.Sphere): boolean => part.intersectsSphere(region);
@@ -258,7 +310,7 @@ export class PassDrawList {
       const r = places[p + 3]! + region.radius;
       if (dx * dx + dy * dy + dz * dz > r * r) continue;
       const o = casters[i]!;
-      if (!o.visible || casterMeetsRegion(o, meets, _sphere) === false) continue;
+      if (!o.visible || casterMeetsRegion(o, meets, _sphere, region) === false) continue;
       if (isStaticCaster(o)) {
         near.standing.push(o);
         steady = (steady + lookOf(o, 0)) | 0;
@@ -274,9 +326,8 @@ export class PassDrawList {
     }
     // What is handed on whole is looked at too: a caster below it that stands is one of its render's.
     for (const w of this.whole) {
-      if (w.children.length === 0) continue;
-      w.traverseVisible((o) => {
-        if (o.castShadow && (o as THREE.Mesh).isMesh === true && this.stands(o)) steady = (steady + lookOf(o, this.standsSince(o))) | 0;
+      this.eachBelow(w, (o) => {
+        if (this.stands(o)) steady = (steady + lookOf(o, this.standsSince(o))) | 0;
       });
     }
     near.steady = steady;

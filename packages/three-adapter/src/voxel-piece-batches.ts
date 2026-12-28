@@ -143,6 +143,14 @@ interface Batch {
   readonly near: Run[];
 }
 
+/** The kinds with a chunk that can reach into a sphere, and what they were found for: the sphere and the root's world matrix, as of which flush. */
+interface Reach {
+  readonly of: Float64Array;
+  flushes: number;
+  readonly kinds: Set<Batch>;
+}
+const REACH_NUMBERS = 4 + 16;
+
 const point = new THREE.Vector3();
 const sphere = new THREE.Sphere();
 const nearestFirst = (p: Chunk, q: Chunk): number => p.depth - q.depth;
@@ -178,6 +186,10 @@ export class VoxelPieceBatches {
   private casterMeets: CasterRegionTest | null = null;
   private casterAt = -1;
   private readonly nearKinds: Batch[] = [];
+  /** The spheres asked for ({@link kindsIn}), the question last answered and its answer. */
+  private readonly reaches = new WeakMap<THREE.Sphere, Reach>();
+  private reachAsks: CasterRegionTest | null = null;
+  private reachKinds: ReadonlySet<Batch> = new Set();
   /** Flushes that changed something. */
   private flushes = 0;
   /** A culler draws the view's draws (as the last draw that met a scene found): new ones are made for it. */
@@ -328,6 +340,8 @@ export class VoxelPieceBatches {
     this.batches.clear();
     this.chunks.clear();
     this.seen.length = this.nearKinds.length = 0;
+    this.reachAsks = null;
+    this.reachKinds = new Set();
   }
 
   private place(): void {
@@ -416,7 +430,8 @@ export class VoxelPieceBatches {
     if (this.shadows) b.casters = new PieceCasters(draw, b.kind.geometry, (camera, meets) => this.runsNear(b, camera, meets));
     if (this.staticCasters) {
       mesh.userData[STATIC_CASTER_KEY] = true;
-      setCasterBoundsTest(mesh, (meets, out) => {
+      setCasterBoundsTest(mesh, (meets, out, region) => {
+        if (region !== undefined) return this.kindsIn(region, meets).has(b);
         for (const r of b.runs) if (meets(this.worldSphere(r.chunk, out))) return true;
         return false;
       });
@@ -570,6 +585,31 @@ export class VoxelPieceBatches {
     }
     this.cull();
     return this.view.is(camera);
+  }
+
+  /**
+   * The kinds with a chunk that can reach into `region`. The lamps ask it of every kind, each lamp for the sphere it
+   * lights, frame after frame, and neither they nor the chunks move: it is found for all the kinds at once, and again
+   * when the sphere, the runs or the place of the world are others. `asks`: a function of the one question at hand.
+   */
+  private kindsIn(region: THREE.Sphere, asks: CasterRegionTest): ReadonlySet<Batch> {
+    if (this.reachAsks === asks) return this.reachKinds;
+    this.reachAsks = asks;
+    let reach = this.reaches.get(region);
+    if (reach === undefined) this.reaches.set(region, (reach = { of: new Float64Array(REACH_NUMBERS), flushes: -1, kinds: new Set() }));
+    const { of, kinds } = reach;
+    const { center: c, radius } = region;
+    const place = this.root.matrixWorld.elements;
+    let same = reach.flushes === this.flushes && of[0] === c.x && of[1] === c.y && of[2] === c.z && of[3] === radius;
+    for (let i = 4; i < REACH_NUMBERS && same; i += 1) same = of[i] === place[i - 4];
+    if (!same) {
+      of.set([c.x, c.y, c.z, radius, ...place]);
+      reach.flushes = this.flushes;
+      kinds.clear();
+      for (const chunk of this.chunks.values()) if (this.worldSphere(chunk, sphere).intersectsSphere(region)) for (const r of chunk.runs) kinds.add(r.batch);
+    }
+    this.reachKinds = kinds;
+    return kinds;
   }
 
   /** A kind's runs in the chunks a shadow pass takes: found for every kind at once, when the first of them asks. */

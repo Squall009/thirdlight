@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
+import { LOD_OWNER_KEY } from './lod-switch';
 import { PassDrawList, passDrawListOf } from './pass-draw-list';
 import { reportsOwnCasts } from './shadow-casters';
 
@@ -107,6 +108,42 @@ describe('the frame\'s draw list', () => {
     expect(found(scene, camera)).toEqual(['always@0', 'back in view@0', 'child@0', 'lamp', 'ordered@3', 'parent@0', 'scaled@0']);
     list.clear();
     expect(tree(scene)).toEqual(before);
+  });
+
+  it('tells which casters stand near a lamp, and of which things, whichever level of detail each is drawn in', () => {
+    const scene = new THREE.Scene();
+    const lod = new THREE.LOD();
+    const [near, glass, far] = ['near', 'glass', 'far'].map((name) => {
+      const m = mesh(name, 1, 0, { casts: true });
+      m.userData[LOD_OWNER_KEY] = lod;
+      return m;
+    }) as [THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    const crate = mesh('crate', 0, 0, { casts: true });
+    const lamp = new THREE.Sphere(new THREE.Vector3(), 5);
+    const list = new PassDrawList();
+    let since = 7;
+    const told = (...shown: THREE.Mesh[]): [number, number] => {
+      scene.clear();
+      scene.add(...shown);
+      scene.updateMatrixWorld(true);
+      list.collectCasters(scene, () => since);
+      const out: [number, number] = [list.steadyNear(lamp), list.thingsNear(lamp)];
+      list.clear();
+      return out;
+    };
+    const [casters, things] = told(crate, near, glass);
+    expect(told(crate, near, glass)).toEqual([casters, things]);
+    const other = told(far, crate);
+    expect(other[0]).not.toBe(casters);
+    expect(other[1]).toBe(things);
+    // One that has none looks otherwise or is gone, the one that has is gone, or all stand since later.
+    const { material } = crate;
+    crate.material = new THREE.MeshBasicMaterial();
+    expect(told(crate, near, glass)[1]).not.toBe(things);
+    crate.material = material;
+    for (const some of [[near, glass], [crate]]) expect(told(...some)[1]).not.toBe(things);
+    since = 9;
+    expect(told(crate, near, glass)[1]).not.toBe(things);
   });
 
   it('hands a lamp\'s render the casters that can reach into its region, wherever they hang, and those it cannot place', () => {

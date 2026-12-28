@@ -136,21 +136,25 @@ export function casterSphereOf(o: THREE.Object3D, out: THREE.Sphere): THREE.Sphe
 /** Predicate testing whether a world-space sphere meets a target shadow region (frustum or shift strip). */
 export type CasterRegionTest = (sphere: THREE.Sphere) => boolean;
 
-const casterRegions = new WeakMap<THREE.Object3D, (meets: CasterRegionTest, scratch: THREE.Sphere) => boolean>();
+/**
+ * Whether anything a draw casts can lie in a region: `meets` tests a sphere against it. `region`: the sphere the
+ * region is, where it is one; `meets` is then a function of this one question, of the sphere as it is now, asked of
+ * many draws in turn (a lamp asks them all, every frame, from where it hangs).
+ */
+export type CasterBoundsTest = (meets: CasterRegionTest, scratch: THREE.Sphere, region?: THREE.Sphere) => boolean;
+
+const casterRegions = new WeakMap<THREE.Object3D, CasterBoundsTest>();
 
 /** Register (or clear with null) a tighter multi-sphere bounds test for shadow reach checks on `o`. */
-export function setCasterBoundsTest(
-  o: THREE.Object3D,
-  test: ((meets: CasterRegionTest, scratch: THREE.Sphere) => boolean) | null,
-): void {
+export function setCasterBoundsTest(o: THREE.Object3D, test: CasterBoundsTest | null): void {
   if (test === null) casterRegions.delete(o);
   else casterRegions.set(o, test);
 }
 
-/** Test `o`'s registered multi-sphere bounds against `meets`, or `null` when none is registered. */
-export function casterMeetsRegion(o: THREE.Object3D, meets: CasterRegionTest, scratch: THREE.Sphere): boolean | null {
+/** Test `o`'s registered multi-sphere bounds against `meets` (`region`: as {@link CasterBoundsTest} takes it), or `null` when none is registered. */
+export function casterMeetsRegion(o: THREE.Object3D, meets: CasterRegionTest, scratch: THREE.Sphere, region?: THREE.Sphere): boolean | null {
   const fn = casterRegions.get(o);
-  return fn === undefined ? null : fn(meets, scratch);
+  return fn === undefined ? null : fn(meets, scratch, region);
 }
 
 /**
@@ -178,7 +182,7 @@ export function castsWithin(o: THREE.Object3D, out: THREE.Sphere): THREE.Sphere 
 export function castsNear(o: THREE.Object3D, region: THREE.Sphere): boolean {
   const s = castsWithin(o, scratchSphere);
   if (s !== null && !s.intersectsSphere(region)) return false;
-  return casterMeetsRegion(o, (part) => part.intersectsSphere(region), scratchSphere) !== false;
+  return casterMeetsRegion(o, (part) => part.intersectsSphere(region), scratchSphere, region) !== false;
 }
 
 /**
