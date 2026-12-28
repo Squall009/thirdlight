@@ -232,7 +232,7 @@ class KeptDraws {
   private readonly commons = new WeakMap<object, WeakMap<THREE.Material, CommonInputs>>();
   private readonly lights = new WeakMap<object, Surroundings>();
   private readonly shadowed = new WeakMap<THREE.Scene, Surroundings>();
-  private readonly lives = new WeakMap<DrawRecord, Part['life']>();
+  private readonly lifetimes = new WeakMap<DrawRecord, Part['life']>();
   /** When a record was first left as it was since its last full refresh. */
   private readonly quietSince = new WeakMap<DrawRecord, number>();
   private hearing: Heard | null = null;
@@ -496,7 +496,7 @@ class KeptDraws {
 
   /** The record's life: ended when three drops it (its material, its object or its lights were disposed). */
   private lifeOf(record: DrawRecord): Part['life'] {
-    const known = this.lives.get(record);
+    const known = this.lifetimes.get(record);
     if (known !== undefined) return known;
     const life = { gone: false };
     const { onDispose } = record;
@@ -504,7 +504,7 @@ class KeptDraws {
       life.gone = true;
       onDispose?.call(record);
     };
-    this.lives.set(record, life);
+    this.lifetimes.set(record, life);
     return life;
   }
 
