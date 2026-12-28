@@ -25,8 +25,11 @@ export interface GraphicsMenuDeps {
   readonly layer: (hooks: GraphicsMenuHooks) => GraphicsMenuLayer;
   readonly graphics: Graphics;
   readonly config: Pick<GraphicsConfig, 'menu' | 'needs' | 'pinned'>;
-  /** What the picture costs now (null: not measured yet; the graphics card's time only where it can be told). */
-  readonly cost: () => { readonly fps: number; readonly gpuMs: number | null } | null;
+  /**
+   * What the picture costs now (null: not measured yet; the graphics card's time only where it can be told), or that it
+   * is still the one from before a change that is being made ready.
+   */
+  readonly cost: () => { readonly fps: number; readonly gpuMs: number | null; readonly preparing?: boolean } | null;
   /** The size of the view it lies over. */
   readonly view: () => { readonly width: number; readonly height: number };
   /** It opened or closed. */
@@ -187,7 +190,8 @@ export class GraphicsMenu {
   }
 
   private costLine(): string {
-    const { fps, gpuMs } = this.deps.cost() ?? { fps: 0, gpuMs: null };
+    const { fps, gpuMs, preparing } = this.deps.cost() ?? { fps: 0, gpuMs: null };
+    if (preparing === true) return 'Preparing…';
     if (Math.round(fps) < 1) return '';
     // (A renderer that draws in software times its graphics card at nothing.)
     return `${Math.round(fps)} FPS${gpuMs === null || gpuMs < 0.05 ? '' : ` · GPU ${gpuMs.toFixed(1)} ms`}`;

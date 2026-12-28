@@ -253,6 +253,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     currentRenderer: () => (state.disposed ? null : p.renderer.current()),
     captureCheck: () => p.renderer.gpuErrors.captureCheck(),
     frameSkipped: () => frame.skipped || p.precompile.active(),
+    preparing: () => frame.preparing,
     lightSettling: () => p.surfaceLight?.settling === true,
     lastFrame: () => ({ drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles, samples: frame.msaaMark, batching: p.batcher !== null && frame.drawn ? p.batcher.diagnostics() : null }),
   };

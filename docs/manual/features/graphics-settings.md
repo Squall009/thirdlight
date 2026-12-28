@@ -32,7 +32,10 @@ and nothing pressed in the menu reaches it.
   grass and ground cover). A setting the player changed is shown in the
   accent colour. What the one in hand does stands below them.
 - **What the picture costs now**: frames a second, and the graphics card's
-  milliseconds a frame where the browser lets a page measure them.
+  milliseconds a frame where the browser lets a page measure them. After a
+  change that needs other shaders (a preset, most of *Light and shadows* and
+  *Effects*) *Preparing…* stands there until they are built: the picture stays
+  as it was and then changes in one go.
 - **Restore defaults** takes back the preset and every change.
 
 It is used with the mouse or a finger, with the arrow keys and Enter, or with

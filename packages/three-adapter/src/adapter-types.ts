@@ -341,7 +341,7 @@ export const FIRST_PICTURE_LATE_MS = 1_000;
  * The present's hold a quality change aims at (ms): while the voxel worlds' draws (surfaces in every pass, kit pieces,
  * far draws) are built in their first groups the last picture stays; then frames present while the rest is built in
  * the background, hidden until built. A hold longer than this is counted (`qualityHoldsOver`); one past
- * PRECOMPILE_STALL_MS is given up and the frames draw.
+ * PRECOMPILE_STALL_MS is given up and the frames draw. (A paused game's picture stays until the rest is built too.)
  */
 export const QUALITY_HOLD_MS = 500;
 
@@ -759,6 +759,8 @@ export interface SceneAdapter {
   probeLighting?(): ProbeLighting | null;
   /** The last frame was not drawn (the renderer starting, a precompile running): a host drawing on demand asks again. */
   frameSkipped?(): boolean;
+  /** The picture of a paused game stays as it was until a quality change is ready to be drawn. */
+  preparing?(): boolean;
   /** Whether the next frames bring more of the static surfaces' light (models not looked at or placed yet, stale texels or probes, a sky change or probe tiles not drawn yet, or texels its cache view has not drawn yet): a view drawn on demand draws again until they do not. */
   lightSettling?(): boolean;
   /** The last drawn frame's draw calls, triangles, MSAA samples and batches, without the whole diagnostics walk. */

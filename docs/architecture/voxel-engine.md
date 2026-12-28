@@ -1560,7 +1560,9 @@ post, MSAA, AO, contact shadows, reflections, voxel light, occlusion culling, th
 size, render scale or budget). Then (`quality-programs.ts`) the draws below a `HELD_DRAW_KEY` root (the voxel worlds'
 views, the sky and fog domes) compile first in groups while the last picture stays (`QUALITY_HOLD_MS` 500 the aim,
 `PRECOMPILE_STALL_MS` the cap, `qualityHolds`/`qualityHoldsOver`), and the rest of the scene, hidden through the warmer,
-in background groups a frame while frames present.
+in background groups a frame while frames present. A paused game's picture stands still anyway: it stays until all of
+that is built too (`AdapterFrame.pausedHold`, at most `PRECOMPILE_WAIT_MS`; the graphics menu says so meanwhile), and a
+change that follows another shows what that one hid and begins again with all of it.
 
 **Several pictures of one scene** (owner 2026-12-27). However many players a split screen has, its page has one scene
 adapter and one scene (`SceneAdapter.addPicture`, `adapter-pictures.ts`; on the page `page-pictures.ts` and

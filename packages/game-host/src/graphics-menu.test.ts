@@ -18,7 +18,7 @@ function page(o: { config?: Partial<GraphicsConfig>; view?: { width: number; hei
   const view = { ...(o.view ?? { width: 1280, height: 720 }) };
   const config = { levels: DEFAULT_QUALITY_LEVELS, base: graphicsBaseOf({}), ...o.config };
   const { graphics, told } = graphicsFixture({ ...config, starts: o.starts ?? 'medium' });
-  const cost = { now: null as { fps: number; gpuMs: number | null } | null };
+  const cost = { now: null as { fps: number; gpuMs: number | null; preparing?: boolean } | null };
   let turns = 0;
   const menu = new GraphicsMenu({
     layer: (hooks) => createUiLayer({ dom: fakeDom as never, container: container as never, documents: graphicsDocuments(config.levels.length), readArtifact: async () => new ArrayBuffer(0), engineAction: () => undefined, viewport: () => view, ...hooks }),
@@ -203,6 +203,11 @@ describe('the graphics menu', () => {
     p.cost.now = { fps: 59.6, gpuMs: 7.26 };
     p.frame();
     expect(p.text()).toContain('60 FPS · GPU 7.3 ms');
+    // The picture stands still until a change can be drawn: how many frames that makes says nothing.
+    p.cost.now = { fps: 2, gpuMs: 7.26, preparing: true };
+    p.frame();
+    expect(p.text()).toContain('Preparing…');
+    expect(p.text()).not.toContain('FPS');
   });
 
   it('offers no preset where the page’s address names one', () => {

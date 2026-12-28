@@ -199,6 +199,8 @@ export interface HostRenderAdapter {
   /** What the player chose by themselves over the level, all of it each time, and those choices as last given. */
   setGraphics?(choices: GraphicsChoices): void;
   graphicsChoices?(): GraphicsChoices;
+  /** A paused game's picture is still the one from before a quality change that is being made ready. */
+  preparing?(): boolean;
 }
 
 

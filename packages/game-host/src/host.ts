@@ -556,7 +556,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     maps: () => maps,
     cost: () => {
       const s = hostStats.snapshot();
-      return s === null ? null : { fps: s.fps, gpuMs: s.gpuMs?.avg ?? null };
+      return s === null ? null : { fps: s.fps, gpuMs: s.gpuMs?.avg ?? null, preparing: adapter?.preparing?.() === true };
     },
   });
   /** A shell screen whose scripts run holds the game (told to the simulation once per change). */

@@ -325,7 +325,8 @@ changes shaders (another lighting tier, post effects, ambient occlusion)
 holds the picture until the world, sky and fog are built (about half a
 second is the aim, three seconds at most), then the game draws on while
 the other objects' shaders build a few a frame, those objects hidden until
-theirs are ready (`renderer.precompile`: `qualityHolds`, `qualityHoldMs`,
+theirs are ready; while the game is paused, as behind its graphics menu, the
+picture waits for all of them (`renderer.precompile`: `qualityHolds`, `qualityHoldMs`,
 `qualityHoldsOver`, `background`). The voxel world's detail switches as
 its chunks are rebuilt for the new level, and its textures are never
 dropped: they stay drawn and sharpen in place (see

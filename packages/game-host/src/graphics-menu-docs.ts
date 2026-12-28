@@ -79,7 +79,7 @@ const column = (children: UiWidget[], more: Partial<UiWidget> = {}): UiWidget =>
 
 const title: UiWidget = { type: 'text', style: 'graphicsTitle', text: 'Graphics' };
 /** What the picture costs now. */
-const line = hint('{$flow.menu.line}');
+const COST = '{$flow.menu.line}';
 
 /** The presets, the picked one marked behind its button. */
 const presets = (columns: number): UiWidget => ({
@@ -185,11 +185,11 @@ const back = (more: Partial<UiWidget> = {}): UiWidget => button('back', 'Back', 
 const SHARE: Partial<UiWidget> = { size: [1, ROW + 2], grow: 1 };
 
 const bodies: Readonly<Record<GraphicsLayout, (columns: number) => UiWidget[]>> = {
-  side: (columns) => [row([{ ...title, grow: 1 }, line]), presets(columns), about(2), tabs, rows, help(3), row([reset(SHARE), back(SHARE)])],
+  side: (columns) => [row([{ ...title, grow: 1 }, hint(COST)]), presets(columns), about(2), tabs, rows, help(3), row([reset(SHARE), back(SHARE)])],
   low: (columns) => [
     row(
       [
-        column([title, presets(columns), about(3), { type: 'stack', grow: 1, children: [] }, line, reset(), back()], { size: [252, null] }),
+        column([title, presets(columns), about(3), { type: 'stack', grow: 1, children: [] }, lines(COST, 1), reset(), back()], { size: [252, null] }),
         column([tabs, rows, help(2)], { grow: 1, gap: 10 }),
       ],
       { gap: 20, align: 'stretch' },
