@@ -80,6 +80,18 @@ describe("lit particles' read of the light volume", () => {
     expect(level0).toBeGreaterThan(100);
   });
 
+  it('a point at the eye itself, where a march through fog begins, reads the light as if it faced straight up: a number, never none', () => {
+    let lit = 0;
+    for (let i = 0; i < 40; i++) {
+      const p = [0, 1, 2].map((a) => 60 * hash(11, i, a, 5, a) - 30);
+      const got = volumeParticleRead(p, p, faces, CPU_SCALAR_OPS);
+      const want = reference(p, [p[0]!, p[1]! + 1, p[2]!]);
+      for (let ch = 0; ch < 3; ch++) expect(got.light[ch]).toBeCloseTo(want.light[ch]!, 9);
+      if (got.light[0] > 0) lit++;
+    }
+    expect(lit).toBeGreaterThan(20);
+  });
+
   it("lit particles are a kind of reader of their own: on by default, left out when other kinds are named, read a pixel by 'particlepixel'", () => {
     expect(volumeReadFlag(null).kinds & VOLUME_READ_KINDS.particle).toBe(VOLUME_READ_KINDS.particle);
     expect(volumeReadFlag('surface,kit,prop').kinds & VOLUME_READ_KINDS.particle).toBe(0);

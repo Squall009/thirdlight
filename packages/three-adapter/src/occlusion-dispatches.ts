@@ -293,7 +293,7 @@ export class CullDispatches {
     const copies: N = boxes ? TSL.storage(p.matrices, 'vec4', p.matrices.count).toReadOnly() : null;
     const depthAttr = pyramid?.storage() ?? null;
     const levels: N = depthAttr === null ? null : TSL.storage(depthAttr, 'float', depthAttr.count).toReadOnly();
-    const scan = TSL.workgroupArray('uint', WORKGROUP);
+    const scan = TSL.workgroupArray('uint', WORKGROUP).setName('tlScan');
     const { drawCount } = this;
     const { stampNow, view, hides, picture } = this.stamps;
     const bounds = phase === 'late' ? this.boundsTests(levels, reversed, logarithmic, perspective) : several ? this.viewTests() : null;

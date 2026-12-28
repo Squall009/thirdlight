@@ -11,8 +11,11 @@
  * lesser one after three crashes of its graphics process within minutes, and WebGPU may show nothing there, while the
  * game brings its picture back after each. `--tl-gpu-fallback` leaves the choice to Chromium: the shell starts itself
  * again with it where the first mode never worked (policy.ts `graphicsGoneAction`).
+ *
+ * And on every platform what the game's shaders were compiled to is kept for its next start ({@link SHADER_STORE_KIB}).
  */
 
+import { win32 } from 'node:path';
 import { profileCaptureSeconds, shellPageFlag } from '@thirdlight/shared';
 
 /** One switch, without its leading dashes. */
@@ -27,6 +30,22 @@ export const FLAG_NO_DEFAULT_GPU = 'tl-no-default-gpu-flags';
 export const FLAG_GPU_FALLBACK = 'tl-gpu-fallback';
 /** Chromium's switch against a lesser graphics mode after crashes of the graphics process. */
 export const KEEP_GRAPHICS_MODE = 'disable-gpu-process-crash-limit';
+/**
+ * The room (KiB) for what the game's shaders were compiled to, kept from one start to the next in its saves folder.
+ * Chromium's own 6 MB hold a seventh of what a large scene needs, so most of it was compiled again at every start,
+ * for ten seconds of its loading. All of it is read at the start and kept in memory, so there is an end to it.
+ */
+export const SHADER_STORE_KIB = 128 * 1024;
+/** Chromium's switch for that room, read by the process that keeps the folder and by the graphics process for itself. */
+export const SHADER_STORE = 'gpu-disk-cache-size-kb';
+/**
+ * Chromium's switch for a command to put before the one that starts its graphics process, which it gives a handful
+ * of switches, {@link SHADER_STORE} not among them. The command is the game's own program and that switch: the same
+ * program starts in the same sandbox, one switch longer ({@link graphicsLauncher}).
+ */
+export const GRAPHICS_LAUNCHER = 'gpu-launcher';
+/** Leaves Chromium its own little room for compiled shaders: the shell starts itself again with it where its graphics process does not start by the launcher (policy.ts `graphicsGoneAction`). */
+export const FLAG_SMALL_SHADER_STORE = 'tl-small-shader-store';
 /** Opens Chromium's GPU report instead of the game. */
 export const FLAG_GPU_INFO = 'tl-gpu-info';
 /** `--tl-capture=<seconds>`: the game writes a profile capture every window into the captures folder. */
@@ -40,13 +59,26 @@ export const FLAG_PAGE = 'tl-page';
 /** The trace window's shortest and longest length (s): long enough to hold many frames, short enough to stay a few MB. */
 export const TRACE_MIN_SECONDS = 10;
 export const TRACE_MAX_SECONDS = 30;
-const SHELL_FLAGS = [FLAG_NO_DEFAULT_GPU, FLAG_GPU_FALLBACK, FLAG_GPU_INFO, FLAG_CAPTURE, FLAG_CPU_PROFILE, FLAG_TRACE, FLAG_PAGE];
+const SHELL_FLAGS = [FLAG_NO_DEFAULT_GPU, FLAG_GPU_FALLBACK, FLAG_SMALL_SHADER_STORE, FLAG_GPU_INFO, FLAG_CAPTURE, FLAG_CPU_PROFILE, FLAG_TRACE, FLAG_PAGE];
 const FEATURES = 'enable-features';
 
 /** The defaults for a platform (`process.platform`). */
 export function defaultSwitches(platform: string): ShellSwitch[] {
   if (platform !== 'linux') return [];
   return [{ name: 'enable-unsafe-webgpu' }, { name: 'ignore-gpu-blocklist' }, { name: FEATURES, value: 'Vulkan' }, { name: 'ozone-platform', value: 'x11' }];
+}
+
+/**
+ * What {@link GRAPHICS_LAUNCHER} names the running program by (null: it cannot be named there). Chromium splits the
+ * command at spaces and takes none in a name, however it is quoted, so on Windows it is the file in the program's own
+ * folder, which the shell makes its working folder: a build gives that file a name without spaces, wherever the
+ * folder is. On Linux the graphics process is a copy of one that runs already, and nothing is started by the name.
+ */
+export function graphicsLauncher(platform: string, program: string): string | null {
+  if (platform === 'linux') return '/proc/self/exe';
+  if (platform !== 'win32') return null;
+  const file = win32.basename(program);
+  return file === '' || /[\s'"]/.test(file) ? null : `.\\${file}`;
 }
 
 /** `flags.txt`: one `--switch[=value]` a line, `#` comments and blank lines skipped; anything else is a problem line. */
@@ -73,6 +105,8 @@ export interface SwitchPlan {
   readonly gpuInfo: boolean;
   /** Chromium may go on in a lesser graphics mode. */
   readonly gpuFallback: boolean;
+  /** The graphics process is started by the launcher, with the room for the game's compiled shaders. */
+  readonly shaderStore: boolean;
   /** `--tl-capture`'s window in seconds (null: no captures). */
   readonly capture: number | null;
   /** `--tl-cpu-profile` with captures on: one window by default. */
@@ -87,9 +121,10 @@ export interface SwitchPlan {
 
 /**
  * The switches to append for `platform`, given `flags.txt`'s text and what the command line already holds
- * (`hasSwitch` and `switchValue`, Electron's `app.commandLine.hasSwitch` and `getSwitchValue`).
+ * (`hasSwitch` and `switchValue`, Electron's `app.commandLine.hasSwitch` and `getSwitchValue`), and what the program is
+ * launched by ({@link graphicsLauncher}).
  */
-export function planSwitches(platform: string, flagsText: string, hasSwitch: (name: string) => boolean, switchValue: (name: string) => string = () => ''): SwitchPlan {
+export function planSwitches(platform: string, flagsText: string, hasSwitch: (name: string) => boolean, switchValue: (name: string) => string = () => '', launcher: string | null = null): SwitchPlan {
   const flags = parseFlags(flagsText);
   const problems = [...flags.problems];
   const isShellFlag = (name: string): boolean => flags.switches.some((s) => s.name === name) || hasSwitch(name);
@@ -102,7 +137,13 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
   if (isShellFlag(FLAG_CPU_PROFILE) && capture === null) problems.push(`--${FLAG_CPU_PROFILE} needs --${FLAG_CAPTURE}; no CPU profile`);
   const trace = traceOf(flags.switches, hasSwitch, switchValue, problems);
   const page = pageFlagsOf(flags.switches, hasSwitch, switchValue, problems);
-  const defaults = [...(isShellFlag(FLAG_NO_DEFAULT_GPU) ? [] : defaultSwitches(platform)), ...(gpuFallback ? [] : [{ name: KEEP_GRAPHICS_MODE }])];
+  // A graphics process that did not come up the usual way is started as Chromium does.
+  const shaderStore = launcher !== null && !gpuFallback && !isShellFlag(FLAG_SMALL_SHADER_STORE) && !hasSwitch(GRAPHICS_LAUNCHER);
+  const defaults = [
+    ...(isShellFlag(FLAG_NO_DEFAULT_GPU) ? [] : defaultSwitches(platform)),
+    ...(gpuFallback ? [] : [{ name: KEEP_GRAPHICS_MODE }]),
+    ...(shaderStore ? [{ name: SHADER_STORE, value: String(SHADER_STORE_KIB) }] : []),
+  ];
   for (const s of flags.switches) if (s.name.startsWith('tl-') && !SHELL_FLAGS.includes(s.name)) problems.push(`flags.txt: --${s.name} is not a shell flag, ignored`);
   const fromFile = flags.switches.filter((s) => !s.name.startsWith('tl-'));
   const merged = new Map<string, ShellSwitch>();
@@ -120,7 +161,12 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
     merged.delete(s.name);
     merged.set(s.name, s);
   }
-  return { append: [...merged.values()], gpuInfo, gpuFallback, capture, cpuProfile, trace, page, problems };
+  if (shaderStore) {
+    const room = hasSwitch(SHADER_STORE) ? switchValue(SHADER_STORE) : merged.get(SHADER_STORE)?.value ?? '';
+    // A launcher named in flags.txt is a player's own.
+    if (!merged.has(GRAPHICS_LAUNCHER)) merged.set(GRAPHICS_LAUNCHER, { name: GRAPHICS_LAUNCHER, value: `${launcher} --${SHADER_STORE}=${room}` });
+  }
+  return { append: [...merged.values()], gpuInfo, gpuFallback, shaderStore, capture, cpuProfile, trace, page, problems };
 }
 
 /** `--tl-capture`'s seconds: the command line's value, else the last `flags.txt` line's; a bad value is a problem line and no capture. */

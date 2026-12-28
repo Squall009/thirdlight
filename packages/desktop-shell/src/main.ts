@@ -15,7 +15,7 @@ import { lanAddresses, lookOnLan } from './lan';
 import { traceOnce } from './trace';
 import { nodeServeFs, serveRequest } from './serve';
 import { parseShellConfig, shellUserDataDir, type ShellConfig } from './shell-config';
-import { FLAG_GPU_FALLBACK, planSwitches } from './switches';
+import { FLAG_GPU_FALLBACK, FLAG_SMALL_SHADER_STORE, graphicsLauncher, planSwitches } from './switches';
 
 function readText(path: string): string {
   try {
@@ -29,6 +29,18 @@ function readText(path: string): string {
 function systemMemory(): number | null {
   try {
     return totalmem();
+  } catch {
+    return null;
+  }
+}
+
+/** What Chromium launches its graphics process by, from the program's own folder (null: as it does by itself). */
+function launcherHere(): string | null {
+  const launcher = graphicsLauncher(process.platform, process.execPath);
+  if (launcher === null || process.platform !== 'win32') return launcher;
+  try {
+    process.chdir(dirname(process.execPath));
+    return launcher;
   } catch {
     return null;
   }
@@ -49,7 +61,7 @@ function start(cfg: ShellConfig): void {
   const log = cfg.debug ? (line: string): void => void process.stdout.write(`[shell] ${line}\n`) : (): void => undefined;
   app.setName(cfg.name);
   app.setPath('userData', shellUserDataDir(app.getPath('appData'), cfg.projectId));
-  const plan = planSwitches(process.platform, readText(join(dirname(process.execPath), 'flags.txt')), (name) => app.commandLine.hasSwitch(name), (name) => app.commandLine.getSwitchValue(name));
+  const plan = planSwitches(process.platform, readText(join(dirname(process.execPath), 'flags.txt')), (name) => app.commandLine.hasSwitch(name), (name) => app.commandLine.getSwitchValue(name), launcherHere());
   for (const s of plan.append) app.commandLine.appendSwitch(s.name, s.value);
   for (const line of plan.problems) log(line);
   log(`switches: ${plan.append.map((s) => (s.value === undefined ? `--${s.name}` : `--${s.name}=${s.value}`)).join(' ') || 'none'}`);
@@ -59,10 +71,10 @@ function start(cfg: ShellConfig): void {
   let graphicsGone = 0;
   app.on('child-process-gone', (_e, { type, reason, exitCode }) => {
     if (type !== 'GPU' || reason === 'clean-exit') return;
-    const action = graphicsGoneAction(++graphicsGone, performance.now(), plan.gpuFallback);
+    const action = graphicsGoneAction(++graphicsGone, performance.now(), plan.gpuFallback, reason === 'launch-failed', plan.shaderStore);
     log(`the graphics process is gone (${reason}, exit code ${exitCode}): ${action}`);
     if (action === 'none') return;
-    app.relaunch({ args: [...process.argv.slice(1), `--${FLAG_GPU_FALLBACK}`] });
+    app.relaunch({ args: [...process.argv.slice(1), `--${action === 'fallback' ? FLAG_GPU_FALLBACK : FLAG_SMALL_SHADER_STORE}`] });
     app.exit(0);
   });
   protocol.registerSchemesAsPrivileged([{ scheme: GAME_SCHEME, privileges: { ...GAME_SCHEME_PRIVILEGES } }]);

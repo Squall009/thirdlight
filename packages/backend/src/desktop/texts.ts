@@ -7,8 +7,10 @@ import type { DesktopPlatform } from './cache';
 
 /** A game's names in a build: the program and window name, and the Linux file name. */
 export interface GameNames {
-  /** `[A-Za-z0-9 _-]`, 1–64 characters: Windows' folder and `.exe`, the window title, the shell's `app.json` name. */
+  /** `[A-Za-z0-9 _-]`, 1–64 characters: Windows' folder, the window title, the shell's `app.json` name. */
   readonly display: string;
+  /** `display` without its spaces: Windows' `.exe` (Chromium names the program in a command that takes none: the shell's `graphicsLauncher`). */
+  readonly program: string;
   /** Lower case with `-` for spaces: Linux's folder and program (no quoting needed in a terminal). */
   readonly file: string;
 }
@@ -19,7 +21,7 @@ const NAME_MAX = 64;
 export function gameNames(projectName: string, projectId: string): GameNames {
   let display = projectName.replace(/[^A-Za-z0-9 _-]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim();
   if (display === '') display = projectId.slice(0, NAME_MAX);
-  return { display, file: display.toLowerCase().replace(/ /g, '-') };
+  return { display, program: display.replace(/ /g, ''), file: display.toLowerCase().replace(/ /g, '-') };
 }
 
 /** `flags.txt`: comments only at first; a player adds lines. */
@@ -28,10 +30,11 @@ export function flagsText(platform: DesktopPlatform): string {
     '# Chromium switches this game starts with, one per line: --switch or --switch=value.',
     '# Lines starting with # are ignored. A line naming a switch the game sets by default replaces that default.',
     '#',
-    '# Three switches of the game itself:',
+    '# Four switches of the game itself:',
     '#   --tl-gpu-info              opens Chromium\'s GPU report instead of the game (why WebGPU does or does not start)',
     '#   --tl-no-default-gpu-flags  starts without the GPU switches the game adds on Linux',
     '#   --tl-gpu-fallback          lets Chromium go on in a lesser graphics mode after three crashes of its graphics',
+    '#   --tl-small-shader-store    keeps little of what the shaders were compiled to for the next start (it loads longer)',
   ];
   if (platform === 'linux-x64') {
     lines.push(
@@ -75,7 +78,7 @@ export function readmeText(platform: DesktopPlatform, names: GameNames, projectI
       '1. Before extracting: right-click the downloaded zip, choose Properties, tick "Unblock" and press OK.',
       '   Windows then does not warn about each file of the game.',
       '2. Extract the WHOLE zip (right-click, "Extract All..."). Running the program from inside the zip does not work.',
-      `3. Run ${names.display}.exe in the extracted folder.`,
+      `3. Run ${names.program}.exe in the extracted folder.`,
       '   The program is not signed: if SmartScreen says "Windows protected your PC", choose "More info" and then',
       '   "Run anyway".',
     ].join('\n')}\n`;

@@ -141,4 +141,31 @@ describe('programs built ahead between frames', () => {
       vi.useRealTimers();
     }
   });
+
+  it('gives the page back between the pieces built while no frame is drawn: in the order asked, a few ms of them a task', async () => {
+    let now = 0;
+    const tasks: (() => void)[] = [];
+    const pacer = new BuildPacer(() => now, (fn) => void tasks.push(fn));
+    const done: string[] = [];
+    const piece = (name: string) => pacer.unseen(() => {
+      done.push(name);
+      now += 3;
+    });
+    const all = ['a', 'b', 'c', 'd'].map(piece);
+    expect(done, 'nothing in the frame that asks').toEqual([]);
+    tasks.shift()!();
+    expect(done).toEqual(['a', 'b', 'c']);
+    const refused = pacer.unseen(() => {
+      throw new Error('cannot be written');
+    });
+    all.push(piece('e'));
+    expect(tasks, 'one task at a time').toHaveLength(1);
+    tasks.shift()!();
+    await Promise.all(all);
+    await expect(refused).rejects.toThrow('cannot be written');
+    expect([done, tasks.length]).toEqual([['a', 'b', 'c', 'd', 'e'], 0]);
+    void piece('f');
+    tasks.shift()!();
+    expect(done).toHaveLength(6);
+  });
 });

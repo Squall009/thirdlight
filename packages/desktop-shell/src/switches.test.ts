@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_URL, gameUrlFor } from './policy';
-import { defaultSwitches, KEEP_GRAPHICS_MODE, parseFlags, planSwitches } from './switches';
+import { defaultSwitches, graphicsLauncher, KEEP_GRAPHICS_MODE, parseFlags, planSwitches, SHADER_STORE_KIB } from './switches';
 
 const none = (): boolean => false;
 const line = (s: { name: string; value?: string }): string => (s.value === undefined ? `--${s.name}` : `--${s.name}=${s.value}`);
@@ -20,6 +20,35 @@ describe('switches: the Chromium switches a desktop build starts with', () => {
     expect(plan.problems).toEqual([]);
     expect(planSwitches('win32', '--tl-gpu-fallback\n', none)).toMatchObject({ gpuFallback: true, append: [], problems: [] });
     expect(planSwitches('win32', '', none).gpuFallback).toBe(false);
+  });
+
+  it('starts the graphics process with room for what the shaders were compiled to: its switch goes with the command that starts it, the folder keeps as much', () => {
+    const room = `--gpu-disk-cache-size-kb=${SHADER_STORE_KIB}`;
+    const windows = planSwitches('win32', '', none, undefined, '.\\MyGame.exe');
+    expect(windows).toMatchObject({ shaderStore: true, problems: [] });
+    expect(windows.append.map(line)).toEqual([keep, room, `--gpu-launcher=.\\MyGame.exe ${room}`]);
+    expect(planSwitches('linux', '', none, undefined, '/proc/self/exe').append.map(line).slice(-2)).toEqual([room, `--gpu-launcher=/proc/self/exe ${room}`]);
+    // As much as a player's file or the command line says, in both processes.
+    expect(planSwitches('win32', '--gpu-disk-cache-size-kb=4096\n', none, undefined, '.\\MyGame.exe').append.map(line)).toEqual([keep, '--gpu-disk-cache-size-kb=4096', '--gpu-launcher=.\\MyGame.exe --gpu-disk-cache-size-kb=4096']);
+    expect(planSwitches('win32', '', (n) => n === 'gpu-disk-cache-size-kb', () => '8192', '.\\MyGame.exe').append.map(line)).toEqual([keep, '--gpu-launcher=.\\MyGame.exe --gpu-disk-cache-size-kb=8192']);
+    // Chromium's own start: asked for, where a lesser graphics mode is tried, where the program cannot be named, and by a launcher of the player's.
+    const chromiums = [
+      planSwitches('win32', '--tl-small-shader-store', none, undefined, '.\\MyGame.exe'),
+      planSwitches('win32', '', (n) => n === 'tl-small-shader-store', undefined, '.\\MyGame.exe'),
+      planSwitches('win32', '', none, undefined, null),
+    ];
+    for (const plan of chromiums) expect([plan.shaderStore, plan.append.map(line), plan.problems]).toEqual([false, [keep], []]);
+    expect(planSwitches('win32', '--tl-gpu-fallback', none, undefined, '.\\MyGame.exe')).toMatchObject({ shaderStore: false, append: [] });
+    expect(planSwitches('win32', '', (n) => n === 'gpu-launcher', undefined, '.\\MyGame.exe')).toMatchObject({ shaderStore: false, append: [{ name: KEEP_GRAPHICS_MODE }] });
+    expect(planSwitches('win32', '--gpu-launcher=debugger.exe', none, undefined, '.\\MyGame.exe').append.filter((s) => s.name === 'gpu-launcher')).toEqual([{ name: 'gpu-launcher', value: 'debugger.exe' }]);
+  });
+
+  it('names the program from its own folder, and not at all where its name has what the command cannot hold', () => {
+    expect(graphicsLauncher('win32', 'D:\\Games and more\\My Game\\MyGame.exe')).toBe('.\\MyGame.exe');
+    expect(graphicsLauncher('win32', '\\\\server\\share\\My Game\\MyGame.exe')).toBe('.\\MyGame.exe');
+    for (const name of ['My Game.exe', "Game's.exe", 'a"b.exe']) expect(graphicsLauncher('win32', `C:\\Games\\${name}`), name).toBeNull();
+    expect(graphicsLauncher('linux', '/home/deck/My Game/my-game')).toBe('/proc/self/exe');
+    expect(graphicsLauncher('darwin', '/Applications/MyGame')).toBeNull();
   });
 
   it('merges every enable-features value into one switch and lets flags.txt override a default', () => {

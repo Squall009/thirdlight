@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { buildsBeside, computeTestRenderer, settled } from './compute-device-fixture';
 import type { InstanceOcclusion, WholeRow } from './occlusion-instances';
 import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
+import { computeWgsl } from './test-wgsl';
 import { threeStandIn, twoPassScene } from './two-pass-fixture';
 import { CullView } from './view-cull';
 
@@ -46,6 +47,21 @@ describe('the depth pyramid', () => {
     // Back again: its program is kept.
     expect(p.ready(first)).toBe(true);
     p.dispose();
+  });
+
+  it('words its programs alike however much was made before them (the browser keeps what a text was compiled to)', async () => {
+    const texts = async (): Promise<string[]> => {
+      const r = computeTestRenderer();
+      const p = new DepthPyramid(r as never);
+      const depth = depthOf(640, 360);
+      p.ready(depth);
+      await r.built();
+      p.ready(depth);
+      p.build(depth);
+      p.dispose();
+      return (r.ran[0] as object[]).map(computeWgsl);
+    };
+    expect(await texts()).toEqual(await texts());
   });
 
   it('serves the pictures of a frame one after another, each at its size: told before its first pass (the stand-ins record by it), in buffers made once', async () => {

@@ -57,9 +57,10 @@ about 280 MB for both platforms; [deployment](../../deployment.md)).
    warn about each file.
 2. Extract the **whole** zip (**Extract All…**). The program does not run
    from inside the zip.
-3. Run `<Game>.exe` in the extracted folder. The program is not signed: if
-   SmartScreen says "Windows protected your PC", choose **More info**, then
-   **Run anyway**. Some antivirus tools also flag fresh unsigned builds.
+3. Run `<Game>.exe` in the extracted folder (the game's name without its
+   spaces). The program is not signed: if SmartScreen says "Windows protected
+   your PC", choose **More info**, then **Run anyway**. Some antivirus tools
+   also flag fresh unsigned builds.
 
 ## Linux
 
@@ -189,6 +190,9 @@ These switches belong to the game itself:
 - `--tl-gpu-fallback` lets Chromium go on in a lesser graphics mode when its
   graphics process crashed three times within minutes (the program adds it
   itself where that happens at the start).
+- `--tl-small-shader-store` keeps little of what the shaders were compiled to
+  ([The first start and later ones](#the-first-start-and-later-ones)). The
+  program adds it itself where its graphics process does not start the usual way.
 - `--tl-capture=60` writes a profile capture every 60 seconds
   ([Taking a capture](#taking-a-capture)).
 - `--tl-cpu-profile` (with `--tl-capture` only) writes a CPU profile of
@@ -205,6 +209,21 @@ These switches belong to the game itself:
 
 Each of them also works on the command line (and so in Steam's launch
 options); the command line wins over the file.
+
+## The first start and later ones
+
+A game's shaders are compiled for the graphics card it runs on, most of them
+behind the loading screen. What they were compiled to is kept in the game's
+user-data folder (`DawnWebGPUCache`, up to 128 MB), so every later start finds
+it there: a large town showed its first picture after 8 seconds then, 12 the
+first time. A new version of the game compiles what it changed, a new graphics
+driver everything. Deleting the folder costs one longer start and nothing else.
+
+Chromium itself keeps 6 MB, less than a quarter of what such a town needs. The program
+gives it more by naming itself in the command that starts Chromium's graphics
+process, which takes no name with a space in it. Renamed to one (or on a system
+where that command starts nothing), the game runs as before and compiles most
+of its shaders at every start.
 
 ## Taking a capture
 

@@ -17,7 +17,7 @@ import { KEPT_IRRADIANCE } from './probe-lighting';
 import { ProgramFunctionNode } from './program-function';
 import { deviceGpuInfoOf } from './quality-control';
 import { texelTexture } from './texel-texture-node';
-import { ambientCubeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeCoarseCap, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
+import { ambientCubeSteps, towardEyeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeCoarseCap, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 import { sunFieldCover } from './voxel-sun-field';
@@ -169,9 +169,8 @@ class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateT
       // A lit particle reads once a vertex at its centre, facing the eye, and its pixels take that (particles overdraw:
       // a read a pixel would be paid many times over; across a particle the light changes little).
       const centre = (m?.userData?.[VOLUME_PARTICLE_CENTRE_KEY] as N | undefined) ?? positionWorld;
-      const toEye = cameraPosition.sub(centre).normalize();
       const read = Fn(() => {
-        const v = volumeReadLevels(this.light, centre, vec3(0), toEye, true, null, loops);
+        const v = volumeReadLevels(this.light, centre, vec3(0), towardEye(cameraPosition, centre), true, null, loops);
         return vec4(v.light, v.weight);
       });
       const at = vertexStage(read());
@@ -542,7 +541,13 @@ function levelAt(origins: readonly N[], level: number): Pick<LevelRead, 'origin'
 export function volumeOpenAirRead(light: VoxelVolumeLight, p: N, eye: N, renderer: unknown): { light: N; weight: N } | null {
   const flag = light.flag;
   if (!flag.read || (flag.kinds & VOLUME_READ_KINDS.particle) === 0) return null;
-  return volumeReadLevels(light, p, vec3(0), eye.sub(p).normalize(), true, null, readLoopsOf(light, renderer));
+  return volumeReadLevels(light, p, vec3(0), towardEye(eye, p), true, null, readLoopsOf(light, renderer));
+}
+
+/** The direction from `p` to the eye (in a function's own statements). */
+function towardEye(eye: N, p: N): N {
+  const way = eye.sub(p).toVar();
+  return vec3(...towardEyeSteps(TSL_SCALAR_OPS, way.x, way.y, way.z));
 }
 
 /** The volume's light among a build's lights (null: none). */
