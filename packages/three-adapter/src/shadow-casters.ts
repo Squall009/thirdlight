@@ -246,6 +246,9 @@ export type StaticChangeSource = 'voxel chunk' | 'voxel node' | 'voxel seam' | '
 /** Changes reported where they happened that are kept between two looks at most (more count as anywhere). */
 const CHANGES_KEPT = 4096;
 
+/** Numbers of a change's box in {@link LocalShadowChanges}: x, y, z of its least corner, then of its greatest. */
+export const BOX_NUMBERS = 6;
+
 const scratchSphere = new THREE.Sphere();
 const scratchCentre = new THREE.Vector3();
 
@@ -259,6 +262,8 @@ export type ChangeReach = (sphere: THREE.Sphere, box: THREE.Box3 | null) => bool
 export interface LocalShadowChanges {
   /** Spheres, x, y, z, r each (world metres). */
   readonly spheres: ArrayLike<number>;
+  /** The box each lies in as well, its least and its greatest corner (`BOX_NUMBERS` a change; NaN first: none is known; absent: of none). */
+  readonly boxes?: ArrayLike<number>;
   /** More were reported than are kept: count them as a change everywhere. */
   readonly all: boolean;
 }
@@ -287,12 +292,14 @@ export class StaticShadowRevision {
   /** Holds in force (`hold`): changes are kept, not drained, until the last is let go. */
   private holds = 0;
   /**
-   * The same changes for the shadow atlas (x, y, z, r each), kept apart from the key light's: the two read them at
+   * The same changes for the shadow atlas (x, y, z, r each, and their boxes), kept apart from the key light's: the two read them at
    * different points of the frame, and a page with no shadowed local light never takes them (they then stop at the
    * cap as "everywhere", which costs nothing until a light asks).
    */
   private local: number[] = [];
   private localTaken: number[] = [];
+  private localBoxes: number[] = [];
+  private localBoxesTaken: number[] = [];
   private localAll = false;
   /** Static casters arrived since the map last looked (x, y, z, r each), and the hold their arrival keeps while more come. */
   private readonly arrivals: number[] = [];
@@ -500,7 +507,7 @@ export class StaticShadowRevision {
    */
   changedWithin(x: number, y: number, z: number, radius: number, source: StaticChangeSource = 'other', box?: THREE.Box3): void {
     for (const r of this.others) r.changedWithin(x, y, z, radius, source, box);
-    this.keepLocal(x, y, z, radius);
+    this.keepLocal(x, y, z, radius, box);
     // Changes nothing drains (no cached map to draw) are not kept without end: past a few thousand, anywhere.
     if (this.used >= CHANGES_KEPT) {
       this.used = 0;
@@ -523,14 +530,16 @@ export class StaticShadowRevision {
     return this.spheres[i] ?? (this.spheres[i] = new THREE.Sphere());
   }
 
-  private keepLocal(x: number, y: number, z: number, r: number): void {
+  private keepLocal(x: number, y: number, z: number, r: number, box?: THREE.Box3): void {
     if (this.localAll) return;
     if (this.local.length >= CHANGES_KEPT * 4) {
-      this.local.length = 0;
+      this.local.length = this.localBoxes.length = 0;
       this.localAll = true;
       return;
     }
     this.local.push(x, y, z, r);
+    if (box === undefined) this.localBoxes.push(Number.NaN, 0, 0, 0, 0, 0);
+    else this.localBoxes.push(box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z);
   }
 
   /**
@@ -538,9 +547,10 @@ export class StaticShadowRevision {
    * face of it) whose view one reaches is drawn again; the next call forgets them. The spheres are valid until then.
    */
   takeLocal(): LocalShadowChanges {
-    const out = { spheres: this.local, all: this.localAll };
+    const out = { spheres: this.local, boxes: this.localBoxes, all: this.localAll };
     [this.local, this.localTaken] = [this.localTaken, this.local];
-    this.local.length = 0;
+    [this.localBoxes, this.localBoxesTaken] = [this.localBoxesTaken, this.localBoxes];
+    this.local.length = this.localBoxes.length = 0;
     this.localAll = false;
     return out;
   }

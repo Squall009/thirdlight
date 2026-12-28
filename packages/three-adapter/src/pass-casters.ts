@@ -1,12 +1,14 @@
 /**
- * What a skinned batch draws in a shadow map: the members that map takes.
+ * What a batch draws in a shadow map: the members that map takes.
  *
- * A batch's draw in the view holds the members the view sees; any other camera draws them all (view-cull.ts). For
- * rigid copies that costs little. A character's vertices are skinned, and a crowd spread over a town would be skinned
- * whole into the sun's map and again into every face of every lamp that has one of them near. So a shadow pass draws
- * a skinned batch through a draw of its own here: the same geometry and marks, its instances the members whose spheres
- * meet the map's box and, for the sun's moving map, what the view reads of it. They are picked right before the draw;
- * three submits each pass on its own, so the list written for one pass is not the one the pass before it draws.
+ * A batch's draw in the view holds the members the view sees; any other camera draws them all (view-cull.ts). Its
+ * members are spread over a whole level: drawn whole, every batch is in every face of every lamp, wherever its members
+ * stand, and a crowd is skinned whole into each. So a shadow pass draws a batch through a draw of its own here: the
+ * same geometry and marks, its instances the members whose spheres meet the map's box and, for the sun's moving map,
+ * what the view reads of it; none of them, and the pass leaves the batch out. A pass over a part of the casters (those
+ * that stand, those that move: `shadow-atlas-draw.ts`) takes the members that are of it. They are picked right before
+ * the draw; three submits each pass on its own, so the list written for one pass is not the one the pass before it
+ * draws.
  */
 import * as THREE from 'three';
 
@@ -24,10 +26,16 @@ export interface CastersOfPass {
   /**
    * Pick what `camera`'s map takes (and `meets` accepts; null: no more is asked of it) for the pass about to draw;
    * returns how many copies that is (0: the pass leaves the draw out). `meets` is a function of this pass's own:
-   * picks that follow one another with the same one are one pass's.
+   * picks that follow one another with the same one are one pass's. `takes`: the members this pass is for (null: all;
+   * asked only of a draw that has {@link eachMember}).
    */
-  pick(camera: THREE.Camera, meets: CasterRegionTest | null): number;
+  pick(camera: THREE.Camera, meets: CasterRegionTest | null, takes?: MemberTest | null): number;
+  /** Every object it draws whose sphere `meets` accepts (absent: what it draws are no objects of the scene). */
+  eachMember?(meets: CasterRegionTest, see: (member: THREE.Object3D) => void): void;
 }
+
+/** Whether a pass is for a batch's member. */
+export type MemberTest = (member: THREE.Object3D) => boolean;
 
 const PLANES = 6;
 const _projection = new THREE.Matrix4();
@@ -72,10 +80,11 @@ export class PassCasters implements CastersOfPass {
   private held = 0;
   private heldVersion = -1;
 
-  /** `batch` draws `source`; its draw's marks (its light layers, its pool) are this one's. */
+  /** `batch` draws `source`, in each slot the object `memberIn` says; its draw's marks (its light layers, its pool) are this one's. */
   constructor(
     private readonly batch: AttributeInstancedMesh,
     source: THREE.BufferGeometry,
+    private readonly memberIn: (slot: number) => THREE.Object3D | undefined,
   ) {
     this.own = columnsGeometry(source, batch.capacity, batch);
     this.picked = new Uint32Array(batch.capacity);
@@ -91,10 +100,10 @@ export class PassCasters implements CastersOfPass {
   }
 
   /**
-   * Draw the members `camera`'s map takes (and `meets` accepts; null: no more is asked of them) in the pass about to
-   * draw. Returns how many.
+   * Draw the members `camera`'s map takes (and `meets` and `takes` accept; null: no more is asked of them) in the pass
+   * about to draw. Returns how many.
    */
-  pick(camera: THREE.Camera, meets: CasterRegionTest | null): number {
+  pick(camera: THREE.Camera, meets: CasterRegionTest | null, takes: MemberTest | null = null): number {
     const { batch, picked, slots } = this;
     const spheres = batch.slotSpheres();
     const planes = planesOf(camera);
@@ -104,6 +113,10 @@ export class PassCasters implements CastersOfPass {
       const x = spheres[i * 4]!, y = spheres[i * 4 + 1]!, z = spheres[i * 4 + 2]!, r = spheres[i * 4 + 3]!;
       if (outside(planes, x, y, z, r)) continue;
       if (meets !== null && !meets(sphereAt(x, y, z, r))) continue;
+      if (takes !== null) {
+        const member = this.memberIn(i);
+        if (member === undefined || !takes(member)) continue;
+      }
       if (slots[n] !== i) same = false;
       picked[n] = i;
       n += 1;
@@ -135,6 +148,15 @@ export class PassCasters implements CastersOfPass {
     buffer.needsUpdate = true;
   }
 
+  eachMember(meets: CasterRegionTest, see: (member: THREE.Object3D) => void): void {
+    const spheres = this.batch.slotSpheres();
+    for (let i = 0; i < this.batch.count; i += 1) {
+      if (!meets(sphereAt(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!))) continue;
+      const member = this.memberIn(i);
+      if (member !== undefined) see(member);
+    }
+  }
+
   private anyMeets(meets: CasterRegionTest): boolean {
     const spheres = this.batch.slotSpheres();
     for (let i = 0; i < this.batch.count; i += 1) if (meets(sphereAt(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!))) return true;
@@ -150,9 +172,9 @@ export class PassCasters implements CastersOfPass {
   }
 }
 
-/** Have `batch` (it casts, and draws `source`) drawn member by member in the shadow maps, for as long as it is there. */
-export function castByPass(batch: AttributeInstancedMesh, source: THREE.BufferGeometry): PassCasters {
-  const casters = new PassCasters(batch, source);
+/** Have `batch` (it casts, and draws `source`, in each slot the object `memberIn` says) drawn member by member in the shadow maps, for as long as it is there. */
+export function castByPass(batch: AttributeInstancedMesh, source: THREE.BufferGeometry, memberIn: (slot: number) => THREE.Object3D | undefined): PassCasters {
+  const casters = new PassCasters(batch, source, memberIn);
   const dispose = batch.dispose.bind(batch);
   batch.dispose = () => {
     casters.dispose();

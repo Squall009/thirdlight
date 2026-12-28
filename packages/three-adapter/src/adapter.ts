@@ -396,6 +396,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     },
     turns,
     movers: (lamps) => level.movers.movers(lamps),
+    standsSince: (o) => level.movers.standsSince(o),
     staticRevision: () => staticShadows?.value ?? 0,
     staticChanges: () => staticShadows?.takeLocal() ?? null,
     drawAgain: () => opts.onChange?.(),

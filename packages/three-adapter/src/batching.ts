@@ -611,17 +611,20 @@ function kindDrawOptions(g: Group): Pick<AttributeInstancingOptions, 'paletteBas
 
 /**
  * A group's draw that has a program of its own kind is handed to the host. A skinned one reads its members' pool,
- * their bind and what their morph targets do (they share all three: a member bound otherwise is not one), and each
- * shadow map draws the members it takes.
+ * their bind and what their morph targets do (they share all three: a member bound otherwise is not one). Each shadow
+ * map draws the members it takes, of any but sprites (they say themselves what of their shadows changes).
  */
 function markKindDraw(g: Group, inst: AttributeInstancedMesh, made: Pick<AutoBatcherOptions, 'skinnedMade' | 'spritesMade'>): void {
   const { mesh } = inst;
-  if (g.parts.sprite !== null) made.spritesMade?.(mesh);
+  if (g.parts.sprite !== null) {
+    made.spritesMade?.(mesh);
+    return;
+  }
+  if (mesh.castShadow) castByPass(inst, g.parts.geometry, (slot) => g.members[slot]?.mesh);
   if (g.sphere === null) return;
   const first = g.members[0]!.mesh;
   const draw: SkinDraw = { pool: first.userData[SKIN_POOL_KEY] as SkinPalettes, bind: groupBindOf(first.geometry)!, morphs: morphTableOf(g.parts.geometry) };
   mesh.userData[SKIN_DRAW_KEY] = draw;
-  if (mesh.castShadow) castByPass(inst, g.parts.geometry);
   made.skinnedMade?.(mesh);
 }
 

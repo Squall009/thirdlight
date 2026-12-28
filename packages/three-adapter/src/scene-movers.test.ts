@@ -184,6 +184,44 @@ describe('what moves near the lamps', () => {
     expect(frame(m)).toEqual([[], []]);
   });
 
+  it('what the graph has not moved for a while stands, since the frame it was last moved in; what is posed, or shaped by anything else, does not', () => {
+    const m = new SceneMovers();
+    const crate = box(1);
+    const wall = box(2);
+    wall.userData[STATIC_CASTER_KEY] = true;
+    const flag = box(3);
+    (flag.material as THREE.Material & { positionNode?: unknown }).positionNode = {};
+    const { skin } = figure(4);
+    for (const o of [crate, wall, flag, skin]) m.listed(o);
+    const wait = (frames: number): void => {
+      for (let i = 0; i < frames; i += 1) m.update();
+    };
+    wait(2);
+    expect(m.standsSince(crate)).toBe(0);
+    wait(30);
+    const first = m.standsSince(crate);
+    expect(first).toBeGreaterThan(0);
+    wait(5);
+    expect(m.standsSince(crate)).toBe(first);
+    expect([wall, flag, skin, box(9)].map((o) => m.standsSince(o))).toEqual([0, 0, 0, 0]);
+    // Moved, though it turned where it stands: it does not, and then it stands since later.
+    m.moved(crate);
+    expect(m.standsSince(crate)).toBe(0);
+    wait(30);
+    const second = m.standsSince(crate);
+    expect(second).toBeGreaterThan(first);
+    // Its vertices are written again in place, or it is another shape now.
+    crate.geometry.getAttribute('position').needsUpdate = true;
+    expect(m.standsSince(crate)).toBe(0);
+    wait(30);
+    expect(m.standsSince(crate)).toBeGreaterThan(second);
+    crate.geometry = new THREE.SphereGeometry();
+    expect(m.standsSince(crate)).toBe(0);
+    m.unlisted(crate);
+    wait(30);
+    expect(m.standsSince(crate)).toBe(0);
+  });
+
   it('what comes into the scene, leaves it or casts from now on counts once; what casts nothing never, and a static caster is the static shadows\' to tell', () => {
     const m = new SceneMovers();
     const crate = box(1);
@@ -225,13 +263,18 @@ describe('what moves near the lamps', () => {
     root.add(crate, new THREE.Group().add(wall, ghost));
     rest.addLevel(unlisted, 0);
     m.shown([root, skin, rest, posts]);
-    expect(changes(m).sort()).toEqual([1, 2, 3, 5, 6]);
-    expect(changes(m)).toEqual([]);
+    const shown = (): number[] => {
+      m.update();
+      const { shown: s } = m.movers(LAMP);
+      return Array.from({ length: s.length / 4 }, (_, i) => s[i * 4]!).sort();
+    };
+    expect(shown()).toEqual([1, 2, 3, 5, 6]);
+    expect(shown()).toEqual([]);
     // One that does not say: it can be anywhere.
     const batch = new THREE.InstancedMesh(crate.geometry, crate.material, 1);
     batch.castShadow = true;
     m.shown([batch]);
     m.update();
-    expect(Array.from(m.movers(LAMP).changed)).toEqual([0, 0, 0, Infinity]);
+    expect(Array.from(m.movers(LAMP).shown)).toEqual([0, 0, 0, Infinity]);
   });
 });
