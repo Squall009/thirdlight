@@ -13,8 +13,10 @@ import { installKeptDraws, takeKeptDrawCounts } from './kept-draws';
 import { LAST_PLACES_KEY, LastPlaces } from './last-places';
 import { installMotionVectors, motionVectorOutput } from './motion-vectors';
 import { setInputRefresh } from './node-inputs';
-import { addRefreshRule } from './observer-refresh';
+import { addRefreshRule, watched } from './observer-refresh';
 import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
+import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
+import { SkinPalettes } from './skin-palettes';
 import { FIXED_NODES_KEY, installInputRefresh, staticDrawsFrame } from './static-draws';
 
 interface Record3 {
@@ -84,6 +86,13 @@ describe('kept draws', () => {
     for (let i = 0; i < 5; i += 1) frame(mesh);
     expect(frame(mesh)).toBe(1);
     return mesh;
+  };
+  /** A batch of two boxes, and the columns its copies are placed by. */
+  const batchOfTwo = (): { mesh: THREE.Mesh; columns: THREE.InterleavedBuffer } => {
+    const { mesh } = createAttributeInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 2);
+    (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 2;
+    const columns = Object.values(mesh.geometry.attributes).flatMap((a) => ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? [(a as THREE.InterleavedBufferAttribute).data] : []))[0]!;
+    return { mesh, columns };
   };
   const pixel = (): THREE.DataTexture => {
     const t = new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -263,6 +272,55 @@ describe('kept draws', () => {
     expect(frame(a, b)).toBe(2);
   });
 
+  it('of characters\' parts drawn from their pool stand while the pool is written every frame, which is sent before them, until its buffer is another', () => {
+    const pool = new SkinPalettes();
+    const rig = (bones: number): THREE.Skeleton => {
+      const chain = Array.from({ length: bones }, () => new THREE.Bone());
+      const s = new THREE.Skeleton(chain);
+      expect(pool.attach(s)).not.toBeNull();
+      return s;
+    };
+    const walker = rig(4);
+    const part = (material: THREE.Material): THREE.Mesh => {
+      const box = new THREE.BoxGeometry();
+      const n = box.getAttribute('position').count;
+      box.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(n * 4), 4));
+      box.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(n * 4).fill(0.25), 4));
+      const { mesh } = createAttributeInstancedMesh(box, material, 2, { paletteBases: true });
+      mesh.userData[SKIN_DRAW_KEY] = { pool, bind: new THREE.Matrix4(), morphs: null } satisfies SkinDraw;
+      return mesh;
+    };
+    const nodes = new MeshStandardNodeMaterial();
+    nodes.colorNode = vec3(uniform(0.5), 0, 0);
+    const parts = [part(new THREE.MeshStandardMaterial()), part(nodes)];
+    /** A step of the walker, and the frame. */
+    const step = (): number => {
+      walker.bones[0]!.position.x += 0.1;
+      walker.bones[0]!.updateMatrixWorld(true);
+      pool.write();
+      return frame(...parts);
+    };
+    for (let i = 0; i < 6; i += 1) step();
+    for (let i = 0; i < 3; i += 1) {
+      card.written.length = 0;
+      card.sent.length = 0;
+      expect(step()).toBe(2);
+      expect(card.written).toEqual([pool.attribute]);
+      // Which half of it is this frame's goes with what the program's draws share, and nothing of their own does.
+      expect(new Set(card.sent.map((b) => (b as { name: string }).name))).toEqual(new Set(['render']));
+    }
+    // More characters than it has room for: a larger buffer is to be bound.
+    const { attribute } = pool;
+    rig(1000);
+    expect(pool.attribute).not.toBe(attribute);
+    const { bound } = card;
+    expect(step()).toBe(0);
+    expect(card.bound).toBe(bound + 2);
+    for (let i = 0; i < 4; i += 1) step();
+    expect(step()).toBe(2);
+    pool.dispose();
+  });
+
   it('are told by the picture their own caster is cut out by, though one material stands in for all of them in a shadow pass', () => {
     scene.overrideMaterial = withPlainShadow(Object.assign(new NodeMaterial(), { isShadowPassMaterial: true }));
     const cut = (map: THREE.Texture): THREE.Mesh => still(new THREE.MeshStandardMaterial({ map, alphaTest: 0.5 }));
@@ -307,6 +365,62 @@ describe('kept draws', () => {
     expect(card.written).toEqual([columns, columns]);
     expect(render(mesh)).toBe(1);
     expect(card.written).toHaveLength(2);
+  });
+
+  it('of a batch stand though its copies are listed anew before each of its draws, where no motion is asked for', () => {
+    scene.overrideMaterial = withPlainShadow(Object.assign(new NodeMaterial(), { isShadowPassMaterial: true }));
+    const { mesh, columns } = batchOfTwo();
+    const listed = (draw: (m: THREE.Mesh) => number): number => {
+      columns.needsUpdate = true;
+      card.written.length = 0;
+      const n = draw(mesh);
+      expect(card.drawn.map((d) => d.object)).toEqual([mesh]);
+      expect(card.written).toEqual([columns]);
+      return n;
+    };
+    frame(mesh);
+    const kept = Array.from({ length: 4 }, () => [listed(render), listed(frame)]).flat();
+    expect(kept.slice(0, 2)).toEqual([0, 0]);
+    expect(kept.slice(2)).toEqual([1, 1, 1, 1, 1, 1]);
+    // It goes somewhere else, and stays there.
+    mesh.matrixWorld.makeTranslation(1, 0, 0);
+    expect(listed(frame)).toBe(0);
+    expect(Array.from({ length: 4 }, () => listed(frame)).pop()).toBe(1);
+  });
+
+  it('are tried ever more seldom while something about them changes every time, and as before once they lasted', () => {
+    let tries = 0;
+    addRefreshRule('light-volume', (needs) =>
+      watched((draw, f) => needs(draw, f), {
+        own: () => {
+          tries += 1;
+          return () => true;
+        },
+      }),
+    );
+    try {
+      const { mesh, columns } = batchOfTwo();
+      const moves = (times: number): number => {
+        tries = 0;
+        for (let i = 0; i < times; i += 1) {
+          mesh.matrixWorld.elements[12]! += 1;
+          expect(frame(mesh)).toBe(0);
+        }
+        return tries;
+      };
+      expect(moves(200)).toBe(6);
+      expect(moves(96)).toBe(1);
+      // At rest, it settles and lasts.
+      for (let i = 0; i < 100; i += 1) frame(mesh);
+      expect(moves(3)).toBe(1);
+      for (let i = 0; i < 3; i += 1) {
+        columns.needsUpdate = true;
+        frame(mesh);
+      }
+      expect(frame(mesh)).toBe(1);
+    } finally {
+      addRefreshRule('light-volume', () => null);
+    }
   });
 
   it('go through three when what is written into their buffers comes with another value of the object: the places a batch had its moved copies at', () => {

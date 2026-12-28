@@ -30,6 +30,7 @@ import { choosesWhatIsDrawn } from './draw-hooks';
 import type { N } from './effects-tsl';
 import { instanceSphereBounds } from './instance-prepare';
 import { lastMatrixOf } from './last-places';
+import { sendWritten, type HeldBuffers } from './node-inputs';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
@@ -322,15 +323,15 @@ const applyPoolSkinning = Fn((builder: NodeBuilder) => {
 
 /** What a skinned batch's draw last bound, per render object: the pool's buffer identity. */
 const paletteSeen = new WeakMap<object, { attribute: THREE.BufferAttribute | null }>();
-/** Last uploaded version of each buffer the skinned draws of a renderer share, so one draw per version triggers the upload. */
-const poolUploaded = new WeakMap<object, WeakMap<object, number>>();
+/** Last uploaded version of the instances' buffers of each renderer's skinned draws. */
+const instancesUploaded = new WeakMap<object, WeakMap<object, number>>();
 const DEFAULT_RENDERER = {};
 
 function uploadedVersionsFor(renderer: object): WeakMap<object, number> {
-  let map = poolUploaded.get(renderer);
+  let map = instancesUploaded.get(renderer);
   if (map === undefined) {
     map = new WeakMap();
-    poolUploaded.set(renderer, map);
+    instancesUploaded.set(renderer, map);
   }
   return map;
 }
@@ -341,17 +342,18 @@ function instancesOf(renderObject: { readonly geometry?: THREE.BufferGeometry })
 }
 
 /**
- * A full refresh when a render object first binds a pool buffer or when the pool's buffer changes identity,
- * plus one full refresh per (renderer, buffer version) so the shared storage buffer's update range uploads once.
- * The draw's instances likewise: the shadow passes' lists are written again between two passes of a frame
- * (pass-casters.ts), which the compare of static draws, made once a frame, does not see.
+ * A full refresh when a render object first binds a pool buffer or when the pool's buffer changes identity. What was
+ * written into it (in every frame somebody moves) is sent before the first draw that reads it: a full refresh for that
+ * alone would have one draw a frame worked out anew that nothing changed about.
+ * One full refresh per (renderer, buffer version) of the draw's instances likewise: the shadow passes' lists are
+ * written again between two passes of a frame (pass-casters.ts), which the compare of static draws, made once a frame,
+ * does not see.
  */
 function refreshOnPaletteChange(base: NeedsRefresh): NeedsRefresh {
-  return (renderObject, frame) => {
-    const d = renderObject.object.userData[SKIN_DRAW_KEY] as SkinDraw | undefined;
-    const pool = d?.pool.attribute ?? null;
-    const instances = instancesOf(renderObject as unknown as { geometry?: THREE.BufferGeometry });
-    if (d !== undefined) setActiveSkinFrame(d.pool.frameValue);
+  const refreshed: NeedsRefresh = (renderObject, frame) => {
+    const pool = activePoolOf(renderObject.object);
+    const d = renderObject as unknown as { geometry?: THREE.BufferGeometry; readonly _geometries: { readonly attributes: HeldBuffers } };
+    const instances = instancesOf(d);
     let refresh = base(renderObject, frame);
     const uploaded = uploadedVersionsFor((frame as { renderer?: object } | null)?.renderer ?? DEFAULT_RENDERER);
     const was = paletteSeen.get(renderObject);
@@ -359,14 +361,27 @@ function refreshOnPaletteChange(base: NeedsRefresh): NeedsRefresh {
       if (was === undefined) paletteSeen.set(renderObject, { attribute: pool });
       else was.attribute = pool;
       refresh = RenderObjectRefreshType.FULL;
-    } else if (pool !== null && uploaded.get(pool) !== pool.version) refresh = RenderObjectRefreshType.FULL;
-    else if (instances !== null && uploaded.get(instances) !== instances.version) refresh = RenderObjectRefreshType.FULL;
-    if (refresh === RenderObjectRefreshType.FULL) {
-      if (pool !== null) uploaded.set(pool, pool.version);
-      if (instances !== null) uploaded.set(instances, instances.version);
-    }
+    } else if (instances !== null && uploaded.get(instances) !== instances.version) refresh = RenderObjectRefreshType.FULL;
+    if (refresh !== RenderObjectRefreshType.FULL) {
+      if (pool !== null) sendWritten(d._geometries.attributes, pool);
+    } else if (instances !== null) uploaded.set(instances, instances.version);
     return refresh;
   };
+  // (What is written into the pool and into its instances, a kept draw has sent by itself.)
+  return watched(refreshed, {
+    own: ({ object }) => {
+      const was = activePoolOf(object);
+      return () => activePoolOf(object) === was;
+    },
+  });
+}
+
+/** The pool's buffer that a draw of `o` skins from (null: from none), whose frame the render's builds read from here on. */
+function activePoolOf(o: THREE.Object3D): SkinDraw['pool']['attribute'] | null {
+  const d = o.userData[SKIN_DRAW_KEY] as SkinDraw | undefined;
+  if (d === undefined) return null;
+  setActiveSkinFrame(d.pool.frameValue);
+  return d.pool.attribute;
 }
 
 /** What three's `instance()` does for an `InstancedMesh`, with the matrix from the columns. */
