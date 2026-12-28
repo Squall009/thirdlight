@@ -174,7 +174,7 @@ async function lamplit() {
   const live = await deviceRenderer();
   const scene = new THREE.Scene();
   let revision = 0;
-  const atlas = new AdapterShadowAtlas({ movers: () => ({ changed: [], shown: [], moved: [], still: [], relevelled: [] }), staticRevision: () => revision }, 2048);
+  const atlas = new AdapterShadowAtlas({ movers: () => ({ changed: [], changedBy: [], shown: [], moved: [], movedBy: [], still: [], relevelled: [] }), staticRevision: () => revision }, 2048);
   const view = new THREE.PerspectiveCamera(70, 1, 0.1, 200);
   view.position.set(8, 6, 20);
   view.updateMatrixWorld(true);
@@ -319,7 +319,7 @@ describe('shadow programs built ahead of a held set\'s first frame', () => {
     // No lamp has a tile yet: there is nothing to match.
     expect(l.atlas.warmCasters(l.renderer as unknown as AtlasRenderer, l.scene, [fern], [])).toBe(0);
     l.first();
-    for (let i = 0; i < 3; i += 1) l.frame();
+    for (let i = 0; i < 8; i += 1) l.frame();
     l.atOnce.length = 0;
     const lampPipelines: Promise<void>[] = [];
     expect(l.atlas.warmCasters(l.renderer as unknown as AtlasRenderer, l.scene, [fern], lampPipelines)).toBe(1);

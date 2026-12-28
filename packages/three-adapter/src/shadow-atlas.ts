@@ -38,18 +38,25 @@
  * - **Redraws, a view at a time.** A tile is one view of its light, and
  *   drawing it is a pass of its own: what it costs the page does not shrink
  *   with its size, so a frame draws {@link atlasViewsAFrame} of them at most
- *   (and {@link ATLAS_REDRAW_SHARE} of the atlas's texels). Only the views
- *   that something moved in, that show something which has left, or whose
- *   static casters changed are drawn again. New tiles and a resized light's
- *   are drawn over several frames too, and are sampled once all are there.
- *   A light that moved is the exception: its views are drawn together, from
- *   one place, and until then it is sampled from where it was.
- * - **Turns.** The light largest on screen goes first, every frame, and leaves
- *   at least one view for the others. Those go by rank, but one that waited
- *   {@link ATLAS_REDRAW_WAIT_FRAMES} frames goes ahead of the rest, the longest
- *   waiting first: characters walking by the best lamps would otherwise leave
- *   the others' shadows stale, and new ones unshadowed, for as long as they
- *   walk there. A tile left over keeps its last depth until its turn.
+ *   (and {@link ATLAS_REDRAW_SHARE} of the atlas's texels; one of which all
+ *   casters are drawn counts as several). Only the views
+ *   that show something which came, left or was built anew are drawn again,
+ *   and those in which something moved so far that the tile would show it:
+ *   how far is added up from frame to frame, as the light sees it
+ *   ({@link AtlasRequest.strayed}), and a view is due at
+ *   {@link ATLAS_DUE_TEXELS} of its texels. A banner in the wind and a figure
+ *   that breathes come due every few frames, a runner in every one.
+ *   New tiles and a resized light's are drawn over several frames too, and are
+ *   sampled once all are there. A light that moved is the exception: its views
+ *   are drawn together, from one place, and until then it is sampled from where
+ *   it was.
+ * - **Turns.** There are nearly always more views due than a frame draws. The
+ *   ones go first that have been the most wrong on screen for the longest: each
+ *   frame a view waits, how far off it is adds to its claim, by its light's
+ *   rank. So a view that shows a runner by a near lamp comes round more often
+ *   than one with a curtain by a far one, and none waits for ever. The light
+ *   largest on screen, when it moves, goes every frame, and leaves at least one
+ *   view for the others. A tile left over keeps its last depth until its turn.
  * - **Eviction.** A light without room takes a tile from a holder only when
  *   it outranks it by {@link ATLAS_EVICT_MARGIN}: two lights of about the
  *   same rank would otherwise take the tile from each other in turn.
@@ -82,18 +89,22 @@ export const ATLAS_REDRAW_SHARE = 0.5;
 /** The longest frame interval the views a frame are cut for (ms): a faster display's frames are shorter, and there are more of them. */
 const WHOLE_VIEWS_INTERVAL_MS = 1000 / 60;
 /**
- * Views drawn a frame at most into an atlas of `side`: two, and one more for each 1,024 texels of its side; on a
+ * Views drawn a frame at most into an atlas of `side`: two, and one more for each 4,096 texels of its side; on a
  * display faster than 60 Hz as many a second (two a frame at least).
  */
 export function atlasViewsAFrame(side: number, intervalMs: number | null = null): number {
-  const views = 2 + Math.floor(side / 1024);
+  const views = 2 + Math.floor(side / 4096);
   return intervalMs === null ? views : Math.max(2, Math.round(views * Math.min(1, intervalMs / WHOLE_VIEWS_INTERVAL_MS)));
 }
-/**
- * Frames a light waiting for its redraw lets better-ranked ones go first; then it goes ahead of them. Small, so a
- * moving shadow under a lesser lamp lags by a few frames at most.
- */
-export const ATLAS_REDRAW_WAIT_FRAMES = 3;
+/** A view is drawn again once what moved in it can be this many of its tile's texels from where it shows it. */
+export const ATLAS_DUE_TEXELS = 1;
+/** How far off a view is that lacks something, shows something that is gone, or was never drawn: as if all of it had moved this far (metres a metre from the light). */
+const ATLAS_CHANGED_BY = 0.1;
+/** A view all of whose casters are drawn counts as this many of those a frame draws: the others copy what stands from a layer, and draw what moves. */
+const ATLAS_ANEW_VIEWS = 3;
+/** The rank a light's claim to a turn counts with, at least and at most: the far ones wait a few times as long as the near ones, not for ever. */
+const CLAIM_RANK_MIN = 0.1;
+const CLAIM_RANK_MAX = 1;
 /** How many times a holder's rank a light must have to take its tile when the atlas is full. */
 export const ATLAS_EVICT_MARGIN = 1.25;
 /** The reach a light without a range is ranked with (m). */
@@ -215,8 +226,12 @@ export interface AtlasRequest {
   readonly fade: number;
   /** The views its shadow takes (absent: 1, a spot's; a point light's 6), each a tile of {@link FACE_TILE_MIN}–{@link FACE_TILE_MAX}. */
   readonly faces?: number;
-  /** Views that can show something else than at the last frame: something moved in them, or a static caster there changed. */
+  /** Views that show something else than at the last frame: something came or left there, or a static caster changed. */
   readonly dirty?: number;
+  /** How far what moves in each view went since the last frame, as the light sees it (metres a metre from it; absent: nothing did). */
+  readonly strayed?: ArrayLike<number>;
+  /** Views in which all casters are drawn when they are drawn next, not only those that move. */
+  readonly anew?: number;
   /** Views that something able to move is in now, whether it moved or not: drawn once more when it has left. */
   readonly moving?: number;
   /** It moved or turned since the last frame. */
@@ -252,10 +267,13 @@ interface Held {
   stale: number;
   shows: number;
   moving: number;
+  /** How far off each view can be since it was drawn ({@link AtlasRequest.strayed}, added up), and its claim to the next turn. */
+  readonly off: Float64Array;
+  readonly claim: Float64Array;
+  /** Those that take long to draw ({@link AtlasRequest.anew}). */
+  anew: number;
   /** It moved since its tiles were drawn. */
   moved: boolean;
-  /** The view drawn last (the next turn begins after it). */
-  last: number;
   /** Frames its rank has asked for another size, the size it asks for, and one it found no room for (0: none). */
   asking: number;
   wants: number;
@@ -295,14 +313,15 @@ export interface ShadowAtlasDiagnostics {
 const SMALLEST_TILE = Math.min(SPOT_TILE_MIN, FACE_TILE_MIN);
 
 const byRank = (a: AtlasRequest, b: AtlasRequest): number => b.rank - a.rank;
-/** Redraw order: overdue lights first, longest waiting first; then best rank. */
-function byTurn(a: Held, b: Held): number {
-  const ao = a.waited >= ATLAS_REDRAW_WAIT_FRAMES;
-  const bo = b.waited >= ATLAS_REDRAW_WAIT_FRAMES;
-  if (ao !== bo) return ao ? -1 : 1;
-  if (ao && a.waited !== b.waited) return b.waited - a.waited;
-  return b.rank - a.rank;
+
+/** Views of a light that could be drawn this frame, one or all of them, how many they count as, and their claim. */
+interface Turn {
+  readonly h: Held;
+  readonly views: number;
+  readonly counts: number;
+  readonly claim: number;
 }
+const byClaim = (a: Turn, b: Turn): number => (a.claim === b.claim ? 0 : b.claim - a.claim);
 
 function texelsOf(tiles: readonly AtlasTile[] | null): number {
   return tiles === null ? 0 : tiles.length * tiles[0]!.size ** 2;
@@ -321,18 +340,9 @@ function dueViews(h: Held): number {
   return h.moved ? h.all : h.stale;
 }
 
-/** `count` of a light's views `due`, those after the one drawn last first: each comes to its turn. */
-function nextViews(h: Held, due: number, count: number): number {
-  let bits = 0;
-  const from = h.last;
-  for (let i = 1; i <= h.faces && count > 0; i += 1) {
-    const v = (from + i) % h.faces;
-    if ((due & (1 << v)) === 0) continue;
-    bits |= 1 << v;
-    count -= 1;
-    h.last = v;
-  }
-  return bits;
+/** Whether a light's tiles are being made: those it was given last are not all drawn yet. */
+function making(h: Held): boolean {
+  return h.next !== null || !h.drawn;
 }
 
 export class ShadowAtlasPlan {
@@ -343,6 +353,7 @@ export class ShadowAtlasPlan {
   private readonly wanted = new Map<object, AtlasRequest>();
   private readonly ranked: AtlasRequest[] = [];
   private readonly queue: Held[] = [];
+  private readonly turns: Turn[] = [];
   private frame = 0;
   /** The last schedule's views and texels drawn, and its longest wait. */
   private drawn = 0;
@@ -434,7 +445,18 @@ export class ShadowAtlasPlan {
   private note(h: Held, r: AtlasRequest): void {
     h.moving = (r.moving ?? 0) & h.all;
     // A view that something has left still shows it.
-    h.stale |= ((r.dirty ?? 0) | (h.shows & ~h.moving)) & h.all;
+    const changed = ((r.dirty ?? 0) | (h.shows & ~h.moving)) & h.all;
+    h.stale |= changed;
+    h.anew = r.anew ?? 0;
+    // A tile of `size` texels is two metres across a metre from the light (a face's 90°).
+    const due = h.tile === null ? Number.POSITIVE_INFINITY : (2 * ATLAS_DUE_TEXELS) / h.tile[0]!.size;
+    for (let v = 0; v < h.faces; v += 1) {
+      if ((changed & (1 << v)) !== 0) h.off[v] = Math.max(h.off[v]!, ATLAS_CHANGED_BY);
+      const strayed = r.strayed?.[v] ?? 0;
+      if (strayed === 0) continue;
+      h.off[v]! += strayed;
+      if (h.off[v]! >= due) h.stale |= 1 << v;
+    }
     if (r.moved !== true) return;
     h.moved = true;
     // Views drawn from where it was do not go with those drawn from here.
@@ -487,66 +509,75 @@ export class ShadowAtlasPlan {
   }
 
   /**
-   * Which views are drawn this frame (each holder's `draw` and `views`), at most `views` of them and `texels` large:
-   * the best-ranked light's first (`ranked`'s order), all but one of them at most while others wait; then the others in
-   * their turn ({@link byTurn}), one view at least.
+   * Which views are drawn this frame (each holder's `draw` and `views`), at most `views` of them and `texels` large (one
+   * at least; one drawn anew counts as {@link ATLAS_ANEW_VIEWS}): those with the largest claims. A light that moved
+   * needs all of its at once: the best-ranked one has them every frame, another once the frames it waited had room for
+   * them, before the rest.
    */
   private scheduleRedraws(ranked: readonly AtlasRequest[], views: number, texels: number): void {
     this.drawn = 0;
     this.spent = 0;
     this.longest = 0;
-    const queue = this.queue;
-    queue.length = 0;
+    const { queue, turns } = this;
+    queue.length = turns.length = 0;
+    let left = views;
     for (const r of ranked) {
       const h = this.held.get(r.key)!;
       h.draw = null;
       h.views = 0;
-      if (h.tile === null || dueViews(h) === 0) h.waited = 0;
-      else queue.push(h);
+      const due = h.tile === null ? 0 : dueViews(h);
+      if (due === 0) {
+        h.waited = 0;
+        continue;
+      }
+      queue.push(h);
+      if (h.moved) {
+        if (queue.length === 1) {
+          this.turnFor(h, h.all);
+          left = Math.max(1, views - this.drawn);
+        } else if ((h.waited + 1) * left >= h.faces) turns.push({ h, views: h.all, counts: h.faces, claim: Number.POSITIVE_INFINITY });
+        continue;
+      }
+      const rank = Math.min(Math.max(h.rank, CLAIM_RANK_MIN), CLAIM_RANK_MAX);
+      for (let v = 0; v < h.faces; v += 1) {
+        if ((due & (1 << v)) === 0) continue;
+        h.claim[v]! += rank * (making(h) ? ATLAS_CHANGED_BY : h.off[v]!);
+        turns.push({ h, views: 1 << v, counts: making(h) || (h.anew & (1 << v)) !== 0 ? ATLAS_ANEW_VIEWS : 1, claim: h.claim[v]! });
+      }
     }
-    const best = queue.shift();
-    if (best === undefined) return;
-    this.turnFor(best, queue.length > 0 ? views - 1 : views, texels, true);
-    queue.sort(byTurn);
-    const left = Math.max(1, views - this.drawn);
-    const taken = this.drawn;
+    turns.sort(byClaim);
+    let counted = 0;
+    for (const t of turns) {
+      const tile = (t.h.next ?? t.h.tile!)[0]!.size ** 2;
+      if (counted > 0 && (counted + t.counts > left || this.spent + countOf(t.views) * tile > texels)) continue;
+      counted += t.counts;
+      this.turnFor(t.h, t.views);
+    }
     for (const h of queue) {
-      const first = this.drawn === taken;
-      // One that moved needs all its views at once: past what is left it goes when the frames it waited had room for them.
-      this.turnFor(h, left - (this.drawn - taken), texels - this.spent, first && (!h.moved || (h.waited + 1) * left >= h.faces));
+      // A light passed over counts a frame of waiting, and so does one whose new tiles are not complete.
+      const wait = h.waited + (h.views === 0 ? 1 : 0);
+      this.longest = Math.max(this.longest, wait);
+      h.waited = h.views === 0 || (making(h) && (dueViews(h) & ~h.views) !== 0) ? h.waited + 1 : 0;
     }
   }
 
-  /**
-   * A light's turn: as many of its due views as `views` and `texels` hold, or none; `anyway`: one at least, and all of
-   * one that moved. A light passed over counts a frame of waiting, and so does one whose new tiles are not complete.
-   */
-  private turnFor(h: Held, views: number, texels: number, anyway: boolean): void {
-    const tiles = h.next ?? h.tile!;
-    const each = tiles[0]!.size ** 2;
-    const due = dueViews(h);
-    const want = countOf(due);
-    const fit = Math.min(views, Math.floor(texels / each));
-    let n = h.moved ? (want <= fit ? want : 0) : Math.min(want, Math.max(0, fit));
-    if (n === 0 && anyway) n = h.moved ? want : 1;
-    const wait = h.waited + (n === 0 ? 1 : 0);
-    this.longest = Math.max(this.longest, wait);
-    const making = h.next !== null || !h.drawn;
-    h.waited = n === 0 || (making && n < want) ? h.waited + 1 : 0;
-    if (n === 0) return;
-    h.draw = tiles;
-    h.views = nextViews(h, due, n);
+  /** `views` of a light are drawn this frame. */
+  private turnFor(h: Held, views: number): void {
+    h.draw = h.next ?? h.tile!;
+    h.views |= views;
+    const n = countOf(views);
     this.drawn += n;
-    this.spent += n * each;
+    this.spent += n * h.draw[0]!.size ** 2;
   }
 
   /** A light's `views` were drawn: they show what is in them now, and new tiles are sampled once none is missing. */
   private drew(h: Held): void {
     const views = h.views;
     h.stale &= ~views;
+    for (let v = 0; v < h.faces; v += 1) if ((views & (1 << v)) !== 0) h.off[v] = h.claim[v] = 0;
     h.shows = (h.shows & ~views) | (h.moving & views);
     if (views === h.all) h.moved = false;
-    if (h.next === null && h.drawn) return;
+    if (!making(h)) return;
     h.missing &= ~views;
     if (h.missing !== 0) return;
     if (h.next !== null) {
@@ -630,6 +661,7 @@ export class ShadowAtlasPlan {
     h.next = null;
     h.missing = 0;
     h.stale = h.all;
+    for (let v = 0; v < h.faces; v += 1) h.off[v] = Math.max(h.off[v]!, ATLAS_CHANGED_BY);
   }
 
   private drop(key: object, h: Held, forget = true): void {
@@ -660,8 +692,10 @@ function newHeld(faces: number, asked: number, moving: number): Held {
     stale: 0,
     shows: 0,
     moving,
+    off: new Float64Array(faces),
+    claim: new Float64Array(faces),
+    anew: 0,
     moved: false,
-    last: -1,
     asking: 0,
     wants: 0,
     denied: 0,

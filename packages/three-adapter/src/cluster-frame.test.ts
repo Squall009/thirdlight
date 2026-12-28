@@ -42,7 +42,7 @@ function stage() {
       told.changed += 1;
       if (turns.shown) turns.turning = true;
     },
-    movers: () => ({ changed: [], shown: [], moved: [], still: [], relevelled: [] }), staticRevision: () => 0, drawAgain: () => void (told.again += 1),
+    movers: () => ({ changed: [], changedBy: [], shown: [], moved: [], movedBy: [], still: [], relevelled: [] }), staticRevision: () => 0, drawAgain: () => void (told.again += 1),
   });
   const { renderer } = recordingRenderer();
   const add = (id: string, light: Record<string, unknown>): void => {

@@ -9,7 +9,7 @@
 import { mulberry32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
-import { ATLAS_EVICT_MARGIN, ATLAS_FADE_SECONDS, ATLAS_FADE_STEP_MAX, ATLAS_HOLD_FRAMES, ATLAS_REDRAW_SHARE, ATLAS_REDRAW_WAIT_FRAMES, atlasViewsAFrame, FACE_TILE_MAX, FACE_TILE_MIN, QuadAllocator, ShadowAtlasPlan, shadowRank, SPOT_TILE_MAX, SPOT_TILE_MIN, tileSizeFor, type AtlasGrant, type AtlasRequest, type AtlasTile } from './shadow-atlas';
+import { ATLAS_DUE_TEXELS, ATLAS_EVICT_MARGIN, ATLAS_FADE_SECONDS, ATLAS_FADE_STEP_MAX, ATLAS_HOLD_FRAMES, ATLAS_REDRAW_SHARE, atlasViewsAFrame, FACE_TILE_MAX, FACE_TILE_MIN, QuadAllocator, ShadowAtlasPlan, shadowRank, SPOT_TILE_MAX, SPOT_TILE_MIN, tileSizeFor, type AtlasGrant, type AtlasRequest, type AtlasTile } from './shadow-atlas';
 
 function overlaps(a: AtlasTile, b: AtlasTile): boolean {
   return a.x < b.x + b.size && b.x < a.x + a.size && a.y < b.y + b.size && b.y < a.y + a.size;
@@ -91,8 +91,8 @@ describe('the shadow atlas plan', () => {
     const plan = new ShadowAtlasPlan(4096);
     const requests = Array.from({ length: 20 }, (_, i) => req(i, 2 / (i + 1)));
     const first = plan.update(requests, 1 / 60);
-    // New tiles: drawn (as many as a frame draws), not sampled until drawn, then faded in.
-    expect(viewsDrawn(first)).toBe(atlasViewsAFrame(4096));
+    // New tiles: drawn (one a frame: all casters go into one that is drawn for the first time, so it counts as several), not sampled until drawn, then faded in.
+    expect(viewsDrawn(first)).toBe(1);
     const g0 = first.get(keys[0]!)!;
     expect(g0.draw).not.toBeNull();
     expect(g0.intensity).toBeGreaterThan(0);
@@ -126,7 +126,8 @@ describe('the shadow atlas plan', () => {
       plan.update(requests, 1);
       frames += 1;
     }
-    expect(frames).toBe(Math.ceil(ATLAS_FADE_SECONDS / ATLAS_FADE_STEP_MAX));
+    // (The second of them is drawn in the frame after the first's.)
+    expect(frames).toBe(1 + Math.ceil(ATLAS_FADE_SECONDS / ATLAS_FADE_STEP_MAX));
     // The frame that settles it draws nothing: a host's last frame says the atlas is still.
     expect(plan.diagnostics()).toMatchObject({ tiled: 3, waiting: 0, drawn: 0 });
     expect(plan.update(requests, 1).get(keys[2]!)!.intensity).toBe(1);
@@ -288,12 +289,12 @@ describe('the shadow atlas plan', () => {
 
   it('draws no more views a frame than its limit, however many lights are dirty, and every view within its turn', () => {
     const views = (hz: number | null): number[] => [512, 1024, 2048, 4096, 8192].map((side) => atlasViewsAFrame(side, hz === null ? null : 1000 / hz));
-    expect(views(null)).toEqual([2, 3, 4, 6, 10]);
+    expect(views(null)).toEqual([2, 2, 2, 3, 4]);
     expect(views(30)).toEqual(views(null));
     expect(views(60)).toEqual(views(null));
     // As many a second on a faster display, not as many a frame.
-    expect(views(120)).toEqual([2, 2, 2, 3, 5]);
-    expect(views(144)).toEqual([2, 2, 2, 3, 4]);
+    expect(views(90)).toEqual([2, 2, 2, 2, 3]);
+    expect(views(120)).toEqual([2, 2, 2, 2, 2]);
     for (const side of [512, 1024, 2048, 4096, 8192]) {
       const plan = new ShadowAtlasPlan(side);
       const limit = atlasViewsAFrame(side);
@@ -320,34 +321,99 @@ describe('the shadow atlas plan', () => {
           }
         }
       }
-      // The best light has its view every frame; the others share the rest, a light a turn and a view of it at least.
+      // All far from the eye and as wrong as each other: they take turns.
       expect(drawnAt.size).toBe(views);
-      const round = Math.ceil((lights.length - 1) / (limit - 1)) + 1;
+      const round = Math.ceil(views / limit) + 1;
       expect(reported, `${side}: the longest a light waited`).toBeLessThanOrEqual(round);
-      expect(longest, `${side}: the longest a view waited`).toBeLessThanOrEqual(6 * (round + 1));
+      expect(longest, `${side}: the longest a view waited`).toBeLessThanOrEqual(round);
     }
   });
 
-  it('draws the light largest on screen every frame while characters walk by, and the others and a newcomer in their turn', () => {
-    // The low tier's 2,048 atlas, four views a frame: a near spot, a second one, a point light, and one that comes into view.
-    const plan = new ShadowAtlasPlan(2048);
-    const lamps = (dirty: boolean, extra: AtlasRequest[] = []): AtlasRequest[] => [req(0, 1, dirty ? 1 : 0), req(1, 0.6, dirty ? 1 : 0), cube(2, 0.5, dirty ? ALL : 0), ...extra];
-    settle(plan, lamps(false), 80);
-    expect(plan.diagnostics()).toMatchObject({ tiled: 3, waiting: 0, drawn: 0 });
-    const bound = ATLAS_REDRAW_WAIT_FRAMES + 3;
-    const lastDrawn = new Map<object, number>();
-    let newcomerShown = -1;
-    for (let f = 0; f < 120; f += 1) {
-      const g = plan.update(lamps(true, f >= 60 ? [req(3, 0.3, 1)] : []), 1 / 60);
-      expect(viewsDrawn(g)).toBeLessThanOrEqual(atlasViewsAFrame(2048));
-      expect(viewsOf(g.get(keys[0]!)), `frame ${f}: the best light`).toBe(1);
-      for (const [key, x] of g) if (viewsOf(x) !== 0) lastDrawn.set(key, f);
-      for (const [key, x] of g) if (x.tiles !== null) expect(f - (lastDrawn.get(key) ?? 0)).toBeLessThanOrEqual(bound);
-      const n = g.get(keys[3]!);
-      if (n !== undefined && n.intensity > 0 && newcomerShown < 0) newcomerShown = f;
+  it('draws a view once what moved in it can be a texel of its tile from where the tile shows it, and not before', () => {
+    const plan = new ShadowAtlasPlan(4096);
+    const near = cube(0, 1);
+    const far = cube(1, 0.1);
+    settle(plan, [near, far], 80);
+    const sizes = [near, far].map((r) => plan.update([near, far], 1 / 60).get(r.key)!.tiles![0]!.size);
+    expect(sizes).toEqual([FACE_TILE_MAX, FACE_TILE_MAX / 4]);
+    // A curtain sways in one view of each: a quarter of a texel of the near one's tile a frame, a sixteenth of the far one's.
+    const step = (2 * ATLAS_DUE_TEXELS) / FACE_TILE_MAX / 4;
+    const sway = [0, step, 0, 0, 0, 0];
+    const drawn = [0, 0];
+    for (let f = 0; f < 64; f += 1) {
+      const g = plan.update([near, far].map((r) => ({ ...r, strayed: sway, moving: 0b10 })), 1 / 60);
+      [near, far].forEach((r, i) => {
+        const views = viewsOf(g.get(r.key));
+        expect([0, 0b10]).toContain(views);
+        drawn[i]! += count(views);
+      });
     }
-    expect(newcomerShown).toBeGreaterThanOrEqual(60);
-    expect(newcomerShown).toBeLessThanOrEqual(60 + bound);
+    expect(drawn).toEqual([16, 4]);
+    // It comes to rest before it went as far again: the tiles show it well enough, and a still view stops drawing.
+    const rest = plan.update([near, far].map((r) => ({ ...r, strayed: sway, moving: 0b10 })), 1 / 60);
+    expect(viewsDrawn(rest)).toBe(0);
+    expect(plan.moving()).toBe(false);
+  });
+
+  it('gives the views their turns by how wrong they are on screen, and leaves none waiting, a newcomer neither', () => {
+    // Far more is due than two views a frame.
+    const plan = new ShadowAtlasPlan(2048);
+    const step = 0.02;
+    /** Runners in every view of a near lamp and of two far ones, a curtain that sways in the first view of a second near one. */
+    const lamps: { r: AtlasRequest; strayed: number[] }[] = [
+      { r: cube(0, 1), strayed: Array(6).fill(step) },
+      { r: req(1, 0.9), strayed: [step / 4] },
+      { r: cube(2, 0.2), strayed: Array(6).fill(step) },
+      { r: cube(3, 0.05), strayed: Array(6).fill(step) },
+    ];
+    settle(plan, lamps.map((l) => l.r), 120);
+    const drawnAt = lamps.map((l) => l.strayed.map(() => 0));
+    const longest = lamps.map(() => 0);
+    const turns = lamps.map(() => 0);
+    let newcomerShown = -1;
+    const frames = 600;
+    for (let f = 1; f <= frames; f += 1) {
+      const g = plan.update([...lamps.map((l) => ({ ...l.r, strayed: l.strayed, moving: ALL })), ...(f >= 300 ? [req(4, 0.3)] : [])], 1 / 60);
+      // (The newcomer's only view is drawn for the first time, which is a frame's work.)
+      expect(viewsDrawn(g)).toBe(viewsOf(g.get(keys[4]!)) !== 0 && newcomerShown < 0 ? 1 : atlasViewsAFrame(2048));
+      lamps.forEach((l, i) => {
+        for (let v = 0; v < l.strayed.length; v += 1) {
+          if ((viewsOf(g.get(l.r.key)) & (1 << v)) === 0) continue;
+          longest[i] = Math.max(longest[i]!, f - drawnAt[i]![v]!);
+          turns[i]! += 1 / l.strayed.length;
+          drawnAt[i]![v] = f;
+        }
+      });
+      if (newcomerShown < 0 && (g.get(keys[4]!)?.intensity ?? 0) > 0) newcomerShown = f;
+    }
+    // The near lamp's runners the most often, about twice as often as the far one's and the slow curtain; the farthest too.
+    expect(turns[0]!).toBeGreaterThan(1.6 * turns[1]!);
+    expect(turns[0]!).toBeGreaterThan(1.6 * turns[2]!);
+    expect(turns[2]!).toBeGreaterThan(turns[3]!);
+    expect(Math.max(...longest)).toBeLessThanOrEqual(30);
+    expect(newcomerShown).toBeGreaterThanOrEqual(300);
+    expect(newcomerShown).toBeLessThanOrEqual(310);
+  });
+
+  it('draws a view whose casters are all drawn anew beside fewer others, so no frame draws much more than the next', () => {
+    const plan = new ShadowAtlasPlan(8192);
+    const lamps = [cube(0, 1), cube(1, 0.8)];
+    settle(plan, lamps, 80);
+    // Something moves in every view of both; a wall falls beside the second.
+    const moves = lamps.map((r) => ({ ...r, strayed: Array(6).fill(0.02), moving: ALL }));
+    for (let f = 0; f < 12; f += 1) expect(viewsDrawn(plan.update(moves, 1 / 60))).toBe(4);
+    const wall = [moves[0]!, { ...moves[1]!, dirty: 0b11, anew: 0b11 }];
+    const seen: number[] = [];
+    let anew = 0b11;
+    for (let f = 0; f < 12; f += 1) {
+      const g = plan.update(f === 0 ? wall : [moves[0]!, { ...moves[1]!, anew }], 1 / 60);
+      const walls = count(viewsOf(g.get(keys[1]!)) & anew);
+      expect(viewsDrawn(g)).toBe(walls > 0 ? 2 : 4);
+      anew &= ~viewsOf(g.get(keys[1]!));
+      seen.push(walls);
+    }
+    expect(Math.max(...seen)).toBe(1);
+    expect(anew).toBe(0);
   });
 
   it('draws only the views told dirty, once more when what moved there has left, and none of a light nothing changed for', () => {
@@ -371,21 +437,20 @@ describe('the shadow atlas plan', () => {
 
   it('draws a new light\'s views over several frames and samples them once all are there; a resized one keeps its old tiles until then', () => {
     const plan = new ShadowAtlasPlan(1024);
-    const limit = atlasViewsAFrame(1024);
     let drawn = 0;
     let frames = 0;
     for (; drawn !== ALL; frames += 1) {
       const g = plan.update([cube(0, 0.1)], 1 / 60).get(keys[0]!)!;
-      expect(count(g.views)).toBeLessThanOrEqual(limit);
+      expect(count(g.views)).toBe(1);
       drawn |= g.views;
       expect(g.tiles !== null).toBe(drawn === ALL);
     }
-    expect(frames).toBe(Math.ceil(6 / limit));
+    expect(frames).toBe(6);
     settle(plan, [cube(0, 0.1)]);
     const old = plan.update([cube(0, 0.1)], 1 / 60).get(keys[0]!)!.tiles!;
     // Nearer: larger tiles after the hold. Every frame shows the light with six tiles that were all drawn.
     drawn = 0;
-    for (let f = 0; f < ATLAS_HOLD_FRAMES + 4; f += 1) {
+    for (let f = 0; f < ATLAS_HOLD_FRAMES + 8; f += 1) {
       const g = plan.update([cube(0, 0.25)], 1 / 60).get(keys[0]!)!;
       drawn |= g.views;
       expect(g.intensity).toBe(1);
@@ -395,11 +460,11 @@ describe('the shadow atlas plan', () => {
   });
 
   it('draws the views of a light that moved together, and says it is not in place until then', () => {
-    const plan = new ShadowAtlasPlan(2048);
+    const plan = new ShadowAtlasPlan(4096);
     const best = req(0, 1, 1);
     settle(plan, [best, cube(1, 0.5)]);
     const moved = { ...cube(1, 0.5), moved: true };
-    // Three views are left beside the best light's: six at once is more than a frame's, so it goes when two frames had room for them.
+    // A frame draws three views: six at once are more, so it goes when two frames had room for them, before the rest.
     const first = plan.update([best, moved], 1 / 60).get(keys[1]!)!;
     expect(viewsOf(first)).toBe(0);
     expect(first.inPlace).toBe(false);

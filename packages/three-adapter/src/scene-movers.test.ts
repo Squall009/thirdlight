@@ -73,6 +73,14 @@ function changes(m: SceneMovers): number[] {
   return xs(m.movers(LAMP).changed);
 }
 
+/** How far what changed and what moved in a frame went (mm), after the frame's update. */
+function steps(m: SceneMovers): { changed: number[]; moved: number[] } {
+  m.update();
+  const { changedBy, movedBy } = m.movers(LAMP);
+  const mm = (by: ArrayLike<number>): number[] => Array.from(by, (v) => Math.round(v * 1000));
+  return { changed: mm(changedBy), moved: mm(movedBy) };
+}
+
 describe('what moves near the lamps', () => {
   it('a figure that stands is there and has not moved, though it is posed every frame; one that steps, lifts or turns a joint has', () => {
     for (const [scale, asked] of [[1, false], [0.01, false], [3, false], [1, true]] as const) {
@@ -185,6 +193,39 @@ describe('what moves near the lamps', () => {
     expect(frame(m)).toEqual([[], []]);
   });
 
+  it('says how far each went: the part of it that went the furthest, by a turn too; what came, left or was written in place, nobody knows', () => {
+    const m = new SceneMovers();
+    const crate = box(1);
+    const { skin, pose } = figure(4);
+    m.listed(crate);
+    m.listed(skin);
+    // Both came (and nobody knew where the figure's joints were before).
+    expect(steps(m)).toEqual({ changed: [Infinity, Infinity], moved: [Infinity] });
+    at(crate, 1.25);
+    m.moved(crate);
+    pose(4.2);
+    // The crate where it is and where it was.
+    expect(steps(m)).toEqual({ changed: [250, 250], moved: [200] });
+    // A door's leaf turns about its own middle: its corner goes, by its radius at most twice.
+    crate.matrixWorld.makeRotationY(0.1).setPosition(1.25, 0, 0);
+    m.moved(crate);
+    // The figure's arm turns: a joint carries a quarter of its radius.
+    pose(4.2, 0, 0.2);
+    const turned = steps(m);
+    expect(turned.changed.length).toBe(1);
+    expect(turned.changed[0]!).toBeGreaterThan(80);
+    expect(turned.changed[0]!).toBeLessThan(180);
+    expect(turned.moved.length).toBe(1);
+    expect(turned.moved[0]!).toBeGreaterThan(40);
+    expect(turned.moved[0]!).toBeLessThan(60);
+    // Told to have moved, and it did not.
+    m.moved(crate);
+    expect(steps(m)).toEqual({ changed: [0], moved: [] });
+    m.noteMoved([0, 0, 0, 1, 2, 0, 0, 1]);
+    m.unlisted(crate);
+    expect(steps(m)).toEqual({ changed: [Infinity, Infinity, Infinity], moved: [] });
+  });
+
   it('what the graph has not moved for a while stands, since the frame it was last moved in; what is posed, or shaped by anything else, does not', () => {
     const m = new SceneMovers();
     const crate = box(1);
@@ -205,17 +246,32 @@ describe('what moves near the lamps', () => {
     wait(5);
     expect(m.standsSince(crate)).toBe(first);
     expect([wall, flag, skin, box(9)].map((o) => m.standsSince(o))).toEqual([0, 0, 0, 0]);
-    // Moved, though it turned where it stands: it does not, and then it stands since later.
+    // Moved, though it turned where it stands: it does not, and then it stands since later. It only paused, so it has to stay longer now.
     m.moved(crate);
     expect(m.standsSince(crate)).toBe(0);
     wait(30);
+    expect(m.standsSince(crate)).toBe(0);
+    wait(60);
     const second = m.standsSince(crate);
     expect(second).toBeGreaterThan(first);
     // Its vertices are written again in place, or it is another shape now.
     crate.geometry.getAttribute('position').needsUpdate = true;
     expect(m.standsSince(crate)).toBe(0);
-    wait(30);
+    wait(90);
+    expect(m.standsSince(crate)).toBe(0);
+    wait(300);
     expect(m.standsSince(crate)).toBeGreaterThan(second);
+    // One carried about that pauses again and again counts as standing in ever fewer of its pauses.
+    const bag = box(5);
+    m.listed(bag);
+    let stood = 0;
+    for (let pause = 0; pause < 12; pause += 1) {
+      at(bag, 5 + pause * 0.1);
+      m.moved(bag);
+      wait(100);
+      if (m.standsSince(bag) !== 0) stood += 1;
+    }
+    expect(stood).toBe(2);
     crate.geometry = new THREE.SphereGeometry();
     expect(m.standsSince(crate)).toBe(0);
     m.unlisted(crate);

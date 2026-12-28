@@ -16,9 +16,14 @@
  * part itself, has gone {@link MOVED_M} from where it was when it last did: a
  * shadow is as fine as a lamp's texels, not finer.
  *
+ * How far each went is told with it (`movedBy`, `changedBy`): a sleeve in the
+ * wind changes a lamp's view less than a runner does, and waits longer for it.
+ *
  * What nobody marked static may still never move: most of a level's placed
  * models. One the graph has not moved for a while stands (`standsSince`), and
- * the atlas keeps its shadow as it does a static caster's until it moves.
+ * the atlas keeps its shadow as it does a static caster's until it moves. One
+ * that stood and moved again only paused (what a walker carries): each time it
+ * has to stand longer before it counts as standing again.
  *
  * Another level of detail of what stands is neither a move nor something new:
  * it stands for as long as the level before it did, and is told apart from
@@ -40,6 +45,9 @@ const JOINT_REACH = 0.25;
 const PART_NUMBERS = 9;
 /** Drawn frames a mesh stays where it is before it counts as standing: what moves is told of every frame. */
 const STANDS_AFTER = 20;
+/** Each time one that stood moves again it has to stay this many times as long as before, up to {@link STANDS_AFTER_MOST} frames. */
+const STANDS_LONGER = 4;
+const STANDS_AFTER_MOST = STANDS_AFTER * STANDS_LONGER ** 3;
 
 const _sphere = new THREE.Sphere();
 const _origin = new THREE.Vector3();
@@ -48,10 +56,14 @@ const _origin = new THREE.Vector3();
 export interface FrameMovers {
   /** Where the lamps see something else since the last drawn frame that is no static caster: it came, left, or was moved from there or to there. */
   readonly changed: ArrayLike<number>;
+  /** How far each of those went (m; Infinity: it came or left, or nobody knows). */
+  readonly changedBy: ArrayLike<number>;
   /** Where something was shown again that was kept from the frames: static casters among it. */
   readonly shown: ArrayLike<number>;
   /** Posed every frame, and moved since the last drawn one: where it is now (the views it was in are known by having shown it). */
   readonly moved: ArrayLike<number>;
+  /** How far the part of each that went the furthest did (m). */
+  readonly movedBy: ArrayLike<number>;
   /** Posed every frame, and stands as it did when it last moved. */
   readonly still: ArrayLike<number>;
   /** Where something that stands is drawn in another level of detail since the last drawn frame. */
@@ -66,13 +78,17 @@ interface Told {
   radius: number;
   frame: number;
   shape: number;
+  /** How it was placed ({@link PART_NUMBERS}), and the frames it has to stay there to stand. */
+  readonly place: Float64Array;
+  rest: number;
 }
 
 /** A thing with levels of detail that is not posed every frame. */
 interface Levelled {
-  /** Where it stood when a mesh of it was last told of, and the drawn frame since which it does. */
+  /** Where it stood when a mesh of it was last told of, the drawn frame since which it does, and the frames it has to stay there to stand. */
   readonly world: Float64Array;
   frame: number;
+  rest: number;
   /** The meshes of it in the scene. */
   readonly meshes: Set<THREE.Object3D>;
   /** Spheres of those that left it since the last drawn frame. */
@@ -90,12 +106,10 @@ function shapeOf(o: THREE.Object3D): number {
   return (Math.imul(n, 31) + (Number.isFinite(drawRange.count) ? drawRange.count : -1)) | 0;
 }
 
-/** Whether a part placed by the matrix `e` left the place `was` has of it (from `at`), or turned so that a point `arm` metres from its origin did. */
-function partMoved(e: ArrayLike<number>, was: Float64Array, at: number, arm: number): boolean {
+/** How far a part placed by the matrix `e` is from the place `was` has of it (from `at`), or a point `arm` metres from its origin by its turn if that went further, squared. */
+function partStep(e: ArrayLike<number>, was: Float64Array, at: number, arm: number): number {
   let far = 0;
   for (let i = 0; i < 3; i += 1) far += (e[12 + i]! - was[at + i]!) ** 2;
-  const step = MOVED_M * MOVED_M;
-  if (far > step) return true;
   // A turn moves at least one of two axes by most of what it moves any point; they are as long as the part is scaled.
   for (let axis = 0; axis < 2; axis += 1) {
     let turn = 0;
@@ -105,9 +119,9 @@ function partMoved(e: ArrayLike<number>, was: Float64Array, at: number, arm: num
       turn += (v - was[at + 3 + axis * 3 + i]!) ** 2;
       long += v * v;
     }
-    if (turn * arm * arm > step * long) return true;
+    if (long > 0) far = Math.max(far, (turn * arm * arm) / long);
   }
-  return false;
+  return far;
 }
 
 function keepPart(e: ArrayLike<number>, into: Float64Array, at: number): void {
@@ -145,19 +159,22 @@ export class SceneMovers implements BatchMembership {
   private readonly leaving = new Set<Levelled>();
   /** The drawn frames so far. */
   private frame = 1;
-  /** Spheres of what changed the frame before (what `movers` answers) and this frame (filling). */
+  /** Spheres of what changed the frame before (what `movers` answers) and this frame (filling), and how far each went. */
   private changed: number[] = [];
   private changedFrame: number[] = [];
+  private changedBy: number[] = [];
+  private changedByFrame: number[] = [];
   private shownLast: number[] = [];
   private shownFrame: number[] = [];
   private relevelled: number[] = [];
   private relevelledFrame: number[] = [];
-  /** Spheres of the posed meshes looked at since the last drawn frame: those that moved, and those that stand. */
+  /** Spheres of the posed meshes looked at since the last drawn frame: those that moved, how far, and those that stand. */
   private readonly moving: number[] = [];
+  private readonly movingBy: number[] = [];
   private readonly still: number[] = [];
-  /** The posed meshes looked at since the last drawn frame, and what was found of a skeleton (several meshes share one). */
+  /** The posed meshes looked at since the last drawn frame, and how far a skeleton went (several meshes share one). */
   private readonly looked = new Set<THREE.Object3D>();
-  private readonly skeletons = new Map<THREE.Skeleton, boolean>();
+  private readonly skeletons = new Map<THREE.Skeleton, number>();
 
   listed(o: THREE.Object3D): void {
     const m = o as THREE.Mesh;
@@ -203,9 +220,10 @@ export class SceneMovers implements BatchMembership {
     }
   }
 
-  /** Spheres (x, y, z, r) of what moved outside the render graph's hearing (copies of an instance set written in place). */
+  /** Spheres (x, y, z, r) of what moved outside the render graph's hearing (copies of an instance set written in place), nobody knows how far. */
   noteMoved(spheres: ArrayLike<number>): void {
     for (let i = 0; i < spheres.length; i++) this.changedFrame.push(spheres[i]!);
+    for (let i = 0; i < spheres.length; i += 4) this.changedByFrame.push(Number.POSITIVE_INFINITY);
   }
 
   /** Once a drawn frame: what changed since the last one becomes what `movers` answers. */
@@ -214,12 +232,13 @@ export class SceneMovers implements BatchMembership {
     for (const thing of this.leaving) this.noteLeft(thing);
     this.leaving.clear();
     [this.changed, this.changedFrame] = [this.changedFrame, this.changed];
-    this.changedFrame.length = 0;
+    [this.changedBy, this.changedByFrame] = [this.changedByFrame, this.changedBy];
+    this.changedFrame.length = this.changedByFrame.length = 0;
     [this.relevelled, this.relevelledFrame] = [this.relevelledFrame, this.relevelled];
     this.relevelledFrame.length = 0;
     [this.shownLast, this.shownFrame] = [this.shownFrame, this.shownLast];
     this.shownFrame.length = 0;
-    this.moving.length = 0;
+    this.moving.length = this.movingBy.length = 0;
     this.still.length = 0;
     this.looked.clear();
     this.skeletons.clear();
@@ -235,9 +254,10 @@ export class SceneMovers implements BatchMembership {
     const shape = shapeOf(o);
     if (shape !== t.shape) {
       t.shape = shape;
+      t.rest = restAfter(this.frame - t.frame, t.rest);
       t.frame = this.frame;
     }
-    return this.frame - t.frame < STANDS_AFTER ? 0 : t.frame;
+    return this.frame - t.frame < t.rest ? 0 : t.frame;
   }
 
   /** What moved since the last drawn frame, and what could have and did not, within the spheres `lamps` (x, y, z, r each). */
@@ -246,13 +266,15 @@ export class SceneMovers implements BatchMembership {
       if (!o.castShadow || this.looked.has(o) || !placeSphere(o) || !reaches(_sphere, lamps)) continue;
       this.looked.add(o);
       const { center: c, radius } = _sphere;
-      (this.left(o, radius) ? this.moving : this.still).push(c.x, c.y, c.z, radius);
+      const by = this.left(o, radius);
+      if (by > 0) this.movingBy.push(by);
+      (by > 0 ? this.moving : this.still).push(c.x, c.y, c.z, radius);
     }
-    return { changed: this.changed, shown: this.shownLast, moved: this.moving, still: this.still, relevelled: this.relevelled };
+    return { changed: this.changed, changedBy: this.changedBy, shown: this.shownLast, moved: this.moving, movedBy: this.movingBy, still: this.still, relevelled: this.relevelled };
   }
 
-  /** Whether a posed mesh left the place it was in when it last did (it is there from now on). */
-  private left(o: THREE.Object3D, radius: number): boolean {
+  /** How far a posed mesh is from the place it was in when it last left one (0: it has not left it; else it is there from now on). */
+  private left(o: THREE.Object3D, radius: number): number {
     const skeleton = (o as THREE.SkinnedMesh).isSkinnedMesh === true ? (o as THREE.SkinnedMesh).skeleton : undefined;
     if (skeleton === undefined) return this.leftPlace(o, [o], 2 * radius);
     let gone = this.skeletons.get(skeleton);
@@ -263,14 +285,16 @@ export class SceneMovers implements BatchMembership {
     return gone;
   }
 
-  private leftPlace(key: object, parts: readonly THREE.Object3D[], arm: number): boolean {
+  private leftPlace(key: object, parts: readonly THREE.Object3D[], arm: number): number {
     let was = this.places.get(key);
-    let gone = was === undefined || was.length !== parts.length * PART_NUMBERS;
-    for (let i = 0; i < parts.length && !gone; i += 1) gone = partMoved(parts[i]!.matrixWorld.elements, was!, i * PART_NUMBERS, arm);
-    if (!gone) return false;
-    if (was === undefined || was.length !== parts.length * PART_NUMBERS) this.places.set(key, (was = new Float64Array(parts.length * PART_NUMBERS)));
+    let far = 0;
+    if (was === undefined || was.length !== parts.length * PART_NUMBERS) {
+      this.places.set(key, (was = new Float64Array(parts.length * PART_NUMBERS)));
+      far = Number.POSITIVE_INFINITY;
+    } else for (let i = 0; i < parts.length; i += 1) far = Math.max(far, partStep(parts[i]!.matrixWorld.elements, was, i * PART_NUMBERS, arm));
+    if (far <= MOVED_M * MOVED_M) return 0;
     for (let i = 0; i < parts.length; i += 1) keepPart(parts[i]!.matrixWorld.elements, was, i * PART_NUMBERS);
-    return true;
+    return Math.sqrt(far);
   }
 
   /**
@@ -283,20 +307,36 @@ export class SceneMovers implements BatchMembership {
     const lod = posed ? undefined : (o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined);
     if (lod !== undefined && this.noteLevel(o, lod, came)) return;
     this.noteSphere(this.changedFrame);
-    if (posed) return;
+    const was = posed ? undefined : this.told.get(o);
+    const { elements } = o.matrixWorld;
     const { center: c, radius } = _sphere;
-    const was = this.told.get(o);
+    const by = was === undefined || came || !this.tracked.has(o) ? Number.POSITIVE_INFINITY : Math.sqrt(partStep(elements, was.place, 0, 2 * radius));
+    this.changedByFrame.push(by);
+    if (posed) return;
     if (was === undefined) {
-      this.told.set(o, { x: c.x, y: c.y, z: c.z, radius, frame: this.frame, shape: shapeOf(o) });
+      this.told.set(o, this.toldNow(o, this.frame, lod === undefined ? STANDS_AFTER : this.levelled.get(lod)!.rest));
       return;
     }
     // A view that holds only the place it left would keep its shadow there.
-    if (was.x !== c.x || was.y !== c.y || was.z !== c.z) this.changedFrame.push(was.x, was.y, was.z, was.radius);
+    if (was.x !== c.x || was.y !== c.y || was.z !== c.z) {
+      this.changedFrame.push(was.x, was.y, was.z, was.radius);
+      this.changedByFrame.push(by);
+    }
     was.x = c.x;
     was.y = c.y;
     was.z = c.z;
     was.radius = radius;
+    was.rest = restAfter(this.frame - was.frame, was.rest);
     was.frame = this.frame;
+    keepPart(elements, was.place, 0);
+  }
+
+  /** What is told of `o` (`_sphere` round it), which stands there since the drawn frame `frame`. */
+  private toldNow(o: THREE.Object3D, frame: number, rest: number): Told {
+    const { center: c, radius } = _sphere;
+    const place = new Float64Array(PART_NUMBERS);
+    keepPart(o.matrixWorld.elements, place, 0);
+    return { x: c.x, y: c.y, z: c.z, radius, frame, shape: shapeOf(o), place, rest };
   }
 
   /**
@@ -305,7 +345,7 @@ export class SceneMovers implements BatchMembership {
    */
   private noteLevel(o: THREE.Object3D, lod: THREE.Object3D, came: boolean): boolean {
     let thing = this.levelled.get(lod);
-    if (thing === undefined) this.levelled.set(lod, (thing = { world: new Float64Array(16).fill(Number.NaN), frame: 0, meshes: new Set(), left: [] }));
+    if (thing === undefined) this.levelled.set(lod, (thing = { world: new Float64Array(16).fill(Number.NaN), frame: 0, rest: STANDS_AFTER, meshes: new Set(), left: [] }));
     const { center: c, radius } = _sphere;
     if (!this.tracked.has(o)) {
       thing.meshes.delete(o);
@@ -317,19 +357,22 @@ export class SceneMovers implements BatchMembership {
     const here = came && thing.frame < this.frame && (thing.left.length > 0 || thing.meshes.size > 0) && thing.world.every((v, i) => v === elements[i]);
     thing.meshes.add(o);
     if (!here) {
+      if (thing.frame > 0) thing.rest = restAfter(this.frame - thing.frame, thing.rest);
       thing.world.set(elements);
       thing.frame = this.frame;
       return false;
     }
-    this.told.set(o, { x: c.x, y: c.y, z: c.z, radius, frame: thing.frame, shape: shapeOf(o) });
+    this.told.set(o, this.toldNow(o, thing.frame, thing.rest));
     this.noteSphere(this.relevelledFrame);
     return true;
   }
 
   /** What left `thing` since the last drawn frame was a level of it where another is in the scene now; else it is gone. */
   private noteLeft(thing: Levelled): void {
-    const into = thing.meshes.size > 0 ? this.relevelledFrame : this.changedFrame;
+    const gone = thing.meshes.size === 0;
+    const into = gone ? this.changedFrame : this.relevelledFrame;
     for (let i = 0; i < thing.left.length; i += 1) into.push(thing.left[i]!);
+    if (gone) for (let i = 0; i < thing.left.length; i += 4) this.changedByFrame.push(Number.POSITIVE_INFINITY);
     thing.left.length = 0;
   }
 
@@ -337,6 +380,11 @@ export class SceneMovers implements BatchMembership {
     const { center: c, radius } = _sphere;
     into.push(c.x, c.y, c.z, radius);
   }
+}
+
+/** The frames a thing that moves now, `stayed` frames after it last did, has to stay from now on to stand (it had to stay `rest`). */
+function restAfter(stayed: number, rest: number): number {
+  return stayed < rest ? rest : Math.min(rest * STANDS_LONGER, STANDS_AFTER_MOST);
 }
 
 /** Whether `s` reaches into one of `spheres` (x, y, z, r each). */
