@@ -179,11 +179,28 @@ describe('draw packs', () => {
     const [a, b] = [still(material), still(material)];
     settle(a, b);
     // `b` is out of the picture as its geometry goes.
+    const [old] = executed;
     b.geometry.dispose();
+    expect(frame(a)).toEqual([]);
+    expect(executed).not.toContain(old);
+    expect(recorded()).toHaveLength(1);
+    // The one that is left goes too, and it was the one the others were asked through.
+    a.geometry.dispose();
     expect(frame(a)).toEqual([a]);
     expect(executed).toEqual([]);
     settle(a);
     expect(recorded()).toHaveLength(1);
+  });
+
+  it('take a draw back soon when its recording ended through no change of its own', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const [a, b] = [still(material), still(material)];
+    settle(a, b);
+    material.roughness = 0.3;
+    expect(frame(a, b)).toEqual([a, b]);
+    let frames = 1;
+    while (frame(a, b).length > 0) frames += 1;
+    expect(frames).toBeLessThan(20);
   });
 
   it('ask an object’s own choice of what is drawn each time, and write it', () => {

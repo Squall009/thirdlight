@@ -16,8 +16,8 @@
  * written into them is sent as before.
  *
  * A draw that changed in any way leaves its pack: from that frame on it goes the way it went before there were packs,
- * and may join again once it has settled. A pack whose shared state changed, or one of whose buffers, textures or bind
- * groups was destroyed or replaced (the card refuses a whole frame that names a destroyed one), is dissolved.
+ * and may join again once it has settled. A pack whose shared state changed is dissolved. The card refuses a whole frame
+ * that names a destroyed buffer or texture: a pack that names one is recorded again without the draws that read it.
  *
  * Few draws are recorded a frame ({@link RECORDED_A_FRAME}); those that wait are drawn as before.
  *
@@ -41,8 +41,9 @@ import { geometryStamp, materialStamp, pollMark } from './static-draws';
 /** The page flag that has every draw handed to the card on its own (`?drawPacks=off`: a diagnostic comparison). */
 export const DRAW_PACKS_URL_PARAM = 'drawPacks';
 
-/** How often a draw is handed on as it was before it joins a pack. */
-const SETTLED_DRAWS = 20;
+/** How often a draw is handed on as it was before it joins a pack; one whose pack ended through no change of its own. */
+const SETTLED_DRAWS = 10;
+const SETTLED_AGAIN = 2;
 /** The most draws of a pack, and the draws recorded a frame at most (but one pack always). */
 export const PACK_DRAWS = 128;
 export const RECORDED_A_FRAME = 256;
@@ -103,6 +104,8 @@ interface Member {
   pack: Pack | null;
   slot: number;
   groups: readonly BoundGroup[];
+  /** The buffers and textures its recorded draw reads. */
+  names: readonly Named[];
   /** The frame it is to be drawn in (another: it is not in the picture). */
   wanted: number;
   /** The decals' revision its answer (`k.material`) is of. */
@@ -115,8 +118,9 @@ interface Member {
 
 /** Draws that share all but what is their own. */
 interface Pack {
-  readonly part: Part;
-  readonly k: Kept;
+  /** Of one of its draws: what they share is asked through it. */
+  part: Part;
+  k: Kept;
   readonly worn: THREE.Material;
   /** Its draws' render order: what hides most is drawn first. */
   readonly order: number;
@@ -135,8 +139,9 @@ interface Pack {
   wanted: number;
   readonly want: Member[];
   dissolved: boolean;
-  /** The buffers and textures its bundle names. */
+  /** The buffers and textures its bundle names, and those of them that were destroyed. */
   readonly names: Set<Named>;
+  readonly ended: Set<Named>;
 }
 
 /** Something of the card's that recordings name, watched for its end. */
@@ -155,7 +160,7 @@ interface Page {
 
 const users = new WeakMap<Named, Set<Pack>>();
 
-/** Have `pack` dissolved when `thing` is destroyed. */
+/** Have `pack` told when `thing` is destroyed. */
 function watchEnd(thing: Named, pack: Pack): void {
   if (pack.names.has(thing)) return;
   pack.names.add(thing);
@@ -164,7 +169,7 @@ function watchEnd(thing: Named, pack: Pack): void {
     users.set(thing, (of = new Set()));
     const { destroy } = thing;
     thing.destroy = function destroyNamed(this: Named): void {
-      for (const p of users.get(this) ?? []) p.dissolved = true;
+      for (const p of users.get(this) ?? []) p.ended.add(this);
       return destroy.call(this);
     };
   }
@@ -183,12 +188,22 @@ export interface PackCounts {
 
 const newCounts = (): PackCounts => ({ drawn: 0, packs: 0, recorded: 0, recordings: 0, left: 0, dissolved: 0 });
 
+/** Whether `m` is where it was recorded. */
+function placed(m: Member): boolean {
+  const w = m.object.matrixWorld.elements;
+  const { world } = m.k;
+  for (let i = 0; i < 16; i += 1) if (world[i] !== w[i]) return false;
+  return true;
+}
+
 /** The packs of one pass of one render target. */
 class PassPacks {
   readonly members = new Map<THREE.Object3D, Member>();
   readonly packs = new Set<Pack>();
   private readonly byLook = new WeakMap<object, Pack[]>();
   private readonly pages: Page[] = [];
+  /** Objects that were in a pack and did not move since. */
+  private readonly known = new WeakSet<THREE.Object3D>();
   private lightsNode: LightsNode = null;
   private scene: THREE.Scene | null = null;
   private target: object | null = null;
@@ -212,6 +227,8 @@ class PassPacks {
     if (m === undefined || m.pack === null) return false;
     const { k, pack } = m;
     if (pack.dissolved || !this.same(m, pack, decals)) {
+      // (What moves now and then settles each time anew.)
+      if (!placed(m)) this.known.delete(o);
       this.leave(m);
       return false;
     }
@@ -228,9 +245,7 @@ class PassPacks {
   private same(m: Member, pack: Pack, decals: ProjectedDecals | null): boolean {
     const { k, object } = m;
     if (k.stale || m.part.life.gone || object.material !== m.worn || object.geometry !== k.geometry || object.receiveShadow !== k.receives || object.renderOrder !== pack.order || object.onBeforeRender !== k.before || object.onAfterRender !== k.after) return false;
-    const w = object.matrixWorld.elements;
-    const { world } = k;
-    for (let i = 0; i < 16; i += 1) if (world[i] !== w[i]) return false;
+    if (!placed(m)) return false;
     const { groups } = m;
     for (let i = 0; i < groups.length; i += 1) if (groups[i]!.data.group !== groups[i]!.group) return false;
     if (decals === null) return k.material === m.worn;
@@ -275,6 +290,13 @@ class PassPacks {
   private unname(pack: Pack): void {
     for (const n of pack.names) users.get(n)?.delete(pack);
     pack.names.clear();
+    pack.ended.clear();
+  }
+
+  /** Something `pack` names was destroyed: it is recorded again without the draws that read it, or dissolved. */
+  private repair(pack: Pack): void {
+    for (const m of [...pack.members]) if (m !== null && m.names.some((n) => pack.ended.has(n))) this.leave(m);
+    if (!pack.dissolved) this.encode(pack);
   }
 
   dispose(): void {
@@ -316,6 +338,13 @@ class PassPacks {
     let indices = 0;
     for (const pack of [...this.packs]) {
       if (pack.wanted !== frame) continue;
+      if (pack.ended.size > 0 && here) {
+        const taken = [...pack.want];
+        this.repair(pack);
+        late.push(...taken.filter((m) => m.pack !== pack));
+        pack.want.splice(0, pack.want.length, ...taken.filter((m) => m.pack === pack));
+        if (pack.dissolved) continue;
+      }
       if (!here || pack.dissolved || pack.bundle === null || (clipping !== null && clipping.cacheKey !== pack.k.clippingKey) || !this.holds(pack, camera, renderId, mark, decals)) {
         late.push(...pack.want);
         this.dissolve(pack);
@@ -335,7 +364,7 @@ class PassPacks {
         drawn += 1;
         indices += m.count;
       }
-      if (pack.dissolved) {
+      if (pack.dissolved || pack.ended.size > 0) {
         // (Its last draw left it, or what one of them sent ended something it names.)
         late.push(...want.filter((m) => m.pack === pack));
         if (this.packs.has(pack)) this.dissolve(pack);
@@ -352,7 +381,7 @@ class PassPacks {
     this.send();
     const data = backend.get(this.context) as RenderData;
     // (One sent on the way may have ended what another names.)
-    const bundles = drawnPacks.sort((a, b) => a.order - b.order).flatMap((p) => (p.bundle === null || p.dissolved ? (late.push(...p.want.filter((m) => m.pack === p)), this.dissolve(p), []) : [p.bundle]));
+    const bundles = drawnPacks.sort((a, b) => a.order - b.order).flatMap((p) => (p.bundle === null || p.dissolved || p.ended.size > 0 ? (late.push(...p.want.filter((m) => m.pack === p)), this.dissolve(p), []) : [p.bundle]));
     if (bundles.length > 0) {
       data.currentPass!.executeBundles(bundles);
       // (A bundle leaves the pass with nothing set.)
@@ -369,10 +398,16 @@ class PassPacks {
   /** What the draws of `pack` share is as it was, and sent for this render. */
   private holds(pack: Pack, camera: THREE.Camera, renderId: number, mark: number, decals: ProjectedDecals | null): boolean {
     const { r, kept } = this;
+    if (pack.part.life.gone) {
+      const other = pack.members.find((m) => m !== null && !m.part.life.gone && !m.k.stale);
+      if (other === undefined || other === null) return false;
+      pack.part = other.part;
+      pack.k = other.k;
+    }
     const { k, part } = pack;
     const { record } = part;
     const nodes = r._nodes!;
-    if (part.life.gone || k.material.side !== k.side) return false;
+    if (k.material.side !== k.side) return false;
     record.camera = camera;
     const first = part.monitor.renderId !== renderId;
     if (first) {
@@ -387,7 +422,7 @@ class PassPacks {
     const { common } = part;
     if (common !== null && common.stamp(record, common.due(renderId, mark) ? kept.aim(nodes, record, k.material) : null, renderId, mark) !== part.commonStamp) return false;
     // What it did may have ended something the bundle names.
-    if (pack.dissolved) return false;
+    if (pack.dissolved || pack.ended.size > 0) return false;
     if (first) {
       r._bindings!.updateSharedForRender(record);
       part.monitor.renderId = renderId;
@@ -447,7 +482,7 @@ class PassPacks {
 
   /** `k` was just drawn as it was, for `object` in `worn`: it joins a pack once it has settled. */
   offer(k: Kept, object: THREE.Mesh, worn: THREE.Material, frame: number): void {
-    if (k.unpacked !== null || k.redrawn < SETTLED_DRAWS || this.members.has(object)) return;
+    if (k.unpacked !== null || k.redrawn < (this.known.has(object) ? SETTLED_AGAIN : SETTLED_DRAWS) || this.members.has(object)) return;
     const decals = projectedDecalsOf(k.scene);
     const why = this.refusal(k, object, worn, decals);
     if (why !== null) {
@@ -456,8 +491,9 @@ class PassPacks {
     }
     const part = k.parts[0]!;
     const { drawRange } = k.geometry;
-    const m: Member = { k, part, object, worn, pack: null, slot: -1, groups: [], wanted: -1, decalsAt: decals?.revision ?? 0, start: drawRange.start, count: drawRange.count, shown: false };
+    const m: Member = { k, part, object, worn, pack: null, slot: -1, groups: [], names: [], wanted: -1, decalsAt: decals?.revision ?? 0, start: drawRange.start, count: drawRange.count, shown: false };
     this.members.set(object, m);
+    this.known.add(object);
     const pack = this.packFor(m);
     if (pack.waiting.length === 0) pack.waitsSince = frame;
     pack.waiting.push(m);
@@ -496,7 +532,7 @@ class PassPacks {
       page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
-    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, want: [], dissolved: false, names: new Set() };
+    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, want: [], dissolved: false, names: new Set(), ended: new Set() };
     alike.push(pack);
     this.packs.add(pack);
     return pack;
@@ -506,9 +542,9 @@ class PassPacks {
   record(frame: number): void {
     let left = RECORDED_A_FRAME;
     for (const pack of [...this.packs]) {
-      if (pack.dissolved) {
-        this.dissolve(pack);
-        continue;
+      if (pack.ended.size > 0) {
+        this.repair(pack);
+        if (pack.dissolved) continue;
       }
       const waits = pack.waiting.length;
       if (waits === 0 || (waits < GATHER_DRAWS && frame - pack.waitsSince < GATHER_FRAMES)) continue;
@@ -544,7 +580,8 @@ class PassPacks {
     for (const m of now) {
       m.slot = pack.members.length;
       m.pack = pack;
-      m.groups = this.encodeDraw(e, sets, m.part.record, pack, m.slot);
+      m.names = [];
+      m.groups = this.encodeDraw(e, sets, m, pack);
       m.shown = false;
       pack.members.push(m);
       this.members.set(m.object, m);
@@ -559,40 +596,45 @@ class PassPacks {
   }
 
   /** One draw, as three's backend makes it (`WebGPUBackend._draw`), from the numbers of its place. */
-  private encodeDraw(e: PassEncoder, sets: { pipeline: GpuObject | null; index: GpuObject | null; groups: GpuObject[]; vertices: GpuObject[] }, record: DrawRecord, pack: Pack, slot: number): BoundGroup[] {
+  private encodeDraw(e: PassEncoder, sets: { pipeline: GpuObject | null; index: GpuObject | null; groups: GpuObject[]; vertices: GpuObject[] }, m: Member, pack: Pack): BoundGroup[] {
     const { backend } = this;
+    const { record } = m.part;
+    const names = (thing: Named): void => {
+      (m.names as Named[]).push(thing);
+      watchEnd(thing, pack);
+    };
     const pipeline = backend.get(record.pipeline)['pipeline'] as GpuObject;
     if (sets.pipeline !== pipeline) e.setPipeline((sets.pipeline = pipeline));
     const groups = record.getBindings().map((bindGroup, i): BoundGroup => {
       const data = backend.get(bindGroup) as { group: GpuObject };
       const { group } = data;
       if (sets.groups[i] !== group) e.setBindGroup(i, (sets.groups[i] = group));
-      for (const b of bindGroup.bindings) this.nameBinding(b, pack);
+      for (const b of bindGroup.bindings) this.nameBinding(b, names);
       return { data, group };
     });
     const index = record.getIndex() as { array: ArrayLike<number> } | null;
     if (index !== null) {
       const buffer = backend.get(index)['buffer'] as GpuObject & Named;
       if (sets.index !== buffer) e.setIndexBuffer((sets.index = buffer), index.array instanceof Uint16Array ? 'uint16' : 'uint32');
-      watchEnd(buffer, pack);
+      names(buffer);
     }
     record.getVertexBuffers().forEach((v, i) => {
       const buffer = backend.get(v)['buffer'] as GpuObject & Named;
       if (sets.vertices[i] !== buffer) e.setVertexBuffer(i, (sets.vertices[i] = buffer));
-      watchEnd(buffer, pack);
+      names(buffer);
     });
-    const at = (pack.at + slot) * ARGS_BYTES;
+    const at = (pack.at + m.slot) * ARGS_BYTES;
     if (index !== null) e.drawIndexedIndirect(pack.page.buffer, at);
     else e.drawIndirect(pack.page.buffer, at);
     return groups;
   }
 
   /** Watch what a binding binds for its end: a uniform or storage buffer, or a texture. */
-  private nameBinding(b: object, pack: Pack): void {
+  private nameBinding(b: object, names: (thing: Named) => void): void {
     const { backend } = this;
     const { texture, attribute } = b as { texture?: object | null; attribute?: object };
     const things = [backend.get(b)['buffer'], attribute === undefined ? undefined : backend.get(attribute)['buffer'], texture === undefined || texture === null ? undefined : backend.get(texture)['texture']];
-    for (const t of things) if (typeof (t as Named | undefined)?.destroy === 'function') watchEnd(t as Named, pack);
+    for (const t of things) if (typeof (t as Named | undefined)?.destroy === 'function') names(t as Named);
   }
 
   /** Draws nobody saw for long give their places up. */
