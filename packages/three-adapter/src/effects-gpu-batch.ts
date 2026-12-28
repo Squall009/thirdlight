@@ -21,6 +21,7 @@ import { compileEffect, EFFECT_MOVERS, EffectInstance, FLOCK_STEPS, Rng, type Ef
 import { releaseStorage } from './dispose';
 import { cpuSystemsOf, GpuSystem, MAX_RUNS, SLOT_FLAG_RESET, SLOT_FLAG_STEP, type GpuDepthUniforms, type GpuParticleBuffers, type GpuSlotReader, type SharedUniforms } from './effects-gpu';
 import { permutationTable, type N } from './effects-tsl';
+import { KeptDispatches } from './kept-dispatches';
 
 const TSL: N = TSLTyped;
 const { uniform, instancedArray } = TSL;
@@ -390,6 +391,7 @@ export function batchOptionsKey(options: GpuExecutorOptions): string {
 export class GpuEffectBatches {
   private readonly byEffect = new Map<EffectDef, GpuEffectBatch[]>();
   private readonly gathers = new Set<N>();
+  private readonly dispatches = new KeptDispatches();
   /** The batches with a play whose particles are to be sorted. */
   private readonly unordered = new Set<GpuEffectBatch>();
 
@@ -438,11 +440,9 @@ export class GpuEffectBatches {
     }
   }
 
-  /** Sort what was asked for that has an order (back to front for this camera), then every requested gather: one compute call. */
+  /** Sort what was asked for that has an order (back to front for this camera), then every requested gather (a copy from one place of its batch's buffers to its own, the same each time). */
   flushDraw(renderer: THREE.WebGPURenderer, camera: THREE.Vector3): void {
-    const passes = [...this.unordered].flatMap((b) => b.sortPasses(camera));
-    for (const g of this.gathers) passes.push(g);
-    if (passes.length > 0) void renderer.compute(passes);
+    this.dispatches.run(renderer, [...this.unordered].flatMap((b) => b.sortPasses(camera)), this.gathers);
     this.unordered.clear();
     this.gathers.clear();
   }

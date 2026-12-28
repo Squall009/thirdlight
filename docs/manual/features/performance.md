@@ -206,6 +206,8 @@ on an export's URL they apply directly):
   another object's script moves all the same counts as moving from then on.
   Lighting reads the mark alone, so mark what a bake or the surface cache is
   to hold;
+- `?transparentRuns=off` — every see-through object is a draw of its own
+  (a comparison; WebGPU's pictures with the depth pyramid draw them in runs);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
 - `?shadowView=off` — the map with the moving casters drawn whole every frame,
   instead of only the part of it the view looks up (about a third in a
@@ -432,13 +434,25 @@ page needs no extra headers for this (no SharedArrayBuffer is used).
   picking, the gizmo, bounds, bakes and per-object looks (the selection
   tint, a look override, a fade, a lightmap, per-object graph material
   parameters) work as for any object; an object with its own look is drawn on its
-  own. A group needs at least four members; transparent objects, and those with
-  morph targets but no bones, are always drawn on their own; detailed geometry
+  own. A group needs at least four members; transparent objects are in none (see
+  the next point), and those with morph targets but no bones are always drawn on
+  their own; detailed geometry
   (256 triangles and up) is grouped per 64 m cell so off-screen parts are still
   culled. Characters are grouped too, copies of a model and the parts they wear,
   faces and all ([Crowds](animation.md#crowds)).
   `?batching=off` on the editor, Play or export URL draws one object per
   draw call (for comparisons).
+- *Glass and other see-through objects* have to be drawn from the far ones to
+  the near ones, or what lies behind a pane is drawn over it. On WebGPU, those
+  that share a material (whatever their shapes) are drawn together all the
+  same wherever no other see-through object covers their place on the screen in
+  between: a street of windows is a few draws, and the picture is the one of a
+  draw each. One that moves is a draw of its own until it rests, and so is one
+  behind which a see-through subject may stand; one with 2048 triangles or more
+  always is. Let panes share one material: a second one for the same look keeps
+  them apart. Particle effects are not drawn together: each layer of one lies
+  over the others. They are drawn in their turn with the glass by where the
+  middle of their bounds is.
 - *Instance sets* are drawn in chunks of about 2048 copies (at most 64 per
   set by count, 256 when also split by extent; see
   [Instance sets](instance-sets.md#instance-sets)): chunks out of view are

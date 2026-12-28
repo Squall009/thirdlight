@@ -16,6 +16,7 @@ import { createEffectsPlayer, EFFECT_CAPS, type EffectDefLike } from './effects-
 import { EFFECT_PLAY_BUILDS_PER_FRAME } from './effects-start-budget';
 import { cpuSystemReason, cpuSystemReasons, cpuSystemsOf, gpuUnsupportedReason } from './effects-gpu';
 import { batchOptionsKey, GPU_BATCH_PARTICLES, GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
+import { DRAWN_WITHIN_KEY } from './vertex-reach';
 
 const BURST = fx('burst', { spawn: [{ type: 'spawn.burst', data: { count: 50 } }], initialize: [{ type: 'init.lifetime', data: { min: 0.2, max: 0.2 } }], output: [{ type: 'output.billboard' }] });
 const FOUNTAIN = fx('fountain', { spawn: [{ type: 'spawn.rate', data: { rate: 60 } }], output: [{ type: 'output.billboard', data: { blend: 'additive' } }] }, { loop: true });
@@ -96,6 +97,27 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     for (let k = 0; k < 45; k++) p.update(1 / 30, [cam]);
     d = p.diagnostics();
     expect(d.playing).toBe(0);
+    p.dispose();
+  });
+
+  it('a play\'s draws say where it is, as their particles\' places do not: the see-through ones are drawn in turn with what else is', () => {
+    const scene = new THREE.Scene();
+    const SMALL: EffectDefLike = { ...FOUNTAIN, bounds: { center: [0, 1, 0], size: [2, 2, 2] } };
+    const p = createEffectsPlayer({ scene, defs: [SMALL], loadTexture: async () => null });
+    p.setRenderer(stubRenderer().r, 'webgl2');
+    p.request(play('fountain', 1, [4, 0, -6]), () => undefined);
+    p.request(play('fountain', 2, [-3, 2, 5]), () => undefined);
+    for (let f = 0; f < 3; f++) p.update(1 / 30, [camera()]);
+    const places: number[][] = [];
+    scene.traverse((o) => {
+      const within = o.userData[DRAWN_WITHIN_KEY] as THREE.Box3 | undefined;
+      if (within === undefined) return;
+      const { center, radius } = (o as THREE.Mesh).geometry.boundingSphere!;
+      expect(center.distanceTo(within.getCenter(new THREE.Vector3()))).toBeCloseTo(0);
+      expect(radius).toBeCloseTo(Math.sqrt(3));
+      places.push(center.toArray());
+    });
+    expect(places).toEqual([[4, 1, -6], [-3, 3, 5]]);
     p.dispose();
   });
 

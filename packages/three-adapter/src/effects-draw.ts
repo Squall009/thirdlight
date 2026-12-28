@@ -42,7 +42,9 @@ import { countBeats, measureBody, meshAxes, meshMotion, type MeshMotion, type Me
 import { GraphBank, textureShape } from './graph-share';
 import { motionFrameSeconds, needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import { isDrawnPart } from './pieces';
+import { DECAL_LAYERS_KEY } from './projected-decals';
 import { addLight } from './sprite-mark';
+import { DRAWN_WITHIN_KEY } from './vertex-reach';
 import { hideInViews } from './view-hidden';
 import { VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 
@@ -458,6 +460,25 @@ function loadInto(ctx: DrawContext, assetId: string, ended: () => boolean, draw:
     dress(t);
     material.needsUpdate = true;
     drawnAnew(draw());
+  });
+}
+
+/**
+ * Say that what `root` draws of a play is within `box` (the world's). Its draws stand at the origin whatever their
+ * particles do, and three puts what is see-through in order by where the middle of its geometry is: a play is as far
+ * off as the middle of its box, and its draws keep their own order. A mark on a wall does not run over what flies past.
+ */
+export function placeEffectDraws(root: THREE.Object3D, box: THREE.Box3): void {
+  root.traverse((o) => {
+    const geometry = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (geometry === undefined) return;
+    let within = o.userData[DRAWN_WITHIN_KEY] as THREE.Box3 | undefined;
+    if (within === undefined) {
+      within = new THREE.Box3();
+      Object.assign(o.userData, { [DRAWN_WITHIN_KEY]: within, [DECAL_LAYERS_KEY]: 0 });
+    }
+    box.getBoundingSphere((geometry.boundingSphere ??= new THREE.Sphere()));
+    within.copy(box);
   });
 }
 

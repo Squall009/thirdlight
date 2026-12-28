@@ -224,7 +224,7 @@ function characterSphereOf(members: readonly { readonly mesh: THREE.Mesh }[], ou
 }
 
 /** A group's draw carries what its members share and the draws after it read off the object (light layers, modes, room, decal layers, occluder marks, see-through, surface-cache reading). */
-function markGroupDraw(mesh: THREE.Mesh, parts: BatchKeyParts): void {
+export function markGroupDraw(mesh: THREE.Mesh, parts: BatchKeyParts): void {
   if (parts.lightLayers !== LIGHT_LAYERS_ALL) mesh.userData[LIGHT_LAYERS_KEY] = parts.lightLayers;
   if (parts.localLights !== undefined) mesh.userData[LOCAL_LIGHTS_KEY] = parts.localLights;
   if (parts.surfaceRead !== undefined) mesh.userData[SURFACE_READ_KEY] = parts.surfaceRead;
@@ -264,8 +264,9 @@ function poolRefusal(mesh: THREE.SkinnedMesh): string | null {
 /**
  * Why a marked mesh is not batchable this frame (null: it is). Pure; the
  * member's layer mask is read from the saved copy while it is batched.
+ * `ordered`: asked by who keeps see-through ones in their order (`transparent-runs.ts`).
  */
-export function batchRefusal(mesh: THREE.Mesh): string | null {
+export function batchRefusal(mesh: THREE.Mesh, ordered = false): string | null {
   const hint = mesh.userData[BATCH_KEY] as BatchHint | undefined;
   if (hint === undefined) return 'not marked';
   if ((mesh as THREE.InstancedMesh).isInstancedMesh === true || (mesh as unknown as { isBatchedMesh?: boolean }).isBatchedMesh === true || mesh.userData[VIEW_CULL_KEY] !== undefined) return 'already instanced';
@@ -277,7 +278,7 @@ export function batchRefusal(mesh: THREE.Mesh): string | null {
   if (Array.isArray(mat) || mat === undefined || mat === null) return 'several materials';
   // A mesh decal is transparent but needs no sorting among its own: drawn together, in its decal order.
   const decalOrder = meshDecalRenderOrder(mesh);
-  if (mat.transparent === true && decalOrder === null) return 'transparent';
+  if (mat.transparent === true && decalOrder === null && !ordered) return 'transparent';
   if (mat.visible === false) return 'material hidden';
   // The columns are applied before three's displacement (batches draw no displaced mesh).
   if ((mat as { displacementMap?: unknown }).displacementMap != null) return 'displacement map';
@@ -311,9 +312,9 @@ function drawGeometryOf(mesh: THREE.Mesh, hint: BatchHint): THREE.BufferGeometry
   return hint === true ? paintBaseOf(mesh.geometry) : hint.geometry;
 }
 
-/** The parts a batchable mesh is grouped by (null when it is not batchable). */
-export function batchKeyParts(mesh: THREE.Mesh): BatchKeyParts | null {
-  if (batchRefusal(mesh) !== null) return null;
+/** The parts a batchable mesh is grouped by (null when it is not batchable, {@link batchRefusal}). */
+export function batchKeyParts(mesh: THREE.Mesh, ordered = false): BatchKeyParts | null {
+  if (batchRefusal(mesh, ordered) !== null) return null;
   const hint = mesh.userData[BATCH_KEY] as BatchHint;
   const skinned = (mesh as THREE.SkinnedMesh).isSkinnedMesh === true;
   return {
@@ -467,6 +468,15 @@ export interface AutoBatcherOptions {
   readonly skinnedMade?: (mesh: THREE.Mesh) => void;
   /** The same for a batch of sprites. */
   readonly spritesMade?: (mesh: THREE.Mesh) => void;
+  /** Who else draws meshes together, and goes by what the batcher is told of them. */
+  readonly follower?: BatchFollower | null;
+}
+
+/** Hears of each mesh whose group is looked at anew (what decides it may have changed), of each gone for good, and of the batcher's end. */
+export interface BatchFollower {
+  regrouped(mesh: THREE.Mesh): void;
+  dropped(mesh: THREE.Mesh): void;
+  dispose(): void;
 }
 
 export interface AutoBatcherDiagnostics {
@@ -720,6 +730,15 @@ class MovedMembers {
   }
 }
 
+/** Drawn as far as the scene is concerned: it and its parents up to what was listed are visible. */
+function shown(m: Member): boolean {
+  for (let o: THREE.Object3D | null = m.mesh; o !== null; o = o.parent) {
+    if (!o.visible) return false;
+    if (o === m.root) break;
+  }
+  return true;
+}
+
 /** A batch's draw, and the members drawn in its place until its program is built (first-draws.ts; a sprite drawn by itself has another program to wait for). */
 function markBatch(g: Group, mesh: THREE.Object3D): void {
   mesh.userData['tlBatch'] = true;
@@ -915,14 +934,6 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     changedGroups.add(g);
   };
 
-  /** Drawn as far as the scene is concerned: it and its parents up to what was listed are visible. */
-  const shown = (m: Member): boolean => {
-    for (let o: THREE.Object3D | null = m.mesh; o !== null; o = o.parent) {
-      if (!o.visible) return false;
-      if (o === m.root) break;
-    }
-    return true;
-  };
   const cellOf = (m: Member): void => {
     const e = m.mesh.matrixWorld.elements;
     m.cx = Math.floor(e[12]! / cellSize);
@@ -932,6 +943,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
 
   /** Put a member in the group its key names now (or none). */
   const regroup = (m: Member): void => {
+    options.follower?.regrouped(m.mesh);
     const isMarked = m.mesh.userData[BATCH_KEY] !== undefined;
     if (isMarked !== m.marked) {
       m.marked = isMarked;
@@ -1092,10 +1104,10 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       for (const m of list) if (m.group !== null) movedNow.add(m);
     },
     dropped(o) {
-      if (merger === null) return;
-      const m = merger;
       o.traverse((x) => {
-        if ((x as THREE.Mesh).isMesh === true) m.drop(x as THREE.Mesh);
+        if ((x as THREE.Mesh).isMesh !== true) return;
+        merger?.drop(x as THREE.Mesh);
+        options.follower?.dropped(x as THREE.Mesh);
       });
     },
     touch(o) {
@@ -1247,6 +1259,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     dispose() {
       if (disposed) return;
       api.setEnabled(false);
+      options.follower?.dispose();
       members.clear();
       byRoot.clear();
       dirty.clear();

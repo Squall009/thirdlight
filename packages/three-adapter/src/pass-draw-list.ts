@@ -35,6 +35,19 @@ type Drawable = THREE.Object3D & {
 };
 
 const NONE: THREE.Object3D[] = [];
+
+/** Whether three draws `material` among the transparent draws (its `RenderList.push` rule: transparent, transmission, a backdrop). */
+export function drawnAsTransparent(material: THREE.Material): boolean {
+  const m = material as THREE.Material & { transmission?: number; transmissionNode?: { isNode?: boolean } | null; backdropNode?: { isNode?: boolean } | null };
+  return m.transparent || (m.transmission ?? 0) > 0 || m.transmissionNode?.isNode === true || m.backdropNode?.isNode === true;
+}
+
+/** Whether all of a draw is among the transparent draws. */
+function onlyTransparent(o: THREE.Object3D): boolean {
+  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+  return m !== undefined && !Array.isArray(m) && drawnAsTransparent(m);
+}
+
 /** An odd factor that spreads small numbers over 32 bits (the golden ratio's). */
 const SPREAD = 0x9e3779b1;
 
@@ -87,8 +100,10 @@ export function passDrawListOf(scene: THREE.Object3D): PassDrawList | null {
 }
 
 export class PassDrawList {
-  /** What the view may draw. */
+  /** What the view may draw, but what is only see-through. */
   readonly inView: THREE.Object3D[] = [];
+  /** What the view may draw that is only see-through: in no order (three puts it in its own), and whoever draws some of it together may take those out and put theirs in. */
+  readonly transparent: THREE.Object3D[] = [];
   /** What a shadow camera may draw. */
   readonly casters: THREE.Object3D[] = [];
   /** Handed on with all below them, to every render. */
@@ -142,10 +157,11 @@ export class PassDrawList {
     this.walk(scene);
   }
 
-  /** The next render of the scene looks through the view's draws `drawn` takes, until {@link end}. */
-  beginView(drawn: (o: THREE.Object3D) => boolean): void {
+  /** The next render of the scene looks through the view's draws `drawn` takes and, `transparent`, all those only see-through, until {@link end}. */
+  beginView(drawn: (o: THREE.Object3D) => boolean, transparent: boolean): void {
     if (!this.free()) return;
     this.fill(this.inView, drawn);
+    if (transparent) this.handVisible(this.transparent);
     this.hand();
   }
 
@@ -246,7 +262,7 @@ export class PassDrawList {
   }
 
   private empty(): void {
-    for (const list of [this.inView, this.casters, this.whole, this.parents, this.parentsChildren, this.handed, this.places]) list.length = 0;
+    for (const list of [this.inView, this.transparent, this.casters, this.whole, this.parents, this.parentsChildren, this.handed, this.places]) list.length = 0;
     for (let i = 0; i < this.regions; i += 1) this.near[i]!.standing.length = this.near[i]!.moving.length = this.near[i]!.mixed.length = 0;
     this.regions = 0;
   }
@@ -348,7 +364,7 @@ export class PassDrawList {
       this.casters.push(o);
       if (this.placing) this.place(o);
     }
-    if (seen) this.inView.push(o);
+    if (seen) (onlyTransparent(o) ? this.transparent : this.inView).push(o);
     if ((casts || seen) && o.children.length > 0) this.parents.push(o);
   };
 

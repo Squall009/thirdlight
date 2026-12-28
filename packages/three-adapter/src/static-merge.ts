@@ -317,13 +317,13 @@ interface Cell {
   unlisten: () => void;
 }
 
-const sameMatrix = (a: Float64Array, e: readonly number[]): boolean => {
+export const sameMatrix = (a: Float64Array, e: readonly number[]): boolean => {
   for (let k = 0; k < 16; k += 1) if (a[k] !== e[k]) return false;
   return true;
 };
 
 /** The source's triangles as vertex indices (its draw range; a non-indexed geometry's in order). */
-function sourceIndices(g: THREE.BufferGeometry): { read: (i: number) => number; start: number; count: number } {
+export function sourceIndices(g: THREE.BufferGeometry): { read: (i: number) => number; start: number; count: number } {
   const index = g.getIndex();
   const total = index !== null ? index.count : g.getAttribute('position').count;
   const start = Math.max(0, g.drawRange.start);
@@ -338,7 +338,7 @@ const tmpR = new THREE.Matrix3();
 const tmpV = new THREE.Vector3();
 
 /** Write a slot's vertices into the built attributes at its place, in world space. */
-function writeVertices(attrs: ReadonlyMap<string, THREE.BufferAttribute>, slot: Pick<Slot, 'geometry' | 'matrix' | 'vStart' | 'vCount' | 'sphere'> & { readonly mesh?: THREE.Object3D }): void {
+export function writeVertices(attrs: ReadonlyMap<string, THREE.BufferAttribute>, slot: Pick<Slot, 'geometry' | 'matrix' | 'vStart' | 'vCount' | 'sphere'> & { readonly mesh?: THREE.Object3D }): void {
   const g = slot.geometry;
   tmpM.fromArray(slot.matrix);
   tmpN.getNormalMatrix(tmpM);
@@ -410,7 +410,7 @@ function writeVertices(attrs: ReadonlyMap<string, THREE.BufferAttribute>, slot: 
 }
 
 /** A slot's triangles into the template at its place (turned for a mirroring matrix, so the front faces stay front). */
-function writeTriangles(template: Uint32Array, slot: Pick<Slot, 'geometry' | 'vStart' | 'iStart' | 'flipped'>): void {
+export function writeTriangles(template: Uint32Array, slot: Pick<Slot, 'geometry' | 'vStart' | 'iStart' | 'flipped'>): void {
   const src = sourceIndices(slot.geometry);
   const o = slot.vStart;
   for (let t = 0; t < src.count; t += 3) {
@@ -425,7 +425,7 @@ function writeTriangles(template: Uint32Array, slot: Pick<Slot, 'geometry' | 'vS
 }
 
 /** New attributes for `vertices` vertices of `first`'s layout (the transformed ones as floats), with paint when `painted`. */
-function layoutAttributes(first: THREE.BufferGeometry, vertices: number, painted = false): Map<string, THREE.BufferAttribute> {
+export function layoutAttributes(first: THREE.BufferGeometry, vertices: number, painted = false): Map<string, THREE.BufferAttribute> {
   const attrs = new Map<string, THREE.BufferAttribute>();
   if (painted && first.getAttribute(PAINT_ATTRIBUTE) === undefined) attrs.set(PAINT_ATTRIBUTE, new THREE.BufferAttribute(new Uint8Array(vertices * 4), 4, true));
   for (const name of Object.keys(first.attributes)) {

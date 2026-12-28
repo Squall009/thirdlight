@@ -50,13 +50,14 @@ import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { threadProfiler as P } from '@thirdlight/shared';
 
-import { PassDrawList } from './pass-draw-list';
+import { drawnAsTransparent, PassDrawList } from './pass-draw-list';
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
 import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
 import { WholeOcclusion } from './occlusion-whole';
+import { transparentRunsOf } from './transparent-runs';
 
 /**
  * `object.userData[AFTER_PYRAMID_KEY] = true`: a draw below the scene's drawables (so no occludee) that hides
@@ -125,12 +126,6 @@ interface PassRenderer {
   renderObject: RenderObjectFunction;
 }
 
-/** Whether three draws `material` among the transparent draws (its `RenderList.push` rule: transparent, transmission, a backdrop). */
-function drawnAsTransparent(material: THREE.Material): boolean {
-  const m = material as THREE.Material & { transmission?: number; transmissionNode?: { isNode?: boolean } | null; backdropNode?: { isNode?: boolean } | null };
-  return m.transparent || (m.transmission ?? 0) > 0 || m.transmissionNode?.isNode === true || m.backdropNode?.isNode === true;
-}
-
 function hasTransparentMaterial(o: THREE.Object3D): boolean {
   const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
   if (m === undefined) return false;
@@ -139,11 +134,6 @@ function hasTransparentMaterial(o: THREE.Object3D): boolean {
     if (drawnAsTransparent(m[i]!)) return true;
   }
   return false;
-}
-
-function onlyTransparent(o: THREE.Object3D): boolean {
-  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-  return m !== undefined && !Array.isArray(m) && drawnAsTransparent(m);
 }
 
 /**
@@ -307,7 +297,7 @@ export class TwoPassFrame implements ScenePasses {
       this.drawing = 1;
       r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
       if (measure) frameParts.passRendered(1);
-      if (listed) this.list.beginView(this.inFirst);
+      if (listed) this.list.beginView(this.inFirst, false);
       render(scene, camera);
       this.list.end();
       if (this.lifted.length > 0) this.showLifted();
@@ -349,7 +339,11 @@ export class TwoPassFrame implements ScenePasses {
         this.instances.mergedDraws.beginPass('second');
         this.instances.mergedDraws.hideSuppressedForPass('second', this.lifted);
       }
-      if (listed) this.list.beginView(this.inSecond);
+      if (listed) {
+        // Those of a material drawn together, as far as each still comes after what lies behind it.
+        transparentRunsOf(scene)?.arrange(this.list.transparent, this.list.whole, camera);
+        this.list.beginView(this.inSecond, true);
+      }
       render(scene, camera);
       this.list.end();
       P.end(SECOND_RENDER_SPAN);
@@ -365,8 +359,8 @@ export class TwoPassFrame implements ScenePasses {
     }
   }
 
-  /** What each render's object function may draw (an object with several materials: by each, so it is asked there). */
-  private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o) && !onlyTransparent(o);
+  /** What each render's object function may draw of what is not only see-through (an object with several materials: by each, so it is asked there). */
+  private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o);
   private readonly inSecond = (o: THREE.Object3D): boolean => hasTransparentMaterial(o) || this.secondPass(o) || this.instances.bothPasses(o);
 
   private showLifted(): void {

@@ -75,6 +75,9 @@ export const DECAL_LAYERS_KEY = '__tlDecalLayers';
 /** `mesh.userData[DRAWS_SURFACES_KEY] = true`: it draws surfaces that are meshes of their own, and those are the receivers (diagnostics count them, not it). */
 export const DRAWS_SURFACES_KEY = '__tlDrawsSurfaces';
 
+/** `mesh.userData[DECALS_REACH_KEY] = true`: decals reach what it draws, wherever its own bounds are (who draws several things as one asked for each). */
+export const DECALS_REACH_KEY = '__tlDecalsReach';
+
 /**
  * In a material's context (`contextNode`): the world place a pixel's marks are looked up at, and which way the surface
  * faces there, for a surface drawn elsewhere than the one the decals were put on. A wall carved to its material's heights
@@ -346,8 +349,9 @@ export class ProjectedDecals {
    */
   hits(object: THREE.Object3D): boolean {
     if (this.live === 0) return false;
-    let known = this.seen.get(object);
     const layers = objectDecalLayers(object);
+    if (object.userData[DECALS_REACH_KEY] === true) return (layers & this.layerUnion) !== 0;
+    let known = this.seen.get(object);
     const sphere = boundsOf(object);
     const e = object.matrixWorld.elements;
     if (known !== undefined && known.layers === layers && known.sphere === sphere && (sphere === null || (known.bounds[0] === sphere.radius && known.bounds[1] === sphere.center.x && known.bounds[2] === sphere.center.y && known.bounds[3] === sphere.center.z))) {
