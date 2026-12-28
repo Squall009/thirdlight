@@ -17,6 +17,9 @@ of the [voxel chapter](index.md).
   can go where they like. In an [online game](../playing-online.md#block-worlds)
   the server does this for all of them, and each machine for its own. Characters
   nobody plays wait where nothing is loaded.
+- **A paused game** goes on loading: what was still on its way arrives behind
+  the pause menu, and a distance changed in the
+  [graphics menu](../graphics-settings.md) shows at once.
 - **Nothing to fall through.** A character over voxel ground that has not
   loaded yet waits there until the ground's colliders are in, then lands.
 - **Reads.** Chunks are read from the world's files nearest first, a ring

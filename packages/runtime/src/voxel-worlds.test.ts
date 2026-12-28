@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityV3, GraphicsChoices } from '@thirdlight/project-model';
 import { PROP_SAMPLES_PER_AXIS, VOXEL_SIZE_M, type PropShape } from '@thirdlight/voxel';
+import { createSimulationRegistry, instantiateRuntime, neutralFrame } from './index';
 import { modelBoundsBox, type TurnedBox } from './prop-light-shape';
 import { voxelPortalInfo, voxelRegionInfo, type VoxelChange } from './voxel-api';
 import { VoxelChanges } from './voxel-grid-access';
@@ -124,6 +125,45 @@ describe('where the worlds are seen from', () => {
       expect(seen(first)).toEqual({ a: [[first.at], ['main']], b: [[first.at], ['main']] });
       rv.dispose();
     } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('the worlds of a paused game', () => {
+  it('go on streaming while no step runs', () => {
+    const spy = vi.spyOn(VoxelWorldHost.prototype, 'step');
+    const transform = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const entities = [
+      { id: 'cam-main', components: { transform, camera: { type: 'perspective', fovY: 45, near: 0.1, far: 100 } } },
+      { id: 'world-o', components: { transform, voxelWorld: { world: 'w' } } },
+    ];
+    let now = 0;
+    const made = instantiateRuntime({
+      snapshot: { snapshotId: 'pr-0001@r1', projectId: 'pr-0001', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities } },
+      registry: createSimulationRegistry(),
+      modules: [],
+      actions: { sample: (i: number) => neutralFrame(i) },
+      settings: {},
+      clock: () => now,
+      driver: { kind: 'manual' },
+      voxels: { open: () => new Promise(() => undefined) },
+    } as never);
+    if (!made.ok) throw new Error(JSON.stringify(made.error));
+    const rt = made.runtime;
+    /** Frames of a sixtieth, then how often the world streamed and how many steps ran since the start. */
+    const after = (frames: number): { streamed: number; steps: number } => {
+      for (let i = 0; i < frames; i += 1) expect(rt.tick((now += 1 / 60)).ok).toBe(true);
+      return { streamed: spy.mock.calls.length, steps: (rt.getDiagnostics() as { diagnostics: { stepIndex: number } }).diagnostics.stepIndex };
+    };
+    try {
+      expect(rt.start().ok).toBe(true);
+      const ran = after(4);
+      expect(ran.steps).toBeGreaterThan(0);
+      rt.setPaused!(true);
+      expect(after(3)).toEqual({ streamed: ran.streamed + 3, steps: ran.steps });
+    } finally {
+      rt.dispose();
       spy.mockRestore();
     }
   });

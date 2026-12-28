@@ -518,7 +518,7 @@ export class RuntimeVoxels {
   beginStep(step?: number, hz?: number, ahead = 0): void {
     if (step !== undefined && hz !== undefined) this.seconds = step / hz + ahead;
     this.followSceneWind();
-    this.streamAll();
+    this.stream();
     // The settle after streaming (the chunks that arrived wake what was parked on them), before the step's scripts.
     if (step !== undefined && hz !== undefined) for (const held of this.worlds.values()) held.host.settleStep(step, hz);
     this.servePaths();
@@ -573,7 +573,12 @@ export class RuntimeVoxels {
     }
   }
 
-  private streamAll(): void {
+  /**
+   * Every world streams round where the game is seen from and played: at a step's start, and in each frame of a paused
+   * game, whose world goes on arriving behind its menu and follows the distances chosen there. What arrives and
+   * what is answered meanwhile is the next step's.
+   */
+  stream(): void {
     if (this.worlds.size === 0) return;
     const v = this.view;
     const characters: (readonly [number, number, number])[] = [];

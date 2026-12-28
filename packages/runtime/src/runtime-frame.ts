@@ -17,7 +17,7 @@ export interface FrameHost {
   step(): boolean;
   /** One settle pre-roll step on a neutral frame (false after a fail-stop). */
   prerollStep(): boolean;
-  /** The step boundary a paused game still applies (scene loads and unloads); false after a fail-stop. */
+  /** What a paused game still does at the step boundary (scene loads and unloads, its worlds' streaming); false after a fail-stop. */
   pausedBoundary(): boolean;
   /** The game mode's time scale (null without modes). */
   timeScale(): number | null;
@@ -133,8 +133,8 @@ export class FrameDriver {
     if (this.stands) {
       // No steps while paused; the clock resumes from here.
       // Scene loads/unloads still apply (a paused game's menu may
-      // show another scene — the title background); this is the same step
-      // boundary the next step would apply them at, so runs replay alike.
+      // show another scene — the title background) and the worlds stream; this is the same step
+      // boundary the next step would do it at, so runs replay alike.
       if (!host.pausedBoundary()) return;
       clock.anchorAt(t, sim.simTime);
       host.frameDone();
