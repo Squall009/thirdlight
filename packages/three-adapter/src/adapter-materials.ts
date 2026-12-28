@@ -120,6 +120,12 @@ export class AdapterMaterials {
     });
   }
 
+  /** An object's model came, in the materials it wears now: the values a script set before go on them, and they hold the textures a swap was kept ready with. */
+  modelArrived(entityId: string): void {
+    this.runtime?.reapply(entityId);
+    this.swaps?.worn(entityId);
+  }
+
   /** The material swaps a running game makes (none without a library). */
   createSwaps(host: MaterialSwapHost, textureRefs: ((materialId: string) => readonly string[]) | undefined): void {
     const library = this.library;
@@ -137,12 +143,12 @@ export class AdapterMaterials {
     });
   }
 
-  private applySwap(host: MaterialSwapHost, library: MaterialLibrary, entityId: string): void {
+  private applySwap(host: MaterialSwapHost, library: MaterialLibrary, entityId: string): boolean {
     const c = host.components(entityId);
     // A spline's, an architecture's or a terrain's object: its view's meshes wear it (no entity node of their own).
-    if (c !== undefined && !host.disposed() && host.restyleView(entityId, c)) return;
+    if (c !== undefined && !host.disposed() && host.restyleView(entityId, c)) return true;
     const obj = host.node(entityId);
-    if (c === undefined || obj === undefined || host.disposed()) return;
+    if (c === undefined || obj === undefined || host.disposed()) return false;
     // The lightmapped copies are of the materials worn before: taken off, then made again over the new ones; so are
     // the copies a look has, made over those (the frame puts the look on again).
     releaseEmissiveLooks(obj);
@@ -158,6 +164,7 @@ export class AdapterMaterials {
     // Values a script set on its graph materials go on the new ones.
     this.runtime?.reapply(entityId);
     host.regroup(entityId);
+    return root !== null;
   }
 
   dispose(): void {

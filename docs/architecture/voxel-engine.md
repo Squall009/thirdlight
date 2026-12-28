@@ -1264,7 +1264,8 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   Every world's pool leases from the thread's one budget (`pageVoxelWorkers`): the open pools' sizes add up to the
   count, a world opening takes an even share as the earlier pools shrink (a busy worker past the new size finishes its
   job, then ends), a world closing gives its share back. A pool's queue bound follows its size (64 jobs a worker, at
-  least 256). The KTX2 transcoder's workers are the page's loader's own, not counted here. The count is a hard total
+  least 256). The KTX2 transcoder's workers are the page's loader's own, not counted here (`transcoder-workers.ts`: each
+  has up to `TEXTURES_AHEAD` textures at a time, since the page hears of one that is done between two frames). The count is a hard total
   per realm (one JS thread); exports and a standalone Play are one realm. The editor and its Play frame are two: while
   Play runs with the Game view in front and the Scene view's canvas not lent, the editor yields
   (`VoxelWorkerBudget.setYielded`: its total is 1, its pools shrink to a worker each) and takes its count back when the
