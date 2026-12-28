@@ -59,7 +59,8 @@ its clock, which slows when it idles), each kind is hidden for a window between 
 and the frames are timed by when the GPU finished them; the sequence repeats five times. WebGL 2 answers "not
 available". The room at the cap (how much more the frame can take) is the headroom bench's
 (`node tools/voxel-bench/run.mjs headroom`), which also runs this measurement. The voxel worlds' large plants, their
-stamped scene models and the ground cover are read together as `plants`. A bench (the page's `__tlProfiler.gpu.start({
+stamped scene models and the ground cover are read together as `plants`. Where near walls are carved
+([Relief](voxel/streaming.md#relief)), `relief` is what that adds to drawing them flat (`near` holds it too). A bench (the page's `__tlProfiler.gpu.start({
 by: 'ring' })`, the headroom bench's `--gpu-by ring`) reads the draw rings apart instead of the kinds: level 0, the
 level 1–2 meshes with their seams, kit pieces, fine bricks, coarser far nodes, stamped models and plants, and cover,
 each hidden alone (its kind's time is the sum of its rings and what lies outside them).

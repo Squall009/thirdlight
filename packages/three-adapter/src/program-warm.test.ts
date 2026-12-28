@@ -36,7 +36,7 @@ import { AFTER_PYRAMID_KEY } from './occlusion-passes';
 import { SEE_THROUGH_KEY } from './see-through';
 import { SURFACE_READ_KEY } from './surface-cache-read';
 import { VoxelWorldDraws } from './voxel-world-draws';
-import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, kindBatchWarm, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
+import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, kindBatchWarm, WARM_GROUP_DRAWS, warmShownModels, type WarmDraw, type WarmKind } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { StampedDrawCut } from './stamped-draw-cut';
 import { wgslOf, wgslRenderer } from './test-wgsl';
@@ -44,20 +44,16 @@ import { OFF_VIEW_LAYER } from './view-hidden';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { VoxelFarView } from './voxel-far-mesh';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
-import { voxelTestRelief } from './voxel-relief';
+import { LATTICE_ATTRIBUTE } from './voxel-relief-program';
 import type { VoxelGridRenderer } from './voxel-grid-store';
-import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, type VoxelMaterialLook } from './voxel-surface';
+import { createVoxelSurface } from './voxel-surface';
 import { kitPieceWarm, pieceProgramKey } from './voxel-warm';
 
 const grid = chunkGrid(32);
 const LAYOUT = { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS };
 const noUploads: VoxelGridRenderer = { backend: { isWebGLBackend: true, get: () => ({}), copyTextureToTexture: () => undefined }, initTexture: () => undefined, copyTextureToTexture: () => undefined };
-/** Looks with relief depths (relief chunks have their own layout, and plain casters). */
-const look = (m: number): VoxelMaterialLook => {
-  const r = voxelTestRelief(m);
-  return { ...voxelStandInLook(m), ...(r === null ? {} : { heightDepthMetres: r.depthMetres }) };
-};
-
+/** One that draws near surfaces together, as every device that lets an indirect draw name its first instance does. */
+const pooling = { ...noUploads, backend: { ...noUploads.backend, device: { features: new Set(['indirect-first-instance']) } } } as unknown as VoxelGridRenderer;
 /** The page's warmer and gate in the adapter's frame order, `compileAsync` counted: what each compile was handed. */
 function page() {
   const gate = new PrecompileGate(() => false);
@@ -116,10 +112,10 @@ function kits(): { records: VoxelKitRecordLike[]; meshes: VoxelKitMeshes } {
   return { records, meshes };
 }
 
-function chunkView(kitRecords: { records: VoxelKitRecordLike[]; meshes: VoxelKitMeshes } | null, shadows: boolean): VoxelChunkView {
-  const surface = createVoxelSurface(LAYOUT, { look, blendMetres: 0.25, relief: true });
+function chunkView(kitRecords: { records: VoxelKitRecordLike[]; meshes: VoxelKitMeshes } | null, shadows: boolean, renderer = noUploads): VoxelChunkView {
+  const surface = createVoxelSurface(LAYOUT, { look: voxelStandInLook, blendMetres: 0.25 });
   const kitsSet = kitRecords === null ? null : kitRecords.meshes.set(worldPieceTable(kitRecords.records as never, 0), kitRecords.records);
-  return new VoxelChunkView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: noUploads, kits: kitsSet, shadows });
+  return new VoxelChunkView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer, kits: kitsSet, shadows });
 }
 
 const named = (objects: readonly THREE.Object3D[], name: string): number => objects.filter((o) => o.name === name).length;
@@ -229,9 +225,9 @@ describe('a scene\'s programs warmed at its load', () => {
     expect(first.passes.flat().reduce((a, b) => a + b, 0)).toBe(live.passes.length);
   });
 
-  it('hands each kind and pass to the warmer: kit pieces, models, stamped models, voxel surfaces in the view, the shadow maps and as depth-only casters, far draws', async () => {
+  it('hands each kind and pass to the warmer: kit pieces, models, stamped models, voxel surfaces in the view and the shadow maps, far draws', async () => {
     const p = page();
-    // A world's view with shadows and relief: its surfaces in each pass and its kits' pieces.
+    // A world's view with shadows: its surfaces in each pass and its kits' pieces.
     const v = chunkView(kits(), true);
     v.warm((d) => p.warmer.add(d));
     // The render graph's models, one of them a stamped object.
@@ -248,42 +244,22 @@ describe('a scene\'s programs warmed at its load', () => {
     v.far.apply({ added: [tri], removed: [] });
     await p.settleAll();
     const handed = p.warmer.stats().handed;
-    const kinds: WarmKind[] = ['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'far'];
+    const kinds: WarmKind[] = ['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'far'];
     for (const kind of kinds) expect(handed[kind] ?? 0, kind).toBeGreaterThan(0);
-    // The view's surface programs: four paths, plain and with relief creases, in the view; plain casters share one shadow program and one depth caster.
-    expect(handed['voxel-colour']).toBe(8);
+    // The view's surface programs: four paths in the view, which share one shadow program.
+    expect(handed['voxel-colour']).toBe(4);
     expect(handed['voxel-shadow']).toBe(1);
-    expect(handed['voxel-depth']).toBe(1);
     expect([handed.model, handed['stamped-model'], handed.far]).toEqual([1, 1, 1]);
     const all = p.groups().flat();
-    // The shadow and depth draws are drawn only by the shadow cameras.
-    for (const o of all) if (o.name === 'voxel warm shadow' || o.name === 'voxel warm depth') expect(o.layers.isEnabled(OFF_VIEW_LAYER) && !o.layers.isEnabled(0)).toBe(true);
-    expect(named(all, 'voxel warm colour')).toBe(8);
-    // With relief meshes casting themselves, one plain shadow draw and four displaced relief shadow draws are warmed.
-    const reliefPage = page();
-    const reliefView = new VoxelChunkView({
-      grid,
-      origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }),
-      surface: createVoxelSurface(
-        { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS },
-        { look: (m) => ({ ...voxelStandInLook(m), ...(voxelTestRelief(m) === null ? {} : { heightDepthMetres: voxelTestRelief(m)!.depthMetres, testHeightLayer: voxelTestRelief(m)!.layer }) }), blendMetres: 0.25, relief: true },
-      ),
-      renderer: noUploads,
-      shadows: true,
-      reliefCasters: 'relief',
-    });
-    reliefView.warm((d) => reliefPage.warmer.add(d));
-    await reliefPage.settleAll();
-    expect(reliefPage.warmer.stats().handed['voxel-colour']).toBe(8);
-    expect(reliefPage.warmer.stats().handed['voxel-shadow']).toBe(5);
-    expect(reliefPage.warmer.stats().handed['voxel-depth']).toBeUndefined();
-    reliefView.dispose();
+    // The shadow draws are drawn only by the shadow cameras.
+    for (const o of all) if (o.name === 'voxel warm shadow') expect(o.layers.isEnabled(OFF_VIEW_LAYER) && !o.layers.isEnabled(0)).toBe(true);
+    expect(named(all, 'voxel warm colour')).toBe(4);
     // Without shadows: the view pass alone.
     const q = page();
     const plain = chunkView(null, false);
     plain.warm((d) => q.warmer.add(d));
     await q.settleAll();
-    expect(q.warmer.stats().handed).toEqual({ 'voxel-colour': 8 });
+    expect(q.warmer.stats().handed).toEqual({ 'voxel-colour': 4 });
     v.dispose();
     plain.dispose();
     // Disposed with its view: no held draw is left below it.
@@ -299,7 +275,7 @@ describe('a scene\'s programs warmed at its load', () => {
     const s = createWorldStore(grid);
     for (let x = 0; x < 32; x++) for (let z = 0; z < 32; z++) for (let y = 0; y < 6; y++) s.setVoxel(x, y, z, { material: 1, role: VOXEL_ROLE.terrain, shape: 15, wetness: 0 });
     const ids = Array.from({ length: 8 }, (_, i) => i);
-    const sections = deriveSectionsWithApron(grid, PLACEHOLDER_RULES, buildApron(s, 0, 0, 0, jobRadius(PLACEHOLDER_RULES)), (out) => s.exportChunk(0, 0, 0, out), 16, ids, 0, undefined, null);
+    const sections = deriveSectionsWithApron(grid, PLACEHOLDER_RULES, buildApron(s, 0, 0, 0, jobRadius(PLACEHOLDER_RULES)), (out) => s.exportChunk(0, 0, 0, out), 16, ids);
     const j = joinSectionsForDraw(grid.edge, 16, sections.map((r) => r.assembly), v.cells);
     v.set(0, 0, 0, { ground: j.ground, base: j.base, instances: j.instances, solid: j.solid });
     let chunk: THREE.Mesh | null = null;
@@ -307,7 +283,7 @@ describe('a scene\'s programs warmed at its load', () => {
       if (o.userData['voxelChunk'] !== undefined) chunk = o as THREE.Mesh;
     });
     const drawn = chunk! as THREE.Mesh;
-    const twin = held.find((m) => m.material === drawn.material && m.geometry.getAttribute(VOXEL_CREASE_ATTRIBUTE) === undefined)!;
+    const twin = held.find((m) => m.material === drawn.material)!;
     expect(twin).toBeDefined();
     const scene = new THREE.Scene().add(new THREE.HemisphereLight(0xffffff, 0x444444, 1), new THREE.DirectionalLight(0xffffff, 2));
     scene.add(v.root);
@@ -635,28 +611,6 @@ describe('a scene\'s programs warmed at its load', () => {
     warmer.frame();
     expect(groups.flat()).toHaveLength(4);
     expect(warmer.stats().waiting).toBe(0);
-  });
-
-  it('skips relief surface and depth warm draws when warmRelief is false', async () => {
-    const p = page();
-    const view = new VoxelChunkView({
-      grid,
-      origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }),
-      surface: createVoxelSurface(
-        { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS },
-        { look: (m) => ({ ...voxelStandInLook(m), ...(voxelTestRelief(m) === null ? {} : { heightDepthMetres: voxelTestRelief(m)!.depthMetres, testHeightLayer: voxelTestRelief(m)!.layer }) }), blendMetres: 0.25, relief: true },
-      ),
-      renderer: noUploads,
-      shadows: true,
-      warmRelief: false,
-    });
-    view.warm((d) => p.warmer.add(d));
-    await p.settleAll();
-    const handed = p.warmer.stats().handed;
-    expect(handed['voxel-colour']).toBe(4);
-    expect(handed['voxel-shadow']).toBe(1);
-    expect(handed['voxel-depth']).toBeUndefined();
-    view.dispose();
   });
 
   it('hides a character batch while its program is built in the background, and shows the next one of the same shape at once', () => {
@@ -1084,35 +1038,21 @@ describe('a scene\'s programs warmed at its load', () => {
     expect(shadowDone).toHaveLength(1);
   });
 
-  it('warms relief surface and plain shadow caster when warmRelief switches on after world open', async () => {
-    const p = page();
-    const view = new VoxelChunkView({
-      grid,
-      origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }),
-      surface: createVoxelSurface(
-        { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS },
-        { look: (m) => ({ ...voxelStandInLook(m), ...(voxelTestRelief(m) === null ? {} : { heightDepthMetres: voxelTestRelief(m)!.depthMetres, testHeightLayer: voxelTestRelief(m)!.layer }) }), blendMetres: 0.25, relief: true },
-      ),
-      renderer: noUploads,
-      shadows: true,
-      warmRelief: false,
-    });
-    view.warm((d) => p.warmer.add(d));
-    await p.settleAll();
-    const beforeChildren = view.root.children.length;
-    expect(p.warmer.stats().handed['voxel-colour']).toBe(4);
-    expect(p.warmer.stats().handed['voxel-depth']).toBeUndefined();
-
-    view.warmRelief(true);
-    await p.settleAll();
-    expect(p.warmer.stats().handed['voxel-colour']).toBe(8);
-    expect(p.warmer.stats().handed['voxel-depth']).toBe(1);
-    const afterChildren = view.root.children.length;
-    // Repeating warmRelief(true) is a no-op with no duplicate meshes added.
-    view.warmRelief(true);
-    expect(view.root.children.length).toBe(afterChildren);
-    expect(afterChildren).toBeGreaterThan(beforeChildren);
-    view.dispose();
+  it('hands the program that carves near surfaces over once relief is asked for, whether the view was handed over before or after, once', () => {
+    for (const first of ['warm', 'relief']) {
+      const view = chunkView(null, true, pooling);
+      const carving: WarmDraw[] = [];
+      const warm = (): void => view.warm((d) => void (d.wanted() && d.objects!().some((o) => (o as THREE.Mesh).geometry.getAttribute(LATTICE_ATTRIBUTE) !== undefined) && carving.push(d)));
+      const relief = (n: number): void => view.setRelief({ n, radius: 32 });
+      relief(0);
+      if (first === 'warm') warm();
+      expect([carving.length, view.reliefStats()]).toEqual([0, null]);
+      relief(4);
+      if (first === 'relief') warm();
+      relief(2);
+      expect(carving.map((d) => [d.kind, d.background])).toEqual([['voxel-ground', true]]);
+      view.dispose();
+    }
   });
 
   it('reads a material\'s program key once a pass however many draws use it, and again the next pass', async () => {
@@ -1142,28 +1082,18 @@ describe('a scene\'s programs warmed at its load', () => {
     expect(p.warmer.stats().handed.model).toBe(before + 1);
   });
 
-  it('triggers relief warming on VoxelWorldDraws when quality switches from low to medium', () => {
-    let quality: { id: string; voxels: 'low' | 'medium'; lighting: 'low' | 'medium' } = { id: 'low', voxels: 'low', lighting: 'low' };
+  it('builds the program that carves near surfaces when a quality level that asks for relief comes on, not before', () => {
     const scene = new THREE.Scene();
-    const handed: string[] = [];
-    const draws = new VoxelWorldDraws({
-      scene: () => scene,
-      renderer: () => noUploads,
-      report: () => undefined,
-      shadows: true,
-      residency: { level: () => quality, memory: () => null },
-      warm: (d) => {
-        if (d.kind !== undefined) handed.push(d.kind);
-      },
-    });
-    // Create the world at low (relief: 0) via an empty batch.
-    draws.receive({ world: 'w', edge: grid.edge, chunks: [], swaps: [], sentAt: 0, joinMs: 0 });
-    const depthBefore = handed.filter((k) => k === 'voxel-depth').length;
-    expect(depthBefore).toBe(0);
-    // Switch quality to medium (relief > 0) and send a relief state update.
-    quality = { id: 'medium', voxels: 'medium', lighting: 'medium' };
-    draws.receive({ world: 'w', edge: grid.edge, chunks: [], swaps: [], sentAt: 0, joinMs: 0, relief: { n: 2, radius: 16, foci: [[0, 0, 0]] } });
-    expect(handed.filter((k) => k === 'voxel-depth').length).toBe(1);
+    const handed: (string | undefined)[] = [];
+    const draws = new VoxelWorldDraws({ scene: () => scene, renderer: () => pooling, report: () => undefined, shadows: true, warm: (d) => void handed.push(d.kind) });
+    const batch = { world: 'w', edge: grid.edge, chunks: [], swaps: [], sentAt: 0, joinMs: 0 };
+    const ground = (): number => handed.filter((k) => k === 'voxel-ground').length;
+    draws.receive({ ...batch, relief: { n: 0, radius: 0 } });
+    expect(ground()).toBe(1);
+    draws.receive({ ...batch, relief: { n: 2, radius: 32 } });
+    expect(ground()).toBe(2);
+    draws.receive({ ...batch, relief: { n: 4, radius: 48 } });
+    expect(ground()).toBe(2);
     draws.dispose();
   });
 });

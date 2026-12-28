@@ -17,7 +17,6 @@ import { apronVoxelAt, checkApron, checkRadius } from './apron';
 import { jobRadius } from './assembly';
 import { assemblyRules } from './rule-registry';
 import { deriveSectionCollisionsWithApron, deriveSectionPartsWithApron, deriveSectionsWithApron, deriveWithApron, SURFACE_KEEPING_PARTS, type ChunkFlow, type ChunkPieces, type SectionResult } from './derive-assembly';
-import type { ReliefOptions } from './relief-mesh';
 import { pieceTableOf } from './piece-table';
 import { collisionPartTransfer, derivedTransfer, hashDerived } from './derived-data';
 import { liquidBuffers } from './derived-liquid';
@@ -224,7 +223,7 @@ function derive(raw: unknown): JobResult {
     if (input.rules !== undefined) {
       const rules = assemblyRules(input.rules);
       if (jobRadius(rules) !== r) throw new RangeError(`derive job: radius ${r} for rules ${rules.id} v${rules.version} (needs ${jobRadius(rules)})`);
-      const assembly = deriveWithApron(g, rules, input.apron, (out) => store.exportChunk(c.cx, c.cy, c.cz, out), undefined, level, jobPieces(input), level === 0 ? jobRelief(input, 0) : null, level === 0 ? jobFlow(input) : null, propCellsLevel);
+      const assembly = deriveWithApron(g, rules, input.apron, (out) => store.exportChunk(c.cx, c.cy, c.cz, out), undefined, level, jobPieces(input), level === 0 && input.relief === true, level === 0 ? jobFlow(input) : null, propCellsLevel);
       const output: DeriveOutput = { solid: 0, exposed: 0, mask: null, hash: hashDerived(assembly), assembly, shader: null };
       return { output, transfer: derivedTransfer(assembly) };
     }
@@ -233,14 +232,6 @@ function derive(raw: unknown): JobResult {
   } finally {
     clear(store);
   }
-}
-
-/** The relief a job asks of one of its units (a section id; 0 for a whole chunk): null when it names none for it. */
-export function jobRelief(input: Pick<DeriveInput, 'relief'>, id: number): ReliefOptions | null {
-  const r = input.relief;
-  if (r === undefined) return null;
-  const k = r.ids.indexOf(id);
-  return k < 0 ? null : { n: r.n, plainNeighbours: r.plain[k] ?? 0 };
 }
 
 /** A derive job's flow records and its chunk. */
@@ -272,7 +263,7 @@ function deriveSections(store: PaletteStore, input: DeriveInput, parts: number):
     if (input.rules === undefined) throw new RangeError('derive job: sections need assembly rules');
     const rules = assemblyRules(input.rules);
     if (jobRadius(rules) !== input.radius) throw new RangeError(`derive job: radius ${input.radius} for rules ${rules.id} v${rules.version} (needs ${jobRadius(rules)})`);
-    results = deriveSectionsWithApron(g, rules, input.apron, exportChunk, edge, ids, 0, jobPieces(input), input.relief === undefined ? null : (id) => jobRelief(input, id), jobFlow(input));
+    results = deriveSectionsWithApron(g, rules, input.apron, exportChunk, edge, ids, 0, jobPieces(input), input.relief === true, jobFlow(input));
   }
   const transfer: ArrayBuffer[] = [];
   for (const r of results) {

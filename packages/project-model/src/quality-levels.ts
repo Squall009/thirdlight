@@ -463,7 +463,7 @@ export interface QualityLevelConfig {
   voxelRings?: number;
   /** Texels a metre the voxel surfaces keep resident at most, one of `VOXEL_TEXEL_DENSITIES` (absent: the tier's, `VOXEL_TEXEL_DENSITY_BY_TIER`). */
   voxelTexelDensity?: number;
-  /** Relief lattice steps a voxel cell in the relief ring, one of `RELIEF_STEPS` (0: no relief mesh; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
+  /** How finely near voxel surfaces are carved to their materials' heights: points along 16 pixels of the picture, one of `RELIEF_STEPS` (0: they are drawn flat; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
   voxelRelief?: number;
   /** What lights voxel worlds beside the direct light, one of `VOXEL_LIGHT_MODES` (absent: the tier's, `voxelLightVolume.enabled`). */
   voxelLight?: VoxelLightMode;
@@ -477,8 +477,8 @@ export interface QualityLevelConfig {
 
 /**
  * What a level sets for the voxel worlds: the scale of their ring distances, their stream memory budget (bytes), the
- * most texels a metre their surfaces keep resident, the relief lattice steps a cell in their relief rings, how their
- * far field draws and the lowest level drawing prop cells, each by its tier unless the level sets it.
+ * most texels a metre their surfaces keep resident, how finely their near surfaces are carved, how their far field
+ * draws and the lowest level drawing prop cells, each by its tier unless the level sets it.
  */
 export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelRings' | 'voxelTexelDensity' | 'voxelRelief' | 'voxelFarField' | 'voxelFarError'>): { readonly ringScale: number; readonly reachScale: number; readonly reliefScale: number; readonly budgetBytes: number; readonly texelDensity: number; readonly relief: number; readonly farField: FarFieldMode; readonly farError: number; readonly farGpuBudget: number; readonly farFineHoldM: number; readonly propCellsLevel: number } {
   const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;
@@ -745,9 +745,11 @@ export function gpuPassIdleBudgetMs(budget: FrameBudget, pass: GpuPassCategory):
  * readings hold it too). Plants are the voxel worlds' large plants drawn as
  * stored copies (their models and impostors), apart from the near surfaces
  * whose cells they stand on. Fog is the march through the gas density round the
- * camera, a pass of its own.
+ * camera, a pass of its own. Relief is what carving the nearest surfaces adds to
+ * drawing them flat, which is how they are drawn while it is hidden (near's
+ * reading holds it too).
  */
-export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids', 'plants', 'fog'] as const;
+export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids', 'plants', 'fog', 'relief'] as const;
 export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
 
 /**
@@ -756,7 +758,7 @@ export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
  * light, and the lighting choice is judged by both), the post stack is other,
  * the fluids and plants are drawn surfaces and the fog a drawn volume (render).
  */
-export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render', fog: 'render' });
+export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render', fog: 'render', relief: 'render' });
 
 /**
  * The draw rings a GPU measurement can read apart instead of by category (a

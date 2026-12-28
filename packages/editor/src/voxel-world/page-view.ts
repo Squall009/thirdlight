@@ -1,15 +1,13 @@
 /**
- * The voxel world page's view: its relief and sun: the relief switches (`?relief=n|tier`,
- * `?reliefRadius=`, `?reliefFade=a,b`, `?displace=0`, `?bump=0`, see
- * page.ts) turned into the streamer's relief ring and the surface's options and settings, and the sun
- * (`?sun=` elevation, `?shadows=1`), both kept on the camera's target as it
- * moves: the relief ring's fade is centred there, and so is the shadow map;
- * and the page's view input (drag to orbit, wheel to zoom, keys held to
- * move, click to pick, Z to undo).
+ * The voxel world page's view: its materials' looks, its quality level and
+ * far field, and its sun (`?sun=` elevation, `?shadows=1`), whose shadow map
+ * is kept on the camera's target as it moves; and the page's view input
+ * (drag to orbit, wheel to zoom, keys held to move, click to pick, Z to
+ * undo).
  */
 import * as THREE from 'three';
-import { createOcclusionFrame, fineBricksFromUrl, occlusionFromUrl, shadowSeesCutaways, RELIEF_TEST_SIZE, reliefTestHeights, type OcclusionFrame, voxelStandInLook, voxelTestRelief, type VoxelFarView, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceOptions } from '@thirdlight/three-adapter';
-import { FAR_BRICK_BUILD, FAR_FIELD_MODES, farViewOf, reliefFade, setFineBricks, VOXEL_SIZE_M, VOXEL_STREAM_BUDGET_BYTES, FarWalkNodes, streamerWalkSource, walkRay, walkVoxels, type FarDrawKind, type FarFieldMode, type FloatingOrigin, type ReliefRingSettings, type StreamRelief, type VoxelStreamer } from '@thirdlight/voxel';
+import { createOcclusionFrame, fineBricksFromUrl, occlusionFromUrl, shadowSeesCutaways, RELIEF_TEST_SIZE, reliefTestHeights, type OcclusionFrame, voxelStandInLook, voxelTestRelief, type VoxelFarView, type VoxelMaterialLook, type VoxelSurfaceOptions } from '@thirdlight/three-adapter';
+import { FAR_BRICK_BUILD, FAR_FIELD_MODES, farViewOf, setFineBricks, VOXEL_SIZE_M, VOXEL_STREAM_BUDGET_BYTES, FarWalkNodes, streamerWalkSource, walkRay, walkVoxels, type FarDrawKind, type FarFieldMode, type FloatingOrigin, type VoxelStreamer } from '@thirdlight/voxel';
 import { engineQualityLevel, resolveVoxelWorld, type ResolvedVoxelWorld } from '@thirdlight/project-model/voxel-world';
 import { aimAtPointer } from '../viewport/scene-queries';
 
@@ -20,36 +18,11 @@ export const PICK_MAX_M = 4000;
 const SHADOW_SPAN_M = 80;
 const SHADOW_MAP_TEXELS = 2048;
 
-/** What the page's URL asks of relief (n null: none; 'tier': the quality level's steps and distance). */
-export interface ReliefParams {
-  readonly n: number | 'tier' | null;
-  /** Metres within which relief displaces (null: the quality level's, the engine's default scaled by it). */
-  readonly radiusM: number | null;
-  readonly fade: readonly number[] | null;
-  readonly displace: boolean;
-  readonly bump: boolean;
-}
-
-export function reliefParams(params: URLSearchParams): ReliefParams {
-  const n = params.get('relief');
-  const radius = params.get('reliefRadius');
-  return {
-    // Absent: the quality level's, as Play draws it (`?relief=0`: none).
-    n: n === null || n === 'tier' ? 'tier' : Number(n),
-    radiusM: radius === null ? null : Number(radius),
-    fade: params.get('reliefFade')?.split(',').map(Number) ?? null,
-    displace: params.get('displace') !== '0',
-    bump: params.get('bump') !== '0',
-  };
-}
-
-/** What a quality level gives the page's world, as a scene with no distances of its own resolves it: the stream budget and the relief ring (cells). */
-export function pageLevel(quality: string, p: ReliefParams): { readonly id: string; readonly budgetBytes: number; readonly relief: ReliefRingSettings; readonly far: ResolvedVoxelWorld['far'] } {
+/** What a quality level gives the page's world, as a scene with no distances of its own resolves it: the stream budget and the far field. */
+export function pageLevel(quality: string): { readonly id: string; readonly budgetBytes: number; readonly far: ResolvedVoxelWorld['far'] } {
   const level = engineQualityLevel(quality);
   const s = resolveVoxelWorld({ world: 'page' }, level);
-  const radiusM = p.radiusM ?? s.levels.relief;
-  const n = p.n === null ? 0 : p.n === 'tier' ? s.reliefSteps : p.n;
-  return { id: level.id, budgetBytes: s.budgetBytes ?? VOXEL_STREAM_BUDGET_BYTES.low, relief: { n, radius: n === 0 ? 0 : radiusM / VOXEL_SIZE_M }, far: s.far };
+  return { id: level.id, budgetBytes: s.budgetBytes ?? VOXEL_STREAM_BUDGET_BYTES.low, far: s.far };
 }
 
 /**
@@ -116,13 +89,12 @@ export function pageFarState(streamer: Pick<VoxelStreamer, 'far'>, view: VoxelFa
   return { ...streamer.far.metrics(), fineBuild: view.fineState, fineBaked: { drawn: [...view.fineDrawn], read: view.fineBakedIn }, brickBuild: FAR_BRICK_BUILD, pass: view.brickPass, trims: view.trimmer.trims, recoloured: view.recolour.bricks, recolourPending: view.recolour.pending, coarseBricks: view.recolour.coarse, recolourMs: view.recolour.lastMs, gpuBytes: view.bytes, triangles: view.triangles, bricks: view.bricks, draws: view.draws, drawnNodes: view.nodes, rebuilds: view.rebuilds, buildMs: view.lastBuildMs, visible: view.visible, cover: view.coverState };
 }
 
-/** The hook's `setQuality`: the engine level's texel density cap on the arrays (`textures`), its stream budget, with `?relief=tier` its relief ring, and the far field's mode and detail unless the page pins them. */
-export function pageQualityHook(textures: (id: string) => unknown, streamer: { budgetBytes: number; readonly far: { setView(o: { enabled?: boolean; errorPixels?: number; gpuBudgetBytes?: number; fineHoldM?: number; draw?: FarDrawKind }): void } | null }, relief: PageRelief, farPinned = false): (id: string) => unknown {
+/** The hook's `setQuality`: the engine level's texel density cap on the arrays (`textures`), its stream budget, and the far field's mode and detail unless the page pins them. */
+export function pageQualityHook(textures: (id: string) => unknown, streamer: { budgetBytes: number; readonly far: { setView(o: { enabled?: boolean; errorPixels?: number; gpuBudgetBytes?: number; fineHoldM?: number; draw?: FarDrawKind }): void } | null }, farPinned = false): (id: string) => unknown {
   return (id) => {
     const out = textures(id);
-    const l = pageLevel(id, relief.params);
+    const l = pageLevel(id);
     streamer.budgetBytes = l.budgetBytes;
-    relief.setRing(l.relief);
     // The GPU budget is the tier's whatever the page pins: it bounds memory, not the look.
     streamer.far?.setView(farPinned ? { gpuBudgetBytes: l.far.gpuBudgetBytes, ...(l.far.fineHoldM !== undefined ? { fineHoldM: l.far.fineHoldM } : {}) } : { ...farViewOf(l.far.mode), errorPixels: l.far.errorPixels, gpuBudgetBytes: l.far.gpuBudgetBytes, ...(l.far.fineHoldM !== undefined ? { fineHoldM: l.far.fineHoldM } : {}) });
     return out;
@@ -130,90 +102,15 @@ export function pageQualityHook(textures: (id: string) => unknown, streamer: { b
 }
 
 /**
- * The page's relief: the surface options it adds, and the settings it keeps the surface at. The fade follows the
- * streamer's relief ring (where it displaces now, `reliefFade`), so no section the ring holds plain moves.
+ * Each material's stand-in look, with the bench materials' test depths (a material record's own depth wins); under
+ * `patterns` (no maps to carry heights) with the engine's test heights, which bend the lighting and blend the seams.
  */
-export class PageRelief {
-  private fadeStartM = 0;
-  private fadeEndM = 0;
-  private n = 0;
-  private readonly on: { displace: boolean; bump: boolean };
-  private surface: VoxelSurface | null = null;
-  private relief: StreamRelief | null = null;
-  private readonly focus = new THREE.Vector3();
-
-  constructor(readonly params: ReliefParams) {
-    this.on = { displace: params.displace, bump: params.bump };
-  }
-
-  /**
-   * The surface options: each material's stand-in look with the bench materials' test depths (a material record's
-   * own depth wins), relief when asked; under `patterns` (no normal maps to carry heights) the test heights.
-   */
-  surfaceOptions(patterns: boolean): Pick<VoxelSurfaceOptions, 'look' | 'heights' | 'relief'> {
-    const on = this.params.n !== null;
-    const look = (m: number): VoxelMaterialLook => {
-      const r = voxelTestRelief(m);
-      return { ...voxelStandInLook(m), ...(r === null ? {} : { heightDepthMetres: r.depthMetres, ...(on && patterns ? { testHeightLayer: r.layer } : {}) }) };
-    };
-    return { look, ...(on ? { relief: true, ...(patterns ? { heights: { size: RELIEF_TEST_SIZE, layers: reliefTestHeights() } } : {}) } : {}) };
-  }
-
-  /** The surface made with {@link surfaceOptions} and the streamer whose ring it fades with. */
-  attach(surface: VoxelSurface, relief: StreamRelief | null, ring: ReliefRingSettings): void {
-    this.surface = surface;
-    this.relief = relief;
-    this.n = ring.n;
-    if (this.params.n !== null) surface.setRelief({ n: Math.max(1, ring.n), ...this.on });
-  }
-
-  /** A quality level's ring (`?relief=tier`): the streamer meshes it, the surface takes its steps. */
-  setRing(ring: ReliefRingSettings): void {
-    if (this.params.n !== 'tier' || this.relief === null) return;
-    this.relief.set(ring);
-    this.n = ring.n;
-    if (ring.n > 0) this.surface?.setRelief({ n: ring.n });
-  }
-
-  /** The ring's centre (scene metres) moved; the fade follows where the streamer's ring displaces now. */
-  follow(x: number, y: number, z: number): void {
-    if (this.surface === null || this.params.n === null) return;
-    const f = this.params.fade;
-    const fade = reliefFade(this.relief?.radius ?? 0);
-    const start = f?.[0] ?? fade.start * VOXEL_SIZE_M;
-    const end = f?.[1] ?? fade.end * VOXEL_SIZE_M;
-    const changed = start !== this.fadeStartM || end !== this.fadeEndM;
-    this.fadeStartM = start;
-    this.fadeEndM = end;
-    this.surface.setRelief({ focus: this.focus.set(x, y, z), ...(changed ? { fadeStartM: start, fadeEndM: end } : {}) });
-  }
-
-  set(s: { displace?: boolean; bump?: boolean }): void {
-    Object.assign(this.on, s);
-    this.surface?.setRelief(s);
-    if (s.displace !== undefined && this.box !== null) this.box.checked = s.displace;
-  }
-
-  private box: HTMLInputElement | null = null;
-
-  /** The page's relief switch: relief moved by the heights (checked) or its mesh drawn flat, to compare the two. */
-  toggle(): HTMLLabelElement {
-    const label = document.createElement('label');
-    label.style.cssText = 'position:fixed;right:8px;bottom:8px;padding:2px 6px;background:rgba(0,0,0,.55);color:#fff;font:12px system-ui,sans-serif;border-radius:4px';
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.checked = this.on.displace;
-    box.setAttribute('aria-label', 'relief');
-    box.addEventListener('change', () => this.set({ displace: box.checked }));
-    this.box = box;
-    label.append(box, ' relief');
-    return label;
-  }
-
-  state(ring: Record<string, unknown> | null): Record<string, unknown> | null {
-    if (this.params.n === null) return null;
-    return { n: this.n, fadeStartM: this.fadeStartM, fadeEndM: this.fadeEndM, depthM: this.surface?.reliefDepthM ?? 0, ...this.on, ring };
-  }
+export function pageLooks(patterns: boolean): { readonly look: (material: number) => VoxelMaterialLook } & Pick<VoxelSurfaceOptions, 'heights'> {
+  const look = (m: number): VoxelMaterialLook => {
+    const r = voxelTestRelief(m);
+    return { ...voxelStandInLook(m), ...(r === null ? {} : { heightDepthMetres: r.depthMetres, ...(patterns ? { testHeightLayer: r.layer } : {}) }) };
+  };
+  return { look, ...(patterns ? { heights: { size: RELIEF_TEST_SIZE, layers: reliefTestHeights() } } : {}) };
 }
 
 /** The page's sky light and sun: ~60° high by default, `elevationDeg` lowers it (same azimuth); with `shadows` it casts them round the focus. */
@@ -240,7 +137,7 @@ export class PageSun {
     cam.right = cam.top = SHADOW_SPAN_M / 2;
     cam.near = 1;
     cam.far = 400;
-    // Relief chunks cast from their plain surfaces, drawn off the view.
+    // It sees what casts without being drawn.
     shadowSeesCutaways(cam);
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;

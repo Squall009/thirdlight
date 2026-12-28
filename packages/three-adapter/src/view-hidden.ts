@@ -117,24 +117,36 @@ export function hiddenFromView(o: THREE.Object3D, reason: number): boolean {
   return (reasonsOf(o) & reason) !== 0;
 }
 
-/** `object.userData[OCCLUSION_KEPT_KEY]`: never culled by occlusion now (an editor's selection, the object an edit mode edits). */
+/** Whether some view may show `o`, a mesh in a group: both are visible, and nothing decided before occlusion culling hides it from all of them. */
+export function mayBeShown(o: THREE.Object3D): boolean {
+  return o.visible && (o.parent?.visible ?? false) && !hiddenFromView(o, HIDDEN_BEFORE_OCCLUSION & ~HIDDEN_BY_OWN_VIEW);
+}
+
+/** Why a draw is never culled by occlusion now (bits): its host says so (an editor's selection, the object an edit mode edits). */
+const KEPT_BY_HOST = 1;
+/** Each view draws another part of it than its geometry holds (voxel-relief-draw.ts), and the tests would draw all of it. */
+export const KEPT_AS_CUT = 2;
+
+/** `object.userData[OCCLUSION_KEPT_KEY]`: why it is kept (bits; absent: it is not). */
 const OCCLUSION_KEPT_KEY = '__tlOcclusionKept';
 
 /** Draws kept now, on the page: none (Play, an export) costs the tests no read. */
 let keptDraws = 0;
 
-/** Keep `o` from occlusion culling (or let it be tested again); true when that changed. */
-export function keepFromOcclusion(o: THREE.Object3D, kept: boolean): boolean {
-  if ((o.userData[OCCLUSION_KEPT_KEY] === true) === kept) return false;
-  if (kept) o.userData[OCCLUSION_KEPT_KEY] = true;
-  else delete o.userData[OCCLUSION_KEPT_KEY];
+/** Keep `o` from occlusion culling for `why` (or no longer for that); true when that changed whether it is. */
+export function keepFromOcclusion(o: THREE.Object3D, kept: boolean, why = KEPT_BY_HOST): boolean {
+  const was = (o.userData[OCCLUSION_KEPT_KEY] as number | undefined) ?? 0;
+  const now = kept ? was | why : was & ~why;
+  if (now === 0) delete o.userData[OCCLUSION_KEPT_KEY];
+  else o.userData[OCCLUSION_KEPT_KEY] = now;
+  if ((was === 0) === (now === 0)) return false;
   keptDraws += kept ? 1 : -1;
   return true;
 }
 
 /** Whether `o` is kept from occlusion culling. */
 export function keptFromOcclusion(o: THREE.Object3D): boolean {
-  return keptDraws > 0 && o.userData[OCCLUSION_KEPT_KEY] === true;
+  return keptDraws > 0 && o.userData[OCCLUSION_KEPT_KEY] !== undefined;
 }
 
 /**

@@ -7,9 +7,9 @@
  * on from the URL or the hook.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pageFar, pageFarHooks, pageLevel, reliefParams } from './page-view';
+import { pageFar, pageFarHooks, pageLevel } from './page-view';
 
-const level = pageLevel('medium', reliefParams(new URLSearchParams()));
+const level = pageLevel('medium');
 
 /** A far view and a far field recording what the hooks ask of them. */
 function targets() {

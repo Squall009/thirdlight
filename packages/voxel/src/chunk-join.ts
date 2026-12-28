@@ -31,6 +31,11 @@
  *   the palette is built in grid order, so the bytes equal a whole-chunk
  *   derive's shader data (encodeShader).
  *
+ * - **Relief patches.** Joined for a draw once every section with bodies has
+ *   its own: the base surface then lists its roof planes first and its
+ *   bodies last, so a draw may leave the bodies to their patches and draw
+ *   the rest as one range.
+ *
  * A missing section (none derived: air with air around it) adds no
  * triangles and air to the grid.
  */
@@ -39,7 +44,7 @@ import { INSTANCE_BYTES, POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, type Ins
 import { shaderGridEntries, shaderGridSide, shaderMaterials, shaderSolidEntry, SHADER_BORDER_CELLS, type ShaderOut } from './derived-shader';
 import { sectionLocalOrigin } from './derive-assembly';
 import { packedWidth } from './packed-width';
-import type { ReliefSurface } from './relief-mesh';
+import { joinReliefPatches, type ReliefPart } from './relief-patches';
 import { joinGas, type GasPart } from './derived-gas';
 import { joinLiquid, type LiquidPart } from './derived-liquid';
 
@@ -76,12 +81,10 @@ export interface JoinedDraw {
   /** The material ids its grid holds (ascending; `shaderMaterials`). */
   readonly materials?: Uint16Array;
   /**
-   * The relief meshes of its sections joined as the surfaces are (a section
-   * without one gives its plain surfaces, every crease weight 0), when any
-   * section has one: drawn in place of {@link ground} and {@link base},
-   * which stay what collides.
+   * The bodies of {@link base} as relief patches, when every section with bodies has its own: `bodyIndices` of
+   * {@link base}'s indices, its last, draw the same faces.
    */
-  readonly relief?: { readonly ground: ReliefSurface; readonly base: ReliefSurface };
+  readonly relief?: ReliefPart;
   /** Its sections' liquid parts joined, positions from the chunk's corner (null: no liquid face). */
   readonly liquid: LiquidPart | null;
   /** Its sections' gas parts joined, positions from the chunk's corner (null: no gas). */
@@ -101,16 +104,18 @@ function checkSectionCount(chunkEdge: number, sectionEdge: number, count: number
   return n;
 }
 
-/** One surface buffer of every section, moved to the chunk's corner. */
-export function joinSurfaces(chunkEdge: number, sectionEdge: number, parts: ReadonlyArray<SurfaceBuffer | null>): SurfaceBuffer {
+/** One surface buffer of every section, moved to the chunk's corner; `last`: how many of each part's first indices go after every other. */
+export function joinSurfaces(chunkEdge: number, sectionEdge: number, parts: ReadonlyArray<SurfaceBuffer | null>, last?: readonly number[]): SurfaceBuffer {
   checkSectionCount(chunkEdge, sectionEdge, parts.length);
   let vertexCount = 0;
   let indexCount = 0;
-  for (const p of parts) {
-    if (p === null) continue;
+  let i1 = 0;
+  parts.forEach((p, id) => {
+    if (p === null) return;
     vertexCount += p.vertexCount;
     indexCount += p.indices.length;
-  }
+    i1 += p.indices.length - (last?.[id] ?? 0);
+  });
   const vertices = new Uint8Array(vertexCount * SURFACE_VERTEX_BYTES);
   const indices = vertexCount < 65536 ? new Uint16Array(indexCount) : new Uint32Array(indexCount);
   const view = new DataView(vertices.buffer);
@@ -132,10 +137,13 @@ export function joinSurfaces(chunkEdge: number, sectionEdge: number, parts: Read
       }
     }
     const src = p.indices;
-    if (v0 === 0) indices.set(src, i0);
-    else for (let k = 0; k < src.length; k++) indices[i0 + k] = src[k]! + v0;
+    const back = last?.[id] ?? 0;
+    for (let k = 0; k < back; k++) indices[i1 + k] = src[k]! + v0;
+    if (v0 === 0 && back === 0) indices.set(src, i0);
+    else for (let k = back; k < src.length; k++) indices[i0 + k - back] = src[k]! + v0;
     v0 += p.vertexCount;
-    i0 += src.length;
+    i0 += src.length - back;
+    i1 += back;
   });
   return { vertexCount, vertices, indices };
 }
@@ -332,7 +340,8 @@ export function joinSections(chunkEdge: number, sectionEdge: number, sections: R
 export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sections: ReadonlyArray<DerivedData | null>, cells: Uint16Array, times?: JoinTimes): JoinedDraw {
   checkSectionCount(chunkEdge, sectionEdge, sections.length);
   const side = shaderGridSide(chunkEdge);
-  if (sectionEdge === chunkEdge && sections[0] != null) {
+  const relief = joinRelief(chunkEdge, sectionEdge, sections);
+  if (sectionEdge === chunkEdge && sections[0] != null && relief === undefined) {
     const d = sections[0];
     const t0 = performance.now();
     const solid = shaderSolidEntry(d.shader);
@@ -340,14 +349,13 @@ export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sect
     if (times !== undefined) times.shaderUs += (performance.now() - t0) * 1000;
     const liquid = d.liquid != null && d.liquid.count > 0 ? d.liquid : null;
     const gas = d.gas != null && d.gas.runCount > 0 ? d.gas : null;
-    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, liquid, gas, materials: shaderMaterials([d.shader.palette]), ...(d.relief === undefined ? {} : { relief: { ground: d.relief.ground, base: d.relief.base } }) };
+    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, liquid, gas, materials: shaderMaterials([d.shader.palette]) };
   }
   const t0 = performance.now();
   const ground = joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.ground ?? null));
-  const base = joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.base ?? null));
+  const base = joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.base ?? null), relief === undefined ? undefined : sections.map((s) => s?.relief?.bodyIndices ?? 0));
   const instances = joinInstances(chunkEdge, sectionEdge, sections.map((s) => s?.instances ?? null));
   const collision = joinCollision(chunkEdge, sectionEdge, sections.map((s) => s?.collision ?? null));
-  const relief = joinRelief(chunkEdge, sectionEdge, sections);
   const liquid = joinLiquid(sections.map((s) => s?.liquid), (id) => sectionLocalOrigin(chunkEdge, sectionEdge, id));
   const gas = joinGas(sections.map((s) => s?.gas), (id) => sectionLocalOrigin(chunkEdge, sectionEdge, id));
   const t1 = performance.now();
@@ -360,21 +368,14 @@ export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sect
   return { edge: chunkEdge, ground, base, instances, collision, solid, side, liquid, gas, materials, ...(relief === undefined ? {} : { relief }) };
 }
 
-/** The sections' relief meshes joined (see {@link JoinedDraw.relief}); undefined when no section has one. */
-export function joinRelief(chunkEdge: number, sectionEdge: number, sections: ReadonlyArray<DerivedData | null>): JoinedDraw['relief'] {
-  if (!sections.some((s) => s?.relief !== undefined)) return undefined;
-  const one = (kind: 'ground' | 'base'): ReliefSurface => {
-    const parts = sections.map((s) => (s === null ? null : (s.relief?.[kind] ?? s[kind])));
-    const joined = joinSurfaces(chunkEdge, sectionEdge, parts);
-    const crease = new Uint8Array(joined.vertexCount);
-    let at = 0;
-    // In joinSurfaces' order: section id order, empty parts left out.
-    for (const p of parts) {
-      if (p === null || p.vertexCount === 0) continue;
-      if ('crease' in p) crease.set((p as ReliefSurface).crease.subarray(0, p.vertexCount), at);
-      at += p.vertexCount;
-    }
-    return { ...joined, crease };
-  };
-  return { ground: one('ground'), base: one('base') };
+/** The sections' relief patches joined (see {@link JoinedDraw.relief}); undefined while a section with a modular surface has none, or none of them has a body. */
+function joinRelief(chunkEdge: number, sectionEdge: number, sections: ReadonlyArray<DerivedData | null>): ReliefPart | undefined {
+  let bodyIndices = 0;
+  for (const s of sections) {
+    if (s === null || s.base.indices.length === 0) continue;
+    if (s.relief === undefined) return undefined;
+    bodyIndices += s.relief.bodyIndices;
+  }
+  if (bodyIndices === 0) return undefined;
+  return { patches: joinReliefPatches(sections.map((s) => s?.relief?.patches ?? null), (id) => sectionLocalOrigin(chunkEdge, sectionEdge, id)), bodyIndices };
 }

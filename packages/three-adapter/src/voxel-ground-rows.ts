@@ -21,12 +21,17 @@ const TSL = TSLTyped as any;
 export const GROUND_ROWS = 4096;
 /**
  * Uvec4s a row: a slope's phase and the cell's metres; the other slope's phase and the grid phase (whole cells); the
- * slot; the place (vertex stage only). Floats by their bits.
+ * slot; the place (vertex stage only) and, for its carved faces, which surfaces round it are drawn flat and the frame
+ * its place is in. Floats by their bits.
  */
 const ROW_VEC4S = 4;
 /** Bits of one axis of the grid phase. */
 const PHASE_BITS = Math.log2(PHASE_CELLS);
 const ROW_WORDS = ROW_VEC4S * 4;
+/** The places round a surface, its own among them: a bit each in its row's last word, the number of its frame above them. */
+const PLACES_ROUND = 27;
+/** Frames the rows of carved faces can name: a world's own, and those of structure grids. */
+export const GROUND_FRAMES = 2 ** (32 - PLACES_ROUND);
 
 /** What the surface's program reads in place of its per-object uniforms. */
 export interface GroundRowNodes {
@@ -39,27 +44,78 @@ export interface GroundRowNodes {
   readonly place: N;
 }
 
+const slotOf = (v: N): N => TSL.vec4(TSL.vec3(v.xyz), TSL.float(v.w).sub(1));
+
+/** What a compute pass or a vertex stage reads of a row for its carved faces. */
+export interface CarvedRowNodes {
+  /** The surface's grid corner and its one entry (−1: it has a grid), as {@link GroundRowNodes.slot}. */
+  readonly slot: N;
+  readonly place: N;
+  /** The surfaces round it that are drawn flat, and the number of the frame it stands in ({@link GroundRows.setCarved}). */
+  readonly flat: N;
+  readonly frame: N;
+}
+
 export class GroundRows {
   readonly table = new THREE.StorageBufferAttribute(new Uint32Array(GROUND_ROWS * ROW_WORDS), 4);
   readonly nodes: GroundRowNodes;
+  private readonly storage: N = TSL.storage(this.table, 'uvec4', GROUND_ROWS * ROW_VEC4S).toReadOnly();
   private readonly scratch = new Uint32Array(ROW_WORDS);
   private readonly floats = new Float32Array(this.scratch.buffer);
+  private readonly free: number[] = [];
+  private used = 0;
 
   constructor() {
-    const table: N = TSL.storage(this.table, 'uvec4', GROUND_ROWS * ROW_VEC4S).toReadOnly();
-    const at = (k: number): N => table.element(TSL.instanceIndex.mul(ROW_VEC4S).add(k));
+    this.nodes = this.nodesAt(TSL.instanceIndex);
+  }
+
+  /** What a draw's program reads of the row `row` (a node of its vertex stage). */
+  nodesAt(row: N): GroundRowNodes {
+    const at = (k: number): N => this.storage.element(row.mul(ROW_VEC4S).add(k));
     const flat = (k: number, name: string): N => TSL.varying(at(k), name).setInterpolation('flat');
     const f = (v: N): N => TSL.uintBitsToFloat(v);
     const [slope, slope5, slot] = [flat(0, 'vGroundSlope'), flat(1, 'vGroundSlope5'), flat(2, 'vGroundSlot')];
     const axis = (k: number): N => TSL.float(slope5.w.shiftRight(TSL.uint(k * PHASE_BITS)).bitAnd(TSL.uint(PHASE_CELLS - 1)));
-    this.nodes = {
-      slot: TSL.vec4(TSL.vec3(slot.xyz), TSL.float(slot.w).sub(1)),
+    return {
+      slot: slotOf(slot),
       phase: TSL.vec3(axis(0), axis(1), axis(2)),
       cell: f(slope.w),
       slopePhase: f(slope.xyz),
       slope5Phase: f(slope5.xyz),
       place: f(at(3).xyz),
     };
+  }
+
+  /** What the carved faces of row `row` read of it (any stage). */
+  carvedAt(row: N): CarvedRowNodes {
+    const at = (k: number): N => this.storage.element(row.mul(ROW_VEC4S).add(k)).toVar();
+    const place = at(3);
+    return { slot: slotOf(at(2)), place: TSL.uintBitsToFloat(place.xyz), flat: place.w.bitAnd(TSL.uint(2 ** PLACES_ROUND - 1)), frame: place.w.shiftRight(TSL.uint(PLACES_ROUND)) };
+  }
+
+  /** A row for a surface, its own until it is given back (−1: all are taken). */
+  take(): number {
+    return this.free.pop() ?? (this.used < GROUND_ROWS ? this.used++ : -1);
+  }
+
+  give(i: number): void {
+    this.free.push(i);
+  }
+
+  /**
+   * What row `i`'s carved faces are told besides: `flat`, the surfaces round it that are drawn flat, one bit each of the
+   * 3 × 3 × 3 places about it (x fastest, then y, then z; its own unused; the faces come to rest toward them), and the
+   * number of the frame its place is in. True when that changed it.
+   */
+  setCarved(i: number, flat: number, frame: number): boolean {
+    const t = this.table.array as Uint32Array;
+    const at = i * ROW_WORDS + ROW_WORDS - 1;
+    const word = (flat | (frame << PLACES_ROUND)) >>> 0;
+    if (t[at] === word) return false;
+    t[at] = word;
+    this.table.addUpdateRange(at, 1);
+    this.table.needsUpdate = true;
+    return true;
   }
 
   /** Row `i`: a surface's values and its place; true when that changed it (only then is it sent). */
@@ -77,6 +133,7 @@ export class GroundRows {
     place.toArray(f, 12);
     const t = this.table.array as Uint32Array;
     const o = i * ROW_WORDS;
+    s[ROW_WORDS - 1] = t[o + ROW_WORDS - 1]!;
     let same = true;
     for (let k = 0; k < ROW_WORDS && same; k += 1) same = t[o + k] === s[k];
     if (same) return false;

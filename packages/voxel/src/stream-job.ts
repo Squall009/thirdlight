@@ -182,14 +182,8 @@ export interface DeriveInput {
    * by hash.
    */
   readonly pieces?: Uint8Array;
-  /**
-   * Also the relief mesh (relief-mesh.ts, the derived relief part, outside
-   * the canonical bytes) of the level-0 sections named in `ids`, `n` lattice
-   * steps a cell; `plain[i]` (the relief-mesh.ts neighbour bits over the 26
-   * sections round `ids[i]`) names its neighbours drawn plain, so it keeps
-   * its edges toward them whole. A section not named derives no relief.
-   */
-  readonly relief?: { readonly n: number; readonly ids: readonly number[]; readonly plain: readonly number[] };
+  /** Also the relief patches of its level-0 units (relief-patches.ts, the derived relief part, outside the canonical bytes). */
+  readonly relief?: boolean;
   /**
    * The world's flow records its liquid's vertices read (water/flow.ts), cut to the guides' segments that reach the
    * chunk (`flowFieldNear`). Absent: no guide reaches it (a surface flows by its slope alone).

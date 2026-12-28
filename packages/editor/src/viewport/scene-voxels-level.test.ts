@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { engineQualityLevel, resolveVoxelWorld } from '@thirdlight/project-model/voxel-world';
 import type { QualityLevelConfig } from '@thirdlight/project-model';
-import { chunkGrid, worldLevelRings, type WorldLevelsMetres } from '@thirdlight/voxel';
+import { chunkGrid, worldLevelRings, worldRelief, type WorldLevelsMetres } from '@thirdlight/voxel';
 
 import type { ProjectedEntity } from '../session/projection';
 import type { SceneVoxelsIn } from '../voxel-world/scene-voxels-wire';
@@ -98,6 +98,45 @@ describe("the Scene view's streaming level", () => {
     expect(atHigh.levels.level0).not.toBe(atLow.levels.level0);
     expect(opens()[1]!.ring).toEqual(atHigh.ring);
     expect({ ...opens()[1]!.levels, relief: 0 }).toEqual({ ...atHigh.levels, relief: 0 });
+    v.dispose();
+  });
+
+  it('carves an open world as its level and its object say from the moment one is edited, and opens it again for its rings', async () => {
+    const high = engineQualityLevel('high');
+    const level = { now: high as QualityLevelConfig | null };
+    const v = view(level);
+    const at = new THREE.Vector3(1, 0, 1);
+    v.sync([entity]);
+    await settle();
+    v.focus(at);
+    const told = () => posted.filter((m): m is Extract<SceneVoxelsIn, { t: 'relief' }> => m.t === 'relief').map((m) => m.relief);
+    // As it was opened: flat, as the engine's level says.
+    expect(told()).toEqual([]);
+
+    // Project Settings give the level it draws at a relief of its own: the same level, edited.
+    level.now = { ...high, voxelRelief: 4 };
+    v.focus(at);
+    v.focus(at);
+    const reach = worldRelief(resolveVoxelWorld(WORLD, level.now)).radius;
+    expect(reach).toBeGreaterThan(0);
+    expect(told()).toEqual([{ n: 4, radius: reach }]);
+
+    // The world's object asks for less of it; an edit of anything else says nothing new.
+    const nearer = { ...entity, components: { voxelWorld: { ...WORLD, levels: { relief: 8 } } } } as unknown as ProjectedEntity;
+    v.sync([nearer]);
+    v.sync([{ ...nearer, name: 'Hills' }]);
+    expect(told()).toHaveLength(2);
+    expect(told()[1]).toEqual(worldRelief(resolveVoxelWorld({ ...WORLD, levels: { relief: 8 } }, level.now)));
+    await settle();
+    expect(opens()).toHaveLength(1);
+    expect(posted.filter((m) => m.t === 'close')).toEqual([]);
+
+    // Its distances are what it is streamed by.
+    level.now = { ...high, voxelRelief: 4, voxelRings: 0.5 };
+    v.focus(at);
+    await settle();
+    expect(opens()).toHaveLength(2);
+    expect(opens()[1]!.ring).toEqual(resolveVoxelWorld({ ...WORLD, levels: { relief: 8 } }, level.now).ring);
     v.dispose();
   });
 

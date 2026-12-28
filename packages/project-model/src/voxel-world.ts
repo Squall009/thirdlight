@@ -22,11 +22,11 @@
  *   detail-piece ring: kit pieces are drawn where level 0 is and nowhere
  *   else. Level 0 always reaches at least as far as a chunk keeps its
  *   collider (the collision radius and the voxel format's hysteresis): the
- *   voxel package widens it. `relief`: surfaces within it of a focus are
- *   drawn with relief (meshed finer per derive section and moved by their
- *   materials' heights, fading to none at it; 0: none); how fine is the
- *   quality level's (`voxelRelief`, no tier draws any unless the level sets it), so a level
- *   without relief draws none at any distance. Never past `level0`.
+ *   voxel package widens it. `relief`: walls, floors and ceilings within
+ *   it of the camera are drawn carved to their materials' heights (fading
+ *   to flat at it; 0: none); how finely is the quality level's
+ *   (`voxelRelief`, 0 on every tier unless the level sets it), so a level
+ *   without it draws them flat at any distance. Never past `level0`.
  * - `quality`: per quality level id, how the distances above change at that
  *   level: `scale` (every distance times it, in place of the level's own
  *   `voxelRings` scale), or distances of its own (`ring`, `collision`,
@@ -133,7 +133,7 @@ export interface VoxelWorldLevels {
   level0?: number;
   /** Metres across the ground within which level 1 (1 m cells) is drawn; past it, level 2 (below `level0`: taken as it). */
   level1?: number;
-  /** Metres from a focus within which surfaces are drawn with relief (0: none; past `level0`: taken as it). */
+  /** Metres from the camera within which surfaces are carved to their materials' heights (0: none; past `level0`: taken as it). */
   relief?: number;
 }
 
@@ -295,7 +295,7 @@ export interface ResolvedVoxelWorld {
   readonly quality: string | null;
   /** The level's stream memory budget in bytes (null: none known; the host's, else the low tier's). */
   readonly budgetBytes: number | null;
-  /** Relief lattice steps a cell in the relief ring (the level's `voxelRelief`; 0: none, and with no level known). */
+  /** How finely near surfaces are carved: points along 16 pixels (the level's `voxelRelief`; 0: they are drawn flat, and with no level known). */
   readonly reliefSteps: number;
   /** How the world is drawn past its near rings, the far nodes' on-screen error (the level's `voxelFarField`, `voxelFarError`) the GPU bytes they may hold and the metres it holds baked 0.5 m bricks to (the tier's); with no level known, the medium tier's. */
   readonly far: { readonly mode: FarFieldMode; readonly errorPixels: number; readonly gpuBudgetBytes: number; readonly fineHoldM: number; readonly fineFadeShare: number };

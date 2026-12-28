@@ -446,7 +446,7 @@ export { markHostDrawing, markOccludee, OCCLUDEE_KIND_KEY, occludeeFactsOf, occl
 export { CRACK_TEXELS, crackTexelsFromPixels, engineCrackTexels, browserCrackDecoder, type CrackImageDecoder } from './voxel-crack-texture';
 export { STORE_COPY_BYTES, VOXEL_GRID_MAX_EDGE, VoxelShaderGrids, type VoxelGridRenderer } from './voxel-grid-store';
 export { VOXEL_CRACK_ATTRIBUTE } from './voxel-surface-damage';
-export { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceLayout, type VoxelReliefSettings, type VoxelSurfaceObject, type VoxelSurfaceOptions, type VoxelSurfaceTextureArrays } from './voxel-surface';
+export { createVoxelSurface, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceLayout, type VoxelSurfaceObject, type VoxelSurfaceOptions, type VoxelSurfaceTextureArrays } from './voxel-surface';
 export { SURFACE_READ_URL_PARAM } from './adapter-surface-light';
 export { VOLUME_SETTINGS_URL_PARAM } from './voxel-light-volume-settings';
 export { FLUID_LOOK_URL_PARAM } from './fluid-shader';
@@ -465,7 +465,7 @@ export { VOXEL_FAR_LOOK_ATTRIBUTE, VoxelFarView, type VoxelFarViewOptions } from
 export { FAR_PALETTE_STALE_FRAMES, settleFarPalette, type FarPaletteState } from './voxel-far-recolour';
 export type { FarLooks } from './voxel-far-palette';
 export { applyChunkDrawBatch, VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
-export { VOXEL_CASTER_KEY, VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry, type VoxelBatchApplied, type VoxelChunkDraw, type VoxelChunkViewOptions, type VoxelSeamPiece } from './voxel-chunk-view';
+export { VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry, type VoxelBatchApplied, type VoxelChunkDraw, type VoxelChunkViewOptions, type VoxelSeamPiece } from './voxel-chunk-view';
 export { enteredSlabs, FOG_WINDOW_STEP_TEXELS, FogDensityWindow, fogWindowTexel, type FogWindowGrid, type FogWindowRenderer, type FogWindowShape, type FogWindowSource, type FogWindowStats } from './fog-density-window';
 export { TRIM_DEBUG_TEXTURE_SCALE, trimDebugTexture } from './voxel-trim-debug-texture';
 export { kitLookMaterial, kitLookOf, kitLookOfMaterial, kitLookTextures, kitMaterialKey, type VoxelKitLook, type VoxelKitMaterialLike } from './voxel-kit-look';

@@ -694,7 +694,7 @@ interface QualityLevelConfig {
   voxelRings?: number;
   /** Texels a metre the voxel surfaces keep resident at most, one of `VOXEL_TEXEL_DENSITIES` (absent: the tier's, `VOXEL_TEXEL_DENSITY_BY_TIER`). */
   voxelTexelDensity?: number;
-  /** Relief lattice steps a voxel cell in the relief ring, one of `RELIEF_STEPS` (0: no relief mesh; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
+  /** How finely near voxel surfaces are carved to their materials' heights: points along 16 pixels of the picture, one of `RELIEF_STEPS` (0: they are drawn flat; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
   voxelRelief?: number;
   /** What lights voxel worlds beside the direct light, one of `VOXEL_LIGHT_MODES` (absent: the tier's, `voxelLightVolume.enabled`). */
   voxelLight?: VoxelLightMode;

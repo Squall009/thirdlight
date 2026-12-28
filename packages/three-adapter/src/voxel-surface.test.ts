@@ -107,7 +107,7 @@ describe('the voxel surface program', () => {
     surface.dispose();
   });
 
-  it('draws texture sets by default: four arrays in place of the pattern array (three full maps and the quarter albedo), four reads of each a material, table entries for both classes\' layers, the side\'s means and height depths, five textures bound, room for the light path, the bands and the relief heights', async () => {
+  it('draws texture sets by default: four arrays in place of the pattern array (three full maps and the quarter albedo), four reads of each a material, table entries for both classes\' layers, the side\'s means and height depths, five textures bound, room for the light path and the bands', async () => {
     await settle();
     const flat = program('flat');
     const patterns = program('blend');
@@ -122,12 +122,12 @@ describe('the voxel surface program', () => {
     // Two slot classes for the albedo: four arrays.
     expect((sets.match(/:\s*texture_2d_array<f32>\s*;/g) ?? []).length).toBe(4);
     expect(bindings(sets) - bindings(flat)).toBe(5);
-    // The band test texture draws on construction here too: a binding and a sample a material more. With the relief
-    // heights on top they still leave the light path's units.
+    // The band test texture draws on construction here too: a binding and a sample a material more, and the light path's
+    // units stay free.
     const banded = program('blend', true, false, false);
     expect(reads(banded) - reads(sets)).toBe(2);
     expect(bindings(banded) - bindings(sets)).toBe(1);
-    expect(bindings(banded) + 1 + LIGHT_PATH_TEXTURE_UNITS).toBeLessThanOrEqual(LIT_TEXTURE_UNITS);
+    expect(bindings(banded) + LIGHT_PATH_TEXTURE_UNITS).toBeLessThanOrEqual(LIT_TEXTURE_UNITS);
     const body = sets.slice(sets.indexOf('@fragment'));
     for (const line of body.split('\n').filter((l) => /\btextureSample\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
   });
@@ -215,13 +215,12 @@ describe('the voxel surface program', () => {
     }
   });
 
-  it('lets occlusion culling test every path\'s draw whole: its vertices stay in its geometry\'s bounds (relief bounds grown already)', () => {
-    const surface = createVoxelSurface(LAYOUT, { look: (m) => ({ colour: 0x808080 + m, pattern: m % 4 }), blendMetres: 0.5, relief: true });
+  it('lets occlusion culling test every path\'s draw whole: its vertices stay in its geometry\'s bounds', () => {
+    const surface = createVoxelSurface(LAYOUT, { look: (m) => ({ colour: 0x808080 + m, pattern: m % 4 }), blendMetres: 0.5 });
     for (const path of [FULL_PATH, { materials: 1, projection: 'axis' }] as VoxelSurfacePath[]) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
       const mesh = new THREE.Mesh(geo, surface.materialFor(path));
-      expect((mesh.material as THREE.Material & { positionNode?: unknown }).positionNode).toBeTruthy();
       expect(vertexReachOf(mesh)).toBe(0);
       expect(occludeeKindOf(mesh)).toBe('single');
       expect(culledWhole('single')).toBe(true);

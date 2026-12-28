@@ -78,6 +78,7 @@ import {
   gridStampFromUrl,
   presentVoxelWorlds,
   voxelDetailHeldFromUrl,
+  voxelReliefFromUrl,
   createScenePreloader,
   createVerifiedAssetReader,
   linkBehaviorModules,
@@ -731,7 +732,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // The project's render settings; the page's flags pin theirs over a quality level and a player's fields.
   const renderSettings = renderSettingsOf(settings);
   const pinnedRender = renderSettingsFromUrl(pageSearch());
-  const qualityLevels = qualityLevelsOf(manifest.environment);
+  const qualityLevels = voxelReliefFromUrl(qualityLevelsOf(manifest.environment), pageSearch());
   const pinnedQuality = qualityFromUrl(pageSearch());
   // KTX2 textures (and GLBs with KHR_texture_basisu) transcode with three's Basis files there.
   setKtx2DecoderBase(o.decoderBase);

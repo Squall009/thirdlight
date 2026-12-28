@@ -100,20 +100,12 @@ import { VOXEL_MATERIAL_LIMITS, VOXEL_ORM_ABSENT, VOXEL_TEXTURE_MAPS } from '@th
 import { CONSTRUCTION_TILE_METRES, SHADER_CONSTRUCTION_BIT, SURFACE_OWNER_STEPS_PER_CELL, TERRAIN_TILE_METRES } from '@thirdlight/voxel';
 import { VoxelMaterialTable } from './voxel-material-table';
 import { reliefHeightTexture } from './voxel-relief';
-import { SHADOW_POSITION_ATTRIBUTE_KEY } from './shadow-source';
 
 /**
  * The surface geometry's attribute holding a vertex's owner offset (snorm8x4: x, y, z the offset in quarter cells
  * of its buffer's cells times 1/127, w 1/127 when it has one; voxel `surfaceOwnerOf`), all 0 on a blended face.
  */
 export const VOXEL_OWNER_ATTRIBUTE = 'voxelOwner';
-
-/**
- * The relief mesh's attribute holding a vertex's crease weight (0 … 1: the
- * derive's byte / 255; 0 stays on the plain surface, 1 moves its full
- * depth); present only on relief draws, the only ones displaced.
- */
-export const VOXEL_CREASE_ATTRIBUTE = 'voxelCrease';
 
 import { cameraRelative } from './camera-relative';
 import { WORLD_MAPPED_TEXTURES_KEY, type WorldMappedTextures } from './texture-streaming';
@@ -127,7 +119,7 @@ import { BAR_ORM, crackDarkening, damagedColour, faceDamage, materialsShown } fr
 import { declareVertexReach } from './vertex-reach';
 import { VoxelPieceTint } from './voxel-piece-tint';
 import { CoverTintNodes, type CoverTint } from './voxel-cover-tint';
-import { addHeaviest, COVER_TINT_BLOCK, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, ORM_MEAN_BLOCK, QUARTER_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureHeightAt, textureSetAt, triplanarWeights, VOXEL_ARRAY_IDS, type SetProjectionMode, type VoxelArrayId } from './voxel-surface-sets';
+import { addHeaviest, COVER_TINT_BLOCK, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, ORM_MEAN_BLOCK, QUARTER_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureSetAt, triplanarWeights, VOXEL_ARRAY_IDS, type SetProjectionMode, type TextureSetSource, type VoxelArrayId } from './voxel-surface-sets';
 import { VOXEL_LEVEL_HYSTERESIS, VOXEL_POOL_NEAR_METRES, VOXEL_QUARTER_LEVELS } from './voxel-material-levels';
 import type { VoxelSlotValues } from './voxel-material-pool';
 import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
@@ -139,7 +131,7 @@ import { DECAL_LAYERS_KEY } from './projected-decals';
 import { markFixedNodes, type FixedNodesTracker } from './static-draws';
 
 const TSL: N = TSLTyped;
-const { Fn, attribute, clamp, faceDirection, float, floor, int, ivec2, ivec3, log2, max, min, mix, mod, modelWorldMatrix, normalLocal, normalView, positionGeometry, positionLocal, positionView, positionWorld, property, select, smoothstep, sqrt, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4 } = TSL;
+const { Fn, attribute, clamp, faceDirection, float, floor, int, ivec2, ivec3, log2, max, min, mix, mod, normalLocal, normalView, positionGeometry, positionLocal, positionView, property, select, smoothstep, sqrt, texture, transformNormalToView, uniform, vec2, vec3, vec4 } = TSL;
 
 /** The object `userData` key holding a voxel surface's per-object values ({@link VoxelSurfaceObject}). */
 export const VOXEL_SURFACE_KEY = 'tlVoxelSurface';
@@ -408,33 +400,12 @@ export interface VoxelSurfaceOptions {
   /** Draw every material with the test patterns (by its look's pattern index) instead of texture sets: the debug program. */
   patterns?: boolean;
   /**
-   * Relief: a draw carrying crease weights ({@link VOXEL_CREASE_ATTRIBUTE},
-   * the relief mesh) is displaced in the vertex stage by its materials'
-   * heights (the albedos' A) and height depths, blended as the pixels
-   * blend them, its shadow too. Absent: none of it is built.
-   */
-  relief?: boolean;
-  /**
    * Under `patterns`: relief test heights (`size`² bytes a layer, 1 the
    * surface, 0 a material's depth below it; the looks name a layer), what
-   * the debug program has in place of texture sets: its heights blend, its
-   * lighting normal follows them, and with `relief` they displace.
+   * the debug program has in place of texture sets: its heights blend and
+   * its lighting normal follows them.
    */
   heights?: { readonly size: number; readonly layers: readonly Uint8Array[] };
-}
-
-/** What the relief draws with now ({@link VoxelSurface.setRelief}). */
-export interface VoxelReliefSettings {
-  /** Lattice steps a cell of the relief mesh: the heights are read no sharper than its vertex spacing. */
-  readonly n?: number;
-  /** Move relief vertices (false: the relief mesh draws flat). */
-  readonly displace?: boolean;
-  /** Bend the lighting normal by the heights. */
-  readonly bump?: boolean;
-  /** The point (scene metres) the relief ring is centred on, or one for each view of the world, of which a picture shows the ring nearest to its eye; and the distances over which displacement fades to none. */
-  readonly focus?: THREE.Vector3 | readonly THREE.Vector3[];
-  readonly fadeStartM?: number;
-  readonly fadeEndM?: number;
 }
 
 /**
@@ -461,6 +432,7 @@ export interface VoxelSurface {
   /** The program of `own` (one of this surface's) for many surfaces drawn as one, their values from {@link groundRows} (null: not one of them). */
   pooledFor(own: THREE.Material): THREE.MeshStandardNodeMaterial | null;
   readonly groundRows: GroundRows;
+  readonly shader: VoxelSurfaceShader;
   /** Programs made so far (diagnostics). */
   readonly variants: number;
   readonly grids: VoxelShaderGrids;
@@ -478,8 +450,6 @@ export interface VoxelSurface {
    * array) and each material's layer (0: the engine's): what a cracked face of that material draws.
    */
   setCracks(layers: readonly Uint8Array[], materialLayer: (material: number) => number): void;
-  /** Sets what the relief draws with (no new program); a no-op without heights. */
-  setRelief(s: VoxelReliefSettings): void;
   /**
    * The material pool's arrays and each material's values in them (voxel-material-pool.ts: by map its wall, floor
    * and ceiling slot and detail limit, −1 none; its sides' albedo means): the arrays are bound and the table's slot
@@ -504,10 +474,7 @@ export interface VoxelSurface {
   readonly tableMs: number;
   /** What the table holds for a material (diagnostics): linear colour, pattern, tiles in metres, crack layer, relief layer (−1 none) and depth. */
   tableEntry(material: number): { colour: [number, number, number]; pattern: number; constructionTileMetres: number; terrainTileMetres: number; crackLayer: number; reliefLayer: number; reliefDepthM: number; blendM: number; inside: number; layers: [number, number, number]; quarter: [number, number, number]; glow: [number, number, number]; gas: [number, number, number, number]; gasLight: [number, number, number, number]; means: [number, number, number][]; ormMeans: [number, number, number, number][] };
-  /**
-   * The deepest relief of any material (metres; 0 without heights): how far a displaced vertex can move, what culling
-   * bounds grow by. A geometry keeps the bound it was placed with until it is placed again.
-   */
+  /** The deepest height depth of any material that may have a height (metres): how far inward relief can move a surface. */
   readonly reliefDepthM: number;
   /** The values an object passes (made once per surface object; `slot.w` −1 until it is given a grid or an entry), its grid's cells `cellMetres` (default the layout's). */
   objectValues(cellMetres?: number): VoxelSurfaceObject;
@@ -560,7 +527,7 @@ const ownerOffset = (): N =>
   Fn((builder: { hasGeometryAttribute(name: string): boolean }) => (builder.hasGeometryAttribute(VOXEL_OWNER_ATTRIBUTE) ? attribute(VOXEL_OWNER_ATTRIBUTE, 'vec4').mul(127) : vec4(0)))();
 
 /** The materials round a surface point, as a pixel blends them ({@link createVoxelSurface}'s `blendAt`). */
-interface Blend {
+export interface SurfaceBlend {
   /** The heaviest material and the second (key material + construction · 2^materialBits), and the second's share. */
   readonly mA: N;
   readonly mB: N;
@@ -576,8 +543,26 @@ interface Blend {
   readonly bn: N;
 }
 
-/** A vertex's crease weight, from the geometry's attribute (only relief meshes carry it). */
-const creaseWeight = (): N => attribute(VOXEL_CREASE_ATTRIBUTE, 'float');
+/** The surface's shader as another draw of the same surfaces builds on it (the carved faces nearby: voxel-relief-draw.ts). */
+export interface VoxelSurfaceShader {
+  readonly layout: VoxelSurfaceLayout;
+  /** The grids: texel (y, z, x) of a grid from its corner, the border included. */
+  readonly grid: N;
+  /** A grid entry's material (construction adds {@link matMask}) and wetness; a texel's entry. */
+  decode(entry: N): { mat: N; wet: N };
+  entryOf(texel: N): N;
+  readonly matMask: number;
+  /** Texel of material `id` in a block of the material table. */
+  look(id: N, block: number): N;
+  /** The texture sets (null: the surface draws none). */
+  readonly sets: TextureSetSource | null;
+  /** The materials round the point `pos` (metres from the corner) of a surface whose values are `rows`, a normal `n` out of it: by place alone, whatever cell a face is of. */
+  blend(rows: GroundRowNodes, pos: N, n: N): SurfaceBlend;
+  /** Builds the surface's program for a draw's path into `material`, each draw's values from `rows`; `turn`: what its shading normal gains (in the object's directions). */
+  program(material: THREE.MeshStandardNodeMaterial, path: VoxelSurfacePath, rows: GroundRowNodes, turn?: N): void;
+  /** What the surface's programs carry for the engine. */
+  readonly userData: Record<string, unknown>;
+}
 
 /** What the blend reads: the layout, the grid and the material table's entries, the object's uniforms. */
 interface BlendInputs {
@@ -594,12 +579,16 @@ interface BlendInputs {
   decode(entry: N): { mat: N; wet: N };
 }
 
+/** A grid texel's entry (its two bytes). */
+const entryOf = (texel: N): N => floor(texel.r.mul(255).add(0.5)).add(floor(texel.g.mul(255).add(0.5)).mul(256));
+
 /**
  * The materials round a point of the surface (object-local metres) with normal `n`, as the pixel blends them:
- * the two heaviest and the second's share, the wetness, and where its textures are read. The vertex stage
- * calls it too (relief), so a vertex moves by the very blend its pixels show.
+ * the two heaviest and the second's share, the wetness, and where its textures are read. `owner`: the point's owner
+ * offset ({@link ownerOffset}); null: none has one. The vertex stage of carved faces calls it too, so a vertex moves
+ * by the blend its pixels show.
  */
-function surfaceBlend(ctx: BlendInputs, pos: N, n: N): Blend {
+function surfaceBlend(ctx: BlendInputs, pos: N, n: N, owner: N | null = ownerOffset()): SurfaceBlend {
   const { layout, cellU, blendM, blendOf, gridNode, slotU, phaseU, slopePhaseU, slope5PhaseU, decode } = ctx;
   // Cells of the object's grid from its corner, read into the surface by a depth in metres (not a share of the
   // object's cells: a coarse cell's share would reach under a thin surface layer), kept on the grid (border included).
@@ -622,9 +611,7 @@ function surfaceBlend(ctx: BlendInputs, pos: N, n: N): Blend {
     const gz = min(g0.z.add((k >> 2) & 1), hi);
     // Texture x, y, z are grid y, z, x (the grid's memory order).
     const texel = gridNode.load(ivec3(o.x.add(gy), o.y.add(gz), o.z.add(gx)));
-    const lo = floor(texel.r.mul(255).add(0.5));
-    const hiB = floor(texel.g.mul(255).add(0.5));
-    const e = decode(lo.add(hiB.mul(256)));
+    const e = decode(entryOf(texel));
     const cell = { mat: e.mat.toVar(), wet: e.wet.toVar() };
     cells.push(cell);
     asks.push({ own: blendOf(cell.mat).toVar(), solid: cell.mat.greaterThan(0.5) });
@@ -665,31 +652,36 @@ function surfaceBlend(ctx: BlendInputs, pos: N, n: N): Blend {
     const bz = min(g0.z.add(select(f.z.greaterThanEqual(0.5), int(1), int(0))), hi);
     const by = max(g0.y.sub(1), int(0));
     const texel = gridNode.load(ivec3(o.x.add(by), o.y.add(bz), o.z.add(bx)));
-    const { mat, wet } = decode(floor(texel.r.mul(255).add(0.5)).add(floor(texel.g.mul(255).add(0.5)).mul(256)));
+    const { mat, wet } = decode(entryOf(texel));
     const takes = mat.greaterThan(0.5).and(nw.lessThanEqual(0));
     nm.assign(select(takes, mat, nm));
     nWet.assign(select(takes, wet, nWet));
     nw.assign(select(takes, float(1e-6), nw));
   }
   // An owned face: the cell its pixel's position plus the interpolated offset lies in, alone (no blend).
-  const ownerAt = ownerOffset().toVar();
-  const ownCell = ivec3(floor(pos.div(cellU).add(ownerAt.xyz.div(SURFACE_OWNER_STEPS_PER_CELL)))).add(layout.border);
-  const lo3 = int(0);
-  const ox = clamp(ownCell.x, lo3, hi);
-  const oy = clamp(ownCell.y, lo3, hi);
-  const oz = clamp(ownCell.z, lo3, hi);
-  const ownTexel = gridNode.load(ivec3(o.x.add(oy), o.y.add(oz), o.z.add(ox))).toVar();
-  const ownEntry = decode(floor(ownTexel.r.mul(255).add(0.5)).add(floor(ownTexel.g.mul(255).add(0.5)).mul(256)));
-  const owner = { mat: ownEntry.mat.toVar(), wet: ownEntry.wet.toVar() };
-  const owned = ownerAt.w.greaterThan(0.5).and(owner.mat.greaterThan(0.5)).toVar();
+  const own = ((): { mat: N; wet: N; is: N } | null => {
+    if (owner === null) return null;
+    const ownerAt = owner.toVar();
+    const ownCell = ivec3(floor(pos.div(cellU).add(ownerAt.xyz.div(SURFACE_OWNER_STEPS_PER_CELL)))).add(layout.border);
+    const lo3 = int(0);
+    const ox = clamp(ownCell.x, lo3, hi);
+    const oy = clamp(ownCell.y, lo3, hi);
+    const oz = clamp(ownCell.z, lo3, hi);
+    const ownTexel = gridNode.load(ivec3(o.x.add(oy), o.y.add(oz), o.z.add(ox))).toVar();
+    const ownEntry = decode(entryOf(ownTexel));
+    const mat = ownEntry.mat.toVar();
+    return { mat, wet: ownEntry.wet.toVar(), is: ownerAt.w.greaterThan(0.5).and(mat.greaterThan(0.5)).toVar() };
+  })();
+  const orOwn = (of: 'mat' | 'wet', other: N): N => (own === null ? other : select(own.is, own[of], other));
   // A chunk of one solid entry passes it instead of a grid; a blend that found no solid takes the nearest solid.
   const solid = slot.w.greaterThanEqual(0);
   const se = decode(max(slot.w, 0));
   const none = v1.lessThanEqual(0);
-  const mA = select(solid, se.mat, select(owned, owner.mat, select(none, nm, m1)));
-  const mB = select(solid, se.mat, select(owned, owner.mat, select(none, nm, max(m2, 0))));
-  const share = select(solid.or(none).or(owned), float(0), top.v2.div(max(v1.add(top.v2), 1e-6)));
-  const wetness = select(solid, se.wet, select(owned, owner.wet, select(none, nWet, wetSum.div(max(total, 1e-6))))).div(layout.wetnessMax);
+  const mA = select(solid, se.mat, orOwn('mat', select(none, nm, m1)));
+  const mB = select(solid, se.mat, orOwn('mat', select(none, nm, max(m2, 0))));
+  const whole = own === null ? solid.or(none) : solid.or(none).or(own.is);
+  const share = select(whole, float(0), top.v2.div(max(v1.add(top.v2), 1e-6)));
+  const wetness = select(solid, se.wet, orOwn('wet', select(none, nWet, wetSum.div(max(total, 1e-6))))).div(layout.wetnessMax);
   // World metres from the object's grid phase (plain, and the slope's) plus the local position.
   const p = phaseU.mul(layout.cellMetres).add(pos);
   const ps = slopePhaseU.add(pos);
@@ -699,7 +691,7 @@ function surfaceBlend(ctx: BlendInputs, pos: N, n: N): Blend {
   // Triplanar weights by the normal (terrain); a construction material takes the grid projection alone.
   const bn = triplanarWeights(n);
   // Nothing solid among the eight cells (should not happen on a surface): a neutral grey shows it.
-  const seen = solid.or(owned).or(nw.greaterThan(0));
+  const seen = (own === null ? solid : solid.or(own.is)).or(nw.greaterThan(0));
   return { mA, mB, share, wetness, seen, p, gn, gu, gv, bn };
 }
 
@@ -817,16 +809,11 @@ function flatColourProgram(ctx: BlendInputs, look: (m: N, block: number) => N, m
 function makeSurfaceFixedTracker(
   table: VoxelMaterialTable,
   getSurfaceStamp: () => number,
-  getReliefStamp: () => number,
-  /** The relief ring `camera` sees (an index). */
-  getRing: (camera: THREE.Camera) => number,
 ): FixedNodesTracker {
   return {
-    changed(object, state, camera) {
+    changed(object, state) {
       const s = object.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject | undefined;
       const slot = s?.slot;
-      const geo = (object as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
-      const hasCrease = geo !== undefined && geo.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined;
       const s0 = getSurfaceStamp();
       const s1 = table.version;
       const s2 = object.userData[DECAL_LAYERS_KEY];
@@ -835,10 +822,8 @@ function makeSurfaceFixedTracker(
       const s5 = slot !== undefined ? slot.z : 0;
       const s6 = slot !== undefined ? slot.w : -1;
       const s7 = s !== undefined ? s.cellMetres : 0;
-      const s8 = hasCrease ? getReliefStamp() : 0;
-      const s10 = hasCrease ? getRing(camera) : 0;
       if (
-        state.length === 11 &&
+        state.length === 9 &&
         state[0] === s0 &&
         state[1] === s1 &&
         state[2] === s2 &&
@@ -847,9 +832,7 @@ function makeSurfaceFixedTracker(
         state[5] === s5 &&
         state[6] === s6 &&
         state[7] === s7 &&
-        state[8] === s8 &&
-        state[9] === s &&
-        state[10] === s10
+        state[8] === s
       ) {
         return false;
       }
@@ -861,70 +844,11 @@ function makeSurfaceFixedTracker(
       state[5] = s5;
       state[6] = s6;
       state[7] = s7;
-      state[8] = s8;
-      state[9] = s;
-      state[10] = s10;
-      state.length = 11;
+      state[8] = s;
+      state.length = 9;
       return true;
     },
   };
-}
-
-interface ReliefUniforms {
-  readonly reliefN: N;
-  readonly displaceU: N;
-  readonly bumpU: N;
-  readonly fadeStartU: N;
-  readonly fadeEndU: N;
-  readonly foci: THREE.Vector3[];
-}
-
-/** Which of `foci` lies nearest to `camera`. */
-function nearestFocus(foci: readonly THREE.Vector3[], camera: THREE.Camera): number {
-  if (foci.length < 2) return 0;
-  const e = camera.matrixWorld.elements;
-  const away = (f: THREE.Vector3): number => (f.x - e[12]!) ** 2 + (f.y - e[13]!) ** 2 + (f.z - e[14]!) ** 2;
-  return foci.reduce((best, f, i) => (away(f) < away(foci[best]!) ? i : best), 0);
-}
-
-/** Updates relief uniforms only when values differ; returns bitmask (1: relief changed, 2: bump changed). */
-function applyReliefSettings(u: ReliefUniforms, r: VoxelReliefSettings): number {
-  let flags = 0;
-  if (r.n !== undefined && u.reliefN.value !== r.n) {
-    u.reliefN.value = r.n;
-    flags |= 1;
-  }
-  if (r.displace !== undefined) {
-    const d = r.displace ? 1 : 0;
-    if (u.displaceU.value !== d) {
-      u.displaceU.value = d;
-      flags |= 1;
-    }
-  }
-  if (r.bump !== undefined) {
-    const b = r.bump ? 1 : 0;
-    if (u.bumpU.value !== b) {
-      u.bumpU.value = b;
-      flags |= 2;
-    }
-  }
-  const foci = r.focus instanceof THREE.Vector3 ? [r.focus] : r.focus;
-  if (foci !== undefined && !(foci.length === u.foci.length && foci.every((f, i) => f.equals(u.foci[i]!)))) {
-    u.foci.splice(0, u.foci.length, ...foci.map((f) => f.clone()));
-    flags |= 1;
-  }
-  if (r.fadeStartM !== undefined && u.fadeStartU.value !== r.fadeStartM) {
-    u.fadeStartU.value = r.fadeStartM;
-    flags |= 1;
-  }
-  if (r.fadeEndM !== undefined) {
-    const e = Math.max(r.fadeEndM, (r.fadeStartM ?? (u.fadeStartU.value as number)) + 1e-3);
-    if (u.fadeEndU.value !== e) {
-      u.fadeEndU.value = e;
-      flags |= 1;
-    }
-  }
-  return flags;
 }
 
 function applySurfaceTextures(
@@ -976,8 +900,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   const textured = opts.patterns !== true && opts.shading !== 'flat';
   /** Writes every material's look into the table (its crack layer, set by the kits, is kept). */
   const fill = (look: (material: number) => VoxelMaterialLook): void => {
-    const deepest = writeMaterialLooks(tdata, gasLight, ids, layout, opts, textured, look, c);
-    reliefDepthM = opts.relief === true ? deepest : 0;
+    reliefDepthM = writeMaterialLooks(tdata, gasLight, ids, layout, opts, textured, look, c);
   };
   fill(opts.look);
   table.upload();
@@ -985,7 +908,6 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   let tableMs = 0;
   let slotWrites = { materials: 0, entries: 0 };
   let surfaceStamp = 0;
-  let reliefStamp = 0;
   // The relief test heights: the debug program's only heights (the texture sets carry theirs in the albedos' A).
   const heights = opts.heights === undefined || textured || opts.shading === 'flat' ? null : fresh(reliefHeightTexture(opts.heights.layers, opts.heights.size));
   const patterns = textured ? null : patternTexture();
@@ -996,9 +918,8 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   const material = cameraRelative(new THREE.MeshStandardNodeMaterial());
   material.metalness = 0;
   material.name = 'voxel surface';
-  // Its position node moves relief vertices only, and a relief mesh casts its chunk's plain surfaces in its place
-  // (or, compared as its own caster, casts as a moving one): what this material draws into a shadow map changes
-  // only when a draw is replaced, which the chunk view reports. The variants share this userData.
+  // No vertex of it moves: what this material draws into a shadow map changes only when a draw is replaced, which the
+  // chunk view reports. The variants share this userData.
   material.userData[STEADY_SHAPE_KEY] = true;
   // The light volume's read tells its cost by draw kind (a bench's comparison).
   material.userData[VOLUME_READ_KIND_KEY] = 'surface';
@@ -1023,22 +944,8 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   const cellU = uniform(layout.cellMetres);
   cellU.onObjectUpdate(({ object }: { object: THREE.Object3D }) => slotOf(object)?.cellMetres ?? layout.cellMetres);
   const matMask = 2 ** layout.materialBits;
-  // Relief: the vertex spacing (lattice steps a cell), switches, and the ring's centre in the object's own metres.
-  const reliefN = uniform(4);
-  // Texels along a height layer's side (the albedo array's, set with the arrays; the test heights'): the vertex
-  // stage's level of detail.
-  const heightEdgeU = uniform(textured ? 1 : (opts.heights?.size ?? 1));
-  const displaceU = uniform(1);
-  const bumpU = uniform(1);
-  const fadeStartU = uniform(1e6);
-  const fadeEndU = uniform(2e6);
-  const foci = [new THREE.Vector3()];
-  const focusU = uniform(new THREE.Vector3());
-  focusU.onObjectUpdate(({ object, camera }: { object: THREE.Object3D; camera: THREE.Camera }) => {
-    const e = object.matrixWorld.elements;
-    const f = foci[nearestFocus(foci, camera)]!;
-    return (focusU.value as THREE.Vector3).set(f.x - e[12]!, f.y - e[13]!, f.z - e[14]!);
-  });
+  // Texels along an albedo layer's side (set with the arrays): what a read at an explicit level picks its level by.
+  const heightEdgeU = uniform(1);
   // A blended "material" is the key material + construction · 2^materialBits: the same id as ground and as wall blend apart.
   const decode = (entry: N): { mat: N; wet: N } => ({
     mat: mod(entry, matMask).add(select(entry.greaterThanEqual(SHADER_CONSTRUCTION_BIT), float(matMask), float(0))),
@@ -1053,17 +960,19 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   // flat colours from the table, never the white of an untextured copy.
   const fallback = flatColourProgram(blendCtx, look, matMask);
   material.userData[TEXTURE_UNIT_FALLBACK_KEY] = fallback;
-  const fixedTracker = makeSurfaceFixedTracker(table, () => surfaceStamp, () => reliefStamp, (camera) => nearestFocus(foci, camera));
+  const fixedTracker = makeSurfaceFixedTracker(table, () => surfaceStamp);
   markFixedNodes(material, fixedTracker);
   markFixedNodes(fallback, fixedTracker);
-  const reliefUniforms: ReliefUniforms = { reliefN, displaceU, bumpU, fadeStartU, fadeEndU, foci };
 
   /**
    * Builds the surface's program for a draw's path into `material` (every path reads the same grids, table and
    * arrays); `rows`: for many surfaces drawn as one, each reading its own values from its row.
    */
-  const program = (material: THREE.MeshStandardNodeMaterial, path: VoxelSurfacePath, rows: GroundRowNodes | null = null): void => {
-    const inputs: BlendInputs = rows === null ? blendCtx : { ...blendCtx, cellU: rows.cell, slotU: rows.slot, phaseU: rows.phase, slopePhaseU: rows.slopePhase, slope5PhaseU: rows.slope5Phase };
+  const inputsOf = (rows: GroundRowNodes): BlendInputs => ({ ...blendCtx, cellU: rows.cell, slotU: rows.slot, phaseU: rows.phase, slopePhaseU: rows.slopePhase, slope5PhaseU: rows.slope5Phase });
+  // The texture sets' maps, the table and the bands.
+  const sets = textured ? { maps: arrayNodes!, look, matMask, bands, edge: heightEdgeU } : null;
+  const program = (material: THREE.MeshStandardNodeMaterial, path: VoxelSurfacePath, rows: GroundRowNodes | null = null, turn: N | null = null): void => {
+    const inputs = rows === null ? blendCtx : inputsOf(rows);
     // A voxel solid casts the sun's shadow with its faces toward the sun: with three's default (back faces cast) a
     // wall's inner face shades the floor at its foot from within the shadow's bias, a sliver of sun along the foot of
     // every wall facing away from the sun, inside a shut room (the normal bias keeps lit faces clear of themselves).
@@ -1072,27 +981,22 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       material.colorNode = vec4(0.55, 0.52, 0.47, 1);
       material.roughnessNode = float(0.85);
     } else {
-      const blendAt = (pos: N, n: N): Blend => surfaceBlend(inputs, pos, n);
+      const blendAt = (pos: N, n: N): SurfaceBlend => surfaceBlend(inputs, pos, n);
       /** A point's materials as the texture sets read them (the projection's inputs from the blend). */
-      const setPoint = (b: Blend, n: N) => ({ n, gn: b.gn, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn });
+      const setPoint = (b: SurfaceBlend, n: N) => ({ n, gn: b.gn, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn });
       /** A material's height depth (metres: where its height 0 lies below its surface). */
       const depthOf = (m: N): N => look(mod(m, matMask), 2).y;
       /**
        * A material's relief test height (0–1; 1 without a test layer) at the point, read as its pattern is (grid U/V on
-       * construction, triplanar on terrain), at a level of detail (`lod`, from the material's tile metres: none in the
-       * fragment, its implicit mips). The debug program's heights.
+       * construction, triplanar on terrain). The debug program's heights.
        */
-      const testHeightOf = (m: N, b: Blend, lod: ((tileM: N) => N) | null): N => {
+      const testHeightOf = (m: N, b: SurfaceBlend): N => {
         const id = mod(m, matMask);
         const r = look(id, 2).toVar();
         const tiles = look(id, 1).toVar();
         const built = m.greaterThanEqual(matMask);
         const layer = int(floor(max(r.x, 0).add(0.5)));
-        const level = lod === null ? null : lod(select(built, tiles.x, tiles.y)).toVar();
-        const sample = (uv: N): N => {
-          const t = texture(heights!, uv).depth(layer);
-          return (level === null ? t : t.level(level)).r.toVar();
-        };
+        const sample = (uv: N): N => texture(heights!, uv).depth(layer).r.toVar();
         const pt = b.p.div(tiles.y);
         const gt = vec2(...tileUv(NODE_OPS, [b.gu, b.gv], tiles.x));
         const h0 = sample(select(built, gt, pt.zy));
@@ -1101,8 +1005,6 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         const h = h0.mul(select(built, float(1), b.bn.x)).add(h1.mul(select(built, float(0), b.bn.y))).add(h2.mul(select(built, float(0), b.bn.z)));
         return select(r.x.lessThan(-0.5), float(1), h);
       };
-      // The texture sets' maps, the table and the bands, as both stages read them.
-      const sets = textured ? { maps: arrayNodes!, look, matMask, bands, edge: heightEdgeU } : null;
       // The colour is built before the roughness, metalness, occlusion and normal in a program, so they read what the
       // colour found: the texture sets' ORM and normal, the recess, and what the wetness does.
       const normalOut = property('vec3', 'tlVoxelNormal');
@@ -1166,7 +1068,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
           const a1 = albedo(mA).toVar();
           const a2 = albedo(mB).toVar();
           if (heights !== null) {
-            const hb = heightBlend(NODE_OPS, testHeightOf(mA, b, null), dA, testHeightOf(mB, b, null), dB, share);
+            const hb = heightBlend(NODE_OPS, testHeightOf(mA, b), dA, testHeightOf(mB, b), dB, share);
             const hs = hb.share.toVar();
             height = hb.height;
             reliefOut.assign(select(seen, hb.recess, float(0)));
@@ -1198,41 +1100,14 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         material.metalnessNode = ormOut.z;
         material.aoNode = ormOut.x;
         // The texture sets' normal (object space: world directions), flattened toward the surface's own by the wetness.
-        material.normalNode = transformNormalToView(mix(normalOut, normalLocal.normalize(), flattenOut).normalize()).normalize();
-      }
-      if (rows === null && opts.relief === true && (textured || heights !== null)) {
-        material.userData[SHADOW_POSITION_ATTRIBUTE_KEY] = VOXEL_CREASE_ATTRIBUTE;
-        // The vertex stage: a relief vertex moves inward along its normal by the blended recess, its crease weight and
-        // the ring's fade; heights are read at the mip whose texels are as wide as the vertex spacing, never sharper.
-        // Three's shadow pass draws with the material's position node too, so a relief mesh that casts moves the same.
-        material.positionNode = Fn((builder: { hasGeometryAttribute(name: string): boolean }) => {
-          if (!builder.hasGeometryAttribute(VOXEL_CREASE_ATTRIBUTE)) return positionLocal;
-          const n = normalLocal.normalize();
-          const b = blendAt(positionLocal, n);
-          const stepM = cellU.div(reliefN);
-          const lod = (tileM: N): N => log2(max(stepM.mul(heightEdgeU).div(tileM), 1));
-          const heightOf = (m: N): N => {
-            if (sets === null) return testHeightOf(m, b, lod);
-            const tiles = look(mod(m, matMask), 1).toVar();
-            return textureHeightAt(sets, m, setPoint(b, n), lod(max(select(m.greaterThanEqual(matMask), tiles.x, tiles.y), VOXEL_MATERIAL_LIMITS.tileMetresMin)).toVar());
-          };
-          const hb = heightBlend(NODE_OPS, heightOf(b.mA).toVar(), depthOf(b.mA), heightOf(b.mB).toVar(), depthOf(b.mB), b.share);
-          const d = select(b.seen, hb.recess, float(0)).toVar();
-          const fade = float(1).sub(smoothstep(fadeStartU, fadeEndU, positionLocal.sub(focusU).length()));
-          return positionLocal.sub(n.mul(d.mul(creaseWeight()).mul(fade).mul(displaceU)));
-        })();
-        // A relief mesh casts no shadow where its view draws shadows (its chunk's plain surfaces do, voxel-chunk-view.ts),
-        // so it looks its shadow up where the plain surface is: a recessed point is then lit or shaded exactly as the
-        // plain surface there (no point lies behind its own caster's far side).
-        material.receivedShadowPositionNode = Fn((builder: { hasGeometryAttribute(name: string): boolean }) =>
-          builder.hasGeometryAttribute(VOXEL_CREASE_ATTRIBUTE) ? varying(modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz) : positionWorld,
-        )();
+        const own = mix(normalOut, normalLocal.normalize(), flattenOut);
+        material.normalNode = transformNormalToView((turn === null ? own : own.add(turn)).normalize()).normalize();
       }
       if (heights !== null) {
         // The debug program's lighting normal follows its test heights (the geometry's normals are never rebuilt): the
         // recess's screen derivatives bend the view normal (Mikkelsen's surface gradient, in metres), less as it wets.
         material.normalNode = Fn(() => {
-          const hgt = reliefOut.negate().mul(bumpU).mul(float(1).sub(flattenOut));
+          const hgt = reliefOut.negate().mul(float(1).sub(flattenOut));
           const sx = positionView.dFdx();
           const sy = positionView.dFdy();
           const nv = normalView;
@@ -1249,8 +1124,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   // A far draw's colour: the table colour times the wall set's mean (white: none), measured once from its file, so a
   // material far off draws the same whether its texture is resident or not.
   const farColour = (m: N, wet: N, nv: N): N => coverTint.far(look(m, 0).rgb.mul(look(m, MEAN_BLOCK).rgb), m, nv).mul(float(1).sub(wet.div(layout.wetnessMax).mul(WET_DARKEN)));
-  // The position node moves only relief vertices, and a relief geometry's bounds already hold its deepest relief
-  // (voxel-chunk-view.ts): no vertex leaves its geometry's bounds, so occlusion culling may test a draw whole.
+  // No vertex leaves its geometry's bounds, so occlusion culling may test a draw whole.
   declareVertexReach(material, () => 0);
   /** The programs of the other paths, made when a draw first asks (the flat program has one). */
   const variants = new Map<string, THREE.MeshStandardNodeMaterial>([[pathKey(FULL_PATH), material]]);
@@ -1276,6 +1150,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     materialFor,
     pooledFor: (own) => ground.of(own),
     groundRows: ground.rows,
+    shader: { layout, grid: gridNode, decode, entryOf, matMask, look, sets, blend: (rows, pos, n) => surfaceBlend(inputsOf(rows), pos, n, null), program, userData: material.userData },
     pieceTint,
     get variants() {
       return variants.size;
@@ -1331,11 +1206,6 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     },
     get slotWrites() {
       return slotWrites;
-    },
-    setRelief(r) {
-      const flags = applyReliefSettings(reliefUniforms, r);
-      if ((flags & 1) !== 0) reliefStamp += 1;
-      if ((flags & 2) !== 0) surfaceStamp += 1;
     },
     setCracks(layers, materialLayer) {
       table.setCracks(layers);

@@ -246,7 +246,7 @@ export {
   type StreamJobOutputs,
 } from './stream-job';
 export { serveJobs, type JobEndpoint, type JobHandler, type JobHandlers, type JobResult } from './job-worker';
-export { deriveNow, jobRelief, streamJobHandlers, surfaceFieldsNow, type StreamHandlerOptions } from './stream-handlers';
+export { deriveNow, streamJobHandlers, surfaceFieldsNow, type StreamHandlerOptions } from './stream-handlers';
 export { JobQueue } from './job-queue';
 export { pageThreads, pageVoxelWorkers, VOXEL_WORKERS_ARRIVING_THREADS, VOXEL_WORKERS_CAP, VOXEL_WORKERS_KEPT_THREADS, VOXEL_WORKERS_UNKNOWN, VoxelWorkerBudget, voxelWorkerCount, workerShares } from './worker-budget';
 export { eventTargetWorker, livePoolQueues, LONGEST_JOBS_SHOWN, longestJobs, POOL_END_GRACE_MS, poolCounters, poolWorkersEnded, SampleRing, STREAM_POOL_SETTINGS, WORKER_START_TRIES, WorkerPool, type JobOutcome, type LongestJob, type PoolCounters, type PoolJob, type PoolQueues, type PoolStats, type PoolWorker, type WorkerPoolOptions } from './worker-pool';
@@ -304,14 +304,14 @@ export { detailReadReachCells, StreamLod, type LevelEvent, type LodHost } from '
 export { faceLevels, StreamSeams, type LevelSelection, type SeamEvent, type SeamHold, type SeamHost, type SeamKey } from './stream-seams';
 export { chunkNearFoci, COLLISION_LEAD_MAX_SPEED, COLLISION_LEAD_MIN_SPEED, COLLISION_LEAD_SECONDS, collisionLeadPoints, COLLISION_PART, COLLISION_RING_HYSTERESIS_CELLS, CollisionRing, collisionRingBounds, COLUMN_BODY_REACH_CELLS, COLUMN_BODY_SIDE_CELLS, COLUMN_GROUND_DEPTH_CELLS, type CollisionBodies, type CollisionRingBounds, type CollisionRingFeed, type CollisionRingOptions, type CollisionRingUpdate } from './collision-ring';
 export { sectionsOfChunk, type SwapReport } from './stream-sections';
-export { joinCollision, joinInstances, joinRelief, joinSections, joinSectionsForDraw, joinShader, joinShaderCells, joinSurfaces, type JoinedChunk, type JoinedDraw, type JoinTimes } from './chunk-join';
+export { joinCollision, joinInstances, joinSections, joinSectionsForDraw, joinShader, joinShaderCells, joinSurfaces, type JoinedChunk, type JoinedDraw, type JoinTimes } from './chunk-join';
 export { binClearBoxes, ChunkCoverStream, clearBoxColumns, clearBoxesInFrame, COVER_FED_BY, COVER_POINT_BYTES, COVER_RETRY_MS, VOXEL_COVER_JOB, type ChunkCoverFeed, type CoverClearBoxes, type ChunkCoverSetWire, type ChunkCoverStats, type ChunkCoverStreamOptions, type ChunkCoverWire } from './cover-stream';
-export { ChunkDrawBatcher, chunkDrawBatchTransfer, MESH_PART, type ChunkDrawBatch, type FocusCellsWire, type ChunkDrawBatcherOptions, type ChunkDrawFeed, type ChunkDrawLevels, type ChunkDrawWire, type ChunkReliefWire, type ChunkSwapWire, type DrawSurface, type FarDrawWire, type FocusRoomsWire, type FocusRoomWire, type SeamDrawWire, type SeamPieceWire, type ShutOpeningWire, type ViewPartWire } from './chunk-batch';
+export { ChunkDrawBatcher, chunkDrawBatchTransfer, MESH_PART, type ChunkDrawBatch, type FocusCellsWire, type ChunkDrawBatcherOptions, type ChunkDrawFeed, type ChunkDrawLevels, type ChunkDrawWire, type ChunkSwapWire, type FarDrawWire, type FocusRoomsWire, type FocusRoomWire, type SeamDrawWire, type SeamPieceWire, type ShutOpeningWire, type ViewPartWire } from './chunk-batch';
 export { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, type NearCoverWire } from './near-cover';
 export { STREAM_DERIVE_RESERVE_SHARE } from './stream-source';
 export { fineLevelsChanged, nearFieldDraws, setFineBricks, setNearOnly, VoxelStreamer, type DerivedChunk, type RefreshFollow, type StreamCounters, type StreamEvent, type StreamMetrics, type VoxelStreamerOptions } from './voxel-streamer';
 export { StreamPieces, type PiecesHost } from './stream-pieces';
-export { applyWorldRings, worldLevelRings, worldBudgetBytes, worldPieceTable, worldReliefRing, worldStreamer, worldStreamRing, type WorldLevelsMetres, type WorldRingMetres, type WorldRingSettings } from './world-streamer';
+export { applyWorldRings, worldLevelRings, worldBudgetBytes, worldPieceTable, worldRelief, worldStreamer, worldStreamRing, type WorldLevelsMetres, type WorldRingMetres, type WorldRingSettings } from './world-streamer';
 export { DEFAULT_REBASE_DISTANCE_M, FloatingOrigin, type FloatingOriginOptions, type RebaseEvent } from './floating-origin';
 export {
   ASSEMBLY_CLASS,
@@ -333,9 +333,9 @@ export { assemblyRules, registerAssemblyRules, registeredAssemblyRules, WORLD_RU
 export { TERRAIN_FEATURE, TERRAIN_FEATURE_SHIFT, TERRAIN_RULES, TERRAIN_RULES_RADIUS, TERRAIN_THRESHOLDS, terrainFeatureOf, withTerrainFeatures } from './terrain-rules';
 export { LATTICE_WINDOW, TERRAIN_MESHER_REACH, terrainSurface } from './terrain-mesher';
 export { SOFT_REACH } from './terrain-soft';
-export { appendRelief, checkReliefOptions, emptyReliefSurface, groundCreaseRule, RELIEF_CREASE_DEG, RELIEF_FREE, RELIEF_SUBDIVISIONS, reliefBytes, reliefNeighbourBit, reliefTransfer, roofCreaseRule, subdivideSurface, type CreaseRule, type ReliefOptions, type ReliefPart, type ReliefSurface } from './relief-mesh';
-export { checkReliefRing, DEFAULT_RELIEF_RADIUS_CELLS, RELIEF_BUDGET_SHARE, RELIEF_DRAW_PART, RELIEF_FADE_CELLS, RELIEF_HYSTERESIS_CELLS, RELIEF_FOCUS_STEP_CELLS, RELIEF_PART, RELIEF_RING_SCALES, RELIEF_STEPS, RELIEF_STEPS_BY_TIER, reliefFade, ReliefRing, sectionHalfDiagonal, type ReliefRingSettings, type SectionCoord } from './relief-ring';
-export { StreamRelief, type ReliefDerives, type ReliefEvent } from './stream-relief';
+export { RELIEF_CORNER, RELIEF_EDGE, RELIEF_PATCH_BITS, RELIEF_PATCH_WORDS, reliefPatches, type ReliefPart, type ReliefPieces } from './relief-patches';
+export { checkReliefSettings, DEFAULT_RELIEF_RADIUS_CELLS, NO_RELIEF, RELIEF_FADE_CELLS, RELIEF_RING_SCALES, RELIEF_STEP_PIXELS, RELIEF_STEPS, RELIEF_STEPS_BY_TIER, reliefFade, VOXEL_RELIEF_URL_PARAM, type ReliefSettings } from './relief-settings';
+export { StreamRelief, type ReliefEvent } from './stream-relief';
 export { appendSurface, roofSurface } from './roof-mesher';
 export { classifyRoofs, isRoofCellValue, isRoofGapCell, isRoofPlaneCell, isRoofRole, ROOF_DIR, ROOF_EDGE_CASE_IDS, ROOF_MESHER_REACH, ROOF_PLANE_REACH, ROOF_WORD, roofEdgesOf, roofReading, roofTopAt, type RoofEdge, type RoofEdgeCase, type RoofProbe } from './roof-words';
 export {

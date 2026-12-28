@@ -729,8 +729,8 @@ export class VoxelWorldHost {
       this.ring?.unloaded(e.cx, e.cy, e.cz);
     } else if (e.type === 'chunk') {
       this.derived.add(chunkKey(this.conn!.grid, e.cx, e.cy, e.cz));
-      // The bodies follow the chunk's new results in this task, so they swap with the draw and the shader data; a change
-      // of the relief meshes alone (the relief ring moved) leaves what collides as it was.
+      // The bodies follow the chunk's new results in this task, so they swap with the draw and the shader data; where
+      // only the patches its surfaces are carved from came, what collides is as it was.
       if (touched) this.ring?.changed(e.cx, e.cy, e.cz);
     } else if (e.type === 'collision') {
       // A collision-only result: its bodies are the chunk's ground; its full result has the same surfaces and leaves them.

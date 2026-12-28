@@ -1004,7 +1004,7 @@ export function validateQualityLevels(value: unknown, path: string, errors: Mode
     if (v['shadowAtlas'] !== undefined && !(SHADOW_ATLAS_SIZES as readonly unknown[]).includes(v['shadowAtlas'])) err(errors, 'field_value', `${at}/shadowAtlas`, `shadowAtlas is one of ${SHADOW_ATLAS_SIZES.join(', ')}`, v['shadowAtlas'], SHADOW_ATLAS_SIZES.join(' | '));
     if (v['voxelTexelDensity'] !== undefined && !(VOXEL_TEXEL_DENSITIES as readonly unknown[]).includes(v['voxelTexelDensity'])) err(errors, 'field_value', `${at}/voxelTexelDensity`, `voxelTexelDensity is one of ${VOXEL_TEXEL_DENSITIES.join(', ')} texels a metre`, v['voxelTexelDensity'], VOXEL_TEXEL_DENSITIES.join(' | '));
     if (v['frameRateCap'] !== undefined && !(FRAME_RATE_CAPS as readonly unknown[]).includes(v['frameRateCap'])) err(errors, 'field_value', `${at}/frameRateCap`, `frameRateCap is one of ${FRAME_RATE_CAPS.join(', ')} frames a second`, v['frameRateCap'], FRAME_RATE_CAPS.join(' | '));
-    if (v['voxelRelief'] !== undefined && !(RELIEF_STEPS as readonly unknown[]).includes(v['voxelRelief'])) err(errors, 'field_value', `${at}/voxelRelief`, `voxelRelief is one of ${RELIEF_STEPS.join(', ')} lattice steps a cell (0: no relief mesh)`, v['voxelRelief'], RELIEF_STEPS.join(' | '));
+    if (v['voxelRelief'] !== undefined && !(RELIEF_STEPS as readonly unknown[]).includes(v['voxelRelief'])) err(errors, 'field_value', `${at}/voxelRelief`, `voxelRelief is one of ${RELIEF_STEPS.join(', ')} points along 16 pixels (0: near surfaces are drawn flat)`, v['voxelRelief'], RELIEF_STEPS.join(' | '));
     if (v['post'] !== undefined) {
       const post = v['post'];
       if (isPlainObject(post)) {

@@ -11,6 +11,7 @@ import { frameTimeMs } from './frame-time';
 import type { SpringView } from './spring-bones';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
+import type { WebGPURenderer } from 'three/webgpu';
 import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
@@ -687,7 +688,11 @@ export class AdapterFrame {
     p.occlusion.update();
     level.seeThrough.update(renderer, shown);
     // The voxel worlds' surfaces drawn together, all but those a decal or a see-through subject has to find on their own.
-    for (const pool of groundPoolsOf(p.scene)) pool.update(viewCull.view, this.ownDraws);
+    // The nearest of them are carved for each picture, as finely as it shows.
+    for (const pool of groundPoolsOf(p.scene)) {
+      pool.update(viewCull.view, this.ownDraws);
+      pool.carve(renderer as unknown as WebGPURenderer, viewCull.view, shown);
+    }
     // What presses into the interaction field, and its pass (after see-through has followed the scripts' subject list).
     P.begin(FS.interaction);
     level.interactors.update(renderer as never, cameras);
@@ -697,8 +702,11 @@ export class AdapterFrame {
     P.end(FS.interaction);
     // Draws made hidden this frame are shown to the precompile below (after every view wrote its draws).
     level.warmer.frame();
-    // Merged cells still building in the background, or a moved static object waiting to rejoin its cell: a host drawing on demand draws again.
-    if (batcher?.pending() === true) p.opts.onChange?.();
+    // Merged cells still building in the background, a moved static object waiting to rejoin its cell, or near ground
+    // about to be carved: a host drawing on demand draws again.
+    let again = batcher?.pending() === true;
+    for (const pool of groundPoolsOf(p.scene)) again ||= pool.coming;
+    if (again) p.opts.onChange?.();
   }
 
   /** Draw what `camera` sees: programs that are missing yet are built beside the frames, where these go on (`live`). */

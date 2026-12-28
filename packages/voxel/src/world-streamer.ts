@@ -22,7 +22,7 @@ import type { LevelRings } from './lod-select';
 import { createWorldStore } from './palette-store';
 import { jobRadius } from './assembly';
 import { WORLD_RULES } from './rule-registry';
-import type { ReliefRingSettings } from './relief-ring';
+import { NO_RELIEF, type ReliefSettings } from './relief-settings';
 import { fineLevelsChanged, VoxelStreamer } from './voxel-streamer';
 import type { WorkerPool } from './worker-pool';
 import type { DirtyTracker } from './dirty-tracker';
@@ -85,7 +85,7 @@ export function worldStreamRing(r: WorldRingMetres): StreamRing {
   return { loadRadius, unloadRadius: cells(r.unloadRadius), loadHeight: cells(r.loadHeight), unloadHeight: cells(r.unloadHeight), nearRadius: Math.min(loadRadius, DEFAULT_STREAM_RING.nearRadius) };
 }
 
-/** A world's distances as a `voxelWorld` object resolves them (metres), its memory budget (absent or null: the connection's, else the low tier's) and its relief lattice steps (absent or 0: none). */
+/** A world's distances as a `voxelWorld` object resolves them (metres), its memory budget (absent or null: the connection's, else the low tier's) and its relief (relief-settings.ts `RELIEF_STEPS`; absent or 0: none). */
 export interface WorldRingSettings {
   readonly ring: WorldRingMetres;
   readonly levels?: WorldLevelsMetres;
@@ -100,11 +100,11 @@ export interface WorldRingSettings {
   readonly fineBricks?: boolean;
 }
 
-/** The relief ring of a world's settings: its lattice steps and where it displaces (cells; none without both). */
-export function worldReliefRing(settings: Pick<WorldRingSettings, 'levels' | 'reliefSteps'>): ReliefRingSettings {
+/** The relief of a world's settings: how fine, and where it ends (cells; none without both). */
+export function worldRelief(settings: Pick<WorldRingSettings, 'levels' | 'reliefSteps'>): ReliefSettings {
   const n = settings.reliefSteps ?? 0;
   const metres = settings.levels?.relief ?? 0;
-  return n === 0 || metres <= 0 ? { n: 0, radius: 0 } : { n, radius: metres / VOXEL_SIZE_M };
+  return n === 0 || metres <= 0 ? NO_RELIEF : { n, radius: metres / VOXEL_SIZE_M };
 }
 
 /**
@@ -112,7 +112,7 @@ export function worldReliefRing(settings: Pick<WorldRingSettings, 'levels' | 're
  * ring and the levels kept derived re-plan at the next update, the levels
  * drawn are chosen again and change in one swap (stream-lod.ts), the budget
  * applies at the next update (evicting down to it if it shrank), and the
- * relief ring is planned again (its changed sections swap together).
+ * relief follows (turned on, the near sections derive their patches).
  */
 export function applyWorldRings(streamer: VoxelStreamer, settings: WorldRingSettings): void {
   // The level rings first: a baked world's read ring ends at the detail ring's reach.
@@ -121,7 +121,7 @@ export function applyWorldRings(streamer: VoxelStreamer, settings: WorldRingSett
   streamer.mips?.setPropCellsLevel(settings.draw?.propCellsLevel ?? 1);
   streamer.setRing(worldStreamRing(settings.ring));
   if (settings.budgetBytes !== undefined && settings.budgetBytes !== null) streamer.budgetBytes = settings.budgetBytes;
-  streamer.relief?.set(worldReliefRing(settings));
+  streamer.relief?.set(worldRelief(settings));
   if (settings.far !== undefined) streamer.far?.setView({ ...farViewOf(settings.far.mode), ...farSettings(settings.far) });
   // A far mode or bake level change may give the near rings up or back, and with them the read ring.
   fineLevelsChanged(streamer);
@@ -162,7 +162,7 @@ export function worldStreamer(conn: { readonly grid: ChunkGrid; readonly source:
     sectionEdge: settings.sectionEdge,
     levels: worldLevelRings(settings.levels, settings.collision?.radius, settings.draw?.levelHysteresisM),
     ...(settings.draw?.propCellsLevel !== undefined ? { propCellsLevel: settings.draw.propCellsLevel } : {}),
-    relief: worldReliefRing(settings),
+    relief: worldRelief(settings),
     ...(conn.pieces !== undefined ? { pieces: conn.pieces } : {}),
     // The far field is made wherever the world has a far cache, so a level switching it on needs no reload.
     ...(conn.far !== undefined ? { far: { source: conn.far, ...farViewOf(settings.far?.mode ?? FAR_FIELD_BY_TIER.medium), ...(settings.far !== undefined ? farSettings(settings.far) : {}), ...(fine ? { fine: true } : {}) } } : {}),

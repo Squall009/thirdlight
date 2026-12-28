@@ -45,8 +45,8 @@ import type { MipNode } from './voxel-mips';
 import type { JoinedDraw, JoinTimes } from './chunk-join';
 import type { DerivedData } from './derived-data';
 import type { InstanceList, SurfaceBuffer } from './derived-mesh';
-import { reliefBytes, type ReliefSurface } from './relief-mesh';
-import { RELIEF_DRAW_PART } from './relief-ring';
+import type { ReliefPart } from './relief-patches';
+import type { ReliefSettings } from './relief-settings';
 import { shaderGridEntries, shaderGridSide, shaderMaterials, shaderSolidEntry } from './derived-shader';
 import type { GasPart } from './derived-gas';
 import { liquidBuffers, ownLiquid, type LiquidPart } from './derived-liquid';
@@ -66,9 +66,6 @@ import type { ChunkCoverWire } from './cover-stream';
 /** Packing the walk's blocks a batch carries, as a span of the thread the world runs on. */
 const WALK_PACK_SPAN = threadProfiler.span('walk blocks packed', 'voxelStream');
 
-/** A surface as drawn: a relief mesh's carries a crease weight a vertex (relief-mesh.ts; 0 fixed, 255 free). */
-export type DrawSurface = SurfaceBuffer & { readonly crease?: Uint8Array };
-
 /** One chunk's (or, with `level`, one mip node's) change in a batch. */
 export interface ChunkDrawWire {
   /** The chunk-tree level (absent: 0, a storage chunk); cx, cy, cz are then the node's coordinates at that level. */
@@ -82,15 +79,10 @@ export interface ChunkDrawWire {
    * more); `remove`: no longer drawn.
    */
   readonly kind: 'draw' | 'shader' | 'liquid' | 'gas' | 'remove';
-  readonly ground?: DrawSurface;
-  readonly base?: DrawSurface;
-  /**
-   * With a relief draw: the chunk's plain surfaces (what collides), for a
-   * view that casts shadows to draw into its shadow maps in place of the
-   * relief meshes (the relief only ever recesses the plain surface, so the
-   * plain solid holds it).
-   */
-  readonly caster?: { readonly ground: SurfaceBuffer; readonly base: SurfaceBuffer };
+  readonly ground?: SurfaceBuffer;
+  readonly base?: SurfaceBuffer;
+  /** The bodies of `base` (its last `bodyIndices` indices) as relief patches (absent: the world draws no relief, or not all of the chunk's have come). */
+  readonly relief?: ReliefPart;
   readonly instances?: InstanceList;
   /** The grid's one solid entry (0: all air), or −1: its side³ entries are in `cells`. */
   readonly solid?: number;
@@ -133,17 +125,6 @@ export interface ChunkSwapWire {
 }
 
 /**
- * The relief ring as the draws displace by it (cells): lattice steps a cell (0: none), where the displacement ends
- * now and the ring's centres, one a view of the world; the vertex stage fades over the last metres before `radius`
- * from the centre nearest to who looks.
- */
-export interface ChunkReliefWire {
-  readonly n: number;
-  readonly radius: number;
-  readonly foci: readonly (readonly [number, number, number])[];
-}
-
-/**
  * One picture's part of the near field, in a batch of a world several views look at (view-parts.ts): from this batch on
  * the picture shows the chunks, nodes and seams in it, and the far field where it ends.
  */
@@ -176,8 +157,8 @@ export interface ChunkDrawBatch {
   /** Seams drawn or removed (applied after `chunks`). */
   readonly seams?: readonly SeamDrawWire[];
   readonly swaps: readonly ChunkSwapWire[];
-  /** The relief ring changed (a centre moved, its steps or radius): what the draws displace by from now on. */
-  readonly relief?: ChunkReliefWire;
+  /** The world's relief changed: how the draws carve near surfaces from now on. */
+  readonly relief?: ReliefSettings;
   /** The far field's draws changed (applied after `chunks` and `seams`). */
   readonly far?: FarDrawWire;
   /** The occupancy walk's blocks packed or gone (walk-pages.ts), for the page's GPU walk. */
@@ -278,8 +259,8 @@ export interface ChunkDrawBatcherOptions {
   /**
    * Told of every chunk's join on its `chunk` event, drawn or not (`drawn`:
    * at level 0), for what else is built per chunk from the same join (a
-   * page's collision bodies; `bodiesStand`: only shader data or relief
-   * meshes changed, what collides is as it was). With it every chunk event
+   * page's collision bodies; `bodiesStand`: only shader data changed or
+   * relief patches came, what collides is as it was). With it every chunk event
    * is joined.
    */
   readonly onJoined?: (cx: number, cy: number, cz: number, joined: JoinedDraw | null, bodiesStand: boolean, drawn: boolean) => void;
@@ -322,12 +303,7 @@ export function chunkDrawBatchTransfer(b: ChunkDrawBatch): ArrayBuffer[] {
     add(c.ground?.indices);
     add(c.base?.vertices);
     add(c.base?.indices);
-    add(c.ground?.crease);
-    add(c.base?.crease);
-    add(c.caster?.ground.vertices);
-    add(c.caster?.ground.indices);
-    add(c.caster?.base.vertices);
-    add(c.caster?.base.indices);
+    add(c.relief?.patches);
     add(c.instances?.data);
     add(c.cells);
     for (const b of liquidBuffers(c.liquid)) add(b);
@@ -389,8 +365,7 @@ export class ChunkDrawBatcher {
    * as a part's change it has no draw to give to.
    */
   private readonly bare = new Set<number>();
-  /** Bytes of the relief meshes in each chunk's draw sent (only chunks drawn with relief). */
-  private readonly reliefSent = new Map<number, number>();
+
   /** Mip nodes and seams whose draw was sent and not removed since ("level,nx,ny,nz", "…,face"). */
   private readonly nodesSent = new Set<string>();
   private readonly seamsSent = new Set<string>();
@@ -402,9 +377,9 @@ export class ChunkDrawBatcher {
   private covers = new Map<string, ChunkCoverWire>();
   private seams: SeamDrawWire[] = [];
   private swaps: ChunkSwapWire[] = [];
-  private relief: ChunkReliefWire | null = null;
-  /** The relief ring as last told (null: not yet). */
-  private reliefNow: ChunkReliefWire | null = null;
+  private relief: ReliefSettings | null = null;
+  /** The world's relief as last told (null: not yet). */
+  private reliefNow: ReliefSettings | null = null;
   private farAdded: FarNodeDraw[] = [];
   private farRemoved: MipNode[] = [];
   private farSeq = 0;
@@ -531,7 +506,6 @@ export class ChunkDrawBatcher {
       this.queue();
     } else if (e.type === 'unloaded') {
       const key = chunkKey(this.grid, e.cx, e.cy, e.cz);
-      this.reliefSent.delete(key);
       this.bare.delete(key);
       if (this.sent.delete(key)) {
         this.push({ cx: e.cx, cy: e.cy, cz: e.cz, kind: 'remove' });
@@ -540,10 +514,9 @@ export class ChunkDrawBatcher {
     } else if (e.type === 'chunk') this.chunk(e.cx, e.cy, e.cz, e.shaderOnly, e.reliefOnly, e.parts);
     else if (e.type === 'swap') this.swap(e.report);
     else if (e.type === 'relief') {
-      this.relief = this.reliefNow = { n: e.n, radius: e.radius, foci: e.foci };
+      this.relief = this.reliefNow = { n: e.n, radius: e.radius };
       this.queue();
-    }
-    else if (e.type === 'levels') {
+    } else if (e.type === 'levels') {
       // Removed first: a chunk drawn again in the same swap (a level change and back) ends drawn.
       for (const n of e.removed) {
         if (n.level === 0) this.undraw(n.nx, n.ny, n.nz);
@@ -571,13 +544,8 @@ export class ChunkDrawBatcher {
     this.bare.delete(key);
     if (!this.sent.delete(key)) return;
     this.push({ cx, cy, cz, kind: 'remove' });
-    this.dropParts(cx, cy, cz, key);
-    this.opts.cover?.removed(cx, cy, cz);
-  }
-
-  private dropParts(cx: number, cy: number, cz: number, key: number): void {
     this.feed.setPart(cx, cy, cz, MESH_PART, 0);
-    if (this.reliefSent.delete(key)) this.feed.setPart(cx, cy, cz, RELIEF_DRAW_PART, 0);
+    this.opts.cover?.removed(cx, cy, cz);
   }
 
   /** A chunk's draw from its sections' results now: `shaderOnly` when its surfaces stand and only `parts` (the shader data, the liquid part) changed. */
@@ -598,7 +566,7 @@ export class ChunkDrawBatcher {
       if (this.sent.delete(key)) {
         this.push({ cx, cy, cz, kind: 'remove' });
         // The chunk stays resident with no draw: the page reports no bytes for a removed draw, so its parts go here.
-        this.dropParts(cx, cy, cz, key);
+        this.feed.setPart(cx, cy, cz, MESH_PART, 0);
         this.opts.cover?.removed(cx, cy, cz);
       }
       return;
@@ -615,27 +583,16 @@ export class ChunkDrawBatcher {
       this.opts.cover?.drawn(cx, cy, cz, parts);
       return;
     }
-    // A draw sent again with the same cells (the relief ring moved) changes nothing that grows on it.
+    // A draw sent again with the same cells (its relief patches came) changes nothing that grows on it.
     this.opts.cover?.drawn(cx, cy, cz, reliefOnly && this.sent.has(key) ? 0 : parts);
-    // A draw sent again over one the page shows (an edit, the relief ring) leaves the chunk drawn meanwhile.
+    // A draw sent again over one the page shows (an edit, its patches) leaves the chunk drawn meanwhile.
     if (!this.sent.has(key)) this.unseen.add(key);
     this.sent.add(key);
-    if (d.ground.indices.length === 0 && d.base.indices.length === 0 && d.relief === undefined && d.instances.count === 0 && d.liquid === null && d.gas === null) this.bare.add(key);
+    if (d.ground.indices.length === 0 && d.base.indices.length === 0 && d.instances.count === 0 && d.liquid === null && d.gas === null) this.bare.add(key);
     else this.bare.delete(key);
     const surface = (s: SurfaceBuffer): SurfaceBuffer => ({ vertexCount: s.vertexCount, vertices: own(s.vertices), indices: own(s.indices) });
-    if (d.relief !== undefined) {
-      // The relief mesh is drawn in place of the surfaces (the plain ones still collide, and cast where shadows are
-      // drawn), its crease weights with it.
-      const relief = (r: ReliefSurface): DrawSurface => ({ ...surface(r), crease: own(r.crease) });
-      // What of the chunk's draw is relief (its GPU copy): the relief share's, not the base world's; a plain caster the
-      // view builds is the chunk's mesh part, as the same surfaces drawn plain would be.
-      this.reliefSent.set(key, reliefBytes({ n: 0, ...d.relief }));
-      const caster = { ground: surface(d.ground), base: surface(d.base) };
-      this.push({ cx, cy, cz, kind: 'draw', ground: relief(d.relief.ground), base: relief(d.relief.base), caster, instances: { count: d.instances.count, data: own(d.instances.data) }, ...grid, ...liquid, ...gas });
-      return;
-    }
-    if (this.reliefSent.delete(key)) this.feed.setPart(cx, cy, cz, RELIEF_DRAW_PART, 0);
-    this.push({ cx, cy, cz, kind: 'draw', ground: surface(d.ground), base: surface(d.base), instances: { count: d.instances.count, data: own(d.instances.data) }, ...grid, ...liquid, ...gas });
+    const relief = d.relief === undefined ? {} : { relief: { patches: own(d.relief.patches), bodyIndices: d.relief.bodyIndices } };
+    this.push({ cx, cy, cz, kind: 'draw', ground: surface(d.ground), base: surface(d.base), ...relief, instances: { count: d.instances.count, data: own(d.instances.data) }, ...grid, ...liquid, ...gas });
   }
 
   /** A drawn mip node's draw from its current result (nothing to draw: removed). */
@@ -925,9 +882,7 @@ export class ChunkDrawBatcher {
       // A chunk unloaded since it was drawn keeps no part (its draw went with it).
       if (!this.sent.has(key)) continue;
       this.unseen.delete(key);
-      const relief = Math.min(this.reliefSent.get(key) ?? 0, bytes[i + 3]!);
-      this.feed.setPart(cx, cy, cz, MESH_PART, bytes[i + 3]! - relief);
-      if (this.reliefSent.has(key)) this.feed.setPart(cx, cy, cz, RELIEF_DRAW_PART, relief);
+      this.feed.setPart(cx, cy, cz, MESH_PART, bytes[i + 3]!);
     }
   }
 
@@ -1018,7 +973,7 @@ export class ChunkDrawBatcher {
       chunkOfKey(this.grid, key, c);
       this.chunk(c.cx, c.cy, c.cz, false, false, ALL_DERIVED_PARTS);
       // No longer drawn: the page holds nothing of it.
-      if (!this.sent.has(key)) this.dropParts(c.cx, c.cy, c.cz, key);
+      if (!this.sent.has(key)) this.feed.setPart(c.cx, c.cy, c.cz, MESH_PART, 0);
       if (over()) return;
     }
     for (const id of nodes) {
@@ -1040,7 +995,6 @@ export class ChunkDrawBatcher {
     if (this.closed) return;
     this.closed = true;
     this.forget();
-    this.reliefSent.clear();
     this.send({ world: this.world, edge: this.grid.edge, ...(this.place !== undefined ? { place: this.place } : {}), closed: true, chunks: [], swaps: [], sentAt: wallClock(), joinMs: 0 });
   }
 }

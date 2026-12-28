@@ -439,11 +439,16 @@ export function addHeaviest(h: HeaviestTwo, mat: N, w: N): void {
 }
 
 /**
- * A material's height alone (0–1, the albedo's A) at an explicit mip level: what the vertex stage displaces by
- * (it has no screen derivatives), read on the same layer and projection as the pixel's, from the full albedo (relief
- * is drawn near, where the sets hold the full class; a set without it is not displaced).
+ * A material's height alone (0–1, the albedo's A) at an explicit mip level: what a carved face's points move by (the
+ * vertex stage has no screen derivatives), read on the same layer and projection as the pixel's. A set that does not
+ * hold its full class here, or whose albedo has no height, lies at its surface: 1.
  */
 export function textureHeightAt(src: TextureSetSource, m: N, at: TextureSetPoint, level: N, mode: SetProjectionMode = 'blend'): N {
-  const { has, slots, read, weighted } = setProjection(src, m, at, mode);
-  return select(has, select(slots.albedo.noHeight, float(VOXEL_MID_HEIGHT), weighted(read(src.maps.albedo, slots.albedo, level)).a), float(1));
+  const { slots, read, weighted } = setProjection(src, m, at, mode, () => level);
+  return select(slotHasHeight(slots.albedo), weighted(read(src.maps.albedo, slots.albedo)).a, float(1));
 }
+
+const slotHasHeight = (slot: SlotRead): N => slot.has.and(slot.noHeight.not());
+
+/** Whether a full albedo's layer value of the table ({@link VOXEL_SLOT_STRIDE}) names a slot that holds heights. */
+export const layerHasHeight = (layer: N): N => slotHasHeight(slotRead(layer));
