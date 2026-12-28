@@ -23,8 +23,8 @@
  *
  * A held draw that names its objects is compiled with them alone, in groups
  * of at most {@link WARM_GROUP_DRAWS}, one `compileAsync` a group and a frame
- * between groups (three collects and builds a compile's objects in one task
- * on the main thread: a scene's worth at once is a long freeze). One that
+ * between groups; before the first picture the gate compiles what waits
+ * together (three gives the page back between a compile's programs). One that
  * names none asks for the whole scene's precompile.
  *
  * Shadow programs: a precompile draws no shadow pass, so the shadow programs
@@ -252,9 +252,8 @@ function colourKeyOf(o: THREE.Object3D, kind: WarmKind | undefined): string | nu
 }
 
 /**
- * The most draws one group precompile compiles: three builds a compile's
- * objects' node programs on the main thread before it yields, so a group's
- * size bounds the task the page waits on.
+ * The most draws one group holds: a compile walks and lists its objects in one
+ * task, and once frames present a group's size bounds what is kept waiting by it.
  */
 export const WARM_GROUP_DRAWS = 16;
 

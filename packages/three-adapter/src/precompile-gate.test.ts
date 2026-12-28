@@ -323,11 +323,12 @@ describe('the precompile gate', () => {
     it('is made while the next one is built, and the first picture waits for the last of it', async () => {
       const g = starting();
       g.want('ground');
-      g.want('character');
       g.gate.wantBackground([[{ name: 'spark' }]] as never);
       for (const ran of [['start'], ['start', 'ground'], ['start', 'ground', 'character']]) {
         expect(await g.frame()).toBe(true);
         expect(g.ran).toEqual(ran);
+        // Handed once the ground's is on its way: a compile of its own.
+        if (ran.length === 2) g.want('character');
       }
       // Nothing is begun beside it that no picture waits for.
       expect(await g.frame()).toBe(true);
@@ -429,9 +430,11 @@ describe('the precompile gate', () => {
     start.settle();
     await flush();
     const told: string[] = [];
-    for (const name of ['one', 'two']) gate.wantGroups([[{ name }]] as never, (ok) => void told.push(`${name} ${ok ? 'there' : 'not there'}`));
+    const want = (name: string): void => gate.wantGroups([[{ name }]] as never, (ok) => void told.push(`${name} ${ok ? 'there' : 'not there'}`));
+    want('one');
     const one = job();
     gate.holds(() => false, () => one.job);
+    want('two');
     now += PRECOMPILE_WAIT_MS - 1;
     one.settle();
     await flush();
@@ -474,6 +477,33 @@ describe('the precompile gate', () => {
     vi.restoreAllMocks();
   });
 
+  it('builds what the first picture waits for as one compile, each group told of its own; alone where one of them cannot be built', async () => {
+    const gate = new PrecompileGate(() => false);
+    const [ground, broken, character] = [[{ n: 1 }], [{ n: 2 }], [{ n: 3 }, { n: 4 }]];
+    const ran: unknown[] = [];
+    const compile = (objects?: readonly unknown[]): Precompile => {
+      ran.push(objects ?? 'start');
+      return { ...job().job, done: objects?.includes(broken[0]) === true ? Promise.reject(new Error('no program')) : Promise.resolve() };
+    };
+    const told: unknown[] = [];
+    // Handed over many frames, while the start's models came in.
+    for (const g of [ground, character]) gate.wantGroups([g] as never, (ok) => void told.push([g, ok]));
+    const frames = async (): Promise<void> => {
+      for (let i = 0; i < 12 && !gate.idle(); i += 1) {
+        gate.holds(() => false, compile as never);
+        await flush();
+      }
+    };
+    await frames();
+    expect(ran).toEqual(['start', [...ground, ...character]]);
+    expect(told).toEqual([[ground, true], [character, true]]);
+    ran.length = told.length = 0;
+    for (const g of [ground, broken]) gate.wantGroups([g] as never, (ok) => void told.push([g, ok]));
+    await frames();
+    expect(ran).toEqual([[...ground, ...broken], ground, broken]);
+    expect(told).toEqual([[ground, true], [broken, false]]);
+  });
+
   it('chains queued held groups and non-presenting shadow groups while chain() is true, preserves the first startedAt in takeSettled(), and stops on false or restart()', async () => {
     vi.useFakeTimers();
     let now = 100;
@@ -494,7 +524,8 @@ describe('the precompile gate', () => {
       return j.job;
     };
     let canChain = true;
-    const g1 = [{}];
+    // More than one compile takes: they are two.
+    const g1 = Array.from({ length: 64 }, () => ({}));
     const g2 = [{}, {}];
     const s1 = [{}];
     const s2 = [{}];
@@ -511,23 +542,23 @@ describe('the precompile gate', () => {
     jobs.shift()!.settle();
     await flush();
     await vi.runOnlyPendingTimersAsync();
-    expect(events).toEqual(['start', 'group:1']);
+    expect(events).toEqual(['start', 'group:64']);
     now = 135;
     jobs.shift()!.settle();
     await flush();
     await vi.runOnlyPendingTimersAsync();
-    expect(events).toEqual(['start', 'group:1', 'group:2']);
+    expect(events).toEqual(['start', 'group:64', 'group:2']);
     now = 155;
     jobs.shift()!.settle();
     await flush();
     await vi.runOnlyPendingTimersAsync();
-    expect(events).toEqual(['start', 'group:1', 'group:2', 'shadow:1']);
+    expect(events).toEqual(['start', 'group:64', 'group:2', 'shadow:1']);
     // Completing the last held shadow does not chain the presenting shadow or background group.
     now = 170;
     jobs.shift()!.settle();
     await flush();
     await vi.runOnlyPendingTimersAsync();
-    expect(events).toEqual(['start', 'group:1', 'group:2', 'shadow:1']);
+    expect(events).toEqual(['start', 'group:64', 'group:2', 'shadow:1']);
     // takeSettled preserves the first run's startedAt (100) through the final settle (170).
     expect(gate.takeSettled()).toEqual({ startedAt: 100, ms: 70 });
     expect(gate.takeSettled()).toBeNull();
@@ -539,7 +570,7 @@ describe('the precompile gate', () => {
     jobs.shift()!.settle();
     await flush();
     await vi.runOnlyPendingTimersAsync();
-    expect(events).toEqual(['start', 'group:1', 'group:2', 'shadow:1', 'group:1']);
+    expect(events).toEqual(['start', 'group:64', 'group:2', 'shadow:1', 'group:64']);
     // restart() clears a pending chain timer and resets settled state.
     canChain = true;
     gate.wantGroups([g2] as never);
@@ -549,7 +580,8 @@ describe('the precompile gate', () => {
     await flush();
     gate.restart();
     await vi.runOnlyPendingTimersAsync();
-    expect(events).toEqual(['start', 'group:1', 'group:2', 'shadow:1', 'group:1', 'group:2']);
+    // (What the chain left waiting is built with it.)
+    expect(events).toEqual(['start', 'group:64', 'group:2', 'shadow:1', 'group:64', 'group:4']);
     expect(gate.takeSettled()).toBeNull();
     vi.restoreAllMocks();
   });

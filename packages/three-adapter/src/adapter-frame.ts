@@ -77,9 +77,11 @@ const NO_INTERACTOR_OVERRIDES: ReadonlyMap<string, InteractorOverride> = new Map
 
 type FrameResult = { ok: true } | { ok: false; error: AdapterError };
 
-/** No wind: the clouds stay where their start puts them. */
 /** Kinds of thrown frames reported at most. */
 const THROWN_KEPT = 8;
+/** Of the time the start's models take to come in, how much goes to frames that prepare what nobody sees yet. */
+const UNSEEN_SHARE = 0.1;
+/** No wind: the clouds stay where their start puts them. */
 const STILL_AIR = Object.freeze({ dirX: 1, dirZ: 0, speed: 0 });
 
 /** What the runtime hands the frame beyond the interpolated state (each optional: a runtime may lack it). */
@@ -121,6 +123,8 @@ export class AdapterFrame {
   readonly counts = { drawCalls: 0, triangles: 0 };
   /** When the first render call began (for `onFrameDrawn`). */
   private firstRenderCallAt: number | null = null;
+  /** When the last frame that did its work ended, and how long that took (ms). */
+  private readonly worked = { at: Number.NEGATIVE_INFINITY, ms: 0 };
   private lightOverridesKey = '';
   /** The per-object look overrides shown (`ctx.look`). */
   private readonly looks: EntityLooks;
@@ -280,6 +284,16 @@ export class AdapterFrame {
     return !this.drawn && this.p.occlusion.copiesComing && now - (this.copiesSince ??= now) < PRECOMPILE_STALL_MS;
   }
 
+  /**
+   * Whether this frame leaves the page to the models the first picture waits for. Nobody sees what a frame prepares
+   * then, and what it costs in a big level (its casters, its culling, its shadows, each frame anew) is taken from
+   * them; it is done now and then all the same, because what it asks for has to be on its way.
+   */
+  private leavesToModels(now: number): boolean {
+    const { models, precompile } = this.p;
+    return !this.drawn && !models.startIn && now - this.worked.at < this.worked.ms / UNSEEN_SHARE && precompile.startWaits(this.startHeld, now);
+  }
+
   /** The start's content is still on its way: the first present waits for it. */
   private readonly startHeld = (): boolean => !this.p.models.startIn || this.p.level.clipped?.holdsStart() === true || this.p.sprites?.holdsStart === true;
 
@@ -306,10 +320,10 @@ export class AdapterFrame {
     const renderer = this.liveRenderer(out);
     if (renderer === null) return out.result;
     p.afterReady.follow(renderer as unknown as object);
-    // While a precompile runs, a skipped frame does none of the frame's work (the transform
-    // sync, the batches): the compile gets the main thread, and the frame after it starts from now.
+    // While a precompile runs (or the start's models come in), a skipped frame does none of the frame's work (the
+    // transform sync, the batches): the compile gets the main thread, and the frame after it starts from now.
     const pacer = buildPacerOf(renderer as unknown as object);
-    if (!force && p.precompile.running(performance.now())) {
+    if (!force && (p.precompile.running(performance.now()) || this.leavesToModels(frameStart))) {
       this.skipped = true;
       frameArbiter.held();
       pacer.quiet();
@@ -442,6 +456,8 @@ export class AdapterFrame {
       }
     } finally {
       frameArbiter.endFrame();
+      this.worked.at = performance.now();
+      this.worked.ms = this.worked.at - frameStart;
       this.pendingPipelines += pending.length;
       for (const pipeline of pending) {
         // An on-demand view needs another frame as each variant becomes usable.

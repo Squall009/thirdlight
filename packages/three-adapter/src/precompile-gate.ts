@@ -18,7 +18,10 @@
  * objects: each group is its own compile of those objects alone, one a
  * frame, the present held until the last; the groups wanted together share
  * the one wait (PRECOMPILE_WAIT_MS from the first group's start), past which
- * the rest are given up on and build at their first draw.
+ * the rest are given up on and build at their first draw. Before the first
+ * picture those that wait are one compile: a level's models arrive over many
+ * frames, each handing a few draws, and a frame between every two of their
+ * groups was half of what the picture then waited for.
  *
  * What a held compile leaves to the device's own threads (`pipelines`: before
  * the first picture, all of its pipelines) is made while the next one is
@@ -57,6 +60,8 @@ import type { Precompile } from './environment-nodes';
 
 /** Draws of waiting background groups built in one run. */
 const BACKGROUND_RUN_DRAWS = 6;
+/** Draws of the groups the first picture waits for built in one run: nothing is on the screen that a longer one could hold up. */
+const START_RUN_DRAWS = 64;
 
 /**
  * Why a precompile runs: the first present, a scene (or the shading) that changed since, a group of held draws, a
@@ -262,18 +267,32 @@ export class PrecompileGate {
   }
 
   /**
-   * The next background groups as one compile: a run costs a frame and a walk of the scene of its own, and most of
-   * a burst's groups need no more than a look at programs already there. Those handed as awaited stay alone (nothing
-   * is to delay them), and none of a later turn than a waiting shadow group's is taken.
+   * The next background groups as one compile ({@link together}). Those handed as awaited stay alone (nothing is to
+   * delay them), and none of a later turn than a waiting shadow group's is taken.
    */
   private takeBackground(): readonly THREE.Object3D[] {
     const first = this.background.shift()!;
     if (this.seqOf.get(first) === 0 || this.alone.has(first)) return first;
-    const before = this.shadows.length > 0 ? (this.seqOf.get(this.shadows[0]!.group) ?? 0) : Infinity;
+    return this.together(first, 'background', BACKGROUND_RUN_DRAWS, this.shadows.length > 0 ? (this.seqOf.get(this.shadows[0]!.group) ?? 0) : Infinity);
+  }
+
+  /** The next groups the present waits for: before the first picture as many as wait, as one compile. */
+  private takeGroup(): readonly THREE.Object3D[] {
+    const first = this.groups.shift()!;
+    return this.presenting || this.alone.has(first) ? first : this.together(first, 'groups', START_RUN_DRAWS);
+  }
+
+  /**
+   * `first` and the groups that wait behind it, to `most` draws, as one compile: a run costs a frame and a walk of the
+   * scene of its own, and most of a burst's groups need no more than a look at programs already there. `before`: none
+   * of a later turn.
+   */
+  private together(first: readonly THREE.Object3D[], from: 'groups' | 'background', most: number, before = Infinity): readonly THREE.Object3D[] {
+    const waiting = this[from];
     const taken = [first];
     let draws = first.length;
-    while (this.background.length > 0 && !this.alone.has(this.background[0]!) && draws + this.background[0]!.length <= BACKGROUND_RUN_DRAWS && (this.seqOf.get(this.background[0]!) ?? 0) < before) {
-      const next = this.background.shift()!;
+    while (waiting.length > 0 && !this.alone.has(waiting[0]!) && draws + waiting[0]!.length <= most && (this.seqOf.get(waiting[0]!) ?? 0) < before) {
+      const next = waiting.shift()!;
       draws += next.length;
       taken.push(next);
     }
@@ -282,7 +301,7 @@ export class PrecompileGate {
     this.doneOf.set(run, (ok) => {
       if (ok) for (const g of taken) this.doneOf.get(g)?.(true);
       // One that cannot be built takes the run with it: each again, alone.
-      else this.background.unshift(...taken.map((g) => (this.alone.add(g), g)));
+      else this[from].unshift(...taken.map((g) => (this.alone.add(g), g)));
     });
     return run;
   }
@@ -486,7 +505,7 @@ export class PrecompileGate {
       }
       this.groupsSince ??= now;
       reason = 'group';
-      group = this.groups.shift()!;
+      group = this.takeGroup();
       this.counts.groups += 1;
     }
     let job: Precompile;

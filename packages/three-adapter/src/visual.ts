@@ -36,7 +36,7 @@ import * as THREE from 'three';
 import { adapterError, type AdapterError, type AdapterErrorCode } from './errors';
 import { mergeOwnership, OwnershipLedger, type ResourceOwnership } from './ownership';
 import { applyTransformToObject3D, type AdapterQuat, type AdapterVec3 } from './sync';
-import { applyLodGroups, applyVertexColorMode, keepOnlyPiece, modelPieces, pieceBounds, tagModelPieces,
+import { applyLodGroups, applyVertexColorMode, keepOnlyPiece, modelPieces, pieceBaseName, pieceBounds, tagModelPieces,
   pieceCollider3D, pieceCollisionParts, stripCollisionNodes, type ModelCollider3D, type VertexColorMode } from './pieces';
 import { applyModelOccluders } from './occluders';
 import { markFileDecals } from './mesh-decals';
@@ -180,8 +180,12 @@ export interface LoadedGlb {
   readonly animations: readonly THREE.AnimationClip[];
   /** What `animations` hold, where the loader checked their key times itself (asking a clip for its tracks may make them). */
   readonly clipFacts?: readonly ClipFacts[];
-  /** A fresh instance of `root` (shared geometry/material/texture allowed). */
-  createInstance(): THREE.Object3D;
+  /**
+   * A fresh instance of `root` (shared geometry/material/texture allowed). `keeps`: only these of `root`'s own children
+   * are wanted (a kit file's one piece is placed hundreds of times, beside dozens of others); a loader that copies more
+   * of them than that is right too.
+   */
+  createInstance(keeps?: (child: THREE.Object3D) => boolean): THREE.Object3D;
   /** A file with bones and no skinned mesh: its skins (or bare skeleton) as read from the bytes. */
   readonly skins?: readonly ModelSkinBones[];
   /** Release everything this load owns beyond the hierarchy (once). */
@@ -842,6 +846,7 @@ function createResource(descriptor: AssetVersionDescriptor, loaded: LoadedGlb, l
 
   const clipInfo = clipInfos(loaded.animations, loaded.clipFacts);
   let disposed = false;
+  let tagged = false;
   let sharedReleased = false;
   let liveInstances = 0;
 
@@ -931,21 +936,23 @@ function createResource(descriptor: AssetVersionDescriptor, loaded: LoadedGlb, l
           error: adapterError('asset_disposed', `asset ${descriptor.assetId} v${descriptor.version}: the prepared resource is disposed`),
         };
       }
+      const { piece } = options;
       let glbRoot: THREE.Object3D;
       try {
-        glbRoot = loaded.createInstance();
+        // Each mesh's piece, named on the file: a copy takes it along, also one of a single piece.
+        if (!tagged) tagModelPieces(loaded.root);
+        tagged = true;
+        glbRoot = loaded.createInstance(piece === undefined ? undefined : (child) => pieceBaseName(child.name) === piece);
       } catch (e) {
         return { ok: false as const, error: adapterError('asset_corrupt', `the loader could not create an instance: ${messageOf(e)}`) };
       }
       if (typeof glbRoot !== 'object' || glbRoot === null || (glbRoot as { isObject3D?: boolean }).isObject3D !== true) {
         return { ok: false as const, error: adapterError('asset_corrupt', 'the loader returned a non-Object3D instance') };
       }
-      // Each mesh's piece, named while the whole file is here (one piece kept keeps the file's naming).
-      tagModelPieces(glbRoot);
-      if (options.piece !== undefined && !keepOnlyPiece(glbRoot, options.piece)) {
+      if (piece !== undefined && !keepOnlyPiece(glbRoot, piece)) {
         return {
           ok: false as const,
-          error: adapterError('model_piece_missing', `asset ${descriptor.assetId} v${descriptor.version} has no piece '${options.piece}'`),
+          error: adapterError('model_piece_missing', `asset ${descriptor.assetId} v${descriptor.version} has no piece '${piece}'`),
         };
       }
       stripCollisionNodes(glbRoot);

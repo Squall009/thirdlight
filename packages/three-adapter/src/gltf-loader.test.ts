@@ -14,9 +14,10 @@
  * pixels, WebGL state, screenshot taint.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { MeshStandardMaterial, BufferGeometry, type Mesh } from 'three';
+import { MeshStandardMaterial, BufferGeometry, Object3D, type Bone, type Mesh, type SkinnedMesh } from 'three';
 import { GLTF_LOADER_ALLOWED_EXTENSIONS, createGltfLoaderPort } from './gltf-loader';
 import { prepareVisualResource, suppliedBytes, type PrepareVisualResult, type PreparedVisualResource } from './index';
+import { MODEL_PIECE_KEY } from './pieces';
 import { buildGlb, descriptorFor } from './test-glb';
 
 function ready(result: PrepareVisualResult): PreparedVisualResource {
@@ -92,6 +93,39 @@ describe('pinned GLTFLoader port (three, real bytes, Node)', () => {
     b.instance.dispose();
     resource.dispose();
     expect(resource.ownership().outstanding).toBe(0);
+  });
+
+  it('copies of a kit file only the piece a placement shows, named by the file it is of', async () => {
+    const resource = ready(await loadReal(buildGlb({ clip: false, pieces: ['rock_LOD0', 'rock_LOD1', 'bush', 'fern'] })));
+    resource.createInstance({ piece: 'fern' });
+    const copied = vi.spyOn(Object3D.prototype, 'copy');
+    const bush = resource.createInstance({ piece: 'bush' });
+    // The file's scene and the one mesh, not what stands beside it.
+    expect(copied).toHaveBeenCalledTimes(2);
+    const missing = resource.createInstance({ piece: 'tree' });
+    copied.mockRestore();
+    if (!bush.ok) throw new Error('createInstance failed');
+    expect(bush.instance.glbRoot.children.map((c) => [c.name, c.userData[MODEL_PIECE_KEY]])).toEqual([['bush', 'bush']]);
+    expect(missing).toMatchObject({ ok: false, error: { code: 'model_piece_missing' } });
+    const rock = resource.createInstance({ piece: 'rock' });
+    if (!rock.ok) throw new Error('createInstance failed');
+    expect(rock.instance.glbRoot.getObjectByName('rock_LOD')?.children.map((c) => c.name)).toEqual(['rock_LOD0', 'rock_LOD1']);
+    resource.dispose();
+  });
+
+  it('gives a skinned piece bones of its own, wherever in the file they hang', async () => {
+    const resource = ready(await loadReal(buildGlb({ clip: false, pieces: ['crate', 'guard'], skinnedPiece: 'guard' })));
+    const bonesOf = (): Bone[] => {
+      const made = resource.createInstance({ piece: 'guard' });
+      if (!made.ok) throw new Error('createInstance failed');
+      expect(made.instance.glbRoot.children.map((c) => c.name)).toEqual(['guard']);
+      return (firstMeshOf(made.instance.glbRoot) as SkinnedMesh).skeleton.bones;
+    };
+    const [a, b] = [bonesOf(), bonesOf()];
+    expect(a.map((bone) => bone.name)).toEqual(['Hips']);
+    expect(a[0]).not.toBe(b[0]);
+    expect(a[0]).not.toBe(resource.fileRoot().getObjectByName('Hips'));
+    resource.dispose();
   });
 
   it('disposes exactly the loader-created geometry/material (once) through the resource', async () => {
