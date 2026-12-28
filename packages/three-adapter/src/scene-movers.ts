@@ -32,7 +32,7 @@
 import * as THREE from 'three';
 
 import type { BatchMembership } from './batching';
-import { CharacterSkeleton } from './character-skeleton';
+import { CharacterSkeleton, PLACE_FLOATS } from './character-skeleton';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { castsWithin, isStaticCaster, MOVING_CASTER_KEY, shadowMovesByMaterial } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
@@ -41,6 +41,8 @@ import { SPRITE_ROW_KEY } from './sprite-rows';
 const MOVED_M = 0.005;
 /** How far a figure's joint carries its flesh (a hand, a head), as a share of the figure's radius. */
 const JOINT_REACH = 0.25;
+/** A joint nearer than this to the one that carries it (a finger's to its hand; a share of the same) goes where that one does. */
+const JOINT_APART = 0.12;
 /** The numbers kept of where a part was: its place and two of its axes. */
 const PART_NUMBERS = 9;
 /** Drawn frames a mesh stays where it is before it counts as standing: what moves is told of every frame. */
@@ -106,16 +108,24 @@ function shapeOf(o: THREE.Object3D): number {
   return (Math.imul(n, 31) + (Number.isFinite(drawRange.count) ? drawRange.count : -1)) | 0;
 }
 
-/** How far a part placed by the matrix `e` is from the place `was` has of it (from `at`), or a point `arm` metres from its origin by its turn if that went further, squared. */
-function partStep(e: ArrayLike<number>, was: Float64Array, at: number, arm: number): number {
+/** Numbers of an axis (and of the place) in a matrix's elements. */
+const MATRIX_COLUMN = 4;
+/** The same in a pose's list (character-skeleton.ts). */
+const PLACE_COLUMN = PLACE_FLOATS / 4;
+
+/**
+ * How far a part is from the place `was` has of it (from `at`), or a point `arm` metres from its origin by its turn if
+ * that went further, squared. `e` holds how it is placed from `from` on: its axes and its place, `column` numbers each.
+ */
+function partStep(e: ArrayLike<number>, from: number, column: number, was: Float64Array, at: number, arm: number): number {
   let far = 0;
-  for (let i = 0; i < 3; i += 1) far += (e[12 + i]! - was[at + i]!) ** 2;
+  for (let i = 0; i < 3; i += 1) far += (e[from + 3 * column + i]! - was[at + i]!) ** 2;
   // A turn moves at least one of two axes by most of what it moves any point; they are as long as the part is scaled.
   for (let axis = 0; axis < 2; axis += 1) {
     let turn = 0;
     let long = 0;
     for (let i = 0; i < 3; i += 1) {
-      const v = e[axis * 4 + i]!;
+      const v = e[from + axis * column + i]!;
       turn += (v - was[at + 3 + axis * 3 + i]!) ** 2;
       long += v * v;
     }
@@ -124,12 +134,32 @@ function partStep(e: ArrayLike<number>, was: Float64Array, at: number, arm: numb
   return far;
 }
 
-function keepPart(e: ArrayLike<number>, into: Float64Array, at: number): void {
+/** Keep how a part is placed ({@link partStep}'s `e`) in `into`, from `at` on. */
+function keepPart(e: ArrayLike<number>, from: number, column: number, into: Float64Array, at: number): void {
   for (let i = 0; i < 3; i += 1) {
-    into[at + i] = e[12 + i]!;
-    into[at + 3 + i] = e[i]!;
-    into[at + 6 + i] = e[4 + i]!;
+    into[at + i] = e[from + 3 * column + i]!;
+    into[at + 3 + i] = e[from + i]!;
+    into[at + 6 + i] = e[from + column + i]!;
   }
+}
+
+/**
+ * Which of a figure's `bones` are looked at to tell whether it moved (their places in the list): those at least `apart`
+ * metres from the nearest one looked at that carries them. Half of a figure's bones are its fingers and its face.
+ */
+function jointsApart(bones: readonly THREE.Bone[], posed: CharacterSkeleton['posedAt'], apart: number): Int32Array {
+  const index = new Map<THREE.Object3D, number>(bones.map((b, k) => [b, k]));
+  const at = (k: number, i: number): number => (posed !== null ? posed.places[posed.from[k]! + 3 * PLACE_COLUMN + i]! : bones[k]!.matrixWorld.elements[3 * MATRIX_COLUMN + i]!);
+  // By bone, the one looked at for it: itself, or one that carries it.
+  const by = new Int32Array(bones.length).fill(-1);
+  const lookedAt = (k: number): number => {
+    if (by[k]! >= 0) return by[k]!;
+    let up = bones[k]!.parent;
+    while (up !== null && !index.has(up)) up = up.parent;
+    const p = up === null ? k : lookedAt(index.get(up)!);
+    return (by[k] = Math.hypot(at(k, 0) - at(p, 0), at(k, 1) - at(p, 1), at(k, 2) - at(p, 2)) < apart ? p : k);
+  };
+  return Int32Array.from(new Set(bones.map((_, k) => lookedAt(k))));
 }
 
 /** Where a listed mesh's sphere lies, into `_sphere` (false: it has none). */
@@ -150,8 +180,8 @@ export class SceneMovers implements BatchMembership {
   private readonly tracked = new Set<THREE.Object3D>();
   /** The listed meshes posed every frame, whether they move or not. */
   private readonly posed = new Set<THREE.Object3D>();
-  /** Where each of those was when it last moved: a skeleton's joints, or the mesh itself. */
-  private readonly places = new WeakMap<object, Float64Array>();
+  /** Where each of those was when it last moved: a skeleton's joints that are looked at, or the mesh itself. */
+  private readonly places = new WeakMap<object, { readonly joints: Int32Array | null; readonly was: Float64Array }>();
   /** Where each of the others was when it was last told of. */
   private readonly told = new WeakMap<THREE.Object3D, Told>();
   /** The things with levels of detail, by their LOD, and those a mesh of has left the scene since the last drawn frame. */
@@ -276,24 +306,48 @@ export class SceneMovers implements BatchMembership {
   /** How far a posed mesh is from the place it was in when it last left one (0: it has not left it; else it is there from now on). */
   private left(o: THREE.Object3D, radius: number): number {
     const skeleton = (o as THREE.SkinnedMesh).isSkinnedMesh === true ? (o as THREE.SkinnedMesh).skeleton : undefined;
-    if (skeleton === undefined) return this.leftPlace(o, [o], 2 * radius);
+    if (skeleton === undefined) return this.leftPlace(o, radius);
     let gone = this.skeletons.get(skeleton);
-    if (gone === undefined) {
-      if (skeleton instanceof CharacterSkeleton) skeleton.settle();
-      this.skeletons.set(skeleton, (gone = this.leftPlace(skeleton, skeleton.bones, JOINT_REACH * radius)));
-    }
+    if (gone === undefined) this.skeletons.set(skeleton, (gone = this.leftPose(skeleton, radius)));
     return gone;
   }
 
-  private leftPlace(key: object, parts: readonly THREE.Object3D[], arm: number): number {
-    let was = this.places.get(key);
-    let far = 0;
-    if (was === undefined || was.length !== parts.length * PART_NUMBERS) {
-      this.places.set(key, (was = new Float64Array(parts.length * PART_NUMBERS)));
-      far = Number.POSITIVE_INFINITY;
-    } else for (let i = 0; i < parts.length; i += 1) far = Math.max(far, partStep(parts[i]!.matrixWorld.elements, was, i * PART_NUMBERS, arm));
+  private leftPlace(o: THREE.Object3D, radius: number): number {
+    const { elements } = o.matrixWorld;
+    let last = this.places.get(o);
+    let far = Number.POSITIVE_INFINITY;
+    if (last === undefined) this.places.set(o, (last = { joints: null, was: new Float64Array(PART_NUMBERS) }));
+    else far = partStep(elements, 0, MATRIX_COLUMN, last.was, 0, 2 * radius);
     if (far <= MOVED_M * MOVED_M) return 0;
-    for (let i = 0; i < parts.length; i += 1) keepPart(parts[i]!.matrixWorld.elements, was, i * PART_NUMBERS);
+    keepPart(elements, 0, MATRIX_COLUMN, last.was, 0);
+    return Math.sqrt(far);
+  }
+
+  /** The same of a figure `radius` metres large, by its joints: from the list its pose has them in, or from the bones themselves. */
+  private leftPose(skeleton: THREE.Skeleton, radius: number): number {
+    const posed = skeleton instanceof CharacterSkeleton ? skeleton.posedAt : null;
+    let last = this.places.get(skeleton);
+    let far = 0;
+    if (last === undefined) {
+      const joints = jointsApart(skeleton.bones, posed, JOINT_APART * radius);
+      this.places.set(skeleton, (last = { joints, was: new Float64Array(joints.length * PART_NUMBERS) }));
+      far = Number.POSITIVE_INFINITY;
+    }
+    const { was } = last;
+    const joints = last.joints!;
+    if (far === 0) {
+      const arm = JOINT_REACH * radius;
+      for (let i = 0; i < joints.length; i += 1) {
+        const k = joints[i]!;
+        far = Math.max(far, posed !== null ? partStep(posed.places, posed.from[k]!, PLACE_COLUMN, was, i * PART_NUMBERS, arm) : partStep(skeleton.bones[k]!.matrixWorld.elements, 0, MATRIX_COLUMN, was, i * PART_NUMBERS, arm));
+      }
+    }
+    if (far <= MOVED_M * MOVED_M) return 0;
+    for (let i = 0; i < joints.length; i += 1) {
+      const k = joints[i]!;
+      if (posed !== null) keepPart(posed.places, posed.from[k]!, PLACE_COLUMN, was, i * PART_NUMBERS);
+      else keepPart(skeleton.bones[k]!.matrixWorld.elements, 0, MATRIX_COLUMN, was, i * PART_NUMBERS);
+    }
     return Math.sqrt(far);
   }
 
@@ -310,7 +364,7 @@ export class SceneMovers implements BatchMembership {
     const was = posed ? undefined : this.told.get(o);
     const { elements } = o.matrixWorld;
     const { center: c, radius } = _sphere;
-    const by = was === undefined || came || !this.tracked.has(o) ? Number.POSITIVE_INFINITY : Math.sqrt(partStep(elements, was.place, 0, 2 * radius));
+    const by = was === undefined || came || !this.tracked.has(o) ? Number.POSITIVE_INFINITY : Math.sqrt(partStep(elements, 0, MATRIX_COLUMN, was.place, 0, 2 * radius));
     this.changedByFrame.push(by);
     if (posed) return;
     if (was === undefined) {
@@ -328,14 +382,14 @@ export class SceneMovers implements BatchMembership {
     was.radius = radius;
     was.rest = restAfter(this.frame - was.frame, was.rest);
     was.frame = this.frame;
-    keepPart(elements, was.place, 0);
+    keepPart(elements, 0, MATRIX_COLUMN, was.place, 0);
   }
 
   /** What is told of `o` (`_sphere` round it), which stands there since the drawn frame `frame`. */
   private toldNow(o: THREE.Object3D, frame: number, rest: number): Told {
     const { center: c, radius } = _sphere;
     const place = new Float64Array(PART_NUMBERS);
-    keepPart(o.matrixWorld.elements, place, 0);
+    keepPart(o.matrixWorld.elements, 0, MATRIX_COLUMN, place, 0);
     return { x: c.x, y: c.y, z: c.z, radius, frame, shape: shapeOf(o), place, rest };
   }
 

@@ -34,7 +34,7 @@ import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { drawnLive, programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY, DRAWS_SURFACES_KEY } from './projected-decals';
 import { EYE, SphereSide, type CullView } from './view-cull';
-import { HIDDEN_BY_POOL, hideFromView, mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
+import { HIDDEN_BY_POOL, hideFromView, hidingStamp, mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
 import { GROUND_ROWS } from './voxel-ground-rows';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
 import { reliefPlaceKey, reliefSurface, type OwnReason, type ReliefLines, type ReliefSurface, type VoxelReliefDraw } from './voxel-relief-draw';
@@ -177,6 +177,8 @@ export class VoxelGroundPool implements NearSurfaces {
   private changed = false;
   /** What {@link OwnDraws.stamp} said when the members were last asked about (null: ask). */
   private asked: number | null = null;
+  /** What was hidden ({@link hidingStamp}) when the members were last looked at. */
+  private hidings = -1;
   private relist = false;
   /** The cameras the lists were made for, a picture each. */
   private readonly cameras: THREE.Camera[] = [];
@@ -262,6 +264,7 @@ export class VoxelGroundPool implements NearSurfaces {
     this.changed = true;
   }
 
+  /** Surfaces were shown or hidden, or left out of a picture: they are looked at and listed again. */
   listAgain(): void {
     this.relist = true;
   }
@@ -294,20 +297,28 @@ export class VoxelGroundPool implements NearSurfaces {
     const again = stamp === null || stamp !== this.asked;
     // Decals move in most frames, most surfaces lie nowhere near them: those keep their answer.
     const near = again && stamp !== null && this.asked !== null ? own!.changedSince(this.asked) : null;
+    const hidings = hidingStamp();
+    // Thousands of surfaces, and in most frames nothing any of them goes by is another than in the last one.
+    const all = this.relist || hidings !== this.hidings || asks !== (this.asking.own !== null) || (asks && again && near === null);
     this.asked = stamp;
+    this.hidings = hidings;
     this.asking = { turn: this.asking.turn + 1, own: asks ? own : null, view, again, near };
-    for (const m of this.members.values()) {
-      if (m.group === null) continue;
-      const { mesh } = m;
-      // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
-      if (!asks) m.why = null;
-      else if (again && (near === null || meetsAny(m.sphere, near))) m.why = reasonOf(own, mesh, view);
-      const { why } = m;
-      hideFromView(mesh, HIDDEN_BY_POOL, why === null);
-      const now = mayBeShown(mesh) ? why : 'hidden';
-      if (now === m.now) continue;
-      m.now = now;
-      this.relist = true;
+    if (all || (asks && again && near!.length > 0)) {
+      for (const m of this.members.values()) {
+        if (m.group === null) continue;
+        const ask = asks && again && (near === null || meetsAny(m.sphere, near));
+        if (!all && !ask) continue;
+        const { mesh } = m;
+        // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
+        if (!asks) m.why = null;
+        else if (ask) m.why = reasonOf(own, mesh, view);
+        const { why } = m;
+        hideFromView(mesh, HIDDEN_BY_POOL, why === null);
+        const now = mayBeShown(mesh) ? why : 'hidden';
+        if (now === m.now) continue;
+        m.now = now;
+        this.relist = true;
+      }
     }
     if (!this.relist && this.relief?.outdated === true) this.relist = true;
     const seen = view.guard ?? view;
