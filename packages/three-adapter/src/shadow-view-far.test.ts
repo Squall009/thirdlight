@@ -96,7 +96,7 @@ function keyLightFrame(far: number) {
 function atlasFrames(far: number) {
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000 / 30));
-  const atlas = new AdapterShadowAtlas({ movers: () => ({ changed: [], shown: [], moved: [], still: [], relevelled: [] }), staticRevision: () => 0 }, 2048);
+  const atlas = new AdapterShadowAtlas({ movers: () => ({ changed: [], changedBy: [], shown: [], moved: [], movedBy: [], still: [], relevelled: [] }), staticRevision: () => 0 }, 2048);
   const input = new ClusterLights();
   const camera = viewCamera(far);
   const lamp = (distance: number): AtlasLight => {

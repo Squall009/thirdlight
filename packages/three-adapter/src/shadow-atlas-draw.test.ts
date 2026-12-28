@@ -12,8 +12,8 @@ import { createAutoBatcher, markBatchable } from './batching';
 import { ClusterLights } from './cluster-build';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { passCastersOf } from './pass-casters';
-import { SceneMovers } from './scene-movers';
-import { ATLAS_REDRAW_WAIT_FRAMES, ShadowAtlasPlan } from './shadow-atlas';
+import { SceneMovers, type FrameMovers } from './scene-movers';
+import { ShadowAtlasPlan } from './shadow-atlas';
 import { AdapterShadowAtlas, viewsHolding, type AtlasLight } from './shadow-atlas-draw';
 import { CUBE_DIRECTIONS, CUBE_FACES, placeCubeFace } from './shadow-cube';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY } from './shadow-casters';
@@ -21,7 +21,9 @@ import { recordingRenderer } from './shadow-renderer-fixture';
 
 const SIDE = 2048;
 const FACES = [0, 1, 2, 3, 4, 5];
-const NO_ONE = { changed: [], shown: [], moved: [], still: [], relevelled: [] };
+const NO_ONE = { changed: [], changedBy: [], shown: [], moved: [], movedBy: [], still: [], relevelled: [] };
+/** What the test says moves ({@link FrameMovers}). */
+type Moves = { [K in keyof FrameMovers]: number[] };
 const count = (bits: number): number => FACES.filter((f) => (bits & (1 << f)) !== 0).length;
 
 /** What a point light at `at` sees through its six faces, as far as `far`. */
@@ -58,7 +60,7 @@ function street(): THREE.Scene {
 /** The atlas over `scene`, seen from (0, 2, 20), a frame at a time; `heard`: what moves in it (else what the test says does). */
 function lamps(scene: THREE.Scene, heard: SceneMovers | null = null) {
   const { renderer, renders } = recordingRenderer();
-  const changes = { movers: NO_ONE as { changed: number[]; shown: number[]; moved: number[]; still: number[]; relevelled: number[] }, revision: 0, statics: [] as number[], boxes: undefined as number[] | undefined, levels: [] as number[] };
+  const changes = { movers: NO_ONE as Moves, revision: 0, statics: [] as number[], boxes: undefined as number[] | undefined, levels: [] as number[] };
   const statics = () => ({ spheres: changes.statics, levels: changes.levels, all: false, ...(changes.boxes !== undefined ? { boxes: changes.boxes } : {}) });
   const atlas = new AdapterShadowAtlas(
     { movers: (near) => heard?.movers(near) ?? changes.movers, staticRevision: () => changes.revision, staticChanges: statics, ...(heard !== null ? { standsSince: (o: THREE.Object3D) => heard.standsSince(o) } : {}) },
@@ -110,6 +112,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** A spot over a street of boxes that never move, and a walker under it: what each render of a frame draws, and into which texture. */
+function walked() {
+  const scene = street();
+  // As the frames' scene: its matrices are brought up to date once a frame, not by three.
+  scene.matrixWorldAutoUpdate = false;
+  scene.traverse((o) => void ((o as THREE.Mesh).isMesh === true && (o.userData[STATIC_CASTER_KEY] = true)));
+  const walker = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.8, 0.5), new THREE.MeshStandardNodeMaterial());
+  walker.name = 'walker';
+  walker.castShadow = true;
+  scene.add(walker);
+  const s = lamps(scene);
+  const lamp = s.point(3, 3, 6);
+  const at = (x: number, z: number): void => {
+    walker.position.set(x, 0.9, z);
+    walker.updateMatrixWorld(true);
+    s.changes.movers = { ...NO_ONE, moved: [x, 0.9, z, 1] };
+  };
+  at(3, 3);
+  let atlas: THREE.RenderTarget | null = null;
+  /** A frame's renders: whether into the atlas, and how many boxes, walkers and quads each drew. */
+  const frame = () =>
+    s.frame().map((r) => {
+      atlas ??= r.target;
+      const names = r.drawn.map((o) => o.name);
+      return { atlas: r.target === atlas, tile: r.tile.join(), boxes: names.filter((n) => n.startsWith('box')).length, walker: names.includes('walker'), quads: names.filter((n) => n.startsWith('shadow atlas')) };
+    });
+  return { s, scene, lamp, walker, at, frame };
+}
+
 describe('the shadow atlas drawn over frames', () => {
   it('hands three the casters near a lamp, and draws in each view what three finds in the whole scene of what the lamp reaches', () => {
     /** Whether a box reaches within the 10 m a lamp at `eye` lights: one that does not shadows nothing. */
@@ -124,7 +155,7 @@ describe('the shadow atlas drawn over frames', () => {
       s.point(12, -14);
       const tiles = new Map<string, string[]>();
       const met: number[] = [];
-      for (let f = 0; f < 8; f += 1) {
+      for (let f = 0; f < 14; f += 1) {
         for (const r of s.frame()) {
           const boxes = r.drawn.filter((o) => o.name.startsWith('box'));
           tiles.set(r.tile.join(), (listed ? boxes : boxes.filter((o) => lit(o, r.eye))).map((o) => o.name).sort());
@@ -176,7 +207,7 @@ describe('the shadow atlas drawn over frames', () => {
         const is = (now & (1 << f)) !== 0 ? at : null;
         if ((views & (1 << f)) !== 0) shows[f] = is;
         late[f] = JSON.stringify(shows[f]) === JSON.stringify(is) ? 0 : late[f]! + 1;
-        expect(late[f], `step ${steps}: frames face ${f} has shown the walker where it no longer is`).toBeLessThanOrEqual(ATLAS_REDRAW_WAIT_FRAMES);
+        expect(late[f], `step ${steps}: frames face ${f} has shown the walker where it no longer is`).toBeLessThanOrEqual(3);
       }
     }
     // About two faces a frame, not six.
@@ -184,9 +215,14 @@ describe('the shadow atlas drawn over frames', () => {
     // It stops, then goes: the lamp shows what is there and draws nothing more.
     const at = walkerAt(1, 1);
     const now = viewsHolding(lamp, FACES, at);
-    let views = frame(now, now);
-    while (views !== 0) views = frame(0, now);
-    expect([frame(0, now), frame(0, 0), frame(0, 0)]).toEqual([0, now, 0]);
+    frame(now, now);
+    const drawnWhile = (moving: number): number[] => Array.from({ length: 12 }, () => frame(0, moving));
+    drawnWhile(now);
+    expect(drawnWhile(now)).toEqual(Array(12).fill(0));
+    const gone = drawnWhile(0);
+    // Each view it was in once, in the first frames.
+    expect(gone.reduce((n, v) => n + v, 0)).toBe(now);
+    expect(gone.slice(6)).toEqual(Array(6).fill(0));
   });
 
   it('samples a lamp that moved from where its tiles were drawn, until they are drawn from where it is', () => {
@@ -214,8 +250,8 @@ describe('the shadow atlas drawn over frames', () => {
       }
       drawnAt = from;
     }
-    // Three views are left beside the other light's: six are due every second frame.
-    expect([turns, waits]).toEqual([20, 20]);
+    // A frame draws two views: six are due every third one.
+    expect([turns, waits]).toEqual([13, 27]);
   });
 
   it('gives a lamp the tiles that the nearest of several players needs, and none where nobody sees it', () => {
@@ -255,37 +291,8 @@ describe('the shadow atlas drawn over frames', () => {
   });
 
   describe('with somebody walking by a lamp', () => {
-    /** A spot over a street of boxes that never move, and a walker under it: what each render of a frame draws, and into which texture. */
-    function lit() {
-      const scene = street();
-      // As the frames' scene: its matrices are brought up to date once a frame, not by three.
-      scene.matrixWorldAutoUpdate = false;
-      scene.traverse((o) => void ((o as THREE.Mesh).isMesh === true && (o.userData[STATIC_CASTER_KEY] = true)));
-      const walker = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.8, 0.5), new THREE.MeshStandardNodeMaterial());
-      walker.name = 'walker';
-      walker.castShadow = true;
-      scene.add(walker);
-      const s = lamps(scene);
-      const lamp = s.point(3, 3, 6);
-      const at = (x: number, z: number): void => {
-        walker.position.set(x, 0.9, z);
-        walker.updateMatrixWorld(true);
-        s.changes.movers = { ...NO_ONE, moved: [x, 0.9, z, 1] };
-      };
-      at(3, 3);
-      let atlas: THREE.RenderTarget | null = null;
-      /** A frame's renders: whether into the atlas, and how many boxes, walkers and quads each drew. */
-      const frame = () =>
-        s.frame().map((r) => {
-          atlas ??= r.target;
-          const names = r.drawn.map((o) => o.name);
-          return { atlas: r.target === atlas, tile: r.tile.join(), boxes: names.filter((n) => n.startsWith('box')).length, walker: names.includes('walker'), quads: names.filter((n) => n.startsWith('shadow atlas')) };
-        });
-      return { s, scene, lamp, walker, at, frame };
-    }
-
     it('draws the boxes round it apart once, and from then on the walker alone over a copy of them', () => {
-      const { s, at, frame } = lit();
+      const { s, at, frame } = walked();
       // All its views at first, then those the walker is in, whole once more, then apart.
       const seen = [];
       for (let f = 0; f < 12; f += 1) seen.push(...frame());
@@ -306,9 +313,10 @@ describe('the shadow atlas drawn over frames', () => {
     });
 
     it('draws them apart again when one is reported changed or is another, in a while when one is only drawn otherwise, and all at once while the lamp moves', () => {
-      const { s, scene, lamp, frame } = lit();
+      const { s, scene, lamp, frame } = walked();
+      // (Longer than the changes after one are gathered for.)
       const settle = (): void => {
-        for (let f = 0; f < 12; f += 1) frame();
+        for (let f = 0; f < 70; f += 1) frame();
         expect(frame().every((v) => v.atlas && v.boxes === 0)).toBe(true);
       };
       const box = scene.getObjectByName('box 0 6') as THREE.Mesh;
@@ -366,6 +374,34 @@ describe('the shadow atlas drawn over frames', () => {
       }
       settle();
     });
+  });
+
+  it('shows the first change of a wall that is built anew every frame at once, and those that follow gathered', () => {
+    const { s, frame } = walked();
+    for (let f = 0; f < 80; f += 1) frame();
+    const boxes = (): number => frame().reduce((n, v) => n + v.boxes, 0);
+    expect(boxes()).toBe(0);
+    s.changes.statics = [0, 1, 6, 1];
+    const drawn = Array.from({ length: 180 }, boxes);
+    // The views it is in, one a frame, within the first frames; then again a second later, not every frame.
+    const again = drawn.flatMap((n, f) => (n > 0 ? [f] : []));
+    expect(again[0]!).toBeLessThan(3);
+    expect(again.filter((f) => f >= 10 && f < 58)).toEqual([]);
+    expect(again.some((f) => f >= 58 && f < 70)).toBe(true);
+    expect(again.length).toBeLessThanOrEqual(9);
+    // The last change is shown too, though nothing changes any more, and a host drawing on demand is asked for the frames until then.
+    s.changes.statics = [];
+    while (boxes() > 0);
+    s.changes.statics = [0, 1, 6, 1];
+    boxes();
+    s.changes.statics = [];
+    s.changes.movers = NO_ONE;
+    let late = 0;
+    let frames = 0;
+    for (; s.atlas.moving() && frames < 100; frames += 1) late += boxes();
+    expect(frames).toBeLessThan(80);
+    expect(late).toBeGreaterThan(0);
+    expect(boxes()).toBe(0);
   });
 
   describe('with placed models nobody marked static', () => {
@@ -442,7 +478,7 @@ describe('the shadow atlas drawn over frames', () => {
       let step = 0;
       const walk = (): ReturnType<typeof frame> => {
         step += 1;
-        move(walker, 3 + (step % 7) * 0.01, 3);
+        move(walker, 3 + (step % 7) * 0.2, 3);
         return frame();
       };
       return { scene, crates, walk, move, walker, frame, made, show, hide };
@@ -452,7 +488,7 @@ describe('the shadow atlas drawn over frames', () => {
     it('keeps those that have not moved for a while with the static ones, a batch copy by copy, until they move', () => {
       const { scene, crates, walk, move } = placed();
       // At first nobody knows that they stand: they are drawn with the walker.
-      const first = [walk(), walk(), walk()];
+      const first = Array.from({ length: 10 }, () => walk());
       expect(new Set(first.flatMap((f) => f.atlas))).toEqual(new Set([...CRATES, 'barrel', 'walker']));
       const later = Array.from({ length: 40 }, () => walk());
       expect(new Set(later.flatMap((f) => f.apart))).toEqual(new Set([...CRATES, 'barrel']));
@@ -471,7 +507,10 @@ describe('the shadow atlas drawn over frames', () => {
       // The views it was in and is in; then only the walker's, until it stands again.
       walk();
       expect(walk()).toMatchObject({ apart: [], atlas: ['crate 2', 'walker'] });
-      const rest = Array.from({ length: 30 }, () => walk());
+      // (Longer than at first: it only paused before.)
+      const pause = Array.from({ length: 30 }, () => walk());
+      expect(pause.flatMap((f) => f.apart)).toEqual([]);
+      const rest = Array.from({ length: 70 }, () => walk());
       expect(rest.flatMap((f) => f.apart)).toContain('crate 2');
       expect(walk()).toMatchObject({ apart: [], atlas: ['walker'] });
     });

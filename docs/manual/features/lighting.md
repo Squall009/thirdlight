@@ -485,17 +485,23 @@ The engine follows these rules, and games should too:
   moves, and one view of it alone when something moves in that view, has just
   left it, or a static caster changed there; a lamp in a still room draws its
   tiles once. A figure that only stands counts as still until a joint has gone
-  5 mm. A lamp out of view, switched off or in a room that is not seen keeps
+  5 mm, and a view is drawn again once what moves in it can have gone as far
+  as one texel of its tile, seen from the lamp: a runner is that far in every
+  frame, a banner in a light wind every few. A static caster that changes shows
+  at once; those that follow in the same view, as when a voxel wall is shot
+  at, are gathered for a second. A lamp out of view, switched off or in a room that is not seen keeps
   its tiles until another lamp needs their room, so looking away and back draws
   nothing again. The sun's shadow keeps its cached static map and dynamic map;
   held instance sets that do not move are static casters of the cached map,
   with every one in its reach drawn into it whether the view shows it or not.
 - **A budget of views per frame.** Each view of a lamp is a pass of its own
-  over what casts near it, so a frame draws 4 at low, 6 at medium and 10 at
-  high (by the atlas's side). The lamp largest on screen goes first, every
-  frame; the others take turns, and with many people walking by many lamps
-  the smaller lamps' shadows follow a few frames behind. A lamp that moves has
-  its views drawn together and keeps its last shadow until then: a lamp that is
+  over what casts near it, so a frame draws 2 at low, 3 at medium and 4 at
+  high (by the atlas's side); one whose standing casters are drawn too, not
+  only what moves, counts as three. The views that have looked the most wrong
+  for the longest go first (how far what moves in them went, by how large the
+  lamp is on screen): with many people walking by many lamps the shadows under
+  the smaller ones follow some frames behind. A lamp that moves has its views
+  drawn together and keeps its last shadow until then: a lamp that is
   carried about costs all its views each time, so keep those few.
 - Diagnostics: `renderer.clusters.atlas` {side, lights, tiled, waiting,
   unseen, drawn, drawnTexels, used, longestWait, mib}.
@@ -651,10 +657,10 @@ The design's limits, and what is not built yet:
   second as lamps gain and lose tiles. The atlas's side is the quality
   level's `shadowAtlas` (texels; absent: the tier's, low 2,048, medium
   4,096, high 8,192: 16-bit depth and nothing else, 8, 32 and 128 MiB). A lamp's
-  tiles are drawn when it gets them or moves, and a view of it when something
-  moves in that view or has just left it, 4, 6 or 10 views a frame at most by
-  the atlas's side (above 60 Hz as many a second, two a frame at least), a
-  lamp kept waiting three frames first; a still lamp's
+  tiles are drawn when it gets them or moves, and a view of it when what
+  moves in that view has gone a texel or has just left it, 2, 3 or 4 views a
+  frame at most by the atlas's side (above 60 Hz as many a second, two a frame
+  at least), the most wrong on screen first; a still lamp's
   tiles are drawn once. A light's cookie
   is a 256² tile of the cookie atlas, which is the area lights' tables
   texture grown to 2,048² half floats (32 MiB) while any light projects one:

@@ -38,10 +38,13 @@
  *   moved or turned (its cameras were placed anew) or the static casters
  *   changed anywhere (their revision); else those that hold a static change
  *   reported where it happened (a voxel chunk meshed again, a static object
- *   listed) or something that came, left, was shown or moved (the frame's
- *   movers), and those a posed one was drawn in and has left. A tile drawn
- *   before the pipeline of one of its casters was there is drawn again once
- *   it is (`left-out-draws.ts`).
+ *   listed) or something that came, left or was shown, those a posed one was
+ *   drawn in and has left, and how far what moves in each went, as the light
+ *   sees it (the frame's movers). A tile drawn before the pipeline of one of
+ *   its casters was there is drawn again once it is (`left-out-draws.ts`).
+ * - **A wall under fire.** A static change draws all a view holds again, and a
+ *   voxel wall that is shot at is meshed again every few frames. So a view
+ *   shows the first change at once, and gathers those that follow for a second.
  * - **What stands still is kept.** A view that something moves in is drawn
  *   again every few frames, and nearly all it holds has not changed. So the
  *   second time its casters that stand are due unchanged they are drawn into
@@ -479,13 +482,16 @@ interface Kept {
   /** The views (bits) whose tile shows something that stands in another level of detail than it is drawn in now, and the frame that last changed one. */
   relevelled: number;
   relevelledAt: number;
+  /** The views (bits) with static changes the plan was not told of yet, and when it was last told of one in each (ms, the page's clock). */
+  unbuilt: number;
+  readonly builtAt: Float64Array;
   /** The static revision its views were told to the plan at, and the layers casting then. */
   revision: number;
   mask: number;
   /** What its cameras were placed from (`poseOf`): unchanged, they are not placed again. */
   readonly pose: Float64Array;
   /** Its wish this frame (kept, rewritten each frame). */
-  readonly request: { -readonly [K in keyof AtlasRequest]-?: AtlasRequest[K] };
+  readonly request: { -readonly [K in keyof AtlasRequest]-?: AtlasRequest[K] } & { readonly strayed: Float64Array };
   /** Where the tiles it samples were drawn from, and whether that is where it is now. */
   readonly from: DrawnFrom;
   here: boolean;
@@ -519,6 +525,8 @@ const LEVELS_SETTLE_DRAWS = 10;
 const LEVELS_WAIT_DRAWS = 90;
 /** The frames for which they have been before a view nothing moves in is drawn again. */
 const LEVELS_SETTLE_FRAMES = 30;
+/** How long (ms) a view that was told of a static change gathers the next ones. */
+const BUILT_PAUSE_MS = 1000;
 
 /** A view's casters that stand in the layers, or on the way there. */
 interface StandingLayer {
@@ -540,7 +548,7 @@ interface StandingLayer {
   whole: AtlasTile | null;
 }
 
-/** A view's static casters changed, or its camera did. */
+/** A view's camera moved, or it is not told of what changes in it. */
 function forgetLayer(l: StandingLayer): void {
   l.tile = l.whole = null;
 }
@@ -588,8 +596,9 @@ export class AdapterShadowAtlas {
   private readonly draws: Draw[] = [];
   private drawCount = 0;
   private lastAt = -1;
-  /** The frames planned so far. */
+  /** The frames planned so far, and whether a light in view gathers static changes. */
   private frame = 0;
+  private gathers = false;
   /** The held draws' warm passes and the camera they are drawn through (none yet: null). */
   private castersAlone: CastersAlone | null = null;
   private warmCamera: THREE.PerspectiveCamera | null = null;
@@ -727,12 +736,13 @@ export class AdapterShadowAtlas {
     return r.rank > 0 || this.plan.holds(r.key);
   }
 
-  /** What changed in each light's views since the last frame, into its request; a layer whose static casters did is forgotten. */
+  /** What changed in each light's views since the last frame, into its request; a layer whose static casters did is drawn anew. */
   private noteChanges(lights: readonly AtlasLight[]): void {
-    const { changed, shown, moved, still, relevelled } = this.d.movers(this.near);
+    const { changed, changedBy, shown, moved, movedBy, still, relevelled } = this.d.movers(this.near);
     const revision = this.d.staticRevision();
     const statics = this.d.staticChanges?.() ?? null;
     this.frame += 1;
+    this.gathers = false;
     let turn: Kept | null = null;
     let turnFaces: readonly number[] = ALL_FACES;
     for (const a of lights) {
@@ -744,27 +754,34 @@ export class AdapterShadowAtlas {
       if (!this.asked(r)) {
         // Nothing of it is drawn, and what happens there meanwhile is not told.
         k.layers.forEach(forgetLayer);
-        k.relevelled = 0;
+        k.relevelled = k.unbuilt = 0;
         continue;
       }
       const faces = facesOf(a);
       const all = (1 << faces.length) - 1;
-      const movers = viewsHolding(k, faces, moved);
-      const came = viewsHolding(k, faces, changed);
-      r.moving = movers | viewsHolding(k, faces, still);
-      k.stirred = r.moving | came;
+      r.strayed.fill(0);
+      r.anew = 0;
+      const movers = strayedIn(k, faces, moved, movedBy, r.strayed);
+      const came = strayedIn(k, faces, changed, changedBy, r.strayed);
+      r.moving = movers.all | viewsHolding(k, faces, still);
+      k.stirred = r.moving | came.all;
       const anywhere = k.revision !== revision || statics?.all === true || k.mask !== a.casterMask;
       let built = anywhere ? all : viewsHolding(k, faces, shown);
-      if (!anywhere && statics !== null) built |= viewsHolding(k, faces, statics.spheres, statics.boxes);
+      if (!anywhere && statics !== null) k.unbuilt |= viewsHolding(k, faces, statics.spheres, statics.boxes);
       for (let i = 0; i < faces.length; i += 1) {
+        const bit = 1 << i;
         const l = k.layers[faces[i]!]!;
-        if ((built & (1 << i)) !== 0) forgetLayer(l);
-        else if (l.tile !== null && l.leftOut.ready()) {
-          l.tile = null;
-          built |= 1 << i;
-        }
+        if ((k.unbuilt & bit) !== 0 && this.lastAt - k.builtAt[i]! >= BUILT_PAUSE_MS) built |= bit;
+        if (l.tile !== null && l.leftOut.ready()) built |= bit;
+        if ((built & bit) === 0) continue;
+        k.builtAt[i] = this.lastAt;
+        // (One something moves in is drawn again soon: then what stands is drawn apart at once, as it was.)
+        l.tile = null;
       }
-      r.dirty = movers | came | built | lateViews(k, faces);
+      k.unbuilt &= ~built;
+      this.gathers ||= k.unbuilt !== 0 && r.rank > 0;
+      r.dirty = movers.unknown | came.unknown | built | lateViews(k, faces);
+      for (let i = 0; i < faces.length; i += 1) if (k.layers[faces[i]!]!.tile === null) r.anew |= 1 << i;
       k.revision = revision;
       k.mask = a.casterMask;
       const fixed = statics?.levels === undefined ? 0 : viewsHolding(k, faces, statics.levels);
@@ -810,7 +827,7 @@ export class AdapterShadowAtlas {
 
   /** Whether the next frames draw something else (a host drawing on demand must draw them). */
   moving(): boolean {
-    return this.plan.moving();
+    return this.gathers || this.plan.moving();
   }
 
   /** The plan's, the memory of its textures, and the views whose standing casters were drawn apart by the last frame that drew. */
@@ -864,10 +881,12 @@ export class AdapterShadowAtlas {
         stirred: 0,
         relevelled: 0,
         relevelledAt: 0,
+        unbuilt: 0,
+        builtAt: new Float64Array(views).fill(Number.NEGATIVE_INFINITY),
         mask: a.casterMask,
         revision: -1,
         pose: new Float64Array(POSE_NUMBERS).fill(Number.NaN),
-        request: { key: a.key, rank: 0, fade: 0, faces: views, dirty: 0, moving: 0, moved: false },
+        request: { key: a.key, rank: 0, fade: 0, faces: views, dirty: 0, strayed: new Float64Array(views), anew: 0, moving: 0, moved: false },
         from: { matrix: new THREE.Matrix4(), near: 0, far: 0, across: 0, depth: [0, 0] },
         here: false,
       };
@@ -1018,6 +1037,40 @@ export function viewsHolding(light: { readonly frusta: readonly THREE.Frustum[];
     }
   }
   return bits;
+}
+
+/** The views (bits) of a light that hold something which moved, and those with one nobody knows how far it went (it came, or left). */
+interface StrayedViews {
+  all: number;
+  unknown: number;
+}
+
+/**
+ * The views (as {@link viewsHolding}) that hold one of `spheres`, each of which went `by` metres; how far the one that
+ * went the furthest in each did as the light sees it, metres a metre from it, into `strayed` where that is more.
+ */
+export function strayedIn(light: { readonly frusta: readonly THREE.Frustum[]; readonly reach: THREE.Sphere }, faces: readonly number[], spheres: ArrayLike<number>, by: ArrayLike<number>, strayed: Float64Array): StrayedViews {
+  const { center, radius } = light.reach;
+  const views: StrayedViews = { all: 0, unknown: 0 };
+  for (let m = 0; m + 3 < spheres.length; m += 4) {
+    const r = spheres[m + 3]!;
+    const at = _sphere.center.set(spheres[m]!, spheres[m + 1]!, spheres[m + 2]!);
+    const d = at.distanceToSquared(center);
+    if (d >= (radius + r) ** 2) continue;
+    _sphere.radius = r;
+    const went = by[m / 4] ?? Number.POSITIVE_INFINITY;
+    const known = went < Number.POSITIVE_INFINITY;
+    const seen = went / Math.max(Math.sqrt(d), SHADOW_CAMERA_NEAR);
+    for (let i = 0; i < faces.length; i += 1) {
+      const bit = 1 << i;
+      if (((known ? views.all : views.unknown) & bit) !== 0 && !(known && seen > strayed[i]!)) continue;
+      if (!light.frusta[faces[i]!]!.intersectsSphere(_sphere)) continue;
+      views.all |= bit;
+      if (known) strayed[i] = Math.max(strayed[i]!, seen);
+      else views.unknown |= bit;
+    }
+  }
+  return views;
 }
 
 /** `camera` as three's spot shadow camera for `light` (its cone, near 0.5 m) reaching `far` metres, in `renderer`'s depth conventions. */
