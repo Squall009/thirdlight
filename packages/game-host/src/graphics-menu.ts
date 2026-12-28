@@ -190,7 +190,7 @@ export class GraphicsMenu {
     const { fps, gpuMs } = this.deps.cost() ?? { fps: 0, gpuMs: null };
     if (Math.round(fps) < 1) return '';
     // (A renderer that draws in software times its graphics card at nothing.)
-    return `${Math.round(fps)} frames a second${gpuMs === null || gpuMs < 0.05 ? '' : ` · GPU ${gpuMs.toFixed(1)} ms`}`;
+    return `${Math.round(fps)} FPS${gpuMs === null || gpuMs < 0.05 ? '' : ` · GPU ${gpuMs.toFixed(1)} ms`}`;
   }
 
   /** What the picked preset is, beside the one that is recommended: the project's, or what this machine can draw. */

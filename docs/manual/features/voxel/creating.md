@@ -211,7 +211,7 @@ how a game changes levels). All its fields:
 | **Load ring** (`ring`) | 192 m across, 96 m up and down; goes past 224 m / 128 m | Where chunks load round the focus, and how far past that a loaded chunk may be before it goes (so a camera at the edge does not load and drop the same chunks). An unload distance below its load distance is taken as the load distance. |
 | **Collision ring** (`collision`) | 48 m across, 24 m up and down | Where loaded chunks have colliders. Further out the world is only drawn. Never reaches past the load ring. |
 | **Detail levels** (`levels`) | full detail to 64 m, 1 m voxels to 128 m, 2 m voxels past it; relief to 16 m | How far the world is drawn at full detail (`level0`, 0.5 m voxels, with its kit pieces: this is also the detail-piece ring) and at 1 m voxels (`level1`); past that, 2 m voxels to the load ring. Full detail always reaches 8 m past the collision ring, so what a character touches is what is drawn. Where a coarser level is not built yet (the far edge of the load ring), the finer one stands in. A level-1 distance below the full-detail one is taken as it. Within `relief` of the camera (0: none; never past full detail) walls, floors and ceilings are carved where the quality level asks for [relief](streaming.md#relief). |
-| **Per quality level** (`quality`) | — | By quality level id: a `scale` of the distances above at that level, or distances of its own (`ring`, `collision`, `levels`; each one set replaces the scaled one). A level the scene does not name scales by its own **Voxel ring scale** (below). |
+| **Per quality level** (`quality`) | — | By quality level id: a `scale` of the distances above at that level, or distances of its own (`ring`, `collision`, `levels`; each one set replaces the scaled one). A level the scene does not name scales by its own **Detail distance** (below). |
 | **Section edge** (`sectionEdge`) | 16 | Cells along the edge of the pieces a chunk is rebuilt in after a change (8, 16 or 32): smaller rebuilds less a change, larger draws fewer pieces. Leave it at 16 unless you measure. |
 | **Saved fields** (`savedFields`) | material, role, shape | Which fields of the game's changes a save keeps. Wetness is left out by default: weather sets it again. A script can change it for a run (`ctx.voxels.setSavedFields`). |
 | **Decal layers** (`decalLayers`) | every layer | The [decal layers](../decals.md#decal-layers) the world's surfaces and kit pieces are in: a decal marks them when its layers share one. A draw setting: changing it reloads nothing. |
@@ -225,7 +225,7 @@ on prefab objects (a world streams per scene). One object names one world.
 
 **Distances by quality level.** Every distance above (load, collision, the
 detail levels) is scaled by the quality level the player runs: the level's
-**Voxel ring scale** (`voxelRings` on a
+**Detail distance** (`voxelRings` on a
 [quality level](../../reference/content-blocks-environment.md)), else its
 lighting tier's — low 0.71, medium 1, high 1.41 (an integrated GPU such as
 the Iris Xe starts at medium, where the defaults were measured), so the area loaded halves or
@@ -238,7 +238,10 @@ scene small, a large outdoor one large) and, where it needs, its own scale
 or distances per level (`quality`). A world opens at its scene's own
 distances; once the game page reports its quality level (within half a
 second), the distances and the budget follow it, and again whenever the
-player changes the level, without a reload.
+player changes the level, without a reload. A player's own **Detail distance**
+in the [graphics menu](../graphics-settings.md) scales what is loaded and drawn
+the same way, over the level's; the collision keeps the level's distances, so
+that a game plays alike whatever a player chose to see.
 
 **Changing distances while the game runs.** A script reads the distances in
 use with `ctx.voxels.rings()` and changes the scene's with

@@ -58,7 +58,7 @@ export const voxelWorld: ComponentDescriptor = {
   value: obj('voxelWorld', 'Voxel world', 'The world and how it streams (empty settings: the engine defaults).', [
     str('world', 'World', "The world's name: its folder voxels/<world>/ in the project (lower-case letters, digits, - and _).", { ...ID, required: true, default: 'world' }),
     ...rings(true),
-    map('quality', 'Per quality level', "The distances at a quality level, by the level's id: a scale of the distances above (absent: the level's voxel ring scale), or distances of its own (each one replaces the scaled one).", 'Level id', obj('*', 'At this level', 'A scale, or distances of its own.', [
+    map('quality', 'Per quality level', "The distances at a quality level, by the level's id: a scale of the distances above (absent: the level's own detail distance, `voxelRings`), or distances of its own (each one replaces the scaled one).", 'Level id', obj('*', 'At this level', 'A scale, or distances of its own.', [
       num('scale', 'Scale', 'Every distance above times this at the level.', { min: VOXEL_RING_SCALE_MIN, max: VOXEL_RING_SCALE_MAX, step: 0.05, unit: '×' }),
       ...rings(false),
     ])),

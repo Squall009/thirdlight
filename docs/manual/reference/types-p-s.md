@@ -1,8 +1,65 @@
-# Types (PaintVerticesArgs to SpriteSheetPatch)
+# Types (PackedFrom to SpriteFrameRow)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-packed-from"></a>
+### PackedFrom
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+/**
+ * A KTX2 texture (an array when it has several layers) packed at
+ * import from texture assets, channel by channel: per layer its R, G, B and A
+ * sources.
+ */
+interface PackedFrom {
+  layers: PackedChannel[][];
+  converter: { name: 'ktx2-encoder'; version: string };
+  encoding: 'color' | 'normal' | 'data';
+  /**
+   * Per layer: made from texels transcoded out of a lossy KTX2 and encoded
+   * again (false: joined as stored, or encoded from a lossless image).
+   * Absent on textures packed before KTX2 sources were taken.
+   */
+  reencoded?: boolean[];
+}
+```
+
+<a id="type-paint-instances-args"></a>
+### PaintInstancesArgs
+
+Declared in `packages/commands/src/instance-stroke-ops.ts`.
+
+```ts
+/** `paintInstances` args: the instance set and one stroke. */
+interface PaintInstancesArgs extends InstanceStroke {
+  entityId: string;
+}
+```
+
+<a id="type-paint-only"></a>
+### PaintOnly
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** Version 7, a `paint` only (brush, fill or stamp): the materials whose cells it paints, ascending, each once. */
+interface PaintOnly {
+  readonly only?: readonly number[];
+}
+```
+
+<a id="type-paint-vec3"></a>
+### PaintVec3
+
+Declared in `packages/project-model/src/vertex-paint-stroke.ts`.
+
+```ts
+type PaintVec3 = [number, number, number];
+```
 
 <a id="type-paint-vertices-args"></a>
 ### PaintVerticesArgs
@@ -702,6 +759,12 @@ interface QualityLevelConfig {
   voxelFarField?: FarFieldMode;
   /** The on-screen error (pixels) a far node's cell may make before finer nodes are drawn, `FAR_ERROR_PIXELS_RANGE` (absent: the tier's, `FAR_ERROR_PIXELS_BY_TIER`). */
   voxelFarError?: number;
+  /** The tier whose row the liquids are drawn by: refraction, light shafts, ripples and waves (absent: the lighting tier's). */
+  water?: LightingTier;
+  /** The tier whose row the drifting fog is marched by: its steps, its cells, its shafts, whether what moves stirs it (absent: the lighting tier's). */
+  fog?: LightingTier;
+  /** 0–1: the share of a scene's ground cover drawn (absent: 1; 0: none). */
+  groundCover?: number;
   /** The most frames a second drawn at the level, one of `FRAME_RATE_CAPS` (absent: none; the game's cap, where it sets one, still holds). */
   frameRateCap?: FrameRateCap;
 }
@@ -718,6 +781,7 @@ interface QualityLevelPost {
   bloom?: Partial<NonNullable<PostConfig['bloom']>>;
   ssao?: Partial<NonNullable<PostConfig['ssao']>>;
   dof?: Partial<NonNullable<PostConfig['dof']>>;
+  vignette?: Partial<NonNullable<PostConfig['vignette']>>;
   /** The anti-aliasing kind where the scene's look has anti-aliasing ('none': off). */
   antialias?: NonNullable<PostConfig['antialias']>;
 }
@@ -1230,8 +1294,8 @@ interface SetTagsArgs {
 Declared in `packages/project-model/src/save-schema.ts`.
 
 ```ts
-/** Engine settings a settings field may drive (the host applies them). */
-const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution", "sharpPixels", "master", "voice", "padStyle", "textureMemory", "rumble", "triggerEffects"];
+/** Engine settings a settings field may drive (the host applies them): the volumes, the quality level and every graphics setting over it, the gamepad's. */
+const SETTINGS_ENGINE_BINDINGS: readonly ["master", "music", "sfx", "ui", "voice", "quality", "renderScale", "dynamicResolution", "frameRateCap", "pixelRatio", "antialias", "sharpPixels", "textureMemory", "shadows", "lampShadows", "contactShadows", "ambientOcclusion", "indirectLight", "reflections", "bloom", "depthOfField", "vignette", "fog", "water", "drawDistance", "distantDetail", "surfaceTextures", "surfaceRelief", "modelDetail", "groundCover", "padStyle", "rumble", "triggerEffects"];
 ```
 
 <a id="type-settings-engine-binding"></a>
@@ -1259,13 +1323,15 @@ interface SettingsField {
   /** enum: the choices. */
   values?: string[];
   /**
-   * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
-   * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution, sharpPixels: a bool;
-   * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown; textureMemory: a number
-   * within 1–`MEMORY_SCALE_MAX`, the scale of the cache-like GPU budgets: it lowers the machine's, and raises it only
-   * where the figure the GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none),
-   * a shared GPU's system memory. Raise it only on a card that has the memory: past it a game may slow down, not fail;
+   * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own) and auto, the one the game starts at on the player's device;
+   * a graphics setting (`GRAPHICS_SETTINGS`), laid over the quality level: a switch is a bool, a setting with a range a number inside it, any
+   * setting an enum of its values (frameRateCap: 30/60/120/none; ambientOcclusion: off/ssao/gtao);
+   * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown;
    * rumble, triggerEffects: a bool, or a number 0–1, how strongly the gamepad answers).
+   *
+   * textureMemory scales the cache-like GPU budgets: it lowers the machine's, and raises it only where the figure the
+   * GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none), a shared GPU's
+   * system memory. Raise it only on a card that has the memory: past it a game may slow down, not fail.
    */
   engine?: SettingsEngineBinding;
 }
@@ -1494,87 +1560,4 @@ Declared in `packages/project-model/src/sprite-sheet.ts`.
 ```ts
 /** A frame as stored; {@link spriteFrame} reads it. */
 type SpriteFrameRow = FrameRect | [...FrameRect, ...FrameTrim] | [...FrameRect, ...FrameTrim, pivotX: number, pivotY: number];
-```
-
-<a id="type-sprite-grid"></a>
-### SpriteGrid
-
-Declared in `packages/project-model/src/sprite-sheet-edit.ts`.
-
-```ts
-/** An even grid of cells on one page: the short way to say hundreds of frames. */
-interface SpriteGrid {
-  /** The page's place in the list (absent 0). */
-  page?: number;
-  /** A cell's width and height in pixels. */
-  cell: [number, number];
-  /** Pixels before the first cell, from the left and from the top (absent none). */
-  margin?: [number, number];
-  /** Pixels between two cells, across and down (absent none). */
-  spacing?: [number, number];
-  /** Columns and rows (absent: as many as fit). */
-  count?: [number, number];
-  /** The frames are called `<name>-<row>-<column>`, both from 0 (absent: `p<page>`). */
-  name?: string;
-}
-```
-
-<a id="type-sprite-page"></a>
-### SpritePage
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-interface SpritePage {
-  /** The colour texture's asset id; its alpha cuts the figure out. */
-  color: string;
-  /** The page's size in pixels as the frames were cut from it. */
-  size: [number, number];
-  normal?: string;
-  packed?: string;
-  emissive?: string;
-}
-```
-
-<a id="type-sprite-sheet"></a>
-### SpriteSheet
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-interface SpriteSheet {
-  spriteSheetFormat: typeof SPRITE_SHEET_FORMAT;
-  sheetId: string;
-  name: string;
-  pixelsPerMetre: number;
-  pivot?: [number, number];
-  palette?: string;
-  pages: SpritePage[];
-  frames: SpriteFrameRow[];
-  animations: SpriteAnimation[];
-}
-```
-
-<a id="type-sprite-sheet-patch"></a>
-### SpriteSheetPatch
-
-Declared in `packages/project-model/src/sprite-sheet-edit.ts`.
-
-```ts
-interface SpriteSheetPatch {
-  name?: string;
-  pixelsPerMetre?: number;
-  /** Null: the sheet has none of its own (the middle of a frame's bottom edge). */
-  pivot?: [number, number] | null;
-  /** Null: the sheet is not an indexed one. */
-  palette?: string | null;
-  /** The whole list: a sheet has a handful of pages, and frames name them by their place. */
-  pages?: SpritePage[];
-  removeFrames?: string[];
-  /** Frames added, or put in place of the one with their id. */
-  frames?: SpriteFrameRow[];
-  removeAnimations?: string[];
-  /** Animations added, or put in place of the one with their name. */
-  animations?: SpriteAnimation[];
-}
 ```

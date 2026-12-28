@@ -93,6 +93,7 @@ use and why.
   - [Online games with a server of their own: a connection, messages in the step, networked objects, testing without a server](features/online.md)
 - Presentation
   - [A HUD and menus with UI documents](guides/ui-documents.md)
+  - [Graphics settings for players: presets, every setting by itself, and the menu for them](features/graphics-settings.md)
   - [Dialogue](guides/dialogue.md)
   - [A cutscene with a timeline](guides/timelines.md)
   - [Audio](guides/audio.md)
@@ -108,7 +109,7 @@ use and why.
 
 [Features](features/index.md) holds the full description of each feature
 area, one page per area: everything a feature does, its settings and its
-edge cases. New: [Thirdlight Studio in the editor](features/studio.md), [Several players](features/players.md), [Playing together online](features/playing-online.md), [Characters that walk by themselves](features/walkers.md), [Characters that notice others](features/senses.md), [Ways through a level](features/navigation.md), [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
+edge cases. New: [Graphics settings for players](features/graphics-settings.md), [Thirdlight Studio in the editor](features/studio.md), [Several players](features/players.md), [Playing together online](features/playing-online.md), [Characters that walk by themselves](features/walkers.md), [Characters that notice others](features/senses.md), [Ways through a level](features/navigation.md), [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
 [Vertex paint](features/vertex-paint.md) (painted in the Scene view or over
 MCP and drawn; the phase's acceptance follows).
 

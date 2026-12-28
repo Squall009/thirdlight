@@ -193,16 +193,16 @@ describe('the graphics menu', () => {
   it('says what the picture costs once that is known', () => {
     const p = page();
     p.show();
-    expect(p.text()).not.toContain('frames a second');
+    expect(p.text()).not.toContain('FPS');
     p.cost.now = { fps: 59.6, gpuMs: null };
     p.frame();
-    expect(p.text()).toContain('60 frames a second');
+    expect(p.text()).toContain('60 FPS');
     p.cost.now = { fps: 59.6, gpuMs: 0 };
     p.frame();
     expect(p.text()).not.toContain('GPU');
     p.cost.now = { fps: 59.6, gpuMs: 7.26 };
     p.frame();
-    expect(p.text()).toContain('60 frames a second · GPU 7.3 ms');
+    expect(p.text()).toContain('60 FPS · GPU 7.3 ms');
   });
 
   it('offers no preset where the page’s address names one', () => {

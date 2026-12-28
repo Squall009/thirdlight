@@ -380,7 +380,7 @@ interface AnimatorTransition {
 <a id="type-antialias-kinds"></a>
 ### ANTIALIAS_KINDS
 
-Declared in `packages/project-model/src/materials.ts`.
+Declared in `packages/project-model/src/render-settings.ts`.
 
 ```ts
 /**
@@ -394,7 +394,7 @@ const ANTIALIAS_KINDS: readonly ["none", "fxaa", "smaa", "taau"];
 <a id="type-antialias-kind"></a>
 ### AntialiasKind
 
-Declared in `packages/project-model/src/materials.ts`.
+Declared in `packages/project-model/src/render-settings.ts`.
 
 ```ts
 type AntialiasKind = (typeof ANTIALIAS_KINDS)[number];
@@ -1413,16 +1413,19 @@ Declared in `packages/project-model/src/materials.ts`.
 /**
  * The project's part of the environment (`content.environment`): the quality
  * levels and the one a game starts at (the player's setting, so
- * project-wide) and the presets (named looks scripts switch or blend to,
- * laid over the active scene's look).
+ * project-wide), what the engine's graphics menu offers players, and the
+ * presets (named looks scripts switch or blend to, laid over the active
+ * scene's look).
  */
 interface EnvironmentConfig {
-  /** The level a game starts at, one of the levels' ids (absent: the highest; players change it in the settings menu). */
+  /** The level a game starts at, one of the levels' ids (absent: the highest the device fits; players change it in the graphics menu). */
   quality?: string;
   /** Named looks scripts switch or blend to at run time (environment-presets.ts). */
   presets?: EnvironmentPreset[];
   /** The project's quality levels, lowest first (quality-levels.ts; absent: the engine's low, medium and high). */
   qualityLevels?: QualityLevelConfig[];
+  /** The engine's in-game graphics menu (graphics-menu.ts; absent: in the pause menu, with every setting). */
+  graphicsMenu?: GraphicsMenuConfig;
 }
 ```
 

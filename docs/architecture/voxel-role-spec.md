@@ -722,7 +722,8 @@ phase has performance numbers). **Every ring is configurable** (owner 2026-11-05
   + 8 m. An indoor scene sets them small, a multi-km outdoor scene large.
 - **Per quality level:** a scene's `quality` map gives a level a `scale` or its own distances; without it the quality
   level's `voxelRings` (0.25–4) scales every distance, or its tier's scale (√(tier budget / medium budget): low 0.71,
-  medium 1, high 1.41), and the world takes that tier's stream memory budget.
+  medium 1, high 1.41), and the world takes that tier's stream memory budget. A player's own detail distance scales
+  what is loaded and drawn over all of these, not the collision ring.
 - **At runtime:** scripts change them with `ctx.voxels.setRings(change | null)` (`ctx.voxels.rings()` reads them);
   the quality level applies on top. A change, or the quality level the page reports, applies without a reload: the
   streamer re-selects and swaps atomically.

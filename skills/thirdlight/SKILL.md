@@ -117,7 +117,9 @@ order, what an item is worth - is this project's code.
   (`features/online`), local co-op (`guides/co-op`; the `starter-coop` template has it all, online too), swappable character
   parts (`features/animation#character-parts`), worlds built from layers
   and biomes (`features/voxel/layers`, `features/voxel/biomes`), dialogue,
-  timelines, saves. Desktop builds: `guides/desktop-export`.
+  timelines, saves, the graphics settings players change and the menu for
+  them (`features/graphics-settings`: a pause menu of your own needs one
+  button). Desktop builds: `guides/desktop-export`.
 - Missing a **generic** capability? Do not work around it in engine files
   and do not ask for a game rule in the engine. Write the request down in
   this game's own docs for the engine owner, with what a game in another

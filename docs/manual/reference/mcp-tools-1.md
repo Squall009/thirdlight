@@ -43,7 +43,7 @@ In full, by area:
 - [Physics queries and collision layers](mcp-tools-2.md#tool-tl_command-physics-queries) (`tool.tl_command.physics-queries`)
 - [Light layers and local lights](mcp-tools-2.md#tool-tl_command-light-layers) (`tool.tl_command.light-layers`)
 - [Collider shapes, loose objects (physicsBody) and colliderFromModel](mcp-tools-2.md#tool-tl_command-colliders) (`tool.tl_command.colliders`)
-- [People and animals that can be bumped into (characterBody)](mcp-tools-2.md#tool-tl_command-character-bodies) (`tool.tl_command.character-bodies`)
+- [People and animals that can be bumped into (characterBody)](mcp-tools-3.md#tool-tl_command-character-bodies) (`tool.tl_command.character-bodies`)
 - [People and animals that walk to places by themselves (walker)](mcp-tools-3.md#tool-tl_command-walkers) (`tool.tl_command.walkers`)
 - [People, animals and cameras that notice others: sight, hearing, memory (senses)](mcp-tools-3.md#tool-tl_command-senses) (`tool.tl_command.senses`)
 - [Project saves](mcp-tools-3.md#tool-tl_command-saves) (`tool.tl_command.saves`)

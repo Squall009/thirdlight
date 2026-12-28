@@ -85,7 +85,7 @@ export interface ShellDeps {
   readonly pauseAllowed: () => boolean;
   /** A game mode's own pause screen (absent: the shell's). */
   readonly modePauseScreen: () => string | undefined;
-  /** The engine's pause panel (Resume only), made on first use (null: no DOM). */
+  /** The engine's pause panel, made on first use (null: no DOM). */
   readonly pausePanel: () => { show(): void; hide(): void; readonly shown: boolean; handleEdges(e: { up: boolean; down: boolean; submit: boolean; cancel: boolean }): void } | null;
   readonly setVolume?: (bus: SettingsVolumeBinding, value: number) => void;
   /** The player's graphics settings (the host changes them; the shell's values say the preset and the frame-rate limit). */

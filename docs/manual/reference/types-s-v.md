@@ -1,8 +1,91 @@
-# Types (SpriteStepRow to VoxelKit)
+# Types (SpriteGrid to VoxelGasLook)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-sprite-grid"></a>
+### SpriteGrid
+
+Declared in `packages/project-model/src/sprite-sheet-edit.ts`.
+
+```ts
+/** An even grid of cells on one page: the short way to say hundreds of frames. */
+interface SpriteGrid {
+  /** The page's place in the list (absent 0). */
+  page?: number;
+  /** A cell's width and height in pixels. */
+  cell: [number, number];
+  /** Pixels before the first cell, from the left and from the top (absent none). */
+  margin?: [number, number];
+  /** Pixels between two cells, across and down (absent none). */
+  spacing?: [number, number];
+  /** Columns and rows (absent: as many as fit). */
+  count?: [number, number];
+  /** The frames are called `<name>-<row>-<column>`, both from 0 (absent: `p<page>`). */
+  name?: string;
+}
+```
+
+<a id="type-sprite-page"></a>
+### SpritePage
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+interface SpritePage {
+  /** The colour texture's asset id; its alpha cuts the figure out. */
+  color: string;
+  /** The page's size in pixels as the frames were cut from it. */
+  size: [number, number];
+  normal?: string;
+  packed?: string;
+  emissive?: string;
+}
+```
+
+<a id="type-sprite-sheet"></a>
+### SpriteSheet
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+interface SpriteSheet {
+  spriteSheetFormat: typeof SPRITE_SHEET_FORMAT;
+  sheetId: string;
+  name: string;
+  pixelsPerMetre: number;
+  pivot?: [number, number];
+  palette?: string;
+  pages: SpritePage[];
+  frames: SpriteFrameRow[];
+  animations: SpriteAnimation[];
+}
+```
+
+<a id="type-sprite-sheet-patch"></a>
+### SpriteSheetPatch
+
+Declared in `packages/project-model/src/sprite-sheet-edit.ts`.
+
+```ts
+interface SpriteSheetPatch {
+  name?: string;
+  pixelsPerMetre?: number;
+  /** Null: the sheet has none of its own (the middle of a frame's bottom edge). */
+  pivot?: [number, number] | null;
+  /** Null: the sheet is not an indexed one. */
+  palette?: string | null;
+  /** The whole list: a sheet has a handful of pages, and frames name them by their place. */
+  pages?: SpritePage[];
+  removeFrames?: string[];
+  /** Frames added, or put in place of the one with their id. */
+  frames?: SpriteFrameRow[];
+  removeAnimations?: string[];
+  /** Animations added, or put in place of the one with their name. */
+  animations?: SpriteAnimation[];
+}
+```
 
 <a id="type-sprite-step-row"></a>
 ### SpriteStepRow
@@ -681,6 +764,8 @@ type UiEngineAction =
   | 'nextScene'
   // The engine's own screens for playing online: joining and hosting, who plays, leaving (a game with `content.online`).
   | 'online'
+  // The engine's own graphics menu: the quality levels as presets, and every graphics setting by itself.
+  | 'graphics'
   // A scene's objects as authored again (`scene`; absent: the active scene) — `ctx.scenes.reload`.
   | 'reloadScene'
   // Load or unload the scene named by `scene` — `ctx.scenes.load` / `ctx.scenes.unload` for a button.
@@ -1393,47 +1478,5 @@ interface VoxelGasLook {
   interactive?: boolean;
   /** Seconds a cleared spot takes to fill back, read only while `interactive` (absent: {@link VOXEL_MATERIAL_LIMITS.gasRegrowSecondsDefault}). */
   regrowSeconds?: number;
-}
-```
-
-<a id="type-voxel-kit"></a>
-### VoxelKit
-
-Declared in `packages/project-model/src/voxel-kit.ts`.
-
-```ts
-interface VoxelKit {
-  /** 1, or 2 for a kit naming a `material` (canonical: {@link voxelKitFormatOf}). */
-  kitFormat: 1 | 2;
-  voxelKitId: string;
-  name: string;
-  /** The kit's own revision (a positive integer the author moves). */
-  version: number;
-  /** The material type the kit dresses (an id; the material model names the types). */
-  materialType: string;
-  /** Test binding: the voxel material ids this kit applies to (ascending, each once; absent: none). */
-  materials?: number[];
-  /** Slot (case id) → its meshes (an empty kit is valid: every edge stays a plain voxel edge). */
-  slots: Record<string, VoxelKitSlot>;
-  /** How far every piece moves into the solid and twists, a scale of the engine's stagger (0–{@link VOXEL_KIT_LIMITS.jitterMax}; absent: 1). */
-  jitter?: number;
-  /** The named trim layout the pieces' UVs follow (absent: none, or the kit's own `sheetLayout`). */
-  trimLayout?: string;
-  /**
-   * The layout of the kit's own sheet (instead of a named `trimLayout`): its side and density and its regions
-   * (field, strip, profiled strip, cap), so its strips get world-anchored U and the trim checks. Voxel faces keep
-   * the 4 × 4 m tiling textures whatever a kit declares.
-   */
-  sheetLayout?: VoxelKitSheetLayout;
-  /** Its damage stages and crack texture (absent: the engine's). */
-  damage?: VoxelKitDamage;
-  /**
-   * The project material (a materialId) whose texture set every piece draws: its colour, normal and ORM maps and
-   * its colour, roughness and metalness, at the pieces' own UVs (a trim kit's at the world-anchored U). Absent: each
-   * piece draws its GLB's own material. Format 2.
-   */
-  material?: string;
-  /** The game's own data for the whole kit, never read by the engine. */
-  gameData?: VoxelKitJson;
 }
 ```

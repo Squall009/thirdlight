@@ -118,7 +118,9 @@ player characters, so a large view costs a fraction of drawing every cell:
 ## Relief
 
 **Off by default on every quality level** until its cost is known on players'
-machines. A quality level asks for it with its own **Voxel relief**; on a game
+machines. A player turns it on with **Surface relief** in the
+[graphics menu](../graphics-settings.md), and a quality level with the setting
+of the same name in Project Settings → Quality (`voxelRelief`); on a game
 page `?voxelRelief=4` (or 2 or 8; 0: none) sets it for every level, to
 compare. Without it the heights still shade every surface through the normal
 maps and the height blend.
@@ -146,7 +148,7 @@ only ever recesses. It needs WebGPU.
   where a material's depth covers only a pixel or two, hardly at all.
 - **How far.** The world's `levels.relief` from the camera (default 16 m,
   scaled by the quality level's own relief scale: medium 16 m, high 24 m; a
-  level's **Voxel ring scale** scales it like every distance when the level
+  level's **Detail distance** scales it like every distance when the level
   sets one), changed at run time with
   `ctx.voxels.setRings({ levels: { relief } })`. The carving fades out over the
   last 4 m, so it neither ends in a line nor pops.
@@ -160,7 +162,7 @@ only ever recesses. It needs WebGPU.
 - A material paint (material or wetness), another height map or another height
   depth shows at once and rebuilds nothing.
 - **Where it is drawn.** Play, exports and the editor's Scene view (at the
-  view's quality level; a change of that level's **Voxel relief** shows there
+  view's quality level; a change of that level's **Surface relief** shows there
   as you make it). The voxel world page draws none.
 - **Marks on a carved wall.** A [projected decal](../decals.md) (a bullet
   mark, a stain) runs over the stones and through the joints between them, and
@@ -310,7 +312,8 @@ distance and a dense one stays.
 
 - **Mode and detail, by quality level.** A quality level's **Voxel far
   field** is `bricks` (default on every tier), `mesh` (the fallback) or
-  `off` (nothing past the load ring); its **Voxel far detail** is how many
+  `off` (nothing past the load ring); its **Distant detail**
+  (`voxelFarError`) is how many
   pixels a far voxel may cover before finer ones are drawn (low 8, medium 4,
   high 3; smaller is sharper and draws more).
 - **Bricks.** Each far node is kept as a sparse distance field (8³-cell
@@ -350,7 +353,7 @@ Limits today:
   hold about 44 k bricks in ~164 MB of GPU memory, which grows as the view
   travels and is not given back yet; they take about 50 s to fill after a
   world opens (the meshes ~15 s, with ~5 M triangles), and a fast flight
-  drops a few frames while new nodes land. A larger **Voxel far detail**
+  drops a few frames while new nodes land. A lower **Distant detail**
   draws fewer.
 - **Where the near field ends.** Within the near field's outermost chunk
   the far field draws too, and where its coarser surface lies higher it can
