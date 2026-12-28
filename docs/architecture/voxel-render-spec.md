@@ -842,9 +842,11 @@ warmer the shared ground draw's and the carving's once a world asks for relief (
 draws as before, and, drawing on demand, it draws on until they are there (`VoxelGroundPool.coming`).
 
 **Shadows and collision** are the flat surface's: carved surfaces cast none of their own, and a carved point asks for
-its shadow from where it would lie on its face (`receivedShadowPositionNode`), so a joint gets no shadow of its own. The
-pixel works that place out from its face's plane, which comes to it in a flat varying: a pixel node that names a value
-the vertex stage kept would have three do the whole carving again for every pixel, wrongly (its inputs are flat there).
+its shadow from where it would lie on its face (`receivedShadowPositionNode`), so a joint gets no shadow of its own from
+the maps; the contact shadows (`post-contact-shadows.ts`), which march through the depth as drawn, find those of the
+deeper ones. The pixel works that place out from its face's plane, which comes to it in a flat varying: a pixel node
+that names a value the vertex stage kept would have three do the whole carving again for every pixel, wrongly (its
+inputs are flat there).
 
 **Not carved:** roof planes, terrain, what is left of the cells round a hole (`break-surface.ts`), levels past 0, the far
 field; they keep their heights in their normals and blends.

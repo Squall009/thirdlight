@@ -196,9 +196,11 @@ only ever recesses. It needs WebGPU.
   shadows. The voxel world page casts with `?shadows=1`. A carved
   wall casts from its flat surfaces: relief only ever recesses the surface, so
   the flat shape holds it, and the shadow map draws a fraction of the
-  triangles. The carved surface looks its shadow up where the flat one is. What
-  is lost: the small shadows inside the relief itself (a stone's side in its
-  own joint at a low sun); the surface's normals still shade it.
+  triangles. The carved surface looks its shadow up where the flat one is. The
+  small shadows inside the relief itself (a stone's side in its own joint at a
+  low sun) are not in the map; near the camera the
+  [contact shadows](../lighting.md#contact-shadows) of the medium and high
+  levels draw those of joints more than a centimetre or two deep.
 
 ## The far field
 
