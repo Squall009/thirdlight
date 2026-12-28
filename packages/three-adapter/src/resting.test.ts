@@ -6,11 +6,14 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { flatSceneOf } from './flat-scene';
+import { markOccludee, markOccludeeGroup, occludeeCandidates, OccludeeRegistry } from './occludees';
 import { PassDrawList, type DrawnOtherwise } from './pass-draw-list';
 import { atRest, mayRest, Resting, type Rider } from './resting';
 import { updateSceneMatrices } from './scene-matrices';
+import { TextureNeeds, type AskedTexture } from './texture-needs';
 
 const LONG = 1e6;
+const NOT_ASKED = 10;
 const geometry = new THREE.BoxGeometry();
 const material = new THREE.MeshBasicMaterial();
 
@@ -352,23 +355,41 @@ describe('a walk of a scene with objects at rest', () => {
   });
 
   it('finds what a plain walk does below groups too, whatever was changed since, with the matrices three has', () => {
-    const random = randomly(5);
+    const random = randomly(1234);
     const scene = new THREE.Scene();
     let made = 0;
+    const streams = new Map<string, AskedTexture>();
+    /** What the meshes of `of` ask of their textures. */
+    const asked = (of: THREE.Object3D): string[] => {
+      const needs = new TextureNeeds();
+      for (const t of streams.values()) Object.assign(t, { asked: NOT_ASKED, askedWeight: -1 });
+      needs.begin(of);
+      needs.look([{ camera, lines: 720 }], 1, 1);
+      return [...streams].filter(([, t]) => t.asked !== NOT_ASKED).map(([name, t]) => `${name} ${t.asked} ${t.askedWeight.toFixed(3)}`);
+    };
+    const registry = new OccludeeRegistry();
+    const names = (r: OccludeeRegistry): string[] => [...r.values()].map((o) => `${o.object.name} ${o.kind}`).sort();
     const make = (): THREE.Mesh => {
       const m = placed((random() - 0.5) * 60, -random() * 60);
       m.castShadow = random() < 0.7;
       m.name = `m${(made += 1)}`;
       if (random() < 0.5) m.layers.mask = 1 << 31;
+      const stream = { layout: { width: 1024, height: 1024 }, levels: { length: 11 }, asked: NOT_ASKED, askedWeight: -1, lastSeen: 0 };
+      if (random() < 0.8) m.material = new THREE.MeshBasicMaterial({ map: Object.assign(new THREE.Texture(), { isStreamedTexture: true, stream }), transparent: random() < 0.2 });
+      if (random() < 0.7) markOccludee(m, 'single');
+      streams.set(m.name, stream);
       return m;
     };
     const roots = [12, 6, 1].map((n) => world(n, make));
     // One level more, somewhere.
     roots[1]!.children[0]!.add(chunk(make));
+    markOccludeeGroup(roots[0]!);
+    markOccludeeGroup(roots[1]!);
     scene.add(...roots, make(), make());
     const list = new PassDrawList();
     let rested = 0;
     let closed = 0;
+    let most = 0;
     const pick = <T>(of: readonly T[]): T => of[Math.floor(random() * of.length)]!;
     for (let step = 0; step < 1200; step += 1) {
       // Some of the time nothing happens, so that what is still becomes passed over.
@@ -405,7 +426,7 @@ describe('a walk of a scene with objects at rest', () => {
       updateSceneMatrices(scene);
       list.collect(scene, camera);
       const { seen, casts } = plainly(scene);
-      expect([...list.inView.map((o) => o.name)].sort(), `step ${step}`).toEqual(seen);
+      expect([...list.inView, ...list.transparent].map((o) => o.name).sort(), `step ${step}`).toEqual(seen);
       expect(list.casters.map((o) => `${o.name} ${o.matrixWorld.elements[12]!.toFixed(3)}`).sort(), `step ${step}`).toEqual(casts);
       list.clear();
       scene.traverse((o) => {
@@ -414,7 +435,17 @@ describe('a walk of a scene with objects at rest', () => {
         expect(o.matrixWorld.elements.every((e, i) => Math.abs(e - at.elements[i]!) < 1e-9), `${o.name} step ${step}`).toBe(true);
         if (Object.getOwnPropertyDescriptor(o, 'visible')?.get !== undefined && (o as THREE.Group).isGroup) closed += 1;
       });
-      const { resting } = flatSceneOf(scene);
+      const flat = flatSceneOf(scene);
+      const { resting } = flat;
+      // (Who reads those at rest from their table: against the same scene with none.)
+      const plain = scene.clone();
+      registry.syncResting(occludeeCandidates(scene.children, [], flat), resting, scene);
+      const all = new OccludeeRegistry();
+      all.sync(occludeeCandidates(plain.children, []));
+      expect(names(registry), `step ${step}`).toEqual(names(all));
+      const asks = asked(plain);
+      expect(asked(scene), `step ${step}`).toEqual(asks);
+      most = Math.max(most, asks.length);
       rested = Math.max(rested, resting.count);
       scene.traverse((o) => {
         if (random() < 0.3 && mayRest(o, LONG)) resting.lay(o, rider());
@@ -422,6 +453,7 @@ describe('a walk of a scene with objects at rest', () => {
     }
     expect(rested).toBeGreaterThan(20);
     expect(closed).toBeGreaterThan(1000);
+    expect(most).toBeGreaterThan(5);
   });
 
   it('lays to rest what the view does not draw once it stood for long, and wakes it when the view is to draw it', () => {

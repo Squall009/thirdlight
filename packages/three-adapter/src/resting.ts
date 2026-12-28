@@ -31,6 +31,8 @@ const FIELDS = [
 ] as const;
 
 const LAYERS = FIELDS.indexOf('layers');
+const MATERIAL = FIELDS.indexOf('material');
+const GEOMETRY = FIELDS.indexOf('geometry');
 const MATRIX_WORLD = FIELDS.indexOf('matrixWorld');
 
 /** Who drew an object at rest as it was, and is told once it is awake. */
@@ -62,6 +64,9 @@ export class Rest {
   /** Below one of them: the list it is in, and its place there. */
   where: unknown = null;
   at = -1;
+  /** For who follows what may be hidden (occludees.ts): what it is to that one, and which look found that out (0: none yet). */
+  occludee: { seen: number } | null = null;
+  occludeeAt = 0;
 
   constructor(
     readonly object: Sleeper,
@@ -79,6 +84,15 @@ export class Rest {
     readonly table: Resting,
     public row: number,
   ) {}
+
+  /** What it wears, and its shape, without a look at the object. */
+  get material(): THREE.Material | THREE.Material[] {
+    return this.now[MATERIAL] as THREE.Material | THREE.Material[];
+  }
+
+  get geometry(): THREE.BufferGeometry {
+    return this.now[GEOMETRY] as THREE.BufferGeometry;
+  }
 
   /** Who laid it down draws it otherwise from now on: it is awake from the next look on (a walk may be under way). */
   end(): void {

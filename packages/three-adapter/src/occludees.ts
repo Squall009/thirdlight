@@ -30,7 +30,9 @@
 import * as THREE from 'three';
 import { occludeeScreenShare, OCCLUDEE_KINDS, OCCLUDER_ROLES, type OccludeeFacts, type OccludeeKind, type OccluderRole } from '@thirdlight/runtime';
 
+import { stillBelow, type FlatScene } from './flat-scene';
 import { isOccluderStandin, NOT_OCCLUDER_KEY, OCCLUDER_EARLY_RENDER_ORDER, occluderRoleOfDraw } from './occluders';
+import { restOf, type Rest, type Resting } from './resting';
 import { mergedMembersOf } from './static-merge';
 import { vertexReachOf } from './vertex-reach';
 import { HIDDEN_BY_POOL, hiddenFromView } from './view-hidden';
@@ -95,26 +97,44 @@ export function occludeeTreeRevision(): number {
   return treeRevision;
 }
 
-function pushMarkedVisible(parent: THREE.Object3D, out: THREE.Object3D[]): void {
+/** Whether an owner marked `o`, below a group, as an occludee (one a pool draws with others makes no draw of the view's: there is nothing to leave out while it does). */
+const isMarked = (o: THREE.Object3D): boolean => o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true && !hiddenFromView(o, HIDDEN_BY_POOL);
+
+function pushMarkedVisible(parent: THREE.Object3D, out: THREE.Object3D[], awake: boolean): void {
+  if (awake && stillBelow(parent)) return;
   const kids = parent.children;
   for (let i = 0; i < kids.length; i += 1) {
     const o = kids[i]!;
-    if (!o.visible) continue;
-    // One a pool draws with others makes no draw of the view's: there is nothing to leave out while it does.
-    if (o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true && !hiddenFromView(o, HIDDEN_BY_POOL)) out.push(o);
-    if (o.children.length > 0) pushMarkedVisible(o, out);
+    if ((awake && restOf(o) !== null) || !o.visible) continue;
+    if (isMarked(o)) out.push(o);
+    if (o.children.length > 0) pushMarkedVisible(o, out, awake);
   }
 }
 
-/** The scene's children and, below each marked group, its visible marked meshes: what the registry follows ({@link OccludeeRegistry.sync}). */
-export function occludeeCandidates(children: readonly THREE.Object3D[], out: THREE.Object3D[]): THREE.Object3D[] {
+/** Whether `o` is what {@link occludeeCandidates} lists of `scene`, wherever it hangs. */
+function isCandidate(o: THREE.Object3D, scene: THREE.Object3D): boolean {
+  if (o.parent === scene) return true;
+  if (!isMarked(o)) return false;
+  let root = o;
+  while (root.parent !== null && root.parent !== scene) root = root.parent;
+  return root.userData[OCCLUDEE_GROUP_KEY] === true;
+}
+
+/**
+ * The scene's children and, below each marked group, its visible marked meshes: what the registry follows
+ * ({@link OccludeeRegistry.sync}). `flat` (its scene's lists): but for those at rest, whom
+ * {@link OccludeeRegistry.syncResting} follows.
+ */
+export function occludeeCandidates(children: readonly THREE.Object3D[], out: THREE.Object3D[], flat: FlatScene | null = null): THREE.Object3D[] {
   out.length = 0;
-  for (let i = 0; i < children.length; i += 1) {
-    const c = children[i]!;
+  const take = (c: THREE.Object3D): void => {
+    if (flat !== null && restOf(c) !== null) return;
     out.push(c);
-    if (c.userData[OCCLUDEE_GROUP_KEY] !== true || !c.visible) continue;
-    pushMarkedVisible(c, out);
-  }
+    if (c.userData[OCCLUDEE_GROUP_KEY] !== true || !c.visible) return;
+    pushMarkedVisible(c, out, flat !== null);
+  };
+  if (flat === null) for (let i = 0; i < children.length; i += 1) take(children[i]!);
+  else flat.eachAwake(children, take);
   return out;
 }
 
@@ -207,20 +227,56 @@ interface RejectedEntry {
 }
 
 /** The draws in the scene that occlusion culling may leave out of the view. */
+/** Those at rest are looked at again every so many looks (what is marked on them, or changes within their materials, tells nobody). */
+const RESTING_LOOKS = 16;
+/** Counts those rounds, over all registries of the page. */
+let restingRounds = 0;
+
 export class OccludeeRegistry {
   private readonly entries = new Map<THREE.Object3D, Entry>();
   private rejected = new WeakMap<THREE.Object3D, RejectedEntry>();
   private stamp = 0;
+  /** The looks at those at rest, since which of their rounds what is known of them holds, and the host drawings then. */
+  private restingLooks = 0;
+  private restingSince = (restingRounds += 1);
+  private restingHosts = 0;
   hasStandins = false;
   private readonly kinds: Record<OccludeeKind, number> = Object.fromEntries(OCCLUDEE_KINDS.map((k) => [k, 0])) as Record<OccludeeKind, number>;
   private readonly roles: Record<OccluderRole, number> = Object.fromEntries(OCCLUDER_ROLES.map((r) => [r, 0])) as Record<OccluderRole, number>;
 
-  /** Follow the scene's drawables (`scene.children`): new ones classified, gone ones dropped; true when that changed anything. */
-  sync(children: readonly THREE.Object3D[]): boolean {
+  /**
+   * The same as {@link sync} of `candidates` (those of `scene` that are awake; it is added to) and those at rest. They are slow to read, and what they
+   * are to this one changes only once they are awake: they are looked at when they come to rest, and once in a while.
+   */
+  syncResting(candidates: THREE.Object3D[], resting: Resting, scene: THREE.Object3D): boolean {
+    if ((this.restingLooks += 1) % RESTING_LOOKS === 0 || this.restingHosts !== hostDrawings) this.restingSince = restingRounds += 1;
+    this.restingHosts = hostDrawings;
+    const { rests } = resting;
+    const fresh: Rest[] = [];
+    let still = 0;
+    for (const rest of rests) {
+      if (rest.occludeeAt !== this.restingSince) fresh.push(rest);
+      else if (rest.occludee !== null) {
+        rest.occludee.seen = this.stamp + 1;
+        still += 1;
+      }
+    }
+    for (const { object } of fresh) if (isCandidate(object, scene)) candidates.push(object);
+    const changed = this.sync(candidates, still);
+    for (const rest of fresh) {
+      rest.occludee = this.entries.get(rest.object) ?? null;
+      // (A stand-in is counted at every look.)
+      if (!isOccluderStandin(rest.object)) rest.occludeeAt = this.restingSince;
+    }
+    return changed;
+  }
+
+  /** Follow the scene's drawables (`scene.children`): new ones classified, gone ones dropped; true when that changed anything. `still`: so many more are known to be there, their `seen` this look's. */
+  sync(children: readonly THREE.Object3D[], still = 0): boolean {
     this.stamp += 1;
     this.hasStandins = false;
     let changed = false;
-    let seen = 0;
+    let seen = still;
     for (let i = 0; i < children.length; i += 1) {
       const o = children[i]!;
       const m = o as THREE.Mesh;
@@ -336,6 +392,7 @@ export class OccludeeRegistry {
   }
 
   clear(): void {
+    this.restingSince = restingRounds += 1;
     this.entries.clear();
     this.rejected = new WeakMap();
     this.hasStandins = false;

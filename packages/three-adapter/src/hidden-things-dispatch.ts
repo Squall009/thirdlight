@@ -25,6 +25,8 @@ export class HiddenDispatch {
   private readonly size = { width: TSL.uniform(1, 'uint'), height: TSL.uniform(1, 'uint'), levels: TSL.uniform(1, 'uint') };
   private readonly things = TSL.uniform(0, 'uint');
   private readonly reach = TSL.uniform(0);
+  /** The eye's way in the view's space: right, up, ahead. */
+  private readonly way = TSL.uniform(new THREE.Vector3());
   /** By the depth's mapping (it may turn logarithmic while the page runs). */
   private readonly kernels = new Map<string, { readonly node: N; readonly levels: N; ran: boolean }>();
 
@@ -36,8 +38,8 @@ export class HiddenDispatch {
     private readonly answers: StorageBufferAttribute,
   ) {}
 
-  /** The dispatch that asks for the first `count` things from `camera` (perspective), bound for this frame (null: its program is being built). `fresh`: it never ran. */
-  node(pyramid: DepthPyramid, camera: THREE.PerspectiveCamera, count: number, reach: number): { readonly node: N; readonly fresh: boolean } | null {
+  /** The dispatch that asks for the first `count` things from `camera` (perspective) and its `way` to come (in the world), bound for this frame (null: its program is being built). `fresh`: it never ran. */
+  node(pyramid: DepthPyramid, camera: THREE.PerspectiveCamera, count: number, reach: number, way: THREE.Vector3): { readonly node: N; readonly fresh: boolean } | null {
     const layout = pyramid.layout();
     const depth = pyramid.storage();
     if (layout === null || depth === null) return null;
@@ -56,6 +58,9 @@ export class HiddenDispatch {
     this.size.levels.value = layout.levels.length;
     this.things.value = count;
     this.reach.value = reach;
+    const w = this.way.value as THREE.Vector3;
+    const v = camera.matrixWorldInverse.elements;
+    w.set(v[0]! * way.x + v[4]! * way.y + v[8]! * way.z, v[1]! * way.x + v[5]! * way.y + v[9]! * way.z, -(v[2]! * way.x + v[6]! * way.y + v[10]! * way.z));
     k.node.dispatchSize = [Math.ceil(count / WORKGROUP), 1, 1];
     const fresh = !k.ran;
     k.ran = true;
@@ -71,7 +76,7 @@ export class HiddenDispatch {
     const levels: N = TSL.storage(depth, 'float', depth.count).toReadOnly();
     const boxes: N = TSL.storage(this.boxes, 'vec4', this.boxes.count).toReadOnly();
     const answers: N = TSL.storage(this.answers, 'uint', this.answers.count);
-    const { viewMatrix, projection, near, far, size, things, reach } = this;
+    const { viewMatrix, projection, near, far, size, things, reach, way } = this;
     const node = TSL.Fn(() => {
       const i = TSL.instanceIndex;
       TSL.If(i.lessThan(things), () => {
@@ -85,8 +90,9 @@ export class HiddenDispatch {
         const corners: N[] = [];
         for (const x of [lo.x, hi.x]) for (const y of [lo.y, hi.y]) for (const z of [lo.z, hi.z]) corners.push(viewMatrix.mul(TSL.vec4(x, y, z, 1)).xyz.toVar());
         const nearest = corners.map((c) => c.z).reduce((a: N, b: N): N => TSL.max(a, b)).toVar();
-        const nearZ = nearest.add(reach).add(HIDDEN_NEAR_MARGIN_M).sub(nearest.mul(HIDDEN_NEAR_MARGIN_SHARE)).toVar();
-        TSL.If(lo.w.greaterThan(0).and(nearZ.negate().greaterThan(near)), () => {
+        const farthest = corners.map((c) => c.z).reduce((a: N, b: N): N => TSL.min(a, b)).toVar();
+        const nearZ = nearest.add(HIDDEN_NEAR_MARGIN_M).sub(nearest.mul(HIDDEN_NEAR_MARGIN_SHARE)).toVar();
+        TSL.If(lo.w.greaterThan(0).and(nearZ.negate().sub(reach).sub(way.z.max(0)).greaterThan(near)), () => {
           for (const v of corners) {
             const c = projection.mul(TSL.vec4(v, 1)).toVar();
             const ndc = c.xy.div(c.w).toVar();
@@ -103,13 +109,15 @@ export class HiddenDispatch {
             const first = farthestOver(levels, size, reversed, x0, x1, y0, y1, FINER, hider).toVar();
             TSL.If(behind(first), () => {
               const hiderZ = logarithmic ? TSL.logarithmicDepthToViewZ(hider, near, far) : TSL.perspectiveDepthToViewZ(reversed ? TSL.float(1).sub(hider) : hider, near, far);
-              const slope = reach.div(TSL.max(HIDER_NEAREST_M, hiderZ.negate().mul(HIDER_SHARE))).toVar();
-              const gx = slope.mul(projection.element(0).x).add(TSL.float(2 * RIM_PIXELS).div(TSL.float(size.width))).toVar();
-              const gy = slope.mul(projection.element(1).y).add(TSL.float(2 * RIM_PIXELS).div(TSL.float(size.height))).toVar();
-              x0.subAssign(gx);
-              x1.addAssign(gx);
-              y0.subAssign(gy);
-              y1.addAssign(gy);
+              const nearestHider = TSL.max(HIDER_NEAREST_M, hiderZ.negate().mul(HIDER_SHARE).sub(reach).sub(way.z.max(0)));
+              const slope = TSL.max(0, TSL.float(1).div(nearestHider).sub(TSL.float(1).div(reach.add(way.z.negate().max(0)).sub(farthest)))).toVar();
+              const side = (at0: N, at1: N, scale: N, e: N, pixels: N): void => {
+                const rim = slope.mul(reach).mul(TSL.length(TSL.vec2(scale, TSL.max(at0.abs(), at1.abs())))).add(TSL.float(2 * RIM_PIXELS).div(TSL.float(pixels))).toVar();
+                at0.addAssign(slope.mul(e.mul(scale).sub(at0.mul(way.z))).min(0).sub(rim));
+                at1.addAssign(slope.mul(e.mul(scale).sub(at1.mul(way.z))).max(0).add(rim));
+              };
+              side(x0, x1, projection.element(0).x, way.x, size.width);
+              side(y0, y1, projection.element(1).y, way.y, size.height);
               TSL.If(onScreen(), () => {
                 hidden.assign(TSL.select(behind(farthestOver(levels, size, reversed, x0, x1, y0, y1, FINER)), TSL.uint(1), TSL.uint(0)));
               });

@@ -37,6 +37,7 @@ import { occlusionPathFrom, occlusionPathOf, type OccludeeKind, type OccluderRol
 import { type OcclusionCulling } from '@thirdlight/project-model';
 import { threadProfiler as P } from '@thirdlight/shared';
 
+import { knownFlatScene } from './flat-scene';
 import { followOccludees, occludeeCandidates, occludeeTreeRevision, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
 import { isOccluderStandin, STANDIN_VIEW_KEY, standinFollowsSurfaces, standinMaterialOf } from './occluders';
 import { pyramidPathWanted, TwoPassFrame, type ScenePasses } from './occlusion-passes';
@@ -357,7 +358,10 @@ export class OcclusionCuller implements OcclusionSwitch {
     this.walked.tree = tree;
     this.walked.frames = 0;
     P.begin(OCCLUDEE_WALK_SPAN);
-    const changed = this.registry.sync(occludeeCandidates(this.deps.scene.children, this.candidates));
+    const { scene } = this.deps;
+    const flat = knownFlatScene(scene);
+    const candidates = occludeeCandidates(scene.children, this.candidates, flat);
+    const changed = flat === null ? this.registry.sync(candidates) : this.registry.syncResting(candidates, flat.resting, scene);
     P.end(OCCLUDEE_WALK_SPAN);
     return changed;
   }

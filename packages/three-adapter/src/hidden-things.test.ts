@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { HiddenDispatch } from './hidden-things-dispatch';
 import { HiddenThings, hiddenThingsOf } from './hidden-things';
-import { reachFor, REACH_MAX_M, REACH_MIN_M, surelyHidden, viewZOfDepth } from './hidden-things-rule';
+import { reachFor, REACH_MIN_M, surelyHidden, viewZOfDepth, wayFor, WAY_MAX_M } from './hidden-things-rule';
 import { depthOfViewZ, type SphereTest } from './occlusion-instances-rule';
 import type { DepthPyramid } from './occlusion-pyramid';
 import { pyramidLayout, reducePyramid } from './occlusion-pyramid-rule';
@@ -47,13 +47,13 @@ const sides = (b: THREE.Box3): number[] => [...b.min.toArray(), ...b.max.toArray
 
 describe('hidden for sure', () => {
   for (const reversed of [false, true]) {
-    it(`is only what no eye within reach sees${reversed ? ' (reversed depth)' : ''}`, () => {
+    for (const [going, way] of [['nowhere', [0, 0, 0]], ['right', [0.8, 0, 0]], ['ahead', [0, 0, -1]], ['back and up', [-0.1, 0.4, 0.7]]] as const) it(`is only what no eye within reach of its way sees, going ${going}${reversed ? ' (reversed depth)' : ''}`, () => {
       const camera = viewCamera();
       const walls = [boxAt(-2, 0, -12, 7, 6, 1), boxAt(6, 0, -30, 8, 9, 1), boxAt(-1, 0, -4, 0.8, 5, 0.4)];
       const t = seen(camera, walls, reversed);
       let state = 7;
       const random = (): number => (state = (state * 16807) % 2147483647) / 2147483647;
-      const reach = 0.6;
+      const reach = going === 'nowhere' ? 0.6 : 0.15;
       const at = new THREE.Vector3();
       const eye = new THREE.Vector3();
       const ray = new THREE.Ray();
@@ -63,13 +63,13 @@ describe('hidden for sure', () => {
         const z = -14 - random() * 60;
         const thing = boxAt((random() - 0.5) * 1.6 * -z, (random() - 0.5) * 0.6 * -z, z, 0.3 + random() * 2, 0.3 + random() * 2, 0.3 + random() * 2);
         const now = surelyHidden(t, sides(thing), 0);
-        if (!surelyHidden(t, sides(thing), reach)) {
+        if (!surelyHidden(t, sides(thing), reach, way)) {
           if (now) strict += 1;
           continue;
         }
         hidden += 1;
         for (let k = 0; k < 60; k += 1) {
-          eye.set(random() - 0.5, random() - 0.5, random() - 0.5).normalize().multiplyScalar(reach);
+          eye.set(random() - 0.5, random() - 0.5, random() - 0.5).normalize().multiplyScalar(reach).addScaledVector(new THREE.Vector3(...way), random());
           at.set(thing.min.x + random() * (thing.max.x - thing.min.x), thing.min.y + random() * (thing.max.y - thing.min.y), thing.min.z + random() * (thing.max.z - thing.min.z));
           const far = at.distanceTo(eye);
           ray.set(eye, at.sub(eye).normalize());
@@ -98,9 +98,10 @@ describe('hidden for sure', () => {
       const kind = { near: 0.1, far: 300, perspective: true, reversed: reversed && !logarithmic, logarithmic };
       for (const z of [-0.5, -8, -120]) expect(viewZOfDepth(depthOfViewZ(z, kind), kind) / z).toBeCloseTo(1, 4);
     }
-    expect(reachFor(0, 4)).toBe(REACH_MIN_M);
-    expect(reachFor(0.2, 4)).toBeGreaterThan(0.8);
-    expect(reachFor(50, 4)).toBe(REACH_MAX_M);
+    expect(reachFor(0)).toBe(REACH_MIN_M);
+    expect(reachFor(2)).toBe(0.5);
+    expect(wayFor(0.2, 4)).toBeCloseTo(0.8);
+    expect(wayFor(50, 4)).toBe(WAY_MAX_M);
   });
 });
 
@@ -271,7 +272,7 @@ describe('hidden things on the page', () => {
     const answers = new StorageBufferAttribute(new Uint32Array(2), 1);
     const d = new HiddenDispatch(wgslRenderer(), boxes, answers);
     const depth = new StorageBufferAttribute(new Float32Array(64), 1);
-    const node = d.node({ layout: () => pyramidLayout(16, 16), storage: () => depth, reversed: true } as unknown as DepthPyramid, viewCamera(), 2, 0.5);
+    const node = d.node({ layout: () => pyramidLayout(16, 16), storage: () => depth, reversed: true } as unknown as DepthPyramid, viewCamera(), 2, 0.5, new THREE.Vector3());
     expect(node?.fresh).toBe(true);
     expect(computeWgsl(node!.node)).toContain('fn main');
     d.dispose();

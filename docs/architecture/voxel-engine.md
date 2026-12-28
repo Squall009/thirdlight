@@ -1440,6 +1440,7 @@ what a frame asks holds until something it reads changed:
   does not draw at all (a ground surface the pool draws, which is there for the shadow maps) once it stood for 30 frames. It may hang below
   a group: a group with nothing but such below it is passed over too (`flat-scene.ts`: its `visible`, order, children and flags are watched), and
   what rests below one that is hidden or goes is awake. Whoever keeps lists of what stands and what strayed hears of both (`Resting.watchers`).
+  Such an object is slow to read, so whoever asks all of the scene (what may be hidden, `occludees.ts`; what textures are asked for, `texture-needs.ts`) takes those at rest from the table.
 - *Hidden things* (`hidden-things.ts`, the depth pyramid's path): what a frame tests in itself (copies, draws tested whole)
   still costs the page its draw when it is hidden, which pays only for many triangles. Single draws and see-through ones of any
   size are therefore also asked for by their boxes, all in one dispatch behind the pyramid; the answers are read back, and what was

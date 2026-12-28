@@ -316,8 +316,8 @@ export class FlatScene {
     for (let i = 0; i < children.length; i += 1) {
       const o = children[i]!;
       const rest = roots[i] === o ? rests[i]! : restOf(o);
-      // (One that hung in something else, at another place, is to be placed.)
-      if (rest === null || (roots[i] !== o && rest.where !== null) || (!quiet && (rest.over || rest.noted))) see(o);
+      // (One that hung in something else, or nobody knows where, is to be placed.)
+      if (rest === null || (roots[i] !== o && (rest.where !== null || !rest.placed)) || (!quiet && (rest.over || rest.noted))) see(o);
     }
   }
 
@@ -372,7 +372,8 @@ export class FlatScene {
       }
       let root: THREE.Object3D = rest.object;
       while (root.parent !== null && root.parent !== scene) root = root.parent;
-      const b = this.known.get(root);
+      // (What hangs in something that left the scene is not in it, though its branch is known.)
+      const b = root.parent === scene ? this.known.get(root) : undefined;
       const k = b === undefined ? undefined : placeIn(b, rest.object);
       if (b === undefined || k === undefined || b.kinds[k] !== FLAT.draw) continue;
       put(b, k, rest);

@@ -24,7 +24,7 @@ import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { readbackOwner } from './frame-parts';
 import { HiddenDispatch } from './hidden-things-dispatch';
-import { reachFor } from './hidden-things-rule';
+import { reachFor, wayFor } from './hidden-things-rule';
 import { occludeeKindOf } from './occludees';
 import type { DepthPyramid } from './occlusion-pyramid';
 import type { Resting } from './resting';
@@ -81,7 +81,7 @@ interface OwnBox {
   own: boolean;
 }
 
-/** An asked question: the frame, how many things, from where, and the eye's reach it holds for. */
+/** An asked question: the frame, how many things, from where, the way the eye was going from there, and how far from that it holds. */
 interface Asked {
   readonly frame: number;
   readonly count: number;
@@ -89,6 +89,7 @@ interface Asked {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  readonly way: THREE.Vector3;
   readonly reach: number;
 }
 
@@ -156,9 +157,9 @@ export class HiddenThings {
   private fresh: N | null = null;
   /** The frames from a question to its answer, lately at most. */
   private delay = 2;
-  /** The eye in the last frame, and the way it went in each of the last ones. */
+  /** The eye in the last frame, and how it went in each of the last ones. */
   private eye: { camera: THREE.Camera; x: number; y: number; z: number } | null = null;
-  private readonly ways = [0, 0, 0, 0];
+  private readonly ways = [0, 1, 2, 3].map(() => new THREE.Vector3());
   private failed = false;
   private disposed = false;
 
@@ -176,7 +177,9 @@ export class HiddenThings {
     const e = camera.matrixWorld.elements;
     const [x, y, z] = [e[12]!, e[13]!, e[14]!];
     const was = this.eye?.camera === camera ? this.eye : null;
-    this.ways[this.frame % this.ways.length] = was === null ? 0 : Math.hypot(x - was.x, y - was.y, z - was.z);
+    const went = this.ways[this.frame % this.ways.length]!;
+    if (was === null) went.set(0, 0, 0);
+    else went.set(x - was.x, y - was.y, z - was.z);
     this.eye = { camera, x, y, z };
     // (Where the eye looks does not matter: what is hidden from a place is hidden however one turns there. Two views in turns are never answered.)
     this.holds = was !== null && this.holdsAt(camera);
@@ -188,7 +191,22 @@ export class HiddenThings {
     const a = this.answered;
     if (!this.on || a === null || a.camera !== camera || this.frame - a.frame > OLDEST) return false;
     const e = camera.matrixWorld.elements;
-    return Math.hypot(e[12]! - a.x, e[13]! - a.y, e[14]! - a.z) <= a.reach;
+    const { way } = a;
+    const [x, y, z] = [e[12]! - a.x, e[13]! - a.y, e[14]! - a.z];
+    // (As far along its way as it is nearest to it.)
+    const along = Math.min(1, Math.max(0, (x * way.x + y * way.y + z * way.z) / (way.lengthSq() || 1)));
+    return Math.hypot(x - way.x * along, y - way.y * along, z - way.z * along) <= a.reach;
+  }
+
+  /** Where the eye is likely to be until an answer to a question asked now is used: on as it went in the last frames, as fast as in the fastest of them. */
+  private wayAhead(): THREE.Vector3 {
+    const way = new THREE.Vector3();
+    let fastest = 0;
+    for (const w of this.ways) {
+      way.add(w);
+      fastest = Math.max(fastest, w.length());
+    }
+    return way.setLength(wayFor(fastest, this.delay + 2));
   }
 
   /** A ball to ask for, wherever it is put (without a place while all are given: it is never hidden). */
@@ -282,13 +300,14 @@ export class HiddenThings {
     this.leftOut = this.left;
     if (!this.on || this.failed || this.disposed || this.used === 0 || this.reads >= READS) return [];
     if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera !== true || (camera as THREE.ArrayCamera).isArrayCamera === true) return [];
-    const reach = reachFor(Math.max(...this.ways), this.delay + 2);
+    const way = this.wayAhead();
+    const reach = reachFor(way.length());
     try {
-      const d = this.dispatch.node(pyramid, camera as THREE.PerspectiveCamera, this.used, reach);
+      const d = this.dispatch.node(pyramid, camera as THREE.PerspectiveCamera, this.used, reach, way);
       if (d === null) return [];
       this.send();
       const { x, y, z } = this.eye!;
-      this.asking = { frame: this.frame, count: this.used, camera, x, y, z, reach };
+      this.asking = { frame: this.frame, count: this.used, camera, x, y, z, way, reach };
       if (!d.fresh) return [d.node];
       this.fresh = d.node;
     } catch (e) {
