@@ -162,10 +162,13 @@ only ever recesses. It needs WebGPU.
 - **Where it is drawn.** Play, exports and the editor's Scene view (at the
   view's quality level; a change of that level's **Voxel relief** shows there
   as you make it). The voxel world page draws none.
-- **What draws a chunk flat.** A [projected decal](../decals.md) on it (a
-  bullet mark, a stain) or something see-through seen behind it: the whole 16 m
-  chunk is then drawn flat until that goes, and the walls beside it come to
-  rest toward it.
+- **Marks on a carved wall.** A [projected decal](../decals.md) (a bullet
+  mark, a stain) runs over the stones and through the joints between them, and
+  the wall round it stays carved; a clipped one lies [over the
+  joints](world.md#decals).
+- **What draws a chunk flat.** A [see-through](../rendering.md#see-through)
+  circle that opens in it for someone behind it: the whole 16 m chunk is drawn
+  flat until that closes, and the walls beside it come to rest toward it.
 - **Shadows.** In Play and exports a voxel world's surfaces and kit pieces
   cast and receive shadows like any lit object: the sun's (its cached map,
   drawn again only where chunks change: an edit, or chunks arriving and

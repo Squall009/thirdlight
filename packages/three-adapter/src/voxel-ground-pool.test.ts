@@ -8,10 +8,10 @@ import { MATERIAL_BITS, NO_RELIEF, RELIEF_PATCH_WORDS, SHADER_BORDER_CELLS, SHAD
 import type { WebGPURenderer } from 'three/webgpu';
 
 import { firstDrawStage } from './first-draw-fixture';
-import { attachFirstDraws, FirstDraws } from './first-draws';
+import { attachFirstDraws, FirstDraws, STAND_INS_KEY } from './first-draws';
 import { markOccludee, markOccludeeGroup, occludeeCandidates } from './occludees';
 import { drawWithAsyncPipelines, markRefused } from './node-builds';
-import { attachProjectedDecals, decalBoxesSince, decalReaches, decalReachStamp, drawsDecals, ProjectedDecals, type DecalHitBox } from './projected-decals';
+import { applyObjectDecalLayers, attachProjectedDecals, decalBoxesSince, decalReaches, decalReachStamp, drawsDecals, objectDecalLayers, ProjectedDecals, type DecalHitBox } from './projected-decals';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
 import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView, hideInViews, keptFromOcclusion, seesAsView } from './view-hidden';
@@ -36,8 +36,9 @@ function setup() {
   pool.ready = true;
   const culler = new ViewCuller();
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+  /** What something must find whole and flat. */
   const own = new Set<THREE.Object3D>();
-  const owns: OwnDraws = { any: () => own.size > 0, of: (o) => own.has(o), stamp: () => null, changedSince: () => null };
+  const owns: OwnDraws = { any: () => own.size > 0 || drawsDecals(scene), of: (o) => (own.has(o) ? 'whole' : decalReaches(scene, o) ? 'marks' : null), stamp: () => null, changedSince: () => null };
   /** A chunk's surface at (x, 0, z), in a group that holds its place. */
   const add = (x: number, z: number, slot: number, bodies: Parameters<VoxelGroundPool['add']>[1] = null): THREE.Mesh => {
     const g = new THREE.BoxGeometry();
@@ -142,7 +143,7 @@ describe('the voxel ground pool', () => {
     frame();
     expect([s.slots(s.camera), s.slots(other), s.slots(new THREE.OrthographicCamera()).length]).toEqual([[1, 2], [2, 1, 3], 3]);
     const lone = s.root.children[1]!.children[0]!;
-    frame({ any: () => true, of: (o, c) => o === lone && c === other, stamp: () => null, changedSince: () => null });
+    frame({ any: () => true, of: (o, c) => (o === lone && c === other ? 'whole' : null), stamp: () => null, changedSince: () => null });
     expect([s.slots(s.camera), s.slots(other), hiddenFromView(lone, HIDDEN_BY_POOL)]).toEqual([[1], [1, 3], false]);
     // One picture again.
     s.frame();
@@ -191,7 +192,7 @@ describe('the voxel ground pool', () => {
     let stamp: number | null = 1;
     let asked = 0;
     const own = new Set<THREE.Object3D>();
-    const owns: OwnDraws = { any: () => true, of: (o) => ((asked += 1), own.has(o)), stamp: () => stamp, changedSince: () => null };
+    const owns: OwnDraws = { any: () => true, of: (o) => ((asked += 1), own.has(o) ? 'whole' : null), stamp: () => stamp, changedSince: () => null };
     const frame = (): number => {
       asked = 0;
       s.camera.updateMatrixWorld();
@@ -258,6 +259,8 @@ describe('near surfaces whose bodies are drawn carved', () => {
       ...s,
       relief,
       renderer,
+      /** The shared draws. */
+      pooled: s.draws,
       /** The chunk (cx, 0, cz), its bodies as `patches` patches (null: they have not come). */
       chunk: (cx: number, cz: number, slot: number, patches: number | null = 1, bodyIndices = 24) =>
         s.add(cx * 16, cz * 16, slot, { at: [cx, 0, cz], part: patches === null ? null : { patches: new Uint32Array(patches * RELIEF_PATCH_WORDS), bodyIndices } }),
@@ -271,12 +274,22 @@ describe('near surfaces whose bodies are drawn carved', () => {
       /** The surfaces the shared draws hold for `c`: slot, indices. */
       drawn: (c: THREE.Camera): [number, number][] =>
         s.draws().filter((d) => d.visible).flatMap((d) => {
-          d.onBeforeRender(null as never, s.scene, c, d.geometry, d.material as THREE.Material, null as never);
+          d.onBeforeRender(renderer as never, s.scene, c, d.geometry, d.material as THREE.Material, null as never);
           return d.geometry.indirectOffset.map((bytes): [number, number] => {
             const args = d.geometry.indirect.array.subarray(bytes / 4, bytes / 4 + 5);
             return [s.surface.groundRows.table.array[args[4]! * ROW_WORDS + 8]!, args[0]!];
           });
         }),
+      /** How many of its indices `mesh` draws through `c`; all of them once it is drawn. */
+      draws(mesh: THREE.Mesh, c: THREE.Camera): number {
+        const args = [renderer, s.scene, c, mesh.geometry, mesh.material, null] as unknown as Parameters<THREE.Mesh['onBeforeRender']>;
+        mesh.onBeforeRender(...args);
+        const { index, drawRange } = mesh.geometry;
+        const drawn = Math.min(index!.count - drawRange.start, drawRange.count);
+        mesh.onAfterRender(...args);
+        expect(mesh.geometry.drawRange.count).toBe(Infinity);
+        return drawn;
+      },
       /** The places round the surface of `slot` whose surfaces are drawn flat, as its row says. */
       flat: (slot: number): number[][] => {
         const t = s.surface.groundRows.table.array;
@@ -387,6 +400,124 @@ describe('near surfaces whose bodies are drawn carved', () => {
     expect([s.relief.stats().pages, s.relief.stats().inView, s.relief.mesh.visible]).toEqual([0, 0, false]);
   });
 
+  describe('and that decals lie on', () => {
+    /** As {@link carved}, with the scene's own decals: `mark` puts number `k` at (x, 0, z), or takes it away. */
+    function marked() {
+      const s = carved();
+      const decals = new ProjectedDecals();
+      attachProjectedDecals(s.scene, decals);
+      s.camera.fov = 110;
+      s.camera.updateProjectionMatrix();
+      return {
+        ...s,
+        mark: (k: number, at: [number, number] | null, layerMask = 0b01): void =>
+          decals.setBox(k, at === null ? undefined : { min: [at[0] - 0.1, -0.1, at[1] - 0.1], max: [at[0] + 0.1, 0.1, at[1] + 0.1], layerMask }),
+      };
+    }
+    const other = new THREE.OrthographicCamera();
+
+    it('stay carved, and the carved draw takes the decals on them; what is left of such a surface it draws itself', () => {
+      const s = marked();
+      const [wall, beside, far] = [s.chunk(0, -1, 1), s.chunk(-1, -1, 2), s.chunk(0, -4, 3)];
+      s.mark(0, [0, -16]);
+      s.frames();
+      expect(s.relief.stats()).toMatchObject({ surfaces: 2, inView: 2 });
+      expect([s.draws(wall, s.camera), s.drawn(s.camera)]).toEqual([12, [[2, 12], [3, 36]]]);
+      // A probe's picture has all of it from the surface itself, for the shared draw takes no decal.
+      expect([s.draws(wall, other), s.drawn(other).sort()]).toEqual([36, [[2, 36], [3, 36]]]);
+      expect([wall, beside, far].map((m) => [m.layers.isEnabled(0), keptFromOcclusion(m)])).toEqual([[true, true], [false, false], [false, false]]);
+      // The carving beside it is told of no flat one.
+      expect([s.flat(1), s.flat(2)]).toEqual([[], []]);
+      expect(decalReaches(s.scene, s.relief.mesh)).toBe(true);
+      // One on what is too far to be carved is none of the carved draw's.
+      s.mark(0, null);
+      s.mark(1, [0, -64]);
+      s.frames();
+      expect([s.draws(far, s.camera), s.drawn(s.camera)]).toEqual([36, [[1, 12], [2, 12]]]);
+      expect([wall, beside, far].map((m) => [m.layers.isEnabled(0), keptFromOcclusion(m)])).toEqual([[false, false], [false, false], [true, false]]);
+      expect([decalReaches(s.scene, s.relief.mesh), s.draws(wall, s.camera)]).toEqual([false, 36]);
+      s.mark(1, null);
+      s.frames();
+      expect(s.drawn(s.camera)).toEqual([[1, 12], [2, 12], [3, 36]]);
+    });
+
+    it('are drawn flat where something must find the surface whole too', () => {
+      const s = marked();
+      const wall = s.chunk(0, -1, 1);
+      s.chunk(-1, -1, 2);
+      s.mark(0, [0, -16]);
+      s.own.add(wall);
+      s.frames();
+      expect([s.draws(wall, s.camera), s.drawn(s.camera), s.flat(2)]).toEqual([36, [[2, 12]], [[1, 0, 0]]]);
+      expect(decalReaches(s.scene, s.relief.mesh)).toBe(false);
+    });
+
+    it('are drawn once in a live frame, by whatever has its program: the surface\'s own draw, or the shared one that had it so far', () => {
+      const s = marked();
+      const [wall, storey] = [s.chunk(0, -1, 1), s.chunk(0, -1.25, 2, 1, 36)];
+      s.chunk(-1, -1, 3);
+      const there = new Set<THREE.Object3D>([s.relief.mesh]);
+      attachFirstDraws(s.scene, { draws: (o: THREE.Object3D) => there.has(o) } as unknown as FirstDraws);
+      s.mark(0, [0, -16]);
+      s.mark(1, [0, -20]);
+      s.frames();
+      const live = (): unknown[] => drawWithAsyncPipelines(s.renderer, s.scene, s.camera, [], () => [s.drawn(s.camera), s.draws(wall, s.camera), s.draws(storey, s.camera) > 0]);
+      const standIns = s.relief.mesh.userData[STAND_INS_KEY] as () => Set<THREE.Mesh>;
+      // Their own are not there: they are left out.
+      expect(live()).toEqual([[[3, 12], [1, 12]], 12, false]);
+      // Nor is the carved draw's: all is flat, and nothing but the third has to be drawn for it.
+      there.clear();
+      expect(live()).toEqual([[[3, 12], [1, 36], [2, 36]], 36, true]);
+      expect([...standIns()].map((m) => (m.userData[VOXEL_SURFACE_KEY] as { slot: THREE.Vector4 }).slot.x)).toEqual([3]);
+      there.add(wall).add(storey);
+      expect(live()).toEqual([[[3, 12]], 36, true]);
+      there.add(s.relief.mesh);
+      expect(live()).toEqual([[[3, 12]], 12, false]);
+    });
+
+    it('take the decals of their world\'s layers alone', () => {
+      const s = marked();
+      const wall = s.chunk(0, -1, 1);
+      s.mark(0, [0, -16], 0b01);
+      s.frames();
+      const layers = (mask: number | undefined): unknown[] => {
+        applyObjectDecalLayers(s.root, mask);
+        s.pool.decalLayersSet();
+        s.frames();
+        return [wall.layers.isEnabled(0), decalReaches(s.scene, s.relief.mesh), objectDecalLayers(s.relief.mesh), ...s.pooled().map(objectDecalLayers)];
+      };
+      expect(layers(0b10)).toEqual([false, false, 0, 0]);
+      expect(layers(0b11)).toEqual([true, true, 0b11, 0]);
+      expect(layers(undefined)).toEqual([true, true, 255, 0]);
+      // Where none lies on them, the carved draw is in none, whatever was put on all that hangs there.
+      s.mark(0, null);
+      s.frames();
+      expect(layers(0b11)).toEqual([false, false, 0, 0]);
+    });
+
+    it('are carved in their turn, nearest first, among the ones without', () => {
+      const s = marked();
+      const chunks = [s.chunk(0, -1, 1), s.chunk(0, -1.5, 2), s.chunk(0, -2, 3)];
+      s.mark(0, [0, -24]);
+      const list = vi.spyOn(s.relief, 'list');
+      s.frames();
+      expect(chunks.map((m) => m.layers.isEnabled(0))).toEqual([false, true, false]);
+      expect(list.mock.lastCall![0].map((picture) => picture.map((r) => r.mesh))).toEqual([chunks]);
+    });
+
+    it('are whole again once the device refuses the shared program', () => {
+      const s = marked();
+      const wall = s.chunk(0, -1, 1);
+      s.chunk(-1, -1, 2);
+      s.mark(0, [0, -16]);
+      s.frames();
+      expect([s.draws(wall, s.camera), keptFromOcclusion(wall)]).toEqual([12, true]);
+      markRefused(s.pooled()[0]!.material as THREE.Material);
+      s.frames();
+      expect([s.draws(wall, s.camera), keptFromOcclusion(wall), s.relief.mesh.visible]).toEqual([36, false, false]);
+    });
+  });
+
   describe('of a structure grid', () => {
     /** As {@link carved}, with structure grids that stand anywhere, turned. */
     function placed() {
@@ -417,16 +548,6 @@ describe('near surfaces whose bodies are drawn carved', () => {
             surfaces.touch();
           };
           return { root, surfaces, chunk, place };
-        },
-        /** How many of its indices `mesh` draws through `c`; all of them once it is drawn. */
-        draws(mesh: THREE.Mesh, c: THREE.Camera): number {
-          const args = [s.renderer, s.scene, c, mesh.geometry, mesh.material, null] as unknown as Parameters<THREE.Mesh['onBeforeRender']>;
-          mesh.onBeforeRender(...args);
-          const { index, drawRange } = mesh.geometry;
-          const drawn = Math.min(index!.count - drawRange.start, drawRange.count);
-          mesh.onAfterRender(...args);
-          expect(mesh.geometry.drawRange.count).toBe(Infinity);
-          return drawn;
         },
         /** The row the surface of `slot` is carved by: where it stands in its frame, and the number of that. */
         row(slot: number): { place: number[]; frame: number } {
@@ -492,18 +613,37 @@ describe('near surfaces whose bodies are drawn carved', () => {
       expect([s.relief.stats().surfaces, s.relief.mesh.visible]).toEqual([0, false]);
     });
 
-    it('are flat where something must find the surface on its own or nothing shows it, and so told to the ones beside it', () => {
+    it('are flat where something must find the surface whole or nothing shows it, and so told to the ones beside it', () => {
       const s = placed();
       const house = s.grid(-8, -20);
-      const [marked, beside] = [house.chunk(0, 0, 2), house.chunk(0, 1, 3)];
-      const flat = (): [number[][], number, number] => (s.frames(), [s.flat(3), s.draws(marked, s.camera), s.draws(beside, s.camera)]);
+      const [lone, beside] = [house.chunk(0, 0, 2), house.chunk(0, 1, 3)];
+      const flat = (): [number[][], number, number] => (s.frames(), [s.flat(3), s.draws(lone, s.camera), s.draws(beside, s.camera)]);
       expect(flat()).toEqual([[], 12, 12]);
-      s.own.add(marked);
+      s.own.add(lone);
       expect(flat()).toEqual([[[0, 0, -1]], 36, 12]);
       s.own.clear();
       expect(flat()).toEqual([[], 12, 12]);
-      hideFromView(marked, HIDDEN_BY_ROOM, true);
+      hideFromView(lone, HIDDEN_BY_ROOM, true);
       expect(flat()).toEqual([[[0, 0, -1]], 36, 12]);
+    });
+
+    it('stay carved under a decal, which the carved draw then takes wherever the grid has gone with it', () => {
+      const s = placed();
+      const decals = new ProjectedDecals();
+      attachProjectedDecals(s.scene, decals);
+      const ship = s.grid(-8, -20, 1);
+      const deck = ship.chunk(0, 0, 2);
+      const state = (): unknown[] => (s.frames(), [s.draws(deck, s.camera), decalReaches(s.scene, s.relief.mesh)]);
+      const on = (x: number, z: number): DecalHitBox => ({ min: [x - 0.1, -0.1, z - 0.1], max: [x + 0.1, 0.1, z + 0.1], layerMask: 255 });
+      expect(state()).toEqual([12, false]);
+      decals.setBox(0, on(-8, -20));
+      expect(state()).toEqual([12, true]);
+      ship.place(4, -14);
+      expect(state()).toEqual([12, false]);
+      decals.setBox(0, on(4, -14));
+      expect(state()).toEqual([12, true]);
+      decals.setBox(0, undefined);
+      expect(state()).toEqual([12, false]);
     });
 
     it('are drawn whole in a live frame that may have to do without the carved draw', () => {
@@ -563,7 +703,7 @@ describe('near surfaces whose bodies are drawn carved', () => {
       const frame = (): THREE.Object3D[] => {
         asked.length = 0;
         s.culler.update(s.camera);
-        s.pool.update(s.culler.view, { any: () => true, of: (o) => (asked.push(o), false), stamp: () => null, changedSince: () => null });
+        s.pool.update(s.culler.view, { any: () => true, of: (o) => (asked.push(o), null), stamp: () => null, changedSince: () => null });
         return [...asked];
       };
       s.frames();
@@ -655,7 +795,7 @@ describe('ground under decals that come, move and go', () => {
     let asked = 0;
     const owns: OwnDraws = {
       any: () => drawsDecals(s.scene),
-      of: (o) => ((asked += 1), decalReaches(s.scene, o)),
+      of: (o) => ((asked += 1), decalReaches(s.scene, o) ? 'marks' : null),
       stamp: () => decalReachStamp(s.scene),
       changedSince: (stamp) => decalBoxesSince(s.scene, stamp),
     };

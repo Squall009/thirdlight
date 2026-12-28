@@ -42,7 +42,9 @@
  * normal-mapped wall). The surface's facing is the triangle's (derivatives
  * of the world position, turned to the camera): it is the same for blocks,
  * terrain whose heights come per pixel, generated walls, props, instance
- * copies and merged cells, whose vertex normals may say otherwise.
+ * copies and merged cells, whose vertex normals may say otherwise. Where a
+ * surface is drawn elsewhere than it lies, its material says where each pixel
+ * belongs and how it faces there ({@link DECAL_PLACE}).
  *
  * Mesh decal materials (mesh-decals.ts) take no projected decal: they are
  * marks themselves. Unlit materials have nothing to light.
@@ -64,11 +66,23 @@ import { freshTexture as fresh } from './region-texture';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
-const { Break, If, Loop, abs, sRGBTransferEOTF, cameraPosition, cameraViewMatrix, cross, dFdx, dFdy, dot, float, int, length, max, min, normalize, saturate, select, smoothstep, storage, uint, uniform, uvec3, ivec3, vec2, vec3, vec4, positionView, cameraWorldMatrix, renderGroup } = TSL;
+const { Break, If, Loop, abs, sRGBTransferEOTF, cameraPosition, cameraViewMatrix, cross, dFdx, dFdy, dot, float, int, length, max, min, normalize, property, saturate, select, smoothstep, storage, uint, uniform, uvec3, ivec3, vec2, vec3, vec4, positionView, cameraWorldMatrix, renderGroup } = TSL;
 const { diffuseColor, metalness, roughness, ambientOcclusion, diffuseContribution } = TSL;
 
 /** `object.userData[DECAL_LAYERS_KEY]`: the decal layers a drawable is in (absent: every layer; a skinned mesh none). */
 export const DECAL_LAYERS_KEY = '__tlDecalLayers';
+
+/** `mesh.userData[DRAWS_SURFACES_KEY] = true`: it draws surfaces that are meshes of their own, and those are the receivers (diagnostics count them, not it). */
+export const DRAWS_SURFACES_KEY = '__tlDrawsSurfaces';
+
+/**
+ * In a material's context (`contextNode`): the world place a pixel's marks are looked up at, and which way the surface
+ * faces there, for a surface drawn elsewhere than the one the decals were put on. A wall carved to its material's heights
+ * takes them as the flat one does: nothing is lost of a mark in a joint deeper than its box, or fades on a side the
+ * projector sees edge-on. Absent: the pixel's own place and its triangle's facing.
+ */
+export const DECAL_PLACE = 'tlDecalPlace';
+export const DECAL_FACING = 'tlDecalFacing';
 
 /**
  * `mesh.userData[DECAL_SURFACE_KEY]`: a level surface clipped decals may be cut from (a block chunk's, a
@@ -635,13 +649,15 @@ interface DecalBlend {
   readonly bend: N | null;
 }
 
-/** The decals over this pixel, blended in sort order (see the module comment), for the channels in `uses`. */
-function evaluate(n: DecalNodes, uses: number): DecalBlend {
+/** The decals over this pixel, blended in sort order (see the module comment), for the channels in `uses`; `context`: the material's. */
+function evaluate(n: DecalNodes, uses: number, context: Readonly<Record<string, N>>): DecalBlend {
   // The world position from the view position the lighting uses (a per-camera matrix), not three's `positionWorld`,
   // whose object matrix is a uniform updated for every draw: the decal steps add no per-draw work of their own.
-  const p = cameraWorldMatrix.mul(vec4(positionView, 1)).xyz.toVar('tlDecalPos');
-  const dpx = dFdx(p).toVar('tlDecalDpx');
-  const dpy = dFdy(p).toVar('tlDecalDpy');
+  const p = (context[DECAL_PLACE] ?? cameraWorldMatrix.mul(vec4(positionView, 1)).xyz).toVar('tlDecalPos');
+  // Taken outside every branch, where a derivative has a meaning (three writes a variable where it is first read).
+  const [dpx, dpy] = [property('vec3', 'tlDecalDpx'), property('vec3', 'tlDecalDpy')];
+  dpx.assign(dFdx(p));
+  dpy.assign(dFdy(p));
   const has = (bit: number): boolean => (uses & bit) !== 0;
   const over = (name: string, bit: number, zero: N): Over | null => (has(bit) ? { p: zero.toVar(`tlDecal${name}`), t: float(1).toVar(`tlDecal${name}Left`) } : null);
   const b: DecalBlend = {
@@ -682,7 +698,7 @@ function evaluate(n: DecalNodes, uses: number): DecalBlend {
       // Only a pixel whose cell lists decals goes on: its facing, its distance, its object's layers.
       const toEye = cameraPosition.sub(p);
       const face = normalize(cross(dpx, dpy));
-      const ng = select(dot(face, toEye).lessThan(0), face.negate(), face).toVar('tlDecalFacing');
+      const ng = (context[DECAL_FACING] ?? select(dot(face, toEye).lessThan(0), face.negate(), face)).toVar('tlDecalFacing');
       const distance = length(toEye).toVar('tlDecalDistance');
       const layers = (uses & DECAL_LAYER_TEST_BIT) !== 0 ? int(objectLayers).toVar('tlDecalLayers') : null;
       Loop(count, ({ i }: { i: N }) => {
@@ -821,7 +837,7 @@ export function installProjectedDecalSteps(): void {
       return out;
     }
     // First: the blend sits before anything the material's own colour reads (a graph may read the normal).
-    const b = evaluate(light.nodesOf(), light.uses);
+    const b = evaluate(light.nodesOf(), light.uses, builder.context);
     blends.set(builder, b);
     const out = diffuse.call(this, builder);
     if (!isShadow) {

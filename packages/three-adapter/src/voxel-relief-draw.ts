@@ -7,14 +7,18 @@
  * and one indirect draw carves them in its vertex stage (voxel-relief-program.ts). Which surfaces those are changes
  * with the pool's lists; how finely they are split, with every frame. Nothing is derived or sent again as the eye moves.
  *
- * A surface is carved whole or drawn flat whole. Beside one drawn flat (a decal lies on it, its patches have not come,
- * the store is full) the carving comes to rest, so the two still meet.
+ * A surface is carved whole or drawn flat whole. Beside one drawn flat (something must find it as it is, its patches
+ * have not come, the store is full) the carving comes to rest, so the two still meet.
+ *
+ * Decals lie on carved faces as on flat ones: while one reaches a surface in view, this draw takes them as any other
+ * receiver does. What else such a surface has (terrain, sloped blocks) its own mesh draws, for the shared draw takes none.
  *
  * What is carved is decided once for all the pictures of a split screen, by the eye nearest to it. Each picture's faces
  * are split apart, for its own eye and size.
  *
  * The surfaces of the world's structure grids are carved with its own, in the same draw, each in the frame of its grid
- * (voxel-relief-grid.ts). Those draw themselves and are in no shared draw: a carved one leaves its bodies out of its own.
+ * (voxel-relief-grid.ts). Those draw themselves and are in no shared draw. Whatever draws itself and is carved leaves its
+ * bodies out of its own draw.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -25,7 +29,7 @@ import { disposeSharingGeometry } from './dispose';
 import type { N } from './effects-tsl';
 import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { drawnLive, programRefused } from './node-builds';
-import { DECAL_LAYERS_KEY } from './projected-decals';
+import { DECAL_LAYERS_KEY, DRAWS_SURFACES_KEY, objectDecalLayers } from './projected-decals';
 import { EYE, type CullView } from './view-cull';
 import { keepFromOcclusion, KEPT_AS_CUT } from './view-hidden';
 import { GROUND_FRAMES } from './voxel-ground-rows';
@@ -42,6 +46,9 @@ const TSL: N = TSLTyped;
 /** Metres past its reach a surface keeps its patches on the GPU, so one at the edge does not send them again and again. */
 const KEEP_M = 8;
 
+/** Why a surface must be a draw of its own: something has to find it `whole` and flat, or decals leave `marks` on it (null: it need not). */
+export type OwnReason = 'whole' | 'marks' | null;
+
 /** A chunk's surface as the carving sees it. */
 export interface ReliefSurface {
   readonly mesh: THREE.Mesh;
@@ -49,10 +56,12 @@ export interface ReliefSurface {
   readonly at: readonly [number, number, number];
   /** Its bodies as patches (null: it has bodies whose patches have not come). */
   readonly part: ReliefPart | null;
-  /** It draws itself, and has a row only while its patches are on the GPU (else the pool draws it, by the row it gave it). */
+  /** It always draws itself, and has a row only while its patches are on the GPU (else the pool draws it where it need not, by the row it gave it). */
   readonly own: boolean;
-  /** Whether it may be carved now: the view draws it, and nothing asks for it whole and flat. */
-  readonly free: () => boolean;
+  /** Why it must draw itself now, or that no picture shows it (`hidden`). It may be carved unless it is that or must be `whole`. */
+  readonly now: () => OwnReason | 'hidden';
+  /** In the world. */
+  readonly sphere: THREE.Sphere;
   /** Its row in the world's table (−1: none), and where it stands in its frame (metres). */
   row: number;
   readonly place: THREE.Vector3;
@@ -61,11 +70,16 @@ export interface ReliefSurface {
   away: number;
   /** Its bodies are drawn from their patches. */
   carved: boolean;
+  /** Its own mesh leaves them out of the pictures they are carved in. */
+  cut: boolean;
 }
 
-export function reliefSurface(mesh: THREE.Mesh, bodies: SurfaceBodies, own: boolean, free: () => boolean): ReliefSurface {
-  return { mesh, at: bodies.at, part: bodies.part, own, free, row: -1, place: new THREE.Vector3(), lease: null, away: 0, carved: false };
+export function reliefSurface(mesh: THREE.Mesh, bodies: SurfaceBodies, own: boolean, now: () => OwnReason | 'hidden'): ReliefSurface {
+  return { mesh, at: bodies.at, part: bodies.part, own, now, sphere: new THREE.Sphere(), row: -1, place: new THREE.Vector3(), lease: null, away: 0, carved: false, cut: false };
 }
+
+/** Whether the view draws `s` by its own mesh, all of it that is not carved. */
+const drawsItself = (s: ReliefSurface): boolean => s.own || s.now() === 'marks';
 
 /** The surfaces that stand in one frame: a world's own, or those of a structure grid in it. */
 export interface ReliefFrame {
@@ -128,8 +142,8 @@ export class VoxelReliefDraw {
   private ready = false;
   /** The surfaces whose patches are on the GPU. */
   private readonly held = new Set<ReliefSurface>();
-  /** The surfaces within reach, and whether each was free to be carved, as last chosen. */
-  private readonly reached = new Map<ReliefSurface, boolean>();
+  /** The surfaces within reach, and what each said ({@link ReliefSurface.now}) as last chosen. */
+  private readonly reached = new Map<ReliefSurface, OwnReason | 'hidden'>();
   /** The frames the carved ones stand in, by number (the world's own, then grids'), and where each grid stood when last drawn. */
   private frames: readonly ReliefFrame[] = [];
   private stood: ReadonlyMap<ReliefFrame, FrameStand> = new Map();
@@ -165,7 +179,9 @@ export class VoxelReliefDraw {
     mesh.receiveShadow = receiveShadow;
     mesh.renderOrder = renderOrder;
     // (One that draws itself does so whole where this may be left out.)
-    mesh.userData[STAND_INS_KEY] = () => new Set(this.inView.flatMap((list) => list.filter((s) => !s.own).map((s) => s.mesh)));
+    mesh.userData[STAND_INS_KEY] = () => new Set(this.inView.flatMap((list) => list.filter((s) => !s.cut).map((s) => s.mesh)));
+    mesh.userData[DRAWS_SURFACES_KEY] = true;
+    mesh.userData[DECAL_LAYERS_KEY] = 0;
     // Picking runs against the surfaces themselves.
     mesh.raycast = () => undefined;
     // What is split for the pictures is no other camera's: those draw the surfaces whole.
@@ -178,12 +194,6 @@ export class VoxelReliefDraw {
     root.add(mesh);
     mesh.updateMatrixWorld(true);
     this.mesh = mesh;
-    this.noDecals();
-  }
-
-  /** It takes no decal: a surface one reaches is drawn flat, on its own. */
-  noDecals(): void {
-    this.mesh.userData[DECAL_LAYERS_KEY] = 0;
   }
 
   /** Carve as `s` says from now on ({@link NO_RELIEF}: everything is drawn flat); true when that is something else. */
@@ -207,10 +217,15 @@ export class VoxelReliefDraw {
     return this.asked && this.built && !this.ready && !programRefused(this.material);
   }
 
-  /** Whether one of the surfaces within reach may be carved now that might not be when they were chosen, or the reverse. */
+  /** Whether one of the surfaces within reach says something else now than when they were chosen: it may be carved, or may not, or decals came to it or left. */
   get outdated(): boolean {
-    for (const [s, free] of this.reached) if (s.free() !== free) return true;
+    for (const [s, said] of this.reached) if (s.now() !== said) return true;
     return false;
+  }
+
+  /** Whether a live frame of `scene` may have to do without it, for want of its program: the flat bodies are drawn then. */
+  mayBeMissing(scene: THREE.Object3D): boolean {
+    return mayBeLeftOut(scene, this.mesh);
   }
 
   /**
@@ -259,9 +274,9 @@ export class VoxelReliefDraw {
           s.away = Math.min(s.away, Math.hypot(out('x'), out('y'), out('z')));
         }
         if (s.away >= reach) continue;
-        const free = s.free();
-        this.reached.set(s, free);
-        if (free && s.part !== null && s.part.patches.length > 0) near.push([s, frame]);
+        const now = s.now();
+        this.reached.set(s, now);
+        if (now !== 'hidden' && now !== 'whole' && s.part !== null && s.part.patches.length > 0) near.push([s, frame]);
       }
     }
     return near.sort((a, b) => a[0].away - b[0].away);
@@ -273,6 +288,12 @@ export class VoxelReliefDraw {
     this.cameras = cameras;
     this.pass.list(inView);
     this.mesh.visible = inView.some((_, k) => this.pass.draws(k));
+    // It takes the decals that reach the surfaces in view (all of them are in the same layers); without any its pixels look for none.
+    const marked = inView.flat().filter((s) => s.now() === 'marks');
+    const reach = this.mesh.geometry.boundingSphere!.makeEmpty();
+    for (const s of marked) reach.union(s.sphere);
+    reach.applyMatrix4(_stand.copy(this.mesh.matrixWorld).invert());
+    this.mesh.userData[DECAL_LAYERS_KEY] = marked.length > 0 ? objectDecalLayers(marked[0]!.mesh) : 0;
   }
 
   /**
@@ -306,6 +327,11 @@ export class VoxelReliefDraw {
     this.view.stand(grids);
   }
 
+  /** `s` is drawn flat until the surfaces are chosen again. */
+  flatten(s: ReliefSurface): void {
+    this.carve(s, false);
+  }
+
   /** `s` went, or is drawn flat for good: its patches' room is free. */
   drop(s: ReliefSurface): void {
     if (s.lease === null) return;
@@ -335,26 +361,26 @@ export class VoxelReliefDraw {
     return true;
   }
 
-  /** `s` is carved from now on, or drawn flat. One that draws itself leaves its bodies out of the pictures it is carved in. */
+  /** `s` is carved from now on, or drawn flat. Where it draws itself, it leaves its bodies out of the pictures they are carved in. */
   private carve(s: ReliefSurface, on: boolean): void {
-    if (s.carved === on) return;
     s.carved = on;
-    if (!s.own) return;
+    const cut = on && drawsItself(s);
+    if (s.cut === cut) return;
+    s.cut = cut;
     const { mesh } = s;
     const { geometry } = mesh;
-    keepFromOcclusion(mesh, on, KEPT_AS_CUT);
-    mesh.onBeforeRender = !on
+    keepFromOcclusion(mesh, cut, KEPT_AS_CUT);
+    mesh.onBeforeRender = !cut
       ? NO_HOOK
       : (renderer, scene, camera) => {
-          // Where the carved draw may be left out of a live frame, for want of its program, the flat bodies are drawn.
-          if (!this.cameras.includes(camera) || (drawnLive(renderer, scene, camera) && mayBeLeftOut(scene, this.mesh))) return;
+          if (!this.cameras.includes(camera) || (drawnLive(renderer, scene, camera) && this.mayBeMissing(scene))) return;
           const { count } = geometry.index!;
           const rest = count - s.part!.bodyIndices;
           // A range past the end is no draw at all; one of nothing would be, and WebGPU warns of it.
           geometry.setDrawRange(rest > 0 ? 0 : count + 1, rest);
         };
     // Everything else that reads or draws it takes all of it.
-    mesh.onAfterRender = !on ? NO_HOOK : () => geometry.setDrawRange(0, Infinity);
+    mesh.onAfterRender = !cut ? NO_HOOK : () => geometry.setDrawRange(0, Infinity);
   }
 
   stats(): VoxelReliefStats {

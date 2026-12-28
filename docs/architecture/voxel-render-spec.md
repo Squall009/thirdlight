@@ -820,8 +820,16 @@ stand farther apart), and one that turns away from the eye is bent into view (a 
 would mirror the sky). Whether a point lies under a roof is read at each vertex; as these stand closer than the sun
 field's columns, it goes over from column to column there (`SUN_FIELD_SOFT_COVER_KEY`). The program is built ahead in
 the background like the pool's; until it is there everything is drawn flat. A chunk is carved whole or drawn flat
-whole. **Flat**: one a projected decal lies on, one with a see-through subject behind it, one whose patches
-have not come; beside it the carving comes to rest over 25 cm.
+whole. **Flat**: one with a see-through subject behind it, one whose patches have not come; beside it the carving comes
+to rest over 25 cm.
+
+**Marks.** A surface a projected decal reaches is a draw of its own, as everywhere (the shared draws take none), and
+stays carved: its mesh draws what is not carved of it, as a structure's does, and the carved draw takes the world's
+decals while such a surface is in view. A carved pixel looks its marks up at the place on its flat face that it lies
+below, and by that face's facing (`DECAL_PLACE`, `DECAL_FACING`, which the program's context answers): a mark lies over
+the stones and through the joints as it was put on the wall. By its own place a mark would end where a joint is deeper
+than its box reaches, and by its own facing fade on a joint's sides. A clipped decal, a mesh cut from the flat surface,
+stays in its plane and hides the joints under it.
 
 **Settings.** `voxelWorld.levels.relief` (metres from the camera, 0: none; default 16 m = `DEFAULT_RELIEF_RADIUS_CELLS`,
 never past `level0`): carved whole to 4 m before it, fading to flat at it (`reliefFade`). It scales by its tier's own
