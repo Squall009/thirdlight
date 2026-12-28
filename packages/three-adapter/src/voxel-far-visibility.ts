@@ -51,6 +51,7 @@ import { motionFrame, OWN_MOTION_KEY, worldMotion } from './motion-vectors';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
 import { drawInPart, textureSizeOf, type TargetRoom } from './picture-part';
 import { oneByProgramKey, programKeyOf } from './program-warmer';
+import { DECALS_REACH_KEY } from './projected-decals';
 import { markOwnMatrices } from './scene-matrices';
 import { texelTexture } from './texel-texture-node';
 import { FAR_PAGE_CELLS, faceOfCode, INSIDE_FACE_CODE, type FarBrickTextures } from './voxel-far-brick-field';
@@ -314,6 +315,8 @@ export class FarVisibility {
     quad.visible = false;
     // Drawn after the frame's depth pyramid (the march it starts reads it), in the frame's second pass.
     quad.userData[AFTER_PYRAMID_KEY] = true;
+    // It goes where the camera goes, and what it shows is far from there: a mark the camera stands in is none of its.
+    quad.userData[DECALS_REACH_KEY] = false;
     quad.userData[OWN_PASS_KEY] = { scene: this.scene, target: this.target, draws: (frame) => this.programs(frame) } satisfies OwnPass;
     quad.onBeforeRender = (renderer, scene, camera) => {
       quad.matrixWorld.copy(camera.matrixWorld);

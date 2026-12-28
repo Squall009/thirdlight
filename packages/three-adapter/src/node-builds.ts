@@ -42,9 +42,12 @@ export const PIPELINE_MARK = 'tl:pipeline';
  * How long (ms) a node build, pipeline or program no object uses any more is
  * kept for one made in its place: a re-bake's new objects are drawn within a
  * second or two of the old ones going (the command's round trip, the blobs
- * read, the sets prepared on a worker), with room to spare.
+ * read, the sets prepared on a worker). A level that follows another has the
+ * last of what it brings, its characters, in the picture ten to twenty
+ * seconds after the first was let go, and what a scene shows once to have
+ * every program built is let go for the level that needs them.
  */
-export const RELEASED_BUILD_KEEP_MS = 10_000;
+export const RELEASED_BUILD_KEEP_MS = 30_000;
 
 /**
  * The page flag that shortens the hold (`?buildKeep=<ms>`, 0 up to RELEASED_BUILD_KEEP_MS): a leak test

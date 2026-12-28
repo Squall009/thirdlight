@@ -1500,7 +1500,8 @@ traced scene (`SurfaceLightRuntime.arrive`), and what comes next would have it l
 effect outputs of one look (`effects-share.ts`: a play's particles are attributes of its own instanced geometry). What the projected decals
 blend only grows, so a mark that comes and goes builds nothing again. An object a decal comes to reach is drawn with its
 own program in live frames until the one with decals is built in the background (`decal-programs.ts`; past
-`DECAL_PROGRAM_WAIT_MS` the draw builds it). A graph material whose texture is still loading reads one texel of its
+`DECAL_PROGRAM_WAIT_MS` the draw builds it). The far field takes none (`DECALS_REACH_KEY`): it is shaded on a quad that goes
+with the camera, whose place says nothing of what is drawn. A graph material whose texture is still loading reads one texel of its
 absent value with the traits the texture will have (`material-library.ts`), so the program built ahead is the one it
 keeps. Effects a script plays by id are named by no scene: once the scenes are ready and nothing else builds, the player
 makes one play of each ahead, one every `EFFECT_PREPARE_GAP_MS` (`adapter-effects.ts`; not one that fills a batch by
