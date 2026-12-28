@@ -98,7 +98,7 @@ export function blockControls(blocks: () => GameplayBlocks | null, stepIndex: ()
 }
 
 /** `ctx.save` over the scripts' saved values (JSON values, kept across restarts). */
-export function saveStoreControl(store: Map<string, unknown>) {
+function saveStoreControl(store: Map<string, unknown>) {
   return Object.freeze({
     get: (key: string): unknown => (store.has(String(key)) ? structuredClone(store.get(String(key))) : undefined),
     set: (key: string, value: unknown): boolean => {
@@ -119,6 +119,12 @@ export function saveStoreControl(store: Map<string, unknown>) {
     },
     keys: (): string[] => [...store.keys()].sort(),
   });
+}
+
+/** The scripts' saved values: the store, and `ctx.save` over it. */
+export function savedValues(): { readonly store: Map<string, unknown>; readonly control: ReturnType<typeof saveStoreControl> } {
+  const store = new Map<string, unknown>();
+  return { store, control: saveStoreControl(store) };
 }
 
 /** The start's injected variables into `ctx.save` (at the start and at every restart). */

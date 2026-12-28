@@ -237,6 +237,7 @@ class Running implements HeadlessGame {
     rt.takeAudioRequests?.();
     rt.takeEffectRequests?.();
     rt.takeDecalRequests?.();
+    rt.takeWaterSurfaces?.();
     rt.takeMaterialChanges?.();
     rt.takeUiOutput?.();
     rt.takeBindingRequests?.();

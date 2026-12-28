@@ -749,6 +749,7 @@ export class VoxelWorldHost {
   step(foci: VoxelFoci, later?: (round: () => void) => void): void {
     const s = this.streamer;
     if (s === null || this.disposed) return;
+    this.settler?.setPlaces(this.settings.ring.loadRadius, foci.stream, foci.collide);
     // One Problems line a far cache build, in the backend's words: nothing is drawn past the rings until it lands.
     const building = s.far?.buildingNote() ?? null;
     if (building !== null) this.events.problem?.(VOXEL_FAR_CACHE_BUILDING_PROBLEM, `${building} — nothing is drawn past the near rings until it lands; the scene's ready does not wait for it`);
@@ -960,7 +961,14 @@ export class VoxelWorldHost {
   /** The liquid of the world grid's column at a point (metres): in it, or under the point within a few metres (`liquidColumnAt`; null: none, or not resident). */
   liquidAt(x: number, y: number, z: number): LiquidColumnAnswer | null {
     const s = this.streamer;
-    return s === null || ![x, y, z].every(Number.isFinite) ? null : liquidColumnAt(residentFlowCells(s), s.flow.field, x, y, z);
+    if (s === null || ![x, y, z].every(Number.isFinite)) return null;
+    const a = liquidColumnAt(residentFlowCells(s), s.flow.field, x, y, z);
+    // Water that moves is held finer, and newer, than its cells show: where it stands and how fast it runs now.
+    const m = VOXEL_SIZE_M;
+    const held = a === null ? null : (this.settler?.settle.levelAt(Math.floor(x / m), Math.floor((a.surface - 1e-6) / m), Math.floor(z / m)) ?? null);
+    if (a === null || held === null || held.material !== a.material) return a;
+    const surface = held.level * m;
+    return { ...a, surface, inside: a.inside && y < surface, flow: [held.u * m, a.flow[1], held.w * m] };
   }
 
   /**
@@ -997,10 +1005,10 @@ export class VoxelWorldHost {
     const s = this.streamer;
     if (t === null || s === null || this.disposed) return;
     const n = t.due(step, hz);
-    if (n === 0 || t.settle.asleep) return;
+    if (n === 0 || t.settle.idle) return;
     threadProfiler.begin(SETTLE_SPAN);
     try {
-      for (let i = 0; i < n && !t.settle.asleep; i++) {
+      for (let i = 0; i < n && !t.settle.idle; i++) {
         const t0 = performance.now();
         const chunks = t.tick();
         if (chunks.length > 0) {
@@ -1024,10 +1032,16 @@ export class VoxelWorldHost {
     }
   }
 
+  /** The surfaces of the water that moved since the last call, for the picture (`FluidSettle.takeSurfaces`; none: none did). */
+  takeWaterSurfaces(): Float32Array<ArrayBuffer>[] {
+    const moved = this.settler?.settle.takeSurfaces() ?? null;
+    return moved === null ? [] : [moved];
+  }
+
   /** The settle's counts (null: no world open): its stats, active and parked cells, ticks over its slice. */
-  get settleState(): (SettleStats & { readonly active: number; readonly parked: number; readonly overSlice: number }) | null {
+  get settleState(): (SettleStats & { readonly active: number; readonly parked: number; readonly held: number; readonly frozenTiles: number; readonly overSlice: number }) | null {
     const t = this.settler;
-    return t === null ? null : { ...t.settle.stats, active: t.settle.activeCount, parked: t.settle.parkedCount, overSlice: this.settleOverSlice };
+    return t === null ? null : { ...t.settle.stats, active: t.settle.activeCount, parked: t.settle.parkedCount, held: t.settle.heldCount, frozenTiles: t.settle.frozenCount, overSlice: this.settleOverSlice };
   }
 
   /** The world's prop lighting channel (null until the world is open): what the light tracer reads, with `coverageAt`. */

@@ -703,6 +703,8 @@ export class VoxelLiquidDraws {
     m.liquidPart = this.kept(part);
     if (m.liquid !== null) {
       m.group.add(m.liquid);
+      // Its chunk's draw stands still, so nothing else puts the new mesh where the chunk is.
+      m.liquid.updateMatrixWorld(true);
       m.bytes += geometryBytes(m.liquid.geometry);
       this.shown(m.liquid, m.leftOut);
     }

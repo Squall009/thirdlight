@@ -14,6 +14,7 @@ import type * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 
+import type { MovingWater } from './moving-water';
 import type { N } from './effects-tsl';
 import { andMask } from './dither-fade';
 import { applyFluidShader, fluidOrder, FluidUniforms, type FluidEnv, type FluidGraphDraw, type FluidSurface } from './fluid-shader';
@@ -112,7 +113,7 @@ export class LibraryFluids {
   private readonly offGpu: () => void;
 
   constructor(
-    readonly env: FluidEnv & { readonly ripples: RippleField; readonly interactions?: PerGroup<InteractionField>; readonly windNow?: () => { readonly dirX: number; readonly dirZ: number; readonly speed: number } },
+    readonly env: FluidEnv & { readonly ripples: RippleField; readonly moving?: MovingWater; readonly interactions?: PerGroup<InteractionField>; readonly windNow?: () => { readonly dirX: number; readonly dirZ: number; readonly speed: number } },
     private readonly loadTexture: (assetId: string, holder: string) => Promise<THREE.Texture | null>,
     private readonly releaseTextures: (holder: string) => void,
     private readonly changed: () => void,
@@ -124,7 +125,7 @@ export class LibraryFluids {
     this.fogMarch = new FogMarch(() => fogRows[this.tier], () => this.changed(), env.interactions ?? null);
     env.ripples.resize(this.terms().rippleTexels);
     this.rippleFields = new PerGroup(env.ripples, () => env.ripples.another(), (field) => field.dispose());
-    this.offBytes = residentBytes.register('fluidRipples', () => this.rippleFields.all.reduce((n, f) => n + f.bytes(), 0));
+    this.offBytes = residentBytes.register('fluidRipples', () => this.rippleFields.all.reduce((n, f) => n + f.bytes(), env.moving?.bytes() ?? 0));
     // Hidden with the liquid draws (voxel-world-draws.ts registers those): the ripples held still, the underwater stage at
     // rest (its body skipped, the post output's program unchanged).
     this.offGpu = gpuPassHides.register({
@@ -159,6 +160,14 @@ export class LibraryFluids {
   /** A splash (world x, z; strength 0–1): it ripples whatever water is drawn there. */
   splash(x: number, z: number, strength: number): void {
     for (const field of this.rippleFields.all) field.splash(x, z, strength);
+  }
+
+  /** The surfaces of the water that moved since the last frame, for pictures seen by `cameras`, at `now` (seconds). */
+  waterMoved(told: readonly Float32Array[], cameras: readonly THREE.Camera[], now: number): void {
+    const { moving } = this.env;
+    if (moving === undefined || (told.length === 0 && !moving.holds)) return;
+    if (told.length > 0) moving.take(told, cameras.map((c) => [c.position.x, c.position.z] as const));
+    if (moving.frame(now)) this.changed();
   }
 
   /**
@@ -296,6 +305,7 @@ export class LibraryFluids {
     this.offGpu();
     this.fogMarch.dispose();
     for (const field of this.rippleFields.all) field.dispose();
+    this.env.moving?.dispose();
     this.water?.release();
     this.water = null;
     this.refresh.clear();

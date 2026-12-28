@@ -91,6 +91,7 @@ import { EyeNodes, type EyeList } from './view-eyes';
 import { WindField, type WindFieldWind, type WindSample, type WindZoneLike } from './wind-field';
 import { InteractionField } from './interaction-field';
 import { RippleField } from './fluid-ripples';
+import { MovingWater } from './moving-water';
 import { PerGroup } from './picture-groups';
 import { SubjectBend } from './subject-bend';
 import { installFoliage, isFoliage } from './foliage-nodes';
@@ -223,6 +224,8 @@ export interface MaterialLibrary {
    * interactive fog (drifting with the wind).
    */
   fluidFrame(renderer: Parameters<RippleField['update']>[0], cameras: readonly THREE.Camera[], now: number): void;
+  /** The surfaces of the water that moved since the last frame (`Runtime.takeWaterSurfaces`). */
+  waterMoved(told: readonly Float32Array[], cameras: readonly THREE.Camera[], now: number): void;
   /** A splash (world x, z; strength 0–1) on whatever fluid is drawn there. */
   splash(x: number, z: number, strength: number): void;
   /**
@@ -365,12 +368,13 @@ function createNodeGlobals() {
 }
 
 /** What follows the frame's pictures: their eyes, the wind (its zones, the global wind), and the fields round each eye, over the library's shared uniforms. */
-function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField, interactions: PerGroup<InteractionField>, fluids: LibraryFluids): Pick<MaterialLibrary, 'interaction' | 'interactions' | 'ripples' | 'fluidFrame' | 'splash' | 'enter' | 'setViewEyes' | 'setPictures' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'windMostAt' | 'windRevision' | 'setWind' | 'windSample'> {
+function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField, interactions: PerGroup<InteractionField>, fluids: LibraryFluids): Pick<MaterialLibrary, 'interaction' | 'interactions' | 'ripples' | 'fluidFrame' | 'waterMoved' | 'splash' | 'enter' | 'setViewEyes' | 'setPictures' | 'setWindZones' | 'windState' | 'globalWind' | 'windAtPoint' | 'windMostAt' | 'windRevision' | 'setWind' | 'windSample'> {
   return {
     interaction: interactions.first,
     interactions,
     ripples: fluids.ripples,
     fluidFrame: (renderer, cameras, now) => fluids.fluidFrame(renderer, cameras, now),
+    waterMoved: (told, cameras, now) => fluids.waterMoved(told, cameras, now),
     splash: (x, z, strength) => fluids.splash(x, z, strength),
     enter(camera) {
       windField.enter(camera);
@@ -609,7 +613,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   const nodeRefresh = new WeakMap<THREE.Material, () => void>();
   const refreshNodes = (m: THREE.Material): void => void nodeRefresh.get(m)?.();
   /** The fluid shader's side: its clock and the waves' wind, the tier, the clock's holds, the graphs fluid draws hold. */
-  const fluids = new LibraryFluids({ time: nodeGlobals.fluidTime, wind: windField.waveSample, ripples: new RippleField(interaction), interactions, windNow: () => windField.global() }, (id, holder) => texture(id, holder), (holder) => holds.releaseHolder(holder), () => options.onChange?.());
+  const fluids = new LibraryFluids({ time: nodeGlobals.fluidTime, wind: windField.waveSample, ripples: new RippleField(interaction), moving: new MovingWater(), interactions, windNow: () => windField.global() }, (id, holder) => texture(id, holder), (holder) => holds.releaseHolder(holder), () => options.onChange?.());
 
   /** What a built material depends on: its definition, and a decal's trim sheet (its cell and textures are read from there). */
   const defKeyOf = (d: MaterialDefLike): string => {

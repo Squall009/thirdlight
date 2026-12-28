@@ -16,7 +16,8 @@ import {
   createWorldStore,
   regionFilesColumns,
   isLiquidRole,
-  SETTLE_CELLS_PER_TICK,
+  SETTLE_SPANS_PER_TICK,
+  SETTLE_STEP_UNITS,
   SETTLE_TICK_HZ,
   SHAPE_FULL,
   valueOf,
@@ -269,7 +270,9 @@ describe('the settle on the town', () => {
       const st = o.host.settleState!;
       process.stderr.write(`${JSON.stringify({ pond: pond.cells.length, top: pond.top, ran: ticks, ...st })}\n`);
       expect(st.active).toBe(0);
-      expect(volume(read, pond.box), 'fill steps kept').toBe(total);
+      // Held to the unit (settle.test.ts); the cells, whole steps, stand within half a step a column of it.
+      const columns = pond.cells.length + LEN;
+      expect(Math.abs(volume(read, pond.box) - total), 'fill steps kept').toBeLessThanOrEqual(columns / 2);
       expect(st.added).toBe(0);
       const t = pond.trench;
       const channel: number[] = [];
@@ -282,8 +285,8 @@ describe('the settle on the town', () => {
       expect(Math.max(...all) - Math.min(...all), 'one level within a step').toBeLessThanOrEqual(1);
       // The pond dropped by the steps the channel holds (its columns' surfaces summed: the pond's own rows).
       const inChannel = volume(read, t);
-      expect(pondBefore - pondNow.reduce((a, b) => a + b, 0)).toBe(inChannel);
-      expect(st.movedMax).toBeLessThanOrEqual(SETTLE_CELLS_PER_TICK);
+      expect(Math.abs(pondBefore - pondNow.reduce((a, b) => a + b, 0) - inChannel)).toBeLessThanOrEqual(columns / 2);
+      expect(st.movedMax).toBeLessThanOrEqual(SETTLE_SPANS_PER_TICK);
     } finally {
       await o.close();
     }
@@ -308,6 +311,35 @@ describe('the settle on the town', () => {
       const t = pond.trench;
       // Every column of the channel at the source's level, a step either way (rest).
       for (let x = t[0]; x <= t[3]; x++) for (let z = t[2]; z <= t[5]; z++) expect(Math.abs(surface(read, x, z, t[1], t[4])! - Math.round(level * SHAPE_FULL))).toBeLessThanOrEqual(1);
+    } finally {
+      await o.close();
+    }
+  });
+
+  it('stops where nobody is near, and goes on when somebody comes back', { timeout: 120_000 }, async () => {
+    const o = await open(dir, pond.box);
+    try {
+      const read = (x: number, y: number, z: number): number => valueOf(o.s.voxelAt(x, y, z, R));
+      const at: [number, number, number] = [pond.seed[0] * m, pond.top * m, pond.seed[2] * m];
+      const visit = (p: readonly [number, number, number]): void => o.host.step({ stream: [p], collide: [] });
+      visit(at);
+      dig(o, pond.trench);
+      for (let i = 0; i < 5; i++) o.host.settleStep(++o.step, SETTLE_TICK_HZ);
+      expect(o.host.settleState!.active).toBeGreaterThan(0);
+      // The world is loaded 48 m round the visitor, so water moves up to a chunk short of that: from 40 m off the pond's
+      // cells are still loaded, and still.
+      visit([at[0] + 40, at[1], at[2]]);
+      for (let i = 0; i < 30; i++) o.host.settleStep(++o.step, SETTLE_TICK_HZ);
+      const left = o.host.settleState!;
+      const channel = volume(read, pond.trench);
+      expect({ active: left.active, held: left.held }).toEqual({ active: 0, held: 0 });
+      expect(left.frozenTiles).toBeGreaterThan(0);
+      for (let i = 0; i < 100; i++) o.host.settleStep(++o.step, SETTLE_TICK_HZ);
+      expect(o.host.settleState!.moved).toBe(left.moved);
+      expect(volume(read, pond.trench)).toBe(channel);
+      visit(at);
+      settle(o, 4000);
+      expect(volume(read, pond.trench)).toBeGreaterThan(channel);
     } finally {
       await o.close();
     }
@@ -371,7 +403,22 @@ describe('the settle on the town', () => {
       expect(cellsOf(c.s, pond.box, true), 'the save holds the cells as they were (but the banks\' wetness)').toEqual(at15dry);
       settle(c, 4000);
       expect(c.host.settleState!.active).toBe(0);
-      expect(cellsOf(c.s, pond.box, true), 'restored, it settles to the same cells').toEqual(restDry);
+      // Its momentum is not saved, so it comes to rest another way: every column within a step of the first run's.
+      const surfaces = (of: Iterable<string>): Map<string, number> => {
+        const top = new Map<string, number>();
+        for (const l of of) {
+          const [at, v] = l.split('=') as [string, string];
+          const [x, y, z] = at.split(',').map(Number) as [number, number, number];
+          top.set(`${x},${z}`, Math.max(top.get(`${x},${z}`) ?? -Infinity, y * SHAPE_FULL + valueShape(Number(v))));
+        }
+        return top;
+      };
+      const first = surfaces(restDry.filter((l) => isWater(Number(l.split('=')[1]))));
+      const again = surfaces(cellsOf(c.s, pond.box, true).filter((l) => isWater(Number(l.split('=')[1]))));
+      const t = pond.trench;
+      const columns = pond.cells.map(([x, z]) => `${x},${z}`);
+      for (let x = t[0]; x <= t[3]; x++) for (let z = t[2]; z <= t[5]; z++) columns.push(`${x},${z}`);
+      for (const at of columns) expect(Math.abs(again.get(at)! - first.get(at)!), at).toBeLessThanOrEqual(1);
     } finally {
       await c.close();
     }
@@ -412,7 +459,10 @@ describe('the sea and the water table', () => {
         expect(valueShape(read(x, 4, z)), `pocket's top row ${x},${z}`).toBeGreaterThanOrEqual(SHAPE_FULL - 1);
       }
       for (let x = 30; x <= 56; x++) for (let z = 30; z <= 56; z++) expect(surface(read, x, z, 8, 13)).toBe(12 * SHAPE_FULL);
-      expect(st.added, 'the sea gave what the pocket and shaft hold').toBe(volume(read, [40, 2, 40, 45, 7, 45]));
+      // What it gave is what they hold, and a little more under pressure (a 32nd of the 7 cells over the pocket's roof).
+      const gave = st.added / SETTLE_STEP_UNITS - volume(read, [40, 2, 40, 45, 7, 45]);
+      expect(gave, 'the sea gave what the pocket and shaft hold').toBeGreaterThanOrEqual(0);
+      expect(gave).toBeLessThanOrEqual(36 * 4);
     } finally {
       await o.close();
     }

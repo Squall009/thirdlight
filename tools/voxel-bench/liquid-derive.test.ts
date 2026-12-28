@@ -104,11 +104,11 @@ class Cells {
     return this.kind(x, y, z) > 0 && this.kind(x, y - 1, z) === OPEN ? y * S : null;
   }
 
-  /** Distance from corner (cx, cz) to the nearest cell of row y that is not liquid, by brute force over every cell up to the cap. */
+  /** Distance from corner (cx, cz) to the nearest cell of row y that is no water (nor open right over some), by brute force over every cell up to the cap. */
   shore(cx: number, y: number, cz: number): number {
     let best = Infinity;
     for (let i = cx - R - 1; i <= cx + R; i++) for (let k = cz - R - 1; k <= cz + R; k++) {
-      if (this.kind(i, y, k) > 0) continue;
+      if (this.kind(i, y, k) > 0 || (this.kind(i, y, k) === OPEN && this.kind(i, y - 1, k) > 0)) continue;
       const px = Math.max(0, i - cx, cx - (i + 1));
       const pz = Math.max(0, k - cz, cz - (k + 1));
       best = Math.min(best, Math.hypot(px, pz));

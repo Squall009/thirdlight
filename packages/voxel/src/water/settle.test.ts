@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { recordValue, SHAPE_FULL, valueShape, valueWetness, VOXEL_ROLE } from '../record';
 import { FILL_OUTSIDE, liquidValue } from './level-fill';
-import { FluidSettle, NO_SETTLE_SOURCES, SETTLE_CELLS_PER_TICK, type SettleSources } from './settle';
+import { FluidSettle, NO_SETTLE_SOURCES, SETTLE_CHUNK_WRITES_PER_TICK, SETTLE_READS_PER_TICK, SETTLE_SPANS_PER_TICK, SETTLE_STEP_UNITS, SETTLE_SURFACE_FLOATS, SETTLE_TILE_CELLS, SettleNear, type SettleSources } from './settle';
 
 const WATER = 40;
 const LAVA = 41;
@@ -62,7 +62,9 @@ describe('the settle', () => {
     const ticks = run(world, s, 2000);
     expect(s.asleep).toBe(true);
     expect(ticks).toBeLessThan(2000);
-    expect(world.volume(WATER)).toBe(before);
+    // Held to the unit; the cells, whole steps, stand within half a step a column of it.
+    expect(world.volume(WATER) * SETTLE_STEP_UNITS + s.heldOver(WATER)).toBe(before * SETTLE_STEP_UNITS);
+    expect(Math.abs(world.volume(WATER) - before)).toBeLessThanOrEqual((12 * 3) / 2);
     // At rest every column's surface lies within a step of every other's.
     const tops: number[] = [];
     for (let x = 0; x < 12; x++) for (let z = 0; z < 3; z++) {
@@ -131,7 +133,7 @@ describe('the settle', () => {
     dry.now.delete(k(1, -1, 0));
     const t = new FluidSettle(dry.reader(), 5, () => 1, { ...NO_SETTLE_SOURCES, table: { level: 0.5, material: WATER } });
     t.wakeBox({ minX: 1, maxX: 3, minY: -1, maxY: -1, minZ: 0, maxZ: 0 });
-    run(dry, t, 10);
+    run(dry, t, 40);
     expect(dry.now.get(k(1, -1, 0))).toBe(liquidValue(WATER, SHAPE_FULL));
     expect(dry.now.get(k(3, -1, 0)) ?? 0).toBe(0);
     expect(t.asleep).toBe(true);
@@ -142,7 +144,7 @@ describe('the settle', () => {
     world.outside = (x) => x >= 8;
     const s = new FluidSettle(world.reader(), 3, () => 1);
     s.wakeBox({ minX: 0, maxX: 7, minY: 1, maxY: 1, minZ: 0, maxZ: 0 });
-    run(world, s, 500);
+    run(world, s, 2000);
     expect(s.asleep).toBe(true);
     expect(s.parkedCount).toBeGreaterThan(0);
     world.outside = () => false;
@@ -162,12 +164,142 @@ describe('the settle', () => {
     expect(s.stats.banks).toBeGreaterThan(0);
   });
 
-  it('moves at most its cells a tick and carries the rest in order', () => {
+  it('keeps its bounds in a pool that is all in motion, and carries the rest', () => {
     const world = new MapWorld(trough(120, 120, 60, 2));
     const s = new FluidSettle(world.reader(), 5, () => 1);
     s.wakeBox({ minX: 0, maxX: 119, minY: 1, maxY: 2, minZ: 0, maxZ: 119 });
-    run(world, s, 50);
-    expect(s.stats.movedMax).toBeLessThanOrEqual(SETTLE_CELLS_PER_TICK);
+    run(world, s, 60);
+    // A tile is taken whole, and what a span under way still reads is finished: a tile's spans, a few columns' cells.
+    expect(s.stats.movedMax).toBeLessThanOrEqual(SETTLE_SPANS_PER_TICK);
+    expect(s.stats.readsMax).toBeLessThanOrEqual(SETTLE_READS_PER_TICK + 64);
+    expect(s.stats.writesMax).toBe(SETTLE_CHUNK_WRITES_PER_TICK);
     expect(s.stats.carried).toBeGreaterThan(0);
+  });
+
+  it('surges: water let go runs up the far wall over the level it comes to rest at', () => {
+    const world = new MapWorld(trough(24, 2, 8, 3));
+    const s = new FluidSettle(world.reader(), 5, () => 1);
+    s.wakeBox({ minX: 0, maxX: 23, minY: 1, maxY: 3, minZ: 0, maxZ: 1 });
+    const at = (x: number): number => [1, 2, 3, 4].reduce((n, y) => n + ((world.now.get(k(x, y, 0)) ?? 0) > 0 ? valueShape(world.now.get(k(x, y, 0))!) : 0), 0);
+    let most = 0;
+    for (let t = 0; t < 1500 && !s.asleep; t++) {
+      world.apply(s.tick());
+      most = Math.max(most, at(23));
+    }
+    expect(s.asleep).toBe(true);
+    // Three rows over a third of the floor: one row over all of it.
+    expect(at(23)).toBeGreaterThanOrEqual(SHAPE_FULL - 1);
+    expect(at(23)).toBeLessThanOrEqual(SHAPE_FULL + 1);
+    expect(most).toBeGreaterThan(at(23) + 4);
+  });
+
+  it('answers what it holds while the water moves, and leaves the answer to the cells when it rests', () => {
+    const world = new MapWorld(trough(24, 2, 8, 3));
+    const s = new FluidSettle(world.reader(), 5, () => 1);
+    s.wakeBox({ minX: 0, maxX: 23, minY: 1, maxY: 3, minZ: 0, maxZ: 1 });
+    for (let t = 0; t < 12; t++) world.apply(s.tick());
+    const held = s.levelAt(9, 1, 0);
+    expect(held).not.toBeNull();
+    expect(held!.level).toBeGreaterThan(1);
+    expect(held!.u, 'it runs toward the open half').toBeGreaterThan(1);
+    run(world, s, 1500);
+    expect(s.asleep).toBe(true);
+    expect(s.levelAt(9, 1, 0)).toBeNull();
+  });
+
+  it('rises on the other side of a wall it passes under', () => {
+    // A wall across x 6 down to row 2, open under it (row 1): a full side, an empty one.
+    const cells = trough(13, 1, 6, 6);
+    for (let y = 2; y <= 8; y++) cells.set(k(6, y, 0), ROCK);
+    const world = new MapWorld(cells);
+    const s = new FluidSettle(world.reader(), 5, () => 1);
+    s.wakeBox({ minX: 0, maxX: 12, minY: 1, maxY: 6, minZ: 0, maxZ: 0 });
+    run(world, s, 6000);
+    expect(s.asleep).toBe(true);
+    const at = (x: number): number => [1, 2, 3, 4, 5, 6, 7].reduce((n, y) => n + ((world.now.get(k(x, y, 0)) ?? 0) > 0 && (world.now.get(k(x, y, 0))! & 0xfff) === WATER ? valueShape(world.now.get(k(x, y, 0))!) : 0), 0);
+    expect(Math.abs(at(1) - at(11))).toBeLessThanOrEqual(2);
+    expect(at(11)).toBeGreaterThan(2 * SHAPE_FULL);
+  });
+
+  it('freezes where nobody is near and costs nothing there, and goes on when somebody comes', () => {
+    const world = new MapWorld(trough(40, 2, 8, 3));
+    let somebody = true;
+    const s = new FluidSettle(world.reader(), 5, () => 1, NO_SETTLE_SOURCES, () => (somebody ? SettleNear.Near : SettleNear.Frozen));
+    s.wakeBox({ minX: 0, maxX: 39, minY: 1, maxY: 3, minZ: 0, maxZ: 1 });
+    const before = world.volume(WATER);
+    for (let t = 0; t < 10; t++) world.apply(s.tick());
+    somebody = false;
+    run(world, s, 40);
+    expect(s.asleep).toBe(true);
+    expect(s.frozenCount).toBeGreaterThan(0);
+    expect(s.heldCount, 'nothing is held of it').toBe(0);
+    const { moved, reads } = s.stats;
+    const then = [...world.now].sort();
+    for (let t = 0; t < 100; t++) world.apply(s.tick());
+    expect(s.stats.moved).toBe(moved);
+    expect(s.stats.reads).toBe(reads);
+    expect([...world.now].sort()).toEqual(then);
+    somebody = true;
+    for (let t = 0; t < 3; t++) world.apply(s.tick());
+    expect(s.stats.thawed).toBeGreaterThan(0);
+    for (let t = 0; t < 3000 && !s.asleep; t++) world.apply(s.tick());
+    expect(s.asleep).toBe(true);
+    expect((world.now.get(k(38, 1, 0)) ?? 0) > 0, 'it reached the far end').toBe(true);
+    // Each time it was let go its cells kept it within half a step a column.
+    expect(Math.abs(world.volume(WATER) - before)).toBeLessThanOrEqual(80);
+  });
+
+  it('keeps what it holds of a column somebody digs beside', () => {
+    const world = new MapWorld(trough(12, 3, 4, 2));
+    const before = world.volume(WATER);
+    const s = new FluidSettle(world.reader(), 5, () => 1);
+    s.wakeBox({ minX: 0, maxX: 11, minY: 1, maxY: 2, minZ: 0, maxZ: 2 });
+    for (let t = 0; t < 7; t++) world.apply(s.tick());
+    // The floor under (6, 1) opened a cell deep while the water runs over it.
+    world.now.set(k(6, -1, 1), ROCK);
+    world.now.delete(k(6, 0, 1));
+    s.wakeBox({ minX: 6, maxX: 6, minY: 0, maxY: 0, minZ: 1, maxZ: 1 });
+    run(world, s, 2000);
+    expect(s.asleep).toBe(true);
+    expect(world.volume(WATER) * SETTLE_STEP_UNITS + s.heldOver(WATER)).toBe(before * SETTLE_STEP_UNITS);
+    expect(world.now.get(k(6, 0, 1))).toBe(liquidValue(WATER, SHAPE_FULL));
+  });
+
+  it('hands the picture the surfaces that moved, how they rest, then that nothing is held', () => {
+    const world = new MapWorld(trough(12, 2, 4, 2));
+    const s = new FluidSettle(world.reader(), 5, () => 1);
+    expect(s.takeSurfaces()).toBeNull();
+    s.wakeBox({ minX: 0, maxX: 11, minY: 1, maxY: 2, minZ: 0, maxZ: 1 });
+    const seen = new Map<string, number>();
+    /** The last height each column was told to stand at. */
+    const stood = new Map<string, number>();
+    const take = (): void => {
+      const t = s.takeSurfaces();
+      if (t === null) return;
+      for (let at = 0; at < t.length; at += SETTLE_SURFACE_FLOATS) for (let i = 0; i < SETTLE_SURFACE_FLOATS - 2; i++) seen.set(`${t[at]! + (i % SETTLE_TILE_CELLS)},${t[at + 1]! + Math.floor(i / SETTLE_TILE_CELLS)}`, t[at + 2 + i]!);
+      for (const [at, h] of seen) if (!Number.isNaN(h)) stood.set(at, h);
+    };
+    for (let t = 0; t < 3; t++) world.apply(s.tick());
+    take();
+    // The wall of water (rows 1 and 2, its top at 3) sinks at its edge and stands behind it; nothing is held of the ground.
+    expect(seen.get('0,0')).toBeGreaterThan(2.9);
+    expect(seen.get('3,0')).toBeLessThan(2.9);
+    expect(seen.get('3,0')).toBeCloseTo(s.levelAt(3, 1, 0)!.level, 4);
+    expect(seen.get('0,3')).toBeNaN();
+    for (let t = 0; t < 3000 && !s.asleep; t++) {
+      world.apply(s.tick());
+      take();
+    }
+    // At rest: what the cells were written to.
+    for (let x = 0; x < 12; x++) expect(stood.get(`${x},0`)).toBeCloseTo(1 + valueShape(world.now.get(k(x, 1, 0))!) / SHAPE_FULL, 4);
+    expect(s.idle).toBe(false);
+    for (let t = 0; t < 60 && !s.idle; t++) {
+      s.tick();
+      take();
+    }
+    expect(s.idle).toBe(true);
+    take();
+    for (const [at, h] of seen) expect(h, at).toBeNaN();
+    expect(s.takeSurfaces()).toBeNull();
   });
 });

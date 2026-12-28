@@ -60,7 +60,7 @@ import { RuntimeOnline } from './runtime-online';
 import { onlineApi } from './online/api';
 import { RuntimePhases } from './runtime-phases';
 import { ScriptContext } from './script-context';
-import { blockControls, saveStoreControl, setStartVariables, socketControlOf, timelineControlOf } from './script-controls';
+import { blockControls, savedValues, setStartVariables, socketControlOf, timelineControlOf } from './script-controls';
 import { GameUi } from './player-ui';
 import type { UiEventRecord, UiOutput, UiStateView } from './ui';
 import { EngineStatsHolder } from './engine-stats';
@@ -158,9 +158,7 @@ export class RuntimeInstance implements Runtime {
   /** Who plays: everybody's input, and the character each drives (the host names who joins and leaves). */
   readonly players: RuntimePlayers;
   /** The scripts' saved values (ctx.save; kept across restarts). */
-  private readonly saveStore = new Map<string, unknown>();
-  /** `ctx.save` over the store. */
-  private readonly saveControl = saveStoreControl(this.saveStore);
+  private readonly saved = savedValues();
   /** The controls scripts reach the gameplay blocks through (signals, messages, the primitives, the climb volume, looks). */
   private readonly blockCtl = blockControls(() => this.blocks, () => this.sim.stepIndex);
   /** The module phases and the intents they commit. */
@@ -271,7 +269,7 @@ export class RuntimeInstance implements Runtime {
     // Injected variables are the scripts' saved values from step 0.
     // And again at every restart (a replay, a shell's new game), so every start begins with them.
     this.run.variables = args.variables;
-    setStartVariables(this.saveControl, this.run.variables);
+    setStartVariables(this.saved.control, this.run.variables);
     const rt = this;
     const loopHost = { running: () => this.sim.stateName === 'running', clock: () => args.clock(), runFrame: (t: number, catchUp?: number) => this.frame.run(t, catchUp), visibility: (hidden: boolean) => this.input.queueHidden(hidden) };
     this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost, hiddenStepHzOf(args.settings));
@@ -566,7 +564,7 @@ export class RuntimeInstance implements Runtime {
       body: this.chars.bodyControl,
       audioControl: createScriptAudio(this.audio, (id) => this.scenes.sceneOf(id)),
       presentation: this.presentation,
-      save: this.saveControl,
+      save: this.saved.control,
       spawnControl: this.entities.spawnControl,
       spawnerOwned: this.entities.spawnerOwned,
       views: this.views,
@@ -607,7 +605,7 @@ export class RuntimeInstance implements Runtime {
     // Who waits for their player is not there from the first picture on.
     this.players.begin(args.initialEntities);
     if (args.online !== undefined) {
-      const { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, script, entityAccess, materials, animators, dialogue, ui, saveStore } = this;
+      const { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, script, entityAccess, materials, animators, dialogue, ui, saved: { store: saveStore } } = this;
       const awayChanged = (): void => {
         script.ticks.invalidate();
         chars.colliders.markDirty();
@@ -648,6 +646,11 @@ export class RuntimeInstance implements Runtime {
    */
   takeEffectRequests(): EffectRequest[] {
     return this.presentation.takeEffects();
+  }
+
+  /** The surfaces of the water that moved since the last call; presentation only. */
+  takeWaterSurfaces(): Float32Array<ArrayBuffer>[] {
+    return this.entities.voxels.hosts().flatMap((h) => h.takeWaterSurfaces());
   }
 
   /** The decal requests since the last call (scripts' `ctx.decals`, a restart's clear); presentation only, like the effects'. */
@@ -743,7 +746,7 @@ export class RuntimeInstance implements Runtime {
     const rt = this;
     return saveSectionsPort({
       get materials() { return rt.materials; },
-      get saveStore() { return rt.saveStore; },
+      get saveStore() { return rt.saved.store; },
       get dialogue() { return rt.dialogue; },
       get environment() { return rt.environment; },
       sceneLoaded: (sceneId) => rt.scenes.isLoaded(sceneId),
@@ -1644,7 +1647,7 @@ export class RuntimeInstance implements Runtime {
    */
   private restartRun(ordinal: number): boolean {
     this.run.restartDue = false;
-    setStartVariables(this.saveControl, this.run.variables);
+    setStartVariables(this.saved.control, this.run.variables);
     // A new run — its steps count from here (tools compare a run with its replay by run step).
     this.run.startStep = ordinal - 1;
     this.run.number += 1;
