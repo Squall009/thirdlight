@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import { createSceneAdapter } from './index';
 import { setInputRefresh } from './node-inputs';
+import { inRehearsal } from './stack-rehearsal';
 import { baseScene, cloneJson, snapshotOf } from './test-scene';
 
 // A renderer made here installs the page's refresh rules; the files run after this one build with three's own.
@@ -55,7 +56,7 @@ async function setup({ webgpu = true, stack = false, sun = false } = {}) {
     Object.assign(r.backend, { isWebGPUBackend: webgpu, init: async () => undefined, renderer: r, hasFeature: () => false, hasCompatibility: () => true, updateSize: () => undefined, device: { limits: { maxUniformBufferBindingSize: 65536 }, destroy() {} } });
     Object.assign(r, {
       render: (scene: THREE.Object3D, camera: THREE.PerspectiveCamera) => {
-        if (scene.name === 'Render Pipeline') quads.push((r.domElement as unknown as { name: string }).name);
+        if (scene.name === 'Render Pipeline' && !inRehearsal()) quads.push((r.domElement as unknown as { name: string }).name);
         if (scene !== adapter.threeScene!()) return;
         const sees = new Set<string>();
         scene.traverseVisible((o) => {

@@ -30,6 +30,7 @@ import { readbackOwner } from './frame-parts';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { partTexture, PicturePart } from './picture-part';
 import { type SeenPart, WHOLE_CORNERS } from './seen-part';
+import { rehearse } from './stack-rehearsal';
 
 const TSL = TSLTyped as unknown as Record<string, N>;
 const { Fn, clamp, float, ivec2, log2, luminance, mix, screenCoordinate, texture, uniform, uv, vec2, vec4 } = TSL;
@@ -116,28 +117,17 @@ export class ExposureMeter {
   private readonly coarsePass = meanPass('exposure-reduce', BLOCK, (i, j) => texture(this.fine.texture).load(ivec2(screenCoordinate.xy).mul(BLOCK).add(ivec2(i, j))).r);
   private busy = false;
   private disposed = false;
+  /** Its passes have their programs. */
+  private made = false;
 
   /**
    * Meter `scene` (the scene pass's colour, just drawn) and start its read-back — unless a read-back is in
    * flight: a grid that would never be read is not drawn, so the meter runs once per read-back (every few frames).
    */
-  measure(renderer: unknown, { scene, background, part, seen }: MeterSource): void {
+  measure(renderer: unknown, source: MeterSource): void {
     if (this.disposed || this.busy) return;
     const r = renderer as ReadingRenderer;
-    this.part.copy(part ?? WHOLE);
-    // (In turn: the second of the lower two comes before the first.)
-    const at = seen?.corners ?? WHOLE_CORNERS;
-    (this.upper.value as THREE.Vector4).set(at[0]!, at[1]!, at[2]!, at[3]!);
-    (this.lower.value as THREE.Vector4).set(at[6]!, at[7]!, at[4]!, at[5]!);
-    this.source.value = scene;
-    const image = background !== null && (background as THREE.Texture).isTexture === true ? (background as THREE.Texture) : null;
-    // Without an image the texture slot still binds a live texture (the scene's), weighted out.
-    this.backTexture.value = image ?? scene;
-    this.backFromTexture.value = image !== null ? 1 : 0;
-    if (background !== null && image === null) (this.backColor.value as THREE.Color).copy(background as THREE.Color);
-    this.backWeight.value = background !== null ? 1 : 0;
-    drawIntoOwnTarget(r, this.fine, () => this.finePass.render(renderer as THREE.Renderer));
-    drawIntoOwnTarget(r, this.coarse, () => this.coarsePass.render(renderer as THREE.Renderer));
+    this.draw(r, source);
     this.busy = true;
     readbackOwner('exposure', () => r.readRenderTargetPixelsAsync(this.coarse, 0, 0, METER_WIDTH, METER_HEIGHT)).then(
       (px) => {
@@ -150,6 +140,34 @@ export class ExposureMeter {
         this.busy = false;
       },
     );
+  }
+
+  /** Make what its passes draw with, before there is a picture to meter: what the driver has yet to make for it. */
+  makeOwn(renderer: unknown, source: MeterSource): readonly Promise<void>[] {
+    const pipelines: Promise<void>[] = [];
+    if (this.made || this.disposed) return pipelines;
+    rehearse(renderer as object, () => this.draw(renderer as ReadingRenderer, source), Infinity, pipelines);
+    return pipelines;
+  }
+
+  /** The two passes over a frame. */
+  private draw(r: ReadingRenderer, { scene, background, part, seen }: MeterSource): void {
+    this.made = true;
+    this.part.copy(part ?? WHOLE);
+    // (In turn: the second of the lower two comes before the first.)
+    const at = seen?.corners ?? WHOLE_CORNERS;
+    (this.upper.value as THREE.Vector4).set(at[0]!, at[1]!, at[2]!, at[3]!);
+    (this.lower.value as THREE.Vector4).set(at[6]!, at[7]!, at[4]!, at[5]!);
+    this.source.value = scene;
+    const image = background !== null && (background as THREE.Texture).isTexture === true ? (background as THREE.Texture) : null;
+    // Without an image the texture slot still binds a live texture (the scene's), weighted out.
+    this.backTexture.value = image ?? scene;
+    this.backFromTexture.value = image !== null ? 1 : 0;
+    if (background !== null && image === null) (this.backColor.value as THREE.Color).copy(background as THREE.Color);
+    this.backWeight.value = background !== null ? 1 : 0;
+    const renderer = r as unknown as THREE.Renderer;
+    drawIntoOwnTarget(r, this.fine, () => this.finePass.render(renderer));
+    drawIntoOwnTarget(r, this.coarse, () => this.coarsePass.render(renderer));
   }
 
   dispose(): void {

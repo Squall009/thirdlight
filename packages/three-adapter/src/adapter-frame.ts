@@ -419,17 +419,18 @@ export class AdapterFrame {
                         return deduped.length > 0 ? deduped : undefined;
                       })()
                     : objects;
-                const sync = !this.drawn && reason !== 'background';
+                const held = reason !== 'background';
+                const sync = !this.drawn && held;
                 const target = renderer as unknown as object;
                 if (!sync) {
                   this.syncCompileJob = null;
                   setPrecompileSyncBuild(target, false);
-                  return p.compileFrame(renderer, targetObjects);
+                  return p.compileFrame(renderer, targetObjects, held);
                 }
                 setPrecompileSyncBuild(target, true);
                 let job: Precompile;
                 try {
-                  job = p.compileFrame(renderer, targetObjects);
+                  job = p.compileFrame(renderer, targetObjects, held);
                 } catch (e) {
                   this.syncCompileJob = null;
                   setPrecompileSyncBuild(target, false);

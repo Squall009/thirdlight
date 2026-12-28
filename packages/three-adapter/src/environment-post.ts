@@ -2,8 +2,8 @@
  * The environment's post stack: which passes and effects the drawn look, its quality level and the world want, the
  * stack built from them (`environment-nodes.ts` `buildPostPipeline`), and when another one is built.
  *
- * Building a stack makes every one of its full-screen programs in the frame that first draws it, so it is built for
- * what it holds, never for a number: a look's numbers and its colour table are put into the one there is. The effects
+ * Building a stack makes every one of its full-screen programs in the frame that first draws it (where that frame is
+ * held for the scene's programs, before it, with those: `makeOwn`), so it is built for what it holds, never for a number: a look's numbers and its colour table are put into the one there is. The effects
  * looks switch (bloom, the grading with its vignette, the depth of field) stay in a stack while anything is on the
  * screen and rest where the drawn look has them not, drawing nothing; those of the looks the game may go to as it
  * stands (`EnvironmentRendererOptions.ahead`) are in from the start. A stack that goes is let go once the next one
@@ -320,8 +320,10 @@ interface PostWay {
   readonly refused: Set<THREE.Camera>;
   /** The lights of the screen its stages feed. */
   readonly screen: ScreenLights;
-  /** What its fog stages bind of the scene's lights (null: it has none). */
+  /** What its fog stages bind of the scene's lights (null: it has none), of those there were when their programs were built. */
   fog: string | null;
+  /** The programs of its stages were built, or are being. */
+  built: boolean;
   /** What the scene's programs for it are built for: the pass they are drawn in, and the lights of the screen. */
   readonly programs: string;
   /** It post-processes (a plain frame goes through a stack for its scale or its background alone). */
@@ -445,16 +447,43 @@ export class EnvironmentPost {
     this.stackOf(camera)?.update(camera, fogVolumeBoxes(this.volumes), keyLight);
   }
 
-  /** The frame of `camera`'s picture drawn through the stack it has (`plain`: without its effects), in the tone it was built for: a look's own comes with its stack. */
+  /** The frame of `camera`'s picture drawn through the stack it has (`plain`: without its effects). */
   draw(camera: THREE.Camera, plain: boolean): void {
-    const { renderer } = this.d;
-    const { tone } = this.way!;
     const stack = this.stackOf(camera)!;
+    this.builds(this.way!);
+    this.inItsTone(() => (plain ? stack.renderPlain() : stack.render()));
+  }
+
+  /**
+   * What the stacks there are lack to draw their first frame is made now, all of it: what the driver has yet to make
+   * for it. For the time before a frame that is held for the scene's programs: a stack that took its place at once
+   * (the first one, and that of another quality level) would have that frame stand for its own.
+   */
+  makeOwn(): readonly Promise<void>[] {
+    const { way } = this;
+    if (way === null) return [];
+    this.builds(way);
+    const left: Promise<void>[] = [];
+    this.inItsTone(() => {
+      for (const { stack } of way.stacks.values()) left.push(...stack.makeOwn());
+    });
+    return left;
+  }
+
+  /** The programs of `way`'s stages are built from here on: for the lights there are now. */
+  private builds(way: PostWay): void {
+    if (way.built) return;
+    way.fog = this.fogOf(way.plan);
+    way.built = true;
+  }
+
+  /** Run `draw` in the tone the stacks were built for: a look's own comes with its stack. */
+  private inItsTone(draw: () => void): void {
+    const { renderer } = this.d;
     const { toneMapping } = renderer;
-    renderer.toneMapping = tone;
+    if (this.way !== null) renderer.toneMapping = this.way.tone;
     try {
-      if (plain) stack.renderPlain();
-      else stack.render();
+      draw();
     } finally {
       renderer.toneMapping = toneMapping;
     }
@@ -630,6 +659,7 @@ export class EnvironmentPost {
       const ms = frameArbiter.grant('postStack', frameArbiter.intervalMs ?? FRAME_MS);
       if (ms <= 0) return false;
       const t0 = performance.now();
+      this.builds(way);
       s.ready = s.stack.rehearse(ms);
       frameArbiter.took('postStack', performance.now() - t0);
       if (!s.ready) return false;
@@ -740,7 +770,7 @@ export class EnvironmentPost {
   /** The way to draw `need`: with the lights of the screen `screen`, else with its own. */
   private make(need: PostNeed, cameras: readonly THREE.Camera[], screen: ScreenLights | null, plan = this.planOf(need, cameras[0]!)): PostWay {
     const kind = this.screenOf(need, cameras[0]!);
-    const way: PostWay = { key: need.key, need, plan, stacks: new Map(), cameras, refused: new Set(), screen: screen ?? new ScreenLights(this.d.scene, kind), fog: this.fogOf(plan), programs: this.programsOf(plan, kind, cameras[0]!), processes: anyPost(need.w), tone: this.d.renderer.toneMapping };
+    const way: PostWay = { key: need.key, need, plan, stacks: new Map(), cameras, refused: new Set(), screen: screen ?? new ScreenLights(this.d.scene, kind), fog: this.fogOf(plan), built: false, programs: this.programsOf(plan, kind, cameras[0]!), processes: anyPost(need.w), tone: this.d.renderer.toneMapping };
     perfMark(POST_STACK_MARK, { key: way.key, lights: way.fog });
     this.fill(way, cameras, false);
     return way;
@@ -752,6 +782,7 @@ export class EnvironmentPost {
     way.stacks.clear();
     way.refused.clear();
     way.fog = this.fogOf(way.plan);
+    way.built = false;
     way.tone = this.d.renderer.toneMapping;
     const drawn = way === this.way;
     perfMark(POST_STACK_MARK, { key: way.key, lights: way.fog });
@@ -812,7 +843,9 @@ export class EnvironmentPost {
     return plan !== null && (plan.fogVolumes || plan.fogMarch != null) ? this.lightKey() : null;
   }
 
+  /** Whether the fog of `way` reads the lights there are. (Not built yet, it will: a stack is made before the scene's first draws are looked through, and its lights are not known then.) */
   private fogHolds(way: PostWay): boolean {
+    if (!way.built) way.fog = this.fogOf(way.plan);
     return way.fog !== null && fogLightHolds(way.fog, this.lightKey());
   }
 

@@ -6,6 +6,10 @@
  * the frames another stack draws: every pass runs with nothing of it sent to the GPU, and what it lacks is made on the
  * way, as much of it at a time as a frame has room for. A pass whose program is not there yet hides the passes that
  * draw its inputs, so it takes a few frames until nothing is left to make.
+ *
+ * Before the first picture there are no frames to go beside: there the stack goes through its own once, for all of it,
+ * ahead of the scene's programs. The driver takes longest for some of these (a fog's or a reflection's march is a
+ * hundred times a wall's program), and it makes them while the scene's are built.
  */
 import type * as THREE from 'three';
 
@@ -96,5 +100,16 @@ export class OwnPrograms {
     }
     if (this.made) void Promise.allSettled(this.pipelines).then(() => (this.there = true));
     return false;
+  }
+
+  /** Make all of them now, where no frame is waited for. What the driver has yet to make for them: each settles once it is there. */
+  makeAll(): readonly Promise<void>[] {
+    if (!this.there) this.make(Infinity);
+    return this.there ? [] : this.pipelines;
+  }
+
+  /** The stack drew a frame, which made what was lacking. */
+  drew(): void {
+    this.made = this.there = true;
   }
 }

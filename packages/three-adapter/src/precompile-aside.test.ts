@@ -10,7 +10,7 @@ import { WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import { settled } from './compute-device-fixture';
-import { compileIntoTarget } from './environment-nodes';
+import { compileIntoTarget, SETTLED_PRECOMPILE, withPipelines } from './environment-nodes';
 import { pipelinesLeft, setPrecompileSyncBuild } from './node-builds';
 import { OWN_PASS_KEY, type OwnPass } from './own-target-draw';
 import { buildOnly } from './test-wgsl';
@@ -121,5 +121,26 @@ describe('a precompile of an object that draws a pass of its own', () => {
     await settled();
     expect(there).toBe(true);
     expect(compileIntoTarget(r, scene, new THREE.PerspectiveCamera(), null, null).pipelines).toBeUndefined();
+  });
+
+  it('is through once what it was given beside it is there too, and moves with that; one that fails says so alone', async () => {
+    const made: (() => void)[] = [];
+    const beside = Array.from({ length: 2 }, () => new Promise<void>((there) => void made.push(there)));
+    expect(withPipelines(SETTLED_PRECOMPILE, [])).toBe(SETTLED_PRECOMPILE);
+    const job = withPipelines({ ...SETTLED_PRECOMPILE, lastProgressAt: () => 1 }, beside);
+    let there = false;
+    void job.pipelines!.then(() => void (there = true));
+    await settled();
+    expect([job.lastProgressAt(), there]).toEqual([1, false]);
+    made[0]!();
+    await settled();
+    expect(job.lastProgressAt()).toBeGreaterThan(1);
+    expect(there).toBe(false);
+    made[1]!();
+    await settled();
+    expect(there).toBe(true);
+    const refused = withPipelines({ ...SETTLED_PRECOMPILE, done: Promise.reject(new Error('refused')) }, [Promise.resolve()]);
+    await expect(refused.done).rejects.toThrow('refused');
+    await refused.pipelines;
   });
 });

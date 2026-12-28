@@ -509,7 +509,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       scenes: () => scenes.ids,
     },
     // The scene as the frame would draw it, compiled: the environment renderer's scene pass, or the canvas.
-    compileFrame: (r: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!, objects) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT(), objects)),
+    compileFrame: (r: AnyRenderer, objects?: readonly THREE.Object3D[], held?: boolean): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!, objects, held) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT(), objects)),
   };
   const frame: AdapterFrame = new AdapterFrame(parts);
   const surface: SceneAdapter = createAdapterSurface(parts, frame, { lightmapSetOf, unitBox, preparations, canvasFit, ownResources: opts.resources === undefined ? resources : null });

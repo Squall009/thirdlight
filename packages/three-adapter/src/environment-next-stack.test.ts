@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { settled } from './compute-device-fixture';
 import type { PictureBeside, PostLike } from './environment';
 import type { PostPlan, Precompile } from './environment-nodes';
 
@@ -21,10 +22,14 @@ interface Stack {
   left: number;
   readonly tones: THREE.ToneMapping[];
   readonly exposures: number[];
+  /** What the driver has yet to make for its own passes. */
+  readonly driver: Promise<void>[];
 }
 const stacks: Stack[] = [];
 /** Rehearsals the next stacks take. */
 let rehearsals = 2;
+/** The scene's lights, once a compile or a frame looked through its draws, and those that are read now (three's lights node). */
+const lit: { scene: THREE.Object3D[]; read: THREE.Object3D[] } = { scene: [], read: [] };
 
 vi.mock('./environment-nodes', async (importOriginal) => {
   const real = await importOriginal<typeof import('./environment-nodes')>();
@@ -32,7 +37,7 @@ vi.mock('./environment-nodes', async (importOriginal) => {
     ...real,
     buildPostPipeline: (renderer: { toneMapping: THREE.ToneMapping; toneMappingExposure: number }, scene: THREE.Scene, _camera: unknown, plan: PostPlan) => {
       const n = stacks.length;
-      const s: Stack = { plan, left: rehearsals, tones: [], exposures: [] };
+      const s: Stack = { plan, left: rehearsals, tones: [], exposures: [], driver: [] };
       stacks.push(s);
       events.push(`build ${n}`);
       return {
@@ -50,11 +55,18 @@ vi.mock('./environment-nodes', async (importOriginal) => {
           events.push(`rehearse ${n}`);
           return (s.left -= 1) <= 0;
         },
-        compileAsync: (_camera: unknown, objects: readonly THREE.Object3D[]): Precompile => {
+        makeOwn: () => {
+          events.push(`own ${n} by ${lit.read.length} lights`);
+          s.tones.push(renderer.toneMapping);
+          return s.driver;
+        },
+        compileAsync: (_camera: unknown, objects: readonly THREE.Object3D[] = scene.children.filter((o) => (o as THREE.Mesh).isMesh)): Precompile => {
+          lit.read = lit.scene;
           events.push(`compile ${n}: ${objects.map((o) => o.name).join(' ')} under ${lightsOf(scene)}`);
           return real.SETTLED_PRECOMPILE;
         },
         render: () => {
+          lit.read = lit.scene;
           s.tones.push(renderer.toneMapping);
           s.exposures.push(renderer.toneMappingExposure);
           events.push(`draw ${n} under ${lightsOf(scene)}`);
@@ -89,7 +101,7 @@ function playing() {
   const next = new NextPicture({ turns, build: (groups, done) => void waiting.push(...groups.map((group) => ({ group, done }))), besides: () => [], landed: () => undefined, drawAgain: () => (asked += 1) });
   let onScreen = false;
   const ahead = { next, turns: { stamp: 0, over: (n: number) => n !== Number.POSITIVE_INFINITY || !onScreen, retire: (dispose: () => void) => dispose() }, toCome: () => [] };
-  const renderer = { isWebGPURenderer: true, backend: { isWebGPUBackend: true }, toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, samples: 4, getPixelRatio: () => 1, getRenderTarget: () => null, setRenderTarget: () => undefined, render: () => void events.push(`draw canvas under ${lightsOf(scene)}`) };
+  const renderer = { isWebGPURenderer: true, backend: { isWebGPUBackend: true }, lighting: { getNode: () => ({ getLights: () => lit.read }) }, toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, samples: 4, getPixelRatio: () => 1, getRenderTarget: () => null, setRenderTarget: () => undefined, render: () => void events.push(`draw canvas under ${lightsOf(scene)}`) };
   const env = createEnvironmentRenderer(renderer as unknown as WebGPURenderer, scene, { loadTexture: async () => null, ahead, onChange: () => (asked += 1) });
   /** A frame with the look `post`, or the one before; what happened in it. */
   const frame = (post?: PostLike): string[] => {
@@ -119,6 +131,52 @@ afterEach(() => {
   events.length = 0;
   stacks.length = 0;
   rehearsals = 2;
+  lit.scene = lit.read = [];
+});
+
+describe('a stack nothing is drawn beside', () => {
+  const START = 'ReflectionsLight+ContactShadowsLight';
+
+  it("has its own passes' programs made with the scene's, once its lights are known; the frame waits for the driver with both", async () => {
+    const p = playing();
+    p.env.set({ quality: 'high', post: { ...SMAA, toneMapping: 'aces' } });
+    lit.scene = [new THREE.DirectionalLight()];
+    let there!: () => void;
+    p.env.compileAsync(p.camera, undefined, true);
+    stacks[0]!.driver.push(new Promise((done) => void (there = done)));
+    expect(events).toEqual(['build 0', `compile 0: a b under ${START}`, 'own 0 by 1 lights']);
+    expect(stacks[0]!.tones, 'in the tone they are drawn in').toEqual([THREE.ACESFilmicToneMapping]);
+    let through = false;
+    void p.env.compileAsync(p.camera, undefined, true).pipelines!.then(() => void (through = true));
+    await settled();
+    expect(through).toBe(false);
+    there();
+    await settled();
+    expect(through).toBe(true);
+    p.env.dispose();
+  });
+
+  it('is left to go through its own beside the frames where they go on', () => {
+    const p = playing();
+    p.frame(SMAA);
+    events.length = 0;
+    expect(p.env.compileAsync(p.camera, [p.scene.children[0]!]).pipelines).toBeUndefined();
+    expect(events).toEqual([`compile 0: a under ${START}`]);
+    p.env.dispose();
+  });
+
+  it('reads the fog by the lights its programs are built for, not by those there were when it was begun', () => {
+    const p = playing();
+    p.env.setFogVolumes([{ center: [0, 0, 0], size: [1, 1, 1], density: 1, color: '#ffffff' }]);
+    p.env.set({ quality: 'high', post: SMAA });
+    // Its lamps are found while the scene's draws are looked through.
+    lit.scene = [Object.assign(new THREE.Object3D(), { isClusteredLights: true })];
+    p.env.compileAsync(p.camera, undefined, true);
+    expect(p.frame()).toEqual([`draw 0 under ${START}`]);
+    expect(p.frame()).toEqual([`draw 0 under ${START}`]);
+    expect(stacks).toHaveLength(1);
+    p.env.dispose();
+  });
 });
 
 describe('a look with other picture effects', () => {

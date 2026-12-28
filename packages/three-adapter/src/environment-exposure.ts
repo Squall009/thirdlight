@@ -103,11 +103,18 @@ export class EnvironmentExposure {
 
   /** After a frame drawn through the stack: meter its scene colour while a look adapts. */
   afterFrame(renderer: unknown, source: () => MeterSource | null): void {
-    if (this.look === null || !(this.look.auto > 0)) return;
-    const s = source();
+    const s = this.metering ? source() : null;
     if (s === null) return;
     this.meter ??= new ExposureMeter();
     this.meter.measure(renderer, s);
+  }
+
+  /** Before the first frame through a stack: what the meter will draw with is made now; what the driver has yet to make for it. */
+  makeOwn(renderer: unknown, source: () => MeterSource | null): readonly Promise<void>[] {
+    const s = this.metering ? source() : null;
+    if (s === null) return [];
+    this.meter ??= new ExposureMeter();
+    return this.meter.makeOwn(renderer, s);
   }
 
   diagnostics(drawn: number): ExposureDiagnostics {
