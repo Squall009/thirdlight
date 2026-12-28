@@ -1037,7 +1037,8 @@ page in the same commit.
   atlas, casting with their faces toward the sun (`shadowSide` front: with three's default, back faces, a wall's
   inner face shades the floor at its foot from within the shadow's bias, a lit line inside a shut room): each chunk, node or seam shown, replaced or taken away is reported where it stands (its sphere, and the box of its drawn meshes, which the cached map tests), and only the cached map
   and the lamp faces it reaches are drawn again (the cached map once the followed square takes texels there: a change under the static map's rim waits for the square or the next drawing), once a frame whatever the count (a part that casts no shadow reports
-  nothing); a moving sun draws the cached map again each time it has turned past the lighting tier's
+  nothing); a lamp's view keeps the depth of the casters that stand in a second layer at its place in the atlas and
+  draws only those that move over it (`shadow-atlas-draw.ts`, `scene-movers.ts`); a moving sun draws the cached map again each time it has turned past the lighting tier's
   `staticShadowTurnDeg` (0.25° at low, where a fast day's far shadows move in small steps; 0.05° at medium and high);
   on a step across the light with no turn past `staticShadowTurnDeg`, the same depth window (across-the-light steps
   keep the current window while the followed point stays inside its pad so shifting never moves the near/far planes
@@ -1230,7 +1231,9 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   `scene_ready_timeout`; a game's loading screen held on ready covers those builds. Start compiles deduplicate visible
   scene drawables by structural shader key (`dedupedSceneDrawables`), build node programs synchronously before the
   first present (`setPrecompileSyncBuild`), leave their pipelines to the driver's threads while the next held group is
-  built (`pipelinesLeft`), and chain queued held groups before releasing the frame, which waits for the last pipeline.
+  built (`pipelinesLeft`), and build all held groups that wait as one before releasing the frame, which waits for the
+  last pipeline (`START_RUN_DRAWS`). While the start's models come in, a frame leaves the page to them but for about a
+  tenth of the time (`AdapterFrame.leavesToModels`).
   The first picture also has in it what is kept from the frames until its programs are there (a character's batch) and
   came with the start, or within `FIRST_PICTURE_LATE_MS` of its own programs (`PrecompileGate.awaitsHidden`), and the
   stored copies (`AdapterFrame.copiesHold`, at most `PRECOMPILE_STALL_MS`); it waits for no land that still streams in,
@@ -1257,6 +1260,10 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   Play runs with the Game view in front and the Scene view's canvas not lent, the editor yields
   (`VoxelWorkerBudget.setYielded`: its total is 1, its pools shrink to a worker each) and takes its count back when the
   Scene tab comes to the front or Play stops (both then capped at threads − 3; nothing crosses the bridge).
+- **Order of the chunks waiting to be derived.** Nearest first round the views, their lead points and every body; put in
+  order again only once one of these is `REST_ORDER_SLACK` (half a chunk) from where it was, or nothing of the order is
+  left (`OrderStamp`): a crowd always moves a little, and the order of a town's thousands of chunks costs more than an
+  update has to send them.
 - **Job size.** A streaming level-0 derive's cost is estimated on the page from the payload it sends (`derive-cost.ts`:
   a section counts its cells when it is not uniform, twice when it holds a kitted material; a packed payload counts
   every section; nothing stored). Over `JOB_COST_UNITS` the chunk's sections go as the fewest section jobs that fit
