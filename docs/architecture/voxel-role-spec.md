@@ -525,8 +525,8 @@ The rim of a break always wears at least the last look: the call sets it, the dr
 
 **The edge of a hole** (owner 2026-12-27: "7. Carved break with steel bars", chosen from nine drawn side by side;
 `edge` and `inside` in the same record; `carved-break.ts`, `break-surface.ts`, `break-bars.ts`). `ragged` (a material
-with looks that says nothing) and `rebar` cut what is left of the damaged cells; `square` (one without looks) leaves
-their cubes.
+with looks that says nothing) and `rebar` cut what is left of the damaged cells, `sheet` leaves torn thin sheets of
+them; `square` (one without looks) leaves their cubes.
 
 - **How whole a cell is** comes from its integrity: 1 above the first look, 0.82 from there (with several looks), 0.56
   from the last look, 0.1 at the hole's integrity or at 1, in straight lines between. A material without looks goes by
@@ -546,6 +546,12 @@ their cubes.
 - **Bars** (`rebar`): two a cell and way (0.125 m and 0.375 m), 27 mm under each open face, leave the concrete only
   where it broke; about a fifth are sheared off in the break, the rest end free and bent or cross a narrow gap. Drawn
   only.
+- **Thin sheets** (`sheet`, for sheet metal; asked for by Thirdlight Studio, 2026-12-28; `break-sheets.ts`): a cut cell
+  is hollow. A sheet 1.3 cm thick lies on each of its open sides, and in a wall two cells thick between the two as well;
+  what the same chunks leave gone is torn out of it. A piece of sheet hangs on the sheet round it, a slit an eighth of a
+  metre wide closes, and a scrap that hangs by one point goes. Along the tear the edge is bent out of the wall, in flaps
+  of 3 to 40 cm that fold twice and are parted by slits; where a sheet ends against something that is not torn (the
+  wall's own end, a whole cell) it stays flat. The backs of sheets and flaps show the `inside`. Flaps are drawn only.
 - **Collision and rays** meet what stands: eighths of a cell at least half of whose points do, and for a ray through
   the cells (`raycast`, a pick) the 4³ points' own boxes. **Navigation, light and the open regions** keep the whole
   block until it is air.
@@ -722,7 +728,8 @@ phase has performance numbers). **Every ring is configurable** (owner 2026-11-05
   + 8 m. An indoor scene sets them small, a multi-km outdoor scene large.
 - **Per quality level:** a scene's `quality` map gives a level a `scale` or its own distances; without it the quality
   level's `voxelRings` (0.25–4) scales every distance, or its tier's scale (√(tier budget / medium budget): low 0.71,
-  medium 1, high 1.41), and the world takes that tier's stream memory budget.
+  medium 1, high 1.41), and the world takes that tier's stream memory budget. A player's own detail distance scales
+  what is loaded and drawn over all of these, not the collision ring.
 - **At runtime:** scripts change them with `ctx.voxels.setRings(change | null)` (`ctx.voxels.rings()` reads them);
   the quality level applies on top. A change, or the quality level the page reports, applies without a reload: the
   streamer re-selects and swaps atomically.

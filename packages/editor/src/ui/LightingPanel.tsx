@@ -19,7 +19,7 @@
  * cache memory, live-light time, contact shadows, reflections — which are
  * the project's: an edit is `setEnvironment` on its quality levels, the
  * command Project Settings → Quality and MCP send (the engine's levels are
- * copied into the project's first, as "Customize levels" does there).
+ * copied into the project's first, as an edit there does).
  *
  * Browser-only (React).
  */

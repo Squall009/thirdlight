@@ -33,7 +33,7 @@
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { SKY_DEFAULTS } from '@thirdlight/runtime';
-import { AMBIENT_OCCLUSION_DEFAULT, levelPost, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from '@thirdlight/project-model';
+import { AMBIENT_OCCLUSION_DEFAULT, levelPost, qualityLevelOf, qualityLevelsOf, type DrawnQualityLevel, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { CloudDrift, type CloudWind } from './cloud-drift';
 
@@ -327,8 +327,8 @@ export interface EnvironmentRenderer {
   /** Where the sun is, from the scene's directional light (its `direction`, pointing away from the sun). */
   setKeyLightDirection(direction: readonly [number, number, number] | null): void;
   setFogVolumes(volumes: readonly FogVolumeLike[]): void;
-  /** Draw at this level (a player's setting, a game-control command); null = the environment's. An id the levels lack: the highest. */
-  setQuality(level: QualityLevel | null): void;
+  /** Draw at this level (a player's, a game-control command's, the device's); null: the environment's own. */
+  setQuality(level: DrawnQualityLevel | null): void;
   /** The render settings (unset parts keep their value). A scale change alone rebuilds nothing when `dynamic` is on. */
   setRender(options: Partial<RenderOptions>): void;
   /** Whether frames go through the post pipeline for the render scale or the two-pass frame alone (a host draws through this renderer then). */
@@ -400,7 +400,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   /** The environment `set` gave (a blend draws over it; `setBlend(null)` goes back). */
   let baseEnv: EnvironmentLike | null = null;
   let blending = false;
-  let qualityOverride: QualityLevel | null = null;
+  let qualityOverride: DrawnQualityLevel | null = null;
   let animating = false;
   /** The sky, the sun or the look changed since the last frame drawn (a still view may not hold its picture: `post-taau.ts`). */
   let changing = false;
@@ -441,12 +441,12 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
    * The level drawn: the override, else the project's (the environment `set`
    * gave carries the levels; a blend's look need not).
    */
-  const level = (): QualityLevelConfig => {
+  const level = (): DrawnQualityLevel => {
     const project = baseEnv ?? env;
-    return qualityLevelOf(qualityLevelsOf(project), qualityOverride ?? project?.quality);
+    return qualityOverride ?? qualityLevelOf(qualityLevelsOf(project), project?.quality);
   };
   /** The look's post at the level (the same object while neither changes: no allocation per frame). */
-  let postMemo: { post: PostLike | undefined; level: QualityLevelConfig; out: PostLike | undefined } | null = null;
+  let postMemo: { post: PostLike | undefined; level: DrawnQualityLevel; out: PostLike | undefined } | null = null;
   const postNow = (): PostLike | undefined => {
     const p = env?.post;
     const l = level();
@@ -519,10 +519,10 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     setFogVolumes(list) {
       post.setFogVolumes(list);
     },
-    setQuality(id) {
-      if (id === qualityOverride) return;
+    setQuality(next) {
+      if (next === qualityOverride) return;
       // The next frame's key says whether the stack changes: at once, with the scene's programs (quality-control.ts).
-      qualityOverride = id;
+      qualityOverride = next;
       post.atOnce();
     },
     setRender(next) {

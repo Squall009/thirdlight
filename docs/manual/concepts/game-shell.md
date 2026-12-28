@@ -5,9 +5,10 @@ play, the pause menu, settings, controls (rebinding), the save and load
 screens, and the HUD shown while playing. You draw each of these with your
 own **UI documents** and tell the shell which document is which screen.
 
-A project without a shell (the 2D starter has none) starts its game at once,
-with no menus. A shell without a Pause screen gets the engine's small pause
-panel, with **Resume** only.
+A project without a shell (the 2D starter has none) starts its game at once.
+It has one menu all the same: the engine's small pause panel, with **Resume**
+and **Graphics** (the [graphics settings](../features/graphics-settings.md)
+every game's players have). A shell without a Pause screen gets that panel too.
 
 ## What the shell holds
 
@@ -28,7 +29,8 @@ panel, with **Resume** only.
 Buttons in the shell's documents use **engine actions**: resume (from the
 title it starts play), continue (the newest save), back, open a screen,
 save or load a slot, change a setting, rebind, load, unload or reload a
-scene, open the screens for [playing online](../features/playing-online.md)
+scene, open the engine's [graphics menu](../features/graphics-settings.md) or
+the screens for [playing online](../features/playing-online.md)
 (and the deprecated next scene). Anything else is a UI event your scripts answer.
 
 ## Where to edit it

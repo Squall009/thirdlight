@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ModelErrorV2 } from './errors';
-import { SAVE_LIMITS, canonicalSaveSchema, saveSlotMetaProblem, settingsDocumentOf, validateSaveSchema, type SaveSchema } from './save-schema';
+import { SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, canonicalSaveSchema, drivingField, saveSlotMetaProblem, settingsDocumentOf, validateSaveSchema, type SaveSchema } from './save-schema';
 
 const problems = (v: unknown): string[] => {
   const errors: ModelErrorV2[] = [];
@@ -63,6 +63,11 @@ describe('the project save schema', () => {
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'number', min: 0.5, max: 4, default: 1, engine: 'textureMemory' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'number', min: 1, max: 8, default: 1, engine: 'textureMemory' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'enum', values: ['a'], default: 'a', engine: 'textureMemory' }] })).toEqual(['/saveSchema/settings/0/engine']);
+    // Every graphics setting may be a field: a switch, a number inside its range, or a list of its values.
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'a', type: 'bool', default: true, engine: 'bloom' }, { key: 'b', type: 'enum', values: ['512', '4096'], default: '512', engine: 'shadows' }, { key: 'c', type: 'number', min: 0.5, max: 2, default: 1, engine: 'drawDistance' }, { key: 'd', type: 'enum', values: ['0.5', '1', '1.5'], default: '1', engine: 'modelDetail' }, { key: 'e', type: 'enum', values: ['auto', '1', '4'], default: 'auto', engine: 'textureMemory' }, { key: 'f', type: 'enum', values: ['off', 'medium'], default: 'off', engine: 'reflections' }] })).toEqual([]);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'a', type: 'enum', values: ['on', 'off'], default: 'on', engine: 'bloom' }] })).toEqual(['/saveSchema/settings/0/engine']);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'a', type: 'number', min: 512, max: 4096, default: 512, engine: 'shadows' }] })).toEqual(['/saveSchema/settings/0/engine']);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'a', type: 'enum', values: ['off', 'ultra'], default: 'off', engine: 'reflections' }] })).toEqual(['/saveSchema/settings/0/engine']);
     // The pad button style: an enum of the pad styles (any of them), never another choice or type.
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'pads', type: 'enum', values: ['auto', 'xbox', 'playstation', 'switch', 'generic'], default: 'auto', engine: 'padStyle' }] })).toEqual([]);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'pads', type: 'enum', values: ['auto', 'sega'], default: 'auto', engine: 'padStyle' }] })).toEqual(['/saveSchema/settings/0/engine']);
@@ -77,6 +82,15 @@ describe('the project save schema', () => {
     expect(field({ type: 'number', default: 1.5 })).toEqual(['/saveSchema/settings/0/default']);
     expect(field({ type: 'number', min: 0, max: 100, default: 1 })).toEqual(['/saveSchema/settings/0/engine']);
     expect(field({ type: 'enum', values: ['on', 'off'], default: 'on' })).toEqual(['/saveSchema/settings/0/engine']);
+  });
+
+  it('has a sound field for each engine setting one can drive', () => {
+    for (const engine of SETTINGS_ENGINE_BINDINGS) {
+      expect(problems({ version: 1, slots: 1, settings: [{ key: 'a', ...drivingField(engine), engine }] }), engine).toEqual([]);
+    }
+    expect(drivingField('quality', [{ id: 'potato' }, { id: 'ultra' }])).toEqual({ type: 'enum', values: ['auto', 'potato', 'ultra'], default: 'auto' });
+    expect(drivingField('frameRateCap')).toEqual({ type: 'enum', values: ['30', '60', '120', 'none'], default: 'none' });
+    expect(drivingField('renderScale')).toMatchObject({ type: 'number', min: 0.5, max: 1 });
   });
 
   it('a settings document keeps stored values that still fit, defaults for the rest', () => {

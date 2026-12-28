@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type ProgramsState } from '@thirdlight/runtime';
+import { engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, graphicsOfReport, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type ProgramsState } from '@thirdlight/runtime';
+import type { GraphicsChoices } from '@thirdlight/project-model';
 
 import { createFrameStats, createHostStats, geometryBytesOf, withNearLight } from './frame-stats';
 import { statsOverlayLines, statsOverlayModeOf } from './stats-overlay';
@@ -241,5 +242,23 @@ describe("the far field's GPU bytes beside the quality id", () => {
     const none = stats.snapshot()!;
     expect('farGpuBudgetBytes' in none).toBe(false);
     expect(farGpuBytesOfReport(engineStatsReportOf(none))).toBeNull();
+  });
+});
+
+describe("the player's own graphics choices beside the quality id", () => {
+  it('ride the report to the simulation, checked there, never into scripts’ stats; none: absent', () => {
+    let choices: GraphicsChoices = { drawDistance: 0.5, reflections: 'off' };
+    const stats = createFrameStats({ ...sources(null), graphics: () => choices }, 10);
+    stats.frame(1, 0);
+    stats.frame(1, 20);
+    const report = stats.snapshot()!;
+    expect(report.graphics).toEqual(choices);
+    expect('graphics' in engineStatsOf(report)!).toBe(false);
+    const sent = structuredClone(engineStatsReportOf({ ...report, graphics: { ...choices, nope: 1, water: 'sideways' } })!);
+    expect(graphicsOfReport(sent)).toEqual(choices);
+    choices = {};
+    stats.frame(1, 40);
+    expect('graphics' in stats.snapshot()!).toBe(false);
+    expect(graphicsOfReport(stats.snapshot())).toEqual({});
   });
 });

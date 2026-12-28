@@ -8,7 +8,7 @@
  * A level changes how the scenes are drawn, never what they are:
  *
  * - `post`: the scene look's post-processing, per effect (bloom, ambient
- *   occlusion, depth of field) and the anti-aliasing kind. A level's effect
+ *   occlusion, depth of field, vignette) and the anti-aliasing kind. A level's effect
  *   fields lay over the scene's where the scene has the effect on (a smaller
  *   AO radius, a weaker bloom), and `enabled: false` turns it off; a level
  *   never turns on an effect, or anti-aliasing, that the scene's look leaves
@@ -47,6 +47,11 @@
  *   The voxel stream budget is the tier's (`VOXEL_STREAM_BUDGET_BYTES`).
  * - `voxelLight`: whether the voxel worlds are lit by the light volume or by
  *   direct light alone (`VOXEL_LIGHT_MODES`; absent: the tier's).
+ * - `water`, `fog`: how finely liquids and the drifting fog are drawn, each by
+ *   a tier's row of its own (`FluidTierSettings`, `FogTierSettings`; absent:
+ *   the lighting tier's).
+ * - `groundCover`: the share of the ground cover (grass, flowers, pebbles) a
+ *   scene grows that is drawn (absent: all of it).
  * - `frameRateCap`: the most frames a second the page draws at the level
  *   (frame-rate-cap.ts). Under a game's own cap the lower of the two paces
  *   the frames; dynamic resolution budgets from it.
@@ -56,9 +61,8 @@
  * time slices the frame arbiter hands out there. Engine constants, never part
  * of a project.
  *
- * A player's settings field bound to one of those renderer settings (`renderScale`,
- * `ambientOcclusion`, `dynamicResolution`) lays over the level: a player's own
- * choice is the most specific.
+ * A player's own choice of one of these (graphics-settings.ts) lays over the
+ * level: it is the most specific.
  *
  * Pure: no I/O.
  */
@@ -73,6 +77,9 @@ import type { AmbientOcclusionKind, OcclusionCulling } from './render-settings';
 
 /** A level's id: what `environment.quality`, a player's quality setting and the game-control command name. */
 export const QUALITY_LEVEL_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/** What a player's quality setting holds for no level of their own: the project's starting level, else the one their device fits. */
+export const QUALITY_AUTOMATIC = 'auto';
 
 /**
  * MSAA sample counts a level may ask for. WebGPU multisamples only at 1 or 4
@@ -122,6 +129,14 @@ export const VOXEL_TEXEL_DENSITIES: readonly number[] = Object.freeze([64, 128, 
  * medium does (the arrays fit inside low's memory budget, `LOW_MEMORY_BUDGET_MIB`); high keeps all of it.
  */
 export const VOXEL_TEXEL_DENSITY_BY_TIER: Readonly<Record<'low' | 'medium' | 'high', number>> = Object.freeze({ low: 512, medium: 512, high: 1024 });
+
+/**
+ * How far a ring scale moves the near field's reach (the load ring's radii, level 1): as the tiers do
+ * (`VOXEL_REACH_SCALES`), never under medium's down to low's scale; a scale below low's brings the reach in with it.
+ */
+export function voxelReachScale(ringScale: number): number {
+  return ringScale < VOXEL_RING_SCALES.low ? ringScale / VOXEL_RING_SCALES.low : Math.max(1, ringScale);
+}
 
 /** A level's reflections: none, or screen-space rays with traced fallback at a quality. */
 export const REFLECTION_QUALITIES = ['off', 'medium', 'high'] as const;
@@ -395,7 +410,7 @@ function levelVolume(t: Readonly<VoxelLightVolumeSettings>, mode: VoxelLightMode
 }
 
 /** A level's lighting: its tier's settings with the level's own values laid over them. */
-export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surfaceCacheMiB' | 'surfaceLightMs' | 'contactShadows' | 'reflections' | 'shadowAtlas' | 'voxelLight'>): LightingTierSettings & { readonly tier: LightingTier } {
+export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surfaceCacheMiB' | 'surfaceLightMs' | 'contactShadows' | 'reflections' | 'shadowAtlas' | 'voxelLight' | 'water' | 'fog'>): LightingTierSettings & { readonly tier: LightingTier } {
   const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;
   const t = LIGHTING_TIER_SETTINGS[tier];
   return {
@@ -410,13 +425,13 @@ export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surf
     voxelSunSteps: t.voxelSunSteps,
     staticShadowTurnDeg: t.staticShadowTurnDeg,
     voxelLightVolume: levelVolume(t.voxelLightVolume, level.voxelLight),
-    fluid: t.fluid,
-    fog: t.fog,
+    fluid: LIGHTING_TIER_SETTINGS[level.water ?? tier].fluid,
+    fog: LIGHTING_TIER_SETTINGS[level.fog ?? tier].fog,
   };
 }
 
-/** The post effects a level may change (the costly passes and the anti-aliasing; tone, exposure and grading are the look's). */
-export const QUALITY_POST_EFFECTS = ['bloom', 'ssao', 'dof'] as const;
+/** The post effects a level may change (the costly passes, and the vignette, which some players want off; tone, exposure and grading are the look's). */
+export const QUALITY_POST_EFFECTS = ['bloom', 'ssao', 'dof', 'vignette'] as const;
 export type QualityPostEffect = (typeof QUALITY_POST_EFFECTS)[number];
 
 /** A level's post-processing: per effect, the fields it changes (`enabled: false` turns the effect off). */
@@ -424,6 +439,7 @@ export interface QualityLevelPost {
   bloom?: Partial<NonNullable<PostConfig['bloom']>>;
   ssao?: Partial<NonNullable<PostConfig['ssao']>>;
   dof?: Partial<NonNullable<PostConfig['dof']>>;
+  vignette?: Partial<NonNullable<PostConfig['vignette']>>;
   /** The anti-aliasing kind where the scene's look has anti-aliasing ('none': off). */
   antialias?: NonNullable<PostConfig['antialias']>;
 }
@@ -471,8 +487,49 @@ export interface QualityLevelConfig {
   voxelFarField?: FarFieldMode;
   /** The on-screen error (pixels) a far node's cell may make before finer nodes are drawn, `FAR_ERROR_PIXELS_RANGE` (absent: the tier's, `FAR_ERROR_PIXELS_BY_TIER`). */
   voxelFarError?: number;
+  /** The tier whose row the liquids are drawn by: refraction, light shafts, ripples and waves (absent: the lighting tier's). */
+  water?: LightingTier;
+  /** The tier whose row the drifting fog is marched by: its steps, its cells, its shafts, whether what moves stirs it (absent: the lighting tier's). */
+  fog?: LightingTier;
+  /** 0–1: the share of a scene's ground cover drawn (absent: 1; 0: none). */
+  groundCover?: number;
   /** The most frames a second drawn at the level, one of `FRAME_RATE_CAPS` (absent: none; the game's cap, where it sets one, still holds). */
   frameRateCap?: FrameRateCap;
+}
+
+/**
+ * A level as it is drawn: one of the project's with a player's own choices laid over its fields (`drawnQualityLevel`,
+ * graphics-settings.ts), and what of those choices a level has no field for. Made while a game runs, never stored.
+ */
+export interface DrawnQualityLevel extends QualityLevelConfig {
+  readonly player?: {
+    /** They named the anti-aliasing (`post.antialias`): it is drawn also where a scene's look names none. */
+    readonly antialias?: true;
+    /**
+     * How much further than at the level they see the voxel worlds in detail (1: as at it). A factor beside the level's
+     * own scale, since a scene may set distances of its own for the level, which it moves as well.
+     */
+    readonly distance?: number;
+  };
+}
+
+/** What a level sets for the voxel worlds (`levelVoxels`). */
+export interface LevelVoxels {
+  readonly ringScale: number;
+  readonly reachScale: number;
+  readonly reliefScale: number;
+  /** The scale of the collision distances: the level's, whatever a player chose to see (a game's ground does not depend on it). */
+  readonly collisionScale: number;
+  /** A player's own distance against the level's (1: they chose none), for the distances a scene sets of its own. */
+  readonly playerScale: number;
+  readonly budgetBytes: number;
+  readonly texelDensity: number;
+  readonly relief: number;
+  readonly farField: FarFieldMode;
+  readonly farError: number;
+  readonly farGpuBudget: number;
+  readonly farFineHoldM: number;
+  readonly propCellsLevel: number;
 }
 
 /**
@@ -480,14 +537,19 @@ export interface QualityLevelConfig {
  * most texels a metre their surfaces keep resident, how finely their near surfaces are carved, how their far field
  * draws and the lowest level drawing prop cells, each by its tier unless the level sets it.
  */
-export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelRings' | 'voxelTexelDensity' | 'voxelRelief' | 'voxelFarField' | 'voxelFarError'>): { readonly ringScale: number; readonly reachScale: number; readonly reliefScale: number; readonly budgetBytes: number; readonly texelDensity: number; readonly relief: number; readonly farField: FarFieldMode; readonly farError: number; readonly farGpuBudget: number; readonly farFineHoldM: number; readonly propCellsLevel: number } {
+export function levelVoxels(level: Pick<DrawnQualityLevel, 'lighting' | 'voxelRings' | 'voxelTexelDensity' | 'voxelRelief' | 'voxelFarField' | 'voxelFarError' | 'player'>): LevelVoxels {
   const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;
+  const own = level.voxelRings;
+  const by = level.player?.distance ?? 1;
+  const rings = own ?? VOXEL_RING_SCALES[tier];
   return {
-    ringScale: level.voxelRings ?? VOXEL_RING_SCALES[tier],
+    ringScale: rings * by,
     // The load ring and level 1 (the near field's reach): a level's own scale moves them too.
-    reachScale: level.voxelRings ?? VOXEL_REACH_SCALES[tier],
+    reachScale: own !== undefined ? own * by : by === 1 ? VOXEL_REACH_SCALES[tier] : voxelReachScale(rings * by),
     // A level's own ring scale moves relief by the same factor against its tier's, keeping relief's own tier scale.
-    reliefScale: level.voxelRings !== undefined ? (level.voxelRings / VOXEL_RING_SCALES[tier]) * RELIEF_RING_SCALES[tier] : RELIEF_RING_SCALES[tier],
+    reliefScale: (own !== undefined ? (own / VOXEL_RING_SCALES[tier]) * RELIEF_RING_SCALES[tier] : RELIEF_RING_SCALES[tier]) * by,
+    collisionScale: rings,
+    playerScale: by,
     budgetBytes: VOXEL_STREAM_BUDGET_BYTES[tier],
     texelDensity: level.voxelTexelDensity ?? VOXEL_TEXEL_DENSITY_BY_TIER[tier],
     relief: level.voxelRelief ?? RELIEF_STEPS_BY_TIER[tier],

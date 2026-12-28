@@ -15,8 +15,8 @@
  *   {@link CRACK_STRENGTH_MAX}) of a cracked or broken cell's own faces
  *   (damage-stages.ts), or, on the surface of a break (break-surface.ts),
  *   {@link SURFACE_INSIDE} on the faces that show what the wall is made of
- *   and {@link SURFACE_BAR} on the steel bars; its high byte is half of the
- *   vertex's **owner offset** (below);
+ *   (of torn sheets, their backs) and {@link SURFACE_BAR} on the steel bars;
+ *   its high byte is half of the vertex's **owner offset** (below);
  * - normal `snorm8x4`, w the other half of the owner offset (0: none).
  * A vertex carries no material: the surface shader finds the materials
  * around each pixel in the chunk's shader data (derived-shader.ts) and

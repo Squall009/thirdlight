@@ -253,6 +253,17 @@ describe('voxel ground cover through the point-set cover path', () => {
     // Room again: whole sets.
     cover.setBudget(Infinity);
     expect(take()!.count).toBe(800);
+    // The level's share of the cover: no more than it, and no less for a budget that holds it.
+    asked.length = 0;
+    cover.setDensity(0.25);
+    expect([cover.stats().share, take()!.count, asked]).toEqual([0.25, 200, [`${id}:all`]]);
+    cover.setBudget(800 * VOXEL_COVER_POINT_BYTES);
+    expect(cover.stats().share).toBe(0.25);
+    cover.setDensity(0);
+    expect(take()).toBeNull();
+    cover.setDensity(1);
+    expect(take()!.count).toBe(400);
+    cover.setBudget(Infinity);
     // A slice of next to no time hands over one set a frame; the rest wait for the next frames.
     frameArbiter.install({ ...FRAME_SLICE_DEFAULTS, voxelCover: { ...FRAME_SLICE_DEFAULTS.voxelCover, ms: 1e-6 } });
     for (let i = 0; i < 5; i++) cover.ask(id, i % 2, 0, (p) => got.push(p));

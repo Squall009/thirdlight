@@ -18,6 +18,7 @@ The pages, and the Deployment sections each took:
 | [lighting.md](lighting.md) | How lighting works (the surface cache), Emissive light, Baked lighting, Probes, Light layers, Area lights, The surface cache's live light, Rooms, portals and leaks, Contact shadows, Reflections, Local lights per object, What the lighting does not cover | done |
 | [environment.md](environment.md) | Grading and fog volumes, Height fog, Sky rotation, Clouds, Environment presets, Wind, Foliage gives way to subjects | done |
 | [rendering.md](rendering.md) | Renderer backends | done |
+| [graphics-settings.md](graphics-settings.md) | — (new: the graphics settings players change: the engine's menu for them, the presets, the menu in a project's own look, a menu of a game's own) | done |
 | [animation.md](animation.md) | Animation (Animator), Sockets | done |
 | [sprites.md](sprites.md) | — (new: sprite sheets, the sprite component, its sides, playback, light and shadow, even pixels, costs) | growing |
 | [material-graphs.md](material-graphs.md) | Material graphs, Trim sheets | done |

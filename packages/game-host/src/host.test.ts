@@ -556,7 +556,7 @@ describe('the menu/control channel between frames (B04/B08)', () => {
   it('clearSave forgets the stored settings of this game only', () => {
     const { host: h0, config } = harness();
     h0.dispose();
-    const data = new Map<string, string>([['g:bindings:default', '{}'], ['g:shell-settings', '{}'], ['g:project-settings', '{}'], ['other:shell-settings', '{}']]);
+    const data = new Map<string, string>([['g:bindings:default', '{}'], ['g:graphics', '{}'], ['g:shell-settings', '{}'], ['g:project-settings', '{}'], ['other:shell-settings', '{}']]);
     const storage = { get: (k: string) => data.get(k) ?? null, set: (k: string, v: string) => void data.set(k, v), remove: (k: string) => void data.delete(k) };
     const host = createGameHost({ ...config, saveStorage: storage, saveNamespace: 'g' });
     host.mount();

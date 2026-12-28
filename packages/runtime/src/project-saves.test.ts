@@ -219,9 +219,26 @@ describe('runtime project saves', () => {
     step(r, [], () => expect(r.api.results()).toEqual([{ op: 'load', slot: 1, ok: false, reason: 'no storage', code: 'storage_unavailable' }]));
   });
 
+  it('fields the player changed at the page (the engine\'s own menus) arrive as input: the document reads so from that step', () => {
+    const r = new RuntimeSaves(SCHEMA, 60, fakePort(), { volume: 0.2 }, () => undefined);
+    const before = r.digestText();
+    // A field the schema lacks and a value a field cannot hold are left out; the rest applies. The page knows: nothing is sent back.
+    const sent = step(r, [{ kind: 'settings', ok: true, values: { volume: 0.7, hints: 'no', nope: 1 } }], () => {
+      expect(r.api.settings()).toEqual({ volume: 0.7, hints: true });
+      expect(r.api.results()).toEqual([]);
+    });
+    expect(sent).toEqual([]);
+    expect(r.digestText()).not.toBe(before);
+    // A script's change says which of the page's it was made after.
+    expect(step(r, [], () => expect(r.api.setSetting('hints', false)).toBe(true))).toEqual([{ op: 'settings', values: { volume: 0.7, hints: false }, heard: 1 }]);
+  });
+
   it('frame entries are validated (a recording carries them)', () => {
     expect(validateSaveEvents([{ kind: 'saved', slot: 1, ok: false, code: 'disk_on_fire' }]).ok).toBe(false);
     expect(validateSaveEvents([{ kind: 'settings', ok: false, reason: 'r' }]).ok).toBe(false);
+    expect(validateSaveEvents([{ kind: 'settings', ok: true }]).ok).toBe(false);
+    expect(validateSaveEvents([{ kind: 'settings', ok: true, values: { quality: null } }]).ok).toBe(false);
+    expect(validateSaveEvents([{ kind: 'settings', ok: true, values: { quality: 'low', fog: false, scale: 0.5 } }])).toEqual({ ok: true, events: [{ kind: 'settings', ok: true, values: { quality: 'low', fog: false, scale: 0.5 } }] });
     expect(validateSaveEvents([{ kind: 'storage', persisted: 'yes', usage: 1, quota: 2 }]).ok).toBe(false);
     expect(validateSaveEvents([{ kind: 'storage', persisted: null, usage: -1, quota: 2 }]).ok).toBe(false);
     expect(validateSaveEvents([{ kind: 'storage', persisted: false, usage: null, quota: null }]).ok).toBe(true);

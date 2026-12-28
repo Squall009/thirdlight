@@ -4296,6 +4296,89 @@
    }
   },
   {
+   "op": "setUiTheme",
+   "args": {
+    "theme": {
+     "uiThemeId": "menus",
+     "name": "Menus",
+     "styles": {
+      "graphicsPanel": {
+       "background": "#101316f0",
+       "color": "#f4f1ea",
+       "radius": 6,
+       "padding": [
+        18,
+        20,
+        18,
+        20
+       ]
+      },
+      "graphicsTitle": {
+       "fontSize": 26,
+       "bold": true,
+       "color": "#ffa24d"
+      },
+      "graphicsButton": {
+       "background": "#ffffff14",
+       "color": "#f4f1ea",
+       "fontSize": 16,
+       "align": "center",
+       "radius": 4,
+       "borderWidth": 2,
+       "borderColor": "#ffffff00",
+       "hover": {
+        "background": "#ffffff2e",
+        "borderColor": "#f4f1ea"
+       },
+       "focus": {
+        "background": "#ffffff2e",
+        "borderColor": "#f4f1ea"
+       },
+       "disabled": {
+        "opacity": 0.45
+       }
+      },
+      "graphicsPicked": {
+       "background": "#ffa24d2e",
+       "radius": 4,
+       "borderWidth": 2,
+       "borderColor": "#ffa24d"
+      },
+      "graphicsMark": {
+       "background": "#ffa24d",
+       "radius": 2
+      },
+      "graphicsRow": {
+       "background": "#ffffff0d",
+       "color": "#f4f1ea",
+       "padding": [
+        0,
+        40,
+        0,
+        12
+       ],
+       "radius": 4,
+       "borderWidth": 2,
+       "borderColor": "#ffffff00",
+       "hover": {
+        "background": "#ffffff1f"
+       },
+       "focus": {
+        "background": "#ffffff1f",
+        "borderColor": "#f4f1ea"
+       }
+      },
+      "graphicsChanged": {
+       "fontSize": 16,
+       "lineHeight": 1.25,
+       "align": "center",
+       "color": "#ffa24d"
+      }
+     }
+    }
+   }
+  },
+  {
    "op": "setUiDocument",
    "args": {
     "document": {
@@ -5227,6 +5310,38 @@
           "onClick": {
            "do": "engine",
            "action": "resume"
+          },
+          "css": {
+           "background": "#ffffff14",
+           "color": "#f4f1ea",
+           "fontSize": 17,
+           "align": "center",
+           "padding": [
+            8,
+            12,
+            9,
+            12
+           ],
+           "radius": 4,
+           "borderWidth": 2,
+           "borderColor": "#ffffff00",
+           "hover": {
+            "background": "#ffffff2e",
+            "borderColor": "#f4f1ea"
+           },
+           "focus": {
+            "background": "#ffffff2e",
+            "borderColor": "#f4f1ea"
+           }
+          }
+         },
+         {
+          "id": "graphics",
+          "type": "button",
+          "text": "Graphics",
+          "onClick": {
+           "do": "engine",
+           "action": "graphics"
           },
           "css": {
            "background": "#ffffff14",

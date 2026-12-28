@@ -83,6 +83,8 @@ export const GAME_OBSERVATION_SECTIONS = [
   'mode',
   'paused',
   'pausePanel',
+  // The graphics settings: the preset drawn, what the player set over it, and the engine's menu while it is open.
+  'graphics',
   'shell',
   // The voxel worlds' rooms, their portals and the newest path answers (runtime voxel-observe.ts).
   'voxels',

@@ -151,7 +151,7 @@ describe('sharp pixels', () => {
   /** What is drawn at the engine's medium level, which draws at a scale of its own with dynamic resolution. */
   const drawn = (o: RenderControlOptions, player: RenderSettingsLike = {}): RenderControl => {
     const control = atLevel('medium', o);
-    control.set(player);
+    control.setPlayer(player);
     return control;
   };
   const SHARP = { sharpPixels: true, renderScale: 1, dynamicResolution: false, scale: 1 };
@@ -170,11 +170,18 @@ describe('sharp pixels', () => {
     const control = drawn({ sharpPixels: true, renderScale: 0.6 });
     control.apply(env);
     expect(told.at(-1)).toMatchObject({ sharp: true, scale: 1, most: 1, dynamic: false });
-    control.set({ sharpPixels: false });
+    control.setPlayer({ sharpPixels: false });
     control.apply(env);
     expect(told.at(-1)).toMatchObject({ sharp: false, scale: 0.6, dynamic: true });
-    control.set({ sharpPixels: true });
+    control.setPlayer({ sharpPixels: true });
     expect(control.sharpPixels()).toBe(true);
+    // What a player leaves out is the project's or the level's again.
+    control.setPlayer({ renderScale: 0.75 });
+    expect(control.sharpPixels()).toBe(true);
+    control.setPlayer({ sharpPixels: false, renderScale: 0.75 });
+    expect(control.diagnostics().renderScale).toBe(0.75);
+    control.setPlayer({ sharpPixels: false });
+    expect(control.diagnostics()).toMatchObject({ sharpPixels: false, renderScale: 0.6, dynamicResolution: true });
   });
 
   it('give way to the page\'s flags: turned off, or a picture upscaled from a scale of its own', () => {
@@ -217,7 +224,7 @@ describe('dynamic resolution of the engine\'s high level', () => {
     const own = atLevel('high', { dynamicResolution: true });
     overload(own, env, 0, 5);
     expect(own.diagnostics().scale).toBe(0.5);
-    high.set({ dynamicResolution: false });
+    high.setPlayer({ dynamicResolution: false });
     overload(high, env, 5000, 5);
     expect(high.diagnostics()).toMatchObject({ dynamicResolution: false, scale: 1 });
   });

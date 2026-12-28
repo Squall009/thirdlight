@@ -477,6 +477,9 @@ page in the same commit.
   owns it (voxel `stream-ring.ts`, `far-field.ts`, `far-fine.ts`, project-model `scatter.ts`), composed there once;
   the stamped models' cut, the large plants, ground cover's cap, the kit pieces' end (the piece material's distance
   dither, `voxel-piece-tint.ts`), the fine fade and the streamer's level hysteresis read the block, and `tools/check-redefinitions.mjs` owns every name. Code tables by tier, nothing stored.
+  A player's own detail distance (project-model `graphics-settings.ts`) is a factor over the level's scale, or over what
+  the scene sets for the level (`LevelVoxels.playerScale`): it moves what is loaded and drawn, never the collision
+  distances, and a shorter one never loads less than those. The simulation is told of it beside the quality level.
 - **The far selection's view is nominal**: its screen error and an object's end by size are pixels of a 720-row,
   60° view (`FAR_VIEW_PIXELS_PER_RADIAN`), the floor GPU's, not the real viewport, render scale or field of view; no
   host passes its own.
@@ -565,7 +568,7 @@ page in the same commit.
   `foam.interaction`, and a graph's `fluid` node reads its height and normal. It runs only while a fluid is drawn and
   something pressed or splashed in the last 5 s (WebGPU; nothing on WebGL 2).
   **Tiers** (the lighting tier table's `fluid` row, project-model `LIGHTING_TIER_SETTINGS[tier].fluid`; a level
-  picks it by its tier, its own `reflections` laid over the tier's): low (the Iris Xe) draws no scene-colour copy and
+  picks it by its tier, or by its own `water`, its own `reflections` laid over the tier's): low (the Iris Xe) draws no scene-colour copy and
   no refraction, no light shafts, a ripple field of 128² (16 m round the camera) and at most four waves a surface;
   medium and high the copy (at the frame's size: the level's render scale), shafts, 256² and 512² ripple fields and
   every row of the wave set (unverified on target hardware). Caustics under the surface are on at every tier where
@@ -771,7 +774,8 @@ page in the same commit.
   something presses; the march's program reads the field (key `/presence`) from the start in a world whose material
   records hold such a gas, by a uniform that is off while nothing was cleared, so a first step into it builds no
   program in a frame; the pass stops the window's longest regrow after the last press. The
-  tier row's `interactive` runs it (medium and high; low off: its pass read about 0.36 ms stand-alone on this host);
+  tier row's `interactive` runs it (medium and high; low off: its pass read about 0.36 ms stand-alone on this host; the
+  row is the level's own `fog`'s where it has one);
   `?fogInteractive=on|off` sets it at any tier. Memory `fogPresence` (1 MiB where it runs); texture units, the march
   with it 0 / 6 (0 / 4 at low with the flag); GPU pass hide `fog presence field` (category `fog`). A CPU reference
   (`fog-presence-reference.ts`) runs the same steps (`ScalarOps`). **What it cannot do**: take a lamp's light
@@ -832,7 +836,8 @@ page in the same commit.
   and copied from place to place when the atlas grows or is packed down), drawn with the species' model and its materials (wind and the interaction field where a
   material reads them), receiving shadows and casting none, out to the scatter rule's default cover distance
   (40 m, thinning from 60 % of it), or the species' own `coverDistance`, never past its world's cover reach at the
-  level drawn (the draw block's `coverReachM`, the detail ring: `CoverView.setReach`, once a frame), lowered by its
+  level drawn (the draw block's `coverReachM`, the detail ring: `CoverView.setReach`, once a frame), the level's
+  `groundCover` share of each set at most (`setDensity`; the ground takes the colour of the clumps left out), lowered by its
   `sink` and bent by its `bendAway` (a dressing species' drawing fields, render spec §1); a mesh's cover is in no
   world and keeps its rule's own distance. **Its end**: over the band from 60 % of the reach to the reach the
   share of clumps kept falls and each clump drawn is scaled down by the same ease (`coverFadeSteps`, the row
@@ -1002,13 +1007,15 @@ page in the same commit.
   stand or are gone (small pieces of them that hang on nothing taken away, the same ones in every unit), and
   everything reads that: the forms (`markBreak`: the base surface leaves those cells out), their own closed surface
   (`break-surface.ts`: a vertex a cube of eight points, where the planes between the nearest standing and gone chunks
-  meet), the steel bars (`break-bars.ts`), the collision (eighths of a cell), the walk's `cut` cells
+  meet) or the torn sheets of a hollow wall (`break-sheets.ts`, a sheet a side of a cell, each worked out in its own
+  plane), the steel bars (`break-bars.ts`), the collision (eighths of a cell), the walk's `cut` cells
   (`occupancy-walk.ts`) and the ground's soft fit (a cut cell counts by the share of it that stands). It goes into the
   base surface's own buffers, told apart by the crack byte (254 a broken face, 255 a bar), so there is no draw and no
   program more: `voxel-surface-damage.ts` picks the inside's texture set (its id beside the cell's in the material
   table) or rusty steel. A unit no damaged cell of a cut material is near pays a scan of its values. Measured on one
   32³ chunk with one bomb: about 18 ms against 10 ms with square cells, 5.5 ms the worst section; 5,450 triangles
-  against 1,380; 44 collision boxes against 21. The coarser levels and the GPU's occupancy pages hold the cells whole.
+  against 1,380; 44 collision boxes against 21; with torn sheets 18.5 ms, 5,000 triangles and 55 boxes. The coarser
+  levels and the GPU's occupancy pages hold the cells whole.
 - **Near surfaces drawn as one** (`voxel-ground-pool.ts`, `voxel-ground-rows.ts`): every chunk, mip node and seam stays
   a mesh of its own (picking, decals, shadows, occlusion), but the view draws them from shared geometry buffers, one
   draw a program and buffer: a list of indirect draws, nearest first, each surface's own values in a storage row its
@@ -1559,7 +1566,9 @@ post, MSAA, AO, contact shadows, reflections, voxel light, occlusion culling, th
 size, render scale or budget). Then (`quality-programs.ts`) the draws below a `HELD_DRAW_KEY` root (the voxel worlds'
 views, the sky and fog domes) compile first in groups while the last picture stays (`QUALITY_HOLD_MS` 500 the aim,
 `PRECOMPILE_STALL_MS` the cap, `qualityHolds`/`qualityHoldsOver`), and the rest of the scene, hidden through the warmer,
-in background groups a frame while frames present.
+in background groups a frame while frames present. A paused game's picture stands still anyway: it stays until all of
+that is built too (`AdapterFrame.pausedHold`, at most `PRECOMPILE_WAIT_MS`; the graphics menu says so meanwhile), and a
+change that follows another shows what that one hid and begins again with all of it.
 
 **Several pictures of one scene** (owner 2026-12-27). However many players a split screen has, its page has one scene
 adapter and one scene (`SceneAdapter.addPicture`, `adapter-pictures.ts`; on the page `page-pictures.ts` and

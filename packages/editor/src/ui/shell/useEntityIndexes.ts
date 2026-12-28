@@ -10,6 +10,7 @@
 import type * as THREE from 'three';
 import { useEffect, useMemo, type MutableRefObject } from 'react';
 import type { DescriptorRegistry, EffectComponent } from '@thirdlight/project-model';
+import { qualityLevelsOf } from '@thirdlight/project-model/limits';
 import type { SessionClient } from '../../session/client';
 import type { ProjectedEntity } from '../../session/projection';
 import { effectiveFlagsOf } from '../../session/hierarchy';
@@ -42,7 +43,7 @@ export interface EntityIndexesDeps {
   /** Every chosen object (the selected one among them). */
   selectedIds: string[];
   liveTransform: { id: string; position: number[]; rotation: number[]; scale: number[] } | null;
-  content: Pick<Content, 'materials' | 'animators' | 'effects' | 'behaviorViews' | 'prefabSummaries'>;
+  content: Pick<Content, 'materials' | 'animators' | 'effects' | 'behaviorViews' | 'prefabSummaries' | 'environment'>;
   registry: DescriptorRegistry | null;
   settings: Pick<Settings, 'behaviorGroups' | 'modes' | 'lightLayers'>;
   animator: Pick<ReturnType<typeof useAnimatorTools>, 'modelNodesOf' | 'modelSkinnedOf'>;
@@ -51,7 +52,7 @@ export interface EntityIndexesDeps {
 
 export function useEntityIndexes(deps: EntityIndexesDeps) {
   const { clientRef, viewportRef, loadTextureRef, modelFilesRef, entities, selectedId, selectedIds, liveTransform, registry, effectPreview } = deps;
-  const { materials, animators, effects, behaviorViews, prefabSummaries } = deps.content;
+  const { materials, animators, effects, behaviorViews, prefabSummaries, environment } = deps.content;
   const { behaviorGroups, modes, lightLayers } = deps.settings;
   const { modelNodesOf, modelSkinnedOf } = deps.animator;
   const selectedEntity = useMemo(() => {
@@ -131,6 +132,7 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
       animatorParameters: Object.fromEntries(animators.map((a) => [a.controllerId, a.parameters])),
       // The light layer masks' checkboxes carry the project's layer names.
       lightLayerNames: lightLayers,
+      qualityLevels: qualityLevelsOf(environment),
       // A socket's node list comes from its target's model.
       modelNodes: (entityId: string) => {
         const e = allEntities.find((x) => x.id === entityId);
@@ -144,7 +146,7 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
         return typeof assetId === 'string' ? modelSkinnedOf(assetId) : undefined;
       },
     }),
-    [clientRef, allEntities, projectScenes, materials, animators, behaviorViews, prefabSummaries, effects, registry, modelNodesOf, modelSkinnedOf, behaviorGroups, modes, lightLayers],
+    [clientRef, allEntities, projectScenes, materials, animators, behaviorViews, prefabSummaries, effects, registry, modelNodesOf, modelSkinnedOf, behaviorGroups, modes, lightLayers, environment],
   );
   /** How many objects carry each behavior group. */
   const groupUsage = useMemo(() => {

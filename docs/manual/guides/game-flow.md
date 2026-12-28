@@ -29,11 +29,13 @@ The pieces:
 3. **The documents.** In the project window, **create ▾ → UI document**
    three times: `Title` (a full-screen panel with a **New game** button),
    `HUD` (a text `Items {$flow.counters.items}`) and `Pause` (buttons
-   **Resume**, **Restart level**, **Quit to title**). Give each button its
+   **Resume**, **Restart level**, **Graphics**, **Quit to title**). Give each button its
    **On click** action:
    - New game: event `new-game`.
    - Resume: engine action `resume`.
    - Restart level: event `restart-level`, then engine action `resume`.
+   - Graphics: engine action `graphics` (the engine's
+     [graphics menu](../features/graphics-settings.md)).
    - Quit to title: event `quit-to-title`, then engine action `resume`.
    - In a game played [online](online-coop.md), a button of its own on both
      menus: engine action `online`.

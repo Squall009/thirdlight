@@ -32,9 +32,10 @@
  * broken edge.
  *
  * **The edge of a break.** A material says how its damaged cells end round a
- * hole ({@link DAMAGE_EDGES}): `square`, the cells' own cubes, or cut along
+ * hole ({@link DAMAGE_EDGES}): `square`, the cells' own cubes; cut along
  * ragged chunks (carved-break.ts), `rebar` with steel bars left standing in
- * the break. A cut cell is less whole the lower its integrity
+ * the break; or `sheet`, the torn sheets of a hollow wall, for sheet metal
+ * (break-sheets.ts). A cut cell is less whole the lower its integrity
  * ({@link DamageCut}), so it is never a hole of its kit's: what is left of
  * it is drawn, wearing its look, until it is air. A material that names
  * looks is cut unless it says `square`; one without is cut only where it
@@ -65,8 +66,8 @@ export const DAMAGE_CRACKS_DEFAULT = SHAPE_FULL - 1;
 /** The strongest crack overlay a vertex carries: the whole pattern (the two values above it name a break's own faces, derived-mesh.ts). */
 export const CRACK_STRENGTH_MAX = 253;
 
-/** How a material's damaged cells end round a hole: as cubes, cut along ragged chunks, or that with steel bars left in the break. */
-export const DAMAGE_EDGES = Object.freeze(['square', 'ragged', 'rebar'] as const);
+/** How a material's damaged cells end round a hole: as cubes, cut along ragged chunks, that with steel bars left in the break, or as torn thin sheets with a hollow between them. */
+export const DAMAGE_EDGES = Object.freeze(['square', 'ragged', 'rebar', 'sheet'] as const);
 export type DamageEdge = (typeof DAMAGE_EDGES)[number];
 
 /** One stage's integrity range (both ends included, 1 … 14) and, for stages 2 and 3, the pieces each neighbour face carries. */
@@ -110,6 +111,8 @@ export interface DamageCut {
   readonly whole: Float32Array;
   /** Whether steel bars stand in the break. */
   readonly bars: boolean;
+  /** Whether the wall is thin sheets with nothing between them. */
+  readonly sheet: boolean;
 }
 
 /** The engine's split (owner): cracks 11–14, a hole with many pieces 6–10, a hole with fewer 1–5. */
@@ -281,7 +284,7 @@ export function resolveDamageLooks(src: DamageLooksSource, kit: DamageStages = D
   const edge = damageEdgeOf(src);
   const steps = edge === 'square' ? null : cutSteps(src, kit);
   if (looks.length === 0 && steps === null) return { stages: kit, problems };
-  const cut: DamageCut | null = steps === null ? null : Object.freeze({ whole: wholenessOf(steps), bars: edge === 'rebar' });
+  const cut: DamageCut | null = steps === null ? null : Object.freeze({ whole: wholenessOf(steps), bars: edge === 'rebar', sheet: edge === 'sheet' });
   const crack = new Uint8Array(SHAPE_FULL + 1);
   const look = new Uint16Array(SHAPE_FULL + 1);
   if (looks.length === 0) {

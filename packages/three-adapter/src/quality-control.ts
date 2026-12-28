@@ -8,11 +8,12 @@
  * (`deviceQualityLevel`: the highest level whose lighting tier the device's
  * renderer and GPU fit, told once the renderer is up), else the highest. A
  * name the levels lack is passed over (the device's choice, logged).
- * Its settings go to:
+ * What a player chose by themselves (graphics-settings.ts) lays over that
+ * level, and the level drawn is the two together. Its settings go to:
  *
  * - the environment renderer (`setQuality`): the look's post per effect and MSAA;
  * - the render control: AO kind, render scale, dynamic resolution, occlusion culling (over the
- *   project's settings, under a player's fields and the page's flags);
+ *   project's settings, under a player's own scale and the page's flags);
  * - the LOD tuning: the bias (over the project's `lod_bias`);
  * - the scene lights: the largest shadow map (resized in place: no program changes);
  * - the precompile: asked only when the level changes a program (`qualityProgramsKey`);
@@ -26,7 +27,7 @@
  * it the project's environment and LOD tuning and a player's choice; a change
  * applies at once (nothing per frame).
  */
-import { DEFAULT_QUALITY_LEVELS, deviceLightingTier, deviceQualityLevel, levelLeastScaleShare, levelLighting, levelScalingIsEngineDefault, memoryBudgetBytes, qualityLevelOf, qualityLevelsOf, type DeviceGpuInfo, type DeviceLightingTier, type LightingTier, type QualityLevelConfig } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, deviceLightingTier, deviceQualityLevel, drawnQualityLevel, levelLeastScaleShare, levelLighting, levelScalingIsEngineDefault, memoryBudgetBytes, NO_GRAPHICS_CHOICES, playerRenderSettings, qualityLevelOf, qualityLevelsOf, type DeviceGpuInfo, type DeviceLightingTier, type DrawnQualityLevel, type GraphicsChoices, type LightingTier, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { MAX_RENDER_PIXEL_RATIO, type EnvironmentRenderer } from './environment';
 import { PageMemory, type PageMemoryDiagnostics } from './page-memory-machine';
@@ -92,12 +93,13 @@ export interface QualityTargets {
 
 /**
  * What of a level the page's programs are built with: its lighting tier, post effects, MSAA, AO kind, contact shadows,
- * reflections, voxel light, occlusion culling (the two-pass frame) and whether its frame is upscaled (a stage of the
- * post stack). Not its shadow map size (resized in place), render scale (the built stack follows it), pixel ratio,
- * budgets, rings or detail: a level change that differs only in those builds nothing and is drawn at once.
+ * reflections, voxel light, the tiers of its water and its fog, occlusion culling (the two-pass frame) and whether its
+ * frame is upscaled (a stage of the post stack). Not its shadow map size (resized in place), render scale (the built
+ * stack follows it, also a player's own), pixel ratio, budgets, rings, ground cover or detail: a level change that
+ * differs only in those builds nothing and is drawn at once.
  */
-export function qualityProgramsKey(l: QualityLevelConfig): string {
-  return JSON.stringify([levelLighting(l).tier, l.post ?? null, l.msaa ?? null, l.ambientOcclusion ?? null, l.contactShadows ?? null, l.reflections ?? null, l.voxelLight ?? null, l.occlusionCulling ?? null, (l.renderScale ?? 1) < 1 || l.dynamicResolution === true]);
+export function qualityProgramsKey(l: DrawnQualityLevel): string {
+  return JSON.stringify([levelLighting(l).tier, l.post ?? null, l.player?.antialias ?? null, l.msaa ?? null, l.ambientOcclusion ?? null, l.contactShadows ?? null, l.reflections ?? null, l.voxelLight ?? null, l.water ?? null, l.fog ?? null, l.occlusionCulling ?? null, (l.renderScale ?? 1) < 1 || l.dynamicResolution === true]);
 }
 
 export interface QualityDiagnostics {
@@ -106,6 +108,8 @@ export interface QualityDiagnostics {
   readonly levels: readonly string[];
   /** Where the level comes from. */
   readonly source: 'page' | 'chosen' | 'project' | 'device' | 'highest';
+  /** What a player chose by themselves over the level (none: empty). */
+  readonly choices: GraphicsChoices;
   /** The level's lighting tier (`low` on WebGL 2 whatever the level: its light is the saved light). */
   readonly tier: LightingTier;
   /** The device's tier and the rule's line (null: the renderer is not up yet). */
@@ -132,8 +136,14 @@ export interface QualityControl {
   setProjectLod(tuning: { readonly bias?: number; readonly hysteresis?: number }): void;
   /** A player's or the game-control API's choice (an editor's preview), null: none again; false when the project has no such level (nothing changes). */
   choose(id: string | null): boolean;
-  /** The level drawn. */
-  level(): QualityLevelConfig;
+  /** What a player chose by themselves over the level, all of it (an empty record: nothing). */
+  customize(choices: GraphicsChoices): void;
+  /** The choices as last given. */
+  choices(): GraphicsChoices;
+  /** The level drawn: the one picked with the player's own choices over it. */
+  level(): DrawnQualityLevel;
+  /** The level a game starts at here while nobody picks one: the project's, else the device's, else the highest. */
+  starting(): string;
   /** Whether somebody or the device picked that level (false: it is the highest only until the renderer is up). */
   settled(): boolean;
   /** Whether frames go through the environment renderer for the level (a level was chosen or set, or it draws without MSAA). */
@@ -144,8 +154,8 @@ export interface QualityControl {
   pixelRatioCap(): number;
   /** The renderer is up: its API and GPU give the device's tier, the level when nobody chose one. */
   setDevice(info: DeviceGpuInfo): void;
-  /** The lighting tier drawn (`low` on WebGL 2). */
-  tier(): LightingTier;
+  /** The lighting tier drawn (`low` on WebGL 2), or the tier the water or the fog is drawn by. */
+  tier(of?: 'water' | 'fog'): LightingTier;
   /** The page's machine figure (fixed with the device; read by every scaled budget). */
   readonly memory: PageMemory;
   diagnostics(): QualityDiagnostics;
@@ -155,6 +165,7 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
   let project: QualityProjectLike | null = o.project;
   let projectLod: { bias?: number; hysteresis?: number } = { ...(o.lod ?? {}) };
   let chosen: string | null = null;
+  let choices = NO_GRAPHICS_CHOICES;
   const pinned = o.pinned ?? null;
   let device: DeviceLightingTier | null = null;
   let api: DeviceGpuInfo['api'] | null = null;
@@ -164,7 +175,16 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
   // A name the levels do not have (a mistyped `?quality=`, a project's level since removed) falls through to the
   // next source and so to the device's choice; the highest only before the renderer is up.
   const wanted = (): string | null => known(pinned) ?? known(chosen) ?? known(project?.quality) ?? deviceLevel();
-  const current = (): QualityLevelConfig => qualityLevelOf(levels(), wanted());
+  const picked = (): QualityLevelConfig => qualityLevelOf(levels(), wanted());
+  /** The level drawn, the same object while neither the level nor the choices change (its readers compare it each frame). */
+  let drawn: { readonly level: QualityLevelConfig; readonly choices: GraphicsChoices; readonly out: DrawnQualityLevel } | null = null;
+  const current = (): DrawnQualityLevel => {
+    const level = picked();
+    if (drawn === null || drawn.level !== level || drawn.choices !== choices) drawn = { level, choices, out: drawnQualityLevel(level, choices) };
+    return drawn.out;
+  };
+  /** What the environment renderer is told to draw (null: nobody and nothing named a level, and it draws the project's highest). */
+  const forEnvironment = (): DrawnQualityLevel | null => (wanted() === null && current() === picked() ? null : current());
   /** The level last applied and the project LOD it was applied with. */
   let applied: QualityLevelConfig | null = null;
   let appliedLod = '';
@@ -207,7 +227,7 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
     targets.setSurfaceDetail?.(lit.surfaceRays, lit.surfaceReach);
     targets.setShadowAtlas?.(lit.shadowAtlas);
     targets.setTextureBudget?.(memoryBudgetBytes(l, 'textures', memory.machine()));
-    targets.environment()?.setQuality(wanted());
+    targets.environment()?.setQuality(forEnvironment());
     const programs = qualityProgramsKey(l);
     if (appliedPrograms !== null && programs !== appliedPrograms) targets.programsChanged?.();
     appliedPrograms = programs;
@@ -230,11 +250,22 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
       apply();
       return true;
     },
+    customize(next) {
+      choices = next;
+      targets.renderControl.setPlayer(playerRenderSettings(next));
+      memory.setPlayer(typeof next.textureMemory === 'number' ? next.textureMemory : null);
+      const was = applied;
+      apply();
+      // A choice the level does not hold (a render scale) is drawn too.
+      if (applied === was) targets.changed();
+    },
+    choices: () => choices,
     level: current,
+    starting: () => qualityLevelOf(levels(), known(project?.quality) ?? deviceLevel()).id,
     settled: () => device !== null || wanted() !== null,
-    needsEnvironment: () => wanted() !== null || current().msaa === 0,
+    needsEnvironment: () => wanted() !== null || current() !== picked() || current().msaa === 0,
     applyEnvironment(env) {
-      env.setQuality(wanted());
+      env.setQuality(forEnvironment());
     },
     pixelRatioCap: () => cap,
     setDevice(info) {
@@ -248,7 +279,10 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
       console.info(`[thirdlight] quality: ${next.reason}; starts at level "${level ?? current().id}" unless the player, the game or the project names one${unknown}`);
       apply();
     },
-    tier: () => (api === 'webgl2' ? 'low' : levelLighting(current()).tier),
+    tier(of) {
+      const l = current();
+      return api === 'webgl2' ? 'low' : ((of === undefined ? undefined : l[of]) ?? levelLighting(l).tier);
+    },
     memory,
     diagnostics() {
       const l = current();
@@ -257,6 +291,7 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
         level: l.id,
         levels: levels().map((x) => x.id),
         source: w === null || w !== l.id ? 'highest' : known(pinned) !== null ? 'page' : known(chosen) !== null ? 'chosen' : known(project?.quality) !== null ? 'project' : 'device',
+        choices,
         tier: api === 'webgl2' ? 'low' : levelLighting(l).tier,
         device,
         pixelRatioCap: cap,

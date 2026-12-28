@@ -2,8 +2,9 @@
  * The key/value storage a game keeps its player settings in — injected by
  * the wrapper (`localStorage` in the browser; a Map in tests), keyed by the
  * game's namespace (Play and an export use different ones). What is kept there:
- * the player's changed input bindings per profile (the rebinding API), the
- * game shell's settings (volumes, quality) and a project's settings document.
+ * the player's changed input bindings per profile (the rebinding API), their
+ * graphics settings, the game shell's settings (the volumes) and a project's
+ * settings document.
  * Project save slots live elsewhere (IndexedDB, see `project-saves.ts`).
  */
 
@@ -71,12 +72,12 @@ export interface SettingsStore {
   readBindings(profile: string): Record<string, unknown[]> | null;
   /** Null when kept; else why not (the bindings still apply for this session). */
   writeBindings(profile: string, actions: Record<string, unknown[]>): { reason: string; code: SaveStorageCode } | null;
-  /** Forget this game's stored settings (the default profile's bindings, the shell's and the project's settings). */
+  /** Forget this game's stored settings (the default profile's bindings, the graphics, the shell's and the project's settings). */
   clear(): void;
 }
 
 /** The keys `clear()` removes (under the namespace). */
-const CLEARED_KEYS = ['bindings:default', 'shell-settings', 'project-settings'];
+const CLEARED_KEYS = ['bindings:default', 'graphics', 'shell-settings', 'project-settings'];
 
 export function createSettingsStore(storage: SaveStorage, namespace: string): SettingsStore {
   const key = (k: string): string => `${namespace}:${k}`;

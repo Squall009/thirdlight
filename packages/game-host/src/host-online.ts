@@ -7,10 +7,9 @@
 import type { UiDocument } from '@thirdlight/project-model';
 import type { OnlineControl, OnlineSetup, Runtime } from '@thirdlight/runtime';
 
-import { styleNode, type HostDom, type HostDomNode } from './dom';
+import { createEngineLayer, type EngineLayerParts } from './engine-layer';
 import { OnlineMenu, type OnlineMenuDeps } from './online-menu';
 import { onlineDocuments, onlineReference } from './online-menu-docs';
-import { createUiLayer, type UiLayerDeps } from './ui-layer';
 
 /** What a page gives its host for a game that is played online. */
 export interface HostOnline {
@@ -22,11 +21,7 @@ export interface HostOnline {
   readonly menu: (Pick<OnlineMenuDeps, 'game' | 'hosting' | 'addressProblem' | 'knock' | 'storage' | 'key'> & { readonly join?: string }) | null;
 }
 
-export interface HostOnlineParts {
-  readonly dom: HostDom;
-  readonly container: HostDomNode;
-  /** What the project's own documents are drawn with: its themes, pictures, fonts and sounds, and the pad's keyboard. */
-  readonly drawn: Omit<UiLayerDeps, 'dom' | 'container' | 'documents' | 'queueEvent' | 'engineAction' | 'flowValues'>;
+export interface HostOnlineParts extends EngineLayerParts {
   readonly runtime: () => Runtime | null;
   readonly turned: () => void;
   readonly entered: () => void;
@@ -36,31 +31,12 @@ export interface HostOnlineParts {
 /** The screens over a game (null: it has none of the engine's). */
 export function createHostOnline(o: HostOnline | undefined, parts: HostOnlineParts): OnlineMenu | null {
   const { menu } = o ?? {};
-  const { dom, container, drawn, runtime } = parts;
+  const { runtime } = parts;
   if (menu === undefined || menu === null || runtime()?.online == null) return null;
-  const place = dom.createElement('div');
-  place.setAttribute?.('data-tl-online', '');
-  // Over the project's documents and the engine's pause panel; what is in it takes the pointer itself.
-  styleNode(place, 'position:fixed;inset:0;pointer-events:none;z-index:7');
-  container.appendChild(place);
   const { join, ...own } = menu;
   const screens = new OnlineMenu({
     ...own,
-    layer: (hooks) => {
-      const layer = createUiLayer({ ...drawn, dom, container: place, documents: onlineDocuments(drawn.themes), reference: onlineReference, engineAction: () => undefined, ...hooks });
-      return {
-        showScreen: (id) => layer.showScreen(id),
-        setHud: (ids) => layer.setHud(ids),
-        frame: () => layer.frame(),
-        handleEdges: (edges) => layer.handleEdges(edges),
-        hitTargets: () => layer.hitTargets(),
-        click: (key) => layer.click(key),
-        dispose: () => {
-          layer.dispose();
-          place.remove();
-        },
-      };
-    },
+    layer: (hooks) => createEngineLayer(parts, 'data-tl-online', onlineDocuments(parts.drawn.themes), { ...hooks, reference: onlineReference }),
     online: () => runtime()?.online ?? null,
     players: () => runtime()?.players?.view() ?? [],
     namesHere: () => {

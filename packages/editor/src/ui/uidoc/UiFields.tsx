@@ -11,7 +11,7 @@
  *
  * Browser-only (React).
  */
-import { SETTINGS_ENGINE_BINDINGS, SHELL_SCREENS, UI_DEPRECATED_ENGINE_ACTIONS, UI_ENGINE_ACTIONS, UI_LIMITS, UI_SAVE_SLOTS } from '@thirdlight/project-model/limits';
+import { SHELL_SCREENS, UI_DEPRECATED_ENGINE_ACTIONS, UI_ENGINE_ACTIONS, UI_LIMITS, UI_SAVE_SLOTS } from '@thirdlight/project-model/limits';
 import { useState, type JSX } from 'react';
 import type { FieldDescriptor, ObjectFieldDescriptor, UiAction, UiEngineAction, UiStyle } from '@thirdlight/project-model';
 
@@ -20,6 +20,8 @@ import { getAt, resolveEdit, setAt, type FieldPath } from '../../session/descrip
 import { setStyleValue, uniqueName } from '../../session/ui-edit';
 import { FONT_KINDS, RefPicker, TEXTURE_KINDS, useFirstEntry } from '../catalog/RefPicker';
 import { CommitField } from '../CommitField';
+import type { LevelName } from '../../session/engine-settings';
+import { SettingAction } from './SettingAction';
 
 /** A text box that commits on Enter or blur (the shared field's rules). */
 export function CommitText(p: { value: string; aria: string; placeholder?: string; title?: string; wide?: boolean; onCommit: (v: string) => void }): JSX.Element {
@@ -361,6 +363,8 @@ export function ActionsField(p: {
   widgets: readonly string[];
   /** The project's scenes (a reloadScene action names one, none: the active scene; loadScene and unloadScene name one). */
   scenes?: readonly { sceneId: string; name: string }[];
+  /** The project's quality levels (a setSetting action may name one). */
+  levels?: readonly LevelName[];
   onChange: (v: UiAction | UiAction[] | undefined) => void;
   onFail: (msg: string) => void;
 }): JSX.Element {
@@ -443,19 +447,7 @@ export function ActionsField(p: {
                 </select>
               )}
               {a.action === 'setSetting' && (
-                <>
-                  <select className="tl-input" aria-label={`${p.aria} ${i + 1} setting`} value={a.setting ?? 'music'} onChange={(e) => setAtI(i, { ...a, setting: e.target.value as 'music' })}>
-                    {SETTINGS_ENGINE_BINDINGS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                  <select className="tl-input" aria-label={`${p.aria} ${i + 1} step`} value={String(a.step ?? 1)} onChange={(e) => setAtI(i, { ...a, step: Number(e.target.value) })}>
-                    <option value="1">+1 step</option>
-                    <option value="-1">−1 step</option>
-                  </select>
-                </>
+                <SettingAction action={a} aria={`${p.aria} ${i + 1}`} levels={p.levels ?? []} onChange={(next) => setAtI(i, next)} />
               )}
             </>
           )}

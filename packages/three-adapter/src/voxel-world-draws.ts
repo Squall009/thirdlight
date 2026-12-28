@@ -585,16 +585,17 @@ export class VoxelWorldDraws {
 
   /**
    * Each world's draw ends from `of` (the world's resolved draw at the level drawn; null: none known): its kit pieces'
-   * end and band share, and its cover's reach, where the ground's cover tint is whole. A structure grid draws with its
-   * world's surface. `coverTints`: the voxel materials' ground cover tints (by id, the same for every world; absent:
+   * end and band share, and its cover's reach, where the ground's cover tint is whole (it also stands for the clumps the
+   * level leaves out). A structure grid draws with its world's surface. `coverTints`: the voxel materials' ground cover tints (by id, the same for every world; absent:
    * as they were), written to a surface's table only when the map is a new one.
    */
   setDrawEnds(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare' | 'coverReachM'> | null, coverTints?: ReadonlyMap<number, CoverTint>): void {
+    const density = this.opts.residency?.level()?.groundCover ?? 1;
     for (const [name, w] of this.worlds) {
       if (w.shared) continue;
       const d = of(name);
       w.surface.pieceTint.setEnd(d?.piecesEndM ?? NO_PIECES_END_M, d?.fadeBandShare ?? 0);
-      w.surface.setCoverReach(d?.coverReachM ?? NO_PIECES_END_M);
+      w.surface.setCoverReach(d?.coverReachM ?? NO_PIECES_END_M, density);
       if (w.view.handover !== null) w.view.handover.ringM = d?.coverReachM ?? null;
       if (coverTints !== undefined) w.surface.setCoverTints(coverTints);
     }

@@ -5,7 +5,7 @@
  * window, outside the input frame, so they are never in the digest or a
  * save.
  */
-import { frameRateCapOf, LIGHTING_TIERS, QUALITY_LEVEL_ID_RE } from '@thirdlight/project-model';
+import { frameRateCapOf, graphicsChoicesOf, LIGHTING_TIERS, NO_GRAPHICS_CHOICES, QUALITY_LEVEL_ID_RE, type GraphicsChoices } from '@thirdlight/project-model';
 
 import { occlusionPathFrom } from './occlusion';
 import type { BehaviorLighting, BehaviorStats, BehaviorStatsAudio, BehaviorStatsLighting, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsTime } from './types-behavior-world';
@@ -83,27 +83,39 @@ export function farGpuBytesOfReport(v: unknown): number | null {
 }
 
 /**
+ * What the player chose by themselves over the quality level, as the page's reports carry it beside the level's id
+ * (`graphics`, read here only, never by scripts); absent: nothing.
+ */
+export function graphicsOfReport(v: unknown): GraphicsChoices {
+  const g = (v as { graphics?: unknown } | null)?.graphics;
+  return g === undefined ? NO_GRAPHICS_CHOICES : graphicsChoicesOf(g);
+}
+
+/**
  * Reported stats as they go to a simulation in a worker: checked, with what only the runtime reads kept beside what
- * scripts read: the far field's GPU bytes beside the quality id, and the programs' state in the lighting part (a
- * scene's ready waits for it there as on the page).
+ * scripts read: the far field's GPU bytes and the player's own graphics choices beside the quality id, and the
+ * programs' state in the lighting part (a scene's ready waits for it there as on the page).
  */
 export type EngineStatsReport = Omit<BehaviorStats, 'lighting'> & {
   readonly lighting: BehaviorStatsLighting & { readonly programs?: ProgramsState };
   readonly farGpuBudgetBytes?: number;
+  readonly graphics?: GraphicsChoices;
 };
 
-/** Reported stats checked for a simulation in a worker ({@link engineStatsOf}), the far bytes and programs kept (null: not stats). */
+/** Reported stats checked for a simulation in a worker ({@link engineStatsOf}), the far bytes, choices and programs kept (null: not stats). */
 export function engineStatsReportOf(v: unknown): EngineStatsReport | null {
   const s = engineStatsOf(v);
   if (s === null) return null;
   const far = farGpuBytesOfReport(v);
   const p = (v as { lighting?: { programs?: unknown } }).lighting?.programs;
   const programs = PROGRAMS_STATES.find((x) => x === p);
-  if (far === null && programs === undefined) return s;
+  const graphics = (v as { graphics?: unknown }).graphics;
+  if (far === null && programs === undefined && graphics === undefined) return s;
   return Object.freeze({
     ...s,
     ...(programs !== undefined ? { lighting: Object.freeze({ ...s.lighting, programs }) } : {}),
     ...(far !== null ? { farGpuBudgetBytes: far } : {}),
+    ...(graphics !== undefined ? { graphics: graphicsChoicesOf(graphics) } : {}),
   });
 }
 
@@ -212,6 +224,7 @@ export class EngineStatsHolder {
   private reports = 0;
   private programs: ProgramsState = 'settled';
   private farGpu: number | null = null;
+  private chosen: { readonly key: string; readonly graphics: GraphicsChoices } = { key: '{}', graphics: NO_GRAPHICS_CHOICES };
   readonly lighting: BehaviorLighting;
   /** The reports so far and the light round the camera in the last ({@link NearLightReport}). */
   readonly nearLight: NearLightReport;
@@ -257,6 +270,9 @@ export class EngineStatsHolder {
     this.current = s;
     this.programs = programsStateOfReport(v);
     this.farGpu = farGpuBytesOfReport(v);
+    const graphics = graphicsOfReport(v);
+    const key = JSON.stringify(graphics);
+    if (key !== this.chosen.key) this.chosen = { key, graphics };
     this.reports++;
     return true;
   }
@@ -268,5 +284,10 @@ export class EngineStatsHolder {
   /** The far field's GPU bytes the last report carried (null: none, the tier's floor). */
   farGpuBytes(): number | null {
     return this.farGpu;
+  }
+
+  /** What the player chose over the quality level in the last report (the same record while it reads the same). */
+  graphics(): GraphicsChoices {
+    return this.chosen.graphics;
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { EntityV3 } from '@thirdlight/project-model';
+import type { EntityV3, GraphicsChoices } from '@thirdlight/project-model';
 import { PROP_SAMPLES_PER_AXIS, VOXEL_SIZE_M, type PropShape } from '@thirdlight/voxel';
+import { createSimulationRegistry, instantiateRuntime, neutralFrame } from './index';
 import { modelBoundsBox, type TurnedBox } from './prop-light-shape';
 import { voxelPortalInfo, voxelRegionInfo, type VoxelChange } from './voxel-api';
 import { VoxelChanges } from './voxel-grid-access';
@@ -55,6 +56,25 @@ describe('lit props stamped as they move', () => {
   });
 });
 
+describe('the distances a world is drawn at', () => {
+  it('follow the quality level the page draws at with what the player chose over it; the collision distances stay the level\'s', () => {
+    const rv = new RuntimeVoxels(null, undefined, { cameras: () => [], positionOf: () => [0, 0, 0], characters: () => [], warn: () => undefined } as never);
+    rv.add([{ id: 'world', components: { voxelWorld: { world: 'w' } } }] as unknown as EntityV3[]);
+    const at = (id: string, choices?: GraphicsChoices): { load: number; stands: number } => {
+      rv.setQuality(id, null, choices);
+      const r = rv.api.world('w')!.rings();
+      return { load: r.ring.loadRadius, stands: r.collision.radius };
+    };
+    const high = at('high');
+    const half = at('high', { drawDistance: 0.5 });
+    expect(half.load).toBeLessThan(high.load);
+    expect(half.stands).toBe(high.stands);
+    // Cleared again: the level's own.
+    expect(at('high', {})).toEqual(high);
+    rv.dispose();
+  });
+});
+
 describe('a region as scripts read it', () => {
   const base = { id: 7, portal: false, cells: 480, sky: false, complete: true, enclosed: true, portals: 2, min: [28, 5, 26] as const, max: [35, 10, 35] as const, faces: 376 };
 
@@ -105,6 +125,45 @@ describe('where the worlds are seen from', () => {
       expect(seen(first)).toEqual({ a: [[first.at], ['main']], b: [[first.at], ['main']] });
       rv.dispose();
     } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('the worlds of a paused game', () => {
+  it('go on streaming while no step runs', () => {
+    const spy = vi.spyOn(VoxelWorldHost.prototype, 'step');
+    const transform = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const entities = [
+      { id: 'cam-main', components: { transform, camera: { type: 'perspective', fovY: 45, near: 0.1, far: 100 } } },
+      { id: 'world-o', components: { transform, voxelWorld: { world: 'w' } } },
+    ];
+    let now = 0;
+    const made = instantiateRuntime({
+      snapshot: { snapshotId: 'pr-0001@r1', projectId: 'pr-0001', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities } },
+      registry: createSimulationRegistry(),
+      modules: [],
+      actions: { sample: (i: number) => neutralFrame(i) },
+      settings: {},
+      clock: () => now,
+      driver: { kind: 'manual' },
+      voxels: { open: () => new Promise(() => undefined) },
+    } as never);
+    if (!made.ok) throw new Error(JSON.stringify(made.error));
+    const rt = made.runtime;
+    /** Frames of a sixtieth, then how often the world streamed and how many steps ran since the start. */
+    const after = (frames: number): { streamed: number; steps: number } => {
+      for (let i = 0; i < frames; i += 1) expect(rt.tick((now += 1 / 60)).ok).toBe(true);
+      return { streamed: spy.mock.calls.length, steps: (rt.getDiagnostics() as { diagnostics: { stepIndex: number } }).diagnostics.stepIndex };
+    };
+    try {
+      expect(rt.start().ok).toBe(true);
+      const ran = after(4);
+      expect(ran.steps).toBeGreaterThan(0);
+      rt.setPaused!(true);
+      expect(after(3)).toEqual({ streamed: ran.streamed + 3, steps: ran.steps });
+    } finally {
+      rt.dispose();
       spy.mockRestore();
     }
   });

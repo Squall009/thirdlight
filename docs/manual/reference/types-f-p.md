@@ -1,4 +1,4 @@
-# Types (FLUID_FIELDS to PaintVec3)
+# Types (FLUID_FIELDS to PackedChannel)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -349,6 +349,39 @@ interface GraphGroup {
   /** x, y, width, height in graph units. */
   rect: [number, number, number, number];
 }
+```
+
+<a id="type-graphics-setting-keys"></a>
+### GRAPHICS_SETTING_KEYS
+
+Declared in `packages/project-model/src/graphics-settings.ts`.
+
+```ts
+/** The settings by their keys, in the order a menu shows them. */
+const GRAPHICS_SETTING_KEYS: readonly ["renderScale", "dynamicResolution", "frameRateCap", "pixelRatio", "antialias", "sharpPixels", "textureMemory", "shadows", "lampShadows", "contactShadows", "ambientOcclusion", "indirectLight", "reflections", "bloom", "depthOfField", "vignette", "fog", "water", "drawDistance", "distantDetail", "surfaceTextures", "surfaceRelief", "modelDetail", "groundCover"];
+```
+
+<a id="type-graphics-menu-config"></a>
+### GraphicsMenuConfig
+
+Declared in `packages/project-model/src/graphics-menu.ts`.
+
+```ts
+interface GraphicsMenuConfig {
+  /** The engine's pause panel has a Graphics button, and a game without a pause menu of its own has that panel (absent: true). */
+  inPauseMenu?: boolean;
+  /** The settings players are not offered. */
+  hidden?: GraphicsSettingKey[];
+}
+```
+
+<a id="type-graphics-setting-key"></a>
+### GraphicsSettingKey
+
+Declared in `packages/project-model/src/graphics-settings.ts`.
+
+```ts
+type GraphicsSettingKey = (typeof GRAPHICS_SETTING_KEYS)[number];
 ```
 
 <a id="type-graph-node"></a>
@@ -1479,61 +1512,4 @@ Declared in `packages/project-model/src/types-v2.ts`.
 ```ts
 /** One channel of a packed texture: a channel of a texture asset's version, or a constant. */
 type PackedChannel = { assetId: string; digest: string; channel: 'r' | 'g' | 'b' | 'a' } | { value: number };
-```
-
-<a id="type-packed-from"></a>
-### PackedFrom
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-/**
- * A KTX2 texture (an array when it has several layers) packed at
- * import from texture assets, channel by channel: per layer its R, G, B and A
- * sources.
- */
-interface PackedFrom {
-  layers: PackedChannel[][];
-  converter: { name: 'ktx2-encoder'; version: string };
-  encoding: 'color' | 'normal' | 'data';
-  /**
-   * Per layer: made from texels transcoded out of a lossy KTX2 and encoded
-   * again (false: joined as stored, or encoded from a lossless image).
-   * Absent on textures packed before KTX2 sources were taken.
-   */
-  reencoded?: boolean[];
-}
-```
-
-<a id="type-paint-instances-args"></a>
-### PaintInstancesArgs
-
-Declared in `packages/commands/src/instance-stroke-ops.ts`.
-
-```ts
-/** `paintInstances` args: the instance set and one stroke. */
-interface PaintInstancesArgs extends InstanceStroke {
-  entityId: string;
-}
-```
-
-<a id="type-paint-only"></a>
-### PaintOnly
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/** Version 7, a `paint` only (brush, fill or stamp): the materials whose cells it paints, ascending, each once. */
-interface PaintOnly {
-  readonly only?: readonly number[];
-}
-```
-
-<a id="type-paint-vec3"></a>
-### PaintVec3
-
-Declared in `packages/project-model/src/vertex-paint-stroke.ts`.
-
-```ts
-type PaintVec3 = [number, number, number];
 ```

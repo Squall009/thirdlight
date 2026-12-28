@@ -253,6 +253,28 @@ describe('a quality change without a program storm', () => {
     expect([d.qualityHolds, d.background, d.gaveUp]).toEqual([1, 2, 0]);
   });
 
+  it('a change while an earlier one is still built begins again with all of the rest, and leaves each object shown as it was', async () => {
+    const s = drawnScene();
+    const p = page();
+    await p.start();
+    const shown = (): boolean[] => [...s.props, s.lod].map((o) => o.visible);
+    const first = rebuildPrograms(s.scene, p.gate, p.warmer);
+    expect(p.warmer.rebuilding()).toBe(true);
+    // The world's group and one of the rest built, the props hidden.
+    while (p.compiles.length < 2) await p.frame();
+    expect(shown().some((v) => v)).toBe(false);
+    const again = rebuildPrograms(s.scene, p.gate, p.warmer);
+    expect(again.rest).toEqual(first.rest);
+    expect(again.hide).toEqual(first.hide);
+    await p.frame();
+    expect(p.warmer.rebuilding()).toBe(true);
+    expect(shown().some((v) => v)).toBe(false);
+    for (let i = 0; i < 12; i++) await p.frame();
+    expect(p.warmer.rebuilding()).toBe(false);
+    expect(shown().every((v) => v)).toBe(true);
+    expect(s.hidden.visible).toBe(false);
+  });
+
   it('gives the hold up at the stall cap: frames present and the world\'s groups left build in the background', async () => {
     const s = drawnScene();
     const p = page();

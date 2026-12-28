@@ -84,6 +84,7 @@ interface Seat {
 }
 
 const NO_FLOW: Flow = Object.freeze({});
+const PARTS_CSS = 'position:fixed;inset:0;pointer-events:none;z-index:6;';
 const r1 = (v: number): number => Math.round(v * 10) / 10;
 
 /** A player's part of the page; what hangs in the world leaves it (`data-tl-ui-leaves`) where their picture is not there alone. */
@@ -121,7 +122,7 @@ class Layers implements PlayerUiLayer {
   ) {
     this.parts = deps.dom.createElement('div');
     this.parts.setAttribute?.('data-tl-ui-players', '');
-    styleNode(this.parts, 'position:fixed;inset:0;pointer-events:none;z-index:6;');
+    styleNode(this.parts, PARTS_CSS);
     deps.container.appendChild(this.parts);
     this.readModels();
     this.whole = createUiLayer({
@@ -270,6 +271,11 @@ class Layers implements PlayerUiLayer {
     this.follow();
     this.readFlow();
     for (const l of this.all) l.frame();
+  }
+
+  cover(on: boolean): void {
+    this.whole.cover(on);
+    styleNode(this.parts, on ? `${PARTS_CSS}visibility:hidden;` : PARTS_CSS);
   }
 
   view(): UiView {

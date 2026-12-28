@@ -29,6 +29,7 @@ import { recordingText, type NetLinkConditions, type NetLinkStats, type NetObjec
 import {
   openRuntimeContent,
   type GameHost,
+  type GameHostObservation,
   type GameStartOptions,
   type HostDomNode,
   type PlayRecording,
@@ -246,8 +247,6 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     canQuit: false,
     // Play always has the debug console (the backquote key).
     debugConsole: true,
-    // Play measures the GPU's frame time where timestamp queries exist (its diagnostics carry it).
-    measureGpu: true,
     // Tools drive and read the game through the input exercise relay.
     relay: true,
     // A slowed simulation worker for debugging (the editor page's ?simDelayMs=, passed on to Play's page).
@@ -648,11 +647,7 @@ export function bootstrapPreviewM3(): void {
       ...uiObservation(h, o.ui),
       // The conversation (line, reveal, choices, backlog, modes).
       ...(o.dialogue !== undefined ? { dialogue: structuredClone(o.dialogue) } : {}),
-      // The game modes, the engine pause and its panel.
-      ...(o.mode !== undefined ? { mode: structuredClone(o.mode), paused: o.paused === true } : {}),
-      ...(o.pausePanel !== undefined ? { pausePanel: { ...o.pausePanel } } : {}),
-      // The game shell (its screen, the listed scene, the HUD shown) and the engine pause it holds.
-      ...(o.shell !== undefined ? { shell: structuredClone(o.shell), paused: o.paused === true } : {}),
+      ...menusObservation(o),
     };
   };
 
@@ -873,6 +868,20 @@ interface ControlBody {
 function boundedObservation(h: M3PreviewHandle, o: Record<string, unknown>, ask: { sections?: readonly string[]; uiValues?: readonly string[] }): Record<string, unknown> {
   const picked = pickPlaySections(o, ask.sections, GAME_OBSERVATION_HEADER);
   return ask.uiValues === undefined ? fitGameObservation(picked) : fitGameObservationUiValues(picked, (h.host.runtime.uiView?.().model ?? {}) as Record<string, unknown>, ask.uiValues);
+}
+
+/**
+ * The game modes, the game shell (its screen, the listed scene, the HUD shown), the engine's pause and its panel, and
+ * the player's graphics settings with the engine's menu of them.
+ */
+function menusObservation({ mode, shell, paused, pausePanel, graphics }: GameHostObservation): Partial<GameHostObservation> {
+  return structuredClone({
+    ...(mode !== undefined ? { mode } : {}),
+    ...(shell !== undefined ? { shell } : {}),
+    ...(paused !== undefined ? { paused } : {}),
+    ...(pausePanel !== undefined ? { pausePanel } : {}),
+    ...(graphics !== undefined ? { graphics } : {}),
+  });
 }
 
 /**
