@@ -14,7 +14,9 @@
  * settled.
  */
 import { pageProfile } from './page-profile';
-import { ENGINE_STATS_NONE, NO_GRAPHICS_CHOICES, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsAudio, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime, type GraphicsChoices, type ProgramsState } from '@thirdlight/runtime';
+import { ENGINE_STATS_NONE, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsAudio, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime, type ProgramsState } from '@thirdlight/runtime';
+
+import { NO_GRAPHICS_CHOICES, type GraphicsChoices } from '@thirdlight/project-model';
 
 /** What one window's snapshot is made from, read when the window ends. */
 export interface FrameStatsSources {

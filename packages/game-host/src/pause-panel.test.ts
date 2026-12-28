@@ -36,16 +36,19 @@ function panel(online?: { playing: boolean }) {
   const did: string[] = [];
   const p = createPausePanel({ createElement: () => new Node() } as never, container as never, {
     resume: () => void did.push('resume'),
-    ...(online !== undefined ? { online: { label: () => 'Play online', open: () => void did.push('online'), playing: () => online.playing } } : {}),
+    screens: online === undefined ? [] : [{ id: 'online', label: () => 'Play online', open: () => void did.push('online') }, { id: 'graphics', label: () => 'Graphics', open: () => void did.push('graphics') }],
+    goesOn: () => online?.playing === true,
   });
   const root = container.children[0]!;
   return { p, did, root, title: root.children[0]!.children[0]!, press: (edges: object) => p.handleEdges({ up: false, down: false, submit: false, cancel: false, ...edges }) };
 }
 
 describe('the pause panel', () => {
-  it('goes on with the game, or opens the screens for playing online', () => {
+  it('goes on with the game, or opens another of the engine’s screens', () => {
     const { p, did, press } = panel({ playing: false });
     p.show();
+    press({ submit: true });
+    press({ down: true });
     press({ submit: true });
     press({ down: true });
     press({ submit: true });
@@ -53,7 +56,7 @@ describe('the pause panel', () => {
     expect(p.focus).toBe('resume');
     press({ cancel: true });
     expect(p.click('online')).toBe(true);
-    expect(did).toEqual(['resume', 'online', 'resume', 'online']);
+    expect(did).toEqual(['resume', 'online', 'graphics', 'resume', 'online']);
   });
 
   it('says that the others play on where they do', () => {
@@ -70,7 +73,7 @@ describe('the pause panel', () => {
     const { p, root } = panel({ playing: false });
     p.show();
     expect(root.drawn).toBe(true);
-    expect(p.hitTargets(VIEW).map((t) => t.key)).toEqual(['resume', 'online', 'backdrop']);
+    expect(p.hitTargets(VIEW).map((t) => t.key)).toEqual(['resume', 'online', 'graphics', 'backdrop']);
     p.cover(true);
     expect(root.drawn).toBe(false);
     expect(p.hitTargets(VIEW)).toEqual([]);

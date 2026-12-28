@@ -22,6 +22,7 @@ import type {
   RosterEntry,
   StandingPlace,
 } from '@thirdlight/runtime';
+import type { GraphicsChoices } from '@thirdlight/project-model';
 import type { ScenePreloader } from './scene-preload';
 import type { ResourceManager } from '@thirdlight/runtime';
 import type { GameResourcesObservation } from './host-assets';
@@ -35,6 +36,8 @@ import type { SaveStorage } from './storage';
 import type { DeviceStorage, ProjectSaveBackend, ProjectSaveService } from './project-saves';
 import type { ProjectSavesObservation } from './host-saves';
 import type { DebugConsole } from './debug-console';
+import type { GraphicsConfig, GraphicsObservation } from './graphics';
+import type { PauseItem } from './pause-panel';
 import type { StatsOverlay } from './stats-overlay';
 import type { PagePart, PictureCut } from './picture-stage';
 import type { ViewProjector } from './player-ui-layers';
@@ -189,10 +192,13 @@ export interface HostRenderAdapter {
   gpuPasses?(): { renderMs: number; computeMs: number | null } | null;
   /** What the page's GPU measurement drives (gpu-measure.ts; the three-adapter `SceneAdapter` makes it). */
   gpuMeasure?(): import('./gpu-measure').GpuMeasureTarget | null;
-  /** A player's render settings (AO kind, render scale, dynamic resolution; unset parts keep their value). */
-  setRenderSettings?(settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean; readonly sharpPixels?: boolean }): void;
-  /** A player's "texture memory" setting (a scale; null: none). */
-  setTextureMemory?(scale: number | null): void;
+  /** Draw at a quality level (null: the one the project names, else the one the device fits); false: the project has no such level. */
+  setQuality?(level: string | null): boolean;
+  /** The level a game starts at here while nobody picks one. */
+  startingQuality?(): string;
+  /** What the player chose by themselves over the level, all of it each time, and those choices as last given. */
+  setGraphics?(choices: GraphicsChoices): void;
+  graphicsChoices?(): GraphicsChoices;
 }
 
 
@@ -307,11 +313,13 @@ export interface GameHostObservation {
   readonly gamepads?: GameHostInputObservation['gamepads'];
   /** The objects riding on sockets (only while some do) and their world positions. */
   readonly sockets?: readonly SocketObservation[];
-  /** The game modes (only a project with modes) and the engine pause. */
+  /** The game modes (only a project with modes) and the engine pause (a game that can be paused). */
   readonly mode?: ModeView;
   readonly paused?: boolean;
-  /** The engine's pause panel (a paused game with modes and no pause screen of its own). */
-  readonly pausePanel?: { readonly focus: 'resume' | 'online' };
+  /** The engine's pause panel (a paused game without a pause screen of its own). */
+  readonly pausePanel?: { readonly focus: PauseItem };
+  /** The player's graphics settings: the preset drawn, what they set over it, and the engine's menu while it is open. */
+  readonly graphics?: GraphicsObservation;
   /** The project saves (slot metadata, settings document). */
   readonly saves?: ProjectSavesObservation;
   /** The timelines (screen fade/letterbox, plays, the last step's events) once one played. */
@@ -479,10 +487,8 @@ export interface GameHostConfig {
   readonly projectSaveBackend?: ProjectSaveBackend;
   /** The browser's storage manager (`navigator.storage`): persistence asked at the first save, usage and quota. */
   readonly deviceStorage?: DeviceStorage;
-  /** Apply a player's or the game-control API's quality level (the wrapper forwards it to the renderer); false: the project has no such level. */
-  readonly setQuality?: (level: string) => boolean;
-  /** The project's quality level ids, lowest first, and the one a game starts at (the game shell's quality setting steps through them). */
-  readonly qualityLevels?: { readonly ids: readonly string[]; readonly start: string; readonly now?: () => string };
+  /** The game's graphics settings and the engine's menu of them (absent: the engine's quality levels, and no menu). */
+  readonly graphics?: GraphicsConfig;
   /**
    * Where the simulation runs. Absent: in this page — `mount()`
    * composes the runtime (`composeGameRuntime`) with `physics`,

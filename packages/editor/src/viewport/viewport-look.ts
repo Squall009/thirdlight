@@ -95,7 +95,7 @@ export class ViewportLook {
     const { render } = this;
     if (next.ambientOcclusion === render.ambientOcclusion && next.sharpPixels === render.sharpPixels && next.occlusionCulling === render.occlusionCulling) return;
     this.render = next;
-    this.host.adapter().setRenderSettings?.(next, 'project');
+    this.host.adapter().setRenderSettings?.(next);
     this.host.requestRender();
   }
 

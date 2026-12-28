@@ -22,9 +22,11 @@
  * other settings. Play and an export use different namespaces. No backend is
  * involved: an exported game keeps its saves in the player's browser.
  */
-import { utf8LengthPairingHigh } from '@thirdlight/shared';
-import { SAVE_LIMITS, SAVE_THUMBNAIL_DEFAULT, SETTINGS_PAD_BINDINGS, SETTINGS_VOLUME_BINDINGS, saveSlotMetaProblem, settingsDocumentOf, type SaveSchema, type SettingsEngineBinding, type SettingsFieldValue, projectSaveFileProblem, type ProjectSaveFile, type SaveEvent, type SaveRequest, type SaveSlotInfo, type SaveStorageCode, type SaveStorageInfo } from '@thirdlight/runtime';
+import { settingsValueFits, type GraphicsSettingKey, type SettingsField } from '@thirdlight/project-model';
+import { isPlainObject, utf8LengthPairingHigh } from '@thirdlight/shared';
+import { SAVE_LIMITS, SAVE_THUMBNAIL_DEFAULT, saveSlotMetaProblem, settingsDocumentOf, type SaveSchema, type SettingsEngineBinding, type SettingsFieldValue, projectSaveFileProblem, type ProjectSaveFile, type SaveEvent, type SaveRequest, type SaveSlotInfo, type SaveStorageCode, type SaveStorageInfo } from '@thirdlight/runtime';
 
+import { isGraphicsBinding, keptGraphics, keptGraphicsFields, type Graphics } from './graphics';
 import { saveChecksum, storageErrorCode, StorageUnavailableError, writeStored, type SaveStorage } from './storage';
 
 /** Where a game's save slots are: the browser's storage, files on a server's disk, or nowhere that lasts. */
@@ -81,6 +83,15 @@ interface StoredMeta {
 /** A captured picture of the view (a data URL of the schema's format). */
 export type ThumbnailCapture = (width: number, height: number, type: 'image/jpeg' | 'image/webp', quality: number) => { dataUrl: string; width: number; height: number } | null;
 
+/**
+ * The player's graphics settings as the settings document has them. They are kept in a record of their own, for every
+ * menu that changes one: a field bound to one reads what is in effect there, and what a script writes into it is a
+ * change of that record.
+ */
+export type BoundGraphics = Pick<Graphics, 'revision' | 'field' | 'set'>;
+/** An engine setting that is kept in the settings document. */
+export type OwnBinding = Exclude<SettingsEngineBinding, 'quality' | GraphicsSettingKey>;
+
 export interface ProjectSaveServiceConfig {
   readonly schema: SaveSchema;
   readonly backend: ProjectSaveBackend;
@@ -94,8 +105,12 @@ export interface ProjectSaveServiceConfig {
   readonly pictureWaits?: () => boolean;
   /** The browser's storage manager (absent: persistence, usage and quota stay unknown). */
   readonly device?: DeviceStorage;
-  /** Apply an engine setting a settings field drives. */
-  readonly applyEngine?: (binding: SettingsEngineBinding, value: SettingsFieldValue) => void;
+  /** Apply an engine setting a settings field drives (the graphics settings have their own way). */
+  readonly applyEngine?: (binding: OwnBinding, value: SettingsFieldValue) => void;
+  /** The player's graphics settings (absent: no field drives one). */
+  readonly graphics?: BoundGraphics;
+  /** The simulation stands still: it is told of what the page changed when it goes on. */
+  readonly paused?: () => boolean;
   /** The player's clock (ISO text) for `savedAt`. */
   readonly now?: () => string;
   readonly log?: (message: string) => void;
@@ -153,9 +168,12 @@ const bodyKey = (ns: string, slot: number): string => `${ns}:slot:${slot}:body`;
 const thumbKey = (ns: string, slot: number): string => `${ns}:slot:${slot}:thumb`;
 const settingsKey = (ns: string): string => `${ns}:project-settings`;
 
-/** The stored project settings document (defaults for fields it lacks), read synchronously at start. */
+/** The stored project settings document (defaults for fields it lacks, the graphics settings the player chose), read synchronously at start. */
 export function readProjectSettings(schema: SaveSchema, storage: SaveStorage | undefined, namespace: string): Record<string, SettingsFieldValue> {
-  return settingsDocumentOf(schema.settings ?? [], readStoredSettings(storage, namespace));
+  const fields = schema.settings ?? [];
+  const stored = readStoredSettings(storage, namespace);
+  const own = Object.entries(isPlainObject(stored) ? stored : {}).filter(([key]) => !isGraphicsBinding(fields.find((f) => f.key === key)?.engine));
+  return settingsDocumentOf(fields, { ...Object.fromEntries(own), ...keptGraphicsFields(fields, keptGraphics(storage, namespace)) });
 }
 
 /** The stored settings as kept (only what the player set), or null. */
@@ -167,13 +185,6 @@ function readStoredSettings(storage: SaveStorage | undefined, namespace: string)
     return null;
   }
 }
-
-/**
- * Bindings whose field default applies at start (the volumes, the frame-rate cap, what is about the gamepad). The quality and
- * the render bindings have the project's quality level and render settings under them, which a
- * field's default must not hide: only a value the player set overrides those.
- */
-const DEFAULT_APPLIES: ReadonlySet<SettingsEngineBinding> = new Set([...SETTINGS_VOLUME_BINDINGS, ...SETTINGS_PAD_BINDINGS, 'frameRateCap', 'padStyle']);
 
 function slotOf(m: StoredMeta): ProjectSlotObservation {
   return { slot: m.slot, title: m.title, chapter: m.chapter, location: m.location, playSeconds: m.playSeconds, savedAt: m.savedAt, version: m.version, bytes: m.bytes, meta: { ...(m.meta ?? {}) }, ...(m.thumbnail !== undefined ? { thumbnail: m.thumbnail } : {}) };
@@ -203,11 +214,17 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
   const known = new Map<number, ProjectSlotObservation>();
   const damaged = new Map<number, string>();
   let chain: Promise<void> = Promise.resolve();
-  const storedSettings = readStoredSettings(cfg.settingsStorage, ns);
-  let settingsDoc = settingsDocumentOf(schema.settings ?? [], storedSettings);
+  const fields = schema.settings ?? [];
+  let settingsDoc = readProjectSettings(schema, cfg.settingsStorage, ns);
   // The fields the player set (kept across runs: the stored document holds only these).
-  const playerSet = new Set<string>();
-  if (typeof storedSettings === 'object' && storedSettings !== null) for (const f of schema.settings ?? []) if (Object.prototype.hasOwnProperty.call(storedSettings, f.key) && settingsDoc[f.key] === (storedSettings as Record<string, unknown>)[f.key]) playerSet.add(f.key);
+  const storedSettings = readStoredSettings(cfg.settingsStorage, ns);
+  const playerSet = new Set<string>(fields.filter((f) => !isGraphicsBinding(f.engine) && isPlainObject(storedSettings) && Object.prototype.hasOwnProperty.call(storedSettings, f.key) && settingsDoc[f.key] === storedSettings[f.key]).map((f) => f.key));
+  /** The settings document as the simulation told it last, and what the page changed of it since, by number. */
+  let told: Readonly<Record<string, SettingsFieldValue>> = settingsDoc;
+  const onTheWay: { readonly number: number; readonly values: Readonly<Record<string, SettingsFieldValue>> }[] = [];
+  let pageChanges = 0;
+  /** The graphics settings' revision the document's fields were read at. */
+  let graphicsRead = '';
   let info: SaveStorageInfo = { persisted: null, usage: null, quota: null };
   let asked = false;
   /** Ask the browser how much the site uses (and whether it keeps it), then tell the simulation. Never in the save chain: a browser that asks the player must not hold the saves up. */
@@ -272,11 +289,58 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
     }
   };
 
-  const applyEngineSettings = (values: Readonly<Record<string, SettingsFieldValue>>): void => {
-    if (cfg.applyEngine === undefined) return;
-    for (const f of schema.settings ?? []) if (f.engine !== undefined && values[f.key] !== undefined && (playerSet.has(f.key) || DEFAULT_APPLIES.has(f.engine))) cfg.applyEngine(f.engine, values[f.key]!);
+  const applyEngine = (f: SettingsField): void => {
+    if (f.engine !== undefined && !isGraphicsBinding(f.engine)) cfg.applyEngine?.(f.engine, settingsDoc[f.key]!);
   };
-  applyEngineSettings(settingsDoc);
+  fields.forEach(applyEngine);
+
+  /** The fields bound to graphics settings read what is in effect; what the simulation has otherwise is told to it. */
+  const readGraphics = (): void => {
+    const { graphics } = cfg;
+    if (graphics === undefined || graphics.revision === graphicsRead || cfg.paused?.() === true) return;
+    graphicsRead = graphics.revision;
+    const has: Record<string, SettingsFieldValue> = Object.assign({}, told, ...onTheWay.map((c) => c.values));
+    const values: Record<string, SettingsFieldValue> = {};
+    for (const f of fields) {
+      const value = graphics.field(f);
+      // (A choice the field does not offer: it goes on reading what it did.)
+      if (value === undefined || !settingsValueFits(f, value)) continue;
+      settingsDoc = { ...settingsDoc, [f.key]: value };
+      if (has[f.key] !== value) values[f.key] = value;
+    }
+    if (Object.keys(values).length === 0) return;
+    onTheWay.push({ number: ++pageChanges, values });
+    cfg.queue({ kind: 'settings', ok: true, values });
+  };
+
+  /** The game wrote its settings document: what it changed of it is applied and kept. */
+  const takeSettings = (r: Extract<SaveRequest, { op: 'settings' }>): void => {
+    // It was written over what the simulation had: what it told last, with the page's changes it heard since.
+    while (onTheWay.length > 0 && onTheWay[0]!.number <= (r.heard ?? 0)) told = { ...told, ...onTheWay.shift()!.values };
+    const next = settingsDocumentOf(fields, r.values);
+    const changed = fields.filter((f) => next[f.key] !== told[f.key]);
+    told = next;
+    // A preset first: the settings written beside it are over it.
+    for (const f of [...changed].sort((a, b) => Number(b.engine === 'quality') - Number(a.engine === 'quality'))) {
+      const value = next[f.key]!;
+      if (isGraphicsBinding(f.engine)) {
+        if (cfg.graphics?.set(f.engine, value) === false) log(`the settings field "${f.key}" drives "${f.engine}", which has no "${String(value)}" here`);
+        continue;
+      }
+      playerSet.add(f.key);
+      settingsDoc = { ...settingsDoc, [f.key]: value };
+      applyEngine(f);
+    }
+    // Whatever became of it, the document reads what is in effect.
+    graphicsRead = '';
+    if (cfg.settingsStorage === undefined) return;
+    // Refused (full, or no storage): the settings still apply for this session; the game is told.
+    const kept = Object.fromEntries([...playerSet].map((k) => [k, settingsDoc[k]]));
+    const refused = writeStored(cfg.settingsStorage, settingsKey(ns), JSON.stringify(kept));
+    if (refused === null) return;
+    log(`the settings document was not kept (${refused.code}): ${refused.reason}`);
+    cfg.queue({ kind: 'settings', ok: false, ...refused });
+  };
 
   const save = (r: Extract<SaveRequest, { op: 'save' }>, skipPicture = false): void => {
     // The picture is taken now (the frame just drawn), before any await.
@@ -407,23 +471,9 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
         case 'delete':
           remove(r.slot);
           break;
-        case 'settings': {
-          // A game writes its whole document; what the player set is what changed (and what was set before).
-          const next = settingsDocumentOf(schema.settings ?? [], r.values);
-          for (const f of schema.settings ?? []) if (next[f.key] !== settingsDoc[f.key]) playerSet.add(f.key);
-          settingsDoc = next;
-          if (cfg.settingsStorage !== undefined) {
-            // Refused (full, or no storage): the settings still apply for this session; the game is told.
-            const kept = Object.fromEntries([...playerSet].map((k) => [k, settingsDoc[k]]));
-            const refused = writeStored(cfg.settingsStorage, settingsKey(ns), JSON.stringify(kept));
-            if (refused !== null) {
-              log(`the settings document was not kept (${refused.code}): ${refused.reason}`);
-              cfg.queue({ kind: 'settings', ok: false, ...refused });
-            }
-          }
-          applyEngineSettings(settingsDoc);
+        case 'settings':
+          takeSettings(r);
           break;
-        }
         case 'loaded':
           for (const l of [...loadedListeners]) l({ slot: r.slot, ok: r.reason === null, ...(r.reason !== null ? { reason: r.reason } : {}) });
           break;
@@ -455,8 +505,9 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
       // A script may save on its first step, before the view has drawn anything: the save (and
       // what follows it, to keep the order) waits for the renderer so the slot gets its picture.
       held.push(...requests);
-      if (held.length === 0 || (held.some((r) => r.op === 'save' && r.meta.thumbnail) && cfg.pictureWaits?.() === true)) return;
-      flushHeld(false);
+      const waits = held.some((r) => r.op === 'save' && r.meta.thumbnail) && cfg.pictureWaits?.() === true;
+      if (held.length > 0 && !waits) flushHeld(false);
+      readGraphics();
     },
     loadSlot: (slot) => load(slot),
     loadDocument(file) {

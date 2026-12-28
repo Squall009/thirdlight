@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, graphicsOfReport, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type GraphicsChoices, type ProgramsState } from '@thirdlight/runtime';
+import { engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, graphicsOfReport, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type ProgramsState } from '@thirdlight/runtime';
+import type { GraphicsChoices } from '@thirdlight/project-model';
 
 import { createFrameStats, createHostStats, geometryBytesOf, withNearLight } from './frame-stats';
 import { statsOverlayLines, statsOverlayModeOf } from './stats-overlay';
