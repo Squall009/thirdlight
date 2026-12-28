@@ -423,6 +423,8 @@ class PassPacks {
   private readonly pages: Page[] = [];
   /** Objects that were in a pack. */
   private readonly known = new WeakSet<THREE.Object3D>();
+  /** The last frame whose pass is done. */
+  private settledFrame = 0;
   /** Those not yet asked in this round whether they may rest. */
   private settling: Iterator<Member> | null = null;
   /** The geometries of those at rest, those of them that were told of a change, and the last change of the decals they were asked for. */
@@ -538,6 +540,7 @@ class PassPacks {
 
   /** After the pass: those that are as they were for long are laid to rest, some of them a frame. */
   settle(frame: number): void {
+    this.settledFrame = frame;
     if (this.scene === null || this.members.size === 0) return;
     const { resting } = flatSceneOf(this.scene);
     let laid = 0;
@@ -576,6 +579,7 @@ class PassPacks {
     look?.members.delete(m);
     if (look?.members.size === 0) this.restLooks.delete(k.buffers);
     m.rest = null;
+    m.steady = this.settledFrame;
     if (m.pack !== null) m.pack.resters -= 1;
   }
 

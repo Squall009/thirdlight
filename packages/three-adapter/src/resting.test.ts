@@ -139,13 +139,51 @@ describe('an object at rest', () => {
       while (frames < 1e4 && !mayRest(m, frames)) frames += 1;
       waits.push(frames);
       if (!mayRest(m, frames)) break;
-      table.wake(table.lay(m, rider()));
+      const rest = table.lay(m, rider());
+      // What drew it ended, by no change of its own: that does not count.
+      rest.end();
+      table.look();
+      expect(atRest(m)).toBe(false);
+      table.lay(m, rider());
+      if (i % 2 === 0) m.castShadow = !m.castShadow;
+      else m.matrixWorld.elements[12] = i;
+      table.look();
+      expect(atRest(m)).toBe(false);
     }
     expect(waits).toEqual([30, 120, 480, 1920, 10000]);
   });
 });
 
 describe('a walk of a scene with objects at rest', () => {
+  it('leaves them at rest when many others come and go, or their order is another, and wakes those that left', () => {
+    const scene = new THREE.Scene();
+    for (let i = 0; i < 400; i += 1) scene.add(thing(i));
+    const flat = flatSceneOf(scene);
+    const seen: THREE.Object3D[] = [];
+    const look = (): void => {
+      seen.length = 0;
+      flat.look(scene, (o) => void seen.push(o), () => undefined);
+    };
+    look();
+    const at = scene.children.filter((_, i) => i % 2 === 0);
+    for (const o of at) flat.resting.lay(o, rider());
+    look();
+    // More others gone at once, and in more places, than the lists are shifted for.
+    scene.children = scene.children.filter((o, i) => i % 2 === 0 || i > 300);
+    look();
+    expect(at.every(atRest)).toBe(true);
+    scene.children.reverse();
+    for (let i = 0; i < 50; i += 1) scene.children.unshift(thing());
+    look();
+    expect(at.every(atRest)).toBe(true);
+    expect(seen).toHaveLength(100);
+    scene.children = scene.children.filter((o) => o !== at[7]);
+    look();
+    look();
+    expect(at.filter((o) => !atRest(o))).toEqual([at[7]]);
+    expect(seen).toHaveLength(100);
+  });
+
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 60);
   camera.updateMatrixWorld(true);
 
@@ -194,7 +232,8 @@ describe('a walk of a scene with objects at rest', () => {
         const what = random();
         if (what < 0.15) scene.add(make());
         else if (what < 0.3) scene.remove(o);
-        else if (what < 0.4) scene.add(o);
+        else if (what < 0.38) scene.add(o);
+        else if (what < 0.4) scene.children.sort(() => random() - 0.5);
         else if (what < 0.55) o.visible = random() < 0.6;
         else if (what < 0.7) {
           o.position.x += random() * 20 - 10;

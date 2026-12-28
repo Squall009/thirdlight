@@ -1407,7 +1407,7 @@ what a frame asks holds until something it reads changed:
   whether it casts, its layers and what draws it stand side by side in arrays, which the draw list, the second pass,
   the shadow maps' lists of casters and the matrix walk read in one go. World matrices are written into, not replaced, so those of all at rest share
   one array, compared with what it was. A write that changes something, a new child or a pack that lets it go wakes it: it has plain fields again and is
-  visited as before, waits four times as long before it may rest again, and stays awake after the fourth time. Only
+  visited as before, waits four times as long before it may rest again if the change was its own, and stays awake after the fourth such time. Only
   a mesh placed by hand (`matrixAutoUpdate` and `matrixWorldAutoUpdate` false), without children and with a sphere of
   its own rests.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose

@@ -109,6 +109,9 @@ export class FlatScene {
   readonly resting = new Resting();
   private laid = 0;
   private woken = 0;
+  /** The rests whose place was given up in this look (they are awake unless their object turned up at another). */
+  private readonly loose: Rest[] = [];
+  private looks = 0;
   /** The branches by their root: one that only came to another place among the children is not listed again. */
   private readonly known = new WeakMap<THREE.Object3D, Branch>();
   /** Branches listed since the list was made. */
@@ -122,6 +125,7 @@ export class FlatScene {
     const { children } = scene;
     const { roots, kinds, branches, rests, resting } = this;
     resting.look();
+    this.looks += 1;
     const laid = resting.laid !== this.laid;
     this.laid = resting.laid;
     // (A rest is not looked at unless one of them ended: that is one more thing to fetch for each.)
@@ -152,6 +156,8 @@ export class FlatScene {
       through(b, see, whole);
     }
     for (let i = children.length; i < rests.length; i += 1) this.gone(i);
+    for (const rest of this.loose) if (rest.seen !== this.looks) resting.wake(rest);
+    this.loose.length = 0;
     // (Laid down below another object: such a one is gone through with its branch.)
     if (laid) for (let row = resting.count - 1; row >= 0; row -= 1) if (!resting.rests[row]!.placed) resting.wake(resting.rests[row]!);
     roots.length = kinds.length = branches.length = rests.length = children.length;
@@ -184,15 +190,18 @@ export class FlatScene {
     return true;
   }
 
-  /** The last look's child `i` is not there any more: it is awake. */
+  /** The last look's child `i` is not there any more. */
   private gone(i: number): void {
     const rest = this.rests[i] ?? null;
-    if (rest !== null) this.resting.wake(rest);
+    if (rest !== null) this.loose.push(rest);
   }
 
   private take(i: number, o: THREE.Object3D): void {
     this.gone(i);
-    this.rests[i] = null;
+    // (Many come and go at once as one walks through a city: what only came to another place rests on.)
+    const rest = restOf(o);
+    if (rest !== null) rest.seen = this.looks;
+    this.rests[i] = rest;
     this.roots[i] = o;
     this.kinds[i] = kindOf(o);
     this.branches[i] = this.known.get(o) ?? null;

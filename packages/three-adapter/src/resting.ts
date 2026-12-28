@@ -15,7 +15,8 @@
  * many).
  *
  * An object at rest is slow to read (the engine keeps such an object as a table of names), and stays so once awake: one
- * that woke has to stay as it is for longer each time before it may rest again ({@link mayRest}).
+ * that woke by a change of its own has to stay as it is for longer each time before it may rest again
+ * ({@link mayRest}).
  */
 import type * as THREE from 'three';
 
@@ -47,6 +48,8 @@ export class Rest {
   private ends = false;
   /** It was found among the scene's children (`flat-scene.ts`; else it ends). */
   placed = false;
+  /** The look at the scene's children that last found it at another place among them. */
+  seen = 0;
 
   constructor(
     readonly object: Sleeper,
@@ -73,7 +76,12 @@ export class Rest {
 
   /** Whether its object is what it was when it was laid down. */
   holds(): boolean {
-    return !this.ends && this.mask === this.maskWas && this.object.children.length === 0 && this.now.every((v, k) => Object.is(v, this.was[k]));
+    return !this.ends && !this.changed();
+  }
+
+  /** Whether its object changed itself. */
+  changed(): boolean {
+    return this.mask !== this.maskWas || this.object.children.length > 0 || this.now.some((v, k) => !Object.is(v, this.was[k]));
   }
 
   note(): void {
@@ -128,7 +136,7 @@ export function atRest(o: THREE.Object3D): boolean {
   return rest !== undefined && rest !== null && !rest.noted;
 }
 
-/** The frames an object has to stay as it is before it rests, and how many times as long after each rest, that many times at most. */
+/** The frames an object has to stay as it is before it rests, and how many times as long after each that a change of its own ended, that many times at most. */
 const RESTS_AFTER = 30;
 const LONGER = 4;
 const RESTS = 4;
@@ -198,7 +206,6 @@ export class Resting {
     this.count += 1;
     this.laid += 1;
     m.tlRest = rest;
-    m.tlRested = (m.tlRested ?? 0) + 1;
     (m.layers as SleepersLayers).tlRest = rest;
     Object.defineProperty(m.layers, 'mask', RESTING_MASK);
     Object.defineProperties(m, RESTING_FIELDS);
@@ -213,7 +220,7 @@ export class Resting {
       const rest = noted[i]!;
       rest.noted = false;
       // (Hidden for a render and shown again, it is what it was.)
-      if (!rest.over && !rest.holds()) this.wake(rest);
+      if (!rest.over && !rest.holds()) this.wake(rest, rest.changed());
     }
     noted.length = 0;
     // (From the last: another takes the row of one that wakes.)
@@ -224,15 +231,16 @@ export class Resting {
         if (now[k] === was[k]) continue;
         const row = Math.floor(k / MATRIX);
         k = row * MATRIX;
-        this.wake(rests[page * PAGE + row]!);
+        this.wake(rests[page * PAGE + row]!, true);
       }
     }
   }
 
-  /** Its fields are its own again, and it is asked as every other object is. */
-  wake(rest: Rest): void {
+  /** Its fields are its own again, and it is asked as every other object is; `changed`: by a change of its own, after which it may rest again only later. */
+  wake(rest: Rest, changed = false): void {
     if (rest.over) return;
     rest.over = true;
+    if (changed) rest.object.tlRested = (rest.object.tlRested ?? 0) + 1;
     this.woken += 1;
     const { object: m, own, now, was, elements } = rest;
     m.removeEventListener('childadded', gainsChild);
