@@ -24,6 +24,9 @@ const SLICES = 4;
 
 const FRAME_MS = 1000 / 60;
 
+/** The quads the maps are drawn with beside their casters. */
+const QUADS = new Set(['static shadow underlay', 'static shadow wipe']);
+
 function box(name: string, x: number, z: number, fixed: boolean): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
   m.name = name;
@@ -63,7 +66,7 @@ function stage(casters: THREE.Mesh[]) {
   let frameId = 0;
   let sun = SUN;
   const names = (target: THREE.RenderTarget | null, dynamic: boolean): string[] =>
-    renders.filter((r) => (r.target === inside.dynamicNode.shadowMap) === dynamic && (dynamic || r.target !== null)).flatMap((r) => r.drawn).map((o) => o.name).filter((n) => n !== 'static shadow underlay').sort();
+    renders.filter((r) => (r.target === inside.dynamicNode.shadowMap) === dynamic && (dynamic || r.target !== null)).flatMap((r) => r.drawn).map((o) => o.name).filter((n) => !QUADS.has(n)).sort();
   return {
     node,
     revision,
@@ -94,7 +97,7 @@ function stage(casters: THREE.Mesh[]) {
         const from = renders.length;
         node.updateBefore({ renderer, scene, camera, frameId });
         const own = renders.slice(from).filter((r) => r.target === inside.dynamicNode.shadowMap);
-        if (own.length > 0) moving.push(own.flatMap((r) => r.drawn).map((m) => m.name).filter((n) => n !== 'static shadow underlay').sort());
+        if (own.length > 0) moving.push(own.flatMap((r) => r.drawn).map((m) => m.name).filter((n) => !QUADS.has(n)).sort());
       }
       frameArbiter.endFrame();
       return { comes, moving, fixed: names(null, false) };

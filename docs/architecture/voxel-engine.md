@@ -1039,8 +1039,8 @@ page in the same commit.
 - **Lighting of voxels**: in Play and exports the near field's surfaces (level 0 and the level 1–2 mesh rings) and
   kit pieces cast and receive like any lit draw, as static casters of the key light's cached map and the shadow
   atlas, casting with their faces toward the sun (`shadowSide` front: with three's default, back faces, a wall's
-  inner face shades the floor at its foot from within the shadow's bias, a lit line inside a shut room): each chunk, node or seam shown, replaced or taken away is reported where it stands (its sphere, and the box of its drawn meshes, which the cached map tests), and only the cached map
-  and the lamp faces it reaches are drawn again (the cached map once the followed square takes texels there: a change under the static map's rim waits for the square or the next drawing), once a frame whatever the count (a part that casts no shadow reports
+  inner face shades the floor at its foot from within the shadow's bias, a lit line inside a shut room): each chunk, node or seam shown, replaced or taken away is reported where it stands (its sphere, and the box of its drawn meshes, which the cached map tests), and only that place of the cached map
+  (`cached-shadow-patch.ts`) and the lamp faces it reaches are drawn again (the cached map once the followed square takes texels there: a change under the static map's rim waits for the square or the next drawing; the whole map where the changes are a good part of it), once a frame whatever the count (a part that casts no shadow reports
   nothing); a lamp's view keeps the depth of the casters that stand in a second layer at its place in the atlas and
   draws only those that move over it (`shadow-atlas-draw.ts`, `scene-movers.ts`); a moving sun draws the cached map again each time it has turned past the lighting tier's
   `staticShadowTurnDeg` (0.25° at low, where a fast day's far shadows move in small steps; 0.05° at medium and high);

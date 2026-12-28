@@ -232,14 +232,17 @@ describe('instance sets in the cached static shadow map', () => {
     s.dispose();
   });
 
-  it('the same sets marked static as today (their entity), without their own casting: turning misses casters the view hid', () => {
+  it('the same sets marked static as today (their entity), without their own casting: what the view hid is drawn over the map as turning shows it', () => {
     const s = stage({ statics: false });
     ring(s, 24);
     for (let i = 0; i < 40; i += 1) s.frame(0);
     const r = turn(s);
-    // What 62.2 measured in the town: the dynamic pass meets static draws the map was drawn without.
-    expect(r.staticBy.missed).toBeGreaterThan(0);
+    // What was measured in a town: the dynamic pass meets static draws the map was drawn without.
+    expect(r.staticBy.added).toBeGreaterThan(0);
     expect(r.draws).toBeGreaterThan(0);
+    // They alone are drawn: nothing the map holds is drawn again for them.
+    expect(r.staticBy.missed).toBe(0);
+    expect(r.staticBy.change).toBe(0);
     s.dispose();
   });
 

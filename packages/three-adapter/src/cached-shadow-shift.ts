@@ -148,7 +148,8 @@ const _center = new THREE.Vector3();
 const _half = new THREE.Vector3();
 const _viewInverse = new THREE.Matrix4();
 
-function lightBoxOfStrip(rect: TexelRect, halfExtent: number, texel: number, minZ: number, maxZ: number, pad: number): LightBox {
+/** The light-space box a rectangle of the map covers, grown by `pad` metres across the light. */
+export function lightBoxOfStrip(rect: TexelRect, halfExtent: number, texel: number, minZ: number, maxZ: number, pad: number): LightBox {
   return {
     minX: -halfExtent + rect.x * texel - pad,
     maxX: -halfExtent + (rect.x + rect.width) * texel + pad,
@@ -159,11 +160,13 @@ function lightBoxOfStrip(rect: TexelRect, halfExtent: number, texel: number, min
   };
 }
 
-function overlapsLightBox(minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number, b: LightBox): boolean {
+/** Whether bounds in light space meet `b`. */
+export function overlapsLightBox(minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number, b: LightBox): boolean {
   return maxX >= b.minX && minX <= b.maxX && maxY >= b.minY && minY <= b.maxY && maxZ >= b.minZ && minZ <= b.maxZ;
 }
 
-function boxToLightBounds(box: THREE.Box3, viewInv: THREE.Matrix4): LightBox {
+/** A world box's bounds in the light space of `viewInv`. */
+export function boxToLightBounds(box: THREE.Box3, viewInv: THREE.Matrix4): LightBox {
   box.getCenter(_center);
   box.getSize(_half);
   _half.multiplyScalar(0.5);
@@ -182,7 +185,8 @@ function boxToLightBounds(box: THREE.Box3, viewInv: THREE.Matrix4): LightBox {
   };
 }
 
-function sphereToLightBounds(sphere: THREE.Sphere, viewInv: THREE.Matrix4): LightBox {
+/** A world sphere's bounds in the light space of `viewInv`. */
+export function sphereToLightBounds(sphere: THREE.Sphere, viewInv: THREE.Matrix4): LightBox {
   _center.copy(sphere.center).applyMatrix4(viewInv);
   const r = sphere.radius;
   return {

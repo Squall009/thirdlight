@@ -52,6 +52,11 @@ async function deviceRenderer() {
         data.pipeline = {};
         return;
       }
+      // What a place of the kept map is emptied with is asked for with the first map, and never again.
+      if (ro.object.name === 'static shadow wipe') {
+        data.pipeline = {};
+        return;
+      }
       promises.push(
         new Promise<void>((resolve) => {
           asked.push({

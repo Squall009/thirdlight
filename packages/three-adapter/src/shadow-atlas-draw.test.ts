@@ -58,8 +58,8 @@ function street(): THREE.Scene {
 /** The atlas over `scene`, seen from (0, 2, 20), a frame at a time; `heard`: what moves in it (else what the test says does). */
 function lamps(scene: THREE.Scene, heard: SceneMovers | null = null) {
   const { renderer, renders } = recordingRenderer();
-  const changes = { movers: NO_ONE as { changed: number[]; shown: number[]; moved: number[]; still: number[]; relevelled: number[] }, revision: 0, statics: [] as number[], boxes: undefined as number[] | undefined };
-  const statics = () => ({ spheres: changes.statics, all: false, ...(changes.boxes !== undefined ? { boxes: changes.boxes } : {}) });
+  const changes = { movers: NO_ONE as { changed: number[]; shown: number[]; moved: number[]; still: number[]; relevelled: number[] }, revision: 0, statics: [] as number[], boxes: undefined as number[] | undefined, levels: [] as number[] };
+  const statics = () => ({ spheres: changes.statics, levels: changes.levels, all: false, ...(changes.boxes !== undefined ? { boxes: changes.boxes } : {}) });
   const atlas = new AdapterShadowAtlas(
     { movers: (near) => heard?.movers(near) ?? changes.movers, staticRevision: () => changes.revision, staticChanges: statics, ...(heard !== null ? { standsSince: (o: THREE.Object3D) => heard.standsSince(o) } : {}) },
     SIDE,
@@ -305,16 +305,17 @@ describe('the shadow atlas drawn over frames', () => {
       expect(s.atlas.diagnostics()).toMatchObject({ mib: 16, layersDrawn: 0 });
     });
 
-    it('draws them apart again when one is reported changed, looks otherwise, turns to moving or is gone, and all at once while the lamp moves', () => {
+    it('draws them apart again when one is reported changed or is another, in a while when one is only drawn otherwise, and all at once while the lamp moves', () => {
       const { s, scene, lamp, frame } = lit();
       const settle = (): void => {
         for (let f = 0; f < 12; f += 1) frame();
         expect(frame().every((v) => v.atlas && v.boxes === 0)).toBe(true);
       };
       const box = scene.getObjectByName('box 0 6') as THREE.Mesh;
-      const again = (what: string): void => {
-        const boxes = [frame(), frame(), frame()].flat().reduce((n, v) => n + v.boxes, 0);
-        expect(boxes, what).toBeGreaterThan(0);
+      const again = (what: string, waits = false): void => {
+        const boxes = (frames: number): number => Array.from({ length: frames }, frame).flat().reduce((n, v) => n + v.boxes, 0);
+        if (waits) expect(boxes(8), what).toBe(0);
+        expect(boxes(waits ? 8 : 3), what).toBeGreaterThan(0);
         s.changes.statics = [];
         settle();
       };
@@ -328,10 +329,25 @@ describe('the shadow atlas drawn over frames', () => {
       s.changes.movers = { ...s.changes.movers, shown: [] };
       again('shown after it was kept from the frames');
       (box.material as THREE.Material).needsUpdate = true;
-      again('its material changed in place');
+      again('its material changed in place', true);
       box.userData[MOVING_CASTER_KEY] = true;
       box.name = 'cart';
-      again('it moves from now on');
+      again('it moves from now on, and nobody told', true);
+      // Drawn in another level of detail, or together with others: another draw stands where it stood.
+      const other = scene.getObjectByName('box 0 0') as THREE.Mesh;
+      const same = new THREE.Mesh(other.geometry, other.material);
+      same.name = other.name;
+      same.castShadow = true;
+      same.matrixWorld.copy(other.matrixWorld);
+      same.userData[STATIC_CASTER_KEY] = true;
+      other.removeFromParent();
+      scene.add(same);
+      again('drawn otherwise', true);
+      // What is merged is one draw at every level of what it holds.
+      s.changes.levels = [0, 1, 6, 1];
+      frame();
+      s.changes.levels = [];
+      again('told to be drawn in another level of detail', true);
       expect([frame(), frame()].flat().length).toBeGreaterThan(0);
       // Far from the lamp: none of its business; nor is a wide change whose box lies beside what the lamp reaches.
       s.changes.statics = [200, 1, 0, 1];

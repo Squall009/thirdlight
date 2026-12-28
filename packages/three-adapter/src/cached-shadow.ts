@@ -171,7 +171,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
 
   constructor(light: THREE.DirectionalLight, private readonly revision: StaticShadowRevision, params: ShadowParams, opts: { readonly reach?: StaticReachMode; readonly shift?: StaticShiftMode; readonly view?: boolean } = {}) {
     super(light);
-    this.shared = { light, params, dynamicLight: new ShadowStandIn('dynamic shadow'), dynamicNode: null, underlay: null, reversedDepth: false, lit: null, drawn: null };
+    this.shared = { light, params, dynamicLight: new ShadowStandIn('dynamic shadow'), dynamicNode: null, underlay: null, wipe: null, reversedDepth: false, lit: null, drawn: null };
     this.opts = { reach: opts.reach ?? 'square', shift: opts.shift ?? 'on', view: opts.view !== false };
     this.turnDegrees = params.turnDegrees;
     this.first = this.on = new ShadowSquare(this.shared, revision, params.turnDegrees, this.opts);
@@ -440,6 +440,8 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     shared.dynamicNode = null;
     shared.underlay?.dispose();
     shared.underlay = null;
+    shared.wipe?.quad.dispose();
+    shared.wipe = null;
     this.builder = null;
     super.dispose();
   }

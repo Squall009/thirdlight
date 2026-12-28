@@ -8,14 +8,17 @@ import * as TSLTyped from 'three/tsl';
 import { threadProfiler } from '@thirdlight/shared';
 
 import { INSTANCE_CULLER_KEY, withEmptyInstanceDraws } from './attribute-instancing';
-import { targetDepthBytes, worldBoxOf, type StaticShiftPlan, type StaticWholeSlicePlan } from './cached-shadow-shift';
+import type { StaticPatchPlan } from './cached-shadow-patch';
+import { targetDepthBytes, worldBoxOf, type StaticShiftPlan, type StaticWholeSlicePlan, type TexelRect } from './cached-shadow-shift';
 import type { CopyMergedDraws, CopyMergedPass } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { depthOnlyTarget, sizeDepthOnly } from './depth-only-target';
+import type { DepthQuad } from './depth-quad';
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
 import { LeftOutDraws, notingLeftOut } from './left-out-draws';
 import type { InstanceOcclusion } from './occlusion-instances';
+import { buildingAhead } from './node-builds';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { passCastersOf } from './pass-casters';
 import { passDrawListOf, type PassDrawList } from './pass-draw-list';
@@ -35,10 +38,48 @@ const { Fn, If, Discard, float, int, ivec2, positionGeometry, screenCoordinate, 
 const STATIC_MAP_SPAN = threadProfiler.span('key light static shadow map', 'render');
 const DYNAMIC_MAP_SPAN = threadProfiler.span('key light dynamic shadow map', 'render');
 
-/** A part of the static map drawn on its own: a slice of a whole drawing, or a strip a shift uncovers. */
+/** A part of the static map drawn on its own: a slice of a whole drawing, a strip a shift uncovers, or a rectangle of the map as it is that is wiped and drawn again. */
 export type StaticSliceJob =
   | { readonly kind: 'whole'; readonly plan: StaticWholeSlicePlan; readonly sliceIndex: number; readonly clear: boolean }
-  | { readonly kind: 'shift'; readonly plan: StaticShiftPlan; readonly underlay: ShadowUnderlay; readonly stripIndex: number; readonly drawOverlap: boolean };
+  | { readonly kind: 'shift'; readonly plan: StaticShiftPlan; readonly underlay: ShadowUnderlay; readonly stripIndex: number; readonly drawOverlap: boolean }
+  | { readonly kind: 'patch'; readonly plan: StaticPatchPlan; readonly index: number; readonly wipe: DepthQuad }
+  | { readonly kind: 'added'; readonly casters: ReadonlySet<THREE.Object3D> };
+
+/** What a capture calls the pass that draws one. */
+const PART_NAMES: Readonly<Record<StaticSliceJob['kind'], string>> = { whole: 'Slice', shift: 'Shift', patch: 'Patch', added: 'Added' };
+
+/** A rectangle of the static map and what meets it, by its bounds. */
+interface MapRegion {
+  readonly rect: TexelRect;
+  readonly sphere: CasterRegionTest;
+  box(box: THREE.Box3): boolean;
+}
+
+/** Strip `i` of `plan`. */
+const stripOf = (plan: StaticShiftPlan, i: number): MapRegion => ({ rect: plan.strips[i]!, sphere: (sp) => plan.sphereMeetsStrip(sp, i), box: (b) => plan.boxMeetsStrip(b, i) });
+
+/** The part of the map `job` draws. */
+function regionOf(job: Exclude<StaticSliceJob, { kind: 'added' }>): MapRegion {
+  if (job.kind === 'shift') return stripOf(job.plan, job.stripIndex);
+  if (job.kind === 'whole') {
+    const { plan, sliceIndex: i } = job;
+    return { rect: plan.slices[i]!, sphere: (sp) => plan.sphereMeetsSlice(sp, i), box: (b) => plan.boxMeetsSlice(b, i) };
+  }
+  const { plan, index: i } = job;
+  return { rect: plan.rects[i]!, sphere: (sp) => plan.sphereMeets(sp, i), box: (b) => plan.boxMeets(b, i) };
+}
+
+/** What a pass over a part of the map uses of three's frame. */
+interface PartFrame {
+  readonly renderer: {
+    autoClear: boolean;
+    render(s: THREE.Object3D, c: THREE.Camera): void;
+    getRenderObjectFunction(): RenderObjectFn | null;
+    setRenderObjectFunction(fn: RenderObjectFn | null): void;
+  };
+  scene: THREE.Scene;
+  camera?: THREE.Camera;
+}
 
 /** What three's shadow pass hands a render-object function. */
 type RenderObjectFn = (object: THREE.Object3D, ...rest: unknown[]) => void;
@@ -91,8 +132,9 @@ export class PassShadowNode extends ShadowNodeBase {
   staticOutside: Set<THREE.Object3D> | null = null;
   private readonly hiddenScratch: THREE.Object3D[] = [];
   missed = false;
-  /** The dynamic pass: static casters it drew because the static map lacks them (waiting for its next drawing). */
+  /** The dynamic pass: static casters it drew because the static map lacks them (waiting for its next drawing), and which. */
   waiting = 0;
+  readonly lacking: THREE.Object3D[] = [];
   /** The casters the light's shadow caster mask lets in (null: every caster). */
   casts: ((o: THREE.Object3D) => boolean) | null = null;
   /** The warm pass's stand-in of the map's target (one texel, the map's formats), made at the first warm. */
@@ -176,6 +218,7 @@ export class PassShadowNode extends ShadowNodeBase {
           if (!this.checkPass) {
             this.missed = true;
             this.waiting += 1;
+            this.lacking.push(object);
           }
         } else if (want && this.staticReach !== null && !this.staticReach(object)) {
           return;
@@ -287,31 +330,18 @@ export class PassShadowNode extends ShadowNodeBase {
       // If every caster was hidden, the object filter never ran to emit the underlay; copy the static depths now.
       if (!this.underlaid && this.underlay !== null) {
         this.underlaid = true;
-        const nodeFrame = frame as {
-          renderer: {
-            render(s: THREE.Object3D, c: THREE.Camera): void;
-            getRenderObjectFunction(): RenderObjectFn | null;
-            setRenderObjectFunction(fn: RenderObjectFn | null): void;
-          };
-          scene: THREE.Scene;
-          camera?: THREE.Camera;
-        };
-        const { renderer } = nodeFrame;
-        const prevRoFn = renderer.getRenderObjectFunction();
-        const prevFrameScene = nodeFrame.scene;
-        const prevFrameCamera = nodeFrame.camera;
+        const nodeFrame = frame as PartFrame;
+        const { renderer, scene, camera } = nodeFrame;
         const quadScene = (this.shiftScene ??= new THREE.Scene());
         quadScene.matrixWorldAutoUpdate = false;
         quadScene.overrideMaterial = null;
         (quadScene as unknown as { children: THREE.Object3D[] }).children = [this.underlay];
         try {
-          renderer.setRenderObjectFunction(null);
-          renderer.render(quadScene, this.shadow.camera);
+          this.drawPlain(renderer, quadScene);
         } finally {
           (quadScene as unknown as { children: THREE.Object3D[] }).children = [];
-          renderer.setRenderObjectFunction(prevRoFn);
-          nodeFrame.scene = prevFrameScene;
-          if (prevFrameCamera !== undefined) nodeFrame.camera = prevFrameCamera;
+          nodeFrame.scene = scene;
+          if (camera !== undefined) nodeFrame.camera = camera;
         }
       }
     } finally {
@@ -349,198 +379,196 @@ export class PassShadowNode extends ShadowNodeBase {
 
   /** Render overlap quad (clearing the whole target) then each uncovered strip under scissor. */
   private renderShift(frame: unknown, plan: StaticShiftPlan, underlay: ShadowUnderlay): void {
+    let stripDrawn = 0;
+    this.renderParts(frame as PartFrame, 'Shift', (f) => {
+      this.drawOverlap(f, plan, underlay);
+      // Keep the copied overlap (autoClear off) and rasterize each uncovered strip with the map's own camera.
+      f.renderer.autoClear = false;
+      for (let i = 0; i < plan.strips.length; i += 1) {
+        this.drawRegion(f, stripOf(plan, i));
+        stripDrawn += this.drawn;
+      }
+    });
+    this.shiftCasters = stripDrawn;
+  }
+
+  private renderSlice(frame: unknown, job: StaticSliceJob): void {
+    this.renderParts(frame as PartFrame, PART_NAMES[job.kind], (f) => {
+      if (job.kind === 'added') {
+        const { width, height } = this.shadowMap!;
+        f.renderer.autoClear = false;
+        this.drawCasters(f, { x: 0, y: 0, width, height }, (o) => job.casters.has(o), null);
+        return;
+      }
+      if (job.kind === 'shift' && job.drawOverlap) this.drawOverlap(f, job.plan, job.underlay);
+      f.renderer.autoClear = job.kind === 'whole' && job.clear;
+      this.drawRegion(f, regionOf(job));
+      // Nothing stands there now: what the patch held goes all the same.
+      if (job.kind === 'patch' && !this.underlaid) this.drawPlain(f.renderer, job.wipe.scene);
+    });
+  }
+
+  /** Run `draw`, which draws parts of the map, with the map placed; the renderer, the frame and the map are as they were after it. */
+  private renderParts(nodeFrame: PartFrame, name: string, draw: (frame: PartFrame) => void): void {
     const { shadow, shadowMap, light } = this;
-    const nodeFrame = frame as {
-      renderer: {
-        autoClear: boolean;
-        render(s: THREE.Object3D, c: THREE.Camera): void;
-        getRenderObjectFunction(): RenderObjectFn | null;
-        setRenderObjectFunction(fn: RenderObjectFn | null): void;
-      };
-      scene: THREE.Scene;
-      camera?: THREE.Camera;
-    };
-    const { renderer, scene } = nodeFrame;
-    const prevFrameScene = nodeFrame.scene;
-    const prevFrameCamera = nodeFrame.camera;
     if (shadowMap === null) return;
+    const { renderer, scene, camera } = nodeFrame;
     shadow.updateMatrices(light as unknown as THREE.Light);
     shadowMap.setSize(shadow.mapSize.width, shadow.mapSize.height, shadowMap.depth);
-
     const prevAutoClear = renderer.autoClear;
     const prevScissor = shadowMap.scissor.clone();
     const prevScissorTest = shadowMap.scissorTest;
     const prevSceneName = scene.name;
     const prevRoFn = renderer.getRenderObjectFunction();
-    const host = scene.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
-    const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
-    const baseReach = this.staticReach;
-    let stripDrawn = 0;
-
+    shadowMap.scissorTest = true;
+    scene.name = `Shadow Map ${name} [ ${light.name || 'ID: ' + light.id} ]`;
     try {
-      // Clear the entire destination target (WebGPU loadOp clear ignores scissor) and copy overlapping texels.
-      renderer.autoClear = true;
-      shadowMap.scissor.set(plan.overlap.dst.x, plan.overlap.dst.y, plan.overlap.dst.width, plan.overlap.dst.height);
-      shadowMap.scissorTest = true;
-      const quadScene = (this.shiftScene ??= new THREE.Scene());
-      quadScene.matrixWorldAutoUpdate = false;
-      quadScene.overrideMaterial = null;
-      (quadScene as unknown as { children: THREE.Object3D[] }).children = [underlay.mesh];
-      renderer.setRenderObjectFunction(null);
-      renderer.render(quadScene, shadow.camera);
-      (quadScene as unknown as { children: THREE.Object3D[] }).children = [];
-
-      // Keep the copied overlap (autoClear off) and rasterize each uncovered strip with the map's own camera.
-      renderer.autoClear = false;
-      renderer.setRenderObjectFunction(prevRoFn);
-      scene.name = `Shadow Map Shift [ ${light.name || 'ID: ' + light.id} ]`;
-
-      for (let i = 0; i < plan.strips.length; i += 1) {
-        const strip = plan.strips[i]!;
-        const testStrip = (sp: THREE.Sphere): boolean => plan.sphereMeetsStrip(sp, i);
-        const stripReach = (o: THREE.Object3D): boolean => {
-          if (baseReach !== null && !baseReach(o)) return false;
-          const region = casterMeetsRegion(o, testStrip, this.shiftSphere);
-          if (region !== null) return region;
-          const sphere = casterSphereOf(o, this.shiftSphere);
-          if (sphere !== null) return plan.sphereMeetsStrip(sphere, i);
-          const box = worldBoxOf(o, this.shiftBox);
-          if (box !== null) return plan.boxMeetsStrip(box, i);
-          return true;
-        };
-        shadowMap.scissor.set(strip.x, strip.y, strip.width, strip.height);
-        shadowMap.scissorTest = true;
-        this.staticReach = stripReach;
-        this.meetsPart = testStrip;
-        this.drawn = 0;
-        withEmptyInstanceDraws(() => {
-          if (merged !== null) {
-            merged.beginPass('static', (row) =>
-              row.mesh.visible &&
-              row.mesh.castShadow &&
-              isStaticCaster(row.mesh) &&
-              (this.casts === null || this.casts(row.mesh)) &&
-              stripReach(row.mesh),
-            );
-            this.mergedDraws = merged;
-          }
-          try {
-            renderer.render(scene, shadow.camera);
-          } finally {
-            this.mergedDraws = null;
-          }
-        }, stripReach);
-        stripDrawn += this.drawn;
-      }
+      draw(nodeFrame);
     } finally {
-      this.staticReach = baseReach;
-      this.meetsPart = this.mergedDraws = null;
-      nodeFrame.scene = prevFrameScene;
-      if (prevFrameCamera !== undefined) nodeFrame.camera = prevFrameCamera;
+      nodeFrame.scene = scene;
+      if (camera !== undefined) nodeFrame.camera = camera;
       scene.name = prevSceneName;
       renderer.setRenderObjectFunction(prevRoFn);
       renderer.autoClear = prevAutoClear;
       shadowMap.scissor.copy(prevScissor);
       shadowMap.scissorTest = prevScissorTest;
     }
-    this.shiftCasters = stripDrawn;
   }
 
-  private renderSlice(frame: unknown, job: StaticSliceJob): void {
-    const { shadow, shadowMap, light } = this;
-    const nodeFrame = frame as {
-      renderer: {
-        autoClear: boolean;
-        render(s: THREE.Object3D, c: THREE.Camera): void;
-        getRenderObjectFunction(): RenderObjectFn | null;
-        setRenderObjectFunction(fn: RenderObjectFn | null): void;
-      };
-      scene: THREE.Scene;
-      camera?: THREE.Camera;
-    };
-    const { renderer, scene } = nodeFrame;
-    const prevFrameScene = nodeFrame.scene;
-    const prevFrameCamera = nodeFrame.camera;
-    if (shadowMap === null) return;
-    shadow.updateMatrices(light as unknown as THREE.Light);
-    shadowMap.setSize(shadow.mapSize.width, shadow.mapSize.height, shadowMap.depth);
-    const prevAutoClear = renderer.autoClear;
-    const prevScissor = shadowMap.scissor.clone();
-    const prevScissorTest = shadowMap.scissorTest;
-    const prevSceneName = scene.name;
-    const prevRoFn = renderer.getRenderObjectFunction();
+  /** Clear the entire destination target (WebGPU loadOp clear ignores scissor) and copy the texels a shift keeps. */
+  private drawOverlap({ renderer }: PartFrame, plan: StaticShiftPlan, underlay: ShadowUnderlay): void {
+    const { dst } = plan.overlap;
+    const quadScene = (this.shiftScene ??= new THREE.Scene());
+    quadScene.matrixWorldAutoUpdate = false;
+    quadScene.overrideMaterial = null;
+    (quadScene as unknown as { children: THREE.Object3D[] }).children = [underlay.mesh];
+    this.shadowMap!.scissor.set(dst.x, dst.y, dst.width, dst.height);
+    renderer.autoClear = true;
+    this.drawPlain(renderer, quadScene);
+    (quadScene as unknown as { children: THREE.Object3D[] }).children = [];
+  }
+
+  /** Draw a quad's own scene with the map's camera, as three draws any (the pass's filter has no say in it). */
+  private drawPlain(renderer: PartFrame['renderer'], quad: THREE.Scene): void {
+    const roFn = renderer.getRenderObjectFunction();
+    renderer.setRenderObjectFunction(null);
+    try {
+      renderer.render(quad, this.shadow.camera);
+    } finally {
+      renderer.setRenderObjectFunction(roFn);
+    }
+  }
+
+  /** Whether a static caster meets a part of the map (its bounds not known: yes). */
+  private meetsRegion(o: THREE.Object3D, { sphere, box }: MapRegion): boolean {
+    const region = casterMeetsRegion(o, sphere, this.shiftSphere);
+    if (region !== null) return region;
+    const own = casterSphereOf(o, this.shiftSphere);
+    if (own !== null) return sphere(own);
+    const bounds = worldBoxOf(o, this.shiftBox);
+    return bounds === null || box(bounds);
+  }
+
+  /** Draw the static casters that meet `region` into its rectangle, over what is there; `drawn` counts them. */
+  private drawRegion(frame: PartFrame, region: MapRegion): void {
+    this.drawCasters(frame, region.rect, (o) => this.meetsRegion(o, region), region.sphere);
+  }
+
+  /** Draw the static casters `takes` says into `rect`, over what is there (`meets`: the parts of those that are cast part by part; null: all); `drawn` counts them. */
+  private drawCasters({ renderer, scene }: PartFrame, rect: TexelRect, takes: (o: THREE.Object3D) => boolean, meets: CasterRegionTest | null): void {
     const host = scene.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
     const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
     const baseReach = this.staticReach;
+    const reach = (o: THREE.Object3D): boolean => (baseReach === null || baseReach(o)) && takes(o);
+    this.shadowMap!.scissor.set(rect.x, rect.y, rect.width, rect.height);
+    this.staticReach = reach;
+    this.meetsPart = meets;
+    this.drawn = 0;
+    const list = passDrawListOf(scene);
     try {
-      if (job.kind === 'shift' && job.drawOverlap) {
-        renderer.autoClear = true;
-        const dst = job.plan.overlap.dst;
-        shadowMap.scissor.set(dst.x, dst.y, dst.width, dst.height);
-        shadowMap.scissorTest = true;
-        const quadScene = (this.shiftScene ??= new THREE.Scene());
-        quadScene.matrixWorldAutoUpdate = false;
-        quadScene.overrideMaterial = null;
-        (quadScene as unknown as { children: THREE.Object3D[] }).children = [job.underlay.mesh];
-        renderer.setRenderObjectFunction(null);
-        renderer.render(quadScene, shadow.camera);
-        (quadScene as unknown as { children: THREE.Object3D[] }).children = [];
-      }
-      renderer.autoClear = job.kind === 'whole' ? job.clear : false;
-      renderer.setRenderObjectFunction(prevRoFn);
-      scene.name = job.kind === 'whole'
-        ? `Shadow Map Slice [ ${light.name || 'ID: ' + light.id} ]`
-        : `Shadow Map Shift [ ${light.name || 'ID: ' + light.id} ]`;
-      const rect = job.kind === 'whole' ? job.plan.slices[job.sliceIndex]! : job.plan.strips[job.stripIndex]!;
-      const testSphere = job.kind === 'whole'
-        ? (sp: THREE.Sphere): boolean => job.plan.sphereMeetsSlice(sp, job.sliceIndex)
-        : (sp: THREE.Sphere): boolean => job.plan.sphereMeetsStrip(sp, job.stripIndex);
-      const testBox = job.kind === 'whole'
-        ? (bx: THREE.Box3): boolean => job.plan.boxMeetsSlice(bx, job.sliceIndex)
-        : (bx: THREE.Box3): boolean => job.plan.boxMeetsStrip(bx, job.stripIndex);
-      const regionReach = (o: THREE.Object3D): boolean => {
-        if (baseReach !== null && !baseReach(o)) return false;
-        const region = casterMeetsRegion(o, testSphere, this.shiftSphere);
-        if (region !== null) return region;
-        const sphere = casterSphereOf(o, this.shiftSphere);
-        if (sphere !== null) return testSphere(sphere);
-        const box = worldBoxOf(o, this.shiftBox);
-        if (box !== null) return testBox(box);
-        return true;
-      };
-      shadowMap.scissor.set(rect.x, rect.y, rect.width, rect.height);
-      shadowMap.scissorTest = true;
-      this.staticReach = regionReach;
-      this.meetsPart = testSphere;
-      this.drawn = 0;
-      withEmptyInstanceDraws(() => {
+      withEmptyInstanceDraws((shown) => {
         if (merged !== null) {
           merged.beginPass('static', (row) =>
             row.mesh.visible &&
             row.mesh.castShadow &&
             isStaticCaster(row.mesh) &&
             (this.casts === null || this.casts(row.mesh)) &&
-            regionReach(row.mesh),
+            reach(row.mesh),
           );
           this.mergedDraws = merged;
         }
-        try {
-          renderer.render(scene, shadow.camera);
-        } finally {
-          this.mergedDraws = null;
-        }
-      }, regionReach);
+        list?.beginCasters((o) => isStaticCaster(o) && reach(o), shown);
+        this.list = list;
+        renderer.render(scene, this.shadow.camera);
+      }, reach);
     } finally {
+      list?.end();
+      this.list = this.mergedDraws = null;
       this.staticReach = baseReach;
-      this.meetsPart = this.mergedDraws = null;
-      nodeFrame.scene = prevFrameScene;
-      if (prevFrameCamera !== undefined) nodeFrame.camera = prevFrameCamera;
-      scene.name = prevSceneName;
-      renderer.setRenderObjectFunction(prevRoFn);
-      renderer.autoClear = prevAutoClear;
-      shadowMap.scissor.copy(prevScissor);
-      shadowMap.scissorTest = prevScissorTest;
+      this.meetsPart = null;
     }
+  }
+
+  /**
+   * Draw rectangle `index` of `plan` again in the map as it is: what it held goes (`wipe` writes the far depth), and
+   * the static casters that meet it are drawn. What met it before and is none of them is in the map no more. Returns
+   * those the map held nothing of before: it holds a part of each.
+   */
+  drawPatch(frame: unknown, plan: StaticPatchPlan, index: number, wipe: DepthQuad): readonly THREE.Object3D[] {
+    const { underlay } = this;
+    const job = { kind: 'patch', plan, index, wipe } as const;
+    this.underlay = wipe.mesh;
+    let casters: readonly THREE.Object3D[];
+    try {
+      casters = this.drawPart(frame, job);
+    } finally {
+      this.underlay = underlay;
+    }
+    this.leftOut.take(this.spareLeftOut);
+    const region = regionOf(job);
+    return this.drawnWith.drawnAgain(casters, (o) => this.meetsRegion(o, region));
+  }
+
+  /** Draw `casters`, static ones the map lacks, over what is in it: it holds them from now on, unless one of them cannot be drawn yet. */
+  drawAdded(frame: unknown, casters: ReadonlySet<THREE.Object3D>): void {
+    const drawn = this.drawPart(frame, { kind: 'added', casters });
+    if (this.spareLeftOut.any()) this.spareLeftOut.clear();
+    else for (const o of drawn) this.drawnWith.add(o);
+  }
+
+  /** Draw a part of the map as it is, by itself. Returns the casters drawn (what cannot be drawn yet is noted in `spareLeftOut`). */
+  private drawPart(frame: unknown, job: StaticSliceJob): readonly THREE.Object3D[] {
+    const before = this.drawn;
+    const casters: THREE.Object3D[] = (this.pendingShiftCasters = []);
+    this.underlaid = false;
+    threadProfiler.begin(STATIC_MAP_SPAN);
+    const at = frameParts.on ? performance.now() : 0;
+    this.activeSliceJob = job;
+    try {
+      this.updateShadow(frame);
+    } finally {
+      this.activeSliceJob = null;
+      this.pendingShiftCasters = null;
+      this.underlaid = false;
+      threadProfiler.end(STATIC_MAP_SPAN);
+      if (frameParts.on) frameParts.nested(performance.now() - at);
+    }
+    this.drawn += before;
+    return casters;
+  }
+
+  /** What the map was drawn with and does not reach where it is now is let go. */
+  private letGo(): void {
+    const reach = this.staticReach;
+    if (reach !== null) this.drawnWith.drop((o) => !reach(o));
+  }
+
+  /** Have what `quad` takes to be drawn in this map made, the pipeline by the driver meanwhile: it is drawn into one texel of the map's formats. What it lacks until then is noted in `lacks`. */
+  warmQuad(renderer: object, quad: DepthQuad, lacks: LeftOutDraws): void {
+    this.warmTarget ??= depthOnlyTarget(1, 'ShadowDepthTexture');
+    const r = renderer as OwnTargetRenderer & PartFrame['renderer'];
+    const target = this.warmTarget;
+    buildingAhead(() => drawIntoOwnTarget(r, target, () => notingLeftOut(renderer, lacks, () => this.drawPlain(r, quad.scene))), []);
   }
 
   prepareShiftUnderlay(plan: StaticShiftPlan, shiftUnderlay: ShadowUnderlay): void {
@@ -608,6 +636,7 @@ export class PassShadowNode extends ShadowNodeBase {
     this.shiftCasters = shiftCasters;
     this.drawn = prevDrawn + shiftCasters;
     this.underlaid = false;
+    this.letGo();
   }
 
   resetSpareSlice(): void {
@@ -647,6 +676,7 @@ export class PassShadowNode extends ShadowNodeBase {
       if (frameParts.on) frameParts.nested(performance.now() - at);
     }
     this.drawn = prevDrawn + this.shiftCasters;
+    this.letGo();
   }
 
   /** Bench-only whole draw into the spare target without touching `drawnWith`, `drawn`, or `shadowMap`. */
@@ -709,7 +739,7 @@ export class PassShadowNode extends ShadowNodeBase {
   /** Draw the map now (its casters, after the underlay if one is set). */
   draw(frame: unknown): void {
     this.drawn = 0;
-    this.waiting = 0;
+    this.waiting = this.lacking.length = 0;
     this.underlaid = false;
     this.drawnWith.clear();
     this.leftOut.clear();
