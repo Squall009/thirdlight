@@ -10,31 +10,42 @@
  *   U's offset and factor and the cell's wetness ({@link PIECE_RIDER_FLOATS}).
  *   They travel with the copy into the culler's pools, so a culled draw reads
  *   them through its list exactly as a whole one reads its own columns.
- * - **Spheres** are kept per place beside the copies (the piece's bounds
+ * - **A copy keeps its slot** for as long as its chunk is drawn, so a chunk
+ *   that comes, goes or changes writes its own slots and no others. A free
+ *   slot holds zeros: a copy of no size, which draws nothing.
+ * - **Two ways to the GPU.** Where a culler draws the view's draw (WebGPU, the
+ *   pyramid's path) the columns are the copies by slot, and what the view
+ *   sees is a list of their slots, nearest chunk first: 4 bytes a copy in
+ *   view is all a turning view writes ({@link PieceDraw.bySlot}). Elsewhere
+ *   the columns hold the copies in the view's order, those it sees first, and
+ *   are written again when that changes; the view's pass draws the leading
+ *   part.
+ * - **Spheres** are kept per slot beside the copies (the piece's bounds
  *   through its matrix), in the anchor's metres; the culler gets them in the
  *   world (the anchor's group moves with the floating origin).
  * - **Culled on the GPU** only as the view's draw on the pyramid path: the
  *   culler adopts the draw at its first draw and lists it each frame it was
  *   drawn (it lies below the scene's drawables, inside the chunk view).
- *   Every other pass draws the copies its batch asks for from its columns.
+ *   Shadow maps draw the copies near them (voxel-piece-casters.ts), any other
+ *   pass every copy from the columns.
  */
 import * as THREE from 'three';
-import { CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, INSTANCE_MATRIX_ATTRIBUTE, INSTANCE_MATRIX_FLOATS, installAttributeInstancing, type CullableCopies, type InstanceCullerHost, type InstanceIndirect, type InstanceViewDraw } from './attribute-instancing';
+import { columnsGeometry, CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, INSTANCE_MATRIX_ATTRIBUTE, INSTANCE_MATRIX_FLOATS, installAttributeInstancing, type ColumnsGeometry, type CullableCopies, type InstanceCullerHost, type InstanceIndirect, type InstanceViewDraw, type Riders } from './attribute-instancing';
+import { RangeAllocator } from './range-allocator';
 import { markStaticDraw } from './static-draws';
 import { PIECE_DATA_FLOATS, PIECE_RIDER_FLOATS } from './voxel-trim-u';
 
 /** The copy float the culled marker views (never read through it: the marker only names the build). */
 const MARKER_FLOAT = 0;
 
-/** Places in order (slot = place): a draw keeps no copy by slot, its order is what it last wrote. */
-let identity = new Uint32Array(0);
-function identityOrder(n: number): Uint32Array {
-  if (identity.length < n) {
-    identity = new Uint32Array(Math.max(n, identity.length * 2));
-    for (let i = 0; i < identity.length; i++) identity[i] = i;
-  }
-  return identity;
-}
+/** The radius of a free slot's sphere: no copy. */
+const FREE = -1;
+
+/** The most ranges of slots told apart while they wait to be taken; past it one range round all of them stands for them. */
+const MOST_PARTS = 256;
+
+/** Pieces carry their own numbers beside the matrix ({@link PieceDraw.put}), none of the instance sets' riders. */
+const NO_RIDERS: Riders = { paintSlots: null, surfaceSlots: null, paletteBases: null, morphBases: null, rowNumbers: null, lastPlaces: null };
 
 /** The matrix entries of an affine transform (three's column-major order; the bottom row left out). */
 const AFFINE = [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14] as const;
@@ -45,9 +56,62 @@ const rayMatrix = new THREE.Matrix4();
 
 /** What a piece draw asks of the batches it draws for. */
 export interface PieceDrawHost {
-  /** The copies the view draws (the leading part), culled for the view as it is now; null: not culled for one. */
+  /** The copies the view draws, culled for the view as it is now; null: not culled for one. */
   viewCount(): number | null;
 }
+
+/** Slots written and not taken yet: [start, end) pairs, one joined with the pair before it where they touch. */
+class WrittenSlots {
+  pairs: number[] = [];
+  private spare: number[] = [];
+
+  add(start: number, end: number): void {
+    const { pairs } = this;
+    const n = pairs.length;
+    if (n > 0 && start <= pairs[n - 1]! && end >= pairs[n - 2]!) {
+      pairs[n - 2] = Math.min(pairs[n - 2]!, start);
+      pairs[n - 1] = Math.max(pairs[n - 1]!, end);
+      return;
+    }
+    if (n < MOST_PARTS * 2) {
+      pairs.push(start, end);
+      return;
+    }
+    let from = start;
+    let to = end;
+    for (let i = 0; i < n; i += 2) {
+      from = Math.min(from, pairs[i]!);
+      to = Math.max(to, pairs[i + 1]!);
+    }
+    pairs.length = 0;
+    pairs.push(from, to);
+  }
+
+  /** The pairs so far (valid until the next take); those written from here on are kept apart. */
+  take(): readonly number[] {
+    const taken = this.pairs;
+    this.pairs = this.spare;
+    this.pairs.length = 0;
+    this.spare = taken;
+    return taken;
+  }
+}
+
+/** A geometry drawing `capacity` copies of piece mesh `source` from columns of its own (`culled`: its builds read them through a culler's list). */
+export function pieceColumns(source: THREE.BufferGeometry, capacity: number, culled: boolean): ColumnsGeometry {
+  const own = columnsGeometry(source, capacity, NO_RIDERS);
+  // Its bounds are the sphere its owner sets.
+  own.geometry.boundingBox = null;
+  if (culled) markColumns(own.geometry, own.buffer);
+  return own;
+}
+
+const markColumns = (g: THREE.InstancedBufferGeometry, buffer: THREE.InterleavedBuffer): void => {
+  g.setAttribute(CULLED_COPIES_ATTRIBUTE, new THREE.InterleavedBufferAttribute(buffer, 1, MARKER_FLOAT));
+};
+
+/** What a culler reads of the view's draw while the columns are by slot (one object, refreshed). */
+type SlotsView = { -readonly [K in keyof InstanceViewDraw]: InstanceViewDraw[K] } & { slots: { version: number; count: number } & NonNullable<InstanceViewDraw['slots']> };
 
 export class PieceDraw implements CullableCopies {
   readonly mesh: THREE.Mesh;
@@ -55,47 +119,51 @@ export class PieceDraw implements CullableCopies {
   indirect: InstanceIndirect | null = null;
   /** Lies below the scene's drawables: the culler lists it while it is drawn. */
   readonly nested = true;
-  /** The copies as drawn: 16 floats a place. */
-  readonly drawn: Float32Array;
+  /** The copies by slot, 16 floats each. */
+  readonly copies: Float32Array;
+  /** The slots, a range for each chunk's run. */
+  private readonly slots: RangeAllocator;
   private readonly buffer: THREE.InstancedInterleavedBuffer;
-  /** Each place's sphere in the anchor's metres, and in the world as last handed to the culler. */
+  /** Each slot's sphere in the anchor's metres, and in the world as last handed to the culler. */
   private readonly local: Float32Array;
-  private readonly world: Float32Array;
-  private version = 0;
-  private packedFor = -1;
+  private world: Float32Array | null = null;
+  /** The columns in the view's order, where they are not by slot; where they are, the slots of the copies the view sees, in its order. */
+  private ordered: Float32Array | null = null;
+  private order: Uint32Array | null = null;
+  private view: SlotsView | null = null;
+  /** Copies put in order so far ({@link add}), and those the ordered columns hold. */
+  private at = 0;
+  private placed = 0;
+  /** Slots written that the columns' upload, and the culler, have yet to take. */
+  private readonly toUpload = new WrittenSlots();
+  private readonly toCull = new WrittenSlots();
+  /** Bumped when a slot's copy or sphere changes; as it was when the culler last took the slots, and when their world spheres were made. */
+  private slotsVersion = 0;
+  private culledAt = Number.NaN;
+  private worldAt = Number.NaN;
   /** The group's matrix the world spheres were made with (its 3 × 4 affine part). */
   private readonly placedAt = new Float64Array(12);
   private drawnOnce = false;
-  /** Places written (what a raycast tests). */
-  private count = 0;
-  private readonly source: THREE.BufferGeometry;
-  private readonly view: InstanceViewDraw & { version: number; count: number };
 
+  /** `bySlot`: a culler will draw the view's draw (the draws made before it have one); its first draw finds out. */
   constructor(
-    source: THREE.BufferGeometry,
+    private readonly source: THREE.BufferGeometry,
     material: THREE.Material,
     readonly capacity: number,
     private readonly host: PieceDrawHost,
+    bySlot = false,
   ) {
     installAttributeInstancing();
-    this.source = source;
-    const g = new THREE.InstancedBufferGeometry();
-    g.name = source.name;
-    for (const [name, a] of Object.entries(source.attributes)) g.setAttribute(name, a);
-    if (source.index !== null) g.setIndex(source.index);
-    for (const grp of source.groups) g.addGroup(grp.start, grp.count, grp.materialIndex);
-    g.setDrawRange(source.drawRange.start, source.drawRange.count);
-    this.drawn = new Float32Array(capacity * INSTANCE_MATRIX_FLOATS);
-    // Static usage: written (and uploaded) only when the batch writes it.
-    this.buffer = new THREE.InstancedInterleavedBuffer(this.drawn, INSTANCE_MATRIX_FLOATS, 1);
-    for (let i = 0; i < 4; i++) g.setAttribute(`${INSTANCE_MATRIX_ATTRIBUTE}${i}`, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4));
-    g.instanceCount = 0;
-    g.boundingSphere = new THREE.Sphere();
-    this.geometry = g;
+    const own = pieceColumns(source, capacity, false);
+    this.copies = own.drawn;
+    this.buffer = own.buffer;
+    this.geometry = own.geometry;
+    this.slots = new RangeAllocator(capacity);
+    this.slots.limit = capacity;
     this.local = new Float32Array(capacity * 4);
-    this.world = new Float32Array(capacity * 4);
-    this.view = { version: 0, count: 0, drawn: this.drawn, order: identityOrder(capacity), spheres: this.world };
-    this.mesh = new THREE.Mesh(g, material);
+    for (let i = 3; i < this.local.length; i += 4) this.local[i] = FREE;
+    this.columnsAs(bySlot);
+    this.mesh = new THREE.Mesh(this.geometry, material);
     this.mesh.matrixAutoUpdate = false;
     markStaticDraw(this.mesh, true);
     this.mesh.userData[CULLABLE_COPIES_KEY] = this;
@@ -103,45 +171,186 @@ export class PieceDraw implements CullableCopies {
     this.mesh.raycast = (raycaster, hits) => this.raycast(raycaster, hits);
   }
 
+  /** Whether the columns hold the copies by slot (a culler draws the view's draw), not in the view's order. */
+  get bySlot(): boolean {
+    return this.view !== null;
+  }
+
+  /** The copies a pass that draws them all draws (by slot: every slot up to the last in use). */
+  get held(): number {
+    return this.view !== null ? this.slots.usedEnd() : this.placed;
+  }
+
+  /** Bumped whenever a slot's copy changes. */
+  get version(): number {
+    return this.slotsVersion;
+  }
+
+  /** The first of `n` free slots in a row, in use from now on (-1: there are not so many). */
+  take(n: number): number {
+    return this.slots.alloc(n);
+  }
+
+  /** The `n` slots from `slot` hold no copy from now on. */
+  free(slot: number, n: number): void {
+    this.slots.release(slot, n);
+    this.copies.fill(0, slot * INSTANCE_MATRIX_FLOATS, (slot + n) * INSTANCE_MATRIX_FLOATS);
+    for (let i = slot; i < slot + n; i++) this.local[i * 4 + 3] = FREE;
+    this.wrote(slot, n);
+  }
+
   /**
-   * Writes `n` copies at place `at`: their matrices (16 floats each, anchor metres), their data quads (trim U
+   * Writes `n` copies at `slot`: their matrices (16 floats each, anchor metres), their data quads (trim U
    * offset, factor, the cell rider) into the matrices' fourth rows, and their spheres from the piece's bounds.
    */
-  put(at: number, n: number, matrices: Float32Array, data: Float32Array, spheres: Float32Array): void {
-    const d = this.drawn;
-    d.set(matrices.subarray(0, n * INSTANCE_MATRIX_FLOATS), at * INSTANCE_MATRIX_FLOATS);
+  put(slot: number, n: number, matrices: Float32Array, data: Float32Array, spheres: Float32Array): void {
+    const d = this.copies;
+    d.set(matrices.subarray(0, n * INSTANCE_MATRIX_FLOATS), slot * INSTANCE_MATRIX_FLOATS);
     for (let i = 0; i < n; i++) {
-      const o = (at + i) * INSTANCE_MATRIX_FLOATS;
+      const o = (slot + i) * INSTANCE_MATRIX_FLOATS;
       for (let k = 0; k < PIECE_RIDER_FLOATS.length; k++) d[o + PIECE_RIDER_FLOATS[k]!] = data[i * PIECE_DATA_FLOATS + k]!;
     }
-    this.local.set(spheres.subarray(0, n * 4), at * 4);
+    this.local.set(spheres.subarray(0, n * 4), slot * 4);
+    this.wrote(slot, n);
   }
 
-  /** The first `n` places are written: they go to the GPU (and to the culler, as a new order). */
-  written(n: number): void {
-    this.count = n;
-    this.buffer.clearUpdateRanges();
-    this.buffer.addUpdateRange(0, n * INSTANCE_MATRIX_FLOATS);
-    this.buffer.needsUpdate = true;
-    this.version++;
+  /** The `n` copies `from` holds from `there` on, at `slot` here (a draw made larger takes the copies of the one before). */
+  putFrom(from: PieceDraw, there: number, slot: number, n: number): void {
+    this.copies.set(from.copies.subarray(there * INSTANCE_MATRIX_FLOATS, (there + n) * INSTANCE_MATRIX_FLOATS), slot * INSTANCE_MATRIX_FLOATS);
+    this.local.set(from.local.subarray(there * 4, (there + n) * 4), slot * 4);
+    this.wrote(slot, n);
   }
 
-  /** Copies the next pass draws, right before it (its batch's count), and whether that pass is the view's. */
-  beforeDraw(scene: THREE.Object3D, n: number, view: boolean): void {
+  /** Every copy moves by `d` (metres: the anchor moved the other way). */
+  shift(d: readonly number[]): void {
+    const n = this.slots.usedEnd();
+    for (let i = 0; i < n; i++) {
+      if (this.local[i * 4 + 3] === FREE) continue;
+      for (let a = 0; a < 3; a++) {
+        this.copies[i * INSTANCE_MATRIX_FLOATS + 12 + a]! += d[a]!;
+        this.local[i * 4 + a]! += d[a]!;
+      }
+    }
+    if (n > 0) this.wrote(0, n);
+  }
+
+  private wrote(slot: number, n: number): void {
+    this.slotsVersion++;
+    if (this.view === null) return;
+    this.toUpload.add(slot, slot + n);
+    this.toCull.add(slot, slot + n);
+  }
+
+  /** The columns hold the copies by slot from now on, or in the view's order: the order is to be written again ({@link begin}). */
+  private columnsAs(bySlot: boolean): void {
+    const { buffer, capacity, copies } = this;
+    // A copy's place changes: whatever was written before goes with the whole buffer.
+    this.toUpload.take();
+    this.toCull.take();
+    this.culledAt = this.worldAt = Number.NaN;
+    buffer.clearUpdateRanges();
+    if (!bySlot) {
+      this.order = this.world = this.view = null;
+      this.ordered = new Float32Array(capacity * INSTANCE_MATRIX_FLOATS);
+      (buffer as { array: THREE.TypedArray }).array = this.ordered;
+      return;
+    }
+    this.ordered = null;
+    (buffer as { array: THREE.TypedArray }).array = copies;
+    this.order = new Uint32Array(capacity);
+    this.world = new Float32Array(capacity * 4);
+    const write = (target: Float32Array, at: number, start = 0, end = this.slots.usedEnd()): void => target.set(copies.subarray(start * INSTANCE_MATRIX_FLOATS, end * INSTANCE_MATRIX_FLOATS), (at + start) * INSTANCE_MATRIX_FLOATS);
+    this.view = { version: 0, count: 0, whole: 0, drawn: copies, order: this.order, spheres: this.world, slots: { version: 0, count: 0, write: (target, at) => write(target, at), parts: { since: (version) => this.changedSince(version), write } } };
+    if (this.slots.usedEnd() > 0) this.toUpload.add(0, this.slots.usedEnd());
+  }
+
+  /** The slots changed since they were at `version` (null: that is not when they were last asked for, all of them may have). */
+  private changedSince(version: number): readonly number[] | null {
+    const known = version === this.culledAt;
+    const pairs = this.toCull.take();
+    this.culledAt = this.slotsVersion;
+    return known ? pairs : null;
+  }
+
+  /** The view's order is written from here on: {@link add} for each run it sees, nearest first, then {@link end}. */
+  begin(): void {
+    this.at = 0;
+  }
+
+  /** Next in the order: the `n` copies from `slot` on. */
+  add(slot: number, n: number): void {
+    const { at, order } = this;
+    if (order === null) this.ordered!.set(this.copies.subarray(slot * INSTANCE_MATRIX_FLOATS, (slot + n) * INSTANCE_MATRIX_FLOATS), at * INSTANCE_MATRIX_FLOATS);
+    else for (let i = 0; i < n; i++) order[at + i] = slot + i;
+    this.at = at + n;
+  }
+
+  /** The order is written: it, or the columns in it, go to the GPU at the next draw. */
+  end(): void {
+    const { buffer, view } = this;
+    if (view !== null) view.version++;
+    else {
+      this.placed = this.at;
+      buffer.clearUpdateRanges();
+      buffer.addUpdateRange(0, this.at * INSTANCE_MATRIX_FLOATS);
+      buffer.needsUpdate = true;
+    }
+    this.geometry.instanceCount = this.held;
+  }
+
+  /** The slots written since a pass last drew it go to the GPU with this draw. */
+  private uploadSlots(): void {
+    const { buffer } = this;
+    const pairs = this.toUpload.take();
+    for (let i = 0; i < pairs.length; i += 2) buffer.addUpdateRange(pairs[i]! * INSTANCE_MATRIX_FLOATS, (pairs[i + 1]! - pairs[i]!) * INSTANCE_MATRIX_FLOATS);
+    buffer.needsUpdate = true;
+  }
+
+  /**
+   * A pass of `scene` is about to draw it: true when how its copies reach the GPU changed (a culler took it, or let
+   * go of it), and its order is to be written again before it is drawn.
+   */
+  meet(scene: THREE.Object3D): boolean {
     // A culler on the GPU takes the draw, before its first render object is made where it is there already (its
     // build reads copies by list); one that comes later takes it at its next draw (its program built once again).
     // It lies below the scene's drawables, so the culler never finds it there.
     if (this.indirect === null) (scene.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(this);
     this.drawnOnce = true;
-    this.geometry.instanceCount = n;
-    this.indirect?.draw(this.geometry, view);
+    const bySlot = this.indirect !== null;
+    if (bySlot === this.bySlot) return false;
+    this.columnsAs(bySlot);
+    return true;
+  }
+
+  /** Right before a pass draws it: the first `n` copies of the order (`view`: the view's pass, the culler's to draw) or, `n` null, all of them. */
+  beforeDraw(n: number | null, view: boolean): void {
+    const g = this.geometry;
+    if (this.toUpload.pairs.length > 0) this.uploadSlots();
+    g.instanceCount = n ?? this.held;
+    this.indirect?.draw(g, view);
+    // By slot the columns are in no order: what is not drawn by a list is drawn whole.
+    if (this.view !== null && (g as { indirect?: unknown }).indirect === null) g.instanceCount = this.held;
+  }
+
+  /** Outside a pass the draw holds all of its copies (what a reader of the count expects). */
+  afterDraw(): void {
+    this.geometry.instanceCount = this.held;
   }
 
   viewDraw(): InstanceViewDraw | null {
     const n = this.host.viewCount();
-    if (n === null) return null;
-    // The anchor's group as placed now (it moves with the floating origin; a structure grid's view turns it by the
-    // grid's yaw): the spheres in the world again.
+    const { view } = this;
+    if (n === null || view === null) return null;
+    this.placeSpheres();
+    view.count = n;
+    view.whole = this.held;
+    view.slots.version = this.slotsVersion;
+    view.slots.count = view.whole;
+    return view;
+  }
+
+  /** The spheres in the world, of the slots written since they were last made (of all, when the anchor's group moved: with the floating origin). */
+  private placeSpheres(): void {
     this.mesh.updateWorldMatrix(true, false);
     const w = this.mesh.matrixWorld.elements;
     let moved = false;
@@ -152,42 +361,45 @@ export class PieceDraw implements CullableCopies {
         moved = true;
       }
     }
-    if (moved) this.version++;
-    if (this.packedFor !== this.version || this.view.count !== n) {
-      const s = this.local;
-      const out = this.world;
-      // Turned and moved, never scaled (a grid's place is a yaw and a position): the radius stands. Unturned, the
-      // products are exact (× 1, + 0), so the world grid's spheres are what a translation alone gives.
-      for (let p = 0; p < n; p++) {
-        const o = p * 4;
-        const x = s[o]!;
-        const y = s[o + 1]!;
-        const z = s[o + 2]!;
-        out[o] = x * w[0]! + y * w[4]! + z * w[8]! + w[12]!;
-        out[o + 1] = x * w[1]! + y * w[5]! + z * w[9]! + w[13]!;
-        out[o + 2] = x * w[2]! + y * w[6]! + z * w[10]! + w[14]!;
-        out[o + 3] = s[o + 3]!;
-      }
-      this.packedFor = this.version;
-    }
-    this.view.version = this.version;
-    this.view.count = n;
-    return this.view;
+    if (moved || Number.isNaN(this.worldAt)) {
+      this.slotsVersion++;
+      this.culledAt = Number.NaN;
+      this.toWorld(0, this.slots.usedEnd());
+    } else if (this.worldAt !== this.slotsVersion) for (let i = 0; i < this.toCull.pairs.length; i += 2) this.toWorld(this.toCull.pairs[i]!, this.toCull.pairs[i + 1]!);
+    this.worldAt = this.slotsVersion;
   }
 
-  /** Each written copy tested by its sphere, then its triangles (the matrix without the riders), hits named by place. */
+  private toWorld(start: number, end: number): void {
+    const w = this.mesh.matrixWorld.elements;
+    const s = this.local;
+    const out = this.world!;
+    // Moved, never scaled: the radius stands.
+    for (let p = start; p < end; p++) {
+      const o = p * 4;
+      const x = s[o]!;
+      const y = s[o + 1]!;
+      const z = s[o + 2]!;
+      out[o] = x * w[0]! + y * w[4]! + z * w[8]! + w[12]!;
+      out[o + 1] = x * w[1]! + y * w[5]! + z * w[9]! + w[13]!;
+      out[o + 2] = x * w[2]! + y * w[6]! + z * w[10]! + w[14]!;
+      out[o + 3] = s[o + 3]!;
+    }
+  }
+
+  /** Each copy tested by its sphere, then its triangles (the matrix without the riders), hits named by slot. */
   private raycast(raycaster: THREE.Raycaster, hits: THREE.Intersection[]): void {
     const probe = rayProbe;
     probe.geometry = this.source;
     probe.material = this.mesh.material;
     const world = this.mesh.matrixWorld;
     const found: THREE.Intersection[] = [];
-    for (let p = 0; p < this.count; p++) {
+    for (let p = 0, n = this.slots.usedEnd(); p < n; p++) {
       const o = p * 4;
+      if (this.local[o + 3] === FREE) continue;
       raySphere.center.set(this.local[o]!, this.local[o + 1]!, this.local[o + 2]!).applyMatrix4(world);
       raySphere.radius = this.local[o + 3]!;
       if (!raycaster.ray.intersectsSphere(raySphere)) continue;
-      const e = rayMatrix.fromArray(this.drawn, p * INSTANCE_MATRIX_FLOATS).elements;
+      const e = rayMatrix.fromArray(this.copies, p * INSTANCE_MATRIX_FLOATS).elements;
       e[3] = e[7] = e[11] = 0;
       e[15] = 1;
       probe.matrixWorld.multiplyMatrices(world, rayMatrix);
@@ -204,7 +416,7 @@ export class PieceDraw implements CullableCopies {
   markCulled(on: boolean): void {
     const g = this.geometry;
     if ((g.getAttribute(CULLED_COPIES_ATTRIBUTE) !== undefined) === on) return;
-    if (on) g.setAttribute(CULLED_COPIES_ATTRIBUTE, new THREE.InterleavedBufferAttribute(this.buffer, 1, MARKER_FLOAT));
+    if (on) markColumns(g, this.buffer);
     else {
       g.deleteAttribute(CULLED_COPIES_ATTRIBUTE);
       (g as THREE.InstancedBufferGeometry & { indirect: unknown }).indirect = null;

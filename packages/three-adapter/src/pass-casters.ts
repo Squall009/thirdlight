@@ -14,8 +14,20 @@ import { columnsGeometry, INSTANCE_MATRIX_FLOATS, makeInstancedMesh, writeRiders
 import { disposeSharingGeometry } from './dispose';
 import { setCasterBoundsTest, type CasterRegionTest } from './shadow-casters';
 
-/** `mesh.userData[PASS_CASTERS_KEY]`: a batch's {@link PassCasters}. */
+/** `mesh.userData[PASS_CASTERS_KEY]`: a draw's {@link CastersOfPass}. */
 const PASS_CASTERS_KEY = '__tlPassCasters';
+
+/** A draw that casts, in each shadow pass, the part of itself the pass's map takes. */
+export interface CastersOfPass {
+  /** What the pass draws in the draw's place, as last picked (never picked: what it would draw whole). */
+  readonly mesh: THREE.Mesh;
+  /**
+   * Pick what `camera`'s map takes (and `meets` accepts; null: no more is asked of it) for the pass about to draw;
+   * returns how many copies that is (0: the pass leaves the draw out). `meets` is a function of this pass's own:
+   * picks that follow one another with the same one are one pass's.
+   */
+  pick(camera: THREE.Camera, meets: CasterRegionTest | null): number;
+}
 
 const PLANES = 6;
 const _projection = new THREE.Matrix4();
@@ -50,7 +62,7 @@ function outside(planes: Float64Array, x: number, y: number, z: number, r: numbe
   return false;
 }
 
-export class PassCasters {
+export class PassCasters implements CastersOfPass {
   /** What the pass draws in the batch's place (in no scene: the passes hand it to three themselves). */
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
   private readonly own: ColumnsGeometry;
@@ -74,7 +86,7 @@ export class PassCasters {
     mesh.frustumCulled = false;
     mesh.userData = batch.mesh.userData;
     this.mesh = mesh;
-    batch.mesh.userData[PASS_CASTERS_KEY] = this;
+    setPassCasters(batch.mesh, this);
     setCasterBoundsTest(batch.mesh, (meets) => this.anyMeets(meets));
   }
 
@@ -130,8 +142,8 @@ export class PassCasters {
   }
 
   dispose(): void {
-    if (this.batch.mesh.userData[PASS_CASTERS_KEY] !== this) return;
-    delete this.batch.mesh.userData[PASS_CASTERS_KEY];
+    if (passCastersOf(this.batch.mesh) !== this) return;
+    setPassCasters(this.batch.mesh, null);
     setCasterBoundsTest(this.batch.mesh, null);
     (this.mesh as unknown as { dispose?: () => void }).dispose?.();
     disposeSharingGeometry(this.own.geometry, this.own.columns);
@@ -149,7 +161,13 @@ export function castByPass(batch: AttributeInstancedMesh, source: THREE.BufferGe
   return casters;
 }
 
-/** `o`'s casters, when a shadow pass draws it member by member (null: it draws there as it does anywhere). */
-export function passCastersOf(o: THREE.Object3D): PassCasters | null {
-  return (o.userData[PASS_CASTERS_KEY] as PassCasters | undefined) ?? null;
+/** Shadow passes draw what `casters` picks in `o`'s place (null: they draw `o` as any pass does). */
+export function setPassCasters(o: THREE.Object3D, casters: CastersOfPass | null): void {
+  if (casters === null) delete o.userData[PASS_CASTERS_KEY];
+  else o.userData[PASS_CASTERS_KEY] = casters;
+}
+
+/** `o`'s casters, when a shadow pass draws a part of it (null: it draws there as it does anywhere). */
+export function passCastersOf(o: THREE.Object3D): CastersOfPass | null {
+  return (o.userData[PASS_CASTERS_KEY] as CastersOfPass | undefined) ?? null;
 }

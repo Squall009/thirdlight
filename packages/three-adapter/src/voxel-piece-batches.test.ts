@@ -5,7 +5,7 @@
  * right before each draw.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildApron,
   chunkGrid,
@@ -30,6 +30,8 @@ import {
 } from '@thirdlight/voxel';
 import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, INSTANCE_MATRIX_FLOATS, type CulledCopies } from './attribute-instancing';
 import { InstanceOcclusion } from './occlusion-instances';
+import { passCastersOf } from './pass-casters';
+import type { CasterRegionTest } from './shadow-casters';
 import { wgslOf, wgslRenderer, litScene } from './test-wgsl';
 import { isPieceDraw, pieceCopyData as copyDataAt, pieceCopyMatrix as copyMatrixAt, pieceDrawColumns as columnsOf, pieceDrawCopies as copiesOf } from './voxel-piece-draw';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
@@ -65,10 +67,10 @@ function kitSet(segments = 1): { meshes: VoxelKitMeshes; table: PieceTable } {
   return { meshes, table: worldPieceTable(KITS, 0) };
 }
 
-function view(origin = { x: 0, y: 0, z: 0 }, segments = 1): { v: VoxelChunkView; meshes: VoxelKitMeshes; table: PieceTable } {
+function view(origin = { x: 0, y: 0, z: 0 }, segments = 1, shadows = false): { v: VoxelChunkView; meshes: VoxelKitMeshes; table: PieceTable } {
   const { meshes, table } = kitSet(segments);
   const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: voxelStandInLook, blendMetres: 0.25 });
-  const v = new VoxelChunkView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 1e9, origin }), surface, renderer: renderer(), kits: meshes.set(table, KITS) });
+  const v = new VoxelChunkView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 1e9, origin }), surface, renderer: renderer(), kits: meshes.set(table, KITS), shadows });
   return { v, meshes, table };
 }
 
@@ -240,7 +242,48 @@ describe('kit pieces drawn across chunks', () => {
     alone.dispose();
   });
 
-  it("each pass draws the leading part it needs: the view its chunks', a still shadow camera its own too, a moved camera everything", async () => {
+  /** A camera straight down over x, 8 m to each side: a shadow map's. */
+  function mapOver(x: number): THREE.OrthographicCamera {
+    const c = new THREE.OrthographicCamera(-8, 8, 8, -8, 1, 400);
+    c.up.set(0, 0, -1);
+    c.position.set(x, 100, 8);
+    c.lookAt(x, 0, 8);
+    c.updateMatrixWorld(true);
+    return c;
+  }
+
+  /** A narrow view down −z at x. */
+  function viewAt(x: number): THREE.PerspectiveCamera {
+    const c = new THREE.PerspectiveCamera(20, 1, 0.5, 200);
+    look(c, x);
+    return c;
+  }
+
+  function look(c: THREE.PerspectiveCamera, x: number): void {
+    c.position.set(x, 3, 60);
+    c.lookAt(x, 3, 8);
+    c.updateMatrixWorld(true);
+  }
+
+  /** The copies a scene pass through `camera` draws of `mesh`. */
+  function pass(scene: THREE.Scene, mesh: THREE.Mesh, camera: THREE.Camera): number {
+    mesh.onBeforeRender({} as never, scene, camera, mesh.geometry, mesh.material as THREE.Material, null as never);
+    const n = countOf(mesh);
+    mesh.onAfterRender({} as never, scene, camera, mesh.geometry, mesh.material as THREE.Material, null as never);
+    return n;
+  }
+
+  /** The world x (metres) of what `mesh` casts into the map of `camera` (`meets`: what more the pass asks of a sphere). */
+  function cast(mesh: THREE.Mesh, camera: THREE.Camera, meets: CasterRegionTest | null = null): number[] {
+    const casters = passCastersOf(mesh)!;
+    const n = casters.pick(camera, meets);
+    if (n === 0) return [];
+    expect(countOf(casters.mesh)).toBe(n);
+    const m = new THREE.Matrix4();
+    return Array.from({ length: n }, (_, i) => matrixAt(casters.mesh, i, m).premultiply(casters.mesh.matrixWorld).elements[12]!);
+  }
+
+  it("the view's pass draws its chunks' copies, nearest chunk first, and any other camera's every one", () => {
     const { v, table } = view();
     const d = derive(world(), table);
     // Chunks 0 … 9 along x (16 m each).
@@ -251,65 +294,76 @@ describe('kit pieces drawn across chunks', () => {
     const [mesh] = draws(v);
     const total = countOf(mesh!);
     const per = total / 10;
-    // A narrow view looking down −z at chunks 2 and 3 (x 32 … 64 m).
-    const cam = new THREE.PerspectiveCamera(20, 1, 0.5, 200);
-    cam.position.set(48, 3, 60);
-    cam.lookAt(48, 3, 8);
-    cam.updateMatrixWorld(true);
-    const shadow = new THREE.OrthographicCamera(-8, 8, 8, -8, 1, 400);
-    shadow.up.set(0, 0, -1);
-    shadow.position.set(136, 100, 8);
-    shadow.lookAt(136, 0, 8);
-    shadow.updateMatrixWorld(true);
-    const r = {} as never;
-    const pass = (camera: THREE.Camera, override: boolean): number => {
-      scene.overrideMaterial = override ? new THREE.MeshBasicMaterial() : null;
-      mesh!.onBeforeRender(r, scene, camera, mesh!.geometry, mesh!.material as THREE.Material, null as never);
-      const n = countOf(mesh!);
-      mesh!.onAfterRender(r, scene, camera, mesh!.geometry, mesh!.material as THREE.Material, null as never);
-      return n;
-    };
+    // At chunks 2 and 3 (x 32 … 64 m).
+    const cam = viewAt(48);
     // A camera first met draws everything; from its next pass on, its chunks only.
-    expect(pass(cam, false)).toBe(total);
-    const inView = pass(cam, false);
+    expect(pass(scene, mesh!, cam)).toBe(total);
+    const inView = pass(scene, mesh!, cam);
     expect(inView).toBeGreaterThan(0);
     expect(inView).toBeLessThan(total / 2);
     expect(inView % per).toBe(0);
-    for (const x of xs(mesh!, inView)) expect(x).toBeGreaterThan(16);
-    for (const x of xs(mesh!, inView)) expect(x).toBeLessThan(80);
-    // Outside a pass the draw holds all.
+    for (const x of xs(mesh!, inView)) expect(x > 16 && x < 80).toBe(true);
+    // Outside a pass the draw holds all, each chunk's copies once.
     expect(countOf(mesh!)).toBe(total);
-    // The shadow pass (an override material) over chunk 8: everything at first, then the view's and its own chunks.
-    expect(pass(shadow, true)).toBe(total);
-    expect(pass(cam, false)).toBe(inView);
-    // Its chunks are picked once the frame is drawn (a microtask: never between two passes of a frame).
-    await Promise.resolve();
-    // Its chunks by their spheres (a chunk's half diagonal and a metre round it): chunk 8 and its two neighbours.
-    const inShadow = pass(shadow, true);
-    expect(inShadow - inView).toBe(3 * per);
-    const own = xs(mesh!, inShadow).slice(inView);
-    expect(own.every((x) => x > 112 && x < 160)).toBe(true);
-    expect(own.some((x) => x > 128 && x < 144)).toBe(true);
-    // The view moves on to chunks 6 and 7: culled again before its next draw, the shadow's part kept.
-    cam.position.set(112, 3, 60);
-    cam.lookAt(112, 3, 8);
-    cam.updateMatrixWorld(true);
-    const nextShadow = pass(shadow, true);
-    const nextView = pass(cam, false);
-    expect(nextView).toBeGreaterThan(0);
-    // Chunk 8 is still the shadow's (chunks the view sees too come first, once).
-    expect(nextShadow).toBeGreaterThan(nextView);
-    expect(nextShadow).toBeLessThan(total);
-    expect(xs(mesh!, nextShadow).some((x) => x > 128 && x < 144)).toBe(true);
-    for (const x of xs(mesh!, nextView)) expect(x).toBeGreaterThan(80);
-    // The shadow camera moves: it draws everything until the view culls for it again.
-    shadow.position.x += 64;
-    shadow.updateMatrixWorld(true);
-    expect(pass(shadow, true)).toBe(total);
-    await Promise.resolve();
-    expect(pass(cam, false)).toBe(nextView);
-    // It now looks at x 192 … 208, past the last chunk: no chunk is its own.
-    expect(pass(shadow, true)).toBe(nextView);
+    expect(new Set(xs(mesh!, total).map((x) => Math.floor(x / 16))).size).toBe(10);
+    // The view moves on to chunks 6 and 7: culled before its next draw.
+    look(cam, 112);
+    const next = pass(scene, mesh!, cam);
+    expect(next).toBeGreaterThan(0);
+    for (const x of xs(mesh!, next)) expect(x > 80 && x < 144).toBe(true);
+    v.dispose();
+  });
+
+  it('a shadow map draws the copies of the chunks it sees, in its own draw; many maps in turn write nothing of the view\'s', () => {
+    const { v, table } = view(undefined, 1, true);
+    const d = derive(world(), table);
+    for (let cx = 0; cx < 24; cx++) draw(v, d, cx);
+    const scene = new THREE.Scene();
+    scene.add(v.root);
+    scene.updateMatrixWorld(true);
+    const [mesh] = draws(v);
+    const total = countOf(mesh!);
+    const per = total / 24;
+    const cam = viewAt(48);
+    pass(scene, mesh!, cam);
+    const inView = pass(scene, mesh!, cam);
+    const { reorders } = v.pieces;
+    const { version } = columnsOf(mesh!);
+    // Twelve maps (more than any lamp has faces) take turns, three rounds: each its chunk and the two beside it, by their
+    // spheres (a chunk's half diagonal and a metre round it), the first time and every time.
+    const maps = Array.from({ length: 12 }, (_, i) => mapOver(24 + 32 * i));
+    for (let round = 0; round < 3; round++) {
+      maps.forEach((map, i) => {
+        const own = cast(mesh!, map);
+        expect(own.length).toBe((i === 11 ? 2 : 3) * per);
+        for (const x of own) expect(Math.abs(x - (24 + 32 * i))).toBeLessThan(24);
+      });
+      expect(pass(scene, mesh!, cam)).toBe(inView);
+    }
+    expect([v.pieces.reorders, columnsOf(mesh!).version]).toEqual([reorders, version]);
+    // A map standing still over the same copies uploads them once; what is asked of a part of it leaves chunks out.
+    const still = maps[3]!;
+    cast(mesh!, still);
+    const { mesh: small } = passCastersOf(mesh!)!;
+    expect(small).not.toBe(mesh);
+    const at = columnsOf(small).version;
+    expect(cast(mesh!, still).length).toBe(3 * per);
+    expect(columnsOf(small).version).toBe(at);
+    expect(cast(mesh!, still, (sp) => sp.center.x > 128).length).toBe(per);
+    // One that moved draws what it sees now; past the last chunk, nothing.
+    still.position.x += 64;
+    still.updateMatrixWorld(true);
+    expect(cast(mesh!, still).every((x) => Math.abs(x - 184) < 24)).toBe(true);
+    expect(cast(mesh!, mapOver(1000))).toEqual([]);
+    // A chunk that goes is gone from the maps, a map that takes most of the copies draws the draw itself.
+    v.remove(11, 0, 0);
+    expect(cast(mesh!, still).length).toBe(2 * per);
+    const wide = new THREE.OrthographicCamera(-400, 400, 400, -400, 1, 400);
+    wide.position.set(192, 100, 8);
+    wide.lookAt(192, 0, 8);
+    wide.updateMatrixWorld(true);
+    expect(cast(mesh!, wide).length).toBe(total - per);
+    expect(passCastersOf(mesh!)!.mesh).toBe(mesh);
     v.dispose();
   });
 
@@ -323,42 +377,30 @@ describe('kit pieces drawn across chunks', () => {
     const [mesh] = draws(v);
     const total = countOf(mesh!);
     // Two narrow views down −z, at chunks 2 and 3 (x 32 … 64 m) and at 7 and 8.
-    const [here, there] = [48, 128].map((x) => {
-      const cam = new THREE.PerspectiveCamera(20, 1, 0.5, 200);
-      cam.position.set(x, 3, 60);
-      cam.lookAt(x, 3, 8);
-      cam.updateMatrixWorld(true);
-      return cam;
-    });
-    const pass = (camera: THREE.Camera): number => {
-      mesh!.onBeforeRender({} as never, scene, camera, mesh!.geometry, mesh!.material as THREE.Material, null as never);
-      const n = countOf(mesh!);
-      mesh!.onAfterRender({} as never, scene, camera, mesh!.geometry, mesh!.material as THREE.Material, null as never);
-      return n;
-    };
+    const [here, there] = [viewAt(48), viewAt(128)];
     const around = (n: number, x: number): number => xs(mesh!, n).filter((at) => Math.abs(at - x) < 24).length;
-    v.pieces.look([here!, there!]);
+    v.pieces.look([here, there]);
     // Asked before the first pass (the GPU culler does), or by either picture's: the same copies, those of both.
-    const both = pass(here!);
+    const both = pass(scene, mesh!, here);
     expect(both).toBeLessThan(total);
-    expect(pass(there!)).toBe(both);
+    expect(pass(scene, mesh!, there)).toBe(both);
     expect([around(both, 48) > 0, around(both, 128) > 0]).toEqual([true, true]);
     // A camera nobody named (a probe's) is no picture: it draws everything, and the pictures' copies stay.
-    expect(pass(here!.clone())).toBe(total);
-    expect(pass(there!)).toBe(both);
+    expect(pass(scene, mesh!, here.clone())).toBe(total);
+    expect(pass(scene, mesh!, there)).toBe(both);
     // The second leaves.
-    v.pieces.look([here!]);
-    const one = pass(here!);
+    v.pieces.look([here]);
+    const one = pass(scene, mesh!, here);
     expect(one).toBeLessThan(both);
     expect([around(one, 48), around(one, 128)]).toEqual([around(both, 48), 0]);
     v.dispose();
   });
 
-  it("the view's copies go to the GPU culler: adopted at their first draw, listed with their spheres while shown, read through its list in the vertex stage", () => {
-    // Pieces of 432 triangles: the copies in view draw enough to be worth testing one by one.
+  /** A view of `chunks` chunks along x whose pieces are worth culling one by one (432 triangles each), and a culler for it. */
+  function culledView(chunks: number): { v: VoxelChunkView; table: PieceTable; scene: THREE.Scene; holder: THREE.Group; occ: InstanceOcclusion } {
     const { v, table } = view(undefined, 6);
     const d = derive(world(3), table);
-    for (let cx = 0; cx < 10; cx++) draw(v, d, cx);
+    for (let cx = 0; cx < chunks; cx++) draw(v, d, cx);
     const scene = new THREE.Scene();
     const holder = new THREE.Group();
     holder.add(v.root);
@@ -366,38 +408,46 @@ describe('kit pieces drawn across chunks', () => {
     scene.updateMatrixWorld(true);
     const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
     occ.attach(scene);
-    const cam = new THREE.PerspectiveCamera(20, 1, 0.5, 200);
-    cam.position.set(48, 3, 60);
-    cam.lookAt(48, 3, 8);
-    cam.updateMatrixWorld(true);
-    const r = {} as never;
-    const pass = (mesh: THREE.Mesh): number => {
-      mesh.onBeforeRender(r, scene, cam, mesh.geometry, mesh.material as THREE.Material, null as never);
-      const n = countOf(mesh);
-      mesh.onAfterRender(r, scene, cam, mesh.geometry, mesh.material as THREE.Material, null as never);
-      return n;
-    };
+    return { v, table, scene, holder, occ };
+  }
+
+  interface Pools {
+    readonly matrices: THREE.BufferAttribute;
+    readonly spheres: THREE.BufferAttribute;
+    readonly slots: THREE.BufferAttribute;
+    readonly visible: THREE.BufferAttribute;
+  }
+  const poolsOf = (occ: InstanceOcclusion): Pools => (occ as unknown as { pools: Pools }).pools;
+  const handleOf = (m: THREE.Mesh): CulledCopies & { n: number; row: number } => m.userData[CULLED_COPIES_KEY] as CulledCopies & { n: number; row: number };
+  /** The slots a culler is handed of `m`, in the view's order. */
+  const handed = (occ: InstanceOcclusion, m: THREE.Mesh): number[] => Array.from((poolsOf(occ).slots.array as Uint32Array).subarray(handleOf(m).base, handleOf(m).base + handleOf(m).n));
+
+  it("the view's copies go to the GPU culler: adopted at their first draw, listed with their spheres while shown, read through its list in the vertex stage", () => {
+    const { v, scene, holder, occ } = culledView(10);
+    const cam = viewAt(48);
     const meshes = draws(v);
     expect(meshes.length).toBe(2);
     // Before any pass nothing is adopted; the first pass adopts each draw (its build then reads copies by list).
     expect(meshes.every((m) => m.userData[CULLED_COPIES_KEY] === undefined)).toBe(true);
-    const inView = meshes.map((m) => [pass(m), pass(m)][1]!);
+    for (const m of meshes) for (let k = 0; k < 2; k++) pass(scene, m, cam);
     for (const m of meshes) expect(m.geometry.getAttribute(CULLED_COPIES_ATTRIBUTE)).toBeDefined();
-    // Below the scene's drawables (in a group in a group), yet listed: the copies the view draws, in its order.
+    // Below the scene's drawables (in a group in a group), yet listed: the copies the view sees, by their slots.
     occ.update([], cam);
     expect(occ.diagnostics().draws).toBe(2);
     const placed = new THREE.Matrix4();
     const at = new THREE.Vector3();
-    meshes.forEach((m, k) => {
-      const c = m.userData[CULLED_COPIES_KEY] as CulledCopies & { n: number; row: number };
-      expect(c.n, 'the copies in view').toBe(inView[k]);
+    for (const m of meshes) {
+      const c = handleOf(m);
+      expect(c.n, 'the copies in view').toBe(xs(m, countOf(m)).filter((x) => x > 16 && x < 80).length);
       expect(c.row).toBeGreaterThanOrEqual(0);
       const pool = c.matrices.array as Float32Array;
-      const spheres = (occ as unknown as { pools: { spheres: THREE.BufferAttribute } }).pools.spheres.array as Float32Array;
+      const spheres = poolsOf(occ).spheres.array as Float32Array;
       const own = columnsOf(m).array as Float32Array;
-      for (let i = 0; i < c.n; i++) {
-        // The copy as drawn, its data riding in its fourth row (wetness 3 of 7 on the wall, and the wall's material: the
-        // pieces' tint reads its colour from the surface's table by it).
+      const slots = handed(occ, m);
+      expect(new Set(slots).size).toBe(c.n);
+      for (const i of slots) {
+        // The copy as a pass without the culler reads it, its data riding in its fourth row (wetness 3 of 7 on the wall,
+        // and the wall's material: the pieces' tint reads its colour from the surface's table by it).
         expect(Array.from(pool.subarray((c.base + i) * INSTANCE_MATRIX_FLOATS, (c.base + i + 1) * INSTANCE_MATRIX_FLOATS))).toEqual(Array.from(own.subarray(i * INSTANCE_MATRIX_FLOATS, (i + 1) * INSTANCE_MATRIX_FLOATS)));
         expect(pieceCellOfRider(dataAt(m, i)[2]!).wet).toBeCloseTo(3 / WETNESS_MAX, 6);
         expect(pieceCellOfRider(dataAt(m, i)[2]!).material).toBe(STONE);
@@ -408,7 +458,7 @@ describe('kit pieces drawn across chunks', () => {
         expect(spheres[o + 3]).toBeGreaterThan(0.2);
         expect(at.x > 16 && at.x < 80).toBe(true);
       }
-    });
+    }
     // The group hidden: not listed (drawn by no pass); shown again: listed again.
     holder.visible = false;
     occ.update([], cam);
@@ -427,6 +477,74 @@ describe('kit pieces drawn across chunks', () => {
     expect(culled).toMatch(/instanceIndex|instance_index/);
     expect(culled.length).toBeGreaterThan(whole.length);
     expect((culled.match(/var<storage/g) ?? []).length).toBeGreaterThan((whole.match(/var<storage/g) ?? []).length);
+    v.dispose();
+  });
+
+  it('under the culler a turning view writes the list of what it sees alone, and a chunk that changes its own copies alone', () => {
+    const { v, table, scene, occ } = culledView(10);
+    const cam = viewAt(48);
+    const meshes = draws(v);
+    for (const m of meshes) pass(scene, m, cam);
+    occ.update([], cam);
+    const at = (): number[] => [poolsOf(occ).matrices.version, poolsOf(occ).spheres.version, ...meshes.map((m) => columnsOf(m).version)];
+    const still = at();
+    const listed = poolsOf(occ).slots.version;
+    const { reorders } = v.pieces;
+    // From chunks 1 … 4 to chunks 5 … 8.
+    look(cam, 112);
+    occ.update([], cam);
+    expect(v.pieces.reorders).toBe(reorders + 1);
+    expect(at()).toEqual(still);
+    expect(poolsOf(occ).slots.version).toBeGreaterThan(listed);
+    for (const m of meshes) {
+      const x = xs(m, countOf(m));
+      const seen = handed(occ, m).map((slot) => x[slot]!);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((e) => e > 80 && e < 144)).toBe(true);
+    }
+    // Chunk 1 dressed anew: its copies' slots are written, to the pools and to the columns, and the culler forgets what it saw there.
+    const { matrices, visible } = poolsOf(occ);
+    matrices.clearUpdateRanges();
+    visible.clearUpdateRanges();
+    for (const m of meshes) columnsOf(m).clearUpdateRanges();
+    const per = v.piecesOf(1, 0, 0);
+    draw(v, derive(world(5), table), 1);
+    occ.update([], cam);
+    const written = (b: { updateRanges: readonly { count: number }[] }): number => b.updateRanges.reduce((n, r) => n + r.count, 0);
+    expect(written(matrices)).toBe(per * INSTANCE_MATRIX_FLOATS);
+    expect(written(visible)).toBe(per);
+    for (const m of meshes) pass(scene, m, cam);
+    expect(meshes.reduce((n, m) => n + written(columnsOf(m)), 0)).toBe(per * INSTANCE_MATRIX_FLOATS);
+    // A chunk that goes leaves copies of no size, which no list names.
+    v.remove(7, 0, 0);
+    occ.update([], cam);
+    for (const m of meshes) {
+      const c = handleOf(m);
+      for (const slot of handed(occ, m)) expect((c.matrices.array as Float32Array)[(c.base + slot) * INSTANCE_MATRIX_FLOATS + 12]).not.toBe(0);
+      expect(xs(m, countOf(m)).filter((x) => x > 112 && x < 128)).toEqual([]);
+    }
+    occ.clear();
+    v.dispose();
+  });
+
+  it('a draw the culler has no room for is drawn as without it: the copies in view first', () => {
+    const { v, scene, occ } = culledView(10);
+    vi.spyOn((occ as unknown as { room: { take(): boolean } }).room, 'take').mockReturnValue(false);
+    const cam = viewAt(48);
+    const [mesh] = draws(v);
+    pass(scene, mesh!, cam);
+    expect(mesh!.geometry.getAttribute(CULLED_COPIES_ATTRIBUTE)).toBeDefined();
+    occ.update([], cam);
+    expect(mesh!.geometry.getAttribute(CULLED_COPIES_ATTRIBUTE)).toBeUndefined();
+    const total = v.pieces.instances;
+    const inView = pass(scene, mesh!, cam);
+    expect(inView).toBeLessThan(total / 2);
+    expect(xs(mesh!, inView).every((x) => x > 16 && x < 80)).toBe(true);
+    // It is not taken again.
+    occ.update([], cam);
+    expect(pass(scene, mesh!, cam)).toBe(inView);
+    expect(mesh!.geometry.getAttribute(CULLED_COPIES_ATTRIBUTE)).toBeUndefined();
+    occ.clear();
     v.dispose();
   });
 
