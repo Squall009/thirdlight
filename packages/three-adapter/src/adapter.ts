@@ -47,6 +47,7 @@ import type { CanvasFitHost, CanvasLike } from './canvas-fit';
 import { AdapterScenes } from './adapter-scenes';
 import { AdapterSprites } from './adapter-sprites';
 import { createAdapterSurface } from './adapter-surface';
+import { createAtRest } from './at-rest';
 import { createAutoBatcher, markBatchable, unitBoxGeometry } from './batching';
 import type { PoolDeviceLimits } from './occlusion-instances-rule';
 import { SkinPalettes } from './skin-palettes';
@@ -264,8 +265,13 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     // The lamps hear of what never moves with the sun's kept map, and of the rest with what moves.
     shadowChanged: (mesh, { center: c, radius }) => (staticChanged !== null && isStaticCaster(mesh) ? staticChanged(mesh) : level.movers.noteMoved([c.x, c.y, c.z, radius])),
   });
+  const atRest = createAtRest(batcher !== null && (opts.merging ?? 'load') === 'load', {
+    docOf: (id) => entityDocs.get(id), node: (id) => graph.node(id), leaves: (mesh) => staticChanged?.(mesh),
+    stirred: (id, root) => (regroupEntity(id), level.movers.castsNow(root)),
+  });
+  graph.onEntityMoves(atRest === null ? null : (id) => atRest.moves(id));
   const entities = new AdapterEntities(entityDocs, {
-    graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, sprites, materials,
+    atRest, graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, sprites, materials,
     lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false,
   });
   // A stamped model coming, going or near its end is drawn by its fade copies (beside the scene's listed drawables).
@@ -463,10 +469,11 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       materials.runtime?.reapply(entityId);
       // A model's meshes may be drawn together with other placements' (instance sets already are), or merged when static.
       markBatchable(root);
-      const scope = hangs ? undefined : entities.staticScopes.get(entityId);
+      const promised = hangs ? undefined : entities.staticScopes.get(entityId);
+      const scope = promised ?? (hangs ? undefined : atRest?.scopeFor(entityId));
       if (scope !== undefined) {
         markStatic(root, scope);
-        markStaticModelRead(surfaceCache, opts, entityDocs, entityId, root);
+        if (promised !== undefined) markStaticModelRead(surfaceCache, opts, entityDocs, entityId, root);
         // Marked after its meshes came into the scene: the static shadows take them now (a set reports where it arrives).
         if (!staticSets || !isGpuCopySetGroup(root)) staticShadows?.arrivedUnder(root);
       } else level.movers.castsNow(root);

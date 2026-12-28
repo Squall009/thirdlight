@@ -1532,4 +1532,4 @@ export { buildDistanceBrickSet, buildDistanceBricks, modelBricksBlob, modelBrick
 export { buildPropStamp, materialMeanAlbedo, materialMeanAlpha, modelAlphaSources, modelColourSources, modelStampAlbedo, pngAlphaTexels, stampColourPicks, type ModelAlphaSource, type ModelColourSource, type PropStampBuild, type StampColourPick, type StampMaterialLike, type TexelAlpha } from './prop-stamp-build';
 export * from './model-stamp';
 export { buildSurfelSet, surfelCellKey, surfelCoverage, surfelFacing, type SurfelSet, type SurfelSource } from './surfels';
-export { movesByItself, SELF_MOVING_COMPONENTS, unclassifiedComponentKinds } from './self-moving';
+export { MAY_BE_MOVED_COMPONENTS, movesByItself, SELF_MOVING_COMPONENTS, standsAsPlaced, unclassifiedComponentKinds } from './self-moving';

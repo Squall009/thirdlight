@@ -35,6 +35,7 @@ import type { ModelsRealization } from './models';
 import { markHostDrawing } from './occludees';
 import { releaseEmissiveLooks, SHARED_MATERIAL_KEY } from './node-materials';
 import { gpuPassHides } from './gpu-pass-hides';
+import type { AtRest } from './at-rest';
 import type { RenderGraph } from './render-graph';
 import type { SplineView } from './spline-view';
 import { STATIC_KEY } from './static-merge';
@@ -58,6 +59,8 @@ export interface AdapterEntitiesDeps {
   /** Null: the host has no sprite sheets. */
   readonly sprites: AdapterSprites | null;
   readonly materials: AdapterMaterials;
+  /** The objects that count as static though not marked (null: only marked ones do). */
+  readonly atRest: AtRest | null;
   lightmaps(): LightmapSet | null;
   realization(): ModelsRealization | null;
   /** The unit box every box is drawn through when batched. */
@@ -167,6 +170,7 @@ export class AdapterEntities {
     const flags = e as { static?: boolean; keepLoaded?: boolean };
     const scope = sceneId !== null && flags.static === true && flags.keepLoaded !== true ? sceneId : null;
     if (scope !== null) this.staticScopes.set(e.id, scope);
+    this.deps.atRest?.realized(e, sceneId);
     graph.world.setLocal(e.id, t.position, t.rotation, t.scale);
     this.docs.set(e.id, e);
     this.stampCut.realized(e as unknown as Parameters<StampedDrawCut['realized']>[0], sceneId);
@@ -269,6 +273,7 @@ export class AdapterEntities {
     if (obj !== undefined) disposeObjectTree(obj);
     this.docs.delete(id);
     this.staticScopes.delete(id);
+    this.deps.atRest?.released(id);
     const own = this.resources.get(id);
     if (own !== undefined) {
       for (const g of own.geometries) g.dispose();

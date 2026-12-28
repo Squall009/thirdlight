@@ -86,3 +86,20 @@ export function movesByItself(components: Readonly<Record<string, unknown>> | nu
 export function unclassifiedComponentKinds(kinds: Iterable<string>): string[] {
   return [...kinds].filter((k) => !Object.prototype.hasOwnProperty.call(SELF_MOVING_COMPONENTS, k));
 }
+
+/**
+ * Of the kinds that do not move their entity by themselves, those that name something of the game's own that may: a
+ * script or an animation on it, the network, who plays it, wears it, takes it or presses it.
+ */
+export const MAY_BE_MOVED_COMPONENTS: readonly string[] = Object.freeze(['behavior', 'behaviorGroup', 'animator', 'modelAnimation', 'camera', 'switch', 'collectible', 'netObject', 'interactor', 'parts', 'senses', 'sharing']);
+
+/**
+ * Whether an entity with these components stands as its scene placed it, as far as its own data says: nothing on it
+ * moves it, and nothing on it may. (What it hangs below can still, and so can a script of another entity.)
+ */
+export function standsAsPlaced(components: Readonly<Record<string, unknown>> | null | undefined): boolean {
+  if (components === null || components === undefined) return true;
+  // A kind the table does not know may do anything.
+  for (const k of Object.keys(components)) if (components[k] !== undefined && (SELF_MOVING_COMPONENTS[k] !== false || MAY_BE_MOVED_COMPONENTS.includes(k))) return false;
+  return true;
+}

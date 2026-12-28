@@ -315,6 +315,8 @@ export function entityOfObject(object: THREE.Object3D): string | null {
 /** An entity's node: its world matrix, the logical parent of what it shows (never in the scene). */
 export class EntityNode extends THREE.Object3D {
   readonly entityId: string;
+  /** A frame placed it: from then on another place is a move. */
+  placed = false;
   private readonly graph: RenderGraph;
 
   constructor(entityId: string, graph: RenderGraph) {
@@ -411,6 +413,8 @@ export class RenderGraph {
   private staticChanged: ((where: THREE.Object3D | null) => void) | null = null;
   /** Told whenever an entity node's world matrix is placed. */
   private entityMoved: ((entityId: string) => void) | null = null;
+  /** Told before an entity's node that was placed is placed elsewhere. */
+  private entityMoves: ((entityId: string) => void) | null = null;
   /** Told what enters and leaves the scene and whose matrix was written (the batcher regroups only on those). */
   private membership: BatchMembership | null = null;
   /** Nodes this graph moves itself (hoisting a static mesh's children and back): no watch reacts to them. */
@@ -435,6 +439,14 @@ export class RenderGraph {
   /** Call `fn` whenever an entity node's world matrix is placed (null: clear). */
   onEntityMoved(fn: ((entityId: string) => void) | null): void {
     this.entityMoved = fn;
+  }
+
+  /**
+   * Call `fn` before an entity that a frame has placed is placed elsewhere: its drawables still are where they were
+   * (null: clear). A node made after its entity was first placed is told of from its second move on.
+   */
+  onEntityMoves(fn: ((entityId: string) => void) | null): void {
+    this.entityMoves = fn;
   }
 
   /** Tell `fn` of each subtree taken in for an entity from now on (null: no one): what it may draw, for its programs ahead. */
@@ -636,7 +648,10 @@ export class RenderGraph {
     const n = this.world.changedCount;
     for (let k = 0; k < n; k += 1) {
       const node = this.nodes.get(this.world.changedId(k));
-      if (node !== undefined) this.place(node);
+      if (node === undefined) continue;
+      if (node.placed) this.entityMoves?.(node.entityId);
+      node.placed = true;
+      this.place(node);
     }
     this.writes = { entities: n, drawables: this.placedNow, posed: 0 };
     this.writesTotal += n + this.placedNow;

@@ -3,7 +3,7 @@
  * the models, animations and instance sets it loads, and the overrides of
  * its graph materials' parameters (structural reads, no three.js).
  */
-import { canonicalModelLod, instanceDensityOf, movesByItself, type InstanceBounds, type InstancePaint, type ModelLodSettings, type PartSlot, type PathPaintGrid, type VertexPaintMesh } from '@thirdlight/project-model';
+import { canonicalModelLod, instanceDensityOf, movesByItself, standsAsPlaced, type InstanceBounds, type InstancePaint, type ModelLodSettings, type PartSlot, type PathPaintGrid, type VertexPaintMesh } from '@thirdlight/project-model';
 
 import type { MaterialOverridesLike } from './material-library';
 import type { InstanceSetRef } from './models';
@@ -69,7 +69,7 @@ export function modelRefsOf(entities: readonly { id: string; components: unknown
 }
 
 
-type ChainDoc = { readonly id: string; readonly parentId?: string | null; readonly components: unknown };
+type ChainDoc = { readonly id: string; readonly parentId?: string | null; readonly keepLoaded?: boolean; readonly components: unknown };
 
 /** Whether an entity or one above it (its docs by id) carries a component that moves it by itself. */
 export function chainMovesByItself(id: string, docOf: (id: string) => ChainDoc | undefined): boolean {
@@ -77,6 +77,21 @@ export function chainMovesByItself(id: string, docOf: (id: string) => ChainDoc |
   for (let at = docOf(id); at !== undefined && !seen.has(at.id); at = docOf(at.parentId ?? '')) {
     seen.add(at.id);
     if (movesByItself(at.components as Record<string, unknown> | undefined)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether an entity stands where its scene placed it, as far as its data and that of all above it says
+ * (`standsAsPlaced`). One kept loaded goes with the game from scene to scene, and one whose parent is not here is
+ * placed by what nobody knows: neither does.
+ */
+export function chainStandsAsPlaced(id: string, docOf: (id: string) => ChainDoc | undefined): boolean {
+  const seen = new Set<string>();
+  for (let at = docOf(id); at !== undefined && !seen.has(at.id); at = docOf(at.parentId)) {
+    if (at.keepLoaded === true || !standsAsPlaced(at.components as Record<string, unknown> | undefined)) return false;
+    if (at.parentId === undefined || at.parentId === null) return true;
+    seen.add(at.id);
   }
   return false;
 }
