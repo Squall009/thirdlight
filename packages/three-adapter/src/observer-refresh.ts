@@ -44,6 +44,44 @@ export type NeedsRefresh = (renderObject: RefreshDraw, frame: unknown) => number
 /** A feature's rule: `needs` wrapped for a build of `material`, or null when the build is not the feature's. */
 export type RefreshRule = (needs: NeedsRefresh, builder: NodeBuilder, material: THREE.Material) => NeedsRefresh | null;
 
+/** What a rule's answer hangs on beyond the inner one's, for a draw kept as it was (`kept-draws.ts`) to ask in its place. */
+export interface RefreshWatch {
+  /** A number the draws of the build have in common, looked at once a render: with another one the rule is to be asked again. */
+  shared?(): number;
+  /** For one draw as it was last refreshed: tells whether the rule would still add nothing (the rule's own record is left alone). */
+  own?(draw: RefreshDraw): () => boolean;
+}
+
+const watchedBy = new WeakMap<NeedsRefresh, RefreshWatch>();
+
+/** `needs` with what its answer hangs on beyond the inner one's. The draws of a build with a rule that does not say are asked every time. */
+export function watched(needs: NeedsRefresh, watch: RefreshWatch): NeedsRefresh {
+  watchedBy.set(needs, watch);
+  return needs;
+}
+
+/** What the answers of a build's observer hang on beyond three's own compare. */
+export interface BuildWatch {
+  /** One entry a rule. */
+  readonly rules: readonly RefreshWatch[];
+  /** The build's draws are refreshed by what its program reads (`node-inputs.ts`). */
+  readonly byInputs: boolean;
+}
+
+const buildWatches = new WeakMap<object, BuildWatch>();
+
+/** What the answers of `observer` hang on beyond three's own compare (null: one of its rules does not say, or three refreshes its draws every time). */
+export function buildWatchOf(observer: object): BuildWatch | null {
+  return buildWatches.get(observer) ?? null;
+}
+
+let heard: ((renderObject: RefreshDraw, refresh: number) => void) | null = null;
+
+/** Hand `listener` every answer from now on (null: nobody). */
+export function hearRefreshes(listener: typeof heard): void {
+  heard = listener;
+}
+
 /** The rules' order, innermost first. */
 const RULE_ORDER = ['static-draws', 'node-inputs', 'sun-field', 'light-volume', 'culled-copies', 'skin-palettes', 'gpu-copies', 'copy-rows', 'surface-table', 'projected-decals', 'see-through'] as const;
 
@@ -69,12 +107,13 @@ export function addRefreshRule(feature: (typeof RULE_ORDER)[number], rule: Refre
  */
 export function refreshOnReplaced(needs: NeedsRefresh, owner: { readonly revision: number }): NeedsRefresh {
   const seen = new WeakMap<object, number>();
-  return (renderObject, frame) => {
+  const refreshed: NeedsRefresh = (renderObject, frame) => {
     const refresh = needs(renderObject, frame);
     if (seen.get(renderObject) === owner.revision) return refresh;
     seen.set(renderObject, owner.revision);
     return RenderObjectRefreshType.FULL;
   };
+  return watched(refreshed, { shared: () => owner.revision });
 }
 
 /**
@@ -84,12 +123,13 @@ export function refreshOnReplaced(needs: NeedsRefresh, owner: { readonly revisio
  */
 export function refreshOnShown(needs: NeedsRefresh, owner: { readonly shown: number; readonly further: boolean }): NeedsRefresh {
   const given = new WeakMap<object, number>();
-  return (renderObject, frame) => {
+  const refreshed: NeedsRefresh = (renderObject, frame) => {
     const refresh = needs(renderObject, frame);
     if (!owner.further || (given.get(renderObject) ?? 0) === owner.shown) return refresh;
     given.set(renderObject, owner.shown);
     return RenderObjectRefreshType.FULL;
   };
+  return watched(refreshed, { shared: () => (owner.further ? owner.shown : 0) });
 }
 
 /** What three's compare reads of a draw's lights: those with a map or a shadow, noted when it first saw the draw, and those now. */
@@ -184,15 +224,20 @@ function hookObserver(): boolean {
       }
     }
     let needs: NeedsRefresh = observer.needsRefresh.bind(observer);
-    let wrapped = false;
+    const watches: (RefreshWatch | undefined)[] = [];
     for (const rule of rules) {
       const w = rule?.(needs, builder, this) ?? null;
       if (w === null) continue;
       needs = w;
-      wrapped = true;
+      watches.push(watchedBy.get(w));
     }
-    // A build no rule is about keeps three's own method.
-    if (wrapped) observer.needsRefresh = needs;
+    if (observer.hasNode !== true && watches.every((w) => w !== undefined)) buildWatches.set(observer, { rules: watches, byInputs: asked.has(builder) });
+    const answer = needs;
+    observer.needsRefresh = (renderObject, frame) => {
+      const refresh = answer(renderObject, frame);
+      if (heard !== null) heard(renderObject, refresh);
+      return refresh;
+    };
     return observer;
   };
   return true;

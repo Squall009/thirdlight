@@ -26,6 +26,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
+import { readsPlaceOnly } from './place-nodes';
 
 const TSL: N = TSLTyped;
 const { Fn, context, mat4, modelWorldMatrix, renderGroup, uniform, vec4 } = TSL;
@@ -73,15 +74,17 @@ camPosLo.onRenderUpdate(syncCamera);
 camViewRot.onRenderUpdate(syncCamera);
 camViewOffset.onRenderUpdate(syncCamera);
 
-const objectOriginLo = uniform(new THREE.Vector3()).onObjectUpdate(({ object }: { object: THREE.Object3D | null }, self: { value: THREE.Vector3 }) => {
-  if (object === null) return undefined;
-  const e = object.matrixWorld.elements;
-  const x = e[12]!;
-  const y = e[13]!;
-  const z = e[14]!;
-  (self.value as THREE.Vector3).set(x - Math.fround(x), y - Math.fround(y), z - Math.fround(z));
-  return undefined;
-});
+const objectOriginLo: N = readsPlaceOnly(
+  uniform(new THREE.Vector3()).onObjectUpdate(({ object }: { object: THREE.Object3D | null }, self: { value: THREE.Vector3 }) => {
+    if (object === null) return undefined;
+    const e = object.matrixWorld.elements;
+    const x = e[12]!;
+    const y = e[13]!;
+    const z = e[14]!;
+    (self.value as THREE.Vector3).set(x - Math.fround(x), y - Math.fround(y), z - Math.fround(z));
+    return undefined;
+  }),
+);
 
 /**
  * The drawn object's model-view matrix, computed on the GPU with split high/low

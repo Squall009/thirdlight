@@ -43,7 +43,7 @@ import type { ScenePasses } from './occlusion-passes';
 import { createSceneFog, type HeightFogLike } from './height-fog';
 import type { TurnsLike } from './light-abilities';
 import { EnvironmentPost, type NextPictureLike } from './environment-post';
-import { cloudDriftUniform, compileIntoTarget, SETTLED_PRECOMPILE as settledPrecompile, type Precompile } from './environment-nodes';
+import { cloudDriftUniform, compileIntoTarget, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, withPipelines } from './environment-nodes';
 import { EnvironmentSky } from './environment-sky';
 import type { UnderwaterStage } from './fluid-underwater';
 import type { FogMarchStage } from './fog-march';
@@ -350,8 +350,9 @@ export interface EnvironmentRenderer {
    * Build the node programs and pipelines the next `render`
    * draws the scene with (its post stack's scene pass, or the canvas), ahead
    * of it (`renderer.compileAsync`; the renderer must be initialised); `objects`: those alone (compileIntoTarget).
+   * `held`: no frame is drawn until it is through, so the post stack's own passes get theirs too.
    */
-  compileAsync(camera: THREE.Camera, objects?: readonly THREE.Object3D[]): Precompile;
+  compileAsync(camera: THREE.Camera, objects?: readonly THREE.Object3D[], held?: boolean): Precompile;
   /** The next picture waits for its programs, about to be built: the light of its sky is there first, which is part of every lit one. */
   settle(): void;
   /** Move the physical sky's clouds to the presentation clock `seconds` under the scene's global wind (one uniform write). */
@@ -556,7 +557,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     },
     drawsStack: () => !disposed && post.stack !== null,
     looksPost: () => post.looksPost(),
-    compileAsync(camera, objects) {
+    compileAsync(camera, objects, held = false) {
       if (disposed) return settledPrecompile;
       const ahead = objects === undefined ? null : (options.ahead?.next?.take(objects) ?? null);
       if (ahead !== null) return ahead;
@@ -564,7 +565,15 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       post.follow(pictures?.camera === camera ? pictures.cameras : camerasOf(camera, NONE_BESIDE));
       if (post.stack === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT(), objects);
       post.update(camera, keyLight);
-      return post.stack.compileAsync(camera, objects);
+      const { stack } = post;
+      const job = stack.compileAsync(camera, objects);
+      if (!held) return job;
+      // The scene's lights are known now, and none of its programs is built: the stack's own passes come first, for the
+      // driver takes longest for some of them and makes them beside the scene's.
+      return withPipelines(
+        job,
+        job.aside(() => [...post.makeOwn(), ...(post.stages.metered ? exposure.makeOwn(renderer, () => stack.meterSource()) : [])]),
+      );
     },
     settle() {
       if (!disposed) sky.settle(performance.now());

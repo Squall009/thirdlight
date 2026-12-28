@@ -108,7 +108,6 @@ export interface AdapterParts {
   selectLights(): void;
   /** An entity's look, material or flags changed outside its realization: its meshes are grouped again. */
   regroupEntity(entityId: string): void;
-  /** The scene as the frame would draw it, compiled. */
-  /** The scene compiled as the frame would draw it, or (`objects`) those alone. */
-  compileFrame(renderer: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile;
+  /** The scene compiled as the frame would draw it, or (`objects`) those alone; `held`: no frame is drawn until it is through. */
+  compileFrame(renderer: AnyRenderer, objects?: readonly THREE.Object3D[], held?: boolean): Precompile;
 }

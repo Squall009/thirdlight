@@ -46,7 +46,6 @@ import {
   positionLocal,
   pow,
   renderOutput,
-  rtt,
   select,
   smoothstep,
   texture,
@@ -63,6 +62,7 @@ import { MeshBasicNodeMaterial, RenderPipeline, type WebGPURenderer } from 'thre
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { smaa } from 'three/examples/jsm/tsl/display/SMAANode.js';
 import { fxaa } from 'three/examples/jsm/tsl/display/FXAANode.js';
+import { drawnTexture } from './drawn-texture';
 import type { MeterSource } from './exposure-meter';
 import { worldPicture } from './held-draws';
 import { PhysicalSky } from './physical-sky';
@@ -318,6 +318,8 @@ export interface PostPipeline {
    * all of it is there (asked again each frame until it is).
    */
   rehearse(ms: number): boolean;
+  /** Make at once what the stack's own passes lack to draw their first frame, while no frame is drawn: what the driver has yet to make for it. */
+  makeOwn(): readonly Promise<void>[];
   /**
    * The frame without the stack, for a measurement of what the stack costs (the `post` hide of gpu-headroom.ts):
    * the scene pass drawn into the target `render` draws it into (its size, samples, outputs and two-pass split, so
@@ -554,7 +556,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   const asTexture = (c: N): N => {
     if (c.isTextureNode === true || c.isSampleNode === true) return c;
     if (c.isPassNode === true) return c.getTextureNode();
-    const t: N = rtt(c);
+    const t: N = drawnTexture(c);
     disposables.push(t);
     return t;
   };
@@ -861,6 +863,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       screen.beforeFrame(camera);
       try {
         drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, pipeline);
+        own.drew();
       } finally {
         screen.afterFrame(camera);
       }
@@ -871,6 +874,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, plain());
     },
     rehearse: (ms) => own.make(ms),
+    makeOwn: () => own.makeAll(),
     dispose() {
       const free = (): void => {
         pipeline.dispose();
@@ -1099,6 +1103,18 @@ export interface Precompile {
   release(): void;
   /** What it leaves to the device's own threads when `done` settles: what it built is there once this settles too (absent: nothing). */
   readonly pipelines?: Promise<unknown>;
+}
+
+/** `job` with more for the device's own threads to make (`pipelines`) until all it was asked for is there. */
+export function withPipelines(job: Precompile, pipelines: readonly Promise<void>[]): Precompile {
+  if (pipelines.length === 0) return job;
+  let last = 0;
+  const moved = (): void => void (last = performance.now());
+  const own = job.done.then(
+    () => job.pipelines,
+    () => undefined,
+  );
+  return { ...job, lastProgressAt: () => Math.max(last, job.lastProgressAt()), pipelines: Promise.all([own, ...pipelines.map((p) => p.then(moved, moved))]) };
 }
 
 /** Nothing to compile (a disposed renderer). */

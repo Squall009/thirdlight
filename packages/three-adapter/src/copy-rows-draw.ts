@@ -47,7 +47,7 @@ import { ditherThreshold } from './dither-fade';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { setCopyBend, setCopyRoot } from './node-materials';
-import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
+import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
 import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
 import { installProjectedDecalSteps, setCopyTintProvider } from './projected-decals';
@@ -282,48 +282,70 @@ interface Bound {
 }
 const seen = new WeakMap<object, Bound>();
 
+type RowDraw = NonNullable<ReturnType<typeof rowOf>>;
+
+/** The row index a draw's program reads. Merged group draws never depend on a single member row: only bound buffer identities and pass flags matter. */
+function rowIndexOf(object: THREE.Object3D, d: RowDraw): number {
+  const isMerged = object.userData[COPY_MERGED_GROUP_KEY] !== undefined;
+  const path = d.mergedPath ?? d.binding.row?.mergedPath ?? 'first-instance';
+  return !isMerged && path === 'per-row' ? (d.binding.row?.tableIndex ?? -1) : -1;
+}
+
+function takeRow(object: THREE.Object3D, d: RowDraw): Bound {
+  const p = d.pools();
+  return {
+    matrices: p?.matrices ?? null,
+    slots: p?.slots ?? null,
+    lists: p?.lists ?? null,
+    visible: p?.visible ?? null,
+    counts: p?.counts ?? null,
+    draws: p?.draws ?? null,
+    rangeToRow: p?.rangeToRow ?? null,
+    useList: d.binding.list > 0,
+    mode: d.binding.mode,
+    tableIndex: rowIndexOf(object, d),
+  };
+}
+
+function bindsAsRow(was: Bound, object: THREE.Object3D, d: RowDraw): boolean {
+  const p = d.pools();
+  return (
+    was.matrices === (p?.matrices ?? null) &&
+    was.slots === (p?.slots ?? null) &&
+    was.lists === (p?.lists ?? null) &&
+    was.visible === (p?.visible ?? null) &&
+    was.counts === (p?.counts ?? null) &&
+    was.draws === (p?.draws ?? null) &&
+    was.rangeToRow === (p?.rangeToRow ?? null) &&
+    was.useList === d.binding.list > 0 &&
+    was.mode === d.binding.mode &&
+    was.tableIndex === rowIndexOf(object, d)
+  );
+}
+
 /** A full refresh whenever a bound buffer identity, pass flag, or (on `per-row`) row index changed. */
 function refreshOnRowChange(base: NeedsRefresh): NeedsRefresh {
-  return (renderObject, frame) => {
+  const refreshed: NeedsRefresh = (renderObject, frame) => {
     const refresh = base(renderObject, frame);
-    const d = rowOf(renderObject.object);
+    const { object } = renderObject;
+    const d = rowOf(object);
     if (d === undefined) return refresh;
-    const p = d.pools();
     const was = seen.get(renderObject);
-    const useList = d.binding.list > 0;
-    const isMerged = renderObject.object.userData[COPY_MERGED_GROUP_KEY] !== undefined;
-    const path = d.mergedPath ?? d.binding.row?.mergedPath ?? 'first-instance';
-    // Merged group draws never depend on a single member row: only bound buffer identities and pass flags matter.
-    const tableIndex = !isMerged && path === 'per-row' ? (d.binding.row?.tableIndex ?? -1) : -1;
-    const same =
-      was !== undefined &&
-      was.matrices === (p?.matrices ?? null) &&
-      was.slots === (p?.slots ?? null) &&
-      was.lists === (p?.lists ?? null) &&
-      was.visible === (p?.visible ?? null) &&
-      was.counts === (p?.counts ?? null) &&
-      was.draws === (p?.draws ?? null) &&
-      was.rangeToRow === (p?.rangeToRow ?? null) &&
-      was.useList === useList &&
-      was.mode === d.binding.mode &&
-      was.tableIndex === tableIndex;
-    if (same) return refresh;
-    const now: Bound = {
-      matrices: p?.matrices ?? null,
-      slots: p?.slots ?? null,
-      lists: p?.lists ?? null,
-      visible: p?.visible ?? null,
-      counts: p?.counts ?? null,
-      draws: p?.draws ?? null,
-      rangeToRow: p?.rangeToRow ?? null,
-      useList,
-      mode: d.binding.mode,
-      tableIndex,
-    };
-    if (was === undefined) seen.set(renderObject, now);
-    else Object.assign(was, now);
+    if (was !== undefined && bindsAsRow(was, object, d)) return refresh;
+    seen.set(renderObject, takeRow(object, d));
     return RenderObjectRefreshType.FULL;
   };
+  return watched(refreshed, {
+    own: ({ object }) => {
+      const d = rowOf(object);
+      if (d === undefined) return () => rowOf(object) === undefined;
+      const was = takeRow(object, d);
+      return () => {
+        const now = rowOf(object);
+        return now !== undefined && bindsAsRow(was, object, now);
+      };
+    },
+  });
 }
 
 let installed = false;

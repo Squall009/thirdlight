@@ -1,14 +1,14 @@
 /**
  * The one observer hook on three's real `NodeMaterial.setupObserver`: rules
  * compose in their fixed order whichever feature adds its rule first, and a
- * build no rule is about keeps three's own `needsRefresh`. And three's real
+ * build no rule is about keeps three's own answer. And three's real
  * compare meeting more or fewer lights than when it first saw a draw.
  */
 import * as THREE from 'three';
 import { LightsNode, NodeMaterial, NodeMaterialObserver, RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { addRefreshRule, installLightsCompare, type RefreshRule } from './observer-refresh';
+import { addRefreshRule, hearRefreshes, installLightsCompare, type RefreshRule } from './observer-refresh';
 
 describe('observer refresh rules', () => {
   it('wrap needsRefresh innermost first (culled copies, GPU copies, see-through), whatever order they were added in', () => {
@@ -35,8 +35,16 @@ describe('observer refresh rules', () => {
     expect(build(ruled).needsRefresh({ object: ruled, camera }, null)).toBe(0);
     expect(asked).toEqual(['see-through', 'gpu-copies', 'culled-copies']);
 
-    const plain = build(new THREE.Mesh());
-    expect(Object.hasOwn(plain, 'needsRefresh')).toBe(false);
+    // A build no rule is about is answered by three alone; every answer is told to who listens.
+    asked.length = 0;
+    const own = vi.spyOn(NodeMaterialObserver.prototype as unknown as { needsRefresh(): number }, 'needsRefresh').mockReturnValue(1);
+    const heard: number[] = [];
+    hearRefreshes((_draw, refresh) => void heard.push(refresh));
+    expect(build(new THREE.Mesh()).needsRefresh({ object: ruled, camera }, null)).toBe(1);
+    expect(build(ruled).needsRefresh({ object: ruled, camera }, null)).toBe(0);
+    expect([own.mock.calls.length, asked.length, heard]).toEqual([1, 3, [1, 0]]);
+    hearRefreshes(null);
+    own.mockRestore();
   });
 });
 

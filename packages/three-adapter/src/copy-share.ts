@@ -24,6 +24,7 @@ import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw } fr
 import type { CopyRowsMesh, CopyRowsShare, CopyRowsSource } from './copy-rows';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
+import { choosesWhatIsDrawn } from './draw-hooks';
 import { INSTANCE_SET_KEY } from './instancing';
 import { MATERIAL_IDS_KEY } from './material-graph';
 import { SOURCE_MATERIAL_KEY } from './material-keys';
@@ -225,7 +226,7 @@ export class ModelShare {
         },
       };
       const entry: SharedDraw = { mesh, geometry, binding, row, near: spec.near, wants: 0, windKey: '' };
-      mesh.onBeforeRender = (_r, scene, camera) => this.beforeDraw(entry, scene, camera);
+      mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => this.beforeDraw(entry, scene, camera));
       // The static map reaches it while its members' blocks meet the map; its members report what changes under it.
       if (!spec.near && hooks.staticShadows != null) {
         reportsOwnCasts(mesh, (out) => (geometry.boundingSphere === null ? null : out.copy(geometry.boundingSphere)));

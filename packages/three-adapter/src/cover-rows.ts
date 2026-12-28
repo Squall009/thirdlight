@@ -39,6 +39,7 @@ import type { CoverPlan } from './cover-placement';
 import { COVER_POINT_BLOCK, type CoverPointAtlas } from './cover-points-gpu';
 import { CoverRowWriter, type CoverRowSlice } from './cover-row-writer';
 import { disposeSharingGeometry } from './dispose';
+import { choosesWhatIsDrawn } from './draw-hooks';
 import type { InstanceSetPlan } from './instancing';
 import type { LodTuning } from './lod-switch';
 import { programKeyOf, type WarmDraw } from './program-warmer';
@@ -186,7 +187,7 @@ export class CoverRows {
     };
     mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
     mesh.userData[COPY_ROW_KEY] = row;
-    mesh.onBeforeRender = (_r, _scene, camera) => {
+    mesh.onBeforeRender = choosesWhatIsDrawn((_r, _scene, camera) => {
       this.syncWind(entry);
       if (this.table === null || binding.row === null) {
         geometry.indirect = null;
@@ -194,7 +195,7 @@ export class CoverRows {
         return;
       }
       this.table.drawCopies(binding.row, geometry, this.cameraKind(camera), binding);
-    };
+    });
     this.root.add(mesh);
     const entry: RowDraw = { mesh, geometry, binding, row, part, windKey: '' };
     this.draws.push(entry);

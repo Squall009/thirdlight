@@ -72,6 +72,7 @@ import { CPU_SCALAR_OPS, type ScalarOps } from '@thirdlight/shared';
 import type { FogTierSettings } from '@thirdlight/project-model';
 import { GAS_WINDOW_SLOTS } from '@thirdlight/voxel';
 
+import { drawnTexture } from './drawn-texture';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import type { FogDensityWindow } from './fog-density-window';
@@ -83,7 +84,7 @@ import { PerGroup } from './picture-groups';
 import { drawInPart, partTexture, type PictureRooms } from './picture-part';
 
 const TSL: N = TSLTyped;
-const { Break, Fn, If, Loop, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec2, ivec3, length, max, min, mix, mod, mx_noise_float, outputStruct, round, rtt, screenCoordinate, select, texture, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
+const { Break, Fn, If, Loop, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec2, ivec3, length, max, min, mix, mod, mx_noise_float, outputStruct, round, screenCoordinate, select, texture, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
 
 /** How far a gas's detail noise moves its density either way (a share of it): the engine's one strength. */
 export const FOG_NOISE_STRENGTH = 0.7;
@@ -740,7 +741,7 @@ export class FogMarch {
     const march = fogLitNode(eye, input.lights, 'vec4', (terms) => this.marchNode(terms, input, t, presence));
     // Beside the fog, how far its texel marched: what the composite weighs it by.
     const endM = min(getViewPosition(uv(), texelDepth(depth, t.marchScale), invProjection).z.negate(), FARTHEST_END_M);
-    const target: N = rtt(outputStruct(march, vec4(endM, 0, 0, 1)), null, null, { type: THREE.HalfFloatType, count: 2, resolutionScale: input.scale * t.marchScale });
+    const target: N = drawnTexture(outputStruct(march, vec4(endM, 0, 0, 1)), { type: THREE.HalfFloatType, count: 2, resolutionScale: input.scale * t.marchScale });
     const drawnInto = target.renderTarget as THREE.RenderTarget;
     const endTexture = drawnInto.textures[1]!;
     endTexture.format = THREE.RedFormat;

@@ -24,6 +24,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
+import { drawnTexture } from './drawn-texture';
 import type { N } from './effects-tsl';
 import { isHeldDraw } from './held-sight';
 import { decalDrawOf } from './mesh-decals';
@@ -31,7 +32,7 @@ import { drawInPart, partTexture, PicturePart, type ScenePicture, type TargetRoo
 import { inRehearsal } from './stack-rehearsal';
 
 const TSL: N = TSLTyped;
-const { abs, float, Fn, int, logarithmicDepthToViewZ, positionView, renderGroup, rtt, select, uniform, vec2, vec4 } = TSL;
+const { abs, float, Fn, int, logarithmicDepthToViewZ, positionView, renderGroup, select, uniform, vec2, vec4 } = TSL;
 
 /**
  * How far a pixel's depth (a share of it, plus a few centimetres) may be
@@ -283,7 +284,7 @@ export interface ScreenHistoryStage {
  * changes). It is the history of the picture the light reads as it is built.
  */
 export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: ScreenHistoryLight, value: N, viewZ: N, share: number, carried: N | null = null, room: Readonly<TargetRoom> | null = null): ScreenHistoryStage {
-  const history: N = rtt(vec4(value, viewZ, carried ?? float(0), 1), null, null, { type: THREE.HalfFloatType, resolutionScale: share });
+  const history: N = drawnTexture(vec4(value, viewZ, carried ?? float(0), 1), { type: THREE.HalfFloatType, resolutionScale: share });
   // It draws into the light's target (see `ScreenHistoryLight.historyTarget`), its host's when it has one (layer 0:
   // three draws a layered target's first layer when none is named).
   const owner = rowHostOf(light);

@@ -104,6 +104,8 @@ const ISOLATED_FILES: string[] = [
   // a long far build reused an idle keep-alive socket the backend had just closed (server 5 s, client 4 s, the client's
   // timer late); its JSON GETs now resend once on that reset. Kept apart: a real backend and its far worker.
   'tests/integration/voxel-world/voxel-sea.test.ts',
+  // Puts a refresh rule of its own in the place of the skinned batches', which the process has once and nothing sets again.
+  'packages/three-adapter/src/kept-draws.test.ts',
   // Compares two of its own node programs' WGSL text (a look record changed: the program stays). In a shared worker the
   // second compile declared and set `ambientOcclusion` in another place than the first: three's node state, process
   // wide, left by the files before it moves its order. The state was not traced; in a process of its own both start alike.

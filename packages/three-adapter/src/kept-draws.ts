@@ -1,0 +1,629 @@
+/**
+ * Draws about which nothing changed, handed to the graphics card again as they were.
+ *
+ * three works every draw out anew: it looks the draw up by its object, material, target and lights, asks whether its
+ * geometry, its program and its pipeline are still those it was made with, compares its place, its material and
+ * whatever its program reads, and only then records it. In a town that is more than a thousand draws a picture, nine in
+ * ten of which are what they were in the frame before, and being told so cost several times what recording them does.
+ *
+ * So a draw three had nothing to refresh for, two frames in a row, is kept: three's own record of it, with everything
+ * that answer hung on. Before it is drawn again those are looked at: the object's matrix; its material's values, its
+ * geometry's buffers and its lights, each once a frame or a render for all who share them; what the refresh rules of
+ * its program say theirs hang on (`observer-refresh.ts`); and what its program works out from the object other than its
+ * place (`node-inputs.ts`). Alike, the draw is recorded and nothing else is done. Anything else, a change or only a
+ * doubt, goes the whole way through three, and the draw is kept again once it has settled.
+ *
+ * Its buffers have to be the same ones, those its program reads as storage too; what is written into them is sent
+ * before the draw, by whichever draw comes first. The draws of a program that three compares without asking what it
+ * reads (its material has no nodes) are asked what it works out from the object when something was written into their
+ * vertices or another part of them is drawn: three would have worked it out again, and a batch names the places its
+ * moved copies had together with their new ones.
+ *
+ * The first draw of a program in a render still has what all its draws share sent (the camera, the lights), kept or not.
+ *
+ * Not kept: what is skinned, morphed, instanced or batched by three, what runs code of its own round its draw that does
+ * more than choose what is drawn (`draw-hooks.ts`), a part of a mesh with several materials, and the draws of a program
+ * one of whose rules does not say what it hangs on.
+ */
+import * as THREE from 'three';
+import { RenderObjectRefreshType } from 'three/webgpu';
+
+import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
+import { casterDrawn } from './graph-share';
+import { collectsDraws } from './node-builds';
+import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
+import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from './observer-refresh';
+import { pageSearch } from './renderer-factory';
+import { environmentStamp, geometryLookOf, geometryStamp, lightsStamp, materialLookOf, materialStamp, pollMark, type GeometryLook, type MaterialLook } from './static-draws';
+
+/** The page flag that has three work every draw out anew (`?keptDraws=off`: a diagnostic comparison). */
+export const KEPT_DRAWS_URL_PARAM = 'keptDraws';
+
+type Buffer = object;
+type LightsNode = Parameters<typeof lightsStamp>[0];
+
+/** What is used of three's record of a draw. */
+interface DrawRecord extends InputsDraw {
+  readonly renderer: object;
+  camera: THREE.Camera;
+  drawRange: { start: number; count: number };
+  onDispose: (() => void) | null;
+  getMonitor(): { renderId: number };
+  getNodeBuilderState(): ReturnType<InputsDraw['getNodeBuilderState']>;
+  readonly _geometries: InputsDraw['_geometries'] & { updateForRender(record: DrawRecord): void };
+  getVertexBuffers(): readonly Buffer[];
+  getIndex(): Buffer | null;
+  getBindings(): readonly { readonly bindings: readonly { readonly isStorageBuffer?: boolean }[] }[];
+}
+
+interface RenderContext {
+  readonly width: number;
+  readonly height: number;
+}
+
+interface Clipping {
+  readonly cacheKey: string;
+}
+
+/** A buffer written to between two passes of a frame: the columns of copies, indirect arguments. */
+interface Written {
+  readonly version: number;
+}
+
+type RenderObjectFn = (this: RendererParts, object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group?: unknown, lightsNode?: LightsNode, clippingContext?: Clipping | null, passId?: string | null) => void;
+
+/** What is used of three's renderer: its managers have no public way in. */
+interface RendererParts {
+  renderObject: RenderObjectFn;
+  readonly info: object;
+  readonly contextNode?: { readonly id: number; readonly version: number };
+  readonly backend: {
+    readonly isWebGPUBackend?: boolean;
+    draw(record: DrawRecord, info: object): void;
+    /** What it keeps of a binding: the buffer that is bound, and which making of it. */
+    get(binding: object): { readonly attribute?: Buffered; readonly generation?: number };
+  };
+  readonly _currentRenderContext?: RenderContext | null;
+  readonly _currentRenderBundle?: object | null;
+  readonly _pipelines?: { isReady(record: DrawRecord): boolean };
+  readonly _bindings?: { updateSharedForRender(record: DrawRecord): void };
+  readonly _nodes?: {
+    readonly nodeFrame: { readonly renderId: number };
+    getNodeFrameForRender(record: DrawRecord): AimedFrame;
+    getCacheKey(scene: THREE.Scene, lightsNode: LightsNode): number;
+    updateBefore(record: DrawRecord): void;
+    updateForRender(record: DrawRecord): void;
+  };
+  getRenderTarget(): object | null;
+  getOutputRenderTarget(): object | null;
+  getCanvasTarget(): object | null;
+}
+
+type Nodes = NonNullable<RendererParts['_nodes']>;
+
+/** What several draws share, looked at once a render: `stamp` is another number once anything of it changed. */
+interface Shared {
+  renderId: number;
+  stamp: number;
+  readonly seen: unknown[];
+}
+
+/** The rules of one program, as far as all its draws share what they hang on. */
+interface ProgramRules extends Shared {
+  readonly asks: readonly (() => number)[];
+}
+
+/** What a scene's lights and surroundings have to do with a draw. */
+type Surroundings = Shared;
+
+/** A buffer programs read as storage, once for all the draws that do: what of it was sent for them last. */
+interface Storage {
+  readonly buffer: Buffered;
+  version: number;
+  renderId: number;
+}
+
+/** One of three's records of a kept draw (a see-through one with two sides has two, its back first), and what its refresh hung on. */
+interface Part {
+  readonly record: DrawRecord;
+  /** `gone` once three dropped the record. */
+  readonly life: { gone: boolean };
+  readonly monitor: { renderId: number };
+  readonly rules: ProgramRules | null;
+  readonly rulesStamp: number;
+  readonly own: readonly (() => boolean)[];
+  /** What its program reads (null: it cannot be compared). */
+  readonly inputs: Inputs | null;
+  /** What its program's draws read alike, asked every time (null: three compares such draws without asking what they read). */
+  readonly common: CommonInputs | null;
+  readonly commonStamp: number;
+  readonly values: Float64Array;
+  /** The textures and buffers the object's own nodes set, and those it was given. */
+  readonly binds: readonly OwnBind[];
+  /** The buffers it is bound to that its program reads as storage, and which making of each. */
+  readonly storage: readonly Storage[];
+  readonly generations: readonly number[];
+  /** The program's first draw of this render: what its draws share is to be sent before it. */
+  first: boolean;
+}
+
+interface Kept {
+  readonly object: THREE.Object3D;
+  readonly material: THREE.Material;
+  readonly over: THREE.Material | null;
+  readonly passId: string | null;
+  /** What it wears in a shadow pass, where `material` stands in for all that cast alike (null: no shadow pass). */
+  caster: THREE.Material | null;
+  geometry: THREE.BufferGeometry;
+  scene: THREE.Scene;
+  lightsNode: LightsNode;
+  /** Its own code round its draw ({@link drawsAsChosen}). */
+  before: THREE.Object3D['onBeforeRender'];
+  after: THREE.Object3D['onAfterRender'];
+  /** It is to go through three until it is kept anew: something changed. */
+  stale: boolean;
+  parts: readonly Part[];
+  readonly world: Float64Array;
+  receives: boolean;
+  side: THREE.Side;
+  look: MaterialLook;
+  lookStamp: number;
+  buffers: GeometryLook;
+  buffersStamp: number;
+  /** What was written into its buffers and sent: as looked at once a frame, and as they are right before the draw. */
+  writes: number;
+  columns: Written | null;
+  columnsVersion: number;
+  indirect: Written | null;
+  indirectVersion: number;
+  /** The part of its geometry it drew last. */
+  start: number;
+  count: number;
+  around: Surroundings;
+  aroundStamp: number;
+  clipping: Clipping | null;
+  clippingKey: string;
+  width: number;
+  height: number;
+  target: object | null;
+  /** The buffers it draws from, and three's count of buffers disposed when they were last seen to be there. */
+  drawnFrom: readonly Buffer[];
+  disposed: number;
+  /** The object's draw in the same target with another material, or its back faces' pass. */
+  next: Kept | null;
+}
+
+/** What a draw going through three was told: the records it was drawn by and whether each was refreshed fully. */
+interface Heard {
+  readonly records: DrawRecord[];
+  full: boolean;
+}
+
+const { FULL } = RenderObjectRefreshType;
+
+/** Whether `o` is drawn from its geometry alone, with nothing done round its draw but choosing what of it is drawn. */
+function plainlyDrawn(o: THREE.Object3D): boolean {
+  const m = o as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean };
+  return m.isMesh === true && m.isSkinnedMesh !== true && m.isInstancedMesh !== true && m.isBatchedMesh !== true && !((m.morphTargetInfluences?.length ?? 0) > 0) && drawsAsChosen(o);
+}
+
+/** The columns its copies are placed by, which each pass may write anew (null: it has none). */
+function columnsOf(g: THREE.BufferGeometry): Written | null {
+  if ((g as { isInstancedBufferGeometry?: boolean }).isInstancedBufferGeometry !== true) return null;
+  for (const name in g.attributes) {
+    const { data } = g.attributes[name] as { data?: Written & { readonly isInstancedInterleavedBuffer?: boolean } };
+    if (data?.isInstancedInterleavedBuffer === true) return data;
+  }
+  return null;
+}
+
+const indirectOf = (g: THREE.BufferGeometry): Written | null => (g as { indirect?: Written | null }).indirect ?? null;
+
+const targetOf = (r: RendererParts): object | null => r.getRenderTarget() ?? r.getOutputRenderTarget() ?? r.getCanvasTarget();
+
+/** Bring what `s` was seen with up to `value` at `at`. */
+function see(s: Shared, at: number, value: unknown): void {
+  if (s.seen[at] === value) return;
+  s.seen[at] = value;
+  s.stamp += 1;
+}
+
+const newShared = (): Shared => ({ renderId: Number.NaN, stamp: 0, seen: [] });
+
+function rulesStamp(p: ProgramRules, renderId: number): number {
+  if (p.renderId === renderId) return p.stamp;
+  p.renderId = renderId;
+  for (let i = 0; i < p.asks.length; i += 1) see(p, i, p.asks[i]!());
+  return p.stamp;
+}
+
+/** How many draws were kept and how many went through three since the last read (diagnostics, tests). */
+export interface KeptDrawCounts {
+  kept: number;
+  asked: number;
+}
+
+/** A renderer's kept draws. */
+class KeptDraws {
+  readonly counts: KeptDrawCounts = { kept: 0, asked: 0 };
+  /** The kept draws of each object, by the render context they are drawn in. */
+  private readonly contexts = new WeakMap<RenderContext, WeakMap<THREE.Object3D, Kept>>();
+  private context: RenderContext | null = null;
+  private inContext = new WeakMap<THREE.Object3D, Kept>();
+  private readonly programs = new WeakMap<object, ProgramRules>();
+  private readonly commons = new WeakMap<object, WeakMap<THREE.Material, CommonInputs>>();
+  private readonly storages = new WeakMap<Buffered, Storage>();
+  private readonly lights = new WeakMap<object, Surroundings>();
+  private readonly shadowed = new WeakMap<THREE.Scene, Surroundings>();
+  private readonly lifetimes = new WeakMap<DrawRecord, Part['life']>();
+  /** When a record was first left as it was since its last full refresh. */
+  private readonly quietSince = new WeakMap<DrawRecord, number>();
+  private hearing: Heard | null = null;
+
+  constructor(private readonly base: RenderObjectFn) {}
+
+  heard(record: DrawRecord, refresh: number): void {
+    const h = this.hearing;
+    if (h === null) return;
+    h.records.push(record);
+    if (refresh === FULL) {
+      h.full = true;
+      this.quietSince.delete(record);
+    }
+  }
+
+  draw(r: RendererParts, object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, lightsNode: LightsNode, clipping: Clipping | null, passId: string | null): void {
+    const context = r._currentRenderContext ?? null;
+    if (context === null || (group ?? null) !== null || (r._currentRenderBundle ?? null) !== null || (camera as { isArrayCamera?: boolean }).isArrayCamera === true || collectsDraws(r)) {
+      this.base.call(r, object, scene, camera, geometry, material, group, lightsNode, clipping, passId);
+      return;
+    }
+    if (context !== this.context) {
+      this.context = context;
+      let of = this.contexts.get(context);
+      if (of === undefined) this.contexts.set(context, (of = new WeakMap()));
+      this.inContext = of;
+    }
+    const over = (material as { allowOverride?: boolean }).allowOverride === true ? scene.overrideMaterial : null;
+    const first = this.inContext.get(object) ?? null;
+    let k = first;
+    while (k !== null && (k.material !== material || k.over !== over || k.passId !== passId)) k = k.next;
+    let chosen: THREE.Object3D['onBeforeRender'] | null = null;
+    if (k !== null && !k.stale) {
+      if (k.before !== NO_BEFORE_RENDER && k.before === object.onBeforeRender) {
+        chosen = k.before;
+        object.onBeforeRender(r as never, scene, camera, geometry, material, group as never);
+      }
+      if (k.geometry === geometry && k.scene === scene && k.lightsNode === lightsNode && this.holds(k, r, camera, context, clipping)) {
+        this.redraw(k, r);
+        if (k.after !== NO_AFTER_RENDER) object.onAfterRender(r as never, scene, camera, geometry, material, group as never);
+        return;
+      }
+      k.stale = true;
+    }
+    const around = this.hearing;
+    const h: Heard = { records: [], full: false };
+    this.hearing = h;
+    // (Its own code ran above: once a draw.)
+    if (chosen !== null) object.onBeforeRender = NO_BEFORE_RENDER;
+    try {
+      this.base.call(r, object, scene, camera, geometry, material, group, lightsNode, clipping, passId);
+    } finally {
+      if (chosen !== null) object.onBeforeRender = chosen;
+      this.hearing = around;
+    }
+    this.counts.asked += 1;
+    if (h.full || h.records.length === 0 || !this.settled(h.records, r)) return;
+    const kept = this.keep(k, h.records, r, { object, scene, camera, geometry, material, over, lightsNode, clipping, passId, context });
+    if (kept === null || k !== null) return;
+    kept.next = first;
+    // (The render's own context: a pass drawn within this draw had others.)
+    this.contexts.get(context)!.set(object, kept);
+  }
+
+  /** Whether `records` were left as they are in an earlier frame too: what a change leaves for the frame after it is done by then. */
+  private settled(records: readonly DrawRecord[], r: RendererParts): boolean {
+    const now = pollMark(r, r._nodes!.nodeFrame.renderId);
+    let settled = true;
+    for (const record of records) {
+      const since = this.quietSince.get(record);
+      if (since === undefined) this.quietSince.set(record, now);
+      if (since === undefined || since === now) settled = false;
+    }
+    return settled;
+  }
+
+  /** Whether everything `k`'s last answer hung on is as it was. */
+  private holds(k: Kept, r: RendererParts, camera: THREE.Camera, context: RenderContext, clipping: Clipping | null): boolean {
+    const { object } = k;
+    if (k.receives !== object.receiveShadow || k.side !== k.material.side || object.onBeforeRender !== k.before || object.onAfterRender !== k.after || k.caster !== casterDrawn()) return false;
+    if (k.clipping !== clipping || (clipping !== null && clipping.cacheKey !== k.clippingKey)) return false;
+    if (k.width !== context.width || k.height !== context.height || k.target !== targetOf(r)) return false;
+    const w = object.matrixWorld.elements;
+    const { world } = k;
+    for (let i = 0; i < 16; i += 1) if (world[i] !== w[i]) return false;
+    const nodes = r._nodes!;
+    const { renderId } = nodes.nodeFrame;
+    if (materialStamp(k.look, r, renderId) !== k.lookStamp) return false;
+    geometryStamp(k.buffers, r, renderId);
+    if (k.buffers.buffers !== k.buffersStamp) return false;
+    if (this.aroundStamp(k.around, r, k.scene, k.over === null ? k.lightsNode : null, renderId) !== k.aroundStamp) return false;
+    const { parts } = k;
+    const { attributes } = parts[0]!.record._geometries;
+    if (k.disposed !== attributes.disposeVersion) {
+      for (let i = 0; i < k.drawnFrom.length; i += 1) if (!attributes.has(k.drawnFrom[i] as never)) return false;
+      for (let i = 0; i < parts.length; i += 1) if (!this.boundStill(parts[i]!, attributes)) return false;
+      k.disposed = attributes.disposeVersion;
+    }
+    const at = pollMark(r, renderId);
+    const other = this.drawsOther(k);
+    for (let i = 0; i < parts.length; i += 1) if (!this.partHolds(k, parts[i]!, other, nodes, camera, renderId, at)) return false;
+    return true;
+  }
+
+  /** Whether every buffer `p` is bound to is there, and not one made anew in its place. */
+  private boundStill(p: Part, attributes: HeldBuffers): boolean {
+    for (let i = 0; i < p.storage.length; i += 1) {
+      const { buffer } = p.storage[i]!;
+      if (!attributes.has(buffer) || attributes.get(buffer).generation !== p.generations[i]) return false;
+    }
+    return true;
+  }
+
+  /** Whether its buffers were written since its last draw, or another part of them is to be drawn. */
+  private drawsOther(k: Kept): boolean {
+    const { drawRange } = k.geometry;
+    return k.writes !== k.buffers.writes || k.columnsVersion !== (k.columns?.version ?? 0) || k.start !== drawRange.start || k.count !== drawRange.count;
+  }
+
+  private partHolds(k: Kept, p: Part, other: boolean, nodes: Nodes, camera: THREE.Camera, renderId: number, at: number): boolean {
+    const { record, inputs } = p;
+    if (p.life.gone) return false;
+    record.camera = camera;
+    if (p.monitor.renderId !== renderId) {
+      // The program's first draw of the render: what is worked out once for all its draws comes before they are asked.
+      nodes.updateBefore(record);
+      nodes.updateForRender(record);
+      p.first = true;
+    }
+    if (p.rules !== null && rulesStamp(p.rules, renderId) !== p.rulesStamp) return false;
+    const { common } = p;
+    if (common !== null || other) {
+      if (inputs === null) return false;
+      const own = inputs.own.length > 0;
+      const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
+      if (common !== null && common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
+      if (own && (ownInputsChanged(inputs, p.values, frame!) || ownBindsChanged(p.binds))) return false;
+    }
+    for (let i = 0; i < p.own.length; i += 1) if (!p.own[i]!()) return false;
+    return true;
+  }
+
+  /** three's frame aimed at a draw, with the material the object wears (a shadow pass's own material is lent its values draw by draw). */
+  private aim(nodes: Nodes, record: DrawRecord, material: THREE.Material): AimedFrame {
+    const frame = nodes.getNodeFrameForRender(record);
+    frame.material = material;
+    return frame;
+  }
+
+  /** What was written into its buffers since its last draw is sent. */
+  private send(k: Kept): void {
+    const indirect = indirectOf(k.geometry);
+    if (k.writes === k.buffers.writes && k.columnsVersion === (k.columns?.version ?? 0) && k.indirect === indirect && k.indirectVersion === (indirect?.version ?? 0)) return;
+    for (let i = 0; i < k.parts.length; i += 1) k.parts[i]!.record._geometries.updateForRender(k.parts[i]!.record);
+    this.sent(k);
+  }
+
+  private sent(k: Kept): void {
+    k.writes = k.buffers.writes;
+    k.columnsVersion = k.columns?.version ?? 0;
+    k.indirect = indirectOf(k.geometry);
+    k.indirectVersion = k.indirect?.version ?? 0;
+  }
+
+  /** What was written into the buffers its program reads is sent (three sends that only with a draw it refreshes). */
+  private sendStorage(p: Part, renderId: number): void {
+    for (let i = 0; i < p.storage.length; i += 1) {
+      const s = p.storage[i]!;
+      const { buffer } = s;
+      if (s.version === buffer.version && (s.renderId === renderId || !sentAlways(buffer))) continue;
+      s.version = buffer.version;
+      s.renderId = renderId;
+      sendWritten(p.record._geometries.attributes, buffer);
+    }
+  }
+
+  private redraw(k: Kept, r: RendererParts): void {
+    this.counts.kept += 1;
+    this.send(k);
+    const { drawRange } = k.geometry;
+    const { renderId } = r._nodes!.nodeFrame;
+    k.start = drawRange.start;
+    k.count = drawRange.count;
+    for (let i = 0; i < k.parts.length; i += 1) {
+      const p = k.parts[i]!;
+      p.record.drawRange = drawRange;
+      if (p.first) {
+        p.first = false;
+        r._bindings!.updateSharedForRender(p.record);
+        p.monitor.renderId = renderId;
+      }
+      this.sendStorage(p, renderId);
+      r.backend.draw(p.record, r.info);
+    }
+  }
+
+  /** Keep a draw three just left as it was (`k`: its record from before, brought up to date); null: it is not one to keep. */
+  private keep(k: Kept | null, records: readonly DrawRecord[], r: RendererParts, d: { object: THREE.Object3D; scene: THREE.Scene; camera: THREE.Camera; geometry: THREE.BufferGeometry; material: THREE.Material; over: THREE.Material | null; lightsNode: LightsNode; clipping: Clipping | null; passId: string | null; context: RenderContext }): Kept | null {
+    if (!plainlyDrawn(d.object) || !records.every((record) => r._pipelines!.isReady(record))) return null;
+    const nodes = r._nodes!;
+    const { renderId } = nodes.nodeFrame;
+    const parts: Part[] = [];
+    for (const record of records) {
+      const part = this.partOf(record, r, d.material, renderId, pollMark(r, renderId));
+      if (part === null) return null;
+      parts.push(part);
+    }
+    const look = materialLookOf(d.material);
+    const buffers = geometryLookOf(d.geometry);
+    const around = this.surroundingsOf(d.scene, d.over === null ? d.lightsNode : null);
+    const kept: Kept = k ?? ({ object: d.object, material: d.material, over: d.over, passId: d.passId, world: new Float64Array(16), next: null } as unknown as Kept);
+    kept.world.set(d.object.matrixWorld.elements);
+    geometryStamp(buffers, r, renderId);
+    Object.assign(kept, {
+      caster: casterDrawn(),
+      geometry: d.geometry,
+      scene: d.scene,
+      lightsNode: d.lightsNode,
+      before: d.object.onBeforeRender,
+      after: d.object.onAfterRender,
+      stale: false,
+      parts,
+      receives: d.object.receiveShadow,
+      side: d.material.side,
+      look,
+      lookStamp: materialStamp(look, r, renderId),
+      buffers,
+      buffersStamp: buffers.buffers,
+      columns: columnsOf(d.geometry),
+      around,
+      aroundStamp: this.aroundStamp(around, r, d.scene, d.over === null ? d.lightsNode : null, renderId),
+      clipping: d.clipping,
+      clippingKey: d.clipping?.cacheKey ?? '',
+      width: d.context.width,
+      height: d.context.height,
+      target: targetOf(r),
+      drawnFrom: records.flatMap((record) => [...record.getVertexBuffers(), ...(record.getIndex() === null ? [] : [record.getIndex()!])]),
+      disposed: records[0]!._geometries.attributes.disposeVersion,
+    });
+    // (three sent what the draw read in this very draw or before it; what it does not say it did is sent once more.)
+    kept.writes = Number.NaN;
+    return kept;
+  }
+
+  private partOf(record: DrawRecord, r: RendererParts, material: THREE.Material, renderId: number, at: number): Part | null {
+    const monitor = record.getMonitor();
+    const build = buildWatchOf(monitor);
+    const state = record.getNodeBuilderState();
+    if (build === null || state.updateAfterNodes.length > 0) return null;
+    const inputs = inputsOfProgram(state);
+    if (build.byInputs && inputs === null) return null;
+    const rules = this.rulesOf(monitor, build.rules);
+    const common = build.byInputs ? this.commonOf(monitor, casterDrawn() ?? material, inputs!) : null;
+    const values = new Float64Array(inputs?.ownFloats ?? 0);
+    const frame = this.aim(r._nodes!, record, material);
+    const binds = inputs === null ? [] : ownBindsOf(inputs, frame);
+    if (inputs !== null) ownInputsChanged(inputs, values, frame);
+    common?.leave(binds);
+    // (What is bound, not what the program's nodes hold: those another draw may have set since.)
+    const bound = record.getBindings().flatMap(({ bindings }) => bindings.flatMap((b) => (b.isStorageBuffer === true ? [r.backend.get(b)] : [])));
+    if (bound.some((b) => b.attribute === undefined)) return null;
+    return {
+      record,
+      life: this.lifeOf(record),
+      monitor,
+      rules,
+      rulesStamp: rules === null ? 0 : rulesStamp(rules, renderId),
+      own: build.rules.flatMap((rule) => (rule.own === undefined ? [] : [rule.own(record)])),
+      inputs,
+      common,
+      commonStamp: common?.stamp(record, frame, renderId, at) ?? 0,
+      values,
+      binds,
+      storage: bound.map((b) => this.storageOf(b.attribute!)),
+      generations: bound.map((b) => b.generation ?? Number.NaN),
+      first: false,
+    };
+  }
+
+  private storageOf(buffer: Buffered): Storage {
+    let s = this.storages.get(buffer);
+    if (s === undefined) this.storages.set(buffer, (s = { buffer, version: Number.NaN, renderId: Number.NaN }));
+    return s;
+  }
+
+  private rulesOf(monitor: object, rules: readonly RefreshWatch[]): ProgramRules | null {
+    let p = this.programs.get(monitor);
+    if (p === undefined) this.programs.set(monitor, (p = { ...newShared(), asks: rules.flatMap((rule) => (rule.shared === undefined ? [] : [() => rule.shared!()])) }));
+    return p.asks.length === 0 ? null : p;
+  }
+
+  private commonOf(monitor: object, material: THREE.Material, inputs: Inputs): CommonInputs {
+    let of = this.commons.get(monitor);
+    if (of === undefined) this.commons.set(monitor, (of = new WeakMap()));
+    let common = of.get(material);
+    if (common === undefined) of.set(material, (common = new CommonInputs(inputs)));
+    return common;
+  }
+
+  /** The record's life: ended when three drops it (its material, its object or its lights were disposed). */
+  private lifeOf(record: DrawRecord): Part['life'] {
+    const known = this.lifetimes.get(record);
+    if (known !== undefined) return known;
+    const life = { gone: false };
+    const { onDispose } = record;
+    record.onDispose = () => {
+      life.gone = true;
+      onDispose?.call(record);
+    };
+    this.lifetimes.set(record, life);
+    return life;
+  }
+
+  /** `lightsNode`: null in a pass drawn with its own material, whose programs read no light. */
+  private surroundingsOf(scene: THREE.Scene, lightsNode: LightsNode): Surroundings {
+    let s = lightsNode === null ? this.shadowed.get(scene) : this.lights.get(lightsNode);
+    if (s === undefined) {
+      s = newShared();
+      if (lightsNode === null) this.shadowed.set(scene, s);
+      else this.lights.set(lightsNode, s);
+    }
+    return s;
+  }
+
+  private aroundStamp(s: Surroundings, r: RendererParts, scene: THREE.Scene, lightsNode: LightsNode, renderId: number): number {
+    if (s.renderId === renderId) return s.stamp;
+    s.renderId = renderId;
+    see(s, 0, scene);
+    see(s, 1, environmentStamp(scene, renderId));
+    see(s, 2, r.contextNode?.id);
+    see(s, 3, r.contextNode?.version);
+    if (lightsNode === null) return s.stamp;
+    see(s, 4, lightsStamp(lightsNode, renderId));
+    // The programs' key for a scene and its lights: with another one every draw's program is asked for anew.
+    see(s, 5, r._nodes!.getCacheKey(scene, lightsNode));
+    return s.stamp;
+  }
+}
+
+const kept = new WeakMap<object, KeptDraws>();
+
+/** The counts of `renderer`'s kept draws since they were last taken (null: it keeps none). */
+export function takeKeptDrawCounts(renderer: object): KeptDrawCounts | null {
+  const k = kept.get(renderer);
+  if (k === undefined) return null;
+  const counts = { ...k.counts };
+  k.counts.kept = 0;
+  k.counts.asked = 0;
+  return counts;
+}
+
+/**
+ * Have `renderer` keep its draws (see the module's header). Installed before every other step of a draw, so what is
+ * kept is the draw as it is really made: the material, lights and object the steps round it chose.
+ */
+export function installKeptDraws(renderer: { renderObject: unknown }): void {
+  if (new URLSearchParams(pageSearch()).get(KEPT_DRAWS_URL_PARAM) === 'off') return;
+  const r = renderer as RendererParts;
+  const k = new KeptDraws(r.renderObject);
+  kept.set(r, k);
+  hearRefreshes((record: RefreshDraw, refresh) => kept.get((record as DrawRecord).renderer)?.heard(record as DrawRecord, refresh));
+  const { renderObject: base } = r;
+  r.renderObject = function renderObjectKept(this: RendererParts, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) {
+    if (this.backend.isWebGPUBackend !== true) {
+      base.call(this, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+      return;
+    }
+    k.draw(this, object, scene, camera, geometry, material, group, lightsNode ?? null, clippingContext ?? null, passId ?? null);
+  };
+}

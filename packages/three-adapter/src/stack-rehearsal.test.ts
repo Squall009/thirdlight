@@ -146,6 +146,26 @@ describe("a stack's own programs", () => {
     expect([own.make(1e9), frames]).toEqual([true, 1]);
   });
 
+  it('are made all at once where no frame waits for them, and by a frame that drew them', async () => {
+    const s = await stage();
+    let frames = 0;
+    const stack = (): OwnPrograms =>
+      new OwnPrograms(s.r as never, new THREE.Scene(), () => {
+        frames += 1;
+        s.frame();
+      });
+    const own = stack();
+    let left: readonly Promise<void>[] = [];
+    expect([s.counted(() => void (left = own.makeAll())), own.made]).toEqual([5, true]);
+    expect(own.makeAll(), 'what the driver was asked for, until it is there').toBe(left);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect([own.make(0), frames]).toEqual([true, 1]);
+    const drawn = stack();
+    drawn.drew();
+    expect([drawn.makeAll(), drawn.make(0), frames]).toEqual([[], true, 1]);
+  });
+
   it('of one whose frame throws are left to the frame that draws it, with the renderer put back', async () => {
     const s = await stage();
     const pass = new THREE.RenderTarget(4, 4);

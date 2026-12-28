@@ -42,7 +42,7 @@ import { buildsHighlights, cacheVisibility } from './surface-highlights';
 import { UNCACHED_LIGHT_CONTEXT, type LightSums } from './cluster-lights';
 import { SURFACE_TEXEL_LIT } from './surface-light-wgsl';
 import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
-import { addRefreshRule, refreshOnReplaced, type NeedsRefresh } from './observer-refresh';
+import { addRefreshRule, refreshOnReplaced, watched, type NeedsRefresh } from './observer-refresh';
 import { growStorageByCopy, sendStorage } from './storage-growth';
 
 /** TSL untyped: three's typings lag the node API used here. */
@@ -121,10 +121,16 @@ let tableRefreshInstalled = false;
  */
 function refreshOnGrowth(needs: NeedsRefresh, tex: SurfaceCacheTextures): NeedsRefresh {
   const refresh = refreshOnReplaced(needs, tex);
-  return (renderObject, frame) => {
+  const refreshed: NeedsRefresh = (renderObject, frame) => {
     tex.drawn = true;
     return refresh(renderObject, frame);
   };
+  return watched(refreshed, {
+    shared: () => {
+      tex.drawn = true;
+      return tex.revision;
+    },
+  });
 }
 
 /** Teach the node materials to refresh a reading draw when the lookup buffer or the saved pages it binds were replaced (idempotent). */

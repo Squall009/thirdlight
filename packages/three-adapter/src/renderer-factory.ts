@@ -48,6 +48,7 @@ import { registerClusteredLights } from './cluster-lights';
 import { registerFirstDraws } from './first-draws';
 import { registerProjectedDecals } from './projected-decals';
 import { installHeldDraws } from './held-draws';
+import { installKeptDraws } from './kept-draws';
 import { installLocalLightModes } from './local-lights';
 import { installTextureUnitGuard } from './texture-unit-guard';
 import { installAttributeRelease, installBindingRelease, installUnbuiltRelease, trackRenderer } from './dispose';
@@ -366,7 +367,9 @@ const BROWSER_DEPS: RendererFactoryDeps = {
     // And the clustered point and spot lights, and their heat map (a lighting debug view).
     registerClusteredLights();
     registerClusterHeat();
-    // First of the steps round a draw, so asked last: a draw never drawn waits for its program.
+    // First of the steps round a draw, so asked last: a draw about which nothing changed is given again as it was.
+    installKeptDraws(r as never);
+    // Then a draw never drawn, which waits for its program.
     registerFirstDraws(r as never);
     // And projected decals (each draw a decal can reach wears its material's decal variant).
     registerProjectedDecals(r as never);

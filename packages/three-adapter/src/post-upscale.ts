@@ -19,9 +19,10 @@
  * is.
  */
 import * as THREE from 'three';
-import { rtt, select, uniform } from 'three/tsl';
+import { select, uniform } from 'three/tsl';
 import { fsr1 } from 'three/examples/jsm/tsl/display/FSR1Node.js';
 
+import { drawnTexture } from './drawn-texture';
 import { drawInPart, partTexture, type TargetRoom } from './picture-part';
 import { targetsOf } from './seen-part';
 import { inRehearsal } from './stack-rehearsal';
@@ -55,7 +56,7 @@ export interface ScaledTexture {
 
 /** `color` at `scale` of the screen; `room`: what its texture is made for (null: the picture's own size, made again when that changes). */
 export function scaledTexture(color: N, scale: number, room: Readonly<TargetRoom> | null = null): ScaledTexture {
-  const drawn: N = rtt(color, null, null, { type: THREE.HalfFloatType, resolutionScale: scale });
+  const drawn: N = drawnTexture(color, { type: THREE.HalfFloatType, resolutionScale: scale });
   const target = drawn.renderTarget as THREE.RenderTarget;
   return {
     node: room === null ? drawn : partTexture(target.texture, drawInPart(target, room), drawn),
