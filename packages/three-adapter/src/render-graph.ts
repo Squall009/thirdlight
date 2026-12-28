@@ -315,6 +315,8 @@ export function entityOfObject(object: THREE.Object3D): string | null {
 /** An entity's node: its world matrix, the logical parent of what it shows (never in the scene). */
 export class EntityNode extends THREE.Object3D {
   readonly entityId: string;
+  /** A frame placed it: from then on another place is a move. */
+  placed = false;
   private readonly graph: RenderGraph;
 
   constructor(entityId: string, graph: RenderGraph) {
@@ -409,8 +411,8 @@ export class RenderGraph {
   private readonly movedSwitches = new Set<LodSwitch>();
   /** Told when a static shadow caster enters or leaves the scene (with it: where it stands) or moves (null: anywhere). */
   private staticChanged: ((where: THREE.Object3D | null) => void) | null = null;
-  /** Told whenever an entity node's world matrix is placed. */
-  private entityMoved: ((entityId: string) => void) | null = null;
+  /** Told of an entity's node: `before` one that a frame has placed is placed elsewhere, and `after` any is placed. */
+  private readonly entityMoved: Record<'before' | 'after', ((entityId: string) => void) | null> = { before: null, after: null };
   /** Told what enters and leaves the scene and whose matrix was written (the batcher regroups only on those). */
   private membership: BatchMembership | null = null;
   /** Nodes this graph moves itself (hoisting a static mesh's children and back): no watch reacts to them. */
@@ -432,9 +434,13 @@ export class RenderGraph {
     this.staticChanged = fn;
   }
 
-  /** Call `fn` whenever an entity node's world matrix is placed (null: clear). */
-  onEntityMoved(fn: ((entityId: string) => void) | null): void {
-    this.entityMoved = fn;
+  /**
+   * Call `fn` whenever an entity node's world matrix is placed (`after`), or before one that a frame has placed is
+   * placed elsewhere, its drawables still where they were (`before`: of a node made after its entity was first placed,
+   * from its second move on). Null: clear.
+   */
+  onEntityMoved(when: 'before' | 'after', fn: ((entityId: string) => void) | null): void {
+    this.entityMoved[when] = fn;
   }
 
   /** Tell `fn` of each subtree taken in for an entity from now on (null: no one): what it may draw, for its programs ahead. */
@@ -636,7 +642,10 @@ export class RenderGraph {
     const n = this.world.changedCount;
     for (let k = 0; k < n; k += 1) {
       const node = this.nodes.get(this.world.changedId(k));
-      if (node !== undefined) this.place(node);
+      if (node === undefined) continue;
+      if (node.placed) this.entityMoved.before?.(node.entityId);
+      node.placed = true;
+      this.place(node);
     }
     this.writes = { entities: n, drawables: this.placedNow, posed: 0 };
     this.writesTotal += n + this.placedNow;
@@ -1140,7 +1149,7 @@ export class RenderGraph {
     if (i === undefined) return;
     node.matrix.fromArray(this.world.world, i * 16);
     node.matrixWorld.copy(node.matrix);
-    this.entityMoved?.(node.entityId);
+    this.entityMoved.after?.(node.entityId);
     this.surfaces?.placed(node.entityId);
     const h = this.held.get(node);
     if (h === undefined) return;

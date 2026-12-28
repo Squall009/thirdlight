@@ -103,6 +103,15 @@ export function markStatic(root: THREE.Object3D, scope: string): void {
   });
 }
 
+/** What `root` holds is not static after all: the marks of {@link markStatic} go. */
+export function unmarkStatic(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh !== true) return;
+    delete o.userData[STATIC_KEY];
+    if ((o as THREE.InstancedMesh).isInstancedMesh === true) delete o.userData[STATIC_CASTER_KEY];
+  });
+}
+
 /** The static scope of a mesh (null: not static). */
 export function staticScopeOf(mesh: THREE.Object3D): string | null {
   const s = mesh.userData[STATIC_KEY];

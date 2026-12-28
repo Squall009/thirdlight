@@ -1,8 +1,9 @@
 /**
  * What a frame's renders draw, found in one walk of the scene. Three walks the whole scene for every render: a
  * two-pass frame with a sun shadow is three walks over every node of a city, most of them groups, copies out of
- * view and draws the pass has no use for. Here the scene is walked once, before the first render; each render is
- * then handed a flat list of its own draws as the scene's children, for as long as three looks through them.
+ * view and draws the pass has no use for. Here the scene is walked once, before the first render (by its flat lists:
+ * `flat-scene.ts`); each render is then handed a flat list of its own draws as the scene's children, for as long as
+ * three looks through them.
  *
  * Three stays the judge: it tests what it is handed again (visible, layers, frustum) and sorts it, so a list may
  * hold too much, never too little of what is seen. What gives its children more than a place (a light, a level of detail, a group
@@ -19,6 +20,7 @@
 import * as THREE from 'three';
 
 import { seenFrustum } from './aimed-camera';
+import { flatSceneOf } from './flat-scene';
 import { objectLightLayers } from './light-layers';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { passCastersOf } from './pass-casters';
@@ -26,14 +28,6 @@ import { casterMeetsRegion, castsWithin, isStaticCaster } from './shadow-casters
 
 type Drawable = THREE.Object3D & {
   isMesh?: boolean;
-  isSprite?: boolean;
-  isLine?: boolean;
-  isPoints?: boolean;
-  isLight?: boolean;
-  isLOD?: boolean;
-  isGroup?: boolean;
-  isBundleGroup?: boolean;
-  isClippingGroup?: boolean;
   isSkinnedMesh?: boolean;
   isInstancedMesh?: boolean;
   boundingSphere?: THREE.Sphere | null;
@@ -258,8 +252,7 @@ export class PassDrawList {
   }
 
   private walk(scene: THREE.Object3D): void {
-    const { children } = scene;
-    for (let i = 0; i < children.length; i += 1) this.visit(children[i] as Drawable);
+    flatSceneOf(scene).look(scene, this.visit, this.handWhole);
   }
 
   /** Whether a render can be handed a list: a scene was walked, and none is handed now. */
@@ -346,24 +339,18 @@ export class PassDrawList {
     scene.children = this.handed;
   }
 
-  private visit(o: Drawable): void {
-    if (!o.visible) return;
-    if (o.isLight === true || o.isLOD === true || o.isBundleGroup === true || o.isClippingGroup === true || (o.isGroup === true && o.renderOrder !== 0)) {
-      this.whole.push(o);
-      return;
-    }
-    const { children } = o;
-    for (let i = 0; i < children.length; i += 1) this.visit(children[i] as Drawable);
-    if (o.isMesh !== true && o.isSprite !== true && o.isLine !== true && o.isPoints !== true) return;
+  private readonly handWhole = (o: THREE.Object3D): void => void this.whole.push(o);
+
+  private readonly visit = (o: THREE.Object3D): void => {
     const casts = o.castShadow;
-    const seen = (o.layers.mask & this.viewMask) !== 0 && !this.outside(o);
+    const seen = (o.layers.mask & this.viewMask) !== 0 && !this.outside(o as Drawable);
     if (casts) {
       this.casters.push(o);
       if (this.placing) this.place(o);
     }
     if (seen) this.inView.push(o);
-    if ((casts || seen) && children.length > 0) this.parents.push(o);
-  }
+    if ((casts || seen) && o.children.length > 0) this.parents.push(o);
+  };
 
   private place(o: THREE.Object3D): void {
     const s = castsWithin(o, _sphere);

@@ -189,7 +189,7 @@ export class AdapterModels {
       const realization = result.realization;
       this.realization = realization;
       this.graph = graph;
-      graph.onEntityMoved((id) => {
+      graph.onEntityMoved('after', (id) => {
         this.realization?.notifyMoved?.(id);
         this.hanging?.moved(id);
       });
@@ -430,7 +430,7 @@ export class AdapterModels {
    */
   dispose(): void {
     if (this.realization === null) return;
-    this.graph?.onEntityMoved(null);
+    this.graph?.onEntityMoved('after', null);
     try {
       this.realization.dispose();
     } catch {

@@ -199,6 +199,13 @@ on an export's URL they apply directly):
   `viewDrawn` those whose view draw holds triangles, `merged` objects; Static
   objects in view with `viewDrawn` at 0 draw only their shadows, and this
   switch is the comparison);
+- `?atRest=off` — only objects marked Static count as static. Without it Play
+  and exports treat a scene's model as static too when nothing on it or above
+  it moves it or may (no script, animation, body, mover or network component;
+  not one spawned or kept loaded): it is merged and its shadow kept. One that
+  another object's script moves all the same counts as moving from then on.
+  Lighting reads the mark alone, so mark what a bake or the surface cache is
+  to hold;
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
 - `?shadowView=off` — the map with the moving casters drawn whole every frame,
   instead of only the part of it the view looks up (about a third in a
