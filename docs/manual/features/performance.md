@@ -20,7 +20,8 @@ frames reads its milliseconds from; on a game's page, while its frames are shown
 drawing leaves of the frame less 4 ms, at least 15 % of it: each in proportion to its slice, what one leaves passed
 on, one that ran over waiting until its next parts made up for it; a player's voxel edit alone does not wait,
 and where the frames last more than two and a half intervals without these systems, as with software graphics,
-each has its slice whatever the others take), the tier's memory budgets with the bytes each system holds now
+each has its slice whatever the others take; behind a solid loading screen each has 25 ms,
+[Game flow](../concepts/game-flow.md)), the tier's memory budgets with the bytes each system holds now
 (`MEMORY_BUDGET_BY_TIER` beside the frame budget: one entry per budget a system keeps, each the constant that
 system reads, summed against the tier's page and GPU target; `counters.memory`, the Profiler tab's Memory
 table), and the last long frames with what every thread did over them. A page's tools read all of it as plain

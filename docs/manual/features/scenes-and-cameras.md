@@ -271,7 +271,9 @@ then comes into the picture over the next frames, as many objects a frame as
 fit about an eighth of it (two thousand objects take a second or two), and
 the picture never stops for it: an object that needs a new shader appears
 when that is built, one with new textures when the graphics card has them (they
-go there a few a frame). A scene that is unloaded goes the same way, its lights
+go there a few a frame). Behind a loading screen that lets nothing of the
+picture be seen, all of it comes at once and is ready much sooner
+([Game flow](../concepts/game-flow.md)). A scene that is unloaded goes the same way, its lights
 at once. A scene that takes another's place (`unload`) is shown whole in one
 frame, and the last picture stays until its shaders are built: to walk from
 one part of a world into the next without a stop, load the next scene without

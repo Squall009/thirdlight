@@ -62,6 +62,18 @@ few engine tools. This keeps the engine usable for any kind of game.
   collision under a player, the far field, the light round the camera, the
   shaders: `programs`).
   `waitReady: false` ends the transition as the scene arrives.
+- **A solid loading screen loads faster.** While nothing of the picture can be
+  seen, the page makes the scene that comes in all at once, its shaders once,
+  for the light and the look the scene has when all of it is there, and the
+  work it would spread over many frames (ground, props, textures) takes the
+  time it needs. The frames meanwhile are few; what lies over the picture
+  still moves. A picture is not seen while a fade is fully dark, or while a
+  UI document's outermost widget lies over the whole view with a solid
+  `background` (`#rrggbb`, no opacity, filter or fade on it at that moment).
+  A loading picture with a see-through edge, or a panel over a part of the
+  view, leaves the picture to be seen: the scene then comes in a little a
+  frame beside a picture that stays smooth, which takes several times as long
+  in a big level. A menu over a scene that was already seen changes nothing.
 - **The start scene behind a loading screen.** The start scenes are in at
   Play's start with no load of their own; they are held the same way: from
   the first step `ctx.scenes.transition()` names a start scene in its
