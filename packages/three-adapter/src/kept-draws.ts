@@ -13,6 +13,11 @@
  * place (`node-inputs.ts`). Alike, the draw is recorded and nothing else is done. Anything else, a change or only a
  * doubt, goes the whole way through three, and the draw is kept again once it has settled.
  *
+ * A draw three refreshes every time, in a pass that asks for no motion, is tried after a few such times: it may do so
+ * for what was written into its buffers alone. A batch in the maps of the lamps, whose copies are listed anew for each,
+ * never settles, and is the same draw each time but for that list. One that something else changes about every time
+ * is tried ever more seldom.
+ *
  * Its buffers have to be the same ones, those its program reads as storage too; what is written into them is sent
  * before the draw, by whichever draw comes first. The draws of a program that three compares without asking what it
  * reads (its material has no nodes) are asked what it works out from the object when something was written into their
@@ -30,6 +35,7 @@ import { RenderObjectRefreshType } from 'three/webgpu';
 
 import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { casterDrawn } from './graph-share';
+import { MOTION_TARGET } from './motion-vectors';
 import { collectsDraws } from './node-builds';
 import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
 import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from './observer-refresh';
@@ -97,6 +103,7 @@ interface RendererParts {
   getRenderTarget(): object | null;
   getOutputRenderTarget(): object | null;
   getCanvasTarget(): object | null;
+  getMRT(): { has(name: string): boolean } | null;
 }
 
 type Nodes = NonNullable<RendererParts['_nodes']>;
@@ -160,8 +167,9 @@ interface Kept {
   /** Its own code round its draw ({@link drawsAsChosen}). */
   before: THREE.Object3D['onBeforeRender'];
   after: THREE.Object3D['onAfterRender'];
-  /** It is to go through three until it is kept anew: something changed. */
+  /** It is to go through three until it is kept anew: something changed. How often it was drawn as it was before that. */
   stale: boolean;
+  redrawn: number;
   parts: readonly Part[];
   readonly world: Float64Array;
   receives: boolean;
@@ -198,6 +206,16 @@ interface Heard {
   readonly records: DrawRecord[];
   full: boolean;
 }
+
+/** The full refreshes of a record since keeping its draw was last tried, and how many it takes to try. */
+interface Refreshed {
+  times: number;
+  wait: number;
+}
+
+/** The full refreshes after which keeping a draw is tried, and the most it takes once that was in vain. */
+const REFRESHES_BEFORE_TRY = 3;
+const REFRESHES_BEFORE_TRY_MOST = 96;
 
 const { FULL } = RenderObjectRefreshType;
 
@@ -258,6 +276,7 @@ class KeptDraws {
   private readonly lifetimes = new WeakMap<DrawRecord, Part['life']>();
   /** When a record was first left as it was since its last full refresh. */
   private readonly quietSince = new WeakMap<DrawRecord, number>();
+  private readonly refreshed = new WeakMap<DrawRecord, Refreshed>();
   private hearing: Heard | null = null;
 
   constructor(private readonly base: RenderObjectFn) {}
@@ -300,6 +319,7 @@ class KeptDraws {
         return;
       }
       k.stale = true;
+      this.lasted(k.parts[0]!.record, k.redrawn);
     }
     const around = this.hearing;
     const h: Heard = { records: [], full: false };
@@ -313,8 +333,10 @@ class KeptDraws {
       this.hearing = around;
     }
     this.counts.asked += 1;
-    if (h.full || h.records.length === 0 || !this.settled(h.records, r)) return;
-    const kept = this.keep(k, h.records, r, { object, scene, camera, geometry, material, over, lightsNode, clipping, passId, context });
+    const { records, full } = h;
+    if (records.length === 0 || !(full ? this.triedNow(records[0]!, r) : this.settled(records, r))) return;
+    const kept = this.keep(k, records, r, { object, scene, camera, geometry, material, over, lightsNode, clipping, passId, context });
+    if (kept === null && full) this.lasted(records[0]!, 0);
     if (kept === null || k !== null) return;
     kept.next = first;
     // (The render's own context: a pass drawn within this draw had others.)
@@ -331,6 +353,26 @@ class KeptDraws {
       if (since === undefined || since === now) settled = false;
     }
     return settled;
+  }
+
+  /** Whether to keep a draw three just refreshed fully, as it did the last few times: all that it hangs on is as it was sent with it. */
+  private triedNow(record: DrawRecord, r: RendererParts): boolean {
+    // (A picture with motion in it is owed one more, for the place the object had.)
+    if (r.getMRT()?.has(MOTION_TARGET) === true) return false;
+    let of = this.refreshed.get(record);
+    if (of === undefined) this.refreshed.set(record, (of = { times: 0, wait: REFRESHES_BEFORE_TRY }));
+    of.times += 1;
+    if (of.times < of.wait) return false;
+    of.times = 0;
+    return true;
+  }
+
+  /** Its draw, once kept, was drawn `times` times as it was. */
+  private lasted(record: DrawRecord, times: number): void {
+    const of = this.refreshed.get(record);
+    if (of === undefined) return;
+    of.times = 0;
+    of.wait = times > of.wait ? REFRESHES_BEFORE_TRY : Math.min(2 * of.wait, REFRESHES_BEFORE_TRY_MOST);
   }
 
   /** Whether everything `k`'s last answer hung on is as it was. */
@@ -435,6 +477,7 @@ class KeptDraws {
 
   private redraw(k: Kept, r: RendererParts): void {
     this.counts.kept += 1;
+    k.redrawn += 1;
     this.send(k);
     const { drawRange } = k.geometry;
     const { renderId } = r._nodes!.nodeFrame;
@@ -478,6 +521,7 @@ class KeptDraws {
       before: d.object.onBeforeRender,
       after: d.object.onAfterRender,
       stale: false,
+      redrawn: 0,
       parts,
       receives: d.object.receiveShadow,
       side: d.material.side,

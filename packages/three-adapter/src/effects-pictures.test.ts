@@ -65,6 +65,15 @@ function sortedFor(): number[] {
 afterEach(() => vi.restoreAllMocks());
 
 describe('effects in several pictures of one frame', () => {
+  it('are drawn once in each, both sides together', () => {
+    const p = playing([SMOKE, SPARKS, TRAIL], 'webgl2', [pictureFrom(0, 20)]);
+    for (const id of ['smoke', 'sparks', 'trail']) {
+      const { transparent, side, forceSinglePass } = p.meshOf(id).material as THREE.Material;
+      // (three draws what is seen through and two-sided twice, unless it is held to one pass.)
+      expect({ transparent, side, forceSinglePass }).toEqual({ transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
+    }
+  });
+
   it('move once; those that blend are sorted for each picture just before it is drawn, the others gathered once', () => {
     const [first, second] = [pictureFrom(0, 20), pictureFrom(1, -20)];
     const p = playing([SMOKE, SPARKS], 'webgpu', [first, second]);

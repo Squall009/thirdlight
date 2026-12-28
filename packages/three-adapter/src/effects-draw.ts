@@ -206,6 +206,10 @@ export function applyBlend(m: THREE.Material, blend: string): void {
   m.transparent = blend !== 'opaque';
   m.depthWrite = blend === 'opaque';
   m.side = THREE.DoubleSide;
+  // Both sides in one draw: three draws a two-sided thing that is seen through twice, its back faces first. A picture
+  // that stands before the camera shows one of its sides, and of many small models the back faces of all would come
+  // before the front ones of any.
+  m.forceSinglePass = true;
   switch (blend) {
     case 'additive':
       addLight(m);

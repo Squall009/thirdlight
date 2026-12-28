@@ -278,7 +278,7 @@ describe('static set draws', () => {
     expect(unlocked.passes(2)).toEqual([un, 0]);
   });
 
-  it('keeps skinned batches static and uploads a shared SkinPalettes buffer at most once per version across colour and plain shadow passes', () => {
+  it('keeps skinned batches static and sends a shared SkinPalettes buffer once per version, with no batch refreshed for it, in colour and plain shadow passes', () => {
     installMotionVectors();
     installAttributeInstancing();
     const { SHARED, NONE } = RenderObjectRefreshType;
@@ -343,9 +343,23 @@ describe('static set draws', () => {
     };
     const colorObserver = makeObserver(colorMat);
     const shadowObserver = makeObserver(shadowMat);
+    /** three's record of the buffers each renderer holds: what was sent, by the version it had. */
+    const held = new Map<object, { sent: number; readonly versions: Map<object, number> }>();
+    const heldBy = (renderer: object): { sent: number; readonly versions: Map<object, number> } => {
+      if (!held.has(renderer)) held.set(renderer, { sent: 0, versions: new Map() });
+      return held.get(renderer)!;
+    };
     const batches = rawInsts.map((inst) => {
-      const attributes = { disposeVersion: 0, has: () => true };
       const buildPass = (mat: THREE.Material, observer: Observer, renderer: object) => {
+        const attributes = {
+          disposeVersion: 0,
+          has: () => true,
+          update: (a: { version: number }) => {
+            const h = heldBy(renderer);
+            if (h.versions.get(a) !== a.version) h.sent += 1;
+            h.versions.set(a, a.version);
+          },
+        };
         const renderObject = { object: inst.mesh, material: mat, geometry: inst.mesh.geometry, lightsNode, bundle: null, scene, context, renderer, _geometries: { attributes }, getVertexBuffers: () => [], getIndex: () => null };
         return { observer, renderObject };
       };
@@ -362,6 +376,13 @@ describe('static set draws', () => {
       return batches.map((b) => b[kind].observer.needsRefresh(b[kind].renderObject, { renderer, renderId }));
     };
     const countOf = (answers: number[], want: number): number => answers.filter((a) => a === want).length;
+    /** How often the pool was sent to `renderer` since the last read. */
+    const sent = (renderer: object): number => {
+      const h = heldBy(renderer);
+      const { sent: n } = h;
+      h.sent = 0;
+      return n;
+    };
 
     // Frame 1: first draw initializes every batch in colour and shadow passes.
     expect(runPass('shadow', shadowRenderer)).toEqual([FULL, FULL, FULL, FULL]);
@@ -371,31 +392,28 @@ describe('static set draws', () => {
     poseFrame();
     expect(runPass('color', colorRenderer)).toEqual([FULL, FULL, FULL, FULL]);
 
-    // Frames 3-5: palette updates toggle frameValue and bump attribute.version; only 1 batch uploads per renderer.
+    // Frames 3-5: palette updates toggle frameValue and bump attribute.version; the pool is sent once, and no batch is refreshed for it.
+    sent(colorRenderer);
     for (let f = 0; f < 3; f += 1) {
       poseFrame();
-      const answers = runPass('color', colorRenderer);
-      expect(countOf(answers, FULL)).toBe(1);
-      expect(countOf(answers, SHARED)).toBeLessThanOrEqual(1);
-      expect(countOf(answers, NONE)).toBeGreaterThanOrEqual(2);
+      expect(runPass('color', colorRenderer)).toEqual([SHARED, NONE, NONE, NONE]);
+      expect(sent(colorRenderer)).toBe(1);
     }
 
-    // Everyone stands still: the other half catches up in one more upload, then no batch uploads anything.
+    // Everyone stands still: the other half catches up in one more upload, then nothing is sent.
     pool.write();
-    expect(countOf(runPass('color', colorRenderer), FULL)).toBe(1);
+    runPass('color', colorRenderer);
+    expect(sent(colorRenderer)).toBe(1);
     pool.write();
-    expect(countOf(runPass('color', colorRenderer), FULL)).toBe(0);
+    runPass('color', colorRenderer);
+    expect(sent(colorRenderer)).toBe(0);
 
-    // Two-pass frame sharing one renderer: shadow uploads once; colour gets 0 FULL, 1 SHARED, 3 NONE.
+    // Two passes of a frame, each its own renderer's here: the pool is sent to each once.
     poseFrame();
-    const sharedRenderer = colorRenderer;
-    const shadowAnswers = runPass('shadow', sharedRenderer);
-    expect(countOf(shadowAnswers, FULL)).toBe(1);
-    expect(countOf(shadowAnswers, NONE)).toBe(3);
-    const colorAnswers = runPass('color', sharedRenderer, false);
-    expect(countOf(colorAnswers, FULL)).toBe(0);
-    expect(countOf(colorAnswers, SHARED)).toBe(1);
-    expect(countOf(colorAnswers, NONE)).toBe(3);
+    sent(shadowRenderer);
+    expect(runPass('shadow', shadowRenderer)).toEqual([SHARED, NONE, NONE, NONE]);
+    expect(runPass('color', colorRenderer, false)).toEqual([SHARED, NONE, NONE, NONE]);
+    expect([sent(shadowRenderer), sent(colorRenderer)]).toEqual([1, 1]);
 
     // Pool growth swaps StorageBufferAttribute identity: all 4 batches rebind once, then settle back to <= 1 FULL.
     const bigSkels = Array.from({ length: 20 }, () => {
@@ -409,9 +427,9 @@ describe('static set draws', () => {
     pool.write();
     expect(runPass('color', colorRenderer)).toEqual([FULL, FULL, FULL, FULL]);
     poseFrame();
-    const afterGrow = runPass('color', colorRenderer);
-    expect(countOf(afterGrow, FULL)).toBe(1);
-    expect(countOf(afterGrow, NONE)).toBeGreaterThanOrEqual(2);
+    sent(colorRenderer);
+    expect(countOf(runPass('color', colorRenderer), FULL)).toBe(0);
+    expect(sent(colorRenderer)).toBe(1);
 
     // Updating one batch's instance buffer refreshes only that batch (draw 0 takes SHARED once per renderId).
     batches[2]!.inst.markChanged();

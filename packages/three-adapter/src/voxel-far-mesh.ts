@@ -49,6 +49,7 @@ import * as TSLTyped from 'three/tsl';
 import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
 import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
+import { choosesWhatIsDrawn } from './draw-hooks';
 import { markOwnMatrices } from './scene-matrices';
 import { markStaticDraw } from './static-draws';
 import { disposeObjectTree } from './dispose';
@@ -793,17 +794,17 @@ export class VoxelFarView {
       // Culled node by node on the GPU where the frame has the pyramid path, drawn after it (voxel-far-cull.ts).
       const copies = draws.count > 0 ? new FarNodeCopies(mesh, draws.buffer, draws.boxes, draws.count, this.cover) : null;
       g.copies = copies;
-      mesh.onBeforeRender = (_r, scene, camera) => {
+      mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => {
         this.checkPalette(camera);
         copies?.beforeDraw(scene, scene.overrideMaterial === null);
-      };
+      });
     } else {
       const geo = groupGeometry(this.opts.grid, g, [...g.nodes.values()]);
       g.triangles = (geo.index?.count ?? 0) / 3;
       g.brickCount = 0;
       g.bytes = geometryBytes(geo);
       mesh = new THREE.Mesh(geo, this.farMaterial());
-      mesh.onBeforeRender = (_r, _s, camera) => this.checkPalette(camera);
+      mesh.onBeforeRender = choosesWhatIsDrawn((_r, _s, camera) => this.checkPalette(camera));
     }
     g.drawnNodes = g.nodes.size;
     this.triangles += g.triangles;
