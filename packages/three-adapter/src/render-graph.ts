@@ -133,8 +133,13 @@ interface LodSwitch {
   kept: THREE.LOD['levels'] | null;
   /** The level drawn (-1: none picked yet). */
   active: number;
-  /** The camera's travel ({@link RenderGraph} `lodPick`) up to which its level cannot change while it stands still. */
+  /**
+   * While it stands still its level cannot change before the camera's travel ({@link RenderGraph} `lodPick`) reaches
+   * `due`, nor before the camera is `dueOut` m from where it was when all were looked at last (one that sways where it
+   * stands travels on and on).
+   */
   due: number;
+  dueOut: number;
   readonly parts: Part[];
 }
 
@@ -180,10 +185,18 @@ function lensesOf(cameras: THREE.Camera | readonly THREE.Camera[], lenses: Lense
   return count;
 }
 
+/** How far the eye at `i` of two sets of lenses is from the one to the other (m). */
+function between(a: Lenses, b: Lenses, i: number): number {
+  const dx = a[i]! - b[i]!;
+  const dy = a[i + 1]! - b[i + 1]!;
+  const dz = a[i + 2]! - b[i + 2]!;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
 /** Scratch: where the cameras are. */
 const _lenses: Lenses = new Float64Array(MOST_VIEWS * LENS);
 
-/** The camera's travel (m) after which every LOD is looked at again; between, only those it can reach before then. */
+/** How far (m) the camera goes until every LOD is looked at again; between, only those it can reach before then. */
 const LOD_SWEEP_M = 2;
 
 /** A node moved out from below a mesh (its offset baked), put back when the subtree leaves. */
@@ -389,10 +402,10 @@ export class RenderGraph {
   private writesTotal = 0;
   private placedNow = 0;
   /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at. */
-  private readonly lodPick = { lenses: new Float64Array(MOST_VIEWS * LENS), count: 0, dirty: true, revision: -1, travel: 0, sweepAt: 0, near: new Set<LodSwitch>() };
+  private readonly lodPick = { lenses: new Float64Array(MOST_VIEWS * LENS), swept: new Float64Array(MOST_VIEWS * LENS), count: 0, dirty: true, revision: -1, travel: 0, sweepAt: 0, near: new Set<LodSwitch>() };
   /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same). */
   lodTuning = new LodTuning();
-  /** LODs of animated hierarchies posed since the last pick (the camera still: only they can change level). */
+  /** LODs new here, placed or posed since the last pick: with the camera still, only they can change level. */
   private readonly movedSwitches = new Set<LodSwitch>();
   /** Told when a static shadow caster enters or leaves the scene (with it: where it stands) or moves (null: anywhere). */
   private staticChanged: ((where: THREE.Object3D | null) => void) | null = null;
@@ -667,7 +680,6 @@ export class RenderGraph {
     if (by === null) node.updateMatrixWorld(true);
     else for (const o of hung) o.updateMatrixWorld(true);
     for (const p of parts) if (p.posed) setAuto(p.object, false, false);
-    // Only these LODs moved: the next pick looks at them alone while the camera stays.
     for (const sw of h.switches) this.movedSwitches.add(sw);
     if (this.membership !== null) for (const p of parts) if (p.listed) this.membership.moved(p.object);
     return parts.length;
@@ -685,17 +697,16 @@ export class RenderGraph {
     const tuning = this.lodTuning;
     const kept = pick.lenses;
     let all = pick.dirty || count !== pick.count || tuning.revision !== pick.revision;
-    /** How far the eye that came farthest did, and the most a metre counts for in a lens. */
+    /** How far the eye that came farthest did since the last frame, and since all were looked at; the most a metre counts for in a lens. */
     let came = 0;
+    let out = 0;
     let most = 0;
     for (let i = 0; i < count * LENS; i += LENS) {
       const zoom = _lenses[i + 3]!;
       all ||= zoom !== kept[i + 3];
       most = Math.max(most, 1 / zoom);
-      const dx = _lenses[i]! - kept[i]!;
-      const dy = _lenses[i + 1]! - kept[i + 1]!;
-      const dz = _lenses[i + 2]! - kept[i + 2]!;
-      came = Math.max(came, Math.sqrt(dx * dx + dy * dy + dz * dz));
+      came = Math.max(came, between(_lenses, kept, i));
+      out = Math.max(out, between(_lenses, pick.swept, i));
     }
     const still = !all && came === 0;
     // How far the cameras have come in all: a LOD that stands still is looked at again once that could have brought one
@@ -705,11 +716,13 @@ export class RenderGraph {
     const moved = this.movedSwitches;
     // All of them are gone through once every few metres; between, those that come due before the next time.
     const { near } = pick;
-    const sweep = all || (!still && travel >= pick.sweepAt);
+    const sweep = all || (!still && travel >= pick.sweepAt && out >= LOD_SWEEP_M);
     if (sweep) {
       near.clear();
       pick.sweepAt = travel + LOD_SWEEP_M;
-    } else if (!still) for (const sw of near) if (travel >= sw.due) moved.add(sw);
+      pick.swept.set(_lenses);
+      out = 0;
+    } else if (!still) for (const sw of near) if (travel >= sw.due && out >= sw.dueOut) moved.add(sw);
     const which: Iterable<LodSwitch> = sweep ? this.switches : moved;
     pick.dirty = false;
     pick.count = count;
@@ -717,15 +730,18 @@ export class RenderGraph {
     pick.revision = tuning.revision;
     for (const sw of which) {
       if (!all && travel < sw.due && !moved.has(sw)) {
-        if (sw.due < pick.sweepAt) near.add(sw);
+        sw.dueOut = sw.due - travel;
+        if (sw.dueOut < LOD_SWEEP_M) near.add(sw);
         continue;
       }
       const counts = perMetre(sw, tuning.bias);
       const distance = metresTo(sw, _lenses, count) * counts;
       const levels = this.levelsOf(sw);
       const level = pickLodLevel(levels, distance, sw.active, tuning.hysteresis);
-      sw.due = travel + lodSwitchGap(levels, distance, tuning.hysteresis) / (counts * most);
-      if (sw.due < pick.sweepAt) near.add(sw);
+      const gap = lodSwitchGap(levels, distance, tuning.hysteresis) / (counts * most);
+      sw.due = travel + gap;
+      sw.dueOut = gap - out;
+      if (sw.due < pick.sweepAt || sw.dueOut < LOD_SWEEP_M) near.add(sw);
       if (level === sw.active) continue;
       if (sw.active >= 0) tuning.switches += 1;
       sw.active = level;
@@ -950,10 +966,10 @@ export class RenderGraph {
       const lod = o as THREE.LOD;
       if (lod.isLOD === true) {
         const ms = lod.userData[LOD_MODEL_SCALE_KEY] as unknown;
-        const sw: LodSwitch = { lod, owner: sub, root, offset: baked ? offsetOf(lod) : null, modelScale: typeof ms === 'number' && ms > 0 ? ms : 1, entityId: node?.entityId ?? null, kept: null, active: -1, due: 0, parts: [] };
+        const sw: LodSwitch = { lod, owner: sub, root, offset: baked ? offsetOf(lod) : null, modelScale: typeof ms === 'number' && ms > 0 ? ms : 1, entityId: node?.entityId ?? null, kept: null, active: -1, due: 0, dueOut: 0, parts: [] };
         h.switches.push(sw);
         this.switches.add(sw);
-        this.lodPick.dirty = true;
+        this.movedSwitches.add(sw);
         // Children that are not levels are drawn always (three draws every child of a LOD it shows).
         const levelObjects = new Set(lod.levels.map((l) => l.object));
         const others = lod.children.filter((c) => !levelObjects.has(c));
@@ -1142,7 +1158,7 @@ export class RenderGraph {
     for (const sw of h.switches) {
       if (sw.offset === null) continue;
       sw.lod.matrixWorld.multiplyMatrices(node.matrixWorld, sw.offset);
-      this.lodPick.dirty = true;
+      this.movedSwitches.add(sw);
     }
   }
 

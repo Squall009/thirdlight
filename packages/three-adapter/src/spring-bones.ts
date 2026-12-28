@@ -543,9 +543,9 @@ export class SpringBones {
   /**
    * Swing the joints of the model as posed now. `seconds`: the page's clock (standing still while the game is paused);
    * `wanted`: whether it is near enough to be worth it (fades out and in); `air`: the wind here; `bodies`: those near
-   * enough to touch it.
+   * enough to touch it; `most`: how long a step may be (s).
    */
-  update(seconds: number, amounts: SpringAmounts, air: Readonly<SpringAir>, wanted = true, bodies: readonly TouchBody[] = NOBODY): void {
+  update(seconds: number, amounts: SpringAmounts, air: Readonly<SpringAir>, wanted = true, bodies: readonly TouchBody[] = NOBODY, most = 1 / SPRING_HZ): void {
     const passed = this.last === null ? Number.POSITIVE_INFINITY : seconds - this.last;
     const fresh = !(passed >= 0 && passed < SPRING_STALE_S);
     const dt = fresh ? 0 : passed;
@@ -569,7 +569,7 @@ export class SpringBones {
         this.was.set(this.x);
       }
     } else {
-      const steps = Math.min(SPRING_MAX_STEPS, Math.ceil(dt * SPRING_HZ - 0.05));
+      const steps = Math.min(SPRING_MAX_STEPS, Math.ceil(dt / most - 0.05));
       for (let k = 1; k <= steps; k += 1) this.step(k / steps, dt / steps, dt, amounts, air, bodies);
     }
     this.turn(amounts);

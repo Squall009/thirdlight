@@ -332,6 +332,9 @@ describe('RenderGraph: only what moved, one LOD level, flat model files', () => 
         heading += rnd() - 0.5;
         camera.position.x += Math.cos(heading) * 0.12;
         camera.position.z += Math.sin(heading) * 0.12;
+      } else if (f % 100 >= 50) {
+        // It breathes where it stands.
+        camera.position.x += Math.cos(f) * 0.03;
       }
       others[0].position.set(20 * Math.cos(f / 90), 0, 20 * Math.sin(f / 70));
       others[0].zoom = f % 200 > 150 ? 3 : 1;
@@ -355,6 +358,43 @@ describe('RenderGraph: only what moved, one LOD level, flat model files', () => 
       }
       expect(a.drawn(), `frame ${f}`).toEqual(every.drawn());
     }
+  });
+
+  it('while the camera sways where it stands and one object goes about, only that one is looked at, and what is about to switch', () => {
+    const scene = new THREE.Scene();
+    const graph = new RenderGraph(scene, () => false);
+    let looks = 0;
+    const add = (id: string, z: number): void => {
+      const lod = new THREE.LOD();
+      for (let l = 0; l < 3; l += 1) lod.addLevel(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()), l * 20);
+      graph.addEntity(id, null);
+      graph.world.setLocal(id, [0, 0, z], [0, 0, 0, 1], [1, 1, 1]);
+      graph.nodeFor(id)!.add(lod);
+      graph.update();
+      const { matrixWorld } = lod;
+      Object.defineProperty(lod, 'matrixWorld', { get: () => ((looks += 1), matrixWorld) });
+    };
+    // Half a metre apart along the way it looks: one stands where it switches, its neighbours half a metre off it.
+    for (let i = 0; i < 40; i += 1) add(`o${i}`, -10 - i / 2);
+    const camera = new THREE.PerspectiveCamera();
+    const frame = (f: number, id: string | null): number => {
+      if (id !== null) graph.world.setLocal(id, [f / 100, 0, -10], [0, 0, 0, 1], [1, 1, 1]);
+      graph.update();
+      looks = 0;
+      camera.position.set(1.5 + 0.02 * Math.sin(f), 0.02 * Math.cos(f / 7), 0.02 * Math.cos(f));
+      graph.updateLods(camera);
+      return looks;
+    };
+    const one = frame(0, null) / 40;
+    expect(one).toBeGreaterThanOrEqual(1);
+    // (It sways a dozen metres in all.)
+    const each = Array.from({ length: 600 }, (_, f) => frame(f + 1, 'o5'));
+    expect(Math.max(...each)).toBeLessThanOrEqual(2 * one);
+    // Something new here is looked at, and nothing else for it.
+    add('late', -12);
+    expect(frame(700, null)).toBeLessThanOrEqual(2 * one);
+    expect(graph.counts().lodSwitches).toBe(41);
+    expect(scene.children).toHaveLength(41);
   });
 
   it('gives an object the level of the picture that shows it largest, and none only where no picture shows it', () => {
