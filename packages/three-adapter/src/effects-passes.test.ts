@@ -77,6 +77,8 @@ const SMOKE = {
 interface Stage {
   readonly d: ReturnType<typeof device>;
   readonly player: EffectsPlayer;
+  /** How many passes three itself looked at. */
+  readonly looked: { passes: number };
   /** Whether frames are drawn (builds go to the background). */
   live: boolean;
   start(handle: number): void;
@@ -93,12 +95,16 @@ async function stage(): Promise<Stage> {
   const d = device();
   const r = new THREE.WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement, device: d.gpu as never });
   await r.init();
+  const looked = { passes: 0 };
+  const compute = r.compute.bind(r);
+  r.compute = ((passes: never[]) => ((looked.passes += passes.length), compute(passes))) as never;
   const player = createEffectsPlayer({ scene: new THREE.Scene(), defs: [SMOKE], loadTexture: async () => null });
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
   camera.position.z = 20;
   const s: Stage = {
     d,
     player,
+    looked,
     live: true,
     start: (handle) => player.request({ op: 'play', effectId: 'smoke', handle, entityId: null, position: [0, 0, 0], params: null, source: 'script' }, () => undefined),
     frame: (away = false) => {
@@ -157,6 +163,20 @@ describe('effect passes built while frames are drawn', () => {
     // The shared ones once, and both plays' gathers.
     expect(s.d.ran.length).toBeGreaterThanOrEqual(5);
     expect(s.d.atOnce, 'no frame waited for one').toEqual([]);
+    s.player.dispose();
+  });
+
+  it('three looks only at what a frame has something new for: the plays\' slots, and where the eye is', async () => {
+    const s = await stage();
+    s.start(1);
+    s.start(2);
+    await s.giveAll();
+    s.frame();
+    s.d.ran.length = 0;
+    s.looked.passes = 0;
+    s.frame();
+    // The first pass of the step and the first of the order; the others, both gathers among them, run as they were.
+    expect({ ran: s.d.ran.length, looked: s.looked.passes }).toEqual({ ran: SHARED + 2, looked: 2 });
     s.player.dispose();
   });
 
