@@ -67,6 +67,22 @@ describe('the lights a voxel world brings to its scene', () => {
     expect(p.link.beforePrograms).toBeNull();
   });
 
+  it('hold an ambient light that comes once a world is drawn, before a program is built for it', () => {
+    const p = page('medium');
+    p.link.set('ground', { voxelWorld: { world: 'a' } });
+    p.link.beforePrograms!();
+    p.drawn.add('a');
+    p.lights.open('a', 32, p.scene as never);
+    // The world's own frame, before any picture: the volume knows no eye yet.
+    p.lights.frame();
+    const later = new THREE.AmbientLight();
+    p.scene.add(later);
+    p.link.beforePrograms!();
+    expect(isProbeHeld(later)).toBe(true);
+    p.lights.dispose();
+    expect(isProbeHeld(later)).toBe(false);
+  });
+
   it('stay the same light, reading the next volume, when one world closes and another opens', () => {
     const p = page('medium');
     p.link.set('ground', { voxelWorld: { world: 'a' } });

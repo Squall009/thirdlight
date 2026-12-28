@@ -172,10 +172,12 @@ export class VoxelWorldLights {
     const named = link.first;
     const scene = opts.scene();
     // With a world drawn, its own frame does this.
-    if (opts.lighting !== true || named === null || scene === null || opts.renderer() === null || this.deps.drawn()) return;
-    this.open(named, SUN_TILE_TEXELS, scene);
-    // The scene's own ambient lights, realized with its objects, are held before they are drawn.
+    if (opts.lighting === true && named !== null && scene !== null && opts.renderer() !== null && !this.deps.drawn()) this.open(named, SUN_TILE_TEXELS, scene);
+    // An ambient light is realized with its scene's objects, often once a world is drawn already, and the volume has no
+    // frame before the first picture: held before the programs are built, or they add its light to the light in the rooms
+    // and are all built again once it is.
     this.seat?.hold();
+    this.indoor.holdAgain();
   }
 
   /** World `name` closed: its far heights and its volume go; the lights stay for the next. */

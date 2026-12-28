@@ -25,6 +25,18 @@ interface PipelinesLike {
   backend?: { get(pipeline: object): { pipeline?: object } };
 }
 
+type PassCompiler = Pick<THREE.WebGPURenderer, 'compileComputeAsync'> & { _nodes?: { getForCompute?(pass: object): unknown } };
+
+/**
+ * Have the device make `pass`'s program beside everything else. three writes a pass's text a few ms at a time and lets a
+ * frame go by after each; while none is drawn (a start: its frames are held, and long) it is written in one go instead,
+ * and the device has it at once.
+ */
+export async function compilePass(renderer: PassCompiler, pass: ComputePass): Promise<void> {
+  if (!buildPacerOf(renderer).live) renderer._nodes?.getForCompute?.(pass);
+  await renderer.compileComputeAsync(pass);
+}
+
 /** Whether the GPU refused `pass`: three keeps the empty record and would run the pass with no pipeline. */
 export function refusedPass(renderer: object, pass: object): boolean {
   const { _pipelines: pipelines, backend } = renderer as PipelinesLike;
@@ -39,7 +51,7 @@ const states = new WeakMap<object, 'ready' | 'building' | 'gone'>();
 export function passReady(renderer: object, pass: ComputePass): boolean {
   const state = states.get(pass);
   if (state !== undefined) return state === 'ready';
-  const r = renderer as Partial<Pick<THREE.WebGPURenderer, 'compileComputeAsync'>>;
+  const r = renderer as Partial<PassCompiler>;
   if (r.compileComputeAsync === undefined) {
     states.set(pass, 'ready');
     return true;
@@ -47,7 +59,7 @@ export function passReady(renderer: object, pass: ComputePass): boolean {
   states.set(pass, 'building');
   void buildPacerOf(renderer)
     .turn()
-    .then(() => (states.get(pass) === 'gone' ? undefined : r.compileComputeAsync!(pass)))
+    .then(() => (states.get(pass) === 'gone' ? undefined : compilePass(r as PassCompiler, pass)))
     // One that cannot be built says why at its first run, which builds it again.
     .catch(() => undefined)
     .then(() => {

@@ -232,7 +232,7 @@ export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean, build
         const at = vec3(q).toVar();
         let share: N = float(1);
         if (field !== null) share = volumeStandInShare(o, field.covered(at, up, eye, VOLUME_STAND_IN_REACH_M), s.volume?.indoorShare ?? s.indoor?.indoorShare ?? float(1));
-        const read = webgpu && s.volume !== null ? volumeOpenAirRead(s.volume, at, eye) : null;
+        const read = webgpu && s.volume !== null ? volumeOpenAirRead(s.volume, at, eye, builder?.renderer ?? null) : null;
         return fogAmbient(o, flat, share, read?.light ?? vec3(0), read?.weight ?? float(0));
       })(),
     shadeAt: (p) =>

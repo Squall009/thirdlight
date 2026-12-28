@@ -3,7 +3,7 @@
  * its draw objects and their programs (and on WebGPU a new batch of passes when its effect's batches are full).
  * Many effects started in one step (a village set alight at a cue) would build all of that in one frame; past the
  * budget a start waits for the next frames, in the order asked. A budget of work a frame, never a cap: every start
- * is played.
+ * is played. Before the first picture nobody sees a frame, and that picture has what plays then: nothing waits.
  */
 
 /** New plays built a frame. */
@@ -23,6 +23,8 @@ export class EffectStartBudget<P, Params> {
   private readonly waiting: WaitingStart<P, Params>[] = [];
   /** Plays built since the last frame's update ended (a frame's requests arrive before its update). */
   private built = 0;
+  /** No frame is seen: every start at once. */
+  unseen = false;
 
   /** A play was built (not taken from the pool). */
   counted(): void {
@@ -31,7 +33,7 @@ export class EffectStartBudget<P, Params> {
 
   /** Whether a start must wait: the budget is spent and `pooled` (a finished play of it waits in the pool) is false. */
   spent(pooled: boolean): boolean {
-    return this.built >= EFFECT_PLAY_BUILDS_PER_FRAME && !pooled;
+    return !this.unseen && this.built >= EFFECT_PLAY_BUILDS_PER_FRAME && !pooled;
   }
 
   /** Start now (`start` gives its play, or null when refused), or queue behind the starts already waiting. */
