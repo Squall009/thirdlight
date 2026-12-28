@@ -14,7 +14,7 @@ Asked for by the owner. The page sent to Studio carries a picture of the concret
 6. A set is checked before it is delivered.
 7. The Studio guide says how to make one.
 
-Textures and damage settings can both be made now: the engine’s side is merged since 27 December 2026 (pull requests 103 and 104). **A project needs an engine from that day or later**, because an older one refuses a material that carries damage settings.
+Textures and damage settings can both be made now: the engine’s side is merged since 27 December 2026 (pull requests 103 and 104). **A project needs an engine from that day or later**, because an older one refuses a material that carries damage settings. The edge for sheet metal, `sheet`, needs an engine from 28 December (pull request 110).
 
 ## How a wall breaks in the engine
 
@@ -41,8 +41,8 @@ The concrete set, the first one built. Its holes differ in size, place and turn,
 | Material | Voxel use | Tile | Height depth | What it shows | If left out |
 | --- | --- | --- | --- | --- | --- |
 | Whole | construction | 4 m | as today, 0.01 to 0.04 m | the wall as Studio makes it today | required |
-| Broken | construction | same as whole | 0.10 m | about 40 % of the face left, holes 1 to 6 cm deep | required |
-| Shattered | construction | same as whole | 0.10 m | about 10 % of the face left, holes 2 to 7 cm deep | the wall goes from broken to gone |
+| Broken | construction | as whole, or a repeat of it up to 4 m | 0.10 m | about 40 % of the face left, holes 1 to 6 cm deep | required |
+| Shattered | construction | as broken | 0.10 m | about 10 % of the face left, holes 2 to 7 cm deep | the wall goes from broken to gone |
 | Inside | construction | 2 m | 0.04 m | the bare material, freshly broken: no face, no paint, no bars | a break shows the broken material |
 | Rubble | terrain | 2 m | 0.12 m | loose pieces lying on the ground, 4 to 17 cm | nothing falls |
 
@@ -54,7 +54,7 @@ The concrete set, the first one built. Its holes differ in size, place and turn,
 
 ### One wall in every stage
 
-- **Same place.** Whole, broken and shattered share one tile in metres, a multiple of 0.5 m. The engine lays each map by its place in the world, so the same pixel falls on the same spot of the wall.
+- **Same place.** Tiles are multiples of 0.5 m. The engine lays each map by its place in the world, so with one tile in all three the same pixel falls on the same spot of the wall. Where the whole wall’s tile is 1 or 2 m, broken and shattered may hold two or four of it: 4 m over a 2 m wall repeats less often. A wall of 3 m keeps 3 m in all three. No other pair fits: 6 m over 3 m drifts by 3.5 cm every 6 m.
 - **Same face.** Where a broken map still shows the face, it is the whole wall’s: same colour, same joints, same pores. In the concrete set nine in ten pixels of it differ by no more than 5 of 255 in colour, and nineteen in twenty by less than 2 mm in height.
 - **Same plane.** Height is 1 minus depth divided by the height depth, so white is the wall’s face everywhere. A pore 1 mm deep is 0.90 in a whole wall of 0.01 m and 0.99 in a broken one of 0.10 m. A face that sits 5 mm lower in one map draws a line along every seam.
 - **Same damage.** Shattered has the holes of broken, wider and deeper. Nothing that was open closes again.
@@ -102,10 +102,10 @@ The damage settings sit on the whole wall and name the other materials. The othe
 | Setting | Meaning | Start with |
 | --- | --- | --- |
 | `looks` | the broken materials in order, each from which strength down; one to four | broken from 11, shattered from 6 |
-| `edge` | how the cells round a hole break: `square`, `ragged`, or `rebar` for ragged with steel bars | `ragged`; `rebar` for reinforced concrete |
-| `inside` | the material on the faces of the break | the inside material |
+| `edge` | how the cells round a hole break: `square`, `ragged`, `rebar` for ragged with steel bars, or `sheet` for torn thin sheets with a hollow between them | `ragged`; `rebar` for reinforced concrete, `sheet` for sheet metal |
+| `inside` | the material on the faces of the break; with `sheet`, on the back of the metal | the inside material; for sheet metal plain bare metal, or leave it out and the back shows the broken look |
 | `rubble` | what falls, and which share of the broken wall it is | see the next table |
-| `cracks` | the highest strength that shows cracks | leave out (14) |
+| `cracks` | the highest strength that shows cracks | leave out (14); 0 for metal |
 | `hole` | from which strength down hardly anything of the cell is left | leave out |
 
 - `blendMetres` is the same in whole, broken and shattered. Where two materials meet the smaller one counts, so a small value brings the square cells back.
@@ -114,7 +114,7 @@ The damage settings sit on the whole wall and name the other materials. The othe
 
 ## Starting values by kind of wall
 
-Only concrete has been built and looked at. The other rows are suggestions to start from; judge them by eye.
+Concrete and sheet metal have been looked at in the engine, wood by Studio. The other rows are suggestions to start from; judge them by eye.
 
 | Wall | Broken shows | Shattered shows | `edge` | Rubble share |
 | --- | --- | --- | --- | --- |
@@ -122,14 +122,15 @@ Only concrete has been built and looked at. The other rows are suggestions to st
 | Brick | brick faces and mortar gone in places | whole bricks missing | `ragged` | 0.35 |
 | Cut or rubble stone | corners and joints gone | whole stones missing | `ragged` | 0.35 |
 | Plaster over brick or stone | plaster off, the wall behind shows | most plaster off, the wall behind broken too | `ragged` | 0.2 |
-| Wood | split and splintered boards | boards broken through | `square`, try `ragged` | 0.1 |
-| Metal sheet | dents and scratches | torn and bent open | `square` | none |
+| Wood | split and splintered boards | boards broken through | `ragged` | 0.1 |
+| Metal sheet | dents, creases and scratches, first bare metal | deep creases, bare metal and rust, no holes | `sheet` | none |
 | Sloped roof | tiles cracked or slipped | tiles gone, what is under them shows | no effect | 0.2 |
 
-- For metal, set `cracks` to 0: metal does not crack like stone.
+- For metal, set `cracks` to 0: metal does not crack like stone. Paint no hole one could see into: the engine tears the sheet open itself, and a hollow lies behind it.
+- Build sheet metal walls one or two cells thick. In a thicker one the solid cells inside show behind the torn front.
 - Sloped roofs wear the looks, but the engine does not cut them ragged yet.
 - Floors and ceilings take the same set as walls. A material with separate floor or ceiling maps needs them in broken and shattered too.
-- A kit’s own damage pieces are not used where the wall breaks `ragged` or `rebar`.
+- A kit’s own damage pieces are not used where the wall breaks `ragged`, `rebar` or `sheet`.
 
 ## How to deliver a set
 
@@ -160,12 +161,15 @@ Then look at one wall of 4 by 3 m with a hole blown in it, from 2 m and from 10 
 
 ## Not settled yet
 
-- **Real depth from the height maps.** A trial is running that moves the wall’s surface by its height map. Nothing here has to change for it: the plane stays the same and the maps only go inward. Two things help it already. Keep most of a surface between 0.8 and 1, and give shapes over 1 cm a slope of 1 to 2 cm instead of a cliff. Depths that looked right so far are 3.5 cm for brick, 5 cm for paving, 8 cm for cut stone and 12 cm for rubble.
-- **`ragged` on wood** may look like broken stone. That is why wood starts as `square`.
+- **Real depth from the height maps.** The engine can move the wall’s surface by its height map since 28 December (pull request 105). It is off until its cost is measured on a real graphics card. Nothing here has to change for it: the plane stays the same and the maps only go inward. Two things help it. Keep most of a surface between 0.8 and 1, and give shapes over 1 cm a slope of 1 to 2 cm instead of a cliff. Depths that looked right so far are 3.5 cm for brick, 5 cm for paving, 8 cm for cut stone and 12 cm for rubble.
 - **Nothing here has been seen on a real graphics card yet.** All pictures so far come from a software renderer.
 
-## Please answer
+## Studio’s answer of 28 December
 
-From the Thirdlight engine team. Thirdlight never changes the Studio program itself, so please accept, change or decline each of the seven changes at the top.
+Studio accepted all seven changes and has built ten sets. Brick, plaster over brick, stone, blocks, logs and corrugated metal are among them. Studio differs in three places, and **all three are fine for the engine**:
 
-Tell us too which walls you would do first. The concrete set exists, so brick is a good next one: its joints show at once whether the stages share one face and one plane.
+- **Tile:** a wall keeps its 2 or 3 m, and broken and shattered use 4 or 3 m. That is the rule under “Same place”.
+- **Edge:** wood breaks `ragged`. Corrugated metal gets `sheet`, the edge Studio asked for.
+- **Normal and ORM** have half the pixels of the colour map, as in the concrete set.
+
+Left to do in Studio, for corrugated metal: set `edge` to `sheet` and `cracks` to 0, and take painted holes out of its broken and shattered maps. Its inside material then shows on the back of the metal.

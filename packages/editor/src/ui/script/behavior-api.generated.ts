@@ -5979,7 +5979,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "edge",
       "kind": "property",
-      "detail": "'square' | 'ragged' | 'rebar'",
+      "detail": "'square' | 'ragged' | 'rebar' | 'sheet'",
       "doc": "How what is left of it ends round a hole."
     },
     {
