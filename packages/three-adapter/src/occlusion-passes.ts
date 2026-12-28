@@ -218,7 +218,7 @@ export class TwoPassFrame implements ScenePasses {
     }
     packs?.drawing();
     this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
-    packs?.drew(object, material);
+    if (!this.instances.bothPasses(object) && !this.instances.isCopyRow(object)) packs?.drew(object, material);
   };
 
   /** A draw that was to come out of a recording and does not. */
@@ -254,7 +254,7 @@ export class TwoPassFrame implements ScenePasses {
     }
     packs?.drawing();
     this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
-    packs?.drew(object, material);
+    if (!this.instances.bothPasses(object) && !this.instances.isCopyRow(object)) packs?.drew(object, material);
   };
 
   /** The pass's render-object function, counted and timed on a page that measures the frame's parts. */
@@ -313,15 +313,16 @@ export class TwoPassFrame implements ScenePasses {
         this.recorded = DrawPacks.for(this.r);
         this.recordedSecond = DrawPacks.for(this.r);
       }
-      if (listed) {
-        this.recorded?.begin(scene, camera, this.testedWhole);
-        this.recordedSecond?.begin(scene, camera, this.testedWhole);
-        this.list.collect(scene, camera, this);
-      }
       const depth: PyramidSource | null = target.depthTexture === null ? null : { depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples };
       const pyramid = depth !== null && this.pyramid.ready(depth);
       const tests = depth !== null && this.instances.begin(this.pyramid, camera, pyramid);
       if (tests) this.instances.runEarly(camera);
+      // (Which draws both passes draw is known from here on.)
+      if (listed) {
+        this.recorded?.begin(scene, camera, this.testedByCard);
+        this.recordedSecond?.begin(scene, camera, this.testedByCard);
+        this.list.collect(scene, camera, this);
+      }
       if (this.instances.mergedPath === 'first-instance') {
         this.instances.mergedDraws.beginPass('first');
         this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted);
@@ -400,8 +401,8 @@ export class TwoPassFrame implements ScenePasses {
   }
 
   private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o);
-  /** (A recorded draw was the first pass's: only the card's test of it makes it the second's with nothing about it changed.) */
-  private readonly testedWhole = (o: THREE.Object3D): boolean => this.wholes.second(o);
+  /** (A recorded draw was one pass's: only the card's test of it, or of its copies, makes it another's too with nothing about it changed.) */
+  private readonly testedByCard = (o: THREE.Object3D): boolean => this.wholes.second(o) || this.instances.bothPasses(o);
   private readonly inSecond = (o: THREE.Object3D): boolean => hasTransparentMaterial(o) || this.secondPass(o) || this.instances.bothPasses(o);
 
   private showLifted(): void {

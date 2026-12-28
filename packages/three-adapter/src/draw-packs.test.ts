@@ -2,13 +2,15 @@
  * Draw packs: what comes out of a recording, with which numbers, and what sends a draw or a whole recording back to
  * the way each draw goes by itself. three's own renderer, programs and records; the graphics card only notes.
  */
+import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as THREE from 'three';
+import { uniform, vec3 } from 'three/tsl';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { DrawPacks } from './draw-packs';
-import { installKeptDraws } from './kept-draws';
+import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
 import { installInputRefresh, staticDrawsFrame } from './static-draws';
 
@@ -87,6 +89,8 @@ describe('draw packs', () => {
     Object.assign(card.r.backend, {
       isWebGPUBackend: true,
       createAttribute: attribute, createIndexAttribute: attribute,
+      // (Its numbers' buffer is the test's.)
+      createIndirectStorageAttribute: () => undefined,
       destroyAttribute: (a: object) => (backend().get(a)['buffer'] as { destroy(): void }).destroy(),
       createBindings: (g: object) => void (backend().get(g)['group'] = {}),
       device: {
@@ -205,6 +209,82 @@ describe('draw packs', () => {
     settle(a);
     expect(packs.takeCounts().recordings).toBeGreaterThan(0);
     expect(frame(a, b)).toEqual([b]);
+  });
+
+  describe('of what the card counts itself', () => {
+    type Counted = THREE.BufferGeometry & { indirect: object | null; indirectOffset: number | number[] };
+    const counted = (at: number | number[]): { mesh: THREE.Mesh; geometry: Counted; args: { destroy(): void } } => {
+      const geometry = new THREE.BoxGeometry(1, 1, 1) as unknown as Counted;
+      const args = { destroy: () => undefined };
+      Object.assign(geometry, { indirect: new THREE.BufferAttribute(new Uint32Array(20), 5), indirectOffset: at });
+      backend().get(geometry.indirect!)['buffer'] = args;
+      return { mesh: still(new THREE.MeshStandardMaterial(), geometry), geometry, args };
+    };
+    const from = (args: object): number[] => executed.flatMap((b) => b.calls.filter((c) => (c.buffer as object) === args).map((c) => c.at));
+
+    it('draw it from the place the card writes its numbers to, and from another once it is there', () => {
+      const { mesh, geometry, args } = counted(40);
+      settle(mesh);
+      expect(from(args)).toEqual([40]);
+      geometry.indirectOffset = 120;
+      expect(frame(mesh)).toEqual([]);
+      expect(from(args)).toEqual([120]);
+      geometry.indirectOffset = [20, 60];
+      expect(frame(mesh)).toEqual([]);
+      expect(from(args)).toEqual([20, 60]);
+    });
+
+    it('leave it out of the frames that do not draw it', () => {
+      const { mesh, args } = counted(40);
+      const other = counted(80);
+      other.mesh.material = mesh.material;
+      settle(mesh, other.mesh);
+      mesh.visible = false;
+      expect(frame(mesh, other.mesh)).toEqual([]);
+      expect(from(args)).toEqual([]);
+      expect(from(other.args)).toEqual([80]);
+      mesh.visible = true;
+      frame(mesh, other.mesh);
+      expect(from(args)).toEqual([40]);
+    });
+
+    it('draw it as before once the page counts it, or its numbers are in another buffer', () => {
+      const { mesh, geometry, args } = counted(40);
+      settle(mesh);
+      const { indirect } = geometry;
+      geometry.indirect = null;
+      expect(frame(mesh)).toEqual([mesh]);
+      geometry.indirect = indirect;
+      settle(mesh);
+      backend().get(indirect!)['buffer'] = { destroy: () => undefined };
+      expect(frame(mesh)).toEqual([mesh]);
+      expect(from(args)).toEqual([]);
+    });
+
+    it('draw it as before in a frame in which another pass draws it too', () => {
+      const { mesh, args } = counted(40);
+      settle(mesh);
+      packs.begin(scene, camera, (o) => o === mesh);
+      expect(packs.take(mesh)).toBe(false);
+      expect(frame(mesh)).toEqual([]);
+      expect(from(args)).toEqual([40]);
+    });
+  });
+
+  it('have three work a draw out anew whose program was given something else, though it said so once', () => {
+    const material = new MeshStandardNodeMaterial();
+    const tint = uniform(0);
+    (tint as unknown as { onObjectUpdate(f: (d: { object: THREE.Object3D }) => number): void }).onObjectUpdate(({ object }) => object.userData['tint'] as number);
+    material.colorNode = vec3(tint as never);
+    const [a, b] = [still(material), still(material)];
+    a.userData['tint'] = b.userData['tint'] = 1;
+    settle(a, b);
+    const { counts } = keptDrawsOf(card.r)!;
+    counts.asked = 0;
+    a.userData['tint'] = 2;
+    expect(frame(a, b)).toEqual([a]);
+    // (A draw handed on as it was would show what it was given before.)
+    expect(counts.asked).toBe(1);
   });
 
   it('take a draw back soon when its recording ended through no change of its own', () => {

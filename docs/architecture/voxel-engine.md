@@ -1389,13 +1389,16 @@ what a frame asks holds until something it reads changed:
   sorts what it is handed, so a list may hold too much, never too little.
 - *Recorded draws* (`draw-packs.ts`, WebGPU): an opaque draw of either pass that was handed on unchanged for 10 frames
   joins a pack: up to 128 draws with one material, program, set of lights and render order, recorded once in a render
-  bundle. From then on it is not listed, sorted or handed to three: the walk of the scene asks its record, which holds its sphere in the world and what it was recorded with. What a pack shares is looked at once a frame, of
-  each draw only what is its own (its place, material, geometry, hooks, bind groups). A recorded draw reads its numbers
-  from a buffer the page writes, so one out of view, hidden or left to the second pass is given no copies and nothing is
-  recorded anew. A draw that changed leaves its pack and goes the way it went before; a pack whose shared state changed
-  is dissolved, and one that names a destroyed buffer or texture is recorded again at once without the draws that read it. Not recorded: draws whose numbers the GPU writes (kit
-  pieces, tested meshes), see-through ones, things that move and the shadow maps.
-  `?drawPacks=off` leaves them out, to compare.
+  bundle. From then on it is not listed, sorted or handed to three: the walk of the scene asks its record, which holds
+  its sphere in the world and what it was recorded with. What a pack shares is looked at once a frame, of each draw only
+  what is its own (its place, material, geometry, hooks, bind groups). A recorded draw reads its numbers from a buffer
+  the page writes, so one out of view, hidden or left to the second pass is given no copies and nothing is recorded
+  anew. A draw the GPU counts itself (kit pieces, batches, pooled ground) has a bundle to itself, executed in the frames
+  that draw it, and recorded anew when its place in the GPU's buffer is another. A draw that changed leaves its pack and
+  is worked out anew by three; a pack whose shared state changed is dissolved, and one that names a destroyed buffer or
+  texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
+  copy sets, draws both passes make, see-through ones, things that move and the shadow maps. `?drawPacks=off` leaves
+  them out, to compare.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
