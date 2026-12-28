@@ -1103,6 +1103,7 @@ export class VoxelChunkView {
     for (const c of this.nearObjects()) c.visible = this.nearShown;
     for (const [l, map] of this.levels.entries()) for (const m of map.values()) m.group.visible = this.levelShown(l);
     for (const sd of this.seams.values()) sd.mesh.visible = this.levelShown(sd.level);
+    this.near?.listAgain();
     if (this.pieces.root.parent === this.root) this.pieces.root.visible = this.nearShown && !this.ringsHidden.pieces;
   }
 

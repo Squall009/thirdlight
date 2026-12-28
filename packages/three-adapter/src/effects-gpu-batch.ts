@@ -227,6 +227,8 @@ export interface GpuExecutorOptions {
 
 type EffectDef = import('@thirdlight/effects').EffectInstance['effect'];
 
+const NO_PASSES: { readonly passes: readonly N[]; readonly fixed: readonly N[] } = { passes: [], fixed: [] };
+
 /** Where what has no order is seen from. */
 const NO_EYE = new THREE.Vector3();
 
@@ -330,19 +332,26 @@ export class GpuEffectBatch {
     this.stepped.add(slot);
   }
 
-  /** The passes of the next dispatch (none when no slot stepped); uploads the table's used rows. */
-  takeStep(): N[] {
-    if (this.stepped.size === 0) return [];
+  /**
+   * The passes of the next dispatch (none when no slot stepped); `fixed`: those after them, about which nothing
+   * changes from one dispatch to the next. The table's used rows go up with the first that reads them.
+   */
+  takeStep(): { readonly passes: readonly N[]; readonly fixed: readonly N[] } {
+    if (this.stepped.size === 0) return NO_PASSES;
     const attr = this.tableNode.value as THREE.BufferAttribute;
     attr.clearUpdateRanges();
     attr.addUpdateRange(0, this.pool.extent * this.table.layout.rows * 4);
     attr.needsUpdate = true;
-    return this.systems.flatMap((s) => s.stepPasses(this.pool.extent));
+    const passes = this.systems.flatMap((s) => s.stepPasses(this.pool.extent));
+    // (What collides with the picture's depth reads the camera it was drawn with.)
+    const looked = this.depth.enabled ? passes.length : passes.indexOf(this.systems[0]?.updatePass) + 1;
+    return { passes: passes.slice(0, looked), fixed: passes.slice(looked) };
   }
 
-  /** The passes that sort its sorted systems back to front for this camera. */
-  sortPasses(camera: THREE.Vector3): N[] {
-    return this.systems.flatMap((s) => s.sortPasses(camera, this.pool.extent));
+  /** What sorts its sorted systems back to front for this camera: how far each particle is from it, then the steps of the sort, in order (the same whatever the camera). */
+  sortPasses(camera: THREE.Vector3): { readonly fills: readonly N[]; readonly steps: readonly N[] } {
+    const sorts = this.systems.flatMap((s) => s.sortPasses(camera, this.pool.extent) ?? []);
+    return { fills: sorts.map((s) => s.fill), steps: sorts.flatMap((s) => s.steps) };
   }
 
   /** After the dispatch: the stepped slots idle until written again. */
@@ -427,8 +436,8 @@ export class GpuEffectBatches {
   /** Dispatch the written step of every batch: one compute call. */
   flushStep(renderer: THREE.WebGPURenderer): void {
     const batches = [...this.byEffect.values()].flat();
-    const passes = batches.flatMap((b) => b.takeStep());
-    if (passes.length > 0) void renderer.compute(passes);
+    const steps = batches.map((b) => b.takeStep());
+    this.dispatches.run(renderer, steps.flatMap((s) => s.passes), steps.flatMap((s) => s.fixed));
     for (const b of batches) b.stepDone();
   }
 
@@ -440,9 +449,13 @@ export class GpuEffectBatches {
     }
   }
 
-  /** Sort what was asked for that has an order (back to front for this camera), then every requested gather (a copy from one place of its batch's buffers to its own, the same each time). */
+  /**
+   * Sort what was asked for that has an order (back to front for this camera), then every requested gather (a copy from
+   * one place of its batch's buffers to its own, the same each time).
+   */
   flushDraw(renderer: THREE.WebGPURenderer, camera: THREE.Vector3): void {
-    this.dispatches.run(renderer, [...this.unordered].flatMap((b) => b.sortPasses(camera)), this.gathers);
+    const sorts = Array.from(this.unordered, (b) => b.sortPasses(camera));
+    this.dispatches.run(renderer, sorts.flatMap((s) => s.fills), sorts.flatMap((s) => s.steps), this.gathers);
     this.unordered.clear();
     this.gathers.clear();
   }
