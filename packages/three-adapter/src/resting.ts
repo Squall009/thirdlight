@@ -38,6 +38,15 @@ export interface Rider {
   woke(): void;
 }
 
+/** The rider of a rest that nobody draws. */
+export const NOBODY: Rider = { woke: () => undefined };
+
+/** Who hears of every rest of a scene (what stands, and what strayed). */
+export interface RestWatcher {
+  laid?(rest: Rest): void;
+  woke?(rest: Rest): void;
+}
+
 /** An object's rest. */
 export class Rest {
   /** Something was written since the last look (it may be what it was again). */
@@ -46,10 +55,13 @@ export class Rest {
   over = false;
   /** It ends at the next look, whatever its object is then. */
   private ends = false;
-  /** It was found among the scene's children (`flat-scene.ts`; else it ends). */
+  /** It was found in the scene's lists (`flat-scene.ts`; else it ends). */
   placed = false;
   /** The look at the scene's children that last found it at another place among them. */
   seen = 0;
+  /** Below one of them: the list it is in, and its place there. */
+  where: unknown = null;
+  at = -1;
 
   constructor(
     readonly object: Sleeper,
@@ -141,12 +153,13 @@ const RESTS_AFTER = 30;
 const LONGER = 4;
 const RESTS = 4;
 
-/** Whether `o`, as it is for `frames` frames, may be laid to rest: a mesh without children, culled by its geometry's sphere, whose world matrix its owner writes. */
+/** Whether `o`, as it is for `frames` frames, may be laid to rest: a mesh without children, culled by its geometry's sphere, whose matrix its owner writes (whoever works out its world matrix writes numbers
+ * that are compared: its owner, or a walk that something above it moved for). */
 export function mayRest(o: THREE.Object3D, frames: number): boolean {
   const m = o as Sleeper;
   const rested = m.tlRested ?? 0;
   if (rested >= RESTS || frames < RESTS_AFTER * LONGER ** rested) return false;
-  return m.isMesh === true && (m.tlRest ?? null) === null && m.visible && m.children.length === 0 && !m.matrixAutoUpdate && !m.matrixWorldAutoUpdate && !m.matrixWorldNeedsUpdate && worldSphereOf(m) !== null;
+  return m.isMesh === true && (m.tlRest ?? null) === null && m.visible && m.children.length === 0 && !m.matrixAutoUpdate && !m.matrixWorldNeedsUpdate && worldSphereOf(m) !== null;
 }
 
 /** What who laid one down notes of it ({@link Resting.flags}). */
@@ -187,6 +200,11 @@ export class Resting {
   private readonly at: Float64Array[] = [];
   /** Those written to since the last look. */
   readonly noted: Rest[] = [];
+  /** Those laid down since the lists of the scene last looked (`flat-scene.ts`). */
+  readonly fresh: Rest[] = [];
+  /** Those that ended since then. */
+  readonly ended: Rest[] = [];
+  readonly watchers = new Set<RestWatcher>();
 
   /** `o` rests from now on, until something of it changes ({@link mayRest} was asked); drawn by `drawnBy`, `drawn` of it. */
   lay(o: THREE.Object3D, rider: Rider, drawnBy = -1, drawn = 0): Rest {
@@ -209,11 +227,13 @@ export class Resting {
     this.keep(rest, row, m.matrixWorld.elements);
     this.count += 1;
     this.laid += 1;
+    this.fresh.push(rest);
     m.tlRest = rest;
     (m.layers as SleepersLayers).tlRest = rest;
     Object.defineProperty(m.layers, 'mask', RESTING_MASK);
     Object.defineProperties(m, RESTING_FIELDS);
     m.addEventListener('childadded', gainsChild);
+    for (const w of this.watchers) w.laid?.(rest);
     return rest;
   }
 
@@ -262,13 +282,15 @@ export class Resting {
     for (let i = 0; i < MATRIX; i += 1) elements[i] = e[i]!;
     matrix.elements = elements as THREE.Matrix4['elements'];
     this.free(rest.row);
+    this.ended.push(rest);
     rest.rider.woke();
+    for (const w of this.watchers) w.woke?.(rest);
   }
 
   /** All are awake. */
   clear(): void {
     while (this.count > 0) this.wake(this.rests[this.count - 1]!);
-    this.noted.length = 0;
+    this.noted.length = this.fresh.length = 0;
   }
 
   /** The matrix of `rest` has its numbers in the row `row` from now on. */

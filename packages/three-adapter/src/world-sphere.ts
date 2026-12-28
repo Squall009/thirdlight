@@ -31,6 +31,9 @@ export class WorldSphere {
   reports = -1;
   /** Counts what it was worked out anew for. */
   version = 0;
+  /** Since which frame, and as which version, it stood as it does, for who lays to rest what the view does not draw (pass-draw-list.ts). */
+  stood = 0;
+  stoodAs = -1;
   /** What is known of whether the mesh is hidden (hidden-things.ts). */
   thing: Thing | null = null;
   private lx = Number.NaN;

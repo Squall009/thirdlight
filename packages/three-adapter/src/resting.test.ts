@@ -275,4 +275,179 @@ describe('a walk of a scene with objects at rest', () => {
     }
     expect(rested).toBeGreaterThan(20);
   });
+
+  /** A world of `chunks` groups placed by hand, with a mesh or two each, below a group that is not. */
+  const world = (chunks: number, make: () => THREE.Mesh): THREE.Group => {
+    const root = new THREE.Group();
+    for (let i = 0; i < chunks; i += 1) root.add(chunk(make));
+    return root;
+  };
+  const chunk = (make: () => THREE.Mesh): THREE.Group => {
+    const g = new THREE.Group();
+    g.matrixAutoUpdate = false;
+    g.add(make());
+    return g;
+  };
+  /** A mesh whose world matrix the walks work out. */
+  const placed = (x: number, z: number): THREE.Mesh => {
+    const m = thing(x, z);
+    m.matrixWorldAutoUpdate = true;
+    return m;
+  };
+
+  it('passes over the groups that hold nothing else, and looks at one again once it is hidden, moved or given something', () => {
+    const scene = new THREE.Scene();
+    const root = world(50, () => placed(0, -5));
+    scene.add(root);
+    scene.updateMatrixWorld(true);
+    const flat = flatSceneOf(scene);
+    let seen: THREE.Object3D[] = [];
+    const look = (): number => {
+      seen = [];
+      flat.look(scene, (o) => void seen.push(o), () => undefined);
+      return seen.length;
+    };
+    expect(look()).toBe(50);
+    const meshes = root.children.map((g) => g.children[0] as THREE.Mesh);
+    for (const m of meshes) flat.resting.lay(m, rider());
+    expect(look()).toBe(0);
+    updateSceneMatrices(scene);
+    // Neither a group nor what is in it is touched any more.
+    const asked: string[] = [];
+    const chunkAsked = root.children[4]!;
+    const { visible } = Object.getOwnPropertyDescriptors(chunkAsked) as unknown as Record<string, PropertyDescriptor>;
+    Object.defineProperty(chunkAsked, 'visible', { configurable: true, get: () => (asked.push('visible'), true), set: visible!.set!.bind(chunkAsked) });
+    const { children } = chunkAsked;
+    Object.defineProperty(chunkAsked, 'children', { configurable: true, get: () => (asked.push('children'), children) });
+    look();
+    updateSceneMatrices(scene);
+    expect(asked).toEqual([]);
+    Object.defineProperty(chunkAsked, 'visible', visible!);
+    Object.defineProperty(chunkAsked, 'children', { configurable: true, enumerable: true, writable: true, value: children });
+    root.children[3]!.visible = false;
+    expect(look()).toBe(0);
+    expect(meshes.filter((m) => !atRest(m))).toEqual([meshes[3]]);
+    root.children[3]!.visible = true;
+    expect(look()).toBe(1);
+    root.children[5]!.add(placed(1, -5));
+    expect(look()).toBe(2);
+    expect(atRest(meshes[5]!), 'the others there rest on').toBe(true);
+    root.position.x = 3;
+    updateSceneMatrices(scene);
+    expect(meshes.every((m) => m.matrixWorld.elements[12] === 3)).toBe(true);
+    look();
+    expect(look(), 'all of them moved').toBe(51);
+    expect(flat.resting.count).toBe(0);
+    for (const m of meshes) flat.resting.lay(m, rider());
+    expect(look()).toBe(1);
+    root.remove(root.children[0]!);
+    look();
+    expect(atRest(meshes[0]!)).toBe(false);
+    expect(flat.resting.count).toBe(49);
+    scene.remove(root);
+    look();
+    look();
+    expect(flat.resting.count).toBe(0);
+    for (const g of root.children) expect(Object.getOwnPropertyDescriptor(g, 'visible')!.get).toBeUndefined();
+  });
+
+  it('finds what a plain walk does below groups too, whatever was changed since, with the matrices three has', () => {
+    const random = randomly(5);
+    const scene = new THREE.Scene();
+    let made = 0;
+    const make = (): THREE.Mesh => {
+      const m = placed((random() - 0.5) * 60, -random() * 60);
+      m.castShadow = random() < 0.7;
+      m.name = `m${(made += 1)}`;
+      if (random() < 0.5) m.layers.mask = 1 << 31;
+      return m;
+    };
+    const roots = [12, 6, 1].map((n) => world(n, make));
+    // One level more, somewhere.
+    roots[1]!.children[0]!.add(chunk(make));
+    scene.add(...roots, make(), make());
+    const list = new PassDrawList();
+    let rested = 0;
+    let closed = 0;
+    const pick = <T>(of: readonly T[]): T => of[Math.floor(random() * of.length)]!;
+    for (let step = 0; step < 1200; step += 1) {
+      // Some of the time nothing happens, so that what is still becomes passed over.
+      for (let changes = step % 40 < 20 ? 0 : Math.floor(random() * 3); changes > 0; changes -= 1) {
+        const root = pick(roots);
+        const g = pick(root.children) as THREE.Group | undefined;
+        const m = g?.children.find((c) => (c as THREE.Mesh).isMesh === true) as THREE.Mesh | undefined;
+        const what = random();
+        if (what < 0.1) root.add(chunk(make));
+        else if (g === undefined) continue;
+        else if (what < 0.2) root.remove(g);
+        else if (what < 0.35) g.visible = random() < 0.6;
+        else if (what < 0.4) root.visible = random() < 0.7;
+        else if (what < 0.45) {
+          if (scene.children.includes(root)) scene.remove(root);
+          else scene.add(root);
+        } else if (what < 0.5) root.position.x += random() - 0.5;
+        else if (what < 0.6) {
+          g.position.x += random() * 8 - 4;
+          g.updateMatrix();
+          g.matrixWorldNeedsUpdate = true;
+        } else if (what < 0.65) g.add(make());
+        else if (what < 0.7) pick(roots).add(g);
+        else if (m === undefined) continue;
+        else if (what < 0.78) g.remove(m);
+        else if (what < 0.84) (pick(pick(roots).children) ?? scene).add(m);
+        else if (what < 0.9) m.castShadow = !m.castShadow;
+        else if (what < 0.95) {
+          m.position.x += random() * 8 - 4;
+          m.updateMatrix();
+          m.matrixWorldNeedsUpdate = true;
+        } else m.layers.mask = random() < 0.5 ? 1 : 1 << 31;
+      }
+      updateSceneMatrices(scene);
+      list.collect(scene, camera);
+      const { seen, casts } = plainly(scene);
+      expect([...list.inView.map((o) => o.name)].sort(), `step ${step}`).toEqual(seen);
+      expect(list.casters.map((o) => `${o.name} ${o.matrixWorld.elements[12]!.toFixed(3)}`).sort(), `step ${step}`).toEqual(casts);
+      list.clear();
+      scene.traverse((o) => {
+        const at = new THREE.Matrix4();
+        if (o.parent !== null) at.multiplyMatrices(o.parent.matrixWorld, o.matrix);
+        expect(o.matrixWorld.elements.every((e, i) => Math.abs(e - at.elements[i]!) < 1e-9), `${o.name} step ${step}`).toBe(true);
+        if (Object.getOwnPropertyDescriptor(o, 'visible')?.get !== undefined && (o as THREE.Group).isGroup) closed += 1;
+      });
+      const { resting } = flatSceneOf(scene);
+      rested = Math.max(rested, resting.count);
+      scene.traverse((o) => {
+        if (random() < 0.3 && mayRest(o, LONG)) resting.lay(o, rider());
+      });
+    }
+    expect(rested).toBeGreaterThan(20);
+    expect(closed).toBeGreaterThan(1000);
+  });
+
+  it('lays to rest what the view does not draw once it stood for long, and wakes it when the view is to draw it', () => {
+    const scene = new THREE.Scene();
+    const root = world(3, () => {
+      const m = placed(0, -5);
+      m.castShadow = true;
+      m.layers.mask = 1 << 31;
+      return m;
+    });
+    scene.add(root);
+    scene.updateMatrixWorld(true);
+    const meshes = root.children.map((g) => g.children[0] as THREE.Mesh);
+    const list = new PassDrawList();
+    const frame = (): void => {
+      list.collect(scene, camera);
+      list.clear();
+    };
+    for (let i = 0; i < 20; i += 1) frame();
+    expect(meshes.some(atRest)).toBe(false);
+    for (let i = 0; i < 20; i += 1) frame();
+    expect(meshes.every(atRest)).toBe(true);
+    meshes[1]!.layers.mask = 1;
+    list.collect(scene, camera);
+    expect(list.inView).toEqual([meshes[1]]);
+    expect(list.casters).toHaveLength(3);
+    list.clear();
+  });
 });

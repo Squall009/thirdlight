@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 
-import { knownFlatScene } from './flat-scene';
+import { knownFlatScene, notePlacedBelow, placedBelow, stillBelow } from './flat-scene';
 
 /** `object.userData[OWN_MATRICES_KEY] = true`: owner updates this subtree's world matrices on change. */
 export const OWN_MATRICES_KEY = '__tlOwnMatrices';
@@ -25,6 +25,9 @@ export function markOwnMatrices(root: THREE.Object3D): void {
   root.userData[OWN_MATRICES_KEY] = true;
 }
 
+/** Nothing at rest of the scene being walked was written to since it was last looked at: where all below an object rests, nothing asks to be placed. */
+let quiet = false;
+
 function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged: boolean): void {
   if (root.updateMatrixWorld !== baseUpdateMatrixWorld) {
     root.updateMatrixWorld(force);
@@ -34,6 +37,7 @@ function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged
   // At rest (its place set by hand and not since, nothing above it moved): only what is below it may have.
   if (!force && !ancestorChanged && !root.matrixAutoUpdate && !root.matrixWorldNeedsUpdate) {
     if (children.length === 0 || root.userData[OWN_MATRICES_KEY] === true) return;
+    if (quiet && stillBelow(root)) return;
     eachBelow(root, false, false);
     return;
   }
@@ -95,7 +99,11 @@ function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged
       nextAncestorChanged = true;
     }
   }
+  // (An object that is placed every time tells all below it to be: where that rests, only another place of it counts.)
+  const still = quiet && children.length > 0 && stillBelow(root);
+  if (still && !nextAncestorChanged && placedBelow(root)) return;
   eachBelow(root, force, nextAncestorChanged);
+  if (still) notePlacedBelow(root);
 }
 
 /** The children of `root`; of a scene's, those at rest are left alone (`resting.ts`: they are placed by their owner, and one that asks to be placed says so). */
@@ -108,5 +116,6 @@ function eachBelow(root: THREE.Object3D, force: boolean, ancestorChanged: boolea
 
 /** Update world matrices matching `Object3D.updateMatrixWorld(force)`, skipping unchanged self-managed subtrees when `!force`. */
 export function updateSceneMatrices(root: THREE.Object3D, force = false): void {
+  quiet = knownFlatScene(root)?.quiet === true;
   walkSceneMatrices(root, force, force);
 }

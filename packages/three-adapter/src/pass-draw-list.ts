@@ -24,7 +24,7 @@ import { flatSceneOf } from './flat-scene';
 import { objectLightLayers } from './light-layers';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { passCastersOf } from './pass-casters';
-import type { Resting } from './resting';
+import { mayRest, NOBODY, restOf, type Resting } from './resting';
 import { casterMeetsRegion, castReports, castsForMany, castsWithin, isStaticCaster } from './shadow-casters';
 import { isUnseen } from './unseen-draw';
 import { worldSphereOf, type WorldSphere } from './world-sphere';
@@ -73,6 +73,8 @@ function visibleAbove(o: THREE.Object3D): boolean {
 }
 
 const PLANES = 6;
+/** Objects the view does not draw that are laid to rest in a frame, at most. */
+const LAID_A_FRAME = 64;
 const _frustum = new THREE.Frustum();
 const _sphere = new THREE.Sphere();
 const _castPlanes = new Float64Array(PLANES * 4);
@@ -155,6 +157,9 @@ export class PassDrawList {
   private culls = true;
   private viewMask = 0;
   private otherwise: DrawnOtherwise | null = null;
+  private frame = 0;
+  /** What the view does not draw and stood for long: laid to rest after the walk. */
+  private readonly idle: THREE.Object3D[] = [];
 
   /** Walk `scene` for a frame seen by `camera` (its world matrices are up to date); `drawn`: the draws in view it takes are drawn otherwise, and not listed. */
   collect(scene: THREE.Object3D, camera: THREE.Camera, drawn: DrawnOtherwise | null = null): void {
@@ -168,7 +173,9 @@ export class PassDrawList {
     if (this.culls) {
       planesOf(camera, this.planes);
     }
+    this.frame += 1;
     this.walk(scene);
+    if (this.idle.length > 0) this.layIdle(flatSceneOf(scene).resting);
     drawing.set(scene, this);
   }
 
@@ -454,7 +461,21 @@ export class PassDrawList {
     }
     if (seen) (onlyTransparent(o) ? this.transparent : this.inView).push(o);
     if ((casts || seen) && o.children.length > 0) this.parents.push(o);
+    else if (sphere !== null && this.viewMask !== 0 && (o.layers.mask & this.viewMask) === 0) this.noteIdle(o, sphere);
   };
+
+  /** `o` is only there for the shadow maps (what the view draws of it is drawn otherwise): for how long it stood is counted. */
+  private noteIdle(o: THREE.Object3D, sphere: WorldSphere): void {
+    if (sphere.stoodAs !== sphere.version) {
+      sphere.stoodAs = sphere.version;
+      sphere.stood = this.frame;
+    } else if (this.idle.length < LAID_A_FRAME && mayRest(o, this.frame - sphere.stood)) this.idle.push(o);
+  }
+
+  private layIdle(resting: Resting): void {
+    for (const o of this.idle) if (restOf(o) === null) resting.lay(o, NOBODY);
+    this.idle.length = 0;
+  }
 
   private place(o: THREE.Object3D, sphere: WorldSphere | null): void {
     const { places } = this;
