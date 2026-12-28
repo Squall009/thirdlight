@@ -13,9 +13,9 @@
  * A recorded draw takes its numbers (how many indices from where, how many copies) from a buffer the page writes. So
  * one that is out of view, hidden, drawn in the other pass, or drawn otherwise this once, is given no copies, and
  * nothing is recorded anew. Its uniforms, vertices and copies' columns are in buffers the recording only names: what is
- * written into them is sent as before.
+ * written into them is sent as before. So one that moves stays: its new place is written, and it is as it was.
  *
- * A draw that changed in any way leaves its pack: from that frame on it goes the way it went before there were packs,
+ * A draw that changed in any other way leaves its pack: from that frame on it goes the way it went before there were packs,
  * and may join again once it has settled. A pack whose shared state changed is dissolved. The card refuses a whole frame
  * that names a destroyed buffer or texture: a pack that names one is recorded again without the draws that read it.
  *
@@ -35,7 +35,7 @@ import { OCCLUSION_MIN_TRIANGLES } from '@thirdlight/runtime';
 import { seenFrustum } from './aimed-camera';
 import { NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { heldSightOf } from './held-sight';
-import { indirectOf, keptDrawsOf, rulesStamp, type DrawRecord, type Kept, type KeptDraws, type LightsNode, type Part, type RenderContext, type RendererParts, type Storage } from './kept-draws';
+import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type Kept, type KeptDraws, type LightsNode, type Part, type RenderContext, type RendererParts, type Storage } from './kept-draws';
 import { renderCallOf } from './material-variant';
 import { ownBindsChanged, ownInputsChanged } from './node-inputs';
 import { collectsDraws } from './node-builds';
@@ -113,7 +113,7 @@ interface Member {
   readonly after: unknown;
   readonly order: number;
   readonly matrix: THREE.Matrix4;
-  /** Where it was, 16 numbers. */
+  /** Where it was drawn last, 16 numbers. */
   readonly world: Float64Array;
   readonly now: ArrayLike<number>;
   /** What it wears for the scene (a decal's variant of it may be what is drawn). */
@@ -254,9 +254,8 @@ export interface PackCounts {
 
 const newCounts = (): PackCounts => ({ drawn: 0, packs: 0, recorded: 0, recordings: 0, left: 0, dissolved: 0 });
 
-/** Whether `m` is where it was recorded. */
+/** Whether `m` is where it was when it was drawn last. */
 function placed(m: Member): boolean {
-  if (m.object.matrixWorld !== m.matrix) return false;
   const { now, world } = m;
   for (let i = 0; i < 16; i += 1) if (world[i] !== now[i]) return false;
   return true;
@@ -273,6 +272,22 @@ function sphereOf(o: THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: b
   const g = o.geometry;
   if (g.boundingSphere === null) g.computeBoundingSphere();
   return g.boundingSphere;
+}
+
+/** The sphere of `m` in the world, from its geometry's and its place of now. */
+function boundAgain({ sphere, local, k, matrix }: Member): void {
+  const of = k.geometry.boundingSphere;
+  if (sphere === null || of === null) return;
+  const { center } = of;
+  local[0] = center.x;
+  local[1] = center.y;
+  local[2] = center.z;
+  local[3] = of.radius;
+  _sphere.copy(of).applyMatrix4(matrix);
+  sphere[0] = _sphere.center.x;
+  sphere[1] = _sphere.center.y;
+  sphere[2] = _sphere.center.z;
+  sphere[3] = _sphere.radius;
 }
 
 /** What became of a scene's decals from one frame to the next: a draw no box came to or left is not asked again. */
@@ -332,7 +347,7 @@ class PassPacks {
   readonly packs = new Set<Pack>();
   private readonly byLook = new WeakMap<object, Pack[]>();
   private readonly pages: Page[] = [];
-  /** Objects that were in a pack and did not move since. */
+  /** Objects that were in a pack. */
   private readonly known = new WeakSet<THREE.Object3D>();
   private lightsNode: LightsNode = null;
   private scene: THREE.Scene | null = null;
@@ -360,8 +375,6 @@ class PassPacks {
       pack.sharedHolds = groupsHold(pack.shared);
     }
     if (pack.dissolved || !pack.sharedHolds || !this.same(m) || (seen && !this.marked(m, news))) {
-      // (What moves now and then settles each time anew.)
-      if (!placed(m)) this.known.delete(m.object);
       this.leave(m);
       return false;
     }
@@ -375,10 +388,23 @@ class PassPacks {
     return true;
   }
 
+  /** `m` is elsewhere: it is recorded as before, and where it is now is written before it is drawn (false: its faces turn round, which another pipeline draws). */
+  follow(m: Member): boolean {
+    if (isMirrored(m.world) !== isMirrored(m.now)) {
+      this.leave(m);
+      return false;
+    }
+    m.world.set(m.now);
+    this.kept.follow(m.k);
+    boundAgain(m);
+    m.decalsAt = -1;
+    return true;
+  }
+
   /** What is its own of a draw and may change with nothing told of it (the rest: {@link ready}, of those in view). */
   private same(m: Member): boolean {
     const { object } = m;
-    if (object.material !== m.worn || object.geometry !== m.geometry || object.receiveShadow !== m.receives || object.renderOrder !== m.order || object.onBeforeRender !== m.before || object.onAfterRender !== m.after || !placed(m)) return false;
+    if (object.material !== m.worn || object.geometry !== m.geometry || object.receiveShadow !== m.receives || object.renderOrder !== m.order || object.onBeforeRender !== m.before || object.onAfterRender !== m.after || object.matrixWorld !== m.matrix) return false;
     return true;
   }
 
@@ -614,6 +640,7 @@ class PassPacks {
       if (ownInputsChanged(inputs, part.values, frame) || ownBindsChanged(part.binds)) return false;
     }
     for (let i = 0; i < part.own.length; i += 1) if (!part.own[i]!()) return false;
+    if (kept.placeDue(k)) kept.place(k, r, camera);
     if (m.args !== null) {
       if (this.backend.get(m.args.of)['buffer'] !== m.args.buffer) return false;
       if (!readsFrom(geometry, m.args.offsets)) {
@@ -903,6 +930,7 @@ export class DrawPacks {
     const m = (o as Recorded).tlRecorded;
     if (m === undefined || m === null || !this.due || m.of !== this.now) return false;
     if ((m.testable || m.args !== null) && this.elsewhere?.(o) === true) return false;
+    if (!placed(m) && !this.now.follow(m)) return false;
     const seen = this.sees(m);
     if (seen && !this.one) {
       this.one = true;
@@ -919,11 +947,7 @@ export class DrawPacks {
     if (sphere === null || !m.object.frustumCulled) return true;
     const { local } = m;
     const { center, radius } = m.k.geometry.boundingSphere!;
-    if (local[3] !== radius || local[0] !== center.x || local[1] !== center.y || local[2] !== center.z) {
-      local.set([center.x, center.y, center.z, radius]);
-      _sphere.copy(m.k.geometry.boundingSphere!).applyMatrix4(m.object.matrixWorld);
-      sphere.set([_sphere.center.x, _sphere.center.y, _sphere.center.z, _sphere.radius]);
-    }
+    if (local[3] !== radius || local[0] !== center.x || local[1] !== center.y || local[2] !== center.z) boundAgain(m);
     const p = this.planes;
     const x = sphere[0]!;
     const y = sphere[1]!;

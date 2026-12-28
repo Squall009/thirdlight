@@ -1394,10 +1394,11 @@ what a frame asks holds until something it reads changed:
   what is its own (its place, material, geometry, hooks, bind groups). A recorded draw reads its numbers from a buffer
   the page writes, so one out of view, hidden or left to the second pass is given no copies and nothing is recorded
   anew. A draw the GPU counts itself (kit pieces, batches, pooled ground) has a bundle to itself, executed in the frames
-  that draw it, and recorded anew when its place in the GPU's buffer is another. A draw that changed leaves its pack and
-  is worked out anew by three; a pack whose shared state changed is dissolved, and one that names a destroyed buffer or
+  that draw it, and recorded anew when its place in the GPU's buffer is another. One that moved stays: only what its program works
+  out from its place is written, and once more in the frame after where motion is drawn. A draw that changed otherwise
+  leaves its pack and is worked out anew by three; a pack whose shared state changed is dissolved, and one that names a destroyed buffer or
   texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
-  copy sets, draws both passes make, see-through ones, things that move and the shadow maps. `?drawPacks=off` leaves
+  copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
   them out, to compare.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,

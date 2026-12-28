@@ -12,7 +12,7 @@ import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { installKeptDraws, takeKeptDrawCounts } from './kept-draws';
 import { LAST_PLACES_KEY, LastPlaces } from './last-places';
-import { installMotionVectors, motionVectorOutput } from './motion-vectors';
+import { installMotionVectors, MOTION_TARGET, motionFrameBegins, motionVectorOutput } from './motion-vectors';
 import { setInputRefresh } from './node-inputs';
 import { addRefreshRule, watched } from './observer-refresh';
 import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
@@ -100,12 +100,12 @@ describe('kept draws', () => {
     expect(kept.slice(-3)).toEqual([2, 2, 2]);
   });
 
-  it('go through three again when the object moves, its material changes or its geometry does, and are kept again after', () => {
+  it('go through three again when their material changes, their geometry does or they are mirrored, and are kept again after', () => {
     const material = new THREE.MeshStandardMaterial();
     const mesh = settled(material);
     const changes: (() => void)[] = [
       () => {
-        mesh.position.x += 1;
+        mesh.scale.x = -1;
         mesh.updateMatrixWorld(true);
       },
       () => void (material.roughness = 0.2),
@@ -340,6 +340,67 @@ describe('kept draws', () => {
     expect(card.written).toHaveLength(2);
   });
 
+  describe('of what moves', () => {
+    /** The place the draws of a frame were given: the numbers of each group of uniforms sent for it that is not all draws'. */
+    const placesSent = (): number[] => card.sent.flatMap((b) => {
+      const { groupNode, buffer } = b as { groupNode?: { shared: boolean }; buffer?: Float32Array };
+      return groupNode?.shared === false && buffer !== undefined ? [...buffer] : [];
+    });
+    const moved = (mesh: THREE.Mesh, x: number): void => {
+      mesh.position.x = x;
+      mesh.updateMatrixWorld(true);
+    };
+
+    it('stand, and are given the place before they are drawn', () => {
+      const nodes = new MeshStandardNodeMaterial();
+      nodes.colorNode = vec3(uniform(0.5), 0, 0);
+      for (const material of [new THREE.MeshStandardMaterial(), nodes]) {
+        const mesh = settled(material);
+        for (let x = 11; x < 16; x += 1) {
+          moved(mesh, x);
+          card.sent.length = 0;
+          expect(frame(mesh)).toBe(1);
+          expect(card.drawn.map((d) => d.object)).toEqual([mesh]);
+          expect(placesSent()).toContain(x);
+        }
+        // It stands again: nothing more is sent for it.
+        card.sent.length = 0;
+        expect(frame(mesh)).toBe(1);
+        expect(placesSent()).toEqual([]);
+      }
+    });
+
+    it('are kept though they never rest', () => {
+      const mesh = still(new THREE.MeshStandardMaterial());
+      const kept = Array.from({ length: 12 }, (_, i) => (moved(mesh, i), frame(mesh)));
+      expect(kept.slice(-6)).toEqual([1, 1, 1, 1, 1, 1]);
+    });
+
+    it('are given their place once more in the frame after, where motion is drawn: the one they had last', () => {
+      const target = new THREE.RenderTarget(64, 64, { count: 2 });
+      target.textures.forEach((t, i) => void (t.name = ['output', MOTION_TARGET][i]!));
+      card.r.setRenderTarget(target);
+      card.r.setMRT(mrt({ output, [MOTION_TARGET]: motionVectorOutput() } as never));
+      const next = (mesh: THREE.Mesh): number => {
+        motionFrameBegins();
+        card.sent.length = 0;
+        return frame(mesh);
+      };
+      const mesh = still(new THREE.MeshStandardMaterial());
+      for (let i = 0; i < 10; i += 1) next(mesh);
+      expect(next(mesh)).toBe(1);
+      expect(placesSent()).toEqual([]);
+      moved(mesh, 21);
+      expect(next(mesh)).toBe(1);
+      // (Where it is now; its place of the frame before is still the old one.)
+      expect(placesSent().filter((n) => n === 21)).toHaveLength(1);
+      expect(next(mesh)).toBe(1);
+      expect(placesSent().filter((n) => n === 21)).toHaveLength(2);
+      expect(next(mesh)).toBe(1);
+      expect(placesSent()).toEqual([]);
+    });
+  });
+
   it('of a batch stand though its copies are listed anew before each of its draws, where no motion is asked for', () => {
     scene.overrideMaterial = withPlainShadow(Object.assign(new NodeMaterial(), { isShadowPassMaterial: true }));
     const { mesh, columns } = batchOfTwo();
@@ -355,10 +416,9 @@ describe('kept draws', () => {
     const kept = Array.from({ length: 4 }, () => [listed(render), listed(frame)]).flat();
     expect(kept.slice(0, 2)).toEqual([0, 0]);
     expect(kept.slice(2)).toEqual([1, 1, 1, 1, 1, 1]);
-    // It goes somewhere else, and stays there.
+    // It goes somewhere else, and is the same draw there.
     mesh.matrixWorld.makeTranslation(1, 0, 0);
-    expect(listed(frame)).toBe(0);
-    expect(Array.from({ length: 4 }, () => listed(frame)).pop()).toBe(1);
+    expect(listed(frame)).toBe(1);
   });
 
   it('are tried ever more seldom while something about them changes every time, and as before once they lasted', () => {
@@ -376,7 +436,7 @@ describe('kept draws', () => {
       const moves = (times: number): number => {
         tries = 0;
         for (let i = 0; i < times; i += 1) {
-          mesh.matrixWorld.elements[12]! += 1;
+          mesh.matrixWorld.elements[0]! *= -1;
           expect(frame(mesh)).toBe(0);
         }
         return tries;

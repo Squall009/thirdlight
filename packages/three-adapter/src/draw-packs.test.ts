@@ -145,11 +145,37 @@ describe('draw packs', () => {
     expect(packs.takeCounts().recordings).toBe(0);
   });
 
-  it('let what moves go its own way from that frame on, and take it back once it stands', () => {
+  it('keep what moves, with where it is now', () => {
     const material = new THREE.MeshStandardMaterial();
     const [a, b] = [still(material), still(material)];
     settle(a, b);
-    a.position.x = 0.2;
+    packs.takeCounts();
+    for (let x = 1; x < 5; x += 1) {
+      a.position.x = x / 10;
+      a.updateMatrixWorld(true);
+      card.sent.length = 0;
+      expect(frame(a, b)).toEqual([]);
+      expect(recorded()).toHaveLength(2);
+      // (One object's own numbers, before the recording is executed.)
+      expect(card.sent.filter((g) => !(g as { groupNode: { shared: boolean } }).groupNode.shared)).toHaveLength(1);
+    }
+    expect(packs.takeCounts()).toMatchObject({ recordings: 0, left: 0, dissolved: 0 });
+    // Its sphere goes with it: out of the picture, and back.
+    a.position.x = 1000;
+    a.updateMatrixWorld(true);
+    expect(frame(a, b)).toEqual([]);
+    expect(recorded()).toHaveLength(1);
+    a.position.x = 0;
+    a.updateMatrixWorld(true);
+    expect(frame(a, b)).toEqual([]);
+    expect(recorded()).toHaveLength(2);
+  });
+
+  it('let what is mirrored go its own way from that frame on, and take it back', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const [a, b] = [still(material), still(material)];
+    settle(a, b);
+    a.scale.x = -1;
     a.updateMatrixWorld(true);
     expect(frame(a, b)).toEqual([a]);
     expect(recorded()).toHaveLength(1);
@@ -171,6 +197,7 @@ describe('draw packs', () => {
       () => all[4]!.geometry.setAttribute('uv1', all[4]!.geometry.getAttribute('uv')),
       () => all[5]!.geometry.dispose(),
       () => void scene.add(new THREE.PointLight()),
+      () => all[2]!.translateX(0.1).updateMatrixWorld(true),
     ];
     for (const change of changes) {
       change();

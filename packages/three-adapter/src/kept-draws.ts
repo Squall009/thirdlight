@@ -7,14 +7,18 @@
  * ten of which are what they were in the frame before, and being told so cost several times what recording them does.
  *
  * So a draw three had nothing to refresh for, two frames in a row, is kept: three's own record of it, with everything
- * that answer hung on. Before it is drawn again those are looked at: the object's matrix; its material's values, its
+ * that answer hung on. Before it is drawn again those are looked at: its material's values, its
  * geometry's buffers and its lights, each once a frame or a render for all who share them; what the refresh rules of
  * its program say theirs hang on (`observer-refresh.ts`); and what its program works out from the object other than its
  * place (`node-inputs.ts`). Alike, the draw is recorded and nothing else is done. Anything else, a change or only a
  * doubt, goes the whole way through three, and the draw is kept again once it has settled.
  *
- * A draw three refreshes every time, in a pass that asks for no motion, is tried after a few such times: it may do so
- * for what was written into its buffers alone. A batch in the maps of the lamps, whose copies are listed anew for each,
+ * An object that is elsewhere is the same draw with other numbers: what its program works out from it is worked out and
+ * written, and the draw recorded as it was. Where motion is drawn it is written once more in the frame after, when the
+ * place it had last is the one it has.
+ *
+ * A draw three refreshes every time is tried after a few such times: it may do so because the object moves all the
+ * time, or for what was written into its buffers alone. A batch in the maps of the lamps, whose copies are listed anew for each,
  * never settles, and is the same draw each time but for that list. One that something else changes about every time
  * is tried ever more seldom.
  *
@@ -35,7 +39,7 @@ import { RenderObjectRefreshType } from 'three/webgpu';
 
 import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { casterDrawn } from './graph-share';
-import { MOTION_TARGET } from './motion-vectors';
+import { MOTION_TARGET, motionFrame } from './motion-vectors';
 import { collectsDraws } from './node-builds';
 import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
 import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from './observer-refresh';
@@ -90,6 +94,7 @@ export interface RendererParts {
   readonly backend: {
     readonly isWebGPUBackend?: boolean;
     draw(record: DrawRecord, info: object): void;
+    updateBinding(binding: object): void;
     /** What it keeps of a binding: the buffer that is bound, and which making of it. */
     get(binding: object): { readonly attribute?: Buffered; readonly generation?: number };
   };
@@ -177,7 +182,10 @@ export interface Kept {
   /** Why it is in no recording (`draw-packs.ts`; null: nothing speaks against it, or it was not asked). Asked anew once it is kept anew. */
   unpacked: string | null;
   parts: readonly Part[];
+  /** Where it is (16 numbers), whether that is still to be written for its draw, and the frame it was last written in for a picture with motion in it (null: what was written is of now). */
   readonly world: Float64Array;
+  moved: boolean;
+  movedIn: number | null;
   receives: boolean;
   side: THREE.Side;
   look: MaterialLook;
@@ -229,6 +237,42 @@ const { FULL } = RenderObjectRefreshType;
 function plainlyDrawn(o: THREE.Object3D): boolean {
   const m = o as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean };
   return m.isMesh === true && m.isSkinnedMesh !== true && m.isInstancedMesh !== true && m.isBatchedMesh !== true && !((m.morphTargetInfluences?.length ?? 0) > 0) && drawsAsChosen(o);
+}
+
+/** A binding of three's that holds uniforms, sent when one of them changed. */
+interface UniformsBinding {
+  readonly isNodeUniformsGroup?: boolean;
+  readonly isNodeUniformBuffer?: boolean;
+  readonly groupNode: { readonly shared: boolean };
+  readonly updateRanges: readonly unknown[];
+  update(): boolean;
+  clearUpdateRanges(): void;
+}
+
+/** The uniforms of a draw that are not all draws' are sent if they changed (three's `Bindings.updateSharedForRender` sends the others). */
+function sendOwnUniforms(record: DrawRecord, r: RendererParts): void {
+  for (const { bindings } of record.getBindings()) {
+    for (const b of bindings as unknown as readonly UniformsBinding[]) {
+      if ((b.isNodeUniformsGroup !== true && b.isNodeUniformBuffer !== true) || b.groupNode.shared) continue;
+      if (b.update()) r.backend.updateBinding(b);
+      if (b.updateRanges.length > 0) b.clearUpdateRanges();
+    }
+  }
+}
+
+/** Whether the picture being drawn holds the motion of what is in it. */
+const drawsMotion = (r: RendererParts): boolean => r.getMRT()?.has(MOTION_TARGET) === true;
+
+/** Whether `o` is not where it was (`world`, 16 numbers). */
+export function isElsewhere(o: THREE.Object3D, world: ArrayLike<number>): boolean {
+  const e = o.matrixWorld.elements;
+  for (let i = 0; i < 16; i += 1) if (world[i] !== e[i]) return true;
+  return false;
+}
+
+/** Whether a place mirrors what stands there. */
+export function isMirrored(e: ArrayLike<number>): boolean {
+  return e[0]! * (e[5]! * e[10]! - e[6]! * e[9]!) - e[1]! * (e[4]! * e[10]! - e[6]! * e[8]!) + e[2]! * (e[4]! * e[9]! - e[5]! * e[8]!) < 0;
 }
 
 /** The columns its copies are placed by, which each pass may write anew (null: it has none). */
@@ -322,7 +366,7 @@ export class KeptDraws {
         object.onBeforeRender(r as never, scene, camera, geometry, material, group as never);
       }
       if (k.geometry === geometry && k.scene === scene && k.lightsNode === lightsNode && this.holds(k, r, camera, context, clipping)) {
-        this.redraw(k, r);
+        this.redraw(k, r, camera);
         if (k.after !== NO_AFTER_RENDER) object.onAfterRender(r as never, scene, camera, geometry, material, group as never);
         return;
       }
@@ -342,8 +386,8 @@ export class KeptDraws {
     }
     this.counts.asked += 1;
     const { records, full } = h;
-    if (records.length === 0 || !(full ? this.triedNow(records[0]!, r) : this.settled(records, r))) return;
-    const kept = this.keep(k, records, r, { object, scene, camera, geometry, material, over, lightsNode, clipping, passId, context });
+    if (records.length === 0 || !(full ? this.triedNow(records[0]!) : this.settled(records, r))) return;
+    const kept = this.keep(k, records, r, full, { object, scene, camera, geometry, material, over, lightsNode, clipping, passId, context });
     if (kept === null && full) this.lasted(records[0]!, 0);
     if (kept === null || k !== null) return;
     kept.next = first;
@@ -364,9 +408,7 @@ export class KeptDraws {
   }
 
   /** Whether to keep a draw three just refreshed fully, as it did the last few times: all that it hangs on is as it was sent with it. */
-  private triedNow(record: DrawRecord, r: RendererParts): boolean {
-    // (A picture with motion in it is owed one more, for the place the object had.)
-    if (r.getMRT()?.has(MOTION_TARGET) === true) return false;
+  private triedNow(record: DrawRecord): boolean {
     let of = this.refreshed.get(record);
     if (of === undefined) this.refreshed.set(record, (of = { times: 0, wait: REFRESHES_BEFORE_TRY }));
     of.times += 1;
@@ -389,9 +431,9 @@ export class KeptDraws {
     if (k.receives !== object.receiveShadow || k.side !== k.material.side || object.onBeforeRender !== k.before || object.onAfterRender !== k.after || k.caster !== casterDrawn()) return false;
     if (k.clipping !== clipping || (clipping !== null && clipping.cacheKey !== k.clippingKey)) return false;
     if (k.width !== context.width || k.height !== context.height || k.target !== targetOf(r)) return false;
-    const w = object.matrixWorld.elements;
-    const { world } = k;
-    for (let i = 0; i < 16; i += 1) if (world[i] !== w[i]) return false;
+    const moved = isElsewhere(object, k.world);
+    // (Its faces turn round: another pipeline.)
+    if (moved && isMirrored(k.world) !== isMirrored(object.matrixWorld.elements)) return false;
     const nodes = r._nodes!;
     const { renderId } = nodes.nodeFrame;
     if (materialStamp(k.look, r, renderId) !== k.lookStamp) return false;
@@ -408,7 +450,34 @@ export class KeptDraws {
     const at = pollMark(r, renderId);
     const other = this.drawsOther(k);
     for (let i = 0; i < parts.length; i += 1) if (!this.partHolds(k, parts[i]!, other, nodes, camera, renderId, at)) return false;
+    if (moved) this.follow(k);
     return true;
+  }
+
+  /** The object of `k` is elsewhere: that is written before its next draw ({@link place}). */
+  follow(k: Kept): void {
+    k.world.set(k.object.matrixWorld.elements);
+    k.moved = true;
+  }
+
+  /** Whether what the program of `k` works out from its object's place is to be written for a draw of now. */
+  placeDue(k: Kept): boolean {
+    return k.moved || (k.movedIn !== null && k.movedIn !== motionFrame());
+  }
+
+  /** What the program of `k` works out from its object, its place too, is worked out and written. */
+  place(k: Kept, r: RendererParts, camera: THREE.Camera): void {
+    const nodes = r._nodes!;
+    k.movedIn = k.moved && drawsMotion(r) ? motionFrame() : null;
+    k.moved = false;
+    for (let i = 0; i < k.parts.length; i += 1) {
+      const { record } = k.parts[i]!;
+      record.camera = camera;
+      const { updateNodes } = record.getNodeBuilderState();
+      const frame = this.aim(nodes, record, k.material);
+      for (let n = 0; n < updateNodes.length; n += 1) frame.updateNode(updateNodes[n]!);
+      sendOwnUniforms(record, r);
+    }
   }
 
   /** Whether every buffer `p` is bound to is there, and not one made anew in its place. */
@@ -484,11 +553,12 @@ export class KeptDraws {
     sendWritten(attributes, buffer);
   }
 
-  private redraw(k: Kept, r: RendererParts): void {
+  private redraw(k: Kept, r: RendererParts, camera: THREE.Camera): void {
     this.counts.kept += 1;
     k.redrawn += 1;
     this.last = k;
     this.send(k);
+    if (this.placeDue(k)) this.place(k, r, camera);
     const { drawRange } = k.geometry;
     const { renderId } = r._nodes!.nodeFrame;
     k.start = drawRange.start;
@@ -506,8 +576,8 @@ export class KeptDraws {
     }
   }
 
-  /** Keep a draw three just left as it was (`k`: its record from before, brought up to date); null: it is not one to keep. */
-  private keep(k: Kept | null, records: readonly DrawRecord[], r: RendererParts, d: { object: THREE.Object3D; scene: THREE.Scene; camera: THREE.Camera; geometry: THREE.BufferGeometry; material: THREE.Material; over: THREE.Material | null; lightsNode: LightsNode; clipping: Clipping | null; passId: string | null; context: RenderContext }): Kept | null {
+  /** Keep a draw three just left as it was or refreshed (`full`; `k`: its record from before, brought up to date); null: it is not one to keep. */
+  private keep(k: Kept | null, records: readonly DrawRecord[], r: RendererParts, full: boolean, d: { object: THREE.Object3D; scene: THREE.Scene; camera: THREE.Camera; geometry: THREE.BufferGeometry; material: THREE.Material; over: THREE.Material | null; lightsNode: LightsNode; clipping: Clipping | null; passId: string | null; context: RenderContext }): Kept | null {
     if (!plainlyDrawn(d.object) || !records.every((record) => r._pipelines!.isReady(record))) return null;
     const nodes = r._nodes!;
     const { renderId } = nodes.nodeFrame;
@@ -531,6 +601,8 @@ export class KeptDraws {
       before: d.object.onBeforeRender,
       after: d.object.onAfterRender,
       stale: false,
+      moved: false,
+      movedIn: full && drawsMotion(r) ? motionFrame() : null,
       redrawn: 0,
       unpacked: null,
       parts,
