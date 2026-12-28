@@ -1143,9 +1143,13 @@ page in the same commit.
   every lit draw (voxel surfaces, kit pieces, props, moving objects; the far shade opts out; lit particles once a
   vertex instead, below) in place of the flat ambient term (`voxel-light-volume-read.ts`): level 0, then each coarse level for what it left, a level read only
   where its window holds the point's bricks; the eight cells round the point half a cell off the surface at every
-  distance (the far four of an axis face weigh 0: never across a wall), each its own call with its own index load and
+  distance (the far four of an axis face weigh 0: never across a wall), each with its own index load and
   its three faces toward the normal by n² (a cell and a level are each one function of a program, so a lit program's
-  text stays small: written out at every cell the read was most of it); a surface counts only those of the eight reached from its point's cell a face
+  text stays small: written out at every cell the read was most of it); the levels, and the cells of each, are gone over
+  in loops that end at numbers of the frame (`readLoopsOf`), since a shader's compiler puts every call's body in its
+  place and thirty-two cells were most of what it compiled of a lit material (a software GPU makes the programs of a
+  town's start in a third of the time without them); on an Intel GPU, for what follows, and on one that does not say what it is, each level and
+  cell is a call of its own; a surface counts only those of the eight reached from its point's cell a face
   step at a time through cells holding light (where that cell holds none, from the one beside it off the surface most
   toward the normal), so a thin solid whose cells touch by an edge (a roof's steps, a turned wall's staircase, a room's
   inner corner) is never read across, and a surface's level takes its share by the cells the level knows round the point
@@ -1240,7 +1244,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   tenth of the time (`AdapterFrame.leavesToModels`).
   The first picture also has in it what is kept from the frames until its programs are there (a character's batch) and
   came with the start, or within `FIRST_PICTURE_LATE_MS` of its own programs (`PrecompileGate.awaitsHidden`), and the
-  stored copies (`AdapterFrame.copiesHold`, at most `PRECOMPILE_STALL_MS`); it waits for no land that still streams in,
+  stored copies and the effects (`AdapterFrame.passesHold`, at most `PRECOMPILE_STALL_MS`); it waits for no land that still streams in,
   nor for what grows on it (a loading screen held on ready does). The program
   warmer keeps a foreground built-key cache (`fgColourBuilt`) cleared on precompile generation changes (including
   failed compiles and give-ups) and evicted per object when build reuse finally releases a node build or pipeline
@@ -1248,7 +1252,8 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   for it, at the world's opening or later (`VoxelChunkView.setRelief`). A program a drawn frame still builds after ready is counted by material and pass in the
   adapter's diagnostics (`programsAfterReady`; the aim is none). What three keys every lit program by is there before
   the first is built (`adapter-frame.ts`: the scene's lights, the lamps' one light, its fog and the light of its sky, a
-  black one while the sky's picture is on its way): one that came with the first picture would have all of them built
+  black one while the sky's picture is on its way; the ambient lights the light volume replaces are marked,
+  `VoxelWorldLights.beforePrograms`): one that came with the first picture would have all of them built
   again, and left out of the frames until then. A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
   the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for. The near field, the far
   field and the light are asked only until the scene is first ready after its load; collision every time.
@@ -1347,7 +1352,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   The fluids' comparisons (passed to Play): `?voxelLiquid=off` draws no liquid, near or far; `?fluidUnderwater=off`
   leaves the underwater stage out of the post output; `?fluidLook=flat` draws the look without its detail pattern.
   `?surfaceRead=` names parts of the light volume's read for a comparison (`level0`, `coarse`, `index`, `nodecode`,
-  the draw kinds `surface`, `kit`, `prop`; the volume's diagnostics carry it; the read as first built is now the read).
+  `calls` and `cellcalls` for its loops, the draw kinds `surface`, `kit`, `prop`; the volume's diagnostics carry it; the read as first built is now the read).
 - **Play's start** (`run.mjs play-start`, `play-start-cli.ts`): the editor's Play pressed, read on one clock from
   the press: the start answer's backend stages (`closure.*`), the page's start timings, the voxel draws each frame
   (first batch, first near chunk, first far node, counts still; the plants drawn and coming in), the simulation's
@@ -1525,7 +1530,9 @@ ahead. The sky itself is a dome, or a colour or a cube three draws behind the sc
 `sky-images.ts`): what was drawn for the sky before stands in until the next can be drawn. The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
 drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits,
-and only a play somebody asked for then makes its passes' programs at once (one made ahead never does).
+and a compute pass's text is written in one go (`compilePass`). Before the first picture every effect that plays starts
+in one frame and has all its passes' programs asked for side by side, and the picture waits for them
+(`EffectsPlayer.opening`); a play a forced capture steps first makes them at once (one made ahead never does).
 One build is begun at a time (`precompile-turns.ts`: three keeps one build state a renderer), and one whose material
 changed between two steps begins again under the key it has now; a draw that throws lets its program and render object go,
 so the next frame builds them anew. A game's asset files are read and digested, and
@@ -1556,7 +1563,7 @@ passes of the same code share their programs. A precompile draws no shadow pass,
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a
 one-texel stand-in of each target (`CachedShadowNode.warmCasters`, `AdapterShadowAtlas.warmCasters`; a pipeline is made
-for a target's formats, so a lamp's is not the sun's), their pipelines on the driver's threads once a picture was drawn
+for a target's formats, so a lamp's is not the sun's), their pipelines on the driver's threads
 (the gate reports a group when they are there and builds the next one meanwhile), a group of `WARM_SHADOW_GROUP_DRAWS` stand-ins a held frame before the
 first picture, or of `WARM_SET_SHADOW_GROUP_DRAWS` (one) draw a presented frame, a set's or a later stand-in's, shadow and background groups in the order handed, those
 the first picture waits for ahead of the rest; each

@@ -191,6 +191,14 @@ export interface EffectsPlayer {
    * again, every play goes on from where it stood.
    */
   setShown(on: boolean): void;
+  /**
+   * The first picture is still to come and waits for the plays in it (`building`): `update` starts all of them and has
+   * what they lack built side by side, for them to go on once it is there, instead of by their first steps. Said before
+   * each `update`.
+   */
+  opening: boolean;
+  /** Something that plays waits for its passes' programs. */
+  readonly building: boolean;
   /** Whether something plays (the caller keeps drawing frames while true). */
   readonly active: boolean;
   diagnostics(): EffectsDiagnostics;
@@ -617,6 +625,15 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     },
     prepareNext: () => renderer !== null && api === 'webgpu' && ahead.next(defs.values(), (id) => warmNow(id, null)),
     prepared: () => (api === 'webgpu' ? ahead.progress(defs) : { done: 0, total: 0 }),
+    get opening() {
+      return passBuilds.opening;
+    },
+    set opening(on) {
+      passBuilds.opening = waiting.unseen = on;
+    },
+    get building() {
+      return playing.some((r) => r.building);
+    },
     setDefs(list) {
       defs = new Map(list.map((d) => [d.effectId, d]));
       if (list.some(emitsLight)) lights.reserve(list);

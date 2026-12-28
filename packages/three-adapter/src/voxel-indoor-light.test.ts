@@ -91,11 +91,18 @@ describe('voxel worlds lit without the volume', () => {
     expect(lights()).toHaveLength(1);
     expect(lights()[0]!.indoorShare.value).toBe(0.5);
     expect(isProbeHeld(late)).toBe(true);
+    // One that joins between the frame's share and the programs built after it: held without another frame.
+    const later = new THREE.AmbientLight();
+    scene.add(later);
+    term.holdAgain();
+    expect(isProbeHeld(later)).toBe(true);
     // Off (the volume lights the worlds, or none is drawn): out, every held light let go.
     term.frame(scene, false, LOW_SHARE);
     expect(lights()).toHaveLength(0);
     expect(term.current).toBeNull();
-    expect([isProbeHeld(amb), isProbeHeld(hemi), isProbeHeld(late)]).toEqual([false, false, false]);
+    expect([amb, hemi, late, later].some(isProbeHeld)).toBe(false);
+    term.holdAgain();
+    expect(isProbeHeld(later)).toBe(false);
     term.frame(scene, true, LOW_SHARE);
     expect(lights()).toHaveLength(1);
     term.drop();

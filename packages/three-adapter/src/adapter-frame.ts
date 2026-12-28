@@ -152,8 +152,8 @@ export class AdapterFrame {
   /** While a frame is drawn that programs are built beside: the pipelines it began, and whether shadows wait for theirs too. */
   private live: { readonly pending: Promise<void>[]; readonly shadows: boolean } | null = null;
   private beside: { readonly of: readonly ScenePicture[]; readonly list: PictureBeside[] } = { of: [], list: [] };
-  /** Since when the first picture waits for its stored copies alone. */
-  private copiesSince: number | null = null;
+  /** Since when the first picture waits for its stored copies and its effects alone. */
+  private passesSince: number | null = null;
   /** The quality change a paused game's picture waits for: since when, and the game's clock then (null: none). */
   private rebuild: { readonly since: number; readonly at: number | undefined } | null = null;
 
@@ -281,11 +281,13 @@ export class AdapterFrame {
   }
 
   /**
-   * The first picture has its stored copies in it: it waits for the programs that pick them, built beside those of the
-   * start, as long as for a compile that has stopped moving (these say nothing of how far they are).
+   * The first picture has its stored copies and what plays in it: it waits for the programs that pick the copies and for
+   * the effects' passes, built beside the programs of the start, as long as for a compile that has stopped moving (these
+   * say nothing of how far they are).
    */
-  private copiesHold(now: number): boolean {
-    return !this.drawn && this.p.occlusion.copiesComing && now - (this.copiesSince ??= now) < PRECOMPILE_STALL_MS;
+  private passesHold(now: number): boolean {
+    const { occlusion, effects } = this.p;
+    return !this.drawn && (occlusion.copiesComing || effects.player?.building === true) && now - (this.passesSince ??= now) < PRECOMPILE_STALL_MS;
   }
 
   /**
@@ -365,7 +367,7 @@ export class AdapterFrame {
       P.end(FS.sync);
       if (worldError !== null) return { ok: false, error: worldError };
       p.pictures.follow({ docs: p.entities.docs, graph: p.graph, held: p.held });
-      this.stepPresentation();
+      this.stepPresentation(!force && !this.drawn);
       const { camera } = p.pictures.first;
       this.prepareScene(renderer);
       // Shadows on before the draw (and before the precompile below, so the programs are built with
@@ -387,10 +389,10 @@ export class AdapterFrame {
       // No present that would build programs in the frame — they are built ahead
       // (renderer.compileAsync) before the first present and after a scene took another's place; frames
       // are skipped meanwhile (the last picture stays). A capture draws regardless.
-      // Held draws' shadow programs are built by the key light's and the lamps' shadow passes over them alone. Before
-      // the first picture their pipelines are made at once: nothing is seen to stand still, and it has its shadows.
+      // Held draws' shadow programs are built by the key light's and the lamps' shadow passes over them alone. The
+      // device makes their pipelines on its own threads; the first picture waits for those of what it shows.
       const shadows = (objects: readonly THREE.Object3D[]): Precompile => {
-        const pipelines: Promise<void>[] | null = this.drawn && webgpu ? [] : null;
+        const pipelines: Promise<void>[] | null = webgpu ? [] : null;
         p.lights.warmShadowCasters(renderer, p.scene, objects, pipelines);
         p.clusters.warmShadowCasters(renderer, objects, pipelines);
         return pipelines === null || pipelines.length === 0 ? SETTLED_PRECOMPILE : { ...SETTLED_PRECOMPILE, pipelines: Promise.allSettled(pipelines) };
@@ -449,7 +451,7 @@ export class AdapterFrame {
               },
           shadows,
           chainPrecompile,
-        ) || this.copiesHold(performance.now()) || stands);
+        ) || this.passesHold(performance.now()) || stands);
       if (!force && !heldByPrecompile && this.syncCompileJob !== null) {
         this.syncCompileJob = null;
         setPrecompileSyncBuild(renderer as unknown as object, false);
@@ -497,9 +499,10 @@ export class AdapterFrame {
   }
 
   /** The effects, the materials' time and the models' animation step with the frame (presentation only). */
-  private stepPresentation(): void {
+  private stepPresentation(opening: boolean): void {
     const p = this.p;
     if (p.effects.player !== null) {
+      p.effects.player.opening = opening;
       const rt = this.rt as FrameRuntime & { takeEffectRequests?: () => Parameters<typeof p.effects.frame>[0] };
       P.begin(FS.effects);
       const requests = this.waitingEffects.ready(rt.takeEffectRequests?.() ?? []);

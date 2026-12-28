@@ -128,6 +128,11 @@ export class VoxelIndoorTerm {
     this.light.indoorShare.value = share;
   }
 
+  /** The ambient lights that joined since the frame's share are held too (nothing while the stand-in is not present). */
+  holdAgain(): void {
+    this.hold?.hold();
+  }
+
   /** The light while present (null: none). */
   get current(): VoxelIndoorLight | null {
     return this.light;

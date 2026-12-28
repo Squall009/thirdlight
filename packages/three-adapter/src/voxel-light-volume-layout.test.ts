@@ -595,13 +595,14 @@ function roomCell(x: number, y: number, z: number): boolean {
 describe("the surfaces' read by the page's flag", () => {
   it('reads everything unless the flag names a part, and nothing at 0', () => {
     const all = VOLUME_READ_KINDS.surface | VOLUME_READ_KINDS.kit | VOLUME_READ_KINDS.prop | VOLUME_READ_KINDS.particle;
-    expect(volumeReadFlag(null)).toEqual({ read: true, levels: 'all', probe: 'light', kinds: all, particlePixel: false });
-    expect(volumeReadFlag('1')).toEqual({ read: true, levels: 'all', probe: 'light', kinds: all, particlePixel: false });
+    expect(volumeReadFlag(null)).toEqual({ read: true, levels: 'all', probe: 'light', kinds: all, particlePixel: false, calls: 'none' });
+    expect(volumeReadFlag('1')).toEqual({ read: true, levels: 'all', probe: 'light', kinds: all, particlePixel: false, calls: 'none' });
     expect(volumeReadFlag('0').read).toBe(false);
     expect(volumeReadFlag('level0').levels).toBe('level0');
     expect(volumeReadFlag('coarse').levels).toBe('coarse');
     expect(volumeReadFlag('index')).toMatchObject({ probe: 'index' });
     expect(volumeReadFlag('nodecode').probe).toBe('nodecode');
+    expect(['calls', 'cellcalls'].map((f) => volumeReadFlag(f).calls)).toEqual(['all', 'cells']);
     expect(volumeReadFlag('kit,prop').kinds).toBe(VOLUME_READ_KINDS.kit | VOLUME_READ_KINDS.prop);
     expect(volumeReadFlag('surface').kinds).toBe(VOLUME_READ_KINDS.surface);
   });

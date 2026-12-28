@@ -15,6 +15,7 @@ import type { N } from './effects-tsl';
 import { addRefreshRule, asksInputs, refreshOnShown } from './observer-refresh';
 import { KEPT_IRRADIANCE } from './probe-lighting';
 import { ProgramFunctionNode } from './program-function';
+import { deviceGpuInfoOf } from './quality-control';
 import { texelTexture } from './texel-texture-node';
 import { ambientCubeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeCoarseCap, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
 import { TSL_SCALAR_OPS } from './field-ops';
@@ -22,7 +23,7 @@ import { VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 import { sunFieldCover } from './voxel-sun-field';
 
 const TSL: N = TSLTyped;
-const { Fn, If, cameraPosition, float, int, ivec2, luminance, max, mix, normalWorld, normalWorldGeometry, positionWorld, renderGroup, select, smoothstep, uint, uniform, vec3, vec4, vertexStage } = TSL;
+const { Break, Fn, If, Loop, cameraPosition, float, int, ivec2, luminance, max, mix, normalWorld, normalWorldGeometry, positionWorld, renderGroup, select, smoothstep, uint, uniform, vec3, vec4, vertexStage } = TSL;
 
 /** What the read reads of the store: its pool and index textures and each level's window corner (uniforms). */
 export interface VolumeReadSource {
@@ -36,6 +37,15 @@ export interface VolumeReadWindows {
   readonly number: number;
   readonly origins: readonly (readonly number[])[];
   readonly dims: readonly (readonly number[])[];
+}
+
+/** The cells round a point a level's read weighs. */
+const CELLS = 8;
+
+/** Where the loops of the read over the levels (int) and over a level's cells (uint; null: a call a cell) end. */
+export interface ReadLoops {
+  readonly levels: N;
+  readonly cells: N | null;
 }
 
 /** The volume as a light of the scene: lit programs find its node among their lights (and are built again when it comes). */
@@ -53,6 +63,8 @@ export class VoxelVolumeLight extends THREE.Light {
   readonly pool: N;
   readonly index: N;
   readonly originNodes: readonly N[];
+  /** Where the read's loops end: numbers the shader's compiler does not know, so it writes a loop's body once. */
+  readonly ends: ReadLoops;
   private readonly across: N = uniform(VOLUME_WINDOW_BRICKS[0]).setGroup(renderGroup);
   /** The number of the windows programs find bricks through (0: the seat's own), and whether others ever were: what a draw binds goes by it. */
   shown = 0;
@@ -67,6 +79,7 @@ export class VoxelVolumeLight extends THREE.Light {
     this.pool = texelTexture(source.pool);
     this.index = texelTexture(source.indexTex);
     this.originNodes = source.originNodes;
+    this.ends = { levels: uniform(flag.levels === 'level0' ? 1 : VOLUME_LEVELS, 'int').setGroup(renderGroup), cells: uniform(CELLS, 'uint').setGroup(renderGroup) };
   }
 
   /** False: the volume is lit but no surface reads it (a comparison of what reading costs and changes). */
@@ -149,7 +162,7 @@ class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateT
     const k = covered === null ? float(1) : volumeStandInShare(TSL_SCALAR_OPS, covered, this.light.indoorShare);
     // A voxel surface or kit piece under a roof inside the level-0 window reads its coarse levels at most as bright as
     // the stand-in (volumeCoarseCap): its level-0 bricks are not lit yet there.
-    const { pool, index, originNodes: origins } = this.light;
+    const loops = readLoopsOf(this.light, builder.renderer);
     const cap = covered === null || (kind !== 'surface' && kind !== 'kit') ? null : { limit: replaced.x.add(replaced.y).add(replaced.z).mul(k), on: covered.mul(this.light.near(positionWorld)) };
     let r: { light: N; weight: N };
     if (kind === 'particle' && !flag.particlePixel) {
@@ -158,13 +171,13 @@ class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateT
       const centre = (m?.userData?.[VOLUME_PARTICLE_CENTRE_KEY] as N | undefined) ?? positionWorld;
       const toEye = cameraPosition.sub(centre).normalize();
       const read = Fn(() => {
-        const v = volumeReadLevels(pool, index, origins, centre, vec3(0), toEye, true, flag, null);
+        const v = volumeReadLevels(this.light, centre, vec3(0), toEye, true, null, loops);
         return vec4(v.light, v.weight);
       });
       const at = vertexStage(read());
       r = { light: at.xyz, weight: at.w };
     } else {
-      r = volumeReadLevels(pool, index, origins, positionWorld, normalWorldGeometry.normalize(), normalWorld, false, flag, cap);
+      r = volumeReadLevels(this.light, positionWorld, normalWorldGeometry.normalize(), normalWorld, false, cap, loops);
     }
     const w = r.weight;
     if (flag.probe === 'cover' || flag.probe === 'weight' || flag.probe === 'share') {
@@ -222,6 +235,8 @@ interface LevelRead {
   /** A surface's read (cells across a solid one from it are not counted); false: a particle's, read at its centre. */
   readonly surface: boolean;
   readonly probe: VolumeReadFlag['probe'];
+  /** Where the loop over the eight cells ends (uint; null: a call a cell). */
+  readonly cells: N | null;
 }
 
 /** What {@link cellRead} puts beside a cell's light: the level does not know the cell, knows it dark, or holds its light. */
@@ -278,11 +293,11 @@ function cellRead(r: LevelRead, c: N): N {
  * where it reads some light, for a particle the weight of the light. A level whose window holds none of the bricks the
  * eight cells lie in is not read at all (its weight is 0 there anyway).
  *
- * Each cell is its own call with its own index load and all three faces toward the normal, at every distance. A
- * shorter program (the eight cells as one loop sharing the first cell's index load, only the faces with a weight
- * loaded, and one cell alone past a distance) drew white, green, magenta and black pixels on roofs, gables and the
- * ground by walls on the integrated GPU, while every value it computed, tested in the same program, was finite and in
- * range and the cells it read held sane light; this form draws none.
+ * Each cell has its own index load and all three faces toward the normal, at every distance, and on an Intel GPU
+ * ({@link readLoopsOf}) its own call. A shorter program (the eight cells as one loop sharing the first cell's index
+ * load, only the faces with a weight loaded, and one cell alone past a distance) drew white, green, magenta and black
+ * pixels on roofs, gables and the ground by walls on the integrated GPU, while every value it computed, tested in the
+ * same program, was finite and in range and the cells it read held sane light; a call a cell draws none.
  */
 function levelRead(r: LevelRead): N {
   const node = new ProgramFunctionNode('vec4', `tlVolumeLevel${r.surface ? '' : 'Air'}${probeName(r.probe)}`, { p: ['vec3', r.p], ng: ['vec3', r.ng], n: ['vec3', r.n], origin: ['vec3', r.origin], dims: ['vec3', r.dims], row: ['int', r.row], cellM: ['float', r.cellM] }, ({ p, ng, n, origin, dims, row, cellM }) => {
@@ -292,42 +307,92 @@ function levelRead(r: LevelRead): N {
     const f = g.sub(i0).toVar('tlVolumeFrac');
     const sum = vec3(0).toVar('tlVolumeSum');
     const ws = float(0).toVar('tlVolumeWeights');
-    // Each cell's light and weight, and a bit a cell holding light (k = x + 2y + 4z of the eight), counted once the
-    // cells a surface may read are known (volumeReadReach).
-    const lights = Array.from({ length: 8 }, (_, k) => vec4(0).toVar(`tlVolumeLight${k}`));
-    const weights = Array.from({ length: 8 }, (_, k) => float(0).toVar(`tlVolumeW${k}`));
+    // A bit a cell holding light (k = x + 2y + 4z of the eight): counted once the cells a surface may read are known
+    // (volumeReadReach).
     const held = uint(0).toVar('tlVolumeHeld');
     // The weight of the cells the level knows (in its window, in a kept brick), whether they hold light or not.
     const known = float(0).toVar('tlVolumeKnown');
     const b0 = i0.div(VOLUME_BRICK_CELLS).floor();
     const b1 = i0.add(1).div(VOLUME_BRICK_CELLS).floor();
+    const counted = (): N => (r.surface ? reach(held, f, ng, 'tlVolume', r.cells) : held);
     // The level's window holds one of the bricks the eight cells lie in.
     If(b1.greaterThanEqual(origin).all().and(b0.lessThan(origin.add(dims)).all()), () => {
-      for (let k = 0; k < 8; k++) {
-        const pick = (a: 'x' | 'y' | 'z', bit: number): N => (((k >> bit) & 1) === 1 ? f[a] : f[a].oneMinus());
-        const w = weights[k]!;
-        w.assign(pick('x', 0).mul(pick('y', 1)).mul(pick('z', 2)));
-        If(w.greaterThan(VOLUME_READ_MIN_WEIGHT), () => {
-          const light = lights[k]!;
-          light.assign(cellRead(own, i0.add(vec3((k >> 0) & 1, (k >> 1) & 1, (k >> 2) & 1))));
-          If(light.w.greaterThan(CELL_KNOWN - 0.5), () => {
-            known.addAssign(w);
-          });
-          If(light.w.greaterThan(CELL_HELD - 0.5), () => {
-            held.bitOrAssign(uint(1 << k));
-          });
-        });
-      }
-      const counted = r.surface ? reach(held, f, ng, 'tlVolume') : held;
-      for (let k = 0; k < 8; k++) {
-        const w = weights[k]!.mul(float(counted.shiftRight(uint(k)).bitAnd(uint(1))));
-        sum.addAssign(lights[k]!.xyz.mul(w));
-        ws.addAssign(w);
-      }
+      if (r.cells !== null) cellsInLoop(own, r.cells, { i0, f, sum, ws, held, known }, counted);
+      else cellsByCall(own, { i0, f, sum, ws, held, known }, counted);
     });
     return vec4(sum.div(max(ws, float(1e-4))), r.surface ? select(ws.greaterThan(0), known, float(0)) : ws);
   });
   return TSL.nodeObject(node);
+}
+
+/** What the eight cells of a level's read are gathered into: the first one, the point between them, and the sums. */
+interface CellsSum {
+  readonly i0: N;
+  readonly f: N;
+  readonly sum: N;
+  readonly ws: N;
+  readonly held: N;
+  readonly known: N;
+}
+
+/** A cell's part of the bits and of the known weight (`light`: {@link cellRead}'s, `w`: the cell's weight, `bit`: its own). */
+function takeCell({ held, known }: CellsSum, light: N, w: N, bit: N): void {
+  If(light.w.greaterThan(CELL_KNOWN - 0.5), () => {
+    known.addAssign(w);
+  });
+  If(light.w.greaterThan(CELL_HELD - 0.5), () => {
+    held.bitOrAssign(bit);
+  });
+}
+
+/** The eight cells, a call each. */
+function cellsByCall(r: LevelRead, s: CellsSum, counted: () => N): void {
+  const { i0, f, sum, ws } = s;
+  const lights = Array.from({ length: CELLS }, (_, k) => vec4(0).toVar(`tlVolumeLight${k}`));
+  const weights = Array.from({ length: CELLS }, (_, k) => float(0).toVar(`tlVolumeW${k}`));
+  for (let k = 0; k < CELLS; k++) {
+    const pick = (a: 'x' | 'y' | 'z', bit: number): N => (((k >> bit) & 1) === 1 ? f[a] : f[a].oneMinus());
+    const w = weights[k]!;
+    w.assign(pick('x', 0).mul(pick('y', 1)).mul(pick('z', 2)));
+    If(w.greaterThan(VOLUME_READ_MIN_WEIGHT), () => {
+      const light = lights[k]!;
+      light.assign(cellRead(r, i0.add(vec3((k >> 0) & 1, (k >> 1) & 1, (k >> 2) & 1))));
+      takeCell(s, light, w, uint(1 << k));
+    });
+  }
+  const m = counted();
+  for (let k = 0; k < CELLS; k++) {
+    const w = weights[k]!.mul(float(m.shiftRight(uint(k)).bitAnd(uint(1))));
+    sum.addAssign(lights[k]!.xyz.mul(w));
+    ws.addAssign(w);
+  }
+}
+
+/** The eight cells in one loop, which ends at `end`: each one's light times its weight, and the weight, kept until the cells that count are known. */
+function cellsInLoop(r: LevelRead, end: N, s: CellsSum, counted: () => N): void {
+  const { i0, f, sum, ws } = s;
+  const lights = TSL.array('vec4', CELLS).toVar('tlVolumeLights');
+  Loop({ start: uint(0), end, type: 'uint', condition: '<', name: 'tlCellAt' }, ({ tlCellAt: k }: { tlCellAt: N }) => {
+    const bit = (n: number): N => float(k.shiftRight(uint(n)).bitAnd(uint(1)));
+    const step = vec3(bit(0), bit(1), bit(2)).toVar('tlCellStep');
+    const share = mix(f.oneMinus(), f, step).toVar('tlCellShare');
+    const w = share.x.mul(share.y).mul(share.z).toVar('tlCellWeight');
+    const kept = vec4(0).toVar('tlCellKept');
+    If(w.greaterThan(VOLUME_READ_MIN_WEIGHT), () => {
+      const light = cellRead(r, i0.add(step)).toVar('tlCellLight');
+      takeCell(s, light, w, uint(1).shiftLeft(k));
+      kept.assign(vec4(light.xyz, 1).mul(w));
+    });
+    lights.element(k).assign(kept);
+  });
+  const m = counted();
+  Loop({ start: uint(0), end, type: 'uint', condition: '<', name: 'tlCellOf' }, ({ tlCellOf: k }: { tlCellOf: N }) => {
+    If(m.shiftRight(k).bitAnd(uint(1)).equal(uint(1)), () => {
+      const kept = lights.element(k);
+      sum.addAssign(kept.xyz);
+      ws.addAssign(kept.w);
+    });
+  });
 }
 
 /**
@@ -337,7 +402,7 @@ function levelRead(r: LevelRead): N {
  * point's distance to it, else the nearest; so a cell across a solid one (a roof's step, a turned wall's staircase, a
  * room's inner corner) is never read from the other side.
  */
-function reach(held: N, f: N, ng: N, tag: string): N {
+function reach(held: N, f: N, ng: N, tag: string, end: N | null): N {
   const b = vec3(select(f.x.greaterThanEqual(0.5), float(1), float(0)), select(f.y.greaterThanEqual(0.5), float(1), float(0)), select(f.z.greaterThanEqual(0.5), float(1), float(0)));
   const k0 = uint(b.x).add(uint(b.y).mul(uint(2))).add(uint(b.z).mul(uint(4))).toVar(`${tag}K0`);
   const has = (m: N, k: N): N => m.shiftRight(k).bitAnd(uint(1)).equal(uint(1));
@@ -352,18 +417,20 @@ function reach(held: N, f: N, ng: N, tag: string): N {
     const away = axes.map((a) => f[a].sub(0.5).abs());
     const along = axes.map((a) => select(ng[a].abs().lessThan(VOLUME_READ_OFF_SURFACE), float(1), float(0)));
     const best = float(-1e9).toVar(`${tag}Best`);
-    for (let k = 0; k < 8; k++) {
-      const j = uint(k).bitXor(k0);
+    const rankCell = (k: N): void => {
+      const j = k.bitXor(k0);
       const step = axes.map((_, a) => float(j.shiftRight(uint(a)).bitAnd(uint(1))));
       const sum = (v: N[]): N => v[0]!.mul(step[0]!).add(v[1]!.mul(step[1]!)).add(v[2]!.mul(step[2]!));
       const far = sum(away);
       // Off the surface first (ranks above −4), then by nearness alone (below it).
       const rank = select(sum(along).greaterThan(0), far.add(4).negate(), sum(toward).sub(far));
-      If(j.notEqual(uint(0)).and(has(held, uint(k))).and(rank.greaterThan(best)), () => {
+      If(j.notEqual(uint(0)).and(has(held, k)).and(rank.greaterThan(best)), () => {
         best.assign(rank);
-        seed.assign(uint(1 << k));
+        seed.assign(uint(1).shiftLeft(k));
       });
-    }
+    };
+    if (end === null) for (let k = 0; k < CELLS; k++) rankCell(uint(k));
+    else Loop({ start: uint(0), end, type: 'uint', condition: '<', name: 'tlCellRank' }, ({ tlCellRank: k }: { tlCellRank: N }) => rankCell(k));
   });
   const m = seed.toVar(`${tag}Reach`);
   // A shortest way between two of the eight through some of them is at most four steps (the longest path of a cube's
@@ -378,36 +445,91 @@ function reach(held: N, f: N, ng: N, tag: string): N {
 }
 
 /**
+ * The read's loops in programs of the renderer's GPU: over the levels, and over a level's cells (null: a call each). A
+ * shader's compiler puts every call's body in its place: eight cells of four levels each were most of what it had to
+ * compile of a lit material, and that most of a level's loading time on a discrete GPU. An Intel GPU keeps the calls
+ * (it drew wrong pixels with a loop: {@link levelRead}), and so does one that does not say what it is. `calls` and
+ * `cellcalls` in the page's flag: all calls, and those of the cells alone.
+ */
+export function readLoopsOf(light: VoxelVolumeLight, renderer: unknown): ReadLoops | null {
+  const vendor = deviceGpuInfoOf(renderer, 'webgpu').vendor?.toLowerCase();
+  if (vendor === undefined || vendor === 'intel' || light.flag.calls === 'all') return null;
+  return light.flag.calls === 'cells' ? { levels: light.ends.levels, cells: null } : light.ends;
+}
+
+/** What a level's read adds: the light so far and what is left for the next level. */
+interface LevelsSum {
+  readonly acc: N;
+  readonly left: N;
+}
+
+/** Level's read `r`, its share by the weight `by`, held to `kept` of its light, added to `sum`. */
+function takeLevel(sum: LevelsSum, r: N, by: N, kept: N): void {
+  const a = smoothstep(float(0), float(VOLUME_FULL_WEIGHT), by);
+  sum.acc.addAssign(r.xyz.mul(a.mul(sum.left).mul(kept)));
+  sum.left.mulAssign(a.oneMinus());
+}
+
+/** The value of `values` for `level` (int; TSL): one number or vector a level. */
+function ofLevel(level: N, values: readonly N[]): N {
+  return values.slice(0, -1).reduceRight<N>((rest, v, l) => select(level.equal(int(l)), v, rest), values.at(-1));
+}
+
+/**
  * The read over the levels (TSL; the CPU reference is `volumeReadLevels`): level 0, then each coarser level for what the
  * finer ones left (a level takes the smooth step to {@link VOLUME_FULL_WEIGHT} of what is left: a surface's of the
  * weight of the cells the level knows where it reads some light, a particle's of its weight; a coarse level is not read
  * once less than {@link VOLUME_LEFT_MIN} is left, so a surface beside its 0.5 m cells reads only them).
- * `cap`: the coarse levels' light held to the stand-in's (`volumeCoarseCap`; null: none).
+ * `cap`: the coarse levels' light held to the stand-in's (`volumeCoarseCap`; null: none). `loops`: the levels, and the
+ * cells of each, in a loop ({@link readLoopsOf}); null: a call each.
  * Returns the light and the weight it holds (0: no level holds light here; the flat term stays).
  */
-function volumeReadLevels(pool: N, index: N, origins: readonly N[], p: N, ng: N, n: N, nearest: boolean, flag: VolumeReadFlag, cap: { limit: N; on: N } | null): { light: N; weight: N } {
-  const acc = vec3(0).toVar('tlVolumeLight');
-  const left = float(1).toVar('tlVolumeLeft');
+function volumeReadLevels(light: VoxelVolumeLight, p: N, ng: N, n: N, nearest: boolean, cap: { limit: N; on: N } | null, loops: ReadLoops | null): { light: N; weight: N } {
+  const { flag, pool, index, originNodes: origins } = light;
+  const read = { pool, index, surface: !nearest, probe: flag.probe, cells: loops?.cells ?? null };
   const first = flag.levels === 'coarse' ? 1 : 0;
+  // A particle's level 0 is the one cell its centre lies in, alone.
+  const oneCell = (at: { p: N; ng: N; n: N }, sum: LevelsSum): void => {
+    const r = cellRead({ ...read, ...at, ...levelAt(origins, 0) }, at.p.div(volumeCellM(0)).floor()).toVar('tlVolume0');
+    takeLevel(sum, r, r.w.greaterThan(CELL_HELD - 0.5).select(float(1), float(0)), float(1));
+  };
+  if (loops !== null) {
+    const inputs: Record<string, readonly [string, N]> = { p: ['vec3', p], ng: ['vec3', ng], n: ['vec3', n], ...(cap !== null ? { limit: ['float', cap.limit], on: ['float', cap.on] } : {}) };
+    const node = new ProgramFunctionNode('vec4', `tlVolumeLevels${nearest ? 'Air' : ''}${cap !== null ? 'Capped' : ''}`, inputs, ({ p, ng, n, limit, on }) => {
+      const sum: LevelsSum = { acc: vec3(0).toVar('tlVolumeLight'), left: float(1).toVar('tlVolumeLeft') };
+      if (nearest && first === 0) oneCell({ p, ng, n }, sum);
+      Loop({ start: int(nearest ? 1 : first), end: loops.levels, type: 'int', condition: '<', name: 'tlLevel' }, ({ tlLevel: level }: { tlLevel: N }) => {
+        If(sum.left.lessThanEqual(VOLUME_LEFT_MIN), () => {
+          Break();
+        });
+        const at = Array.from({ length: VOLUME_LEVELS }, (_, l) => levelAt(origins, l));
+        const r = levelRead({ ...read, p, ng, n, origin: ofLevel(level, at.map((a) => a.origin)), dims: ofLevel(level, at.map((a) => a.dims)), row: ofLevel(level, at.map((a) => a.row)), cellM: ofLevel(level, at.map((a) => a.cellM)) }).toVar('tlVolumeOfLevel');
+        takeLevel(sum, r, r.w, limit === undefined ? float(1) : volumeCoarseCap(TSL_SCALAR_OPS, [r.x, r.y, r.z], limit, select(level.greaterThan(int(0)), on, float(0))));
+      });
+      const weight = sum.left.oneMinus();
+      return vec4(sum.acc.div(max(weight, float(1e-4))), weight);
+    });
+    const r = TSL.nodeObject(node).toVar('tlVolumeRead');
+    return { light: r.xyz, weight: r.w };
+  }
+  const sum: LevelsSum = { acc: vec3(0).toVar('tlVolumeLight'), left: float(1).toVar('tlVolumeLeft') };
   const last = flag.levels === 'level0' ? 1 : VOLUME_LEVELS;
   for (let level = first; level < last; level++) {
-    const read = (): void => {
-      const cellM = volumeCellM(level);
-      const at: LevelRead = { pool, index, origin: origins[level]!, dims: vec3(...VOLUME_LEVEL_WINDOWS[level]!), row: int(VOLUME_INDEX_ROW_BASE[level]!), cellM: float(cellM), p, ng, n, surface: !nearest, probe: flag.probe };
-      // A particle's level 0 is the one cell its centre lies in, alone.
-      const one = nearest && level === 0;
-      const r = (one ? cellRead(at, p.div(cellM).floor()) : levelRead(at)).toVar(`tlVolume${level}`);
-      const by = one ? r.w.greaterThan(CELL_HELD - 0.5).select(float(1), float(0)) : r.w;
-      const a = smoothstep(float(0), float(VOLUME_FULL_WEIGHT), by);
-      const kept = level > 0 && cap !== null ? volumeCoarseCap(TSL_SCALAR_OPS, [r.x, r.y, r.z], cap.limit, cap.on) : float(1);
-      acc.addAssign(r.xyz.mul(a.mul(left).mul(kept)));
-      left.mulAssign(a.oneMinus());
+    const take = (): void => {
+      if (nearest && level === 0) return oneCell({ p, ng, n }, sum);
+      const r = levelRead({ ...read, p, ng, n, ...levelAt(origins, level) }).toVar(`tlVolume${level}`);
+      takeLevel(sum, r, r.w, level > 0 && cap !== null ? volumeCoarseCap(TSL_SCALAR_OPS, [r.x, r.y, r.z], cap.limit, cap.on) : float(1));
     };
-    if (level === first) read();
-    else If(left.greaterThan(VOLUME_LEFT_MIN), read);
+    if (level === first) take();
+    else If(sum.left.greaterThan(VOLUME_LEFT_MIN), take);
   }
-  const weight = left.oneMinus().toVar('tlVolumeWeight');
-  return { light: acc.div(max(weight, float(1e-4))), weight };
+  const weight = sum.left.oneMinus().toVar('tlVolumeWeight');
+  return { light: sum.acc.div(max(weight, float(1e-4))), weight };
+}
+
+/** Where level `level` lies in the volume's textures and in the world. */
+function levelAt(origins: readonly N[], level: number): Pick<LevelRead, 'origin' | 'dims' | 'row' | 'cellM'> {
+  return { origin: origins[level]!, dims: vec3(...VOLUME_LEVEL_WINDOWS[level]!), row: int(VOLUME_INDEX_ROW_BASE[level]!), cellM: float(volumeCellM(level)) };
 }
 
 /**
@@ -415,11 +537,12 @@ function volumeReadLevels(pool: N, index: N, origins: readonly N[], p: N, ng: N,
  * the eye `eye`, level 0 from the one cell the point lies in, the coarse levels from their eight cells round it (TSL;
  * the CPU reference is `volumeParticleRead`). Null where the page reads no volume (`?surfaceRead=0`, or a flag that
  * leaves particles out): the caller keeps its flat term. Binds the pool and the index (two textures) in its stage.
+ * `renderer`: whose programs it is built for (null: not known, a call a level).
  */
-export function volumeOpenAirRead(light: VoxelVolumeLight, p: N, eye: N): { light: N; weight: N } | null {
+export function volumeOpenAirRead(light: VoxelVolumeLight, p: N, eye: N, renderer: unknown): { light: N; weight: N } | null {
   const flag = light.flag;
   if (!flag.read || (flag.kinds & VOLUME_READ_KINDS.particle) === 0) return null;
-  return volumeReadLevels(light.pool, light.index, light.originNodes, p, vec3(0), eye.sub(p).normalize(), true, flag, null);
+  return volumeReadLevels(light, p, vec3(0), eye.sub(p).normalize(), true, null, readLoopsOf(light, renderer));
 }
 
 /** The volume's light among a build's lights (null: none). */

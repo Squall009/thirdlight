@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildPacerOf } from './build-pacer';
 import { createEffectsPlayer, type EffectDefLike, type EffectsPlayer } from './effects-player';
+import { EFFECT_PLAY_BUILDS_PER_FRAME } from './effects-start-budget';
 
 class Pipeline {
   constructor(readonly label: string) {}
@@ -222,6 +223,36 @@ describe('effect passes built while frames are drawn', () => {
     s.frame();
     expect(s.d.ran.length).toBeGreaterThan(0);
     expect(s.d.atOnce).toEqual([]);
+    s.player.dispose();
+  });
+
+  it('before the first picture everything starts in one frame, and all it lacks is asked for at once, each once, none by a first step; it goes on once all of it is there', async () => {
+    const s = await stage();
+    s.live = false;
+    // More than a seen frame builds, asked for before anyone said that none is.
+    const plays = EFFECT_PLAY_BUILDS_PER_FRAME + 2;
+    for (let h = 1; h <= plays; h += 1) s.start(h);
+    s.player.opening = true;
+    s.frame();
+    expect(s.player.diagnostics().playing).toBe(plays);
+    await s.settle();
+    expect(s.d.asked.length, 'the shared ones once, and every gather').toBe(SHARED + plays);
+    const [last, ...others] = s.d.asked.splice(0);
+    for (const o of others) o.give();
+    await s.settle();
+    s.frame();
+    expect([s.player.building, s.d.ran.length, s.d.asked.length]).toEqual([true, 0, 0]);
+    last!.give();
+    await s.settle();
+    expect(s.player.building).toBe(false);
+    s.frame();
+    expect(s.d.ran.length).toBeGreaterThanOrEqual(5);
+    // The picture is out: what begins now is built by its first step again where no frames are drawn.
+    s.player.opening = false;
+    s.start(plays + 1);
+    s.frame();
+    expect(s.player.building).toBe(false);
+    expect(s.d.atOnce.length, 'the gather of its own').toBe(1);
     s.player.dispose();
   });
 
