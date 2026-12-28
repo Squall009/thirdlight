@@ -603,13 +603,17 @@ Each frame a residency a map (`voxel-material-residency.ts`) ranks the textures 
 derive's material lists, `VoxelChunkView.materialUses`; a structure grid's placed by its root) by distance from the
 eye's path over 1 s ahead, wants the nearest that fit, evicts the least recently wanted, and loads 4 at a time. A file
 is read a mip part at a time, smallest first (`voxel-slot-files.ts`: the KTX2 as stored, transcoded by the page's
-KTX2 loader in its workers), each level written into its slot within 4 MiB a frame (`region-texture.ts`); a file the
+KTX2 loader in its workers), each level written into its slot within 4 MiB a frame (`region-texture.ts`). While a scene
+comes in that nobody sees yet (`FrameArbiter.unseen`: a loading screen over the picture) an array loads `UNSEEN_LOADS`
+(32) at a time, a file's parts are read at once and transcoded in one piece, and the transcoder has the workers it has
+before frames are drawn: a load's every step waits until the page is between two frames, and the scene's start waits for
+its near textures. A file the
 slot's size starts at level 0, a larger one gives the slot its levels from the slot's size down (its finer parts never
 read), a smaller one stops at its own size. A file not square with a power-of-two side and a whole chain, unreadable,
 or transcoding to another GPU format than the map's first is refused a slot (named once in Problems,
 `voxel_map_refused`; the backend's set check also names a KTX2 not square or with a non-power-of-two side,
 `voxel_texture_shape`, a line, never a refusal); a file not there yet, or a load with no progress for 30 s
-(`VOXEL_LOAD_STALL_MS`), is asked again after a back-off (1 s doubling to 30 s). A texture the host never lists (a
+(`VOXEL_LOAD_STALL_MS`), of its own or of one asked before it, is asked again after a back-off (1 s doubling to 30 s). A texture the host never lists (a
 Play's build ships only KTX2s and leaves the rest out; the editor's map route refuses one) is refused at once, draws
 flat (its material's colour, its mean white) and is never fetched again; it is named where it was left out (the
 backend's set check), not by the pool. The editor's views and the voxel world page read

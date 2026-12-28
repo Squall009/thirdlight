@@ -17,6 +17,10 @@
  * it — what three's `AONode` does for a material's AO map. A moving object's
  * own creases lag one frame behind it, which a half-resolution, blurred AO
  * hides.
+ *
+ * A look without it may be drawn by a stack that has it (`environment-post.ts`):
+ * it is not computed then and mixed in by nothing, and the lit programs stay
+ * the ones they are. Its history goes on where others read it too.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -89,12 +93,14 @@ export interface OcclusionNumbers {
 export interface AmbientOcclusionStage {
   /** The node that runs the AO and history passes each frame (built into the pipeline's output). */
   readonly passes: N;
+  /** The node that computes the occlusion: the stack leaves its passes out while a look has none. */
+  readonly computed: N;
   /** What they draw into. */
   readonly targets: readonly THREE.RenderTarget[];
   /** The scene pass's resolution scale (the AO follows it at its own share). */
   setScale(sceneScale: number): void;
-  /** Other numbers (uniforms: nothing is built). */
-  setNumbers(numbers: OcclusionNumbers): void;
+  /** Other numbers (uniforms: nothing is built). Null: the look has no occlusion, and this one rests. */
+  setNumbers(numbers: OcclusionNumbers | null): void;
   /** Before a frame is drawn with `camera`: the light reads the last frame's history, seen from the last frame's camera. */
   beforeFrame(camera: THREE.Camera): void;
   /** After a frame is drawn with `camera`: its occlusion is the next frame's history. */
@@ -110,9 +116,12 @@ export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKi
   const depth: N = scenePass.getTextureNode('depth');
   const normal: N = scenePass.getTextureNode('normal');
   const node: N = kind === 'gtao' ? gtao(depth, normal, camera) : ssao(depth, normal, camera);
-  const setNumbers = (n: OcclusionNumbers): void => {
-    numbers = n;
-    node.radius.value = n.radius;
+  /** The numbers drawn with (null: at rest), and whether the last frame computed the occlusion the history holds. */
+  let drawn: OcclusionNumbers | null = null;
+  let computed = false;
+  const setNumbers = (n: OcclusionNumbers | null): void => {
+    drawn = n;
+    if (n !== null) node.radius.value = n.radius;
   };
   setNumbers(numbers);
   // SSAO's obscurance is much fainter than GTAO's for the same crease: scaled so the two kinds darken alike.
@@ -124,8 +133,11 @@ export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKi
   const inPart = room !== null && kind === 'gtao';
   const occluded: N = inPart ? displayedInPart(node, room) : node.getTextureNode();
   const history = buildScreenHistory(renderer, light, occluded.r, scenePassViewZ(scenePass), AO_RESOLUTION_SCALE, carried, room);
+  // The contact shadows it carries and the reflections whose row it draws go on without the occlusion.
+  const shared = carried !== null || light.host !== null;
   return {
     passes: history.passes,
+    computed: node,
     targets: [...targetsOf(node), history.target],
     setScale(sceneScale) {
       // The cheaper kind blurs between two targets of its own, which it reads whole: under a scale that steps they
@@ -135,11 +147,12 @@ export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKi
     },
     setNumbers,
     beforeFrame(cam) {
-      light.intensity.value = numbers.intensity;
-      history.beforeFrame(cam);
+      light.intensity.value = drawn !== null && computed ? drawn.intensity : 0;
+      history.beforeFrame(cam, drawn !== null || shared);
     },
     afterFrame(cam) {
       history.afterFrame(cam);
+      computed = drawn !== null;
     },
     dispose() {
       node.dispose();

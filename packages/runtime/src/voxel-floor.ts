@@ -17,6 +17,12 @@
  *   section that will get no result while the world stays as loaded
  *   (stranded) in the heights a body stands or walks in does not count: its
  *   ground there is not known, so the floor stays.
+ * - **When it is looked at.** Hundreds of columns lie round a body, and a
+ *   world steps far more often than one of them changes: all of them are
+ *   gone through every {@link FLOOR_LOOK_STEPS} steps, and at once when a
+ *   focus came, went or moved by {@link FLOOR_LOOK_CELLS}. A floor whose
+ *   column's fine ground changed is looked at in the next step all the same
+ *   ({@link VoxelFloors.groundChanged}), so it is handed over at once.
  * - **Hand-over.** The fine ground replaces a floor where the floor lay,
  *   above or below it, and in the same step a body the floor held is put on
  *   the fine ground by its host ({@link VoxelFloors.riseAt}): one the fine
@@ -36,7 +42,7 @@
  *   where fine collision lies right under it, and otherwise waits for its
  *   fine collision (suspended), since nothing would stop its fall.
  */
-import { COLUMN_GROUND_DEPTH_CELLS, heightfieldPart, VOXEL_SIZE_M, type ChunkGrid, type FarGround } from '@thirdlight/voxel';
+import { COLUMN_GROUND_DEPTH_CELLS, columnKey, heightfieldPart, VOXEL_SIZE_M, type ChunkGrid, type FarGround } from '@thirdlight/voxel';
 import type { ColliderShape3D, PhysicsPort3D } from './ports';
 
 /**
@@ -60,6 +66,12 @@ const FEET_PROBE_M = 0.05;
 
 /** The step (metres) a lift climbs the solid cells over the feet by: half a cell, so no cell is passed over whatever the grid's height. */
 const CLIMB_STEP_M = VOXEL_SIZE_M / 2;
+
+/** Steps between two looks at every column near the foci. */
+export const FLOOR_LOOK_STEPS = 8;
+
+/** How far (cells) a focus goes before every column is looked at again whatever the step. */
+const FLOOR_LOOK_CELLS = 8;
 
 const IDENTITY = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
 
@@ -107,15 +119,15 @@ function isFloorId(id: string): boolean {
   return id.startsWith('voxel:') && id.includes(':floor:');
 }
 
-/** A chunk column's key (16 bits an axis: any world's chunk columns). */
-function columnKey(cx: number, cz: number): number {
-  return (cx + 0x8000) * 0x10000 + (cz + 0x8000);
-}
-
 export class VoxelFloors {
   private readonly floors = new Map<number, Floor>();
   /** Floors that went this step because their column's fine collision settled, by column. */
   private handed = new Map<number, Floor>();
+  /** Floors whose column's fine ground changed since the last step. */
+  private readonly changed = new Set<number>();
+  /** Steps since every column was looked at, and the foci then. */
+  private rested = Infinity;
+  private lookedFrom: readonly { readonly x: number; readonly z: number }[] = [];
   /** The floor's band (lowest and highest corner, metres) of columns in the floors' radius, floor or not ({@link band}). */
   private readonly bands = new Map<number, readonly [number, number]>();
   /** Floors added and removed since the world opened, those handed to the fine ground, and bodies lifted or set down at a hand-over. */
@@ -134,24 +146,59 @@ export class VoxelFloors {
   }
 
   /**
+   * A step of the world, after the ring moved (`foci`, the radii: cells): every column's look when one is due, else only
+   * the floors whose fine ground changed.
+   */
+  step(foci: readonly { readonly x: number; readonly z: number }[], radius: number, keepRadius: number, settled: (cx: number, cz: number) => boolean): void {
+    const from = this.lookedFrom;
+    if (++this.rested < FLOOR_LOOK_STEPS && foci.length === from.length && foci.every((f, i) => Math.abs(f.x - from[i]!.x) < FLOOR_LOOK_CELLS && Math.abs(f.z - from[i]!.z) < FLOOR_LOOK_CELLS)) {
+      if (this.handed.size > 0) this.handed = new Map();
+      if (this.changed.size === 0) return;
+      const floors = [...this.changed].flatMap((key) => this.floors.get(key) ?? []);
+      this.changed.clear();
+      this.take(floors.filter((f) => settled(f.cx, f.cz)), true);
+      return;
+    }
+    this.rested = 0;
+    this.lookedFrom = foci.map((f) => ({ x: f.x, z: f.z }));
+    this.update(floorColumns(this.grid, foci, radius, keepRadius), settled);
+  }
+
+  /** A chunk column's fine ground came, changed or went: a floor on it is looked at in the next {@link step}. */
+  groundChanged(cx: number, cz: number): void {
+    const key = columnKey(cx, cz);
+    if (this.floors.has(key)) this.changed.add(key);
+  }
+
+  /** Takes floors out of the port, those the fine ground took over (`fine`) remembered for the bodies on them. */
+  private take(floors: readonly Floor[], fine: boolean): void {
+    if (floors.length === 0) return;
+    this.port.removeStaticColliders!(floors.map((f) => f.id));
+    for (const f of floors) {
+      const key = columnKey(f.cx, f.cz);
+      this.floors.delete(key);
+      this.counters.removed++;
+      if (!fine) continue;
+      this.handed.set(key, f);
+      this.counters.handedOver++;
+    }
+  }
+
+  /**
    * After the ring moved: floors whose column settled go (handed over), those every focus left go, and columns in
    * the add radius without fine collision get one once their coarse ground is known.
    */
   update(columns: FloorColumns, settled: (cx: number, cz: number) => boolean): void {
     this.handed = new Map();
-    const gone: string[] = [];
+    this.changed.clear();
+    const fine: Floor[] = [];
+    const left: Floor[] = [];
     for (const [key, f] of this.floors) {
-      const fine = settled(f.cx, f.cz);
-      if (!fine && columns.keep.has(key)) continue;
-      gone.push(f.id);
-      this.floors.delete(key);
-      this.counters.removed++;
-      if (fine) {
-        this.handed.set(key, f);
-        this.counters.handedOver++;
-      }
+      if (settled(f.cx, f.cz)) fine.push(f);
+      else if (!columns.keep.has(key)) left.push(f);
     }
-    if (gone.length > 0) this.port.removeStaticColliders!(gone);
+    this.take(fine, true);
+    this.take(left, false);
     for (const key of this.bands.keys()) if (!columns.keep.has(key) && !columns.add.has(key)) this.bands.delete(key);
     const m = this.grid.edge * VOXEL_SIZE_M;
     for (const [key, c] of columns.add) {

@@ -174,7 +174,10 @@ export class FarBrickPalette {
     }
     const raw = await this.draw(renderer, this.colours);
     const next = new Uint8Array(FAR_PALETTE_WORDS * 4);
-    for (let t = 0; t < FAR_PALETTE_WORDS; t++) next.set(raw.subarray(t * 4, t * 4 + 4), this.order[t]! * 4);
+    // A colour is moved as one word: this runs over the whole table each time a material's look arrives.
+    const colours = new Uint32Array(raw.buffer, raw.byteOffset, FAR_PALETTE_WORDS);
+    const placed = new Uint32Array(next.buffer);
+    for (let t = 0; t < FAR_PALETTE_WORDS; t++) placed[this.order[t]!] = colours[t]!;
     const glow = this.glows?.() ?? this.glow;
     const glowChanged = new Uint8Array(FAR_GLOW_MATERIALS);
     for (let m = 0; m < FAR_GLOW_MATERIALS; m++) {

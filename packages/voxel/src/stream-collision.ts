@@ -10,9 +10,16 @@
  *   (the bodies that move and points ahead of them along their velocity,
  *   and the camera only where level 0 is drawn round it); the chunks within
  *   the collision ring's add bounds of one, resident, whose sections have
- *   never all had their full result, get a job, nearest to their focus
+ *   never all had their full result, are asked for, nearest to their focus
  *   first, in the pool's edit lane (an edit's rebuild and a body's ground are
  *   what a player waits for).
+ * - **By which job.** A full derive costs hardly more than one of the
+ *   collision alone and gives the same surfaces, so where full derives go
+ *   out a chunk is never derived twice: one within {@link GROUND_FIRST_CELLS}
+ *   of a focus has its full derive sent first, one farther off waits for it
+ *   in the usual order. The collision-only job is for the chunks no full
+ *   derive is coming for now: round a view at speed, and past where level 0
+ *   is drawn.
  * - **Staleness.** A job snapshots its chunk's section stamps (the section
  *   derives' own: they move with any change within reach); a result whose
  *   stamps moved meanwhile is kept for the body it stands for (a full
@@ -45,6 +52,9 @@ import type { WorkerPool } from './worker-pool';
 /** The budget part a chunk's collision-only result is counted as. */
 export const COLLISION_ALONE_PART = 'collision-alone';
 
+/** How near (cells: 32 m, along the ground and up or down) to a focus a chunk's full derive goes before the streaming work. */
+const GROUND_FIRST_CELLS = 64;
+
 /** A chunk's collision-only result arrived (its body is to be made again from {@link CollisionDerives.source}). */
 export interface CollisionEvent {
   readonly type: 'collision';
@@ -71,6 +81,13 @@ export interface CollisionDeriveHost {
   isResident(cx: number, cy: number, cz: number): boolean;
   /** Whether every section of the chunk has had its full result (or is stranded at the load ring's edge). */
   fullReady(cx: number, cy: number, cz: number): boolean;
+  /** Whether every section of the chunk has had its full result (stranded ones not counted): it stays so while the chunk is there. */
+  fullDerived(cx: number, cy: number, cz: number): boolean;
+  /** Whether full derives go out now for the chunk; and for every chunk within `radius` cells of a point. */
+  fullComing(cx: number, cy: number, cz: number): boolean;
+  fullComingRound(at: Focus, radius: number): boolean;
+  /** The chunk's full derive goes before the streaming work, by `distance` among its like; false: the pool has no room. */
+  fullFirst(cx: number, cy: number, cz: number, distance: number): boolean;
   /** Whether every section's full result is of its inputs as they are now (none being rebuilt). */
   fullCurrent(cx: number, cy: number, cz: number): boolean;
   /** The chunk's section input stamps by section id (null: the chunk has no sections). */
@@ -97,8 +114,21 @@ interface Entry {
 
 const sameStamps = (a: readonly number[] | null, b: readonly number[] | null): boolean => a !== null && b !== null && a.length === b.length && a.every((v, i) => v === b[i]);
 
+/** A chunk the foci want ground of now. */
+interface Wanted {
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  d2: number;
+  /** By its full derive (else by a collision-only one). */
+  readonly full: boolean;
+}
+
 export class CollisionDerives {
   private readonly entries = new Map<number, Entry>();
+  /** Chunks whose full derive was sent first already, and those that have had it, while they are there. */
+  private readonly asked = new Set<number>();
+  private readonly derived = new Set<number>();
   private foci: readonly Focus[] = [];
   /** The collision ring's add bounds (cells) the foci ask within. */
   bounds: Pick<CollisionRingBounds, 'radius' | 'height'> = { radius: 0, height: 0 };
@@ -145,29 +175,34 @@ export class CollisionDerives {
   /** The chunk left the stream: its result and job go (its parts went with the chunk). */
   dropped(cx: number, cy: number, cz: number): void {
     const key = chunkKey(this.host.grid, cx, cy, cz);
+    this.asked.delete(key);
+    this.derived.delete(key);
     const e = this.entries.get(key);
     if (e === undefined) return;
     if (e.job !== 0) this.host.pool.cancel(e.job);
     this.entries.delete(key);
   }
 
-  /** Whether collision-only work was waiting at the last {@link look} (the streamer's loads leave the pool room for it then). */
+  /** Whether bodies' ground was waiting at the last {@link look} (the streamer's loads leave the pool room for it then). */
   waiting = false;
+  /** What that look found to send. */
+  private found: readonly Wanted[] = [];
 
-  /** Looks whether collision-only work is waiting now ({@link waiting}). */
+  /** Looks what ground is wanted now ({@link waiting}), for the {@link request} of the same update. */
   look(): void {
-    this.waiting = this.pending();
+    this.found = this.wantedNow();
+    this.waiting = this.found.length > 0 || this.deriving > 0;
   }
 
   /** Whether any job is out or could be sent (the streamer's idle check). */
   pending(out = true): boolean {
-    if (out) for (const e of this.entries.values()) if (e.job !== 0) return true;
-    return this.wantedNow().length > 0;
+    return (out && this.deriving > 0) || this.wantedNow().length > 0;
   }
 
   /**
-   * Lets go of results whose chunk has its full result now, then sends jobs for the chunks the foci want, nearest
-   * to their focus first, as far as the pool has room and `msPerUpdate` of main-thread time lasts (one at least).
+   * Lets go of results whose chunk has its full result now, then sends jobs for the chunks the foci wanted at the last
+   * {@link look}, nearest to their focus first, as far as the pool has room and `msPerUpdate` of main-thread time lasts
+   * (one at least).
    */
   request(msPerUpdate: number): void {
     const h = this.host;
@@ -178,26 +213,31 @@ export class CollisionDerives {
     }
     const t0 = performance.now();
     let sent = 0;
-    for (const w of this.wantedNow()) {
+    for (const { cx, cy, cz, d2, full } of this.found) {
       if (h.pool.room() <= 0 || (sent > 0 && performance.now() - t0 > msPerUpdate)) break;
-      this.send(w.cx, w.cy, w.cz, w.d2);
+      if (!full) this.send(cx, cy, cz, d2);
+      else if (h.fullFirst(cx, cy, cz, d2)) this.asked.add(chunkKey(h.grid, cx, cy, cz));
       sent++;
     }
+    this.found = [];
   }
 
-  /** Chunks the foci want a collision-only job for now, nearest to their focus first. */
-  private wantedNow(): Array<{ cx: number; cy: number; cz: number; d2: number }> {
+  /** Chunks the foci want ground of now that is not on its way as they need it, nearest to their focus first. */
+  private wantedNow(): readonly Wanted[] {
     const h = this.host;
     const g = h.grid;
     const e = g.edge;
-    const { radius, height } = this.bounds;
-    const out = new Map<number, { cx: number; cy: number; cz: number; d2: number }>();
-    if (radius <= 0) return [];
+    const out = new Map<number, Wanted>();
+    if (this.bounds.radius <= 0) return [];
     // A structure grid holds a few chunks: its foci's rings are cut to them, not scanned round each focus.
     const b = h.extent ?? null;
     const lo = (v: number, a: number): number => (b === null ? v : Math.max(v, b.min[a]!));
     const hi = (v: number, a: number): number => (b === null ? v : Math.min(v, b.max[a]!));
     for (const f of this.foci) {
+      // Where every chunk's full derive is coming, only those near enough to go first are looked at.
+      const all = !h.fullComingRound(f, this.bounds.radius);
+      const radius = all ? this.bounds.radius : Math.min(this.bounds.radius, GROUND_FIRST_CELLS);
+      const height = all ? this.bounds.height : Math.min(this.bounds.height, GROUND_FIRST_CELLS);
       const x0 = lo(Math.floor((f.x - radius) / e), 0);
       const x1 = hi(Math.floor((f.x + radius) / e), 0);
       const z0 = lo(Math.floor((f.z - radius) / e), 2);
@@ -213,6 +253,7 @@ export class CollisionDerives {
           const gy = f.y < cy * e ? cy * e - f.y : f.y > cy * e + e ? f.y - cy * e - e : 0;
           if (gy >= height || !chunkInWorld(g, cx, cy, cz)) continue;
           const key = chunkKey(g, cx, cy, cz);
+          if (this.derived.has(key)) continue;
           // The column under a body before the air over it: the ground it stands on is lower than it.
           const d2 = h2 + (f.y >= cy * e ? 0 : gy * gy);
           const was = out.get(key);
@@ -220,10 +261,18 @@ export class CollisionDerives {
             was.d2 = Math.min(was.d2, d2);
             continue;
           }
+          if (!h.isResident(cx, cy, cz)) continue;
+          const full = h.fullComing(cx, cy, cz);
+          // One whose full derive is held back goes first again when it comes back.
+          if (!full) this.asked.delete(key);
+          else if (this.asked.has(key) || h2 >= GROUND_FIRST_CELLS ** 2 || gy >= GROUND_FIRST_CELLS) continue;
           const en = this.entries.get(key);
           if (en !== undefined && (en.job !== 0 || sameStamps(en.stamps, h.stamps(cx, cy, cz)))) continue;
-          if (!h.isResident(cx, cy, cz) || h.fullReady(cx, cy, cz) || !h.derivable(cx, cy, cz)) continue;
-          out.set(key, { cx, cy, cz, d2 });
+          if (h.fullReady(cx, cy, cz)) {
+            if (h.fullDerived(cx, cy, cz)) this.derived.add(key);
+            continue;
+          }
+          if (h.derivable(cx, cy, cz)) out.set(key, { cx, cy, cz, d2, full });
         }
       }
     }

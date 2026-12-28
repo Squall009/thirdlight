@@ -445,8 +445,8 @@ interface ScreenStages {
   /** Their nodes, built into the pipeline's output so it draws them. */
   readonly nodes: readonly N[];
   setScale(sceneScale: number): void;
-  /** The ambient occlusion's numbers (nothing without one). */
-  setOcclusion(numbers: OcclusionNumbers): void;
+  /** The ambient occlusion (null: the stack holds none). */
+  readonly occlusion: AmbientOcclusionStage | null;
   beforeFrame(camera: THREE.Camera): void;
   afterFrame(camera: THREE.Camera): void;
 }
@@ -478,7 +478,7 @@ function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THRE
   return {
     nodes: stages.flatMap((st) => (st.passes !== null ? [st.passes] : [])),
     setScale: (sceneScale) => stages.forEach((st) => st.setScale(sceneScale)),
-    setOcclusion: (numbers) => occlusion?.setNumbers(numbers),
+    occlusion,
     beforeFrame: (cam) => stages.forEach((st) => st.beforeFrame(cam)),
     afterFrame: (cam) => stages.forEach((st) => st.afterFrame(cam)),
   };
@@ -608,7 +608,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, pipeline);
   });
   /** The effects a stack may hold at rest: 0 while the look has it not, and the picture skips it. */
-  const inPicture: Record<'fogVolumes' | 'dof' | 'bloom' | 'grading', N> = { fogVolumes: fog?.count, dof: uniform(1), bloom: uniform(1), grading: null };
+  const inPicture: Record<'fogVolumes' | 'dof' | 'bloom' | 'grading' | 'ao', N> = { fogVolumes: fog?.count, dof: uniform(1), bloom: uniform(1), grading: null, ao: { value: 1 } };
   const rests = (effect: string): boolean => effect in inPicture && inPicture[effect as keyof typeof inPicture].value === 0;
   /** `node`'s own passes are drawn while the look has the effect, and once in any case: its programs are there when it comes. */
   const drawnWhile = (effect: keyof typeof inPicture, node: N): void => {
@@ -620,6 +620,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       return draw(frame);
     };
   };
+  if (screen.occlusion !== null) drawnWhile('ao', screen.occlusion.computed);
   let dof: DofStage | null = null;
   if (plan.dof !== null && perspective) {
     const sharp = color;
@@ -810,7 +811,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
 
   return {
     get passes() {
-      return passes.filter((p) => !rests(p));
+      return passes.filter((p) => !rests(p === plan.ao?.kind ? 'ao' : p));
     },
     update(cam, volumes, keyLight) {
       const lens = cam as { near?: number; far?: number };
@@ -824,7 +825,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     },
     setLut: (lut) => grading?.setLut(lut),
     setParams(params) {
-      for (const effect of ['dof', 'bloom'] as const) inPicture[effect].value = params[effect] !== null ? 1 : 0;
+      for (const effect of ['dof', 'bloom', 'ao'] as const) inPicture[effect].value = params[effect] !== null ? 1 : 0;
       grading?.setNumbers(params.grading);
       const b = params.bloom;
       if (b !== null && bloomNode !== null) {
@@ -833,7 +834,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
         bloomNode.threshold.value = b.threshold;
       }
       if (params.dof !== null) dof?.set(params.dof);
-      if (params.ao !== null) screen.setOcclusion(params.ao);
+      screen.occlusion?.setNumbers(params.ao);
     },
     setScale(next, most = next) {
       if (!upscaling || (next === scale && (rooms === null || most === rooms.most))) return;

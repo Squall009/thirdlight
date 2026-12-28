@@ -60,18 +60,35 @@ export type BuildFileReader = (root: string) => (path: string) => Promise<ArrayB
 /** Smaller files are digested where they are: a message costs as much. */
 const DIGEST_AWAY_BYTES = 64 * 1024;
 
+/**
+ * A build's files the worker reads at once, in the order asked: enough to keep a local connection busy (browsers allow
+ * 6 per HTTP/1.1 host, and digesting overlaps the transfer). They are counted here, not where they are asked for: a
+ * page starts its next read only between two of its frames, and would have the worker idle through each of them.
+ */
+export const FILE_READS_AT_ONCE = 8;
+
 /** Serve file reads on a worker's end of the channel (other jobs' messages are ignored). */
 export function runModelFileWorker(endpoint: MeshEndpoint, readerOf: BuildFileReader): void {
-  endpoint.listen((raw) => {
-    const m = raw as Partial<ModelFileJob | DigestJob | FileJob> | null;
-    if (m?.t === 'file') {
-      const { id, root, path } = m as FileJob;
+  const waiting: FileJob[] = [];
+  let reading = 0;
+  const readNext = (): void => {
+    while (reading < FILE_READS_AT_ONCE && waiting.length > 0) {
+      const { id, root, path } = waiting.shift()!;
+      reading += 1;
       void readerOf(root)(path)
         .then(async (bytes) => ({ hex: await sha256HexAsync(new Uint8Array(bytes)), bytes }))
         .then(
           (file) => endpoint.post({ t: 'fileRead', id, ...file } satisfies FileReply, [file.bytes]),
           (e: unknown) => endpoint.post({ t: 'fileRead', id, failed: e instanceof Error ? e.message : String(e) } satisfies FileReply),
-        );
+        )
+        .finally(() => ((reading -= 1), readNext()));
+    }
+  };
+  endpoint.listen((raw) => {
+    const m = raw as Partial<ModelFileJob | DigestJob | FileJob> | null;
+    if (m?.t === 'file') {
+      waiting.push(m as FileJob);
+      readNext();
       return;
     }
     if (m?.t === 'digest') {

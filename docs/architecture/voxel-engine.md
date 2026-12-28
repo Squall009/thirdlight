@@ -820,13 +820,16 @@ page in the same commit.
   worker entry), asked once a chunk of the column is drawn at level 0, for the rows of its drawn chunks, from the
   column and the eight round it as the game sees them (its changes laid over), the build's cover table, the
   keep-clear boxes within 8 m of the column (binned by column once when the list changes, each box named by its
-  prop's id, `CoverClearBoxes`) and the structures' stamps. Not a derive part (the scatter core is above the voxel package):
-  the job waits in the pool's background queue, at most a quarter of the workers, and is not asked while a load or
-  a derive waits for a worker, so a mesh never waits for cover. **Carried by the chunk draw batch**
+  prop's id, `CoverClearBoxes`) and the structures' stamps. Not a derive part (the scatter core is above the voxel package).
+  **Its turn**: a column within 64 m of a view (`COVER_NEAR_M`) that has had no cover yet goes in line with the chunks'
+  own jobs, by the same distance, once every chunk of it and of the eight round it is loaded and its own are derived
+  (`stream-columns.ts`), as many at a time as the pool has workers: the ground a level starts on is not seen bare
+  until the whole ring has streamed. Every other column's job waits in the pool's background queue, at most a quarter of
+  the workers, and is not asked while a load or a derive waits for a worker. **Carried by the chunk draw batch**
   (`ChunkDrawBatch.cover`, applied after the batch's chunks): a column's cover comes after its chunks' draws and
   goes in the batch that removes the last of them. **Made again** when a drawn chunk of the column or of the eight
   round it changes in shape, material, wetness or liquid (`COVER_FED_BY`; never for a gas-only change), when a
-  chunk beside it loads, when one of its chunks is drawn or no longer drawn, when a structure's stamp lands or
+  chunk beside it loads that holds something (one of air changes nothing), when one of its chunks is drawn or no longer drawn, when a structure's stamp lands or
   leaves, when the table changes (a dressing, a material's dressing: every column, no chunk derived) and when a
   keep-clear box comes, goes or moves (the columns within 8 m); an answer equal to the one sent last is not sent.
   An edit inside one chunk is nine jobs of about 13–24 ms of a worker each. **Drawn** by `three-adapter`
@@ -1264,15 +1267,35 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   Every world's pool leases from the thread's one budget (`pageVoxelWorkers`): the open pools' sizes add up to the
   count, a world opening takes an even share as the earlier pools shrink (a busy worker past the new size finishes its
   job, then ends), a world closing gives its share back. A pool's queue bound follows its size (64 jobs a worker, at
-  least 256). The KTX2 transcoder's workers are the page's loader's own, not counted here. The count is a hard total
+  least 256). The KTX2 transcoder's workers are the page's loader's own, not counted here (`transcoder-workers.ts`: each
+  has up to `TEXTURES_AHEAD` textures at a time, since the page hears of one that is done between two frames). The count is a hard total
   per realm (one JS thread); exports and a standalone Play are one realm. The editor and its Play frame are two: while
   Play runs with the Game view in front and the Scene view's canvas not lent, the editor yields
   (`VoxelWorkerBudget.setYielded`: its total is 1, its pools shrink to a worker each) and takes its count back when the
   Scene tab comes to the front or Play stops (both then capped at threads − 3; nothing crosses the bridge).
+- **Work ahead of a worker** (`worker-pool.ts`). The thread that owns a pool hears its answers between its own tasks, and
+  a frame or a step of a busy one is longer than many jobs. So each worker holds `aheadMs` (30 ms) of work, counted by
+  what jobs of that kind and level have lately taken; the rest waits in the pool, where it can be moved or cancelled.
+  An edit's job, or one a body waits for, is sent at once and goes before what the worker holds (`serveJobs` hears its
+  messages after every job). The background's share of the workers is a share of that work. One that has answered
+  nothing yet holds one job: it may never start. What asks only for spare workers (the ground cover) asks
+  `WorkerPool.waiting`, which counts what waits at the workers as well.
+- **Sections of one voxel** (`one-value.ts`). Most sections of a world are one voxel through and as far round about as the
+  rules reach (open air, the inside of a hill), and each derives to what the first of its kind gave: that result is
+  kept by its value and piece table, and the others take it without a job. An edit's sections, and those a passing box
+  reaches, are always derived.
 - **Order of the chunks waiting to be derived.** Nearest first round the views, their lead points and every body; put in
   order again only once one of these is `REST_ORDER_SLACK` (half a chunk) from where it was, or nothing of the order is
   left (`OrderStamp`): a crowd always moves a little, and the order of a town's thousands of chunks costs more than an
   update has to send them.
+- **The streaming's rounds** (runtime `voxel-stream-rounds.ts`). A step of the world brings one round of streaming:
+  what to load, derive and draw is planned, then what came is stitched. A simulation worker answers its page first and
+  runs the rounds of the tick's steps after that, for a few ms, then one in each task of its own while it waits for the
+  next tick (game-host `sim-streaming.ts`, `nextTask`: a tick that has come is heard before the next round), so a page
+  whose frames are long while a level loads does not hold up the level. A round costs what changed: whether something
+  became ready is asked only of what is not known to be, the levels are chosen again for what became ready at most
+  every `READY_REST_MS`, and the far field puts its work in order again at most every `FAR_ORDER_MS` while the old
+  order has some left (a view that moved is followed at once by both).
 - **Job size.** A streaming level-0 derive's cost is estimated on the page from the payload it sends (`derive-cost.ts`:
   a section counts its cells when it is not uniform, twice when it holds a kitted material; a packed payload counts
   every section; nothing stored). Over `JOB_COST_UNITS` the chunk's sections go as the fewest section jobs that fit
@@ -1286,8 +1309,13 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   next, so digging without a pause shows each swap and throws no result away. No swap shows part of an edit: edits
   that share a section go or wait together, what an update had no time left to send goes out before the next edit writes
   there, and a waiting edit goes along with any other rebuild of a section it reaches. They keep no undo record.
-- **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
-  falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
+- **Collision** is on its own path round moving bodies (`stream-collision.ts`): the full derive of a chunk within
+  `GROUND_FIRST_CELLS` (32 m) of one is sent before all streaming work, and those farther off have theirs in the usual
+  order; a job of the collision alone goes out only where no full derive is coming (round a view at speed, past where
+  level 0 is drawn), so no chunk is derived twice. The ring of bodies looks through the chunks round a focus once that has
+  gone 4 m (`COLLISION_RING_LOOK_CELLS`), and is told what comes and goes in between; the columns' floors are gone
+  through every eighth step (`FLOOR_LOOK_STEPS`), one whose ground came in the next. A **coarse floor** from the 2 m data
+  stops anything falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
   rows a body there can touch are in: from the floor's lowest corner (and each body's feet) less 4 m
   (`COLUMN_GROUND_DEPTH_CELLS`) to its top plus 4 m of reach, never the rows round a camera high over the ground; a
@@ -1488,7 +1516,8 @@ traced scene (`SurfaceLightRuntime.arrive`), and what comes next would have it l
 effect outputs of one look (`effects-share.ts`: a play's particles are attributes of its own instanced geometry). What the projected decals
 blend only grows, so a mark that comes and goes builds nothing again. An object a decal comes to reach is drawn with its
 own program in live frames until the one with decals is built in the background (`decal-programs.ts`; past
-`DECAL_PROGRAM_WAIT_MS` the draw builds it). A graph material whose texture is still loading reads one texel of its
+`DECAL_PROGRAM_WAIT_MS` the draw builds it). The far field takes none (`DECALS_REACH_KEY`): it is shaded on a quad that goes
+with the camera, whose place says nothing of what is drawn. A graph material whose texture is still loading reads one texel of its
 absent value with the traits the texture will have (`material-library.ts`), so the program built ahead is the one it
 keeps. Effects a script plays by id are named by no scene: once the scenes are ready and nothing else builds, the player
 makes one play of each ahead, one every `EFFECT_PREPARE_GAP_MS` (`adapter-effects.ts`; not one that fills a batch by
@@ -1511,8 +1540,13 @@ program is not there keeps its work for the frames until it is, and where a larg
 runs on; a frame that lacks one of the pyramid's or the tests' is drawn in the same two passes with nothing tested. Live frames build
 nothing themselves and take no long task
 (`first-draws.ts`): a draw whose program is not there is left out of the frame, what it stands in for (a batch's or a
-merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background (hurried
-past `FIRST_DRAW_HURRY_MS`; past `FIRST_DRAW_WAIT_MS` the draw builds it, one at a time). It waits for its textures the
+merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background, in what the frames
+leave (`build-pacer.ts`). What the picture lacks is built before what the warmer keeps from it until it is built, and that
+before what may be drawn later (`BackgroundNeed`), a few draws a run, first come first; a draw shows as soon as its own
+program is there, whatever is built with it, and a batch of characters is left to the frames as well as soon as any is
+seen (`WarmDraw.leftOut`: its program is mostly there already). What has been missing for a quarter of a second
+(`MISSED_MS`) has builds given time after every frame, whether it left any or not: a few milliseconds, or a quarter of a
+frame where the frames are long. Past `FIRST_DRAW_WAIT_MS` the draw builds its program itself, one at a time. It waits for its textures the
 same way (`first-textures.ts`): three sends all a draw wears in the frame that first draws it, so while a game's frames
 are shown they go ahead of it, as many a frame as the arbiter's `firstTextures` slice holds (one larger than that in a
 frame that sent nothing before it); those of a draw built ahead go before its turn. What is on the screen and is given
@@ -1542,7 +1576,9 @@ the GPU reads for it), into a second map, copied into the first once it is whole
 ahead. The sky itself is a dome, or a colour or a cube three draws behind the scene (`environment-sky.ts`,
 `sky-images.ts`): what was drawn for the sky before stands in until the next can be drawn. The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
-drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits,
+drawn frame, as far as the time to the next one lets them (`build-pacer.ts`; builds and arrivals wait in a line each and
+take turns, so the one program a game's first picture lacks does not wait behind the dozens of models that arrive with
+it); while no frame is drawn nothing waits,
 and a compute pass's text is written in one piece (`compilePass`), a few ms of such pieces a task (`BuildPacer.unseen`):
 a town's start asks for hundreds in one frame, and the page has its menu to show and its files to take in meanwhile.
 Before the first picture every effect that plays starts
@@ -1552,16 +1588,18 @@ One build is begun at a time (`precompile-turns.ts`: three keeps one build state
 changed between two steps begins again under the key it has now; a draw that throws lets its program and render object go,
 so the next frame builds them anew. A game's asset files are read and digested, and
 its model files parsed, in the mesh worker (`model-file-worker.ts`), which hands the bytes over: the page compares length
-and digest with the catalog's row, and reads a file itself only when that worker cannot run. The
+and digest with the catalog's row, and reads a file itself only when that worker cannot run. The worker says how many
+files are read at once (`FILE_READS_AT_ONCE`): a page would begin its next read only between two of its frames. The
 occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that grows is copied on the GPU, not sent
 again (`storage-growth.ts`). A streamed texture changes levels the same way where that sends more than a frame's share
 (`texture-stages.ts`: an array, a large picture): the larger one is filled beside the drawn one over frames, then exchanged
 for it; of an array only the mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
 is in the world and rest, drawing nothing, until a view is in it. The stack (`environment-post.ts`) is built for what it
-holds, never for a number or a colour table: bloom, the grading, the depth of field and the fog volumes rest in it too,
+holds, never for a number or a colour table: bloom, the grading, the depth of field, the ambient occlusion (which every
+lit program reads: a menu without it and a level with it are drawn with the same ones) and the fog volumes rest in it too,
 those of the project's look, the presets and the loaded scenes' looks from the first picture, others from when a look or a
 scene first had them until nothing is on the screen. Where a look or a scene needs another stack (another tone mapping or
-anti-aliasing, occlusion, the first fog volume), the one there goes on being drawn while the next goes through its frame
+anti-aliasing, the first fog volume), the one there goes on being drawn while the next goes through its frame
 without the GPU and has its programs made, a few a frame (`stack-rehearsal.ts`, the arbiter's `postStack` slice); where
 the scene's programs are others for it (its samples, its outputs, the screen's own lights) everything in view is built
 for it beside the frames too (`next-picture.ts`), and then it takes over in one frame. A quality change and a capture

@@ -130,7 +130,8 @@ view, in Play and in an exported game, on WebGPU and WebGL 2:
   on terrain, for marks that must follow the surface whatever is dug or
   built under them, and for marks on kit pieces. Where walls and floors are
   carved to their materials' heights ([Relief](streaming.md#relief)) such a
-  mark runs over the stones and through the joints between them.
+  mark runs over the stones and through the joints between them. The
+  [far field](streaming.md#the-far-field) past the streamed levels shows none.
 - **Clipped decals** are cut from the world's full-detail chunks (level 0,
   the near ring) and drawn as their own mesh. A dig, a build or a paint
   that changes a chunk under a mark cuts it again from the new surface

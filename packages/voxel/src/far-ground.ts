@@ -29,7 +29,7 @@
  *   {@link FAR_GROUND_CACHE_BYTES} are kept, least recently used dropped
  *   first (read again when wanted).
  */
-import { chunkGrid, VOXEL_SIZE_M, type ChunkCoord, type ChunkEdge, type ChunkGrid } from './coords';
+import { chunkGrid, columnKey, VOXEL_SIZE_M, type ChunkCoord, type ChunkEdge, type ChunkGrid } from './coords';
 import { createDenseChunk } from './dense-chunk';
 import type { FarNodeSource } from './far-field';
 import type { FarNodeIndex } from './far-tree';
@@ -151,11 +151,11 @@ export interface FarGroundField {
 }
 
 export class FarGround {
-  private readonly columns = new Map<string, Column>();
+  private readonly columns = new Map<number, Column>();
   private tick = 0;
   private readonly level: number;
   /** The index's nodes at the floor's level by node column (built once an index is known). */
-  private byColumn: { readonly index: FarNodeIndex; readonly ny: Map<string, number[]> } | null = null;
+  private byColumn: { readonly index: FarNodeIndex; readonly ny: Map<number, number[]> } | null = null;
   /** Node columns sent to be read and decoded since the floor was made. */
   reads = 0;
 
@@ -188,14 +188,27 @@ export class FarGround {
     const g0z = cz * cells;
     // The coarse cells from one before the column to one past it: every corner's four neighbours.
     const side = cells + 2;
-    const tops = new Float32Array(side * side);
+    // They lie in one to four node columns: each is looked up (and asked for) once.
+    const nx0 = Math.floor((g0x - 1) / e);
+    const nz0 = Math.floor((g0z - 1) / e);
+    const nx1 = Math.floor((g0x + cells) / e);
+    const nz1 = Math.floor((g0z + cells) / e);
+    const columns: Float32Array[] = [];
     let missing = false;
-    for (let i = 0; i < side; i++) for (let k = 0; k < side; k++) {
-      const t = this.topAt(g0x - 1 + i, g0z - 1 + k);
-      if (t === undefined) missing = true;
-      else tops[i * side + k] = t;
+    for (let nx = nx0; nx <= nx1; nx++) for (let nz = nz0; nz <= nz1; nz++) {
+      const c = this.column(nx, nz);
+      if (c === null) missing = true;
+      else columns.push(c);
     }
     if (missing) return null;
+    const tops = new Float32Array(side * side);
+    for (let i = 0; i < side; i++) for (let k = 0; k < side; k++) {
+      const gx = g0x - 1 + i;
+      const gz = g0z - 1 + k;
+      const nx = Math.floor(gx / e);
+      const nz = Math.floor(gz / e);
+      tops[i * side + k] = columns[(nx - nx0) * (nz1 - nz0 + 1) + (nz - nz0)]![(gx - nx * e) * e + (gz - nz * e)]!;
+    }
     const heights = new Float32Array((cells + 1) * (cells + 1));
     let min = Infinity;
     let max = -Infinity;
@@ -222,22 +235,9 @@ export class FarGround {
     return { cells, cellM, heights, min, max };
   }
 
-  /**
-   * The top (metres) of coarse cell (gx, gz) (global coarse cells), NaN where it holds no ground; undefined while
-   * its node column is not known (asked for).
-   */
-  private topAt(gx: number, gz: number): number | undefined {
-    const e = this.host.grid.edge;
-    const nx = Math.floor(gx / e);
-    const nz = Math.floor(gz / e);
-    const col = this.column(nx, nz);
-    if (col === null) return undefined;
-    return col[(gx - nx * e) * e + (gz - nz * e)]!;
-  }
-
-  /** A node column's tops (null: not known yet; asked for). */
+  /** A node column's tops (metres a coarse cell, NaN where it holds no ground; null: not known yet, asked for). */
   private column(nx: number, nz: number): Float32Array | null {
-    const key = `${nx},${nz}`;
+    const key = columnKey(nx, nz);
     let c = this.columns.get(key);
     if (c === undefined) {
       c = { tops: null, busy: false, used: 0 };
@@ -253,14 +253,14 @@ export class FarGround {
     const idx = h.index();
     if (idx === null) return;
     if (this.byColumn?.index !== idx) {
-      const ny = new Map<string, number[]>();
+      const ny = new Map<number, number[]>();
       for (const n of idx.nodes(this.level)) {
-        const k = `${n.nx},${n.nz}`;
+        const k = columnKey(n.nx, n.nz);
         (ny.get(k) ?? ny.set(k, []).get(k)!).push(n.ny);
       }
       this.byColumn = { index: idx, ny };
     }
-    const nodes: ChunkCoord[] = (this.byColumn.ny.get(`${nx},${nz}`) ?? []).map((y) => ({ cx: nx, cy: y, cz: nz }));
+    const nodes: ChunkCoord[] = (this.byColumn.ny.get(columnKey(nx, nz)) ?? []).map((y) => ({ cx: nx, cy: y, cz: nz }));
     if (nodes.length === 0) {
       // No node holds anything: no ground anywhere in the column.
       c.tops = new Float32Array(h.grid.edge * h.grid.edge).fill(Number.NaN);

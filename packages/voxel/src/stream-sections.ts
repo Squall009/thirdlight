@@ -46,6 +46,7 @@ import type { DirtyTracker } from './dirty-tracker';
 import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
 import type { VoxelStoreCandidate } from './store';
 import type { ChunkBox } from './grid-place';
+import { airThrough, OneValueResults, sectionValues } from './one-value';
 import { chunkCells, type CellBox } from './stroke';
 import type { DeriveInput, DeriveOutput, JobLane } from './stream-job';
 import type { SeamSurface } from './lod-seam';
@@ -108,6 +109,8 @@ export interface DeriveView extends Pick<VoxelStoreCandidate, 'grid' | 'voxelAt'
   chunkForm(cx: number, cy: number, cz: number): 'absent' | 'uniform' | 'stored';
   /** A chunk's content for a job (its own arrays: they move to the worker). */
   chunkPayload(cx: number, cy: number, cz: number): ChunkPayload;
+  /** The one value of a chunk or of each of its bricks (store.ts; absent: none is told, and every section is derived). */
+  chunkBricks?(cx: number, cy: number, cz: number): number | ((brick: number) => number);
 }
 
 /** What the section derives need from the streamer that owns the chunks. */
@@ -128,7 +131,7 @@ export interface SectionHost {
   flowNear?(cx: number, cy: number, cz: number): FlowField | null;
   /** Whether level-0 sections derive their relief patches beside their surfaces (absent: never). */
   relief?(): boolean;
-  readonly counters: { derives: number; shaderDerives: number; liquidDerives: number; gasDerives: number; staleRefused: number; deriveChecks: number; swaps: number; airDerives: number; cancelledDerives: number; cutDerives: number; cutJobs: number };
+  readonly counters: { derives: number; shaderDerives: number; liquidDerives: number; gasDerives: number; staleRefused: number; deriveChecks: number; swaps: number; airDerives: number; oneValueDerives: number; cancelledDerives: number; cutDerives: number; cutJobs: number };
   readonly rings: { readonly apronMs: SampleRing; readonly apronBytes: SampleRing; readonly deriveUs: SampleRing; readonly joinUs: SampleRing };
   isResident(cx: number, cy: number, cz: number): boolean;
   /** The only chunks that can ever be resident (a structure grid's read box; absent or null: any). */
@@ -199,6 +202,19 @@ interface Section {
   reliefOnly: boolean;
   /** It reaches a chunk past the streamer's extent, which is never resident (worked out when first asked). */
   pastExtent?: boolean;
+}
+
+/** A derive job on its way, as its answer is read. */
+interface SentJob {
+  readonly id: number;
+  /** The sections it derives, then those that go in with them on a result another gave (`given`). */
+  readonly part: readonly Section[];
+  /** Each section's input stamp when it was sent. */
+  readonly stamps: readonly number[];
+  readonly given: readonly DeriveOutput[];
+  /** By derived section: the one value it is through and round about (one-value.ts), or -1. */
+  readonly values: readonly number[];
+  readonly pieces: PieceTable | null;
 }
 
 interface EditGroup {
@@ -389,10 +405,14 @@ export class SectionDerives {
   readonly perAxis: number;
   private readonly bySection = new Map<number, Section>();
   private readonly byChunk = new Map<number, Section[]>();
+  /** Chunks found to have a result of every section ({@link chunkReady} is asked for thousands of them many times a second). */
+  private readonly whole = new Set<number>();
   private readonly wanted = new Set<Section>();
   private readonly wantedState: WantedState = { byChunk: new Map(), edits: new Set(), nearHeap: [], farHeap: [], added: [], stamp: -1, built: false };
   /** Live jobs: their sections, in the order sent. */
   private readonly jobs = new Map<number, Section[]>();
+  /** What sections of one voxel through and round about gave (one-value.ts): the others like them get it without a job. */
+  private readonly alike = new OneValueResults<DeriveOutput>();
   /** Chunks a refresh is reading again → the group waiting on them. */
   private readonly chunkGroups = new Map<number, EditGroup>();
   /** Sections waiting for their chunk's neighbours, by chunk key: a neighbour's landing wants them again. */
@@ -501,17 +521,24 @@ export class SectionDerives {
 
   /**
    * Whether a chunk has sections and each has had a result (what it draws is known; air included), or waits for a
-   * chunk that is not coming (past the load ring: drawn as the world's edge until that chunk lands).
+   * chunk that is not coming (past the load ring: drawn as the world's edge until that chunk lands; those do not count
+   * without `orStranded`).
    */
-  chunkReady(cx: number, cy: number, cz: number): boolean {
+  chunkReady(cx: number, cy: number, cz: number, orStranded = true): boolean {
     const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
     if (k < 0) return false;
+    if (this.whole.has(k)) return true;
     const list = this.byChunk.get(k);
     if (list === undefined) return false;
+    let whole = true;
     for (let i = 0; i < list.length; i++) {
       const s = list[i]!;
-      if (s.derived === null && !this.stranded(s)) return false;
+      if (s.derived !== null) continue;
+      if (!orStranded || !this.stranded(s)) return false;
+      whole = false;
     }
+    // A section keeps a result from its first on, as long as its chunk is there.
+    if (whole) this.whole.add(k);
     return true;
   }
 
@@ -684,6 +711,7 @@ export class SectionDerives {
     const ck = chunkKey(this.host.grid, cx, cy, cz);
     const list = this.byChunk.get(ck);
     this.byChunk.delete(ck);
+    this.whole.delete(ck);
     this.blocked.delete(ck);
     this.touched.delete(ck);
     const touched = new Set<EditGroup>();
@@ -1177,7 +1205,34 @@ export class SectionDerives {
     }
   }
 
-  private dispatchChunk(list: Section[], split: number, roomLimit: number, room: number): number {
+  /**
+   * A body waits for a chunk's ground: what of the chunk is still to be derived goes with the edits' jobs, before the
+   * streaming work, by `distance` among those of its like. Its jobs that wait in the pool move there and its wanted
+   * sections are sent now, as far as the pool has room; false where it had none.
+   */
+  first(cx: number, cy: number, cz: number, distance: number): boolean {
+    const ck = chunkKeyIfInt(this.host.grid, cx, cy, cz);
+    const sections = ck < 0 ? undefined : this.byChunk.get(ck);
+    if (sections === undefined) return true;
+    let last = 0;
+    for (const s of sections) {
+      if (s.job === 0 || s.job === last) continue;
+      last = s.job;
+      this.host.pool.reprioritize(s.job, 'edit', distance);
+    }
+    const st = this.wantedState;
+    if (!st.byChunk.has(ck) || st.edits.has(ck)) return true;
+    const room = this.host.pool.room();
+    if (room <= 0) return false;
+    this.host.sending?.();
+    const list = takeWantedChunk(this.wanted, st, ck);
+    if (list === undefined) return true;
+    this.host.counters.deriveChecks++;
+    this.dispatchChunk(list, 1, room, room, distance);
+    return true;
+  }
+
+  private dispatchChunk(list: Section[], split: number, roomLimit: number, room: number, ahead?: number): number {
     let hasPartial = false;
     for (let i = 0; i < list.length; i++) {
       if (this.keepsSurfaces(list[i]!)) {
@@ -1185,7 +1240,7 @@ export class SectionDerives {
         break;
       }
     }
-    if (!hasPartial) return room - this.send(list, false, split, roomLimit);
+    if (!hasPartial) return room - this.send(list, false, split, roomLimit, ahead);
     const partial: Section[] = [];
     const full: Section[] = [];
     for (let i = 0; i < list.length; i++) {
@@ -1193,7 +1248,7 @@ export class SectionDerives {
       (this.keepsSurfaces(s) ? partial : full).push(s);
     }
     if (partial.length > 0) room -= this.send(partial, true, split);
-    if (full.length > 0) room -= this.send(full, false, split, roomLimit);
+    if (full.length > 0) room -= this.send(full, false, split, roomLimit, ahead);
     return room;
   }
 
@@ -1240,9 +1295,9 @@ export class SectionDerives {
   /**
    * Sends one chunk's sections (all keeping their surfaces: only their shader data or liquid part; or all full) in up
    * to `split` jobs, or, for a streaming derive, in the fewest jobs whose estimate fits the line (derive-cost.ts), at most
-   * `room` of them (the rest stay wanted); returns the jobs sent.
+   * `room` of them (the rest stay wanted); returns the jobs sent. `ahead`: a body waits for them ({@link first}).
    */
-  private send(list: Section[], keeping: boolean, split: number, room = Infinity): number {
+  private send(list: Section[], keeping: boolean, split: number, room = Infinity, ahead?: number): number {
     // A job of the parts its sections want: what one wants and another not is built again equal.
     const partial = keeping ? list.reduce((m, s) => m | s.parts, 0) & SURFACE_KEEPING_PARTS : 0;
     const host = this.host;
@@ -1266,32 +1321,48 @@ export class SectionDerives {
       }
     }
     const store = host.store;
-    const form = store.chunkForm(cx, cy, cz);
     const rules = host.rules;
-    if (form === 'absent' && rules === undefined) {
-      // An air chunk has nothing to derive.
+    if (!keeping && (rules === undefined ? store.chunkForm(cx, cy, cz) === 'absent' : airThrough(host.grid, (x, y, z) => store.chunkForm(x, y, z), cx, cy, cz))) {
+      // Air with air all round: nothing stands, nothing is drawn (without rules an air chunk has nothing to derive, whatever lies beside it).
       host.counters.airDerives += list.length;
       for (const s of list) this.deliver(s, EMPTY_OUTPUT, null);
       this.flushChunks();
       return 0;
+    }
+    const isEdit = list.some((s) => s.derive === 'edit');
+    const pieces = host.pieceTable();
+    const pass = host.passNear?.(cx, cy, cz);
+    // Of the sections that are one voxel through and round about only the first of a kind is derived. A passing box
+    // opens cells by where they stand; an edit's few sections are never worth the look.
+    const valueOf = keeping || isEdit || rules === undefined || pass !== undefined ? null : sectionValues(store, this.sections.edge, host.radius, cx, cy, cz);
+    const alike: Section[] = [];
+    const given: DeriveOutput[] = [];
+    if (valueOf !== null) {
+      const others: Section[] = [];
+      for (const s of list) {
+        const out = this.alike.of(pieces, valueOf(s.id));
+        if (out === undefined) others.push(s);
+        else {
+          alike.push(s);
+          given.push(out);
+        }
+      }
+      host.counters.oneValueDerives += alike.length;
+      if (others.length === 0) {
+        alike.forEach((s, i) => this.deliver(s, given[i]!, null));
+        this.flushChunks();
+        return 0;
+      }
+      list = others;
     }
     const radius = keeping ? partsApronRadius(partial) : host.radius;
     const t0 = performance.now();
     const apron = buildApron(store, cx, cy, cz, radius);
     const apronMs = performance.now() - t0;
     host.rings.apronMs.add(apronMs);
-    if (!keeping && form === 'absent' && apron.dense.every((d, k) => d === 0 && apron.uniform[k] === 0)) {
-      // Air with air all around: nothing stands, nothing is drawn.
-      host.counters.airDerives += list.length;
-      for (const s of list) this.deliver(s, EMPTY_OUTPUT, null);
-      this.flushChunks();
-      return 0;
-    }
     host.rings.apronBytes.add(apronBytes(apron));
-    const isEdit = list.some((s) => s.derive === 'edit');
-    const lane: JobLane = isEdit ? 'edit' : host.lane(cx, cy, cz);
-    const distance = isEdit ? 0 : host.distance2(cx, cy, cz);
-    const pieces = host.pieceTable();
+    const lane: JobLane = isEdit || ahead !== undefined ? 'edit' : host.lane(cx, cy, cz);
+    const distance = isEdit ? 0 : (ahead ?? host.distance2(cx, cy, cz));
     let first: ChunkPayload | null = null;
     let parts: Section[][];
     if (!keeping && !isEdit && rules !== undefined && this.perAxis > 1) {
@@ -1299,7 +1370,7 @@ export class SectionDerives {
       first = store.chunkPayload(cx, cy, cz);
       const costs = sectionCostUnits(first, host.grid.edge, this.sections.edge, pieces);
       parts = cutByCost(list.map((s) => costs[s.id]!)).map((ids) => ids.map((i) => list[i]!));
-      if (parts.length > 1) this.holdCut(list);
+      if (parts.length > 1) this.holdCut([...list, ...alike]);
       if (parts.length > room) {
         for (const p of parts.slice(room)) for (const s of p) addWanted(this.wanted, this.wantedState, s);
         parts = parts.slice(0, room);
@@ -1311,11 +1382,12 @@ export class SectionDerives {
     }
     const k = parts.length;
     const ref = { grid: host.gridId, key: list[0]!.chunk };
-    const pass = host.passNear?.(cx, cy, cz);
     const flow = keeping && (partial & DERIVED_PART.liquid) === 0 ? null : (host.flowNear?.(cx, cy, cz) ?? null);
     const relief = !keeping && rules !== undefined && host.relief?.() === true;
     for (let j = 0; j < k; j++) {
-      const part = parts[j]!;
+      const derived = parts[j]!;
+      // The sections given another's result go in with the first job's: a chunk is never shown with a section missing.
+      const part = j === 0 ? [...derived, ...alike] : derived;
       const t1 = performance.now();
       const payload = j === 0 && first !== null ? first : store.chunkPayload(cx, cy, cz);
       // The apron's buffers move with the last job; the others take copies.
@@ -1332,7 +1404,8 @@ export class SectionDerives {
         g.jobs++;
         g.mainMs += buildMs;
       }
-      const sections = keeping || rules !== undefined ? { edge: this.sections.edge as SectionEdge, ids: part.map((s) => s.id) } : undefined;
+      const sections = keeping || rules !== undefined ? { edge: this.sections.edge as SectionEdge, ids: derived.map((s) => s.id) } : undefined;
+      const job: SentJob = { id, part, stamps, given: j === 0 ? given : [], values: derived.map((s) => valueOf?.(s.id) ?? -1), pieces };
       const input: DeriveInput = {
         edge: host.grid.edge,
         chunk: { grid: host.gridId, cx, cy, cz },
@@ -1346,7 +1419,7 @@ export class SectionDerives {
         ...(flow === null ? {} : { flow }),
         ...(sections === undefined ? {} : { sections }),
       };
-      void host.pool.submit<DeriveOutput>({ id, kind: 'derive', lane, distance, input, transfer: payloadTransfer(payload, apronTransfer(a)) }).then((o) => this.answered(id, part, stamps, o));
+      void host.pool.submit<DeriveOutput>({ id, kind: 'derive', lane, distance, input, transfer: payloadTransfer(payload, apronTransfer(a)) }).then((o) => this.answered(job, o));
     }
     return k;
   }
@@ -1364,19 +1437,23 @@ export class SectionDerives {
     for (const s of list) if (s.group !== g) g = this.join(g, s);
   }
 
-  private answered(id: number, part: readonly Section[], stamps: readonly number[], o: Awaited<ReturnType<WorkerPool['submit']>>): void {
+  private answered(job: SentJob, o: Awaited<ReturnType<WorkerPool['submit']>>): void {
+    const { id, part, stamps, given, values, pieces } = job;
+    const derived = part.length - given.length;
     this.host.poke();
     this.jobs.delete(id);
     if (o.status === 'cancelled') return;
     if (o.status !== 'done') {
-      for (const s of part) {
-        if (s.job !== id) continue;
+      part.forEach((s, i) => {
+        if (s.job !== id) return;
         s.job = 0;
-        if (this.bySection.get(s.key) !== s) continue;
+        if (this.bySection.get(s.key) !== s) return;
         // Refused or failed: the same input fails again, so the section is not retried (and its group swaps without it).
-        if (o.status === 'refused' || o.status === 'failed') this.leave(s);
-        else this.want(s, s.derive === 'edit' ? 'edit' : 'yes', s.parts || ALL_DERIVED_PARTS);
-      }
+        if (o.status !== 'refused' && o.status !== 'failed') this.want(s, s.derive === 'edit' ? 'edit' : 'yes', s.parts || ALL_DERIVED_PARTS);
+        else if (i < derived || s.stamp !== stamps[i]) this.leave(s);
+        else this.deliver(s, given[i - derived]!, null);
+      });
+      this.flushChunks();
       return;
     }
     this.host.rings.deriveUs.add(o.workerUs);
@@ -1390,6 +1467,10 @@ export class SectionDerives {
       if (s.job === id) s.job = 0;
       if (this.bySection.get(s.key) !== s || s.stamp !== stamps[i] || this.wanted.has(s)) {
         this.host.counters.staleRefused++;
+        return;
+      }
+      if (i >= derived) {
+        this.deliver(s, given[i - derived]!, null);
         return;
       }
       const r = out.sections?.[i];
@@ -1409,7 +1490,9 @@ export class SectionDerives {
           this.regionsUs.derive.add(t.evaluateUs + t.meshUs + t.consumersUs + t.regionsUs!);
         }
       }
-      this.deliver(s, { solid: 0, exposed: 0, mask: null, hash: r.hash, assembly: r.assembly, shader: r.shader, ...(r.liquid === undefined ? {} : { liquid: r.liquid }), ...(r.gas === undefined ? {} : { gas: r.gas }) }, r.times);
+      const result: DeriveOutput = { solid: 0, exposed: 0, mask: null, hash: r.hash, assembly: r.assembly, shader: r.shader, ...(r.liquid === undefined ? {} : { liquid: r.liquid }), ...(r.gas === undefined ? {} : { gas: r.gas }) };
+      if (values[i]! >= 0 && r.assembly?.uniform === true && pieces === this.host.pieceTable()) this.alike.keep(pieces, values[i]!, result);
+      this.deliver(s, result, r.times);
     });
     this.flushChunks();
   }

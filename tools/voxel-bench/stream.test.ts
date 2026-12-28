@@ -1115,7 +1115,8 @@ describe('streamer (workers, region files on disk)', () => {
       }
       if (e.type === 'chunk' && !e.shaderOnly) {
         if (ring.changed(e.cx, e.cy, e.cz)) replaced.push(`${e.cx},${e.cy},${e.cz}`);
-      } else if (e.type === 'unloaded') ring.unloaded(e.cx, e.cy, e.cz);
+      } else if (e.type === 'loaded') ring.loaded(e.cx, e.cy, e.cz);
+      else if (e.type === 'unloaded') ring.unloaded(e.cx, e.cy, e.cz);
       else if (e.type === 'swap') {
         swaps.push({ chunks: e.report.chunks.map((c) => c.join(',')), replaced, together: ended ? together : [] });
         replaced = [];

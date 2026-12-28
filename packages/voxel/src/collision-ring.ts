@@ -20,7 +20,10 @@
  * engine's world ({@link CollisionRing.flush}). Chunks entering the ring as
  * the foci move get their bodies on {@link CollisionRing.update}, nearest
  * first and within a main-thread time slice (at least one body a call);
- * chunks leaving lose theirs at once, farthest first. Each body's bytes are
+ * chunks leaving lose theirs, farthest first. An update looks round a focus
+ * only once it has moved some cells ({@link COLLISION_RING_LOOK_CELLS}):
+ * the ring is told of what comes in ({@link CollisionRing.loaded}) and
+ * leaves ({@link CollisionRing.unloaded}). Each body's bytes are
  * registered as the chunk's `collision` part in the stream budget, so
  * physics memory is counted with the voxels and derived data it comes
  * from, and an evicted or unloaded chunk takes its body with it.
@@ -31,7 +34,7 @@
  */
 import { frameSliceMs } from '@thirdlight/shared';
 
-import { chunkInWorld, chunkKey, type ChunkGrid } from './coords';
+import { chunkInWorld, chunkKey, type ChunkCoord, type ChunkGrid } from './coords';
 import type { CollisionSource } from './derived-collision';
 import { DEFAULT_COLLISION_RING, type Focus } from './stream-ring';
 
@@ -100,6 +103,13 @@ export function collisionLeadPoints(at: Focus, velocity: Focus, radius: number):
   }
   return out;
 }
+
+/**
+ * How far (cells) a focus goes before the chunks round it are looked through again. A look takes in the chunks this much
+ * past the add bounds as well, so between two looks each chunk within them is in the ring or waits to go in; at most
+ * half the hysteresis, so that none taken in leaves before the next look.
+ */
+export const COLLISION_RING_LOOK_CELLS = 8;
 
 /** The bounds for a collision radius and height (cells; default {@link DEFAULT_COLLISION_RING}) with the hysteresis. */
 export function collisionRingBounds(r: Readonly<{ radius: number; height: number }> = DEFAULT_COLLISION_RING, hysteresis = COLLISION_RING_HYSTERESIS_CELLS): CollisionRingBounds {
@@ -181,7 +191,13 @@ export class CollisionRing<S = CollisionSource> {
   private readonly feed: CollisionRingFeed<S>;
   private readonly addMs: number | undefined;
   private foci: readonly Focus[] = [];
+  /** Where each focus was when the chunks round it were last looked through ({@link COLLISION_RING_LOOK_CELLS}). */
+  private looked: readonly Focus[] = [];
   private readonly members = new Map<number, Member>();
+  /** Chunks a look found or that came in since, not in the ring yet. */
+  private readonly entrants = new Map<number, ChunkCoord>();
+  /** Looks through the chunks round a focus since the ring was made. */
+  looks = 0;
   /** Bodies added and removed since the ring was made (one made again counts in both). */
   adds = 0;
   removes = 0;
@@ -204,6 +220,13 @@ export class CollisionRing<S = CollisionSource> {
   /** New bounds, applied by the next {@link update}: bodies past the new keep bounds go, chunks inside the new add bounds get theirs. */
   setBounds(bounds: CollisionRingBounds): void {
     this.current = bounds;
+    this.looked = [];
+  }
+
+  /** How far a focus may go from where the chunks round it were looked through (cells). */
+  private get lookCells(): number {
+    const b = this.bounds;
+    return Math.max(0, Math.min(COLLISION_RING_LOOK_CELLS, (b.keepRadius - b.radius) / 2, (b.keepHeight - b.height) / 2));
   }
 
   /** The points bodies are kept around (cells): the camera, characters, anything that collides. */
@@ -322,6 +345,13 @@ export class CollisionRing<S = CollisionSource> {
     this.bodies.flush?.();
   }
 
+  /** The chunk came into the stream: near enough to a focus, it goes in the ring with the next {@link update}. */
+  loaded(cx: number, cy: number, cz: number): void {
+    const b = this.bounds;
+    const past = this.lookCells;
+    if (chunkNearFoci(this.grid, this.looked, cx, cy, cz, b.radius + past, b.height + past)) this.entrants.set(chunkKey(this.grid, cx, cy, cz), { cx, cy, cz });
+  }
+
   /**
    * The chunk left the stream (unloaded or evicted): its body goes with it.
    * Its budget parts went with the chunk, so none is cleared here (the
@@ -330,6 +360,7 @@ export class CollisionRing<S = CollisionSource> {
    */
   unloaded(cx: number, cy: number, cz: number): void {
     const key = chunkKey(this.grid, cx, cy, cz);
+    this.entrants.delete(key);
     const m = this.members.get(key);
     if (m === undefined) return;
     if (m.bytes > 0) this.drop(key, m, false);
@@ -382,8 +413,65 @@ export class CollisionRing<S = CollisionSource> {
    * add bounds that are not in the ring get theirs (nearest first) until
    * the time slice is spent. Each goes to the physics engine before the
    * next is made, so the slice counts what it cost there.
+   *
+   * It runs in every step of the world, and most steps change nothing: the
+   * chunks round a focus are looked through again only once it has gone
+   * {@link COLLISION_RING_LOOK_CELLS} from where that was last done, and
+   * those that come in meanwhile are told of ({@link loaded}).
    */
   update(): CollisionRingUpdate {
+    const removed = this.lookAgain() ? this.leave() : 0;
+    const entering = this.entering();
+    const t0 = performance.now();
+    const addMs = this.addMs ?? frameSliceMs('voxelCollisionAdd');
+    let added = 0;
+    let done = 0;
+    for (const c of entering) {
+      // At least one body a call, so a slice too short for one still makes progress (chunks with nothing to collide are cheap).
+      if (added > 0 && performance.now() - t0 >= addMs) break;
+      done++;
+      this.entrants.delete(c.key);
+      const before = this.adds;
+      this.place(c.cx, c.cy, c.cz, this.feed.collisionOf(c.cx, c.cy, c.cz));
+      this.flush();
+      added += this.adds - before;
+    }
+    this.flush();
+    return { added, removed, waiting: entering.length - done };
+  }
+
+  /** Looks through the chunks round each focus that is not near where that was last done; whether any focus came, went or was looked round. */
+  private lookAgain(): boolean {
+    const past = this.lookCells;
+    const near = (p: Focus | undefined, f: Focus): p is Focus => p !== undefined && Math.hypot(p.x - f.x, p.z - f.z) <= past && Math.abs(p.y - f.y) <= past;
+    const before = this.looked;
+    let same = before.length === this.foci.length;
+    this.looked = this.foci.map((f, i) => {
+      const at = near(before[i], f) ? before[i] : before.find((p) => near(p, f));
+      if (at === undefined) this.look(f, past);
+      same &&= at !== undefined && at === before[i];
+      return at ?? f;
+    });
+    return !same;
+  }
+
+  /** Takes in the resident chunks within the add bounds of a focus and `past` cells more that are not in the ring. */
+  private look(f: Focus, past: number): void {
+    this.looks++;
+    const e = this.grid.edge;
+    const radius = this.bounds.radius + past;
+    const height = this.bounds.height + past;
+    const y0 = Math.floor((f.y - height) / e);
+    const y1 = Math.floor((f.y + height) / e);
+    for (let cx = Math.floor((f.x - radius) / e); cx <= Math.floor((f.x + radius) / e); cx++) for (let cz = Math.floor((f.z - radius) / e); cz <= Math.floor((f.z + radius) / e); cz++) for (let cy = y0; cy <= y1; cy++) {
+      if (!chunkInWorld(this.grid, cx, cy, cz) || !chunkNearFoci(this.grid, [f], cx, cy, cz, radius, height)) continue;
+      const key = chunkKey(this.grid, cx, cy, cz);
+      if (!this.members.has(key) && this.feed.isResident(cx, cy, cz)) this.entrants.set(key, { cx, cy, cz });
+    }
+  }
+
+  /** Bodies of chunks past the keep bounds of every focus go, farthest first; returns how many. */
+  private leave(): number {
     const b = this.bounds;
     const leaving: Array<{ key: number; m: Member; h2: number; y: number }> = [];
     for (const [key, m] of this.members) {
@@ -400,46 +488,20 @@ export class CollisionRing<S = CollisionSource> {
       }
       this.members.delete(l.key);
     }
-    const entering = this.entering();
-    const t0 = performance.now();
-    const addMs = this.addMs ?? frameSliceMs('voxelCollisionAdd');
-    let added = 0;
-    let done = 0;
-    for (const c of entering) {
-      // At least one body a call, so a slice too short for one still makes progress (chunks with nothing to collide are cheap).
-      if (added > 0 && performance.now() - t0 >= addMs) break;
-      done++;
-      const before = this.adds;
-      this.place(c.cx, c.cy, c.cz, this.feed.collisionOf(c.cx, c.cy, c.cz));
-      this.flush();
-      added += this.adds - before;
-    }
-    this.flush();
-    return { added, removed, waiting: entering.length - done };
+    return removed;
   }
 
-  /** Resident chunks within the add bounds of a focus and not in the ring, nearest first. */
-  private entering(): Array<{ cx: number; cy: number; cz: number; h2: number; y: number }> {
+  /** The chunks that wait to go in the ring, nearest first; those in it already and those every focus has left are let go. */
+  private entering(): Array<ChunkCoord & { readonly key: number; readonly h2: number; readonly y: number }> {
     const b = this.bounds;
-    const e = this.grid.edge;
-    const seen = new Set<number>();
-    const out: Array<{ cx: number; cy: number; cz: number; h2: number; y: number }> = [];
-    for (const f of this.foci) {
-      const x0 = Math.floor((f.x - b.radius) / e);
-      const x1 = Math.floor((f.x + b.radius) / e);
-      const z0 = Math.floor((f.z - b.radius) / e);
-      const z1 = Math.floor((f.z + b.radius) / e);
-      const y0 = Math.floor((f.y - b.height) / e);
-      const y1 = Math.floor((f.y + b.height) / e);
-      for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) for (let cy = y0; cy <= y1; cy++) {
-        if (!chunkInWorld(this.grid, cx, cy, cz)) continue;
-        const key = chunkKey(this.grid, cx, cy, cz);
-        if (seen.has(key) || this.members.has(key)) continue;
-        seen.add(key);
-        if (!this.within(cx, cy, cz, b.radius, b.height) || !this.feed.isResident(cx, cy, cz)) continue;
-        const [h2, y] = this.gaps(cx, cy, cz);
-        out.push({ cx, cy, cz, h2, y });
+    const out: Array<ChunkCoord & { readonly key: number; readonly h2: number; readonly y: number }> = [];
+    for (const [key, { cx, cy, cz }] of this.entrants) {
+      if (this.members.has(key) || !this.within(cx, cy, cz, b.keepRadius, b.keepHeight) || !this.feed.isResident(cx, cy, cz)) {
+        this.entrants.delete(key);
+        continue;
       }
+      const [h2, y] = this.gaps(cx, cy, cz);
+      out.push({ key, cx, cy, cz, h2, y });
     }
     return out.sort((p, q) => p.h2 - q.h2 || p.y - q.y);
   }

@@ -4,7 +4,7 @@
  * (the highest solid cell + 1 of each of its E² columns, world cells), sent
  * with the draw batches as they change, for lighting to read on the page.
  */
-import { WORLD_CELL_MIN_Y } from './coords';
+import { columnKey, WORLD_CELL_MIN_Y } from './coords';
 
 /** A chunk column's sky heights (E² values, x · E + z), or none any more (the column left). */
 export interface SkyColumnWire {
@@ -16,8 +16,6 @@ export interface SkyColumnWire {
 
 /** Height a column with no solid cell reads (every cell of it under open sky). */
 export const SKY_NONE = WORLD_CELL_MIN_Y;
-
-const columnKey = (cx: number, cz: number): number => (cx + 0x8000) * 0x10000 + (cz + 0x8000);
 
 /** A world's sky heights on the page: the columns the batches brought. */
 export class SkyColumns {

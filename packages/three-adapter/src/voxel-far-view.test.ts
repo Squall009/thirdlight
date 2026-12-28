@@ -20,6 +20,7 @@ import { pyramidPathWanted, TwoPassFrame } from './occlusion-passes';
 import { ownPassOf } from './own-target-draw';
 import { drawInPart } from './picture-part';
 import type { WarmDraw } from './program-warmer';
+import { ProjectedDecals } from './projected-decals';
 import { fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { FAR_NODE_ATTRIBUTE } from './voxel-far-bricks';
@@ -369,6 +370,10 @@ describe('the far view', () => {
     const caster = new THREE.Raycaster();
     caster.setFromCamera(new THREE.Vector2(), eye);
     expect(caster.intersectObjects([v.root, ground], true)[0]?.object).toBe(ground);
+    // Nor does a decal the camera stands in mark what it shows, all of it far from there.
+    const decals = new ProjectedDecals();
+    decals.setBox(0, { min: [-2, -2, 3], max: [2, 2, 7], layerMask: 255 });
+    expect(decals.hits(inFrame[0]!)).toBe(false);
     // The march: its depth, no lights read, no normals' reads nor the colour's (the shade reads those).
     const pass = new THREE.Scene();
     pass.add(v.visibilityScene!);

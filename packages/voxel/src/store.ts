@@ -52,6 +52,12 @@ export interface VoxelStoreCandidate {
    * a search through many cells passes over the chunks that have nothing it looks for.
    */
   chunkMayHold?(cx: number, cy: number, cz: number, test: (value: number) => boolean): boolean;
+  /**
+   * The one value a chunk holds everywhere (0: air), or, for one of stored cells, the one value of each of its bricks
+   * (brick-layout.ts; -1: its cells differ, or the store cannot tell), without reading a cell. Good until the next
+   * write. Optional, as {@link chunkForm} is.
+   */
+  chunkBricks?(cx: number, cy: number, cz: number): number | ((brick: number) => number);
   /** Forgets a chunk (it reads as air afterwards). */
   dropChunk(cx: number, cy: number, cz: number): void;
   /** Keys ({@link chunkKey}) of the chunks the store holds. */

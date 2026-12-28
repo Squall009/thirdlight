@@ -4,10 +4,12 @@
  *
  * Building a stack makes every one of its full-screen programs in the frame that first draws it (where that frame is
  * held for the scene's programs, before it, with those: `makeOwn`), so it is built for what it holds, never for a number: a look's numbers and its colour table are put into the one there is. The effects
- * looks switch (bloom, the grading with its vignette, the depth of field) stay in a stack while anything is on the
- * screen and rest where the drawn look has them not, drawing nothing; those of the looks the game may go to as it
- * stands (`EnvironmentRendererOptions.ahead`) are in from the start. A stack that goes is let go once the next one
- * has drawn: three shares a program between passes of the same code, and most of the two are the same.
+ * looks switch (bloom, the grading with its vignette, the depth of field, the ambient occlusion) stay in a stack while
+ * anything is on the screen and rest where the drawn look has them not, drawing nothing; those of the looks the game may
+ * go to as it stands (`EnvironmentRendererOptions.ahead`) are in from the start. For the occlusion that counts most:
+ * every lit program reads it, so a look with it and one without would be other programs for all there is. A stack that
+ * goes is let go once the next one has drawn: three shares a program between passes of the same code, and most of the
+ * two are the same.
  *
  * No frame stands for a new stack: the one there is goes on being drawn while the next one makes what its passes draw
  * with beside the frames (`stack-rehearsal.ts`), and then that one takes over. The scene's programs are built for the
@@ -133,8 +135,10 @@ interface PostWanted {
 /** A frame's interval while no host set one (ms). */
 const FRAME_MS = 1000 / 60;
 
-/** The effects that come and go with a look or a scene and that a stack can hold at rest. */
-const RESTING = ['bloom', 'grading', 'dof', 'fogVolumes'] as const;
+/** The effects of a look that a stack can hold at rest. */
+const OF_LOOKS = ['bloom', 'grading', 'dof', 'ssao'] as const;
+/** All that come and go with a look or a scene and that a stack can hold at rest. */
+const RESTING = [...OF_LOOKS, 'fogVolumes'] as const;
 type RestingEffect = (typeof RESTING)[number];
 
 /** The mark of a post stack built (again), with what it is built from: what changed is told by the one before. */
@@ -142,7 +146,7 @@ const POST_STACK_MARK = 'tl:post-stack';
 
 const anyPost = (w: PostWanted): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.fogMarch !== null || w.underwater || w.grading || w.aa !== 'none';
 
-type LookEffects = Pick<PostWanted, 'bloom' | 'ssao' | 'dof' | 'grading'>;
+type LookEffects = Pick<PostWanted, (typeof OF_LOOKS)[number]>;
 /** The effects a look asks for by itself, whatever the level and the world hold. */
 function lookEffects(p: PostLike | undefined, ao: boolean): LookEffects {
   const g = p?.grading;
@@ -351,7 +355,7 @@ export class EnvironmentPost {
   /** The next frame is drawn as it is wanted, whatever that takes. */
   private cut = false;
   /** The effects that stay in the stack. */
-  private readonly kept: Record<RestingEffect, boolean> = { bloom: false, grading: false, dof: false, fogVolumes: false };
+  private readonly kept: Record<RestingEffect, boolean> = { bloom: false, grading: false, dof: false, ssao: false, fogVolumes: false };
   /** The stacks before those there are, until these have drawn. */
   private leaving: PostPipeline[] = [];
   /** The colour table that was read last. */
@@ -542,8 +546,10 @@ export class EnvironmentPost {
     for (const look of options.ahead?.toCome() ?? []) {
       if (look.post === undefined) continue;
       const of = this.effectsOf(look.post);
-      for (const e of ['bloom', 'grading', 'dof'] as const) kept[e] ||= of[e];
+      for (const e of OF_LOOKS) kept[e] ||= of[e];
     }
+    // Read by every lit program, and so not held where the settings or the quality level leave it out of every look.
+    if (this.render.ao === 'off' || this.d.level().post?.ssao?.enabled === false) kept.ssao = false;
     return { ...w, ...kept, underwater: w.underwater || options.underwater?.(true) != null, fogMarch: w.fogMarch ?? options.fogMarch?.(true)?.key ?? null };
   }
 
@@ -560,7 +566,7 @@ export class EnvironmentPost {
   private effectsOf(post: PostLike): LookEffects {
     const level = this.d.level();
     let e = this.effects.get(post);
-    if (e === undefined || e.level !== level) this.effects.set(post, (e = { level, of: lookEffects(levelPost(post as Parameters<typeof levelPost>[0], level.post) as PostLike | undefined, false) }));
+    if (e === undefined || e.level !== level) this.effects.set(post, (e = { level, of: lookEffects(levelPost(post as Parameters<typeof levelPost>[0], level.post) as PostLike | undefined, true) }));
     return e.of;
   }
 

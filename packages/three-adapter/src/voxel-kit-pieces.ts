@@ -465,14 +465,15 @@ export class VoxelKitMeshes {
    * read by their own hues.
    */
   material(kitId: string, layout?: TrimLayout, look: VoxelKitLook | null = null): THREE.Material {
+    // Asked for every piece of every chunk drawn, so a kit with a look takes no hash.
+    if (!this.debug && look !== null) {
+      let made = this.lookMaterials.get(look);
+      if (made === undefined) this.lookMaterials.set(look, (made = []));
+      const k = layout !== undefined ? 1 : 0;
+      return (made[k] ??= kitLookMaterial(look, layout !== undefined, this.lookNodes));
+    }
     const tint = crc32(utf8Encode(kitId)) >>> 0;
     if (!this.debug) {
-      if (look !== null) {
-        let made = this.lookMaterials.get(look);
-        if (made === undefined) this.lookMaterials.set(look, (made = []));
-        const k = layout !== undefined ? 1 : 0;
-        return (made[k] ??= kitLookMaterial(look, layout !== undefined, this.lookNodes));
-      }
       const key = `tint:${tint}`;
       let plain = this.materials.get(key);
       if (plain === undefined) this.materials.set(key, (plain = standInMaterial({ color: KIT_TINTS[tint % KIT_TINTS.length]! })));

@@ -10,6 +10,9 @@ import { STREAM_JOB_VERSION, type JobRequest } from './stream-job';
 import { pageVoxelWorkers, VOXEL_WORKERS_CAP, VoxelWorkerBudget, voxelWorkerCount, workerShares } from './worker-budget';
 import { STREAM_POOL_SETTINGS, type PoolWorker } from './worker-pool';
 
+/** The pages' settings, each worker with one job at a time: how many are busy is told by the jobs that are out. */
+const ONE_AT_A_TIME = { ...STREAM_POOL_SETTINGS, aheadMs: 0 };
+
 describe('voxelWorkerCount', () => {
   it('16 threads → 12, 8 → 5, 4 → 1, a cap of 6 → 6, unknown → 2', () => {
     expect(voxelWorkerCount(16)).toBe(12);
@@ -67,19 +70,19 @@ describe('the page’s voxel worker budget', () => {
     const w = standIns();
     const budget = new VoxelWorkerBudget(() => 16);
     expect(budget.total).toBe(12);
-    const a = budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    const a = budget.open({ create: w.create, ...ONE_AT_A_TIME });
     expect(budget.sizes()).toEqual([12]);
     expect(w.live()).toBe(12);
     // The queue's bound follows the workers: 64 a worker, at least 256.
     expect(a.capacity).toBe(12 * 64);
-    const b = budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    const b = budget.open({ create: w.create, ...ONE_AT_A_TIME });
     expect(budget.sizes()).toEqual([6, 6]);
     expect(budget.sizes().reduce((s, n) => s + n, 0)).toBe(12);
     // Idle workers past the first pool's new size ended at once: 12 running in all, never more.
     expect(w.live()).toBe(12);
     expect(w.started()).toBe(18);
     expect(a.capacity).toBe(6 * 64);
-    const c = budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    const c = budget.open({ create: w.create, ...ONE_AT_A_TIME });
     expect(budget.sizes()).toEqual([4, 4, 4]);
     expect(w.live()).toBe(12);
     c.close();
@@ -96,8 +99,8 @@ describe('the page’s voxel worker budget', () => {
   it('a project setting lowers the total and the open pools follow; it never raises it', () => {
     const w = standIns();
     const budget = new VoxelWorkerBudget(() => 16);
-    budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
-    budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    budget.open({ create: w.create, ...ONE_AT_A_TIME });
+    budget.open({ create: w.create, ...ONE_AT_A_TIME });
     budget.setLimit(6);
     expect(budget.total).toBe(6);
     expect(budget.sizes()).toEqual([3, 3]);
@@ -116,11 +119,11 @@ describe('the page’s voxel worker budget', () => {
   it('a busy worker past a smaller size finishes its job, then ends; nothing new goes to it', async () => {
     const w = standIns();
     const budget = new VoxelWorkerBudget(() => 8);
-    const a = budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    const a = budget.open({ create: w.create, ...ONE_AT_A_TIME });
     expect(a.size).toBe(5);
     const outs = [1, 2, 3, 4, 5].map((id) => a.submit({ id, kind: 'k', lane: 'near', distance: id, input: null, transfer: [] }));
     expect(a.inFlight).toBe(5);
-    budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    budget.open({ create: w.create, ...ONE_AT_A_TIME });
     expect(budget.sizes()).toEqual([3, 2]);
     // The first pool's two workers past its size still run their jobs: they end when they answer.
     expect(w.live()).toBe(5 + 2);
@@ -138,8 +141,8 @@ describe('the page’s voxel worker budget', () => {
   it('yielded: two pools at 16 threads [6, 6] → [1, 1] (busy workers finish and answer, every queued job resolves) → back [6, 6]; a limit set while yielded holds once back', async () => {
     const w = standIns();
     const budget = new VoxelWorkerBudget(() => 16);
-    const a = budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
-    const b = budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    const a = budget.open({ create: w.create, ...ONE_AT_A_TIME });
+    const b = budget.open({ create: w.create, ...ONE_AT_A_TIME });
     expect(budget.sizes()).toEqual([6, 6]);
     const job = (id: number) => ({ id, kind: 'k', lane: 'near' as const, distance: id, input: null, transfer: [] });
     // Every worker busy, and more waiting in each queue.
@@ -178,7 +181,7 @@ describe('the page’s voxel worker budget', () => {
     const w = standIns();
     const budget = new VoxelWorkerBudget(() => 8);
     budget.setArriving(true);
-    budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    budget.open({ create: w.create, ...ONE_AT_A_TIME });
     expect(budget.sizes()).toEqual([3]);
     expect(w.live()).toBe(3);
     budget.setLimit(2);

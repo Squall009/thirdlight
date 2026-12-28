@@ -34,7 +34,8 @@
  * texture the plan no longer gives that class is freed at once (a demotion:
  * the table drops to the quarter slot, nothing copied). A texture is read
  * from its file (voxel-slot-files.ts: the KTX2 as stored, transcoded by the
- * page's decoder in its workers), a part at a time from its smallest levels,
+ * page's decoder in its workers), a part at a time from its smallest levels
+ * (whole, and many at once, while a scene comes in that nobody sees yet),
  * and written by the write queue (voxel-material-writes.ts: every set's tail
  * before any larger level, the quarter slots before the full ones, nearest
  * first, in row bands within the frame's upload bytes).
@@ -61,6 +62,7 @@
  */
 import type { VoxelMaterialFaces, VoxelTextureMap } from '@thirdlight/project-model';
 import { VOXEL_TEXTURE_MAPS } from '@thirdlight/project-model';
+import { frameArbiter } from '@thirdlight/shared';
 
 import { decodeKtx2, decodeKtx2Rgba } from './ktx2';
 import type { VolumeBounceMeans } from './voxel-light-volume-colours';
@@ -70,7 +72,7 @@ import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
 import { MaterialClasses, slotBytesAt, VOXEL_POOL_MAX_LAYERS, VOXEL_QUARTER_LEVELS, type ClassRoom } from './voxel-material-levels';
 import { materialDistances, MaterialResidency, RESIDENCY_DEFAULTS, type MaterialDistances, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
-import { MAP_FILE_UNLISTED, openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type OpenFile, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
+import { MAP_FILE_UNLISTED, openFile, readAtOnce, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type OpenFile, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE, type VoxelArrayId } from './voxel-surface-sets';
 
 /** What the pool reads of the page. */
@@ -105,8 +107,18 @@ export interface VoxelMaterialPoolOptions extends Partial<Omit<ResidencyOptions,
   readonly outOfMemory?: () => void;
 }
 
-/** Ms a slot's load may go without progress (its file read, a part decoded) before it is let go and asked again after a back-off. */
+/**
+ * Ms a slot's load may go without progress (its file read, a part decoded), nor any before it, before it is let go and
+ * asked again after a back-off.
+ */
 export const VOXEL_LOAD_STALL_MS = 30_000;
+
+/**
+ * Loads at once, an array, while a scene comes in unseen. The start waits for its near textures, and each step of a
+ * load (its file read, its levels decoded, then written) waits for the page to be between two frames: with a few at a
+ * time the transcoders stand idle through most of every frame. Enough that they have work through a long one.
+ */
+export const UNSEEN_LOADS = 32;
 
 /** A map's counts. */
 export interface VoxelMapPoolStats extends ResidencyStats {
@@ -385,6 +397,8 @@ export class VoxelMaterialPool {
   readonly means: VoxelMaterialMeans;
   private bounce: VolumeBounceMeans | null = null;
   private ask = 0;
+  /** The load that came on last, and when (the page's clock): what was asked after it waits its turn behind it. */
+  private moved = { ask: 0, at: -Infinity };
   private uploads = 0;
   private uploadBytes = 0;
   private growSteps = 0;
@@ -745,6 +759,7 @@ export class VoxelMaterialPool {
     }
     this.overflow = overflow;
     if (meanMissing) this.meanColourMs += dt;
+    const inFlight = Math.max(q.residency.opts.inFlight, frameArbiter.unseen ? UNSEEN_LOADS : 0);
     for (let i = 0; i < this.states.length; i++) {
       const s = this.states[i]!;
       this.letStalled(s, now);
@@ -755,9 +770,9 @@ export class VoxelMaterialPool {
           const k = orderKeys[j]!;
           if (this.classes.classOf(k) === 'mean') rank.delete(k);
         }
-        plan = s.residency.updateRanked(rank, now, count, true);
+        plan = s.residency.updateRanked(rank, now, count, true, inFlight);
       } else {
-        plan = s.residency.updateFromMaterials(mats, (m) => this.planned(s, m), now, count, true);
+        plan = s.residency.updateFromMaterials(mats, (m) => this.planned(s, m), now, count, true, inFlight);
       }
       // Each array may hold its class's planned slots (never fewer than its layers): the classes' memory together. A
       // slot held past that count (a lower one freed by a refusal or a demotion) still gets its layer: an array made
@@ -871,10 +886,14 @@ export class VoxelMaterialPool {
     return true;
   }
 
-  /** Loads gone {@link VOXEL_LOAD_STALL_MS} without progress (a read that never settles) let go: their slots free, asked again after a back-off. */
+  /**
+   * Loads gone {@link VOXEL_LOAD_STALL_MS} without progress (a read that never settles) let go: their slots free, asked
+   * again after a back-off. Files are read and decoded in the order asked: one behind a load that came on waits its turn.
+   */
   private letStalled(s: MapState, now: number): void {
     for (const [slot, load] of s.loads) {
-      if (!load.reading || now - load.progressAt < VOXEL_LOAD_STALL_MS) continue;
+      const since = Math.max(load.progressAt, this.moved.ask < load.ask ? this.moved.at : -Infinity);
+      if (!load.reading || now - since < VOXEL_LOAD_STALL_MS) continue;
       this.stalls++;
       this.fail(s, load.key, slot);
     }
@@ -966,37 +985,45 @@ export class VoxelMaterialPool {
     this.mark(s, key);
   }
 
-  /** A texture's file opened for its slot, then its parts read (see {@link readParts}). */
+  /** A step of a load is done. */
+  private came(load: Load): void {
+    load.progressAt = this.now;
+    this.moved.ask = load.ask;
+    this.moved.at = this.now;
+  }
+
+  /** A texture's file opened for its slot, then its parts read (see {@link readParts}): all at once where nobody sees the slot fill. */
   private start(s: MapState, key: number, slot: number): void {
     const ask = ++this.ask;
     const load: Load = { key, ask, reading: true, writesLeft: 0, progressAt: this.now };
     s.loads.set(slot, load);
     const live = (): boolean => s.loads.get(slot) === load;
+    const unseen = frameArbiter.unseen;
     void (async () => {
       const src = await this.source.file(s.map, s.ids[key]!).catch(() => null);
       if (!live()) return;
       if (src === null) return this.fail(s, key, slot);
       // A file the host never lists draws flat (its mean white), never asked again.
       if (src === MAP_FILE_UNLISTED) return this.refuse(s, key, slot, 'missing');
-      load.progressAt = this.now;
-      const f = await openFile(src).catch(() => null);
+      this.came(load);
+      const f = await openFile(unseen ? readAtOnce(src, s.pool.edge) : src).catch(() => null);
       if (!live()) return;
       if (f === null) return this.refuse(s, key, slot, 'unreadable');
       // A file larger than the slots makes the arrays again (this load with them: it starts again at the new edge).
       if (this.fit(slotFileEdge(f.layout) ?? 0)) return;
-      const plan = slotFilePlan(f, s.pool.edge, s.map === 'albedo');
+      const plan = slotFilePlan(f, s.pool.edge, s.map === 'albedo', unseen);
       if (plan === 'shape') return this.refuse(s, key, slot, 'shape');
       s.plans.set(key, plan);
       await this.readParts(s, slot, load, f, plan);
     })().catch(() => this.fail(s, key, slot));
   }
 
-  /** A load's file read a part at a time, smallest first, each part decoded and its levels queued for writing. */
+  /** A load's file read a group of its plan at a time, smallest first, each decoded and its levels queued for writing. */
   private async readParts(s: MapState, slot: number, load: Load, f: OpenFile, plan: SlotFilePlan): Promise<void> {
     const key = load.key;
     const live = (): boolean => s.loads.get(slot) === load;
-    // The levels go into this pool's arrays, whose sides are whole blocks at every level written.
-    const decode = this.source.decode ?? ((b: Uint8Array) => decodeKtx2(b, { sizes: [] }) as unknown as Promise<DecodedLevels>);
+    // The levels go into this pool's arrays, whose sides are whole blocks at every level written. The bytes are made for it: given away.
+    const decode = this.source.decode ?? ((b: Uint8Array) => decodeKtx2(b, { sizes: [], give: true }) as unknown as Promise<DecodedLevels>);
     for (const g of plan.groups) {
       const t = await subsetOf(f, g[0]!, g[g.length - 1]!)
         .then((b) => decode(b))
@@ -1018,12 +1045,12 @@ export class VoxelMaterialPool {
       for (let i = g.length - 1; i >= 0; i--) {
         const m = t.mipmaps[i]!;
         const level = g[i]! + plan.offset;
-        const data = new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength).slice();
+        const data = new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength);
         this.writes.push({ map: s.id, key, slot, ask: load.ask, level, edge: Math.max(1, s.pool.edge >>> level), ...s.pool.levelRows(level), data, place });
         load.writesLeft++;
       }
       t.dispose();
-      load.progressAt = this.now;
+      this.came(load);
     }
     load.reading = false;
     this.settleLoad(s, slot, load);

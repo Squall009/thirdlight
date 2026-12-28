@@ -74,6 +74,12 @@ export interface LodHost {
 /** Cells a focus moves before the levels are chosen again. */
 const REFOCUS_CELLS = 1;
 
+/**
+ * ms from one choice of the levels to the next for no more than chunks and nodes that became ready since: a choice asks
+ * for every chunk in reach, and while a world comes in some become ready in every update.
+ */
+const READY_REST_MS = 100;
+
 export class StreamLod {
   readonly counters = { choices: 0, swaps: 0, levelChanges: 0, lost: 0, unbalanced: 0 };
   /** Milliseconds from a choice to its swap. */
@@ -84,6 +90,9 @@ export class StreamLod {
   private chosen: DrawnLevels | null = null;
   private building: DrawnLevels | null = null;
   private dirty = true;
+  /** Something became ready since the last choice, and when that was made. */
+  private readied = false;
+  private chosenAt = -Infinity;
   private extra: readonly Focus[] = [];
   /** Whether level 0 is drawn round each view (false: held back at its speed, the choice made without its ring there; none for a view: drawn). */
   private detail: readonly boolean[] = [];
@@ -180,6 +189,14 @@ export class StreamLod {
     return !this.nearOnly || this.inLevel0Reach(cx, cy, cz);
   }
 
+  /** Whether every chunk within `radius` (cells) of a point lies where level 0 may be drawn ({@link inDetailReach}). */
+  detailReachHolds(at: Focus, radius: number): boolean {
+    if (!this.nearOnly) return true;
+    const spare = this.rings.radii[0]! + this.rings.hysteresis + this.host.grid.edge - radius;
+    const holds = (p: Focus): boolean => Math.hypot(p.x - at.x, p.z - at.z) <= spare;
+    return spare >= 0 && (this.host.views().some((v) => holds(v.at)) || this.extra.some(holds));
+  }
+
   /**
    * Cells round a view whose chunks the level-0 ring needs read (a chunk's centre within it): a chunk is
    * drawn at level 0 under a level-1 node within the ring, its hysteresis and a chunk ({@link inDetailReach}); a chunk
@@ -204,9 +221,9 @@ export class StreamLod {
     return drawn;
   }
 
-  /** Something a choice reads changed (a node or chunk became ready): choose again at the next update. */
+  /** Something a choice reads changed (a node or chunk became ready): the levels are chosen again within {@link READY_REST_MS}. */
   changed(): void {
-    this.dirty = true;
+    this.readied = true;
   }
 
   /** A node can no longer be drawn: it leaves now, if drawn. */
@@ -221,13 +238,17 @@ export class StreamLod {
 
   /** Whether a choice is to be made or a swap is being built (for the streamer's idle check). */
   pending(out = true): boolean {
-    return (out && this.building !== null) || this.dirty || this.moved();
+    return (out && this.building !== null) || this.dirty || this.readied || this.moved();
   }
 
   /** Chooses the levels when something changed, and starts the swap to the choice when it differs from what is drawn. */
   update(): void {
-    if (this.building !== null || (!this.dirty && !this.moved())) return;
+    if (this.building !== null) return;
+    const now = performance.now();
+    if (!this.dirty && !(this.readied && now - this.chosenAt >= READY_REST_MS) && !this.moved()) return;
     this.dirty = false;
+    this.readied = false;
+    this.chosenAt = now;
     const foci = this.foci();
     this.used = foci;
     const host = this.host;

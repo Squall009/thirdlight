@@ -198,7 +198,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const turns = sceneTurns({ scene, unseen: () => unseen.on, gate: () => precompile, warmer: () => level.warmer, camera: () => state.camera, drawAgain: () => opts.onChange?.() });
   const nextPicture = new NextPicture({
     turns,
-    build: (groups, done) => precompile.wantBackground(groups, done, false, true),
+    build: (groups, done) => precompile.wantBackground(groups, done, 'ahead', true),
     besides: () => level.warmer.representatives(),
     landed: () => precompile.turned(),
     drawAgain: () => opts.onChange?.(),
@@ -465,8 +465,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     attached: (entityId, root, hangs) => {
       // Models and instance sets cast and receive the key light's shadow (their data), in their light layers.
       applyEntityRenderFlags(root, entityDocs.get(entityId)?.components);
-      // Values a script set before the model arrived.
-      materials.runtime?.reapply(entityId);
+      materials.modelArrived(entityId);
       // A model's meshes may be drawn together with other placements' (instance sets already are), or merged when static.
       markBatchable(root);
       const scope = hangs ? undefined : entities.staticScopeOf(entityId);

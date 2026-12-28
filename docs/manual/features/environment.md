@@ -190,13 +190,13 @@ directions are normalized, the sun's azimuth goes the short way round. The
 renderer changes them in place every frame — sky colours and parameters,
 fog colour and distances, exposure, grading, vignette, bloom, depth of field
 and ambient occlusion are uniforms, so a blend compiles no new shaders.
-Switching bloom, grading (with the vignette and the LUT) or depth of field on
-and off compiles none either once a look had them, and none at all for what
-the project's look, its presets and the loaded scenes' looks have: that is
-built with the first picture and draws nothing until a look asks for it. A
-fog volume stays built in the same way once a scene had one. Another
-tone-mapping mode or anti-aliasing, ambient occlusion switched on or off and the
-first fog volume are another set of passes: it is made ready beside the frames,
+Switching bloom, grading (with the vignette and the LUT), depth of field or
+ambient occlusion on and off compiles none either once a look had them, and none
+at all for what the project's look, its presets and the loaded scenes' looks
+have: that is built with the first picture and draws nothing until a look asks
+for it. A fog volume stays built in the same way once a scene had one. Another
+tone-mapping mode or anti-aliasing and the first fog volume are another set of
+passes: it is made ready beside the frames,
 with the programs of everything in view where they differ, and takes over in one
 frame. The first time that can be a few seconds after the look was asked for, and
 the look before it is drawn until then; let the looks of one game share them.

@@ -259,6 +259,8 @@ export interface JobRequest {
   readonly id: number;
   readonly kind: string;
   readonly input: unknown;
+  /** Taken before the jobs that wait at the worker already (an edit's), but those like it. */
+  readonly next?: true;
 }
 
 /** Why a worker could not run a job. */

@@ -37,9 +37,9 @@
  * the device's own threads once frames present: the group's draws wait for
  * them, the frames and the groups after it do not.
  * Shadow and background groups are built in the order they were handed, those
- * the picture waits for ahead of the rest, and a group handed with a `done`
- * reports itself built, so the draws handed first can show while later ones
- * still build.
+ * the picture waits for ahead of the rest ({@link BackgroundNeed}), and a group
+ * handed with a `done` reports itself built, so the draws handed first can show
+ * while later ones still build.
  *
  * While what will be in the picture comes in unseen (`unseen-scene.ts`: a
  * loading screen over it) nobody misses a frame, and the programs are what
@@ -69,6 +69,15 @@ import type { Precompile } from './environment-nodes';
 const BACKGROUND_RUN_DRAWS = 6;
 /** Draws of the groups built in one run where nobody sees a picture that a longer one could hold up: before the first one, and for what comes in unseen. */
 const START_RUN_DRAWS = 64;
+
+/**
+ * What a group built while frames present is for, the most urgent first: a draw the picture lacks (it shows as soon as
+ * its own program is there, whatever is built with it), one kept from the picture until its group is built, or one that
+ * may be drawn later.
+ */
+export type BackgroundNeed = 'missing' | 'kept' | 'ahead';
+
+const NEEDS: readonly BackgroundNeed[] = Object.freeze(['missing', 'kept', 'ahead']);
 
 /**
  * Why a precompile runs: the first present, a scene (or the shading) that changed since, a group of held draws, a
@@ -143,8 +152,10 @@ export class PrecompileGate {
   /** A quality change's world groups still to compile (held), and when its hold began (null: not begun). */
   private world: (readonly THREE.Object3D[])[] = [];
   private qualitySince: number | null = null;
-  /** Groups built while frames present, one at a time. */
+  /** Groups built while frames present, one run at a time: by what they are for, then as they were handed. */
   private background: (readonly THREE.Object3D[])[] = [];
+  /** What each is for, as its place in {@link NEEDS} (absent: a quality change's, which the picture lacks). */
+  private readonly needOf = new WeakMap<readonly THREE.Object3D[], number>();
   /** Told when a group handed with one has been built (`true`) or failed (`false`). */
   private readonly doneOf = new WeakMap<readonly THREE.Object3D[], (ok: boolean) => void>();
   /** The order shadow and background groups were handed in: built in that order, so draws handed first show first. */
@@ -256,19 +267,27 @@ export class PrecompileGate {
   }
 
   /**
-   * Compile these groups one at a time while frames present (their draws are kept hidden by the caller meanwhile);
-   * `done` is called as each has been built (or failed). `first`: ahead of the groups that wait. `alone`: each compiled
-   * as it is handed, never with others.
+   * Compile these groups while frames present (their draws are kept hidden by the caller meanwhile, or left out by the
+   * frames); `done` is called as each has been built (or failed). `need`: what for, those of a more urgent one first.
+   * `alone`: each compiled as it is handed, never with others.
    */
-  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: (ok: boolean) => void, first = false, alone = false): void {
+  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: (ok: boolean) => void, need: BackgroundNeed = 'ahead', alone = false): void {
+    const rank = NEEDS.indexOf(need);
     for (const g of groups) {
       if (g.length === 0) continue;
       this.queue(this.background, g, done);
+      this.needOf.set(g, rank);
       if (alone) this.alone.add(g);
-      if (!first) continue;
-      this.background.unshift(this.background.pop()!);
-      this.seqOf.set(g, 0);
+      // What the picture lacks waits for no shadow's turn either.
+      if (need === 'missing') this.seqOf.set(g, 0);
+      let at = this.background.length - 1;
+      while (at > 0 && this.rankOf(this.background[at - 1]!) > rank) at -= 1;
+      this.background.splice(at, 0, this.background.pop()!);
     }
+  }
+
+  private rankOf(g: readonly THREE.Object3D[]): number {
+    return this.needOf.get(g) ?? 0;
   }
 
   private queue<T>(to: T[], g: readonly THREE.Object3D[], done: ((ok: boolean) => void) | undefined, entry: T = g as T): void {
@@ -286,14 +305,15 @@ export class PrecompileGate {
   }
 
   /**
-   * The next background groups as one compile ({@link together}). Those handed as awaited stay alone (nothing is to
-   * delay them, where a picture that lacks them is seen), and none of a later turn than a waiting shadow group's is taken.
+   * The next background groups as one compile ({@link together}). Where the picture is seen those of one need alone: what
+   * is less urgent would hold up what it is built with, and what is asked for next. None of a later turn than a waiting
+   * shadow group's is taken.
    */
   private takeBackground(): readonly THREE.Object3D[] {
     const first = this.background.shift()!;
+    if (this.alone.has(first)) return first;
     const unseen = this.unseen();
-    if (this.alone.has(first) || (!unseen && this.seqOf.get(first) === 0)) return first;
-    return this.together(first, 'background', unseen ? START_RUN_DRAWS : BACKGROUND_RUN_DRAWS, this.shadows.length > 0 ? (this.seqOf.get(this.shadows[0]!.group) ?? 0) : Infinity);
+    return this.together(first, 'background', unseen ? START_RUN_DRAWS : BACKGROUND_RUN_DRAWS, this.shadows.length > 0 ? (this.seqOf.get(this.shadows[0]!.group) ?? 0) : Infinity, unseen ? NEEDS.length : this.rankOf(first));
   }
 
   /** The next groups the present waits for: before the first picture as many as wait, as one compile. */
@@ -305,13 +325,13 @@ export class PrecompileGate {
   /**
    * `first` and the groups that wait behind it, to `most` draws, as one compile: a run costs a frame and a walk of the
    * scene of its own, and most of a burst's groups need no more than a look at programs already there. `before`: none
-   * of a later turn.
+   * of a later turn; `need`: none less urgent.
    */
-  private together(first: readonly THREE.Object3D[], from: 'groups' | 'background', most: number, before = Infinity): readonly THREE.Object3D[] {
+  private together(first: readonly THREE.Object3D[], from: 'groups' | 'background', most: number, before = Infinity, need = NEEDS.length): readonly THREE.Object3D[] {
     const waiting = this[from];
     const taken = [first];
     let draws = first.length;
-    while (waiting.length > 0 && !this.alone.has(waiting[0]!) && draws + waiting[0]!.length <= most && (this.seqOf.get(waiting[0]!) ?? 0) < before) {
+    while (waiting.length > 0 && !this.alone.has(waiting[0]!) && draws + waiting[0]!.length <= most && (this.seqOf.get(waiting[0]!) ?? 0) < before && this.rankOf(waiting[0]!) <= need) {
       const next = waiting.shift()!;
       draws += next.length;
       taken.push(next);

@@ -5,7 +5,10 @@ import { BuildPacer } from './build-pacer';
 
 const INTERVAL = 16;
 
-/** A page whose frames take `busy` ms, and builds of `steps` steps of `stepMs` each. */
+/**
+ * A page whose frames take `busy` ms, and builds of `steps` steps of `stepMs` each. What was asked for by the end of a
+ * frame runs before the next one, however late that is; what is asked for after that, where the next one is not due yet.
+ */
 function page() {
   let now = 1000;
   const tasks: (() => void)[] = [];
@@ -29,12 +32,25 @@ function page() {
     now = Math.max(now, next);
     const start = now;
     now += busy;
-    pacer.frameDrawn(start, INTERVAL);
-    for (const t of tasks.splice(0)) t();
-    await flush();
     next = start + INTERVAL;
+    pacer.frameDrawn(start, INTERVAL);
+    for (let asked = tasks.length; tasks.length > 0 && (asked > 0 || now < next); asked -= 1) {
+      tasks.shift()!();
+      await flush();
+    }
   };
-  return { pacer, build, frame, flush, steps, late: () => late };
+  /** `n` pieces of models that arrive, `ms` each; the times they were done at. */
+  const arrive = (n: number, ms: number): number[] => {
+    const at: number[] = [];
+    for (let i = 0; i < n; i += 1) {
+      pacer.between(() => {
+        at.push(now);
+        now += ms;
+      });
+    }
+    return at;
+  };
+  return { pacer, build, arrive, frame, flush, steps, late: () => late };
 }
 
 describe('programs built ahead between frames', () => {
@@ -58,38 +74,117 @@ describe('programs built ahead between frames', () => {
     expect(p.late()).toBe(0);
   });
 
-  it('still builds on a page with no room, a step every few frames', async () => {
+  it('still builds on a page whose frames are on time and leave no room, a few ms every few frames', async () => {
     const p = page();
-    await p.frame(16);
+    await p.frame(14);
     let done = false;
-    void p.build(4, 2).then(() => (done = true));
+    void p.build(12, 2).then(() => (done = true));
     let frames = 0;
     while (!done && frames < 60) {
-      await p.frame(16);
+      await p.frame(14);
       frames += 1;
     }
     expect(done).toBe(true);
-    expect(p.late()).toBeLessThanOrEqual(4);
+    // Several steps at a time, and every time one frame late.
+    expect(p.late()).toBeLessThanOrEqual(3);
+    expect(frames).toBeGreaterThan(3 * p.late());
   });
 
-  it('does a step after every frame while it is hurried, and not once it no longer is', async () => {
-    const framesFor = async (hurried: boolean): Promise<number> => {
+  it('is given a few ms after every frame while something is missed, however long its steps are, and no longer than that', async () => {
+    /** Frames until a build of `n` steps of `stepMs` is through, on a page with a few ms to spare now and then. */
+    const framesFor = async (missed: boolean, n: number, stepMs: number): Promise<number> => {
       const p = page();
-      await p.frame(15);
+      await p.frame(13);
       let done = false;
-      void p.build(6, 2).then(() => (done = true));
+      void p.build(n, stepMs).then(() => (done = true));
       let frames = 0;
-      for (; !done && frames < 60; frames += 1) {
+      for (; !done && frames < 90; frames += 1) {
         // Two frames of three on time: no page that is late by itself.
-        if (hurried) p.pacer.hurry();
-        await p.frame(frames % 3 === 0 ? 16 : 13);
+        if (missed) p.pacer.hurry();
+        await p.frame(frames % 3 === 0 ? 16 : 11);
       }
       expect(done).toBe(true);
       return frames;
     };
-    const [slow, fast] = [await framesFor(false), await framesFor(true)];
-    expect(fast).toBeLessThanOrEqual(8);
-    expect(slow).toBeGreaterThan(fast);
+    expect(await framesFor(true, 12, 2)).toBe(3);
+    // A step longer than all of that time is still one a frame (and the build is through with the turn after the last).
+    expect(await framesFor(true, 6, 12)).toBe(7);
+    expect(await framesFor(false, 6, 12)).toBeGreaterThan(20);
+    // Asked for in one frame, given after that one.
+    const p = page();
+    await p.frame(16);
+    void p.build(12, 2);
+    p.pacer.hurry();
+    for (let i = 0; i < 4; i += 1) await p.frame(16);
+    expect(p.steps.length).toBeLessThan(6);
+  });
+
+  it('gives what is missed its share of a slow page\'s long frames: a slow machine lacks it for no more of them, and never for one whole long one', async () => {
+    /** Frames until a missed program is through on a machine that takes `times` as long for everything. */
+    const framesFor = async (times: number): Promise<number> => {
+      const p = page();
+      for (let i = 0; i < 3; i += 1) await p.frame(24 * times);
+      let done = false;
+      void p.build(12, 2 * times).then(() => (done = true));
+      let frames = 0;
+      for (; !done && frames < 90; frames += 1) {
+        p.pacer.hurry();
+        await p.frame(24 * times);
+      }
+      return frames;
+    };
+    expect(await framesFor(5)).toBeLessThanOrEqual(await framesFor(1));
+    // A page that stood still for a second gives no quarter of that.
+    const p = page();
+    await p.frame(16);
+    await p.frame(1000);
+    void p.build(400, 2);
+    p.pacer.hurry();
+    await p.frame(16);
+    expect(p.steps.length * 2).toBeLessThan(60);
+    expect(p.steps.length * 2).toBeGreaterThan(20);
+  });
+
+  it('has a missed program no frame later for the models that arrive with it, and they arrive all the same', async () => {
+    /** Frames until a build is through on a page that is late by itself, with pieces of models that asked before it, `ms` each. */
+    const framesFor = async (missed: boolean, pieces: number, ms: number): Promise<{ frames: number; p: ReturnType<typeof page>; at: number[] }> => {
+      const p = page();
+      for (let i = 0; i < 8; i += 1) await p.frame(24);
+      const at = p.arrive(pieces, ms);
+      let done = false;
+      void p.build(12, 2).then(() => (done = true));
+      let frames = 0;
+      for (; !done && frames < 90; frames += 1) {
+        if (missed) p.pacer.hurry();
+        await p.frame(24);
+      }
+      expect(done).toBe(true);
+      return { frames, p, at };
+    };
+    const alone = (await framesFor(true, 0, 0)).frames;
+    expect((await framesFor(true, 60, 10)).frames).toBe(alone);
+    // Not missed yet, it has its turn after each of theirs.
+    expect((await framesFor(false, 60, 10)).frames).toBeLessThanOrEqual(2 * alone + 1);
+    // Short pieces: several a frame, in the time given.
+    const { p, at } = await framesFor(true, 60, 1);
+    let frames = 0;
+    for (; at.length < 60 && frames < 60; frames += 1) await p.frame(24);
+    expect(at).toHaveLength(60);
+    expect(frames).toBeLessThan(15);
+  });
+
+  it('lets what arrives have a turn now and then while program after program is missed', async () => {
+    const p = page();
+    for (let i = 0; i < 8; i += 1) await p.frame(24);
+    const at = p.arrive(3, 1);
+    void p.build(400, 2);
+    let frames = 0;
+    for (; at.length < 3 && frames < 60; frames += 1) {
+      p.pacer.hurry();
+      await p.frame(24);
+    }
+    expect(at).toHaveLength(3);
+    expect(p.steps.length).toBeGreaterThan(frames);
   });
 
   it('does not hold builds back on a page whose own frames are all late, nor go on once they are not', async () => {

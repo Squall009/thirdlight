@@ -3,7 +3,7 @@
  * load cylinder, so they come last, but those a node with water stands in for come with the rest: past its detail
  * ring the near field draws ground alone, and the far water over it is what the eye sees.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { chunkGrid } from './coords';
 import { DISTANCE_BRICK_OUTSIDE } from './distance-brick-format';
 import { FAR_LIQUID_LEVELS, FarField, type FarNodeSource } from './far-field';
@@ -46,6 +46,7 @@ async function order(wet: (n: MipNode) => boolean, near: { radius: number; heigh
       return Promise.resolve({ status: 'done', output: { ...bricks, ...(wet(n) ? { liquid: Uint16Array.of(0, 0, 32, 32, 8, 5, 0x0404, 0x0404) } : {}) }, workerUs: 0, queueMs: 0, runMs: 0 });
     },
     cancel: () => true,
+    size: 2,
     backgroundRoom: () => 1,
     onClose: () => undefined,
   } as unknown as WorkerPool;
@@ -77,6 +78,55 @@ describe("the far field's work under the near field", () => {
     for (const made of [await order(() => false, everywhere), await order(west, null)]) {
       expect(made.length).toBe(16);
       expect(west(made[0]!), 'the nearest first').toBe(false);
+    }
+  });
+});
+
+describe('the order of the far field\'s work', () => {
+  it('is made again a few times a second while nodes come in, not for each that lands', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      // A floor of 16 × 16 coarse nodes, each with its eight children.
+      const kept = new FarNodeIndex(grid, 2, 3);
+      for (let nx = 0; nx < 16; nx++) for (let nz = 0; nz < 16; nz++) kept.add({ level: 3, nx, ny: 0, nz }, 1000);
+      for (let nx = 0; nx < 32; nx++) for (let ny = 0; ny < 2; ny++) for (let nz = 0; nz < 32; nz++) kept.add({ level: 2, nx, ny, nz }, 1000);
+      const source: FarNodeSource = {
+        grid,
+        minLevel: 2,
+        maxLevel: 3,
+        index: () => Promise.resolve(kept),
+        read: (_level, nodes) => Promise.resolve(nodes.map((c) => ({ ...c, kind: 'uniform' as const, value: 1 }))),
+        invalidate: () => undefined,
+        memoryBytes: () => 0,
+      };
+      const answers: (() => void)[] = [];
+      const pool = {
+        submit: () => {
+          const bricks = { side: 4, bricks: new Int32Array(64).fill(DISTANCE_BRICK_OUTSIDE), samples: new Uint8Array(0), looks: new Uint16Array(0), blocks: new Uint8Array(0), bounds: new Uint8Array(0) };
+          return new Promise((done) => answers.push(() => done({ status: 'done', output: bricks, workerUs: 0, queueMs: 0, runMs: 0 })));
+        },
+        cancel: () => true,
+        size: 2,
+        backgroundRoom: () => 1,
+        onClose: () => undefined,
+      } as unknown as WorkerPool;
+      let ids = 0;
+      const far = new FarField({ source, errorPixels: 1, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, jobId: () => ++ids, rules: WORLD_RULES });
+      far.setEyes([{ at: [512, 64, 512], near: null }]);
+      far.update();
+      let ms = 0;
+      for (; ms < 4000; ms += 5) {
+        await vi.advanceTimersByTimeAsync(5);
+        answers.shift()?.();
+        far.update();
+      }
+      expect(far.counters.meshes).toBeGreaterThan(400);
+      expect(far.metrics().drawn).toBeGreaterThan(100);
+      // Four a second, and one at each selection.
+      expect(far.counters.orders).toBeLessThanOrEqual(1 + ms / 250 + far.counters.selections);
+      far.close();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

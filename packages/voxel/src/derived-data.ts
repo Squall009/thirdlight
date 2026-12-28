@@ -505,6 +505,12 @@ export interface DerivedData {
    * hand). Outside the canonical bytes, as the liquid part.
    */
   readonly gas?: GasPart | null;
+  /**
+   * The unit and its margin are one class and one shape, with no liquid and no gas: nothing is drawn, and nothing of
+   * where the unit stands shows, so a unit the same voxel through and round about has this result anywhere
+   * (one-value.ts). Outside the canonical bytes.
+   */
+  readonly uniform?: true;
 }
 
 /** A level-0 unit's open regions from its occupancy, timed into `times` and the thread's span. */
@@ -1048,7 +1054,7 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   if (ev.uniform !== null) {
     if (times !== undefined) times.evaluateUs += (performance.now() - t0) * 1000;
     const u = uniformDerived(n, rules, ev.uniform, level, table, times);
-    return liquid === null && gas === null ? u : { ...u, ...media };
+    return liquid === null && gas === null ? { ...u, uniform: true } : { ...u, ...media };
   }
   const { cases, forms } = ev;
   const t1 = performance.now();

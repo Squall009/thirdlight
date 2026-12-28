@@ -301,6 +301,11 @@ describe('the objects a changed decal can reach', () => {
     expect(decals.hits(others)).toBe(true);
     others.userData[DECAL_LAYERS_KEY] = 0;
     expect(decals.hits(others)).toBe(false);
+    // One that draws what lies elsewhere takes none, not even those it stands in.
+    a.userData[DECALS_REACH_KEY] = false;
+    expect(decals.hits(a)).toBe(false);
+    delete a.userData[DECALS_REACH_KEY];
+    expect(decals.hits(a)).toBe(true);
     // Both go.
     decals.setBox(0, undefined);
     decals.setBox(1, undefined);
