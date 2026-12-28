@@ -114,7 +114,7 @@ describe('the rate a page holds on a fast display', () => {
     return play(p, 120, seconds, () => ((i++ * share) % 1 < share ? 37 : 20), from + 1000, () => void p.setLevelCap(null));
   }
 
-  it('frames wait for the slowest rate no more once many of them miss it, and again once nearly all would be in time', () => {
+  it('frames wait for the slowest rate no more once many of them miss it, and again, for the rate they come at, once nearly all are in time for one', () => {
     const p = new FramePacer();
     p.setLevelCap(null);
     const missed = heavy(p, 0, 30, 0.5).filter((t) => t > 20_000);
@@ -124,12 +124,43 @@ describe('the rate a page holds on a fast display', () => {
     // The page's own work is no reason to draw fewer pixels: they are budgeted as before.
     expect(frameTargetMs(p.stats())).toBeCloseTo(1000 / 30, 1);
     const held = gaps(heavy(p, 30_000, 30, 0.05).filter((t) => t > 50_000));
+    expect(p.stats()).toMatchObject({ steadyEvery: 3 });
+    expect(p.stats().steadyMissed).toBeUndefined();
+    expect(held.filter((g) => g === 25).length).toBeGreaterThan(held.length * 0.9);
+    // One in eight is too many for that rate, and still worth the wait for the next.
+    heavy(p, 60_000, 30, 1 / 8);
     expect(p.stats()).toMatchObject({ steadyEvery: 4 });
     expect(p.stats().steadyMissed).toBeUndefined();
-    expect(held.filter((g) => g === 33).length).toBeGreaterThan(held.length * 0.9);
-    // One in eight is still worth the wait.
-    heavy(p, 60_000, 30, 1 / 8);
-    expect(p.stats().steadyMissed).toBeUndefined();
+  });
+
+  it('frames that would be in time but for the waiting are not made to wait again and again', () => {
+    const p = new FramePacer();
+    p.setLevelCap(null);
+    play(p, 120, 1, () => 3, 0);
+    let i = 0;
+    let waiting = 0;
+    let waits = 0;
+    let was = true;
+    // As they come one in twelve takes five refreshes, and the others three or four; put off to the fourth, three in ten do.
+    const drawn = play(
+      p,
+      120,
+      300,
+      () => ((i++ * 0.37) % 1 < (p.stats().steadyMissed === true ? 1 / 12 : 0.3) ? 37 : i % 4 === 0 ? 30 : 20),
+      1000,
+      () => {
+        p.setLevelCap(null);
+        const now = p.stats().steadyEvery === 4 && p.stats().steadyMissed !== true;
+        if (now) waiting += 1;
+        if (now && !was) waits += 1;
+        was = now;
+      },
+    );
+    // Each try is a second or two, and each is twice as long after the last.
+    expect(waits).toBeGreaterThan(2);
+    expect(waits).toBeLessThan(8);
+    expect(waiting).toBeLessThan(300 * 120 * 0.1);
+    expect(gaps(drawn).filter((g) => g === 25).length).toBeGreaterThan(drawn.length * 0.6);
   });
 
   it('a held rate keeps to its refreshes though the display is read from few callbacks, each a little off', () => {

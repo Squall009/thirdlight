@@ -181,7 +181,8 @@ the display's rate draws every frame, as does a cap above it. A page that keeps 
 refreshes is drawn every second, third or fourth one instead of a mix, down to
 the quality level's cap, or 30 a second where it has none (`steadyEvery`). Where
 more than a fifth of its frames miss even that one, each is drawn as soon as it can be
-(`steadyMissed`), until nearly all of them would be in time again. With the simulation in its worker the
+(`steadyMissed`), until nearly all of them come in time for a rate again; that one is then tried, less and less
+often while it does not hold. With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the
 worker computes one frame per drawn frame and the input it samples reaches the
 screen a display refresh later. Play diagnostics report `framePacing`
