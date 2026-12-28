@@ -46,10 +46,11 @@ import { environmentStamp, geometryLookOf, geometryStamp, lightsStamp, materialL
 export const KEPT_DRAWS_URL_PARAM = 'keptDraws';
 
 type Buffer = object;
-type LightsNode = Parameters<typeof lightsStamp>[0];
+export type LightsNode = Parameters<typeof lightsStamp>[0];
 
 /** What is used of three's record of a draw. */
-interface DrawRecord extends InputsDraw {
+export interface DrawRecord extends InputsDraw {
+  readonly pipeline: object;
   readonly renderer: object;
   camera: THREE.Camera;
   drawRange: { start: number; count: number };
@@ -60,9 +61,12 @@ interface DrawRecord extends InputsDraw {
   getVertexBuffers(): readonly Buffer[];
   getIndex(): Buffer | null;
   getBindings(): readonly { readonly bindings: readonly { readonly isStorageBuffer?: boolean }[] }[];
+  getDrawParameters(): { readonly vertexCount: number; readonly firstVertex: number; readonly instanceCount: number } | null;
 }
 
-interface RenderContext {
+export interface RenderContext {
+  /** What clips the whole render. */
+  readonly clippingContext?: Clipping | null;
   readonly width: number;
   readonly height: number;
 }
@@ -79,7 +83,7 @@ interface Written {
 type RenderObjectFn = (this: RendererParts, object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group?: unknown, lightsNode?: LightsNode, clippingContext?: Clipping | null, passId?: string | null) => void;
 
 /** What is used of three's renderer: its managers have no public way in. */
-interface RendererParts {
+export interface RendererParts {
   renderObject: RenderObjectFn;
   readonly info: object;
   readonly contextNode?: { readonly id: number; readonly version: number };
@@ -124,14 +128,14 @@ interface ProgramRules extends Shared {
 type Surroundings = Shared;
 
 /** A buffer programs read as storage, once for all the draws that do: what of it was sent for them last. */
-interface Storage {
+export interface Storage {
   readonly buffer: Buffered;
   version: number;
   renderId: number;
 }
 
 /** One of three's records of a kept draw (a see-through one with two sides has two, its back first), and what its refresh hung on. */
-interface Part {
+export interface Part {
   readonly record: DrawRecord;
   /** `gone` once three dropped the record. */
   readonly life: { gone: boolean };
@@ -154,7 +158,7 @@ interface Part {
   first: boolean;
 }
 
-interface Kept {
+export interface Kept {
   readonly object: THREE.Object3D;
   readonly material: THREE.Material;
   readonly over: THREE.Material | null;
@@ -170,6 +174,8 @@ interface Kept {
   /** It is to go through three until it is kept anew: something changed. How often it was drawn as it was before that. */
   stale: boolean;
   redrawn: number;
+  /** Why it is in no recording (`draw-packs.ts`; null: nothing speaks against it, or it was not asked). Asked anew once it is kept anew. */
+  unpacked: string | null;
   parts: readonly Part[];
   readonly world: Float64Array;
   receives: boolean;
@@ -235,7 +241,7 @@ function columnsOf(g: THREE.BufferGeometry): Written | null {
   return null;
 }
 
-const indirectOf = (g: THREE.BufferGeometry): Written | null => (g as { indirect?: Written | null }).indirect ?? null;
+export const indirectOf = (g: THREE.BufferGeometry): Written | null => (g as { indirect?: Written | null }).indirect ?? null;
 
 const targetOf = (r: RendererParts): object | null => r.getRenderTarget() ?? r.getOutputRenderTarget() ?? r.getCanvasTarget();
 
@@ -248,7 +254,7 @@ function see(s: Shared, at: number, value: unknown): void {
 
 const newShared = (): Shared => ({ renderId: Number.NaN, stamp: 0, seen: [] });
 
-function rulesStamp(p: ProgramRules, renderId: number): number {
+export function rulesStamp(p: ProgramRules, renderId: number): number {
   if (p.renderId === renderId) return p.stamp;
   p.renderId = renderId;
   for (let i = 0; i < p.asks.length; i += 1) see(p, i, p.asks[i]!());
@@ -262,7 +268,9 @@ export interface KeptDrawCounts {
 }
 
 /** A renderer's kept draws. */
-class KeptDraws {
+export class KeptDraws {
+  /** The draw handed on as it was last (null: the last one went through three); whoever asks sets it null before. */
+  last: Kept | null = null;
   readonly counts: KeptDrawCounts = { kept: 0, asked: 0 };
   /** The kept draws of each object, by the render context they are drawn in. */
   private readonly contexts = new WeakMap<RenderContext, WeakMap<THREE.Object3D, Kept>>();
@@ -442,14 +450,14 @@ class KeptDraws {
   }
 
   /** three's frame aimed at a draw, with the material the object wears (a shadow pass's own material is lent its values draw by draw). */
-  private aim(nodes: Nodes, record: DrawRecord, material: THREE.Material): AimedFrame {
+  aim(nodes: Nodes, record: DrawRecord, material: THREE.Material): AimedFrame {
     const frame = nodes.getNodeFrameForRender(record);
     frame.material = material;
     return frame;
   }
 
   /** What was written into its buffers since its last draw is sent. */
-  private send(k: Kept): void {
+  send(k: Kept): void {
     const indirect = indirectOf(k.geometry);
     if (k.writes === k.buffers.writes && k.columnsVersion === (k.columns?.version ?? 0) && k.indirect === indirect && k.indirectVersion === (indirect?.version ?? 0)) return;
     for (let i = 0; i < k.parts.length; i += 1) k.parts[i]!.record._geometries.updateForRender(k.parts[i]!.record);
@@ -465,19 +473,21 @@ class KeptDraws {
 
   /** What was written into the buffers its program reads is sent (three sends that only with a draw it refreshes). */
   private sendStorage(p: Part, renderId: number): void {
-    for (let i = 0; i < p.storage.length; i += 1) {
-      const s = p.storage[i]!;
-      const { buffer } = s;
-      if (s.version === buffer.version && (s.renderId === renderId || !sentAlways(buffer))) continue;
-      s.version = buffer.version;
-      s.renderId = renderId;
-      sendWritten(p.record._geometries.attributes, buffer);
-    }
+    for (let i = 0; i < p.storage.length; i += 1) this.sendStored(p.storage[i]!, p.record._geometries.attributes, renderId);
+  }
+
+  sendStored(s: Storage, attributes: HeldBuffers, renderId: number): void {
+    const { buffer } = s;
+    if (s.version === buffer.version && (s.renderId === renderId || !sentAlways(buffer))) return;
+    s.version = buffer.version;
+    s.renderId = renderId;
+    sendWritten(attributes, buffer);
   }
 
   private redraw(k: Kept, r: RendererParts): void {
     this.counts.kept += 1;
     k.redrawn += 1;
+    this.last = k;
     this.send(k);
     const { drawRange } = k.geometry;
     const { renderId } = r._nodes!.nodeFrame;
@@ -522,6 +532,7 @@ class KeptDraws {
       after: d.object.onAfterRender,
       stale: false,
       redrawn: 0,
+      unpacked: null,
       parts,
       receives: d.object.receiveShadow,
       side: d.material.side,
@@ -625,7 +636,7 @@ class KeptDraws {
     return s;
   }
 
-  private aroundStamp(s: Surroundings, r: RendererParts, scene: THREE.Scene, lightsNode: LightsNode, renderId: number): number {
+  aroundStamp(s: Surroundings, r: RendererParts, scene: THREE.Scene, lightsNode: LightsNode, renderId: number): number {
     if (s.renderId === renderId) return s.stamp;
     s.renderId = renderId;
     see(s, 0, scene);
@@ -641,6 +652,11 @@ class KeptDraws {
 }
 
 const kept = new WeakMap<object, KeptDraws>();
+
+/** `renderer`'s kept draws (null: it keeps none). */
+export function keptDrawsOf(renderer: object): KeptDraws | null {
+  return kept.get(renderer) ?? null;
+}
 
 /** The counts of `renderer`'s kept draws since they were last taken (null: it keeps none). */
 export function takeKeptDrawCounts(renderer: object): KeptDrawCounts | null {

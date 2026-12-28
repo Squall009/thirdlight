@@ -4,10 +4,11 @@
  */
 import * as THREE from 'three';
 import { attribute, attributeArray, instanceIndex, mrt, output, positionLocal, texture, uniform, vec3 } from 'three/tsl';
-import { MeshStandardNodeMaterial, NodeMaterial, WebGPURenderer } from 'three/webgpu';
+import { MeshStandardNodeMaterial, NodeMaterial } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
+import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { installKeptDraws, takeKeptDrawCounts } from './kept-draws';
 import { LAST_PLACES_KEY, LastPlaces } from './last-places';
@@ -18,34 +19,6 @@ import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from '.
 import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
 import { SkinPalettes } from './skin-palettes';
 import { FIXED_NODES_KEY, installInputRefresh, staticDrawsFrame } from './static-draws';
-
-interface Record3 {
-  readonly object: THREE.Object3D;
-  readonly camera: THREE.Camera;
-}
-
-/** three's renderer up to the graphics card, which only notes what it is given: the draws, the uniforms sent, the buffers written. */
-async function rendererWithoutCard(): Promise<{ r: WebGPURenderer; drawn: Record3[]; sent: object[]; written: object[]; bound: number }> {
-  (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class {};
-  const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
-  const r = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
-  const out = { r, drawn: [] as Record3[], sent: [] as object[], written: [] as object[], bound: 0 };
-  const backend = r.backend as unknown as { get(o: object): Record<string, unknown> };
-  const nothing = (): void => undefined;
-  Object.assign(r.backend, {
-    init: async () => undefined, renderer: r, hasFeature: () => false, hasCompatibility: () => true,
-    device: { limits: { maxUniformBufferBindingSize: 65536 } },
-    createAttribute: nothing, createIndexAttribute: nothing, createStorageAttribute: nothing, updateAttribute: (a: object) => void out.written.push(a), destroyAttribute: nothing,
-    createUniformBuffer: nothing, destroyUniformBuffer: nothing, updateBinding: (b: object) => void out.sent.push(b),
-    createBindings: () => void (out.bound += 1), updateBindings: () => void (out.bound += 1), deleteBindGroupData: nothing,
-    createDefaultTexture: nothing, createTexture: nothing, updateTexture: nothing, updateSampler: () => '', generateMipmaps: nothing, destroyTexture: nothing,
-    createProgram: nothing, destroyProgram: nothing, needsRenderUpdate: () => false, getRenderCacheKey: () => '', destroyPipeline: nothing,
-    createRenderPipeline: (o: { pipeline: object }) => void (backend.get(o.pipeline)['pipeline'] = {}),
-    draw: (o: Record3) => void out.drawn.push(o),
-  });
-  await r.init();
-  return out;
-}
 
 describe('kept draws', () => {
   let card: Awaited<ReturnType<typeof rendererWithoutCard>>;
