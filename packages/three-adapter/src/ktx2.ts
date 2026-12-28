@@ -21,6 +21,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { DataTexture, RGBAFormat, type CompressedTexture, type Texture } from 'three';
 
 import { ktx2LevelSize, readKtx2Layout } from '@thirdlight/project-model';
+import { frameArbiter } from '@thirdlight/shared';
 import { pageThreads } from '@thirdlight/voxel';
 
 import { decoderFiles } from './decoder-files';
@@ -121,7 +122,8 @@ export function ktx2FrameDrawn(pacer: { readonly live: boolean }): void {
   plain?.workers.trim();
 }
 
-const workersNow = (): number => ktx2WorkerCount(pageThreads(), pacing?.live === true);
+/** Frames nobody sees (`FrameArbiter.unseen`) are drawn for nobody: what is waited for then is the scene, its textures in it. */
+const workersNow = (): number => ktx2WorkerCount(pageThreads(), pacing?.live === true && !frameArbiter.unseen);
 
 /** The loader's own steps this module stands in for, or calls. */
 interface LoaderSteps {

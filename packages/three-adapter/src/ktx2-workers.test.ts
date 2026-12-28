@@ -5,7 +5,9 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ktx2WorkerCount, sharedKtx2Loader } from './ktx2';
+import { frameArbiter } from '@thirdlight/shared';
+
+import { ktx2FrameDrawn, ktx2WorkerCount, sharedKtx2Loader } from './ktx2';
 import { TRANSCODER_REST_MS, TranscoderWorkers, type TranscoderWorker } from './transcoder-workers';
 
 describe('ktx2WorkerCount', () => {
@@ -80,6 +82,37 @@ function pool(count: { most: number }): { workers: TranscoderWorkers; made: Fake
   const texture = (name: string): Promise<string> => workers.postMessage(name, []).then(() => `${name} done`, (e: Error) => `${name}: ${e.message}`);
   return { workers, made, texture };
 }
+
+describe('the page\'s transcoder', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    ktx2FrameDrawn({ live: false });
+    frameArbiter.cover(false);
+  });
+
+  it('has the threads the frames were to have while nobody sees them', () => {
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
+    vi.stubGlobal('navigator', { hardwareConcurrency: 16 });
+    const { workerPool } = sharedKtx2Loader('/unseen-test/') as unknown as { workerPool: TranscoderWorkers };
+    const made: FakeWorker[] = [];
+    workerPool.setWorkerCreator(() => {
+      made.push(new FakeWorker());
+      return made.at(-1)!;
+    });
+    ktx2FrameDrawn({ live: true });
+    for (let i = 0; i < 20; i++) void workerPool.postMessage(i, []).catch(() => undefined);
+    expect(workerPool.size).toBe(ktx2WorkerCount(16, true));
+    frameArbiter.cover(true);
+    made[0]!.answer();
+    expect(workerPool.size).toBe(ktx2WorkerCount(16));
+    // Seen again: those past the count end with the texture they are at.
+    frameArbiter.cover(false);
+    for (const w of [...made]) if (!w.ended) w.answer();
+    ktx2FrameDrawn({ live: true });
+    expect(workerPool.size).toBe(ktx2WorkerCount(16, true));
+    workerPool.dispose();
+  });
+});
 
 describe('the transcoder\'s workers', () => {
   afterEach(() => void vi.useRealTimers());

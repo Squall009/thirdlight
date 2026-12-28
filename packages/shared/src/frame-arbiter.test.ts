@@ -226,7 +226,9 @@ describe('the page\'s systems share what a frame has for them', () => {
     const { a, draw } = calm(12);
     const shared = a.sharedMs;
     expect(shared).toBeLessThan(FRAME_MS);
+    expect(a.unseen).toBe(false);
     a.cover(true);
+    expect(a.unseen).toBe(true);
     const all = (['voxelBatch', 'staticMerge', 'surfacePrepare'] as const).map((id) => {
       const ms = a.grant(id);
       a.took(id, ms);

@@ -158,6 +158,9 @@ describe('voxel material residency', () => {
     expect(r.update([0, 0, 0], [0, 0, 0], uses, setsOf, 0).load.length).toBe(0);
     finish(r, p);
     expect(r.update([0, 0, 0], [0, 0, 0], uses, setsOf, 0).load.length).toBe(4);
+    // An update may say another pace: up to it with those on their way, and from the next one on its own again.
+    expect(r.update([0, 0, 0], [0, 0, 0], uses, setsOf, 0, Infinity, false, 20).load.length).toBe(16);
+    expect(r.update([0, 0, 0], [0, 0, 0], uses, setsOf, 0).load.length).toBe(0);
   });
 
   it("sizes the pool from the tier's budget and slot edge, at most the device's layers, never from a material count", () => {

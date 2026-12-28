@@ -389,6 +389,11 @@ export class FrameArbiter {
     this.covered = on;
   }
 
+  /** Whether it does, and what is made for the picture comes in unseen: a system then brings in all at once what it brings in bit by bit for someone who looks on. */
+  get unseen(): boolean {
+    return this.covered;
+  }
+
   /** What the page's systems may take of this frame together (ms; null: each has its slice, whatever the others take). */
   get sharedMs(): number | null {
     return this.showing && !this.covered && this.page.at !== null && !this.page.late ? this.page.room : null;

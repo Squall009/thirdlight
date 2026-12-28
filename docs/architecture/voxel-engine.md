@@ -1563,7 +1563,8 @@ One build is begun at a time (`precompile-turns.ts`: three keeps one build state
 changed between two steps begins again under the key it has now; a draw that throws lets its program and render object go,
 so the next frame builds them anew. A game's asset files are read and digested, and
 its model files parsed, in the mesh worker (`model-file-worker.ts`), which hands the bytes over: the page compares length
-and digest with the catalog's row, and reads a file itself only when that worker cannot run. The
+and digest with the catalog's row, and reads a file itself only when that worker cannot run. The worker says how many
+files are read at once (`FILE_READS_AT_ONCE`): a page would begin its next read only between two of its frames. The
 occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that grows is copied on the GPU, not sent
 again (`storage-growth.ts`). A streamed texture changes levels the same way where that sends more than a frame's share
 (`texture-stages.ts`: an array, a large picture): the larger one is filled beside the drawn one over frames, then exchanged
