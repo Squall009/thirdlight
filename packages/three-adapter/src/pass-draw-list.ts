@@ -130,10 +130,12 @@ export class PassDrawList {
   private readonly planes = new Float64Array(PLANES * 4);
   private culls = true;
   private viewMask = 0;
+  private otherwise: { take(o: THREE.Object3D): boolean } | null = null;
 
-  /** Walk `scene` for a frame seen by `camera` (its world matrices are up to date). */
-  collect(scene: THREE.Object3D, camera: THREE.Camera): void {
+  /** Walk `scene` for a frame seen by `camera` (its world matrices are up to date); `drawn`: the draws in view it takes are drawn otherwise, and not listed. */
+  collect(scene: THREE.Object3D, camera: THREE.Camera, drawn: { take(o: THREE.Object3D): boolean } | null = null): void {
     this.empty();
+    this.otherwise = drawn;
     this.scene = scene;
     this.placing = false;
     this.viewMask = camera.layers.mask;
@@ -156,6 +158,7 @@ export class PassDrawList {
   /** Walk `scene` for its casters alone, and where each is (its world matrices are up to date); `standsSince`: which of them stand though they are not marked static. */
   collectCasters(scene: THREE.Object3D, standsSince: StandsSince = NONE_STANDS): void {
     this.empty();
+    this.otherwise = null;
     this.scene = scene;
     this.standsSince = standsSince;
     this.placing = true;
@@ -377,7 +380,7 @@ export class PassDrawList {
 
   private readonly visit = (o: THREE.Object3D): void => {
     const casts = o.castShadow;
-    const seen = (o.layers.mask & this.viewMask) !== 0 && !this.outside(o as Drawable);
+    const seen = (o.layers.mask & this.viewMask) !== 0 && this.otherwise?.take(o) !== true && !this.outside(o as Drawable);
     if (casts) {
       this.casters.push(o);
       if (this.placing) this.place(o);

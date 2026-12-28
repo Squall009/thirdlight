@@ -531,6 +531,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
     return d !== undefined && d.row >= 0 && d.firstPass && !this.whole && (this.lateCopies.mode === 'same' || (d.copy !== true && d.box));
   }
 
+  /** Whether `object` draws a copy set's row (it may be drawn together with other rows, frame by frame). */
+  isCopyRow(object: THREE.Object3D): boolean {
+    return (object.userData[CULLED_COPIES_KEY] as Draw | CopyRow | undefined)?.copy === true;
+  }
+
   /** Whether this frame's second pass may draw through the indirect arguments (its dispatch ran). */
   get secondListed(): boolean {
     return this.ranLate;

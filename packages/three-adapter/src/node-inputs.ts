@@ -108,6 +108,8 @@ export interface AimedFrame {
   material: object;
   /** Run what `node` does before a draw, where it has not yet this render (or this frame). */
   updateBeforeNode(node: InputNode): void;
+  /** Run what `node` works out for a draw, where it has not yet for this object, render or frame. */
+  updateNode(node: object): void;
 }
 
 /** three's `AttributeType`s of what a program reads as storage, and its `DynamicDrawUsage`: such a buffer is sent for every draw. */
