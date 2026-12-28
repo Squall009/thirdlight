@@ -96,6 +96,28 @@ describe('the frame\'s draw list', () => {
     expect([list.inView.length, list.transparent.length, list.casters.length]).toEqual([0, 0, 0]);
   });
 
+  it('hands a shadow map\'s render only what its camera can see, and it finds the same', () => {
+    const { scene, camera, sun } = city();
+    const narrow = new THREE.OrthographicCamera(-6, 6, 6, -6, -900, 900);
+    narrow.layers.mask = sun.layers.mask;
+    narrow.updateMatrixWorld();
+    const list = new PassDrawList();
+    let least = Number.POSITIVE_INFINITY;
+    for (const seer of [sun, narrow]) {
+      list.collect(scene, camera);
+      list.beginCasters();
+      const all = found(scene, seer);
+      const handed = scene.children.length;
+      list.end();
+      list.beginCasters(null, [], seer);
+      expect(found(scene, seer)).toEqual(all);
+      expect(scene.children.length).toBeLessThanOrEqual(handed);
+      least = Math.min(least, scene.children.length - handed);
+      list.clear();
+    }
+    expect(least).toBeLessThan(0);
+  });
+
   it('leaves out what a render does not draw, or what is only see-through, and what was hidden since the walk; a second begin before the end changes nothing', () => {
     const { scene, camera } = city();
     const before = tree(scene);

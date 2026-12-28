@@ -1386,7 +1386,8 @@ what a frame asks holds until something it reads changed:
 
 - *One walk for all renders* (`pass-draw-list.ts`): the two passes and the key light's moving map look through flat
   lists found in one walk, handed to three as the scene's children until the render's first draw. Three still tests and
-  sorts what it is handed, so a list may hold too much, never too little.
+  sorts what it is handed, so a list may hold too much, never too little. The moving map's list holds only what its
+  camera can see, told by the spheres of the walk, so the rest is not fetched for it.
 - *Recorded draws* (`draw-packs.ts`, WebGPU): an opaque draw of either pass that was handed on unchanged for 10 frames
   joins a pack: up to 128 draws with one material, program, set of lights and render order, recorded once in a render
   bundle. From then on it is not listed, sorted or handed to three: the walk of the scene asks its record, which holds

@@ -322,7 +322,9 @@ export class PassShadowNode extends ShadowNodeBase {
       for (const o of this.staticOutside) hideLeaf(o);
     }
     const list = passDrawListOf((frame as { scene: THREE.Object3D }).scene);
-    list?.beginCasters(this.views === null ? null : this.walked);
+    // (Where the map's camera is now: three places it once more as it draws.)
+    this.shadow.updateMatrices(this.light as unknown as THREE.Light);
+    list?.beginCasters(this.views === null ? null : this.walked, [], this.shadow.camera);
     this.list = list;
     try {
       super.renderShadow(frame);

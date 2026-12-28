@@ -74,7 +74,21 @@ function visibleAbove(o: THREE.Object3D): boolean {
 const PLANES = 6;
 const _frustum = new THREE.Frustum();
 const _sphere = new THREE.Sphere();
+const _castPlanes = new Float64Array(PLANES * 4);
 const _lods = new Set<THREE.Object3D>();
+
+/** The six planes of what `camera` sees, into `planes` (x, y, z, constant each). */
+function planesOf(camera: THREE.Camera, planes: Float64Array): Float64Array {
+  seenFrustum(camera, _frustum);
+  for (let i = 0; i < PLANES; i += 1) {
+    const { normal, constant } = _frustum.planes[i]!;
+    planes[i * 4] = normal.x;
+    planes[i * 4 + 1] = normal.y;
+    planes[i * 4 + 2] = normal.z;
+    planes[i * 4 + 3] = constant;
+  }
+  return planes;
+}
 
 /** Which of a region's casters a render is handed: those that stand ({@link isStaticCaster}, {@link StandsSince}), those that move, or all. */
 export type CasterPart = 'standing' | 'moving' | 'all';
@@ -120,7 +134,10 @@ export class PassDrawList {
   private readonly parents: THREE.Object3D[] = [];
   private readonly parentsChildren: THREE.Object3D[][] = [];
   private readonly handed: THREE.Object3D[] = [];
-  /** Where each caster is (x, y, z, r; r infinite: not known), when the casters alone were collected. */
+  /**
+   * Where each caster is (x, y, z, r; r infinite: not known): all it casts, when the casters alone were collected
+   * (`placing`), else the sphere three tests it by.
+   */
   private readonly places: number[] = [];
   private placing = false;
   private standsSince: StandsSince = NONE_STANDS;
@@ -144,14 +161,7 @@ export class PassDrawList {
     // An array camera sees by its own cameras' frusta: three tests those.
     this.culls = (camera as THREE.ArrayCamera).isArrayCamera !== true;
     if (this.culls) {
-      seenFrustum(camera, _frustum);
-      for (let i = 0; i < PLANES; i += 1) {
-        const { normal, constant } = _frustum.planes[i]!;
-        this.planes[i * 4] = normal.x;
-        this.planes[i * 4 + 1] = normal.y;
-        this.planes[i * 4 + 2] = normal.z;
-        this.planes[i * 4 + 3] = constant;
-      }
+      planesOf(camera, this.planes);
     }
     this.walk(scene);
     drawing.set(scene, this);
@@ -178,11 +188,12 @@ export class PassDrawList {
 
   /**
    * The next render of the scene (a shadow map's) looks through the casters `drawn` takes (null: all), until {@link end},
-   * and through `shown`: draws that were hidden as the scene was walked and are not for this render.
+   * and through `shown`: draws that were hidden as the scene was walked and are not for this render. `camera`: the
+   * one it is seen by (its matrices up to date): what three would find outside of it is not handed on, nor touched.
    */
-  beginCasters(drawn: ((o: THREE.Object3D) => boolean) | null = null, shown: readonly THREE.Object3D[] = NONE): void {
+  beginCasters(drawn: ((o: THREE.Object3D) => boolean) | null = null, shown: readonly THREE.Object3D[] = NONE, camera: THREE.Camera | null = null): void {
     if (!this.free()) return;
-    if (shown.length === 0) this.fill(this.casters, drawn);
+    if (shown.length === 0) this.fill(this.casters, drawn, camera === null || this.placing ? null : camera);
     else {
       const also = new Set(shown);
       this.fill(this.casters, (o) => !also.has(o) && (drawn === null || drawn(o)));
@@ -300,11 +311,11 @@ export class PassDrawList {
   private walkResting(resting: Resting): void {
     const { count, objects, spheres, casts, masks, marks } = resting;
     if (count === 0) return;
-    const { viewMask, casters, places, otherwise, planes: p, culls, placing } = this;
+    const { viewMask, casters, places, otherwise, planes: p, culls } = this;
     for (let row = 0; row < count; row += 1) {
       if (casts[row] === 0) continue;
       casters.push(objects[row]!);
-      if (placing) places.push(spheres[row * 4]!, spheres[row * 4 + 1]!, spheres[row * 4 + 2]!, spheres[row * 4 + 3]!);
+      places.push(spheres[row * 4]!, spheres[row * 4 + 1]!, spheres[row * 4 + 2]!, spheres[row * 4 + 3]!);
     }
     if (viewMask === 0) return;
     for (let row = 0, s = 0; row < count; row += 1, s += 4) {
@@ -331,11 +342,22 @@ export class PassDrawList {
     return this.scene !== null && this.children === null;
   }
 
-  private fill(from: readonly THREE.Object3D[], drawn: ((o: THREE.Object3D) => boolean) | null): void {
-    const { handed } = this;
+  /** `from` handed on, as far as `drawn` takes it and, `camera` (`from` is then the casters), as it can be seen by it. */
+  private fill(from: readonly THREE.Object3D[], drawn: ((o: THREE.Object3D) => boolean) | null, camera: THREE.Camera | null = null): void {
+    const { handed, places: at } = this;
+    const p = camera === null ? null : planesOf(camera, _castPlanes);
     handed.length = 0;
     for (let i = 0; i < this.whole.length; i += 1) handed.push(this.whole[i]!);
     for (let i = 0; i < from.length; i += 1) {
+      if (p !== null) {
+        const x = at[i * 4]!;
+        const y = at[i * 4 + 1]!;
+        const z = at[i * 4 + 2]!;
+        const r = -at[i * 4 + 3]!;
+        let seen = true;
+        for (let k = 0; seen && k < PLANES * 4; k += 4) seen = !(p[k]! * x + p[k + 1]! * y + p[k + 2]! * z + p[k + 3]! < r);
+        if (!seen) continue;
+      }
       const o = from[i]!;
       if (o.visible && (drawn === null || drawn(o))) handed.push(o);
     }
@@ -421,6 +443,8 @@ export class PassDrawList {
     if (casts) {
       this.casters.push(o);
       if (this.placing) this.place(o, sphere);
+      else if (sphere === null) this.places.push(0, 0, 0, Number.POSITIVE_INFINITY);
+      else this.places.push(sphere.x, sphere.y, sphere.z, sphere.radius);
     }
     if (seen) (onlyTransparent(o) ? this.transparent : this.inView).push(o);
     if ((casts || seen) && o.children.length > 0) this.parents.push(o);
