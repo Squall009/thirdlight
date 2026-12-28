@@ -10,6 +10,7 @@ import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { createAutoBatcher, markBatchable } from './batching';
 import { ClusterLights } from './cluster-build';
+import { LOD_OWNER_KEY } from './lod-switch';
 import { passCastersOf } from './pass-casters';
 import { SceneMovers } from './scene-movers';
 import { ATLAS_REDRAW_WAIT_FRAMES, ShadowAtlasPlan } from './shadow-atlas';
@@ -20,7 +21,7 @@ import { recordingRenderer } from './shadow-renderer-fixture';
 
 const SIDE = 2048;
 const FACES = [0, 1, 2, 3, 4, 5];
-const NO_ONE = { changed: [], shown: [], moved: [], still: [] };
+const NO_ONE = { changed: [], shown: [], moved: [], still: [], relevelled: [] };
 const count = (bits: number): number => FACES.filter((f) => (bits & (1 << f)) !== 0).length;
 
 /** What a point light at `at` sees through its six faces, as far as `far`. */
@@ -57,7 +58,7 @@ function street(): THREE.Scene {
 /** The atlas over `scene`, seen from (0, 2, 20), a frame at a time; `heard`: what moves in it (else what the test says does). */
 function lamps(scene: THREE.Scene, heard: SceneMovers | null = null) {
   const { renderer, renders } = recordingRenderer();
-  const changes = { movers: NO_ONE as { changed: number[]; shown: number[]; moved: number[]; still: number[] }, revision: 0, statics: [] as number[], boxes: undefined as number[] | undefined };
+  const changes = { movers: NO_ONE as { changed: number[]; shown: number[]; moved: number[]; still: number[]; relevelled: number[] }, revision: 0, statics: [] as number[], boxes: undefined as number[] | undefined };
   const statics = () => ({ spheres: changes.statics, all: false, ...(changes.boxes !== undefined ? { boxes: changes.boxes } : {}) });
   const atlas = new AdapterShadowAtlas(
     { movers: (near) => heard?.movers(near) ?? changes.movers, staticRevision: () => changes.revision, staticChanges: statics, ...(heard !== null ? { standsSince: (o: THREE.Object3D) => heard.standsSince(o) } : {}) },
@@ -359,16 +360,28 @@ describe('the shadow atlas drawn over frames', () => {
       const movers = new SceneMovers();
       const batcher = createAutoBatcher(scene, { merging: 'off' });
       const put = (o: THREE.Object3D, x: number, z: number): void => void o.matrixWorld.makeTranslation(x, 1, z);
-      const model = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material, x: number, z: number): THREE.Mesh => {
+      const show = (m: THREE.Mesh): void => {
+        scene.add(m);
+        batcher.listed(m);
+        movers.listed(m);
+      };
+      const hide = (m: THREE.Mesh): void => {
+        scene.remove(m);
+        batcher.unlisted(m);
+        movers.unlisted(m);
+      };
+      const made = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material, x: number, z: number): THREE.Mesh => {
         const m = new THREE.Mesh(geometry, material);
         m.name = name;
         m.castShadow = true;
         m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
         put(m, x, z);
-        scene.add(m);
         markBatchable(m);
-        batcher.listed(m);
-        movers.listed(m);
+        return m;
+      };
+      const model = (...of: Parameters<typeof made>): THREE.Mesh => {
+        const m = made(...of);
+        show(m);
         return m;
       };
       const wood = new THREE.MeshStandardNodeMaterial();
@@ -416,7 +429,7 @@ describe('the shadow atlas drawn over frames', () => {
         move(walker, 3 + (step % 7) * 0.01, 3);
         return frame();
       };
-      return { scene, crates, walk, move, walker, frame };
+      return { scene, crates, walk, move, walker, frame, made, show, hide };
     }
     const CRATES = Array.from({ length: 6 }, (_, i) => `crate ${i}`);
 
@@ -445,6 +458,61 @@ describe('the shadow atlas drawn over frames', () => {
       const rest = Array.from({ length: 30 }, () => walk());
       expect(rest.flatMap((f) => f.apart)).toContain('crate 2');
       expect(walk()).toMatchObject({ apart: [], atlas: ['walker'] });
+    });
+
+    /** A lantern of two levels of detail under the lamp, and how to have it drawn in the other. */
+    function lantern({ made, show, hide }: ReturnType<typeof placed>) {
+      const lod = new THREE.LOD();
+      lod.matrixWorld.makeTranslation(4, 1, 1);
+      const levels = ['near', 'far'].map((name) => {
+        const m = made(name, new THREE.CylinderGeometry(0.2, 0.2, 1), new THREE.MeshStandardNodeMaterial(), 4, 1);
+        m.userData[LOD_OWNER_KEY] = lod;
+        return m;
+      });
+      let level = 0;
+      show(levels[0]!);
+      return (): void => {
+        hide(levels[level]!);
+        level = 1 - level;
+        show(levels[level]!);
+      };
+    }
+
+    it('keeps them while one is only drawn in another level of detail, and draws them at the levels they are in once those stay', () => {
+      const p = placed();
+      const relevel = lantern(p);
+      for (let f = 0; f < 60; f += 1) p.walk();
+      const same = { apart: [], atlas: ['walker'] };
+      expect(p.walk()).toMatchObject(same);
+      for (let f = 0; f < 30; f += 1) {
+        if (f % 2 === 0) relevel();
+        expect(p.walk()).toMatchObject(same);
+      }
+      // The view that shows it, or two where it stands between them: one a frame, each once.
+      const rest = Array.from({ length: 60 }, () => p.walk());
+      const again = rest.filter((f) => f.apart.length > 0);
+      expect(again.length).toBeGreaterThan(0);
+      expect(again.length).toBeLessThanOrEqual(6);
+      expect(again.flatMap((f) => f.apart)).toContain('far');
+      expect(rest.flatMap((f) => [...f.apart, ...f.atlas])).not.toContain('near');
+      expect(p.walk()).toMatchObject(same);
+    });
+
+    it('draws a view nothing moves in once more, when the levels in it have stayed for a while', () => {
+      const p = placed();
+      const relevel = lantern(p);
+      p.hide(p.walker);
+      for (let f = 0; f < 60; f += 1) p.frame();
+      const none = { apart: [], atlas: [], views: 0 };
+      expect(p.frame()).toEqual(none);
+      relevel();
+      const after = Array.from({ length: 80 }, () => p.frame());
+      expect(after.slice(0, 20)).toEqual(Array.from({ length: 20 }, () => none));
+      const drawn = after.filter((f) => f.views > 0);
+      expect(drawn.length).toBeGreaterThan(0);
+      expect(drawn.every((f) => f.views === 1)).toBe(true);
+      expect(drawn.flatMap((f) => f.atlas)).toContain('far');
+      expect(p.frame()).toEqual(none);
     });
   });
 });

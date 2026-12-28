@@ -55,6 +55,13 @@
  *   moves all the time, or stands in a place still being built, never comes
  *   to the second time: its casters are drawn at once, as in a view nothing
  *   moves in. The texture, as large as the atlas, is made at the first need.
+ * - **Another level of detail waits.** A picture taken on the way through a
+ *   place changes the level of something near most of its lamps every few
+ *   frames, and what stands there casts nearly the same shadow at either
+ *   level: a level's error grows with the distance it is drawn at, as a
+ *   tile's texels do. So what the views near it hold is kept, and drawn again
+ *   once the levels have been the same for a while, a view a frame; a tile of
+ *   another size is drawn at the levels of its time.
  * - **A light that waits for its turn after it moved** is sampled from where
  *   its tiles were drawn (its record keeps that place): depth drawn from one
  *   place and compared from another shades whole walls for a frame. A spot
@@ -293,15 +300,15 @@ class AtlasTarget {
       this.layersDrawn = 0;
       if (layers !== null) {
         drawIntoOwnTarget(renderer, layers.target, () => {
+          let turn: Draw | null = null;
           for (let i = 0; i < count; i += 1) {
-            const { layer } = tiles[i]!;
-            if (layer === null || this.holds(layer, tiles[i]!, view)) continue;
-            this.tile(renderer, scene, view, tiles[i]!, layers.target, 'standing', this.wipe, layer.leftOut);
-            layer.tile = tiles[i]!.tile;
-            layer.casters = this.list.steadyNear(tiles[i]!.reach);
-            layer.seen = view.layers.mask;
-            this.layersDrawn += 1;
+            const d = tiles[i]!;
+            const { layer } = d;
+            if (layer === null || this.holds(layer, d, view)) continue;
+            if (!this.holdsAtOtherLevels(layer, d, view)) this.standing(renderer, scene, view, d, layer, layers.target);
+            else if (levelsSettled(layer) && (turn === null || layer.waited > turn.layer!.waited)) turn = d;
           }
+          if (turn !== null) this.standing(renderer, scene, view, turn, turn.layer!, layers.target);
         });
       }
       drawIntoOwnTarget(renderer, this.target, () => {
@@ -335,7 +342,33 @@ class AtlasTarget {
 
   /** Whether `layer` holds the casters of `d`'s view that stand as they are now. */
   private holds(layer: StandingLayer, d: Draw, view: THREE.Camera): boolean {
-    return layer.tile === d.tile && layer.seen === view.layers.mask && layer.casters === this.list.steadyNear(d.reach);
+    if (layer.tile !== d.tile || layer.seen !== view.layers.mask || layer.casters !== this.list.steadyNear(d.reach)) return false;
+    layer.settled = layer.waited = 0;
+    layer.next = layer.casters;
+    return true;
+  }
+
+  /**
+   * Whether it holds them but for the levels of detail some are drawn in by now ({@link PassDrawList.thingsNear}); how
+   * long they have been those is counted, a frame that draws the view at a time.
+   */
+  private holdsAtOtherLevels(layer: StandingLayer, d: Draw, view: THREE.Camera): boolean {
+    if (layer.tile !== d.tile || layer.seen !== view.layers.mask || layer.things !== this.list.thingsNear(d.reach)) return false;
+    const casters = this.list.steadyNear(d.reach);
+    layer.settled = layer.next === casters ? layer.settled + 1 : 0;
+    layer.next = casters;
+    layer.waited += 1;
+    return true;
+  }
+
+  /** The casters of `d`'s view that stand into its place in the layers. */
+  private standing(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, layer: StandingLayer, target: THREE.RenderTarget): void {
+    this.tile(renderer, scene, view, d, target, 'standing', this.wipe, layer.leftOut);
+    layer.tile = d.tile;
+    layer.casters = this.list.steadyNear(d.reach);
+    layer.things = this.list.thingsNear(d.reach);
+    layer.seen = view.layers.mask;
+    this.layersDrawn += 1;
   }
 
   /** One view into its tile of `target`: `quad`, then `part` of its casters over it (null: three walks the scene for all of them). What is left out for want of a pipeline goes into `leftOut`. */
@@ -469,6 +502,9 @@ interface Kept {
   /** Each view's casters that stand, drawn apart, and the views (bits) that something which is no static caster is in, or was when it changed. */
   readonly layers: readonly StandingLayer[];
   stirred: number;
+  /** The views (bits) whose tile shows something that stands in another level of detail than it is drawn in now, and the frame that last changed one. */
+  relevelled: number;
+  relevelledAt: number;
   /** The static revision its views were told to the plan at, and the layers casting then. */
   revision: number;
   mask: number;
@@ -504,13 +540,24 @@ const _pose = new Float64Array(POSE_NUMBERS);
  */
 const UNBOUNDED_ROOM = 1.25;
 
+/** The draws of a view for which the levels of detail near it have been the same before what stands in it is drawn at them, and those it waits for at most. */
+const LEVELS_SETTLE_DRAWS = 10;
+const LEVELS_WAIT_DRAWS = 90;
+/** The frames for which they have been before a view nothing moves in is drawn again. */
+const LEVELS_SETTLE_FRAMES = 30;
+
 /** A view's casters that stand in the layers, or on the way there. */
 interface StandingLayer {
   /** The tile whose place holds them as they were last reported (null: none does). */
   tile: AtlasTile | null;
-  /** Which they were and what they wore ({@link PassDrawList.steadyNear}), and the layers of objects they were drawn through. */
+  /** Which they were and what they wore ({@link PassDrawList.steadyNear}), of which things they are ({@link PassDrawList.thingsNear}), and the layers of objects they were drawn through. */
   casters: number;
+  things: number;
   seen: number;
+  /** The same things at other levels of detail: which casters they are now, for how many of the view's draws they have been those, and how many there were since they were others. */
+  next: number;
+  settled: number;
+  waited: number;
   /** What they were drawn without. */
   readonly leftOut: LeftOutDraws;
   /** The tile the view was drawn into with all its casters since they last changed: the next redraw draws them apart (null: none, all are drawn at once again). */
@@ -521,6 +568,9 @@ interface StandingLayer {
 function forgetLayer(l: StandingLayer): void {
   l.tile = l.whole = null;
 }
+
+/** Whether those of `l` have been at their other levels long enough to be drawn at them. */
+const levelsSettled = (l: StandingLayer): boolean => l.settled >= LEVELS_SETTLE_DRAWS || l.waited >= LEVELS_WAIT_DRAWS;
 
 /** A tile drawn this frame: the view's camera, the sphere its casters reach into, their layers, where what it lacks is noted, and the layer of what stands when only what moves is drawn (null: all is). */
 interface Draw {
@@ -562,6 +612,8 @@ export class AdapterShadowAtlas {
   private readonly draws: Draw[] = [];
   private drawCount = 0;
   private lastAt = -1;
+  /** The frames planned so far. */
+  private frame = 0;
   /** The held draws' warm passes and the camera they are drawn through (none yet: null). */
   private castersAlone: CastersAlone | null = null;
   private warmCamera: THREE.PerspectiveCamera | null = null;
@@ -648,7 +700,10 @@ export class AdapterShadowAtlas {
       if (g === undefined && !a.cookie) continue;
       const k = this.keptFor(a);
       const faces = facesOf(a);
-      if (g !== undefined && g.draw !== null) for (let i = 0; i < faces.length; i += 1) if ((g.views & (1 << i)) !== 0) this.addDraw(g.draw[i]!, k, faces[i]!, a.casterMask, (k.stirred & (1 << i)) !== 0);
+      if (g !== undefined && g.draw !== null) {
+        for (let i = 0; i < faces.length; i += 1) if ((g.views & (1 << i)) !== 0) this.addDraw(g.draw[i]!, k, faces[i]!, a.casterMask, (k.stirred & (1 << i)) !== 0);
+        k.relevelled &= ~g.views;
+      }
       if (!k.here && (g === undefined || g.inPlace || a.cookie)) drawnFromHere(k, a, zs, zo);
       const tiles = g !== undefined && g.tiles !== null && g.intensity > 0 ? g.tiles : null;
       const from = k.from;
@@ -698,9 +753,11 @@ export class AdapterShadowAtlas {
 
   /** What changed in each light's views since the last frame, into its request; a layer whose static casters did is forgotten. */
   private noteChanges(lights: readonly AtlasLight[]): void {
-    const { changed, shown, moved, still } = this.d.movers(this.near);
+    const { changed, shown, moved, still, relevelled } = this.d.movers(this.near);
     const revision = this.d.staticRevision();
     const statics = this.d.staticChanges?.() ?? null;
+    this.frame += 1;
+    let turn: Kept | null = null;
     for (const a of lights) {
       if (!a.shadowed) continue;
       const k = this.keptFor(a);
@@ -710,6 +767,7 @@ export class AdapterShadowAtlas {
       if (!this.asked(r)) {
         // Nothing of it is drawn, and what happens there meanwhile is not told.
         k.layers.forEach(forgetLayer);
+        k.relevelled = 0;
         continue;
       }
       const faces = facesOf(a);
@@ -732,6 +790,15 @@ export class AdapterShadowAtlas {
       r.dirty = movers | came | built | lateViews(k, faces);
       k.revision = revision;
       k.mask = a.casterMask;
+      const levels = viewsHolding(k, faces, relevelled);
+      if (levels !== 0) k.relevelledAt = this.frame;
+      k.relevelled |= levels;
+      // (What is drawn over a layer takes its turn there.)
+      if ((k.relevelled & ~k.stirred) !== 0 && r.rank > 0 && this.frame - k.relevelledAt >= LEVELS_SETTLE_FRAMES && (turn === null || k.relevelledAt < turn.relevelledAt)) turn = k;
+    }
+    if (turn !== null) {
+      const views = turn.relevelled & ~turn.stirred;
+      turn.request.dirty |= views & -views;
     }
   }
 
@@ -808,8 +875,10 @@ export class AdapterShadowAtlas {
         frusta: cameras.map(() => new THREE.Frustum()),
         reach: new THREE.Sphere(),
         leftOut: cameras.map(() => new LeftOutDraws()),
-        layers: cameras.map(() => ({ tile: null, casters: 0, seen: 0, leftOut: new LeftOutDraws(), whole: null })),
+        layers: cameras.map(() => ({ tile: null, casters: 0, things: 0, seen: 0, next: 0, settled: 0, waited: 0, leftOut: new LeftOutDraws(), whole: null })),
         stirred: 0,
+        relevelled: 0,
+        relevelledAt: 0,
         mask: a.casterMask,
         revision: -1,
         pose: new Float64Array(POSE_NUMBERS).fill(Number.NaN),

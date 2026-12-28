@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { CharacterSkeleton } from './character-skeleton';
+import { LOD_OWNER_KEY } from './lod-switch';
 import { SceneMovers } from './scene-movers';
 import { MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
 
@@ -220,6 +221,57 @@ describe('what moves near the lamps', () => {
     m.unlisted(crate);
     wait(30);
     expect(m.standsSince(crate)).toBe(0);
+  });
+
+  it('another level of detail of what stands is neither new nor gone and stands for as long; with none in its place, or moved, it is', () => {
+    const m = new SceneMovers();
+    const lod = new THREE.LOD();
+    const place = (x: number): void => void lod.matrixWorld.makeTranslation(x, 0, 0);
+    place(1);
+    // Two meshes to its nearest level, each off its middle by a share of its own.
+    const [near, glass, far] = [1, 1.125, 1.25].map((x) => {
+      const o = box(x);
+      o.userData[LOD_OWNER_KEY] = lod;
+      return o;
+    }) as [THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    const told = (): [number[], number[]] => {
+      m.update();
+      const { changed, relevelled } = m.movers(LAMP);
+      return [xs(changed).sort(), xs(relevelled).sort()];
+    };
+    const wait = (): void => {
+      for (let i = 0; i < 30; i += 1) m.update();
+    };
+    for (const o of [near, glass]) m.listed(o);
+    expect(told()).toEqual([[1, 1.125], []]);
+    wait();
+    const since = m.standsSince(near);
+    expect(since).toBeGreaterThan(0);
+    // Whichever comes first, the one that goes or the one that takes its place.
+    for (const o of [near, glass]) m.unlisted(o);
+    m.listed(far);
+    expect(told()).toEqual([[], [1, 1.125, 1.25]]);
+    expect(m.standsSince(far)).toBe(since);
+    for (const o of [near, glass]) m.listed(o);
+    m.unlisted(far);
+    expect(told()).toEqual([[], [1, 1.125, 1.25]]);
+    expect([near, glass].map((o) => m.standsSince(o))).toEqual([since, since]);
+    // Past the distance it is drawn at, and back.
+    for (const o of [near, glass]) m.dropped(o);
+    expect(told()).toEqual([[1, 1.125], []]);
+    m.listed(far);
+    expect(told()).toEqual([[1.25], []]);
+    expect(m.standsSince(far)).toBe(0);
+    wait();
+    // It was moved, and is drawn in another level in the same frame.
+    place(5);
+    at(far, 5.25);
+    m.moved(far);
+    m.unlisted(far);
+    at(near, 5);
+    m.listed(near);
+    expect(told()).toEqual([[1.25, 5, 5.25], [5.25]]);
+    expect(m.standsSince(near)).toBe(0);
   });
 
   it('what comes into the scene, leaves it or casts from now on counts once; what casts nothing never, and a static caster is the static shadows\' to tell', () => {

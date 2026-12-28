@@ -19,11 +19,16 @@
  * What nobody marked static may still never move: most of a level's placed
  * models. One the graph has not moved for a while stands (`standsSince`), and
  * the atlas keeps its shadow as it does a static caster's until it moves.
+ *
+ * Another level of detail of what stands is neither a move nor something new:
+ * it stands for as long as the level before it did, and is told apart from
+ * what changed (`relevelled`), for its shadow is nearly the same.
  */
 import * as THREE from 'three';
 
 import type { BatchMembership } from './batching';
 import { CharacterSkeleton } from './character-skeleton';
+import { LOD_OWNER_KEY } from './lod-switch';
 import { castsWithin, isStaticCaster, MOVING_CASTER_KEY, shadowMovesByMaterial } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
 
@@ -49,6 +54,8 @@ export interface FrameMovers {
   readonly moved: ArrayLike<number>;
   /** Posed every frame, and stands as it did when it last moved. */
   readonly still: ArrayLike<number>;
+  /** Where something that stands is drawn in another level of detail since the last drawn frame. */
+  readonly relevelled: ArrayLike<number>;
 }
 
 /** Where a mesh was when it was last told of, in which drawn frame, and the shape it had. */
@@ -59,6 +66,17 @@ interface Told {
   radius: number;
   frame: number;
   shape: number;
+}
+
+/** A thing with levels of detail that is not posed every frame. */
+interface Levelled {
+  /** Where it stood when a mesh of it was last told of, and the drawn frame since which it does. */
+  readonly world: Float64Array;
+  frame: number;
+  /** The meshes of it in the scene. */
+  readonly meshes: Set<THREE.Object3D>;
+  /** Spheres of those that left it since the last drawn frame. */
+  readonly left: number[];
 }
 
 /** What a mesh draws of its geometry, as a number: another one once its vertices were written again. */
@@ -122,6 +140,9 @@ export class SceneMovers implements BatchMembership {
   private readonly places = new WeakMap<object, Float64Array>();
   /** Where each of the others was when it was last told of. */
   private readonly told = new WeakMap<THREE.Object3D, Told>();
+  /** The things with levels of detail, by their LOD, and those a mesh of has left the scene since the last drawn frame. */
+  private readonly levelled = new WeakMap<THREE.Object3D, Levelled>();
+  private readonly leaving = new Set<Levelled>();
   /** The drawn frames so far. */
   private frame = 1;
   /** Spheres of what changed the frame before (what `movers` answers) and this frame (filling). */
@@ -129,6 +150,8 @@ export class SceneMovers implements BatchMembership {
   private changedFrame: number[] = [];
   private shownLast: number[] = [];
   private shownFrame: number[] = [];
+  private relevelled: number[] = [];
+  private relevelledFrame: number[] = [];
   /** Spheres of the posed meshes looked at since the last drawn frame: those that moved, and those that stand. */
   private readonly moving: number[] = [];
   private readonly still: number[] = [];
@@ -141,7 +164,7 @@ export class SceneMovers implements BatchMembership {
     if (m.isMesh !== true || (m as THREE.InstancedMesh).isInstancedMesh === true) return;
     this.tracked.add(o);
     if ((o as THREE.SkinnedMesh).isSkinnedMesh === true || o.userData[MOVING_CASTER_KEY] === true || o.matrixWorldAutoUpdate || o.matrixAutoUpdate) this.posed.add(o);
-    this.noteMover(o);
+    this.noteMover(o, true);
   }
 
   unlisted(o: THREE.Object3D): void {
@@ -188,8 +211,12 @@ export class SceneMovers implements BatchMembership {
   /** Once a drawn frame: what changed since the last one becomes what `movers` answers. */
   update(): void {
     this.frame += 1;
+    for (const thing of this.leaving) this.noteLeft(thing);
+    this.leaving.clear();
     [this.changed, this.changedFrame] = [this.changedFrame, this.changed];
     this.changedFrame.length = 0;
+    [this.relevelled, this.relevelledFrame] = [this.relevelledFrame, this.relevelled];
+    this.relevelledFrame.length = 0;
     [this.shownLast, this.shownFrame] = [this.shownFrame, this.shownLast];
     this.shownFrame.length = 0;
     this.moving.length = 0;
@@ -221,7 +248,7 @@ export class SceneMovers implements BatchMembership {
       const { center: c, radius } = _sphere;
       (this.left(o, radius) ? this.moving : this.still).push(c.x, c.y, c.z, radius);
     }
-    return { changed: this.changed, shown: this.shownLast, moved: this.moving, still: this.still };
+    return { changed: this.changed, shown: this.shownLast, moved: this.moving, still: this.still, relevelled: this.relevelled };
   }
 
   /** Whether a posed mesh left the place it was in when it last did (it is there from now on). */
@@ -246,11 +273,17 @@ export class SceneMovers implements BatchMembership {
     return true;
   }
 
-  /** A static caster is not a mover: what changes of it is reported to the static shadows, which the lamps hear too. */
-  private noteMover(o: THREE.Object3D): void {
+  /**
+   * `o` came into the scene (`came`), left it or was moved. A static caster is not a mover: what changes of it is
+   * reported to the static shadows, which the lamps hear too.
+   */
+  private noteMover(o: THREE.Object3D, came = false): void {
     if (!o.castShadow || isStaticCaster(o) || !placeSphere(o)) return;
+    const posed = this.posed.has(o);
+    const lod = posed ? undefined : (o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined);
+    if (lod !== undefined && this.noteLevel(o, lod, came)) return;
     this.noteSphere(this.changedFrame);
-    if (this.posed.has(o)) return;
+    if (posed) return;
     const { center: c, radius } = _sphere;
     const was = this.told.get(o);
     if (was === undefined) {
@@ -264,6 +297,40 @@ export class SceneMovers implements BatchMembership {
     was.z = c.z;
     was.radius = radius;
     was.frame = this.frame;
+  }
+
+  /**
+   * The same (`_sphere` round it) of a mesh of `lod`. True: it is a level that comes or goes of what stands there
+   * (whether one that goes leaves another behind is known once the frame's have come: {@link noteLeft}).
+   */
+  private noteLevel(o: THREE.Object3D, lod: THREE.Object3D, came: boolean): boolean {
+    let thing = this.levelled.get(lod);
+    if (thing === undefined) this.levelled.set(lod, (thing = { world: new Float64Array(16).fill(Number.NaN), frame: 0, meshes: new Set(), left: [] }));
+    const { center: c, radius } = _sphere;
+    if (!this.tracked.has(o)) {
+      thing.meshes.delete(o);
+      thing.left.push(c.x, c.y, c.z, radius);
+      this.leaving.add(thing);
+      return true;
+    }
+    const { elements } = lod.matrixWorld;
+    const here = came && thing.frame < this.frame && (thing.left.length > 0 || thing.meshes.size > 0) && thing.world.every((v, i) => v === elements[i]);
+    thing.meshes.add(o);
+    if (!here) {
+      thing.world.set(elements);
+      thing.frame = this.frame;
+      return false;
+    }
+    this.told.set(o, { x: c.x, y: c.y, z: c.z, radius, frame: thing.frame, shape: shapeOf(o) });
+    this.noteSphere(this.relevelledFrame);
+    return true;
+  }
+
+  /** What left `thing` since the last drawn frame was a level of it where another is in the scene now; else it is gone. */
+  private noteLeft(thing: Levelled): void {
+    const into = thing.meshes.size > 0 ? this.relevelledFrame : this.changedFrame;
+    for (let i = 0; i < thing.left.length; i += 1) into.push(thing.left[i]!);
+    thing.left.length = 0;
   }
 
   private noteSphere(into: number[]): void {

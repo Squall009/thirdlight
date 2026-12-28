@@ -108,7 +108,7 @@ import { reliefHeightTexture } from './voxel-relief';
 export const VOXEL_OWNER_ATTRIBUTE = 'voxelOwner';
 
 import { cameraRelative } from './camera-relative';
-import { WORLD_MAPPED_TEXTURES_KEY, type WorldMappedTextures } from './texture-streaming';
+import { WORLD_MAPPED_TEXTURES_KEY, type WorldMappedTextures } from './texture-needs';
 import type { N } from './effects-tsl';
 import { texelTexture3D } from './texel-texture-node';
 import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';

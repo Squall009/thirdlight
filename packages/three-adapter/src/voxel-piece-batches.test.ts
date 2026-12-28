@@ -31,13 +31,13 @@ import {
 import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, INSTANCE_MATRIX_FLOATS, type CulledCopies } from './attribute-instancing';
 import { InstanceOcclusion } from './occlusion-instances';
 import { passCastersOf } from './pass-casters';
-import type { CasterRegionTest } from './shadow-casters';
+import { castsNear, type CasterRegionTest } from './shadow-casters';
 import { wgslOf, wgslRenderer, litScene } from './test-wgsl';
 import { isPieceDraw, pieceCopyData as copyDataAt, pieceCopyMatrix as copyMatrixAt, pieceDrawColumns as columnsOf, pieceDrawCopies as copiesOf } from './voxel-piece-draw';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { applyChunkDrawBatch } from './voxel-batch-stage';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
-import { PIECE_ANCHOR_REACH_CELLS, PIECE_SOURCE_KEY } from './voxel-piece-batches';
+import { PIECE_ANCHOR_REACH_CELLS, PIECE_SOURCE_KEY, VoxelPieceBatches } from './voxel-piece-batches';
 import { pieceCellOfRider } from './voxel-trim-u';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { createVoxelSurface, type VoxelSurface as VoxelChunkViewSurface } from './voxel-surface';
@@ -365,6 +365,38 @@ describe('kit pieces drawn across chunks', () => {
     expect(cast(mesh!, wide).length).toBe(total - per);
     expect(passCastersOf(mesh!)!.mesh).toBe(mesh);
     v.dispose();
+  });
+
+  it("tell whether they can cast into a lamp's reach, asked every frame: as the lamp, their chunks and the world lie now", () => {
+    const batches = new VoxelPieceBatches({ origin: new FloatingOrigin({ grid, rebaseDistanceM: 1e9 }), shadows: true, staticCasters: true });
+    const kinds = ['edge', 'corner'].map((key) => ({ key, geometry: new THREE.BoxGeometry(0.5, 0.5, 0.5), material: new THREE.MeshStandardMaterial() }));
+    /** A chunk of 4 m whose corner is at x (metres), with a piece of each of `of`. */
+    const put = (id: object, x: number, ...of: number[]): void => {
+      batches.set(id, [x / VOXEL_SIZE_M, 0, 0], 4, of.map((k) => ({ kind: kinds[k]!, n: 1, matrices: new Float32Array(new THREE.Matrix4().elements), data: new Float32Array(4) })));
+      batches.flush();
+    };
+    const [a, b] = [{}, {}];
+    put(a, 0, 0, 1);
+    put(b, 80, 1);
+    const [edge, corner] = kinds.map((k) => draws({ pieces: batches } as never).find((m) => m.userData[PIECE_SOURCE_KEY] === k.geometry)!);
+    const lamp = new THREE.Sphere(new THREE.Vector3(2, 2, 2), 6);
+    const second = new THREE.Sphere(new THREE.Vector3(82, 2, 2), 6);
+    const near = (): string[][] => [lamp, second].map((l) => [...(castsNear(edge!, l) ? ['edge'] : []), ...(castsNear(corner!, l) ? ['corner'] : [])]);
+    expect([near(), near()]).toEqual([[['edge', 'corner'], ['corner']], [['edge', 'corner'], ['corner']]]);
+    lamp.center.x = 40;
+    expect(near()).toEqual([[], ['corner']]);
+    lamp.radius = 40;
+    expect(near()).toEqual([['edge', 'corner'], ['corner']]);
+    put(b, 160, 1);
+    expect(near()).toEqual([['edge', 'corner'], []]);
+    put(a, 80, 0);
+    expect(near()).toEqual([['edge'], ['edge']]);
+    // The world is placed anew: what was near the second is not any more.
+    batches.root.position.x += 60;
+    batches.root.updateMatrix();
+    batches.root.updateMatrixWorld(true);
+    expect(near()).toEqual([[], []]);
+    batches.dispose();
   });
 
   it('of several pictures: what any of them sees comes first, whichever is drawn; one that leaves takes its chunks along', () => {

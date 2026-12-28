@@ -193,7 +193,7 @@ describe('a crowd spread wider than the maps', () => {
     scene.add(batch.mesh);
     const { renderer } = recordingRenderer();
     const casts = castsOf(renderer, casters);
-    const atlas = new AdapterShadowAtlas({ movers: () => ({ changed: [], shown: [], moved: [], still: [] }), staticRevision: () => 0 }, 2048);
+    const atlas = new AdapterShadowAtlas({ movers: () => ({ changed: [], shown: [], moved: [], still: [], relevelled: [] }), staticRevision: () => 0 }, 2048);
     const input = new ClusterLights();
     const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 200);
     camera.position.set(0, 2, 20);
