@@ -97,7 +97,7 @@ describe('the graphics menu', () => {
     expect(p.presets()).toEqual(['Automatic', ...DEFAULT_QUALITY_LEVELS.map((l) => l.name ?? l.id)]);
     expect(p.tabs()).toEqual(['Display', 'Light and shadows', 'Effects', 'World']);
     expect(p.rows()[0]).toBe(`${graphicsSetting('renderScale').label} ${Math.round(Number(p.graphics.value('renderScale')) * 100)}%`);
-    expect(p.text()).toContain('Automatic: Medium, as this machine can draw it.');
+    expect(p.text()).toContain('Automatic picks Medium for this machine.');
     // The first row has the focus, and says what it does.
     expect(p.focus()).toEqual({ widget: 'row', index: 0 });
     expect(p.text()).toContain(graphicsSetting('renderScale').help);
@@ -117,7 +117,7 @@ describe('the graphics menu', () => {
     expect(p.told.choices).toEqual({});
     p.press({ submit: true });
     expect(p.told.choices).toEqual({ dynamicResolution: false });
-    expect(p.text()).toContain('Automatic: Medium with 1 change of yours, as this machine can draw it.');
+    expect(p.text()).toContain('Automatic picks Medium for this machine with 1 change of yours.');
   });
 
   it('takes the arrows beside a value, which are off where there is nothing further', () => {

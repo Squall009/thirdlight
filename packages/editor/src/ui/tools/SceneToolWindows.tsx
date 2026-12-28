@@ -8,12 +8,13 @@
  */
 import { useEffect, useState, type JSX, type RefObject } from 'react';
 import type { ProjectedEntity } from '../../session/projection';
+import { editLevel } from '../../session/quality-presets';
 import { alignSkyToKeyLight } from '../../viewport/sky-align';
 import { skyTurnDegrees } from '@thirdlight/three-adapter';
 import { EnvironmentPanel } from '../EnvironmentPanel';
 import { surfaceBakeIsStale } from '../../viewport/lighting-bake-run';
-import { DEFAULT_QUALITY_LEVELS, qualityLevelsOf } from '@thirdlight/project-model/limits';
-import type { EnvironmentConfig, QualityLevelConfig } from '@thirdlight/project-model';
+import { qualityLevelsOf } from '@thirdlight/project-model/limits';
+import type { QualityLevelConfig } from '@thirdlight/project-model';
 import { LightingPanel, type LevelLightingEdit, type SceneLightingNow } from '../LightingPanel';
 import { ScenePlanePanel } from '../ScenePlanePanel';
 import { refusal } from '../shell/commands';
@@ -60,36 +61,11 @@ function useSceneLightingNow(viewportRef: ViewportRef): SceneLightingNow | null 
   return now;
 }
 
-/**
- * The project's levels with one level's lighting fields set (undefined:
- * removed, the tier's again); the engine's levels copied first, and the
- * engine's again (undefined) when an edit takes the copy back to them.
- */
-export function levelsWithLighting(levels: readonly QualityLevelConfig[] | undefined, levelId: string, edit: LevelLightingEdit): QualityLevelConfig[] | undefined {
-  const engine = levels === undefined || levels.length === 0;
-  const own = engine ? (JSON.parse(JSON.stringify(DEFAULT_QUALITY_LEVELS)) as QualityLevelConfig[]) : levels;
-  const next = own.map((l) => {
-    if (l.id !== levelId) return l;
-    const next: Record<string, unknown> = { ...l };
-    for (const [k, v] of Object.entries(edit)) {
-      if (v === undefined) delete next[k];
-      else next[k] = v;
-    }
-    return next as unknown as QualityLevelConfig;
-  });
-  return canonical(next) === canonical(DEFAULT_QUALITY_LEVELS) ? undefined : next;
-}
-
-/** JSON with every object's keys sorted (stored levels come back in another key order). */
-function canonical(v: unknown): string {
-  return JSON.stringify(v, (_, x: unknown) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
-}
-
-/** The project environment with these levels (undefined: the engine's, the field removed). */
-function withLevels(env: EnvironmentConfig | null, levels: QualityLevelConfig[] | undefined): EnvironmentConfig {
-  const rest: EnvironmentConfig = { ...(env ?? {}) };
-  delete rest.qualityLevels;
-  return levels === undefined ? rest : { ...rest, qualityLevels: levels };
+/** A level with some of its lighting fields set (undefined: removed, the tier's again). */
+function withLighting(level: QualityLevelConfig, edit: LevelLightingEdit): QualityLevelConfig {
+  const next: Record<string, unknown> = { ...level, ...edit };
+  for (const [k, v] of Object.entries(edit)) if (v === undefined) delete next[k];
+  return next as unknown as QualityLevelConfig;
 }
 
 /** The work area's size, followed as it changes (the windows are kept inside it). */
@@ -180,7 +156,7 @@ export function SceneToolWindows(p: SceneToolWindowsProps): JSX.Element | null {
         onPreview={b.setSceneLighting}
         drawn={drawn}
         levels={qualityLevelsOf(environment)}
-        onEditLevel={(levelId, edit) => void saveEnvironment(withLevels(environment, levelsWithLighting(environment?.qualityLevels, levelId, edit)), environment)}
+        onEditLevel={(levelId, edit) => void saveEnvironment(editLevel(environment, levelId, (l) => withLighting(l, edit)), environment)}
         levelError={materialError}
         lightingStale={lighting[active.sceneId]?.surface !== undefined && surfaceBakeIsStale(lighting[active.sceneId]!.surface!, (p.clientRef.current?.projection.listEntities() ?? []).filter((e) => e.sceneId === active.sceneId), skyTurnDegrees(sceneLook?.sky))}
       />

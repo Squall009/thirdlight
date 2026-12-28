@@ -199,8 +199,8 @@ export class GraphicsMenu {
     const advised = graphics.starting.name ?? graphics.starting.id;
     if (config.pinned === true) return `${name}, set by the address of this page.`;
     const mine = changed.length === 0 ? '' : ` with ${changed.length} ${changed.length === 1 ? 'change' : 'changes'} of yours`;
-    if (graphics.automatic) return `Automatic: ${name}${mine}, as this machine can draw it.`;
-    return name === advised ? `${name}${mine}, as recommended for this machine.` : `${name}${mine}. ${advised} is recommended for this machine.`;
+    if (graphics.automatic) return `Automatic picks ${name} for this machine${mine}.`;
+    return name === advised && mine === '' ? `${name}, as recommended for this machine.` : `${name}${mine}. ${advised} is recommended for this machine.`;
   }
 
   // ---- What is pressed in it ---------------------------------------------------------

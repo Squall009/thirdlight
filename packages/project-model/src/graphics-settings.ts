@@ -519,6 +519,28 @@ export function withLevelGraphics(key: GraphicsSettingKey, level: QualityLevelCo
 }
 
 /**
+ * The level's fields these settings hold whole. What else a level has is no player's choice (its tier, its budgets,
+ * how strong an effect is), nor are its canvas samples and the time its lights may take, which a setting only turns off.
+ */
+export const GRAPHICS_LEVEL_FIELDS: readonly string[] = Object.freeze(GRAPHICS_SETTING_KEYS.flatMap((k) => TABLE[k].fields).filter((f) => !f.includes('.') && f !== 'msaa' && f !== 'surfaceLightMs'));
+
+/**
+ * The level with its render scale and dynamic resolution its own: the engine's are defaults under the project's as long
+ * as a level has both under the engine's id (`levelScalingIsEngineDefault`), so what the project sets is left to it.
+ */
+export function levelWithOwnScaling(level: QualityLevelConfig, base: GraphicsBase): QualityLevelConfig {
+  if (!levelScalingIsEngineDefault(level)) return level;
+  let out = level;
+  for (const key of ['renderScale', 'dynamicResolution'] as const) if (base.render[key] !== undefined) out = withLevelGraphics(key, out, undefined);
+  return out;
+}
+
+/** A project's level with one of the settings edited, and every other one of it as it was. */
+export function editLevelGraphics(key: GraphicsSettingKey, level: QualityLevelConfig, value: GraphicsValue | undefined, base: GraphicsBase): QualityLevelConfig {
+  return withLevelGraphics(key, key === 'renderScale' || key === 'dynamicResolution' ? levelWithOwnScaling(level, base) : level, value);
+}
+
+/**
  * The settings of a player's that are not the level's: the page's render control lays them over the level and the
  * project (a scale is followed as it is), and the frame pacing and the texture budgets take theirs.
  */

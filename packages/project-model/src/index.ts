@@ -1280,7 +1280,7 @@ export {
   type SettingsFieldValue,
 } from './save-schema';
 // The frame-rate cap a game sets (project setting, settings field, UI action, scripts).
-export { FRAME_RATE_CAP_CHOICES, FRAME_RATE_CAPS, frameRateCapOf, projectFrameRateCap, type FrameRateCap } from './frame-rate-cap';
+export { FRAME_RATE_CAPS, frameRateCapOf, projectFrameRateCap, type FrameRateCap } from './frame-rate-cap';
 export {
   AMBIENT_OCCLUSION_DEFAULT,
   AMBIENT_OCCLUSION_KINDS,

@@ -7,7 +7,9 @@ import { describe, expect, it } from 'vitest';
 import {
   chosenGraphicsValue,
   drawnQualityLevel,
+  editLevelGraphics,
   GRAPHICS_GROUPS,
+  GRAPHICS_LEVEL_FIELDS,
   GRAPHICS_SETTING_KEYS,
   GRAPHICS_SETTINGS,
   graphicsBaseOf,
@@ -190,5 +192,21 @@ describe("a project's own level", () => {
     }
     expect(withLevelGraphics('bloom', { id: 'a', post: { bloom: { enabled: false } } }, undefined)).toEqual({ id: 'a' });
     expect(withLevelGraphics('bloom', LOW, true).post).toEqual({ ssao: { enabled: false }, dof: { enabled: false }, antialias: 'taau' });
+  });
+
+  it('copied from the engine keeps the scale the project sets when the other half of its scaling is edited', () => {
+    const base = graphicsBaseOf({ render_scale: 1, dynamic_resolution: 0 });
+    const scaling = (level: QualityLevelConfig): string[] => at(level, ['renderScale', 'dynamicResolution'], base);
+    expect(scaling(MEDIUM)).toEqual(['100%', 'Off']);
+    expect(scaling(editLevelGraphics('dynamicResolution', MEDIUM, true, base))).toEqual(['100%', 'On']);
+    expect(scaling(editLevelGraphics('renderScale', MEDIUM, 0.75, base))).toEqual(['75%', 'Off']);
+    // What the project leaves open stays the level's.
+    expect(at(editLevelGraphics('dynamicResolution', MEDIUM, false, BASE), ['renderScale', 'dynamicResolution'])).toEqual(['67%', 'Off']);
+    expect(editLevelGraphics('shadows', MEDIUM, 1024, base)).toEqual({ ...MEDIUM, shadowMapSize: 1024 });
+  });
+
+  it('has fields the settings hold whole, and others that stay its own', () => {
+    expect(GRAPHICS_LEVEL_FIELDS).toEqual(expect.arrayContaining(['renderScale', 'shadowMapSize', 'ambientOcclusion', 'voxelLight', 'voxelRelief', 'groundCover']));
+    for (const own of ['id', 'name', 'lighting', 'post', 'msaa', 'surfaceLightMs', 'surfaceCacheMiB', 'occlusionCulling', 'voxelFarField']) expect(GRAPHICS_LEVEL_FIELDS).not.toContain(own);
   });
 });

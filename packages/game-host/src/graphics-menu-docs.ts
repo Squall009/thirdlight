@@ -42,6 +42,8 @@ const DOCK = 24;
 const ROW = 38;
 const ROW_GAP = 4;
 const VALUE = 124;
+/** A line of a hint. */
+const LINE = 19;
 const STEP = 34;
 
 /** How high so many rows are. */
@@ -75,7 +77,9 @@ const button = (id: string, label: string, more: Partial<UiWidget> = {}): UiWidg
 const row = (children: UiWidget[], more: Partial<UiWidget> = {}): UiWidget => ({ type: 'stack', direction: 'row', gap: 8, align: 'center', stretch: 'x', children, ...more });
 const column = (children: UiWidget[], more: Partial<UiWidget> = {}): UiWidget => ({ type: 'stack', direction: 'column', gap: 12, align: 'stretch', children, ...more });
 
-const title = row([{ type: 'text', style: 'graphicsTitle', text: 'Graphics', grow: 1 }, hint('{$flow.menu.line}')]);
+const title: UiWidget = { type: 'text', style: 'graphicsTitle', text: 'Graphics' };
+/** What the picture costs now. */
+const line = hint('{$flow.menu.line}');
 
 /** The presets, the picked one marked behind its button. */
 const presets = (columns: number): UiWidget => ({
@@ -170,19 +174,23 @@ const rows: UiWidget = {
   ],
 };
 
-/** What the setting in hand does, in room for the longest text. */
-const help = (height: number): UiWidget => ({ type: 'panel', size: [null, height], children: [hint('{$flow.menu.help}', { stretch: 'x' })] });
-const about = hint('{$flow.menu.about}');
-const reset = button('reset', 'Restore defaults', { enabled: flow('touched') });
-const back = button('back', 'Back');
+/** A text in room for so many lines: a longer one moves nothing below it. */
+const lines = (value: string, count: number): UiWidget => ({ type: 'panel', size: [null, count * LINE], children: [hint(value, { stretch: 'x' })] });
+/** What the setting in hand does. */
+const help = (count: number): UiWidget => lines('{$flow.menu.help}', count);
+const about = (count: number): UiWidget => lines('{$flow.menu.about}', count);
+const reset = (more: Partial<UiWidget> = {}): UiWidget => button('reset', 'Restore defaults', { enabled: flow('touched'), ...more });
+const back = (more: Partial<UiWidget> = {}): UiWidget => button('back', 'Back', more);
+/** One of several buttons that share a line evenly. */
+const SHARE: Partial<UiWidget> = { size: [1, ROW + 2], grow: 1 };
 
 const bodies: Readonly<Record<GraphicsLayout, (columns: number) => UiWidget[]>> = {
-  side: (columns) => [title, presets(columns), about, tabs, rows, help(57), row([{ ...reset, grow: 1 }, { ...back, grow: 1 }])],
+  side: (columns) => [row([{ ...title, grow: 1 }, line]), presets(columns), about(2), tabs, rows, help(3), row([reset(SHARE), back(SHARE)])],
   low: (columns) => [
     row(
       [
-        column([title, presets(columns), about, { type: 'stack', grow: 1, children: [] }, reset, back], { size: [252, null] }),
-        column([tabs, rows, help(38)], { grow: 1, gap: 10 }),
+        column([title, presets(columns), about(3), { type: 'stack', grow: 1, children: [] }, line, reset(), back()], { size: [252, null] }),
+        column([tabs, rows, help(2)], { grow: 1, gap: 10 }),
       ],
       { gap: 20, align: 'stretch' },
     ),

@@ -32,9 +32,9 @@
  */
 import { isPlainObject, utf8Encode } from '@thirdlight/shared';
 import type { ModelErrorV2 } from './errors';
-import { GRAPHICS_SETTING_KEYS, graphicsSetting, graphicsValueName, graphicsValueOf, isGraphicsSetting, isGraphicsSwitch, type GraphicsSettingKey } from './graphics-settings';
+import { GRAPHICS_SETTING_KEYS, graphicsBaseOf, graphicsSetting, graphicsValue, graphicsValueName, graphicsValueOf, isGraphicsSetting, isGraphicsSwitch, type GraphicsSettingKey } from './graphics-settings';
 import { PAD_STYLES } from './input';
-import { QUALITY_AUTOMATIC, QUALITY_LEVEL_ID_RE } from './quality-levels';
+import { DEFAULT_QUALITY_LEVELS, QUALITY_AUTOMATIC, QUALITY_LEVEL_ID_RE, qualityLevelOf } from './quality-levels';
 import { fieldType, unexpectedField, withFound } from './validate';
 
 /** The save document's format marker (and its engine format version; 2, with `world` when the game keeps it). */
@@ -197,6 +197,22 @@ function graphicsFieldProblem(key: GraphicsSettingKey, f: Record<string, unknown
   if (list || inside) return null;
   const names = `an enum of ${choices.map((c) => graphicsValueName(key, c.value)).join(', ')}`;
   return range === undefined ? names : `a number with min ≥ ${range.min} and max ≤ ${range.max}, or ${names}`;
+}
+
+/**
+ * What a new field that drives an engine setting is: its type, its values or its range, and a default. (A graphics
+ * setting's field shows what the player's game draws with, so its default is only what it holds until then; not so the
+ * frame-rate limit's, which is the game's own.) `levels`: the project's quality levels.
+ */
+export function drivingField(engine: SettingsEngineBinding, levels: readonly { readonly id: string }[] = DEFAULT_QUALITY_LEVELS): Pick<SettingsField, 'type' | 'default' | 'min' | 'max' | 'values'> {
+  if (engine === 'quality') return { type: 'enum', values: [QUALITY_AUTOMATIC, ...levels.map((l) => l.id)], default: QUALITY_AUTOMATIC };
+  if (engine === 'padStyle') return { type: 'enum', values: [...PAD_STYLES], default: 'auto' };
+  if (!isGraphicsSetting(engine)) return { type: 'number', min: 0, max: 1, default: 1 };
+  const { choices, range } = graphicsSetting(engine);
+  const value = graphicsValue(engine, qualityLevelOf(DEFAULT_QUALITY_LEVELS, null), graphicsBaseOf(null));
+  if (typeof value === 'boolean') return { type: 'bool', default: value };
+  if (typeof value === 'number' && range !== undefined) return { type: 'number', min: range.min, max: range.max, default: value };
+  return { type: 'enum', values: choices.map((c) => graphicsValueName(engine, c.value)), default: graphicsValueName(engine, value) };
 }
 
 function validateField(f: unknown, path: string, errors: ModelErrorV2[]): void {

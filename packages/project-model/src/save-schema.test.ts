@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ModelErrorV2 } from './errors';
-import { SAVE_LIMITS, canonicalSaveSchema, saveSlotMetaProblem, settingsDocumentOf, validateSaveSchema, type SaveSchema } from './save-schema';
+import { SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, canonicalSaveSchema, drivingField, saveSlotMetaProblem, settingsDocumentOf, validateSaveSchema, type SaveSchema } from './save-schema';
 
 const problems = (v: unknown): string[] => {
   const errors: ModelErrorV2[] = [];
@@ -82,6 +82,15 @@ describe('the project save schema', () => {
     expect(field({ type: 'number', default: 1.5 })).toEqual(['/saveSchema/settings/0/default']);
     expect(field({ type: 'number', min: 0, max: 100, default: 1 })).toEqual(['/saveSchema/settings/0/engine']);
     expect(field({ type: 'enum', values: ['on', 'off'], default: 'on' })).toEqual(['/saveSchema/settings/0/engine']);
+  });
+
+  it('has a sound field for each engine setting one can drive', () => {
+    for (const engine of SETTINGS_ENGINE_BINDINGS) {
+      expect(problems({ version: 1, slots: 1, settings: [{ key: 'a', ...drivingField(engine), engine }] }), engine).toEqual([]);
+    }
+    expect(drivingField('quality', [{ id: 'potato' }, { id: 'ultra' }])).toEqual({ type: 'enum', values: ['auto', 'potato', 'ultra'], default: 'auto' });
+    expect(drivingField('frameRateCap')).toEqual({ type: 'enum', values: ['30', '60', '120', 'none'], default: 'none' });
+    expect(drivingField('renderScale')).toMatchObject({ type: 'number', min: 0.5, max: 1 });
   });
 
   it('a settings document keeps stored values that still fit, defaults for the rest', () => {
