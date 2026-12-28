@@ -34,8 +34,8 @@
  *
  * Relief is the view's quality level's, as in Play: how finely near
  * surfaces are carved and the world's relief distance scaled by it (the
- * other distances stay the scene's own); a level change reaches each world
- * without reopening it.
+ * other distances stay the scene's own); a change of either, or an edit of
+ * the level, reaches an open world without reopening it.
  *
  * A world's structure grids are drawn where their `voxelStructure` objects
  * stand (their position and yaw), with the world's surface and piece batches
@@ -57,7 +57,8 @@
  * Play.
  */
 import { flowFieldOf } from '@thirdlight/project-model/fluid-flow';
-import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
+import type { QualityLevelConfig } from '@thirdlight/project-model';
+import { resolveVoxelWorld, type ResolvedVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
 import { structureGridBox } from '@thirdlight/project-model/voxel-structure';
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
 import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, WORLD_GRID_ID, worldRelief, type GridPlacement, type PlacedGrid, type ReliefSettings } from '@thirdlight/voxel';
@@ -133,6 +134,12 @@ function structureCells(c: Record<string, unknown>): { min: number[]; max: numbe
 /** Whether the level the view draws at stays (false: the renderer is still coming up, and its graphics card picks one). */
 const levelSettled = (adapter: SceneAdapter): boolean => adapter.qualityLevelSettled?.() !== false;
 
+/** What of a world's settings it is opened again for: all but its relief, which reaches it while it is open. */
+const openedWith = (s: ResolvedVoxelWorld): string => JSON.stringify({ ...s, levels: { ...s.levels, relief: 0 }, reliefSteps: 0 });
+
+/** A world's relief: its quality level's points, the scene's relief distance scaled by the level (never past level 0). */
+const reliefOf = (s: ResolvedVoxelWorld): ReliefSettings => worldRelief({ levels: { ...s.levels, relief: Math.min(s.levels.relief, s.levels.level0) }, reliefSteps: s.reliefSteps });
+
 /** What of a kit read the pieces depend on (the material records read with it reach the draws through `setMaterials`). */
 const kitsKeyOf = (k: ProjectVoxelKits): string => JSON.stringify([k.kits, k.seed, k.damaged ?? []]);
 
@@ -196,10 +203,10 @@ export class SceneVoxels {
    * the swap group, −1 until the worker names it); drawn once none waits.
    */
   private pending: { set: VoxelKitSet | null; groups: Map<string, number> } | null = null;
-  /** Each open world's object (its relief follows the view's quality level). */
-  private readonly components = new Map<string, VoxelWorldComponent>();
-  /** The quality level the open worlds' relief was planned at (null: none yet), and whether worlds wait to be opened until the level is settled. */
-  private readonly level: { relief: string | null; awaited: boolean } = { relief: null, awaited: false };
+  /** Each open world's relief (its object's, at the view's quality level). */
+  private readonly relief = new Map<string, ReliefSettings>();
+  /** The quality level the worlds were last synced at, as the project has it (an edited one is another object; null: none yet), and whether worlds wait to be opened until the level is settled. */
+  private readonly level: { seen: QualityLevelConfig | null; awaited: boolean } = { seen: null, awaited: false };
   /** The open scenes' objects as last synced (null: none yet): a level change syncs them again. */
   private synced: readonly ProjectedEntity[] | null = null;
   /** The material records the tables are built from (kept for draws made again with a new renderer). */
@@ -470,12 +477,6 @@ export class SceneVoxels {
       );
   }
 
-  /** A world's relief at the view's quality level now: its points, the scene's relief distance scaled by the level (never past level 0). */
-  private reliefOf(c: VoxelWorldComponent): ReliefSettings {
-    const at = resolveVoxelWorld(c, this.host.adapter().qualityLevelSettings?.() ?? null);
-    return worldRelief({ levels: { ...at.levels, relief: Math.min(at.levels.relief, at.levels.level0) }, reliefSteps: at.reliefSteps });
-  }
-
   private post(m: SceneVoxelsIn): void {
     this.worker?.postMessage(m);
   }
@@ -531,20 +532,19 @@ export class SceneVoxels {
     this.syncStructures(entities);
     this.syncClear(entities);
     this.syncFlow(entities);
-    const wanted = new Map<string, string>();
-    const settings = new Map<string, ReturnType<typeof resolveVoxelWorld>>();
+    const wanted = new Map<string, ResolvedVoxelWorld>();
     const level = this.host.adapter().qualityLevelSettings?.() ?? null;
+    this.level.seen = level;
     for (const e of entities) {
       const c = e.components['voxelWorld'] as VoxelWorldComponent | undefined;
       if (c === undefined || typeof c.world !== 'string' || wanted.has(c.world)) continue;
       // Resolved at the level the view draws at (its cut, pieces' end and cover reach too): the view loads the level-0
       // chunks Play loads at that level (no level known yet: the scene's own distances).
-      const s = resolveVoxelWorld(c, level);
-      wanted.set(c.world, JSON.stringify(s));
-      settings.set(c.world, s);
+      wanted.set(c.world, resolveVoxelWorld(c, level));
     }
     for (const name of [...this.open.keys()]) {
-      if (wanted.get(name) === this.open.get(name)) continue;
+      const s = wanted.get(name);
+      if (s !== undefined && openedWith(s) === this.open.get(name)) continue;
       this.open.delete(name);
       this.states.delete(name);
       this.problems.delete(name);
@@ -553,7 +553,7 @@ export class SceneVoxels {
       this.views.drop(name);
       this.posted.delete(name);
       this.gridsSent.delete(name);
-      this.components.delete(name);
+      this.relief.delete(name);
       this.drawPending(name);
     }
     // A world opened while the level can still change would be closed and streamed from the start again a moment
@@ -563,19 +563,23 @@ export class SceneVoxels {
       this.host.requestRender();
       return;
     }
-    for (const [name, key] of wanted) {
-      if (this.open.has(name)) continue;
-      const s = settings.get(name)!;
-      const c = entities.find((e) => (e.components['voxelWorld'] as VoxelWorldComponent | undefined)?.world === name)!.components['voxelWorld'] as VoxelWorldComponent;
+    for (const [name, s] of wanted) {
+      const relief = reliefOf(s);
+      const was = this.relief.get(name);
+      this.relief.set(name, relief);
+      if (this.open.has(name)) {
+        // One whose kits are still being read opens with it.
+        if (this.posted.has(name) && (was?.n !== relief.n || was.radius !== relief.radius)) this.post({ t: 'relief', world: name, relief });
+        continue;
+      }
+      const key = openedWith(s);
       this.start();
       this.open.set(name, key);
-      this.components.set(name, c);
       void this.currentKits().then((kits) => {
         // Closed (or opened again with other settings) while the kits were read.
         if (this.open.get(name) !== key) return;
         this.posted.add(name);
-        const relief = this.reliefOf(c);
-        this.level.relief = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
+        const relief = this.relief.get(name)!;
         this.post({ t: 'open', world: name, url: source.url(name), headers: source.headers, workerUrl: new URL(DERIVE_SCRIPT, document.baseURI).href, ring: s.ring, levels: { ...s.levels, relief: relief.radius * VOXEL_SIZE_M }, collision: s.collision, sectionEdge: s.sectionEdge, reliefSteps: relief.n, kits: kits.kits, pieceSeed: kits.seed, damaged: kits.damaged ?? [] });
         if (this.sent.focus !== null) this.post({ t: 'focus', x: this.sent.focus[0], y: this.sent.focus[1], z: this.sent.focus[2] });
         this.plants?.opened(name);
@@ -760,16 +764,8 @@ export class SceneVoxels {
       this.clearWait = 0;
       this.syncClear(this.clearFrom);
     }
-    // The view's quality level changed: a world whose rings the level changes opens again with them; every other's relief follows it.
-    const level = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
-    if (level !== this.level.relief) {
-      this.level.relief = level;
-      if (this.synced !== null) this.sync(this.synced);
-      for (const name of this.posted) {
-        const c = this.components.get(name);
-        if (c !== undefined) this.post({ t: 'relief', world: name, relief: this.reliefOf(c) });
-      }
-    }
+    // The view's quality level changed, or was edited: a world whose rings that changes opens again with them; every other's relief follows it.
+    if ((this.host.adapter().qualityLevelSettings?.() ?? null) !== this.level.seen && this.synced !== null) this.sync(this.synced);
     const f = this.sent.focus;
     // A move within a cell changes nothing the streamer plans with.
     if (f !== null && Math.abs(f[0] - at.x) < 0.5 && Math.abs(f[1] - at.y) < 0.5 && Math.abs(f[2] - at.z) < 0.5) return;
@@ -814,7 +810,7 @@ export class SceneVoxels {
     this.gridsSent.clear();
     this.open.clear();
     this.posted.clear();
-    this.components.clear();
+    this.relief.clear();
     this.states.clear();
     this.sent.focus = null;
     this.sent.layer.at = null;

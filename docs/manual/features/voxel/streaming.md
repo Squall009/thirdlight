@@ -160,7 +160,8 @@ only ever recesses. It needs WebGPU.
 - A material paint (material or wetness), another height map or another height
   depth shows at once and rebuilds nothing.
 - **Where it is drawn.** Play, exports and the editor's Scene view (at the
-  view's quality level). The voxel world page draws none.
+  view's quality level; a change of that level's **Voxel relief** shows there
+  as you make it). The voxel world page draws none.
 - **What draws a chunk flat.** A [projected decal](../decals.md) on it (a
   bullet mark, a stain) or something see-through seen behind it: the whole 16 m
   chunk is then drawn flat until that goes, and the walls beside it come to
