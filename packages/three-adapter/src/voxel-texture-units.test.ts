@@ -4,7 +4,7 @@
  * on the Iris Xe and draws a plain fallback (texture-unit-guard.ts). The scene has the sun's shadow with contact
  * shadows and the sun field's march, the light volume, the local lights' clusters with their shadows and tables,
  * ambient occlusion and reflections, the environment, projected decals and see-through armed with its cell mask. The
- * programs are drawn by the real views over a real derive: the near surface with texture sets, kit pieces wearing a
+ * programs are drawn by the real views over a real derive: the near surface with texture sets, flat and carved, kit pieces wearing a
  * textured kit material, the liquid of a chunk, the fog march and its composite (fog-march.ts), the far fog (voxel-far-gas.ts), the far shade (the visibility pass's one shade), the far
  * bricks' direct march (the pass off: `?farVisibility=off`, or no visibility pass), the far meshes, and a ground-cover
  * species' draw.
@@ -14,7 +14,7 @@
  * binds) tinted by their cells' materials (the surface's table, a storage buffer): neither binds a texture. Static
  * props' surface-cache read is counted with the lit mesh kinds (lit-texture-units.test.ts).
  *
- * A bound: every voxel program within the budget a stage (the near surface and kit pieces, each with decals and
+ * A bound: every voxel program within the budget a stage (the near surface, flat and carved, and kit pieces, each with decals and
  * without, named; then the far shade, the direct march, the far meshes and every other), drawn with the material its object draws (a local-light mode's
  * variant), and its fragment stage within WebGPU's default storage buffers, where the tables read by index went.
  * The material pool's albedo has two slot classes (voxel-material-pool.ts): the near surface binds the three full maps
@@ -66,6 +66,7 @@ import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
 import { voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
 import type { VoxelGridRenderer } from './voxel-grid-store';
+import { VoxelReliefDraw } from './voxel-relief-draw';
 import { createVoxelSurface } from './voxel-surface';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
@@ -160,6 +161,7 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
     else if (m.name === 'voxel liquid') programs['liquid'] ??= m;
     else if (m.material === surface.material) programs['near surface'] ??= m;
   });
+  programs['carved'] = new VoxelReliefDraw(view.root, surface, true, 0).mesh;
   // The pieces wear a kit material's textured look (a kit naming a project material), as a kit with a set draws, tinted
   // by their cells' materials as the view draws them; the untinted look beside it shows what the tint costs.
   const piece = programs['kit pieces'];
@@ -265,7 +267,7 @@ async function countUnits(low = false): Promise<Record<string, { vertex: number;
       counts[`${name} (untinted)`] = stageTexturesOfMesh(r, scene, mesh);
       mesh.material = tinted;
     }
-    if (name === 'near surface' || name === 'kit pieces') {
+    if (name === 'near surface' || name === 'carved' || name === 'kit pieces') {
       const own = mesh.material as THREE.Material;
       mesh.material = decalVariant(own, decals);
       counts[`${name} + decals`] = stageTexturesOfMesh(r, scene, mesh);
@@ -280,11 +282,11 @@ let worstAtHigh: ReturnType<typeof countUnits> | null = null;
 const worstCounts = (): ReturnType<typeof countUnits> => (worstAtHigh ??= countUnits());
 
 describe('voxel programs and the texture-unit budget', () => {
-  it('every voxel program under the worst scene binds at most the budget a stage: near, near + decals, kit, kit + decals, then the far shade, the direct march, the far meshes and every other', async () => {
+  it('every voxel program under the worst scene binds at most the budget a stage: near, near + decals, carved, carved + decals, kit, kit + decals, then the far shade, the direct march, the far meshes and every other', async () => {
     const counts = await worstCounts();
     console.log(`voxel program texture units (vertex/fragment, fragment storage buffers): ${Object.entries(counts).map(([k, c]) => `${k} ${c.vertex}/${c.fragment}, ${c.fragmentBuffers}`).join('; ')}`);
     for (const [k, c] of Object.entries(counts)) console.log(`${k} fragment textures: ${c.names.join(', ')}`);
-    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'far fog', 'liquid', 'fog march', 'fog march composite', 'fog march + presence', 'ground cover'];
+    const named = ['near surface', 'near surface + decals', 'carved', 'carved + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'far fog', 'liquid', 'fog march', 'fog march composite', 'fog march + presence', 'ground cover'];
     for (const name of named) expect(counts[name], `${name} was not built`).toBeDefined();
     const wrong: string[] = [];
     for (const [name, c] of Object.entries(counts)) {
