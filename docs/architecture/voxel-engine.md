@@ -1570,10 +1570,11 @@ again (`storage-growth.ts`). A streamed texture changes levels the same way wher
 (`texture-stages.ts`: an array, a large picture): the larger one is filled beside the drawn one over frames, then exchanged
 for it; of an array only the mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
 is in the world and rest, drawing nothing, until a view is in it. The stack (`environment-post.ts`) is built for what it
-holds, never for a number or a colour table: bloom, the grading, the depth of field and the fog volumes rest in it too,
+holds, never for a number or a colour table: bloom, the grading, the depth of field, the ambient occlusion (which every
+lit program reads: a menu without it and a level with it are drawn with the same ones) and the fog volumes rest in it too,
 those of the project's look, the presets and the loaded scenes' looks from the first picture, others from when a look or a
 scene first had them until nothing is on the screen. Where a look or a scene needs another stack (another tone mapping or
-anti-aliasing, occlusion, the first fog volume), the one there goes on being drawn while the next goes through its frame
+anti-aliasing, the first fog volume), the one there goes on being drawn while the next goes through its frame
 without the GPU and has its programs made, a few a frame (`stack-rehearsal.ts`, the arbiter's `postStack` slice); where
 the scene's programs are others for it (its samples, its outputs, the screen's own lights) everything in view is built
 for it beside the frames too (`next-picture.ts`), and then it takes over in one frame. A quality change and a capture

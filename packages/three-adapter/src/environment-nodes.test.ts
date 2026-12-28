@@ -774,6 +774,28 @@ describe('environment renderer on WebGPURenderer', () => {
       env.dispose();
     });
 
+    it('has the occlusion of a look to come at rest, but where the settings or the quality level leave it out of every look', () => {
+      const occluded = { antialias: 'fxaa', ssao: { enabled: true, radius: 0.3, intensity: 0.8 } };
+      const { env, draw } = playing([{ post: occluded }]);
+      const last = (): (typeof built)[number] => built.at(-1)!;
+      draw({ antialias: 'fxaa' });
+      expect([last().plan.ao?.kind, last().params.at(-1)!.ao]).toEqual(['gtao', null]);
+      draw(occluded);
+      expect(last().params.at(-1)!.ao).toEqual({ radius: 0.3, intensity: 0.8 });
+      draw({ antialias: 'fxaa' });
+      expect([built.length, last().params.at(-1)!.ao]).toEqual([1, null]);
+      env.setRender({ ao: 'off' });
+      draw();
+      expect([built.length, last().plan.ao]).toEqual([2, null]);
+      env.setRender({ ao: 'ssao' });
+      draw();
+      expect([built.length, last().plan.ao?.kind]).toEqual([3, 'ssao']);
+      env.setQuality(qualityLevelOf(DEFAULT_QUALITY_LEVELS, 'medium'));
+      draw();
+      expect([built.length, last().plan.ao]).toEqual([4, null]);
+      env.dispose();
+    });
+
     it('puts its numbers and its colour table into the stack there is; the table there stays until the next is read', async () => {
       const [a, b] = [new THREE.Texture(), new THREE.Texture()];
       const { env, draw } = playing([], { a, b });
