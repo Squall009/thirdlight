@@ -23,11 +23,18 @@ import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 
 import { MOTION_TARGET, motionNodeOf } from './motion-vectors';
 import type { NeedsRefresh, RefreshDraw } from './observer-refresh';
+import { isPlaceNode } from './place-nodes';
 import { textureDisposals } from './texture-disposals';
 
 type Value = number | boolean | { x: number; y: number; z: number; w: number; r: number; g: number; b: number; elements: ArrayLike<number> };
 
 interface InputNode {
+  readonly type?: string;
+  /** What a node of the object's place works out (`worldMatrix`, `viewPosition`). */
+  readonly scope?: string;
+  /** The object a reference reads (null: the one drawn). */
+  readonly object?: unknown;
+  readonly isTextureNode?: boolean;
   value: unknown;
   readonly isUniformNode?: boolean;
   readonly isUniformGroup?: boolean;
@@ -65,7 +72,7 @@ interface ProgramBinding {
 
 type Buffered = { readonly version: number; readonly usage: number; readonly isIndirectStorageBufferAttribute?: boolean };
 
-interface ProgramState {
+export interface ProgramState {
   readonly bindings: readonly { readonly bindings: readonly ProgramBinding[] }[];
   readonly updateNodes: readonly InputNode[];
   readonly updateBeforeNodes: readonly InputNode[];
@@ -73,17 +80,17 @@ interface ProgramState {
 }
 
 /** What the rule reads of a render object beyond {@link RefreshDraw}. */
-interface InputsDraw extends RefreshDraw {
+export interface InputsDraw extends RefreshDraw {
   readonly renderer: object;
   readonly scene: object;
   readonly material: object;
   getNodeBuilderState(): ProgramState;
   /** three's record of the buffers it holds: the bindings' too. */
-  readonly _geometries: { readonly attributes: { readonly disposeVersion: number; update(attribute: Buffered, type: number): void } };
+  readonly _geometries: { readonly attributes: { readonly disposeVersion: number; has(attribute: Buffered): boolean; update(attribute: Buffered, type: number): void } };
 }
 
 /** three's node frame: one for all draws, aimed at the draw it is asked for. */
-interface AimedFrame {
+export interface AimedFrame {
   renderer: object;
   scene: object;
   object: object;
@@ -102,16 +109,26 @@ const DYNAMIC = 35048 satisfies typeof THREE.DynamicDrawUsage;
 const FLOATS = { number: 1, xy: 2, xyz: 3, xyzw: 4, rgb: 3, m3: 9, m4: 16 } as const;
 type Kind = keyof typeof FLOATS;
 
+type InputUniform = { readonly node: InputNode; readonly kind: Kind };
+
 /** What a program's draws are given of their own. */
-interface Inputs {
+export interface Inputs {
   /** The nodes that do something once before the first draw of a render or a frame. */
   readonly before: readonly InputNode[];
   /** The nodes that work out a value for the object drawn. */
   readonly runs: readonly InputNode[];
-  readonly uniforms: readonly { readonly node: InputNode; readonly kind: Kind }[];
+  readonly uniforms: readonly InputUniform[];
   readonly floats: number;
   readonly textures: readonly { readonly value: THREE.Texture }[];
   readonly buffers: readonly { readonly value: Buffered }[];
+  /** The nodes whose value hangs on something of the object other than its place, and the uniforms they give. */
+  readonly own: readonly InputNode[];
+  readonly ownUniforms: readonly InputUniform[];
+  readonly ownFloats: number;
+  /** The nodes whose value every object in the same material has, and the uniforms that are no object's own. */
+  readonly common: readonly InputNode[];
+  readonly commonUniforms: readonly InputUniform[];
+  readonly commonFloats: number;
 }
 
 /** What a draw was last given. */
@@ -147,6 +164,27 @@ function settled(t: THREE.Texture): boolean {
   return f.isStorageTexture !== true || f.mipmapsAutoUpdate !== true || !(t.generateMipmaps || t.mipmaps.length > 0);
 }
 
+/** three's uniforms of a texture as its node reads it (its matrix, whether it is upside down): they hang on the texture alone. */
+interface TextureUniforms {
+  readonly _matrixUniform?: object | null;
+  readonly _flipYUniform?: object | null;
+}
+
+/** What a node that works out a value for each object reads: the object's `place`, what all objects in the material have in `common`, or (as far as one can tell) more of the object, its `own`. */
+function readsOf(n: InputNode, ofTextures: ReadonlySet<unknown>): 'place' | 'common' | 'own' {
+  if (isPlaceNode(n)) return 'place';
+  if (ofTextures.has(n)) return 'common';
+  // One given a function of its own to work it out may read anything.
+  if (Object.hasOwn(n, 'update')) return 'own';
+  if (n.type === 'MaterialReferenceNode' || n.isTextureNode === true) return 'common';
+  return n.type === 'ReferenceNode' && n.object !== null && n.object !== undefined ? 'common' : 'own';
+}
+
+/** The uniform a node's update gives its value to (undefined: not known). */
+const givesTo = (n: InputNode): InputNode | undefined => (n.isUniformNode === true ? n : (n.uniformNode ?? n.node));
+
+const floatsOf = (uniforms: readonly InputUniform[]): number => uniforms.reduce((n, u) => n + FLOATS[u.kind], 0);
+
 /** What the draws of a built program are given of their own (null: it reads what cannot be compared). */
 export function programInputs(state: ProgramState): Inputs | null {
   if (state.updateAfterNodes.length > 0 || state.updateBeforeNodes.some((n) => n.getUpdateBeforeType() === 'object')) return null;
@@ -178,11 +216,22 @@ export function programInputs(state: ProgramState): Inputs | null {
   const runs = state.updateNodes.filter((n) => {
     if (n.getUpdateType() !== 'object' || n.isUniformGroup === true || (n as unknown) === motion) return false;
     // One whose value goes to what draws share is run once a render, with the shared refresh.
-    const writes = n.isUniformNode === true ? n : (n.uniformNode ?? n.node);
+    const writes = givesTo(n);
     return writes === undefined || own.has(writes) || !shared.has(writes);
   });
   const uniforms = [...own].map(([node, kind]) => ({ node, kind }));
-  return { before: state.updateBeforeNodes, runs, uniforms, floats: uniforms.reduce((n, u) => n + FLOATS[u.kind], 0), textures: [...textures], buffers: [...buffers] };
+  const ofTextures = new Set([...textures].flatMap((t) => [(t as TextureUniforms)._matrixUniform, (t as TextureUniforms)._flipYUniform]));
+  const reading = (what: ReturnType<typeof readsOf>): InputNode[] => runs.filter((n) => readsOf(n, ofTextures) === what);
+  const byPlace = new Set(reading('place').map(givesTo));
+  const ownRuns = reading('own');
+  const byObject = new Set(ownRuns.map(givesTo));
+  const ownUniforms = uniforms.filter((u) => byObject.has(u.node));
+  const commonUniforms = uniforms.filter((u) => !byObject.has(u.node) && !byPlace.has(u.node));
+  return {
+    before: state.updateBeforeNodes, runs, uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
+    own: ownRuns, ownUniforms, ownFloats: floatsOf(ownUniforms),
+    common: reading('common'), commonUniforms, commonFloats: floatsOf(commonUniforms),
+  };
 }
 
 /** Bring `values` from `at` up to `v`: whether anything differed (what is not there differs always). */
@@ -218,8 +267,7 @@ function take(values: Float64Array, at: number, kind: Kind, v: Value | null | un
   return true;
 }
 
-function newGiven(p: Inputs): Given {
-  const { floats, textures, buffers } = p;
+function newGiven(floats: number, { textures, buffers }: Inputs): Given {
   return {
     values: new Float64Array(floats).fill(Number.NaN),
     textures: textures.map(() => null),
@@ -246,20 +294,37 @@ function doBefore(p: Inputs, d: InputsDraw, frame: AimedFrame): void {
   }
 }
 
-/** Bring what `d` was given up to what its program reads now: whether a refresh would write anything. */
-function changedInputs(p: Inputs, g: Given, d: InputsDraw, frame: unknown): boolean {
-  let changed = false;
-  for (let i = 0; i < p.runs.length; i += 1) {
-    const n = p.runs[i]!;
+/** Have `nodes` work their values out for the draw `frame` is aimed at. */
+function run(nodes: readonly InputNode[], frame: unknown): void {
+  for (let i = 0; i < nodes.length; i += 1) {
+    const n = nodes[i]!;
     n.updateReference(frame);
     n.update(frame);
   }
+}
+
+/** Bring `values` up to what `uniforms` hold: whether any differed. */
+function takeAll(uniforms: readonly InputUniform[], values: Float64Array): boolean {
+  let changed = false;
   let at = 0;
-  for (let i = 0; i < p.uniforms.length; i += 1) {
-    const u = p.uniforms[i]!;
-    if (take(g.values, at, u.kind, u.node.value as Value)) changed = true;
+  for (let i = 0; i < uniforms.length; i += 1) {
+    const u = uniforms[i]!;
+    if (take(values, at, u.kind, u.node.value as Value)) changed = true;
     at += FLOATS[u.kind];
   }
+  return changed;
+}
+
+/** Bring what `d` was given up to what its program reads now: whether a refresh would write anything. */
+function changedInputs(p: Inputs, g: Given, d: InputsDraw, frame: unknown): boolean {
+  run(p.runs, frame);
+  const values = takeAll(p.uniforms, g.values);
+  return changedBinds(p, g, d) || values;
+}
+
+/** Bring the textures and buffers `d` was given up to those its program reads now: whether they are to be bound again. */
+function changedBinds(p: Inputs, g: Given, d: InputsDraw): boolean {
+  let changed = false;
   const { versions } = g;
   const { attributes } = d._geometries;
   const n = p.textures.length;
@@ -292,9 +357,62 @@ function changedInputs(p: Inputs, g: Given, d: InputsDraw, frame: unknown): bool
   const disposed = attributes.disposeVersion;
   if (g.disposed !== disposed) {
     g.disposed = disposed;
-    changed = true;
+    // Something was disposed somewhere, as with every piece that leaves a level: it matters to a draw only where it was
+    // a buffer of its own (its vertex buffers three's compare looks for).
+    for (let i = 0; i < p.buffers.length; i += 1) if (!attributes.has(p.buffers[i]!.value)) changed = true;
   }
   return changed;
+}
+
+/** What the draws of one program in one material are given alike, looked at once a render for all of them (`kept-draws.ts`). */
+export class CommonInputs {
+  private readonly given: Given;
+  private renderId = Number.NaN;
+  private valuesAt = Number.NaN;
+  private changes = 0;
+
+  constructor(readonly inputs: Inputs) {
+    this.given = newGiven(inputs.commonFloats, inputs);
+  }
+
+  /** Whether the material's values are to be looked at again: once for each `at` (`static-draws.ts`: a frame, as every draw's material is). */
+  due(at: number): boolean {
+    return this.valuesAt !== at;
+  }
+
+  /**
+   * A number that is another one once anything they are given alike changed. `d`: any draw of them; `frame` aimed at it
+   * (null: the values are not {@link due}). What they bind is looked at once a render.
+   */
+  stamp(d: InputsDraw, frame: AimedFrame | null, renderId: number, at: number): number {
+    let changed = false;
+    if (frame !== null && this.valuesAt !== at) {
+      this.valuesAt = at;
+      run(this.inputs.common, frame);
+      changed = takeAll(this.inputs.commonUniforms, this.given.values);
+    }
+    if (this.renderId !== renderId) {
+      this.renderId = renderId;
+      if (changedBinds(this.inputs, this.given, d)) changed = true;
+    }
+    if (changed) this.changes += 1;
+    return this.changes;
+  }
+}
+
+const inputsOf = new WeakMap<ProgramState, Inputs | null>();
+
+/** {@link programInputs}, worked out once for each program. */
+export function inputsOfProgram(state: ProgramState): Inputs | null {
+  let inputs = inputsOf.get(state);
+  if (inputs === undefined) inputsOf.set(state, (inputs = programInputs(state)));
+  return inputs;
+}
+
+/** Bring `values` up to what a program works out from the object `frame` is aimed at, its place aside: whether any differed. */
+export function ownInputsChanged(p: Inputs, values: Float64Array, frame: AimedFrame): boolean {
+  run(p.own, frame);
+  return takeAll(p.ownUniforms, values);
 }
 
 /** The page flag that leaves every draw with nodes to three's full refresh (`?nodeInputs=off`: a diagnostic comparison). */
@@ -320,10 +438,10 @@ export function refreshOnInputChange(base: NeedsRefresh): NeedsRefresh {
   return (renderObject, frame) => {
     const refresh = base(renderObject, frame);
     const d = renderObject as InputsDraw;
-    if (inputs === undefined) inputs = programInputs(d.getNodeBuilderState());
+    if (inputs === undefined) inputs = inputsOfProgram(d.getNodeBuilderState());
     if (inputs === null) return FULL;
     let g = given.get(d);
-    if (g === undefined) given.set(d, (g = newGiven(inputs)));
+    if (g === undefined) given.set(d, (g = newGiven(inputs.floats, inputs)));
     if (refresh === FULL) {
       g.stale = true;
       return FULL;

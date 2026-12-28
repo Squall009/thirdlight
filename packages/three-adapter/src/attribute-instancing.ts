@@ -26,10 +26,11 @@ import { add, attribute, Fn, instanceIndex, mat3, mat4, normalLocal, positionLoc
 import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
 import { morphed } from './batch-morphs';
 import { disposeSharingGeometry } from './dispose';
+import { choosesWhatIsDrawn } from './draw-hooks';
 import type { N } from './effects-tsl';
 import { instanceSphereBounds } from './instance-prepare';
 import { lastMatrixOf } from './last-places';
-import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
+import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
 import { addStaticDrawScope, FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
@@ -384,28 +385,50 @@ const applyColumns = Fn((builder: NodeBuilder) => {
   if (b.hasGeometryAttribute?.('tangent') === true) (tangentLocal as unknown as { assign(v: unknown): void }).assign((mat3(m as never) as unknown as { mul(v: unknown): unknown }).mul(tangentLocal));
 }, 'void');
 
+/** What a culled draw's vertex stage reads: its list, its range, the pools (each may be made anew). */
+interface CulledReads {
+  list: number;
+  base: number;
+  copies: number;
+  cap: number;
+  matrices: unknown;
+  slots: unknown;
+  lists: unknown;
+  depth?: unknown;
+}
+
+const NOTHING_CULLED: CulledReads = { list: 0, base: 0, copies: 0, cap: 0, matrices: NO_MATRICES, slots: NO_SLOTS, lists: NO_LISTS };
+const culledReadsOf = (o: THREE.Object3D): CulledReads => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined) ?? NOTHING_CULLED;
+
+/** Whether a draw of `o` reads what it read when `was` was taken. */
+function readsAsCulled(was: CulledReads, o: THREE.Object3D): boolean {
+  const c = culledReadsOf(o);
+  return was.list === c.list && was.base === c.base && was.copies === c.copies && was.cap === c.cap && was.matrices === c.matrices && was.slots === c.slots && was.lists === c.lists && was.depth === (c.depth ?? null);
+}
+
+const takeCulled = (o: THREE.Object3D): CulledReads => {
+  const { list, base, copies, cap, matrices, slots, lists, depth } = culledReadsOf(o);
+  return { list, base, copies, cap, matrices, slots, lists, depth: depth ?? null };
+};
+
 /** What a culled draw's vertex stage last read, per render object (each camera's draw has its own). */
-const culledSeen = new WeakMap<object, { list: number; base: number; copies: number; cap: number; matrices: unknown; slots: unknown; lists: unknown; depth: unknown }>();
+const culledSeen = new WeakMap<object, CulledReads>();
 
 /** A full refresh whenever what the render object's culled draw reads changed since its last draw, else three's own answer. */
 function refreshOnCulledChange(base: NeedsRefresh): NeedsRefresh {
-  return (renderObject, frame) => {
+  const refreshed: NeedsRefresh = (renderObject, frame) => {
     const refresh = base(renderObject, frame);
-    const c = renderObject.object.userData[CULLED_COPIES_KEY] as CulledCopies | undefined;
-    const list = c?.list ?? 0;
-    const base0 = c?.base ?? 0;
-    const copies = c?.copies ?? 0;
-    const cap = c?.cap ?? 0;
-    const matrices = c?.matrices ?? NO_MATRICES;
-    const slots = c?.slots ?? NO_SLOTS;
-    const lists = c?.lists ?? NO_LISTS;
-    const depth = c?.depth ?? null;
     const was = culledSeen.get(renderObject);
-    if (was !== undefined && was.list === list && was.base === base0 && was.copies === copies && was.cap === cap && was.matrices === matrices && was.slots === slots && was.lists === lists && was.depth === depth) return refresh;
-    if (was === undefined) culledSeen.set(renderObject, { list, base: base0, copies, cap, matrices, slots, lists, depth });
-    else Object.assign(was, { list, base: base0, copies, cap, matrices, slots, lists, depth });
+    if (was !== undefined && readsAsCulled(was, renderObject.object)) return refresh;
+    culledSeen.set(renderObject, takeCulled(renderObject.object));
     return RenderObjectRefreshType.FULL;
   };
+  return watched(refreshed, {
+    own: ({ object }) => {
+      const was = takeCulled(object);
+      return () => readsAsCulled(was, object);
+    },
+  });
 }
 
 let installed = false;
@@ -969,7 +992,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     showIfDrawn();
   };
   // Per pass: the view draws those in view, any other camera (a shadow map) all that are drawn.
-  mesh.onBeforeRender = (_r, scene, camera) => {
+  mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => {
     // A culler on the GPU takes the draw before its first render object is made (its build reads the copies by list).
     if (!drawnOnce) {
       (scene?.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(handle);
@@ -981,7 +1004,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     else geometry.instanceCount = includedCount;
     // The view's culled draw draws what the GPU kept of those in view; every other pass draws as above.
     handle.indirect?.draw(geometry, view);
-  };
+  });
   const marker = new THREE.InterleavedBufferAttribute(buffer, 1, CULLED_MARKER_FLOAT);
   const bySlot = {
     version: 0,

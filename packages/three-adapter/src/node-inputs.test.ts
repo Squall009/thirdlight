@@ -23,7 +23,7 @@ const pixel = (): THREE.DataTexture => {
 describe('draws of materials with nodes', () => {
   let draw: ProgramRenderer;
   let sent: object[];
-  let geometries: { attributes: { update(a: object): void; disposeVersion: number } };
+  let geometries: { attributes: { update(a: object): void; has(a: object): boolean; disposeVersion: number } };
   let renderer: object;
   /** `n` renders of a mesh: whether each refreshed it fully. */
   const renders = (mesh: THREE.Mesh, n: number): boolean[] =>
@@ -114,6 +114,26 @@ describe('draws of materials with nodes', () => {
     expect(sent).toEqual([buffer]);
     rows.value = attributeArray(8, 'vec4').value;
     expect(renders(mesh, 2)).toEqual([true, false]);
+  });
+
+  it('stand when something is disposed somewhere, and are refreshed when it was a buffer of theirs', () => {
+    const rows = attributeArray(4, 'vec4');
+    const m = new MeshStandardNodeMaterial();
+    m.positionNode = positionLocal.add(rows.element(instanceIndex).xyz);
+    const { attributes } = geometries;
+    const { has } = attributes;
+    let gone: object | null = null;
+    attributes.has = (buffer) => buffer !== gone;
+    try {
+      const mesh = settled(m);
+      attributes.disposeVersion += 1;
+      expect(renders(mesh, 2)).toEqual([false, false]);
+      gone = rows.value;
+      attributes.disposeVersion += 1;
+      expect(renders(mesh, 1)).toEqual([true]);
+    } finally {
+      attributes.has = has;
+    }
   });
 
   it('are refreshed in the very render whose own work before the draw changed what they read', () => {

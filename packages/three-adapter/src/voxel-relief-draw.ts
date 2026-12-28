@@ -26,6 +26,7 @@ import { NO_RELIEF, RELIEF_STEP_PIXELS, reliefFade, VOXEL_SIZE_M, type ReliefPar
 import type { WebGPURenderer } from 'three/webgpu';
 
 import { disposeSharingGeometry } from './dispose';
+import { choosesWhatIsDrawn, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import type { N } from './effects-tsl';
 import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { drawnLive, programRefused } from './node-builds';
@@ -110,7 +111,6 @@ export interface VoxelReliefStats {
 /** Chunk (x, y, z) as one number (a world is far less than 2¹⁶ chunks a side). */
 export const reliefPlaceKey = (x: number, y: number, z: number): number => ((x + 32768) * 65536 + (y + 32768)) * 65536 + (z + 32768);
 
-const NO_HOOK = (): void => undefined;
 const _eye = new THREE.Vector3();
 const _stand = new THREE.Matrix4();
 
@@ -371,16 +371,16 @@ export class VoxelReliefDraw {
     const { geometry } = mesh;
     keepFromOcclusion(mesh, cut, KEPT_AS_CUT);
     mesh.onBeforeRender = !cut
-      ? NO_HOOK
-      : (renderer, scene, camera) => {
+      ? NO_BEFORE_RENDER
+      : choosesWhatIsDrawn((renderer, scene, camera) => {
           if (!this.cameras.includes(camera) || (drawnLive(renderer, scene, camera) && this.mayBeMissing(scene))) return;
           const { count } = geometry.index!;
           const rest = count - s.part!.bodyIndices;
           // A range past the end is no draw at all; one of nothing would be, and WebGPU warns of it.
           geometry.setDrawRange(rest > 0 ? 0 : count + 1, rest);
-        };
+        });
     // Everything else that reads or draws it takes all of it.
-    mesh.onAfterRender = !cut ? NO_HOOK : () => geometry.setDrawRange(0, Infinity);
+    mesh.onAfterRender = !cut ? NO_AFTER_RENDER : choosesWhatIsDrawn(() => geometry.setDrawRange(0, Infinity));
   }
 
   stats(): VoxelReliefStats {

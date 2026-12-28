@@ -24,7 +24,7 @@ import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 
 import { MOTION_TARGET } from './motion-vectors';
 import { NODE_INPUTS_URL_PARAM, refreshOnInputChange, setInputRefresh } from './node-inputs';
-import { addRefreshRule, asksInputs, FIXED_NODES_KEY, type FixedNodesTracker, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
+import { addRefreshRule, asksInputs, FIXED_NODES_KEY, watched, type FixedNodesTracker, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
 import { pageSearch } from './renderer-factory';
 import { textureDisposals, type DisposalCounter } from './texture-disposals';
 
@@ -78,7 +78,8 @@ export function markFixedNodes(material: THREE.Material, tracker: FixedNodesTrac
 export function installInputRefresh(): void {
   if (new URLSearchParams(pageSearch()).get(NODE_INPUTS_URL_PARAM) === 'off') return;
   // A material fixed by its own tracker, and a build whose draws are three's to refresh, keep their rule.
-  if (!addRefreshRule('node-inputs', (needs, builder) => (asksInputs(builder) ? refreshOnInputChange(needs) : null))) return;
+  // (What a program reads, a kept draw asks by itself: `kept-draws.ts`.)
+  if (!addRefreshRule('node-inputs', (needs, builder) => (asksInputs(builder) ? watched(refreshOnInputChange(needs), {}) : null))) return;
   setInputRefresh(true);
   addStaticDrawScope(asksInputs);
 }
@@ -122,7 +123,7 @@ export function staticDrawsFrame(renderer?: object): void {
 }
 
 /** When a material's or geometry's look is due again: the frame, or the render without a frame driver. */
-const pollMark = (renderer: object, renderId: number): number => {
+export const pollMark = (renderer: object, renderId: number): number => {
   const f = rendererFrames.get(renderer) ?? globalFrames;
   return f > 0 ? -f : renderId;
 };
@@ -618,10 +619,37 @@ function pollMaterial(look: MaterialLook): boolean {
   return changed;
 }
 
+/** A material's values as they are looked at once a frame ({@link materialStamp}). */
+export type { MaterialLook, GeometryLook };
+export { materialLookOf, geometryLookOf };
+
+/** A number that is another one once `look`'s material has other values than it was last looked at with. */
+export function materialStamp(look: MaterialLook, renderer: object, renderId: number): number {
+  const at = pollMark(renderer, renderId);
+  if (look.renderId !== at) {
+    look.renderId = at;
+    pollMaterial(look);
+  }
+  return look.stamp;
+}
+
+/** A number that is another one once `look`'s geometry has other buffers, contents or range than it was last looked at with. */
+export function geometryStamp(look: GeometryLook, renderer: object, renderId: number): number {
+  const at = pollMark(renderer, renderId);
+  if (look.renderId !== at) {
+    look.renderId = at;
+    pollGeometry(look);
+  }
+  return look.stamp;
+}
+
 // ---- geometries
 
 interface GeometryLook extends Look {
   readonly geometry: THREE.BufferGeometry;
+  /** As {@link Look.stamp}, but of which buffers it has alone, and of what was written into them. */
+  buffers: number;
+  writes: number;
   /** Per attribute: its buffer's identity and version, in the geometry's order; then the index's, then the draw range. */
   readonly seen: unknown[];
 }
@@ -631,45 +659,48 @@ const geometryLooks = new WeakMap<THREE.BufferGeometry, GeometryLook>();
 function geometryLookOf(g: THREE.BufferGeometry): GeometryLook {
   let look = geometryLooks.get(g);
   if (look === undefined) {
-    look = { geometry: g, seen: [], renderId: Number.NaN, stamp: 0 };
+    look = { geometry: g, seen: [], renderId: Number.NaN, stamp: 0, buffers: 0, writes: 0 };
     pollGeometry(look);
     geometryLooks.set(g, look);
   }
   return look;
 }
 
-function pollGeometry(look: GeometryLook): boolean {
+function pollGeometry(look: GeometryLook): void {
   const g = look.geometry;
   const seen = look.seen;
   let at = 0;
-  let changed = false;
+  let others = false;
+  let written = false;
+  let range = false;
   for (const name in g.attributes) {
     const a = g.attributes[name]!;
     const data = (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute === true ? (a as THREE.InterleavedBufferAttribute).data : (a as THREE.BufferAttribute);
     const ver = data.version;
-    if (seen[at] !== data) { seen[at] = data; changed = true; }
+    if (seen[at] !== data) { seen[at] = data; others = true; }
     at += 1;
-    if (seen[at] !== ver) { seen[at] = ver; changed = true; }
+    if (seen[at] !== ver) { seen[at] = ver; written = true; }
     at += 1;
   }
   const idx = g.index;
   const idxVer = idx?.version ?? -1;
   const start = g.drawRange.start;
   const count = g.drawRange.count;
-  if (seen[at] !== idx) { seen[at] = idx; changed = true; }
+  if (seen[at] !== idx) { seen[at] = idx; others = true; }
   at += 1;
-  if (seen[at] !== idxVer) { seen[at] = idxVer; changed = true; }
+  if (seen[at] !== idxVer) { seen[at] = idxVer; written = true; }
   at += 1;
-  if (seen[at] !== start) { seen[at] = start; changed = true; }
+  if (seen[at] !== start) { seen[at] = start; range = true; }
   at += 1;
-  if (seen[at] !== count) { seen[at] = count; changed = true; }
+  if (seen[at] !== count) { seen[at] = count; range = true; }
   at += 1;
   if (seen.length !== at) {
     seen.length = at;
-    changed = true;
+    others = true;
   }
-  if (changed) look.stamp += 1;
-  return changed;
+  if (others) look.buffers += 1;
+  if (written) look.writes += 1;
+  if (others || written || range) look.stamp += 1;
 }
 
 // ---- lights and environment (one stamp for every static draw of a render)
@@ -697,7 +728,7 @@ function pollSeen(look: SceneLook, values: readonly unknown[]): void {
 }
 
 /** The lights' shadow map sizes and spot maps (what three's compare reads of them). */
-function lightsStamp(node: StaticDraw['lightsNode'], renderId: number): number {
+export function lightsStamp(node: StaticDraw['lightsNode'], renderId: number): number {
   if (node === null) return 0;
   // A pass's draws share its lights: the last answer is asked first.
   if (node === lastLights.of && lastLights.look.renderId === renderId) return lastLights.look.stamp;
@@ -725,7 +756,7 @@ function lightsStamp(node: StaticDraw['lightsNode'], renderId: number): number {
 const drawLightsStamp = (d: StaticDraw, renderId: number): number => ((d.material as { isShadowPassMaterial?: boolean }).isShadowPassMaterial === true ? 0 : lightsStamp(d.lightsNode, renderId));
 
 /** The scene's environment as three's compare reads it (texture, its version, intensity, rotation). */
-function environmentStamp(scene: THREE.Scene, renderId: number): number {
+export function environmentStamp(scene: THREE.Scene, renderId: number): number {
   if (scene === lastScene.of && lastScene.look.renderId === renderId) return lastScene.look.stamp;
   let look = environmentLooks.get(scene);
   if (look === undefined) {
@@ -787,27 +818,18 @@ function changedSince(rec: Drawn, d: StaticDraw, renderer: object, renderId: num
     rec.material = materialLookOf(d.material);
     changed = true;
   }
-  const at = pollMark(renderer, renderId);
-  const m = rec.material;
-  if (m.renderId !== at) {
-    m.renderId = at;
-    pollMaterial(m);
-  }
-  if (rec.materialStamp !== m.stamp) {
-    rec.materialStamp = m.stamp;
+  const material = materialStamp(rec.material, renderer, renderId);
+  if (rec.materialStamp !== material) {
+    rec.materialStamp = material;
     changed = true;
   }
   if (rec.geometry.geometry !== d.geometry) {
     rec.geometry = geometryLookOf(d.geometry);
     changed = true;
   }
-  const g = rec.geometry;
-  if (g.renderId !== at) {
-    g.renderId = at;
-    pollGeometry(g);
-  }
-  if (rec.geometryStamp !== g.stamp) {
-    rec.geometryStamp = g.stamp;
+  const geometry = geometryStamp(rec.geometry, renderer, renderId);
+  if (rec.geometryStamp !== geometry) {
+    rec.geometryStamp = geometry;
     changed = true;
   }
   const lights = drawLightsStamp(d, renderId);
@@ -839,7 +861,7 @@ function changedSince(rec: Drawn, d: StaticDraw, renderer: object, renderId: num
  */
 export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
   const FULL = RenderObjectRefreshType.FULL;
-  return (renderObject, frame) => {
+  const refreshed: NeedsRefresh = (renderObject, frame) => {
     const refresh = base(renderObject, frame);
     const d = renderObject as StaticDraw;
     const f = frame as DrawFrame;
@@ -908,4 +930,14 @@ export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
     if (changed && refresh !== FULL && f.renderer.getMRT()?.has(MOTION_TARGET) === true) rec.again = true;
     return changed || owed ? FULL : refresh;
   };
+  // (Its place, its material's values, its buffers, its lights: a kept draw compares those itself.)
+  return watched(refreshed, {
+    own: (d) => {
+      const tracker = (d as StaticDraw).material.userData[FIXED_NODES_KEY] as FixedNodesTracker | undefined;
+      if (tracker === undefined) return () => true;
+      const state: unknown[] = [];
+      tracker.changed(d.object, state, d.camera);
+      return () => !tracker.changed(d.object, state, d.camera);
+    },
+  });
 }

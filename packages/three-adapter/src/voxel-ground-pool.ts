@@ -29,6 +29,7 @@ import { IndirectStorageBufferAttribute, type WebGPURenderer } from 'three/webgp
 
 import { CopyGeometryPools, type CopyGeometryPoolLease } from './copy-geometry-pool';
 import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorage } from './dispose';
+import { choosesWhatIsDrawn } from './draw-hooks';
 import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { drawnLive, programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY, DRAWS_SURFACES_KEY } from './projected-decals';
@@ -456,11 +457,11 @@ export class VoxelGroundPool implements NearSurfaces {
     mesh.userData[STAND_INS_KEY] = () => new Set(views.flatMap((v) => v.inView.map((m) => m.mesh)));
     // Picking runs against the surfaces themselves.
     mesh.raycast = () => undefined;
-    mesh.onBeforeRender = (renderer, scene, camera) => {
+    mesh.onBeforeRender = choosesWhatIsDrawn((renderer, scene, camera) => {
       const seen = views[this.cameras.indexOf(camera)];
       if (seen === undefined) geometry.indirectOffset = all;
       else geometry.indirectOffset = seen.alone.length > 0 && drawnLive(renderer, scene, camera) ? withLeftOut(seen.offsets, seen.alone, scene, this.relief) : seen.offsets;
-    };
+    });
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);
     const g: Group = { key, mesh, members: new Set(), views, all };

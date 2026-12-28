@@ -62,6 +62,7 @@ import { rigidUniformScale } from './copy-rows-share';
 import { ownDrawKeys, SHARED_ROWS_KEY, type ModelShare, type ShareMember } from './copy-share';
 import { OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
 import { disposeSharingGeometry } from './dispose';
+import { choosesWhatIsDrawn } from './draw-hooks';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { INSTANCE_SET_KEY, instanceSetPlan, type BuiltInstanceSet, type InstancePlanOptions, type InstanceSetOptions, type InstanceSetPlan, type InstanceSetStats } from './instancing';
@@ -72,7 +73,7 @@ import { setCopyBend, setCopyRoot } from './node-materials';
 import { PAINT_COPIES_KEY, PAINT_MESH_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { acrossLight, maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable, type ViewCullRest } from './view-cull';
 import { EyeNodes } from './view-eyes';
-import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
+import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
 import { texelTexture } from './texel-texture-node';
 import type { ModelInstance } from './visual';
 import { DRAWN_ELSEWHERE_KEY, programKeyOf, type WarmDraw } from './program-warmer';
@@ -243,8 +244,20 @@ function copyColumn(i: number): N {
   return vec4(col, i === 0 ? c.paint : float(0));
 }
 
-/** What a copies draw's render object last bound (its set's revision and its textures' versions). */
-const boundSeen = new WeakMap<object, { set: GpuCopySet; revision: number; copies: number; list: THREE.Texture; listVersion: number }>();
+/** What a copies draw binds: its set, the set's revision and its textures' versions. */
+interface CopiesBound {
+  readonly set: GpuCopySet;
+  readonly revision: number;
+  readonly copies: number;
+  readonly list: THREE.Texture;
+  readonly listVersion: number;
+}
+type CopiesDraw = NonNullable<ReturnType<typeof drawOf>>;
+const takeBound = (d: CopiesDraw): CopiesBound => ({ set: d.set, revision: d.set.revision, copies: d.set.texture.version, list: d.list.texture, listVersion: d.list.texture.version });
+const bindsAs = (was: CopiesBound, d: CopiesDraw): boolean => was.set === d.set && was.revision === d.set.revision && was.copies === d.set.texture.version && was.list === d.list.texture && was.listVersion === d.list.texture.version;
+
+/** What a copies draw's render object last bound. */
+const boundSeen = new WeakMap<object, CopiesBound>();
 
 /**
  * A full refresh whenever what a copies draw binds changed since its last
@@ -253,17 +266,26 @@ const boundSeen = new WeakMap<object, { set: GpuCopySet; revision: number; copie
  * eye, lists and copies are none of those.
  */
 function refreshOnCopiesChange(base: NeedsRefresh): NeedsRefresh {
-  return (renderObject, frame) => {
+  const refreshed: NeedsRefresh = (renderObject, frame) => {
     const refresh = base(renderObject, frame);
     const d = drawOf(renderObject.object);
     if (d === undefined) return refresh;
     const was = boundSeen.get(renderObject);
-    if (was !== undefined && was.set === d.set && was.revision === d.set.revision && was.copies === d.set.texture.version && was.list === d.list.texture && was.listVersion === d.list.texture.version) return refresh;
-    const now = { set: d.set, revision: d.set.revision, copies: d.set.texture.version, list: d.list.texture, listVersion: d.list.texture.version };
-    if (was === undefined) boundSeen.set(renderObject, now);
-    else Object.assign(was, now);
+    if (was !== undefined && bindsAs(was, d)) return refresh;
+    boundSeen.set(renderObject, takeBound(d));
     return RenderObjectRefreshType.FULL;
   };
+  return watched(refreshed, {
+    own: ({ object }) => {
+      const d = drawOf(object);
+      if (d === undefined) return () => drawOf(object) === undefined;
+      const was = takeBound(d);
+      return () => {
+        const now = drawOf(object);
+        return now !== undefined && bindsAs(was, now);
+      };
+    },
+  });
 }
 
 /** A set's own draw or a model's shared draw of its sets. */
@@ -712,7 +734,7 @@ export class GpuCopySet {
           return pools;
         },
       };
-      mesh.onBeforeRender = (_r, scene, camera) => {
+      mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => {
         // Drawn through its model's shared draws: its own meshes draw nothing (a precompile's draw of them included).
         if (this.share !== null) {
           geometry.instanceCount = 0;
@@ -725,7 +747,7 @@ export class GpuCopySet {
           return;
         }
         geometry.instanceCount = this.blocksFor(list, camera, mesh) * this.block;
-      };
+      });
       // A ray picks the copies of the most detailed level's meshes (one hit per copy and mesh).
       // A ray picks a copy once, through whichever of the set's own draws is shown (the most detailed level's meshes test it).
       mesh.raycast = near ? () => undefined : (raycaster, hits) => this.raycastFrom(mesh, raycaster, hits);

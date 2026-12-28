@@ -47,6 +47,7 @@ import * as THREE from 'three';
 import { VOXEL_SIZE_M, type FloatingOrigin } from '@thirdlight/voxel';
 import { INSTANCE_MATRIX_FLOATS } from './attribute-instancing';
 import { disposeObjectTree } from './dispose';
+import { choosesWhatIsDrawn } from './draw-hooks';
 import { applyObjectDecalLayers } from './projected-decals';
 import { PieceCasters, type CasterRun } from './voxel-piece-casters';
 import { PieceDraw, VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
@@ -427,7 +428,7 @@ export class VoxelPieceBatches {
     // What it draws: the kind's own mesh (the draw's geometry shares its attributes) and whether that is a trim run's.
     mesh.userData[PIECE_SOURCE_KEY] = b.kind.geometry;
     if (b.kind.geometry.getAttribute(TRIM_RUN_ATTRIBUTE) !== undefined) mesh.userData['voxelTrimGeometry'] = true;
-    mesh.onBeforeRender = (_r, scene, camera) => {
+    mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => {
       if (draw.meet(scene)) {
         this.bySlot = draw.bySlot;
         b.unordered = true;
@@ -435,8 +436,8 @@ export class VoxelPieceBatches {
       }
       const seen = this.seenBy(scene, camera);
       draw.beforeDraw(seen ? b.inView : null, seen && scene.overrideMaterial === null);
-    };
-    mesh.onAfterRender = () => draw.afterDraw();
+    });
+    mesh.onAfterRender = choosesWhatIsDrawn(() => draw.afterDraw());
     if (this.decalLayers !== undefined) applyObjectDecalLayers(mesh, this.decalLayers);
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);

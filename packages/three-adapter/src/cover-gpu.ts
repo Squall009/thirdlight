@@ -34,6 +34,7 @@ import { COVER_FADE_START, COVER_LANES, COVER_MIN_NORMAL_Y, coverMaskSide, listC
 import { COVER_POINT_BLOCK, COVER_POINT_ROW, CoverPointAtlas, listCoverPointBlocks } from './cover-points-gpu';
 import { CoverFrameSlice } from './cover-row-writer';
 import { CoverRows } from './cover-rows';
+import { choosesWhatIsDrawn } from './draw-hooks';
 import type { N } from './effects-tsl';
 import { instanceSetPlan, type InstanceSetPlan } from './instancing';
 import { needsPreviousPlace } from './motion-vectors';
@@ -717,7 +718,7 @@ export class CoverGpu {
       mesh.userData[COVER_DRAW_KEY] = placement(part, list);
       // A point source's ring offers the scene it draws in: where it has a culled-instance table (WebGPU), the table
       // draws the rule from the next frame on.
-      mesh.onBeforeRender = (_r, scene) => void (rd.rows?.offer(scene) === true && this.deps.changed?.());
+      mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene) => void (rd.rows?.offer(scene) === true && this.deps.changed?.()));
       root.add(mesh);
       return mesh;
     });

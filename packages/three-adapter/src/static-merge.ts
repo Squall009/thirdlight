@@ -45,6 +45,7 @@ import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model
 import { frameArbiter } from '@thirdlight/shared';
 
 import type { BatchKeyParts } from './batching';
+import { choosesWhatIsDrawn } from './draw-hooks';
 import { STAND_INS_KEY } from './first-draws';
 import { LIGHT_LAYERS_KEY, ROOM_KEY } from './light-layers';
 import { SEE_THROUGH_KEY } from './see-through';
@@ -614,9 +615,9 @@ function cullableCell(parts: Pick<Built, 'mesh' | 'geometry' | 'template' | 'ind
     return viewDrawn;
   };
   // Per pass: the view draws the slots in view, any other camera (a shadow map) all of them.
-  b.mesh.onBeforeRender = (_r, _s, camera) => {
+  b.mesh.onBeforeRender = choosesWhatIsDrawn((_r, _s, camera) => {
     b.geometry.drawRange.count = culledForView(camera) ? inView : b.full;
-  };
+  });
   return b;
 }
 

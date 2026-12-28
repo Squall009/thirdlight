@@ -1,0 +1,334 @@
+/**
+ * Kept draws: which draws are handed on as they were and which go through three, a frame at a time. three's own
+ * renderer, programs and observers; only the graphics card is absent. Counts of draws, never time.
+ */
+import * as THREE from 'three';
+import { attribute, attributeArray, instanceIndex, mrt, output, positionLocal, texture, uniform, vec3 } from 'three/tsl';
+import { MeshStandardNodeMaterial, WebGPURenderer } from 'three/webgpu';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { createAttributeInstancedMesh } from './attribute-instancing';
+import { choosesWhatIsDrawn } from './draw-hooks';
+import { installKeptDraws, takeKeptDrawCounts } from './kept-draws';
+import { LAST_PLACES_KEY, LastPlaces } from './last-places';
+import { installMotionVectors, motionVectorOutput } from './motion-vectors';
+import { setInputRefresh } from './node-inputs';
+import { addRefreshRule } from './observer-refresh';
+import { installInputRefresh, staticDrawsFrame } from './static-draws';
+
+interface Record3 {
+  readonly object: THREE.Object3D;
+  readonly camera: THREE.Camera;
+}
+
+/** three's renderer up to the graphics card, which only notes what it is given: the draws, the uniforms sent, the buffers written. */
+async function rendererWithoutCard(): Promise<{ r: WebGPURenderer; drawn: Record3[]; sent: object[]; written: object[]; bound: number }> {
+  (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class {};
+  const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
+  const r = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
+  const out = { r, drawn: [] as Record3[], sent: [] as object[], written: [] as object[], bound: 0 };
+  const backend = r.backend as unknown as { get(o: object): Record<string, unknown> };
+  const nothing = (): void => undefined;
+  Object.assign(r.backend, {
+    init: async () => undefined, renderer: r, hasFeature: () => false, hasCompatibility: () => true,
+    device: { limits: { maxUniformBufferBindingSize: 65536 } },
+    createAttribute: nothing, createIndexAttribute: nothing, createStorageAttribute: nothing, updateAttribute: (a: object) => void out.written.push(a), destroyAttribute: nothing,
+    createUniformBuffer: nothing, destroyUniformBuffer: nothing, updateBinding: (b: object) => void out.sent.push(b),
+    createBindings: () => void (out.bound += 1), updateBindings: () => void (out.bound += 1), deleteBindGroupData: nothing,
+    createDefaultTexture: nothing, createTexture: nothing, updateTexture: nothing, updateSampler: () => '', generateMipmaps: nothing, destroyTexture: nothing,
+    createProgram: nothing, destroyProgram: nothing, needsRenderUpdate: () => false, getRenderCacheKey: () => '', destroyPipeline: nothing,
+    createRenderPipeline: (o: { pipeline: object }) => void (backend.get(o.pipeline)['pipeline'] = {}),
+    draw: (o: Record3) => void out.drawn.push(o),
+  });
+  await r.init();
+  return out;
+}
+
+describe('kept draws', () => {
+  let card: Awaited<ReturnType<typeof rendererWithoutCard>>;
+  let scene: THREE.Scene;
+  let camera: THREE.PerspectiveCamera;
+  const inner = (): { _nodes: { nodeFrame: { renderId: number; frameId: number } }; _renderContexts: { get(t: null): object }; _currentRenderContext: object | null; lighting: { getNode(s: THREE.Scene): object }; info: { calls: number; render: { calls: number } } } => card.r as never;
+
+  /** One frame that draws `meshes`: how many were handed on as they were. */
+  const frame = (...meshes: THREE.Mesh[]): number => {
+    staticDrawsFrame(card.r);
+    const i = inner();
+    i._nodes.nodeFrame.frameId += 1;
+    return render(...meshes);
+  };
+  const render = (...meshes: THREE.Mesh[]): number => {
+    const i = inner();
+    i._nodes.nodeFrame.renderId += 1;
+    i.info.calls += 1;
+    i.info.render.calls += 1;
+    i._currentRenderContext = i._renderContexts.get(null);
+    Object.assign(i._currentRenderContext, { width: 64, height: 64, camera });
+    card.drawn.length = 0;
+    takeKeptDrawCounts(card.r);
+    const draw = card.r as unknown as { renderObject(...a: unknown[]): void };
+    for (const m of meshes) draw.renderObject(m, scene, camera, m.geometry, m.material, null, i.lighting.getNode(scene), null, undefined);
+    return takeKeptDrawCounts(card.r)!.kept;
+  };
+  const still = (material: THREE.Material): THREE.Mesh => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+    mesh.updateMatrixWorld(true);
+    return mesh;
+  };
+  /** A mesh drawn until it is kept. */
+  const settled = (material: THREE.Material): THREE.Mesh => {
+    const mesh = still(material);
+    for (let i = 0; i < 5; i += 1) frame(mesh);
+    expect(frame(mesh)).toBe(1);
+    return mesh;
+  };
+  const pixel = (): THREE.DataTexture => {
+    const t = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    t.needsUpdate = true;
+    return t;
+  };
+
+  beforeAll(() => {
+    installInputRefresh();
+    installMotionVectors();
+  });
+  // The files run after this one build with three's own rules.
+  afterAll(() => setInputRefresh(false));
+  beforeEach(async () => {
+    card = await rendererWithoutCard();
+    installKeptDraws(card.r as never);
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera();
+  });
+
+  it('are drawn every frame, and go through three only until nothing about them changes any more', () => {
+    const plain = still(new THREE.MeshStandardMaterial());
+    const nodes = new MeshStandardNodeMaterial();
+    nodes.colorNode = vec3(uniform(0.5), 0, 0);
+    const withNodes = still(nodes);
+    const kept = Array.from({ length: 8 }, () => {
+      const n = frame(plain, withNodes);
+      expect(card.drawn.map((d) => d.object)).toEqual([plain, withNodes]);
+      return n;
+    });
+    expect(kept[0]).toBe(0);
+    expect(kept.slice(-3)).toEqual([2, 2, 2]);
+  });
+
+  it('go through three again when the object moves, its material changes or its geometry does, and are kept again after', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const mesh = settled(material);
+    const changes: (() => void)[] = [
+      () => {
+        mesh.position.x += 1;
+        mesh.updateMatrixWorld(true);
+      },
+      () => void (material.roughness = 0.2),
+      () => void (material.map = pixel()),
+      () => void (material.needsUpdate = true),
+      () => void mesh.geometry.setAttribute('position', mesh.geometry.getAttribute('position').clone()),
+      () => void (mesh.geometry = new THREE.SphereGeometry()),
+      () => void (mesh.receiveShadow = true),
+      () => void (scene.environmentIntensity = 0.5),
+      () => void (mesh.material = material.clone()),
+    ];
+    for (const change of changes) {
+      change();
+      expect(frame(mesh)).toBe(0);
+      for (let i = 0; i < 4; i += 1) frame(mesh);
+      expect(frame(mesh)).toBe(1);
+    }
+  });
+
+  it('go through three again when what their program reads changes: a uniform, a value worked out for the object, a texture, a buffer', () => {
+    const shade = uniform(0.5);
+    const lift = uniform(0).onObjectUpdate(({ object }) => (object as THREE.Object3D).userData['lift'] as number);
+    const map = texture(pixel());
+    const rows = attributeArray(4, 'vec4');
+    const m = new MeshStandardNodeMaterial();
+    m.colorNode = map.mul(shade);
+    m.positionNode = positionLocal.add(vec3(0, lift, 0)).add(rows.element(instanceIndex).xyz);
+    const [a, b] = [still(m), still(m)];
+    a.userData['lift'] = 1;
+    b.userData['lift'] = 2;
+    for (let i = 0; i < 5; i += 1) frame(a, b);
+    expect(frame(a, b)).toBe(2);
+    const settle = (): void => {
+      for (let i = 0; i < 4; i += 1) frame(a, b);
+      expect(frame(a, b)).toBe(2);
+    };
+    // One object's own value: the other is kept.
+    b.userData['lift'] = 3;
+    expect(frame(a, b)).toBe(1);
+    settle();
+    shade.value = 0.7;
+    expect(frame(a, b)).toBe(0);
+    settle();
+    map.value = pixel();
+    expect(frame(a, b)).toBe(0);
+    settle();
+    map.value.needsUpdate = true;
+    expect(frame(a, b)).toBe(0);
+    settle();
+    rows.value = attributeArray(8, 'vec4').value;
+    expect(frame(a, b)).toBe(0);
+    settle();
+    // New contents of the same buffer are sent, and the draws stand.
+    card.written.length = 0;
+    (rows.value as THREE.BufferAttribute).needsUpdate = true;
+    expect(frame(a, b)).toBe(2);
+    expect(card.written).toEqual([rows.value]);
+  });
+
+  it('stand when something is written into their buffers or another part of them is drawn: that is sent before the draw', () => {
+    const mesh = settled(new THREE.MeshStandardMaterial());
+    card.written.length = 0;
+    expect(frame(mesh)).toBe(1);
+    expect(card.written).toEqual([]);
+    const places = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    places.needsUpdate = true;
+    expect(frame(mesh)).toBe(1);
+    expect(card.written).toEqual([places]);
+    expect(frame(mesh)).toBe(1);
+    expect(card.written).toEqual([places]);
+    mesh.geometry.setDrawRange(0, 3);
+    expect(frame(mesh)).toBe(1);
+    expect((card.drawn[0] as unknown as { drawRange: { count: number } }).drawRange.count).toBe(3);
+  });
+
+  it('have the copies a pass wrote for itself sent in that pass, though the frame has looked at their geometry before', () => {
+    const box = new THREE.BoxGeometry();
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', box.getAttribute('position'));
+    g.setAttribute('normal', box.getAttribute('normal'));
+    g.setIndex(box.index);
+    const columns = new THREE.InstancedInterleavedBuffer(new Float32Array(8), 4, 1);
+    g.setAttribute('tint', new THREE.InterleavedBufferAttribute(columns, 4, 0));
+    const m = new MeshStandardNodeMaterial();
+    m.colorNode = attribute('tint', 'vec4');
+    const mesh = still(m);
+    mesh.geometry = g;
+    for (let i = 0; i < 5; i += 1) frame(mesh);
+    card.written.length = 0;
+    // Two passes of one frame, each with its own list.
+    columns.needsUpdate = true;
+    expect(frame(mesh)).toBe(1);
+    columns.needsUpdate = true;
+    expect(render(mesh)).toBe(1);
+    expect(card.written).toEqual([columns, columns]);
+    expect(render(mesh)).toBe(1);
+    expect(card.written).toHaveLength(2);
+  });
+
+  it('go through three when what is written into their buffers comes with another value of the object: the places a batch had its moved copies at', () => {
+    const target = new THREE.RenderTarget(1, 1, { count: 2 });
+    ['output', 'velocity'].forEach((name, i) => void (target.textures[i]!.name = name));
+    card.r.setRenderTarget(target);
+    card.r.setMRT(mrt({ output, velocity: motionVectorOutput() } as never));
+    const { mesh } = createAttributeInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 4, { lastPlaces: true });
+    const columns = Object.values(mesh.geometry.attributes).flatMap((a) => ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? [(a as THREE.InterleavedBufferAttribute).data] : []))[0]!;
+    for (let i = 0; i < 6; i += 1) frame(mesh);
+    columns.needsUpdate = true;
+    expect(frame(mesh)).toBe(1);
+    const places = new LastPlaces();
+    places.add(new THREE.Matrix4().elements, 0);
+    mesh.userData[LAST_PLACES_KEY] = places;
+    columns.needsUpdate = true;
+    card.sent.length = 0;
+    expect(frame(mesh)).toBe(0);
+    expect(card.sent.map((b) => (b as { name: string }).name)).toContain('object');
+  });
+
+  it('let code that only chooses what is drawn run once a draw, before it, whichever way the draw goes', () => {
+    const mesh = still(new THREE.MeshStandardMaterial());
+    let part = 3;
+    const seen: string[] = [];
+    mesh.onBeforeRender = choosesWhatIsDrawn(() => {
+      seen.push('before');
+      mesh.geometry.setDrawRange(0, part);
+    });
+    mesh.onAfterRender = choosesWhatIsDrawn(() => void seen.push('after'));
+    for (let i = 0; i < 8; i += 1) {
+      seen.length = 0;
+      // Kept by then, it draws another part of itself every frame.
+      if (i > 5) part += 3;
+      const kept = frame(mesh);
+      if (i > 4) expect(kept).toBe(1);
+      expect(seen).toEqual(['before', 'after']);
+      expect((card.drawn[0] as unknown as { drawRange: { count: number } }).drawRange.count).toBe(part);
+    }
+    // One that is to go through three again: still once.
+    (mesh.material as THREE.MeshStandardMaterial).roughness = 0.1;
+    seen.length = 0;
+    expect(frame(mesh)).toBe(0);
+    expect(seen).toEqual(['before', 'after']);
+  });
+
+  it('stand when a buffer of something else is disposed, and are made anew when it was one of theirs', () => {
+    const mesh = settled(new THREE.MeshStandardMaterial());
+    const other = settled(new THREE.MeshStandardMaterial());
+    other.geometry.dispose();
+    expect(frame(mesh)).toBe(1);
+    mesh.geometry.dispose();
+    expect(frame(mesh)).toBe(0);
+    expect(card.drawn).toHaveLength(1);
+    for (let i = 0; i < 4; i += 1) frame(mesh);
+    expect(frame(mesh)).toBe(1);
+    (mesh.material as THREE.Material).dispose();
+    expect(frame(mesh)).toBe(0);
+    expect(card.drawn).toHaveLength(1);
+  });
+
+  it('have what all draws of a program share sent once a render, kept or not', () => {
+    const m = new MeshStandardNodeMaterial();
+    const [a, b] = [still(m), still(m)];
+    for (let i = 0; i < 5; i += 1) frame(a, b);
+    card.sent.length = 0;
+    camera.position.x += 1;
+    camera.updateMatrixWorld(true);
+    expect(frame(a, b)).toBe(2);
+    const shared = card.sent.length;
+    expect(shared).toBeGreaterThan(0);
+    card.sent.length = 0;
+    camera.position.x += 1;
+    camera.updateMatrixWorld(true);
+    frame(a);
+    expect(card.sent.length).toBe(shared);
+  });
+
+  it('are not made of what runs other code round its draw', () => {
+    const hooked = still(new THREE.MeshStandardMaterial());
+    let calls = 0;
+    hooked.onBeforeRender = () => void (calls += 1);
+    for (let i = 0; i < 6; i += 1) expect(frame(hooked)).toBe(0);
+    expect(calls).toBe(6);
+    // One that comes to do so later goes through three from then on.
+    const mesh = settled(new THREE.MeshStandardMaterial());
+    mesh.onAfterRender = () => void (calls += 1);
+    expect(frame(mesh)).toBe(0);
+    expect(calls).toBe(7);
+  });
+
+  it('are told apart by the material they are drawn with in the same frame', () => {
+    const mesh = still(new THREE.MeshStandardMaterial());
+    const second = new THREE.MeshBasicMaterial();
+    const both = (): number => {
+      const n = frame(mesh);
+      const own = mesh.material;
+      mesh.material = second;
+      const m = render(mesh);
+      mesh.material = own;
+      return n + m;
+    };
+    for (let i = 0; i < 5; i += 1) both();
+    expect(both()).toBe(2);
+  });
+
+  it('do not include the draws of a program with a rule that does not say what it hangs on', () => {
+    const odd = new MeshStandardNodeMaterial();
+    addRefreshRule('skin-palettes', (needs, _builder, material) => (material === odd ? (ro, f) => needs(ro, f) : null));
+    const mesh = still(odd);
+    for (let i = 0; i < 6; i += 1) expect(frame(mesh)).toBe(0);
+    addRefreshRule('skin-palettes', () => null);
+  });
+});

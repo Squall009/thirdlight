@@ -90,7 +90,7 @@ import { SEE_THROUGH_DEFAULTS, SEE_THROUGH_OCCLUDERS, SEE_THROUGH_SUBJECTS, seeT
 
 import { ditherKeep } from './dither-fade';
 import type { N } from './effects-tsl';
-import { addRefreshRule } from './observer-refresh';
+import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
 import { SeeThroughCellMask } from './see-through-cell-mask';
 import { BOX_BIT0, boxSteps, fadeSteps, PACK_VEC4S, SEE_THROUGH_CELL_BIT, SEE_THROUGH_CUT_CELL_BIT, slotBits, TSL_OPS, type Four, type SubjectPack } from './see-through-fade';
 import { MemberDraws } from './see-through-occluders';
@@ -447,6 +447,11 @@ export class SeeThroughView implements SeeThroughControl {
     return q.bitsFor(object, own !== null);
   }
 
+  /** Moves when the texture of the mask's cells is another one. */
+  get maskRevision(): number {
+    return this.mask.revision;
+  }
+
   /** Whether some subject may be seen through a draw now ({@link bitsFor} is 0 for every one otherwise). */
   get fading(): boolean {
     return this.live;
@@ -687,10 +692,15 @@ export function installSeeThroughStep(): void {
   addRefreshRule('see-through', (needs, builder, material) => {
     const view = (builder as unknown as Builder).context[CONTEXT_KEY] as SeeThroughView | undefined;
     if (view === undefined || !takesPart(material)) return null;
-    return (renderObject, frame) => {
+    const refreshed: NeedsRefresh = (renderObject, frame) => {
       const kind = needs(renderObject, frame);
       if (kind === THREE.RenderObjectRefreshType.FULL) return kind;
       return view.bitsChanged(renderObject, renderObject.object, renderObject.camera) ? THREE.RenderObjectRefreshType.FULL : kind;
     };
+    return watched(refreshed, {
+      shared: () => view.maskRevision,
+      // (One seen through is asked every time: its fades change from frame to frame.)
+      own: (d) => () => view.bitsFor(d.object, d.camera) === 0,
+    });
   });
 }
