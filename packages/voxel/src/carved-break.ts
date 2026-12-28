@@ -145,7 +145,7 @@ let sheets = new Uint8Array(0);
 /** Per padded cell: what it is to the break ({@link MAY} and on; 0 nothing), and 1 + its block of chunks. */
 let kinds = new Uint8Array(0);
 let blocks = new Int32Array(0);
-/** Per padded cell whose chunks are weighed: its {@link CarvedBreak.sheets}. */
+/** Per padded cell of sheets whose chunks are weighed: its {@link CarvedBreak.sheets}, the ones on its open sides alone. */
 let sheeted = new Uint8Array(0);
 /** Per block: its cell, and the sides it opens to a hole on (bit 2 · axis + 1 for the upper). */
 let blockCell = new Int32Array(0);
@@ -244,6 +244,23 @@ function openSides(i: number): number {
 function bareSides(i: number): number {
   let m = 0;
   for (let axis = 0; axis < 3; axis++) for (let up = 0; up < 2; up++) if (whole[i + (up === 1 ? stride[axis]! : -stride[axis]!)] === BREAK_OPEN) m |= 1 << (axis * 2 + up);
+  return m;
+}
+
+/**
+ * The sides of cell `i` a sheet lies on although another cell covers them;
+ * `bare`: its open ones. In a wall two cells thick each layer is a panel of
+ * its own: where the front one is torn away one sees the next one's sheet,
+ * and no hollow deeper than a cell.
+ */
+function backedSides(i: number, bare: number): number {
+  // Open on both sides along an axis: a panel as it is.
+  if ((bare & (bare >> 1) & 0b010101) !== 0) return 0;
+  let m = 0;
+  for (let axis = 0; axis < 3; axis++) for (let up = 0; up < 2; up++) {
+    const d = up === 1 ? stride[axis]! : -stride[axis]!;
+    if (((bare >> (axis * 2 + 1 - up)) & 1) === 1 && whole[i + d]! >= 0 && whole[i + 2 * d] === BREAK_OPEN) m |= 1 << (axis * 2 + up);
+  }
   return m;
 }
 
@@ -558,6 +575,55 @@ function dropLoose(i0: number, m0: number): void {
   for (let k = 0; k < size; k++) points[(slots[looseCell[k]!]! - 1) * BREAK_POINTS + loosePoint[k]!] = LOOSE;
 }
 
+/** What is at point (x, y, z) of cell `i`, or of one beside it (each -1 … {@link BREAK_STEPS}): 1 what stands, -1 what is gone, 0 neither (air, or between sheets). */
+function stateAt(i: number, x: number, y: number, z: number): number {
+  const E = BREAK_STEPS;
+  const j = i + (Math.floor(x / E) * side + Math.floor(z / E)) * side + Math.floor(y / E);
+  const t = slots[j]! - 1;
+  if (t < 0) return whole[j] === BREAK_OPEN ? 0 : 1;
+  const v = points[t * BREAK_POINTS + (((x + E) % E) * E + ((z + E) % E)) * E + ((y + E) % E)]!;
+  return v === HOLLOW ? 0 : v > 0 ? 1 : -1;
+}
+
+/** The points {@link trimSheets} turns. */
+const turned: number[] = [];
+
+/**
+ * Takes off the torn edges of sheets what no tear leaves: a slit one point
+ * wide closes, and a point that hangs on a single other one goes. It cuts no
+ * piece off, and turns no point of an eighth that has lost none.
+ */
+function trimSheets(cells: readonly number[]): void {
+  turned.length = 0;
+  cells.forEach((i, t) => {
+    if (sheets[t] === 0 || gone[i] === 0) return;
+    for (let m = 0; m < BREAK_POINTS; m++) {
+      const v = points[t * BREAK_POINTS + m]!;
+      if (v === HOLLOW) continue;
+      const at = [m >> 4, m & 3, (m >> 2) & 3] as const;
+      let turns = false;
+      if (v > 0) {
+        let on = 0;
+        for (let axis = 0; axis < 3; axis++) for (let d = -1; d <= 1; d += 2) if (stateAt(i, at[0] + (axis === 0 ? d : 0), at[1] + (axis === 1 ? d : 0), at[2] + (axis === 2 ? d : 0)) > 0) on++;
+        turns = on <= 1;
+      } else for (let axis = 0; axis < 3 && !turns; axis++) {
+        if (!(at[axis] === 0 && sheetOn(sheets[t]!, axis, 0)) && !(at[axis] === BREAK_STEPS - 1 && sheetOn(sheets[t]!, axis, 1))) continue;
+        // The eight round it in the sheet: three quarters of those there are.
+        let on = 0, all = 0;
+        for (let k = 0; k < 9; k++) {
+          const a = Math.floor(k / 3) - 1, c = (k % 3) - 1;
+          const s = k === 4 ? 0 : axis === 0 ? stateAt(i, at[0], at[1] + a, at[2] + c) : axis === 1 ? stateAt(i, at[0] + a, at[1], at[2] + c) : stateAt(i, at[0] + a, at[1] + c, at[2]);
+          if (s !== 0) all++;
+          if (s > 0) on++;
+        }
+        turns = on * 4 >= all * 3;
+      }
+      if (turns) turned.push(t * BREAK_POINTS + m);
+    }
+  });
+  for (const p of turned) points[p] = -points[p]!;
+}
+
 /** The points beside those of `w` (32 of a cell's: two layers along x, z then y in each), without the ones in its other half. */
 function spread(w: number): number {
   return ((w & 0x77777777) << 1) | ((w >>> 1) & 0x77777777) | ((w & 0x0fff0fff) << 4) | ((w >>> 4) & 0x0fff0fff) | (w << 16) | (w >>> 16);
@@ -574,7 +640,7 @@ function lostEighths(from: number): number {
 function fillPoints(i: number, t: number): void {
   const from = t * BREAK_POINTS;
   const some = gatherChunks(i, t);
-  const cell = sheeted[i]!;
+  const cell = sheeted[i] === 0 ? 0 : sheeted[i]! | backedSides(i, sheeted[i]!);
   /** Whether there is anything at point `m` to stand or go. */
   const solid = (m: number): boolean => cell === 0 || onSheet(cell, m >> 4, m & 3, (m >> 2) & 3);
   sheets[t] = cell;
@@ -716,6 +782,7 @@ export function findBreak(n: Neighbourhood, roofs: Uint32Array, table: PieceTabl
     fillPoints(i, t);
   });
   for (let k = 0; k < doubtful.length; k += 2) dropLoose(doubtful[k]!, doubtful[k + 1]!);
+  trimSheets(cells);
   for (let t = 0; t < cells.length; t++) countStanding(t);
   return { n, table, origin, cells, others, slots, whole, points, nearest, chunks: gathered, gone, standing, stands, sheets };
 }

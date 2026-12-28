@@ -74,6 +74,15 @@ export function loadPoints(b: CarvedBreak, i: number): void {
   }
 }
 
+/** Of the 3 × 3 cells round the sheet's in its plane (first along the axis after its own, then the next): whether the break cuts the cell and the sheet does not run on into it. */
+const ends = new Uint8Array(9);
+
+/** Whether the loaded sheet ends at its vertex (r, t), 0 … 4 along the two axes, against another cut cell, whose hollow would show the gap between the sheet's two sides. */
+export function sheetEnds(r: number, t: number): boolean {
+  const a = r === 0 ? 0 : r === BREAK_STEPS ? 2 : 1, c = t === 0 ? 0 : t === BREAK_STEPS ? 2 : 1;
+  return (ends[a * 3 + c]! | ends[3 + c]! | ends[a * 3 + 1]!) === 1;
+}
+
 /** Loads the points of the sheet on the lower (`up` 0) or upper (1) side of cell `i` along an axis, with those of the sheets that run on from it beside the cell: each sheet is worked out in its own plane. */
 export function loadSheet(b: CarvedBreak, i: number, axis: number, up: number): void {
   const s = b.n.side;
@@ -85,7 +94,9 @@ export function loadSheet(b: CarvedBreak, i: number, axis: number, up: number): 
   const m0 = up === 1 ? (BREAK_STEPS - 1) * POINT_STEP[axis]! : 0;
   for (let a = 0; a < 3; a++) for (let c = 0; c < 3; c++) {
     const t = b.slots[i + (a - 1) * stride[u]! + (c - 1) * stride[w]!]! - 1;
-    if (t < 0 || !sheetOn(b.sheets[t]!, axis, up)) continue;
+    const on = t >= 0 && sheetOn(b.sheets[t]!, axis, up);
+    ends[a * 3 + c] = t >= 0 && !on ? 1 : 0;
+    if (!on) continue;
     for (let r = WIDE_FROM[a]!, pr = WIDE_POINT[a]!; r <= WIDE_TO[a]!; r++, pr++) for (let q = WIDE_FROM[c]!, pq = WIDE_POINT[c]!; q <= WIDE_TO[c]!; q++, pq++) {
       const p = p0 + r * POINT_STRIDE[u]! + q * POINT_STRIDE[w]!;
       const m = t * BREAK_POINTS + m0 + pr * POINT_STEP[u]! + pq * POINT_STEP[w]!;

@@ -21,7 +21,7 @@
  * a body meets the sheet (carved-break.ts `CutCells`), not what curls from it.
  */
 import { latticeHash4, valueNoise01 } from '@thirdlight/shared';
-import { corner, dual, dualAt, DUALS, loadSheet, out, owned, OWN_POINT, POINT_STRIDE, value } from './break-cell';
+import { corner, dual, dualAt, DUALS, loadSheet, out, owned, OWN_POINT, POINT_STRIDE, sheetEnds, value } from './break-cell';
 import { flatFace } from './break-faces';
 import { BREAK_STEPS, sheetOn, type CarvedBreak } from './carved-break';
 import { POSITION_STEPS_PER_CELL, SURFACE_INSIDE } from './derived-mesh';
@@ -157,7 +157,7 @@ function sheet(b: CarvedBreak, i: number, cell: readonly number[], crack: number
     const k = spot[u]! * DUALS + spot[w]!;
     const inside = crackByte === SURFACE_INSIDE;
     if (torn[k] === 1) return putPost(k, 0, 0, crackByte, inside || owned);
-    const way = inside ? -dir : dir, behind = inside ? dir * THICK : 0;
+    const way = inside ? -dir : dir, behind = inside && !sheetEnds(spot[u]!, spot[w]!) ? dir * THICK : 0;
     return out.vertex(corner[0]! + dual[o]! - (axis === 0 ? behind : 0), corner[1]! + dual[o + 1]! - (axis === 1 ? behind : 0), corner[2]! + dual[o + 2]! - (axis === 2 ? behind : 0), axis === 0 ? way : 0, axis === 1 ? way : 0, axis === 2 ? way : 0, crackByte, inside || owned ? corner : null);
   };
   outer.fill(-1);

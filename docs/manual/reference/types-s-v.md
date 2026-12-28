@@ -1326,7 +1326,7 @@ interface VoxelDamage {
   hole?: number;
   /** How what is left of it ends round a hole (absent: `ragged` with looks, `square` without). */
   edge?: DamageEdge;
-  /** What the broken faces of a cut wall show: a materialId of the project, one with a voxel part (absent: its first look, without looks itself). A square edge has none to show it on. */
+  /** What the broken faces of a cut wall, or the backs of its torn sheets, show: a materialId of the project, one with a voxel part (absent: its first look, without looks itself). A square edge has none to show it on. */
   inside?: string;
   /** What it leaves when it breaks (absent: nothing). */
   rubble?: VoxelRubble;

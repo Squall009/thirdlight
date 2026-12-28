@@ -85,22 +85,32 @@ edge** (`edge`) says how it ends:
 - **ragged chunks with steel bars** (`rebar`): the same, and bars stand out
   of the break, every quarter of a metre both ways: some sheared off, some
   bent, some still crossing a gap. For reinforced concrete.
+- **torn thin sheets** (`sheet`): for sheet metal. What is left of the wall
+  is hollow: a thin sheet on each of its open sides and nothing between them,
+  so through the torn front one looks into the wall and at the back of the
+  sheet behind. The sheets end in torn edges, bent out of the wall in larger
+  and smaller flaps. In a wall two cells thick each layer has its sheets; in
+  one thicker than that the solid cells inside show behind the torn front.
+  Set **cracks from integrity** to 0 with it: the crack overlay is that of
+  stone.
 - **square cells** (`square`; what a material without looks takes): the
   cells' own cubes, for a wall that comes apart in blocks.
 
 **inside** is the voxel material the broken faces show: what the wall is made
 of, freshly broken. Its wall textures are drawn on every side of the break.
 Left empty it is the first look; a material of its own looks better, for a
-look with holes and bars painted on it shows them again on every facet.
+look with holes and bars painted on it shows them again on every facet. Of
+torn sheets it is what their backs show, and there the first look does well.
 
 **What looks open is open.** A ray (`ctx.voxels.raycast`, a click) goes
 through where the break is open and meets what is left of the wall. Bodies
 and `ctx.physics.raycast` meet it in boxes a quarter of a metre wide, so a
 player climbs through a hole that is wide enough and a bullet flies through a
-smaller one. The bars are only drawn: nothing catches on them. Light still
-goes by the cell: it falls in through one worn down past half.
+smaller one. The bars and the flaps of a torn sheet are only drawn: nothing
+catches on them. Light still goes by the cell: it falls in through one worn
+down past half.
 
-A material may have a ragged edge and no looks: its cells keep their own
+A material may have such an edge and no looks: its cells keep their own
 picture under the full crack overlay where [its kit](kits.md) would show a
 hole.
 
@@ -151,6 +161,10 @@ broken look belong to its wall:
 
 - **The same place.** The wall and its broken looks have the same tile in
   metres, a multiple of 0.5 m, so a texel of each lies on the same spot.
+  Where the wall's is 1, 2 or 4 m the looks may have twice or four times
+  that: they hold several of its tiles and repeat less often. No other
+  multiple fits, for a tile that does not go into 512 m is drawn a hair
+  larger or smaller: 3 m looks slide along a wall of 1.5 m.
 - **The same skin.** Where the broken map still has a whole surface, it is
   the wall's: its colour, its joints, and the same depth **in metres** (the
   grey differs, as their height depths do). A skin 5 mm lower draws a line
@@ -170,6 +184,12 @@ broken look belong to its wall:
   them there and they run on out of the painted holes.
 - **An inside that is only stone.** No face, no paint, no bars: it is seen on
   facets that look every way.
+- **Sheet metal without holes.** With `sheet` the engine tears the wall open
+  itself, and behind it lies a hollow: paint dents, creases, bare metal and
+  rust, and no hole one could see into.
+- **Sharp colours, smaller shapes.** The normal and the ORM map may have half
+  the pixels of the colour map, as the ready-made concrete's do: it makes
+  the download smaller.
 
 `packs/breakable-concrete/tools/concrete-maps.mts` makes the concrete's maps
 that way, with the reason for each choice.
@@ -179,8 +199,8 @@ that way, with the reason for each choice.
 - Damage shows in the nearest ring only (64 m by default), as a kit's pieces
   do: farther off a damaged cell is drawn whole and a broken one is gone.
 - A ragged edge costs more than a square one: where a bomb went off, the
-  16 m of world round it had three times the triangles, with bars four
-  times, and took about 8 ms longer to build in the background. What is only
-  cracked costs nothing more.
+  16 m of world round it had three times the triangles, with bars or torn
+  sheets four times, and took about 8 ms longer to build in the background.
+  What is only cracked costs nothing more.
 - A game's damage is kept in its [saves](scripting.md#save-and-restore)
   like every other change.
