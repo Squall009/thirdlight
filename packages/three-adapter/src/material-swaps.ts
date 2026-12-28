@@ -9,7 +9,10 @@
  * decoded and held in the resource manager — and only then put on, so an
  * object never shows a half-loaded material (no untextured flash). Until
  * then it keeps what it wore. A swap that changes again while it loads is
- * replaced by the newer one; the older load is let go.
+ * replaced by the newer one; the older load is let go. What has no model
+ * to wear it yet (it is asked for as an object comes into the game, and the
+ * model's file takes longer) stays held until that comes (`worn`): let go of
+ * meanwhile, every texture of it was decoded a second time.
  *
  * Pure bookkeeping over injected hooks (the adapter re-applies its own
  * objects); no three.js here.
@@ -31,8 +34,8 @@ export interface MaterialSwapDeps {
   textureRefs(materialId: string): readonly string[];
   /** Decode and hold textures until released (absent: nothing to wait for). */
   preload?(textureAssetIds: readonly string[]): TexturePreload;
-  /** Put the object's materials on again (its swap is now `applied(entityId)`). */
-  applyEntity(entityId: string): void;
+  /** Put the object's materials on again (its swap is now `swapOf(entityId)`); whether something is there that wears them. */
+  applyEntity(entityId: string): boolean;
   /** Something was put on (a new frame is needed). */
   onChange?(): void;
 }
@@ -47,6 +50,8 @@ const keyOf = (m: MaterialMappingLike | undefined): string => (m === undefined ?
 export class MaterialSwapView {
   private readonly appliedEntities = new Map<string, MaterialMappingLike>();
   private readonly pendingEntities = new Map<string, Pending>();
+  /** The textures of swaps that nothing wears yet, by object. */
+  private readonly unworn = new Map<string, TexturePreload>();
   private lastEntitiesKey = '';
   private disposed = false;
   /** Swaps put on since the start (diagnostics). */
@@ -98,9 +103,10 @@ export class MaterialSwapView {
         if (target === undefined) this.appliedEntities.delete(id);
         else this.appliedEntities.set(id, target);
         this.applied += 1;
-        this.deps.applyEntity(id);
-        // The materials put on hold their own textures now.
-        entry.hold?.release();
+        this.worn(id);
+        // Materials put on hold their own textures.
+        if (this.deps.applyEntity(id)) entry.hold?.release();
+        else if (entry.hold !== null) this.unworn.set(id, entry.hold);
         this.deps.onChange?.();
       };
       if (hold === null) put();
@@ -108,9 +114,16 @@ export class MaterialSwapView {
     }
   }
 
+  /** An object's model came, with the materials of its swap on it: they hold their own textures. */
+  worn(entityId: string): void {
+    this.unworn.get(entityId)?.release();
+    this.unworn.delete(entityId);
+  }
+
   /** An object left the picture: its swap and any load for it go. */
   removed(entityId: string): void {
     this.appliedEntities.delete(entityId);
+    this.worn(entityId);
     const p = this.pendingEntities.get(entityId);
     if (p !== undefined) {
       p.hold?.release();
@@ -123,5 +136,6 @@ export class MaterialSwapView {
     this.disposed = true;
     for (const p of this.pendingEntities.values()) p.hold?.release();
     this.pendingEntities.clear();
+    for (const id of [...this.unworn.keys()]) this.worn(id);
   }
 }

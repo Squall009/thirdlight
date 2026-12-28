@@ -88,7 +88,8 @@ const lightsOf = (scene: THREE.Scene): string =>
     .map((o) => o.constructor.name)
     .join('+') || 'none';
 
-function playing() {
+/** A game past its first picture; `toCome`: the looks it may go to as it stands. */
+function playing(toCome: { post?: PostLike }[] = []) {
   const scene = new THREE.Scene();
   for (const name of ['a', 'b']) scene.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()), { name }));
   const camera = new THREE.PerspectiveCamera();
@@ -100,7 +101,7 @@ function playing() {
   let asked = 0;
   const next = new NextPicture({ turns, build: (groups, done) => void waiting.push(...groups.map((group) => ({ group, done }))), besides: () => [], landed: () => undefined, drawAgain: () => (asked += 1) });
   let onScreen = false;
-  const ahead = { next, turns: { stamp: 0, over: (n: number) => n !== Number.POSITIVE_INFINITY || !onScreen, retire: (dispose: () => void) => dispose() }, toCome: () => [] };
+  const ahead = { next, turns: { stamp: 0, over: (n: number) => n !== Number.POSITIVE_INFINITY || !onScreen, retire: (dispose: () => void) => dispose() }, toCome: () => toCome };
   const renderer = { isWebGPURenderer: true, backend: { isWebGPUBackend: true }, lighting: { getNode: () => ({ getLights: () => lit.read }) }, toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, samples: 4, getPixelRatio: () => 1, getRenderTarget: () => null, setRenderTarget: () => undefined, render: () => void events.push(`draw canvas under ${lightsOf(scene)}`) };
   const env = createEnvironmentRenderer(renderer as unknown as WebGPURenderer, scene, { loadTexture: async () => null, ahead, onChange: () => (asked += 1) });
   /** A frame with the look `post`, or the one before; what happened in it. */
@@ -126,6 +127,8 @@ function playing() {
 const SMAA: PostLike = { antialias: 'smaa' };
 const BLOOM: PostLike = { antialias: 'smaa', bloom: { enabled: true } };
 const OCCLUDED: PostLike = { antialias: 'smaa', ssao: { enabled: true } };
+/** No effects: nothing feeds the screen's lights. */
+const PLAIN: PostLike = {};
 
 afterEach(() => {
   events.length = 0;
@@ -211,17 +214,25 @@ describe('a look with other picture effects', () => {
     p.env.dispose();
   });
 
+  it('has the occlusion it may come with in the lights from the first frame on: the programs of a menu are those of its level', () => {
+    const p = playing([{}, { post: OCCLUDED }]);
+    const lights = 'ReflectionsLight+ScreenSpaceOcclusion+ContactShadowsLight';
+    expect(p.frame(SMAA)).toEqual(['build 0', `draw 0 under ${lights}`]);
+    for (const look of [OCCLUDED, SMAA, OCCLUDED]) expect(p.frame(look)).toEqual([`draw 0 under ${lights}`]);
+    p.env.dispose();
+  });
+
   it('that goes before it came leaves the stack there is, and one after it is begun afresh', () => {
     const p = playing();
     p.frame(SMAA);
-    p.frame(OCCLUDED);
+    p.frame(PLAIN);
     p.frame();
     expect(p.waiting).toHaveLength(1);
     expect(p.frame(SMAA)).toEqual(['give up', 'dispose 1', 'draw 0 under ReflectionsLight+ContactShadowsLight']);
     expect(p.compile(), 'what was asked for is not made any more').toEqual([]);
     expect(p.scene.children.filter((o) => (o as THREE.Light).isLight === true)).toHaveLength(2);
     // Another one in its place while it is on its way.
-    expect(p.frame(OCCLUDED)[0]).toBe('build 2');
+    expect(p.frame(PLAIN)[0]).toBe('build 2');
     expect(p.frame(BLOOM)).toEqual(['give up', 'dispose 2', 'build 3', 'rehearse 3', 'draw 0 under ReflectionsLight+ContactShadowsLight']);
     expect(p.frame().slice(-2)).toEqual(['draw 3 under ReflectionsLight+ContactShadowsLight', 'dispose 0']);
     p.env.dispose();

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Precompile } from './environment-nodes';
 import { FIRST_PICTURE_LATE_MS, PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS } from './adapter-types';
-import { PrecompileGate } from './precompile-gate';
+import { PrecompileGate, type BackgroundNeed } from './precompile-gate';
 
 /** A precompile settled by hand. */
 function job(): { job: Precompile; settle(): void } {
@@ -64,7 +64,7 @@ describe('the precompile gate', () => {
     const compile = (objects: unknown): Precompile => jobs[ran.push(objects) - 1]!.job;
     const built: unknown[] = [];
     gate.wantGroups([arriving] as never);
-    gate.wantBackground([awaited] as never, () => void built.push(awaited), true);
+    gate.wantBackground([awaited] as never, () => void built.push(awaited), 'missing');
     expect(gate.idle()).toBe(false);
     expect(gate.holds(() => false, compile as never)).toBe(false);
     expect(ran).toEqual([awaited]);
@@ -76,6 +76,46 @@ describe('the precompile gate', () => {
     jobs[1]!.settle();
     await flush();
     expect(gate.idle()).toBe(true);
+  });
+
+  it('builds what the picture lacks before what is kept from it, and that before the rest: those of one need together, first come first', async () => {
+    let unseen = false;
+    const gate = new PrecompileGate(() => false, () => false, () => undefined, () => unseen);
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    gate.holds(() => false, null);
+    gate.presented();
+    const ran: string[][] = [];
+    const compile = (objects: { name: string }[]): Precompile => (ran.push(objects.map((o) => o.name)), { ...job().job, done: Promise.resolve() });
+    const shadows = (objects: { name: string }[]): Precompile => compile(objects);
+    const want = (need: BackgroundNeed, ...names: string[]): void => gate.wantBackground(names.map((name) => [{ name }]) as never, undefined, need);
+    const frame = async (): Promise<void> => {
+      gate.holds(() => false, compile as never, shadows as never);
+      await flush();
+    };
+    const toTheEnd = async (): Promise<string[][]> => {
+      for (let i = 0; i < 20 && !gate.idle(); i += 1) await frame();
+      return ran.splice(0);
+    };
+    want('ahead', 'spark', 'smoke');
+    want('kept', 'crate');
+    want('missing', 'sleeve');
+    want('missing', 'glass', 'wire');
+    want('kept', 'fern');
+    expect(await toTheEnd()).toEqual([['sleeve', 'glass', 'wire'], ['crate', 'fern'], ['spark', 'smoke']]);
+    // A shadow's turn comes as it was handed, but never before what the picture lacks.
+    gate.wantShadows([[{ name: 'shadow' }]] as never, true);
+    want('kept', 'crate');
+    want('missing', 'sleeve');
+    expect(await toTheEnd()).toEqual([['sleeve'], ['shadow'], ['crate']]);
+    // No picture is seen: all of it at once, the most urgent first.
+    unseen = true;
+    want('ahead', 'spark');
+    want('missing', 'sleeve');
+    want('kept', 'crate');
+    expect(await toTheEnd()).toEqual([['sleeve', 'crate', 'spark']]);
   });
 
   it('asks for a frame each time something was built while frames present: a view that draws only when asked goes on to the end', async () => {
@@ -98,7 +138,7 @@ describe('the precompile gate', () => {
     };
     const shadows = (): Precompile => ({ ...compile([]), pipelines: new Promise<void>((r) => void made.push(r)) });
     const told: string[] = [];
-    for (const [name, object] of [['first', { n: 1 }], ['broken', broken], ['second', { n: 2 }]] as const) gate.wantBackground([[object]] as never, () => void told.push(name), false, true);
+    for (const [name, object] of [['first', { n: 1 }], ['broken', broken], ['second', { n: 2 }]] as const) gate.wantBackground([[object]] as never, () => void told.push(name), 'ahead', true);
     gate.wantShadows([[{ n: 3 }]] as never, true, () => void told.push('shadow'));
     // One frame is asked for when they are handed; from there on each is asked for by what was built.
     let frames = 0;
@@ -130,7 +170,7 @@ describe('the precompile gate', () => {
     const compile = (objects: unknown): Precompile => (ran.push(objects), { ...job().job, done: Promise.resolve() });
     const done: unknown[] = [];
     gate.wantBackground([a, b] as never, () => void done.push('others'));
-    gate.wantBackground([alone] as never, () => void done.push('alone'), false, true);
+    gate.wantBackground([alone] as never, () => void done.push('alone'), 'ahead', true);
     gate.wantBackground([c, d] as never, () => void done.push('others'));
     for (let i = 0; i < 12 && !gate.idle(); i += 1) {
       gate.holds(() => false, compile as never);
@@ -211,7 +251,7 @@ describe('the precompile gate', () => {
         return { done, lastProgressAt: () => startedAt, aside: (draw) => draw(), release: () => void (run.released = true) };
       };
       const told: string[] = [];
-      const want = (name: string, alone = true): void => gate.wantBackground([[{ name }]] as never, (ok) => void told.push(`${name} ${ok ? 'there' : 'not there'}`), false, alone);
+      const want = (name: string, alone = true): void => gate.wantBackground([[{ name }]] as never, (ok) => void told.push(`${name} ${ok ? 'there' : 'not there'}`), 'ahead', alone);
       const frame = async (ms: number): Promise<boolean> => {
         vi.advanceTimersByTime(ms);
         const held = gate.holds(() => false, compile as never);
@@ -644,7 +684,7 @@ describe('the precompile gate', () => {
     expect(ran).toEqual([short, 64, 80 - 64 - short]);
     expect(gate.idle()).toBe(true);
     // One that is to be built by itself is; and none goes on by itself once the picture is seen.
-    gate.wantBackground(some(1), () => void (now.unseen = false), false, true);
+    gate.wantBackground(some(1), () => void (now.unseen = false), 'ahead', true);
     gate.wantBackground(some(2));
     frame();
     await goOn();

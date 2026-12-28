@@ -12,6 +12,7 @@ import { memoryBudgetBytes, type InteractorOverride, type MachineMemory, type Mo
 
 import type { SceneAdapterOptions } from './adapter-types';
 import type { AutoBatcher } from './batching';
+import { buildPacerOf } from './build-pacer';
 import { createBrowserMeshWorker } from './worker-port';
 import { CLIPPED_DECALS_KEY, ClippedDecals } from './clipped-decals';
 import { DecalClipWorkers } from './decal-clip-workers';
@@ -112,9 +113,13 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     starting: () => d.precompile().awaitsHidden(),
     want: () => d.precompile().want(),
     wantGroups: (g, done) => d.precompile().wantGroups(g, done),
-    wantBackground: (g, done, first) => d.precompile().wantBackground(g, done, first),
+    wantBackground: (g, done, need) => d.precompile().wantBackground(g, done, need),
     // The lamps are told in the next frame: a host drawing on demand is asked for it.
     shown: (objects) => (movers.shown(objects), changed()),
+    hurry: () => {
+      const r = d.renderer();
+      if (r !== null) buildPacerOf(r).hurry();
+    },
     ...(warmSetShadowsFromUrl(pageSearch()) ? {
       // The device's part of a group ends between frames: a host drawing on demand is asked for the one that shows its draws.
       wantShadows: (g: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: (ok?: boolean) => void) => d.precompile().wantShadows(g, presents, (ok) => (done?.(ok), changed())),

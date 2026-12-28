@@ -68,6 +68,7 @@ import { frameSliceMs } from '@thirdlight/shared';
 import { StreamDetail } from './stream-detail';
 import { feedsLevels, StreamEdits } from './stream-edits';
 import { CollisionDerives, type CollisionEvent } from './stream-collision';
+import { StreamColumns } from './stream-columns';
 import { CollisionPasses } from './collision-pass';
 import { copyCoverage, countGround, emptyCoverage, type GroundCoverage, type GroundQuery } from './stream-coverage';
 import { checkRadius } from './apron';
@@ -330,6 +331,8 @@ export interface StreamCounters {
   swaps: number;
   /** Of the derives, sections answered empty without a job (air with air all round). */
   airDerives: number;
+  /** Of the derives, sections of one voxel through and round about, given another's result without a job (one-value.ts). */
+  oneValueDerives: number;
   /** Derive jobs cancelled while still queued: their chunk unloaded, or left the collision ring while level 0 was held back. */
   cancelledDerives: number;
   /** Streaming derives whose estimate passed the line (derive-cost.ts), sent as several section jobs swapped in together; the jobs they sent. */
@@ -410,7 +413,7 @@ export class VoxelStreamer {
   readonly tracker: DirtyTracker;
   readonly radius: number;
   budgetBytes: number;
-  readonly counters: StreamCounters = { loads: 0, loadsStored: 0, loadsUniform: 0, loadsAir: 0, unloads: 0, evictions: 0, reloads: 0, cancelledLoads: 0, staleRefused: 0, retried: 0, damaged: 0, unreached: 0, derives: 0, shaderDerives: 0, liquidDerives: 0, gasDerives: 0, deriveChecks: 0, overBudgetTicks: 0, heldDirty: 0, mismatches: 0, refreshed: 0, refreshDropped: 0, swaps: 0, speedRings: 0, airDerives: 0, cancelledDerives: 0, cutDerives: 0, cutJobs: 0, detailHolds: 0, collisionDerives: 0, collisionAir: 0, collisionRefused: 0, activity: 0, ground: emptyCoverage() };
+  readonly counters: StreamCounters = { loads: 0, loadsStored: 0, loadsUniform: 0, loadsAir: 0, unloads: 0, evictions: 0, reloads: 0, cancelledLoads: 0, staleRefused: 0, retried: 0, damaged: 0, unreached: 0, derives: 0, shaderDerives: 0, liquidDerives: 0, gasDerives: 0, deriveChecks: 0, overBudgetTicks: 0, heldDirty: 0, mismatches: 0, refreshed: 0, refreshDropped: 0, swaps: 0, speedRings: 0, airDerives: 0, oneValueDerives: 0, cancelledDerives: 0, cutDerives: 0, cutJobs: 0, detailHolds: 0, collisionDerives: 0, collisionAir: 0, collisionRefused: 0, activity: 0, ground: emptyCoverage() };
   /** Main-thread milliseconds: planning per update, adopting a chunk, building an apron. */
   readonly planMs = new SampleRing();
   readonly adoptMs = new SampleRing();
@@ -439,6 +442,8 @@ export class VoxelStreamer {
   private tick = 0;
   /** What is read from the chunk source: the read order, first loads and refreshes (stream-source.ts). */
   private readonly source: StreamSource;
+  /** Whether a column is all there and where its work stands among the chunks' (stream-columns.ts). */
+  readonly columns: StreamColumns;
   /** Bytes the stream holds by part: chunk payloads, derived results, the runtime overlay. */
   readonly held = new StreamHeld(() => this.opts.source.memoryBytes() + (this.mips?.bytes ?? 0) + this.pieces.gpuBytes);
   /** Payloads, worker results and save bases with the overlay laid over the base. */
@@ -535,6 +540,7 @@ export class VoxelStreamer {
         this.emit({ type: 'loaded', cx: c.cx, cy: c.cy, cz: c.cz });
       },
     });
+    this.columns = new StreamColumns({ grid: this.grid, chunks: this.chunks, plan: this.plan, source: this.source, resultsComing: (cx, cy, cz) => this.resultsComing(cx, cy, cz) });
     this.detail = new StreamDetail(this.plan, (at, cx, cz) => this.mips?.lod.level0Round(at, cx, cz) ?? true);
     checkRadius(this.grid.edge, opts.dependencyRadius);
     if (opts.rules !== undefined && jobRadius(opts.rules) !== opts.dependencyRadius) throw new RangeError(`dependency radius ${opts.dependencyRadius} for rules ${opts.rules.id} (needs ${jobRadius(opts.rules)})`);
@@ -549,14 +555,7 @@ export class VoxelStreamer {
       chunkForm: (cx, cy, cz) => this.overlay.chunkForm(cx, cy, cz),
       chunkReader: (cx, cy, cz, of) => this.overlay.chunkReader(cx, cy, cz, of),
       chunkPayload: (cx, cy, cz) => this.merged.payload(cx, cy, cz),
-    };
-    const isComing = (cx: number, cy: number, cz: number): boolean => {
-      const k = chunkKeyOrNone(this.grid, cx, cy, cz);
-      if (k < 0) return false;
-      const c = this.chunks.get(k);
-      if (c !== undefined) return c.phase === 'reading' || c.phase === 'decoding';
-      // Only what the read list holds is read (never a chunk outside the grid's extent): a section waiting on anything else waits for nothing.
-      return this.source.willRead(cx, cy, cz, this.plan.distance2(cx, cy, cz));
+      chunkBricks: (cx, cy, cz) => this.overlay.chunkBricks(cx, cy, cz),
     };
     const isNearDerive = (cx: number, cy: number, cz: number): boolean =>
       laneOf(this.plan, cx, cz) === 'near' || this.mips?.lod.inLevel0Reach(cx, cy, cz) === true;
@@ -580,7 +579,7 @@ export class VoxelStreamer {
               rings: { apronMs: this.apronMs, apronBytes: this.apronBytes, deriveUs: this.deriveUs, joinUs: this.joinUs },
               isResident: (cx, cy, cz) => this.isResident(cx, cy, cz),
               extent: opts.extent ?? null,
-              coming: isComing,
+              coming: (cx, cy, cz) => this.columns.chunkComing(cx, cy, cz),
               lane: (cx, cy, cz) => {
                 if (this.mips === null || this.mips.isDormant) return laneOf(this.plan, cx, cz);
                 return isNearDerive(cx, cy, cz) ? 'near' : 'mip';
@@ -634,6 +633,10 @@ export class VoxelStreamer {
             passNear: (cx, cy, cz) => this.passNear(cx, cy, cz),
             isResident: (cx, cy, cz) => this.isResident(cx, cy, cz),
             fullReady: (cx, cy, cz) => derives.chunkReady(cx, cy, cz),
+            fullDerived: (cx, cy, cz) => derives.chunkReady(cx, cy, cz, false),
+            fullComing: (cx, cy, cz) => this.detail.deriveNow(cx, cy, cz),
+            fullComingRound: (at, radius) => !this.detail.someFast && (!this.detail.nearOnly || this.mips?.lod.detailReachHolds(at, radius) === true),
+            fullFirst: (cx, cy, cz, distance) => derives.first(cx, cy, cz, distance),
             fullCurrent: (cx, cy, cz) => derives.chunkCurrent(cx, cy, cz),
             stamps: (cx, cy, cz) => derives.stampsOf(cx, cy, cz),
             derivable: (cx, cy, cz) => derives.chunkDerivable(cx, cy, cz),
@@ -668,7 +671,7 @@ export class VoxelStreamer {
               pieceTable: () => this.pieces.table,
               radius: this.radius,
               isResident: (cx, cy, cz) => this.isResident(cx, cy, cz),
-              coming: isComing,
+              coming: (cx, cy, cz) => this.columns.chunkComing(cx, cy, cz),
               *residentChunks() {
                 for (const c of chunks.values()) if (c.phase === 'resident') yield { cx: c.cx, cy: c.cy, cz: c.cz };
               },

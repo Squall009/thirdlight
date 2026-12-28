@@ -7,11 +7,18 @@
  * - **Priority.** Jobs wait in one {@link JobQueue} (edit, near, far, mip, then
  *   distance) and go to a worker as one frees up; a queued job can be moved
  *   (the focus moved) or cancelled.
+ * - **Work ahead.** The pool's thread hears of a worker's answer only between
+ *   its own tasks: a frame of a busy thread is longer than ten jobs. With
+ *   `aheadMs` each worker is given that much work ahead of its answers, by
+ *   what such jobs took so far, so that it has some while it waits to be
+ *   heard. An edit's jobs do not queue up behind it: they go out at once and
+ *   are the next their worker takes (job-worker.ts).
  * - **Background.** A job marked `background` (the far field's) waits in a
  *   queue of its own, bounded the same way, and goes to a worker when no
- *   other job waits or while fewer than `backgroundWorkers` workers run one:
- *   the near field's work goes first, yet a steady stream of it (a fast
- *   flight) never stops the background's.
+ *   other job waits or while fewer than `backgroundWorkers` workers run one
+ *   (their share of the work ahead, where there is any): the near field's
+ *   work goes first, yet a steady stream of it (a fast flight) never stops
+ *   the background's.
  * - **Back-pressure.** At most `maxQueued` jobs wait; past that a submit is
  *   answered `queue_full` at once, and `room()` tells a producer how many
  *   more it may queue, so a fast flight never queues the whole ring.
@@ -71,9 +78,17 @@ export function eventTargetWorker(w: {
  * 5 s is answered `timeout` (a derive takes milliseconds; 5 s means a stuck
  * worker), and up to 64 jobs a worker wait, at least 256 (a full ring's
  * refill at the low tier): a full queue stays back-pressure, not a pool
- * starved of work, however many workers it has.
+ * starved of work, however many workers it has. The work ahead of a worker
+ * outlasts a frame of a thread that a level is loading on.
  */
-export const STREAM_POOL_SETTINGS = Object.freeze({ timeoutMs: 5000, maxQueued: 256, queuedPerWorker: 64 });
+export const STREAM_POOL_SETTINGS = Object.freeze({ timeoutMs: 5000, maxQueued: 256, queuedPerWorker: 64, aheadMs: 30 });
+
+/** What a job counts for at least in the work ahead of a worker (µs): sending and hearing of it takes as long. */
+const LEAST_JOB_US = 500;
+/** What one of a kind and level that none has come back of yet counts for (µs). */
+const UNKNOWN_JOB_US = 5000;
+/** How far the mean time of a kind's jobs moves with each. */
+const USUAL_FOLLOW = 1 / 8;
 
 /** The share of a pool's workers kept for background jobs while they wait (at least one worker). */
 export const BACKGROUND_WORKER_SHARE = 0.25;
@@ -91,9 +106,12 @@ export interface WorkerPoolOptions {
   readonly maxQueued: number;
   /** Jobs that may wait a worker (default 0: `maxQueued` alone); the bound follows the pool's size as it is resized. */
   readonly queuedPerWorker?: number;
-  /** Jobs sent to one worker before its first answer (default 1). */
-  readonly perWorker?: number;
-  /** Workers background jobs may hold while other jobs wait (default {@link BACKGROUND_WORKER_SHARE} of the size, at least 1, following a resize). */
+  /** Milliseconds of work a worker is given ahead of its answers (see the module's comment; default 0: one job at a time). */
+  readonly aheadMs?: number;
+  /**
+   * Workers background jobs may hold while other jobs wait (default {@link BACKGROUND_WORKER_SHARE} of the size, following a
+   * resize; one at a time, at least one worker).
+   */
   readonly backgroundWorkers?: number;
   /** What the workers run (a script's address), named when they do not start. */
   readonly script?: string;
@@ -279,6 +297,10 @@ interface Pending {
   readonly queuedAt: number;
   sentAt: number;
   worker: number;
+  /** Its lane now (it can be moved while it waits). */
+  lane: JobLane;
+  /** What it counts for in the work ahead of its worker (µs; set when it is sent). */
+  usualUs: number;
   /** Answered already (timed out or cancelled): a reply now is ignored. */
   settled: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -289,6 +311,9 @@ interface Slot {
   worker: PoolWorker;
   /** Jobs sent and not yet replied to (including settled ones still running). */
   readonly sent: Set<number>;
+  /** How long those are thought to take (µs), and the edits' among them. */
+  aheadUs: number;
+  editUs: number;
   generation: number;
   /** It has answered something (a worker that fails before is one that did not start). */
   answered: boolean;
@@ -308,8 +333,11 @@ export class WorkerPool {
   private readonly closeListeners: (() => void)[] = [];
   private readonly queue = new JobQueue<Pending>();
   private readonly back = new JobQueue<Pending>();
-  /** Background jobs sent and not yet answered. */
+  /** Background jobs sent and not yet answered, and how long they are thought to take (µs). */
   private backRunning = 0;
+  private backUs = 0;
+  /** What a job of a kind and level took so far (µs), the newest counting most. */
+  private readonly usual = new Map<string, number>();
   private readonly live = new Map<number, Pending>();
   private readonly slots: Slot[] = [];
   private closed = false;
@@ -340,7 +368,7 @@ export class WorkerPool {
   constructor(opts: WorkerPoolOptions) {
     if (!Number.isInteger(opts.size) || opts.size < 1) throw new RangeError(`pool size ${opts.size}`);
     if (!(opts.timeoutMs > 0) || !Number.isInteger(opts.maxQueued) || opts.maxQueued < 1) throw new RangeError('pool timeout and queue bound must be positive');
-    this.opts = { hangMs: opts.timeoutMs * 4, perWorker: 1, script: 'the worker script', queuedPerWorker: 0, ...opts };
+    this.opts = { hangMs: opts.timeoutMs * 4, aheadMs: 0, script: 'the worker script', queuedPerWorker: 0, ...opts };
     this.active = opts.size;
     for (let i = 0; i < opts.size; i++) this.slots.push(this.start(i, 0));
     openPools.add(this);
@@ -386,14 +414,15 @@ export class WorkerPool {
     return Math.max(this.opts.maxQueued, this.opts.queuedPerWorker * this.active);
   }
 
-  /** Workers background jobs may hold while other jobs wait. */
-  private get backgroundWorkers(): number {
-    return this.opts.backgroundWorkers ?? Math.max(1, Math.round(this.active * BACKGROUND_WORKER_SHARE));
+  /** Whether a background job may go out while others wait. */
+  private backgroundTurn(): boolean {
+    const share = this.opts.backgroundWorkers ?? this.active * BACKGROUND_WORKER_SHARE;
+    return this.opts.aheadMs > 0 ? this.backUs < share * this.opts.aheadMs * 1000 : this.backRunning < Math.max(1, Math.round(share));
   }
 
   private start(index: number, generation: number, failed = 0): Slot {
     const worker = this.opts.create(index);
-    const slot: Slot = { worker, sent: new Set(), generation, answered: false, failed, again: null };
+    const slot: Slot = { worker, sent: new Set(), aheadUs: 0, editUs: 0, generation, answered: false, failed, again: null };
     worker.listen(
       (data) => {
         if (this.slots[index] !== slot) return;
@@ -450,6 +479,13 @@ export class WorkerPool {
     return this.queue.size;
   }
 
+  /** Jobs whose turn is still to come (background ones apart): those queued and those given to workers ahead. */
+  get waiting(): number {
+    let out = 0;
+    for (const s of this.slots) out += s.sent.size;
+    return this.queue.size + Math.max(0, out - this.backRunning - this.active);
+  }
+
   /** Background jobs waiting. */
   get backgroundQueued(): number {
     return this.back.size;
@@ -463,7 +499,7 @@ export class WorkerPool {
   /** Jobs waiting by kind and lane (`derive/near`, …; diagnostics: what fills the queue). */
   queuedKinds(): Record<string, number> {
     const out: Record<string, number> = {};
-    for (const p of this.live.values()) if (!p.settled && p.worker < 0) out[`${p.job.kind}/${p.job.lane}`] = (out[`${p.job.kind}/${p.job.lane}`] ?? 0) + 1;
+    for (const p of this.live.values()) if (!p.settled && p.worker < 0) out[`${p.job.kind}/${p.lane}`] = (out[`${p.job.kind}/${p.lane}`] ?? 0) + 1;
     return out;
   }
 
@@ -509,7 +545,7 @@ export class WorkerPool {
     }
     this.stats.submitted++;
     return new Promise<JobOutcome<O>>((resolve) => {
-      const p: Pending = { job, resolve: resolve as (o: JobOutcome) => void, queuedAt: performance.now(), sentAt: 0, worker: -1, settled: false, timer: null, hang: null };
+      const p: Pending = { job, resolve: resolve as (o: JobOutcome) => void, queuedAt: performance.now(), sentAt: 0, worker: -1, lane: job.lane, usualUs: 0, settled: false, timer: null, hang: null };
       this.live.set(job.id, p);
       queue.push(job.id, job.lane, job.distance, p);
       this.pump();
@@ -518,7 +554,9 @@ export class WorkerPool {
 
   /** Moves a queued job to a new lane and distance; false when it is not queued. */
   reprioritize(id: number, lane: JobLane, distance: number): boolean {
-    return this.queue.update(id, lane, distance) || this.back.update(id, lane, distance);
+    if (!this.queue.update(id, lane, distance) && !this.back.update(id, lane, distance)) return false;
+    this.live.get(id)!.lane = lane;
+    return true;
   }
 
   /** Cancels a job only while it waits unsent (true: it was dropped); a sent one runs on. */
@@ -553,27 +591,53 @@ export class WorkerPool {
   /** Sends queued jobs to workers with room. */
   private pump(): void {
     while (this.queue.size > 0 || this.back.size > 0) {
-      let best = -1;
-      for (let i = 0; i < Math.min(this.active, this.slots.length); i++) {
-        if (this.slots[i]!.again !== null) continue;
-        const n = this.slots[i]!.sent.size;
-        if (n < this.opts.perWorker && (best < 0 || n < this.slots[best]!.sent.size)) best = i;
-      }
-      if (best < 0) return;
-      const background = this.back.size > 0 && (this.queue.size === 0 || this.backRunning < this.backgroundWorkers);
-      const next = (background ? this.back : this.queue).pop()!;
-      this.send(best, next.value);
+      const from = this.back.size > 0 && (this.queue.size === 0 || this.backgroundTurn()) ? this.back : this.queue;
+      const index = this.slotFor(from.peek()!.lane === 'edit');
+      if (index < 0) return;
+      this.send(index, from.pop()!.value);
     }
+  }
+
+  /** The worker the next job goes to: the one with room and the least work before it (-1: none has room). `edit`: it is of that lane. */
+  private slotFor(edit: boolean): number {
+    const most = this.opts.aheadMs * 1000;
+    let best = -1;
+    let least = Infinity;
+    let behind = Infinity;
+    for (let i = 0; i < Math.min(this.active, this.slots.length); i++) {
+      const s = this.slots[i]!;
+      if (s.again !== null) continue;
+      // Before an edit's job only the edits' and the one that runs are done.
+      const before = edit ? s.editUs : s.aheadUs;
+      // One that has answered nothing may never start, and what it was given is lost with it.
+      if ((s.sent.size > 0 && (!s.answered || before >= most)) || before > least || (before === least && s.aheadUs >= behind)) continue;
+      best = i;
+      least = before;
+      behind = s.aheadUs;
+    }
+    return best;
+  }
+
+  /** What a job counts for in the work ahead of its worker (µs). */
+  private usualUs(job: PoolJob): number {
+    return Math.max(LEAST_JOB_US, this.usual.get(`${job.kind}/${jobLevel(job)}`) ?? UNKNOWN_JOB_US);
   }
 
   private send(index: number, p: Pending): void {
     const slot = this.slots[index]!;
     p.worker = index;
     p.sentAt = performance.now();
-    if (p.job.background === true) this.backRunning++;
+    p.usualUs = this.usualUs(p.job);
+    if (p.job.background === true) {
+      this.backRunning++;
+      this.backUs += p.usualUs;
+    }
     this.stats.queueMs.add(p.sentAt - p.queuedAt);
     slot.sent.add(p.job.id);
-    const req: JobRequest = { v: STREAM_JOB_VERSION, id: p.job.id, kind: p.job.kind, input: p.job.input };
+    slot.aheadUs += p.usualUs;
+    const edit = p.lane === 'edit';
+    if (edit) slot.editUs += p.usualUs;
+    const req: JobRequest = { v: STREAM_JOB_VERSION, id: p.job.id, kind: p.job.kind, input: p.job.input, ...(edit ? { next: true as const } : {}) };
     p.timer = setTimeout(() => {
       p.timer = null;
       if (p.settled) return;
@@ -595,7 +659,12 @@ export class WorkerPool {
 
   /** Forgets a sent job on its worker. */
   private finish(slot: Slot, p: Pending): void {
-    if (slot.sent.delete(p.job.id) && p.job.background === true) this.backRunning--;
+    if (slot.sent.delete(p.job.id)) {
+      const none = slot.sent.size === 0;
+      slot.aheadUs = none ? 0 : slot.aheadUs - p.usualUs;
+      if (p.lane === 'edit') slot.editUs = none ? 0 : slot.editUs - p.usualUs;
+      if (p.job.background === true) this.backUs = --this.backRunning === 0 ? 0 : this.backUs - p.usualUs;
+    }
     this.live.delete(p.job.id);
     if (p.hang !== null) clearTimeout(p.hang);
     p.hang = null;
@@ -635,6 +704,9 @@ export class WorkerPool {
 
   private noteLongest(job: PoolJob, workerUs: number): void {
     const level = jobLevel(job);
+    const kind = `${job.kind}/${level}`;
+    const usual = this.usual.get(kind);
+    this.usual.set(kind, usual === undefined ? workerUs : usual + (workerUs - usual) * USUAL_FOLLOW);
     const key = `${job.kind}/${job.lane}/${level}`;
     const was = this.stats.longest.get(key);
     this.stats.longest.set(key, { kind: job.kind, lane: job.lane, level, workerUs: Math.max(was?.workerUs ?? 0, workerUs), jobs: (was?.jobs ?? 0) + 1 });

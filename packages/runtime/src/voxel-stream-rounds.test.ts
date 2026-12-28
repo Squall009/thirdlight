@@ -40,6 +40,20 @@ describe('the streaming rounds a host runs between steps', () => {
     expect(r.ran()).toBe(3);
   });
 
+  it('what the time had no room for goes on a round at a time until the next step, for a host with nothing else to do', () => {
+    const r = rig(2.5);
+    r.steps(6);
+    expect(r.rounds.run(6)).toBe(true);
+    expect([r.rounds.run(0), r.rounds.run(0), r.rounds.run(0), r.rounds.run(0), r.rounds.run(0)]).toEqual([true, true, true, false, false]);
+    expect(r.ran()).toBe(6);
+    // A step in between ends them: its own round is all there is.
+    r.steps(6);
+    expect(r.rounds.run(6)).toBe(true);
+    r.steps(1);
+    expect(r.rounds.run(6)).toBe(false);
+    expect(r.ran()).toBe(9);
+  });
+
   it('a round longer than the time still runs once: streaming never stops', () => {
     const r = rig(20);
     r.steps(3);

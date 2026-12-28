@@ -3,12 +3,10 @@ import * as TSLTyped from 'three/tsl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AimedCamera } from './aimed-camera';
-import { buildPostPipeline, type PostPlan, type ScreenStageLights } from './environment-nodes';
+import type { PostPlan } from './environment-nodes';
 import { frameColor, frameDepth } from './frame-copy';
 import { drawInPart, partOf, partTexture, PicturePart, PictureRooms, textureSizeOf } from './picture-part';
-import { ScreenSpaceOcclusion } from './post-ao';
-import { ContactShadowsLight } from './post-contact-shadows';
-import { ReflectionsLight } from './post-reflections';
+import { drawnStack, EVERY_EFFECT } from './post-stack-fixture';
 import { buildScreenHistory, ScreenHistoryLight } from './screen-history';
 import { drawnBeforeOf, fragmentWgslOf, wgslRenderer } from './test-wgsl';
 
@@ -179,69 +177,22 @@ describe('a picture kept for the next frame', () => {
 });
 
 describe('a stack under a scale that steps', () => {
-  /** Every effect the high tier draws at once. */
-  const ALL: PostPlan = {
-    ao: { kind: 'gtao', radius: 0.5, intensity: 1 },
-    contactShadows: true,
-    reflections: { quality: 'high', traced: false },
-    fogVolumes: true,
-    dof: { focus: 5, aperture: 0.01, maxBlur: 0.01 },
-    bloom: { strength: 0.5, radius: 0.4, threshold: 1 },
-    grading: { brightness: 0, contrast: 0, saturation: 0, tint: '#ffffff', lift: 0, gamma: 1, gain: 1, vignette: 0, vignetteOffset: 1 },
-    aa: 'taau',
-    displayBackground: null,
-    samples: 0,
-    upscale: { filter: 'bilinear', scale: 1, most: 1 },
+  /** Draw a frame; how many targets were made again in it. */
+  const remadeBy = (frame: () => void): number => {
+    const gone = vi.spyOn(THREE.RenderTarget.prototype, 'dispose');
+    frame();
+    const targets = gone.mock.calls.length;
+    gone.mockRestore();
+    return targets;
   };
 
-  /** A stack on a renderer that draws nothing: a frame runs the nodes that would draw a pass, before the quad that reads it, as three does. */
-  function stack(plan: PostPlan, camera = new THREE.PerspectiveCamera()) {
-    const r = wgslRenderer() as N;
-    r.setSize(1280, 720, false);
-    const before = new Map<unknown, readonly unknown[]>();
-    let seen = new Set<unknown>();
-    /** What each pass of a frame was drawn into, how large, and the box it was cut to (null: to none). */
-    const passes: { target: THREE.RenderTarget; width: number; height: number; box: number[] | null }[] = [];
-    r.render = (object: THREE.Object3D) => {
-      const target = r.getRenderTarget() as THREE.RenderTarget | null;
-      if (target !== null) passes.push({ target, width: target.width, height: target.height, box: target.scissorTest ? target.scissor.toArray() : null });
-      const material = (object as THREE.Mesh).material;
-      if (material === undefined) return;
-      let nodes = before.get(material);
-      if (nodes === undefined) before.set(material, (nodes = drawnBeforeOf(r, new THREE.Scene(), object as THREE.Mesh)));
-      for (const n of nodes as N[]) {
-        if (seen.has(n)) continue;
-        seen.add(n);
-        n.updateBefore({ renderer: r, frameId: 0 });
-      }
-    };
-    r.copyTextureToTexture = vi.fn();
-    r.initRenderTarget = vi.fn();
-    r.compute = vi.fn();
-    r.getArrayBufferAsync = () => new Promise(() => undefined);
-    const lights: ScreenStageLights = { aoLight: new ScreenSpaceOcclusion(null), contactLight: new ContactShadowsLight(), reflectionsLight: new ReflectionsLight() };
-    const pipeline = buildPostPipeline(r, new THREE.Scene(), camera, plan, lights);
-    const made = vi.spyOn(THREE.RenderTarget.prototype, 'dispose');
-    return {
-      pipeline,
-      passes,
-      frame(): number {
-        seen = new Set();
-        passes.length = 0;
-        made.mockClear();
-        pipeline.render();
-        return made.mock.calls.length;
-      },
-    };
-  }
-
   it('makes its textures once: a step only draws a smaller picture', () => {
-    const { pipeline, frame } = stack(ALL);
-    expect(frame()).toBeGreaterThan(10);
+    const { pipeline, frame } = drawnStack(EVERY_EFFECT);
+    expect(remadeBy(frame)).toBeGreaterThan(10);
     frame();
     for (const scale of [0.95, 0.8, 0.9, 1]) {
       pipeline.setScale(scale, 1);
-      expect(frame(), `at ${scale}`).toBe(0);
+      expect(remadeBy(frame), `at ${scale}`).toBe(0);
       expect(pipeline.internalSize()).toEqual([Math.floor(1280 * scale), Math.floor(720 * scale)]);
       expect(pipeline.meterSource().part!.size.value.toArray()).toEqual(pipeline.internalSize());
     }
@@ -252,9 +203,9 @@ describe('a stack under a scale that steps', () => {
     // (three's SMAA loads its tables as pictures.)
     vi.stubGlobal('Image', class {});
     const camera = new AimedCamera(60, 16 / 9);
-    const plans: PostPlan[] = [ALL, { ...ALL, aa: 'smaa', ao: { kind: 'ssao', radius: 0.5, intensity: 1 }, upscale: { filter: 'fsr1', scale: 0.8, most: 0.8 } }, { ...ALL, aa: 'fxaa', upscale: null }];
+    const plans: PostPlan[] = [EVERY_EFFECT, { ...EVERY_EFFECT, aa: 'smaa', ao: { kind: 'ssao', radius: 0.5, intensity: 1 }, upscale: { filter: 'fsr1', scale: 0.8, most: 0.8 } }, { ...EVERY_EFFECT, aa: 'fxaa', upscale: null }];
     for (const plan of plans) {
-      const { pipeline, frame, passes } = stack(plan, camera);
+      const { pipeline, frame, passes } = drawnStack(plan, camera);
       camera.seen.set(null, camera.aspect);
       // (The first frame of a stack makes some of its pictures beforehand.)
       frame();
@@ -285,7 +236,7 @@ describe('a stack under a scale that steps', () => {
   it('reads whole textures where it is drawn at the screen\'s size', () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     for (const aa of ['taau', 'fxaa', 'none'] as const) {
-      const { pipeline, frame } = stack({ ...ALL, aa, upscale: null });
+      const { pipeline, frame } = drawnStack({ ...EVERY_EFFECT, aa, upscale: null });
       frame();
       expect(pipeline.meterSource().part, aa).toBeNull();
       expect(said.mock.calls, aa).toEqual([]);
@@ -294,11 +245,11 @@ describe('a stack under a scale that steps', () => {
   });
 
   it('a new largest scale is what its textures are made for next', () => {
-    const { pipeline, frame } = stack({ ...ALL, upscale: { filter: 'bilinear', scale: 0.5, most: 0.5 } });
+    const { pipeline, frame } = drawnStack({ ...EVERY_EFFECT, upscale: { filter: 'bilinear', scale: 0.5, most: 0.5 } });
     frame();
     expect(textureSizeOf(pipeline.meterSource().scene.renderTarget!)).toMatchObject({ width: 640, height: 360 });
     pipeline.setScale(0.8, 0.8);
-    expect(frame()).toBeGreaterThan(10);
+    expect(remadeBy(frame)).toBeGreaterThan(10);
     expect(textureSizeOf(pipeline.meterSource().scene.renderTarget!)).toMatchObject({ width: 1024, height: 576 });
     pipeline.dispose();
   });

@@ -263,19 +263,20 @@ export class MaterialResidency {
    * `limit`: at most this many of the nearest are wanted (a class's planned count; the slots at most). `release`: every
    * slot whose set is not wanted is let go first, loading or resident (a class the plan took from a set frees its
    * slots at once, rather than keeping them for the next set that needs one), so the slots held never pass `limit`
-   * and a load is never given a slot past them; those sets are among the evicted.
+   * and a load is never given a slot past them; those sets are among the evicted. `inFlight`: how many may load at once
+   * from now.
    */
-  update(eye: readonly number[], velocity: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false): ResidencyPlan {
-    return this.updateFromMaterials(materialDistances(eye, velocity, this.opts.lookAheadSeconds, uses), setsOf, now, limit, release);
+  update(eye: readonly number[], velocity: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false, inFlight = this.opts.inFlight): ResidencyPlan {
+    return this.updateFromMaterials(materialDistances(eye, velocity, this.opts.lookAheadSeconds, uses), setsOf, now, limit, release, inFlight);
   }
 
   /** One update from precomputed per-material distances (see {@link materialDistances}). */
-  updateFromMaterials(mats: MaterialDistances, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false): ResidencyPlan {
-    return this.updateRanked(this.rankFromMaterialsInto(mats, setsOf), now, limit, release);
+  updateFromMaterials(mats: MaterialDistances, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false, inFlight = this.opts.inFlight): ResidencyPlan {
+    return this.updateRanked(this.rankFromMaterialsInto(mats, setsOf), now, limit, release, inFlight);
   }
 
   /** One update applying a rank map produced by {@link ranking} or {@link rankFromMaterials} on this residency. */
-  updateRanked(rank: ReadonlyMap<number, number>, now: number, limit = Infinity, release = false): ResidencyPlan {
+  updateRanked(rank: ReadonlyMap<number, number>, now: number, limit = Infinity, release = false, inFlight = this.opts.inFlight): ResidencyPlan {
     this.updates++;
     const o = this.opts;
     this.distancesNow = rank;
@@ -311,7 +312,7 @@ export class MaterialResidency {
       if (s != null && !s.ready) flying++;
     }
     for (let i = 0; i < maxWanted; i++) {
-      if (flying >= o.inFlight) break;
+      if (flying >= inFlight) break;
       const set = order[i]!;
       if (this.slotOf.has(set)) continue;
       const r = this.retry.get(set);

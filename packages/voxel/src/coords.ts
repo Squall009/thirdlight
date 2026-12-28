@@ -201,6 +201,11 @@ export function chunkKeyOrNone(grid: CellGrid, cx: number, cy: number, cz: numbe
   return (x * grid.chunkSpanXZ + z) * grid.chunkSpanY + y;
 }
 
+/** A chunk column's key, or a node column's (16 bits an axis: any world's). */
+export function columnKey(cx: number, cz: number): number {
+  return (cx + 0x8000) * 0x10000 + (cz + 0x8000);
+}
+
 /** A chunk index triple, as returned by {@link chunkOfKey}. */
 export interface ChunkCoord {
   cx: number;

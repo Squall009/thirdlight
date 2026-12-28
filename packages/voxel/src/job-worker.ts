@@ -13,7 +13,13 @@
  * after the job was cancelled or timed out. A handler that throws becomes a
  * `failed` reply (a `RangeError` from a check: `refused`); the worker
  * keeps serving.
+ *
+ * Jobs run one after another in the order they came, but for those marked
+ * `next` (an edit's), which go before all others that wait: between two jobs
+ * the worker listens to what has come meanwhile.
  */
+import { nextTask } from '@thirdlight/shared';
+
 import { STREAM_JOB_VERSION, type JobErrorCode, type JobReply, type JobRequest } from './stream-job';
 
 /** What a worker posts to and listens on. */
@@ -42,18 +48,28 @@ function isRequest(m: unknown): m is JobRequest {
   return typeof r.v === 'number' && typeof r.id === 'number' && typeof r.kind === 'string';
 }
 
-/** Serves jobs on `endpoint` until the worker ends; jobs run one after another in arrival order. */
+/** Serves jobs on `endpoint` until the worker ends: one after another, those marked `next` first, else as they came. */
 export function serveJobs(endpoint: JobEndpoint, handlers: JobHandlers): void {
-  let chain: Promise<void> = Promise.resolve();
+  const next: JobRequest[] = [];
+  const waiting: JobRequest[] = [];
+  let working = false;
+  const work = async (): Promise<void> => {
+    working = true;
+    for (let m = next.shift() ?? waiting.shift(); m !== undefined; m = next.shift() ?? waiting.shift()) {
+      await run(endpoint, handlers, m);
+      await new Promise<void>((heard) => nextTask(heard));
+    }
+    working = false;
+  };
   endpoint.addEventListener('message', (ev) => {
-    const m = ev.data;
-    chain = chain.then(() => run(endpoint, handlers, m));
+    if (!isRequest(ev.data)) return;
+    (ev.data.next === true ? next : waiting).push(ev.data);
+    if (!working) void work();
   });
 }
 
-async function run(endpoint: JobEndpoint, handlers: JobHandlers, m: unknown): Promise<void> {
+async function run(endpoint: JobEndpoint, handlers: JobHandlers, m: JobRequest): Promise<void> {
   const t0 = performance.now();
-  if (!isRequest(m)) return;
   const workerStartUs = (performance.timeOrigin + t0) * 1000;
   const fail = (code: JobErrorCode, message: string): void => {
     const reply: JobReply = { v: STREAM_JOB_VERSION, id: m.id, ok: false, code, message, workerUs: (performance.now() - t0) * 1000, workerStartUs };

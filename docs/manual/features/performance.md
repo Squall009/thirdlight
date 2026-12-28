@@ -247,7 +247,7 @@ on an export's URL they apply directly):
 - `?simDelayMs=N` — slows the simulation worker by N ms a frame (tests of the
   pipeline);
 - `?buildKeep=N` — holds a released node program or pipeline N ms (0 to the
-  default 10,000) for a re-bake to reuse, then releases it (leak tests read
+  default 30,000) for a re-bake to reuse, then releases it (leak tests read
   the renderer's counts back sooner);
 - `?workers=off` (editor only) — the editor's jobs inline.
 

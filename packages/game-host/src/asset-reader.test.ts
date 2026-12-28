@@ -100,6 +100,33 @@ describe('verified asset reader', () => {
     expect(onPage).toBe(1);
   });
 
+  it('asks what reads off the page for all of it at once: how many at a time is said there', async () => {
+    const rows: DeclaredAssetRow[] = [];
+    const files = new Map<string, Uint8Array>();
+    for (let i = 0; i < 30; i += 1) {
+      const b = new TextEncoder().encode(`file ${i}`);
+      const r = await rowFor(`a-${i}`, 'texture', b);
+      files.set(r.path, b);
+      rows.push(r);
+    }
+    const asked: string[] = [];
+    const give: (() => void)[] = [];
+    const reader = createVerifiedAssetReader(rows, {
+      read: () => Promise.reject(new Error('read on the page')),
+      sha256Hex: hex,
+      readDigested: (path) => {
+        asked.push(path);
+        return new Promise((ok) => give.push(() => void hex(files.get(path)!).then((h) => ok({ hex: h, bytes: files.get(path)!.slice().buffer }))));
+      },
+    });
+    const all = reader.preload(rows);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked).toEqual(rows.map((r) => r.path));
+    for (const g of give) g();
+    await all;
+    expect(reader.stats()).toEqual({ reads: 30, bytes: rows.reduce((n, r) => n + r.sourceByteLength, 0) });
+  });
+
   it('takes bytes for one caller alone: read for it, or copied from what is held', async () => {
     const bytes = new TextEncoder().encode('a texture');
     const row = await rowFor('t', 'texture', bytes);

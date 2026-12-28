@@ -265,6 +265,8 @@ describe('a voxel world everybody changes', () => {
     const all = [server, ann, bob];
     await party.gather(ann, bob);
     await until('the pool is there', () => all.every((m) => at(m, [-11, -1, 0]) === MAT.water));
+    // A body over ground whose collision is still to come waits for it, and takes no push.
+    await until('the raft can be moved', () => all.every((m) => !m.rt.chars.suspension.has('raft')));
     await party.run(0.5);
     expect(all.map((m) => m.at('raft')![1])).toEqual([1.5, 1.5, 1.5]);
     const drifts = (m: Machine): string[] => m.rt.entities.voxels.floating.adrift.map((a: Any) => a.id);

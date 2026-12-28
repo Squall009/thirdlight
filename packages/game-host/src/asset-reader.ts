@@ -79,7 +79,7 @@ export interface AssetReaderIo {
   readonly sha256Hex: (bytes: Uint8Array) => Promise<string>;
   /**
    * Read one declared path and digest it, both off the page (null: nothing off the page can, so it is `read` and
-   * `sha256Hex` here; absent: the same). The bytes are the caller's alone.
+   * `sha256Hex` here; absent: the same). The bytes are the caller's alone. What reads there says how many at once.
    */
   readonly readDigested?: (path: string) => Promise<{ readonly hex: string; readonly bytes: ArrayBuffer } | null>;
   /** The digest of a buffer, off the page: handed over and back (null: lost on the way; absent: `sha256Hex`). */
@@ -87,7 +87,7 @@ export interface AssetReaderIo {
 }
 
 /**
- * Reads in flight at once: enough to keep a local or LAN connection busy
+ * Reads of the page itself in flight at once: enough to keep a local or LAN connection busy
  * (browsers allow 6 per HTTP/1.1 host, and hashing overlaps the transfer)
  * without queuing every file of a large project at the same moment.
  */
@@ -128,7 +128,7 @@ export interface VerifiedAssetReader {
   /** Bytes read, verified and still held (no read is started). */
   peek(assetId: string, version: number): ArrayBuffer | undefined;
   /**
-   * Read `rows` (at most ASSET_READS_IN_FLIGHT at a time with every other
+   * Read `rows` (the page at most ASSET_READS_IN_FLIGHT at a time with every other
    * read) and hold them for `holder` until `release(holder)`; resolves when
    * all are verified, rejects with the first failure. `onRead` reports the
    * bytes done so far of these rows.
@@ -161,7 +161,7 @@ export function createVerifiedAssetReader(rows: readonly DeclaredAssetRow[], io:
   let started = 0;
   let verifiedBytes = 0;
   let transient = 0;
-  // A small limiter: a read waits for a slot, holds it while it reads and hashes.
+  // A small limiter: a read of the page's own waits for a slot, holds it while it reads and hashes.
   let active = 0;
   const waiting: (() => void)[] = [];
   const slot = (): Promise<void> => {
@@ -176,27 +176,30 @@ export function createVerifiedAssetReader(rows: readonly DeclaredAssetRow[], io:
     if (next !== undefined) next();
     else active -= 1;
   };
-  /** One file read and checked against its length and digest. */
-  const verifiedFile = async (assetId: string, path: string, byteLength: number, expected: string): Promise<ArrayBuffer> => {
-    started += 1;
+  /** One file read and digested by the page itself, in its turn. */
+  const readHere = async (path: string): Promise<{ readonly hex: string; readonly bytes: ArrayBuffer }> => {
     await slot();
     try {
-      let away: { readonly hex: string; readonly bytes: ArrayBuffer } | null;
-      let buf: ArrayBuffer;
-      try {
-        away = (await io.readDigested?.(path)) ?? null;
-        buf = away?.bytes ?? (await io.read(path));
-      } catch (e) {
-        throw new AssetReadError(assetId, `${assetId}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-      if (buf.byteLength !== byteLength) throw new AssetReadError(assetId, `${assetId}: byte length ${buf.byteLength} !== manifest ${byteLength}`);
-      const digest = away?.hex ?? (await io.sha256Hex(new Uint8Array(buf)));
-      if (digest !== expected) throw new AssetReadError(assetId, `${assetId}: digest ${digest} !== manifest ${expected}`);
-      verifiedBytes += buf.byteLength;
-      return buf;
+      const bytes = await io.read(path);
+      return { hex: await io.sha256Hex(new Uint8Array(bytes)), bytes };
     } finally {
       release();
     }
+  };
+  /** One file read and checked against its length and digest. */
+  const verifiedFile = async (assetId: string, path: string, byteLength: number, expected: string): Promise<ArrayBuffer> => {
+    started += 1;
+    let read: { readonly hex: string; readonly bytes: ArrayBuffer };
+    try {
+      read = (await io.readDigested?.(path)) ?? (await readHere(path));
+    } catch (e) {
+      throw new AssetReadError(assetId, `${assetId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const { hex, bytes } = read;
+    if (bytes.byteLength !== byteLength) throw new AssetReadError(assetId, `${assetId}: byte length ${bytes.byteLength} !== manifest ${byteLength}`);
+    if (hex !== expected) throw new AssetReadError(assetId, `${assetId}: digest ${hex} !== manifest ${expected}`);
+    verifiedBytes += bytes.byteLength;
+    return bytes;
   };
   const verifiedRead = (row: DeclaredAssetRow) => async (): Promise<LoadedResource<ArrayBuffer>> => {
     const parts = mipPartsOf(row);

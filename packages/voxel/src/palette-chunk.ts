@@ -4,6 +4,7 @@
  * (material, role, shape, wetness; a measurement candidate), each with its
  * cells in a {@link CellLayout}.
  */
+import { BrickLayout } from './brick-layout';
 import type { LayoutKind } from './cell-layout';
 import type { ChunkGrid } from './coords';
 import type { DenseChunk } from './dense-chunk';
@@ -23,6 +24,8 @@ export interface PaletteChunk {
   uniformValue(): number;
   /** Whether a cell may hold a value `test` accepts (false: none does), told without reading a cell. */
   mayHold(test: (value: number) => boolean): boolean;
+  /** The one value of each brick (brick-layout.ts), or -1 where its cells differ or no brick is told apart; good until the next write. */
+  bricks(): (brick: number) => number;
   /** Writes every cell into `out`. */
   toCells(out: DenseChunk): void;
   /** Writes the chunk's canonical image (entries in order of first appearance) into `img`. */
@@ -148,6 +151,15 @@ export class RecordChunk implements PaletteChunk {
     return false;
   }
 
+  bricks(): (brick: number) => number {
+    const { values, layout } = this.plane;
+    if (!(layout instanceof BrickLayout)) return () => -1;
+    return (b) => {
+      const e = layout.oneEntry(b);
+      return e < 0 ? -1 : values[e]!;
+    };
+  }
+
   toCells(out: DenseChunk): void {
     const outMat = out.material;
     const outRole = out.role;
@@ -264,6 +276,11 @@ export class PlanesChunk implements PaletteChunk {
   /** A palette a field knows no whole value: any may be there. */
   mayHold(): boolean {
     return true;
+  }
+
+  /** Nor whether a brick is one value: each field's palette is asked apart. */
+  bricks(): (brick: number) => number {
+    return () => -1;
   }
 
   toCells(out: DenseChunk): void {

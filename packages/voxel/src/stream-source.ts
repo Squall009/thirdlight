@@ -180,6 +180,8 @@ export class StreamSource {
    * as the world's edge.
    */
   private wantedKeys = new Set<number>();
+  /** The first and last chunk row of {@link wanted} (none: the last below the first). */
+  wantedRows: readonly [number, number] = [0, -1];
   /** Squared distance loading stops short of while over budget (Infinity: none). */
   horizon = Infinity;
   /** When chunks unloaded (wall-clock ms), for the churn count. */
@@ -192,6 +194,7 @@ export class StreamSource {
     this.wanted = list;
     this.cursor = 0;
     this.wantedKeys = new Set(list.map((w) => chunkKey(this.host.grid, w.cx, w.cy, w.cz)));
+    this.wantedRows = list.length === 0 ? [0, -1] : list.reduce<[number, number]>((r, w) => [Math.min(r[0], w.cy), Math.max(r[1], w.cy)], [list[0]!.cy, list[0]!.cy]);
   }
 
   /** Whether a chunk not held yet is on the read list within the horizon (it will be read while the views stay in their chunks). */

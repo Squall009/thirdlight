@@ -8,9 +8,17 @@
  * the stream jobs) asked once the column's chunks are drawn. It sits on the
  * shared foundations it needs and adds none: the surface fields job's input
  * ({@link surfaceFieldsInputOf}: the column and the eight round it), the
- * world's worker pool in its background queue, asked only while no load or
- * derive waits for a worker (so a mesh never waits for cover), and the chunk draw batches, which
- * carry each answer to where the world is drawn ({@link ChunkCoverWire}).
+ * world's worker pool, and the chunk draw batches, which carry each answer to
+ * where the world is drawn ({@link ChunkCoverWire}).
+ *
+ * **When a column is asked.** What lies and grows on the ground near a view
+ * belongs to the first picture of that ground: a column within
+ * {@link COVER_NEAR_M} of a view that has had no cover yet is asked in line
+ * with the chunks' own jobs, by its distance, once it is whole. Every other
+ * column waits in the pool's background queue, asked only while no load or
+ * derive waits for a worker: no mesh waits for cover that nobody sees yet or
+ * that only follows a change. No column is asked while a chunk its answer
+ * reads is still to come: it would be made again for each of them.
  *
  * **The unit is a chunk column.** The job answers the points whose surface
  * lies in the rows of the column's chunks drawn at level 0, so cover exists
@@ -23,8 +31,8 @@
  *   no rule reads gas). A rule reads up to a chunk past its column (a
  *   species' spacing and the distance fields' search), so the eight columns
  *   round a change are made again with it;
- * - a chunk of it or beside it arrived (a column made at the load ring's rim
- *   read the missing chunk as air);
+ * - a chunk of it or beside it arrived that holds something (a column made at
+ *   the load ring's rim read the missing chunk as air);
  * - a chunk of it was drawn or is no longer drawn at level 0 (its own
  *   column alone: no cell changed, so the detail ring moving over a world
  *   makes each column once as it enters);
@@ -54,6 +62,7 @@ import { chunkKey, VOXEL_SIZE_M, type ChunkGrid } from './coords';
 import type { ChunkPayload } from './chunk-wire';
 import type { DirtyTracker } from './dirty-tracker';
 import type { PaletteStore } from './palette-store';
+import type { StreamColumns } from './stream-columns';
 import { OverlayMerge } from './stream-overlay';
 import type { VoxelOverlay } from './voxel-overlay';
 import { DRESSING_CLEAR_FLOATS } from './dressing-rules';
@@ -73,7 +82,13 @@ export const COVER_FED_BY = SURFACE_FIELDS_FED_BY & ~DERIVED_PART.gas;
 export const COVER_POINT_BYTES = 16;
 
 /** ms before a column that could not be asked (the pool's queue full, or work of the near field waiting) is asked again. */
-export const COVER_RETRY_MS = 250;
+export const COVER_RETRY_MS = 100;
+
+/**
+ * How near a view (metres) a column's first cover goes in line with the chunks' jobs: about as far as cover is drawn,
+ * so that ground is not seen bare first.
+ */
+export const COVER_NEAR_M = 64;
 
 /**
  * The boxes rule plants keep clear of, each named by what keeps it clear (a prop's object id, unique in the list):
@@ -166,6 +181,8 @@ export interface ChunkCoverFeed {
   readonly tracker: Pick<DirtyTracker, 'beginJob' | 'expireJob'>;
   on(listener: (e: { readonly type: string; readonly cx?: number; readonly cy?: number; readonly cz?: number }) => void): void;
   isResident(cx: number, cy: number, cz: number): boolean;
+  /** Where a column stands among the chunks' jobs, and whether all of it is there (absent: none is taken for near a view). */
+  readonly columns?: Pick<StreamColumns, 'place' | 'coming'>;
   /** The base chunks and the game's changes over them: a job reads a chunk as the game sees it. */
   readonly store: PaletteStore;
   readonly overlay: VoxelOverlay;
@@ -173,7 +190,7 @@ export interface ChunkCoverFeed {
 
 export interface ChunkCoverStreamOptions {
   readonly stream: ChunkCoverFeed;
-  readonly pool: Pick<WorkerPool, 'submit' | 'cancelQueued' | 'size' | 'queued'>;
+  readonly pool: Pick<WorkerPool, 'submit' | 'cancelQueued' | 'size' | 'waiting'>;
   /** A column's cover leaves for where the world is drawn (the draw batcher's `cover`). */
   send(w: ChunkCoverWire): void;
   /** 1 a cell (a chunk's local index) where something not in the voxels stands (a structure's stamp); absent or null: nothing. */
@@ -206,11 +223,18 @@ interface Column {
   readonly cz: number;
   /** Its chunk rows drawn at level 0. */
   readonly drawn: Set<number>;
-  /** Its cover is to be made (again); the order it was asked in. */
+  /** Its cover is to be made (again), and the order it was asked in. */
   dirty: boolean;
   order: number;
-  /** The live job (0: none) and whether its answer is already out of date. */
+  /** Its cover was made and sent from all it reads: from then on it only follows changes. */
+  made: boolean;
+  /** What it reads was not all there when last looked at: left alone until the next look round. */
+  held: boolean;
+  /** Its place among the chunks' jobs at the last look round (NaN: not asked for since). */
+  place: number;
+  /** The live job (0: none), whether all of it was there when it was asked, and whether its answer is already out of date. */
   job: number;
+  whole: boolean;
   stale: boolean;
   /** What was sent last: its digest (null: nothing grows, or nothing sent) and its points. */
   hash: number | null;
@@ -249,7 +273,9 @@ export class ChunkCoverStream {
   private clear: CoverClearBoxes | null = null;
   private clearBins = new Map<string, Float32Array>();
   private seq = 0;
+  /** Jobs out, and those of them in line with the chunks' own. */
   private live = 0;
+  private readonly inLine = new Set<number>();
   private retry: ReturnType<typeof setTimeout> | null = null;
   private queued = false;
   /** A job was asked since the stream last told it was idle. */
@@ -267,9 +293,10 @@ export class ChunkCoverStream {
       let set = this.rows.get(key);
       if (e.type === 'loaded') {
         if (set === undefined) this.rows.set(key, (set = new Set()));
+        const again = set.has(e.cy!);
         set.add(e.cy!);
-        // A column made before this chunk came read it as air.
-        this.touch(e.cx!, e.cz!, 1);
+        // A column made before this chunk came read it as air: one that comes and is air changes nothing.
+        if (again || o.stream.overlay.chunkForm(e.cx!, e.cy!, e.cz!) !== 'absent') this.touch(e.cx!, e.cz!, 1);
       } else if (set !== undefined) {
         set.delete(e.cy!);
         if (set.size === 0) this.rows.delete(key);
@@ -329,7 +356,7 @@ export class ChunkCoverStream {
     if (this.closed) return;
     const key = columnKey(cx, cz);
     let c = this.columns.get(key);
-    if (c === undefined) this.columns.set(key, (c = { cx, cz, drawn: new Set(), dirty: false, order: 0, job: 0, stale: false, hash: null, points: 0 }));
+    if (c === undefined) this.columns.set(key, (c = { cx, cz, drawn: new Set(), dirty: false, order: 0, made: false, held: false, place: Number.NaN, job: 0, whole: false, stale: false, hash: null, points: 0 }));
     const fresh = !c.drawn.has(cy);
     c.drawn.add(cy);
     // A chunk drawn for the first time changed no cell (the columns beside read it when it loaded): its own column
@@ -386,6 +413,7 @@ export class ChunkCoverStream {
   private drop(c: Column): void {
     this.o.pool.cancelQueued(c.job);
     this.o.stream.tracker.expireJob(c.job);
+    this.inLine.delete(c.job);
     c.job = 0;
     c.stale = false;
     this.live--;
@@ -404,18 +432,19 @@ export class ChunkCoverStream {
 
   private submit(): void {
     if (this.closed) return;
+    if (this.table !== null) this.askNear();
     // The background's share of the workers, as the far field's jobs have: cover never fills the pool.
     const most = Math.max(1, Math.floor(this.o.pool.size * BACKGROUND_WORKER_SHARE));
-    if (this.live >= most) return;
-    const waiting = [...this.columns.values()].filter((c) => c.dirty && c.job === 0).sort((a, b) => a.order - b.order);
-    // Coverage first: while a load or a derive waits for a worker, cover asks for none (a background job would take
+    if (this.live - this.inLine.size >= most) return;
+    const waiting = [...this.columns.values()].filter((c) => c.dirty && c.job === 0);
+    // Coverage first: while a load or a derive waits for a worker, cover asks for none in the background (it would take
     // one of them); asked again a little later.
-    if (waiting.length > 0 && this.table !== null && this.o.pool.queued > 0) {
+    if (waiting.length > 0 && this.table !== null && this.o.pool.waiting > 0) {
       this.later();
       return;
     }
-    for (const c of waiting) {
-      if (this.live >= most) return;
+    for (const c of waiting.sort((a, b) => a.order - b.order)) {
+      if (this.live - this.inLine.size >= most) return;
       if (this.table === null) {
         // Nothing grows: a column that held cover lets it go, with no job.
         c.dirty = false;
@@ -426,24 +455,59 @@ export class ChunkCoverStream {
         }
         continue;
       }
-      this.ask(c);
+      if (this.there(c, false)) this.ask(c);
+      else this.later();
     }
-    if (this.live === 0 && this.busy) {
+    // A look round to come says that something still waits.
+    if (this.live === 0 && this.busy && this.retry === null) {
       this.busy = false;
       this.o.idle?.();
     }
   }
 
-  /** The waiting columns are asked again in a while (nothing else may wake the stream by then). */
+  /**
+   * The columns near a view that hold nothing yet, nearest first, in line with the chunks' jobs: each once it is whole
+   * (it would be made again for each row of it drawn after), as many at a time as the pool has workers.
+   */
+  private askNear(): void {
+    const s = this.o.stream.columns;
+    if (s === undefined) return;
+    const near: Column[] = [];
+    for (const c of this.columns.values()) {
+      if (!c.dirty || c.made || c.held || c.job !== 0) continue;
+      if (Number.isNaN(c.place)) c.place = Math.min(...[...c.drawn].map((cy) => s.place(c.cx, cy, c.cz)));
+      if (c.place <= (COVER_NEAR_M / VOXEL_SIZE_M) ** 2) near.push(c);
+    }
+    for (const c of near.sort((a, b) => a.place - b.place)) {
+      if (this.inLine.size >= this.o.pool.size) return;
+      if (this.there(c, true)) this.ask(c, c.place);
+      else this.later();
+    }
+  }
+
+  /** Whether all a column's answer reads is there: its chunks and those of the eight columns round it loaded, and with `results` its own derived. */
+  private there(c: Column, results: boolean): boolean {
+    const s = this.o.stream.columns;
+    if (s === undefined) return true;
+    for (let k = 0; k < 9 && !c.held; k++) c.held = s.coming(c.cx + (k % 3) - 1, c.cz + Math.floor(k / 3) - 1, results && k === 4);
+    return !c.held;
+  }
+
+  /** The waiting columns are looked at again in a while (nothing else may wake the stream by then). */
   private later(): void {
     if (this.retry !== null || this.closed) return;
     this.retry = setTimeout(() => {
       this.retry = null;
+      for (const c of this.columns.values()) {
+        c.held = false;
+        c.place = Number.NaN;
+      }
       this.submit();
     }, COVER_RETRY_MS);
   }
 
-  private ask(c: Column): void {
+  /** Asks for a column's cover: at `place` among the chunks' jobs, or (none given) in the pool's background queue. */
+  private ask(c: Column, place?: number): void {
     const s = this.o.stream;
     let low = Infinity;
     let high = -Infinity;
@@ -460,17 +524,20 @@ export class ChunkCoverStream {
     c.dirty = false;
     c.stale = false;
     c.job = id;
+    c.whole = place !== undefined || s.columns === undefined || !s.columns.coming(c.cx, c.cz, true);
     this.live++;
+    if (place !== undefined) this.inLine.add(id);
     this.busy = true;
     // Only the keep-clear boxes within the column's reach: a box further off changes nothing of its answer.
     const clear = this.clearBins.get(columnKey(c.cx, c.cz));
     const input = { fields, rows: [low, high], table: this.table, ...(clear !== undefined ? { clear } : {}) };
-    void this.o.pool.submit<{ sets: ChunkCoverSetWire[] }>({ id, kind: VOXEL_COVER_JOB, lane: 'mip', distance: c.order, input, transfer, background: true }).then((out) => this.answered(c, id, out));
+    void this.o.pool.submit<{ sets: ChunkCoverSetWire[] }>({ id, kind: VOXEL_COVER_JOB, input, transfer, ...(place === undefined ? { lane: 'mip', distance: c.order, background: true } : { lane: 'near', distance: place }) }).then((out) => this.answered(c, id, out));
   }
 
   private answered(c: Column, id: number, out: JobOutcome<{ sets: ChunkCoverSetWire[] }>): void {
     if (this.closed || c.job !== id) return;
     this.o.stream.tracker.expireJob(id);
+    this.inLine.delete(id);
     c.job = 0;
     this.live--;
     if (out.status !== 'done') {
@@ -487,6 +554,7 @@ export class ChunkCoverStream {
       c.stale = false;
       this.counts.dropped++;
     } else {
+      c.made ||= c.whole;
       const sets = out.output.sets;
       const hash = sets.length === 0 ? null : digestOf(sets);
       if (hash === c.hash) this.counts.same++;

@@ -75,7 +75,10 @@ export const DECAL_LAYERS_KEY = '__tlDecalLayers';
 /** `mesh.userData[DRAWS_SURFACES_KEY] = true`: it draws surfaces that are meshes of their own, and those are the receivers (diagnostics count them, not it). */
 export const DRAWS_SURFACES_KEY = '__tlDrawsSurfaces';
 
-/** `mesh.userData[DECALS_REACH_KEY] = true`: decals reach what it draws, wherever its own bounds are (who draws several things as one asked for each). */
+/**
+ * `mesh.userData[DECALS_REACH_KEY]`: whether decals reach what it draws, wherever its own bounds are. True: they do (who
+ * draws several things as one asked for each). False: none does (what it draws lies elsewhere than where it is).
+ */
 export const DECALS_REACH_KEY = '__tlDecalsReach';
 
 /**
@@ -350,7 +353,8 @@ export class ProjectedDecals {
   hits(object: THREE.Object3D): boolean {
     if (this.live === 0) return false;
     const layers = objectDecalLayers(object);
-    if (object.userData[DECALS_REACH_KEY] === true) return (layers & this.layerUnion) !== 0;
+    const reached = object.userData[DECALS_REACH_KEY] as boolean | undefined;
+    if (reached !== undefined) return reached && (layers & this.layerUnion) !== 0;
     let known = this.seen.get(object);
     const sphere = boundsOf(object);
     const e = object.matrixWorld.elements;

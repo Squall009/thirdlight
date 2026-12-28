@@ -10,7 +10,7 @@ import { glbBytes } from '@thirdlight/shared';
 import { MODEL_CHANNEL_WORDS, readModelFile, type ModelFile } from '@thirdlight/project-model/model-file';
 import { createGltfLoaderPort } from './gltf-loader';
 import { sha256Hex } from '@thirdlight/shared';
-import { createModelFileReader, runModelFileWorker } from './model-file-worker';
+import { createModelFileReader, FILE_READS_AT_ONCE, runModelFileWorker } from './model-file-worker';
 import type { MeshWorkerPort } from './worker-port';
 import { buildGlb, descriptorFor } from './test-glb';
 
@@ -154,6 +154,39 @@ describe('a model file read into packed clips', () => {
       broke('gone');
       expect(await lost).toBeNull();
       expect((await files.digest(bytes.slice().buffer))?.hex).toBe(hex);
+    } finally {
+      port1.close();
+      port2.close();
+    }
+  });
+
+  it("reads a build's files on the other end in the order asked, a few at once however many are asked for", async () => {
+    const { port1, port2 } = new MessageChannel();
+    const begun: string[] = [];
+    const give = new Map<string, (failed?: string) => void>();
+    runModelFileWorker({ post: (m, t) => port2.postMessage(m, t === undefined ? [] : [...t]), listen: (on) => void (port2.onmessage = (e) => on(e.data)) }, (root) => (path) => {
+      begun.push(root + path);
+      return new Promise((ok, no) => give.set(path, (failed) => (failed !== undefined ? no(new Error(failed)) : ok(new TextEncoder().encode(path).buffer))));
+    });
+    const port: MeshWorkerPort = { post: (m, t) => port1.postMessage(m, t === undefined ? [] : [...t]), listen: (on) => void (port1.onmessage = (e) => on(e.data)), onError: () => undefined, terminate: () => undefined };
+    const files = createModelFileReader(() => port, 'build/');
+    const names = Array.from({ length: 30 }, (_, i) => `f${i}`);
+    const turn = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
+    try {
+      const answers = names.map((n) => files.file(n).then((f) => new TextDecoder().decode(f!.bytes), (e: Error) => e.message));
+      await turn();
+      expect(begun).toEqual(names.slice(0, FILE_READS_AT_ONCE).map((n) => `build/${n}`));
+      // One done and one that failed: the next two are read, whatever was asked for in between.
+      give.get('f3')!();
+      give.get('f0')!('HTTP 404');
+      await turn();
+      expect(begun).toHaveLength(FILE_READS_AT_ONCE + 2);
+      for (let i = 0; i < names.length; i++) {
+        give.get(names[i]!)?.();
+        await turn();
+      }
+      expect(await Promise.all(answers)).toEqual(names.map((n) => (n === 'f0' ? 'HTTP 404' : n)));
+      expect(begun).toEqual(names.map((n) => `build/${n}`));
     } finally {
       port1.close();
       port2.close();

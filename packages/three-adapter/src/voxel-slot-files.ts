@@ -41,6 +41,20 @@ export function wholeFileSource(bytes: Uint8Array): StreamSource | null {
   return { parts: [part], read: () => Promise.resolve(bytes) };
 }
 
+/**
+ * `source` with every part a slot of `edge` texels takes being read from now on, all of them at once. Read one after
+ * the other each part waits for the page to be between two of its frames, and so does its decoding: worth it only where
+ * someone sees the slot sharpen.
+ */
+export function readAtOnce(source: StreamSource, edge: number): StreamSource {
+  // A whole chain ends in a level of one texel: a level's number says how large it is.
+  const last = Math.max(0, ...source.parts.flatMap((p) => p.levels));
+  const reads = source.parts.map((p, i) => (i === 0 || p.levels.some((l) => 2 ** (last - l) <= edge) ? source.read(i) : null));
+  // One nobody waits for any more (its slot went to another texture) fails unheard.
+  for (const r of reads) r?.catch(() => undefined);
+  return { parts: source.parts, read: (i) => reads[i] ?? source.read(i) };
+}
+
 /** A file's head read and its layout parsed (null: no parts, or not a KTX2). */
 export async function openFile(source: StreamSource): Promise<OpenFile | null> {
   const last = source.parts[source.parts.length - 1];
@@ -102,7 +116,7 @@ export const SLOT_FILE_WORDS: Readonly<Record<SlotFileRefusal, string>> = {
 export interface SlotFilePlan {
   /** The slot level of the file's level 0 (negative: the file is larger; its levels before `-offset` are never read). */
   readonly offset: number;
-  /** The file's levels read, by part, smallest first (each part's levels largest first). */
+  /** The file's levels read and decoded, a group after the other, smallest first (each group's levels largest first): one a part, or one of them all. */
   readonly groups: readonly (readonly number[])[];
   /** The finest slot level the file fills (the slot's detail limit once every group is written). */
   readonly finest: number;
@@ -119,8 +133,8 @@ export function slotFileEdge(layout: Ktx2Layout): number | null {
   return w === h && isPow2(w) && layout.levels.length === Math.round(Math.log2(w)) + 1 ? w : null;
 }
 
-/** A file's plan for a slot of `edge` texels (a power of two), or why it takes none. */
-export function slotFilePlan(f: OpenFile, edge: number, albedo: boolean): SlotFilePlan | 'shape' {
+/** A file's plan for a slot of `edge` texels (a power of two), its levels a part at a time or `atOnce`, or why it takes none. */
+export function slotFilePlan(f: OpenFile, edge: number, albedo: boolean, atOnce = false): SlotFilePlan | 'shape' {
   const w = slotFileEdge(f.layout);
   if (w === null) return 'shape';
   const offset = Math.round(Math.log2(edge / w));
@@ -132,5 +146,6 @@ export function slotFilePlan(f: OpenFile, edge: number, albedo: boolean): SlotFi
     if (kept.length > 0) groups.push(kept);
   }
   groups.sort((a, b) => b[0]! - a[0]!);
+  if (atOnce && groups.length > 1) groups.splice(0, groups.length, groups.flat().sort((a, b) => a - b));
   return { offset, groups, finest: first + offset, noHeight: albedo && ktx2HasAlpha(f.layout, f.head) === false };
 }

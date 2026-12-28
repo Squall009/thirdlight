@@ -390,6 +390,7 @@ async function main(): Promise<void> {
     }
     if (e.type === 'loaded') {
       resident.set(chunkKey(grid, e.cx, e.cy, e.cz), { cx: e.cx, cy: e.cy, cz: e.cz });
+      ring?.ring.loaded(e.cx, e.cy, e.cz);
       return;
     }
     if (e.type === 'unloaded') {
