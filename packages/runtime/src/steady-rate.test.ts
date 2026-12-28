@@ -105,6 +105,54 @@ describe('the rate a page holds on a fast display', () => {
     expect(p.stats().steadyEvery).toBe(2);
   });
 
+  /** A page whose frames take three refreshes of a 120 Hz display, `share` of them five; the first second shows it how fast that is. */
+  function heavy(p: FramePacer, from: number, seconds: number, share: number): number[] {
+    let i = 0;
+    if (from === 0) play(p, 120, 1, () => 3, 0);
+    return play(p, 120, seconds, () => ((i++ * share) % 1 < share ? 37 : 20), from + 1000);
+  }
+
+  it('frames wait for the slowest rate no more once many of them miss it, and again once nearly all would be in time', () => {
+    const p = new FramePacer();
+    p.setLevelCap(null);
+    const missed = heavy(p, 0, 30, 0.5).filter((t) => t > 20_000);
+    expect(p.stats()).toMatchObject({ steadyEvery: 4, steadyMissed: true });
+    // As they come: nothing is put off to the fourth refresh.
+    expect(new Set(gaps(missed))).toEqual(new Set([25, 42]));
+    // The page's own work is no reason to draw fewer pixels: they are budgeted as before.
+    expect(frameTargetMs(p.stats())).toBeCloseTo(1000 / 30, 1);
+    const held = gaps(heavy(p, 30_000, 30, 0.05).filter((t) => t > 50_000));
+    expect(p.stats()).toMatchObject({ steadyEvery: 4 });
+    expect(p.stats().steadyMissed).toBeUndefined();
+    expect(held.filter((g) => g === 33).length).toBeGreaterThan(held.length * 0.9);
+    // One in eight is still worth the wait.
+    heavy(p, 60_000, 30, 1 / 8);
+    expect(p.stats().steadyMissed).toBeUndefined();
+  });
+
+  it('a held rate keeps to its refreshes though the display is read from few callbacks, each a little off', () => {
+    const p = new FramePacer();
+    p.setLevelCap(null);
+    const refresh = 1000 / 119;
+    let seed = 7;
+    const drawn: number[] = [];
+    // The page works through three refreshes, but for one frame in six; its callbacks come up to 2 ms late.
+    for (let n = 0; n < 119 * 120; ) {
+      const draws = p.frame(n * refresh + 2 * ((seed = (seed * 16807) % 2147483647) / 2147483647));
+      const slow = draws && n > 119 && drawn.length % 6 !== 0;
+      if (draws) {
+        p.worked(slow ? 27 : 3);
+        drawn.push(n);
+      }
+      n += slow ? 4 : 1;
+    }
+    const gapsHeld = drawn.slice(1).map((n, i) => n - drawn[i]!).slice(-2000);
+    expect(p.stats().steadyEvery).toBe(4);
+    expect(gapsHeld.filter((g) => g !== 4)).toEqual([]);
+    expect(p.stats().displayMs / refresh).toBeGreaterThan(0.95);
+    expect(p.stats().displayMs / refresh).toBeLessThan(1.05);
+  });
+
   it('a level that promises a rate takes it back at once from one that was held lower', () => {
     const p = new FramePacer();
     p.setLevelCap(null);

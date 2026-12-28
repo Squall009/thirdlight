@@ -142,6 +142,22 @@ describe('dynamic resolution', () => {
       expect(d.current()).toBe(settled);
     });
 
+    it('where the page is busy too, no more is counted than goes with what is timed', () => {
+      const HELD = 1000 / 30;
+      const late = (cpuMs: number, timedMs: number): DynamicResolution => {
+        const d = new DynamicResolution(0.5, 1);
+        for (let i = 0; i < 300; i++) d.frame({ now: i * HELD, gpuMs: timedMs, measuresGpu: true, intervalMs: HELD, cpuMs, budgetMs: HELD, waited: i % 5 === 0 ? 1 : 0 });
+        return d;
+      };
+      // A card timed at a fifth of the frame: something of the page's was late.
+      const page = late(28, 7);
+      expect(page.current()).toBe(1);
+      expect(page.gpuMs()!).toBeLessThan(HELD / 2);
+      // One that is timed at two thirds is behind it all the same, and so is one the page leaves nearly all of the frame.
+      expect(late(28, 22).current()).toBeLessThan(1);
+      expect(late(8, 7).current()).toBeLessThan(1);
+    });
+
     it('two or three hitches are not that', () => {
       const d = new DynamicResolution(0.5, 1);
       waiting(d, 0, 30_000, pixels(9), (at) => at % 5000 < 1500 && everySecond(at));

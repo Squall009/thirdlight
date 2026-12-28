@@ -27,6 +27,8 @@ interface Machine {
   /** The page's work a frame (ms), and in every 20th frame. */
   readonly cpu: number;
   readonly hitch?: number;
+  /** What the page does besides behind every second frame (ms), which nobody is told of. */
+  readonly besides?: number;
   /** The GPU's: what no resolution changes, what follows the pixels (at scale 1), and what no timestamp holds. */
   readonly fixed: number;
   readonly pixels: number;
@@ -75,7 +77,7 @@ function play(level: 'medium' | 'high', m: Machine, seconds = 120, settle = 15):
     if (scale !== scales.at(-1)) scales.push(scale);
     const cpu = (m.hitch !== undefined && ++drawn % 20 === 0 ? m.hitch : m.cpu) * jitter();
     const timed = (m.fixed + m.pixels * scale * scale) * jitter();
-    pageFree = now + cpu;
+    pageFree = now + cpu + (frames.length % 2 === 0 ? (m.besides ?? 0) * jitter() : 0);
     gpuFree = Math.max(now + cpu * 0.6, gpuFree) + timed + (m.untimed ?? 0);
     if (t > settle * 1000) frames.push(n);
     measured.push({ at: gpuFree + 5, ms: timed });
@@ -136,6 +138,11 @@ describe('the rate and the resolution a page settles at', () => {
     expect(slow).toMatchObject({ uneven: 0, rates: [1, 2], scales: [UPSCALED_RENDER_SCALE] });
     expect(slow.fps).toBeCloseTo(HELD_FRAME_RATE, 6);
     expect(play('high', { hz: 60, cpu: 8, hitch: 40, fixed: 4, pixels: 8 }).scales).toEqual([1]);
+    // Its other tasks make frames late that it was done with in time: not the GPU's either, which is timed at 8 ms of 33.
+    const busy = play('high', { hz: 120, cpu: 25, besides: 14, fixed: 2, pixels: 6 });
+    expect(busy).toMatchObject({ rates: [1, 2, 3, 4], scales: [1] });
+    // At four refreshes and five by turns nothing is to be evened out: as many are drawn as can be.
+    expect(busy.fps).toBeGreaterThan(play('high', { hz: 120, cpu: 32, fixed: 2, pixels: 6 }).fps * 0.88);
   });
 
   it('a try at the faster rate that fails is over within a second, and the next one comes later', () => {
