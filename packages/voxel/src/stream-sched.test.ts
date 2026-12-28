@@ -9,7 +9,7 @@ import { jobRadius } from './assembly';
 import { StreamLod } from './stream-lod';
 import { StreamMips } from './stream-mips';
 import { DEFAULT_STREAM_RING, type Focus } from './stream-ring';
-import { SectionDerives, type DeriveView, type SectionHost } from './stream-sections';
+import { OrderStamp, SectionDerives, type DeriveView, type SectionHost } from './stream-sections';
 import type { StreamSeams } from './stream-seams';
 import type { JobLane } from './stream-job';
 import { MipStaleSet } from './voxel-mips';
@@ -17,7 +17,17 @@ import { SampleRing, type JobOutcome, type PoolJob, type WorkerPool } from './wo
 
 const grid = chunkGrid(32);
 
-function makeSectionHarness(opts: { poolRoom?: number; poolSize?: number; useRules?: boolean; laneOf?: (cx: number, cy: number, cz: number) => JobLane } = {}) {
+interface HarnessOptions {
+  readonly poolRoom?: number;
+  readonly poolSize?: number;
+  readonly useRules?: boolean;
+  readonly laneOf?: (cx: number, cy: number, cz: number) => JobLane;
+  readonly deriveNow?: (cx: number) => boolean;
+  /** Another number each time nothing of the order is left (a view that has moved a little since). */
+  readonly driftsWhenDry?: boolean;
+}
+
+function makeSectionHarness(opts: HarnessOptions = {}) {
   const store = createWorldStore(grid, 'sched-test');
   const radius = opts.useRules ? jobRadius(WORLD_RULES) : 1;
   const resident = new Set<number>();
@@ -69,7 +79,8 @@ function makeSectionHarness(opts: { poolRoom?: number; poolSize?: number; useRul
       const dz = (cz << grid.shift) + grid.edge / 2 - focus.z;
       return dx * dx + dy * dy + dz * dz;
     },
-    restOrderStamp: () => stamp,
+    restOrderStamp: (dry) => (dry && opts.driftsWhenDry === true ? ++stamp : stamp),
+    ...(opts.deriveNow === undefined ? {} : { deriveNow: opts.deriveNow }),
     setPart: () => true,
     emit: () => {},
     poke: () => {},
@@ -218,6 +229,36 @@ describe('SectionDerives incremental wanted scheduling', () => {
     expect((h.submitted[2]!.input as { chunk: { cx: number } }).chunk.cx).toBe(3);
   });
 
+  it('sends a chunk in an update whose time is out before the first', () => {
+    const h = makeSectionHarness({ poolRoom: 8 });
+    for (let x = -1; x <= 7; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) h.landAir(x, y, z);
+    for (const cx of [0, 3, 6]) h.landSolid(cx, 0, 0);
+    h.setFocus(0, 0, 0);
+    // No time at all, and an order to work out again each time: the chunks still go out one by one, the nearest first.
+    for (const cx of [0, 3, 6]) {
+      const sent = h.submitted.length;
+      h.setFocus(0, 0, 0);
+      for (let update = 0; update < 200 && h.submitted.length === sent; update++) h.derives.request(-1);
+      expect(h.submitted).toHaveLength(sent + 1);
+      expect((h.submitted[sent]!.input as { chunk: { cx: number } }).chunk.cx).toBe(cx);
+    }
+  });
+
+  it('orders the chunks again once the order is used up, for those that may go out only since', () => {
+    let reach = 1;
+    const h = makeSectionHarness({ poolRoom: 8, deriveNow: (cx) => cx <= reach, driftsWhenDry: true });
+    for (let x = -1; x <= 4; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) h.landAir(x, y, z);
+    for (const cx of [0, 3]) h.landSolid(cx, 0, 0);
+    h.setFocus(0, 0, 0);
+    h.derives.request(100);
+    expect(h.submitted.map((j) => (j.input as { chunk: { cx: number } }).chunk.cx)).toEqual([0]);
+
+    // The view moved too little for a new order, yet chunk 3 may go out now.
+    reach = 4;
+    h.derives.request(100);
+    expect(h.submitted.map((j) => (j.input as { chunk: { cx: number } }).chunk.cx)).toEqual([0, 3]);
+  });
+
   it('re-enqueues leftover sections from a cut streaming derive when parts exceed room', () => {
     const h = makeSectionHarness({ poolRoom: 1, useRules: true });
     for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) h.landAir(x, y, z);
@@ -276,6 +317,24 @@ describe('SectionDerives incremental wanted scheduling', () => {
     h.derives.request(100, false, 0);
     expect(h.submitted).toHaveLength(2);
     expect((h.submitted[1]!.input as { chunk: { cx: number } }).chunk.cx).toBe(6);
+  });
+});
+
+describe('OrderStamp', () => {
+  it('keeps its number while places drift within the slack, and changes it past that or for anything else', () => {
+    const order = new OrderStamp();
+    const first = order.of([1], [0, 0, 0, 50, 0, 0], 16);
+    expect(order.of([1], [16, 0, 0, 50, -16, 0], 16)).toBe(first);
+    // Measured from where the places stood when the number changed, not from the last ask: a slow walk counts too.
+    const second = order.of([1], [17, 0, 0, 50, -16, 0], 16);
+    expect(second).not.toBe(first);
+    expect(order.of([1], [17, 0, 0, 50, 0, 0], 16)).toBe(second);
+    expect(order.of([1], [17, 0, 0, 50, 0, 0], 0)).not.toBe(second);
+
+    const third = order.of([1], [17, 0, 0, 50, 0, 0], 16);
+    const fewer = order.of([1], [17, 0, 0], 16);
+    expect(fewer).not.toBe(third);
+    expect(order.of([2], [17, 0, 0], 16)).not.toBe(fewer);
   });
 });
 
