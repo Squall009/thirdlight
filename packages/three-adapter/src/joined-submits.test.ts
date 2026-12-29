@@ -1,7 +1,7 @@
 /** The order the graphics card gets work in when submits wait for each other. */
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { joinSubmits } from './joined-submits';
+import { JOIN_COUNTS_KEY, joinSubmits } from './joined-submits';
 
 /** A WebGPU whose classes write down what reaches the queue: `[a b]` one submit with two buffers, `w:x` a write to `x`. */
 function page() {
@@ -246,6 +246,24 @@ describe('joined submits', () => {
     p.pass('b');
     p.pass('c');
     expect(p.log).toEqual(['[a]', '[b]', '[c]']);
+  });
+});
+
+describe('the counts of a page that joins', () => {
+  it('say what sent the waiting work, which writes did, and why nothing is joined any more', async () => {
+    const p = page();
+    p.install();
+    const counts = (p.classes as Record<string, unknown>)[JOIN_COUNTS_KEY];
+    const used = p.buffer('x');
+    p.pass('a', p.group(used));
+    p.device.queue.writeBuffer(used, 0, new Uint8Array(4));
+    p.pass('b');
+    p.pass('c');
+    await Promise.resolve();
+    expect(counts).toEqual({ asked: 3, sent: 2, failed: null, why: { writeBuffer: 1, task: 1 }, writes: { '': 1 } });
+    p.fail();
+    p.pass('d');
+    expect(counts).toMatchObject({ asked: 4, sent: 3, failed: 'unknown', why: { failed: 1 } });
   });
 });
 
