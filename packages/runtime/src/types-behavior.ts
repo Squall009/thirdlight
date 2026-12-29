@@ -335,6 +335,19 @@ export interface AudioPlayOptions {
   /** Positional: how fast it fades (1). */
   rolloff?: number;
   /**
+   * Positional: how muffled it is, 0 (never: a sound that is to be heard
+   * through walls) to 1, whatever lies in between. Absent: walls, closed
+   * doors and what else has a collider between it and the listener muffle it,
+   * and it opens up as they do.
+   */
+  muffle?: number;
+  /**
+   * How much of it the place the listener is in echoes, 0–1. Absent: 1 for a
+   * sound with `position` or `entityId`, 0 for one without (a menu, a radio
+   * in the player's ear); 1 gives the player's own shot the room's echo.
+   */
+  echo?: number;
+  /**
    * How late it may still start, in ms (500): a sound whose file is not
    * ready when it is played starts when it is, unless that is later than
    * this; then it is dropped (the audio observation says which happened).

@@ -1,8 +1,18 @@
-# Types (PackedFrom to SpriteFrameRow)
+# Types (PackedChannel to SpriteDirectionFrames)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-packed-channel"></a>
+### PackedChannel
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+/** One channel of a packed texture: a channel of a texture asset's version, or a constant. */
+type PackedChannel = { assetId: string; digest: string; channel: 'r' | 'g' | 'b' | 'a' } | { value: number };
+```
 
 <a id="type-packed-from"></a>
 ### PackedFrom
@@ -1550,14 +1560,4 @@ Declared in `packages/project-model/src/sprite-sheet.ts`.
 ```ts
 /** A direction's frames, one a step, or the direction it is the mirror image of. */
 type SpriteDirectionFrames = string[] | { mirror: SpriteDirection };
-```
-
-<a id="type-sprite-frame-row"></a>
-### SpriteFrameRow
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-/** A frame as stored; {@link spriteFrame} reads it. */
-type SpriteFrameRow = FrameRect | [...FrameRect, ...FrameTrim] | [...FrameRect, ...FrameTrim, pivotX: number, pivotY: number];
 ```

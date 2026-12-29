@@ -58,13 +58,14 @@
  * additive read-only method).
  */
 
-import { AUDIO_MAX_LATE_MS_DEFAULT, AUDIO_MIX_BUS_NAMES, clipMessage, createResourceManager, type AudioBusName, type AudioMixBusName, type ResourceManager } from '@thirdlight/runtime';
+import { AUDIO_MAX_LATE_MS_DEFAULT, AUDIO_MIX_BUS_NAMES, clipMessage, createResourceManager, type AudioBusName, type AudioMixBusName, type ResourceManager, type RoomEcho } from '@thirdlight/runtime';
 import { AUDIO_VOICE_CAP, AUDIO_VOICES_DEFAULT } from '@thirdlight/runtime';
 
 import { makeMixerGraph, type MixerGraph } from './audio-buses';
 import { createAudioLoader, type AudioAssetSource, type AudioLoadType, type LoaderContextLike, type MediaElementLike, type Playable, type StreamValue } from './audio-loading';
-import { LoopVoices } from './audio-loops';
-import { fadeAway, ramp, voiceToTake, type HandleVoice } from './audio-voices';
+import { Acoustics, type Hear } from './audio-acoustics';
+import { LoopVoices, type AudioSourceSpatial } from './audio-loops';
+import { askedVoices, fadeAway, ramp, voiceToTake, type HandleVoice } from './audio-voices';
 import { AudioSpace, AUDIO_PANNING_MODEL, r4, UNHEARD, type ListeningView } from './audio-space';
 
 export type { AudioAssetSource, AudioLoadType, MediaElementLike } from './audio-loading';
@@ -225,7 +226,7 @@ export interface AudioSpatialLike {
 
 /** One command of the simulation's audio intent log (runtime `AudioCommand`, structurally). */
 export type AudioCommandLike =
-  | { readonly op: 'play'; readonly stepIndex: number; readonly handle: number; readonly assetId: string; readonly bus: AudioBusName; readonly volume: number; readonly loop: boolean; readonly pitch: number; readonly fadeIn: number; readonly stinger?: true; readonly entityId?: string; readonly position?: readonly [number, number, number]; readonly spatial?: AudioSpatialLike; readonly maxLateMs?: number }
+  | { readonly op: 'play'; readonly stepIndex: number; readonly handle: number; readonly assetId: string; readonly bus: AudioBusName; readonly volume: number; readonly loop: boolean; readonly pitch: number; readonly fadeIn: number; readonly stinger?: true; readonly entityId?: string; readonly position?: readonly [number, number, number]; readonly spatial?: AudioSpatialLike; readonly muffle?: number; readonly muffled?: number; readonly echo?: number; readonly maxLateMs?: number }
   | { readonly op: 'stop'; readonly stepIndex: number; readonly handle: number; readonly fade: number }
   | { readonly op: 'fade'; readonly stepIndex: number; readonly handle: number; readonly to: number; readonly seconds: number }
   | { readonly op: 'set'; readonly stepIndex: number; readonly handle: number; readonly volume?: number; readonly pitch?: number; readonly loop?: boolean }
@@ -255,6 +256,8 @@ export interface AudioVoiceInfo {
   readonly distanceGain?: number;
   readonly distance?: number;
   readonly position?: readonly [number, number, number];
+  /** Positional: how much walls and closed doors between it and the listener muffle it now, 0 (nothing in between) to 1. */
+  readonly muffled?: number;
   /** Positional, where each player has a view of their own: the view that hears it (the nearest). */
   readonly heardBy?: string;
 }
@@ -272,6 +275,8 @@ export interface AudioObservation {
   readonly buses: Readonly<Record<AudioMixBusName, number>>;
   /** The view the game is heard from (the first player's; null: none yet). */
   readonly listener: { readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] } | null;
+  /** The echo of the place it is heard from: seconds until it is gone, its level beside the sounds (0–1) and how enclosed the place is (0 a field, 1 a closed room) and how hard its walls are (0 snow, 1 tiles); absent: not known. */
+  readonly room?: RoomEcho;
   /** Every view the game is heard from, where each player has their own (absent: there is one). */
   readonly listeners?: readonly { readonly view: string; readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] }[];
   readonly panningModel: string;
@@ -469,7 +474,9 @@ export interface GameAudioOwner {
   /** The listener's fluid's muffle (its `underwater.muffle`; null: the listener is in none): the sfx and voice buses' low-pass. */
   setMuffle?(muffle: number | null): void;
   /** A positional loop (an audio source in the panner model) — `setLoop` with a place. */
-  setSpatialLoop?(key: string, assetId: string | null, gain: number, position: readonly number[], spatial: AudioSpatialLike): void;
+  setSpatialLoop?(key: string, assetId: string | null, gain: number, position: readonly number[], spatial: AudioSourceSpatial): void;
+  /** Once per frame, after `spatialFrame`: what walls and rooms do to what plays, asked of `hear` (the simulation; null: it cannot say). */
+  surround?(hear: Hear | null): void;
   /** The audio observation, or null before scripts used audio and while nothing positional plays. */
   observeAudio?(): AudioObservation | null;
   /**
@@ -678,9 +685,12 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   const sourceOf = (ctx: AudioContextLike, p: Exclude<Playable, 'wait' | 'failed'>): PlaySource => (p.kind === 'buffer' ? bufferPlay(ctx, p.buffer as AudioBufferLike) : streamPlay(ctx, p.stream));
 
   const space = new AudioSpace();
+  /** What walls and rooms do to the sounds (its echo is a listener's: muffled with the effects while under water). */
+  const acoustics = new Acoustics(space, { echoOut: () => mixer!.filters[0] ?? mixer!.buses.master, busGain: (bus) => busGain(bus) });
   /** The looping emitters (audio sources) by key. */
   const loops = new LoopVoices({
     space,
+    acoustics,
     context: () => (unlocked ? context : null),
     sourceFor: (ctx, assetId, holder) => {
       const p = playable(assetId, holder);
@@ -744,15 +754,14 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       voices.delete(taken);
       taken.released = true;
       const { holder } = taken;
-      fadeAway(context, taken.source, taken.gain, null, () => holder !== undefined && letGo(holder));
+      fadeAway(context, taken.source, taken.gain, () => undefined, () => holder !== undefined && letGo(holder));
       return true;
     }
-    const { source, gain, panner } = taken;
+    const { source, gain } = taken;
     taken.source = null;
     taken.gain = null;
-    taken.panner = null;
     const holder = voiceHolder(taken);
-    fadeAway(context, source!, gain!, panner, () => letGo(holder));
+    fadeAway(context, source!, gain!, acoustics.unwire(taken), () => letGo(holder));
     if (taken.loop && !taken.stopping) {
       taken.turn += 1;
       taken.waitsForVoice = true;
@@ -782,15 +791,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     source.rate = v.pitch;
     const gain = ctx.createGain();
     source.node.connect(gain);
-    let out: AudioNodeLike = gain;
-    if (v.spatial !== null && v.world !== null) {
-      const panner = space.pannerFor(v, ctx, v.spatial, v.world);
-      if (panner !== null) {
-        gain.connect(panner);
-        out = panner;
-      }
-    }
-    out.connect(ensureBuses(ctx)[v.bus]);
+    acoustics.wire(ctx, v, gain, v.bus, ensureBuses(ctx)[v.bus], v.world);
     // Started by its own play command: on time; else as late as its file made it.
     v.lateMs = atOnce ? 0 : Math.max(0, Math.round(now() - v.askedAt));
     if (v.fadeIn > 0 && v.lateMs === 0) {
@@ -824,7 +825,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       }
     }
     v.gain?.disconnect?.();
-    v.panner?.disconnect?.();
+    acoustics.unwire(v)();
   }
 
   /** A handle's voice is gone (ended, stopped or dropped): its file is no longer held for it. */
@@ -856,6 +857,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     if (bus === 'sfx') {
       sfxDuckLevel = clamp01(level);
       if (buses !== null && context !== null) ramp(buses.sfx, busGain('sfx'), seconds, context);
+      acoustics.busChanged('sfx', seconds);
       return;
     }
     duckLevel = clamp01(level);
@@ -865,6 +867,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   function setMix(bus: AudioMixBusName, v: number, seconds: number): void {
     mix[bus] = clamp01(v);
     if (buses !== null && context !== null) ramp(buses[bus], bus === 'master' ? masterGain() : busGain(bus), seconds, context);
+    if (bus !== 'master') acoustics.busChanged(bus, seconds);
   }
 
   function refreshWantedMusic(fade: number): void {
@@ -900,6 +903,10 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
           gain: null,
           panner: null,
           by: UNHEARD,
+          way: null,
+          muffle: positional ? c.muffle : undefined,
+          muffled: c.muffled ?? 0,
+          echo: c.echo,
           entityId: positional && c.entityId !== undefined ? c.entityId : null,
           offset,
           spatial: c.spatial ?? null,
@@ -994,7 +1001,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       ...(v.source !== null && v.lateMs > 0 ? { lateMs: v.lateMs } : {}),
     };
     if (v.spatial === null || v.world === null) return base;
-    return { ...base, ...space.infoOf(v, v.spatial, v.world) };
+    return { ...base, ...space.infoOf(v, v.spatial, v.world), muffled: r4(v.muffled ?? 0) };
   }
 
   function stopTrack(fadeSeconds: number): void {
@@ -1412,6 +1419,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       if (buses === null) return;
       if (bus === 'master') buses.master.gain.value = masterGain();
       else buses[bus].gain.value = busGain(bus);
+      if (bus !== 'master') acoustics.busChanged(bus, 0);
     },
 
     volumes() {
@@ -1475,23 +1483,14 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       if (wantedMusic !== null && (track === null || track.assetId !== wantedMusic)) syncMusic();
     },
 
+    surround(hear) {
+      if (disposed || !unlocked) return;
+      acoustics.frame(context, [...askedVoices(handleVoices.values()), ...loops.asked()], hear, audioUsed || loops.placed);
+    },
+
     observeAudio() {
       if (!audioUsed && !loops.placed) return null;
-      const out: AudioVoiceInfo[] = [...handleVoices.values()].map(voiceInfo);
-      for (const { key, place: sp, ...live } of loops.playing()) {
-        if (sp === null) continue;
-        out.push({
-          handle: 0,
-          key,
-          assetId: live.assetId,
-          bus: 'sfx',
-          state: 'playing',
-          loop: true,
-          gain: r4(live.gain.gain.value),
-          rate: r4(live.source.rate),
-          ...space.infoOf(sp, sp.spatial, sp.position),
-        });
-      }
+      const out: AudioVoiceInfo[] = [...[...handleVoices.values()].map(voiceInfo), ...loops.observed()];
       const b = buses;
       return {
         voices: out.slice(0, AUDIO_OBSERVED_VOICES),
@@ -1500,6 +1499,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
         sfxDuck: r4(sfxDuckLevel),
         buses: Object.fromEntries(AUDIO_MIX_BUS_NAMES.map((n) => [n, r4(b !== null ? b[n].gain.value : n === 'master' ? masterGain() : busGain(n))])) as Record<AudioMixBusName, number>,
         ...space.observe(),
+        ...acoustics.observe(),
         panningModel: AUDIO_PANNING_MODEL,
         // The newest bounded diagnostics (a sound that stays pending says why).
         diagnostics: diagnostics.slice(-3).map((d) => `${d.code}: ${d.message}`),

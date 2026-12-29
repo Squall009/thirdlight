@@ -136,6 +136,11 @@ the same record dresses a prop and a wall, so there is one oak, not an
   after the other, then a hole with a ragged edge that shows the wall's
   inside, and the rubble it leaves: [Walls that break in layers](breaking.md).
   Without it they show their kit's damage stages.
+- **`voxel.acoustics`** (not with liquid or gas): what its walls do to
+  sound, `{muffle?, echo?}`, each 0–1: how much of a sound half a metre of it
+  takes, and how well it throws sound back into a room. Left out, both go by
+  its density, so brick muffles more than wood without a word
+  ([Walls and rooms](../audio.md#walls-and-rooms)).
 
 Any material may also carry **`physical`** (a profile and the numbers it
 changes: `density` kg/m³, `friction`, `restitution`, `flowRate` for
@@ -232,7 +237,8 @@ files cut into their mip levels, as it ships any streamed texture.
 **Scripts read the records:** `ctx.voxels.materialAt(x, y, z)` gives the
 material of the voxel at a point and `ctx.voxels.materialOf(id)` the one a
 voxel id is: `{id, materialId, name, use, kit, physical: {profile?,
-density, friction, restitution, flowRate?}, gameData, climb}`, as the build ships
+density, friction, restitution, flowRate?}, gameData, climb,
+acoustics: {muffle, echo}}`, as the build ships
 it (null where the world is not loaded, the cell is air, or no material
 has the id). Use it for footsteps, how much a block takes to break, or
 what a liquid does. The engine itself reads none of it: chunk colliders

@@ -220,7 +220,7 @@ Arguments (`args`):
 { world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } | ({ kind: 'heightmap' } & HeightmapArgs) | { kind: 'layers'; heightmap: HeightmapArgs; biomes?: BiomeMapArgs } }
 ```
 
-Types: [`BiomeMapArgs`](types-a-f.md#type-biome-map-args), [`HeightmapArgs`](types-f-p.md#type-heightmap-args).
+Types: [`BiomeMapArgs`](types-a-f.md#type-biome-map-args), [`HeightmapArgs`](types-f-o.md#type-heightmap-args).
 
 <a id="op-deleteAnimator"></a>
 ## deleteAnimator
@@ -597,7 +597,7 @@ Arguments (`args`):
 { owner: { kind: string; id: string }; ops: GraphOp[] }
 ```
 
-Types: [`GraphOp`](types-f-p.md#type-graph-op).
+Types: [`GraphOp`](types-f-o.md#type-graph-op).
 
 <a id="op-importAssets"></a>
 ## importAssets
@@ -651,7 +651,7 @@ Arguments (`args`):
 { world: string; layer?: number } & HeightmapArgs
 ```
 
-Types: [`HeightmapArgs`](types-f-p.md#type-heightmap-args).
+Types: [`HeightmapArgs`](types-f-o.md#type-heightmap-args).
 
 <a id="op-importResources"></a>
 ## importResources

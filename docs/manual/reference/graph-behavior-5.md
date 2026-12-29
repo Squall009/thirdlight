@@ -348,6 +348,8 @@ Inputs:
 - `refDistance` "ref distance" (number)
 - `maxDistance` "max distance" (number)
 - `rolloff` (number)
+- `muffle` (number)
+- `echo` (number)
 - `maxLateMs` "max late ms" (number)
 - `fadeOut` "fade out" (number)
 
@@ -1398,29 +1400,6 @@ Inputs:
 - `other` (string)
 - `at` (vector)
 - `sure` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `other` | other | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-senses-forget"></a>
-### Forget somebody (`api.senses.forget`)
-
-Somebody forgets somebody, or everybody. No event tells of it. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `other` (string)
 
 Outputs:
 
