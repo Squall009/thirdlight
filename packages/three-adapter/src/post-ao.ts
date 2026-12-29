@@ -27,7 +27,9 @@ import * as TSLTyped from 'three/tsl';
 import { ao as gtao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { ssao } from 'three/examples/jsm/tsl/display/SSAONode.js';
 
-import { displayedInPart, type PictureRooms, type ScenePicture } from './picture-part';
+import { displayedInPart, drawsInPart, type PictureRooms, type ScenePicture } from './picture-part';
+import { aoFarFromUrl, OcclusionNode, seesFar } from './post-gtao';
+import { pageSearch } from './renderer-factory';
 import { buildScreenHistory, scenePassViewZ, ScreenHistoryLight, screenHistoryAt, takesScreenHistory } from './screen-history';
 import { targetsOf } from './seen-part';
 
@@ -115,7 +117,9 @@ export interface AmbientOcclusionStage {
 export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKind, scenePass: ScenePicture, camera: THREE.Camera, light: ScreenSpaceOcclusion, numbers: OcclusionNumbers, carried: N | null = null, rooms: PictureRooms | null = null): AmbientOcclusionStage {
   const depth: N = scenePass.getTextureNode('depth');
   const normal: N = scenePass.getTextureNode('normal');
-  const node: N = kind === 'gtao' ? gtao(depth, normal, camera) : ssao(depth, normal, camera);
+  // GTAO's far points are read from a small copy of the depth where they can be (post-gtao.ts).
+  const own = kind === 'gtao' && seesFar(camera) && drawsInPart(renderer) && aoFarFromUrl(pageSearch()) ? new OcclusionNode(scenePass, camera, rooms) : null;
+  const node: N = own !== null ? TSL.nodeObject(own) : kind === 'gtao' ? gtao(depth, normal, camera) : ssao(depth, normal, camera);
   /** The numbers drawn with (null: at rest), and whether the last frame computed the occlusion the history holds. */
   let drawn: OcclusionNumbers | null = null;
   let computed = false;
@@ -143,6 +147,7 @@ export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKi
       // The cheaper kind blurs between two targets of its own, which it reads whole: under a scale that steps they
       // stay at the largest one's size.
       node.resolutionScale = AO_RESOLUTION_SCALE * (inPart ? sceneScale : (rooms?.most ?? sceneScale));
+      own?.setSceneScale(sceneScale);
       history.setShare(AO_RESOLUTION_SCALE * sceneScale);
     },
     setNumbers,
