@@ -117,6 +117,10 @@ keep the flat ambient term. The editor's Scene view does not run it; Play and
 exports do. For a comparison a page's query overrides the level and the tier:
 `?voxelLight=off` or `?voxelLight=volume`.
 
+A game with fixed times of day can bake this light ([the near light of voxel
+worlds](../lighting.md#the-near-light-of-voxel-worlds)): the volume then
+starts settled, and traces only what changed since.
+
 ## Decals
 
 Dirt, moss, stains and cracks on a voxel world are [decals](../decals.md) and

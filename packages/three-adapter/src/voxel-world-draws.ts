@@ -522,6 +522,7 @@ export class VoxelWorldDraws {
         for (const [name, w] of draws) if (!w.shared) yield [name, w.view.far.light] as const;
       },
       ids: () => this.fluidRecords.flatMap((m) => (m.voxel === undefined ? [] : [m.voxel.id])),
+      mode: () => opts.residency?.level()?.voxelBakedLight,
       again: () => opts.applied?.(),
     });
     const worlds = this.worlds;
@@ -557,6 +558,7 @@ export class VoxelWorldDraws {
         return this.lightStore.current;
       },
       volumeMade: () => this.volumeBounce(),
+      nearBaked: (name) => worlds.get(name)?.view.far.light.near ?? null,
       further: () => this.pictures.further,
       enter: (camera) => this.pictures.enter(camera),
     });
@@ -1196,6 +1198,7 @@ export class VoxelWorldDraws {
     if (b.world === this.lights.volumeWorld && this.lights.volume !== null) {
       for (const c of b.chunks) if ((c.level ?? 0) === 0) this.lights.volume.chunkGrid(c.cx, c.cy, c.cz, ...volumeChunkArgs(c));
     }
+    if (b.place === undefined) for (const c of b.chunks) if ((c.level ?? 0) === 0 && (c.kind === 'remove' || c.solidKey !== undefined)) w.view.far.light.near.grid(c.cx, c.cy, c.cz, c.kind === 'remove' ? null : c.solidKey!);
     this.applyWalk(b.world, b.walk, b.walkFeed);
     if (b.sky !== undefined) {
       let k = this.skies.get(b.world);

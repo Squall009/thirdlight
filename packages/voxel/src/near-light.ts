@@ -31,6 +31,10 @@ const ENTRY = 28;
 /** The faces' ways (+X, −X, +Y, −Y, +Z, −Z), as the volume's. */
 export const NEAR_LIGHT_NORMALS: readonly (readonly [number, number, number])[] = Object.freeze([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const);
 
+/** Set beside a cell's faces: it holds light (it is open, with a solid cell across a face or an edge). */
+export const NEAR_LIGHT_HOLDS = 1 << FACES;
+const EDGES = [[1, 1, 0], [1, -1, 0], [-1, 1, 0], [-1, -1, 0], [1, 0, 1], [1, 0, -1], [-1, 0, 1], [-1, 0, -1], [0, 1, 1], [0, 1, -1], [0, -1, 1], [0, -1, -1]] as const;
+
 /** A tile's file name in a bake. */
 export function nearLightFileName(bakeId: string, tx: number, tz: number): string {
   return `${bakeId}.n.${tx}.${tz}.light`;
@@ -41,7 +45,11 @@ export const NEAR_LIGHT_FILE_RE = /^([0-9a-f]{8})\.n\.(-?\d{1,7})\.(-?\d{1,7})\.
 /** Whether a cell (of the chunk, one past its sides allowed) is solid to light. */
 export type NearSolid = (x: number, y: number, z: number) => boolean;
 
-/** What a chunk's light was made for: FNV-1a over its solid cells (x, then z, then y fastest), 32 a word. */
+/**
+ * What a chunk's light was made for: FNV-1a over its solid cells (x, then z, then y fastest), 32 a word. Solid here is
+ * what the chunk's shader grid has an entry for (`shaderEntry`: all but air, liquid, gas and stamped objects' cells), so
+ * that a page and a bake say the same of a chunk without deriving it.
+ */
 export function nearLightKey(solid: NearSolid): number {
   let h = 0x811c9dc5;
   for (let x = 0; x < NEAR_LIGHT_EDGE; x++) for (let z = 0; z < NEAR_LIGHT_EDGE; z++) {
@@ -53,7 +61,14 @@ export function nearLightKey(solid: NearSolid): number {
   return h >>> 0;
 }
 
-/** A brick to light: its index in the chunk (x · 64 + z · 8 + y) and, a cell (x + 4y + 16z), which faces have a solid cell behind them (a bit each; 0 for a solid cell). */
+/** {@link nearLightKey} of a chunk from its shader grid's entries (derived-shader.ts; `cells` with its border, in grid order): solid is what has an entry. `fill`: all its cells are this entry. */
+export function nearLightGridKey(cells: Uint16Array | null, fill = 0): number {
+  if (cells === null) return nearLightKey(() => fill !== 0);
+  const side = NEAR_LIGHT_EDGE + 2;
+  return nearLightKey((x, y, z) => cells[((x + 1) * side + z + 1) * side + y + 1] !== 0);
+}
+
+/** A brick to light: its index in the chunk (x · 64 + z · 8 + y) and, a cell (x + 4y + 16z), which faces have a solid cell behind them (a bit each) and {@link NEAR_LIGHT_HOLDS}; 0 for a solid cell. */
 export interface NearBrick {
   readonly index: number;
   readonly backed: Uint8Array;
@@ -95,6 +110,7 @@ export function nearLightBricks(solid: NearSolid): NearBrick[] {
       NEAR_LIGHT_NORMALS.forEach(([nx, ny, nz], f) => {
         if (solid(cx - nx, cy - ny, cz - nz)) backed[c]! |= 1 << f;
       });
+      if (backed[c] !== 0 || EDGES.some(([dx, dy, dz]) => solid(cx + dx, cy + dy, cz + dz))) backed[c]! |= NEAR_LIGHT_HOLDS;
     }
     out.push({ index: (bx * SIDE + bz) * SIDE + by, backed, open });
   }
@@ -136,27 +152,60 @@ export function packNearLight(bricks: readonly NearLitBrick[], max: number): Uin
   return out;
 }
 
-/** Reads a chunk's packed light: calls `each` with each brick's index and its light, RGB irradiance a cell and face (cell · 6 + face; reused between calls). A solid cell's are its brick's directions' as an open one's. */
-export function readNearLight(bytes: Uint8Array, max: number, each: (index: number, light: Float32Array) => void): void {
-  if (bytes.length < 2) throw new RangeError('near light: cut short');
-  const n = bytes[0]! | (bytes[1]! << 8);
-  const [at, masks, ways] = [2, 2 + 2 * n, 2 + (2 + CELLS) * n];
-  const first = ways + FACES * 3 * n;
-  if (n > SIDE ** 3 || bytes.length < first) throw new RangeError('near light: cut short');
-  // Where each brick's values of each direction begin.
-  const starts = new Uint32Array(n * FACES);
-  let v = first;
-  for (let f = 0; f < FACES; f++) for (let i = 0; i < n; i++) {
-    starts[i * FACES + f] = v;
-    for (let c = 0; c < CELLS; c++) v += (bytes[masks + c * n + i]! >> f) & 1;
+/** A chunk's packed light, read a brick at a time. */
+export class NearLightChunkReader {
+  /** By brick index: its place in the packed lists (−1: not kept). */
+  private readonly places = new Int16Array(SIDE ** 3).fill(-1);
+  /** Where each brick's values of each direction begin. */
+  private readonly starts: Uint32Array;
+  readonly bricks: number;
+
+  constructor(
+    private readonly bytes: Uint8Array,
+    private readonly max: number,
+  ) {
+    if (bytes.length < 2) throw new RangeError('near light: cut short');
+    const n = bytes[0]! | (bytes[1]! << 8);
+    const masks = 2 + 2 * n;
+    let v = masks + (CELLS + FACES * 3) * n;
+    if (n > SIDE ** 3 || bytes.length < v) throw new RangeError('near light: cut short');
+    this.bricks = n;
+    this.starts = new Uint32Array(n * FACES);
+    for (let f = 0; f < FACES; f++) for (let i = 0; i < n; i++) {
+      this.starts[i * FACES + f] = v;
+      for (let c = 0; c < CELLS; c++) v += (bytes[masks + c * n + i]! >> f) & 1;
+    }
+    if (v !== bytes.length) throw new RangeError('near light: another length than its bricks say');
+    for (let i = 0; i < n; i++) this.places[this.index(i)] = i;
   }
-  if (v !== bytes.length) throw new RangeError('near light: another length than its bricks say');
-  const light = new Float32Array(CELLS * FACES * 3);
-  for (let i = 0; i < n; i++) {
+
+  /** The index of the brick at place `i`. */
+  index(i: number): number {
+    return this.bytes[2 + i]! | (this.bytes[2 + this.bricks + i]! << 8);
+  }
+
+  /** Whether brick `index` (x · 64 + z · 8 + y) has light. */
+  has(index: number): boolean {
+    return this.places[index]! >= 0;
+  }
+
+  /** Whether a cell (x + 4y + 16z) of brick `index` holds light. */
+  holds(index: number, cell: number): boolean {
+    return (this.bytes[2 + (2 + cell) * this.bricks + this.places[index]!]! & NEAR_LIGHT_HOLDS) !== 0;
+  }
+
+  /** Brick `index`'s light into `out`: RGB irradiance a cell and face (cell · 6 + face). A solid cell's are its brick's directions', as an open one's with nothing behind it. */
+  read(index: number, out: Float32Array): boolean {
+    const i = this.places[index]!;
+    if (i < 0) return false;
+    const { bytes, max, bricks: n } = this;
+    const masks = 2 + 2 * n;
+    const ways = masks + CELLS * n;
     for (let f = 0; f < FACES; f++) {
-      const rgb = [0, 1, 2].map((k) => decodeFarLight(bytes[ways + (f * 3 + k) * n + i]!, max));
-      const whole = luminance(rgb[0]!, rgb[1]!, rgb[2]!);
-      let p = starts[i * FACES + f]!;
+      const way = (k: number): number => decodeFarLight(bytes[ways + (f * 3 + k) * n + i]!, max);
+      const [r, g, b] = [way(0), way(1), way(2)];
+      const whole = luminance(r, g, b);
+      let p = this.starts[i * FACES + f]!;
       for (let c = 0; c < CELLS; c++) {
         const o = (c * FACES + f) * 3;
         let s = 1;
@@ -166,12 +215,26 @@ export function readNearLight(bytes: Uint8Array, max: number, each: (index: numb
           if (whole > 0) s = own / whole;
           else grey = own;
         }
-        for (let k = 0; k < 3; k++) light[o + k] = rgb[k]! * s + grey;
+        out[o] = r * s + grey;
+        out[o + 1] = g * s + grey;
+        out[o + 2] = b * s + grey;
       }
     }
-    each(bytes[at + i]! | (bytes[at + n + i]! << 8), light);
+    return true;
   }
 }
+
+/** Numbers a bake keeps of a lamp: its place and reach (metres), its colour × intensity, its direction. */
+export const NEAR_LAMP_WORDS = 10;
+
+/** What a bake keeps of its look's lamps (`FarLightLook.lamps`, `LIGHT_LAMP_WORDS` each) to tell later which of them shine as they did. */
+export function nearLightLamps(lamps: ArrayLike<number>): number[] {
+  const out: number[] = [];
+  for (let o = 0; o + LAMP_WORDS <= lamps.length; o += LAMP_WORDS) for (const k of [0, 1, 2, 3, 4, 5, 6, 8, 9, 10]) out.push(Number(lamps[o + k]!.toPrecision(5)));
+  return out;
+}
+/** `LIGHT_LAMP_WORDS` (far-light-trace.ts, which this module is read by). */
+const LAMP_WORDS = 20;
 
 /** A chunk in a tile. */
 export interface NearLightChunk {

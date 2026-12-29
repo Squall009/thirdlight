@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
-import { bakedFarBricks, chunkGrid, createWorldStore, FAR_LIGHT_FILE_RE, farLightFiles, farLightKey, farLightManifestProblem, farLightOf, nearLightKey, readFarLightTile, readNearLight, readNearLightTile, SHAPE_FULL, VOXEL_ROLE, type FarLightLook } from '@thirdlight/voxel';
+import { bakedFarBricks, chunkGrid, createWorldStore, FAR_LIGHT_FILE_RE, farLightFiles, farLightKey, farLightManifestProblem, farLightOf, nearLightKey, readFarLightTile, NearLightChunkReader, readNearLightTile, SHAPE_FULL, VOXEL_ROLE, type FarLightLook } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FarCacheReader } from './voxel-far-cache';
 import { buildFarCache } from './voxel-far-build';
@@ -112,12 +112,16 @@ describe('the far light bake', () => {
     const c = chunks.get('1,0,1')!;
     expect(c.key).toBe(nearLightKey((x, y, z) => solid(x + 32, y, z + 32)));
     const sides: Record<number, number> = {};
-    readNearLight(new Uint8Array(inflateRawSync(c.packed)), b.max, (index, light) => {
+    const read = new NearLightChunkReader(new Uint8Array(inflateRawSync(c.packed)), b.max);
+    const light = new Float32Array(64 * 6 * 3);
+    for (let i = 0; i < read.bricks; i++) {
+      const index = read.index(i);
+      read.read(index, light);
       // Bricks half way up beside the wall: x cells 40–43 of the world (its −X side) and 52–55.
-      if ((index & 7) !== 3 || ((index >> 3) & 7) !== 4) return;
+      if ((index & 7) !== 3 || ((index >> 3) & 7) !== 4) continue;
       if (index >> 6 === 2) sides[1] = light[(3 * 6 + 1) * 3]!;
       if (index >> 6 === 5) sides[0] = light[0]!;
-    });
+    }
     expect(sides[0]).toBeGreaterThan(1.2 * sides[1]!);
     expect(farLightManifestProblem(m)).toBeNull();
     expect(clearFarLight(dir)).toBeNull();
