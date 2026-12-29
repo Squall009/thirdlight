@@ -53,6 +53,7 @@ import { threadProfiler as P } from '@thirdlight/shared';
 import { DrawPacks } from './draw-packs';
 import { drawnAsTransparent, PassDrawList } from './pass-draw-list';
 import type { N } from './effects-tsl';
+import { frameDepthCopies } from './frame-copy';
 import { frameParts } from './frame-parts';
 import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
@@ -287,6 +288,7 @@ export class TwoPassFrame implements ScenePasses {
   ): void {
     if (frameParts.on && this.drawing !== 0) frameParts.drew(this.drawing);
     this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+    if (this.drawing === 2 && material.depthWrite) frameDepthCopies.wrote();
   }
 
   /** The frame a picture is drawn in counts once, however many it has (a table never updated: each draw is a frame). */
@@ -378,7 +380,8 @@ export class TwoPassFrame implements ScenePasses {
         transparentRunsOf(scene)?.arrange(this.list.transparent, this.list.whole, camera);
         this.list.beginView(this.inSecond, true);
       }
-      render(scene, camera);
+      // (Its recordings are drawn before all else; what is drawn after them goes through `drawObject`.)
+      frameDepthCopies.during(() => render(scene, camera));
       this.list.end();
       if (listed) this.recordedSecond?.end();
       P.end(SECOND_RENDER_SPAN);

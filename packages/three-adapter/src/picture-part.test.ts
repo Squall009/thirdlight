@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AimedCamera } from './aimed-camera';
 import type { PostPlan } from './environment-nodes';
-import { frameColor, frameDepth } from './frame-copy';
+import { frameColor, frameDepth, frameDepthCopies } from './frame-copy';
 import { drawInPart, partOf, partTexture, PicturePart, PictureRooms, textureSizeOf } from './picture-part';
 import { drawnStack, EVERY_EFFECT } from './post-stack-fixture';
 import { buildScreenHistory, ScreenHistoryLight } from './screen-history';
@@ -131,6 +131,33 @@ describe('the frame copied for a draw that reads it', () => {
     const plain = new THREE.RenderTarget(300, 200);
     frameDepth().updateBefore(frame(plain));
     expect(copies.at(-1)!.image).toMatchObject({ width: 300, height: 200 });
+  });
+
+  it('holds the depth once for all that read it, copied anew only after a draw that wrote some', () => {
+    const target = new THREE.RenderTarget(64, 32);
+    const smoke = frameDepth();
+    const sparks = frameDepth();
+    const other = new THREE.RenderTarget(64, 32);
+    // Nobody tells what the draws between them write: a copy each.
+    for (const node of [smoke, sparks]) node.updateBefore(frame(target));
+    expect(copies).toHaveLength(2);
+    const picture = (): number => {
+      copies.length = 0;
+      frameDepthCopies.during(() => {
+        for (const node of [smoke, sparks]) node.updateBefore(frame(target));
+        expect(copies).toHaveLength(1);
+        frameDepthCopies.wrote();
+        for (const node of [sparks, smoke]) node.updateBefore(frame(target));
+        expect(copies).toHaveLength(2);
+        // One texture a target.
+        expect(new Set(copies).size).toBe(1);
+        smoke.updateBefore(frame(other));
+        expect(new Set(copies).size).toBe(2);
+      });
+      return copies.length;
+    };
+    // The next picture's first reader has its own again.
+    expect([picture(), picture()]).toEqual([3, 3]);
   });
 
   it('is read in the part the picture takes, wherever the read is placed', () => {
