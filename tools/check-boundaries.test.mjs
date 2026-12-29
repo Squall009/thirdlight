@@ -431,7 +431,7 @@ describe('the desktop shell', () => {
     expect(checkWorkspace(root).violations).toEqual([]);
     writeFileSync(
       join(root, 'packages/desktop-shell/src/bad.ts'),
-      "import { server } from '@thirdlight/backend';\nimport ws from 'ws';\nimport { spawn } from 'node:child_process';\nexport const y = [server, ws, spawn];\n",
+      "import { server } from '@thirdlight/backend';\nimport ws from 'ws';\nimport { createServer } from 'node:http';\nexport const y = [server, ws, createServer];\n",
     );
     writeFileSync(join(root, 'packages/backend/src/uses-shell.ts'), "import { ok } from '@thirdlight/desktop-shell';\nexport const z = ok;\n");
     const rules = checkWorkspace(root).violations.map((v) => v.rule).sort();
