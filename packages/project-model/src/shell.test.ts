@@ -33,6 +33,21 @@ describe('the shell block', () => {
     expect(codes('shell')).toEqual(['field_type /shell']);
   });
 
+  it('has screens of the project\'s own, by a name no engine screen has', () => {
+    const own = (...ownScreens: unknown[]): string[] => errorsOf({ ownScreens }).map((e) => e.path);
+    expect(own({ screen: 'credits', document: 'credits-doc' }, { screen: 'difficulty', document: 'd', simulate: 'scripts' })).toEqual([]);
+    expect(own({ screen: 'pause', document: 'd' }, { screen: 'playing', document: 'd' }, { screen: 'No Id', document: 'd' })).toEqual([0, 1, 2].map((i) => `/shell/ownScreens/${i}/screen`));
+    expect(own({ screen: 'a', document: 'd' }, { screen: 'a', document: 'e' })).toEqual(['/shell/ownScreens/1/screen']);
+    expect(own({ screen: 'a' }, { screen: 'b', document: 'd', simulate: 'on' }, { screen: 'c', document: 'd', layer: 1 })).toEqual(['/shell/ownScreens/0/document', '/shell/ownScreens/1/simulate', '/shell/ownScreens/2/layer']);
+    // What opens one is held to the list, and its document to the project.
+    const opens = (screen: string): unknown => ({ uiDocumentId: 'menu', root: { type: 'panel', children: [{ type: 'button', onClick: [{ do: 'engine', action: 'open', screen }] }] } });
+    const shell = { ownScreens: [{ screen: 'credits', document: 'menu' }] };
+    expect(refs({ uiDocuments: [opens('credits'), opens('settings')], shell })).toEqual([]);
+    expect(refs({ uiDocuments: [opens('credit')], shell })).toEqual(['reference_missing /uiDocuments/0/root/children/0/onClick/0/screen']);
+    expect(refs({ shell })).toEqual(['reference_missing /shell/ownScreens/0/document']);
+    expect(canonicalShell({ hud: ['h'], ownScreens: [{ simulate: 'scripts', document: 'd', screen: 'a' }] })).toEqual({ ownScreens: [{ screen: 'a', document: 'd', simulate: 'scripts' }], hud: ['h'] });
+  });
+
   it('names documents of the project', () => {
     const docs = [{ uiDocumentId: 'title', name: 'T', root: { type: 'panel' } }];
     expect(refs({ uiDocuments: docs, shell: { screens: { title: 'title' } } })).toEqual([]);

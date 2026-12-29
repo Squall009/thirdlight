@@ -1,8 +1,44 @@
-# Types (SpriteFrameRow to VoxelFluid)
+# Types (SpriteAnimation to VoxelFluid)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-sprite-animation"></a>
+### SpriteAnimation
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+interface SpriteAnimation {
+  name: string;
+  /** Starts again at its end (absent: it stops on its last picture). */
+  loop?: true;
+  /** Plays its steps back before it ends or starts again. */
+  pingPong?: true;
+  steps: SpriteStepRow[];
+  directions: Partial<Record<SpriteDirection, SpriteDirectionFrames>>;
+}
+```
+
+<a id="type-sprite-direction"></a>
+### SpriteDirection
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+type SpriteDirection = (typeof SPRITE_DIRECTIONS)[number];
+```
+
+<a id="type-sprite-direction-frames"></a>
+### SpriteDirectionFrames
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+/** A direction's frames, one a step, or the direction it is the mirror image of. */
+type SpriteDirectionFrames = string[] | { mirror: SpriteDirection };
+```
 
 <a id="type-sprite-frame-row"></a>
 ### SpriteFrameRow
@@ -619,7 +655,7 @@ type UiAction =
   /** Raise a UI event to scripts (on the next input frame). */
   | { do: 'event'; name: string; value?: UiScalar | UiBinding }
   /** An engine action of the game shell (resume, quit to title, save, load, set a setting, …). */
-  | { do: 'engine'; action: UiEngineAction; screen?: 'title' | 'pause' | 'settings' | 'controls' | 'save' | 'load'; scene?: string; slot?: string; setting?: SettingsEngineBinding; value?: number | string; step?: number; input?: string; device?: 'keyboardMouse' | 'gamepad'; index?: number; part?: 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right'; policy?: 'swap' | 'refuse' | 'allow' }
+  | { do: 'engine'; action: UiEngineAction; screen?: string; scene?: string; slot?: string; setting?: SettingsEngineBinding; value?: number | string; step?: number; input?: string; device?: 'keyboardMouse' | 'gamepad'; index?: number; part?: 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right'; policy?: 'swap' | 'refuse' | 'allow' }
   /** Show / hide / toggle a UI document (through the input frame, so replays hold). */
   | { do: 'show' | 'hide' | 'toggle'; doc: string }
   /** Play a tween of this document (presentation only). */

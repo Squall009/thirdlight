@@ -237,6 +237,7 @@ Declared in `packages/project-model/src/shell.ts`.
 interface GameShell {
   screens?: Partial<Record<ShellScreen, string>>;
   simulate?: Partial<Record<ShellScreen, ShellSimulate>>;
+  ownScreens?: ShellOwnScreen[];
   hud?: string[];
   scenes?: ShellScene[];
   pause?: boolean;
@@ -371,7 +372,7 @@ Declared in `packages/project-model/src/graphics-settings.ts`.
 
 ```ts
 /** The settings by their keys, in the order a menu shows them. */
-const GRAPHICS_SETTING_KEYS: readonly ["renderScale", "dynamicResolution", "frameRateCap", "pixelRatio", "antialias", "sharpPixels", "textureMemory", "shadows", "lampShadows", "contactShadows", "ambientOcclusion", "indirectLight", "reflections", "bloom", "depthOfField", "vignette", "fog", "water", "drawDistance", "distantDetail", "surfaceTextures", "surfaceRelief", "modelDetail", "groundCover"];
+const GRAPHICS_SETTING_KEYS: readonly ["fullscreen", "brightness", "renderScale", "dynamicResolution", "frameRateCap", "pixelRatio", "antialias", "sharpPixels", "textureMemory", "shadows", "lampShadows", "contactShadows", "ambientOcclusion", "indirectLight", "reflections", "bloom", "depthOfField", "vignette", "fog", "water", "drawDistance", "distantDetail", "surfaceTextures", "surfaceRelief", "modelDetail", "groundCover"];
 ```
 
 <a id="type-graphics-menu-config"></a>

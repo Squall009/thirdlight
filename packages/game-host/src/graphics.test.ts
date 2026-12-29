@@ -188,3 +188,27 @@ describe('what menus and settings fields read', () => {
     expect(keptGraphicsFields(fields, { quality: 'low', set: { renderScale: 0.5, frameRateCap: null } })).toEqual({ q: 'low', s: 0.5, f: 'none' });
   });
 });
+
+describe('the window and the brightness', () => {
+  it('full screen is what the window is: an action turns it, a reload keeps no choice of it', () => {
+    const window = { can: true, full: false, set: (full: boolean) => void (window.full = full), dispose: () => undefined };
+    const { graphics, kept } = graphicsFixture({ window });
+    const before = graphics.revision;
+    expect(graphics.act({ setting: 'fullscreen' })).toBe(true);
+    expect([window.full, graphics.value('fullscreen'), graphics.revision === before]).toEqual([true, true, false]);
+    graphics.act({ setting: 'fullscreen', value: 'off' });
+    expect(window.full).toBe(false);
+    expect([...kept.values()].join()).not.toContain('fullscreen');
+  });
+
+  it('the picture is shown as bright as the player has it, also the next time, whatever the preset', () => {
+    const seen: number[] = [];
+    const brighten = (b: number): void => void seen.push(b);
+    const first = graphicsFixture({ brighten });
+    first.graphics.choose('brightness', 1.2);
+    first.graphics.pick('low');
+    expect([...new Set(seen)]).toEqual([1, 1.2]);
+    graphicsFixture({ brighten, kept: first.kept });
+    expect(seen.at(-1)).toBe(1.2);
+  });
+});

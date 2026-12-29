@@ -78,7 +78,7 @@ describe('the graphics menu’s documents', () => {
     const cases: [number, number, string][] = [[1280, 720, 'side'], [3840, 2160, 'side'], [1920, 1080, 'side'], [900, 480, 'low'], [844, 390, 'low'], [390, 844, 'side'], [500, 300, 'low']];
     for (const [width, height, layout] of cases) {
       expect([width, height, graphicsLayout({ width, height })]).toEqual([width, height, layout]);
-      const high = layout === 'side' ? 660 : 420;
+      const high = layout === 'side' ? 744 : 460;
       const [w, h] = graphicsReference(graphicsLayout({ width, height }), [1280, 720], high, { width, height });
       expect(h).toBeGreaterThanOrEqual(high);
       expect(w).toBeGreaterThanOrEqual(layout === 'side' ? 460 : 780);
@@ -96,18 +96,19 @@ describe('the graphics menu', () => {
     expect([p.menu.open, p.turns()]).toEqual([true, 1]);
     expect(p.presets()).toEqual(['Automatic', ...DEFAULT_QUALITY_LEVELS.map((l) => l.name ?? l.id)]);
     expect(p.tabs()).toEqual(['Display', 'Light and shadows', 'Effects', 'World']);
-    expect(p.rows()[0]).toBe(`${graphicsSetting('renderScale').label} ${Math.round(Number(p.graphics.value('renderScale')) * 100)}%`);
+    expect(p.rows().slice(0, 2)).toEqual(['Brightness 100%', `Resolution scale ${Math.round(Number(p.graphics.value('renderScale')) * 100)}%`]);
     expect(p.text()).toContain('Automatic picks Medium.');
     // The first row has the focus, and says what it does.
     expect(p.focus()).toEqual({ widget: 'row', index: 0 });
-    expect(p.text()).toContain(graphicsSetting('renderScale').help);
+    expect(p.text()).toContain(graphicsSetting('brightness').help);
   });
 
   it('changes the setting in hand to either side, and goes round it with a press', () => {
     const p = page();
     p.show();
     p.press({ down: true });
-    expect(p.focus()).toEqual({ widget: 'row', index: 1 });
+    p.press({ down: true });
+    expect(p.focus()).toEqual({ widget: 'row', index: 2 });
     expect(p.told.choices).toEqual({});
     p.press({ left: true });
     expect(p.told.choices).toEqual({ dynamicResolution: false });
@@ -125,13 +126,26 @@ describe('the graphics menu', () => {
     p.show();
     const scale = (): unknown => p.graphics.value('renderScale');
     const before = Number(scale());
-    p.click('more', 0);
+    p.click('more', 1);
     expect(Number(scale())).toBeGreaterThan(before);
-    p.click('less', 0);
+    p.click('less', 1);
     expect(scale()).toBe(before);
-    for (let i = 0; i < 8; i += 1) p.click('less', 0);
+    for (let i = 0; i < 8; i += 1) p.click('less', 1);
     expect(scale()).toBe(0.5);
-    expect([p.disabled('less')[0], p.disabled('more')[0]]).toEqual([true, false]);
+    expect([p.disabled('less')[1], p.disabled('more')[1]]).toEqual([true, false]);
+  });
+
+  it('turns the page’s window, where the game can have the whole screen, and keeps no choice of it', () => {
+    const window = { can: true, full: false, set: (full: boolean) => void (window.full = full), dispose: () => undefined };
+    const p = page({ config: { window } });
+    p.show();
+    expect(p.rows()[0]).toBe('Full screen Off');
+    p.press({ submit: true });
+    expect([window.full, p.rows()[0], p.told.choices]).toEqual([true, 'Full screen On', {}]);
+    // The player's own key turned it back.
+    window.full = false;
+    p.frame();
+    expect(p.rows()[0]).toBe('Full screen Off');
   });
 
   it('picks presets, and takes everything back', () => {
@@ -141,14 +155,14 @@ describe('the graphics menu', () => {
     p.click('preset', 3);
     expect(p.told.quality).toBe('high');
     expect(p.text()).toContain('High. Medium is recommended.');
-    p.click('more', 0);
+    p.click('more', 1);
     p.click('preset', 2);
     expect(p.told).toMatchObject({ quality: 'medium', choices: {} });
     expect(p.text()).toContain('Medium, as recommended.');
     p.click('preset', 0);
     expect(p.told.quality).toBeNull();
     p.click('preset', 1);
-    p.click('less', 0);
+    p.click('less', 1);
     p.click('reset');
     expect(p.told).toMatchObject({ quality: null, choices: {} });
   });

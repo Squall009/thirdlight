@@ -530,6 +530,33 @@ a pan of the camera's own and in the ease that catches up with somebody who has
 stopped. Only what is drawn is stepped, by at most half a pixel of the art:
 replays, scripts and `worldToScreen` have the camera as it moves.
 
+<a id="how-a-stick-turns-the-view"></a>
+**How a stick turns the view.** A follow, orbit-a-point or first person camera
+turns by its **Turn speed** with the stick all the way out. More of it, in the
+camera's *Input* group:
+
+- **Tilt speed**: up and down by themselves (absent: the turn speed).
+- **Stick curve**: 1 turns as evenly as the stick is pushed. 2 turns a
+  quarter as fast at half a push and as fast as ever at the rim, so small
+  corrections get finer. The stick keeps its direction.
+- **Faster at the rim** and **Rim time**: how many times faster it turns
+  sideways once the stick has been at its rim for that long, for turning round
+  quickly. It ends as soon as the stick leaves the rim. Not for an
+  orbit-a-point camera.
+
+None of these touch the mouse, which has its own **Mouse speed**.
+
+**The player's own settings** lie over that, for every camera alike: how many
+times as fast the stick and the mouse turn the view (0.1–5), and whether up
+looks down, each for the stick and for the mouse. Add fields to the
+[save schema's settings](saves.md) that drive `stickLookSpeed`,
+`stickLookInvert`, `mouseLookSpeed` and `mouseLookInvert`. A menu's buttons
+change them with the engine action `setSetting` (`step` 1 or -1: a tenth more
+or less, or the other way up; or a `value`, a switch's being `on` or `off`) and
+show them from `$flow.settings.<the field's key>`; a script may set them with
+`ctx.saves.setSetting`. They are kept with the player's settings, and a
+recording replays with them.
+
 **Depth precision.** Project settings → Quality → Rendering → **Depth precision**
 (`depth_buffer`): Standard (the default), Logarithmic or Reversed Z. The last
 two keep close objects sharp while scenery kilometres away still sorts
@@ -540,9 +567,11 @@ reports the mode in `data-tl-depth`.
 **Scripts** (`ctx.camera`, and the Camera nodes of visual scripts):
 `activate(id, {blend?, time?})`, `deactivate(id, …)`, `setPriority`,
 `setTarget`, `set(id, {distance, yaw, pitch, progress, railSpeed, fovY,
-letterbox, point, targetOffset, rotateSpeed, pointerSpeed, lean})` (the two
-speeds are what an options menu's sensitivity sets; `lean` holds a first
-person camera's lean, null gives it back to its action), `turn(id, steps)`,
+letterbox, point, targetOffset, rotateSpeed, tiltSpeed, pointerSpeed, lean})`
+(slow the turn while the player aims with `rotateSpeed`; the tilt goes along
+unless `tiltSpeed` is given too. The player's own sensitivity is a
+[setting](#how-a-stick-turns-the-view), not this. `lean` holds a first person
+camera's lean, null gives it back to its action), `turn(id, steps)`,
 `shake(amplitude, seconds, frequency?, rotation?, seed?)`, `kick(up, side?,
 seconds?, roll?)`, `live()`, `blending()`, `get(id)`,
 `worldToScreen(position)` and `screenToRay(x, y)` (screen coordinates 0–1

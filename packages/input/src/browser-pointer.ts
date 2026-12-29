@@ -230,6 +230,8 @@ export function createPointerChannel(target: EventTarget | null, doc: Document |
   };
   const onPointerLockChange = (): void => {
     if (host.detached()) return;
+    // A lock asked for before a menu freed the cursor and granted only now: the menu keeps its pointer.
+    if (cursorMode === 'free') releaseLock();
     if (isLocked()) {
       pointerX = 0.5;
       pointerY = 0.5;

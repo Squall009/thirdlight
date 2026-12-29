@@ -693,6 +693,11 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
         ref('load', 'Load', 'Load slots (project saves).', 'uiDocument'),
       ]),
       obj('simulate', 'While shown', 'What runs under each screen: the engine pause (no steps), or the scripts outside behavior groups (physics and grouped scripts held) — a title or menu its scripts animate.', SHELL_SCREENS.map((k) => enm(k, k.charAt(0).toUpperCase() + k.slice(1), `What runs while the ${k} screen shows.`, SHELL_SIMULATE, { default: 'pause', labels: { pause: 'Pause', scripts: 'Scripts run' } }))),
+      list('ownScreens', 'Own screens', 'Screens of the game\'s own beside those above (difficulty, credits, a mission list): the open action opens one by its name over the screen it is pressed in, and back or cancel leads back there. Drawn above every other document.', obj('*', 'Own screen', 'A named screen and its UI document.', [
+        str('screen', 'Name', 'What the open action names (lower-case letters, digits and -; not a name of the screens above).', { required: true, default: 'screen', ...ID }),
+        ref('document', 'Document', 'The UI document drawn for it.', 'uiDocument', { required: true }),
+        enm('simulate', 'While shown', 'What runs while it shows.', SHELL_SIMULATE, { default: 'pause', labels: { pause: 'Pause', scripts: 'Scripts run' } }),
+      ])),
       list('hud', 'HUD', `UI documents shown while the game plays (hidden behind the menus); bind to $flow.counters, $flow.health, $flow.prompts or script values. As many as the game needs, drawn in list order (later ones on top).`, ref('*', 'Document', 'A UI document.', 'uiDocument'), { unique: true }),
       list('scenes', 'Scene list', `The game's scenes in order, each with the spawn a kept player arrives at when it loads. Next scene (deprecated) moves along it.`, obj('*', 'Listed scene', 'A scene and where the character starts in it.', [
         scene('scene', 'Scene', 'A scene of the project.', { required: true }),

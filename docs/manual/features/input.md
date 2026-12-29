@@ -61,7 +61,8 @@ ask for another with `ctx.input.setCursor('free' | 'locked' | 'auto')`
 (`auto` = the map's setting; a new run starts with none). Locked uses the
 browser's pointer lock — browsers want a click in the view first, so the
 game asks again on the next click — and the pointer then sits at the view's
-centre (only its movement counts). The cursor is hidden while locked and
+centre (only its movement counts). A lock the browser grants only after a
+menu has freed the cursor is let go at once. The cursor is hidden while locked and
 while a gamepad was used last; it shows again when the mouse moves.
 
 **Scripts.** `ctx.input.pointer()` → `{ x, y, dx, dy, wheel, over, entered,

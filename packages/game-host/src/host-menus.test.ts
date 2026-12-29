@@ -91,7 +91,7 @@ describe('the engine’s menus: the pause of a game without one of its own', () 
     expect([g.menus.held, g.now.stopped, g.now.covered, g.panel()]).toEqual([true, true, true, null]);
     expect(g.seen().graphics.menu).toEqual({ page: 'display', focus: { widget: 'row', index: 0 } });
     g.press({ left: true });
-    expect(g.seen().graphics).toMatchObject({ chosen: { renderScale: expect.any(Number) } });
+    expect(g.seen().graphics).toMatchObject({ chosen: { brightness: 0.9 } });
     g.press(ESC);
     expect([g.menus.held, g.now.stopped, g.now.covered, g.buttons()]).toEqual([false, true, false, ['Resume', 'Graphics']]);
     expect(g.seen().graphics.menu).toBeUndefined();

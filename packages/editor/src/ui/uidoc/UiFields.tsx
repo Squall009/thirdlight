@@ -363,6 +363,8 @@ export function ActionsField(p: {
   widgets: readonly string[];
   /** The project's scenes (a reloadScene action names one, none: the active scene; loadScene and unloadScene name one). */
   scenes?: readonly { sceneId: string; name: string }[];
+  /** The game shell's own screens (an open action names one, or one of the engine's names). */
+  screens?: readonly string[] | undefined;
   /** The project's quality levels (a setSetting action may name one). */
   levels?: readonly LevelName[];
   onChange: (v: UiAction | UiAction[] | undefined) => void;
@@ -428,8 +430,8 @@ export function ActionsField(p: {
                 </select>
               )}
               {a.action === 'open' && (
-                <select className="tl-input" aria-label={`${p.aria} ${i + 1} screen`} value={a.screen ?? 'settings'} onChange={(e) => setAtI(i, { ...a, screen: e.target.value as (typeof SHELL_SCREENS)[number] })}>
-                  {SHELL_SCREENS.map((s) => (
+                <select className="tl-input" aria-label={`${p.aria} ${i + 1} screen`} value={a.screen ?? 'settings'} onChange={(e) => setAtI(i, { ...a, screen: e.target.value })}>
+                  {[...new Set([...SHELL_SCREENS, ...(p.screens ?? []), a.screen ?? 'settings'])].map((s) => (
                     <option key={s} value={s}>
                       {s}
                     </option>

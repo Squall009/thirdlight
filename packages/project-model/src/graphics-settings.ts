@@ -49,6 +49,8 @@ export type GraphicsGroup = (typeof GRAPHICS_GROUPS)[number]['id'];
 
 /** The settings by their keys, in the order a menu shows them. */
 export const GRAPHICS_SETTING_KEYS = [
+  'fullscreen',
+  'brightness',
   'renderScale',
   'dynamicResolution',
   'frameRateCap',
@@ -86,11 +88,11 @@ export const NO_GRAPHICS_CHOICES: GraphicsChoices = Object.freeze({});
 
 /**
  * What a game has to hold or do for a setting to change its picture: a menu leaves out the settings of what is not
- * there. `webgpu`: the renderer; `dense`: a display with more than one pixel a CSS pixel; `smooth`: its pixels are not
+ * there. `window`: the page can take the whole screen and give it back; `webgpu`: the renderer; `dense`: a display with more than one pixel a CSS pixel; `smooth`: its pixels are not
  * drawn sharp (sharp pixels leave no scale and no smoothing to choose); `sharp`: the project draws them sharp unless
  * the player turns it off; `look`: a scene whose look has screen effects; the rest is what a scene shows.
  */
-export type GraphicsNeed = 'webgpu' | 'dense' | 'smooth' | 'sharp' | 'look' | 'bloom' | 'ssao' | 'dof' | 'vignette' | 'fog' | 'water' | 'voxels' | 'cover';
+export type GraphicsNeed = 'window' | 'webgpu' | 'dense' | 'smooth' | 'sharp' | 'look' | 'bloom' | 'ssao' | 'dof' | 'vignette' | 'fog' | 'water' | 'voxels' | 'cover';
 
 export interface GraphicsChoice {
   readonly value: GraphicsValue;
@@ -138,6 +140,9 @@ function levelScaling(level: QualityLevelConfig, own: GraphicsBase['render']): {
   const engine = DEFAULT_QUALITY_LEVELS.find((l) => l.id === level.id)!;
   return { renderScale: own.renderScale ?? engine.renderScale ?? RENDER_SCALE_DEFAULT, dynamicResolution: own.dynamicResolution ?? engine.dynamicResolution ?? false };
 }
+
+/** How far a player may take the picture's brightness (1: as the game draws it). */
+const BRIGHTNESS_RANGE = Object.freeze({ min: 0.5, max: 2 });
 
 type Fields = Record<string, unknown>;
 
@@ -248,6 +253,17 @@ const TIER_LABELS = [
 ] as const;
 
 const ROWS: Readonly<Record<GraphicsSettingKey, Unkeyed>> = {
+  // What it is stands with the page's window, not in a player's record: they change it with a key as well.
+  fullscreen: toggle(
+    { group: 'display', label: 'Full screen', help: 'The game on the whole screen, or in a window.', needs: ['window'], inLevel: false, withPreset: false },
+    { fields: [], read: () => false, write: () => undefined },
+  ),
+  brightness: amount(
+    { group: 'display', label: 'Brightness', help: 'How light the dark parts of the picture are. Black stays black and white stays white.', inLevel: false, withPreset: false },
+    [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5],
+    BRIGHTNESS_RANGE,
+    { fields: [], read: () => 1, write: () => undefined },
+  ),
   renderScale: amount(
     { group: 'display', label: 'Resolution scale', help: "How much of the screen's resolution the 3D picture is drawn at. Lower is faster and softer.", needs: ['smooth'] },
     [RENDER_SCALE_MIN, 0.6, UPSCALED_RENDER_SCALE, 0.75, 0.85, RENDER_SCALE_MAX],
