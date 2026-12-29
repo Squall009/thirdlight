@@ -23,7 +23,7 @@ import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 
 import { MOTION_TARGET, motionNodeOf } from './motion-vectors';
 import type { NeedsRefresh, RefreshDraw } from './observer-refresh';
-import { isPlaceNode } from './place-nodes';
+import { isMaterialNode, isPlaceNode, readerOf } from './place-nodes';
 import { textureDisposals } from './texture-disposals';
 
 type Value = number | boolean | { x: number; y: number; z: number; w: number; r: number; g: number; b: number; elements: ArrayLike<number> };
@@ -34,6 +34,8 @@ interface InputNode {
   readonly scope?: string;
   /** The object a reference reads (null: the one drawn). */
   readonly object?: unknown;
+  /** What of it a reference reads. */
+  readonly property?: string;
   readonly isTextureNode?: boolean;
   value: unknown;
   readonly isUniformNode?: boolean;
@@ -135,8 +137,12 @@ type InputUniform = { readonly node: InputNode; readonly kind: Kind };
 export interface Inputs {
   /** The nodes that do something once before the first draw of a render or a frame. */
   readonly before: readonly InputNode[];
+  /** The nodes that work out what draws share (the camera, the lights, where the camera was for motion), once a render or a frame for all of them. */
+  readonly shared: readonly InputNode[];
   /** The nodes that work out a value for the object drawn. */
   readonly runs: readonly InputNode[];
+  /** Every node to run for an object that is elsewhere: `runs`, and where it was for motion. */
+  readonly places: readonly InputNode[];
   readonly uniforms: readonly InputUniform[];
   readonly floats: number;
   readonly textures: readonly { readonly value: THREE.Texture }[];
@@ -145,19 +151,28 @@ export interface Inputs {
   readonly own: readonly InputNode[];
   readonly ownUniforms: readonly InputUniform[];
   readonly ownFloats: number;
+  /** The numbers of the object's own that are found without running a node ({@link objectNumber}): they come after the values of `ownUniforms`. */
+  readonly ownNumbers: readonly ((object: THREE.Object3D) => number)[];
   /** The nodes whose value every object in the same material has, and the uniforms that are no object's own. */
   readonly common: readonly InputNode[];
   readonly commonUniforms: readonly InputUniform[];
   readonly commonFloats: number;
   /** Those of `common` that choose a texture: draws of other materials put theirs in the same node. */
   readonly commonTextures: readonly InputNode[];
+  /** Whether it reads the bones of the object drawn, which are written for every draw of it. */
+  readonly bones: boolean;
 }
+
+/** The places of a skeleton's matrices in the skinned object, as three's skinning refers to them. */
+const BONES = new Set(['skeleton.boneMatrices', 'skeleton.previousBoneMatrices']);
 
 /** What a draw was last given. */
 interface Given {
   readonly values: Float64Array;
   readonly textures: (THREE.Texture | null)[];
   readonly disposals: { readonly count: number }[];
+  /** How the textures of plain data are read ({@link readAs}; '': another kind). */
+  readonly readAs: string[];
   readonly versions: Float64Array;
   readonly buffers: (Buffered | null)[];
   disposed: number;
@@ -186,6 +201,33 @@ function settled(t: THREE.Texture): boolean {
   return f.isStorageTexture !== true || f.mipmapsAutoUpdate !== true || !(t.generateMipmaps || t.mipmaps.length > 0);
 }
 
+/** What is used of three's record of its textures. */
+interface HeldTextures {
+  has(t: THREE.Texture): boolean;
+  /** `generation`: another number for each time the texture was made. */
+  get(t: THREE.Texture): { readonly initialized?: boolean; readonly generation?: number };
+  /** Send what it holds where that is newer than what was sent; its generation. */
+  updateTexture(t: THREE.Texture): number | undefined;
+}
+
+/** How a texture of plain data is read, its contents aside: its sampler and which way up it is ('': one of another kind). */
+function readAs(t: THREE.Texture): string {
+  const f = t as { isDataTexture?: boolean; isDataArrayTexture?: boolean; isData3DTexture?: boolean; isRenderTargetTexture?: boolean; wrapR?: number };
+  if ((f.isDataTexture !== true && f.isDataArrayTexture !== true && f.isData3DTexture !== true) || f.isRenderTargetTexture === true) return '';
+  return `${t.minFilter} ${t.magFilter} ${t.wrapS} ${t.wrapT} ${f.wrapR ?? 0} ${t.anisotropy} ${t.flipY} ${t.colorSpace}`;
+}
+
+/**
+ * New contents of a texture of plain data (the wind's map, baked again as it changes) are sent into the one there is:
+ * whether that was all, and what binds it stands.
+ */
+function sentInPlace(t: THREE.Texture, was: string, renderer: object): boolean {
+  const textures = (renderer as { _textures?: HeldTextures | null })._textures;
+  if (was === '' || textures == null || readAs(t) !== was || !textures.has(t)) return false;
+  const { initialized, generation } = textures.get(t);
+  return initialized === true && generation !== undefined && textures.updateTexture(t) === generation;
+}
+
 /** three's uniforms of a texture as its node reads it (its matrix, whether it is upside down): they hang on the texture alone. */
 interface TextureUniforms {
   readonly _matrixUniform?: object | null;
@@ -195,10 +237,10 @@ interface TextureUniforms {
 /** What a node that works out a value for each object reads: the object's `place`, what all objects in the material have in `common`, or (as far as one can tell) more of the object, its `own`. */
 function readsOf(n: InputNode, ofTextures: ReadonlySet<unknown>): 'place' | 'common' | 'own' {
   if (isPlaceNode(n)) return 'place';
-  if (ofTextures.has(n)) return 'common';
+  if (ofTextures.has(n) || isMaterialNode(n)) return 'common';
   // One given a function of its own to work it out may read anything.
   if (Object.hasOwn(n, 'update')) return 'own';
-  if (n.type === 'MaterialReferenceNode' || n.isTextureNode === true) return 'common';
+  if (n.type === 'MaterialReferenceNode') return 'common';
   return n.type === 'ReferenceNode' && n.object !== null && n.object !== undefined ? 'common' : 'own';
 }
 
@@ -215,6 +257,8 @@ export function programInputs(state: ProgramState): Inputs | null {
   const own = new Map<InputNode, Kind>();
   const textures = new Set<{ readonly value: THREE.Texture }>();
   const buffers = new Set<{ readonly value: Buffered }>();
+  const skeleton = new Set<unknown>(state.updateNodes.filter((n) => n.type === 'ReferenceNode' && BONES.has(n.property ?? '')).map((n) => n.node));
+  let bones = false;
   for (const { bindings } of state.bindings) {
     for (const b of bindings) {
       const sharedGroup = b.groupNode?.shared === true;
@@ -229,7 +273,9 @@ export function programInputs(state: ProgramState): Inputs | null {
           }
         }
       } else if (b.isNodeUniformBuffer === true) {
-        if (!sharedGroup) return null;
+        if (sharedGroup) continue;
+        if (!skeleton.has(b.nodeUniform)) return null;
+        bones = true;
       } else if (b.isStorageBuffer === true) buffers.add(b.nodeUniform);
       else if ((b.isSampledTexture === true || b.isSampler === true) && b.store !== true) textures.add(b.textureNode);
       else return null;
@@ -241,20 +287,25 @@ export function programInputs(state: ProgramState): Inputs | null {
     const writes = givesTo(n);
     return writes === undefined || own.has(writes) || !shared.has(writes);
   });
+  const forObjects = new Set(runs);
   const uniforms = [...own].map(([node, kind]) => ({ node, kind }));
   const ofTextures = new Set([...textures].flatMap((t) => [(t as TextureUniforms)._matrixUniform, (t as TextureUniforms)._flipYUniform]));
   const reading = (what: ReturnType<typeof readsOf>): InputNode[] => runs.filter((n) => readsOf(n, ofTextures) === what);
   const byPlace = new Set(reading('place').map(givesTo));
-  const ownRuns = reading('own');
+  const allOwn = reading('own');
+  const ownRuns = allOwn.filter((n) => readerOf(n) === undefined);
+  const ownNumbers = allOwn.flatMap((n) => readerOf(n) ?? []);
   const byObject = new Set(ownRuns.map(givesTo));
+  const byNumber = new Set(allOwn.filter((n) => readerOf(n) !== undefined).map(givesTo));
   const ownUniforms = uniforms.filter((u) => byObject.has(u.node));
-  const commonUniforms = uniforms.filter((u) => !byObject.has(u.node) && !byPlace.has(u.node));
+  const commonUniforms = uniforms.filter((u) => !byObject.has(u.node) && !byNumber.has(u.node) && !byPlace.has(u.node));
   const common = reading('common');
   return {
-    before: state.updateBeforeNodes, runs, uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
-    own: ownRuns, ownUniforms, ownFloats: floatsOf(ownUniforms),
+    before: state.updateBeforeNodes, shared: state.updateNodes.filter((n) => !forObjects.has(n)), runs, places: state.updateNodes.filter((n) => forObjects.has(n) || (n as unknown) === motion), uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
+    own: ownRuns, ownUniforms, ownFloats: floatsOf(ownUniforms) + ownNumbers.length, ownNumbers,
     common, commonUniforms, commonFloats: floatsOf(commonUniforms),
     commonTextures: common.filter((n) => n.isTextureNode === true || givesTo(n)?.isTextureNode === true),
+    bones,
   };
 }
 
@@ -299,6 +350,7 @@ function newGiven(floats: number, { textures, buffers }: Binds): Given {
     values: new Float64Array(floats).fill(Number.NaN),
     textures: textures.map(() => null),
     disposals: textures.map(() => ({ count: 0 })),
+    readAs: textures.map(() => ''),
     // The textures' versions, their disposals, then the buffers' versions.
     versions: new Float64Array(textures.length * 2 + buffers.length).fill(Number.NaN),
     buffers: buffers.map(() => null),
@@ -360,13 +412,20 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
     if (g.textures[i] !== t) {
       g.textures[i] = t;
       g.disposals[i] = textureDisposals(t);
+      g.readAs[i] = readAs(t);
       changed = true;
     }
     const { count } = g.disposals[i]!;
-    if (versions[i * 2] !== t.version || versions[i * 2 + 1] !== count) {
+    if (versions[i * 2 + 1] !== count) {
       versions[i * 2] = t.version;
       versions[i * 2 + 1] = count;
       changed = true;
+    } else if (versions[i * 2] !== t.version) {
+      versions[i * 2] = t.version;
+      if (!sentInPlace(t, g.readAs[i]!, d.renderer)) {
+        g.readAs[i] = readAs(t);
+        changed = true;
+      }
     }
     if (!settled(t)) changed = true;
   }
@@ -498,10 +557,23 @@ export function inputsOfProgram(state: ProgramState): Inputs | null {
   return inputs;
 }
 
-/** Bring `values` up to what a program works out from the object `frame` is aimed at, its place aside: whether any differed. */
+/** Bring `values` up to what a program works out from the object `frame` is aimed at, its place and its numbers aside: whether any differed. */
 export function ownInputsChanged(p: Inputs, values: Float64Array, frame: AimedFrame): boolean {
   run(p.own, frame);
   return takeAll(p.ownUniforms, values);
+}
+
+/** Bring `values` up to the numbers a program reads of `object` ({@link Inputs.ownNumbers}): whether any differed. */
+export function ownNumbersChanged({ ownNumbers, ownFloats }: Inputs, values: Float64Array, object: THREE.Object3D): boolean {
+  let changed = false;
+  const at = ownFloats - ownNumbers.length;
+  for (let i = 0; i < ownNumbers.length; i += 1) {
+    const n = ownNumbers[i]!(object);
+    if (values[at + i] === n) continue;
+    values[at + i] = n;
+    changed = true;
+  }
+  return changed;
 }
 
 /** The page flag that leaves every draw with nodes to three's full refresh (`?nodeInputs=off`: a diagnostic comparison). */
@@ -514,9 +586,16 @@ export function setInputRefresh(value: boolean): void {
   on = value;
 }
 
+const skins = (builder: NodeBuilder): boolean => (builder as unknown as { object?: { isSkinnedMesh?: boolean } | null }).object?.isSkinnedMesh === true;
+
 /** Whether the draws of `builder` are asked what they read (a skinned draw changes every frame: three's own answer). */
 export function readsByInputs(builder: NodeBuilder): boolean {
-  return on && (builder as unknown as { object?: { isSkinnedMesh?: boolean } | null }).object?.isSkinnedMesh !== true;
+  return on && !skins(builder);
+}
+
+/** Whether three refreshes the draws of `builder` every time, and a kept one is given its bones and asked the rest (`kept-draws.ts`). */
+export function keptByInputs(builder: NodeBuilder): boolean {
+  return on && skins(builder);
 }
 
 /** `base` for the draws of one program with nodes: full too when something the program reads of its own changed. */
@@ -528,7 +607,7 @@ export function refreshOnInputChange(base: NeedsRefresh): NeedsRefresh {
     const refresh = base(renderObject, frame);
     const d = renderObject as InputsDraw;
     if (inputs === undefined) inputs = inputsOfProgram(d.getNodeBuilderState());
-    if (inputs === null) return FULL;
+    if (inputs === null || inputs.bones) return FULL;
     let g = given.get(d);
     if (g === undefined) given.set(d, (g = newGiven(inputs.floats, inputs)));
     if (refresh === FULL) {

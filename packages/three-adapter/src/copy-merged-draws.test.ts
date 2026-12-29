@@ -1254,4 +1254,66 @@ describe('merged render objects', () => {
 
     occ.dispose();
   });
+
+  it('a still frame groups its rows as going through them all does: what a row wears, casts or is hidden by in the same frame, the rest within a few', () => {
+    const world = new THREE.Matrix4();
+    /** The same rows twice: one table left to itself, one made to sync them all every frame. */
+    const build = (all: boolean) => {
+      const occ = new InstanceOcclusion(rendererWithFeature(true), { drawing: 1, firstPass: () => true, stamp: 1 }, undefined, undefined, undefined, true);
+      const mats = [new THREE.MeshStandardMaterial({ roughness: 0.3 }), new THREE.MeshStandardMaterial({ roughness: 0.3, color: 0xff0000 }), new THREE.MeshStandardMaterial({ roughness: 0.8 })];
+      const meshes = Array.from({ length: 12 }, (_, i) => ({ mesh: new THREE.Mesh(makeBoxGeo(i), mats[i % 3]!), group: 0, level: 0, near: false, staticAll: true }));
+      const share: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes, world };
+      occ.adoptCopies(makeSource({ count: 4, meshes, share, world }));
+      const camera = new THREE.PerspectiveCamera();
+      const view = makeCullView(camera);
+      const syncStill = vi.spyOn(occ.mergedDraws, 'syncStill');
+      if (all) syncStill.mockReturnValue(false);
+      return {
+        occ, mats, meshes, syncStill,
+        frame: () => occ.update([], camera, undefined, view),
+        /** Which meshes are drawn together, and each one's tint in the table. */
+        look: () => ({
+          groups: [...occ.mergedDraws.groups()].map((g) => [...g.members].map((r) => meshes.findIndex((m) => m.mesh === r.mesh)).sort((x, y) => x - y).join()).sort(),
+          tints: meshes.map((m) => {
+            const row = occ.copySets.sharedRowOf(share, m.mesh) as unknown as CopyRow;
+            return Array.from((occ.copySets as unknown as { drawTable: CopyDrawTable }).drawTable.readRow(row.tableIndex).color).slice(0, 3);
+          }),
+        }),
+      };
+    };
+    const own = build(false);
+    const want = build(true);
+    const step = (what: string, change: (s: typeof own) => void, within = 1): void => {
+      for (const s of [own, want]) change(s);
+      for (let i = 0; i < within; i += 1) for (const s of [own, want]) s.frame();
+      expect(own.look(), what).toEqual(want.look());
+    };
+    for (let i = 0; i < 6; i += 1) step(`still ${i}`, () => undefined);
+    expect(own.syncStill.mock.results.at(-1)!.value, 'it goes on from the last frame').toBe(true);
+    const groups = own.occ.mergedDraws.size;
+    const settle = (): void => {
+      for (let i = 0; i < 3; i += 1) step('settle', () => undefined);
+      expect(own.syncStill.mock.results.at(-1)!.value).toBe(true);
+    };
+    const changes: [string, (s: typeof own) => void][] = [
+      ['colour', (s) => s.mats[1]!.color.set(0x00ff00)],
+      ['another value of a material', (s) => (s.mats[2]!.metalness = 0.7)],
+      ['side', (s) => (s.mats[0]!.side = THREE.DoubleSide)],
+      ['blending', (s) => (s.mats[0]!.transparent = true)],
+      ['no blending', (s) => (s.mats[0]!.transparent = false)],
+      ['worn material', (s) => (s.meshes[4]!.mesh.material = s.mats[2]!)],
+      ['a new material', (s) => (s.meshes[5]!.mesh.material = new THREE.MeshStandardMaterial({ roughness: 0.1 }))],
+      ['layers', (s) => s.meshes[6]!.mesh.layers.set(3)],
+      ['casts', (s) => (s.meshes[7]!.mesh.castShadow = true)],
+      ['receives', (s) => (s.meshes[8]!.mesh.receiveShadow = true)],
+      ['order', (s) => (s.meshes[9]!.mesh.renderOrder = 4)],
+    ];
+    for (const [what, change] of changes) {
+      step(what, change);
+      settle();
+    }
+    expect(own.occ.mergedDraws.size).toBeGreaterThan(groups);
+    step('painted', (s) => (s.meshes[10]!.mesh.userData[PAINT_STREAM_KEY] = {}), 5);
+    for (const s of [own, want]) s.occ.dispose();
+  });
 });

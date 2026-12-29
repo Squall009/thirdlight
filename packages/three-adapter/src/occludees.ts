@@ -77,33 +77,85 @@ export function markOccludeeGroup(root: THREE.Object3D): void {
   followOccludees(root);
 }
 
-/** Counts what came under or left a followed object, on this page. */
-let treeRevision = 0;
-const treeChanged = (): void => {
-  treeRevision += 1;
-};
+/** Past so many at once, what came and went is not told apart: everything is walked again. */
+const MOST_COME = 512;
 
-/** Children coming and going directly below `o` count as a change of the occludees (`occludeeTreeRevision`). */
-export function followOccludees(o: THREE.Object3D): void {
-  // three keeps one listener of a function an object, however often it is added.
-  o.addEventListener('childadded', treeChanged);
-  o.addEventListener('childremoved', treeChanged);
+/**
+ * What came under or left anything {@link followOccludees} follows since it was last taken (a page with several scenes:
+ * of all of them). Whoever listens takes it every frame, so that nothing gone is held on to.
+ */
+export class OccludeeArrivals {
+  private readonly objects = new Set<THREE.Object3D>();
+  private all = true;
+
+  listen(on: boolean): void {
+    if (on === listeners.has(this)) return;
+    this.objects.clear();
+    this.all = true;
+    if (on) listeners.add(this);
+    else listeners.delete(this);
+  }
+
+  note(o: THREE.Object3D): void {
+    if (this.all) return;
+    this.objects.add(o);
+    if (this.objects.size <= MOST_COME) return;
+    this.objects.clear();
+    this.all = true;
+  }
+
+  /** Those that came or left (null: any may have), handed to `each` one by one; told apart anew from here on. */
+  take(each: (o: THREE.Object3D) => void): boolean {
+    if (this.all) {
+      this.all = false;
+      return false;
+    }
+    if (this.objects.size > 0) {
+      for (const o of this.objects) each(o);
+      this.objects.clear();
+    }
+    return true;
+  }
 }
 
-/** A number that changes when an object comes under, or leaves, anything {@link followOccludees} follows. */
-export function occludeeTreeRevision(): number {
-  return treeRevision;
+const listeners = new Set<OccludeeArrivals>();
+const treeChanged = (e: { readonly child: THREE.Object3D }): void => {
+  for (const l of listeners) l.note(e.child);
+};
+
+/** Children coming and going directly below `o` are told to every {@link OccludeeArrivals} that listens. */
+export function followOccludees(o: THREE.Object3D): void {
+  // three keeps one listener of a function an object, however often it is added.
+  o.addEventListener('childadded', treeChanged as never);
+  o.addEventListener('childremoved', treeChanged as never);
 }
 
 function pushMarkedVisible(parent: THREE.Object3D, out: THREE.Object3D[]): void {
   const kids = parent.children;
-  for (let i = 0; i < kids.length; i += 1) {
-    const o = kids[i]!;
-    if (!o.visible) continue;
-    // One a pool draws with others makes no draw of the view's: there is nothing to leave out while it does.
-    if (o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true && !hiddenFromView(o, HIDDEN_BY_POOL)) out.push(o);
-    if (o.children.length > 0) pushMarkedVisible(o, out);
+  for (let i = 0; i < kids.length; i += 1) pushIfMarked(kids[i]!, out);
+}
+
+/** `o`, in a marked group, and what is below it: the visible marked meshes. */
+function pushIfMarked(o: THREE.Object3D, out: THREE.Object3D[]): void {
+  if (!o.visible) return;
+  // One a pool draws with others makes no draw of the view's: there is nothing to leave out while it does.
+  if (o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true && !hiddenFromView(o, HIDDEN_BY_POOL)) out.push(o);
+  if (o.children.length > 0) pushMarkedVisible(o, out);
+}
+
+/** Of `o` and what is below it, those {@link occludeeCandidates} finds in `scene` now (none: it is not in the scene, or not where they are looked for). */
+export function occludeeCandidatesAt(scene: THREE.Object3D, o: THREE.Object3D, out: THREE.Object3D[]): THREE.Object3D[] {
+  out.length = 0;
+  if (o.parent === scene) {
+    out.push(o);
+    if (o.userData[OCCLUDEE_GROUP_KEY] === true && o.visible) pushMarkedVisible(o, out);
+    return out;
   }
+  // Below a marked group of the scene, everything between them visible.
+  let group = o.parent;
+  while (group !== null && group.parent !== scene && group.visible) group = group.parent;
+  if (group !== null && group.visible && group.parent === scene && group.userData[OCCLUDEE_GROUP_KEY] === true) pushIfMarked(o, out);
+  return out;
 }
 
 /** The scene's children and, below each marked group, its visible marked meshes: what the registry follows ({@link OccludeeRegistry.sync}). */
@@ -211,6 +263,10 @@ export class OccludeeRegistry {
   private readonly entries = new Map<THREE.Object3D, Entry>();
   private rejected = new WeakMap<THREE.Object3D, RejectedEntry>();
   private stamp = 0;
+  /** Those of the entries met since the stamp last moved. */
+  private seen = 0;
+  /** Moves whenever an entry came, went or was classified again. */
+  revision = 0;
   hasStandins = false;
   private readonly kinds: Record<OccludeeKind, number> = Object.fromEntries(OCCLUDEE_KINDS.map((k) => [k, 0])) as Record<OccludeeKind, number>;
   private readonly roles: Record<OccluderRole, number> = Object.fromEntries(OCCLUDER_ROLES.map((r) => [r, 0])) as Record<OccluderRole, number>;
@@ -219,96 +275,97 @@ export class OccludeeRegistry {
   sync(children: readonly THREE.Object3D[]): boolean {
     this.stamp += 1;
     this.hasStandins = false;
+    this.seen = 0;
     let changed = false;
-    let seen = 0;
-    for (let i = 0; i < children.length; i += 1) {
-      const o = children[i]!;
-      const m = o as THREE.Mesh;
-      if (m.isMesh !== true) continue;
-      const known = this.entries.get(o);
-      const optedOut = m.userData[NOT_OCCLUDER_KEY] === true;
-      if (known !== undefined && known.material === m.material && known.geometry === m.geometry && known.optedOut === optedOut) {
-        known.seen = this.stamp;
-        seen += 1;
-        continue;
-      }
-      const mat = m.material;
-      const matVer = Array.isArray(mat) ? materialVersionOf(mat) : mat.version;
-      const geo = m.geometry;
-      const frustumCulled = o.frustumCulled;
-      const marked = o.userData[OCCLUDEE_KIND_KEY];
-      const standin = isOccluderStandin(m);
-      if (standin) this.hasStandins = true;
-      const transparent = Array.isArray(mat) ? hasTransparentMaterial(m) : mat.transparent;
-      if (known === undefined) {
-        const rej = this.rejected.get(o);
-        if (
-          rej !== undefined &&
-          rej.material === mat &&
-          rej.matVer === matVer &&
-          rej.geometry === geo &&
-          rej.frustumCulled === frustumCulled &&
-          rej.marked === marked &&
-          rej.standin === standin &&
-          rej.optedOut === optedOut &&
-          rej.transparent === transparent &&
-          rej.hostDrawings === hostDrawings
-        ) {
-          continue;
-        }
-        const kind = occludeeKindOf(o);
-        if (kind === null) {
-          if (rej !== undefined) {
-            rej.material = mat;
-            rej.matVer = matVer;
-            rej.geometry = geo;
-            rej.frustumCulled = frustumCulled;
-            rej.marked = marked;
-            rej.standin = standin;
-            rej.optedOut = optedOut;
-            rej.transparent = transparent;
-            rej.hostDrawings = hostDrawings;
-          } else {
-            this.rejected.set(o, { material: mat, matVer, geometry: geo, frustumCulled, marked, standin, optedOut, transparent, hostDrawings });
-          }
-          continue;
-        }
-        this.rejected.delete(o);
-        const role = occluderRoleOfDraw(m, kind);
-        this.entries.set(o, { object: m, kind, role, material: mat, geometry: geo, optedOut, seen: this.stamp });
-        this.kinds[kind] += 1;
-        this.roles[role] += 1;
-        seen += 1;
-        changed = true;
-        continue;
-      }
-      const kind = occludeeKindOf(o);
-      this.kinds[known.kind] -= 1;
-      this.roles[known.role] -= 1;
-      this.entries.delete(o);
-      changed = true;
-      if (kind === null) {
-        this.rejected.set(o, { material: mat, matVer, geometry: geo, frustumCulled, marked, standin, optedOut, transparent, hostDrawings });
-        continue;
-      }
-      this.rejected.delete(o);
-      const role = occluderRoleOfDraw(m, kind);
-      this.entries.set(o, { object: m, kind, role, material: mat, geometry: geo, optedOut, seen: this.stamp });
-      this.kinds[kind] += 1;
-      this.roles[role] += 1;
-      seen += 1;
-    }
+    for (let i = 0; i < children.length; i += 1) if (this.look(children[i]!)) changed = true;
     // Some left the scene: drop them.
-    if (seen < this.entries.size) {
-      for (const [o, e] of this.entries) {
-        if (e.seen === this.stamp) continue;
-        this.entries.delete(o);
-        this.kinds[e.kind] -= 1;
-        this.roles[e.role] -= 1;
-      }
+    if (this.seen < this.entries.size) {
+      for (const e of this.entries.values()) if (e.seen !== this.stamp) this.drop(e);
       changed = true;
     }
+    if (changed) this.revision += 1;
     return changed;
+  }
+
+  /**
+   * `o` came or left (or both): of it and everything below it, `now` are the drawables to follow from here on, the
+   * others are dropped; true when that changed anything. The rest of the scene stays as {@link sync} found it.
+   */
+  came(o: THREE.Object3D, now: readonly THREE.Object3D[]): boolean {
+    this.stamp += 1;
+    let changed = false;
+    for (let i = 0; i < now.length; i += 1) if (this.look(now[i]!)) changed = true;
+    if (this.dropUnseen(o)) changed = true;
+    if (changed) this.revision += 1;
+    return changed;
+  }
+
+  private dropUnseen(o: THREE.Object3D): boolean {
+    let dropped = false;
+    const e = this.entries.get(o);
+    if (e !== undefined && e.seen !== this.stamp) {
+      this.drop(e);
+      dropped = true;
+    }
+    const kids = o.children;
+    for (let i = 0; i < kids.length; i += 1) if (this.dropUnseen(kids[i]!)) dropped = true;
+    return dropped;
+  }
+
+  private drop(e: Entry): void {
+    this.entries.delete(e.object);
+    this.kinds[e.kind] -= 1;
+    this.roles[e.role] -= 1;
+  }
+
+  /** Follow one drawable, classified when it is new or wears something else; true when that changed anything. */
+  private look(o: THREE.Object3D): boolean {
+    const m = o as THREE.Mesh;
+    if (m.isMesh !== true) return false;
+    const known = this.entries.get(o);
+    const optedOut = m.userData[NOT_OCCLUDER_KEY] === true;
+    if (known !== undefined && known.material === m.material && known.geometry === m.geometry && known.optedOut === optedOut) {
+      known.seen = this.stamp;
+      this.seen += 1;
+      return false;
+    }
+    const mat = m.material;
+    const matVer = Array.isArray(mat) ? materialVersionOf(mat) : mat.version;
+    const geo = m.geometry;
+    const frustumCulled = o.frustumCulled;
+    const marked = o.userData[OCCLUDEE_KIND_KEY];
+    const standin = isOccluderStandin(m);
+    if (standin) this.hasStandins = true;
+    const transparent = Array.isArray(mat) ? hasTransparentMaterial(m) : mat.transparent;
+    if (known === undefined) {
+      const rej = this.rejected.get(o);
+      if (
+        rej !== undefined &&
+        rej.material === mat &&
+        rej.matVer === matVer &&
+        rej.geometry === geo &&
+        rej.frustumCulled === frustumCulled &&
+        rej.marked === marked &&
+        rej.standin === standin &&
+        rej.optedOut === optedOut &&
+        rej.transparent === transparent &&
+        rej.hostDrawings === hostDrawings
+      ) {
+        return false;
+      }
+    } else this.drop(known);
+    const kind = occludeeKindOf(o);
+    if (kind === null) {
+      this.rejected.set(o, { material: mat, matVer, geometry: geo, frustumCulled, marked, standin, optedOut, transparent, hostDrawings });
+      return known !== undefined;
+    }
+    this.rejected.delete(o);
+    const role = occluderRoleOfDraw(m, kind);
+    this.entries.set(o, { object: m, kind, role, material: mat, geometry: geo, optedOut, seen: this.stamp });
+    this.kinds[kind] += 1;
+    this.roles[role] += 1;
+    this.seen += 1;
+    return true;
   }
 
   get size(): number {
@@ -336,6 +393,7 @@ export class OccludeeRegistry {
   }
 
   clear(): void {
+    this.revision += 1;
     this.entries.clear();
     this.rejected = new WeakMap();
     this.hasStandins = false;

@@ -255,6 +255,28 @@ describe('copy geometry pools', () => {
     pools.dispose();
   });
 
+  it('keeps one empty chunk where it is asked for a spare: a large mesh made again finds the last one\'s place', () => {
+    const pools = new CopyGeometryPools({ chunkVertices: 8, chunkIndices: 12, spare: true });
+    let lease = pools.acquire(makeIndexedGeo(8, 12, { seed: 1 }));
+    const chunks = new Set([lease.chunk]);
+    // The new one comes before the old one goes.
+    for (let seed = 2; seed < 8; seed += 1) {
+      const next = pools.acquire(makeIndexedGeo(8, 12, { seed }));
+      lease.release();
+      lease = next;
+      chunks.add(lease.chunk);
+    }
+    expect(chunks.size).toBe(2);
+    expect([...chunks].map((c) => c.disposed)).toEqual([false, false]);
+    // One spare is enough: the next that falls empty goes.
+    const more = pools.acquire(makeIndexedGeo(8, 12, { seed: 9 }));
+    lease.release();
+    more.release();
+    expect(pools.stats().poolChunks).toBe(1);
+    pools.dispose();
+    expect([...chunks].every((c) => c.disposed)).toBe(true);
+  });
+
   it('places an oversized mesh in a dedicated chunk of its own and disposes it when released', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 8, chunkIndices: 12 });
     const small = makeIndexedGeo(4, 6, { seed: 1 });

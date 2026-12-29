@@ -57,8 +57,10 @@ const rayMatrix = new THREE.Matrix4();
 
 /** What a piece draw asks of the batches it draws for. */
 export interface PieceDrawHost {
-  /** The copies the view draws, culled for the view as it is now; null: not culled for one. */
-  viewCount(): number | null;
+  /** The copies the view draws, culled for the view as it is now (`asked`: {@link CullableCopies.viewDraw}); null: not culled for one. */
+  viewCount(asked?: number): number | null;
+  /** Moves whenever the group the draws hang in stands elsewhere, as last asked for its copies (absent: each draw looks). */
+  readonly placings?: number;
 }
 
 /** Slots written and not taken yet: [start, end) pairs, one joined with the pair before it where they touch. */
@@ -144,6 +146,8 @@ export class PieceDraw implements CullableCopies {
   private worldAt = Number.NaN;
   /** The group's matrix the world spheres were made with (its 3 × 4 affine part). */
   private readonly placedAt = new Float64Array(12);
+  /** The host's placings when that was looked at. */
+  private placing: number | undefined = undefined;
   private drawnOnce = false;
 
   /** `bySlot`: a culler will draw the view's draw (the draws made before it have one); its first draw finds out. */
@@ -348,8 +352,8 @@ export class PieceDraw implements CullableCopies {
     this.geometry.instanceCount = this.held;
   }
 
-  viewDraw(): InstanceViewDraw | null {
-    const n = this.host.viewCount();
+  viewDraw(asked?: number): InstanceViewDraw | null {
+    const n = this.host.viewCount(asked);
     const { view } = this;
     if (n === null || view === null) return null;
     this.placeSpheres();
@@ -362,6 +366,9 @@ export class PieceDraw implements CullableCopies {
 
   /** The spheres in the world, of the slots written since they were last made (of all, when the anchor's group moved: with the floating origin). */
   private placeSpheres(): void {
+    const { placings } = this.host;
+    if (placings !== undefined && placings === this.placing && this.worldAt === this.slotsVersion) return;
+    this.placing = placings;
     this.mesh.updateWorldMatrix(true, false);
     const w = this.mesh.matrixWorld.elements;
     let moved = false;

@@ -213,19 +213,22 @@ function put8(d: Float32Array, o: number, a: number, b: number, c: number, e: nu
 
 const NO_SHADOWS = new ClusterShadows();
 
+/** The rows held from the start (128 KiB): a level's lamps seldom outgrow them, and every lit draw is bound anew when they do. */
+const ROWS_MIN = 8;
+
 /** The texture's data, kept between frames: its words, and the same memory as floats (the records). */
 export class ClusterTextures {
-  data = new Uint32Array(CLUSTER_TEXTURE_WIDTH * CLUSTER_TEXEL_WORDS);
+  data = new Uint32Array(ROWS_MIN * CLUSTER_TEXTURE_WIDTH * CLUSTER_TEXEL_WORDS);
   floats = new Float32Array(this.data.buffer);
-  rows = 1;
+  rows = ROWS_MIN;
   /** The first header's word (past the records) as the last pack wrote it. */
   listWord = 0;
 
   /** Drop the grown texture (a new scene). */
   reset(): void {
-    this.data = new Uint32Array(CLUSTER_TEXTURE_WIDTH * CLUSTER_TEXEL_WORDS);
+    this.data = new Uint32Array(ROWS_MIN * CLUSTER_TEXTURE_WIDTH * CLUSTER_TEXEL_WORDS);
     this.floats = new Float32Array(this.data.buffer);
-    this.rows = 1;
+    this.rows = ROWS_MIN;
     this.listWord = 0;
   }
 

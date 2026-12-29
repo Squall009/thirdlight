@@ -18,7 +18,7 @@
 import type * as THREE from 'three';
 import { NodeMaterial, NodeMaterialObserver, RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 import { cameraRelativeModelView } from './camera-relative';
-import { readsByInputs } from './node-inputs';
+import { keptByInputs, readsByInputs } from './node-inputs';
 
 /** `material.userData[FIXED_NODES_KEY]`: static node material whose custom node inputs are tracked per draw. */
 export const FIXED_NODES_KEY = '__tlFixedNodes';
@@ -64,13 +64,13 @@ export function watched(needs: NeedsRefresh, watch: RefreshWatch): NeedsRefresh 
 export interface BuildWatch {
   /** One entry a rule. */
   readonly rules: readonly RefreshWatch[];
-  /** The build's draws are refreshed by what its program reads (`node-inputs.ts`). */
+  /** What the build's program reads is to be asked for (`node-inputs.ts`): its draws are refreshed by it, or three refreshes them every time. */
   readonly byInputs: boolean;
 }
 
 const buildWatches = new WeakMap<object, BuildWatch>();
 
-/** What the answers of `observer` hang on beyond three's own compare (null: one of its rules does not say, or three refreshes its draws every time). */
+/** What the answers of `observer` hang on beyond three's own compare (null: one of its rules does not say, or three refreshes its draws every time and what they read is not known). */
 export function buildWatchOf(observer: object): BuildWatch | null {
   return buildWatches.get(observer) ?? null;
 }
@@ -231,7 +231,8 @@ function hookObserver(): boolean {
       needs = w;
       watches.push(watchedBy.get(w));
     }
-    if (observer.hasNode !== true && watches.every((w) => w !== undefined)) buildWatches.set(observer, { rules: watches, byInputs: asked.has(builder) });
+    const nodes = observer.hasNode === true;
+    if ((!nodes || keptByInputs(builder)) && watches.every((w) => w !== undefined)) buildWatches.set(observer, { rules: watches as readonly RefreshWatch[], byInputs: nodes || asked.has(builder) });
     const answer = needs;
     observer.needsRefresh = (renderObject, frame) => {
       const refresh = answer(renderObject, frame);

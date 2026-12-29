@@ -24,6 +24,7 @@ import * as TSL from 'three/tsl';
 import { TextureNode } from 'three/webgpu';
 
 import type { CompiledMaterialGraph, N, SamplerLike } from './material-graph-types';
+import { readsMaterialOnly } from './place-nodes';
 
 /** Own property of a graph material that draws through a bank ({@link GraphTextures}). */
 const TABLE = '_tlGraphTextures';
@@ -86,7 +87,7 @@ export class GraphBank {
 
   /** A uniform holding the drawn material's own value `name`. */
   value<T>(name: string, initial: T): N {
-    return (TSL.uniform as (v: unknown) => N)(initial).onObjectUpdate((frame: Frame) => this.tableOf(frame)?.values?.[name]);
+    return readsMaterialOnly((TSL.uniform as (v: unknown) => N)(initial).onObjectUpdate((frame: Frame) => this.tableOf(frame)?.values?.[name]));
   }
 
   /** The textures read, by slot. */
@@ -117,6 +118,10 @@ export class GraphBank {
 class GraphTextureNode extends TextureNode {
   bank: GraphBank | null = null;
   slot = -1;
+  constructor(...of: ConstructorParameters<typeof TextureNode>) {
+    super(...of);
+    readsMaterialOnly(this);
+  }
   override clone(): this {
     const c = super.clone() as this;
     c.bank = this.bank;

@@ -32,6 +32,7 @@ import { instanceSphereBounds } from './instance-prepare';
 import { lastMatrixOf } from './last-places';
 import { sendWritten, type HeldBuffers } from './node-inputs';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
+import { objectNumber } from './place-nodes';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
 import { addStaticDrawScope, FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
@@ -183,9 +184,9 @@ const culledList = uniform(0, 'uint').onObjectUpdate(({ object }) => {
   culledLists.value = c?.lists ?? NO_LISTS;
   return c?.list ?? 0;
 });
-const culledBase = uniform(0, 'uint').onObjectUpdate(({ object }) => (object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.base ?? 0);
-const culledFirstCopy = uniform(0, 'uint').onObjectUpdate(({ object }) => (object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.copies ?? 0);
-const culledCap = uniform(0, 'uint').onObjectUpdate(({ object }) => (object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.cap ?? 0);
+const culledBase = objectNumber(0, 'uint', (o) => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.base ?? 0);
+const culledFirstCopy = objectNumber(0, 'uint', (o) => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.copies ?? 0);
+const culledCap = objectNumber(0, 'uint', (o) => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.cap ?? 0);
 const NO_DEPTH = new StorageBufferAttribute(new Float32Array(4), 1);
 const culledDepthLevel = storage(NO_DEPTH, 'float', 1).toReadOnly();
 const depthShape = new THREE.Vector4();
@@ -594,8 +595,12 @@ export interface CullableCopies {
   readonly mesh: THREE.Mesh;
   /** The most copies it holds (a draw that outgrows it is a new one). */
   readonly capacity: number;
-  /** What the view's draw holds, as culled for the current view (null: not culled for it; every pass draws all). */
-  viewDraw(): InstanceViewDraw | null;
+  /**
+   * What the view's draw holds, as culled for the current view (null: not culled for it; every pass draws all).
+   * `asked`: another number for each frame's asking, in which neither the view nor the scene changes: draws with one
+   * owner may have it look at them once (absent: it looks anew).
+   */
+  viewDraw(asked?: number): InstanceViewDraw | null;
   /** The culler drawing the view's draw on the GPU (null: none). */
   indirect: InstanceIndirect | null;
   /** Mark the geometry as culled on the GPU (or not): its builds read copies through a list ({@link CULLED_COPIES_ATTRIBUTE}). */
@@ -662,7 +667,7 @@ export interface AttributeInstancedMesh extends ViewCullable, CullableCopies {
   /** Bumped whenever a slot's matrix, rider or sphere changes. */
   readonly slotsVersion: number;
   /** What the view's draw holds, as culled for the current view (null: not culled for it; every pass draws all). */
-  viewDraw(): InstanceViewDraw | null;
+  viewDraw(asked?: number): InstanceViewDraw | null;
   /** The culler drawing this group's view draw on the GPU (null: none). */
   indirect: InstanceIndirect | null;
   /** Mark the geometry as culled on the GPU (or not): its builds read copies through a list ({@link CULLED_COPIES_ATTRIBUTE}). */

@@ -154,8 +154,28 @@ interface Place {
 const RAD = Math.PI / 180;
 /** Table rows a build leaves room for beyond its decals (spawns and new decals go in without a build). */
 const ROWS_MIN = 64;
+/** The lines the decals' data has at least (1 MiB: a level whose decals stream in seldom outgrows it). */
+const LINES_MIN = 64;
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const pow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(1, n)));
+
+/**
+ * A buffer for `lines`, empty: `data` where they fit. Made again only when it must grow (three sizes a buffer once),
+ * with room to spare: every draw that reads the decals is bound to it, and binding them all anew is a slow frame.
+ */
+function roomFor(data: THREE.StorageBufferAttribute, lines: number): THREE.StorageBufferAttribute {
+  const used = lines * DECAL_TEXTURE_WIDTH * 4;
+  if (data.array.length < used) return decalDataBuffer(new Float32Array(Math.max(LINES_MIN, 2 * pow2(lines)) * DECAL_TEXTURE_WIDTH * 4));
+  data.array.fill(0, 0, used);
+  return data;
+}
+
+/** Have the first `lines` of `data` sent: those in use. */
+function sendLines(data: THREE.StorageBufferAttribute, lines: number): void {
+  data.clearUpdateRanges();
+  data.addUpdateRange(0, lines * DECAL_TEXTURE_WIDTH * 4);
+  data.needsUpdate = true;
+}
 /** The longest frame step a spawned decal ages by (a tab in the background comes back without its marks gone at once). */
 const AGE_STEP_MAX = 0.25;
 
@@ -334,7 +354,7 @@ export function createDecalProjectors(o: {
     const at = tableLines * DECAL_TEXTURE_WIDTH;
     const d = grid.takeDirty();
     if (d !== null) out.set(grid.data.subarray(d.from * 4, d.to * 4), (at + d.from) * 4);
-    decals.data.needsUpdate = true;
+    sendLines(decals.data, tableLines + grid.height);
     decals.invCell.w = grid.probes;
   };
 
@@ -413,14 +433,11 @@ export function createDecalProjectors(o: {
       grid.takeDirty();
       tableLines = Math.ceil((rowCap * DECAL_ROW_TEXELS) / DECAL_TEXTURE_WIDTH);
       const lines = tableLines + grid.height;
-      // Made again only when it must grow (three sizes a buffer once); else its data is written over.
-      let tex = decals.data;
-      if (tex.array.length < lines * DECAL_TEXTURE_WIDTH * 4) tex = decalDataBuffer(new Float32Array(lines * DECAL_TEXTURE_WIDTH * 4));
+      const tex = roomFor(decals.data, lines);
       const data = tex.array as Float32Array;
-      data.fill(0);
       rows.forEach((r, i) => packDecalRow(data, i, r));
       data.set(grid.data, tableLines * DECAL_TEXTURE_WIDTH * 4);
-      tex.needsUpdate = true;
+      sendLines(tex, lines);
       if (tex !== decals.data) {
         const old = decals.data;
         decals.setData(tex);
