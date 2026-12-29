@@ -13,6 +13,7 @@ import type { EntityV3, Quat, RepeatedRowFields, Vec3 } from '@thirdlight/projec
 import type { ActionFrame, ActionSource, DebugCommandCall } from './actions';
 import type { ArrivalTarget } from './character-placement';
 import type { ErrorCode, RuntimeError } from './errors';
+import type { HealthsView } from './primitives';
 import { registryBrand, type SimulationPhase, type TransformState } from './types-simulation';
 import { type DebugCommandState, type DecalRequest, type EffectRequest } from './types-behavior';
 import { type SceneLoadingView, type SceneLoadOptions, type SceneLoadRequest, type SceneSetView } from './types-scene';
@@ -259,8 +260,8 @@ export interface Runtime {
    * the next requests; the outcome arrives as a storage answer.
    */
   requestSave?(slot: number, meta?: import('./project-saves').SaveMeta): { ok: true } | { ok: false; error: RuntimeError };
-  /** Every object's health now (object id → current and max; the HUD's `$flow.health`). */
-  healthsView?(): Readonly<Record<string, { readonly current: number; readonly max: number }>>;
+  /** Every object's health now (object id → current and max; the HUD's `$flow.health`): the same object until one changes. */
+  healthsView?(): HealthsView;
   /** The shell's scene list entry the run is at (-1: none). */
   listedSceneIndex?(): number;
   /** Queue one storage answer for the next executed step (it rides on that step's input frame). */
