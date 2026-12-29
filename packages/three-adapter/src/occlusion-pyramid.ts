@@ -116,63 +116,6 @@ function nearerOf(reversed: boolean): (a: N, b: N) => N {
   return reversed ? (a, b) => TSL.max(a, b) : (a, b) => TSL.min(a, b);
 }
 
-/** The depth's size a pyramid was reduced from, and its levels (uniforms). */
-export interface PyramidSize {
-  readonly width: N;
-  readonly height: N;
-  readonly levels: N;
-}
-
-/**
- * The farthest depth the pyramid (`levels`: its buffer) holds over a rectangle of the screen (its sides in NDC, floats): the
- * rule's `farthestIn` in TSL (`finer` too; given `nearest`, a variable, it is written what `nearest` asks for there). Called
- * inside a TSL function.
- */
-export function farthestOver(levels: N, { width: W, height: H, levels: levelCount }: PyramidSize, reversed: boolean, x0: N, x1: N, y0: N, y1: N, finer = 0, nearest: N = null): N {
-  const farther = fartherOf(reversed);
-  const fw = TSL.float(W);
-  const fh = TSL.float(H);
-  const px = (v: N, size: N, f: N): N => TSL.min(TSL.uint(TSL.floor(TSL.clamp(v, 0, 1).mul(f))), size.sub(1));
-  const px0 = px(x0.mul(0.5).add(0.5), W, fw).toVar();
-  const px1 = px(x1.mul(0.5).add(0.5), W, fw).toVar();
-  // Screen rows run down: the top of the box is the smallest row.
-  const py0 = px(TSL.float(0.5).sub(y1.mul(0.5)), H, fh).toVar();
-  const py1 = px(TSL.float(0.5).sub(y0.mul(0.5)), H, fh).toVar();
-  const span = TSL.max(px1.sub(px0), py1.sub(py0));
-  const l = TSL.select(span.greaterThan(0), TSL.uint(TSL.max(TSL.ceil(TSL.log2(TSL.float(span.add(1)))).sub(2), 0)), TSL.uint(0)).toVar();
-  TSL.If(px1.shiftRight(l.add(1)).sub(px0.shiftRight(l.add(1))).greaterThan(1).or(py1.shiftRight(l.add(1)).sub(py0.shiftRight(l.add(1))).greaterThan(1)), () => {
-    l.addAssign(1);
-  });
-  l.assign(TSL.min(l, levelCount.sub(1)));
-  if (finer > 0) l.assign(l.sub(TSL.min(l, TSL.uint(finer))));
-  // The level's place in the buffer: each level half the last, rounded up.
-  const offset = TSL.uint(0).toVar();
-  const lw = W.add(1).div(2).toVar();
-  const lh = H.add(1).div(2).toVar();
-  TSL.Loop({ start: TSL.uint(0), end: l, type: 'uint', condition: '<', name: 'k' }, () => {
-    offset.addAssign(lw.mul(lh));
-    lw.assign(lw.add(1).div(2));
-    lh.assign(lh.add(1).div(2));
-  });
-  const tx0 = TSL.min(px0.shiftRight(l.add(1)), lw.sub(1));
-  const tx1 = TSL.min(px1.shiftRight(l.add(1)), lw.sub(1));
-  const ty0 = TSL.min(py0.shiftRight(l.add(1)), lh.sub(1));
-  const ty1 = TSL.min(py1.shiftRight(l.add(1)), lh.sub(1));
-  const at = (x: N, y: N): N => levels.element(offset.add(y.mul(lw)).add(x));
-  if (finer === 0) return farther(farther(at(tx0, ty0), at(tx1, ty0)), farther(at(tx0, ty1), at(tx1, ty1)));
-  const [fromX, toX, fromY, toY] = [tx0.toVar(), tx1.toVar(), ty0.toVar(), ty1.toVar()];
-  const far = at(fromX, fromY).toVar();
-  if (nearest !== null) nearest.assign(far);
-  TSL.Loop({ start: fromY, end: toY, type: 'uint', condition: '<=', name: 'ty' }, ({ ty }: { ty: N }) => {
-    TSL.Loop({ start: fromX, end: toX, type: 'uint', condition: '<=', name: 'tx' }, ({ tx }: { tx: N }) => {
-      const d = at(tx, ty).toVar();
-      far.assign(farther(far, d));
-      if (nearest !== null) nearest.assign(nearerOf(reversed)(nearest, d));
-    });
-  });
-  return far;
-}
-
 export class DepthPyramid {
   /** The layout of the last reduction (null before the first), and those asked for lately (the pictures of a split screen may differ in size). */
   private current: PyramidLayout | null = null;
@@ -250,11 +193,11 @@ export class DepthPyramid {
 
   /**
    * Reduce `source` into the pyramid (after the first pass, before the
-   * second; a frame that is {@link ready} for it). `then` may give compute
-   * nodes that read the pyramid: they run in the same compute pass, after the
+   * second; a frame that is {@link ready} for it). `then` may give a compute
+   * node that reads the pyramid: it runs in the same compute pass, after the
    * reduction (one submit a frame).
    */
-  build(source: PyramidSource, then?: () => readonly N[]): void {
+  build(source: PyramidSource, then?: () => N | null): void {
     const tiles = this.now;
     if (this.disposed || tiles === null) return;
     const layout = this.layoutFor(source);
@@ -263,7 +206,8 @@ export class DepthPyramid {
     tiles.node.dispatchSize = [Math.ceil(l0.width / TILE), Math.ceil(l0.height / TILE), 1];
     const nodes: N[] = layout.levels.length > TILE_LEVELS ? [tiles.node, this.tail] : [tiles.node];
     this.current = layout;
-    if (then !== undefined) nodes.push(...then());
+    const after = then?.() ?? null;
+    if (after !== null) nodes.push(after);
     void this.renderer.compute(nodes);
   }
 

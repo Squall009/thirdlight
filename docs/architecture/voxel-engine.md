@@ -1418,8 +1418,7 @@ what a frame asks holds until something it reads changed:
 
 - *One walk for all renders* (`pass-draw-list.ts`): the two passes and the key light's moving map look through flat
   lists found in one walk, handed to three as the scene's children until the render's first draw. Three still tests and
-  sorts what it is handed, so a list may hold too much, never too little. The moving map's list holds only what its
-  camera can see, told by the spheres of the walk, so the rest is not fetched for it.
+  sorts what it is handed, so a list may hold too much, never too little.
 - *Recorded draws* (`draw-packs.ts`, WebGPU): an opaque draw of either pass that was handed on unchanged for 10 frames
   joins a pack: up to 128 draws with one material, program, set of lights and render order, recorded once in a render
   bundle. From then on it is not listed, sorted or handed to three: the walk of the scene asks its record, which holds
@@ -1433,30 +1432,6 @@ what a frame asks holds until something it reads changed:
   texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
   copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
   them out, to compare.
-- *Objects at rest* (`resting.ts`, `world-sphere.ts`): fetching thousands of scattered objects from memory costs a frame
-  more than what is asked of them, so an object whose recorded draw stayed what it is for 30 frames is laid to rest and
-  not visited at all. Its fields a walk would read are replaced by getters and setters that note a write; its sphere,
-  whether it casts, its layers and what draws it stand side by side in arrays, which the draw list, the second pass,
-  the shadow maps' lists of casters and the matrix walk read in one go. World matrices are written into, not replaced, so those of all at rest share
-  one array, compared with what it was. A write that changes something, a new child or a pack that lets it go wakes it: it has plain fields again and is
-  visited as before, waits four times as long before it may rest again if the change was its own, and stays awake after the fourth such time. Only
-  a mesh placed by hand (`matrixAutoUpdate` false), without children and with a sphere of its own rests: one that is recorded, or, once it stood for 30 frames, one the view
-  does not draw (out of view, hidden, or there for the shadow maps alone: once it is seen it is awake in the next frame, to be recorded) or draws one by one all
-  the same (what is seen through). Copies, and a geometry written again and again, do not; of the others' geometries a few a frame are asked whether their bounds are
-  the same. It may hang below
-  a group: a group with nothing but such below it is passed over too (`flat-scene.ts`: its `visible`, order, children and flags are watched), and
-  what rests below one that is hidden or goes is awake. Whoever keeps lists of what stands and what strayed hears of both (`Resting.watchers`).
-  Such an object is slow to read, so whoever asks all of the scene (what may be hidden, `occludees.ts`; what textures are asked for, `texture-needs.ts`) takes those at rest from the table.
-- *Hidden things* (`hidden-things.ts`, the depth pyramid's path): what a frame tests in itself (copies, draws tested whole)
-  still costs the page its draw when it is hidden, which pays only for many triangles. Single draws and see-through ones of any
-  size are therefore also asked for by their boxes, all in one dispatch behind the pyramid; the answers are read back, and what was
-  hidden in two running is not listed, prepared or drawn in the view (it casts its shadow all the same). An answer is a few frames
-  old, so the question is whether it is hidden from all of the way the eye will have gone until then, as it went in the last frames, and from 6 cm
-  or a quarter of that way round it (`hidden-things-rule.ts`: a rim on the side the eye goes to, as wide as that way over the distance of what hides it,
-  less what the thing itself moves over the picture). The way is asked in four grades and the answer names the longest one that
-  holds, so a thing stays left out for as much of the way as the eye really went; a moving thing's box holds where it is going. Drawn as before: what crosses
-  the edge of the screen, whatever the eye or the thing itself outran the answer of, what shows through walls or moves its vertices without
-  a bound, and everything when two views take turns. `?hiddenThings=off` leaves nothing out; the diagnostics' `occlusion.things` count.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part

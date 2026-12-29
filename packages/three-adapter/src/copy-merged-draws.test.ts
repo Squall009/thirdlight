@@ -33,7 +33,6 @@ import { wgslRenderer } from './test-wgsl';
 import { PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { CullView } from './view-cull';
 import { WIND_REACH_KEY } from './wind-reach';
-import { setUnseen } from './unseen-draw';
 
 function rendererWithFeature(hasFirstInstance: boolean) {
   const r = wgslRenderer();
@@ -881,19 +880,6 @@ describe('merged render objects', () => {
     expect(mNear.visible).toBe(false);
     expect(singleGroup.offsets.first.length).toBe(1);
     expect(multiGroup.offsets.first.length).toBe(2);
-
-    // One whose level no copy in view can be at is not among its group's draws, and another leads; none of a group left, nothing is handed on.
-    for (const o of hiddenFirst.splice(0)) o.visible = true;
-    setUnseen(mMultiA, true);
-    setUnseen(mSingle, true);
-    occ.mergedDraws.beginPass('first');
-    occ.mergedDraws.hideSuppressedForPass('first', hiddenFirst);
-    expect(mMultiB.visible).toBe(true);
-    expect(multiGroup.offsets.first.length).toBe(1);
-    expect(occ.mergedDraws.takeForPass(mMultiB, 'first')).toBe(multiGroup);
-    expect(multiGroup.offsets.first.length).toBe(1);
-    setUnseen(mMultiA, false);
-    setUnseen(mSingle, false);
 
     // Restore and test inline Pass-1 with ran=false (view.camera=null runs copyRows.run early-out, resetting ran=false).
     for (const o of hiddenFirst) o.visible = true;

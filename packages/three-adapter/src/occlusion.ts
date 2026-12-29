@@ -37,7 +37,6 @@ import { occlusionPathFrom, occlusionPathOf, type OccludeeKind, type OccluderRol
 import { type OcclusionCulling } from '@thirdlight/project-model';
 import { threadProfiler as P } from '@thirdlight/shared';
 
-import { knownFlatScene } from './flat-scene';
 import { followOccludees, occludeeCandidates, occludeeTreeRevision, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
 import { isOccluderStandin, STANDIN_VIEW_KEY, standinFollowsSurfaces, standinMaterialOf } from './occluders';
 import { pyramidPathWanted, TwoPassFrame, type ScenePasses } from './occlusion-passes';
@@ -48,7 +47,7 @@ import type { CopyRowsDiagnostics } from './copy-rows';
 import { CullView } from './view-cull';
 import { OcclusionKeep, type OcclusionKeepHost } from './occlusion-keep';
 import { OcclusionOverlay } from './occlusion-overlay';
-import { culledWhole, mayHaveEnough } from './occlusion-whole';
+import { culledWhole } from './occlusion-whole';
 import type { PyramidReadback } from './occlusion-pyramid';
 import { HIDDEN_BY_OCCLUSION, hideFromView } from './view-hidden';
 
@@ -117,8 +116,6 @@ export interface OcclusionDiagnostics {
   /** On the two-pass path: items left out of the first pass by the last answer (copies, and draws culled whole moved to the second), and items drawn in the second. */
   readonly pass1Culled: number;
   readonly pass2Drawn: number;
-  /** On the two-pass path: the draws the page asks for by their boxes, and those it left out of the last frame (hidden-things.ts; null: no two-pass frame). */
-  readonly things: { readonly asked: number; readonly leftOut: number } | null;
   /** Instanced copies culled on the GPU (`hiz`; null: none). */
   readonly instances: InstanceOcclusionDiagnostics | null;
   /** Stored copies' sets drawn as the table's rows (WebGPU, every path; null: no table). */
@@ -314,7 +311,7 @@ export class OcclusionCuller implements OcclusionSwitch {
       this.wholeDraws = [];
       for (const o of this.registry.values()) {
         if (o.kind === 'instanced' || o.kind === 'terrain') this.instancedDraws.push(o.object);
-        else if (culledWhole(o.kind) && mayHaveEnough(o)) this.wholeDraws.push(o);
+        else if (culledWhole(o.kind)) this.wholeDraws.push(o);
       }
     }
     if (path === 'hiz') this.dressStandins();
@@ -358,10 +355,7 @@ export class OcclusionCuller implements OcclusionSwitch {
     this.walked.tree = tree;
     this.walked.frames = 0;
     P.begin(OCCLUDEE_WALK_SPAN);
-    const { scene } = this.deps;
-    const flat = knownFlatScene(scene);
-    const candidates = occludeeCandidates(scene.children, this.candidates, flat);
-    const changed = flat === null ? this.registry.sync(candidates) : this.registry.syncResting(candidates, flat.resting);
+    const changed = this.registry.sync(occludeeCandidates(this.deps.scene.children, this.candidates));
     P.end(OCCLUDEE_WALK_SPAN);
     return changed;
   }
@@ -377,7 +371,7 @@ export class OcclusionCuller implements OcclusionSwitch {
     const gpuMs = this.applied === 'hiz' ? (this.deps.computeMs?.() ?? null) : null;
     const all = this.table?.diagnostics() ?? null;
     const instances = this.applied === 'hiz' && this.frame !== null ? all : null;
-    return { setting: this.deps.setting(), path: c.path, source: c.source, pinned: this.pinned, occludees: this.registry.size, byKind: this.registry.counts(), byRole: this.registry.roleCounts(), standins: this.counts.standins, tested: this.counts.tested, culled: this.counts.culled, pass1Culled: this.counts.pass1Culled, pass2Drawn: this.counts.pass2Drawn, things: this.applied === 'hiz' ? (this.frame?.hidden.diagnostics() ?? null) : null, instances, copies: all?.copies ?? null, gpuMs: gpuMs === null ? null : Math.round(gpuMs * 1000) / 1000, pyramid, ms: Math.round(this.counts.ms * 1000) / 1000, kept: this.kept?.size ?? 0, culledBoxes: this.overlay.on ? this.overlay.boxes : null };
+    return { setting: this.deps.setting(), path: c.path, source: c.source, pinned: this.pinned, occludees: this.registry.size, byKind: this.registry.counts(), byRole: this.registry.roleCounts(), standins: this.counts.standins, tested: this.counts.tested, culled: this.counts.culled, pass1Culled: this.counts.pass1Culled, pass2Drawn: this.counts.pass2Drawn, instances, copies: all?.copies ?? null, gpuMs: gpuMs === null ? null : Math.round(gpuMs * 1000) / 1000, pyramid, ms: Math.round(this.counts.ms * 1000) / 1000, kept: this.kept?.size ?? 0, culledBoxes: this.overlay.on ? this.overlay.boxes : null };
   }
 
   /** Whether a draw tested whole was answered hidden at its last read-back in every picture (false: seen, untested, or no pyramid path). */

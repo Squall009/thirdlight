@@ -24,10 +24,15 @@ import { flatSceneOf } from './flat-scene';
 import { objectLightLayers } from './light-layers';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { passCastersOf } from './pass-casters';
-import { mayRest, NOBODY, restOf, type Resting } from './resting';
-import { casterMeetsRegion, castReports, castsForMany, castsWithin, isStaticCaster } from './shadow-casters';
-import { isUnseen } from './unseen-draw';
-import { worldSphereOf, type WorldSphere } from './world-sphere';
+import { casterMeetsRegion, castsWithin, isStaticCaster } from './shadow-casters';
+
+type Drawable = THREE.Object3D & {
+  isMesh?: boolean;
+  isSkinnedMesh?: boolean;
+  isInstancedMesh?: boolean;
+  boundingSphere?: THREE.Sphere | null;
+  geometry: THREE.BufferGeometry;
+};
 
 const NONE: THREE.Object3D[] = [];
 
@@ -38,15 +43,9 @@ export function drawnAsTransparent(material: THREE.Material): boolean {
 }
 
 /** Whether all of a draw is among the transparent draws. */
-function onlyTransparent({ material }: { readonly material?: THREE.Material | THREE.Material[] }): boolean {
-  const m = material;
+function onlyTransparent(o: THREE.Object3D): boolean {
+  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
   return m !== undefined && !Array.isArray(m) && drawnAsTransparent(m);
-}
-
-/** Whether what `m` draws is always the same (copies come and go, and are sorted, within a geometry; so do the points of one that is written again and again). */
-function keepsItsShape({ geometry }: THREE.Mesh): boolean {
-  const at = geometry.attributes['position'] as (THREE.BufferAttribute & { readonly isInterleavedBufferAttribute?: boolean }) | undefined;
-  return (geometry as THREE.InstancedBufferGeometry).isInstancedBufferGeometry !== true && at !== undefined && (at.isInterleavedBufferAttribute === true || at.usage === THREE.StaticDrawUsage);
 }
 
 /** An odd factor that spreads small numbers over 32 bits (the golden ratio's). */
@@ -79,25 +78,9 @@ function visibleAbove(o: THREE.Object3D): boolean {
 }
 
 const PLANES = 6;
-/** Objects the view does not draw that are laid to rest in a frame, at most. */
-const LAID_A_FRAME = 64;
 const _frustum = new THREE.Frustum();
 const _sphere = new THREE.Sphere();
-const _castPlanes = new Float64Array(PLANES * 4);
 const _lods = new Set<THREE.Object3D>();
-
-/** The six planes of what `camera` sees, into `planes` (x, y, z, constant each). */
-function planesOf(camera: THREE.Camera, planes: Float64Array): Float64Array {
-  seenFrustum(camera, _frustum);
-  for (let i = 0; i < PLANES; i += 1) {
-    const { normal, constant } = _frustum.planes[i]!;
-    planes[i * 4] = normal.x;
-    planes[i * 4 + 1] = normal.y;
-    planes[i * 4 + 2] = normal.z;
-    planes[i * 4 + 3] = constant;
-  }
-  return planes;
-}
 
 /** Which of a region's casters a render is handed: those that stand ({@link isStaticCaster}, {@link StandsSince}), those that move, or all. */
 export type CasterPart = 'standing' | 'moving' | 'all';
@@ -112,18 +95,6 @@ interface NearCasters {
   /** Which those that stand are and what they wear ({@link PassDrawList.steadyNear}), and those of them that are not marked static ({@link PassDrawList.unmarkedNear}; null: not asked). */
   steady: number;
   unmarked: number | null;
-}
-
-/** Draws of the view that are drawn otherwise than from its list. */
-export interface DrawnOtherwise {
-  /** Whether `o` is (`inView`: it is known to be in view by the sphere three tests it by; else that is not known). */
-  take(o: THREE.Object3D, inView: boolean): boolean;
-  /** The same of those at rest: `marks` is 1 for each in view, and is to be 0 for each that is drawn otherwise. */
-  takeResting(resting: Resting): void;
-  /** Whether `o`, in the view by its sphere, is left out of it: something hides it. Asked before {@link take} (absent: nothing is). */
-  hides?(o: THREE.Object3D, sphere: WorldSphere): boolean;
-  /** The same of those at rest: `marks` is to be 0 for each that is. */
-  hidesResting?(resting: Resting): void;
 }
 
 /** The list of the frame being drawn, by scene. */
@@ -147,10 +118,7 @@ export class PassDrawList {
   private readonly parents: THREE.Object3D[] = [];
   private readonly parentsChildren: THREE.Object3D[][] = [];
   private readonly handed: THREE.Object3D[] = [];
-  /**
-   * Where each caster is (x, y, z, r; r infinite: not known): all it casts, when the casters alone were collected
-   * (`placing`), else the sphere three tests it by.
-   */
+  /** Where each caster is (x, y, z, r; r infinite: not known), when the casters alone were collected. */
   private readonly places: number[] = [];
   private placing = false;
   private standsSince: StandsSince = NONE_STANDS;
@@ -162,14 +130,10 @@ export class PassDrawList {
   private readonly planes = new Float64Array(PLANES * 4);
   private culls = true;
   private viewMask = 0;
-  private otherwise: DrawnOtherwise | null = null;
-  private frame = 0;
-  /** What the view does not draw and stood for long: laid to rest after the walk. */
-  private readonly idle: THREE.Object3D[] = [];
-  private idleOf: THREE.Object3D | null = null;
+  private otherwise: { take(o: THREE.Object3D): boolean } | null = null;
 
   /** Walk `scene` for a frame seen by `camera` (its world matrices are up to date); `drawn`: the draws in view it takes are drawn otherwise, and not listed. */
-  collect(scene: THREE.Object3D, camera: THREE.Camera, drawn: DrawnOtherwise | null = null): void {
+  collect(scene: THREE.Object3D, camera: THREE.Camera, drawn: { take(o: THREE.Object3D): boolean } | null = null): void {
     this.empty();
     this.otherwise = drawn;
     this.scene = scene;
@@ -178,11 +142,15 @@ export class PassDrawList {
     // An array camera sees by its own cameras' frusta: three tests those.
     this.culls = (camera as THREE.ArrayCamera).isArrayCamera !== true;
     if (this.culls) {
-      planesOf(camera, this.planes);
+      seenFrustum(camera, _frustum);
+      for (let i = 0; i < PLANES; i += 1) {
+        const { normal, constant } = _frustum.planes[i]!;
+        this.planes[i * 4] = normal.x;
+        this.planes[i * 4 + 1] = normal.y;
+        this.planes[i * 4 + 2] = normal.z;
+        this.planes[i * 4 + 3] = constant;
+      }
     }
-    this.frame += 1;
-    if (this.idle.length > 0) this.layIdle(scene);
-    this.idleOf = scene;
     this.walk(scene);
     drawing.set(scene, this);
   }
@@ -208,12 +176,11 @@ export class PassDrawList {
 
   /**
    * The next render of the scene (a shadow map's) looks through the casters `drawn` takes (null: all), until {@link end},
-   * and through `shown`: draws that were hidden as the scene was walked and are not for this render. `camera`: the
-   * one it is seen by (its matrices up to date): what three would find outside of it is not handed on, nor touched.
+   * and through `shown`: draws that were hidden as the scene was walked and are not for this render.
    */
-  beginCasters(drawn: ((o: THREE.Object3D) => boolean) | null = null, shown: readonly THREE.Object3D[] = NONE, camera: THREE.Camera | null = null): void {
+  beginCasters(drawn: ((o: THREE.Object3D) => boolean) | null = null, shown: readonly THREE.Object3D[] = NONE): void {
     if (!this.free()) return;
-    if (shown.length === 0) this.fill(this.casters, drawn, camera === null || this.placing ? null : camera);
+    if (shown.length === 0) this.fill(this.casters, drawn);
     else {
       const also = new Set(shown);
       this.fill(this.casters, (o) => !also.has(o) && (drawn === null || drawn(o)));
@@ -322,44 +289,7 @@ export class PassDrawList {
   }
 
   private walk(scene: THREE.Object3D): void {
-    const flat = flatSceneOf(scene);
-    flat.look(scene, this.visit, this.handWhole);
-    this.walkResting(flat.resting);
-  }
-
-  /** Those at rest: what is asked of them is at hand in arrays, none of them is touched. */
-  private walkResting(resting: Resting): void {
-    const { count, objects, rests, spheres, casts, masks, marks } = resting;
-    if (count === 0) return;
-    const { viewMask, casters, places, otherwise, planes: p, culls } = this;
-    for (let row = 0; row < count; row += 1) {
-      if (casts[row] === 0) continue;
-      casters.push(objects[row]!);
-      places.push(spheres[row * 4]!, spheres[row * 4 + 1]!, spheres[row * 4 + 2]!, spheres[row * 4 + 3]!);
-    }
-    if (viewMask === 0) return;
-    for (let row = 0, s = 0; row < count; row += 1, s += 4) {
-      let seen = (masks[row]! & viewMask) !== 0;
-      if (seen && culls) {
-        const x = spheres[s]!;
-        const y = spheres[s + 1]!;
-        const z = spheres[s + 2]!;
-        const r = -spheres[s + 3]!;
-        for (let k = 0; seen && k < PLANES * 4; k += 4) seen = !(p[k]! * x + p[k + 1]! * y + p[k + 2]! * z + p[k + 3]! < r);
-      }
-      marks[row] = seen ? 1 : 0;
-    }
-    if (culls) otherwise?.hidesResting?.(resting);
-    otherwise?.takeResting(resting);
-    for (let row = 0; row < count; row += 1) {
-      if (marks[row] === 0) continue;
-      const o = objects[row]!;
-      const rest = rests[row]!;
-      const through = onlyTransparent(rest);
-      (through ? this.transparent : this.inView).push(o);
-      // (It rested while nobody saw it: drawn in the view it may be recorded, for which it has to be awake.)
-      if (!through && rest.rider === NOBODY) rest.end();
-    }
+    flatSceneOf(scene).look(scene, this.visit, this.handWhole);
   }
 
   /** Whether a render can be handed a list: a scene was walked, and none is handed now. */
@@ -367,22 +297,11 @@ export class PassDrawList {
     return this.scene !== null && this.children === null;
   }
 
-  /** `from` handed on, as far as `drawn` takes it and, `camera` (`from` is then the casters), as it can be seen by it. */
-  private fill(from: readonly THREE.Object3D[], drawn: ((o: THREE.Object3D) => boolean) | null, camera: THREE.Camera | null = null): void {
-    const { handed, places: at } = this;
-    const p = camera === null ? null : planesOf(camera, _castPlanes);
+  private fill(from: readonly THREE.Object3D[], drawn: ((o: THREE.Object3D) => boolean) | null): void {
+    const { handed } = this;
     handed.length = 0;
     for (let i = 0; i < this.whole.length; i += 1) handed.push(this.whole[i]!);
     for (let i = 0; i < from.length; i += 1) {
-      if (p !== null) {
-        const x = at[i * 4]!;
-        const y = at[i * 4 + 1]!;
-        const z = at[i * 4 + 2]!;
-        const r = -at[i * 4 + 3]!;
-        let seen = true;
-        for (let k = 0; seen && k < PLANES * 4; k += 4) seen = !(p[k]! * x + p[k + 1]! * y + p[k + 2]! * z + p[k + 3]! < r);
-        if (!seen) continue;
-      }
       const o = from[i]!;
       if (o.visible && (drawn === null || drawn(o))) handed.push(o);
     }
@@ -461,65 +380,39 @@ export class PassDrawList {
 
   private readonly visit = (o: THREE.Object3D): void => {
     const casts = o.castShadow;
-    const sphere = worldSphereOf(o);
-    const inView = (o.layers.mask & this.viewMask) !== 0 && !isUnseen(o) && (sphere === null || !this.culls || (!this.outside(sphere) && this.otherwise?.hides?.(o, sphere) !== true));
-    // (What is out of view, or hidden, is asked nothing more: a recorded draw is looked at again once it is seen.)
-    const seen = inView && this.otherwise?.take(o, sphere !== null && this.culls) !== true;
+    const seen = (o.layers.mask & this.viewMask) !== 0 && this.otherwise?.take(o) !== true && !this.outside(o as Drawable);
     if (casts) {
       this.casters.push(o);
-      if (this.placing) this.place(o, sphere);
-      else if (sphere === null) this.places.push(0, 0, 0, Number.POSITIVE_INFINITY);
-      else this.places.push(sphere.x, sphere.y, sphere.z, sphere.radius);
+      if (this.placing) this.place(o);
     }
-    if (seen) (onlyTransparent(o as THREE.Mesh) ? this.transparent : this.inView).push(o);
+    if (seen) (onlyTransparent(o) ? this.transparent : this.inView).push(o);
     if ((casts || seen) && o.children.length > 0) this.parents.push(o);
-    else if (sphere !== null && this.viewMask !== 0 && (!inView || (seen && onlyTransparent(o as THREE.Mesh)))) this.noteIdle(o, sphere);
   };
 
-  /**
-   * For how long `o` stood is counted: the view does not draw it (it is out of it, hidden, or only there for the shadow maps), or draws it one by one
-   * whatever it does (what is seen through). Nobody keeps a recording of it that would have to be told.
-   */
-  private noteIdle(o: THREE.Object3D, sphere: WorldSphere): void {
-    if (sphere.stoodAs !== sphere.version) {
-      sphere.stoodAs = sphere.version;
-      sphere.stood = this.frame;
-    } else if (this.idle.length < LAID_A_FRAME && mayRest(o, this.frame - sphere.stood) && !isUnseen(o) && keepsItsShape(o as THREE.Mesh)) this.idle.push(o);
-  }
-
-  /** Those found idle in the last frame are laid to rest, before the walk that gives each its place in the scene's lists. */
-  private layIdle(scene: THREE.Object3D): void {
-    const { resting } = flatSceneOf(scene);
-    if (this.idleOf === scene) for (const o of this.idle) if (mayRest(o, Number.POSITIVE_INFINITY)) resting.lay(o, NOBODY);
-    this.idle.length = 0;
-  }
-
-  private place(o: THREE.Object3D, sphere: WorldSphere | null): void {
-    const { places } = this;
-    // (The bounds of an instanced geometry are its one copy's, and what reports its own casts knows better.)
-    if (sphere !== null && ((o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry).isInstancedBufferGeometry !== true && !this.placesItself(o, sphere) && Number.isFinite(sphere.radius + sphere.x + sphere.y + sphere.z)) {
-      places.push(sphere.x, sphere.y, sphere.z, sphere.radius);
-      return;
-    }
+  private place(o: THREE.Object3D): void {
     const s = castsWithin(o, _sphere);
-    if (s === null) places.push(0, 0, 0, Number.POSITIVE_INFINITY);
-    else places.push(s.center.x, s.center.y, s.center.z, s.radius);
+    if (s === null) this.places.push(0, 0, 0, Number.POSITIVE_INFINITY);
+    else this.places.push(s.center.x, s.center.y, s.center.z, s.radius);
   }
 
-  /** Whether `o` tells itself where its casts are (asked again once anything began or ended to). */
-  private placesItself(o: THREE.Object3D, sphere: WorldSphere): boolean {
-    if (sphere.reports !== castReports()) {
-      sphere.reports = castReports();
-      sphere.many = castsForMany(o);
-    }
-    return sphere.many;
-  }
-
-  /** Whether `o` lies outside the view by the sphere three tests it by. */
-  private outside({ x, y, z, radius }: WorldSphere): boolean {
+  /** Whether a mesh lies outside the view by its geometry's sphere, as three tests it (one with bounds of its own is three's to test). */
+  private outside(o: Drawable): boolean {
+    if (!this.culls || !o.frustumCulled || o.isMesh !== true || o.isSkinnedMesh === true || o.isInstancedMesh === true || o.boundingSphere !== undefined) return false;
+    const g = o.geometry;
+    if (g.boundingSphere === null) g.computeBoundingSphere();
+    const { center: c, radius } = g.boundingSphere!;
+    const e = o.matrixWorld.elements;
+    const x = e[0]! * c.x + e[4]! * c.y + e[8]! * c.z + e[12]!;
+    const y = e[1]! * c.x + e[5]! * c.y + e[9]! * c.z + e[13]!;
+    const z = e[2]! * c.x + e[6]! * c.y + e[10]! * c.z + e[14]!;
+    const r = radius * Math.sqrt(Math.max(
+      e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!,
+      e[4]! * e[4]! + e[5]! * e[5]! + e[6]! * e[6]!,
+      e[8]! * e[8]! + e[9]! * e[9]! + e[10]! * e[10]!,
+    ));
     const p = this.planes;
     for (let k = 0; k < PLANES * 4; k += 4) {
-      if (p[k]! * x + p[k + 1]! * y + p[k + 2]! * z + p[k + 3]! < -radius) return true;
+      if (p[k]! * x + p[k + 1]! * y + p[k + 2]! * z + p[k + 3]! < -r) return true;
     }
     return false;
   }

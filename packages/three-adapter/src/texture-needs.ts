@@ -14,9 +14,7 @@
  */
 import * as THREE from 'three';
 
-import { knownFlatScene, stillBelow } from './flat-scene';
 import { SAMPLED_TEXTURES_KEY } from './material-textures';
-import { Rest, restOf } from './resting';
 import type { ViewLens } from './view-eyes';
 
 /**
@@ -123,20 +121,18 @@ const streamedIn = (v: unknown): v is Streamed => {
   return t?.isStreamedTexture === true && t.stream != null;
 };
 
-/** The meshes of `o` that draw, but for those at rest (`resting.ts`: they are listed from the table of those). */
-function listVisible(o: THREE.Object3D, out: (THREE.Mesh | Rest)[]): void {
-  if (restOf(o) !== null || !o.visible) return;
+/** The meshes of `o` that draw. */
+function listVisible(o: THREE.Object3D, out: THREE.Mesh[]): void {
+  if (!o.visible) return;
   const mesh = o as THREE.Mesh;
   if (mesh.isMesh === true && mesh.material !== undefined) out.push(mesh);
-  if (stillBelow(o)) return;
   const { children } = o;
   for (let i = 0; i < children.length; i += 1) listVisible(children[i]!, out);
 }
 
 /** What the meshes of a scene ask of the streamed textures they draw with. */
 export class TextureNeeds {
-  /** What the round looks at: meshes, and those at rest by their rest (they are slow to read). */
-  private readonly meshes: (THREE.Mesh | Rest)[] = [];
+  private readonly meshes: THREE.Mesh[] = [];
   private next = 0;
   private round = 0;
   private readonly sights: Sight[] = [];
@@ -154,12 +150,7 @@ export class TextureNeeds {
   begin(scene: THREE.Object3D, also?: Iterable<THREE.Object3D>): void {
     this.meshes.length = this.next = 0;
     this.round += 1;
-    const flat = knownFlatScene(scene);
-    if (flat === null) listVisible(scene, this.meshes);
-    else if (scene.visible) {
-      flat.eachAwake(scene.children, (o) => listVisible(o, this.meshes));
-      for (const rest of flat.resting.rests) this.meshes.push(rest);
-    }
+    listVisible(scene, this.meshes);
     if (also !== undefined) for (const o of also) listVisible(o, this.meshes);
   }
 
@@ -168,12 +159,7 @@ export class TextureNeeds {
     this.see(views);
     const { meshes } = this;
     const end = Math.min(meshes.length, this.next + Math.max(1, Math.ceil(meshes.length * share)));
-    for (; this.next < end; this.next += 1) {
-      const m = meshes[this.next]!;
-      if (!(m instanceof Rest)) this.measure(m, at);
-      else if (m.over) this.measure(m.object, at);
-      else this.measureResting(m, at);
-    }
+    for (; this.next < end; this.next += 1) this.measure(meshes[this.next]!, at);
     if (this.next < meshes.length) return false;
     // (Nothing of the scene is held between two rounds.)
     meshes.length = this.next = 0;
@@ -196,41 +182,24 @@ export class TextureNeeds {
 
   private measure(mesh: THREE.Mesh, at: number): void {
     const { material } = mesh;
-    if (!this.wears(material) || mesh.userData['tlBatch'] === true) return;
-    const px = this.pixelsOf(mesh);
-    if (px > 0) this.askFor(material, mesh.geometry, px, mesh.matrixWorld.getMaxScaleOnAxis(), at);
-  }
-
-  /** The same of one at rest: its sphere is at hand, its place need not be looked at. */
-  private measureResting({ table, row, material, geometry, object }: Rest, at: number): void {
-    if (!this.wears(material)) return;
-    const { spheres } = table;
-    _sphere.radius = spheres[row * 4 + 3]!;
-    _sphere.center.set(spheres[row * 4]!, spheres[row * 4 + 1]!, spheres[row * 4 + 2]!);
-    const px = this.pixelsIn(_sphere);
-    if (px > 0 && object.userData['tlBatch'] !== true) this.askFor(material, geometry, px, _sphere.radius / (geometry.boundingSphere?.radius || 1), at);
-  }
-
-  /** Whether a mesh that wears `material` draws with any streamed texture. */
-  private wears(material: THREE.Material | THREE.Material[]): boolean {
-    const any = (m: THREE.Material): boolean => {
-      const { found, mapped } = this.wornBy(m);
-      return found.length + mapped.length > 0;
-    };
-    return Array.isArray(material) ? material.some(any) : any(material);
-  }
-
-  /** What fills `_sphere`, a metre of it `px` pixels at most, `scale` times as large as its geometry, asks for the textures of its material. */
-  private askFor(material: THREE.Material | THREE.Material[], geometry: THREE.BufferGeometry, px: number, scale: number, at: number): void {
     const several = Array.isArray(material);
-    const weight = _sphere.radius * px;
+    /** The most pixels a metre of it covers in a view (below 0: not worked out yet). */
+    let px = -1;
+    let scale = 1;
     for (let i = 0; i < (several ? material.length : 1); i += 1) {
       const { found, mapped, tile } = this.wornBy(several ? material[i]! : material);
+      if (found.length === 0 && mapped.length === 0) continue;
+      if (px < 0) {
+        px = mesh.userData['tlBatch'] === true ? 0 : this.pixelsOf(mesh);
+        if (px === 0) return;
+        scale = Math.max(1e-6, mesh.matrixWorld.getMaxScaleOnAxis());
+      }
+      const weight = _sphere.radius * px;
       for (const tex of found) {
-        const density = uvDensity(geometry, tex.channel);
+        const density = uvDensity(mesh.geometry, tex.channel);
         if (density <= 0) continue;
         const repeat = Math.max(Math.abs(tex.repeat.x), Math.abs(tex.repeat.y), 1e-6);
-        ask(tex.stream, (density * repeat) / Math.max(1e-6, scale) / px, weight, at);
+        ask(tex.stream, (density * repeat) / scale / px, weight, at);
       }
       for (const tex of mapped) ask(tex.stream, 1 / tile / px, weight, at);
     }
@@ -241,13 +210,9 @@ export class TextureNeeds {
     const g = mesh.geometry;
     const bounds = (mesh as { boundingSphere?: THREE.Sphere | null }).boundingSphere ?? (g.boundingSphere ?? (g.computeBoundingSphere(), g.boundingSphere));
     if (bounds === null || bounds === undefined) return 0;
-    return this.pixelsIn(_sphere.copy(bounds).applyMatrix4(mesh.matrixWorld));
-  }
-
-  /** The same of what fills a sphere of the world. */
-  private pixelsIn(sphere: THREE.Sphere): number {
+    _sphere.copy(bounds).applyMatrix4(mesh.matrixWorld);
     let px = 0;
-    for (const v of this.sights) if (v.frustum.intersectsSphere(sphere)) px = Math.max(px, pixelsPerMetre(v, sphere));
+    for (const v of this.sights) if (v.frustum.intersectsSphere(_sphere)) px = Math.max(px, pixelsPerMetre(v, _sphere));
     return px;
   }
 

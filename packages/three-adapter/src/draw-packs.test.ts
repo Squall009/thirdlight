@@ -10,10 +10,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { DrawPacks } from './draw-packs';
-import { flatSceneOf } from './flat-scene';
 import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
-import { PassDrawList } from './pass-draw-list';
 import { installInputRefresh, staticDrawsFrame } from './static-draws';
 
 type Buffer = { data: Uint32Array; destroy(): void };
@@ -40,26 +38,7 @@ describe('draw packs', () => {
   const backend = (): { get(o: object): Record<string, unknown> } => card.r.backend as never;
 
   /** One frame of a pass over `meshes`: which went to three one by one (what the recordings drew: {@link recorded}). */
-  const frame = (...meshes: THREE.Mesh[]): THREE.Object3D[] => pass(() => [sky, near, ...meshes].filter((m) => m.visible && !packs.take(m)));
-
-  /** The same over what is in the scene, as the frame's draw list walks it: what stays as it is for long comes to rest. */
-  const list = new PassDrawList();
-  const walked = (): THREE.Object3D[] => pass(() => {
-    list.collect(scene, camera, packs);
-    const listed = [sky, ...list.inView];
-    list.clear();
-    return listed as THREE.Mesh[];
-  });
-  const resting = (): number => flatSceneOf(scene).resting.count;
-  const rest = (...meshes: THREE.Mesh[]): void => {
-    for (const m of [near, ...meshes]) m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
-    scene.add(near, ...meshes);
-    for (let i = 0; i < SETTLED + 60; i += 1) walked();
-    expect(resting()).toBe(meshes.length);
-    expect(walked()).toEqual([]);
-  };
-
-  const pass = (list: () => THREE.Mesh[]): THREE.Object3D[] => {
+  const frame = (...meshes: THREE.Mesh[]): THREE.Object3D[] => {
     staticDrawsFrame(card.r);
     const i = inner();
     i._nodes.nodeFrame.frameId += 1;
@@ -73,7 +52,7 @@ describe('draw packs', () => {
     card.drawn.length = 0;
     const lights = i.lighting.getNode(scene);
     packs.begin(scene, camera);
-    const listed = list();
+    const listed = [sky, near, ...meshes].filter((m) => m.visible && !packs.take(m));
     const alone = (...a: unknown[]): void => i.renderObject(...a);
     for (const m of listed) {
       packs.first(scene, camera, m.material as THREE.Material, lights as never, alone as never);
@@ -411,105 +390,5 @@ describe('draw packs', () => {
     settle(a, b);
     near.visible = false;
     expect(frame(a, b)).toEqual([b]);
-  });
-
-  describe('of what is at rest', () => {
-    const material = new THREE.MeshStandardMaterial();
-    let a: THREE.Mesh;
-    let b: THREE.Mesh;
-    let asked: THREE.Object3D[];
-    beforeEach(() => {
-      [a, b] = [still(material), still(material, new THREE.PlaneGeometry())];
-      camera.position.z = 5;
-      camera.updateMatrixWorld(true);
-      // (What is listed first is one that never rests: it moves.)
-      near.onBeforeRender = choosesWhatIsDrawn(() => undefined);
-      rest(a, b);
-      asked = [];
-      const { take } = packs;
-      packs.take = (o, inView) => {
-        asked.push(o);
-        return take.call(packs, o, inView);
-      };
-      packs.takeCounts();
-    });
-
-    it('draw it with nothing asked of it and nothing recorded', () => {
-      for (let i = 0; i < 10; i += 1) expect(walked()).toEqual([]);
-      expect(asked.filter((o) => o !== near)).toEqual([]);
-      expect(recorded().sort((x, y) => x[0]! - y[0]!)).toEqual([[6, 1, 0], [36, 1, 0]]);
-      expect(packs.takeCounts()).toMatchObject({ recordings: 0, left: 0, drawn: 20 });
-    });
-
-    it('give it no copies out of view, and draw it again in view, at rest all the while', () => {
-      near.frustumCulled = false;
-      camera.rotation.y = Math.PI;
-      camera.updateMatrixWorld(true);
-      walked();
-      expect(recorded()).toEqual([]);
-      camera.rotation.y = 0;
-      camera.updateMatrixWorld(true);
-      expect(walked()).toEqual([]);
-      expect(recorded()).toHaveLength(2);
-      expect(resting()).toBe(2);
-      expect(packs.takeCounts()).toMatchObject({ recordings: 0, left: 0 });
-    });
-
-    it('do not draw it once it is hidden or gone, and draw it by itself once it wears something else', () => {
-      a.visible = false;
-      walked();
-      expect(recorded()).toEqual([[6, 1, 0]]);
-      a.visible = true;
-      expect(walked()).toEqual([]);
-      expect(recorded()).toHaveLength(2);
-      b.material = new THREE.MeshStandardMaterial();
-      expect(walked()).toEqual([b]);
-      expect(recorded()).toEqual([[36, 1, 0]]);
-      scene.remove(a);
-      walked();
-      expect(recorded()).toEqual([]);
-    });
-
-    it('stay when it moves: it is awake, where it is now is written', () => {
-      a.position.x = 0.4;
-      a.updateMatrix();
-      a.matrixWorld.copy(a.matrix);
-      expect(walked()).toEqual([]);
-      expect(resting()).toBe(1);
-      expect(recorded()).toHaveLength(2);
-      a.position.x = 400;
-      a.updateMatrix();
-      a.matrixWorld.copy(a.matrix);
-      walked();
-      expect(recorded()).toEqual([[6, 1, 0]]);
-    });
-
-    it('hand it back when its geometry has another buffer, or one is written: it is awake', () => {
-      a.geometry.setAttribute('uv', a.geometry.getAttribute('uv').clone());
-      expect(walked()).toEqual([a]);
-      expect(recorded()).toEqual([[6, 1, 0]]);
-      b.geometry.setDrawRange(0, 3);
-      expect(walked()).toContain(a);
-      expect(recorded()).toEqual([[3, 1, 0]]);
-      walked();
-      expect(resting()).toBe(0);
-    });
-
-    it('hand it back when its own bind group is made anew', () => {
-      const own = keptDrawsOf(card.r as never)!;
-      expect(own).not.toBeNull();
-      const member = (a as THREE.Mesh & { tlRecorded?: { groups: { data: { group: object } }[] } }).tlRecorded!;
-      member.groups[0]!.data.group = {};
-      expect(walked()).toEqual([a]);
-      expect(recorded()).toEqual([[6, 1, 0]]);
-    });
-
-    it('leave it awake when they are let go', () => {
-      packs.dispose();
-      list.collect(scene, camera, null);
-      expect(list.inView).toEqual(expect.arrayContaining([a, b, near]));
-      list.clear();
-      expect(resting()).toBe(0);
-    });
   });
 });

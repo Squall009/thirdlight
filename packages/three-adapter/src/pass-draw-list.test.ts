@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { PassDrawList, passDrawListOf } from './pass-draw-list';
 import { reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
-import { setUnseen } from './unseen-draw';
 
 const mesh = (name: string, x: number, z: number, o: { transparent?: boolean; casts?: boolean; layer?: number } = {}): THREE.Mesh => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ transparent: o.transparent === true }));
@@ -95,28 +94,6 @@ describe('the frame\'s draw list', () => {
     list.clear();
     expect(passDrawListOf(scene)).toBeNull();
     expect([list.inView.length, list.transparent.length, list.casters.length]).toEqual([0, 0, 0]);
-  });
-
-  it('hands a shadow map\'s render only what its camera can see, and it finds the same', () => {
-    const { scene, camera, sun } = city();
-    const narrow = new THREE.OrthographicCamera(-6, 6, 6, -6, -900, 900);
-    narrow.layers.mask = sun.layers.mask;
-    narrow.updateMatrixWorld();
-    const list = new PassDrawList();
-    let least = Number.POSITIVE_INFINITY;
-    for (const seer of [sun, narrow]) {
-      list.collect(scene, camera);
-      list.beginCasters();
-      const all = found(scene, seer);
-      const handed = scene.children.length;
-      list.end();
-      list.beginCasters(null, [], seer);
-      expect(found(scene, seer)).toEqual(all);
-      expect(scene.children.length).toBeLessThanOrEqual(handed);
-      least = Math.min(least, scene.children.length - handed);
-      list.clear();
-    }
-    expect(least).toBeLessThan(0);
   });
 
   it('leaves out what a render does not draw, or what is only see-through, and what was hidden since the walk; a second begin before the end changes nothing', () => {
@@ -208,21 +185,5 @@ describe('the frame\'s draw list', () => {
     expect(names()).toEqual(['ordered', 'shadow only', 'strewn']);
     list.clear();
     expect(tree(scene)).toEqual(before);
-  });
-
-  it('leaves out of the view what its owner says the view sees nothing of, and hands it to a shadow camera', () => {
-    const { scene, camera } = city();
-    const o = mesh('level', 0, -7, { casts: true });
-    scene.add(o);
-    scene.updateMatrixWorld(true);
-    const list = new PassDrawList();
-    list.collect(scene, camera);
-    expect(list.inView).toContain(o);
-    list.clear();
-    setUnseen(o, true);
-    list.collect(scene, camera);
-    expect(list.inView).not.toContain(o);
-    expect(list.casters).toContain(o);
-    list.clear();
   });
 });

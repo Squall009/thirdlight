@@ -174,14 +174,6 @@ export function wholeTestOf(o: Occludee, camera: THREE.Camera, views: readonly T
   return null;
 }
 
-/** Whether a draw could have the triangles a test is worth, whatever part of its geometry it draws (asked as the draws are listed: most of a town's things are too small, and are not looked at in every frame for it). */
-export function mayHaveEnough({ kind, object }: Occludee): boolean {
-  if (kind === 'merged') return true;
-  const { index, attributes } = object.geometry;
-  const vertices = index?.count ?? attributes['position']?.count;
-  return vertices === undefined || vertices / 3 >= OCCLUSION_MIN_TRIANGLES;
-}
-
 /** Whether what lies in `sphere` is in the view, and not so large on its screen that it is never hidden whole. */
 function worthInView(kind: OccludeeKind, triangles: number, sphere: THREE.Sphere, view: TestView): boolean {
   if (!view.frustum.intersectsSphere(sphere)) return false;

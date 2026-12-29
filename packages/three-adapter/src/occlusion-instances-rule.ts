@@ -343,7 +343,7 @@ export function levelFor(x0: number, x1: number, y0: number, y1: number, levels:
   return Math.min(l, levels - 1);
 }
 
-export const mul4 = (m: ArrayLike<number>, x: number, y: number, z: number): [number, number, number, number] => [
+const mul4 = (m: ArrayLike<number>, x: number, y: number, z: number): [number, number, number, number] => [
   m[0]! * x + m[4]! * y + m[8]! * z + m[12]!,
   m[1]! * x + m[5]! * y + m[9]! * z + m[13]!,
   m[2]! * x + m[6]! * y + m[10]! * z + m[14]!,
@@ -385,8 +385,17 @@ export function boxMayShow(t: SphereTest, x0: number, y0: number, z0: number, x1
   return rectMayShow(t, corners, nearest, farDepth);
 }
 
-/** The rectangle (NDC) the projections of `corners` (view space, all ahead of the camera) lie in. */
-export function ndcOf(t: SphereTest, corners: readonly (readonly [number, number, number])[]): { x0: number; x1: number; y0: number; y1: number } {
+/**
+ * The test both bounds share: `corners` (view space) bound what may be drawn,
+ * `nearest` is the view-space z of its nearest point (negative ahead). Hidden
+ * when its projection lies wholly off the screen (the frustum's sides) or all
+ * of it is behind the near plane, or when that point, moved a margin nearer, is
+ * past the pyramid's farthest depth over every pixel the corners' projection
+ * covers.
+ */
+function rectMayShow(t: SphereTest, corners: readonly (readonly [number, number, number])[], nearest: number, farDepth = false): boolean {
+  const nearZ = nearest + HIDDEN_NEAR_MARGIN_M - nearest * HIDDEN_NEAR_MARGIN_SHARE;
+  if (-nearZ <= t.near) return corners.some(([, , z]) => -z > t.near);
   let x0 = Infinity;
   let x1 = -Infinity;
   let y0 = Infinity;
@@ -400,15 +409,8 @@ export function ndcOf(t: SphereTest, corners: readonly (readonly [number, number
     y0 = Math.min(y0, ny);
     y1 = Math.max(y1, ny);
   }
-  return { x0, x1, y0, y1 };
-}
-
-/**
- * The farthest depth the pyramid holds over a rectangle of the screen (NDC; what of it is off the screen is its edge's), read
- * from at most 2 x 2 texels: together up to twice as wide as it. `finer`: from that many levels finer, so more and closer round
- * it. `nearest`: the nearest of what those texels hold instead.
- */
-export function farthestIn(t: SphereTest, x0: number, x1: number, y0: number, y1: number, finer = 0, nearest = false): number {
+  // Every corner is ahead of the near plane here, so the projection bounds the bounds' pixels.
+  if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) return false;
   const clamp = (v: number): number => Math.min(1, Math.max(0, v));
   const W = t.layout.sourceWidth;
   const H = t.layout.sourceHeight;
@@ -416,32 +418,14 @@ export function farthestIn(t: SphereTest, x0: number, x1: number, y0: number, y1
   const px1 = Math.min(Math.floor(clamp(x1 * 0.5 + 0.5) * W), W - 1);
   const py0 = Math.min(Math.floor(clamp(0.5 - y1 * 0.5) * H), H - 1);
   const py1 = Math.min(Math.floor(clamp(0.5 - y0 * 0.5) * H), H - 1);
-  const l = Math.max(0, levelFor(px0, px1, py0, py1, t.layout.levels.length) - finer);
+  const l = levelFor(px0, px1, py0, py1, t.layout.levels.length);
   const lv = t.layout.levels[l]!;
   const tx0 = Math.min(px0 >> (l + 1), lv.width - 1);
   const tx1 = Math.min(px1 >> (l + 1), lv.width - 1);
   const ty0 = Math.min(py0 >> (l + 1), lv.height - 1);
   const ty1 = Math.min(py1 >> (l + 1), lv.height - 1);
-  let far = t.pyramid[lv.offset + ty0 * lv.width + tx0]!;
-  for (let y = ty0; y <= ty1; y += 1) for (let x = tx0; x <= tx1; x += 1) far = fartherDepth(far, t.pyramid[lv.offset + y * lv.width + x]!, t.reversed !== nearest);
-  return far;
-}
-
-/**
- * The test both bounds share: `corners` (view space) bound what may be drawn,
- * `nearest` is the view-space z of its nearest point (negative ahead). Hidden
- * when its projection lies wholly off the screen (the frustum's sides) or all
- * of it is behind the near plane, or when that point, moved a margin nearer, is
- * past the pyramid's farthest depth over every pixel the corners' projection
- * covers.
- */
-function rectMayShow(t: SphereTest, corners: readonly (readonly [number, number, number])[], nearest: number, farDepth = false): boolean {
-  const nearZ = nearest + HIDDEN_NEAR_MARGIN_M - nearest * HIDDEN_NEAR_MARGIN_SHARE;
-  if (-nearZ <= t.near) return corners.some(([, , z]) => -z > t.near);
-  const { x0, x1, y0, y1 } = ndcOf(t, corners);
-  // Every corner is ahead of the near plane here, so the projection bounds the bounds' pixels.
-  if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) return false;
-  const far = farthestIn(t, x0, x1, y0, y1);
+  const at = (x: number, y: number): number => t.pyramid[lv.offset + y * lv.width + x]!;
+  const far = fartherDepth(fartherDepth(at(tx0, ty0), at(tx1, ty0), t.reversed), fartherDepth(at(tx0, ty1), at(tx1, ty1), t.reversed), t.reversed);
   const d = farDepth ? farNdcDepthCpu(nearZ, t.projection, t.far) : depthOfViewZ(nearZ, t);
   return t.reversed ? !(d < far - HIDDEN_DEPTH_MARGIN) : !(d > far + HIDDEN_DEPTH_MARGIN);
 }

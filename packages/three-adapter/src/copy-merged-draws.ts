@@ -32,7 +32,6 @@ import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
-import { isUnseen } from './unseen-draw';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 
 export { COPY_MERGED_GROUP_KEY };
@@ -993,7 +992,7 @@ export class CopyMergedDraws {
       if (members.length === 1) {
         const row = members[0]!;
         const mesh = row.mesh;
-        if (!mesh.visible || isUnseen(mesh)) continue;
+        if (!mesh.visible) continue;
         if (inlineFirst) {
           const ok = ran && row.cap > 0 && row.copies >= 0 && row.row >= 0 && !row.otherOnly && row.firstPass;
           group.collectedGen.first = gen;
@@ -1019,7 +1018,7 @@ export class CopyMergedDraws {
       }
       let anyVisible = false;
       for (let m = 0; m < members.length; m += 1) {
-        if (members[m]!.mesh.visible && !isUnseen(members[m]!.mesh)) {
+        if (members[m]!.mesh.visible) {
           anyVisible = true;
           break;
         }
@@ -1030,7 +1029,7 @@ export class CopyMergedDraws {
         if (ran) {
           for (let m = 0; m < members.length; m += 1) {
             const row = members[m]!;
-            if (row.cap > 0 && row.copies >= 0 && row.row >= 0 && !row.otherOnly && row.firstPass && !isUnseen(row.mesh)) {
+            if (row.cap > 0 && row.copies >= 0 && row.row >= 0 && !row.otherOnly && row.firstPass) {
               list.push(row.row * argsStrideBytes + pooledBytes);
             }
           }
@@ -1052,7 +1051,7 @@ export class CopyMergedDraws {
       let kept = false;
       for (let m = 0; m < members.length; m += 1) {
         const mesh = members[m]!.mesh;
-        if (!mesh.visible || isUnseen(mesh)) continue;
+        if (!mesh.visible) continue;
         if (!kept) {
           kept = true;
           continue;
@@ -1343,7 +1342,7 @@ export class CopyMergedDraws {
     if (pass === 'first') {
       for (let m = 0; m < members.length; m += 1) {
         const row = members[m]!;
-        if (row.cap <= 0 || row.copies < 0 || row.row < 0 || row.otherOnly || !row.firstPass || isUnseen(row.mesh)) continue;
+        if (row.cap <= 0 || row.copies < 0 || row.row < 0 || row.otherOnly || !row.firstPass) continue;
         if (isRowListed !== undefined && !isRowListed(row, 'first')) continue;
         list.push(row.row * argsStrideBytes + pooledBytes);
       }
@@ -1355,7 +1354,7 @@ export class CopyMergedDraws {
     const bothPasses = opts.bothPasses;
     for (let m = 0; m < members.length; m += 1) {
       const row = members[m]!;
-      if (row.cap <= 0 || row.copies < 0 || row.row < 0 || row.otherOnly || isUnseen(row.mesh)) continue;
+      if (row.cap <= 0 || row.copies < 0 || row.row < 0 || row.otherOnly) continue;
       if (row.firstPass && !bothPasses(row)) continue;
       if (isRowListed !== undefined && !isRowListed(row, 'second')) continue;
       list.push(row.row * argsStrideBytes + passBytes);

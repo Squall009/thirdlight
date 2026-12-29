@@ -49,7 +49,6 @@ import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, PAINT_SLOT_ATTRIBUTE, setGpuCop
 import { reportsOwnCasts, setCasterBoundsTest, type StaticShadowRevision } from './shadow-casters';
 import { SetStaticCast, type SetCasterCounts } from './set-static-cast';
 import { addStaticDrawScope, markStaticDraw } from './static-draws';
-import { setUnseen } from './unseen-draw';
 import { buildDrawsCopyRows, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsColumn, rowsIndex, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
 import { type CopyCamera, type CopyRowBinding, type InstanceOcclusion } from './occlusion-instances';
@@ -359,8 +358,6 @@ interface SetDraw {
   wanted: boolean;
   /** Whether {@link setWanted} has applied {@link wanted} to the mesh/share at least once. */
   wantedSet: boolean;
-  /** The view may see a copy in it. */
-  seen: boolean;
 }
 
 /** How a copies set is made: an instance set's options, its copies prepared ahead (a worker's), and a shadow-only draw near the eye. */
@@ -756,7 +753,7 @@ export class GpuCopySet {
       mesh.raycast = near ? () => undefined : (raycaster, hits) => this.raycastFrom(mesh, raycaster, hits);
       this.group.add(mesh);
       const index = this.draws.length;
-      const entry: SetDraw = { index, mesh, list, part, near, geometry, binding, row, windKey: '', wanted: false, wantedSet: false, seen: false };
+      const entry: SetDraw = { index, mesh, list, part, near, geometry, binding, row, windKey: '', wanted: false, wantedSet: false };
       this.draws.push(entry);
       if (list.firstDrawIndex < 0) list.firstDrawIndex = index;
       // Its set reports what changes under the static map; the map reaches it while any block sphere meets the map.
@@ -836,7 +833,7 @@ export class GpuCopySet {
         const was = set.rest.visited;
         set.rest.visited = false;
         // Out of the scene: what it wanted of its share is withdrawn (its own meshes left with it).
-        if (!was && set.share !== null) for (const d of set.draws) set.setWanted(d, false, false);
+        if (!was && set.share !== null) for (const d of set.draws) set.setWanted(d, false);
         return !set.disposed && was;
       },
       // A set none of whose draws any pass needs now keeps its places but is not listed (its copies are not picked).
@@ -1059,7 +1056,7 @@ export class GpuCopySet {
         this.share?.memberCastChanged();
         for (let i = 0; i < this.draws.length; i += 1) {
           const d = this.draws[i]!;
-          this.setWanted(d, d.wanted, d.seen, true);
+          this.setWanted(d, d.wanted, true);
         }
       }
     }
@@ -1119,7 +1116,7 @@ export class GpuCopySet {
         list.nView = list.nCand = list.nAll = 0;
         list.copiesInView = 0;
       }
-      for (const d of this.draws) this.setWanted(d, false, false);
+      for (const d of this.draws) this.setWanted(d, false);
       return false;
     }
     const perCopy = this.perCopy;
@@ -1312,7 +1309,7 @@ export class GpuCopySet {
     // take casters; drawn by the vertex stage, every candidate, and every block for a cached static map).
     for (const d of this.draws) {
       const needShadow = d.mesh.castShadow && !this.drawInStaticMap(d, rows, view.hasLocalShadows);
-      this.setWanted(d, d.list.nView > 0 || (needShadow && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0))), !d.near && d.list.nView > 0);
+      this.setWanted(d, d.list.nView > 0 || (needShadow && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0))));
     }
     return changed;
   }
@@ -1346,23 +1343,21 @@ export class GpuCopySet {
     return list.group < 0 ? !(culls && lo === last) : lo <= list.level && list.level <= hi && !(culls && list.level === last);
   }
 
-  /** Whether draw `d` is wanted: shown itself, or (sharing) drawn by its share; and whether the view may `see` a copy in it. */
-  private setWanted(d: SetDraw, on: boolean, see: boolean, force = false): void {
-    if (!force && d.wantedSet && d.wanted === on && d.seen === see) return;
-    d.seen = see;
+  /** Whether draw `d` is wanted: shown itself, or (sharing) drawn by its share. */
+  private setWanted(d: SetDraw, on: boolean, force = false): void {
+    if (!force && d.wantedSet && d.wanted === on) return;
     const wasWanted = d.wantedSet && d.wanted;
     d.wantedSet = true;
     d.wanted = on;
     if (wasWanted !== on) this.culled.wantedCount += on ? 1 : -1;
     if (this.share === null) {
       d.mesh.visible = on;
-      setUnseen(d.mesh, !see);
       showForStaticPass(d.mesh, !on && this.cast?.castsNow(d) === true);
       return;
     }
     d.mesh.visible = false;
     showForStaticPass(d.mesh, false);
-    this.share.want(this.member, d.index, on, see);
+    this.share.want(this.member, d.index, on);
   }
 
   /**
@@ -1388,7 +1383,7 @@ export class GpuCopySet {
     for (let i = 0; i < this.draws.length; i += 1) {
       const d = this.draws[i]!;
       d.mesh.userData[DRAWN_ELSEWHERE_KEY] = true;
-      this.setWanted(d, d.wanted, d.seen, true);
+      this.setWanted(d, d.wanted, true);
     }
     this.rest.dirty = true;
   }
@@ -1404,7 +1399,6 @@ export class GpuCopySet {
     for (const d of this.draws) {
       delete d.mesh.userData[DRAWN_ELSEWHERE_KEY];
       d.mesh.visible = d.wanted;
-      setUnseen(d.mesh, !d.seen);
       showForStaticPass(d.mesh, !d.wanted && this.cast?.castsNow(d) === true);
     }
     this.rest.dirty = true;

@@ -31,7 +31,6 @@ import { occluderRoleOf, type OccludeeKind, type OccluderRole } from '@thirdligh
 import { MODEL_OCC_RE, modelOccluderUse, occluderCoverageBreaks, occluderPointsOutside, type ModelOccluderMode } from '@thirdlight/project-model';
 
 import { pieceBaseName, pieceBounds, pieceLod0Meshes } from './pieces';
-import { restOf } from './resting';
 import { HIDDEN_BEFORE_OCCLUSION, hiddenFromView } from './view-hidden';
 
 /** `mesh.userData[OCCLUDER_STANDIN_KEY]`: the mesh is a model's `_OCC` stand-in (depth only, the view only). */
@@ -287,8 +286,6 @@ export function applyObjectOccluder(root: THREE.Object3D, components: unknown): 
     changed = true;
     if (off) o.userData[NOT_OCCLUDER_KEY] = true;
     else delete o.userData[NOT_OCCLUDER_KEY];
-    // (Who follows one at rest asks it nothing.)
-    restOf(o)?.end();
   });
   return changed;
 }

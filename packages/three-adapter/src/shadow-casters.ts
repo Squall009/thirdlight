@@ -130,21 +130,8 @@ const selfReporting = new WeakMap<THREE.Object3D, (out: THREE.Sphere) => THREE.S
 
 /** `o` reports its own changes to the static map from now on, its copies within `sphere` (null: it no longer does). */
 export function reportsOwnCasts(o: THREE.Object3D, sphere: ((out: THREE.Sphere) => THREE.Sphere | null) | null): void {
-  reports += 1;
   if (sphere === null) selfReporting.delete(o);
   else selfReporting.set(o, sphere);
-}
-
-let reports = 0;
-
-/** Counts what began or ended to report its own casts: an answer of {@link castsForMany} holds as long as it stays. */
-export function castReports(): number {
-  return reports;
-}
-
-/** Whether `o` reports its own changes to the static map: a draw of many copies, which knows where they are. */
-export function castsForMany(o: THREE.Object3D): boolean {
-  return selfReporting.has(o);
 }
 
 /** The world sphere a self-reporting draw's copies lie in, written to `out` (null: not one, or not known now). */

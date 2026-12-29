@@ -143,7 +143,7 @@ export interface Storage {
 export interface Part {
   readonly record: DrawRecord;
   /** `gone` once three dropped the record. */
-  readonly life: { gone: boolean; told: (() => void) | null };
+  readonly life: { gone: boolean };
   readonly monitor: { renderId: number };
   readonly rules: ProgramRules | null;
   readonly rulesStamp: number;
@@ -179,8 +179,6 @@ export interface Kept {
   /** It is to go through three until it is kept anew: something changed. How often it was drawn as it was before that. */
   stale: boolean;
   redrawn: number;
-  /** Hears that it is (null: nobody asked; as of a part's life that it ended). */
-  told: (() => void) | null;
   /** Why it is in no recording (`draw-packs.ts`; null: nothing speaks against it, or it was not asked). Asked anew once it is kept anew. */
   unpacked: string | null;
   parts: readonly Part[];
@@ -373,7 +371,6 @@ export class KeptDraws {
         return;
       }
       k.stale = true;
-      k.told?.();
       this.lasted(k.parts[0]!.record, k.redrawn);
     }
     const around = this.hearing;
@@ -607,7 +604,6 @@ export class KeptDraws {
       moved: false,
       movedIn: full && drawsMotion(r) ? motionFrame() : null,
       redrawn: 0,
-      told: null,
       unpacked: null,
       parts,
       receives: d.object.receiveShadow,
@@ -691,11 +687,10 @@ export class KeptDraws {
   private lifeOf(record: DrawRecord): Part['life'] {
     const known = this.lifetimes.get(record);
     if (known !== undefined) return known;
-    const life: Part['life'] = { gone: false, told: null };
+    const life = { gone: false };
     const { onDispose } = record;
     record.onDispose = () => {
       life.gone = true;
-      life.told?.();
       onDispose?.call(record);
     };
     this.lifetimes.set(record, life);

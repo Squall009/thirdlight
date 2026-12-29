@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Occludee } from './occludees';
 import type { InstanceOcclusion, WholeRow } from './occlusion-instances';
 import { LateCopiesFrame } from './occlusion-late';
-import { culledWhole, mayHaveEnough, TestView, viewRangeOf, WholeOcclusion, wholeTestOf } from './occlusion-whole';
+import { culledWhole, TestView, viewRangeOf, WholeOcclusion, wholeTestOf } from './occlusion-whole';
 
 /** The part of the instanced copies' culler a draw culled whole uses, on the CPU. */
 class FakeHost {
@@ -62,15 +62,6 @@ describe('draws culled whole', () => {
   it('are block and architecture chunks, merged cells and models alone', () => {
     expect(['merged', 'blocks', 'architecture', 'single'].every((k) => culledWhole(k as never))).toBe(true);
     expect(['instanced', 'terrain', 'transparent'].some((k) => culledWhole(k as never))).toBe(false);
-  });
-
-  it('are listed only with triangles enough in their whole geometry, however little of it is drawn; a merged cell always', () => {
-    const large = meshAt(-10, 100_000);
-    large.geometry.setDrawRange(0, 3);
-    expect(mayHaveEnough({ kind: 'single', object: large } as never)).toBe(true);
-    const small = new THREE.Mesh(new THREE.BoxGeometry());
-    expect(mayHaveEnough({ kind: 'single', object: small } as never)).toBe(false);
-    expect(mayHaveEnough({ kind: 'merged', object: small } as never)).toBe(true);
   });
 
   it('draw one range: the draw range within the index and the one group, never several groups or a wireframe', () => {
