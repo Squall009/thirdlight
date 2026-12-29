@@ -46,7 +46,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
+import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarPalette, type FarSeenWire, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
 import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
 import { choosesWhatIsDrawn } from './draw-hooks';
@@ -56,6 +56,7 @@ import { disposeObjectTree } from './dispose';
 import type { N } from './effects-tsl';
 import { FarBrickTextures } from './voxel-far-brick-field';
 import { FarBrickAtlas, FarBrickMaterial, farNodeGeometry } from './voxel-far-bricks';
+import { FarBakedLight, FarLightUniforms } from './voxel-far-baked-light';
 import { FarAtlasTrimmer } from './voxel-far-trim';
 import { FarNodeCopies } from './voxel-far-cull';
 import { FarBrickPalette, type FarLooks, type FarPaletteRenderer } from './voxel-far-palette';
@@ -225,6 +226,8 @@ export class VoxelFarView {
     },
     () => this.opts.renderer !== undefined,
   );
+  /** The light baked for the look shown (voxel-far-baked-light.ts; drawn by the visibility pass's shade). */
+  readonly light = new FarBakedLight({ atlas: () => this.atlas, renderer: () => this.uploader(), page: (key) => this.pages.get(key) }, new FarLightUniforms());
   triangles = 0;
   /** Bricks drawn (the bricks mode). */
   bricks = 0;
@@ -525,6 +528,7 @@ export class VoxelFarView {
       }
       const g = this.group(a.bricks !== undefined ? 'bricks' : 'mesh', a.level, a.nx, a.nz);
       g.nodes.set(key, a);
+      if (a.bricks !== undefined) this.light.add(key, a, a.bricks);
       g.dirty = true;
       this.groupOf.set(key, g.key);
     });
@@ -576,6 +580,7 @@ export class VoxelFarView {
   private dropRegions(key: string): void {
     const r = this.regions.get(key);
     if (r === undefined) return;
+    this.light.remove(key);
     this.owners.take(r);
     this.atlas!.remove(r);
     this.regions.delete(key);
@@ -611,7 +616,7 @@ export class VoxelFarView {
     if (want === (this.vis !== null)) return;
     if (want) {
       this.brickAtlas();
-      this.vis = new FarVisibility(this.textures!, this.cover, this.root, this.opts.origin, this.fineShade!);
+      this.vis = new FarVisibility(this.textures!, this.cover, this.root, this.opts.origin, this.fineShade!, this.light.uniforms);
       this.vis.root.visible = !this.rings.all;
       this.root.add(this.vis.shade);
       if (this.opts.onSeen !== undefined) {
@@ -648,6 +653,17 @@ export class VoxelFarView {
   /** The next round also reads the visibility target back and reduces it on the CPU (a check of the GPU's reduction). */
   checkFeedback(): void {
     if (this.feedback !== null) this.feedback.checkNext = true;
+  }
+
+  /** Every material's far colour and glow as of now (null: they could not be drawn): what a light bake sends light back by. */
+  async colours(): Promise<{ readonly palette: FarPalette; readonly glow: FarGlowPalette } | null> {
+    const p = this.palette;
+    while (p.busy) await nextFrame();
+    if (p.stale || p.palette === null) {
+      p.busy = true;
+      await this.refreshPalette(p);
+    }
+    return p.palette === null ? null : { palette: p.palette, glow: p.glow };
   }
 
   /**
@@ -888,6 +904,7 @@ export class VoxelFarView {
       g.mesh?.geometry.dispose();
       disposeObjectTree(g.mesh);
     }
+    this.light.clear();
     this.groups.clear();
     this.groupOf.clear();
     this.regions.clear();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DISTANCE_BRICK_SAMPLES } from './distance-brick-format';
-import { decodeFarLight, encodeFarLight, encodeFarLightTile, FAR_LIGHT_FILE_RE, farLightCode, farLightFileName, farLightPlace, farLightSamples, farLightTile, readFarLightTile, spreadFarLight } from './far-light';
+import { decodeFarLight, encodeFarLight, encodeFarLightTile, FAR_LIGHT_FILE_RE, farLightCode, farLightFileName, farLightPlace, farLightOf, farLightTile, readFarLightTile, spreadFarLight } from './far-light';
 import { farLightMax, FarLightTracer, LIGHT_HEIGHT_CELLS, LightCells, NO_TOP, type FarLightLook, type LightHeights } from './far-light-trace';
 
 const EDGE = 32;
@@ -103,13 +103,15 @@ describe('the far light as it is kept', () => {
 
   it('a tile gives its nodes back', () => {
     const lightOf = (seed: number): Uint8Array => Uint8Array.from({ length: DISTANCE_BRICK_SAMPLES * 4 }, (_, i) => (i * seed) & 0xff);
-    const nodes = [{ nx: -3, ny: 1, nz: 2, key: 0xfffffff0, light: lightOf(3) }, { nx: -1, ny: 0, nz: 3, key: 5, light: lightOf(7) }];
+    const nodes = [{ nx: -3, ny: 1, nz: 2, key: 0xfffffff0, bricks: [-1, 0, -1, -1, -1, -1, -1, -1], light: lightOf(3) }, { nx: -1, ny: 0, nz: 3, key: 5, bricks: [0, -1, -1, -1, -1, -1, -1, -1], light: lightOf(7) }];
     const t = readFarLightTile(encodeFarLightTile(2, nodes, (b) => b.map((v) => v ^ 0x55)));
     expect(t.level).toBe(2);
     for (const n of nodes) {
       const e = t.nodes.get(`${n.nx},${n.ny},${n.nz}`)!;
       expect(e.key).toBe(n.key);
-      expect(farLightSamples(e.packed.map((v) => v ^ 0x55))).toEqual(n.light);
+      const got = farLightOf(e.packed.map((v) => v ^ 0x55));
+      expect(got.light).toEqual(n.light);
+      expect([...got.bricks].map((v) => v - 1)).toEqual(n.bricks);
     }
     expect(() => readFarLightTile(new Uint8Array(20))).toThrow('not a light tile');
   });

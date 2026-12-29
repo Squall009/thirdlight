@@ -28,7 +28,7 @@ export interface VoxelLightJob {
 }
 
 /** A world's light bakes and the one running or last run (null: none since the process began). */
-export type VoxelLightInfo = { readonly ok: true; readonly world: string; readonly manifest: FarLightManifest | null; readonly job: VoxelLightJob | null } | { readonly ok: false; readonly error: VoxelWorldError };
+export type VoxelLightInfo = { readonly ok: true; readonly world: string; readonly revision: number; readonly manifest: FarLightManifest | null; readonly job: VoxelLightJob | null } | { readonly ok: false; readonly error: VoxelWorldError };
 
 interface Running {
   job: VoxelLightJob;
@@ -84,7 +84,7 @@ export class VoxelLightBakes {
     const m = dir === null ? null : readFarLightManifest(dir);
     // A world made again under its name is another world: the light of the one before is not its.
     const manifest = m !== null && m.worldId === w.manifest.worldId ? m : null;
-    return { ok: true, world: w.name, manifest, job: this.running.get(worldKey(w))?.job ?? null };
+    return { ok: true, world: w.name, revision: w.manifest.revision, manifest, job: this.running.get(worldKey(w))?.job ?? null };
   }
 
   async info(projectId: string, name: string): Promise<VoxelLightInfo> {

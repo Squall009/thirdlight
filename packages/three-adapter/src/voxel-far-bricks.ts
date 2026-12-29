@@ -114,7 +114,14 @@ export class FarBrickAtlas {
    */
   readonly pages: VoxelShaderGrids;
   readonly pageBounds: VoxelShaderGrids;
-  /** A brick's three regions share an origin, and a node's two pages: each group hands out, grows and shrinks as one. */
+  /** Each node's bricks' baked light (voxel-far-baked-light.ts): the light region in regions (RGB) and how the brick lies in it (A, `farLightCode`; 0 none). */
+  readonly lightPages: VoxelShaderGrids;
+  /** The baked light's samples (`@thirdlight/voxel` far-light.ts), a region a light brick: handed out apart from the bricks, one lighting finer bricks too. */
+  readonly lights = new VoxelShaderGrids({ side: DISTANCE_BRICK_SIDE }, { format: THREE.RGBAFormat, bytes: 4, filter: THREE.LinearFilter });
+  private readonly lightBricks = new StoresInStep([this.lights]);
+  /** Whether any light page was ever written (none: every page is zero as made). */
+  private lit = false;
+  /** A brick's three regions share an origin, and a node's three pages: each group hands out, grows and shrinks as one. */
   private readonly bricks = new StoresInStep([this.distance, this.colours, this.glows]);
   private readonly nodePages: StoresInStep;
   private readonly scratch = new Uint8Array(DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES);
@@ -126,7 +133,8 @@ export class FarBrickAtlas {
     const page: RegionTexels = { format: THREE.RGBAFormat, bytes: 4, filter: THREE.NearestFilter };
     this.pages = new VoxelShaderGrids({ side: nodeBricks }, page);
     this.pageBounds = new VoxelShaderGrids({ side: nodeBricks }, page);
-    this.nodePages = new StoresInStep([this.pages, this.pageBounds]);
+    this.lightPages = new VoxelShaderGrids({ side: nodeBricks }, page);
+    this.nodePages = new StoresInStep([this.pages, this.pageBounds, this.lightPages]);
   }
 
   /** Bricks resident. */
@@ -135,7 +143,7 @@ export class FarBrickAtlas {
   }
 
   get gpuBytes(): number {
-    return this.distance.gpuBytes + this.colours.gpuBytes + this.glows.gpuBytes + this.pages.gpuBytes + this.pageBounds.gpuBytes;
+    return this.distance.gpuBytes + this.colours.gpuBytes + this.glows.gpuBytes + this.pages.gpuBytes + this.pageBounds.gpuBytes + this.lightPages.gpuBytes + this.lights.gpuBytes;
   }
 
   /** A node's brick table (its bricks' regions as {@link add} gave them); its page's origin (null: no brick stored). */
@@ -143,7 +151,26 @@ export class FarBrickAtlas {
     if (regions.length === 0) return null;
     const at = this.nodePages.allocate(renderer);
     this.writePage(renderer, at, b, regions, octants);
+    // A page handed out again holds its last node's light.
+    if (this.lit) this.lightPages.upload(renderer, at, new Uint8Array(b.bricks.length * 4));
     return at;
+  }
+
+  /** A node's light page: a light region and a code a brick ({@link lightPages}). */
+  writeLightPage(renderer: VoxelGridRenderer, at: THREE.Vector3, table: Uint8Array): void {
+    this.lit = true;
+    this.lightPages.upload(renderer, at, table);
+  }
+
+  /** A light brick's samples in a region of their own; its origin. */
+  addLight(renderer: VoxelGridRenderer, light: Uint8Array): THREE.Vector3 {
+    const at = this.lightBricks.allocate(renderer);
+    this.lights.upload(renderer, at, light);
+    return at;
+  }
+
+  removeLight(at: THREE.Vector3): void {
+    this.lightBricks.release(at);
   }
 
   /**
@@ -267,12 +294,14 @@ export class FarBrickAtlas {
    */
   beginTrim(moving: boolean): boolean {
     const bricks = this.bricks.beginTrim(moving);
-    return this.nodePages.beginTrim(moving) || bricks;
+    // The light's regions never move (the light pages name them): only their free end goes.
+    const lights = this.lightBricks.beginTrim(false);
+    return this.nodePages.beginTrim(moving) || bricks || lights;
   }
 
   /** Its size is changing: a larger or a smaller atlas is being filled. */
   get changing(): boolean {
-    return this.bricks.changing || this.nodePages.changing;
+    return this.bricks.changing || this.nodePages.changing || this.lightBricks.changing;
   }
 
   /**
@@ -284,14 +313,16 @@ export class FarBrickAtlas {
   frame(renderer: VoxelGridRenderer, bytes: number): FarAtlasStep {
     const b = this.bricks.frame(renderer, bytes);
     const p = this.nodePages.frame(renderer, bytes - b.bytes);
-    if (b.trimmed === null && p.trimmed === null) return { bytes: b.bytes + p.bytes, trimmed: null };
+    const l = this.lightBricks.frame(renderer, bytes - b.bytes - p.bytes);
+    const done = b.bytes + p.bytes + l.bytes;
+    if (b.trimmed === null && p.trimmed === null) return { bytes: done, trimmed: null };
     const bricks = new Map((b.trimmed ?? []).map((m) => [regionKey(m.from), m.to]));
     const pages = new Map((p.trimmed ?? []).map((m) => [regionKey(m.from), m.to]));
     // The moved pages' tables under their new origins (the old and new origins never overlap: new ones were free).
     const tables = (p.trimmed ?? []).map((m) => [m.to, this.tables.get(regionKey(m.from))] as const);
     for (const from of pages.keys()) this.tables.delete(from);
     for (const [to, table] of tables) if (table !== undefined) this.tables.set(regionKey(to), table);
-    return { bytes: b.bytes + p.bytes, trimmed: { bricks, pages } };
+    return { bytes: done, trimmed: { bricks, pages } };
   }
 
   dispose(): void {
@@ -301,6 +332,8 @@ export class FarBrickAtlas {
     this.glows.dispose();
     this.pages.dispose();
     this.pageBounds.dispose();
+    this.lightPages.dispose();
+    this.lights.dispose();
   }
 }
 

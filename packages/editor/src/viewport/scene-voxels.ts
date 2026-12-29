@@ -61,9 +61,10 @@ import type { QualityLevelConfig } from '@thirdlight/project-model';
 import { resolveVoxelWorld, type ResolvedVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
 import { structureGridBox } from '@thirdlight/project-model/voxel-structure';
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
-import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, WORLD_GRID_ID, worldRelief, type GridPlacement, type PlacedGrid, type ReliefSettings } from '@thirdlight/voxel';
+import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, WORLD_GRID_ID, worldRelief, type FarLightLook, type GridPlacement, type PlacedGrid, type ReliefSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import { CoverTintsHeld, VoxelKitMeshes, VoxelWorldDraws, drawnLevelsOf, type VoxelDrawnLevels, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
+import { routeFarLight } from '../voxel-world/far-light-read';
 import { backendCoverTintHost, pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
 import * as THREE from 'three';
 import type { ProjectedEntity } from '../session/projection';
@@ -453,6 +454,9 @@ export class SceneVoxels {
       residency: { level: () => adapter().qualityLevelSettings?.() ?? null, memory: () => adapter().pageMemory?.() ?? null },
       // The material pool streams textures by distance from the view's camera.
       eye: () => adapter().cameraEye?.() ?? null,
+      // The far light baked for the looks (the scene's own, one an environment preset), as Play reads it.
+      ...(this.host.source !== null ? { farLight: (world: string) => routeFarLight(world, this.host.source!.url(world), this.host.source!.headers) } : {}),
+      lamps: () => adapter().localLights?.() ?? null,
       // The worlds' answers of the rooms the see-through subjects stand in (the view's previews cut and fade them).
       // The liquid draws with the view's material library (its clock, the waves' wind, the tier's terms, graphs).
       fluid: () => adapter().materialLibrary?.()?.fluid ?? null,
@@ -736,6 +740,16 @@ export class SceneVoxels {
   }
 
   /** A world's route as the backend answers it now (its manifest, its grids' files, places, last regenerate reports and hand-edit counts); null: no source or not read. */
+  /** What lights a world's far view as it is shown now (a bake of its far light is made of it). */
+  farLightLook(world: string, frame: () => Promise<void>): Promise<FarLightLook | string> {
+    return this.draws.farLightLook(world, frame);
+  }
+
+  /** A world's far light was baked or taken away. */
+  lightBaked(world: string): void {
+    this.draws.lightBaked(world);
+  }
+
   async worldInfo(world: string): Promise<Record<string, unknown> | null> {
     const source = this.host.source;
     if (source === null) return null;

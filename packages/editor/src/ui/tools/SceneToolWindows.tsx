@@ -12,10 +12,12 @@ import { editLevel } from '../../session/quality-presets';
 import { alignSkyToKeyLight } from '../../viewport/sky-align';
 import { skyTurnDegrees } from '@thirdlight/three-adapter';
 import { EnvironmentPanel } from '../EnvironmentPanel';
+import { voxelWorldsOf } from '../../viewport/far-light-run';
 import { surfaceBakeIsStale } from '../../viewport/lighting-bake-run';
 import { qualityLevelsOf } from '@thirdlight/project-model/limits';
 import type { QualityLevelConfig } from '@thirdlight/project-model';
 import { LightingPanel, type LevelLightingEdit, type SceneLightingNow } from '../LightingPanel';
+import { FarLightSection } from '../FarLightSection';
 import { ScenePlanePanel } from '../ScenePlanePanel';
 import { refusal } from '../shell/commands';
 import type { SceneHeaderView } from '../Hierarchy';
@@ -106,6 +108,7 @@ export function SceneToolWindows(p: SceneToolWindowsProps): JSX.Element | null {
   // Every scene in index order (the open ones and the closed ones; App re-renders when they change).
   const scenes: SceneChoice[] = (p.clientRef.current?.projection.scenes ?? []).map((r) => ({ sceneId: r.sceneId, name: r.name }));
   const { environment, sceneLook, lighting } = p.content;
+  const farWorlds = active === null ? [] : voxelWorldsOf(p.entities, active.sceneId);
   const { saveEnvironment, saveSceneEnvironment, materialError } = p.docCmds;
   const b = p.bake;
   const body = (id: ToolWindowId): JSX.Element =>
@@ -152,6 +155,7 @@ export function SceneToolWindows(p: SceneToolWindowsProps): JSX.Element | null {
         onClear={() => void b.clearBake()}
         onBakeLighting={() => void b.bakeLighting()}
         lightingUnavailable={b.lightingUnavailable}
+        far={farWorlds.length === 0 ? null : <FarLightSection clientRef={p.clientRef} worlds={farWorlds} sceneId={active.sceneId} presets={environment?.presets ?? []} busy={b.bakeBusy !== null} onBake={() => void b.bakeFarLight()} onClear={b.clearFar} />}
         preview={b.sceneLighting}
         onPreview={b.setSceneLighting}
         drawn={drawn}

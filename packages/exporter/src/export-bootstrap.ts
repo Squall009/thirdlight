@@ -31,7 +31,7 @@
  */
 import { canQuitFromOrigin, classifySystem, JOIN_QUERY, sha256HexAsync } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
-import { createStartTimings, openRuntimeContent, shippedVoxelPorts, type HostDom, type HostDomNode } from '@thirdlight/game-host';
+import { createStartTimings, openRuntimeContent, shippedVoxelLight, shippedVoxelPorts, type HostDom, type HostDomNode } from '@thirdlight/game-host';
 import { exportWebGpuCheck, showStartFailed, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
 import { SCRIPT_ERROR_PROBLEM, type RuntimeSnapshot, type SimulationModuleSpec } from '@thirdlight/runtime';
 // The simulation module specs this manifest names (generated per export; nothing else is linked).
@@ -138,7 +138,7 @@ async function main(): Promise<void> {
       filesRoot: new URL('./', document.baseURI).href,
       physics3dUrl: new URL(EXPORT_PHYSICS_3D_PATH, location.href).href,
       // The simulation worker reads the worlds' files under the page's folder; the page's own simulation through this page's reader.
-      ...(voxelWorlds.length > 0 ? { voxels: { root: new URL('./', document.baseURI).href, worlds: voxelWorlds, ports: () => shippedVoxelPorts({ worlds: voxelWorlds, io, workerUrl: voxelWorkerUrl }), plants: { whole: async (world: string) => voxelWorlds.find((w) => w.world === world)?.plants ?? [] } } } : {}),
+      ...(voxelWorlds.length > 0 ? { voxels: { root: new URL('./', document.baseURI).href, worlds: voxelWorlds, ports: () => shippedVoxelPorts({ worlds: voxelWorlds, io, workerUrl: voxelWorkerUrl }), light: shippedVoxelLight({ worlds: voxelWorlds, io }), plants: { whole: async (world: string) => voxelWorlds.find((w) => w.world === world)?.plants ?? [] } } } : {}),
       decoderBase: EXPORT_DECODER_BASE,
       // The player's browser and system families (ctx.system), read once here; only the two names go on.
       system: classifySystem(navigator.userAgent, navigator.maxTouchPoints),

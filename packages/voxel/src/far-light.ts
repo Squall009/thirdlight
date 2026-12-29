@@ -8,7 +8,7 @@
  *   (irradiance), so a dark street and a lamp's foot both keep steps the eye does not see, then the sun's share.
  *   Samples off the surface take their neighbours' light ({@link spreadFarLight}): a filtered read meets no black.
  * - **A tile** (`TLFL`) holds the nodes of {@link FAR_LIGHT_TILE_NODES}² node columns of one level: a table, then each
- *   node's samples a channel at a time, deflated alone (a page inflates only the nodes it draws, off its main thread).
+ *   node's brick table and its samples a channel at a time, deflated alone (a page inflates only the nodes it draws, off its main thread).
  * - **A key** a node ({@link farLightKey}: its bricks' own bytes) says which bricks its light was made for. A node
  *   built again since has another, and is drawn without the bake until it is baked again.
  */
@@ -158,6 +158,8 @@ export interface FarLightNode {
   readonly ny: number;
   readonly nz: number;
   readonly key: number;
+  /** The node's brick table (as `FarBricks.bricks`): what a finer node reads its light by, holding no bricks of this one. */
+  readonly bricks: ArrayLike<number>;
   /** {@link FAR_LIGHT_BYTES} bytes a sample, in the bricks' sample order. */
   readonly light: Uint8Array;
 }
@@ -166,8 +168,10 @@ export interface FarLightNode {
 export function encodeFarLightTile(level: number, nodes: readonly FarLightNode[], deflate: (b: Uint8Array) => Uint8Array): Uint8Array {
   const packed = nodes.map((n) => {
     const samples = n.light.length / FAR_LIGHT_BYTES;
-    const planes = new Uint8Array(n.light.length);
-    for (let i = 0; i < samples; i++) for (let c = 0; c < FAR_LIGHT_BYTES; c++) planes[c * samples + i] = n.light[i * FAR_LIGHT_BYTES + c]!;
+    const places = n.bricks.length;
+    const planes = new Uint8Array(places + n.light.length);
+    for (let i = 0; i < places; i++) planes[i] = n.bricks[i]! + 1;
+    for (let i = 0; i < samples; i++) for (let c = 0; c < FAR_LIGHT_BYTES; c++) planes[places + c * samples + i] = n.light[i * FAR_LIGHT_BYTES + c]!;
     return deflate(planes);
   });
   let at = HEAD + ENTRY * nodes.length;
@@ -183,7 +187,7 @@ export function encodeFarLightTile(level: number, nodes: readonly FarLightNode[]
     v.setInt32(o + 4, n.ny, true);
     v.setInt32(o + 8, n.nz, true);
     v.setUint32(o + 12, n.key, true);
-    v.setUint32(o + 16, n.light.length, true);
+    v.setUint32(o + 16, n.bricks.length + n.light.length, true);
     v.setUint32(o + 20, at, true);
     v.setUint32(o + 24, packed[i]!.length, true);
     out.set(packed[i]!, at);
@@ -195,7 +199,7 @@ export function encodeFarLightTile(level: number, nodes: readonly FarLightNode[]
 /** A node's entry in a tile. */
 export interface FarLightEntry {
   readonly key: number;
-  /** Bytes of its samples' light once inflated. */
+  /** Its bytes once inflated ({@link farLightOf} reads them). */
   readonly bytes: number;
   /** Its deflated bytes (a view of the tile's). */
   readonly packed: Uint8Array;
@@ -219,12 +223,17 @@ export function readFarLightTile(bytes: Uint8Array): { readonly level: number; r
   return { level: bytes[5]!, nodes };
 }
 
-/** A node's samples' light from its entry's inflated bytes (a channel at a time) to four bytes a sample. */
-export function farLightSamples(planes: Uint8Array): Uint8Array {
+/**
+ * A node's light from its entry's inflated bytes: `bricks`, by place in the node (x + y · side + z · side²) one more
+ * than the brick's number (0: none there), and `light`, four bytes a sample (stored a channel at a time).
+ */
+export function farLightOf(bytes: Uint8Array): { readonly bricks: Uint8Array; readonly light: Uint8Array } {
+  const places = bytes.length % (DISTANCE_BRICK_SAMPLES * FAR_LIGHT_BYTES);
+  const planes = bytes.subarray(places);
   const samples = planes.length / FAR_LIGHT_BYTES;
-  const out = new Uint8Array(planes.length);
-  for (let i = 0; i < samples; i++) for (let c = 0; c < FAR_LIGHT_BYTES; c++) out[i * FAR_LIGHT_BYTES + c] = planes[c * samples + i]!;
-  return out;
+  const light = new Uint8Array(planes.length);
+  for (let i = 0; i < samples; i++) for (let c = 0; c < FAR_LIGHT_BYTES; c++) light[i * FAR_LIGHT_BYTES + c] = planes[c * samples + i]!;
+  return { bricks: bytes.slice(0, places), light };
 }
 
 /**

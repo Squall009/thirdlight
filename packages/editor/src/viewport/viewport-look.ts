@@ -129,6 +129,11 @@ export class ViewportLook {
     this.host.requestRender();
   }
 
+  /** The blend previewed now (null: the authored look). */
+  get previewed(): { weights: readonly (readonly [string, number])[]; overrides?: EnvironmentBlendView['overrides'] } | null {
+    return this.envPreview;
+  }
+
   previewEnvironmentBlend(view: { weights: readonly (readonly [string, number])[]; overrides?: EnvironmentBlendView['overrides'] } | null, tagBits?: ReadonlyMap<string, number>): void {
     this.envPreview = view === null ? null : { weights: view.weights, overrides: view.overrides ?? {}, target: null, progress: 1 };
     if (tagBits !== undefined) this.envPreviewTags = tagBits;

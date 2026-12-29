@@ -660,7 +660,10 @@ export const TOOL_DETAILS = {
     'what WebGL 2, the low quality tier and exports draw, and what live tiers start from. The same run as the Lighting window\'s "Bake lighting" (its changes go through the commands: ' +
     'publishAsset, setLighting). Lights\' modes decide what is saved: baked lights\' direct light and bounce, mixed lights\' bounce (their direct light stays per pixel), realtime lights nothing. ' +
     'sceneId must be the scene the editor has open (scene_not_open otherwise). Waits for the bake (timeoutMs, default 20 minutes) and returns what it saved; a bake still running when it stops ' +
-    'waiting is reported with its jobId (call again with jobId to wait on). One bake at a time per project (bake_busy).',
+    'waiting is reported with its jobId (call again with jobId to wait on). One bake at a time per project (bake_busy). ' +
+    'far: true bakes the far light of the scene\'s voxel worlds instead: the shadowed sun and the indirect light of what is drawn past the near field, once for the scene\'s own look and once an environment preset (a locked time of day), ' +
+    'drawn at every quality level while that look is shown whole with its sun; a look on its way to another, or a changed sun, is lit as without. It is kept beside the far cache (derived, no undo step), ships with builds, and runs on the backend\'s processor threads. ' +
+    'Bake again after changing the sun, the sky, lamps, voxel materials or much of the world (ground edited since draws without it).',
   tl_studio:
     'What of the project came from Thirdlight Studio, the owner\'s asset program on a server of its own, when one is set up. A delivery is files in the game folder with a receipt beside them ' +
     '(<name>.studio.json, never edited by hand); Studio compares them with what it makes now. assets names them by asset id, by their name in Studio or by the receipt. ' +
@@ -874,7 +877,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
     'projectPath inspects a file already in the game folder; pack builds a KTX2 texture (array) from texture assets; jobExport imports an asset tool\'s export; ' +
     'writeTo writes a file into the game folder (then tl_command importAssets {folder}); addPack "basic-kit" adds the engine\'s Basic Kit as the project\'s own items, "flocks" its flocks of birds and fish, "townspeople" its people with a day of their own, "guards" its opponents and allies who fight from cover, "breakable-concrete" a voxel wall that breaks in layers.',
   tl_content_job: TOOL_DETAILS.tl_content_job,
-  tl_bake_lighting: 'Bake a scene\'s lighting in the editor (WebGPU): the live lighting run until it settles and saved as the scene\'s bake (what WebGL 2, the low tier and exports draw). Waits for it and returns what it saved.',
+  tl_bake_lighting: 'Bake a scene\'s lighting in the editor (WebGPU): the live lighting run until it settles and saved as the scene\'s bake (what WebGL 2, the low tier and exports draw), or with far: true its voxel worlds\' far light, one a look. Waits for it and returns what it saved.',
   tl_studio:
     'The project\'s assets that Thirdlight Studio made (the owner\'s asset program, if one is set up): which are out of date and why (action "look"), brought up to date as one undo step ("update"), ' +
     'kept as they are ("keep") or offered again ("offer"); what one is made by ("settings"), and made by other settings ("change": width, colour, preset). What would break something, or replace somebody\'s own change, says so first (confirm) and waits for anyway.',

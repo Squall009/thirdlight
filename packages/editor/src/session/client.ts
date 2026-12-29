@@ -7,6 +7,7 @@
  * asset uploads, project-file imports and content jobs.
  */
 
+import type { FarLightInfo } from '../viewport/far-light-run';
 import type { FolderImportView } from './folder-upload';
 import { makeRequestId, type MutationResponse, type Origin } from './envelope';
 import { type AssetView } from './content-projection';
@@ -1009,6 +1010,19 @@ export class SessionClient extends SessionClientCore {
     if (!res.ok) throw new Error(`far info read failed (HTTP ${res.status})`);
     const info = (await res.json()) as { fine?: { bakeLevel: number; baking: boolean; paused: boolean; failed?: string; levels: Array<{ level: number; done: number; total: number }> } };
     return info.fine ?? null;
+  }
+
+  /**
+   * A voxel world's baked far light (its bakes, the one running), first with `ask` done: a bake of these looks started,
+   * the running one stopped, or a scene's bakes taken away. A refusal in words.
+   */
+  async farLight(world: string, ask?: { readonly looks: readonly unknown[] } | { readonly cancel: true } | { readonly clear: true; readonly sceneId?: string; readonly presetId?: string }): Promise<FarLightInfo | string> {
+    const path = `/projects/${this.cfg.projectId}/voxels/${encodeURIComponent(world)}/light`;
+    try {
+      return await this.request<{ ok: true } & FarLightInfo>(path, ask === undefined ? { method: 'GET' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ask) });
+    } catch (e) {
+      return this.describeError(e).message;
+    }
   }
 
   /** A model version's distance-field file (bricks and surfels; null: the model has nothing to make one of). */

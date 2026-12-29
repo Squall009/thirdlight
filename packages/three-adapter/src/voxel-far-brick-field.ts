@@ -24,7 +24,7 @@ import type { VoxelShaderGrids } from './voxel-grid-store';
 import { addHeaviest, heaviestTwo } from './voxel-surface-sets';
 
 const TSL: N = TSLTyped;
-const { abs, clamp, dot, float, floor, ivec3, length, max, min, mix, mod, normalize, round, select, sign, smoothstep, texture3D, uniform, vec3 } = TSL;
+const { abs, clamp, dot, float, floor, ivec3, length, max, min, mix, mod, normalize, round, select, sign, smoothstep, texture3D, uniform, vec3, vec4 } = TSL;
 
 /**
  * Where a hit's brick is told to the shade (the visibility texel's first float): its node's page as a number (the
@@ -42,6 +42,8 @@ export interface FarBrickStores {
   readonly glows: VoxelShaderGrids;
   readonly pages: VoxelShaderGrids;
   readonly pageBounds: VoxelShaderGrids;
+  readonly lightPages: VoxelShaderGrids;
+  readonly lights: VoxelShaderGrids;
 }
 
 /** The atlas's texture nodes and the reads of a brick at a point (brick cells, 0–8 an axis inside it). */
@@ -53,6 +55,10 @@ export class FarBrickTextures {
   readonly glows: N;
   readonly pages: N;
   readonly pageBounds: N;
+  /** The nodes' light pages and the baked light's samples (voxel-far-baked-light.ts), filtered. */
+  readonly lightPages: N;
+  readonly lights: N;
+  private readonly invLightSide = uniform(new THREE.Vector3(1, 1, 1));
   /** The baked samples unfiltered: a fine brick's look words. */
   readonly looks: N;
   private readonly invSide = uniform(new THREE.Vector3(1, 1, 1));
@@ -69,6 +75,8 @@ export class FarBrickTextures {
     this.looks = texelTexture3D(stores.colours.texture);
     this.pages = texelTexture3D(stores.pages.texture);
     this.pageBounds = texelTexture3D(stores.pageBounds.texture);
+    this.lightPages = texelTexture3D(stores.lightPages.texture);
+    this.lights = texture3D(stores.lights.texture);
     this.pageSide = stores.pages.layout.side;
     this.sides(stores.distance.texture);
     this.pageSizes(stores.pages.texture);
@@ -89,6 +97,15 @@ export class FarBrickTextures {
     stores.pages.onTexture = (tex) => {
       (this.pages as unknown as { value: THREE.Texture }).value = tex;
       this.pageSizes(tex);
+      this.version += 1;
+    };
+    stores.lightPages.onTexture = (tex) => {
+      (this.lightPages as unknown as { value: THREE.Texture }).value = tex;
+      this.version += 1;
+    };
+    stores.lights.onTexture = (tex) => {
+      (this.lights as unknown as { value: THREE.Texture }).value = tex;
+      (this.invLightSide.value as THREE.Vector3).set(1 / tex.image.width, 1 / tex.image.height, 1 / tex.image.depth);
       this.version += 1;
     };
     stores.pageBounds.onTexture = (tex) => {
@@ -128,6 +145,24 @@ export class FarBrickTextures {
   pageEntry(page: N, cell: N): N {
     const at = page.add(cell);
     return this.pages.load(ivec3(round(at.x), round(at.y), round(at.z)));
+  }
+
+  /**
+   * The baked light at a hit (brick cells) of the brick at `cell` of the node whose page is `page`: what surrounds it
+   * gives (irradiance as shares of the bake's `max`, in `rgb`) and the share of the sun it sees (`a`); `held` 0 where
+   * no light was baked for the brick. As `farLightPlace`: the brick's own light, or its part of a coarser brick's.
+   */
+  bakedLight(page: N, cell: N, p: N): { light: N; held: N } {
+    const at = page.add(cell);
+    const e = this.lightPages.load(ivec3(round(at.x), round(at.y), round(at.z))).toVar();
+    const code = round(e.a.mul(255)).toVar();
+    const s = select(code.lessThan(1.5), float(1), select(code.lessThan(9.5), float(2), float(4))).toVar();
+    const c = select(code.lessThan(1.5), float(0), code.sub(select(code.lessThan(9.5), float(2), float(10)))).toVar();
+    const corner = vec3(mod(c, s), mod(floor(c.div(s)), s), floor(c.div(s.mul(s))));
+    const q = corner.mul(DISTANCE_BRICK_CELLS).add(inBrick(p)).div(s);
+    const v = this.lights.sample(round(e.rgb.mul(255)).mul(DISTANCE_BRICK_SIDE).add(q).add(0.5).mul(this.invLightSide)).level(float(0)).toVar();
+    const v2 = v.rgb.mul(v.rgb);
+    return { light: vec4(v2.mul(v2), v.a), held: select(code.lessThan(0.5), float(0), float(1)) };
   }
 
   /** A hit's brick (the visibility texel's first float) to its atlas region in bricks, and whether its page holds one. */
@@ -250,17 +285,18 @@ export class FarBrickTextures {
   }
 
   /**
-   * A hit's normal, colour and glow: as {@link softNormal}, {@link colour} and {@link glow}, or, for a ray that started
+   * A hit's normal, colour and glow (and the colour unoccluded, `open`): as {@link softNormal}, {@link colour} and {@link glow}, or, for a ray that started
    * inside the solid and never left it (`inside`), the ground's look seen from above (its baked colour, unoccluded,
    * facing up), so a view from under a coarse stand-in's surface reads as ground rather than as its cells' sides.
    */
-  shade(region: N, p: N, facing: N, inside: N, page: N, cell: N): { normal: N; colour: N; glow: N } {
+  shade(region: N, p: N, facing: N, inside: N, page: N, cell: N): { normal: N; colour: N; glow: N; open: N } {
     // One read for both colours (a node used twice would be read twice).
     const c = this.colours.sample(region.add(inBrick(p)).add(0.5).mul(this.invSide)).level(float(0)).toVar();
     return {
       normal: select(inside, vec3(0, 1, 0), this.softNormal(page, cell, region, p, facing)),
       colour: select(inside, c.rgb, c.rgb.mul(openOcclusion(c.a))),
       glow: this.glow(region, p, c.rgb),
+      open: c.rgb,
     };
   }
 }

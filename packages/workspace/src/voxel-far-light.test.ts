@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
-import { bakedFarBricks, chunkGrid, createWorldStore, FAR_LIGHT_FILE_RE, farLightKey, farLightSamples, readFarLightTile, SHAPE_FULL, VOXEL_ROLE, type FarLightLook } from '@thirdlight/voxel';
+import { bakedFarBricks, chunkGrid, createWorldStore, FAR_LIGHT_FILE_RE, farLightKey, farLightOf, readFarLightTile, SHAPE_FULL, VOXEL_ROLE, type FarLightLook } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FarCacheReader } from './voxel-far-cache';
 import { buildFarCache } from './voxel-far-build';
@@ -49,7 +49,7 @@ function nodesOf(dir: string, id: string): Map<string, { key: number; samples: U
     const m = FAR_LIGHT_FILE_RE.exec(f);
     if (m === null || m[1] !== id) continue;
     const t = readFarLightTile(new Uint8Array(readFileSync(join(dir, f))));
-    for (const [k, e] of t.nodes) out.set(`${t.level}:${k}`, { key: e.key, samples: farLightSamples(new Uint8Array(inflateRawSync(e.packed))) });
+    for (const [k, e] of t.nodes) out.set(`${t.level}:${k}`, { key: e.key, samples: farLightOf(new Uint8Array(inflateRawSync(e.packed))).light });
   }
   return out;
 }

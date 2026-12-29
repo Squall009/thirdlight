@@ -96,6 +96,7 @@ import { ViewGround } from './view-ground';
 import { ViewHint } from './view-hint';
 import { SceneViewLighting } from './lighting-view';
 import { SceneVoxels, structureOnRay, type SceneVoxelsSource } from './scene-voxels';
+import type { FarLightLook } from '@thirdlight/voxel';
 import type { FarView } from '../voxel-world/range-world';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 
@@ -656,14 +657,22 @@ export class Viewport {
   bakeLighting(o: Omit<SurfaceBakeOptions, 'frame'>): Promise<SurfaceBakeOutcome> {
     const adapter = this.adapter;
     if (adapter.bakeLighting === undefined) return Promise.resolve({ ok: false, message: 'this view cannot bake lighting' });
-    const frame = (): Promise<void> =>
-      new Promise((resolve) => {
-        requestAnimationFrame(() => {
-          if (this.adapter === adapter) this.frame();
-          resolve();
-        });
+    return adapter.bakeLighting({ ...o, frame: () => this.drawnFrame(adapter) }).finally(() => this.requestRender());
+  }
+
+  /** The next animation frame, drawn whether or not anything else asks for one. */
+  private drawnFrame(adapter = this.adapter): Promise<void> {
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        if (this.adapter === adapter) this.frame();
+        resolve();
       });
-    return adapter.bakeLighting({ ...o, frame }).finally(() => this.requestRender());
+    });
+  }
+
+  /** What lights a voxel world's far view as it is shown now, once its sky has settled (`runFarLightBake`); why not, in words. */
+  farLightLook(world: string): Promise<FarLightLook | string> {
+    return this.voxels.farLightLook(world, () => this.drawnFrame());
   }
 
   /**
@@ -690,6 +699,9 @@ export class Viewport {
    * Null: back to the authored look. `tagBits`: the project's tag registry
    * (name → bit) for presets that name lights by tag.
    */
+  environmentPreview(): { weights: readonly (readonly [string, number])[]; overrides?: EnvironmentBlendView['overrides'] } | null {
+    return this.look.previewed;
+  }
   previewEnvironmentBlend(view: { weights: readonly (readonly [string, number])[]; overrides?: EnvironmentBlendView['overrides'] } | null, tagBits?: ReadonlyMap<string, number>): void {
     this.look.previewEnvironmentBlend(view, tagBits);
   }
@@ -1141,6 +1153,7 @@ export class Viewport {
    * - `listen`: the feed's voxel changes (the structure mode's counts and misfits); returns the unsubscribe;
    * - `listenFar`: what each world's distant view misses of its changes, whenever that changes; returns the
    *   unsubscribe; `farNow`: a world's follows them now, those an edit mode holds too;
+   * - `lightBaked`: a world's far light was baked or taken away (its bakes are read again);
    * - `waterLeaks`: where the water bodies leak (the backend's reports), marked in the view (an empty list: none);
    * - `splineMarks`: the cells splines' last writes left alone or could not keep, marked the same way;
    * - `coverClear`: the boxes of the props ground cover keeps clear of, as the view last read them (null: none);
@@ -1160,6 +1173,7 @@ export class Viewport {
     listen: (listener: (c: VoxelsChangedPayload) => void): (() => void) => this.voxels.listen(listener),
     listenFar: (listener: (world: string, view: FarView) => void): (() => void) => this.voxels.farViews.listen(listener),
     farNow: (world: string): void => this.voxels.farViews.now(world),
+    lightBaked: (world: string): void => this.voxels.lightBaked(world),
     waterLeaks: (marks: readonly WaterLeakMark[]): void => {
       this.voxels.waterLeaks(marks);
       // Where the marks stand (tests read them).

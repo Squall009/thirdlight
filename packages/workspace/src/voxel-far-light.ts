@@ -108,6 +108,8 @@ export interface FarLightPart {
   /** Its place in the task's nodes. */
   readonly node: number;
   readonly key: number;
+  /** Its brick table. */
+  readonly bricks: Int32Array;
   readonly samples: number;
   readonly at: Uint32Array;
   /** {@link FAR_LIGHT_BYTES} bytes a sample of {@link at}, for each look in turn. */
@@ -211,12 +213,12 @@ export function runFarLightTask(t: FarLightTask): FarLightTaskResult {
   const c0: [number, number, number] = [Math.floor((from[0]! - margin) / edge), s.rows[0], Math.floor((from[1]! - margin) / edge)];
   const c1 = [Math.ceil((from[0]! + span + margin) / edge), s.rows[1] + 1, Math.ceil((from[1]! + span + margin) / edge)];
   // The samples first: a square of nothing but sky and air reads no cells.
-  const parts: Array<{ node: number; key: number; samples: number; at: number[]; p: number[] }> = [];
+  const parts: Array<{ node: number; key: number; bricks: Int32Array; samples: number; at: number[]; p: number[] }> = [];
   t.nodes.forEach(([level, nx, ny, nz], node) => {
     const n = { level, nx, ny, nz };
     const b = bricksOf(reader, n);
     if (b === null || b.samples.length === 0) return;
-    const part = { node, key: farLightKey(b), samples: b.samples.length, at: [] as number[], p: [] as number[] };
+    const part = { node, key: farLightKey(b), bricks: b.bricks, samples: b.samples.length, at: [] as number[], p: [] as number[] };
     farLightPoints(n, edge, b, (i, p, g, cell) => {
       // A point past the last square's edge (a node's far side) is the next square's; every node's squares are all asked.
       if (Math.floor(p[0]! / span) !== t.tx || Math.floor(p[2]! / span) !== t.tz) return;
@@ -260,7 +262,7 @@ export function runFarLightTask(t: FarLightTask): FarLightTaskResult {
     }
     const lit = new Uint8Array(keep.length * FAR_LIGHT_BYTES * tracers.length);
     for (let l = 0; l < tracers.length; l++) lit.set(light.subarray(l * n * FAR_LIGHT_BYTES, (l * n + keep.length) * FAR_LIGHT_BYTES), l * keep.length * FAR_LIGHT_BYTES);
-    return { node: part.node, key: part.key, samples: part.samples, at: Uint32Array.from(keep), light: lit };
+    return { node: part.node, key: part.key, bricks: part.bricks, samples: part.samples, at: Uint32Array.from(keep), light: lit };
   });
   return { tx: t.tx, tz: t.tz, nodes: t.nodes, parts: made };
 }
@@ -281,6 +283,7 @@ interface Pending {
   readonly n: MipNode;
   waits: number;
   key: number;
+  bricks: Int32Array;
   has: Uint8Array | null;
   /** A look's bytes each. */
   light: Uint8Array[];
@@ -364,7 +367,7 @@ export async function bakeFarLight(worldDir: string, farDir: string, dir: string
       s.nodes.push(id);
       waits++;
     }
-    pending.set(nodeId(id), { n, waits, key: 0, has: null, light: [] });
+    pending.set(nodeId(id), { n, waits, key: 0, bricks: new Int32Array(0), has: null, light: [] });
   }
   const tasks = [...squares.values()].map((s): FarLightTask => ({ shared, ...s }));
   const createdAt = (opts.now ?? (() => new Date().toISOString()))();
@@ -382,7 +385,7 @@ export async function bakeFarLight(worldDir: string, farDir: string, dir: string
   }
   const finish = (p: Pending): void => {
     const t = tiles.get(tileOf(p.n))!;
-    if (p.has !== null) p.light.forEach((light, l) => t.nodes[l]!.push({ nx: p.n.nx, ny: p.n.ny, nz: p.n.nz, key: p.key, light: spreadBlocks(light, p.has!) }));
+    if (p.has !== null) p.light.forEach((light, l) => t.nodes[l]!.push({ nx: p.n.nx, ny: p.n.ny, nz: p.n.nz, key: p.key, bricks: p.bricks, light: spreadBlocks(light, p.has!) }));
     p.has = null;
     p.light = [];
     if (--t.waits > 0) return;
@@ -404,6 +407,7 @@ export async function bakeFarLight(worldDir: string, farDir: string, dir: string
       for (const part of r.parts) {
         const p = pending.get(nodeId(r.nodes[part.node]!))!;
         p.key = part.key;
+        p.bricks = part.bricks;
         p.has ??= new Uint8Array(part.samples);
         if (p.light.length === 0) p.light = asks.map(() => new Uint8Array(part.samples * FAR_LIGHT_BYTES));
         for (let i = 0; i < part.at.length; i++) {
