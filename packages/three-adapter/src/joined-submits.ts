@@ -1,0 +1,309 @@
+/**
+ * The frame's work for the graphics card, handed over in a few lists instead of one per pass.
+ *
+ * three finishes a command buffer for every pass, every group of compute steps and every copy, and submits each by
+ * itself. Each submit costs the browser's graphics process a hand-over to the driver, however little is in it. A
+ * submit here waits for those after it, and they go in one call, in the order they were asked for.
+ *
+ * What is sent at once must not overtake what waits. A buffer written through the queue would change under the waiting
+ * commands that use it, so those go first; every buffer therefore knows whether waiting commands use it, and which part
+ * of it, and a write to what none of them uses passes by. A texture written, a buffer read, anything destroyed, an error scope
+ * and the page's own question whether the card is done send all that waits first.
+ *
+ * What waits goes at the latest when the running task ends (a microtask), and commands that draw to the canvas go at
+ * once: the page may copy or resize the canvas right after drawing.
+ *
+ * One bad command buffer spoils all those submitted with it, so after the first error the device reports everything is
+ * submitted by itself again.
+ */
+
+/** The page flag that joins the submits (`?joinSubmits=on`). Without it every command buffer is submitted by itself: joining is not measured faster yet. */
+export const JOIN_SUBMITS_URL_PARAM = 'joinSubmits';
+
+type Fn = (this: object, ...a: never[]) => unknown;
+type Methods = Record<string, Fn | undefined>;
+
+/** The run of waiting commands something is used by (runs are counted; one that was sent is never named again). */
+interface Used {
+  tlRun?: number;
+}
+interface GpuBuffer extends Used {
+  readonly size: number;
+  /** The same for each {@link UNIT} of it, where bind groups name parts of it. */
+  tlUnits?: Uint32Array;
+}
+/** What a bind group names of a buffer: all of it, or the units from `first` to before `end`. */
+interface Part {
+  readonly buffer: GpuBuffer;
+  readonly first: number;
+  readonly end: number;
+}
+/** A bind group or a render bundle, and the encoder that records one. */
+interface Names extends Used {
+  tlParts?: Part[];
+}
+/** The canvas's texture, a view of it, and commands that draw on it. */
+interface OnCanvas {
+  tlCanvas?: boolean;
+}
+/** A command encoder, the passes it begins and what it finishes: all that is used by what they record. */
+interface Recorded extends OnCanvas {
+  tlUses?: (GpuBuffer | Names)[];
+}
+interface Attachment {
+  readonly view?: OnCanvas;
+  readonly resolveTarget?: OnCanvas;
+}
+interface Queue {
+  submit(list: Iterable<Recorded>): void;
+  writeBuffer(buffer: GpuBuffer, at: number, data: ArrayBuffer | ArrayBufferView, from?: number, count?: number): void;
+  writeTexture(...a: unknown[]): void;
+  copyExternalImageToTexture?(...a: unknown[]): void;
+  onSubmittedWorkDone(): Promise<unknown>;
+}
+export interface JoinableDevice {
+  readonly queue: Queue;
+  createCommandEncoder(d?: object): Recorded;
+  createBindGroup(d: { entries: Iterable<{ resource: unknown }> }): Names;
+  pushErrorScope?(filter: string): void;
+  popErrorScope?(): Promise<unknown>;
+  addEventListener?(type: string, listener: () => void): void;
+}
+
+/** The page's WebGPU classes, whose methods tell what commands use. */
+const CLASSES = ['GPUBuffer', 'GPUTexture', 'GPUQuerySet', 'GPUCommandEncoder', 'GPURenderPassEncoder', 'GPUComputePassEncoder', 'GPURenderBundleEncoder', 'GPUCanvasContext'] as const;
+type Classes = Record<(typeof CLASSES)[number], { readonly prototype: object }>;
+
+/** Bytes: where a bind group's part of a buffer may begin. */
+const UNIT = 256;
+
+/** The run commands join now. */
+let run = 1;
+/** The devices of this page with commands waiting. */
+const waiting = new Set<JoinedSubmits>();
+let taskEnd = false;
+
+const sendAll = (): void => {
+  for (const j of waiting) j.send();
+};
+
+function atTaskEnd(): void {
+  if (taskEnd) return;
+  taskEnd = true;
+  queueMicrotask(() => {
+    taskEnd = false;
+    sendAll();
+  });
+}
+
+/** Stands for the buffers of a bind group or bundle made before the page was prepared: any buffer may be one of them. */
+const ANY: GpuBuffer = { size: 0 };
+const ANY_PART: Part = { buffer: ANY, first: 0, end: Infinity };
+
+/** Commands of this run use `it`. */
+function use(it: GpuBuffer | Names): void {
+  if (it.tlRun === run) return;
+  it.tlRun = run;
+  const parts = (it as Names).tlParts;
+  if (parts === undefined) return;
+  for (const { buffer, first, end } of parts) {
+    if (end === Infinity) buffer.tlRun = run;
+    else (buffer.tlUnits ??= new Uint32Array(Math.ceil(buffer.size / UNIT))).fill(run, first, end);
+  }
+}
+
+/** Whether commands of this run use one of `bytes` bytes of `buffer` from `at` on. */
+function inUse(buffer: GpuBuffer, at: number, bytes: number): boolean {
+  if (buffer.tlRun === run || ANY.tlRun === run) return true;
+  const units = buffer.tlUnits;
+  if (units === undefined) return false;
+  const end = Math.ceil((at + bytes) / UNIT);
+  for (let i = Math.floor(at / UNIT); i < end; i += 1) if (units[i] === run) return true;
+  return false;
+}
+
+/** Replace a method; `before` sees its arguments first. */
+function first(of: object, name: string, before: (this: object, ...a: unknown[]) => void): void {
+  const methods = of as Methods;
+  const was = methods[name];
+  if (was === undefined) return;
+  methods[name] = function (this: object, ...a: unknown[]) {
+    before.apply(this, a);
+    return was.apply(this, a as never[]);
+  } as Fn;
+}
+
+/** `first` for what a pass calls thousands of times a frame: no list of arguments is made for the usual calls. */
+function firstOften(of: object, name: string, before: (this: object, a: never, b: never) => void): void {
+  const methods = of as Record<string, (this: object, ...a: unknown[]) => void>;
+  const was = methods[name]!;
+  methods[name] = function (this: object, a: unknown, b: unknown, c: unknown) {
+    before.call(this, a as never, b as never);
+    // A browser reads an argument that is there and undefined otherwise than one left out in some calls.
+    if (arguments.length === 2) was.call(this, a, b);
+    else if (arguments.length === 3) was.call(this, a, b, c);
+    else was.apply(this, arguments as unknown as unknown[]);
+  };
+}
+
+const buffersOf = (c: Classes) => (x: unknown): x is GpuBuffer => x instanceof (c.GPUBuffer as unknown as new () => object);
+
+const prepared = new WeakSet<object>();
+
+/** Have the page's WebGPU classes tell which buffers commands use, and send what waits before what must not pass it. */
+function prepare(c: Classes): void {
+  if (prepared.has(c.GPUCommandEncoder.prototype)) return;
+  prepared.add(c.GPUCommandEncoder.prototype);
+  const isBuffer = buffersOf(c);
+  /** What `by` (a pass, a command encoder) records uses `it`. */
+  const note = (by: object, it: GpuBuffer | Names | null | undefined): void => {
+    if (it !== null && it !== undefined) (by as Recorded).tlUses?.push(it);
+  };
+  const noteGroup = function (this: object, _: unknown, group: Names | null): void {
+    if (group !== null && group !== undefined) group.tlParts ??= [ANY_PART];
+    note(this, group);
+  };
+  const noteFirst = function (this: object, b: GpuBuffer): void {
+    note(this, b);
+  };
+  const pass = c.GPURenderPassEncoder.prototype;
+  firstOften(pass, 'setBindGroup', noteGroup);
+  firstOften(pass, 'setVertexBuffer', function (_, b: GpuBuffer | null) {
+    note(this, b);
+  });
+  for (const name of ['setIndexBuffer', 'drawIndirect', 'drawIndexedIndirect']) firstOften(pass, name, noteFirst);
+  first(pass, 'executeBundles', function (bundles) {
+    for (const b of bundles as Iterable<Names>) noteGroup.call(this, 0, b);
+  });
+  const compute = c.GPUComputePassEncoder.prototype;
+  firstOften(compute, 'setBindGroup', noteGroup);
+  firstOften(compute, 'dispatchWorkgroupsIndirect', noteFirst);
+
+  const bundle = c.GPURenderBundleEncoder.prototype;
+  const recorded = (e: object): Part[] => ((e as Names).tlParts ??= []);
+  firstOften(bundle, 'setBindGroup', function (_, group: Names | null) {
+    if (group !== null) recorded(this).push(...(group.tlParts ?? [ANY_PART]));
+  });
+  for (const name of ['setIndexBuffer', 'setVertexBuffer', 'drawIndirect', 'drawIndexedIndirect'])
+    first(bundle, name, function (...a) {
+      for (const x of a) if (isBuffer(x)) recorded(this).push({ buffer: x, first: 0, end: Infinity });
+    });
+  keepOn(bundle, 'finish', (from: Names, to: Names) => void (to.tlParts = [...new Set(recorded(from))]));
+
+  const encoder = c.GPUCommandEncoder.prototype;
+  for (const name of ['copyBufferToBuffer', 'copyBufferToTexture', 'copyTextureToBuffer', 'clearBuffer', 'resolveQuerySet'])
+    first(encoder, name, function (...a) {
+      for (const x of a) {
+        const b = isBuffer(x) ? x : (x as { buffer?: unknown } | null | undefined)?.buffer;
+        if (isBuffer(b)) note(this, b);
+      }
+    });
+  first(encoder, 'beginRenderPass', function (d) {
+    for (const a of (d as { colorAttachments: Iterable<Attachment | null> }).colorAttachments) if (a?.view?.tlCanvas === true || a?.resolveTarget?.tlCanvas === true) (this as OnCanvas).tlCanvas = true;
+  });
+  for (const name of ['beginRenderPass', 'beginComputePass']) keepOn(encoder, name, (from: Recorded, to: Recorded) => void (to.tlUses = from.tlUses));
+  keepOn(encoder, 'finish', (from: Recorded, to: Recorded) => {
+    to.tlUses = from.tlUses;
+    if (from.tlCanvas === true) to.tlCanvas = true;
+  });
+
+  first(c.GPUBuffer.prototype, 'mapAsync', sendAll);
+  for (const k of ['GPUBuffer', 'GPUTexture', 'GPUQuerySet'] as const) first(c[k].prototype, 'destroy', sendAll);
+  keepOn(c.GPUCanvasContext.prototype, 'getCurrentTexture', (_, texture: OnCanvas) => void (texture.tlCanvas = true));
+  keepOn(c.GPUTexture.prototype, 'createView', (texture: OnCanvas, view: OnCanvas) => {
+    if (texture.tlCanvas === true) view.tlCanvas = true;
+  });
+}
+
+/** What a method makes takes something over from what made it. */
+function keepOn<T extends object>(of: object, name: string, hand: (from: T, to: T) => void): void {
+  const methods = of as Methods;
+  const was = methods[name]!;
+  methods[name] = function (this: object, ...a: never[]) {
+    const made = was.apply(this, a) as T;
+    hand(this as T, made);
+    return made;
+  } as Fn;
+}
+
+class JoinedSubmits {
+  private readonly held: Recorded[] = [];
+  private failed = false;
+  private readonly submit: Queue['submit'];
+
+  constructor(device: JoinableDevice, isBuffer: (x: unknown) => x is GpuBuffer) {
+    const { queue } = device;
+    this.submit = queue.submit.bind(queue);
+    queue.submit = (list) => this.take(list);
+    const write = queue.writeBuffer.bind(queue);
+    queue.writeBuffer = (buffer, at, data, from = 0, count) => {
+      if (this.held.length > 0) {
+        const each = (data as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT ?? 1;
+        if (inUse(buffer, at, count === undefined ? data.byteLength - from * each : count * each)) this.send();
+      }
+      if (count === undefined) write(buffer, at, data, from);
+      else write(buffer, at, data, from, count);
+    };
+    const send = (): void => this.send();
+    for (const name of ['writeTexture', 'copyExternalImageToTexture', 'onSubmittedWorkDone']) first(queue, name, send);
+    for (const name of ['pushErrorScope', 'popErrorScope', 'destroy']) first(device, name, send);
+    const begin = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (d) => {
+      const e = begin(d);
+      e.tlUses = [];
+      return e;
+    };
+    const bind = device.createBindGroup.bind(device);
+    device.createBindGroup = (d) => {
+      const g = bind(d);
+      g.tlParts = [];
+      for (const { resource } of d.entries) {
+        const { buffer = resource, offset = 0, size } = (resource ?? {}) as { buffer?: unknown; offset?: number; size?: number };
+        if (!isBuffer(buffer)) continue;
+        const whole = offset === 0 && (size === undefined || size >= buffer.size);
+        g.tlParts.push(whole ? { buffer, first: 0, end: Infinity } : { buffer, first: Math.floor(offset / UNIT), end: Math.ceil((offset + (size ?? buffer.size - offset)) / UNIT) });
+      }
+      return g;
+    };
+    device.addEventListener?.('uncapturederror', () => {
+      this.failed = true;
+      this.send();
+    });
+  }
+
+  /** Submitted: wait, or go with all that waits when the canvas is drawn on. */
+  private take(list: Iterable<Recorded>): void {
+    let now = this.failed;
+    for (const c of list) {
+      this.held.push(c);
+      if (c.tlCanvas === true) now = true;
+      if (c.tlUses === undefined) use({ tlParts: [ANY_PART] });
+      else for (const it of c.tlUses) use(it);
+    }
+    waiting.add(this);
+    if (now) this.send();
+    else atTaskEnd();
+  }
+
+  /** Hand over what waits. */
+  send(): void {
+    if (this.held.length === 0) return;
+    const list = this.held.splice(0);
+    run += 1;
+    waiting.delete(this);
+    this.submit(list);
+  }
+}
+
+/** Join the submits of a renderer's device (WebGPU, in a browser that has its classes; false: nothing was changed). */
+export function joinSubmits(renderer: { backend?: { isWebGPUBackend?: boolean; device?: unknown } | null }, search: string, on: object = globalThis): boolean {
+  if (renderer.backend?.isWebGPUBackend !== true || new URLSearchParams(search).get(JOIN_SUBMITS_URL_PARAM) !== 'on') return false;
+  const classes = on as Partial<Classes>;
+  if (!CLASSES.every((k) => typeof classes[k] === 'function')) return false;
+  const device = renderer.backend.device as JoinableDevice;
+  if (prepared.has(device)) return true;
+  prepared.add(device);
+  prepare(classes as Classes);
+  new JoinedSubmits(device, buffersOf(classes as Classes));
+  return true;
+}
