@@ -224,7 +224,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       properties: {
         op: { type: 'string', enum: [...MUTATION_OPS, 'stageScriptLibrary'] },
         args: { type: 'object' },
-        expectedRevision: { type: 'integer', minimum: 0, description: 'required for every op but stageScriptLibrary (which changes no revision); optional for the voxel world ops editVoxels/writeKitTestScene, and then the world\'s revision (a world keeps its own); left out for createVoxelWorld, renameVoxelWorld and deleteVoxelWorld (optional for importHeightmap: the world\'s)' },
+        expectedRevision: { type: 'integer', minimum: 0, description: 'required for every op but stageScriptLibrary (which changes no revision); optional for the voxel world ops editVoxels/writeKitTestScene, and then the world\'s revision (a world keeps its own); left out for createVoxelWorld, renameVoxelWorld and deleteVoxelWorld (optional for importHeightmap and importCity: the world\'s)' },
         requestId: { type: 'string', pattern: '^req-[0-9a-f]{32}$' },
       },
       required: ['op'],
@@ -267,6 +267,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         plants: { type: 'object', description: 'target="voxels": {tiles: [[tx, tz], …]} the large plants of those 256 m tiles' },
         roles: { type: 'object', description: 'target="voxels": {min: [x, y, z], max: [x, y, z]} the world grid\'s cells in that box (metres) counted by role name (barrier cells among them)' },
         heightmap: { type: 'object', description: 'target="voxels" without world: {image, size?, metresPerPixel?, origin?, heights?, noData?} an image of the game folder (where tl_content_upload writeTo writes) read as a heightmap import reads it (size, format; with the placement the extent and heights it would write)' },
+        city: { type: 'object', description: 'target="voxels" without world: {folder} a city\'s table read as importCity reads it: its buildings, styles, and the voxel material each name would take (null: none)' },
         dir: { type: 'string', description: 'target="projectFiles": a folder relative to the game folder ("" = the game folder)' },
         assetId: { type: 'string' },
         prefabId: { type: 'string' },
@@ -1118,7 +1119,7 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
   // Voxel worlds: the project's worlds, or one world's cells and surfaces at points, top heights, large plants by tile.
   if (target === 'voxels') {
     const args: Record<string, unknown> = {};
-    for (const k of ['world', 'points', 'distances', 'heights', 'columns', 'plants', 'roles', 'heightmap'] as const) if (a[k] !== undefined) args[k] = a[k];
+    for (const k of ['world', 'points', 'distances', 'heights', 'columns', 'plants', 'roles', 'heightmap', 'city'] as const) if (a[k] !== undefined) args[k] = a[k];
     const asked = columnsAsked(a.columns);
     if (asked > MCP_QUERY_COLUMNS_MAX) return toolError(`columns asks ${asked} columns; over MCP a read takes at most ${MCP_QUERY_COLUMNS_MAX} (its answer stays small enough for a tool result): ask a smaller box, or send queryVoxels {world, columns} to the backend's HTTP command route (POST /api/v1/projects/<project>/commands), which takes up to 1,048,576 a read`);
     const res = await ctx.client.command(ctx.projectId, { op: 'queryVoxels', args });

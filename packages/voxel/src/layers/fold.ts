@@ -27,6 +27,9 @@
  * - `biome`: per column the biome after the border blend, its first rule
  *   that holds on the composite below giving the top surface's fill cells
  *   their material to its depth (biome-fold.ts);
+ * - `city`: a column its store holds a cell in is the store's from its lowest
+ *   cell up (its ground, its buildings and the air between and over them);
+ *   other columns, and the cells under that, pass;
  * - `props`: composed at read over the compiled cells, never folded in.
  */
 import { CellDelta } from '../cell-delta';
@@ -105,6 +108,11 @@ export type FoldLayer = { readonly id: number; readonly on?: boolean } & (
       /** The biome each grid id names (an id left out passes). */
       readonly biomes: ReadonlyMap<number, BiomeFoldEntry>;
     }
+  | {
+      readonly kind: 'city';
+      /** Its cells over the box (0: air), indexed as the box. */
+      readonly cells: Uint32Array;
+    }
   | { readonly kind: 'props' }
 );
 
@@ -142,6 +150,23 @@ function foldSculpt(box: FoldBox, cells: Uint32Array, dug: Uint32Array): number 
     const now = d !== 0 ? 0 : cells[i] !== 0 ? cells[i]! : was;
     if (now !== was) {
       box.values[i] = now;
+      changed++;
+    }
+  }
+  return changed;
+}
+
+/** A city's columns: from the lowest cell the store holds in a column up, the store's cells replace the composite's. */
+function foldCity(box: FoldBox, cells: Uint32Array): number {
+  if (cells.length !== box.values.length) throw new RangeError('a city layer read over another box');
+  let changed = 0;
+  for (let at = 0; at < cells.length; at += box.sy) {
+    let y = 0;
+    while (y < box.sy && cells[at + y] === 0) y++;
+    for (; y < box.sy; y++) {
+      const now = cells[at + y]!;
+      if (box.values[at + y] === now) continue;
+      box.values[at + y] = now;
       changed++;
     }
   }
@@ -296,6 +321,9 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
         break;
       case 'sculpt':
         n = foldSculpt(box, l.cells, l.dug);
+        break;
+      case 'city':
+        n = foldCity(box, l.cells);
         break;
       case 'height':
         n = foldHeight(box, l.grid, l.mask);

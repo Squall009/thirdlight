@@ -73,6 +73,21 @@ describe('a sculpt layer', () => {
   });
 });
 
+describe('a city layer', () => {
+  it('is the column from its lowest cell up, air included; the cells under that and the columns it holds nothing in pass', () => {
+    const b = built(0, 0, 2, 1, 32, (_x, y) => (y < 10 ? ROCK : 0));
+    const cells = new Uint32Array(2 * 32);
+    // Column 0: ground from row 4 to 5, air, a floor hanging at row 8.
+    cells[4] = cells[5] = WALL;
+    cells[8] = WALL;
+    const counts = foldLayers(b, [BASE, { id: 4, kind: 'city', cells }], ctx);
+    expect(rowsOf(b).slice(0, 12)).toEqual([ROCK, ROCK, ROCK, ROCK, WALL, WALL, 0, 0, WALL, 0, 0, 0]);
+    expect(rowsOf(b, 1)).toEqual([...solid(10), ...Array(22).fill(0)]);
+    expect(counts.get(4)).toBe(6);
+    expect(() => foldLayers(column(solid(4)), [BASE, { id: 4, kind: 'city', cells }], ctx)).toThrow(/another box/);
+  });
+});
+
 describe('a height layer works in absolute height (a)', () => {
   it('lowers by clearing from the old top down to the new height, cutting the last cell', () => {
     const b = column(solid(20));
@@ -265,7 +280,7 @@ describe('the kind table', () => {
     expect(LAYER_KIND_TABLE.spline.compositeReach({})).toBe('boxes');
     expect(LAYER_KIND_TABLE.props.compositeReach({})).toBeNull();
     expect(LAYER_KIND_TABLE.height.brush).toEqual(['raise', 'lower', 'smooth', 'flatten', 'maskPaint', 'maskErase']);
-    expect(LAYER_KINDS.filter((k) => LAYER_KIND_TABLE[k].folded)).toEqual(['base', 'sculpt', 'height', 'paint', 'spline', 'props', 'heightmap', 'biome']);
+    expect(LAYER_KINDS.filter((k) => LAYER_KIND_TABLE[k].folded)).toEqual(['base', 'sculpt', 'height', 'paint', 'spline', 'props', 'heightmap', 'biome', 'city']);
     // A paint change under a biome layer grows by the biome's composite reach; a biome map change by its blend.
     const layers = [
       { kind: 'base' as const, settings: {} },

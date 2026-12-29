@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to renameVoxelWorld)
+# Command op arguments (acknowledgeBehaviorTrust to renameFolder)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -640,6 +640,17 @@ Arguments (`args`):
 
 Types: [`BiomeMapArgs`](types-a-f.md#type-biome-map-args).
 
+<a id="op-importCity"></a>
+## importCity
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A city built from its maps ([Cities](../features/voxel/cities.md)): `folder` holds `ground.png`, `buildings.png`, `roofs.png`, `surface.png` (lossless grey integer images of one size, 0.5 m a pixel, at most 8192 a side) and `city.json`. The cells go into a city layer: the one `layer` names (refused `layer_wrong_kind` unless a city layer), else the one made from the same folder, else a new one over the generated ground and under the splines and hand edits (a world that is no stack yet becomes one first). The table's names (surfaces, walls, glass, roofs) take the voxel ids `materials` gives, else the project's material of that name; one that takes none is refused with `material_not_found`, all of them named, a surface's that is not terrain with `material_not_terrain`. A table or an image that cannot be read, or that names a building or surface the other lacks, is refused with `city_unreadable`, images of different or too large sizes with `city_size`, a city past the world's cells with `city_out_of_bounds`, while a Play reads the world with `world_in_play`; the world's cells stay as they were. The answer's `city` counts the buildings and lists `warnings` (roofs between storeys, uneven ground, buildings in pieces, …: built all the same). `queryVoxels {city: {folder}}` reads the table first, with the material each name would take. One undo step on the project's line. The editor sends it from a voxel world object's **Import city…** in the Inspector.
+
+Arguments (`args`):
+
+```ts
+{ world: string; folder: string; layer?: number; origin?: [number, number]; materials?: Record<string, number>; under?: number | null }
+```
+
 <a id="op-importHeightmap"></a>
 ## importHeightmap
 
@@ -955,32 +966,4 @@ interface RenameFolderArgs {
   folder: string;
   name: string;
 }
-```
-
-<a id="op-renameScene"></a>
-## renameScene
-
-Writes: [`content.scenes`](content-blocks-behavior-groups.md#content-scenes).
-
-Arguments (`args`):
-
-```ts
-/** The args of the four scene-index ops, tagged with the op. */
-type SceneIndexArgs =
-  /** `environmentFrom`: a scene whose look the new scene copies (absent: the engine defaults). */
-  | { op: 'createScene'; sceneId?: string; name: string; environmentFrom?: string }
-  | { op: 'renameScene'; sceneId: string; name: string }
-  | { op: 'deleteScene'; sceneId: string }
-  | { op: 'setStartScenes'; sceneIds: string[] };
-```
-
-<a id="op-renameVoxelWorld"></a>
-## renameVoxelWorld
-
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A new name a folder already holds, or that objects of the scenes name, is refused with `world_exists`; a bad name or the same name with `invalid_request`; a name that holds no world with `world_not_found`. It takes no `expectedRevision`. The folder and its far cache move to the new name and every object naming the world is pointed at it by `setComponent` commands run with it (answered in `scenes`, each on the change feed): one undo step that takes both back, names and files; its redo renames again. The answer's `world` is the new name and `moved` `{from, to}`. A world's strokes made before still on the undo line are skipped (named) at the next step. The editor sends it from a voxel world object's **Rename world…** in the Inspector.
-
-Arguments (`args`):
-
-```ts
-{ world: string; to: string }
 ```

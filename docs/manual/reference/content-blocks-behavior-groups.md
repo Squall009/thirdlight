@@ -354,7 +354,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 The project's scenes.
 
 - In every project: yes
-- Written by: [`createScene`](ops-detail-a-r.md#op-createScene), [`renameScene`](ops-detail-a-r.md#op-renameScene), [`deleteScene`](ops-detail-a-r.md#op-deleteScene)
+- Written by: [`createScene`](ops-detail-a-r.md#op-createScene), [`renameScene`](ops-detail-r-w.md#op-renameScene), [`deleteScene`](ops-detail-a-r.md#op-deleteScene)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

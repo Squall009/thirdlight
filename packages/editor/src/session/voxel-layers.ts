@@ -59,6 +59,7 @@ export const LAYER_KIND_INFO: Readonly<Record<LayerKind, { readonly label: strin
   props: { label: 'Props', glyph: 'place', hint: 'The stamped objects, always on top; off hides them in the editor only (an export always has them).' },
   heightmap: { label: 'Heightmap', glyph: 'tiles', hint: 'Ground from an image: changed through its import.' },
   biome: { label: 'Biomes', glyph: 'rules', hint: 'Materials by biome rules: changed through its map and rules.' },
+  city: { label: 'City', glyph: 'room-building', hint: 'Ground, streets and buildings from a city\'s maps: changed through its import.' },
 });
 
 /** The kinds the panel adds (the manual kinds the compile evaluates). */
