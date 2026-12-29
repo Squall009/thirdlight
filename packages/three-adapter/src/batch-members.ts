@@ -8,11 +8,11 @@
  * it stands: nearly all of that time went into finding them in memory. Here they go along one list of numbers, and touch
  * only what is another than it was.
  *
- * A batch tells when copies of it were written, and when what its members wear or who they are is another. What the view
- * was found to see of a member holds until it went far enough for another answer (`view-slack.ts`): only the batches in
- * which that changed are put in order again. That a member stands is asked once and holds while its copy stays where it
- * is; that a kept map holds it, until that map lost something. What nobody tells is found in turns: each batch is looked
- * at anew once in {@link LOOK_FRAMES} frames.
+ * A batch tells when copies of it were written, or which one of them alone was, and when what its members wear or who they
+ * are is another. What the view was found to see of a member holds until it went far enough for another answer
+ * (`view-slack.ts`): only the batches in which that changed are put in order again. That a member stands is asked once and
+ * holds while its copy stays where it is; that a kept map holds it, until that map lost something. What nobody tells is
+ * found in turns: each batch is looked at anew once in {@link LOOK_FRAMES} frames.
  */
 import * as THREE from 'three';
 
@@ -113,6 +113,13 @@ export class BatchMembers implements ViewCullable, SideBySide {
     batch.markChanged = (bounds) => {
       mark(bounds);
       this.tell(entry);
+    };
+    const shift = batch.shift.bind(batch);
+    batch.shift = (slot) => {
+      if (!shift(slot)) return false;
+      // (One of a batch that is to be looked at whole is looked at with it.)
+      if (!entry.written && entry.at >= 0) this.place(this.from[entry.at]! + slot, batch, slot);
+      return true;
     };
     const dispose = batch.dispose.bind(batch);
     batch.dispose = () => {
@@ -353,27 +360,35 @@ export class BatchMembers implements ViewCullable, SideBySide {
     e.written = e.others = false;
     if (n > e.room) this.moveTo(e, n);
     this.disorder(e);
-    const { spheres, copies, members, known, asked, heldAt, lackedAt, inView, batchOf } = this;
-    const { array } = batch;
-    const now = batch.slotSpheres();
+    const { members, lackedAt, batchOf } = this;
     const first = this.from[at]!;
     for (let k = 0; k < n; k += 1) {
       const i = first + k;
       const o = memberIn(k);
-      if (!others && members[i] === o && sameNumbers(copies, i, array, k, INSTANCE_MATRIX_FLOATS) && sameNumbers(spheres, i, now, k, SPHERE_NUMBERS)) continue;
-      for (let c = 0; c < INSTANCE_MATRIX_FLOATS; c += 1) copies[i * INSTANCE_MATRIX_FLOATS + c] = array[k * INSTANCE_MATRIX_FLOATS + c]!;
-      for (let c = 0; c < SPHERE_NUMBERS; c += 1) spheres[i * SPHERE_NUMBERS + c] = now[k * SPHERE_NUMBERS + c]!;
-      inView.put(i, now[k * SPHERE_NUMBERS]!, now[k * SPHERE_NUMBERS + 1]!, now[k * SPHERE_NUMBERS + 2]!, now[k * SPHERE_NUMBERS + 3]!);
+      const other = members[i] !== o;
+      if (!this.place(i, batch, k, others || other)) continue;
       batchOf[i] = e;
       // (That a kept map has not got it holds wherever it goes.)
-      if (members[i] !== o) lackedAt[i] = 0;
+      if (other) lackedAt[i] = 0;
       members[i] = o;
-      known[i] = heldAt[i] = 0;
-      asked[i] = -1;
     }
     this.leave(first + n, first + this.counts[at]!);
     this.counts[at] = n;
     if (others) this.statics[at] = isStaticCaster(batch.mesh);
+  }
+
+  /** Row `i` is copy `k` of `batch` where that is now; true where it was not (or `anew`): nothing that was found of it holds. */
+  private place(i: number, batch: AttributeInstancedMesh, k: number, anew = false): boolean {
+    const { spheres, copies } = this;
+    const { array } = batch;
+    const now = batch.slotSpheres();
+    if (!anew && sameNumbers(copies, i, array, k, INSTANCE_MATRIX_FLOATS) && sameNumbers(spheres, i, now, k, SPHERE_NUMBERS)) return false;
+    for (let c = 0; c < INSTANCE_MATRIX_FLOATS; c += 1) copies[i * INSTANCE_MATRIX_FLOATS + c] = array[k * INSTANCE_MATRIX_FLOATS + c]!;
+    for (let c = 0; c < SPHERE_NUMBERS; c += 1) spheres[i * SPHERE_NUMBERS + c] = now[k * SPHERE_NUMBERS + c]!;
+    this.inView.put(i, now[k * SPHERE_NUMBERS]!, now[k * SPHERE_NUMBERS + 1]!, now[k * SPHERE_NUMBERS + 2]!, now[k * SPHERE_NUMBERS + 3]!);
+    this.known[i] = this.heldAt[i] = 0;
+    this.asked[i] = -1;
+    return true;
   }
 
   /** Nobody is in the rows `from` to `to` any more. */

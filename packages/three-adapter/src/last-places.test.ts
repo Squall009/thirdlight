@@ -35,10 +35,10 @@ describe('the last places of the copies that move', () => {
     expect(p.add(place(2), 0)).toBe(2);
     p.upload(r);
     expect([1, 2].map((n) => sentUnder(p, r, n))).toEqual([place(1), place(2)]);
-    for (let i = 3; i <= 600; i += 1) expect(p.add(place(i), 0)).toBe(i);
+    for (let i = 3; i <= 1100; i += 1) expect(p.add(place(i), 0)).toBe(i);
     p.upload(r);
     expect(p.texture).not.toBe(first);
-    for (const n of [1, 2, 3, 256, 257, 512, 513, 600]) expect(sentUnder(p, r, n), `under ${n}`).toEqual(place(n));
+    for (const n of [1, 2, 3, 256, 257, 1024, 1025, 1100]) expect(sentUnder(p, r, n), `under ${n}`).toEqual(place(n));
   });
 
   it('are sent once each: what was listed since the last sending, and nothing when nothing was', () => {

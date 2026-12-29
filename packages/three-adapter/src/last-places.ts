@@ -30,6 +30,8 @@ const ROW_FLOATS = 16;
 const TEXEL_BYTES = 4 * Float32Array.BYTES_PER_ELEMENT;
 const ROWS_A_LINE = 256;
 const LINE_TEXELS = ROWS_A_LINE * ROW_TEXELS;
+/** Lines there are at first (64 KB): each time it grows, every batch in which something moves is worked out anew. */
+const FIRST_LINES = 4;
 
 const tableOf = (data: Float32Array, width: number, lines: number): THREE.DataTexture => {
   const t = new THREE.DataTexture(data, width, lines, THREE.RGBAFormat, THREE.FloatType);
@@ -38,9 +40,9 @@ const tableOf = (data: Float32Array, width: number, lines: number): THREE.DataTe
 };
 
 export class LastPlaces {
-  private lines = 1;
-  private data = new Float32Array(ROWS_A_LINE * ROW_FLOATS);
-  private table = tableOf(this.data, LINE_TEXELS, 1);
+  private lines = FIRST_LINES;
+  private data = new Float32Array(FIRST_LINES * ROWS_A_LINE * ROW_FLOATS);
+  private table = tableOf(this.data, LINE_TEXELS, FIRST_LINES);
   /** Those the list outgrew: a batch that stands since is still drawn with one, and reads nothing there. */
   private readonly outgrown: THREE.DataTexture[] = [];
   private listed = 0;
@@ -56,6 +58,11 @@ export class LastPlaces {
   /** What the vertex stage reads (another one once the list outgrows it). */
   get texture(): THREE.DataTexture {
     return this.table;
+  }
+
+  /** The numbers it has room for. */
+  get room(): number {
+    return this.lines * ROWS_A_LINE;
   }
 
   /** List a copy by the matrix it was drawn at: the 16 floats of `from` at `at`. Its row's number (from 1). */
@@ -106,24 +113,21 @@ export class LastPlaces {
   }
 }
 
-/** `mesh.userData[LAST_PLACES_KEY]`: the {@link LastPlaces} a batch's copies are on (absent: all of them stand). */
-export const LAST_PLACES_KEY = '__tlLastPlaces';
-
 /**
- * `mesh.userData[LAST_PLACES_OF_KEY]`: the {@link LastPlaces} a batch's copies are put on as they move. It is drawn with
- * that list's texture whether any of them does or not: with another one each time one starts and stops, its draw would be
- * worked out anew each time (`kept-draws.ts`).
+ * `mesh.userData[LAST_PLACES_KEY]`: the {@link LastPlaces} a batch's copies are put on as they move (absent: they are put
+ * on none). It is drawn with that list whether any of them does or not, and with the room of it for the numbers they may
+ * have: nothing of its draw is another when one starts or stops, but that copy's own number.
  */
-export const LAST_PLACES_OF_KEY = '__tlLastPlacesOf';
+export const LAST_PLACES_KEY = '__tlLastPlaces';
 
 /** What a draw binds whose copies are put on no list (never read). */
 const NOWHERE = tableOf(new Float32Array(4), 1, 1);
 const rows: N = texelTexture(NOWHERE);
-/** Rows the drawn object's copies may name (0: they all stand), and on the way the texture its build binds. */
+/** The numbers the drawn object's copies may have, and on the way the texture its build binds. */
 const listed: N = readsCopiesOnly((TSL.uniform(0, 'int') as N).onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
   const places = object.userData[LAST_PLACES_KEY] as LastPlaces | undefined;
-  rows.value = (places ?? (object.userData[LAST_PLACES_OF_KEY] as LastPlaces | undefined))?.texture ?? NOWHERE;
-  return places?.size ?? 0;
+  rows.value = places?.texture ?? NOWHERE;
+  return places?.room ?? 0;
 }));
 
 /** The matrix a copy was drawn at last (vertex stage, in a `Fn`): what its row (`number`, 0: none, it stands) holds, else `now`. */

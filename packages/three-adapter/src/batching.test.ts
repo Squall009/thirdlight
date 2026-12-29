@@ -10,7 +10,8 @@ import { pageFlagOn } from '@thirdlight/shared';
 
 import { INSTANCE_MATRIX_ATTRIBUTE } from './attribute-instancing';
 import { BATCH_KEY, BATCHED_LAYER, BATCHING_URL_PARAM, batchCapacity, batchKey, batchKeyParts, batchRefusal, BATCH_DETAILED_TRIANGLES, createAutoBatcher, instanceCapacity, markBatchable, splitsByCell, triangleCount, unitBoxGeometry } from './batching';
-import { LAST_PLACES_KEY, LAST_PLACES_OF_KEY, type LastPlaces } from './last-places';
+import { batchMembersOf } from './batch-members';
+import { LAST_PLACES_KEY, type LastPlaces } from './last-places';
 import { addBoxLightmapUv } from './lightmaps';
 import { OVERRIDES_KEY } from './material-graph';
 import { installMotionVectors } from './motion-vectors';
@@ -18,7 +19,8 @@ import { OCCLUDER_EARLY_RENDER_ORDER } from './occluders';
 import { ROOM_VERTEX_KEYS } from './light-layers';
 import { rowsRenderer } from './sprite-rows-fixture';
 import { OBJECT_FRAME_KEY, STATIC_KEY } from './static-merge';
-import { ViewCuller } from './view-cull';
+import { hearObject } from './object-news';
+import { CullView, ViewCuller } from './view-cull';
 
 const camera = (): THREE.PerspectiveCamera => {
   const c = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
@@ -547,7 +549,10 @@ describe('auto batcher', () => {
   });
 });
 
-describe('where the members that move were drawn last', () => {
+describe.each([
+  ['a batch sent whole each time', false],
+  ['a batch put in order for a view, whose copies are sent by themselves', true],
+])('where the members that move were drawn last, of %s', (_, seen) => {
   beforeAll(() => installMotionVectors());
 
   /** Meshes of one look at the given x, batched and drawn once. */
@@ -564,19 +569,55 @@ describe('where the members that move were drawn last', () => {
     });
     const b = batcherOf(scene);
     const renderer = rowsRenderer(false);
+    /** What the card has of each buffer, and of which version. */
+    const card = new Map<object, { readonly buffer: Float32Array; version: number }>();
+    const { get } = renderer.backend;
+    const writes: number[] = [];
+    Object.assign(renderer.backend, {
+      get: (o: object) => card.get(o) ?? get(o as THREE.Texture),
+      device: Object.assign(Object.create((renderer.backend.device ?? null) as object | null), {
+        queue: {
+          ...(renderer.backend.device as { queue?: object } | undefined)?.queue,
+          writeBuffer(to: Float32Array, at: number, data: Float32Array, from: number, count: number): void {
+            to.set(data.subarray(from, from + count), at / 4);
+            writes.push(count);
+          },
+        },
+      }),
+    });
+    const eye = new THREE.PerspectiveCamera(80, 1, 0.1, 2000);
+    const view = new CullView();
+    /** The batches are drawn: what was written of each with a new version goes to the card. */
+    const send = ({ mesh }: BatchView): void => {
+      const { data } = mesh.geometry.getAttribute(`${INSTANCE_MATRIX_ATTRIBUTE}0`) as THREE.InterleavedBufferAttribute;
+      const has = card.get(data);
+      if (has === undefined) card.set(data, { buffer: (data.array as Float32Array).slice(), version: data.version });
+      else if (has.version !== data.version) {
+        has.version = data.version;
+        for (const { start, count } of data.updateRanges) has.buffer.set((data.array as Float32Array).subarray(start, start + count), start);
+        data.clearUpdateRanges();
+      }
+    };
     /** A copy as the vertex stage reads it: the x it is drawn at, and the x it says it was drawn at last. */
     const copiesOf = (batch: BatchView): [number, number][] => {
-      const drawn = ((batch.mesh.geometry.getAttribute(`${INSTANCE_MATRIX_ATTRIBUTE}0`) as THREE.InterleavedBufferAttribute).data.array as Float32Array);
-      const places = batch.mesh.userData[LAST_PLACES_KEY] as LastPlaces | undefined;
-      const sent = places === undefined ? new Float32Array() : new Float32Array(renderer.texels(places.texture).slice().buffer);
+      const drawn = card.get((batch.mesh.geometry.getAttribute(`${INSTANCE_MATRIX_ATTRIBUTE}0`) as THREE.InterleavedBufferAttribute).data)!.buffer;
+      const places = batch.mesh.userData[LAST_PLACES_KEY] as LastPlaces;
+      const sent = new Float32Array(renderer.texels(places.texture).slice().buffer);
       return Array.from({ length: batch.count }, (_, i) => {
         const [x, number] = [drawn[i * 16 + 12]!, drawn[i * 16 + 7]!];
-        return [x, number > 0 && number <= (places?.size ?? 0) ? sent[(number - 1) * 16 + 12]! : x];
+        return [x, number > 0 && number <= places.room ? sent[(number - 1) * 16 + 12]! : x];
       });
     };
     const frame = (drawn = true): [number, number][] => {
       b.update(camera());
       b.upload(renderer);
+      if (seen) {
+        eye.position.set(0, 0, 900);
+        eye.updateMatrixWorld();
+        view.set(eye);
+        batchMembersOf(scene).cull(view);
+      }
+      batchesOf(scene).forEach(send);
       if (drawn) b.drawn();
       return batchesOf(scene).flatMap(copiesOf).sort((p, q) => p[0] - q[0]);
     };
@@ -584,6 +625,8 @@ describe('where the members that move were drawn last', () => {
     return {
       scene,
       frame,
+      /** The floats of each write into a part of a buffer since the last time. */
+      written: (): number[] => writes.splice(0),
       move(i: number, x: number): void {
         meshes[i]!.position.x = x;
         meshes[i]!.updateMatrixWorld();
@@ -607,18 +650,47 @@ describe('where the members that move were drawn last', () => {
     expect(batchesOf(s.scene)[0]!.version).toBe(told);
   });
 
+  it('is all that is sent of a batch put in order while a few of its copies move: it hears of nothing', () => {
+    const s = row(Array.from({ length: 40 }, (_, i) => i * 10));
+    const told: string[] = [];
+    const { mesh } = batchesOf(s.scene)[0]!;
+    hearObject(mesh, { stirred: () => void told.push('stirred'), recounted: () => void told.push('recounted'), shifted: () => void told.push('shifted') });
+    const version = (): number => batchesOf(s.scene)[0]!.version;
+    const was = version();
+    s.written();
+    s.move(7, 71);
+    s.frame();
+    s.move(7, 72);
+    s.move(8, 81);
+    s.frame();
+    // It stands: that is said of it alone too.
+    s.frame();
+    s.frame();
+    expect(s.written()).toEqual(seen ? [16, expect.any(Number), expect.any(Number)] : []);
+    expect(version() === was).toBe(seen);
+    expect(told.includes('stirred')).toBe(!seen);
+    expect(told.filter((x) => x !== 'stirred')).toEqual([]);
+    // One leaves the bounds of all of them; and more move than are sent one by one.
+    s.move(39, 500);
+    s.frame();
+    if (seen) expect(told).toEqual(['shifted']);
+    for (let i = 0; i < 20; i += 1) s.move(i, i * 10 + 1);
+    s.frame();
+    expect(told.at(-1)).toBe(seen ? 'recounted' : 'stirred');
+    expect(told.includes('stirred')).toBe(true);
+    expect(version()).toBeGreaterThan(was);
+  });
+
   it('is looked for in the same list by a batch whether any of its copies moves or not', () => {
     const s = row([0, 10, 20, 30]);
-    const list = (): unknown => batchesOf(s.scene)[0]!.mesh.userData[LAST_PLACES_OF_KEY];
+    const list = (): unknown => batchesOf(s.scene)[0]!.mesh.userData[LAST_PLACES_KEY];
     const from = list();
     expect(from).toBeDefined();
     s.move(1, 11);
     s.frame();
     expect(list()).toBe(from);
-    expect(batchesOf(s.scene)[0]!.mesh.userData[LAST_PLACES_KEY]).toBe(from);
     s.frame();
     expect(list()).toBe(from);
-    expect(batchesOf(s.scene)[0]!.mesh.userData[LAST_PLACES_KEY]).toBeUndefined();
   });
 
   it('is the last picture, not a frame that was prepared and never drawn', () => {
@@ -642,10 +714,29 @@ describe('where the members that move were drawn last', () => {
     expect(s.frame().every(([now, last]) => now === last)).toBe(true);
   });
 
-  it('is told for more of them than one line of the table holds', () => {
-    const xs = Array.from({ length: 600 }, (_, i) => i);
-    const s = row(xs);
+  it('is told for more of them than the table had room for, and of one that moves after it outgrew it', () => {
+    // Two batches: one of many, and one that stands meanwhile.
+    const xs = Array.from({ length: 1500 }, (_, i) => i);
+    const s = row([...xs, 5000, 5010, 5020, 5030]);
+    expect(batchesOf(s.scene)).toHaveLength(1);
     xs.forEach((x, i) => s.move(i, x + 0.25));
-    expect(s.frame()).toEqual(xs.map((x) => [x + 0.25, x]));
+    expect(s.frame().slice(0, 1500)).toEqual(xs.map((x) => [x + 0.25, x]));
+    s.frame();
+    s.move(1501, 5011);
+    expect(s.frame().slice(1500)).toEqual([[5000, 5000], [5011, 5010], [5020, 5020], [5030, 5030]]);
+  });
+
+  it('is told by a batch that stood while the table was outgrown', () => {
+    // Detailed: a batch a world cell.
+    const xs = Array.from({ length: 1100 }, (_, i) => i * 0.02);
+    const s = row([...xs, 200, 201, 202, 203], new THREE.SphereGeometry(1, 32, 16));
+    expect(batchesOf(s.scene)).toHaveLength(2);
+    s.move(1100, 200.5);
+    expect(s.frame().slice(1100)).toEqual([[200.5, 200], [201, 201], [202, 202], [203, 203]]);
+    xs.forEach((x, i) => s.move(i, x + 0.01));
+    s.frame();
+    s.frame();
+    s.move(1100, 200.75);
+    expect(s.frame().slice(1100)).toEqual([[200.75, 200.5], [201, 201], [202, 202], [203, 203]]);
   });
 });

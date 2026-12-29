@@ -76,7 +76,7 @@ describe('view culling inside a draw', () => {
     let told = 0;
     expect(inst.mesh.userData[TELLS_KEY]).toBe(true);
     let stirs = 0;
-    hearObject(inst.mesh, { recounted: () => void (told += 1), stirred: () => void ((told += 1), (stirs += 1)) });
+    hearObject(inst.mesh, { recounted: () => void (told += 1), stirred: () => void ((told += 1), (stirs += 1)), shifted: () => undefined });
     const columns = (inst.mesh.geometry.getAttribute('tlInstanceMatrix0') as THREE.InterleavedBufferAttribute).data;
     let drawn = -1;
     let version = -1;

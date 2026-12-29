@@ -413,6 +413,11 @@ class PassPacks {
       boundAgain(m);
       if (!m.others) m.pack!.others.push(m);
     },
+    (m) => {
+      boundAgain(m);
+      m.decalsAt = -1;
+      return decalsHit(m, this.scene === null ? null : projectedDecalsOf(this.scene)) === (m.k.material !== m.worn);
+    },
   );
   private frame = 0;
   private drawnIn = -1;

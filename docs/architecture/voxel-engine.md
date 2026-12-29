@@ -1505,9 +1505,17 @@ what a frame asks holds until something it reads changed:
   (`pass-draw-list.ts` `KnownHeld`).
   The kept map takes the static members of a batch that is not static as a whole as well (`cached-shadow-casters.ts`):
   what changes of them is reported as of any static caster. A number of a draw's own that changed (`place-nodes.ts`
-  `objectNumber`), or a value a node works out for it (how many copies of a batch moved, `last-places.ts`), is written
-  as its new place is; the draw stays kept, and recorded, as long as its nodes bind the same textures and buffers: a batch binds
-  the list of last places whether any of its copies moves or not.
+  `objectNumber`), or a value a node works out for it, is written as its new place is; the draw stays kept, and
+  recorded, as long as its nodes bind the same textures and buffers: a batch binds the list of last places
+  (`last-places.ts`) whether any of its copies moves or not.
+- *A copy that moves* (`batching.ts` `MovedMembers`): in a scene of many moving things most of them are one of a batch,
+  and what is another of that batch is this copy's matrix and its number in the list of last places. The copy is
+  written where it lies in the drawn buffer and those 64 bytes are sent by themselves (`attribute-instancing.ts` `shift`,
+  `region-texture.ts` `uploadBufferRegion`), with no new version of the buffer. The batch rests on, in its recordings
+  and in the order its copies were put in for the view; the list of all members takes over that one row
+  (`batch-members.ts`), so the shadow maps, the lamps and the view ask about it alone. Its bounds only grow so (`shifted`
+  tells of it). A batch of which more is another (a member came or went, more than 8 of them moved, the copies wait to be
+  put in order, or the card picks them) is sent whole, as before.
 - *A sharper texture* (`texture-exchange.ts`): a streamed texture that comes in another size is another texture to the
   card, but not to its draws. The bind groups that name it are few, as draws of one material share them
   (`shared-bind-groups.ts`): those are made again for all who hold them, and the recordings that name it are recorded

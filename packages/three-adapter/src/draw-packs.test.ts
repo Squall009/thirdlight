@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { positionLocal, uniform, vec3 } from 'three/tsl';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { createAttributeInstancedMesh, CULLED_COPIES_KEY, type CulledCopies } from './attribute-instancing';
+import { createAttributeInstancedMesh, CULLED_COPIES_KEY, INSTANCE_MATRIX_ATTRIBUTE, type CulledCopies } from './attribute-instancing';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { DrawPacks, exchangeNamed } from './draw-packs';
@@ -16,8 +16,10 @@ import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
 import { recounted, stirred, TELLS_KEY } from './object-news';
 import { objectNumber } from './place-nodes';
+import { attachProjectedDecals, type ProjectedDecals } from './projected-decals';
 import { LOOK_FRAMES } from './resting-draws';
 import { installInputRefresh, staticDrawsFrame } from './static-draws';
+import { CullView } from './view-cull';
 
 type Buffer = { data: Uint32Array; destroy(): void };
 type Call = { buffer: Buffer; at: number };
@@ -493,6 +495,80 @@ describe('draw packs', () => {
       draws(1, 0.1);
       expect(frame(mesh)).toEqual([mesh]);
       expect(recorded()).toEqual([]);
+    });
+
+    describe('of whose copies one moves, which is sent by itself', () => {
+      /** A batch of three in order for the view, drawn until it rests; what the card holds of its copies, and how one is moved. */
+      const batchOfThree = () => {
+        const batch = createAttributeInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 16);
+        const mesh = batch.mesh as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
+        mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+        const put = (i: number, x: number): void => void new THREE.Matrix4().makeTranslation(x, 0, 0).toArray(batch.array, i * 16);
+        for (let i = 0; i < 3; i += 1) put(i, i);
+        batch.count = 3;
+        batch.markChanged();
+        const view = new CullView();
+        // (Nearest first: the middle one is.)
+        camera.position.set(1, 0, 5);
+        camera.updateMatrixWorld(true);
+        view.set(camera);
+        batch.arrange(view, Uint8Array.of(1, 1, 1), 0);
+        settle(mesh);
+        const { data } = mesh.geometry.getAttribute(`${INSTANCE_MATRIX_ATTRIBUTE}0`) as THREE.InterleavedBufferAttribute;
+        const held = (data.array as Float32Array).slice();
+        (backend().get(data)['buffer'] as { data?: Float32Array }).data = held;
+        return {
+          mesh,
+          data,
+          /** Where the copies are, as they lie on the card. */
+          xs: (): number[] => [0, 1, 2].map((i) => held[i * 16 + 12]!),
+          move(i: number, x: number): void {
+            put(i, x);
+            expect(batch.shift(i)).toBe(true);
+            batch.sendShifted(card.r as never);
+          },
+        };
+      };
+
+      it('rest on within the bounds of all, and beyond them within others', () => {
+        const { mesh, data, xs, move } = batchOfThree();
+        const { version } = data;
+        const order = xs();
+        packs.takeCounts();
+        const rests = (drawn: boolean): void => {
+          for (let i = 0; i < 2 * LOOK_FRAMES; i += 1) {
+            expect(frame(mesh)).toEqual([]);
+            expect(looked).not.toContain(mesh);
+            expect(recorded()).toEqual(drawn ? [[36, 3, 0]] : []);
+          }
+        };
+        move(0, 0.5);
+        rests(true);
+        expect(xs()).toEqual(order.map((x) => (x === 0 ? 0.5 : x)));
+        // The view is where none of them is, and then one comes there.
+        near.position.x = camera.position.x = 1e4;
+        near.updateMatrixWorld(true);
+        camera.updateMatrixWorld(true);
+        rests(false);
+        move(2, 1e4);
+        rests(true);
+        expect(data.version).toBe(version);
+        expect(packs.takeCounts()).toMatchObject({ recordings: 0, left: 0, dissolved: 0 });
+      });
+
+      it('are looked at again once it is where a decal lies', () => {
+        let hit = false;
+        attachProjectedDecals(scene, { revision: 0, boxesSince: () => null, hits: () => hit } as unknown as ProjectedDecals);
+        const { mesh, move } = batchOfThree();
+        hit = true;
+        move(2, 1.9);
+        expect(frame(mesh)).toEqual([]);
+        expect(looked).not.toContain(mesh);
+        move(2, 40);
+        expect(frame(mesh)).toEqual([mesh]);
+        expect(looked).toContain(mesh);
+        expect(recorded()).toEqual([]);
+      });
     });
 
     it('rest on when another draw of their recording loses what it reads: that one alone goes its own way, once', () => {
