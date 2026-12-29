@@ -43,6 +43,8 @@ class BufferCaster implements CastersOfPass {
     const geometry = new THREE.BufferGeometry() as IndirectGeometry;
     geometry.setAttribute('position', buffer.getAttribute('position'));
     geometry.setIndex(buffer.index);
+    // Three sorts what a map draws by it, and would go through every vertex of the shared buffer for it.
+    geometry.boundingSphere = new THREE.Sphere();
     geometry.indirect = args;
     geometry.indirectOffset = this.offsets;
     const mesh = new THREE.Mesh(geometry, material);
