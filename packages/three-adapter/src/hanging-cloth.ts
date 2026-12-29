@@ -11,17 +11,21 @@
  *   a street of flags costs the frames of a fast display little more than those of a slow one.
  * - **Its shadow is kept while it hangs still.** Its meshes are marked for who looks after what moves (scene-movers.ts):
  *   they are posed only as it swings.
+ * - Where its joints stand is worked out as a character's are (model-pose.ts), over one list of numbers: the joints
+ *   themselves stay at rest, and the skeleton takes its matrices from the list.
  * - Its meshes' bounds reach as far as it can swing, so it is never culled while some of it is in view.
  */
 import * as THREE from 'three';
 
 import { relativeTo } from './character-parts';
 import { BoxGrid } from './box-grid';
+import { CharacterSkeleton } from './character-skeleton';
 import { ClothBodies, type Astray, type ClothBodyDeps } from './cloth-bodies';
 import { frameTimeMs } from './frame-time';
 import type { InteractorView } from './interactors';
+import { ModelPose } from './model-pose';
 import { SeenBy, seenBy, type PoseViews } from './pose-seen';
-import type { RenderGraph } from './render-graph';
+import type { HierarchyPoser, RenderGraph } from './render-graph';
 import { HANGING_CASTER_KEY } from './shadow-casters';
 import { heightAt, springAir, SpringBones, WIND_MS, type SpringAir, type SpringAmounts, type SpringView } from './spring-bones';
 import type { TouchBody } from './spring-touch';
@@ -69,6 +73,10 @@ interface Cloth {
   /** Its model. */
   readonly root: THREE.Object3D;
   readonly springs: SpringBones;
+  /** Where its joints stand; the same as whoever draws it asks for it; and whether a chain hangs on another's joint. */
+  readonly pose: ModelPose;
+  readonly poser: HierarchyPoser;
+  readonly nested: boolean;
   /** Round everything it draws, however far it swings, in its object's frame. */
   readonly sphere: THREE.Sphere;
   asleep: boolean;
@@ -96,7 +104,7 @@ interface Cloth {
 
 /** What the scene is asked. */
 export interface HangingDeps {
-  readonly graph: Pick<RenderGraph, 'node' | 'isHidden' | 'ensureAnimated' | 'world'>;
+  readonly graph: Pick<RenderGraph, 'node' | 'isHidden' | 'ensureAnimated' | 'setPoser' | 'world'>;
   /** Who presses into it, and what its objects are made of. */
   readonly pressing: Pick<InteractorView, 'subjects'> & { readonly deps: ClothBodyDeps };
   /** Where its figures are drawn, from where their objects are (absent: there). */
@@ -150,8 +158,13 @@ export class HangingCloth {
     if (c?.model === undefined || c.animator !== undefined || c.modelAnimation !== undefined) return;
     const springs = SpringBones.of(root);
     if (springs === null) return;
+    const sphere = boundsOf(springs, root);
+    const joints = springs.bones(), reads = springs.reads();
+    const pose = new ModelPose(root, [], { direct: true, skeleton: skeletonOf(root) });
+    springs.through(pose.turned(joints));
+    pose.read(reads);
     const cloth: Cloth = {
-      id, root, springs, sphere: boundsOf(springs, root), asleep: false, seconds: 0, behind: ((this.cloths.size * SPREAD) % 1) * SMALL_EVERY_S, shown: Number.NaN, frame: 0, calm: CALM_S, tried: false,
+      id, root, springs, pose, poser: poserOf(pose), nested: reads.some((o) => joints.includes(o)), sphere, asleep: false, seconds: 0, behind: ((this.cloths.size * SPREAD) % 1) * SMALL_EVERY_S, shown: Number.NaN, frame: 0, calm: CALM_S, tried: false,
       seenAt: -Infinity, touchedAt: -Infinity, moved: false, pace: 0, box: springs.bounds(new THREE.Box3()),
     };
     this.cloths.set(id, cloth);
@@ -173,6 +186,8 @@ export class HangingCloth {
     this.asleep.remove(cloth);
     this.worn(cloth.springs, false);
     markHanging(cloth.root, false);
+    this.deps.graph.setPoser(id, null);
+    cloth.pose.dispose();
   }
 
   /** Whether an object's cloth hangs here: it moves, however still the object stands. */
@@ -305,6 +320,8 @@ export class HangingCloth {
     if (near.length > 0) this.touched += 1;
     const amounts = springAmountsOf(this.componentsOf(cloth.id));
     springs.restore();
+    // What it hangs on has to be where it is by now.
+    if (cloth.nested || cloth.pose.left) cloth.pose.place();
     springs.update(cloth.seconds, amounts, springAir(springs.airy ? view.wind : null, _sphere.center.x, _sphere.center.z, _air), true, near, most);
     springs.bounds(cloth.box);
     const pace = springs.pace();
@@ -318,6 +335,8 @@ export class HangingCloth {
   /** It is drawn as it is now, its matrices composed in this frame. */
   private pose(cloth: Cloth): void {
     cloth.shown = cloth.seconds;
+    cloth.pose.write();
+    this.deps.graph.setPoser(cloth.id, cloth.poser);
     if (!this.posed.has(cloth.id)) this.joints += cloth.springs.joints;
     this.posed.add(cloth.id);
   }
@@ -369,6 +388,28 @@ function markHanging(root: THREE.Object3D, on: boolean): void {
     if (on) o.userData[HANGING_CASTER_KEY] = true;
     else delete o.userData[HANGING_CASTER_KEY];
   });
+}
+
+/** The one skeleton of a model's meshes (null: they have each their own). */
+function skeletonOf(root: THREE.Object3D): CharacterSkeleton | null {
+  let found: CharacterSkeleton | null = null;
+  root.traverse((o) => {
+    const { skeleton } = o as THREE.SkinnedMesh;
+    if (skeleton instanceof CharacterSkeleton) found ??= skeleton;
+  });
+  return found;
+}
+
+/** `pose` as the render graph asks for it. */
+function poserOf(pose: ModelPose): HierarchyPoser {
+  return {
+    place: () => pose.place(),
+    places: (o) => pose.has(o),
+    read: (nodes) => pose.read(nodes),
+    get placed() {
+      return pose.count;
+    },
+  };
 }
 
 /**

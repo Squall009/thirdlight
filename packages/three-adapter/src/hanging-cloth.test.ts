@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CharacterSkeleton } from './character-skeleton';
 import type { ClothBodyDeps } from './cloth-bodies';
 import { curtain, deepestIn, somebody, strandsOf, type Curtain, type CurtainShape } from './curtain-fixture';
 import { HangingCloth } from './hanging-cloth';
 import type { PoseViews } from './pose-seen';
+import type { HierarchyPoser } from './render-graph';
 import { HANGING_CASTER_KEY } from './shadow-casters';
 import { SpringBones, type SpringView, type SpringWind } from './spring-bones';
 
@@ -12,6 +14,7 @@ import { SpringBones, type SpringView, type SpringWind } from './spring-bones';
 class Game {
   readonly nodes = new Map<string, Curtain>();
   readonly posedFromNow: string[] = [];
+  readonly posers = new Map<string, HierarchyPoser>();
   /** Which of their meshes were marked as hanging by then. */
   readonly markedAsPosed: boolean[][] = [];
   readonly components = new Map<string, Record<string, unknown>>();
@@ -45,6 +48,7 @@ class Game {
         this.nodes.get(id)?.scene.traverse((o) => void ((o as THREE.Mesh).isMesh === true && marks.push(o.userData[HANGING_CASTER_KEY] === true)));
         this.markedAsPosed.push(marks);
       },
+      setPoser: (id: string, poser: HierarchyPoser | null) => void (poser === null ? this.posers.delete(id) : this.posers.set(id, poser)),
       world: { parentOf: (id: string) => this.parents.get(id) ?? null },
     } as never,
     pressing: { subjects: () => this.subjects, deps: this.deps },
@@ -78,6 +82,8 @@ class Game {
   draw(view: SpringView | null): void {
     this.hanging.begin(this.paused);
     this.hanging.swing(view, this.views);
+    // (What the render graph does after the animation step.)
+    for (const [id, poser] of this.posers) if (!this.hanging.rests(id)) poser.place();
   }
 
   frame(): void {
@@ -169,11 +175,11 @@ describe('hanging cloth', () => {
     g.play(0.2);
     expect(g.hanging.awake.size).toBe(0);
     steps = 0;
-    const turned = all.map((c) => c.strips.flat().map((b) => vi.spyOn(b.quaternion, 'copy')));
+    const placed = all.map((_, i) => vi.spyOn(g.posers.get(`curtain ${i}`)!, 'place'));
     // Somebody walks up to the first one, and through it.
     g.play(4.5, (t) => (who.z = 1.4 * t - 5));
-    expect(turned[0]!.some((s) => s.mock.calls.length > 0)).toBe(true);
-    for (const own of turned.slice(1)) for (const s of own) expect(s).not.toHaveBeenCalled();
+    expect(placed[0]).toHaveBeenCalled();
+    for (const s of placed.slice(1)) expect(s).not.toHaveBeenCalled();
     expect(steps).toBeGreaterThan(30);
     expect(steps).toBeLessThan(4.5 * 60);
     expect(g.hanging.counts()).toMatchObject({ objects: 20, swinging: 1 });
@@ -360,6 +366,65 @@ describe('hanging cloth', () => {
     g.hang('curtain', {}, 5);
     g.play(0.1);
     expect(seen.mock.calls.some(([id]) => id === 'walker')).toBe(true);
+  });
+
+  it('hangs just as joints that are turned themselves would, on an object that moves too, and leaves its own at rest', () => {
+    const g = new Game();
+    g.wind = breeze(1);
+    const c = g.hang('curtain');
+    const twin = curtain();
+    const springs = SpringBones.of(twin.root)!;
+    let seconds = 0, last = g.seconds;
+    g.play(3, (t) => {
+      if (t > 1 && t < 2) {
+        c.scene.position.x = twin.scene.position.x = Math.sin(t - 1);
+        c.scene.rotation.y = twin.scene.rotation.y = t - 1;
+        for (const at of [c, twin]) {
+          at.scene.updateMatrix();
+          at.scene.matrixWorld.copy(at.scene.matrix);
+        }
+        g.hanging.moved('curtain');
+      }
+      // (It is moved on by the time gone by since the frame before: the first has none.)
+      if (t > 1.5 / 60) {
+        seconds += g.seconds - last;
+        springs.restore();
+        springs.update(seconds, {}, { x: 5, z: 0, turbulence: 0 });
+      }
+      last = g.seconds;
+    });
+    const at = strandsOf(c).flat(), as = strandsOf(twin).flat();
+    expect(furthest(c)).toBeLessThan(1);
+    expect(Math.max(...at.map((p, i) => p.distanceTo(as[i]!)))).toBeLessThan(1e-3);
+    expect(Math.max(...at.map((p, i) => p.distanceTo(strandsOf(curtain()).flat()[i]!)))).toBeGreaterThan(0.1);
+    for (const b of c.strips.flat()) expect(b.quaternion.angleTo(new THREE.Quaternion())).toBe(0);
+  });
+
+  it('gives its skeleton the matrices its joints would, and its joints back to three when it is gone', () => {
+    const g = new Game();
+    g.wind = breeze(1);
+    const c = curtain();
+    const bones = c.strips.flat();
+    c.scene.updateMatrixWorld(true);
+    const skeleton = new CharacterSkeleton([...bones], bones.map((b) => b.matrixWorld.clone().invert()));
+    const cloth = new THREE.SkinnedMesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 0], 3)), new THREE.MeshBasicMaterial());
+    cloth.geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0, 0, 0, 0], 4)).setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0], 4));
+    c.root.add(cloth);
+    cloth.bind(skeleton, new THREE.Matrix4());
+    g.nodes.set('curtain', c);
+    g.hanging.attached('curtain', c.root);
+    g.play(2);
+    const given = new Float32Array(bones.length * 16), own = new Float32Array(bones.length * 16);
+    skeleton.write(given, 0);
+    skeleton.settle();
+    bones.forEach((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, skeleton.boneInverses[i]!).toArray(own, i * 16));
+    expect(Math.max(...own.map((v, i) => Math.abs(v - given[i]!)))).toBeLessThan(1e-6);
+    expect(Math.max(...own.map((v, i) => Math.abs(v - ((i % 16) % 5 === 0 ? 1 : 0))))).toBeGreaterThan(0.1);
+    g.hanging.detached('curtain');
+    expect(g.posers.size).toBe(0);
+    c.scene.updateMatrixWorld(true);
+    skeleton.write(own, 0);
+    expect(Math.max(...own.map((v, i) => Math.abs(v - ((i % 16) % 5 === 0 ? 1 : 0))))).toBeLessThan(1e-6);
   });
 
   it('is bounded as far as it can swing, and gone with its model', () => {
