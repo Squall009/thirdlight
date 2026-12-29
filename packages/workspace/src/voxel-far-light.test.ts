@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
-import { bakedFarBricks, chunkGrid, createWorldStore, FAR_LIGHT_FILE_RE, farLightKey, farLightOf, readFarLightTile, SHAPE_FULL, VOXEL_ROLE, type FarLightLook } from '@thirdlight/voxel';
+import { bakedFarBricks, chunkGrid, createWorldStore, FAR_LIGHT_FILE_RE, farLightFiles, farLightKey, farLightManifestProblem, farLightOf, nearLightKey, readFarLightTile, readNearLight, readNearLightTile, SHAPE_FULL, VOXEL_ROLE, type FarLightLook } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FarCacheReader } from './voxel-far-cache';
 import { buildFarCache } from './voxel-far-build';
@@ -96,6 +96,30 @@ describe('the far light bake', () => {
     expect(readFarLightManifest(dir)).toEqual(two);
     expect(clearFarLight(dir, 's', '')!.bakes.map((b) => b.presetId)).toEqual(['night']);
     expect(files().some((f) => f.startsWith(one.bakes[0]!.id))).toBe(false);
+    expect(clearFarLight(dir)).toBeNull();
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('asked for the near light too, lights the chunks beside every surface and names their files with the bake’s', async () => {
+    const dir = join(root, 'near');
+    const m = await bakeFarLight(worldDir, farDir, dir, [ask('', DAY)], { now: () => 'T', near: true });
+    const b = m.bakes[0]!;
+    expect(b.near!.length).toBeGreaterThan(0);
+    expect(readdirSync(dir).sort()).toEqual(['light.json', ...farLightFiles(b)].sort());
+    const chunks = new Map(b.near!.flatMap((f) => [...readNearLightTile(new Uint8Array(readFileSync(join(dir, f.name))))]));
+    const solid = (x: number, y: number, z: number): boolean => x >= 0 && z >= 0 && x < 96 && z < 96 && y >= 0 && y < (x >= 44 && x < 52 ? 40 : 4);
+    // The wall's shaded side looks away from the sun, at ground in its shade; its other side at sunlit ground.
+    const c = chunks.get('1,0,1')!;
+    expect(c.key).toBe(nearLightKey((x, y, z) => solid(x + 32, y, z + 32)));
+    const sides: Record<number, number> = {};
+    readNearLight(new Uint8Array(inflateRawSync(c.packed)), b.max, (index, light) => {
+      // Bricks half way up beside the wall: x cells 40–43 of the world (its −X side) and 52–55.
+      if ((index & 7) !== 3 || ((index >> 3) & 7) !== 4) return;
+      if (index >> 6 === 2) sides[1] = light[(3 * 6 + 1) * 3]!;
+      if (index >> 6 === 5) sides[0] = light[0]!;
+    });
+    expect(sides[0]).toBeGreaterThan(1.2 * sides[1]!);
+    expect(farLightManifestProblem(m)).toBeNull();
     expect(clearFarLight(dir)).toBeNull();
     expect(existsSync(dir)).toBe(false);
   });
