@@ -1637,7 +1637,8 @@ its model files parsed, in the mesh worker (`model-file-worker.ts`), which hands
 and digest with the catalog's row, and reads a file itself only when that worker cannot run. The worker says how many
 files are read at once (`FILE_READS_AT_ONCE`): a page would begin its next read only between two of its frames. The
 occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that grows is copied on the GPU, not sent
-again (`storage-growth.ts`). A streamed texture changes levels the same way where that sends more than a frame's share
+again (`storage-growth.ts`); the page's own copy of a large one lies in memory that grows where it is
+(`growing-array.ts`), so nothing of it is copied at all. A streamed texture changes levels the same way where that sends more than a frame's share
 (`texture-stages.ts`: an array, a large picture): the larger one is filled beside the drawn one over frames, then exchanged
 for it; of an array only the mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
 is in the world and rest, drawing nothing, until a view is in it. The stack (`environment-post.ts`) is built for what it

@@ -264,6 +264,13 @@ export interface GamePageHandle {
 
 const sha256Hex = sha256HexAsync;
 
+/**
+ * The share of the texture budget kept for textures nothing draws with right now: what is drawn now and then (a part
+ * broken off, a burst's picture) has its texture in the first frame it is drawn again, not after it was read and
+ * decoded once more. Streamed ones give their larger levels back first when the budget is full, whoever holds them.
+ */
+const UNHELD_TEXTURES_SHARE = 1 / 8;
+
 /** The start scenes' bytes, read before the game composes. */
 const START_HOLDER = 'start';
 /** How long the start's bytes wait for the renderer to start drawing (a device that never does must not keep them). */
@@ -758,7 +765,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
 
   // Everything this page loads from assets is held in one resource manager (the host settles it after
   // each frame): the reader's bytes, the adapter's models and textures, the decoded sounds, the UI's images.
-  const resources = createResourceManager();
+  const textureBudget = textureBudgetBytesOf(settings as unknown as Readonly<Record<string, unknown>>);
+  const resources = createResourceManager({ keepUnheld: { texture: textureBudget * UNHELD_TEXTURES_SHARE } });
   const { files: modelFiles, loader } = pageModelLoader(o);
   // Every declared asset is read through this reader, checked against its catalog row.
   const assetReader = createVerifiedAssetReader(manifest.assets, { ...io, readDigested: (path) => modelFiles.file(path), digestFile: (bytes) => modelFiles.digest(bytes) }, { catalog: content.catalog, resources });
@@ -766,7 +774,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // (the manager's texture entries follow their resident size). The images model files carry inside
   // them are textures on the GPU like any other: the budget counts them, so they press on the streamed ones.
   const textureStreamer = createTextureStreamer({
-    budgetBytes: textureBudgetBytesOf(settings as unknown as Readonly<Record<string, unknown>>), boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
+    budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
     textureBytes: () => {
       const o = resources.observe();
       return (o.resident.texture?.bytes ?? 0) + embeddedTextureBytes(o);

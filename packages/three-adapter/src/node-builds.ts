@@ -12,7 +12,8 @@
  * that should take 8. Here a build whose last user went is kept
  * {@link RELEASED_BUILD_KEEP_MS} longer (as are the pipelines and programs
  * three would release), so the object made in its place reuses it; one not
- * wanted again in that time is released as three would have.
+ * wanted again in that time is released as three would have. The pipelines and
+ * programs let go last are kept past it ({@link RELEASED_PIPELINES_KEPT}).
  *
  * A build whose last user is a held instance set's draw is kept longer while
  * a pin asks for it ({@link pinBuilds}: the page's scenes are loaded), so a
@@ -49,6 +50,14 @@ export const PIPELINE_MARK = 'tl:pipeline';
  * every program built is let go for the level that needs them.
  */
 export const RELEASED_BUILD_KEEP_MS = 30_000;
+
+/**
+ * How many pipelines no object uses are kept past {@link RELEASED_BUILD_KEEP_MS} (and twice as many programs, a
+ * pipeline having two), those let go last: they hold no object, geometry or picture, only a program's text and what
+ * the GPU made of it. What is drawn now and then (a part broken off minutes into a level) then has its pipeline in the
+ * frame it is first drawn; made again, it would be left out of the frames until the GPU has it.
+ */
+export const RELEASED_PIPELINES_KEPT = 256;
 
 /**
  * The page flag that shortens the hold (`?buildKeep=<ms>`, 0 up to RELEASED_BUILD_KEEP_MS): a leak test
@@ -658,19 +667,29 @@ export function buildReuseOf(renderer: unknown): BuildReuse | null {
   return typeof renderer === 'object' && renderer !== null ? (reuseOf.get(renderer) ?? null) : null;
 }
 
-/** A held build, pipeline or program: when its hold ends, and the pin that keeps it past that (null: none). */
+/**
+ * A held build, pipeline or program: when its hold ends, the pin that keeps it past that (null: none), and whether it
+ * ended and it is kept all the same (one of the pipelines and programs let go last).
+ */
 interface Held {
   until: number;
   pin: Pin | null;
+  past?: boolean;
 }
 
 /**
  * Keep a renderer's node builds, pipelines and programs
  * {@link RELEASED_BUILD_KEEP_MS} after their last user went (once per
- * renderer), longer while a pin keeps them ({@link pinBuilds}). Returns the
- * holder, or null where the internals are not there.
+ * renderer), longer while a pin keeps them ({@link pinBuilds}), and the last
+ * `most` pipelines past that (a page that shortens the hold keeps none).
+ * Returns the holder, or null where the internals are not there.
  */
-export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_BUILD_KEEP_MS, clock: () => number = () => performance.now()): BuildReuse | null {
+export function installBuildReuse(
+  renderer: unknown,
+  keepMs: number = RELEASED_BUILD_KEEP_MS,
+  clock: () => number = () => performance.now(),
+  most: number = keepMs < RELEASED_BUILD_KEEP_MS ? 0 : RELEASED_PIPELINES_KEPT,
+): BuildReuse | null {
   const r = renderer as RendererLike;
   const parts = internalsOf(renderer);
   if (r === null || r === undefined || r.__tlBuildReuse === true || parts === null) return null;
@@ -737,15 +756,31 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
     }
     return remove(object);
   };
-  pipelines._releasePipeline = (pipeline: UsedLike): unknown => {
-    heldPipelines.set(pipeline, { until: clock() + keepMs, pin: pinOf(madeFor.get(pipeline)) });
+  /** Held from now, as the last let go. */
+  const hold = (held: Map<UsedLike, Held>, made: UsedLike): undefined => {
+    held.delete(made);
+    held.set(made, { until: clock() + keepMs, pin: pinOf(madeFor.get(made)) });
     schedule();
-    return undefined;
   };
-  pipelines._releaseProgram = (program: UsedLike): unknown => {
-    heldPrograms.set(program, { until: clock() + keepMs, pin: pinOf(madeFor.get(program)) });
-    schedule();
-    return undefined;
+  pipelines._releasePipeline = (pipeline: UsedLike): unknown => hold(heldPipelines, pipeline);
+  pipelines._releaseProgram = (program: UsedLike): unknown => hold(heldPrograms, program);
+  /**
+   * The held let go of: used again, or past their time and not among the last `least` let go. One kept past its time
+   * is `forgotten` then: who it was made for is no longer held by it (its geometry and pictures would stay with it).
+   */
+  const letGo = (held: Map<UsedLike, Held>, now: number, least: number, release: (made: UsedLike) => void, forgotten?: (object: unknown) => void): void => {
+    for (const p of [...held.keys()]) if (p.usedTimes > 0) held.delete(p);
+    let over = held.size - least;
+    for (const [p, h] of [...held]) {
+      if (kept(h, now)) continue;
+      if (h.past !== true) forgotten?.(madeFor.get(p));
+      h.past = true;
+      madeFor.delete(p);
+      if (over <= 0) continue;
+      over -= 1;
+      held.delete(p);
+      release(p);
+    }
   };
   const keep = {
     unpinned(pin: Pin): void {
@@ -774,21 +809,9 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
         if (dropBuild(nodes, h.key, state)) notifyReleased(h.object);
       }
       // Pipelines before programs (a pipeline's programs are released after it, as three does).
-      for (const [p, h] of heldPipelines) {
-        if (p.usedTimes > 0) heldPipelines.delete(p);
-        else if (!kept(h, now)) {
-          heldPipelines.delete(p);
-          releasePipeline(p);
-          notifyReleased(madeFor.get(p));
-        }
-      }
-      for (const [p, h] of heldPrograms) {
-        if (p.usedTimes > 0) heldPrograms.delete(p);
-        else if (!kept(h, now)) {
-          heldPrograms.delete(p);
-          releaseProgram(p);
-        }
-      }
+      const least = now === Infinity ? 0 : most;
+      letGo(heldPipelines, now, least, releasePipeline, notifyReleased);
+      letGo(heldPrograms, now, least * 2, releaseProgram);
     },
     releaseAll(): void {
       if (timer !== null) clearTimeout(timer);

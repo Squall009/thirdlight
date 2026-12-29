@@ -14,6 +14,9 @@
  *   (the game host after each frame). A transition that unloads one scene
  *   and loads another that uses the same model in the same step releases and
  *   takes it again before the settle, so it is kept, not reloaded.
+ * - A kind may be given room for what no one holds (`keepUnheld`): a thing
+ *   drawn now and then (a part broken off, a burst's picture) is then there
+ *   when it is asked for again, not loaded while it is already in view.
  * - Each resource is freed when its own count reaches zero. Addressables
  *   frees memory only when a whole bundle unloads; a game page has no bundles
  *   (every file is its own URL), so there is nothing to wait for.
@@ -106,6 +109,8 @@ export interface ResourceObservation {
   readonly failed: number;
   /** Resources whose last holder went, waiting for the settle. */
   readonly waiting: number;
+  /** Resources no one holds that are kept for the next to ask (`keepUnheld`; part of `resident`). */
+  readonly kept: number;
   /** Script handles alive (holders named `handle:…`). */
   readonly handles: number;
 }
@@ -150,7 +155,15 @@ export interface ResourceManagerOptions {
    * Absent: the owner calls `settle` itself.
    */
   readonly schedule?: (settle: () => void) => void;
+  /**
+   * Bytes per kind that may stay loaded with no holder (absent: none). What does not fit in them beside those let go
+   * after it is freed, at the settle.
+   */
+  readonly keepUnheld?: Readonly<Partial<Record<ResourceKind, number>>>;
 }
+
+/** What a kept resource counts as at least (one whose size is not known takes some all the same). */
+const LEAST_KEPT_BYTES = 4096;
 
 interface Entry {
   readonly kind: ResourceKind;
@@ -180,6 +193,9 @@ export function createResourceManager(options: ResourceManagerOptions = {}): Res
   const byHolder = new Map<string, Set<Entry>>();
   /** Entries whose last holder went (freed at the settle unless taken again). */
   const dropped = new Set<Entry>();
+  /** Entries no one holds that are kept (`keepUnheld`), the longest unheld first; and whether they take more than at the last settle. */
+  const unheld = new Set<Entry>();
+  let unheldGrew = false;
   const loads: Partial<Record<ResourceKind, number>> = {};
   const frees: Partial<Record<ResourceKind, number>> = {};
   let failed = 0;
@@ -203,6 +219,7 @@ export function createResourceManager(options: ResourceManagerOptions = {}): Res
     if (set === undefined) byHolder.set(holder, (set = new Set()));
     set.add(e);
     dropped.delete(e);
+    unheld.delete(e);
   };
 
   const dropHolder = (e: Entry, holder: string): void => {
@@ -221,6 +238,7 @@ export function createResourceManager(options: ResourceManagerOptions = {}): Res
   const forget = (e: Entry): void => {
     if (entries.get(e.id) === e) entries.delete(e.id);
     dropped.delete(e);
+    unheld.delete(e);
     for (const h of e.holders) {
       const set = byHolder.get(h);
       if (set === undefined) continue;
@@ -247,6 +265,30 @@ export function createResourceManager(options: ResourceManagerOptions = {}): Res
       dropped.delete(e);
       // A load still running is freed when it completes with no holder (below).
       if (e.holders.size > 0 || e.state !== 'ready' || entries.get(e.id) !== e) continue;
+      if (options.keepUnheld?.[e.kind] !== undefined) {
+        unheld.add(e);
+        unheldGrew = true;
+        continue;
+      }
+      freeEntry(e);
+      n += 1;
+    }
+    if (unheldGrew) n += freeUnheld();
+    unheldGrew = false;
+    return n;
+  }
+
+  /** The unheld past their kind's room are freed, the longest unheld first; returns how many. */
+  function freeUnheld(): number {
+    const taken: Partial<Record<ResourceKind, number>> = {};
+    let n = 0;
+    // From the last let go: what no longer fits beside those let go after it is freed.
+    for (const e of [...unheld].reverse()) {
+      const bytes = (taken[e.kind] ?? 0) + Math.max(e.bytes, LEAST_KEPT_BYTES);
+      if (bytes <= (options.keepUnheld?.[e.kind] ?? 0)) {
+        taken[e.kind] = bytes;
+        continue;
+      }
       freeEntry(e);
       n += 1;
     }
@@ -327,7 +369,9 @@ export function createResourceManager(options: ResourceManagerOptions = {}): Res
     },
     resize(kind, key, value, bytes) {
       const e = entries.get(idOf(kind, key));
-      if (e !== undefined && e.state === 'ready' && e.value === value && Number.isFinite(bytes) && bytes >= 0) e.bytes = bytes;
+      if (e === undefined || e.state !== 'ready' || e.value !== value || !Number.isFinite(bytes) || bytes < 0) return;
+      unheldGrew ||= bytes > e.bytes && unheld.has(e);
+      e.bytes = bytes;
     },
     peek<T>(kind: ResourceKind, key: string): T | undefined {
       const e = entries.get(idOf(kind, key));
@@ -359,7 +403,7 @@ export function createResourceManager(options: ResourceManagerOptions = {}): Res
       }
       let handles = 0;
       for (const h of byHolder.keys()) if (h.startsWith(RESOURCE_HANDLE_PREFIX)) handles += 1;
-      return { resident, loading, loads: { ...loads }, frees: { ...frees }, failed, waiting: dropped.size, handles };
+      return { resident, loading, loads: { ...loads }, frees: { ...frees }, failed, waiting: dropped.size, kept: unheld.size, handles };
     },
     embeddedTextures(listed) {
       let count = 0;
@@ -385,6 +429,7 @@ export function createResourceManager(options: ResourceManagerOptions = {}): Res
       entries.clear();
       byHolder.clear();
       dropped.clear();
+      unheld.clear();
     },
   };
 }
