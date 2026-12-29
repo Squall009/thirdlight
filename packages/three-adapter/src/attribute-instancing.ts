@@ -37,6 +37,7 @@ import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-o
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
 import { addStaticDrawScope, FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
 import { maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
+import { ViewSlack } from './view-slack';
 
 /** The name prefix of the four instance-matrix columns (`…0` to `…3`, `vec4` each). */
 export const INSTANCE_MATRIX_ATTRIBUTE = 'tlInstanceMatrix';
@@ -931,6 +932,8 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   let version = 0;
   /** Bumped whenever a slot's matrix, paint slot or sphere changes (a culler on the GPU copies the slots again). */
   let slotsVersion = 0;
+  /** How far the view may go on before one of the slots comes into it or leaves it. */
+  const slack = new ViewSlack();
   /** Every slot's world sphere, and its block's, brought up to date. */
   const spheresNow = (): void => {
     placeSpheres(array, drawnCount, instanceSphere(), mesh.matrixWorld.elements, spheres, blocks);
@@ -1077,11 +1080,12 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
         }
       }
       const fv = filter !== undefined ? filter.prepare(view, w, sameWorld) : 0;
-      if ((sameWorld && culledFor === view && culledStamp === view.stamp && fv === filterVersion) || n === 0) {
+      if ((sameWorld && culledFor === view && (culledStamp === view.stamp || slack.holds(view)) && fv === filterVersion) || n === 0) {
         culledFor = view;
         culledStamp = view.stamp;
         return false;
       }
+      slack.begin(view);
       const picksChanged = fv !== filterVersion;
       filterVersion = fv;
       if (!sameWorld) spheresStale = true;
@@ -1094,7 +1098,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       const cx = w[0]! * all.center.x + w[4]! * all.center.y + w[8]! * all.center.z + w[12]!;
       const cy = w[1]! * all.center.x + w[5]! * all.center.y + w[9]! * all.center.z + w[13]!;
       const cz = w[2]! * all.center.x + w[6]! * all.center.y + w[10]! * all.center.z + w[14]!;
-      const side = all.isEmpty() ? SphereSide.Inside : view.side(cx, cy, cz, all.radius * ws);
+      const side = all.isEmpty() ? SphereSide.Inside : slack.side(view, cx, cy, cz, all.radius * ws);
       if (side === SphereSide.Outside && filter === undefined) {
         // Nothing in view, every pass but the view's draws all: the order does not matter.
         inView = 0;
@@ -1120,13 +1124,13 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       const blockSide = (i: number): number => {
         const b = Math.floor(i / CULL_BLOCK);
         let s = blockSides[b]!;
-        if (s < 0) blockSides[b] = s = view.side(blocks[b * 4]!, blocks[b * 4 + 1]!, blocks[b * 4 + 2]!, blocks[b * 4 + 3]!);
+        if (s < 0) blockSides[b] = s = slack.side(view, blocks[b * 4]!, blocks[b * 4 + 1]!, blocks[b * 4 + 2]!, blocks[b * 4 + 3]!);
         return s;
       };
       for (let j = 0; j < m; j += 1) {
         const i = slots !== null ? slots[j]! : j;
         const bs = side === SphereSide.Crossing ? blockSide(i) : side;
-        const v = bs === SphereSide.Outside ? 2 : bs === SphereSide.Inside || view.side(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!) !== SphereSide.Outside ? 1 : 2;
+        const v = bs === SphereSide.Outside ? 2 : bs === SphereSide.Inside || slack.sees(view, spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!) ? 1 : 2;
         if (seen[i] !== v) {
           seen[i] = v;
           changed = true;

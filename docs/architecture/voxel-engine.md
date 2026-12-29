@@ -1486,6 +1486,11 @@ what a frame asks holds until something it reads changed:
   of the band and does not end the hold. A draw whose own list is what the view sees asks the exact view. A set with nothing
   to do rests (one waiting for the shared table too): it is looked at one frame in four, at once when it moved, changed
   or the guard was taken again.
+- *An answer that stands while the view goes on* (`view-slack.ts`): a draw whose own list is what the view sees (a set's
+  copies, a merged draw's parts, the wall pieces' chunks) is culled by the exact view, but its members are not asked on
+  every frame. The view counts how far its eye went and its planes turned (`CullView.gone`), each member is noted with how
+  much of both its answer can bear, and it is asked again once that is used up: the same lists as with every member asked
+  each frame, and no band. Only for one perspective camera; after a cut, or for another set of cameras, all are asked.
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
   (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of
   travel; between, only those that come due before the next time.

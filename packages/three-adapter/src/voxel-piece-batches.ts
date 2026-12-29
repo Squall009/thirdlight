@@ -54,6 +54,7 @@ import { PieceCasters, type CasterRun } from './voxel-piece-casters';
 import { PieceDraw, VOXEL_KIT_PIECE_KEY, type PieceDrawHost } from './voxel-piece-draw';
 import { TRIM_RUN_ATTRIBUTE } from './voxel-trim-u';
 import { CullView, maxScaleOf, SphereSide } from './view-cull';
+import { SeenSpheres, SPHERE_NUMBERS } from './view-slack';
 import { setCasterBoundsTest, STATIC_CASTER_KEY, type CasterRegionTest } from './shadow-casters';
 import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
@@ -105,9 +106,11 @@ export interface PiecePlace {
 
 interface Chunk {
   readonly runs: Run[];
+  /** Where its sphere stands among those the view is asked of. */
+  readonly place: number;
   /** The view sees it, as last culled. */
   inView: boolean;
-  /** How far ahead of the view its centre was then (metres). */
+  /** How far ahead of the view its centre was when an order was last written (metres). */
   depth: number;
   /** Its sphere's centre (metres from the anchor) and radius. */
   readonly centre: [number, number, number];
@@ -199,6 +202,10 @@ export class VoxelPieceBatches {
   private named = false;
   /** The chunks the view sees, nearest first, when an order was last written. */
   private readonly seen: Chunk[] = [];
+  /** The chunks' spheres in the world, each asked of the view again only once it may see it otherwise; whose each is, and where the group stood. */
+  private readonly spheres = new SeenSpheres();
+  private readonly sphereOf: (Chunk | null)[] = [];
+  private readonly stood = new Float64Array(16);
   /** The shadow pass whose runs the batches hold as near: its camera, what more it asked of them, and the flush they were found after. */
   private readonly caster = new CullView();
   private casterMeets: CasterRegionTest | null = null;
@@ -307,7 +314,9 @@ export class VoxelPieceBatches {
       }
     }
     const mid = toWorld((cell[0] * VOXEL_SIZE_M) + half, cell[1] * VOXEL_SIZE_M + half, cell[2] * VOXEL_SIZE_M + half).map((v, a) => v - this.anchor[a]! * VOXEL_SIZE_M) as [number, number, number];
-    const chunk: Chunk = { runs: [], inView: false, depth: 0, centre: mid, radius: half * Math.sqrt(3) + PIECE_REACH_M };
+    const chunk: Chunk = { runs: [], place: this.spheres.take(), inView: false, depth: 0, centre: mid, radius: half * Math.sqrt(3) + PIECE_REACH_M };
+    this.sphereOf[chunk.place] = chunk;
+    this.putSphere(chunk);
     chunk.inView = this.seesNow(chunk);
     this.chunks.set(id, chunk);
     for (const given of runs) {
@@ -325,6 +334,8 @@ export class VoxelPieceBatches {
     const c = this.chunks.get(id);
     if (c === undefined) return;
     this.chunks.delete(id);
+    this.spheres.give(c.place);
+    this.sphereOf[c.place] = null;
     for (const r of c.runs) {
       const { batch } = r;
       batch.runs.delete(r);
@@ -365,7 +376,8 @@ export class VoxelPieceBatches {
     for (const b of this.batches.values()) this.drop(b);
     this.batches.clear();
     this.chunks.clear();
-    this.seen.length = this.nearKinds.length = 0;
+    this.spheres.clear();
+    this.seen.length = this.sphereOf.length = this.nearKinds.length = 0;
     this.reachAsks = null;
     this.reachKinds = new Set();
   }
@@ -560,7 +572,12 @@ export class VoxelPieceBatches {
     if (!any) return;
     const { seen } = this;
     seen.length = 0;
-    for (const c of this.chunks.values()) if (c.inView) seen.push(c);
+    for (const c of this.chunks.values()) {
+      if (!c.inView) continue;
+      const { x, y, z } = this.worldSphere(c, sphere).center;
+      c.depth = this.view.depth(x, y, z);
+      seen.push(c);
+    }
     seen.sort(nearestFirst);
     for (const c of seen) {
       for (const r of c.runs) {
@@ -603,13 +620,29 @@ export class VoxelPieceBatches {
     return out;
   }
 
-  /** Whether the view, as it was last culled for, sees a chunk (its depth in it noted). */
+  /** Whether the view, as it was last culled for, sees a chunk. */
   private seesNow(c: Chunk): boolean {
     if (this.view.camera === null) return false;
     const { center: at, radius } = this.worldSphere(c, sphere);
-    if (this.view.side(at.x, at.y, at.z, radius) === SphereSide.Outside) return false;
-    c.depth = this.view.depth(at.x, at.y, at.z);
-    return true;
+    const sees = this.view.side(at.x, at.y, at.z, radius) !== SphereSide.Outside;
+    this.spheres.seen[c.place] = sees ? 1 : 0;
+    return sees;
+  }
+
+  private putSphere(c: Chunk): void {
+    const { center: at, radius } = this.worldSphere(c, sphere);
+    this.spheres.put(c.place, at.x, at.y, at.z, radius);
+  }
+
+  /** The chunks' spheres, where the group stands now. */
+  private placeSpheres(): void {
+    const w = this.root.matrixWorld.elements;
+    const { stood } = this;
+    let same = true;
+    for (let i = 0; i < 16 && same; i += 1) same = stood[i] === w[i];
+    if (same) return;
+    stood.set(w);
+    for (const c of this.chunks.values()) this.putSphere(c);
   }
 
   /**
@@ -621,14 +654,14 @@ export class VoxelPieceBatches {
   private cull(): void {
     if (this.viewCameras.length === 0 || !this.view.set(this.viewCameras)) return;
     this.culls++;
+    this.placeSpheres();
     let changed = false;
-    for (const c of this.chunks.values()) {
-      const inView = this.seesNow(c);
-      if (inView === c.inView) continue;
-      c.inView = inView;
+    this.spheres.look(this.view, (i) => {
+      const c = this.sphereOf[i]!;
+      c.inView = !c.inView;
       changed = true;
       for (const r of c.runs) r.batch.unordered = true;
-    }
+    });
     if (!changed) return;
     this.reorders++;
     this.writeOrders();
@@ -670,10 +703,20 @@ export class VoxelPieceBatches {
     let same = reach.flushes === this.flushes && of[0] === c.x && of[1] === c.y && of[2] === c.z && of[3] === radius;
     for (let i = 4; i < REACH_NUMBERS && same; i += 1) same = of[i] === place[i - 4];
     if (!same) {
-      of.set([c.x, c.y, c.z, radius, ...place]);
+      of[0] = c.x;
+      of[1] = c.y;
+      of[2] = c.z;
+      of[3] = radius;
+      for (let i = 4; i < REACH_NUMBERS; i += 1) of[i] = place[i - 4]!;
       reach.flushes = this.flushes;
       kinds.clear();
-      for (const chunk of this.chunks.values()) if (this.worldSphere(chunk, sphere).intersectsSphere(region)) for (const r of chunk.runs) kinds.add(r.batch);
+      this.placeSpheres();
+      const { at } = this.spheres;
+      for (const chunk of this.chunks.values()) {
+        const o = chunk.place * SPHERE_NUMBERS;
+        const reaches = radius + at[o + 3]!;
+        if ((at[o]! - c.x) ** 2 + (at[o + 1]! - c.y) ** 2 + (at[o + 2]! - c.z) ** 2 <= reaches * reaches) for (const r of chunk.runs) kinds.add(r.batch);
+      }
     }
     this.reachKinds = kinds;
     return kinds;

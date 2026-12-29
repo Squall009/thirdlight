@@ -117,8 +117,31 @@ export const MOST_VIEWS = 4;
 /** The numbers of an eye (x, y, z), and of a camera's six planes. */
 export const EYE = 3;
 export const PLANES = 24;
+/** Where a camera's planes hold the far one, and after it the near one: those before go through its eye (three's order). */
+export const FAR_PLANE = 16;
 
 const _frustum = new THREE.Frustum();
+/** Where a view stood that goes on: its eye and its planes. */
+const _was = { eye: new Float64Array(EYE), planes: new Float64Array(PLANES) };
+
+/** Adds to `gone` how far a view of one camera went from {@link _was} to where it is now ({@link CullView.gone}). */
+function addWay({ eyes, planes }: { readonly eyes: Float64Array; readonly planes: Float64Array }, gone: { way: number; turned: number; ranged: number }): void {
+  const { eye, planes: was } = _was;
+  let turned = 0;
+  let ranged = 0;
+  for (let i = 0; i < PLANES; i += 4) {
+    const dx = planes[i]! - was[i]!, dy = planes[i + 1]! - was[i + 1]!, dz = planes[i + 2]! - was[i + 2]!;
+    turned = Math.max(turned, dx * dx + dy * dy + dz * dz);
+    // How far the far and the near plane lie from the eye (the others go through it).
+    if (i < FAR_PLANE) continue;
+    const before = was[i]! * eye[0]! + was[i + 1]! * eye[1]! + was[i + 2]! * eye[2]! + was[i + 3]!;
+    const after = planes[i]! * eyes[0]! + planes[i + 1]! * eyes[1]! + planes[i + 2]! * eyes[2]! + planes[i + 3]!;
+    ranged = Math.max(ranged, Math.abs(after - before));
+  }
+  gone.way += Math.hypot(eyes[0]! - eye[0]!, eyes[1]! - eye[1]!, eyes[2]! - eye[2]!);
+  gone.turned += Math.sqrt(turned);
+  gone.ranged += ranged;
+}
 
 /** One camera as it was culled for: its matrices, and where in its picture its view had its middle and what of it was seen. */
 class TakenCamera {
@@ -197,6 +220,13 @@ export class CullView {
   hasLocalShadows = false;
   /** Timestamp captured once per {@link ViewCuller.update} call (0 when unset). */
   now = 0;
+  /**
+   * How far the view has gone on, ever since (each only grows): the way of its eye (m), how far its planes turned (as the
+   * tips of their normals went), and how far the near and the far one moved toward the eye or from it (m). `cuts` counts
+   * what these do not tell: another camera, several, a lens without a vanishing point. What was found for the view may
+   * stand while it goes on (view-slack.ts).
+   */
+  readonly gone = { way: 0, turned: 0, ranged: 0, cuts: 0 };
 
   /**
    * The same view held still while the camera stays near where it was taken ({@link GuardedView}; null: none is
@@ -228,10 +258,17 @@ export class CullView {
       same = camera === this.taken[i]!.camera && this.taken[i]!.same(camera);
     }
     if (same) return false;
+    const goesOn = count === 1 && this.count === 1 && this.camera === (of === null ? cameras : of[0]) && (this.camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
+    if (goesOn) {
+      _was.eye.set(this.eyes.subarray(0, EYE));
+      _was.planes.set(this.planes.subarray(0, PLANES));
+    }
     this.count = count;
     this.eyeCount = Math.max(1, count);
     this.zoom = 0;
     for (let i = 0; i < count; i += 1) this.take(i, of === null ? (cameras as THREE.Camera) : of[i]!);
+    if (goesOn) addWay(this, this.gone);
+    else this.gone.cuts += 1;
     for (let i = count; i < MOST_VIEWS; i += 1) this.taken[i]!.camera = null;
     this.camera = this.taken[0]!.camera;
     this.stamp += 1;
@@ -261,6 +298,7 @@ export class CullView {
     this.camera = null;
     this.count = 0;
     for (const t of this.taken) t.camera = null;
+    this.gone.cuts += 1;
     this.stamp += 1;
   }
 
@@ -365,8 +403,6 @@ const GUARD_RAD = 0.06;
  * (`far-depth.ts`), so it moves with every step, by up to this within the guard's own metres.
  */
 const GUARD_FAR_M = GUARD_M / FAR_DEPTH_SPLIT;
-/** Where a view's planes hold the far plane's constant. */
-const FAR_PLANE = 16;
 
 /**
  * The angle (radians) by which the plane of a view farthest from where it was has turned: its camera turned, its lens
