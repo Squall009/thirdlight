@@ -23,6 +23,7 @@ import { DEFAULT_VIEW_ID } from '@thirdlight/project-model';
 import { dialogueVoicesAhead, type Runtime, type RuntimeDialogueData } from '@thirdlight/runtime';
 
 import type { AudioSpatialLike, GameAudioOwner } from './audio';
+import type { AudioSourceSpatial } from './audio-loops';
 import type { ListeningView } from './audio-space';
 
 /** One audio file a scene or the project names, with its preload setting. */
@@ -73,7 +74,7 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
 
   /** The loaded audio sources (recomputed when the scene set changes). */
   let sourcesRevision = -1;
-  let sources: { id: string; assetId: string; volume: number; range: number; spatial: AudioSpatialLike }[] = [];
+  let sources: { id: string; assetId: string; volume: number; range: number; spatial: AudioSourceSpatial }[] = [];
   const liveLoops = new Set<string>();
 
   /** The scenes whose preloaded files are held (scene id → its holder). */
@@ -122,10 +123,10 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
       characterId = [...config.snapshot.scene.entities, ...loaded].find((e) => ((e.components ?? {}) as Record<string, unknown>)['controller'] !== undefined)?.id ?? null;
       sources = [];
       for (const e of entities) {
-        const a = ((e.components ?? {}) as unknown as { audioSource?: { assetId: string; volume: number; range: number; distanceModel?: AudioSpatialLike['distanceModel']; refDistance?: number; rolloff?: number } }).audioSource;
+        const a = ((e.components ?? {}) as unknown as { audioSource?: { assetId: string; volume: number; range: number; distanceModel?: AudioSpatialLike['distanceModel']; refDistance?: number; rolloff?: number; muffle?: number; echo?: number } }).audioSource;
         // The panner model's distance fade — the range is its max distance; absent fields keep the
         // legacy curve's shape (linear from a quarter of the range).
-        if (a !== undefined) sources.push({ id: e.id, assetId: a.assetId, volume: a.volume, range: a.range, spatial: { distanceModel: a.distanceModel ?? 'linear', refDistance: Math.min(a.range, a.refDistance ?? a.range / 4), maxDistance: a.range, rolloff: a.rolloff ?? 1 } });
+        if (a !== undefined) sources.push({ id: e.id, assetId: a.assetId, volume: a.volume, range: a.range, spatial: { distanceModel: a.distanceModel ?? 'linear', refDistance: Math.min(a.range, a.refDistance ?? a.range / 4), maxDistance: a.range, rolloff: a.rolloff ?? 1, ...(a.muffle !== undefined ? { muffle: a.muffle } : {}), ...(a.echo !== undefined ? { echo: a.echo } : {}) } });
       }
     }
     if (sources.length === 0 && liveLoops.size === 0) return;
@@ -231,6 +232,7 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
       serviceScriptAudio(rt);
       serviceMuffle();
       serviceAudioSources(rt);
+      audio.surround?.(rt.sound === undefined ? null : (ask) => rt.sound!.hear(ask));
       serviceDialogue(rt);
     },
     hasLoops() {

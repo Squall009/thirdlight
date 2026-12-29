@@ -192,6 +192,9 @@ Project materials.
 | `materials[].voxel.climb.ledges` | bool | `true` |  | **Ledges.** The edges along the top of its cells, where a side meets it, can be grabbed and hung from. |
 | `materials[].voxel.climb.walls` | bool | `false` |  | **Walls.** The sides of its cells can be climbed. |
 | `materials[].voxel.climb.vault` | bool | `true` |  | **Vault.** A character jumps over its cells with its hands on it, where it is low enough, or onto it. |
+| `materials[].voxel.acoustics` | object |  |  | **Acoustics.** What a wall of it does to sound (absent: by its density; never with liquid or gas). |
+| `materials[].voxel.acoustics.muffle` | number |  | 0 – 1, step 0.05 | **Muffles sound.** How much of a sound half a metre of it takes (absent: wood 0.4, brick 0.7, stone 0.85). |
+| `materials[].voxel.acoustics.echo` | number |  | 0 – 1, step 0.05 | **Echo.** How well it throws sound back into a room: 0 curtains, 1 tiles (absent: wood 0.4, stone 0.75, ground 0.2). |
 | `materials[].voxel.damage` | object |  |  | **Breaking.** What its built cells turn into as they are damaged: cracks, then other voxel materials, then a hole or air and rubble (absent: the cracks and holes of its kit; never with liquid or gas). |
 | `materials[].voxel.damage.cracks` | int |  | 0 – 14, step 1 | **Cracks from.** Cracks show on it from this integrity down to its first look (a built cell's integrity: 15 whole, 0 gone), stronger the lower; 0: none (absent: 14). Read with looks. |
 | `materials[].voxel.damage.looks` | list of objects, ≤ 4 items |  |  | **Breaks into.** What its cells are drawn in as they break, the least broken first, blended into their neighbours as any two voxel materials are: broken concrete with its steel bare, then worse. The cell keeps its own material and mends when its integrity rises. |

@@ -199,7 +199,9 @@ is the box its voxels fill (`{min, max}` in metres), `surface` its area
 against solid voxels in m² (openings are not surface) and `meanFreePath`
 4 × volume / surface in metres: the mean distance sound travels between two
 reflections in it, what a reverb's decay is set from (a 4 × 3 × 5 m room:
-2.55 m). The engine has no reverb of its own; a game's audio reads these.
+2.55 m). The engine's own echo needs none of this, it looks at what is round
+the listener ([Walls and rooms](../audio.md#walls-and-rooms)); these are for
+a game that makes its own.
 `portalsOf(id)` lists a region's doors and windows, each with its `bounds`,
 `volume` and the `regions` it joins (a door between a room and the street
 names both), so a game can tell which rooms a door connects. The answers are
@@ -285,7 +287,7 @@ for (const a of ctx.voxels.paths) if (a.path === state.asked) {
 ## Surfaces: `surfaceAt`
 
 `surfaceAt(x, y, z)` answers what the surface under a point is, from the
-voxels alone: a [`VoxelSurface`](../../reference/script-types-behavior-camera-state.md#script-type-voxel-surface),
+voxels alone: a [`VoxelSurface`](../../reference/script-types-camera-blend-options.md#script-type-voxel-surface),
 or `null` where there is no surface there or the world is not loaded there.
 The surface is the one the point is on, in, or up to 2 m over; water and gas
 are passed whatever their depth, so a swimmer's position reads the lake's

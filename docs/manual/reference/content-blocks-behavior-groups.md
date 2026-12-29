@@ -138,7 +138,7 @@ Standalone node graphs, edited in the graph editor.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-f-p.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
+| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-f-o.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
 
 <a id="content-tags"></a>
 ## tags — Tags
@@ -313,6 +313,8 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 | `fixed_step_hz` | int (one of 60, 120, 240) | `120` | step 1, Hz | **Fixed step.** Simulation steps per second (60, 120 or 240). Timings in seconds keep their length; replays are recorded at one rate. |
 | `bump_range_m` | number | `60` | 10 – 10000, step 5, m | **Bumping range.** How far from a player or a camera (metres along the ground) people, animals and loose objects still push each other. Farther away people walk through each other, an object that rolls on and on comes to a stop after a while, and neither costs anything, so a level can hold thousands of them. Raise it for a game that looks closely at what is far away (a telescope, a map from above). |
 | `audio_voices` | int | `8` | 1 – 32, step 1, voices | **Sound voices.** How many sound effects play at once (the loudest, when there are more; at most 32). |
+| `audio_muffling` | number | `1` | 0 – 1, step 0.05 | **Muffling by walls.** How much walls and closed doors between a sound and the listener muffle it (0: not at all, as in a game seen from above). |
+| `audio_echo` | number | `1` | 0 – 1, step 0.05 | **Room echo.** How strongly the place the listener is in echoes (0: not at all). |
 | `music_fade_s` | number | `1` | 0 – 10, step 0.1, s | **Music fade.** Seconds a music change crossfades (0: cut). |
 | `animation_crossfade_s` | number | `0.2` | 0 – 2, step 0.1, s | **Animation blend.** Seconds a model blends between its idle, run and airborne animations (animator transitions set their own). |
 | `animation_range_m` | number | `60` | 10 – 10000, step 5, m | **Animation range.** How far from a player or a camera (metres along the ground) animators run in every step. Farther away they run a few times a second and their clips play on smoothly in between: what somebody there does next begins up to a quarter of a second later, and they cost next to nothing, so a level can hold thousands of them. It is meant for somebody the size of a person; what is larger has a longer range in proportion. Raise it for a game that looks closely at what is far away (a scope, a telescope). |

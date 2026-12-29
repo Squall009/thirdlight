@@ -1,8 +1,18 @@
-# Types (SpriteGrid to VoxelGasLook)
+# Types (SpriteFrameRow to VoxelFluid)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-sprite-frame-row"></a>
+### SpriteFrameRow
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+/** A frame as stored; {@link spriteFrame} reads it. */
+type SpriteFrameRow = FrameRect | [...FrameRect, ...FrameTrim] | [...FrameRect, ...FrameTrim, pivotX: number, pivotY: number];
+```
 
 <a id="type-sprite-grid"></a>
 ### SpriteGrid
@@ -1450,33 +1460,4 @@ Declared in `packages/project-model/src/voxel-fluid.ts`.
 ```ts
 /** A liquid material's fluid block as stored: every group and field optional. */
 type VoxelFluid = { -readonly [G in FluidGroup]?: GroupValue<G> } & { preset?: string };
-```
-
-<a id="type-voxel-gas-look"></a>
-### VoxelGasLook
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-/** A gas's plain look: its colour, and the density per metre a cell at full density (shape 15) holds. */
-interface VoxelGasLook {
-  /** "#rrggbb", lower case (absent: {@link VOXEL_MATERIAL_LIMITS.gasColorDefault}). */
-  color?: string;
-  /** Per metre, 0–{@link VOXEL_MATERIAL_LIMITS.gasDensityMax} (absent: {@link VOXEL_MATERIAL_LIMITS.gasDensityDefault}). */
-  density?: number;
-  /**
-   * 0–1: the share of its colour drawn by the light that reaches it (the sun's colour by the sun field's shade plus
-   * ambient); the rest is drawn flat in its colour. 0 flat, 1 wholly lit, dark at night (absent:
-   * {@link VOXEL_MATERIAL_LIMITS.gasLitDefault}).
-   */
-  lit?: number;
-  /** 0–{@link VOXEL_MATERIAL_LIMITS.gasGlowMax}: light it gives off in its own colour, a multiple of the colour; it lights nothing else (absent: 0). */
-  glow?: number;
-  /** Metres, {@link VOXEL_MATERIAL_LIMITS.gasNoiseMetresMin}–{@link VOXEL_MATERIAL_LIMITS.gasNoiseMetresMax}: the size of the detail noise that breaks up its density (absent: no noise, a smooth density). */
-  noiseMetres?: number;
-  /** Whether a subject's passage thins it (absent: false). */
-  interactive?: boolean;
-  /** Seconds a cleared spot takes to fill back, read only while `interactive` (absent: {@link VOXEL_MATERIAL_LIMITS.gasRegrowSecondsDefault}). */
-  regrowSeconds?: number;
-}
 ```

@@ -6,11 +6,11 @@
  */
 import type { AudioBusName } from '@thirdlight/runtime';
 
-import type { AudioContextLike, AudioSpatialLike, GainNodeLike, PlaySource } from './audio';
-import type { PlacedSound } from './audio-space';
+import type { AudioContextLike, GainNodeLike, PlaySource } from './audio';
+import type { AskedSound, HeardSound } from './audio-acoustics';
 
 /** A script's sound, by its handle. */
-export interface HandleVoice extends PlacedSound {
+export interface HandleVoice extends HeardSound {
   readonly handle: number;
   readonly assetId: string;
   readonly bus: AudioBusName;
@@ -25,7 +25,6 @@ export interface HandleVoice extends PlacedSound {
   readonly entityId: string | null;
   /** The offset from the entity, or the world position. */
   readonly offset: readonly [number, number, number] | null;
-  readonly spatial: AudioSpatialLike | null;
   /** Where it is now (positional). */
   world: [number, number, number] | null;
   stopping: boolean;
@@ -40,6 +39,11 @@ export interface HandleVoice extends PlacedSound {
   turn: number;
   /** A loop that waits because louder sounds have every voice. */
   waitsForVoice: boolean;
+}
+
+/** The playing sounds with a place, as the world is asked about them. */
+export function askedVoices(voices: Iterable<HandleVoice>): AskedSound[] {
+  return [...voices].flatMap((v) => (v.gain === null || v.world === null ? [] : [{ sound: v, at: v.world, gain: v.volume, ...(v.entityId !== null ? { of: v.entityId } : {}) }]));
 }
 
 /** A sound takes another's voice once the other is this share as loud, or less. */
@@ -78,11 +82,11 @@ export function ramp(g: GainNodeLike, to: number, seconds: number, ctx: AudioCon
 }
 
 /** A voice another sound took over: silent within a moment, then out of the graph. */
-export function fadeAway(ctx: AudioContextLike | null, source: PlaySource, gain: GainNodeLike, panner: HandleVoice['panner'], letGo: () => void): void {
+export function fadeAway(ctx: AudioContextLike | null, source: PlaySource, gain: GainNodeLike, unwire: () => void, letGo: () => void): void {
   const gone = (): void => {
     source.onended = null;
     gain.disconnect?.();
-    panner?.disconnect?.();
+    unwire();
     letGo();
   };
   source.onended = gone;
@@ -97,4 +101,11 @@ export function fadeAway(ctx: AudioContextLike | null, source: PlaySource, gain:
   } catch {
     gone();
   }
+}
+
+/** A parameter follows `to` with a time constant (a context without a clock: at once). */
+export function glide(p: { value: number; setTargetAtTime?(v: number, t: number, c: number): void }, to: number, seconds: number, ctx: AudioContextLike): void {
+  const t = ctx.currentTime;
+  if (t === undefined || p.setTargetAtTime === undefined || seconds <= 0) p.value = to;
+  else p.setTargetAtTime(to, t, seconds);
 }

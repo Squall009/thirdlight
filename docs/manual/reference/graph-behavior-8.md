@@ -1,8 +1,30 @@
-# Graph: Visual script (part 8, from Set component (`api.entity.set`))
+# Graph: Visual script (part 8, from Get component (`api.entity.get`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-entity-get"></a>
+### Get component (`api.entity.get`)
+
+A read-only snapshot of a component's script-readable fields as they stood at the start of the step (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the object has no such component (`'materialParams'`: when it wears no graph material with public parameters). A component scripts cannot read throws. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "object" (string)
+- `component` (string)
+
+Outputs:
+
+- `value` (map)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `component` | component | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-entity-set"></a>
 ### Set component (`api.entity.set`)

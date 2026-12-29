@@ -279,7 +279,7 @@ Arguments (`args`):
 { dialogue: { dialogueId: string; name: string; graph?: GraphData } }
 ```
 
-Types: [`GraphData`](types-f-p.md#type-graph-data).
+Types: [`GraphData`](types-f-o.md#type-graph-data).
 
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
@@ -357,7 +357,7 @@ Arguments (`args`):
 { graph: GraphDocument }
 ```
 
-Types: [`GraphDocument`](types-f-p.md#type-graph-document).
+Types: [`GraphDocument`](types-f-o.md#type-graph-document).
 
 <a id="op-setInput"></a>
 ## setInput
@@ -370,7 +370,7 @@ Arguments (`args`):
 { input: InputConfig | null }
 ```
 
-Types: [`InputConfig`](types-f-p.md#type-input-config).
+Types: [`InputConfig`](types-f-o.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
@@ -412,7 +412,7 @@ Arguments (`args`):
 { sceneId: string; lighting: LightingBake | null }
 ```
 
-Types: [`LightingBake`](types-f-p.md#type-lighting-bake).
+Types: [`LightingBake`](types-f-o.md#type-lighting-bake).
 
 <a id="op-setLightLayers"></a>
 ## setLightLayers
@@ -436,7 +436,7 @@ Arguments (`args`):
 { material: MaterialDef }
 ```
 
-Types: [`MaterialDef`](types-f-p.md#type-material-def).
+Types: [`MaterialDef`](types-f-o.md#type-material-def).
 
 <a id="op-setMaterialProfile"></a>
 ## setMaterialProfile
@@ -449,7 +449,7 @@ Arguments (`args`):
 { profile: MaterialProfile }
 ```
 
-Types: [`MaterialProfile`](types-f-p.md#type-material-profile).
+Types: [`MaterialProfile`](types-f-o.md#type-material-profile).
 
 <a id="op-setModes"></a>
 ## setModes
@@ -462,7 +462,7 @@ Arguments (`args`):
 { modes: GameMode[] }
 ```
 
-Types: [`GameMode`](types-f-p.md#type-game-mode).
+Types: [`GameMode`](types-f-o.md#type-game-mode).
 
 <a id="op-setNetEndpoints"></a>
 ## setNetEndpoints
@@ -475,7 +475,7 @@ Arguments (`args`):
 { endpoints: NetEndpoint[] }
 ```
 
-Types: [`NetEndpoint`](types-f-p.md#type-net-endpoint).
+Types: [`NetEndpoint`](types-f-o.md#type-net-endpoint).
 
 <a id="op-setOnline"></a>
 ## setOnline
@@ -566,7 +566,7 @@ Arguments (`args`):
 { shell: GameShell | null }
 ```
 
-Types: [`GameShell`](types-f-p.md#type-game-shell).
+Types: [`GameShell`](types-f-o.md#type-game-shell).
 
 <a id="op-setSpeaker"></a>
 ## setSpeaker

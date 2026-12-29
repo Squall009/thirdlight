@@ -259,6 +259,7 @@ export const collider: ComponentDescriptor = {
     list('layers', 'Collision layers', `The collision layers it is in (3D; absent: "default"). Script queries filter by layer; name layers in the project's collision layers.`, str('*', 'Layer', 'A collision layer: "default" or one the project names.', { format: 'identifier', minLength: 1, maxLength: 32 }), { minItems: 1, maxItems: 16, unique: true }),
     enm('camera', 'Follow camera', 'What a follow camera does when this comes between it and its target: stops in front of it, or looks past it and stays where it is. Absent: it looks past people, animals and loose objects (a physics body) and stops at everything else.', COLLIDER_CAMERA_MODES, { labels: { stop: 'Stops in front', pass: 'Looks past' } }),
     enm('sight', 'Eyes', 'Whether those who notice others (Senses) see through it: a pane of glass, a fence, a net. Absent: it hides who is behind it.', COLLIDER_SIGHT_MODES, { labels: { stop: 'Stop at it', pass: 'See through it' } }),
+    num('muffle', 'Muffles sound', 'How much of a sound is gone behind it: 0 a fence, 1 nothing comes through. Absent: 0.5, a closed door.', { min: 0, max: 1, step: 0.05 }),
   ]),
   add: { kind: 'menu', value: { shape: { type: 'box', hx: 0.5, hy: 0.5 } } },
   // A 3 × 0.2 × 2 m shelf (a platform to land on, thin enough to jump up through), free or on a plane.
@@ -1269,6 +1270,8 @@ export const audioSource: ComponentDescriptor = {
     enm('distanceModel', 'Distance model', 'Panned: how the volume falls with distance — linear (silent at the range), inverse or exponential (natural falloff, quieter but never silent within the range).', ['linear', 'inverse', 'exponential'], { default: 'linear', group: 'Panned' }),
     num('refDistance', 'Full volume within', 'Panned: full volume within this distance (absent: a quarter of the range).', { min: 0.01, max: 500, step: 0.25, unit: 'm', default: 3, group: 'Panned' }),
     num('rolloff', 'Rolloff', 'Panned: how fast the volume falls (1: the model\'s natural rate).', { min: 0, max: 10, step: 0.1, default: 1, group: 'Panned' }),
+    num('muffle', 'Muffle', 'Panned: always this muffled, 0 never. Absent: by the walls between it and the listener.', { min: 0, max: 1, step: 0.05, group: 'Panned' }),
+    num('echo', 'Echo', 'Panned: how much of it the listener\'s room echoes (0: none).', { min: 0, max: 1, step: 0.05, default: 1, group: 'Panned' }),
   ]),
   // 0.8 volume (headroom under the effects) heard within 12 m (about a screen width at the default camera).
   add: { kind: 'pick', value: { volume: 0.8, range: 12 }, pick: ['assetId'] },

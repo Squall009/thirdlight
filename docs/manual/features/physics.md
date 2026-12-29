@@ -213,6 +213,9 @@ Colliders, free or on a plane:
 - those who [notice others](senses.md) do not see through a collider, and one
   hides behind it. Its **Eyes** (`sight`) set to **See through it** (`pass`)
   say otherwise: a pane of glass, a fence, a net;
+- a collider between a sound and the listener muffles it, as a closed door
+  does. **Muffles sound** (`muffle`, 0–1, 0.5 when absent) says how much: 0
+  for a fence or a grate ([Walls and rooms](audio.md#walls-and-rooms));
 - `colliderFromModel {entityId, kind: box | convex | mesh | polygon |
   compound}` (MCP/HTTP) is what the Inspector's model collider buttons do
   (**Compound of _COL parts** included): one `setComponent`, one undo;
