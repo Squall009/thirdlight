@@ -10,6 +10,10 @@
  * of it, and a write to what none of them uses passes by. A texture written, a buffer read, anything destroyed, an error scope
  * and the page's own question whether the card is done send all that waits first.
  *
+ * A card that gets a picture's work only at the picture's end stands idle while the page records it, and showing the
+ * picture then waits for the card. So what waits can be given a longest time (`?joinSubmits=2`: ms): the next submit
+ * after that takes it along.
+ *
  * What waits goes at the latest when the running task ends (a microtask), and commands that draw to the canvas go at
  * once: the page may copy or resize the canvas right after drawing.
  *
@@ -17,7 +21,7 @@
  * submitted by itself again.
  */
 
-/** The page flag that joins the submits (`?joinSubmits=on`). Without it every command buffer is submitted by itself: joining is not measured faster yet. */
+/** The page flag that joins the submits (`?joinSubmits=on`; a number: and none waits longer than so many ms while others come). Without it every command buffer is submitted by itself: joining is not measured faster yet. */
 export const JOIN_SUBMITS_URL_PARAM = 'joinSubmits';
 
 /**
@@ -32,7 +36,7 @@ export interface JoinCounts {
   sent: number;
   /** The first error the device reported (null: none): since then nothing is joined. */
   failed: string | null;
-  /** Submits by what sent them: the name of the call, `task` (it ended), `canvas`, `failed`. */
+  /** Submits by what sent them: the name of the call, `task` (it ended), `canvas`, `waited` (its longest time), `failed`. */
   readonly why: Record<string, number>;
   /** The writes among them by the buffer's label; `any `: some waiting command uses buffers nobody knows. */
   readonly writes: Record<string, number>;
@@ -292,7 +296,10 @@ class JoinedSubmits {
   readonly counts: JoinCounts = { asked: 0, sent: 0, failed: null, why: {}, writes: {} };
   private readonly submit: Queue['submit'];
 
-  constructor(device: JoinableDevice, isBuffer: (x: unknown) => x is GpuBuffer) {
+  /** When the first of what waits was asked for. */
+  private since = 0;
+
+  constructor(device: JoinableDevice, isBuffer: (x: unknown) => x is GpuBuffer, private readonly longest: number) {
     const { queue } = device;
     this.submit = queue.submit.bind(queue);
     queue.submit = (list) => this.take(list);
@@ -348,6 +355,11 @@ class JoinedSubmits {
   private take(list: Iterable<Recorded>): void {
     this.counts.asked += 1;
     let now = this.counts.failed === null ? null : 'failed';
+    if (this.longest < Infinity) {
+      const t = performance.now();
+      if (this.held.length === 0) this.since = t;
+      else if (t - this.since >= this.longest) now ??= 'waited';
+    }
     for (const c of list) {
       this.held.push(c);
       if (c.tlCanvas === true) now ??= 'canvas';
@@ -373,13 +385,15 @@ class JoinedSubmits {
 
 /** Join the submits of a renderer's device (WebGPU, in a browser that has its classes; false: nothing was changed). */
 export function joinSubmits(renderer: { backend?: { isWebGPUBackend?: boolean; device?: unknown } | null }, search: string, on: object = globalThis): boolean {
-  if (renderer.backend?.isWebGPUBackend !== true || new URLSearchParams(search).get(JOIN_SUBMITS_URL_PARAM) !== 'on') return false;
+  const flag = new URLSearchParams(search).get(JOIN_SUBMITS_URL_PARAM);
+  const longest = flag === 'on' ? Infinity : Number.parseFloat(flag ?? '');
+  if (renderer.backend?.isWebGPUBackend !== true || !(longest > 0)) return false;
   const classes = on as Partial<Classes>;
   if (!CLASSES.every((k) => typeof classes[k] === 'function')) return false;
   const device = renderer.backend.device as JoinableDevice;
   if (prepared.has(device)) return true;
   prepared.add(device);
   prepare(classes as Classes);
-  Object.assign(on, { [JOIN_COUNTS_KEY]: new JoinedSubmits(device, buffersOf(classes as Classes)).counts });
+  Object.assign(on, { [JOIN_COUNTS_KEY]: new JoinedSubmits(device, buffersOf(classes as Classes), longest).counts });
   return true;
 }

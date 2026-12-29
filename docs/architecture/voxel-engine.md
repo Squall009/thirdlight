@@ -1454,6 +1454,8 @@ what a frame asks holds until something it reads changed:
 - *Joined submits* (`joined-submits.ts`, only with `?joinSubmits=on`; `__tlJoin` counts what sends them): command buffers wait for those after them and go
   to the queue in one call, at the latest when the task ends. What draws on the canvas goes at once. A buffer written
   sends what waits first if a waiting command uses it, as do a texture written, a buffer read and anything destroyed.
+  With a number (`?joinSubmits=2`: ms) none waits longer than that while others come, so the card has work while the page
+  still records.
 - *Effects drawn together* (`effect-runs.ts`, only with `?effectRuns=on`): one program (`effect-run-nodes.ts`) draws the
   pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
@@ -1461,7 +1463,7 @@ what a frame asks holds until something it reads changed:
   worked out only for pixels whose row asks for it. Mesh particles, strips and project materials draw themselves.
 - *Packed vertices* (`vertex-packs.ts`, only with `?vertexPacks=on`; `__tlPacks` counts them and the time they take): the card has a geometry's attributes side by side
   in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
-  into them is sent for the vertices between the first and the last one written. Copies' columns, storage and dynamic
+  into them is sent for the vertices written, whichever of its buffers three sent an attribute to before. Copies' columns, storage and dynamic
   attributes stay apart. The vertex layout is part of a pipeline, so a program can need one more of them for each layout.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,

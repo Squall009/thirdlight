@@ -1,5 +1,5 @@
 /** The order the graphics card gets work in when submits wait for each other. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { JOIN_COUNTS_KEY, joinSubmits } from './joined-submits';
 
@@ -271,6 +271,24 @@ describe('the counts of a page that joins', () => {
 });
 
 describe('without joining', () => {
+  it('wait no longer than the page says while others come', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(100);
+    try {
+      const q = page();
+      expect(q.install('?joinSubmits=2')).toBe(true);
+      for (const [t, name] of [[100, 'a'], [101, 'b'], [102.5, 'c'], [103, 'd'], [104, 'e']] as const) {
+        now.mockReturnValue(t);
+        q.pass(name);
+      }
+      expect(q.log).toEqual(['[a b c]']);
+      await Promise.resolve();
+      expect(q.log).toEqual(['[a b c]', '[d e]']);
+      expect(page().install('?joinSubmits=off')).toBe(false);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('nothing is changed when the page does not ask for it, or where the browser has no such classes', () => {
     const p = page();
     const { submit } = p.device.queue;

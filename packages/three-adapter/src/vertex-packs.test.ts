@@ -53,6 +53,8 @@ function renderer(search = '?vertexPacks=on'): Drawing {
         void a.array;
         d.buffer = {};
       }
+      // (Three forgets what was written once it has sent it.)
+      if (d.version !== a.version) (a as Partial<THREE.BufferAttribute>).clearUpdateRanges?.();
       d.version = a.version;
     },
     delete: (a: object): unknown => (freed.push(a), data.delete(a)),
@@ -109,7 +111,7 @@ describe('packed vertices', () => {
     expect(packs!.counts.ms).toBeGreaterThanOrEqual(packs!.counts.longestMs);
   });
 
-  it('are sent again from the first one written to the last', () => {
+  it('are sent again where something was written', () => {
     const { draw, wrote } = renderer();
     const g = shape();
     draw(g, 'position');
@@ -125,6 +127,65 @@ describe('packed vertices', () => {
     g.getAttribute('position').needsUpdate = true;
     draw(g, 'position');
     expect(wrote.map((w) => w.bytes.length)).toEqual([20, 40]);
+  });
+
+  /** 3,000 vertices, each attribute's numbers counted up. */
+  const large = (): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry();
+    const kinds = { position: [Float32Array, 3], uv: [Float32Array, 2], color: [Uint8Array, 4], skin: [Float32Array, 4], part: [Uint32Array, 1] } as const;
+    for (const [name, [Kind, size]] of Object.entries(kinds)) g.setAttribute(name, new THREE.BufferAttribute(new Kind(3000 * size).map((_, i) => i), size));
+    return g;
+  };
+  const write = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, vertex: number, count: number): void => {
+    (a as THREE.BufferAttribute).addUpdateRange(vertex * a.itemSize, count * a.itemSize);
+    a.needsUpdate = true;
+  };
+
+  it('are sent in the parts written, those that lie near each other together', () => {
+    const { draw, wrote } = renderer();
+    const g = large();
+    const stride = (draw(g, 'position').vertexBuffers![0] as VertexPack).stride;
+    for (const [at, n] of [[2900, 50], [10, 5], [40, 10]] as const) for (const name of ['position', 'uv']) write(g.getAttribute(name), at, n);
+    draw(g, 'position');
+    expect(wrote.map((w) => [w.at / stride, w.bytes.length / stride])).toEqual([[10, 40], [2900, 50]]);
+  });
+
+  it('hold every kind of numbers as they are', () => {
+    const g = large();
+    const pack = new VertexPack(Object.values(g.attributes) as never);
+    const bytes = pack.bytes(100, 200);
+    for (const [name, a] of Object.entries(g.attributes) as [string, THREE.BufferAttribute][]) {
+      const { offset } = pack.viewOf(a)!;
+      const size = a.itemSize * a.array.BYTES_PER_ELEMENT;
+      const source = new Uint8Array(a.array.buffer);
+      for (const v of [100, 199]) expect([...bytes.subarray((v - 100) * pack.stride + offset, (v - 100) * pack.stride + offset + size)], name).toEqual([...source.subarray(v * size, (v + 1) * size)]);
+    }
+  });
+
+  it('know what was written though three sent it to a buffer of the attribute itself and forgot, and leave three to know it', () => {
+    const { draw, wrote, packs } = renderer();
+    const g = large();
+    draw(g, 'position');
+    const alone = new THREE.BufferGeometry();
+    const position = g.getAttribute('position') as THREE.BufferAttribute;
+    alone.setAttribute('position', position);
+    draw(alone, 'position');
+    for (const first of [alone, g]) {
+      write(position, 500, 20);
+      write(g.getAttribute('uv'), 500, 20);
+      draw(first, 'position');
+      // Drawn by itself last, it still finds what to send.
+      if (first === g) expect(position.updateRanges.length).toBe(1);
+      draw(first === g ? alone : g, 'position');
+      expect(position.updateRanges).toEqual([]);
+    }
+    expect(wrote.length).toBe(2);
+    expect(packs!.counts.written).toBe(40);
+    draw(alone, 'position');
+    position.needsUpdate = true;
+    draw(alone, 'position');
+    draw(g, 'position');
+    expect(packs!.counts.written).toBe(3040);
   });
 
   it('leave out what is there once a copy, written every frame or not a vertex each', () => {
