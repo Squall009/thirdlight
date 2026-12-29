@@ -5,6 +5,7 @@
  * page's worlds' baked light followed a frame ({@link WorldsFarLight}).
  */
 import * as THREE from 'three';
+import type { VoxelBakedLightMode } from '@thirdlight/project-model';
 import { FAR_GLOW_MATERIALS, LIGHT_LAMP_WORDS, type FarGlowPalette, type FarLightLook, type FarPalette } from '@thirdlight/voxel';
 
 import type { ClusterLights } from './cluster-build';
@@ -93,6 +94,8 @@ export interface WorldsFarLightHost {
   worlds(): Iterable<readonly [string, FarBakedLight]>;
   /** The voxel materials' ids. */
   ids(): Iterable<number>;
+  /** How much of it the quality level draws (absent: all of it). */
+  mode?(): VoxelBakedLightMode | undefined;
   /** A view drawing on demand draws a frame. */
   again(): void;
 }
@@ -113,7 +116,7 @@ export class WorldsFarLight {
     const maps = (r as unknown as { shadowMap?: { enabled?: boolean } }).shadowMap?.enabled === true;
     const sun = shown === null ? null : { dir: this.to.setFromMatrixPosition(shown.matrixWorld).sub(this.at.setFromMatrixPosition(shown.target.matrixWorld)).normalize().toArray(), colour: [shown.color.r * shown.intensity, shown.color.g * shown.intensity, shown.color.b * shown.intensity], casts: maps && shown.castShadow };
     let more = false;
-    for (const [, light] of this.host.worlds()) more = light.frame(shownLookOf(scene), sun) || more;
+    for (const [, light] of this.host.worlds()) more = light.frame(shownLookOf(scene), sun, undefined, this.host.mode?.()) || more;
     if (more) this.host.again();
   }
 

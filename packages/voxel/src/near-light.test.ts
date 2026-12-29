@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FarLightTracer, LightCells, NO_TOP, type LightHeights } from './far-light-trace';
-import { encodeNearLightTile, NEAR_LIGHT_FILE_RE, nearLightBricks, nearLightFileName, nearLightKey, packNearLight, readNearLight, readNearLightTile, type NearSolid } from './near-light';
+import { encodeNearLightTile, NEAR_LIGHT_FILE_RE, NEAR_LIGHT_HOLDS, nearLightBricks, nearLightFileName, nearLightGridKey, nearLightKey, NearLightChunkReader, packNearLight, readNearLightTile, type NearSolid } from './near-light';
 import { traceNearLight } from './near-light-bake';
 
 /** Ground to cell 8; a wall two cells thick from x 16 on, high as the chunk. */
@@ -28,12 +28,12 @@ describe('the near field’s baked light', () => {
     const at = (x: number, y: number, z: number) => bricks.find((b) => b.index === brick(x, y, z));
     // The ground's own bricks are solid through; the air over it is kept, the open air a brick up is not.
     expect(at(0, 4, 0)).toBeUndefined();
-    expect(at(0, 8, 0)!.backed[0]).toBe(1 << 2);
+    expect(at(0, 8, 0)!.backed[0]).toBe(NEAR_LIGHT_HOLDS | (1 << 2));
     expect(at(0, 12, 0)).toBeUndefined();
     // Beside the wall: x 15 has it behind its −X face, on the ground its +Y one too.
-    expect(at(15, 8, 0)!.backed[3]).toBe((1 << 1) | (1 << 2));
+    expect(at(15, 8, 0)!.backed[3]).toBe(NEAR_LIGHT_HOLDS | (1 << 1) | (1 << 2));
     // x 18 and 19 share the wall's brick, which is not solid through.
-    expect(at(18, 20, 0)!.backed[2]).toBe(1 << 0);
+    expect(at(18, 20, 0)!.backed[2]).toBe(NEAR_LIGHT_HOLDS | (1 << 0));
     expect(at(18, 20, 0)!.backed[0]).toBe(0);
   });
 
@@ -56,18 +56,22 @@ describe('the near field’s baked light', () => {
     const c = tile.get('-3,0,5')!;
     expect([c.key, c.bytes]).toEqual([key, raw.length]);
     let seen = 0;
-    readNearLight(c.packed, max, (index, light) => {
-      const b = l[seen++]!;
-      expect(index).toBe(b.index);
+    const read = new NearLightChunkReader(c.packed, max);
+    const light = new Float32Array(64 * 6 * 3);
+    expect([read.has(0), read.read(0, light)]).toEqual([false, false]);
+    for (const b of l) {
+      expect(read.index(seen++)).toBe(b.index);
+      expect(read.read(b.index, light)).toBe(true);
+      for (let cell = 0; cell < 64; cell++) expect(read.holds(b.index, cell)).toBe((b.backed[cell]! & NEAR_LIGHT_HOLDS) !== 0);
       for (let cell = 0; cell < 64; cell++) for (let f = 0; f < 6; f++) {
         if (((b.backed[cell]! >> f) & 1) === 0) continue;
         const o = (cell * 6 + f) * 3;
         const lum = (a: ArrayLike<number>, k: number): number => 0.2126 * a[k]! + 0.7152 * a[k + 1]! + 0.0722 * a[k + 2]!;
         expect(Math.abs(lum(light, o) - lum(b.light, o))).toBeLessThan(0.03 * lum(b.light, o) + 0.001);
       }
-    });
+    }
     expect(seen).toBe(l.length);
-    expect(() => readNearLight(c.packed.subarray(0, c.packed.length - 1), max, () => undefined)).toThrow(/length/);
+    expect(() => new NearLightChunkReader(c.packed.subarray(0, c.packed.length - 1), max)).toThrow(/length/);
     expect(() => readNearLightTile(new Uint8Array(40))).toThrow(/not a light tile/);
   });
 
@@ -75,6 +79,12 @@ describe('the near field’s baked light', () => {
     const key = nearLightKey(street);
     expect(nearLightKey((x, y, z) => street(x, y, z) && !(x === 16 && y === 31 && z === 3))).not.toBe(key);
     expect(nearLightKey(street)).toBe(key);
+    // The same from a page's shader grid, its border left out.
+    const grid = new Uint16Array(34 ** 3).fill(9);
+    for (let x = 0; x < 32; x++) for (let z = 0; z < 32; z++) for (let y = 0; y < 32; y++) grid[((x + 1) * 34 + z + 1) * 34 + y + 1] = street(x, y, z) ? 7 : 0;
+    expect(nearLightGridKey(grid)).toBe(key);
+    expect(nearLightGridKey(null)).toBe(nearLightKey(() => false));
+    expect(nearLightGridKey(null, 7)).toBe(nearLightKey(() => true));
     expect(NEAR_LIGHT_FILE_RE.exec(nearLightFileName('0123abcd', -2, 7))?.slice(1)).toEqual(['0123abcd', '-2', '7']);
   });
 });

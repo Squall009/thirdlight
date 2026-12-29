@@ -44,6 +44,7 @@
  * ({@link JoinedDraw.sections}), so whoever holds it can take one section's
  * anew ({@link joinChangedSurfaces}) and leave the others where they lie.
  */
+import { NEAR_LIGHT_EDGE, nearLightGridKey } from './near-light';
 import { COLLISION_STEPS_PER_CELL, type CollisionOut, type DerivedData } from './derived-data';
 import { INSTANCE_BYTES, POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, type InstanceList, type SurfaceBuffer } from './derived-mesh';
 import { shaderGridEntries, shaderGridSide, shaderMaterials, shaderSolidEntry, SHADER_BORDER_CELLS, type ShaderOut } from './derived-shader';
@@ -85,6 +86,8 @@ export interface JoinedDraw {
   readonly solid: number;
   /** The grid's side (edge + 2 · border). */
   readonly side: number;
+  /** Which cells its grid has an entry for (`nearLightGridKey`; of a chunk of 32 cells a side whose grid was joined). */
+  readonly solidKey?: number;
   /** The material ids its grid holds (ascending; `shaderMaterials`). */
   readonly materials?: Uint16Array;
   /**
@@ -367,7 +370,8 @@ const NO_COLLISION: CollisionOut = Object.freeze({ boxes: new Uint16Array(0), fu
 /**
  * {@link joinSections} for a renderer: the same surfaces and instances, the
  * shader grid's entries written into `cells` (side³, grid order) unless it
- * is one solid entry ({@link JoinedDraw.solid}). `parts` (DERIVED_PART bits):
+ * is one solid entry ({@link JoinedDraw.solid}; `cells` may be written all
+ * the same). `parts` (DERIVED_PART bits):
  * only these are joined, the others come out empty.
  */
 export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sections: ReadonlyArray<DerivedData | null>, cells: Uint16Array, times?: JoinTimes, parts = ALL_DERIVED_PARTS): JoinedDraw {
@@ -380,11 +384,12 @@ export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sect
     const d = sections[0];
     const t0 = performance.now();
     const solid = shaderSolidEntry(d.shader);
-    if (solid < 0) shaderGridEntries(d.shader, cells);
+    const mixed = d.shader.width > 0;
+    if (mixed) shaderGridEntries(d.shader, cells);
     if (times !== undefined) times.shaderUs += (performance.now() - t0) * 1000;
     const liquid = d.liquid != null && d.liquid.count > 0 ? d.liquid : null;
     const gas = d.gas != null && d.gas.runCount > 0 ? d.gas : null;
-    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, liquid, gas, materials: shaderMaterials([d.shader.palette]) };
+    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, ...keyOf(chunkEdge, mixed ? cells : null, solid), liquid, gas, materials: shaderMaterials([d.shader.palette]) };
   }
   const t0 = performance.now();
   const ground = mesh ? joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.ground ?? null)) : NO_SURFACE;
@@ -395,13 +400,18 @@ export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sect
   const gas = asked(DERIVED_PART.gas) ? joinGas(sections.map((s) => s?.gas), (id) => sectionLocalOrigin(chunkEdge, sectionEdge, id)) : null;
   const t1 = performance.now();
   const solid = asked(DERIVED_PART.shader) ? joinShaderCells(chunkEdge, sectionEdge, sections.map((s) => s?.shader ?? null), cells) : 0;
+  // One solid entry among air: the cells tell where it lies.
+  const mixed = solid !== 0 && (solid < 0 || sections.some((s) => s === null || s.shader.width > 0 || s.shader.palette[0] === 0));
+  if (mixed && solid > 0) writeGridCells(chunkEdge, sectionEdge, sections.map((s) => s?.shader ?? null), cells);
   if (times !== undefined) {
     times.surfacesUs += (t1 - t0) * 1000;
     times.shaderUs += (performance.now() - t1) * 1000;
   }
   const materials = shaderMaterials((asked(DERIVED_PART.shader) ? sections : NO_SECTIONS).map((s) => s?.shader.palette ?? null));
-  return { edge: chunkEdge, ground, base, instances, collision, solid, side, liquid, gas, materials, ...(!mesh ? {} : relief === undefined ? { sections: countsOf(sections) } : { relief }) };
+  return { edge: chunkEdge, ground, base, instances, collision, solid, side, ...(asked(DERIVED_PART.shader) ? keyOf(chunkEdge, mixed ? cells : null, solid) : {}), liquid, gas, materials, ...(!mesh ? {} : relief === undefined ? { sections: countsOf(sections) } : { relief }) };
 }
+
+const keyOf = (edge: number, cells: Uint16Array | null, fill: number): { solidKey?: number } => (edge === NEAR_LIGHT_EDGE ? { solidKey: nearLightGridKey(cells, fill) } : {});
 
 /** {@link JoinedDraw.sections} of a chunk's sections. */
 function countsOf(sections: ReadonlyArray<DerivedData | null>): Uint32Array {
