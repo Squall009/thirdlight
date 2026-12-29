@@ -186,27 +186,6 @@ describe('the light volume update pacing', () => {
     }
   });
 
-  it.each([1.5, 2.7, 4])('keeps to its share on a card so busy that every reading is as long as what it has to do before (%s ms)', (busy) => {
-    const r = rng(7);
-    const pacing = new VolumePacing(32);
-    const turns = (count: number, left: number, before: number): number[] => Array.from({ length: count }, (_, k) => {
-      const n = Math.min(left, pacing.bricks(budget));
-      const ms = (0.1 + 0.0015 * n) * (1 + (r() * 2 - 1) * 0.1);
-      if (k % 2 === 0) pacing.read(n, Math.max(ms, before));
-      return ms;
-    });
-    turns(200, Infinity, 0);
-    // A shot or two, then a blast: a few bricks, and then more than one dispatch holds.
-    turns(40, 30, busy);
-    const blast = turns(200, 5000, busy);
-    // (A dispatch goes a quarter past the share in its turn.)
-    expect(Math.max(...blast)).toBeLessThan(1.7 * budget);
-    expect(mean(blast.slice(100))).toBeGreaterThan(0.6 * budget);
-    expect(mean(blast.slice(100))).toBeLessThan(1.1 * budget);
-    // And it is as before once the card has less to do.
-    expect(Math.abs(mean(turns(200, Infinity, 0).slice(100)) / budget - 1)).toBeLessThan(0.1);
-  });
-
   it('runs over by the factor its reading falls short: why the reading must hold the whole cost', () => {
     // A reading of the dispatch alone, 1.5 × short of what the frame pays: the frame's cost settles at 1.5 × the budget.
     const short = run([{ fixed: 0, perBrick: 0.03, frames: 400 }], { budget, noise: 0.05, read: (c) => c / 1.5 });

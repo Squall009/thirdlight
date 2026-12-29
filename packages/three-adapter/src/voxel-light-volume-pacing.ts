@@ -33,31 +33,12 @@
  *   stalled stamps cannot cut the update down. A cost that really rose (more
  *   lamps in reach) reads high every time: a high reading after a high one is
  *   taken.
- * - On a card with more to do than a frame holds every reading has such a
- *   wait, and the readings are as long whatever the dispatches held: the line
- *   through them says that a dispatch is all fixed time and a brick next to
- *   free, and the dispatches grew to several times their share just when the
- *   card had least to give. So while the dispatches read no shorter than
- *   they usually do (by the model over many readings) a brick is taken to
- *   cost about what one usually does; and never many times that, as a few
- *   bricks behind a wait read. (A wait makes no reading shorter: where they
- *   are, bricks have become cheaper, and the line is right.) Fixed time that
- *   comes to be most of a dispatch which had none to speak of is the wait: it
- *   is left out.
  */
 
 /** Readings the fit is taken over (one in flight, every other frame: about a second at 30 Hz). */
 const SEEN = 16;
 /** A reading past this many times what the model expects held a wait before the pass. */
 const STALLED = 1.5;
-/** Readings the usual cost of a dispatch is taken over: longer than a card stays that busy at a time. One that held a wait tells as much less of it. */
-const USUAL_OVER = 512;
-const USUAL_WAITED = 1 / 8;
-/** Of what a brick usually costs, the least it is taken to cost while the dispatches read no shorter than usual (nothing once they are a quarter shorter), and the most. */
-const BRICK_LEAST = 0.8;
-const BRICK_MOST = 4;
-/** Of what the dispatches read take, the most their fixed time may come to over the usual one before it is a wait. */
-const WAITED = 0.5;
 /** The bricks a frame step this share above and below the target in turn (the fit's spread). */
 const PROBE = 0.25;
 /** A dispatch grows at most to this many times the most bricks a reading held. */
@@ -122,9 +103,6 @@ export class VolumePacing {
   /** The fitted model (null: not yet two sizes read). */
   model: VolumeDispatchModel | null = null;
   private readonly seen: (readonly [number, number])[] = [];
-  /** The model over many readings (null: none yet), and how many. */
-  private usual: VolumeDispatchModel | null = null;
-  private fits = 0;
   /** The last reading was high (past {@link STALLED} × the expected) and left out. */
   private high = false;
   /** Which side of the target the next dispatch takes (flipped each reading). */
@@ -166,26 +144,7 @@ export class VolumePacing {
     if (skip) return;
     this.seen.push([bricks, ms]);
     if (this.seen.length > SEEN) this.seen.shift();
-    const fit = volumeDispatchFit(this.seen, this.model);
-    if (fit === null) return;
-    // (What is usual is told from the third round of readings on: the first may hold any wait.)
-    this.fits += 1;
-    const usual = this.fits > 2 * SEEN ? this.usual! : fit;
-    this.model = this.waitless(fit, usual);
-    const share = (this.model === fit ? 1 : USUAL_WAITED) / Math.min(this.fits, USUAL_OVER);
-    this.usual = { floorMs: usual.floorMs + (this.model.floorMs - usual.floorMs) * share, msPerBrick: usual.msPerBrick + (this.model.msPerBrick - usual.msPerBrick) * share };
-  }
-
-  /** The line through the readings without the waits that they may hold, by what a dispatch usually costs (`fit` itself: there are none). */
-  private waitless(fit: VolumeDispatchModel, usual: VolumeDispatchModel): VolumeDispatchModel {
-    const n = this.seen.length;
-    const [bricks, ms] = this.seen.reduce(([x, y], r) => [x + r[0] / n, y + r[1] / n], [0, 0]);
-    const ofUsual = Math.min(1, ms / (usual.floorMs + usual.msPerBrick * bricks));
-    const least = BRICK_LEAST * Math.max(0, 4 * ofUsual - 3) * usual.msPerBrick;
-    const msPerBrick = Math.min(BRICK_MOST * usual.msPerBrick, Math.max(least, fit.msPerBrick));
-    const floorMs = msPerBrick === fit.msPerBrick ? fit.floorMs : Math.max(0, ms - msPerBrick * bricks);
-    if (floorMs - usual.floorMs > WAITED * ms) return { floorMs: usual.floorMs, msPerBrick };
-    return msPerBrick === fit.msPerBrick ? fit : { floorMs, msPerBrick };
+    this.model = volumeDispatchFit(this.seen, this.model) ?? this.model;
   }
 
   /**
