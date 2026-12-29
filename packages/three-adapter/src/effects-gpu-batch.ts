@@ -19,11 +19,14 @@ import * as TSLTyped from 'three/tsl';
 import { compileEffect, EFFECT_MOVERS, EffectInstance, FLOCK_STEPS, Rng, type EffectMover, type EffectOrigin, type EffectProgram, type StepInput, type SystemProgram } from '@thirdlight/effects';
 
 import { releaseStorage } from './dispose';
-import { cpuSystemsOf, GPU_STATE_STRIDE, GpuSystem, MAX_RUNS, SLOT_FLAG_RESET, SLOT_FLAG_STEP, type GpuDepthUniforms, type GpuParticleMemory, type GpuSlotReader, type SharedUniforms } from './effects-gpu';
+import { cpuSystemsOf, GpuSystem, MAX_RUNS, SLOT_FLAG_RESET, SLOT_FLAG_STEP, type GpuParticleMemory, type GpuSlotReader } from './effects-gpu';
+import type { GpuDepthUniforms, SharedUniforms } from './effects-gpu-blocks';
+import { EffectsJoint } from './effects-gpu-joint';
+import { GPU_STATE_STRIDE } from './effects-gpu-particle';
 import { permutationTable, type N } from './effects-tsl';
 import { KeptDispatches } from './kept-dispatches';
 import { readTogether } from './read-together';
-import { SharedStorage } from './shared-storage';
+import { SharedStorage, type StoragePart, type StorageRun } from './shared-storage';
 
 const TSL: N = TSLTyped;
 const { uniform, instancedArray } = TSL;
@@ -34,6 +37,8 @@ export const GPU_BATCH_PARTICLES = 16384;
 export const GPU_BATCH_SLOTS = 64;
 /** Particles the plays' shared memory has room for at first: a town's fires, smoke and dust, so that it seldom grows in play. */
 const MEMORY_PARTICLES = 65536;
+/** Slots whose free places they count at first. */
+const MEMORY_SLOTS = 4096;
 
 /** Slots of a batch whose plays each hold `particlesPerPlay` particles on the GPU. */
 export function batchSlots(particlesPerPlay: number): number {
@@ -250,9 +255,6 @@ export class GpuEffectBatch {
   private readonly perm: N;
   /** Slots written since the last dispatch. */
   private readonly stepped = new Set<number>();
-  /** Bumped by every dispatch: a read-back issued since the last one can be shared. */
-  private generation = 0;
-  private reading: { generation: number; counts: Promise<Int32Array[]> } | null = null;
   /** The systems some slot has births for in the next dispatch. */
   private readonly births = new Set<GpuSystem>();
 
@@ -268,6 +270,7 @@ export class GpuEffectBatch {
     /** Where the particles are seen from that are sorted next (a buffer of one vec4). */
     eye: N,
     memory: GpuParticleMemory,
+    private readonly joint: () => EffectsJoint | null = () => null,
   ) {
     this.optionsKey = batchOptionsKey(options);
     const gpuPrograms = program.systems.filter((s) => !cpuSystems.has(s.index));
@@ -340,15 +343,57 @@ export class GpuEffectBatch {
     (d.size.value as THREE.Vector2).set(width, height);
   }
 
-  /** A slot was written for the next dispatch, with these births of each GPU system. */
-  markStepped(slot: number, plans: readonly (SpawnPlan | undefined)[] = []): void {
+  /** The play in `slot` has these parameters and this wind from now on. */
+  setPlay(slot: number, params: (key: string) => readonly number[] | null, wind: Parameters<typeof writeSlotConstants>[3]): void {
+    const { table } = this;
+    writeSlotConstants(table, slot, params, wind);
+    const written = (key: string): number[] | null => {
+      const p = table.layout.params.get(key);
+      if (p === undefined) return null;
+      const o = at(table, slot, p.row);
+      return [...table.floats.subarray(o, o + (p.type === 'float' ? 1 : p.type === 'vec3' ? 3 : 4))];
+    };
+    for (const s of this.systems) s.setPlay(slot, written);
+  }
+
+  /** A slot was written for the next dispatch, with its births of each GPU system. */
+  markStepped(slot: number): void {
     this.stepped.add(slot);
-    for (const s of this.systems) if ((plans[s.program.index]?.count ?? 0) > 0) this.births.add(s);
+    const { floats, layout } = this.table;
+    const time = at(this.table, slot, SLOT_ROW.time);
+    const step = { dt: floats[time]!, clear: floats[time + 3] === SLOT_FLAG_RESET, held: floats[at(this.table, slot, SLOT_ROW.position) + 3]! > 0.5 };
+    this.systems.forEach((s, j) => {
+      const births = floats[at(this.table, slot, layout.spawn[j]!)]!;
+      s.plan(slot, { ...step, births });
+      if (births > 0) this.births.add(s);
+    });
+  }
+
+  /** What the passes all systems share do of the next dispatch. */
+  private addJobs(joint: EffectsJoint): void {
+    const { floats, bits, layout } = this.table;
+    for (const slot of this.stepped) {
+      const o = at(this.table, slot, 0);
+      const row = (r: number, rows = 1): Float32Array => floats.subarray(o + r * 4, o + (r + rows) * 4);
+      const play = { slot, dt: floats[o]!, time: floats[o + 1]!, worldTime: floats[o + 2]!, clear: floats[o + 3] === SLOT_FLAG_RESET, duration: this.effect.duration, position: row(SLOT_ROW.position), rotation: row(SLOT_ROW.rotation), scale: row(SLOT_ROW.scale), before: row(SLOT_ROW.previous), wind: row(SLOT_ROW.wind), gust: row(SLOT_ROW.gust) };
+      const held = floats[o + SLOT_ROW.position * 4 + 3]! > 0.5;
+      this.systems.forEach((s, j) => {
+        if (s.joint === null) return;
+        const r = layout.spawn[j]!;
+        const births = floats[o + r * 4]!;
+        const moves = s.moves(slot);
+        if (moves || births > 0) joint.add({ ...play, system: s.joint, ages: !(held && s.program.held), moves, births, serialBase: bits[o + r * 4 + 1]!, runs: row(r + 1, MAX_RUNS) });
+      });
+    }
   }
 
   /** The next dispatch (nothing when no slot stepped). */
   takeStep(): BatchStep {
     if (this.stepped.size === 0) return NO_STEP;
+    const joint = this.joint();
+    if (joint !== null) this.addJobs(joint);
+    // (The sorts read where a play is.)
+    if (this.systems.every((s) => s.joint !== null && !s.sorted)) return NO_STEP;
     const table = this.tableNode.value as THREE.BufferAttribute;
     table.clearUpdateRanges();
     table.addUpdateRange(0, this.pool.extent * this.table.layout.rows * 4);
@@ -368,15 +413,7 @@ export class GpuEffectBatch {
     clearSlotSteps(this.table, this.stepped);
     this.stepped.clear();
     this.births.clear();
-    this.generation += 1;
-  }
-
-  /** Each GPU system's free-list counts per slot (read back; reads asked for before the next dispatch share one). */
-  freeCounts(renderer: THREE.WebGPURenderer): Promise<Int32Array[]> {
-    if (this.reading !== null && this.reading.generation === this.generation) return this.reading.counts;
-    const counts = Promise.all(this.systems.map(async (s) => new Int32Array(await readTogether(renderer, s.buffers.deadCount.value as THREE.BufferAttribute))));
-    this.reading = { generation: this.generation, counts };
-    return counts;
+    for (const s of this.systems) s.stepDone();
   }
 
   dispose(renderer?: THREE.WebGPURenderer | null): void {
@@ -416,15 +453,27 @@ export class GpuEffectBatches {
 
   /** Where the particles of all of them lie. */
   readonly memory: GpuParticleMemory;
+  /** The passes all their systems share (null: there are none yet, or each has its own). */
+  private joint: EffectsJoint | null = null;
+  /** Bumped by every step: a read-back issued since the last one can be shared. */
+  private generation = 0;
+  private readonly reading = new Map<StoragePart, { generation: number; counts: Promise<Int32Array> }>();
 
-  /** `renderer`: the one they run on, which makes their memory larger where it has to be; `single`: one slot a batch (a play of its own). */
-  constructor(renderer: THREE.WebGPURenderer | null = null, private readonly single = false) {
+  /** `renderer`: the one they run on, which makes their memory larger where it has to be; `single`: one slot a batch (a play of its own); `joined`: what can be is moved by passes all of them share. */
+  constructor(renderer: THREE.WebGPURenderer | null = null, private readonly single = false, joined = false) {
     const room = single ? 1 : MEMORY_PARTICLES;
     // (A pass recorded as it was would go on with the buffer there was.)
     const grown = (): void => this.dispatches.forget();
     this.memory = {
       state: new SharedStorage('vec4', GPU_STATE_STRIDE * 4, room, 'tl-effect-particles', renderer, grown),
       order: new SharedStorage('uint', 1, room, 'tl-effect-order', renderer, grown),
+      lists: new SharedStorage('uint', 1, 2 * room, 'tl-effect-lists', renderer, grown),
+      counts: new SharedStorage('int', 1, single ? 1 : MEMORY_SLOTS, 'tl-effect-free', renderer, grown, true),
+      join: (program, seed, slots, place) => {
+        if (!joined) return null;
+        this.joint ??= new EffectsJoint(place.state.part, place.lists.part, place.counts.part, renderer, grown);
+        return this.joint.join(program, seed, slots, place);
+      },
     };
   }
 
@@ -454,16 +503,39 @@ export class GpuEffectBatches {
     batch.dispose(renderer);
   }
 
+  /** A batch of plays of `effect`, in the memory all of them share. */
+  batchOf(effect: EffectDef, program: EffectProgram, cpuSystems: ReadonlySet<number>, options: GpuExecutorOptions, slots: number): GpuEffectBatch {
+    return new GpuEffectBatch(effect, program, cpuSystems, options, slots, this.eye, this.memory, () => this.joint);
+  }
+
+  /** Every pass the systems of `batch` can be run by. */
+  passesOf(batch: GpuEffectBatch): N[] {
+    return [...(batch.systems.some((s) => s.joint !== null) ? this.joint!.passes : []), ...batch.systems.flatMap((s) => s.passes())];
+  }
+
+  /** How many places are free in the slots whose run this is, slot by slot (read back; reads asked for before the next step share one). */
+  async freeCounts(renderer: THREE.WebGPURenderer, { part, at: first }: StorageRun, slots: number): Promise<Int32Array> {
+    let read = this.reading.get(part);
+    if (read === undefined || read.generation !== this.generation) {
+      read = { generation: this.generation, counts: readTogether(renderer, part.node.value as THREE.BufferAttribute).then((b) => new Int32Array(b)) };
+      this.reading.set(part, read);
+    }
+    return (await read.counts).subarray(first, first + slots);
+  }
+
   /** Dispatch the written step of every batch: one compute call. */
   flushStep(renderer: THREE.WebGPURenderer): void {
     const batches = [...this.byEffect.values()].flat();
     const steps = batches.map((b) => b.takeStep());
+    const joint = this.joint?.takeStep();
     this.dispatches.run(renderer, {
       passes: steps.flatMap((s) => s.passes),
       fixed: steps.flatMap((s) => s.fixed),
-      written: steps.flatMap((s) => s.table ?? []),
+      chain: joint?.passes ?? [],
+      written: [...steps.flatMap((s) => s.table ?? []), ...(joint?.written ?? [])],
     });
     for (const b of batches) b.stepDone();
+    this.generation += 1;
   }
 
   /** A batch's particles are put in order by the next `flushDraw`. */
@@ -489,8 +561,9 @@ export class GpuEffectBatches {
   dispose(renderer?: THREE.WebGPURenderer | null): void {
     for (const list of this.byEffect.values()) for (const b of list) b.dispose(renderer);
     releaseStorage(renderer, [this.eye.value]);
-    this.memory.state.dispose(renderer);
-    this.memory.order.dispose(renderer);
+    this.joint?.dispose(renderer);
+    this.joint = null;
+    for (const of of [this.memory.state, this.memory.order, this.memory.lists, this.memory.counts]) of.dispose(renderer);
     this.byEffect.clear();
     this.unordered.clear();
   }
@@ -533,10 +606,10 @@ export class GpuEffectExecutor {
     this.own = options.batches === undefined;
     this.batches = options.batches ?? new GpuEffectBatches(null, true);
     const perPlay = program.systems.reduce((n, s) => n + (this.cpuSystems.has(s.index) ? 0 : s.capacity), 0);
-    const { batch, slot } = this.batches.acquire(effect, batchOptionsKey(options), (slots) => new GpuEffectBatch(effect, program, this.cpuSystems, options, slots, this.batches.eye, this.batches.memory), perPlay);
+    const { batch, slot } = this.batches.acquire(effect, batchOptionsKey(options), (slots) => this.batches.batchOf(effect, program, this.cpuSystems, options, slots), perPlay);
     this.batch = batch;
     this.slot = slot;
-    writeSlotConstants(batch.table, slot, (key) => this.planner.parameter(key), this.planner.windConfig());
+    batch.setPlay(slot, (key) => this.planner.parameter(key), this.planner.windConfig());
     this.systems = batch.systems.map((s) => ({
       program: s.program,
       capacity: s.capacity,
@@ -563,7 +636,7 @@ export class GpuEffectExecutor {
   /** Change public parameters (the planner's, and the slot's constants the passes read at the next dispatch). */
   setParameters(values: Readonly<Record<string, number | readonly number[] | string>>): number {
     const n = this.planner.setParameters(values);
-    if (n > 0) writeSlotConstants(this.batch.table, this.slot, (key) => this.planner.parameter(key), this.planner.windConfig());
+    if (n > 0) this.batch.setPlay(this.slot, (key) => this.planner.parameter(key), this.planner.windConfig());
     return n;
   }
 
@@ -575,7 +648,7 @@ export class GpuEffectExecutor {
 
   /** Every pass this play can run: its batch's. */
   passes(): N[] {
-    return this.batch.systems.flatMap((s) => s.passes());
+    return this.batches.passesOf(this.batch);
   }
 
   /** Apply a pending restart now (clears the slot without a step: the Effect tab's preview seeking to time 0). */
@@ -604,7 +677,7 @@ export class GpuEffectExecutor {
     this.needsReset = false;
     const plans = this.planner.plans();
     this.batch.systems.forEach((s, j) => writeSlotSpawn(t, this.slot, j, s.capacity, plans[s.program.index]));
-    this.batch.markStepped(this.slot, plans);
+    this.batch.markStepped(this.slot);
     if (this.own) this.batches.flushStep(renderer);
   }
 
@@ -632,7 +705,7 @@ export class GpuEffectExecutor {
 
   /** Living particles per system, by index (GPU systems read back; CPU systems counted now). */
   async livingBySystem(renderer: THREE.WebGPURenderer): Promise<number[]> {
-    const free = await this.batch.freeCounts(renderer);
+    const free = await Promise.all(this.batch.systems.map((s) => this.batches.freeCounts(renderer, s.counts, s.slots)));
     const out = this.planner.systems.map((s) => s.count);
     this.batch.systems.forEach((s, j) => (out[s.program.index] = s.capacity - free[j]![this.slot]!));
     return out;

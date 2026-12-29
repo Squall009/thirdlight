@@ -236,8 +236,8 @@ the effect (in its tab or over MCP) shows there at once.
 One graph, two executors:
 
 - **WebGPU** (the renderer draws on WebGPU): the graph runs as TSL compute
-  passes over storage buffers — per system an update pass and a spawn pass
-  (the CPU counts births with the rate carry, bursts and distance; the GPU
+  passes over storage buffers — one moves the particles of every effect,
+  one gives birth to them (the CPU counts births with the rate carry, bursts and distance; the GPU
   initialises them with the reference's random stream, so a particle
   starts and moves as the CPU reference would, to float precision — checked
   particle by particle in the tests); a free list of slots is the pool;
@@ -260,18 +260,29 @@ One graph, two executors:
   fire's flames and smoke stay on the GPU and only its light system runs on
   the CPU; nothing is read back from the GPU and the light is not a frame
   late. An effect left with no GPU system plays on the CPU executor alone.
-- **Plays share their passes on WebGPU.** Every play of one effect
+- **All effects share two passes on WebGPU.** The graphics card ends each
+  pass that writes particles before it begins the next, and with passes of
+  its own for each system a street with fires waited over a hundred times a
+  frame. Now a frame's step is one list of what there is to do, and a block
+  and what it is given are read as numbers, so one program runs any chain:
+  there is nothing to compile when another effect is first played either. A
+  system whose particles are gone is left out until it has births again. A
+  system has two passes of its own (a flock four) when it has a *Flock*,
+  *Flee characters*, *Cruise* or *Collide with scene* block, or when what is
+  wired to a block's input differs from particle to particle or with time
+  (parameters, constants and simple maths on them do not).
+  `?effectsJoint=off` gives every system its own, to compare.
+- **Plays share a batch on WebGPU.** Every play of one effect
   definition takes a slot in a shared batch (up to 64 plays, or fewer when
-  a play holds many particles: about 16 384 particles a batch), and one
-  compute dispatch steps the slots its plays are in; the frame's sorts (of
-  those slots too) and the copies into each play's draw buffers go to the GPU
-  in one more call. So the GPU works on the plays that are going, not on the
-  room a batch has for more; a play costs the main thread its spawn planning
-  and a few numbers, not passes of its own; and small systems stay on the
-  GPU (16 fires of three small systems on the Iris Xe: 2 compute passes a
-  frame instead of 101, 0.49 ms of effects work instead of 2.2). A new batch
-  builds its compute passes on its first frame (about 8 ms); later plays of
-  the effect join it.
+  a play holds many particles: about 16 384 particles a batch), and a
+  system's own passes step the slots its plays are in; the frame's sorts (of
+  those slots too) go to the GPU in one more call. So the GPU works on the
+  plays that are going, not on the room a batch has for more; a play costs
+  the main thread its spawn planning and a few numbers, not passes of its
+  own; and small systems stay on the GPU (16 fires of three small systems on
+  the Iris Xe: 2 compute passes a frame instead of 101, 0.49 ms of effects
+  work instead of 2.2). A new batch builds the passes of its own it has on
+  its first frame (about 8 ms); later plays of the effect join it.
 
 A system's *max particles* is capped to its executor's cap; a play past the
 total or the instance cap is refused (counted in the diagnostics). Point
