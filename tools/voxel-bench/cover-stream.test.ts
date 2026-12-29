@@ -64,6 +64,8 @@ afterAll(() => {
 });
 
 const tick = (): Promise<void> => new Promise((ok) => setTimeout(ok, 2));
+/** What a chunk's event says when `changed` of it is another than it was, anywhere in the chunk. */
+const news = (changed: number) => ({ shaderOnly: (changed & DERIVED_PART.mesh) === 0, reliefOnly: false, parts: changed, changed, within: { minX: 0, minY: 0, minZ: 0, maxX: grid.edge - 1, maxY: grid.edge - 1, maxZ: grid.edge - 1 }, surfaces: new Map<number, number>() });
 const key = (cx: number, cz: number): string => `${cx},${cz}`;
 const pointsOfAll = (sets: readonly VoxelCoverSet[]): number => sets.reduce((n, x) => n + x.points.count, 0);
 const pointsOf = (set: VoxelCoverSet | undefined): CoverPoint[] => (set === undefined ? [] : Array.from({ length: set.points.count }, (_, i) => coverPointAt(set.points, i)));
@@ -162,7 +164,7 @@ function rig(table: VoxelCoverTable = TABLE, view: RigView | null = null): {
     flush();
   };
   for (let cx = 0; cx < 4; cx++) for (let cy = 0; cy < 2; cy++) for (let cz = 0; cz < 4; cz++) emit({ type: 'loaded', cx, cy, cz });
-  for (let cx = 0; cx < 4; cx++) for (let cy = 0; cy < 2; cy++) for (let cz = 0; cz < 4; cz++) emit({ type: 'chunk', cx, cy, cz, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+  for (let cx = 0; cx < 4; cx++) for (let cy = 0; cy < 2; cy++) for (let cz = 0; cz < 4; cz++) emit({ type: 'chunk', cx, cy, cz, ...news(ALL_DERIVED_PARTS) });
   return { store, cover: made, batches, held, joins, emit, settle, wires: (from) => batches.slice(from).flatMap((b) => b.cover ?? []), resident, stamps, near, inputs, jobs };
 }
 
@@ -296,7 +298,7 @@ describe('ground cover as a voxel world streams', () => {
       r.store.setVoxel(x, y, z, { material: ROAD, role: valueRole(v), shape: valueShape(v), wetness: valueWetness(v) });
     }
     // A material change feeds the shader data alone: the chunk's surfaces stand.
-    r.emit({ type: 'chunk', cx: 2, cy: 0, cz: 1, shaderOnly: true, reliefOnly: false, parts: DERIVED_PART.shader | DERIVED_PART.liquid | DERIVED_PART.gas });
+    r.emit({ type: 'chunk', cx: 2, cy: 0, cz: 1, ...news(DERIVED_PART.shader | DERIVED_PART.liquid | DERIVED_PART.gas) });
     await r.settle();
     const after = r.held.get(key(...PATCH_COLUMN));
     expect(species(after, 'meadow', GRASS_SPECIES).filter((p) => inSquare(p, x0, x1, z0, z1, -0.02))).toEqual([]);
@@ -334,7 +336,7 @@ describe('ground cover as a voxel world streams', () => {
       r.store.setVoxel(x, y - 2, z, { material: valueMaterial(v), role: R.terrain, shape: SHAPE_FULL, wetness: 0 });
       floor.set(`${x},${z}`, y - 2);
     }
-    r.emit({ type: 'chunk', cx: 2, cy: 0, cz: 1, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    r.emit({ type: 'chunk', cx: 2, cy: 0, cz: 1, ...news(ALL_DERIVED_PARTS) });
     await r.settle();
     const inPit = (p: CoverPoint): boolean => inSquare(p, x0, x1, z0, z1, -0.02);
     const dug = species(r.held.get(key(...PATCH_COLUMN)), 'meadow', GRASS_SPECIES).filter(inPit);
@@ -347,7 +349,7 @@ describe('ground cover as a voxel world streams', () => {
     // Water 0.3 m deep in the pit: a change between air and liquid feeds the liquid part alone.
     for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) r.store.setVoxel(x, floor.get(`${x},${z}`)! + 1, z, { material: WATER, role: R.liquid, shape: 9, wetness: 0 });
     let jobs = r.cover.stats().jobs;
-    r.emit({ type: 'chunk', cx: 2, cy: 0, cz: 1, shaderOnly: true, reliefOnly: false, parts: DERIVED_PART.liquid });
+    r.emit({ type: 'chunk', cx: 2, cy: 0, cz: 1, ...news(DERIVED_PART.liquid) });
     await r.settle();
     expect(r.cover.stats().jobs - jobs).toBe(9);
     expect(species(r.held.get(key(...PATCH_COLUMN)), 'meadow', REED_SPECIES).filter(inPit).length).toBeGreaterThan(5);
@@ -359,7 +361,7 @@ describe('ground cover as a voxel world streams', () => {
     for (let x = 8; x < 20; x++) for (let z = 8; z < 20; z++) r.store.setVoxel(x, topRow(r.store, x, z) + 2, z, { material: MIST, role: R.gas, shape: 12, wetness: 0 });
     jobs = r.cover.stats().jobs;
     const from = r.batches.length;
-    r.emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: true, reliefOnly: false, parts: DERIVED_PART.gas });
+    r.emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, ...news(DERIVED_PART.gas) });
     await r.settle();
     expect(r.cover.stats().jobs).toBe(jobs);
     expect(r.wires(from)).toEqual([]);
@@ -405,7 +407,7 @@ describe('ground cover as a voxel world streams', () => {
     // Those went in line with the chunks' own jobs, by the same measure.
     for (const [i, j] of r.jobs.entries()) expect([j.lane, j.background ?? false, j.distance], all[i]).toEqual(['near', false, away(all[i]!)]);
     // A change of a column that has its cover waits as ever.
-    r.emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    r.emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, ...news(ALL_DERIVED_PARTS) });
     await pause();
     expect(r.inputs.length).toBe(15);
     r.near.waiting = 0;
