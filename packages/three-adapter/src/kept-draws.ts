@@ -44,6 +44,7 @@ import { MOTION_TARGET, motionFrame } from './motion-vectors';
 import { collectsDraws } from './node-builds';
 import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, ownNumbersChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
 import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from './observer-refresh';
+import { stirred } from './object-news';
 import { pageSearch } from './renderer-factory';
 import { runShared, sendOwnUniforms, sendSharedUniforms, uniformsOf, type DrawUniforms } from './draw-uniforms';
 import { environmentStamp, geometryLookOf, geometryStamp, lightsStamp, materialLookOf, materialStamp, pollMark, type GeometryLook, type MaterialLook } from './static-draws';
@@ -772,6 +773,7 @@ export class KeptDraws {
     const { onDispose } = record;
     record.onDispose = () => {
       life.gone = true;
+      stirred(record.object);
       onDispose?.call(record);
     };
     this.lifetimes.set(record, life);

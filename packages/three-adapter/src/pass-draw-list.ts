@@ -21,6 +21,7 @@ import * as THREE from 'three';
 
 import { seenFrustum } from './aimed-camera';
 import { flatSceneOf } from './flat-scene';
+import type { PassedBy } from './resting-draws';
 import { objectLightLayers } from './light-layers';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { passCastersOf } from './pass-casters';
@@ -105,6 +106,16 @@ export function passDrawListOf(scene: THREE.Object3D): PassDrawList | null {
   return drawing.get(scene) ?? null;
 }
 
+/** Who draws some of what is in view otherwise. */
+export interface DrawnOtherwise {
+  /** Whether `o` is drawn otherwise, or not at all: it is not listed. */
+  take(o: THREE.Object3D): boolean;
+  /** The children of the scene that need not be looked at (null: all are). */
+  passedBy?(): PassedBy | null;
+  /** The walk is done: those passed by that cast go to `casters`. Returns one to be listed after all (null: none is). */
+  walked?(casters: THREE.Object3D[]): THREE.Object3D | null;
+}
+
 export class PassDrawList {
   /** What the view may draw, but what is only see-through. */
   readonly inView: THREE.Object3D[] = [];
@@ -130,10 +141,10 @@ export class PassDrawList {
   private readonly planes = new Float64Array(PLANES * 4);
   private culls = true;
   private viewMask = 0;
-  private otherwise: { take(o: THREE.Object3D): boolean } | null = null;
+  private otherwise: DrawnOtherwise | null = null;
 
   /** Walk `scene` for a frame seen by `camera` (its world matrices are up to date); `drawn`: the draws in view it takes are drawn otherwise, and not listed. */
-  collect(scene: THREE.Object3D, camera: THREE.Camera, drawn: { take(o: THREE.Object3D): boolean } | null = null): void {
+  collect(scene: THREE.Object3D, camera: THREE.Camera, drawn: DrawnOtherwise | null = null): void {
     this.empty();
     this.otherwise = drawn;
     this.scene = scene;
@@ -151,7 +162,12 @@ export class PassDrawList {
         this.planes[i * 4 + 3] = constant;
       }
     }
-    this.walk(scene);
+    const flat = flatSceneOf(scene);
+    const rests = drawn?.passedBy?.() ?? null;
+    if (rests !== null) flat.rests = rests;
+    flat.look(scene, this.visit, this.handWhole, rests);
+    const also = drawn?.walked?.(this.casters) ?? null;
+    if (also !== null) this.inView.push(also);
     drawing.set(scene, this);
   }
 
@@ -163,7 +179,10 @@ export class PassDrawList {
     this.standsSince = standsSince;
     this.placing = true;
     this.viewMask = 0;
-    this.walk(scene);
+    // (Where one that rests is, is known.)
+    const flat = flatSceneOf(scene);
+    flat.look(scene, this.visit, this.handWhole, flat.rests);
+    flat.rests?.castersTo(this.casters, this.places);
   }
 
   /** The next render of the scene looks through the view's draws `drawn` takes and, `transparent`, all those only see-through, until {@link end}. */
@@ -286,10 +305,6 @@ export class PassDrawList {
     for (const list of [this.inView, this.transparent, this.casters, this.whole, this.parents, this.parentsChildren, this.handed, this.places]) list.length = 0;
     for (let i = 0; i < this.regions; i += 1) this.near[i]!.standing.length = this.near[i]!.moving.length = this.near[i]!.mixed.length = 0;
     this.regions = 0;
-  }
-
-  private walk(scene: THREE.Object3D): void {
-    flatSceneOf(scene).look(scene, this.visit, this.handWhole);
   }
 
   /** Whether a render can be handed a list: a scene was walked, and none is handed now. */

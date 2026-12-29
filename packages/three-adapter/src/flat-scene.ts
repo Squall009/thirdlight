@@ -10,6 +10,8 @@
  */
 import type * as THREE from 'three';
 
+import type { PassedBy } from './resting-draws';
+
 type Node = THREE.Object3D & {
   isMesh?: boolean;
   isSprite?: boolean;
@@ -96,18 +98,25 @@ export class FlatScene {
   private readonly branches: (Branch | null)[] = [];
   /** The branches by their root: one that only came to another place among the children is not listed again. */
   private readonly known = new WeakMap<THREE.Object3D, Branch>();
+  /** Those of the scene's children that rest in the view's recordings (null: nobody says so). */
+  rests: PassedBy | null = null;
   /** Branches listed since the list was made. */
   listings = 0;
 
   /**
    * Go through what is visible of `scene`: `see` hears of each node that draws, `whole` of each that is handed on with
-   * all below it. The scene must be its own (no list is handed to three for it).
+   * all below it. The scene must be its own (no list is handed to three for it). `rests`: children that are passed by
+   * where they still are, without a look at them.
    */
-  look(scene: THREE.Object3D, see: (o: THREE.Object3D) => void, whole: (o: THREE.Object3D) => void): void {
+  look(scene: THREE.Object3D, see: (o: THREE.Object3D) => void, whole: (o: THREE.Object3D) => void, rests: PassedBy | null = null): void {
     const { children } = scene;
     const { roots, kinds, branches } = this;
     for (let i = 0; i < children.length; i += 1) {
       const o = children[i]!;
+      if (rests !== null) {
+        if (rests.passed[i] === o || rests.elsewhere(i, o)) continue;
+        rests.at = i;
+      }
       if (roots[i] !== o) this.take(i, o);
       if (!o.visible) continue;
       let b = branches[i]!;
@@ -121,7 +130,12 @@ export class FlatScene {
           continue;
         }
       } else if (!holds(b)) b = this.branch(i, o);
+      if (rests !== null) rests.at = -1;
       through(b, see, whole);
+    }
+    if (rests !== null) {
+      rests.at = -1;
+      rests.looked(children.length);
     }
     roots.length = kinds.length = branches.length = children.length;
   }

@@ -52,6 +52,7 @@ import { threadProfiler as P } from '@thirdlight/shared';
 
 import { DrawPacks } from './draw-packs';
 import { drawnAsTransparent, PassDrawList } from './pass-draw-list';
+import type { PassedBy } from './resting-draws';
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
 import type { Occludee, OccludeeRegistry } from './occludees';
@@ -408,6 +409,14 @@ export class TwoPassFrame implements ScenePasses {
   /** Whether `o`, in view, comes out of a recording of either pass (the draw list asks). */
   take(o: THREE.Object3D): boolean {
     return this.recorded?.take(o) === true || this.recordedSecond?.take(o) === true;
+  }
+
+  passedBy(): PassedBy | null {
+    return this.recorded?.passedBy() ?? null;
+  }
+
+  walked(casters: THREE.Object3D[]): THREE.Object3D | null {
+    return this.recorded?.walked(casters) ?? null;
   }
 
   private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o);
