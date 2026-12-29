@@ -164,6 +164,21 @@ describe('the decal host changing in place', () => {
     h.dispose();
   });
 
+  it('more decals are written into the buffer there is, which what draws them is bound to', async () => {
+    const { h, scene } = await host();
+    h.beforeFrame(renderer, [spawnAt(1, 0)]);
+    const { data } = projectedDecalsOf(scene)!;
+    const first = data.updateRanges.map((u) => u.count);
+    for (let k = 0; k < 4; k += 1) h.beforeFrame(renderer, Array.from({ length: 30 }, (_, i) => spawnAt(2 + k * 30 + i, k * 30 + i * 3)));
+    expect(h.observe().drawn).toBe(121);
+    expect(projectedDecalsOf(scene)!.data).toBe(data);
+    // Only the lines in use are sent, not the room left for more.
+    expect(data.updateRanges).toHaveLength(1);
+    expect(data.updateRanges[0]!.count).toBeGreaterThan(first[0]!);
+    expect(data.updateRanges[0]!.count).toBeLessThan(data.array.length);
+    h.dispose();
+  });
+
   it('a lifetime fades a spawn out at its end; a removal fades it now; a pause stops the clock', async () => {
     const { h, tick } = await host();
     h.beforeFrame(renderer, [spawnAt(1, 0, { lifetime: 3 }), spawnAt(2, 2)]);
