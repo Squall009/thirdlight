@@ -75,7 +75,8 @@ describe('view culling inside a draw', () => {
     const cam = viewCamera();
     let told = 0;
     expect(inst.mesh.userData[TELLS_KEY]).toBe(true);
-    hearObject(inst.mesh, { stirred: () => void (told += 1) });
+    let stirs = 0;
+    hearObject(inst.mesh, { recounted: () => void (told += 1), stirred: () => void ((told += 1), (stirs += 1)) });
     const columns = (inst.mesh.geometry.getAttribute('tlInstanceMatrix0') as THREE.InterleavedBufferAttribute).data;
     let drawn = -1;
     let version = -1;
@@ -107,6 +108,8 @@ describe('view culling inside a draw', () => {
     expect(picture()).toEqual({ told: true, other: true });
     expect(drawn).toBe(0);
     expect(picture()).toEqual({ told: false, other: false });
+    // (It is where it was, and what: that others are drawn is all it said.)
+    expect(stirs).toBe(0);
     // A copy that is written where it stands.
     inst.markChanged();
     expect(told).toBe(1);

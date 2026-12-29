@@ -32,7 +32,7 @@ import { instanceSphereBounds } from './instance-prepare';
 import { lastMatrixOf } from './last-places';
 import { sendWritten, type HeldBuffers } from './node-inputs';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
-import { stirred, TELLS_KEY } from './object-news';
+import { recounted, stirred, TELLS_KEY } from './object-news';
 import { objectNumber, readsCopiesOnly } from './place-nodes';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
@@ -1066,7 +1066,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     writeOrder();
     showIfDrawn();
     sortAt(inView > 0 ? order[0]! : -1);
-    stirred(mesh);
+    recounted(mesh);
   };
   // A culler on the GPU takes the draw before a program is first looked for (its build reads the copies by list).
   const meetCuller: BeforeProgram = (scene) => {
@@ -1156,8 +1156,9 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       const side = all.isEmpty() ? SphereSide.Inside : slack.side(view, cx, cy, cz, all.radius * ws);
       if (side === SphereSide.Outside && filter === undefined) {
         // Nothing in view, every pass but the view's draws all: the order does not matter.
-        if (inView !== 0) stirred(mesh);
+        const none = inView === 0;
         inView = 0;
+        if (!none) recounted(mesh);
         seen.fill(2, 0, n);
         return false;
       }
@@ -1215,8 +1216,9 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       }
       if (count === 0) {
         // Nothing in view, every pass but the view's draws all: the order does not matter.
-        if (inView !== 0) stirred(mesh);
+        const none = inView === 0;
         inView = 0;
+        if (!none) recounted(mesh);
         if (unwritten) copySlotOrder();
         return false;
       }

@@ -1495,8 +1495,10 @@ what a frame asks holds until something it reads changed:
   view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are
   written, a decal that comes to it, and the end of its recording. Only an object with no children whose matrices its
   owner writes can rest, and only with a program that reads nothing else of it.
-  A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`), and until then
-  its hook and its columns are not asked. One whose copies the GPU may cull rests for as long as it is drawn whole
+  A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`, `recounted`),
+  and until then its hook and its columns are not asked. It rests on when it says so: how many there are is asked and
+  written once it is in view. What a recording reads and ends takes the draws that read it out as the next frame begins;
+  the others of that recording rest on. One whose copies the GPU may cull rests for as long as it is drawn whole
   (nearly all of small groups are: too few triangles in view to be worth the test); the culler says so when it lists it.
   The sun's moving map asks once whether the kept one holds a caster: that stands until something left the kept map
   (`pass-draw-list.ts` `KnownHeld`).

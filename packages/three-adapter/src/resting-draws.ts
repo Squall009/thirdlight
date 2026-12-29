@@ -48,6 +48,8 @@ export interface Restable<P extends RestingPack = RestingPack, L extends Resting
   shown: boolean;
   /** Its place among those that rest (-1: it does not). */
   rest: number;
+  /** It rests, and the view draws others of its copies than were written for it. */
+  others: boolean;
 }
 
 /** The children of a scene its walk passes by. */
@@ -74,11 +76,11 @@ function valuesOf(o: THREE.Object3D): number {
 
 /** The geometry some of those resting share. */
 interface Shared<M> {
-  readonly stamp: number;
+  stamp: number;
   readonly users: Set<M>;
 }
 
-/** Those of one pass; `woken` hears of each that rests no more (`seen`: it is in view this frame). */
+/** Those of one pass; `woken` hears of each that rests no more (`seen`: it is in view this frame), `counts` of each of whose copies others are drawn: its sphere is brought up to date there. */
 export class RestingDraws<P extends RestingPack, L extends RestingLook, M extends Restable<P, L>> implements ObjectReader, PassedBy {
   readonly passed: (THREE.Object3D | undefined)[] = [];
   at = -1;
@@ -99,8 +101,8 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   private readonly byObject = new Map<THREE.Object3D, M>();
   private readonly byLook = new Map<L, Shared<M>>();
   /** Those that rest from the next walk on, and their places among the scene's children. */
-  private readonly next: M[] = [];
-  private readonly nextAt: number[] = [];
+  private readonly offered: M[] = [];
+  private readonly offeredAt: number[] = [];
   /** The packs with some in view. */
   readonly touched: P[] = [];
   private turn = 0;
@@ -110,7 +112,10 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   /** What is in view is that of the frame at hand. */
   private gathered = false;
 
-  constructor(private readonly woken: (m: M, seen: boolean) => void) {}
+  constructor(
+    private readonly woken: (m: M, seen: boolean) => void,
+    private readonly counts: (m: M) => void,
+  ) {}
 
   get size(): number {
     return this.draws.length;
@@ -120,8 +125,8 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   offer(m: M): void {
     const o = m.object as THREE.Mesh;
     if (this.at < 0 || m.rest >= 0 || m.sphere === null || o.children.length > 0 || o.matrixAutoUpdate || o.matrixWorldAutoUpdate) return;
-    this.next.push(m);
-    this.nextAt.push(this.at);
+    this.offered.push(m);
+    this.offeredAt.push(this.at);
   }
 
   elsewhere(i: number, o: THREE.Object3D): boolean {
@@ -173,6 +178,25 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     if (m !== undefined) this.wake(m);
   }
 
+  /** (It rests on: nothing of it is asked but how many there are, once it is in view.) */
+  recounted(o: THREE.Object3D): void {
+    const m = this.byObject.get(o);
+    if (m === undefined) return;
+    this.counts(m);
+    m.others = true;
+    this.spheres.set(m.sphere!, m.rest * 4);
+  }
+
+  /** Whether `m`, which rests, is in view this frame. */
+  sees(m: M): boolean {
+    return this.gathered && this.inView[m.rest] === 1;
+  }
+
+  /** The frame before is over: nothing is in view of the one at hand yet. */
+  nextFrame(): void {
+    this.gathered = false;
+  }
+
   /** A frame begins, and is about to be walked: those that are not what they were are woken (`holds` looks closer at some). */
   begin(holds: (m: M) => boolean): void {
     this.gathered = false;
@@ -219,13 +243,13 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
 
   /** Those offered in the walk that is done rest. */
   settle(): void {
-    const { next, nextAt } = this;
-    for (let i = 0; i < next.length; i += 1) {
-      const m = next[i]!;
+    const { offered, offeredAt } = this;
+    for (let i = 0; i < offered.length; i += 1) {
+      const m = offered[i]!;
       if (m.rest >= 0 || m.pack === null || !hearObject(m.object, this)) continue;
-      this.add(m, nextAt[i]!);
+      this.add(m, offeredAt[i]!);
     }
-    next.length = nextAt.length = 0;
+    offered.length = offeredAt.length = 0;
   }
 
   private add(m: M, place: number): void {
@@ -266,6 +290,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     const i = m.rest;
     if (i < 0) return;
     m.rest = -1;
+    m.others = false;
     hearObject(m.object, null);
     this.byObject.delete(m.object);
     const shared = this.byLook.get(m.k.buffers)!;
@@ -313,7 +338,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
 
   wakeAll(): void {
     for (let i = this.draws.length - 1; i >= 0; i -= 1) this.wake(this.draws[i]!);
-    this.next.length = this.nextAt.length = 0;
+    this.offered.length = this.offeredAt.length = 0;
   }
 
   /** Those a change reaches (`reaches` says it of their spheres) that `changed` says are not what they were by it are woken. */
@@ -321,9 +346,14 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     for (let i = this.draws.length - 1; i >= 0; i -= 1) if (reaches(this.spheres.subarray(i * 4, i * 4 + 4)) && changed(this.draws[i]!)) this.wake(this.draws[i]!);
   }
 
-  /** Those whose geometry is not what it was (`stampOf` looks at it) are woken. */
+  /** Those whose geometry is not what it was (`stampOf` looks at it) are woken, but for those that said others of their copies are drawn: what became of it is asked with their number. */
   lookAtGeometries(stampOf: (look: L) => number): void {
-    for (const [look, { stamp, users }] of this.byLook) if (stampOf(look) !== stamp) for (const m of [...users]) this.wake(m);
+    for (const [look, shared] of this.byLook) {
+      const stamp = stampOf(look);
+      if (stamp === shared.stamp) continue;
+      shared.stamp = stamp;
+      for (const m of [...shared.users]) if (!m.others) this.wake(m);
+    }
   }
 
   /** The numbers of `m` were written: it is drawn from now on, or not (`shown`). */

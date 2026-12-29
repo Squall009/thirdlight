@@ -14,7 +14,7 @@ import { DrawPacks, exchangeNamed } from './draw-packs';
 import { flatSceneOf } from './flat-scene';
 import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
-import { stirred, TELLS_KEY } from './object-news';
+import { recounted, stirred, TELLS_KEY } from './object-news';
 import { objectNumber } from './place-nodes';
 import { LOOK_FRAMES } from './resting-draws';
 import { installInputRefresh, staticDrawsFrame } from './static-draws';
@@ -440,6 +440,75 @@ describe('draw packs', () => {
       hold(1);
       expect(frame(mesh)).toEqual([]);
       expect(recorded()).toEqual([[36, 1, 0]]);
+    });
+
+    it('rest on while the view draws others of their copies: how many is written at once, or as they come into view', () => {
+      const batch = createAttributeInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 16);
+      const mesh = batch.mesh as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
+      mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+      mesh.userData[TELLS_KEY] = true;
+      for (let i = 0; i < 3; i += 1) new THREE.Matrix4().makeTranslation(i / 10, 0, 0).toArray(batch.array, i * 16);
+      batch.count = 3;
+      batch.markChanged();
+      let copies = 3;
+      mesh.onBeforeRender = choosesWhatIsDrawn(() => void (mesh.geometry.instanceCount = copies));
+      settle(mesh);
+      packs.takeCounts();
+      const columns = Object.values(mesh.geometry.attributes).map((a) => (a as THREE.InterleavedBufferAttribute).data).find((d) => (d as { isInstancedInterleavedBuffer?: boolean } | undefined)?.isInstancedInterleavedBuffer === true)!;
+      const { center } = mesh.geometry.boundingSphere!;
+      /** The view draws `n` of them, the nearest of which is at `x`. */
+      const draws = (n: number, x: number): void => {
+        copies = n;
+        columns.needsUpdate = true;
+        center.x = x;
+        recounted(mesh);
+      };
+      const rests = (n: number): void => {
+        for (let i = 0; i < 2 * LOOK_FRAMES; i += 1) {
+          expect(frame(mesh)).toEqual([]);
+          expect(looked).not.toContain(mesh);
+          expect(recorded()).toEqual(n === 0 ? [] : [[36, n, 0]]);
+        }
+      };
+      for (const n of [2, 0, 1, 3]) {
+        draws(n, n / 10);
+        rests(n);
+      }
+      // The view looks elsewhere, says so of the copies meanwhile, and looks here again.
+      const { x } = camera.position;
+      const look = (to: number): void => {
+        camera.position.x = to;
+        camera.updateMatrixWorld(true);
+      };
+      look(x + 1e4);
+      rests(0);
+      draws(2, 0.2);
+      rests(0);
+      look(x);
+      rests(2);
+      expect(packs.takeCounts()).toMatchObject({ recordings: 0, left: 0, dissolved: 0 });
+      // One that is not what it was besides goes its own way.
+      mesh.geometry.setAttribute('uv1', mesh.geometry.getAttribute('uv'));
+      draws(1, 0.1);
+      expect(frame(mesh)).toEqual([mesh]);
+      expect(recorded()).toEqual([]);
+    });
+
+    it('rest on when another draw of their recording loses what it reads: that one alone goes its own way, once', () => {
+      const material = new THREE.MeshStandardMaterial();
+      const all = Array.from({ length: 5 }, (_, i) => placed(material, i));
+      rest(...all);
+      for (const gone of [all[1]!, all[3]!]) {
+        const others = all.filter((m) => m !== gone);
+        gone.geometry.dispose();
+        for (let i = 0; i < 3; i += 1) {
+          expect(frame(...all)).toEqual([gone]);
+          expect(recorded()).toHaveLength(4);
+          expect(looked.filter((o) => others.includes(o as THREE.Mesh))).toEqual([]);
+        }
+        rest(...all);
+        expect(recorded()).toHaveLength(5);
+      }
     });
 
     it('may be a batch the card could cull copy by copy, for as long as its culler has it drawn whole', () => {

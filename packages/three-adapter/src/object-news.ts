@@ -11,11 +11,13 @@ import type * as THREE from 'three';
 export interface ObjectReader {
   /** `o` is not what it was, or not where. */
   stirred(o: THREE.Object3D): void;
+  /** The view draws others of the copies of `o`, or in another order: how many is for its hook to say. It is what it was, and where, but for the middle of its bounds. */
+  recounted(o: THREE.Object3D): void;
 }
 
 /**
- * `object.userData[TELLS_KEY]`: a draw of many copies that says {@link stirred} of itself whenever what the view draws of
- * it changes: how many copies, which, in what order. Until it does, its hook (`onBeforeRender`) gives the view's pass the
+ * `object.userData[TELLS_KEY]`: a draw of many copies that says {@link recounted} of itself whenever what the view draws of
+ * it changes (how many copies, which, in what order), and {@link stirred} when its copies are others or elsewhere. Until it does, its hook (`onBeforeRender`) gives the view's pass the
  * same count and its columns hold the same copies: neither need be asked.
  */
 export const TELLS_KEY = '__tlTells';
@@ -37,4 +39,9 @@ export function hearObject(o: THREE.Object3D, reader: ObjectReader | null): bool
 /** `o` was placed elsewhere, or something it is drawn with has ended. */
 export function stirred(o: THREE.Object3D): void {
   readers.get(o)?.stirred(o);
+}
+
+/** The view draws others of the copies of `o` from now on, or in another order. */
+export function recounted(o: THREE.Object3D): void {
+  readers.get(o)?.recounted(o);
 }
