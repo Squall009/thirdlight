@@ -49,6 +49,7 @@ import * as THREE from 'three';
 
 import { LOD_OWNER_KEY } from './lod-switch';
 import { staticScopeOf } from './static-merge';
+import { windReachOf } from './wind-reach';
 
 /** `object.userData[STATIC_CASTER_KEY]`: casts into the static map though it carries no static scope (cells, static batches, instance sets, chunks). */
 export const STATIC_CASTER_KEY = '__tlStaticCaster';
@@ -101,6 +102,29 @@ export function isStaticCaster(o: THREE.Object3D): boolean {
     return true;
   }
   return !changesOwnShadow(m);
+}
+
+/**
+ * How near an eye (metres) a material moves its own shadow: null for one that does everywhere (a clock-driven alpha, a
+ * vertex offset, a wind without an end), 0 for one that never does, a plant's wind's reach (wind-reach.ts).
+ */
+function movesShadowWithin(m: THREE.Material | null | undefined): number | null {
+  if (!changesOwnShadow(m)) return 0;
+  const reach = m!.userData[CHANGING_ALPHA_KEY] === true ? null : windReachOf(m!);
+  return reach === null || reach <= 0 ? null : reach;
+}
+
+/** The same of what `o` wears. */
+export function shadowMovesWithin(o: THREE.Object3D): number | null {
+  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+  if (!Array.isArray(m)) return movesShadowWithin(m);
+  let far = 0;
+  for (const x of m) {
+    const reach = movesShadowWithin(x);
+    if (reach === null) return null;
+    far = Math.max(far, reach);
+  }
+  return far;
 }
 
 /** Who knows which casters that are not marked static stand where they are, for now (scene-movers.ts). */

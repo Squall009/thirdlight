@@ -1081,7 +1081,7 @@ export class VoxelLightVolume {
   /** How far the light has caught up (cheap: read every frame by a bench). */
   progress(): VoxelVolumeProgress {
     const settled = (this.stale.size === 0 || this.stats.followingOnly) && this.lookWaiting() === 0 && this.bricks.size > 0;
-    const pending = (k: string): boolean => this.walkChanges.has(k) || (this.toLook.size > 0 && this.toLook.has(parseBlockKey(k)));
+    const pending = this.walkChanges.size === 0 && this.toLook.size === 0 ? null : (k: string): boolean => this.walkChanges.has(k) || (this.toLook.size > 0 && this.toLook.has(parseBlockKey(k)));
     let nearSettled = volumeNearSettled(this.light.eye, pending, this.bricks, this.stale);
     for (let k = 3; k < this.windows.eyes.length && nearSettled; k += 3) nearSettled = volumeNearSettled(this.windows.eyes.slice(k, k + 3), pending, this.bricks, this.stale);
     return { texelsWritten: this.stats.texelsWritten, staleUnits: this.stale.size, waiting: this.lookWaiting() + this.waitingSlots.size, probesSettled: settled, probesStale: 0, settled, nearSettled, refined: settled && this.refiner.refined && !this.lightFollow.following, following: this.lightFollow.following, lightChanges: this.sunSky.counts };

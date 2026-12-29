@@ -12,11 +12,16 @@ import { VOLUME_BLOCK_BRICKS, VOLUME_BRICK_CELLS, volumeBrickKey, volumeCellM } 
 export const VOLUME_NEAR_BRICKS = 4;
 
 /** A level-0 or coarse brick as the trace reads it. */
-interface EyeRoundBrick {
+interface NearBrick {
   readonly level: number;
   readonly bx: number;
   readonly by: number;
   readonly bz: number;
+  /** Its pool slot (< 0: waiting for one). */
+  readonly slot: number;
+}
+
+interface EyeRoundBrick extends Omit<NearBrick, 'slot'> {
   readonly published: boolean;
 }
 
@@ -48,18 +53,27 @@ export function volumeEyeRound<B extends EyeRoundBrick>(eye: readonly number[], 
 
 /**
  * Whether the light round the eye has settled: no level-0 block within a block of the eye's still waiting to be looked
- * at (`pending`: queued, or its walk change not yet read), and every kept level-0 brick within
+ * at (`pending`: queued, or its walk change not yet read; null: none waits), and every kept level-0 brick within
  * {@link VOLUME_NEAR_BRICKS} of the eye's that holds a pool slot lit to its settle count (not `stale`). A brick waiting
  * for a slot (`slot` < 0: the pool full round the eye) is not updated until one is set free, which may not come while
  * the eye stays: it is not waited for (it reads its coarse levels meanwhile), so a scene's readiness does not run into
- * its bound for it. False while the eye is not known. Looked up by place (a few hundred bricks), not over the window.
+ * its bound for it. False while the eye is not known. Looked up by place (a few hundred bricks), or among the stale
+ * ones where they are fewer, not over the window.
  */
-export function volumeNearSettled<B extends { readonly slot: number }>(eye: readonly number[], pending: (blockKey: string) => boolean, bricks: ReadonlyMap<number, B>, stale: ReadonlySet<B>): boolean {
+export function volumeNearSettled<B extends NearBrick>(eye: readonly number[], pending: ((blockKey: string) => boolean) | null, bricks: ReadonlyMap<number, B>, stale: ReadonlySet<B>): boolean {
   if (!Number.isFinite(eye[0]!) || !Number.isFinite(eye[1]!) || !Number.isFinite(eye[2]!)) return false;
+  if (pending === null && stale.size === 0) return true;
   const e = eye.map((v) => Math.floor(v / (volumeCellM(0) * VOLUME_BRICK_CELLS)));
-  const blk = e.map((v) => Math.floor(v / VOLUME_BLOCK_BRICKS));
-  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (pending(`${blk[0]! + x},${blk[1]! + y},${blk[2]! + z}`)) return false;
+  if (pending !== null) {
+    const blk = e.map((v) => Math.floor(v / VOLUME_BLOCK_BRICKS));
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (pending(`${blk[0]! + x},${blk[1]! + y},${blk[2]! + z}`)) return false;
+  }
   const r = VOLUME_NEAR_BRICKS;
+  // A game asks in every picture, and a picture finds few stale once its scene has come in: fewer than there are places.
+  if (stale.size < (2 * r + 1) ** 3) {
+    for (const b of stale) if (b.level === 0 && b.slot >= 0 && Math.abs(b.bx - e[0]!) <= r && Math.abs(b.by - e[1]!) <= r && Math.abs(b.bz - e[2]!) <= r) return false;
+    return true;
+  }
   for (let x = e[0]! - r; x <= e[0]! + r; x++) for (let y = e[1]! - r; y <= e[1]! + r; y++) for (let z = e[2]! - r; z <= e[2]! + r; z++) {
     const b = bricks.get(volumeBrickKey(x, y, z, 0));
     if (b !== undefined && b.slot >= 0 && stale.has(b)) return false;

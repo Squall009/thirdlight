@@ -301,7 +301,10 @@ policy, and games should too:
   they skip the wind's work and stand still (it fades out over the last
   fifth). Absent or 0: everywhere. A plant's level of detail that is only
   ever drawn past that distance (and an impostor) is built without the wind
-  at all, so a far forest costs no wind work.
+  at all, so a far forest costs no wind work. The shadow of an object that
+  wears it is kept past that distance (from 46 m on) and not drawn anew in
+  every frame, so a `windDistance` saves the most where plants stand about
+  as objects.
 - **Thin out with distance.** Ground cover thins to nothing at its reach on
   its own; keep large plants and rocks to what the view needs.
 

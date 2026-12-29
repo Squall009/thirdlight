@@ -67,6 +67,8 @@ const TSL: N = TSLTyped;
 export const INTERACTION_TEXELS = 256;
 /** Metres a texel spans. */
 export const INTERACTION_CELL_M = 0.25;
+/** Farther than this from every eye nothing is pressed down: past the field's corners, and the step its square follows the eye by. */
+export const INTERACTION_REACH_M = (INTERACTION_TEXELS * Math.SQRT1_2 + 1) * INTERACTION_CELL_M;
 /** Floats a stamp takes: segment (from x, z, to x, z), (foot, top, radius, strength), (velocity x, z, rate, strength a frame ago). */
 export const STAMP_FLOATS = 12;
 /** Below this pressed amount a texel counts as untouched. */
