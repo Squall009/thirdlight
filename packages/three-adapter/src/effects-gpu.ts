@@ -141,6 +141,8 @@ export interface GpuParticleMemory {
   readonly counts: SharedStorage;
   /** The system among those one pass moves (null: it needs passes of its own). */
   join(program: SystemProgram, seed: number, slots: number, place: JointPlace): JointSystem | null;
+  /** The systems of all effects are sorted together (`effects-sort.ts`): none has a sort of its own. */
+  readonly sortedTogether: boolean;
 }
 
 /** How much longer than its last particle can live a system is thought to have one (seconds): the graphics card adds a life up in rounded steps. */
@@ -255,7 +257,7 @@ export class GpuSystem {
     this.joint = memory.join(program, effectSeed, slots, { state: this.state, lists: this.lists, counts: this.counts });
     this.own = this.joint !== null ? null : { update: this.buildUpdate(effectSeed)().compute(T), spawn: this.buildSpawn(effectSeed)().compute(T) };
     this.order = this.sorted ? memory.order.take(this.sortSize * slots) : null;
-    this.sort = this.order === null ? null : listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye), { node: this.order.part.node, at: uniform(this.order.at, 'uint') });
+    this.sort = this.order === null || memory.sortedTogether ? null : listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye), { node: this.order.part.node, at: uniform(this.order.at, 'uint') });
   }
 
   /** A pass's thread → its slot and the particle's index in the slot (`per` threads a slot). */
@@ -382,6 +384,11 @@ export class GpuSystem {
     const { update, spawn } = this.own;
     const moves = this.moving.size > 0;
     return [...(moves ? (this.flock?.stepPasses(slots) ?? []) : []), ...over([...(moves ? [update] : []), ...(births ? [spawn] : [])], slots * this.capacity)];
+  }
+
+  /** It reads the slot table: its passes of its own do, or its sort. */
+  get readsTable(): boolean {
+    return this.own !== null || this.sort !== null;
   }
 
   /** The passes that sort the first `slots` slots back to front (alpha-blended outputs; none: unsorted), in order. */

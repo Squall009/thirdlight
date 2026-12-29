@@ -38,7 +38,7 @@ function sized(from: { type: string; data?: Record<string, unknown> }): EffectDe
 /** What each frame computes: `plays` effects, each step's passes. */
 function playing(defs: readonly EffectDefLike[]): { step(): Pass[][]; batches: GpuEffectBatches; plays: GpuEffectExecutor[]; r: THREE.WebGPURenderer } {
   const { r, computes } = stubRenderer();
-  const batches = new GpuEffectBatches(null, false, true);
+  const batches = new GpuEffectBatches(null, false, false, true);
   const plays = defs.map((def) => new GpuEffectExecutor(def, { capacityLimit: 1000, sortedSystems: new Set(), batches }));
   const step = (): Pass[][] => {
     computes.length = 0;

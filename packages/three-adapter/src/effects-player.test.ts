@@ -431,6 +431,39 @@ describe('WebGPU executor plumbing', () => {
     plays[0]!.dispose(r);
   });
 
+  it('sorts the particles of every effect in one pass where the page asks for that, those of the plays it is asked for', () => {
+    const { r, computes } = stubRenderer();
+    const batches = new GpuEffectBatches(null, false, true);
+    const eye = new THREE.Vector3(1, 2, 3);
+    const of = (def: typeof FOUNTAIN, capacityLimit: number) => new GpuEffectExecutor(def, { capacityLimit, sortedSystems: new Set([def.systems[0]!.systemId]), batches });
+    const plays = [of(FOUNTAIN, 1000), of(FOUNTAIN, 20), of(FIRE, 1000), of(FOUNTAIN, 20)];
+    const sort = (seen: readonly GpuEffectExecutor[]): number[] => {
+      for (const p of plays) p.settle(r);
+      computes.length = 0;
+      for (const p of seen) p.sort(r, eye);
+      batches.flushDraw(r, eye);
+      return computes.flatMap((c) => (c.node as { dispatchSize: number[] }[]).map((n) => n.dispatchSize[0]!));
+    };
+    const blocks = (p: GpuEffectExecutor): number => Math.max(1, p.blended[0]!.order!.size / 128);
+    const longest = Math.max(...plays.map((p) => p.blended[0]!.order!.size));
+    const passes = sort(plays);
+    expect(passes[0]).toBe(plays.reduce((n, p) => n + blocks(p), 0));
+    expect(passes.length).toBe(longest <= 128 ? 1 : [...Array(Math.log2(longest / 128)).keys()].reduce((n, k) => n + k + 2, 1));
+    // Only those with an order of their own to be found, and none of them for a play that is gone.
+    expect(sort([plays[1]!, plays[3]!])).toEqual([2]);
+    plays[1]!.sort(r, eye);
+    plays[1]!.dispose(r);
+    computes.length = 0;
+    batches.flushDraw(r, eye);
+    expect(computes).toHaveLength(0);
+    // What a play is held back for until it is built holds the shared passes too.
+    expect(plays[0]!.passes().length).toBeGreaterThan(plays[3]!.passes().length - 1);
+    const shared = plays[0]!.passes().filter((x) => plays[2]!.passes().includes(x));
+    expect(shared.length).toBeGreaterThan(0);
+    for (const p of plays) p.dispose(r);
+    batches.dispose(r);
+  });
+
   it('plays of one effect share a batch only when its buffers fit them: other capacities, sorting or depth get their own', () => {
     const batches = new GpuEffectBatches();
     const base = { capacityLimit: 1000, sortedSystems: new Set<string>(), batches };
