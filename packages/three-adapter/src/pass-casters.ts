@@ -14,7 +14,7 @@ import * as THREE from 'three';
 
 import { columnsGeometry, INSTANCE_MATRIX_FLOATS, makeInstancedMesh, writeRiders, type AttributeInstancedMesh, type ColumnsGeometry } from './attribute-instancing';
 import { disposeSharingGeometry } from './dispose';
-import { setCasterBoundsTest, type CasterRegionTest } from './shadow-casters';
+import { setCasterBoundsTest, type CasterRegionTest, type HeldState } from './shadow-casters';
 
 /** `mesh.userData[PASS_CASTERS_KEY]`: a draw's {@link CastersOfPass}. */
 const PASS_CASTERS_KEY = '__tlPassCasters';
@@ -23,6 +23,8 @@ const PASS_CASTERS_KEY = '__tlPassCasters';
 export interface CastersOfPass {
   /** What the pass draws in the draw's place, as last picked (never picked: what it would draw whole). */
   readonly mesh: THREE.Mesh;
+  /** Whether a map holds every object it draws: `held` says it of each, asked again only where the draw or the `map` changed. */
+  heldWhole?(map: HeldState, held: MemberTest): boolean;
   /**
    * Pick what `camera`'s map takes (and `meets` accepts; null: no more is asked of it) for the pass about to draw;
    * returns how many copies that is (0: the pass leaves the draw out). `meets` is a function of this pass's own:
@@ -79,6 +81,10 @@ export class PassCasters implements CastersOfPass {
   private readonly slots: Uint32Array;
   private held = 0;
   private heldVersion = -1;
+  /** As the slots stood when it was asked last whether a map holds them all, and what of that map said yes, or no ({@link heldWhole}). */
+  private askedAt = -1;
+  private wholeSince = -1;
+  private partOf = -1;
 
   /** `batch` draws `source`, in each slot the object `memberIn` says; its draw's marks (its light layers, its pool) are this one's. */
   constructor(
@@ -97,6 +103,23 @@ export class PassCasters implements CastersOfPass {
     this.mesh = mesh;
     setPassCasters(batch.mesh, this);
     setCasterBoundsTest(batch.mesh, (meets) => this.anyMeets(meets));
+  }
+
+  heldWhole(map: HeldState, held: MemberTest): boolean {
+    const { slotsVersion } = this.batch;
+    const known = this.askedAt === slotsVersion;
+    if (known && this.wholeSince === map.losses) return true;
+    if (known && this.partOf === map.changes) return false;
+    this.askedAt = slotsVersion;
+    this.wholeSince = this.partOf = -1;
+    for (let i = 0; i < this.batch.count; i += 1) {
+      const member = this.memberIn(i);
+      if (member === undefined || held(member)) continue;
+      this.partOf = map.changes;
+      return false;
+    }
+    this.wholeSince = map.losses;
+    return true;
   }
 
   /**

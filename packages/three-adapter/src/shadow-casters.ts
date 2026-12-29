@@ -224,6 +224,13 @@ interface Stood {
   readonly at: THREE.Sphere;
 }
 
+/** What a map holds, as two numbers no other map ever has: another `losses` where something is not in it any more, another `changes` where something came as well. */
+export interface HeldState {
+  readonly losses: number;
+  readonly changes: number;
+}
+let changes = 0;
+
 /** Of those that stand for now, as many are looked at a frame at least, and all of them within so many frames. */
 const LOOKS_LEAST = 64;
 const LOOKS_ROUND = 32;
@@ -243,7 +250,9 @@ const LOOKS_ROUND = 32;
  * that changes takes nothing but itself out of the map ({@link leaves}). There can be thousands of them, so a frame
  * looks at some ({@link lookAtStanding}).
  */
-export class DrawnCasters {
+export class DrawnCasters implements HeldState {
+  losses = (changes += 1);
+  changes = this.losses;
   private readonly drawn = new Map<THREE.Object3D, { material: unknown; look: number }>();
   private readonly reporting = new Set<THREE.Object3D>();
   private readonly looks = new Map<THREE.Material | THREE.Material[], number>();
@@ -258,6 +267,7 @@ export class DrawnCasters {
 
   /** The map is being drawn again: forget the last drawing. */
   clear(): void {
+    this.lost();
     this.drawn.clear();
     this.reporting.clear();
     this.looks.clear();
@@ -267,8 +277,13 @@ export class DrawnCasters {
     this.things.clear();
   }
 
+  private lost(): void {
+    this.losses = this.changes = changes += 1;
+  }
+
   /** `o` was drawn into the map now. */
   add(o: THREE.Object3D): void {
+    this.changes = changes += 1;
     const thing: unknown = o.userData[LOD_OWNER_KEY];
     if (thing !== undefined) this.things.add(thing);
     const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
@@ -303,9 +318,11 @@ export class DrawnCasters {
       const was = this.standing.get(o);
       if (was === undefined) return false;
       out.copy(was.at);
+      this.lost();
       this.standing.delete(o);
       return true;
     }
+    this.lost();
     out.makeEmpty();
     for (const x of all) {
       out.union(this.standing.get(x)!.at);
@@ -357,9 +374,11 @@ export class DrawnCasters {
 
   /** What `gone` takes of what the map was drawn with is not in it any more. */
   drop(gone: (o: THREE.Object3D) => boolean): void {
+    let any = false;
     for (const list of [this.drawn, this.reporting, this.standing]) {
       for (const o of list.keys()) {
         if (!gone(o)) continue;
+        any = true;
         list.delete(o);
         const thing: unknown = o.userData[LOD_OWNER_KEY];
         this.things.delete(thing);
@@ -369,6 +388,7 @@ export class DrawnCasters {
         if (beside.length === 0) this.standingOf.delete(thing);
       }
     }
+    if (any) this.lost();
   }
 
   has(o: THREE.Object3D): boolean {
