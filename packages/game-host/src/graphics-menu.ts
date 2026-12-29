@@ -24,7 +24,7 @@ export interface GraphicsMenuDeps {
   /** Makes what draws the menu; it hears and shows through the hooks. */
   readonly layer: (hooks: GraphicsMenuHooks) => GraphicsMenuLayer;
   readonly graphics: Graphics;
-  readonly config: Pick<GraphicsConfig, 'menu' | 'needs' | 'pinned'>;
+  readonly config: Pick<GraphicsConfig, 'menu' | 'needs' | 'pinned' | 'window'>;
   /**
    * What the picture costs now (null: not measured yet; the graphics card's time only where it can be told), or that it
    * is still the one from before a change that is being made ready.
@@ -143,10 +143,10 @@ export class GraphicsMenu {
 
   /** The settings that change something in this game, the project leaves to its players, by the order of the table. */
   private get settings(): readonly GraphicsSetting[] {
-    const { needs, menu } = this.deps.config;
+    const { needs, menu, window } = this.deps.config;
     const has = needs?.();
     if (this.read === null || this.read.of !== has) {
-      const settings = GRAPHICS_SETTINGS.filter((s) => menu?.hidden?.includes(s.key) !== true && (has === undefined || s.needs.every((n) => has.has(n))));
+      const settings = GRAPHICS_SETTINGS.filter((s) => menu?.hidden?.includes(s.key) !== true && s.needs.every((n) => (n === 'window' && window?.can !== true ? false : has === undefined || has.has(n))));
       this.read = { of: has, settings };
     }
     return this.read.settings;

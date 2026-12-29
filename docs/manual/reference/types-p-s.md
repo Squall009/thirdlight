@@ -1,4 +1,4 @@
-# Types (PackedFrom to SpriteFrameRow)
+# Types (PackedFrom to SpriteAnimation)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1294,8 +1294,8 @@ interface SetTagsArgs {
 Declared in `packages/project-model/src/save-schema.ts`.
 
 ```ts
-/** Engine settings a settings field may drive (the host applies them): the volumes, the quality level and every graphics setting over it, the gamepad's. */
-const SETTINGS_ENGINE_BINDINGS: readonly ["master", "music", "sfx", "ui", "voice", "quality", "renderScale", "dynamicResolution", "frameRateCap", "pixelRatio", "antialias", "sharpPixels", "textureMemory", "shadows", "lampShadows", "contactShadows", "ambientOcclusion", "indirectLight", "reflections", "bloom", "depthOfField", "vignette", "fog", "water", "drawDistance", "distantDetail", "surfaceTextures", "surfaceRelief", "modelDetail", "groundCover", "padStyle", "rumble", "triggerEffects"];
+/** Engine settings a settings field may drive (the host applies them): the volumes, the quality level and every graphics setting over it, the gamepad's, and how the player looks around. */
+const SETTINGS_ENGINE_BINDINGS: readonly ["master", "music", "sfx", "ui", "voice", "quality", "fullscreen", "brightness", "renderScale", "dynamicResolution", "frameRateCap", "pixelRatio", "antialias", "sharpPixels", "textureMemory", "shadows", "lampShadows", "contactShadows", "ambientOcclusion", "indirectLight", "reflections", "bloom", "depthOfField", "vignette", "fog", "water", "drawDistance", "distantDetail", "surfaceTextures", "surfaceRelief", "modelDetail", "groundCover", "padStyle", "rumble", "triggerEffects", "stickLookSpeed", "stickLookInvert", "mouseLookSpeed", "mouseLookInvert"];
 ```
 
 <a id="type-settings-engine-binding"></a>
@@ -1327,7 +1327,9 @@ interface SettingsField {
    * a graphics setting (`GRAPHICS_SETTINGS`), laid over the quality level: a switch is a bool, a setting with a range a number inside it, any
    * setting an enum of its values (frameRateCap: 30/60/120/none; ambientOcclusion: off/ssao/gtao);
    * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown;
-   * rumble, triggerEffects: a bool, or a number 0–1, how strongly the gamepad answers).
+   * rumble, triggerEffects: a bool, or a number 0–1, how strongly the gamepad answers;
+   * stickLookSpeed, mouseLookSpeed: a number 0.1–5, how many times as fast as the camera has it a stick or the mouse
+   * turns the view; stickLookInvert, mouseLookInvert: a bool, up looks down).
    *
    * textureMemory scales the cache-like GPU budgets: it lowers the machine's, and raises it only where the figure the
    * GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none), a shared GPU's
@@ -1404,6 +1406,23 @@ Declared in `packages/project-model/src/shell.ts`.
 ```ts
 /** The shell's screens a project draws with its own UI documents. */
 const SHELL_SCREENS: readonly ["title", "pause", "settings", "controls", "save", "load"];
+```
+
+<a id="type-shell-own-screen"></a>
+### ShellOwnScreen
+
+Declared in `packages/project-model/src/shell.ts`.
+
+```ts
+/** A screen of the project's own. */
+interface ShellOwnScreen {
+  /** The name the `open` action opens it by. */
+  screen: string;
+  /** The UI document drawn for it. */
+  document: string;
+  /** What runs while it shows (absent: pause). */
+  simulate?: ShellSimulate;
+}
 ```
 
 <a id="type-shell-scene"></a>
@@ -1531,33 +1550,4 @@ interface SpriteAnimation {
   steps: SpriteStepRow[];
   directions: Partial<Record<SpriteDirection, SpriteDirectionFrames>>;
 }
-```
-
-<a id="type-sprite-direction"></a>
-### SpriteDirection
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-type SpriteDirection = (typeof SPRITE_DIRECTIONS)[number];
-```
-
-<a id="type-sprite-direction-frames"></a>
-### SpriteDirectionFrames
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-/** A direction's frames, one a step, or the direction it is the mirror image of. */
-type SpriteDirectionFrames = string[] | { mirror: SpriteDirection };
-```
-
-<a id="type-sprite-frame-row"></a>
-### SpriteFrameRow
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-/** A frame as stored; {@link spriteFrame} reads it. */
-type SpriteFrameRow = FrameRect | [...FrameRect, ...FrameTrim] | [...FrameRect, ...FrameTrim, pivotX: number, pivotY: number];
 ```

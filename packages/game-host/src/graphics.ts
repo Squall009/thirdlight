@@ -40,6 +40,7 @@ import {
 import { isPlainObject } from '@thirdlight/shared';
 
 import type { HostRenderAdapter } from './host-types';
+import type { PageWindow } from './page-window';
 import { SAVE_MAX_BYTES, writeStored, type SaveStorage } from './storage';
 
 /** What a page gives its host of the game's graphics settings. */
@@ -54,6 +55,10 @@ export interface GraphicsConfig {
   readonly menu?: GraphicsMenuConfig;
   /** What the game has a use for now (the same set until that changes; absent: everything). */
   readonly needs?: () => ReadonlySet<GraphicsNeed>;
+  /** The window the game is in (absent: none that a player could change). */
+  readonly window?: PageWindow;
+  /** Show the picture this bright (1: as it is drawn). */
+  readonly brighten?: (brightness: number) => void;
 }
 
 export interface GraphicsDeps {
@@ -143,7 +148,8 @@ export class Graphics {
     const { quality, set } = keptGraphics(deps.storage, deps.namespace);
     // A level the project no longer has is no choice.
     this.quality = this.known(quality) ? quality : null;
-    this.own = set;
+    const { fullscreen: _window, ...own } = set;
+    this.own = own;
     this.gameCap = deps.config.base.frameRateCap;
   }
 
@@ -196,6 +202,7 @@ export class Graphics {
 
   /** What a setting is. */
   value(key: GraphicsSettingKey): GraphicsValue {
+    if (key === 'fullscreen') return this.deps.config.window?.full === true;
     const cap = this.deps.frameRateCap();
     if (key === 'frameRateCap' && this.own.frameRateCap !== undefined) return cap;
     return chosenGraphicsValue(key, this.level, { ...this.deps.config.base, frameRateCap: cap }, this.choices());
@@ -203,7 +210,7 @@ export class Graphics {
 
   /** Changes whenever anything read here may have. */
   get revision(): string {
-    return `${this.changes}|${this.level.id}|${this.starting.id}|${String(this.deps.frameRateCap())}`;
+    return `${this.changes}|${this.level.id}|${this.starting.id}|${String(this.deps.frameRateCap())}|${String(this.value('fullscreen'))}`;
   }
 
   /** `$flow.graphics`: what a menu of the project's own shows (the same object while nothing changed). */
@@ -252,6 +259,10 @@ export class Graphics {
 
   /** Set one of the settings; the preset's own value is no choice, it follows the preset. */
   choose(key: GraphicsSettingKey, value: GraphicsValue): void {
+    if (key === 'fullscreen') {
+      if (value !== this.value(key)) this.deps.config.window?.set(value === true);
+      return;
+    }
     const { [key]: _was, ...rest } = this.own;
     // An anti-aliasing the level names is drawn where a look has any; one the player names is drawn everywhere.
     const presets = key !== 'antialias' && sameGraphicsValue(value, this.presetValue(key));
@@ -344,6 +355,7 @@ export class Graphics {
     const adapter = this.deps.adapter();
     adapter?.setQuality?.(this.compared ?? this.quality);
     adapter?.setGraphics?.(this.choices());
+    this.deps.config.brighten?.(Number(this.value('brightness')));
   }
 
   private pace(): void {

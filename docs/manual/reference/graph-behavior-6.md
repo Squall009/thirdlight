@@ -200,6 +200,7 @@ Inputs:
 - `point` (vector)
 - `targetOffset` "target offset" (vector)
 - `rotateSpeed` "rotate speed" (number)
+- `tiltSpeed` "tilt speed" (number)
 - `pointerSpeed` "pointer speed" (number)
 - `lean` (number)
 

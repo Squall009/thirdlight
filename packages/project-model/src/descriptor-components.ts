@@ -354,6 +354,7 @@ export const controller: ComponentDescriptor = {
     str('moveAction', 'Move action', 'The input action (an axis) that moves it.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Input', default: CONTROLLER_ACTION_DEFAULTS.moveAction }),
     str('jumpAction', 'Jump action', 'The input action (a button) that makes it jump.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Input', default: CONTROLLER_ACTION_DEFAULTS.jumpAction }),
     str('runAction', 'Run action', 'The input action (a button) that makes it run while held.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Input', default: CONTROLLER_ACTION_DEFAULTS.runAction }),
+    bool('runToggle', 'Run switches', 'A press of the run input switches the run on and off, and letting go of the move input ends it (off: it lasts while the input is held).', { group: 'Input', default: C3.runToggle }),
     // Who drives it, in a game of several players (Project settings → Players).
     int('player', 'Player', 'The number of the player who drives it (1: the first). In a game of several players it waits outside the game until that player joins, and reads that player\'s devices.', { group: 'Input', min: 1, max: MAX_PLAYERS, default: 1 }),
     // Climbing (inside a climb volume) and walls (both off by default), either profile.
@@ -448,6 +449,7 @@ const TRACKING = when('rig', 'follow', 'orbitPoint', 'topDown');
 const DAMPED = when('rig', 'follow', 'orbitPoint', 'topDown', 'track');
 const TRACK = when('rig', 'track');
 const FIRST_PERSON = when('rig', 'firstPerson');
+const STICK_TURNED = when('rig', 'follow', 'orbitPoint', 'firstPerson');
 const ACTION_NAME = { format: 'identifier' as const, minLength: 1, maxLength: 32 };
 export const virtualCamera: ComponentDescriptor = {
   name: 'virtualCamera',
@@ -479,7 +481,11 @@ export const virtualCamera: ComponentDescriptor = {
     str('pitchAction', 'Tilt action', 'An input action (axis) that tilts it.', { ...ACTION_NAME, when: when('rig', 'follow', 'orbitPoint', 'firstPerson'), group: 'Input' }),
     num('pointerSpeed', 'Mouse speed', 'How far 100 pixels of mouse movement turn it; less while the view is zoomed in, so the picture moves as far.', { when: FIRST_PERSON, min: VCL.pointerSpeed.min, max: VCL.pointerSpeed.max, step: 0.5, unit: 'deg', default: VCD.pointerSpeed, group: 'Input' }),
     num('pointerSpeed', 'Mouse speed', 'How far 100 pixels of mouse movement turn it. Absent: the turn speed, by the share of the view the pointer crossed.', { when: when('rig', 'follow'), min: VCL.pointerSpeed.min, max: VCL.pointerSpeed.max, step: 0.5, unit: 'deg', group: 'Input' }),
-    num('rotateSpeed', 'Turn speed', 'Turning and tilting speed at full input (degrees per second).', { when: when('rig', 'follow', 'orbitPoint', 'firstPerson'), min: VCL.rotateSpeed.min, max: VCL.rotateSpeed.max, step: 10, unit: 'deg', default: VCD.rotateSpeed, group: 'Input' }),
+    num('rotateSpeed', 'Turn speed', 'Turning speed at full input, and the tilting speed too unless that has its own (degrees per second).', { when: when('rig', 'follow', 'orbitPoint', 'firstPerson'), min: VCL.rotateSpeed.min, max: VCL.rotateSpeed.max, step: 10, unit: 'deg', default: VCD.rotateSpeed, group: 'Input' }),
+    num('tiltSpeed', 'Tilt speed', 'Tilting speed at full input. Absent: the turn speed.', { when: STICK_TURNED, ...VCL.rotateSpeed, step: 10, unit: 'deg', group: 'Input' }),
+    num('lookCurve', 'Stick curve', 'How the turn grows with the stick: 1 evenly; above it a small push turns finer and the rim as fast (2: half a push turns a quarter as fast); below it a small push turns faster.', { when: STICK_TURNED, ...VCL.lookCurve, step: 0.1, default: VCD.lookCurve, group: 'Input' }),
+    num('rimBoost', 'Faster at the rim', 'How many times faster it turns while the stick is held at its rim (1: no faster). Only sideways, and not for the mouse.', { when: when('rig', 'follow', 'firstPerson'), ...VCL.rimBoost, step: 0.1, unit: '×', default: VCD.rimBoost, group: 'Input' }),
+    num('rimTime', 'Rim time', 'How long the stick is at the rim until it turns that much faster.', { when: when('rig', 'follow', 'firstPerson'), ...VCL.rimTime, step: 0.05, unit: 's', default: VCD.rimTime, group: 'Input' }),
     str('zoomAction', 'Zoom action', 'An input action (axis) that moves it closer (negative) or farther (positive).', { ...ACTION_NAME, when: ORBITING, group: 'Input' }),
     num('zoomSpeed', 'Zoom speed', 'Zoom speed at full input.', { when: ORBITING, min: VCL.zoomSpeed.min, max: VCL.zoomSpeed.max, step: 1, unit: 'm/s', default: VCD.zoomSpeed, group: 'Input' }),
     // Leaning round a corner.

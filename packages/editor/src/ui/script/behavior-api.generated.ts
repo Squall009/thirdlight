@@ -491,7 +491,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "set",
       "kind": "method",
-      "detail": "(cameraId: string, params: { distance?: number | undefined; yaw?: number | undefined; pitch?: number | undefined; progress?: number | undefined; railSpeed?: number | undefined; fovY?: number | undefined; letterbox?: number | undefined; point?: readonly number[] | undefined; targetOffset?: readonly number[] | undefined; rotateSpeed?: number | undefined; pointerSpeed?: number | undefined; lean?: number | null | undefined; }): boolean",
+      "detail": "(cameraId: string, params: { distance?: number | undefined; yaw?: number | undefined; pitch?: number | undefined; progress?: number | undefined; railSpeed?: number | undefined; fovY?: number | undefined; letterbox?: number | undefined; point?: readonly number[] | undefined; targetOffset?: readonly number[] | undefined; rotateSpeed?: number | undefined; tiltSpeed?: number | undefined; pointerSpeed?: number | undefined; lean?: number | null | undefined; }): boolean",
       "doc": "Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a"
     },
     {

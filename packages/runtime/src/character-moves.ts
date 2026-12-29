@@ -198,6 +198,34 @@ export function moveOf(ctx: StepContext, intents: ControllerIntents, names: { re
   return { dx: mx * c - my * s, dz: -mx * s - my * c, run: r === 'pressed' || r === 'held', inputX: mx, inputY: my };
 }
 
+/**
+ * Whether the run is on where a press of the run input switches it
+ * (`runToggle`): another press ends it, and so does letting go of the move
+ * input, so nobody sets off running after a stop. A press before the move
+ * counts for as long as it is held. A script's move says by itself whether it
+ * runs, and ends what was switched on.
+ */
+export class RunSwitch {
+  private on = false;
+
+  constructor(private readonly toggle: boolean) {}
+
+  /** One step's move: whether it runs. */
+  step(ctx: StepContext, intents: ControllerIntents, name: string, move: { readonly run: boolean; readonly inputX: number; readonly inputY: number }): boolean {
+    if (!this.toggle || (intents.characterMove !== undefined && intents.characterMove !== null)) {
+      this.on = false;
+      return move.run;
+    }
+    if (actionPhase(ctx.action, name) === 'pressed') this.on = !this.on;
+    if (!move.run && move.inputX === 0 && move.inputY === 0) this.on = false;
+    return this.on;
+  }
+
+  stop(): void {
+    this.on = false;
+  }
+}
+
 /** Whether a character lets go of what it holds: its let-go action (null: it has none) pressed this step, or a script's `ctx.character.letGo`. */
 export function letsGo(ctx: StepContext, intents: ControllerIntents, action: string | null): boolean {
   if (intents.letGo === true) return true;

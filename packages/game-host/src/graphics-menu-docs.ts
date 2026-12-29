@@ -36,7 +36,9 @@ const does = (name: string): UiAction => ({ do: 'event', name });
 
 /** The panel's width in each layout, its margin to the view's edges, and how high it is with the longest group. */
 const WIDTH: Readonly<Record<GraphicsLayout, number>> = { side: 460, low: 780 };
-const HEIGHT: Readonly<Record<GraphicsLayout, number>> = { side: 660, low: 424 };
+const HEIGHT: Readonly<Record<GraphicsLayout, number>> = { side: 744, low: 466 };
+/** How small the side panel may be drawn and still be read well. */
+const READABLE = 0.9;
 const EDGE = 12;
 const DOCK = 24;
 const ROW = 38;
@@ -59,7 +61,7 @@ type View = { readonly width: number; readonly height: number };
 const fits = (layout: GraphicsLayout, height: number, view: View): number => Math.min(view.width / (WIDTH[layout] + 2 * EDGE), view.height / (height + 2 * EDGE));
 
 /** The layout for a view: the side panel wherever it can be read there, else the one that is drawn larger. */
-export const graphicsLayout = (view: View): GraphicsLayout => (fits('side', HEIGHT.side, view) >= Math.min(1, fits('low', HEIGHT.low, view)) ? 'side' : 'low');
+export const graphicsLayout = (view: View): GraphicsLayout => (fits('side', HEIGHT.side, view) >= Math.min(READABLE, fits('low', HEIGHT.low, view)) ? 'side' : 'low');
 
 /**
  * What a layout `height` px high (0: not known yet) is drawn to fit in a view: its own size in a large one, and in a

@@ -45,7 +45,7 @@ export interface EntityIndexesDeps {
   liveTransform: { id: string; position: number[]; rotation: number[]; scale: number[] } | null;
   content: Pick<Content, 'materials' | 'animators' | 'effects' | 'behaviorViews' | 'prefabSummaries' | 'environment'>;
   registry: DescriptorRegistry | null;
-  settings: Pick<Settings, 'behaviorGroups' | 'modes' | 'lightLayers'>;
+  settings: Pick<Settings, 'behaviorGroups' | 'modes' | 'lightLayers' | 'shell'>;
   animator: Pick<ReturnType<typeof useAnimatorTools>, 'modelNodesOf' | 'modelSkinnedOf'>;
   effectPreview: boolean;
 }
@@ -53,7 +53,7 @@ export interface EntityIndexesDeps {
 export function useEntityIndexes(deps: EntityIndexesDeps) {
   const { clientRef, viewportRef, loadTextureRef, modelFilesRef, entities, selectedId, selectedIds, liveTransform, registry, effectPreview } = deps;
   const { materials, animators, effects, behaviorViews, prefabSummaries, environment } = deps.content;
-  const { behaviorGroups, modes, lightLayers } = deps.settings;
+  const { behaviorGroups, modes, lightLayers, shell } = deps.settings;
   const { modelNodesOf, modelSkinnedOf } = deps.animator;
   const selectedEntity = useMemo(() => {
     const base = selectedId === null ? null : (entities.find((e) => e.id === selectedId) ?? null);
@@ -133,6 +133,7 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
       // The light layer masks' checkboxes carry the project's layer names.
       lightLayerNames: lightLayers,
       qualityLevels: qualityLevelsOf(environment),
+      ownScreens: (shell?.ownScreens ?? []).map((o) => o.screen),
       // A socket's node list comes from its target's model.
       modelNodes: (entityId: string) => {
         const e = allEntities.find((x) => x.id === entityId);
@@ -146,7 +147,7 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
         return typeof assetId === 'string' ? modelSkinnedOf(assetId) : undefined;
       },
     }),
-    [clientRef, allEntities, projectScenes, materials, animators, behaviorViews, prefabSummaries, effects, registry, modelNodesOf, modelSkinnedOf, behaviorGroups, modes, lightLayers, environment],
+    [clientRef, allEntities, projectScenes, materials, animators, behaviorViews, prefabSummaries, effects, registry, modelNodesOf, modelSkinnedOf, behaviorGroups, modes, lightLayers, environment, shell],
   );
   /** How many objects carry each behavior group. */
   const groupUsage = useMemo(() => {

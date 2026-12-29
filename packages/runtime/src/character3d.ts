@@ -25,7 +25,7 @@
  */
 import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerMovementOf, controllerSwimOf } from '@thirdlight/project-model';
 import { actionPhase } from './actions';
-import { angleDelta, approach2, besideWall, CLIMB_GRAB_INPUT, climbInputOf, facingWanted, letsGo, moveOf, originOf, speedsUp, turnToward, wallOf, writeFacing, yawOf, type Character3DStatus, type ControllerOne, type Steering } from './character-moves';
+import { angleDelta, approach2, besideWall, CLIMB_GRAB_INPUT, climbInputOf, facingWanted, letsGo, moveOf, originOf, RunSwitch, speedsUp, turnToward, wallOf, writeFacing, yawOf, type Character3DStatus, type ControllerOne, type Steering } from './character-moves';
 import { createArcadeOne } from './character-arcade';
 import { LedgeClimb } from './character-ledge';
 import { parkourOf } from './character-parkour';
@@ -129,6 +129,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   const S = character3DSettingsOf(controller, cfg.settings);
   // The input actions it reads (frame version 2 has no fixed channels).
   const names = controllerActionsOf(controller);
+  const running = new RunSwitch(S.runToggle);
   const capsule = controllerCapsuleOf(controller);
   const radius = capsule.radius;
   const halfHeight = Math.max(0, capsule.height / 2 - capsule.radius);
@@ -209,6 +210,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       ledge.stop();
       climbing = null;
       parkour.reset();
+      running.stop();
       ctx.physics.stageCharacterMove(charId, { x: 0, y: 0, z: 0 } as PhysicsVec3);
       return;
     }
@@ -226,7 +228,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const move = moveOf(ctx, intents, names, S.moveFrame);
     let dx = move.dx;
     let dz = move.dz;
-    const run = move.run;
+    const run = running.step(ctx, intents, names.run, move);
     // Climbing — inside a climb volume the climb input moves it along the volume's up axis and the
     // move input across it (its part along the volume's across axis), at the climb speed, without gravity; a
     // jump press leaves (with a jump when it can jump), and so does moving out of the volume.
@@ -485,6 +487,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     swim.swimming = false;
     parkour.reset();
     stance.restart();
+    running.stop();
   };
 
   const steering = (): Steering | null => {

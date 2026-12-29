@@ -36,7 +36,7 @@ import { exportWebGpuCheck, showStartFailed, startGamePage, type GamePageManifes
 import { SCRIPT_ERROR_PROBLEM, type RuntimeSnapshot, type SimulationModuleSpec } from '@thirdlight/runtime';
 // The simulation module specs this manifest names (generated per export; nothing else is linked).
 import { moduleSpecs } from 'thirdlight:export-modules';
-import { desktopOnline, exportContentReader } from './export-content-reader';
+import { desktopOnline, desktopWindow, exportContentReader } from './export-content-reader';
 
 /** The simulation worker's bundle, next to this one (relative to the page). */
 const EXPORT_SIM_WORKER_PATH = 'js/sim-worker.js';
@@ -144,6 +144,7 @@ async function main(): Promise<void> {
       system: classifySystem(navigator.userAgent, navigator.maxTouchPoints),
       // True only on the desktop shell's origin outside Play.
       canQuit: desktop,
+      ...(desktop ? { desktopWindow: desktopWindow(document.baseURI) } : {}),
       online: { name: document.title, ...(desktop ? { desktop: desktopOnline(document.baseURI) } : {}), ...(join !== null ? { join } : {}) },
       // An export's rules for a typed address: wss:// only.
       ...(net !== null ? { net } : {}),

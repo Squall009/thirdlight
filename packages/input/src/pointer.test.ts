@@ -273,6 +273,19 @@ describe('the cursor: free / locked, hidden while a gamepad drives', () => {
     expect(h.target.style.cursor).toBe('');
   });
 
+  it('a lock the browser grants only after a menu freed the cursor is let go at once', () => {
+    const h = harness();
+    h.source.applyCursor('locked');
+    h.source.applyCursor('free');
+    expect(h.exits(), 'nothing to let go yet').toBe(0);
+    h.doc.pointerLockElement = h.target;
+    h.doc.dispatch('pointerlockchange', {});
+    expect(h.exits()).toBe(1);
+    expect(h.source.cursorState()).toEqual({ mode: 'free', locked: false, hidden: false });
+    h.doc.dispatch('pointerlockchange', {});
+    expect(h.exits()).toBe(1);
+  });
+
   it('a movement counted in pixels asks the lock for the mouse\'s own movement, and does without where the system has none', async () => {
     const pixels: InputConfigLike = { actions: [{ name: 'look', type: 'axis2d', map: 'gameplay', bindings: [{ kind: 'pointerDelta', unit: 'pixels' }] }] };
     const raw = harness(pixels);

@@ -20,13 +20,13 @@
  * blend. A blend interrupted by another change continues from the blended
  * view.
  */
-import { virtualCameraOcclusion, VIRTUAL_CAMERA_LIMITS, type CameraOcclusion } from '@thirdlight/project-model';
+import { virtualCameraOcclusion, VIRTUAL_CAMERA_LIMITS, type CameraOcclusion, type LookSettings } from '@thirdlight/project-model';
 
 import type { ActionFrame } from './actions';
 import { blendExposureLook, cameraExposureLook, type ExposureFields, type ExposureLook } from './auto-exposure';
 import { blendFocus, focusOn, type CameraFocus } from './camera-focus';
 import type { HeldObject } from './held-view';
-import { firstPersonPitch, headFirstPerson, isAt, LeftOutList, lookOf, lookSpeedsOf, newFirstPerson, placeFirstPerson, targetLeftOut, turnFirstPerson, type EyeCapsule, type FirstPersonState, type LookSpeeds } from './camera-first-person';
+import { firstPersonPitch, headFirstPerson, isAt, LeftOutList, lookOf, lookSpeedsOf, newFirstPerson, placeFirstPerson, targetLeftOut, turnFirstPerson, withLookSpeeds, type EyeCapsule, type FirstPersonState, type LookSpeeds } from './camera-first-person';
 import { ViewImpulses } from './camera-impulses';
 import { newPullIn, pullInDistance, resetPullIn, type PullInState } from './camera-pull-in';
 import {
@@ -73,6 +73,10 @@ export interface VirtualCameraData extends ExposureFields {
   readonly yawAction?: string;
   readonly pitchAction?: string;
   readonly rotateSpeed?: number;
+  readonly tiltSpeed?: number;
+  readonly lookCurve?: number;
+  readonly rimBoost?: number;
+  readonly rimTime?: number;
   readonly zoomAction?: string;
   readonly zoomSpeed?: number;
   readonly turnLeftAction?: string;
@@ -198,6 +202,8 @@ export interface CameraWorld {
   moved?(id: string): { readonly yaw: number | null; readonly placed: boolean } | null;
   /** What rides on an object's sockets, and on theirs. */
   ridersOf?(id: string): readonly string[];
+  /** How the player looks around, over what each camera has (absent: as the cameras have it). */
+  look?(): LookSettings;
 }
 
 /** A virtual camera's live state as scripts read it (`ctx.camera.get`). */
@@ -302,6 +308,8 @@ export interface CamState {
   distance: number;
   /** How fast input turns it. */
   speeds: LookSpeeds;
+  /** How far it is on the way to the faster turn at a stick's rim (0–1). */
+  rim: number;
   yaw: number;
   pitch: number;
   /** First person: what it keeps between steps (null: another rig). */
@@ -433,6 +441,7 @@ function freshCamera(id: string, d: VirtualCameraData, order: number, seeThrough
     point: Array.isArray(d.point) && d.point.length === 3 ? [num(d.point[0], 0), num(d.point[1], 0), num(d.point[2], 0)] : null,
     distance: num(d.distance, D.distance),
     speeds: lookSpeedsOf(d),
+    rim: 0,
     yaw,
     pitch,
     first: d.rig === 'firstPerson' ? newFirstPerson(d) : null,
@@ -782,8 +791,9 @@ export class CameraBrain {
       const eyes = s.first !== null ? firstPersonPitch(s.data) : null;
       s.pitch = eyes !== null ? clampNum(p['pitch'], eyes.min, eyes.max) : orbit ? clampNum(p['pitch'], lo, Math.max(lo, num(s.data.pitchMax, D.pitchMax))) : clampNum(p['pitch'], -89, 90);
     }
-    if (fin(p['rotateSpeed'])) s.speeds = { ...s.speeds, rotate: clampNum(p['rotateSpeed'], 0, VIRTUAL_CAMERA_LIMITS.rotateSpeed.max) };
-    if (fin(p['pointerSpeed'])) s.speeds = { ...s.speeds, pointer: clampNum(p['pointerSpeed'], 0, VIRTUAL_CAMERA_LIMITS.pointerSpeed.max) };
+    const speed = (key: 'rotateSpeed' | 'tiltSpeed' | 'pointerSpeed'): number | undefined => (fin(p[key]) ? clampNum(p[key], 0, VIRTUAL_CAMERA_LIMITS[key === 'pointerSpeed' ? key : 'rotateSpeed'].max) : undefined);
+    const [rotate, tilt, pointer] = [speed('rotateSpeed'), speed('tiltSpeed'), speed('pointerSpeed')];
+    if (rotate !== undefined || tilt !== undefined || pointer !== undefined) s.speeds = withLookSpeeds(s.data, s.speeds, { rotate, tilt, pointer });
     if (s.first !== null && (fin(p['lean']) || p['lean'] === null)) s.first.leanSet = p['lean'] === null ? null : clampNum(p['lean'] as number, -1, 1);
     if (fin(p['progress'])) s.progress = clampNum(p['progress'], 0, 1);
     if (fin(p['railSpeed'])) s.railSpeed = clampNum(p['railSpeed'], -1000, 1000);
@@ -968,7 +978,7 @@ export class CameraBrain {
     }
     let focus: CameraFocus | null = null;
     if (next !== null) {
-      this.advance(next, action, dt);
+      this.advance(next, action, dt, world.look?.() ?? null);
       this.evaluate(next, world, dt);
       // (A first person view is of nothing in particular: it sits in its target.)
       focus = next.first === null && this.targetPoint(next, world, scratch.targetAt) ? focusOn(next.pose, scratch.targetAt) : null;
@@ -1087,18 +1097,18 @@ export class CameraBrain {
   }
 
   /** The live camera's input and motion for one step. */
-  private advance(s: CamState, action: ActionFrame | null, dt: number): void {
+  private advance(s: CamState, action: ActionFrame | null, dt: number, look: LookSettings | null): void {
     const d = s.data;
     const acts = action?.actions;
     const axis = (name: string | undefined): number => (name === undefined ? 0 : (acts?.[name]?.v ?? 0));
     const pressed = (name: string | undefined): boolean => name !== undefined && acts?.[name]?.p === 'pressed';
     if (s.first !== null) {
-      turnFirstPerson(s, s.first, action, dt, this.viewport, this.baseLens.fovY);
+      turnFirstPerson(s, s.first, action, dt, this.viewport, this.baseLens.fovY, look);
     } else if (d.rig === 'follow' || d.rig === 'orbitPoint') {
       if (d.rig === 'follow') {
-        const look = lookOf(d, action, dt, this.viewport, s.speeds);
-        s.yaw -= look.turn;
-        if (look.tilt !== 0) s.pitch += look.tilt;
+        const turned = lookOf(d, action, dt, this.viewport, s, look);
+        s.yaw -= turned.turn;
+        if (turned.tilt !== 0) s.pitch += turned.tilt;
       } else {
         if (pressed(d.turnLeftAction)) this.turnBy(s, 1);
         if (pressed(d.turnRightAction)) this.turnBy(s, -1);
@@ -1114,8 +1124,8 @@ export class CameraBrain {
             s.turnElapsed = 0;
           }
         }
-        const tilt = axis(d.pitchAction);
-        if (tilt !== 0) s.pitch += tilt * s.speeds.rotate * dt;
+        const { tilt } = lookOf(d, action, dt, this.viewport, s, look);
+        if (tilt !== 0) s.pitch += tilt;
       }
       const lo = num(d.pitchMin, D.pitchMin);
       s.pitch = clampNum(s.pitch, lo, Math.max(lo, num(d.pitchMax, D.pitchMax)));

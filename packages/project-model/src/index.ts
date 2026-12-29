@@ -936,7 +936,7 @@ export { aimShare, dynamicParts, type DynamicPart, type OutlinePoint, type Scree
 export { SERVER_SETTINGS_FILE, defaultServerSettings, hostedServerSettings, readServerSettings, serverGameOf, serverSettingsText, type HostedSettings, type ServerGame, type ServerManifest, type ServerSettings, type ServerSettingsResult } from './server-settings';
 export { GAME_OPTION_FIELDS, GAME_OPTION_TYPES, ONLINE_DEFAULTS, ONLINE_FIELDS, ONLINE_LIMITS, canonicalOnline, gameOptionProblem, gameOptionValues, resolveOnline, validateOnline, validateOnlineReferences, type GameOption, type GameOptionType, type GameOptionValue, type OnlineConfig, type ResolvedOnline } from './online';
 export { SHARED_KINDS, SHARING_FIELDS, SHARING_WAYS, canonicalSharing, sharedObjects, sharingOf, validateSharingComponent, type SharedObject, type SharingComponent, type SharingObject, type SharingWay } from './sharing';
-export { SHELL_FIELDS, SHELL_SCREENS, SHELL_SIMULATE, canonicalShell, validateShell, validateShellReferences, type GameShell, type ShellScene, type ShellScreen, type ShellSimulate } from './shell';
+export { SHELL_FIELDS, SHELL_SCREENS, SHELL_SIMULATE, canonicalShell, validateShell, validateShellReferences, type GameShell, type ShellOwnScreen, type ShellScene, type ShellScreen, type ShellSimulate } from './shell';
 export { CHARACTER_FEEDS, type AnimatorFed, type AnimatorFeed } from './animator-feeds';
 // The old modelAnimation profile becomes an animator controller on open.
 export { glbClipDurations, LEGACY_CROSSFADE_SECONDS, LEGACY_RUN_SPEED_EPS, migrateModelAnimations, type ClipDurationOf, type ModelAnimationMigration } from './animator-migrate';
@@ -1257,9 +1257,14 @@ export {
   saveWorldMode,
   SAVE_THUMBNAIL_DEFAULT,
   SETTINGS_ENGINE_BINDINGS,
+  SETTINGS_LOOK_BINDINGS,
   SETTINGS_PAD_BINDINGS,
   SETTINGS_VOLUME_BINDINGS,
+  isLookBinding,
+  isLookSwitch,
   isPadBinding,
+  LOOK_SPEED_RANGE,
+  lookSettingsOf,
   isVolumeBinding,
   padStrengthOf,
   PROJECT_SAVE_FORMAT,
@@ -1269,7 +1274,9 @@ export {
   settingsDocumentOf,
   settingsValueFits,
   validateSaveSchema,
+  type LookSettings,
   type SaveMigration,
+  type SettingsLookBinding,
   type SaveSchema,
   type SaveSection,
   type SaveThumbnail,

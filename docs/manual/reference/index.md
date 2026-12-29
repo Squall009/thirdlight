@@ -31,9 +31,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (revertPrefabOverrides to writeKitTestScene)](ops-detail-r-w.md) | 53 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 100 sections |
 | [Types (FLUID_FIELDS to PackedChannel)](types-f-p.md) | 95 sections |
-| [Types (PackedFrom to SpriteFrameRow)](types-p-s.md) | 97 sections |
-| [Types (SpriteGrid to VoxelGasLook)](types-s-v.md) | 72 sections |
-| [Types (VoxelKit to WindOctave)](types-v-w.md) | 16 sections |
+| [Types (PackedFrom to SpriteAnimation)](types-p-s.md) | 95 sections |
+| [Types (SpriteDirection to VoxelFluid)](types-s-v.md) | 74 sections |
+| [Types (VoxelGasLook to WindOctave)](types-v-w.md) | 17 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
@@ -70,8 +70,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animation-range.ts`)](limits-project-model-1.md) | 32 sections |
-| [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md) | 27 sections |
+| [Limits and defaults: project-model (part 1, from `animation-range.ts`)](limits-project-model-1.md) | 31 sections |
+| [Limits and defaults: project-model (part 2, from `impact-fields.ts`)](limits-project-model-2.md) | 28 sections |
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
 | [Limits and defaults: project-model (part 4, from `voxel-fluid.ts`)](limits-project-model-4.md) | `voxel-fluid.ts`, `voxel-kit.ts`, `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `walker.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | 13 sections |

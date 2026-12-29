@@ -294,6 +294,7 @@ export interface BehaviorCamera {
       point?: readonly number[];
       targetOffset?: readonly number[];
       rotateSpeed?: number;
+      tiltSpeed?: number;
       pointerSpeed?: number;
       lean?: number | null;
     },

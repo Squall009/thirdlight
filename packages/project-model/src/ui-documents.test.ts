@@ -219,6 +219,11 @@ describe('the setSetting engine action', () => {
       for (const value of [50, -1, 'on', true]) expect(errs(docWith({ do: 'engine', action: 'setSetting', setting, value })).map((e) => e.path), `${setting} ${value}`).toEqual(['/root/onClick/value']);
     }
   });
+  it('sets how the player looks around: how many times as fast, and which way up is', () => {
+    const set = (setting: string, value: unknown): string[] => errs(docWith({ do: 'engine', action: 'setSetting', setting, value })).map((e) => e.path);
+    for (const [setting, value] of [['stickLookSpeed', 0.1], ['mouseLookSpeed', 5], ['stickLookInvert', 'on'], ['mouseLookInvert', 'off']] as const) expect(set(setting, value), setting).toEqual([]);
+    for (const [setting, value] of [['stickLookSpeed', 0], ['mouseLookSpeed', 'fast'], ['stickLookInvert', 1]] as const) expect(set(setting, value), setting).toEqual(['/root/onClick/value']);
+  });
   it('goes with a button that asks to use the gamepad directly', () => {
     expect(errs(docWith({ do: 'engine', action: 'connectPad' }))).toEqual([]);
     expect(errs(docWith({ do: 'engine', action: 'connectGamepad' })).map((e) => e.path)).toEqual(['/root/onClick/action']);

@@ -568,7 +568,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
     ...['polygon', 'sphere', 'capsule', 'cylinder', 'convex', 'mesh'].map((type) => ({ shape: { type: 'compound', shapes: [COMPONENT_BASES_PLACED[type]!] } })),
     { shape: { type: 'model' } },
   ],
-  controller: [{ capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, faceView: true, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8, crouch: true, crouchHeight: 1.1, crouchSpeed: 1.2, crouchToggle: true, crouchAction: 'duck', prone: true, proneHeight: 0.7, proneSpeed: 0.4, proneToggle: false, proneAction: 'flat', stanceTime: 0.2, weight: 95, pushStrength: 140, player: 2, ledgeGrab: 'any', wallClimb: 'any', vault: 'any', ledgeReach: 0.3, ledgeSpeed: 1, ledgeJump: 3, ledgeLeap: 1.5, climbUpTime: 0.8, vaultHeight: 1, vaultDepth: 1, letGoAction: 'crouch' }],
+  controller: [{ runToggle: true, capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, faceView: true, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8, crouch: true, crouchHeight: 1.1, crouchSpeed: 1.2, crouchToggle: true, crouchAction: 'duck', prone: true, proneHeight: 0.7, proneSpeed: 0.4, proneToggle: false, proneAction: 'flat', stanceTime: 0.2, weight: 95, pushStrength: 140, player: 2, ledgeGrab: 'any', wallClimb: 'any', vault: 'any', ledgeReach: 0.3, ledgeSpeed: 1, ledgeJump: 3, ledgeLeap: 1.5, climbUpTime: 0.8, vaultHeight: 1, vaultDepth: 1, letGoAction: 'crouch' }],
   camera: [{ type: 'perspective', fovY: 60, near: 0.1, far: 100 }],
   // The behavior group an object's script belongs to.
   behaviorGroup: [{ group: 'field' }],
@@ -598,7 +598,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
     { rig: 'track', target: 'spawn-0001', lookAhead: [0, 0.4, 0], lookAheadMax: [2, 3, 2], lookAheadSmoothing: 0.3 },
     // Through a character's eyes, and a mouse that turns a follow camera by the distance it moved.
     { rig: 'firstPerson', target: 'spawn-0001', targetOffset: [0, 0, 0.1], yaw: 90, pitch: -5, pitchMin: -80, pitchMax: 70, yawAction: 'look', pitchAction: 'tilt', rotateSpeed: 200, collisionRadius: 0.15, eyeDrop: 0.12, pointerSpeed: 4, leanAction: 'lean', leanDistance: 0.5, leanAngle: 10, leanTime: 0.25, stepSmoothing: 0.1, showTarget: true },
-    { rig: 'follow', yawAction: 'look', pointerSpeed: 8 },
+    { rig: 'follow', yawAction: 'look', pointerSpeed: 8, tiltSpeed: 60, lookCurve: 2, rimBoost: 1.5, rimTime: 0.2 },
   ],
   // A camera region.
   cameraRegion: [
@@ -1029,7 +1029,7 @@ function runAllProbes(): void {
   // The event → cue table (the shape validator; the sounds' kinds are the project's check).
   probe('eventCues', (v) => errorsOf((e) => validateEventCues(v, '', e)), [{ on: 'event', name: 'collected', entity: 'spawn-0001', assetId: 'cue-a', volume: 0.5, bus: 'ui', maxLateMs: 250 }, { on: 'signal', name: 'door', assetId: 'cue-a' }], '', block('eventCues'), 'eventCues:');
   // The game shell (the shape validator; its documents, scenes and spawns are the project's check).
-  probe('shell', (v) => errorsOf((e) => validateShell(v, '', e)), { screens: { title: 'title', pause: 'pause', settings: 'settings', controls: 'controls', save: 'saves', load: 'saves' }, simulate: { title: 'scripts', pause: 'pause', settings: 'scripts', controls: 'pause', save: 'pause', load: 'scripts' }, hud: ['hud'], scenes: [{ scene: 'main', spawn: 'spawn-0001', fade: 1, fadeColor: '#000000' }], pause: false, status: true }, '', block('shell'), 'shell:');
+  probe('shell', (v) => errorsOf((e) => validateShell(v, '', e)), { screens: { title: 'title', pause: 'pause', settings: 'settings', controls: 'controls', save: 'saves', load: 'saves' }, ownScreens: [{ screen: 'extras', document: 'extras', simulate: 'pause' }], simulate: { title: 'scripts', pause: 'pause', settings: 'scripts', controls: 'pause', save: 'pause', load: 'scripts' }, hud: ['hud'], scenes: [{ scene: 'main', spawn: 'spawn-0001', fade: 1, fadeColor: '#000000' }], pause: false, status: true }, '', block('shell'), 'shell:');
   probe('behaviorGroups', contentErrors, contentDoc({ behaviorGroups: ['field', 'board'] }), '/behaviorGroups', block('behaviorGroups'), 'behaviorGroups:');
   // Timelines (json items).
   probe('timelines', contentErrors, contentDoc({ timelines: [{ timelineId: 'intro', name: 'Intro', duration: 2, tracks: [{ trackId: 's', type: 'signal', keys: [{ time: 1, name: 'go' }] }] }] }), '/timelines', block('timelines'), 'timelines:');
@@ -1194,8 +1194,8 @@ describe('descriptor registry', () => {
       // buttons by their names and what a finger does on its touchpad, about 1 KB; what a voxel material breaks into — its
       // cracks, looks, hole and rubble —, about 2.4 KB, and how what is left of it ends and what is inside, about 0.7 KB;
       // a quality level's vignette, water, fog and ground cover, and the graphics menu with the settings it may leave out,
-      // about 2.9 KB)
-      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(457_100);
+      // about 2.9 KB; a game's own menu screens, a stick's look and the run switched by a press, about 2.7 KB)
+      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(459_800);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 
