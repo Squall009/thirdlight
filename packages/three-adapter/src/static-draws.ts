@@ -24,6 +24,7 @@ import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 
 import { MOTION_TARGET } from './motion-vectors';
 import { NODE_INPUTS_URL_PARAM, refreshOnInputChange, setInputRefresh } from './node-inputs';
+import { hearGeometry, hearWrites, type GeometryReader } from './geometry-news';
 import { addRefreshRule, asksInputs, FIXED_NODES_KEY, watched, type FixedNodesTracker, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
 import { pageSearch } from './renderer-factory';
 import { textureDisposals, type DisposalCounter } from './texture-disposals';
@@ -638,19 +639,31 @@ export function geometryStamp(look: GeometryLook, renderer: object, renderId: nu
   const at = pollMark(renderer, renderId);
   if (look.renderId !== at) {
     look.renderId = at;
-    pollGeometry(look);
+    const { range } = look;
+    if (look.told || look.start !== range.start || look.count !== range.count || Math.abs(at) % READ_ANYWAY === look.turn) pollGeometry(look);
   }
   return look.stamp;
 }
 
 // ---- geometries
 
-interface GeometryLook extends Look {
+/** A geometry that told nothing is read all the same once in so many frames, each in its turn (see `geometry-news.ts`). */
+const READ_ANYWAY = 128;
+let turns = 0;
+
+interface GeometryLook extends Look, GeometryReader {
   readonly geometry: THREE.BufferGeometry;
+  self: WeakRef<GeometryReader> | null;
+  /** The remainder of its frames' marks. */
+  readonly turn: number;
+  /** Its draw range, and what that was. */
+  range: { readonly start: number; readonly count: number };
+  start: number;
+  count: number;
   /** As {@link Look.stamp}, but of which buffers it has alone, and of what was written into them. */
   buffers: number;
   writes: number;
-  /** Per attribute: its buffer's identity and version, in the geometry's order; then the index's, then the draw range. */
+  /** Per attribute: its buffer's identity and version, in the geometry's order; then the index's. */
   readonly seen: unknown[];
 }
 
@@ -659,7 +672,10 @@ const geometryLooks = new WeakMap<THREE.BufferGeometry, GeometryLook>();
 function geometryLookOf(g: THREE.BufferGeometry): GeometryLook {
   let look = geometryLooks.get(g);
   if (look === undefined) {
-    look = { geometry: g, seen: [], renderId: Number.NaN, stamp: 0, buffers: 0, writes: 0 };
+    turns = (turns + 1) % READ_ANYWAY;
+    look = { geometry: g, self: null, turn: turns, told: true, range: g.drawRange, start: Number.NaN, count: Number.NaN, seen: [], renderId: Number.NaN, stamp: 0, buffers: 0, writes: 0 };
+    look.self = new WeakRef(look);
+    hearGeometry(g, look);
     pollGeometry(look);
     geometryLooks.set(g, look);
   }
@@ -669,6 +685,8 @@ function geometryLookOf(g: THREE.BufferGeometry): GeometryLook {
 function pollGeometry(look: GeometryLook): void {
   const g = look.geometry;
   const seen = look.seen;
+  const self = look.self!;
+  look.told = false;
   let at = 0;
   let others = false;
   let written = false;
@@ -677,23 +695,28 @@ function pollGeometry(look: GeometryLook): void {
     const a = g.attributes[name]!;
     const data = (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute === true ? (a as THREE.InterleavedBufferAttribute).data : (a as THREE.BufferAttribute);
     const ver = data.version;
-    if (seen[at] !== data) { seen[at] = data; others = true; }
+    if (seen[at] !== data) { seen[at] = data; others = true; hearWrites(data, look, self); }
     at += 1;
     if (seen[at] !== ver) { seen[at] = ver; written = true; }
     at += 1;
   }
   const idx = g.index;
   const idxVer = idx?.version ?? -1;
-  const start = g.drawRange.start;
-  const count = g.drawRange.count;
-  if (seen[at] !== idx) { seen[at] = idx; others = true; }
+  if (seen[at] !== idx) {
+    seen[at] = idx;
+    others = true;
+    if (idx !== null) hearWrites(idx, look, self);
+  }
   at += 1;
   if (seen[at] !== idxVer) { seen[at] = idxVer; written = true; }
   at += 1;
-  if (seen[at] !== start) { seen[at] = start; range = true; }
-  at += 1;
-  if (seen[at] !== count) { seen[at] = count; range = true; }
-  at += 1;
+  look.range = g.drawRange;
+  const { start, count } = g.drawRange;
+  if (look.start !== start || look.count !== count) {
+    look.start = start;
+    look.count = count;
+    range = true;
+  }
   if (seen.length !== at) {
     seen.length = at;
     others = true;

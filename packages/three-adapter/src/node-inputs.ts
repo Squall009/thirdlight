@@ -19,6 +19,7 @@
  * a node that draws something before each object) keeps three's full refresh.
  */
 import type * as THREE from 'three';
+import { sharedNodeOf, type SharedNode } from './draw-uniforms';
 import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 
 import { MOTION_TARGET, motionNodeOf } from './motion-vectors';
@@ -138,7 +139,7 @@ export interface Inputs {
   /** The nodes that do something once before the first draw of a render or a frame. */
   readonly before: readonly InputNode[];
   /** The nodes that work out what draws share (the camera, the lights, where the camera was for motion), once a render or a frame for all of them. */
-  readonly shared: readonly InputNode[];
+  readonly shared: readonly SharedNode[];
   /** The nodes that work out a value for the object drawn. */
   readonly runs: readonly InputNode[];
   /** Every node to run for an object that is elsewhere: `runs`, and where it was for motion. */
@@ -301,7 +302,7 @@ export function programInputs(state: ProgramState): Inputs | null {
   const commonUniforms = uniforms.filter((u) => !byObject.has(u.node) && !byNumber.has(u.node) && !byPlace.has(u.node));
   const common = reading('common');
   return {
-    before: state.updateBeforeNodes, shared: state.updateNodes.filter((n) => !forObjects.has(n)), runs, places: state.updateNodes.filter((n) => forObjects.has(n) || (n as unknown) === motion), uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
+    before: state.updateBeforeNodes, shared: state.updateNodes.filter((n) => !forObjects.has(n)).map(sharedNodeOf), runs, places: state.updateNodes.filter((n) => forObjects.has(n) || (n as unknown) === motion), uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
     own: ownRuns, ownUniforms, ownFloats: floatsOf(ownUniforms) + ownNumbers.length, ownNumbers,
     common, commonUniforms, commonFloats: floatsOf(commonUniforms),
     commonTextures: common.filter((n) => n.isTextureNode === true || givesTo(n)?.isTextureNode === true),
