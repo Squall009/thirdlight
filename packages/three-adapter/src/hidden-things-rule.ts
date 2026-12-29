@@ -25,7 +25,12 @@ export const RIM_PIXELS = 2;
 /** How far the eye may have strayed from its way since an answer was asked for, for it to hold: the least (m; whoever starts to walk is no farther by then). */
 export const REACH_MIN_M = 0.06;
 /** The same over the length of the way. */
-const REACH_OVER_WAY = 0.25;
+export const REACH_OVER_WAY = 0.25;
+/**
+ * The way is answered for in so many grades: hidden from its first quarter, from half of it and so on. It is a guess on the safe side
+ * (the slowest answer, the fastest step), and mostly the eye has come half as far when the answer is used.
+ */
+export const GRADES = 4;
 /** The longest way that is foreseen (m). */
 export const WAY_MAX_M = 3;
 
@@ -75,4 +80,29 @@ export function surelyHidden(t: SphereTest, box: ArrayLike<number>, reach: numbe
   const [l, r] = side(x0, x1, t.projection[0]!, ex, t.layout.sourceWidth);
   const [b, u] = side(y0, y1, t.projection[5]!, ey, t.layout.sourceHeight);
   return l >= -1 && r <= 1 && b >= -1 && u <= 1 && behind(farthestIn(t, l, r, b, u, FINER));
+}
+
+/** From how much of `way` it is hidden for sure, in {@link GRADES} (0: not even from the first of them). */
+export function surelyHiddenFor(t: SphereTest, box: ArrayLike<number>, way: readonly [number, number, number]): number {
+  const length = Math.hypot(...way);
+  let grade = 0;
+  while (grade < GRADES) {
+    const share = (grade + 1) / GRADES;
+    if (!surelyHidden(t, box, reachFor(length * share), [way[0] * share, way[1] * share, way[2] * share])) break;
+    grade += 1;
+  }
+  return grade;
+}
+
+/** The least grade that holds where the eye is `at` from where it was asked for, going `way` (0: none does). */
+export function gradeNeeded(at: readonly [number, number, number], way: readonly [number, number, number]): number {
+  const length = Math.hypot(...way);
+  const along = length === 0 ? 0 : (at[0] * way[0] + at[1] * way[1] + at[2] * way[2]) / (length * length);
+  for (let grade = 1; grade <= GRADES; grade += 1) {
+    const share = grade / GRADES;
+    // (As far along that part of its way as it is nearest to it.)
+    const k = Math.min(share, Math.max(0, along));
+    if (Math.hypot(at[0] - way[0] * k, at[1] - way[1] * k, at[2] - way[2] * k) <= reachFor(length * share)) return grade;
+  }
+  return 0;
 }

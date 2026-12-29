@@ -1,6 +1,6 @@
 /**
  * The card's side of hidden-things.ts: one dispatch over the boxes of all things, after the depth pyramid, that writes
- * for each whether it is hidden for sure (1; the rule is hidden-things-rule.ts's `surelyHidden`).
+ * for each whether it is hidden for sure, and from how much of the eye's way (the rule is hidden-things-rule.ts's `surelyHiddenFor`).
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -8,7 +8,7 @@ import type { StorageBufferAttribute, WebGPURenderer } from 'three/webgpu';
 
 import { dropPass, passReady } from './compute-passes';
 import type { N } from './effects-tsl';
-import { FINER, HIDER_NEAREST_M, HIDER_SHARE, RIM_PIXELS } from './hidden-things-rule';
+import { FINER, GRADES, HIDER_NEAREST_M, HIDER_SHARE, REACH_MIN_M, REACH_OVER_WAY, RIM_PIXELS } from './hidden-things-rule';
 import { HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE } from './occlusion-instances-rule';
 import { depthOfViewZNode, farthestOver, type DepthPyramid } from './occlusion-pyramid';
 
@@ -24,7 +24,6 @@ export class HiddenDispatch {
   private readonly far = TSL.uniform(1000);
   private readonly size = { width: TSL.uniform(1, 'uint'), height: TSL.uniform(1, 'uint'), levels: TSL.uniform(1, 'uint') };
   private readonly things = TSL.uniform(0, 'uint');
-  private readonly reach = TSL.uniform(0);
   /** The eye's way in the view's space: right, up, ahead. */
   private readonly way = TSL.uniform(new THREE.Vector3());
   /** By the depth's mapping (it may turn logarithmic while the page runs). */
@@ -39,7 +38,7 @@ export class HiddenDispatch {
   ) {}
 
   /** The dispatch that asks for the first `count` things from `camera` (perspective) and its `way` to come (in the world), bound for this frame (null: its program is being built). `fresh`: it never ran. */
-  node(pyramid: DepthPyramid, camera: THREE.PerspectiveCamera, count: number, reach: number, way: THREE.Vector3): { readonly node: N; readonly fresh: boolean } | null {
+  node(pyramid: DepthPyramid, camera: THREE.PerspectiveCamera, count: number, way: THREE.Vector3): { readonly node: N; readonly fresh: boolean } | null {
     const layout = pyramid.layout();
     const depth = pyramid.storage();
     if (layout === null || depth === null) return null;
@@ -57,7 +56,6 @@ export class HiddenDispatch {
     this.size.height.value = layout.sourceHeight;
     this.size.levels.value = layout.levels.length;
     this.things.value = count;
-    this.reach.value = reach;
     const w = this.way.value as THREE.Vector3;
     const v = camera.matrixWorldInverse.elements;
     w.set(v[0]! * way.x + v[4]! * way.y + v[8]! * way.z, v[1]! * way.x + v[5]! * way.y + v[9]! * way.z, -(v[2]! * way.x + v[6]! * way.y + v[10]! * way.z));
@@ -76,7 +74,7 @@ export class HiddenDispatch {
     const levels: N = TSL.storage(depth, 'float', depth.count).toReadOnly();
     const boxes: N = TSL.storage(this.boxes, 'vec4', this.boxes.count).toReadOnly();
     const answers: N = TSL.storage(this.answers, 'uint', this.answers.count);
-    const { viewMatrix, projection, near, far, size, things, reach, way } = this;
+    const { viewMatrix, projection, near, far, size, things, way } = this;
     const node = TSL.Fn(() => {
       const i = TSL.instanceIndex;
       TSL.If(i.lessThan(things), () => {
@@ -92,7 +90,7 @@ export class HiddenDispatch {
         const nearest = corners.map((c) => c.z).reduce((a: N, b: N): N => TSL.max(a, b)).toVar();
         const farthest = corners.map((c) => c.z).reduce((a: N, b: N): N => TSL.min(a, b)).toVar();
         const nearZ = nearest.add(HIDDEN_NEAR_MARGIN_M).sub(nearest.mul(HIDDEN_NEAR_MARGIN_SHARE)).toVar();
-        TSL.If(lo.w.greaterThan(0).and(nearZ.negate().sub(reach).sub(way.z.max(0)).greaterThan(near)), () => {
+        TSL.If(lo.w.greaterThan(0).and(nearZ.negate().greaterThan(near)), () => {
           for (const v of corners) {
             const c = projection.mul(TSL.vec4(v, 1)).toVar();
             const ndc = c.xy.div(c.w).toVar();
@@ -109,17 +107,30 @@ export class HiddenDispatch {
             const first = farthestOver(levels, size, reversed, x0, x1, y0, y1, FINER, hider).toVar();
             TSL.If(behind(first), () => {
               const hiderZ = logarithmic ? TSL.logarithmicDepthToViewZ(hider, near, far) : TSL.perspectiveDepthToViewZ(reversed ? TSL.float(1).sub(hider) : hider, near, far);
-              const nearestHider = TSL.max(HIDER_NEAREST_M, hiderZ.negate().mul(HIDER_SHARE).sub(reach).sub(way.z.max(0)));
-              const slope = TSL.max(0, TSL.float(1).div(nearestHider).sub(TSL.float(1).div(reach.add(way.z.negate().max(0)).sub(farthest)))).toVar();
-              const side = (at0: N, at1: N, scale: N, e: N, pixels: N): void => {
-                const rim = slope.mul(reach).mul(TSL.length(TSL.vec2(scale, TSL.max(at0.abs(), at1.abs())))).add(TSL.float(2 * RIM_PIXELS).div(TSL.float(pixels))).toVar();
-                at0.addAssign(slope.mul(e.mul(scale).sub(at0.mul(way.z))).min(0).sub(rim));
-                at1.addAssign(slope.mul(e.mul(scale).sub(at1.mul(way.z))).max(0).add(rim));
-              };
-              side(x0, x1, projection.element(0).x, way.x, size.width);
-              side(y0, y1, projection.element(1).y, way.y, size.height);
-              TSL.If(onScreen(), () => {
-                hidden.assign(TSL.select(behind(farthestOver(levels, size, reversed, x0, x1, y0, y1, FINER)), TSL.uint(1), TSL.uint(0)));
+              const hiderAt = hiderZ.negate().mul(HIDER_SHARE).toVar();
+              TSL.Loop({ start: TSL.uint(0), end: TSL.uint(GRADES), type: 'uint', condition: '<' }, ({ i: grade }: { i: N }) => {
+                const share = TSL.float(grade).add(1).div(GRADES).toVar();
+                const w = way.mul(share).toVar();
+                const reach = TSL.max(REACH_MIN_M, w.length().mul(REACH_OVER_WAY)).toVar();
+                const ahead = w.z.max(0);
+                const slope = TSL.max(0, TSL.float(1).div(TSL.max(HIDER_NEAREST_M, hiderAt.sub(reach).sub(ahead))).sub(TSL.float(1).div(reach.add(w.z.negate().max(0)).sub(farthest)))).toVar();
+                const side = (at0: N, at1: N, scale: N, e: N, pixels: N): N => {
+                  const rim = slope.mul(reach).mul(TSL.length(TSL.vec2(scale, TSL.max(at0.abs(), at1.abs())))).add(TSL.float(2 * RIM_PIXELS).div(TSL.float(pixels))).toVar();
+                  return TSL.vec2(
+                    at0.add(slope.mul(e.mul(scale).sub(at0.mul(w.z))).min(0)).sub(rim),
+                    at1.add(slope.mul(e.mul(scale).sub(at1.mul(w.z))).max(0)).add(rim),
+                  ).toVar();
+                };
+                const across = side(x0, x1, projection.element(0).x, w.x, size.width);
+                const upright = side(y0, y1, projection.element(1).y, w.y, size.height);
+                const whole = across.x.greaterThanEqual(-1).and(across.y.lessThanEqual(1)).and(upright.x.greaterThanEqual(-1)).and(upright.y.lessThanEqual(1));
+                TSL.If(whole.and(nearZ.negate().sub(reach).sub(ahead).greaterThan(near)).not(), () => {
+                  TSL.Break();
+                });
+                TSL.If(behind(farthestOver(levels, size, reversed, across.x, across.y, upright.x, upright.y, FINER)).not(), () => {
+                  TSL.Break();
+                });
+                hidden.assign(grade.add(1));
               });
             });
           });

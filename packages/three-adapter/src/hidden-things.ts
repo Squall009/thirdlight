@@ -24,7 +24,7 @@ import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { readbackOwner } from './frame-parts';
 import { HiddenDispatch } from './hidden-things-dispatch';
-import { reachFor, wayFor } from './hidden-things-rule';
+import { gradeNeeded, wayFor } from './hidden-things-rule';
 import { occludeeKindOf } from './occludees';
 import type { DepthPyramid } from './occlusion-pyramid';
 import type { Resting } from './resting';
@@ -39,8 +39,6 @@ export const HIDDEN_THINGS_URL_PARAM = 'hiddenThings';
 export const THINGS = 8192;
 /** Floats a thing's box takes: least corner and 1, greatest corner and 0. */
 const BOX_FLOATS = 8;
-/** The answers running that have to say hidden before a thing is left out. */
-const ANSWERS = 2;
 /** An answer older than this (frames) is not used. */
 const OLDEST = 8;
 /** The reads of answers under way at a time. */
@@ -83,7 +81,7 @@ interface OwnBox {
   own: boolean;
 }
 
-/** An asked question: the frame, how many things, from where, the way the eye was going from there, and how far from that it holds. */
+/** An asked question: the frame, how many things, from where, the way the eye was going from there, how far along which it was hidden is the answer. */
 interface Asked {
   readonly frame: number;
   readonly count: number;
@@ -92,7 +90,6 @@ interface Asked {
   readonly y: number;
   readonly z: number;
   readonly way: THREE.Vector3;
-  readonly reach: number;
 }
 
 const _box = new THREE.Box3();
@@ -139,8 +136,9 @@ export class HiddenThings {
   private readonly things: (Pick<Thing, 'slot' | 'material'> | undefined)[] = [];
   private readonly boxes = new StorageBufferAttribute(new Float32Array(THINGS * BOX_FLOATS), 4);
   private readonly answers = new StorageBufferAttribute(new Uint32Array(THINGS), 1);
-  /** By slot: the answers running that said hidden, the first frame whose question is about what is there now, and the last it was in view. */
-  private readonly running = new Uint8Array(THINGS);
+  /** By slot: from how much of the eye's way (hidden-things-rule.ts's grades) the last answer said hidden, and both of the last two did, the first frame whose question is about what is there now, and the last it was in view. */
+  private readonly said = new Uint8Array(THINGS);
+  private readonly sure = new Uint8Array(THINGS);
   private readonly since = new Int32Array(THINGS);
   private readonly seen = new Int32Array(THINGS);
   /** Slots a sweep took back, for the rows of those at rest to hear of. */
@@ -153,9 +151,9 @@ export class HiddenThings {
   private readonly dispatch: HiddenDispatch;
   private readonly idle: ReadbackBuffer[] = [];
   private reads = 0;
-  /** The last answer's question, and whether it holds for the frame being drawn. */
+  /** The last answer's question, and the grade of it that holds for the frame being drawn (0: none). */
   private answered: Asked | null = null;
-  private holds = false;
+  private needs = 0;
   /** The question of the frame being drawn (null: none), and a dispatch that runs for the first time. */
   private asking: Asked | null = null;
   private fresh: N | null = null;
@@ -173,7 +171,7 @@ export class HiddenThings {
     this.dispatch = new HiddenDispatch(renderer, this.boxes, this.answers);
   }
 
-  /** A picture of `scene` seen by `camera` is about to be listed: whether the last answer holds for it. */
+  /** A picture of `scene` seen by `camera` is about to be listed: how much of the last answer it takes. */
   begin(scene: THREE.Object3D, camera: THREE.Camera): void {
     asking.set(scene, this);
     this.frame += 1;
@@ -186,20 +184,16 @@ export class HiddenThings {
     else went.set(x - was.x, y - was.y, z - was.z);
     this.eye = { camera, x, y, z };
     // (Where the eye looks does not matter: what is hidden from a place is hidden however one turns there. Two views in turns are never answered.)
-    this.holds = was !== null && this.holdsAt(camera);
+    this.needs = was === null ? 0 : this.neededAt(camera);
     if (this.frame % SWEEP_FRAMES === 0) this.sweep();
   }
 
-  /** Whether the last answer holds for `camera` where it is now. */
-  private holdsAt(camera: THREE.Camera): boolean {
+  /** The grade of the last answer that holds for `camera` where it is now (0: none). */
+  private neededAt(camera: THREE.Camera): number {
     const a = this.answered;
-    if (!this.on || a === null || a.camera !== camera || this.frame - a.frame > OLDEST) return false;
+    if (!this.on || a === null || a.camera !== camera || this.frame - a.frame > OLDEST) return 0;
     const e = camera.matrixWorld.elements;
-    const { way } = a;
-    const [x, y, z] = [e[12]! - a.x, e[13]! - a.y, e[14]! - a.z];
-    // (As far along its way as it is nearest to it.)
-    const along = Math.min(1, Math.max(0, (x * way.x + y * way.y + z * way.z) / (way.lengthSq() || 1)));
-    return Math.hypot(x - way.x * along, y - way.y * along, z - way.z * along) <= a.reach;
+    return gradeNeeded([e[12]! - a.x, e[13]! - a.y, e[14]! - a.z], a.way.toArray());
   }
 
   /** Where the eye is likely to be until an answer to a question asked now is used: on as it went in the last frames, as fast as in the fastest of them. */
@@ -234,17 +228,22 @@ export class HiddenThings {
         const goes = this.frame - at.put <= 1 && Math.hypot(dx, dy, dz) <= Math.max(1, r) && r <= at.r * GROWS;
         if (!goes) {
           this.since[slot] = this.frame + 1;
-          this.running[slot] = 0;
+          this.said[slot] = this.sure[slot] = 0;
         }
         const n = goes ? this.delay + 2 : 0;
         this.write(slot, x - r + Math.min(0, dx * n || 0), y - r + Math.min(0, dy * n || 0), z - r + Math.min(0, dz * n || 0), x + r + Math.max(0, dx * n || 0), y + r + Math.max(0, dy * n || 0), z + r + Math.max(0, dz * n || 0));
         Object.assign(at, { x, y, z, r, put: this.frame });
       },
-      hidden: (camera) => held.slot >= 0 && !this.disposed && this.running[held.slot]! >= ANSWERS && this.holdsAt(camera),
+      hidden: (camera) => held.slot >= 0 && !this.disposed && this.isSure(held.slot, this.neededAt(camera)),
       release: () => {
         if (held.slot >= 0) this.giveBack(held.slot);
       },
     };
+  }
+
+  /** Whether what is at `slot` was hidden, in two answers running, from as much of the way as `needs` says. */
+  private isSure(slot: number, needs: number): boolean {
+    return needs > 0 && this.sure[slot]! >= needs;
   }
 
   /** Whether `o`, in the view by its `sphere`, is to be left out of it. */
@@ -259,7 +258,7 @@ export class HiddenThings {
     if (slot < 0) return false;
     if (t.version !== sphere.version || t.moving || t.sways) this.place(t, m, sphere);
     this.seen[slot] = this.frame;
-    if (!this.holds || this.running[slot]! < ANSWERS || !hiddenByDepth(material) || keptFromOcclusion(m)) return false;
+    if (!this.isSure(slot, this.needs) || !hiddenByDepth(material) || keptFromOcclusion(m)) return false;
     this.left += 1;
     return true;
   }
@@ -277,7 +276,7 @@ export class HiddenThings {
       for (let row = 0; row < count; row += 1) if (slots[row]! > 0 && this.taken[slots[row]! - 1] === 1) slots[row] = 0;
       this.taken.fill(0);
     }
-    const { seen, running, holds, frame } = this;
+    const { seen, needs, frame } = this;
     let fresh = 0;
     let left = 0;
     for (let row = 0; row < count; row += 1) {
@@ -291,7 +290,7 @@ export class HiddenThings {
         continue;
       }
       seen[slot] = frame;
-      if (!holds || running[slot]! < ANSWERS || keptFromOcclusion(objects[row]!)) continue;
+      if (!this.isSure(slot, needs) || keptFromOcclusion(objects[row]!)) continue;
       marks[row] = 0;
       left += 1;
     }
@@ -305,13 +304,12 @@ export class HiddenThings {
     if (!this.on || this.failed || this.disposed || this.used === 0 || this.reads >= READS) return [];
     if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera !== true || (camera as THREE.ArrayCamera).isArrayCamera === true) return [];
     const way = this.wayAhead();
-    const reach = reachFor(way.length());
     try {
-      const d = this.dispatch.node(pyramid, camera as THREE.PerspectiveCamera, this.used, reach, way);
+      const d = this.dispatch.node(pyramid, camera as THREE.PerspectiveCamera, this.used, way);
       if (d === null) return [];
       this.send();
       const { x, y, z } = this.eye!;
-      this.asking = { frame: this.frame, count: this.used, camera, x, y, z, way, reach };
+      this.asking = { frame: this.frame, count: this.used, camera, x, y, z, way };
       if (!d.fresh) return [d.node];
       this.fresh = d.node;
     } catch (e) {
@@ -351,13 +349,17 @@ export class HiddenThings {
       });
   }
 
-  /** An answer came: `hidden` says it of each slot (not 0). */
+  /** An answer came: `hidden` says of each slot from how much of the way it is (0: it may be seen). */
   answer(q: Asked, hidden: ArrayLike<number>): void {
     if (this.answered !== null && q.frame <= this.answered.frame) return;
-    const { running, since } = this;
+    const { said, sure, since } = this;
     // (Of an answer that did not follow the last one closely, or was asked for another view, nothing is running.)
     const follows = this.answered?.camera === q.camera && q.frame - this.answered.frame <= OLDEST;
-    for (let i = 0; i < q.count; i += 1) running[i] = hidden[i] === 0 || since[i]! > q.frame ? 0 : follows ? Math.min(ANSWERS, running[i]! + 1) : 1;
+    for (let i = 0; i < q.count; i += 1) {
+      const now = since[i]! > q.frame ? 0 : hidden[i]!;
+      sure[i] = follows ? Math.min(said[i]!, now) : 0;
+      said[i] = now;
+    }
     this.answered = q;
     this.delay = Math.min(OLDEST, Math.max(this.frame - q.frame, this.delay * 0.95));
   }
@@ -462,7 +464,7 @@ export class HiddenThings {
       dy *= frames;
       dz *= frames;
     } else if (!known) this.since[slot] = this.frame;
-    if (this.since[slot] === this.frame) this.running[slot] = 0;
+    if (this.since[slot] === this.frame) this.said[slot] = this.sure[slot] = 0;
     t.moving = moved;
     t.version = s.version;
     t.x = s.x;
@@ -484,7 +486,7 @@ export class HiddenThings {
   private write(slot: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
     const there = Number.isFinite(x0 + y0 + z0 + x1 + y1 + z1);
     (this.boxes.array as Float32Array).set(there ? [x0, y0, z0, 1, x1, y1, z1, 0] : NOWHERE, slot * BOX_FLOATS);
-    if (!there) this.running[slot] = 0;
+    if (!there) this.said[slot] = this.sure[slot] = 0;
     this.dirty(slot);
   }
 
@@ -520,7 +522,7 @@ export class HiddenThings {
     if (t !== undefined) t.slot = -1;
     this.things[slot] = undefined;
     this.back.push(slot);
-    this.running[slot] = 0;
+    this.said[slot] = this.sure[slot] = 0;
     (this.boxes.array as Float32Array)[slot * BOX_FLOATS + 3] = 0;
     this.dirty(slot);
   }

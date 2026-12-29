@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { HiddenDispatch } from './hidden-things-dispatch';
 import { HiddenThings, hiddenThingsOf } from './hidden-things';
-import { reachFor, REACH_MIN_M, surelyHidden, viewZOfDepth, wayFor, WAY_MAX_M } from './hidden-things-rule';
+import { GRADES, gradeNeeded, reachFor, REACH_MIN_M, surelyHidden, surelyHiddenFor, viewZOfDepth, wayFor, WAY_MAX_M } from './hidden-things-rule';
 import { depthOfViewZ, type SphereTest } from './occlusion-instances-rule';
 import type { DepthPyramid } from './occlusion-pyramid';
 import { pyramidLayout, reducePyramid } from './occlusion-pyramid-rule';
@@ -85,6 +85,22 @@ describe('hidden for sure', () => {
     });
   }
 
+  it('is graded by how much of the way it is hidden from, and the grade is needed that the eye has come to', () => {
+    const t = seen(viewCamera(), [boxAt(-2, 0, -12, 7, 6, 1)], false);
+    const grades = [-4, -3, -2, -1, 0, 1].map((x) => surelyHiddenFor(t, sides(boxAt(x, 0, -20, 0.4, 0.4, 0.4)), [2, 0, 0]));
+    expect(grades).toEqual([...grades].sort((a, b) => b - a));
+    expect(new Set(grades).size, 'some from a part of it').toBeGreaterThan(2);
+    for (const [k, x] of [-4, -3, -2, -1, 0, 1].entries()) {
+      const thing = sides(boxAt(x, 0, -20, 0.4, 0.4, 0.4));
+      if (grades[k]! > 0) expect(surelyHidden(t, thing, 0.1, [(2 * grades[k]!) / GRADES, 0, 0])).toBe(true);
+    }
+    expect(gradeNeeded([0, 0, 0], [0, 0, 0])).toBe(1);
+    expect(gradeNeeded([0.3, 0, 0], [0, 0, 0])).toBe(0);
+    expect([0.1, 0.9, 1.4, 2, 2.6].map((x) => gradeNeeded([x, 0, 0], [2, 0, 0]))).toEqual([1, 2, 3, 4, 0]);
+    expect(gradeNeeded([0.2, 0.3, 0], [2, 0, 0]), 'aside').toBe(3);
+    expect(gradeNeeded([-0.6, 0, 0], [2, 0, 0]), 'back').toBe(0);
+  });
+
   it('is nothing that reaches past the screen, nor before what is in front', () => {
     const t = seen(viewCamera(), [boxAt(0, 0, -5, 60, 60, 1)], false);
     expect(surelyHidden(t, sides(boxAt(0, 0, -20, 2, 2, 2)), 0.3)).toBe(true);
@@ -113,7 +129,7 @@ function page() {
     compute: () => undefined,
     getArrayBufferAsync: (_a: unknown, target: { buffer: ArrayBuffer | null }, _o: number, bytes: number) => new Promise<void>((done) => {
       reads.push(async (hidden) => {
-        target.buffer = Uint32Array.from({ length: bytes / 4 }, (_, i) => (hidden(i) ? 1 : 0)).buffer;
+        target.buffer = Uint32Array.from({ length: bytes / 4 }, (_, i) => (hidden(i) ? GRADES : 0)).buffer;
         done();
         for (let i = 0; i < 6; i += 1) await Promise.resolve();
       });
@@ -283,7 +299,7 @@ describe('hidden things on the page', () => {
     const answers = new StorageBufferAttribute(new Uint32Array(2), 1);
     const d = new HiddenDispatch(wgslRenderer(), boxes, answers);
     const depth = new StorageBufferAttribute(new Float32Array(64), 1);
-    const node = d.node({ layout: () => pyramidLayout(16, 16), storage: () => depth, reversed: true } as unknown as DepthPyramid, viewCamera(), 2, 0.5, new THREE.Vector3());
+    const node = d.node({ layout: () => pyramidLayout(16, 16), storage: () => depth, reversed: true } as unknown as DepthPyramid, viewCamera(), 2, new THREE.Vector3());
     expect(node?.fresh).toBe(true);
     expect(computeWgsl(node!.node)).toContain('fn main');
     d.dispose();
