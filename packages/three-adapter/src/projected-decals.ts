@@ -62,6 +62,7 @@ import { MaterialVariants, renderCallOf } from './material-variant';
 import { NO_FIXED_NODES_KEY, addRefreshRule, refreshOnReplaced } from './observer-refresh';
 import { untransformedTexture } from './texel-texture-node';
 import { decalDrawOf } from './mesh-decals';
+import { objectNumber } from './place-nodes';
 import { freshTexture as fresh } from './region-texture';
 
 /** TSL untyped: three's typings lag the node API used here. */
@@ -606,7 +607,7 @@ export function receivesDecals(material: THREE.Material): boolean {
 }
 
 /** The receiver's decal layers, per drawn object (a uniform updated per object, so a mask builds no program). */
-const objectLayers: N = uniform(DECAL_LAYERS_ALL).onObjectUpdate(({ object }: { object: THREE.Object3D }) => objectDecalLayers(object));
+const objectLayers: N = objectNumber(DECAL_LAYERS_ALL, 'float', objectDecalLayers);
 
 /** Texel `k` of table row `row` (int node). */
 function rowTexel(n: DecalNodes, row: N, k: number): N {

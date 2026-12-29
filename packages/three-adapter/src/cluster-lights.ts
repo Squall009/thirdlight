@@ -70,6 +70,7 @@ import type { N } from './effects-tsl';
 import { clearView } from './held-shade';
 import { isHeldDraw } from './held-sight';
 import { objectLightLayers, ROOM_ATTRIBUTE, ROOM_KEY, SURFACE_ANCHOR } from './light-layers';
+import { objectNumber } from './place-nodes';
 
 const TSL: N = TSLTyped;
 const { If, Loop, NodeUpdateType, abs, attribute, clamp, cross, dot, float, getDistanceAttenuation, int, max, mix, normalView, positionView, round, select, smoothstep, sqrt, uniform, vec2, vec3, vec4, viewZToLogarithmicDepth } = TSL;
@@ -314,8 +315,8 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
     super();
     this.t = clusterNodes(light.gpu);
     this.ltc = ltcNodes(this.t);
-    this.objectLayers = uniform(LIGHT_LAYERS_ALL).onObjectUpdate(({ object }: { object: THREE.Object3D }) => objectLightLayers(object));
-    this.objectRoom = uniform(-1).onObjectUpdate(({ object }: { object: THREE.Object3D }) => objectRoom(object));
+    this.objectLayers = objectNumber(LIGHT_LAYERS_ALL, 'float', objectLightLayers);
+    this.objectRoom = objectNumber(-1, 'float', objectRoom);
     this.updateType = NodeUpdateType.RENDER;
   }
 
