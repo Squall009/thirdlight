@@ -260,6 +260,9 @@ export class ProjectedDecals {
     this.bound.revision += 1;
   }
 
+  /** The last answer of {@link boxesSince}. */
+  private readonly last: { since: number; now: number; log: unknown; boxes: readonly DecalHitBox[] | null } = { since: Number.NaN, now: Number.NaN, log: null, boxes: null };
+
   /** The decals' boxes by table row (undefined: a row not in use), all at once. */
   setBoxes(boxes: readonly (DecalHitBox | undefined)[]): void {
     this.boxes = [];
@@ -290,6 +293,13 @@ export class ProjectedDecals {
 
   /** Every box a decal left or came to after `revision` (null: the changes since are not kept, or too many to go through). */
   boxesSince(revision: number): readonly DecalHitBox[] | null {
+    const { last } = this;
+    // (Hundreds of objects ask in one picture, nearly all since the picture before.)
+    if (last.since !== revision || last.now !== this.revision || last.log !== this.log) Object.assign(last, { since: revision, now: this.revision, log: this.log, boxes: this.boxesAfter(revision) });
+    return last.boxes;
+  }
+
+  private boxesAfter(revision: number): readonly DecalHitBox[] | null {
     if (revision < this.base) return null;
     let from = this.log.length;
     while (from > 0 && this.log[from - 1]!.revision > revision) from -= 1;
