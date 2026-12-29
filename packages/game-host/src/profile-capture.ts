@@ -101,6 +101,8 @@ export interface ProfileCapturePacing {
   /** Refreshes a frame was shown for at the window's end because the page could not hold more (absent: 1), and whether so many missed even that rate that each was drawn as it came. */
   readonly steadyEvery?: number;
   readonly steadyMissed?: true;
+  /** On a display of 95 Hz or more, where each was drawn as it came at the window's end: how often, and what the page's work took of it (ms). */
+  readonly free?: { readonly everyMs: number; readonly pageMs: number };
   /** Animation frames drawn and skipped (early for the cap) in the window. */
   readonly drawn: number;
   readonly skipped: number;

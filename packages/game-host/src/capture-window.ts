@@ -189,6 +189,7 @@ function pacingOfWindow(start: FramePacingStats | null, end: FramePacingStats): 
     ...(end.callbackMs !== undefined ? { callbackMs: end.callbackMs } : {}),
     ...(end.steadyEvery !== undefined ? { steadyEvery: end.steadyEvery } : {}),
     ...(end.steadyMissed === true ? { steadyMissed: true as const } : {}),
+    ...(end.free !== undefined ? { free: end.free } : {}),
     drawn: end.drawnFrames - (start?.drawnFrames ?? 0),
     skipped: end.skippedFrames - (start?.skippedFrames ?? 0),
     pacedBy: pacedFrameRateCap(end),
