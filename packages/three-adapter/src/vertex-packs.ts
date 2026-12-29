@@ -8,8 +8,8 @@
  * **pack**, and a draw names that one, whatever its program reads of it.
  *
  * Only the card has it so. The page's attributes stay what they are, for whoever merges, picks or measures by them;
- * what is written into one goes into the pack before the next draw, for the vertices between the first and the last one
- * written. A program sees no difference: its pipeline is told where in the pack each of its attributes lies. Geometries
+ * what is written into one goes into the pack before the next draw, the vertices written and no others: the models of a
+ * town come into one large pool one after another, and all of it anew for each would be a long picture every time. A program sees no difference: its pipeline is told where in the pack each of its attributes lies. Geometries
  * with the same attributes and other triangles (levels of one model) share the pack, which goes with the last of them.
  *
  * Not packed: what is there once a copy, what compute passes read or write, what is written every frame, and what a
@@ -60,7 +60,26 @@ interface Column {
   readonly type: TypedClass;
   /** Of the source, when the pack last took it over. */
   version: number;
+  /** What three sent of the source's own buffer (another geometry draws from that), and thereby forgot, since then. */
+  readonly sent: Span[];
+  /** Of the source, up to which `sent` tells of it. */
+  sentVersion: number;
+  /** Something was written that nobody told the place of. */
+  all: boolean;
 }
+
+/** Vertices from `from` to before `to`. */
+interface Span {
+  readonly from: number;
+  to: number;
+}
+
+/** Vertices between two written parts that are sent with them: a write to the queue costs more than these bytes. */
+const GAP = 256;
+/** Written parts of an attribute kept for whichever of its two buffers is not drawn from; with more, all of that is sent. */
+const MOST_PARTS = 256;
+
+const spansOf = ({ updateRanges, itemSize }: Source): Span[] => updateRanges.map((r) => ({ from: Math.floor(r.start / itemSize), to: Math.ceil((r.start + r.count) / itemSize) }));
 
 /** The attributes of one geometry, or of several that share them all. */
 export class VertexPack {
@@ -75,7 +94,7 @@ export class VertexPack {
   readonly users = new Set<THREE.BufferGeometry>();
   private built: Uint8Array | null = null;
 
-  constructor(sources: readonly Source[], private readonly counts?: PackCounts) {
+  constructor(sources: readonly Source[], private readonly took: (ms: number) => void = () => undefined, private readonly own: (source: object) => boolean = () => false) {
     this.count = sources[0]!.count;
     let at = 0;
     this.columns = sources.map((source) => {
@@ -84,7 +103,7 @@ export class VertexPack {
       const view: PackView = { isInterleavedBufferAttribute: true, data: this, offset: at, itemSize, normalized, name, count, array: { BYTES_PER_ELEMENT: 1, constructor: type } };
       // (Every attribute begins at a multiple of four bytes, as three pads one that lies by itself.)
       at += Math.ceil((itemSize * type.BYTES_PER_ELEMENT) / 4) * 4;
-      return { source, view, type, version: source.version };
+      return { source, view, type, version: source.version, sent: [], sentVersion: source.version, all: false };
     });
     this.stride = at;
   }
@@ -101,11 +120,7 @@ export class VertexPack {
     if (this.built === null) {
       const t0 = performance.now();
       this.built = this.bytes(0, this.count);
-      const ms = performance.now() - t0;
-      if (this.counts !== undefined) {
-        this.counts.ms += ms;
-        this.counts.longestMs = Math.max(this.counts.longestMs, ms);
-      }
+      this.took(performance.now() - t0);
       this.takenOver();
       queueMicrotask(() => (this.built = null));
     }
@@ -122,34 +137,59 @@ export class VertexPack {
     return null;
   }
 
-  /** The vertices that `upload` has to send again: from the first one written since the last time to the last one. */
-  written(): { readonly from: number; readonly to: number } | null {
-    let from = Infinity;
-    let to = 0;
-    for (const { source, version } of this.columns) {
-      if (source.version === version) continue;
-      const { updateRanges, itemSize } = source;
-      if (updateRanges.length === 0) return { from: 0, to: this.count };
-      for (const r of updateRanges) {
-        from = Math.min(from, Math.floor(r.start / itemSize));
-        to = Math.max(to, Math.ceil((r.start + r.count) / itemSize));
-      }
+  /** Three is about to send `source` to its own buffer: what was written in it is not told afterwards. */
+  sending(source: object): void {
+    for (const c of this.columns) {
+      if (c.source !== source || c.source.version === c.sentVersion) continue;
+      if (c.source.updateRanges.length === 0 || c.sent.length > MOST_PARTS) c.all = true;
+      else c.sent.push(...spansOf(c.source));
+      if (c.all) c.sent.length = 0;
+      c.sentVersion = c.source.version;
+      return;
     }
-    return from < to ? { from, to: Math.min(to, this.count) } : null;
   }
 
-  /** What was written is in the pack. */
+  /** The parts written since the last time, in their order. */
+  written(): Span[] {
+    const parts: Span[] = [];
+    for (const { source, version, sent, sentVersion, all } of this.columns) {
+      if (source.version === version) continue;
+      const left = source.version !== sentVersion;
+      if (all || (left && source.updateRanges.length === 0)) return [{ from: 0, to: this.count }];
+      parts.push(...sent);
+      if (left) parts.push(...spansOf(source));
+    }
+    parts.sort((a, b) => a.from - b.from);
+    const out: Span[] = [];
+    for (const { from, to } of parts) {
+      const last = out[out.length - 1];
+      if (last !== undefined && from <= last.to + GAP) last.to = Math.max(last.to, Math.min(to, this.count));
+      else if (from < to) out.push({ from, to: Math.min(to, this.count) });
+    }
+    return out;
+  }
+
+  /** What was written is in the pack. An attribute with a buffer of its own too is still to be sent to that. */
   takenOver(): void {
     for (const c of this.columns) {
-      c.version = c.source.version;
-      c.source.clearUpdateRanges();
+      c.version = c.sentVersion = c.source.version;
+      c.sent.length = 0;
+      c.all = false;
+      if (!this.own(c.source) || c.source.updateRanges.length > MOST_PARTS) c.source.clearUpdateRanges();
     }
   }
 
   /** The vertices from `from` to before `to`, side by side. */
   bytes(from: number, to: number): Uint8Array {
     const buffer = new ArrayBuffer((to - from) * this.stride);
+    const all = new Uint32Array(buffer);
     for (const { source, view, type } of this.columns) {
+      const each = source.itemSize * type.BYTES_PER_ELEMENT;
+      if (each % 4 === 0 && source.array.byteOffset % 4 === 0) {
+        const words = new Uint32Array(source.array.buffer, source.array.byteOffset, (this.count * each) / 4);
+        inWords(all, view.offset / 4, this.stride / 4, words, each / 4, from, to);
+        continue;
+      }
       const out = new type(buffer);
       const { array, itemSize } = source;
       const step = this.stride / type.BYTES_PER_ELEMENT;
@@ -158,6 +198,25 @@ export class VertexPack {
     }
     return new Uint8Array(buffer);
   }
+}
+
+/** An attribute's words into a pack's, whatever they mean: one loop for all kinds of numbers. */
+function inWords(out: Uint32Array, first: number, stride: number, words: Uint32Array, each: number, from: number, to: number): void {
+  let at = first;
+  let w = from * each;
+  if (each === 1) for (let v = from; v < to; v += 1, at += stride) out[at] = words[v]!;
+  else if (each === 2)
+    for (let v = from; v < to; v += 1, at += stride, w += 2) {
+      out[at] = words[w]!;
+      out[at + 1] = words[w + 1]!;
+    }
+  else if (each === 3)
+    for (let v = from; v < to; v += 1, at += stride, w += 3) {
+      out[at] = words[w]!;
+      out[at + 1] = words[w + 1]!;
+      out[at + 2] = words[w + 2]!;
+    }
+  else for (let v = from; v < to; v += 1, at += stride, w += each) for (let k = 0; k < each; k += 1) out[at + k] = words[w + k]!;
 }
 
 /** Whether `a` can lie in a pack of `count` vertices. */
@@ -224,7 +283,7 @@ export class VertexPacks {
       return there;
     }
     if (sources.length < 2 || sources.some((s) => this.alone.has(s))) return null;
-    const pack = new VertexPack(sources, this.counts);
+    const pack = new VertexPack(sources, (ms) => this.took(ms), (a) => this.attributes.has(a));
     for (const s of sources) this.packs.set(s, pack);
     this.join(pack, geometry);
     return pack;
@@ -233,6 +292,17 @@ export class VertexPacks {
   /** `geometry` is drawn with `attributes` by themselves. */
   drawnAlone(attributes: readonly unknown[]): void {
     for (const a of attributes) if (typeof a === 'object' && a !== null && !this.packs.has(a)) this.alone.add(a);
+  }
+
+  /** Three is about to update `a`: a pack it is in as well hears of it. */
+  updating(a: object): void {
+    this.packs.get(a)?.sending(a);
+  }
+
+  /** The page put data together for `ms`. */
+  took(ms: number): void {
+    this.counts.ms += ms;
+    this.counts.longestMs = Math.max(this.counts.longestMs, ms);
   }
 
   private join(pack: VertexPack, geometry: THREE.BufferGeometry): void {
@@ -305,16 +375,20 @@ export function installVertexPacks(renderer: object, search: string): VertexPack
   const { queue } = backend.device;
   attributes.update = (a, type) => {
     const record = a instanceof VertexPack ? attributes.get(a) : null;
-    if (record === null || record.version === undefined) return update(a, type);
+    if (record === null || record.version === undefined) {
+      packs.updating(a);
+      return update(a, type);
+    }
     const pack = a as VertexPack;
     const { version } = pack;
     if (record.version === version) return;
-    const w = pack.written();
-    if (w !== null) {
+    const t0 = performance.now();
+    for (const w of pack.written()) {
       queue.writeBuffer(backend.get(pack).buffer!, w.from * pack.stride, pack.bytes(w.from, w.to));
       packs.counts.written += w.to - w.from;
     }
     pack.takenOver();
+    packs.took(performance.now() - t0);
     record.version = version;
   };
   return packs;
