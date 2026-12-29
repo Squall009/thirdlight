@@ -1449,6 +1449,9 @@ what a frame asks holds until something it reads changed:
   A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`), and until then
   its hook and its columns are not asked. The sun's moving map asks once whether the kept one holds all of a batch
   (`pass-casters.ts` `heldWhole`), and again when the batch changed or something left the kept map.
+  The kept map takes the static members of a batch that is not static as a whole as well (`cached-shadow-casters.ts`):
+  what changes of them is reported as of any static caster. A number of a draw's own that changed (`place-nodes.ts`
+  `objectNumber`) is written as its new place is; the draw stays kept, and recorded.
 - *A sharper texture* (`texture-exchange.ts`): a streamed texture that comes in another size is another texture to the
   card, but not to its draws. The bind groups that name it are few, as draws of one material share them
   (`shared-bind-groups.ts`): those are made again for all who hold them, and the recordings that name it are recorded

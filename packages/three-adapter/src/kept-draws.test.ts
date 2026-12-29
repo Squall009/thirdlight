@@ -267,7 +267,7 @@ describe('kept draws', () => {
     settle();
   });
 
-  it('go through three when a number of their own object is another, one draw at a time', () => {
+  it('are given another number of their own object as they stand, and go through three when a node of its own says another', () => {
     const lift = objectNumber(0, 'float', (o) => (o.userData['lift'] as number | undefined) ?? 0);
     const other = uniform(0).onObjectUpdate(({ object }) => ((object as THREE.Object3D).userData['other'] as number | undefined) ?? 0);
     const m = new MeshStandardNodeMaterial();
@@ -279,10 +279,22 @@ describe('kept draws', () => {
       expect(frame(a, b)).toBe(2);
       expect(frame(b, a)).toBe(2);
     };
+    /** The numbers sent for the draws' own groups of uniforms. */
+    const ownSent = (): number[] => card.sent.flatMap((g) => {
+      const { groupNode, buffer } = g as { groupNode?: { shared: boolean }; buffer?: Float32Array };
+      return groupNode?.shared === false && buffer !== undefined ? [...buffer] : [];
+    });
     settle();
-    b.userData['lift'] = 3;
-    expect(frame(a, b)).toBe(1);
+    for (const lift of [37.5, 38.5]) {
+      b.userData['lift'] = lift;
+      card.sent.length = 0;
+      expect(frame(a, b)).toBe(2);
+      expect(ownSent()).toContain(lift);
+    }
     settle();
+    card.sent.length = 0;
+    expect(frame(a, b)).toBe(2);
+    expect(ownSent()).toEqual([]);
     a.userData['other'] = 1;
     expect(frame(a, b)).toBe(1);
     settle();

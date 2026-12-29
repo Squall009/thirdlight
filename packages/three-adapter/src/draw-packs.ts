@@ -774,7 +774,7 @@ class PassPacks {
     const { inputs } = part;
     const written = k.writes !== k.buffers.writes || (indirect !== null && k.indirectVersion !== indirect.version) || (k.columns !== null && k.columnsVersion !== k.columns.version);
     if (written) kept.send(k);
-    if (inputs !== null && (part.common !== null || written) && ownNumbersChanged(inputs, part.values, object)) return false;
+    if (inputs !== null && (part.common !== null || written) && ownNumbersChanged(inputs, part.values, object)) k.moved = true;
     if (inputs !== null && inputs.own.length > 0 && (part.common !== null || written)) {
       const frame = kept.aim(r._nodes!, part.record, k.material);
       frame.object = object;
