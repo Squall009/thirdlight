@@ -311,6 +311,36 @@ describe('kit pieces drawn across chunks', () => {
     batches.dispose();
   });
 
+  it("a lamp's view is handed the kinds it sees a copy of, not all those of the chunks it reaches into", () => {
+    const batches = new VoxelPieceBatches({ origin: new FloatingOrigin({ grid, rebaseDistanceM: 1e9, origin: { x: 96, y: 0, z: -64 } }), shadows: true, staticCasters: true });
+    // One post of each kind in a chunk 16 m a side, at x 2, 6, 10 and 14 m, 8 m in.
+    const at = [2, 6, 10, 14];
+    const cell = 100;
+    const runs = at.map((x, i) => ({ kind: { key: `post ${i}`, geometry: new THREE.BoxGeometry(0.2, 2, 0.2), material: new THREE.MeshStandardMaterial() }, n: 1, matrices: new Float32Array(new THREE.Matrix4().makeTranslation(x, 1, 8).elements), data: new Float32Array(4) }));
+    batches.set({}, [cell, 0, 0], grid.edge * VOXEL_SIZE_M, runs);
+    batches.flush();
+    // (As the world's floating origin moves it.)
+    batches.root.position.set(3, 0, 5);
+    batches.root.updateMatrix();
+    batches.root.updateMatrixWorld(true);
+    const corner = new THREE.Vector3((cell - 96) * VOXEL_SIZE_M + 3, 0, 64 * VOXEL_SIZE_M + 5);
+    const lamp = (fov: number, x: number, z: number): THREE.PerspectiveCamera => {
+      const c = new THREE.PerspectiveCamera(fov, 1, 0.5, 11);
+      c.position.set(8, 1, 2).add(corner);
+      c.lookAt(new THREE.Vector3(x, 1, z).add(corner));
+      c.updateMatrixWorld(true);
+      return c;
+    };
+    const seen = (camera: THREE.Camera): number[] => batches.root.children.flatMap((mesh, i) => (passCastersOf(mesh)!.pick(camera, null) > 0 ? [at[i]!] : []));
+    // The lamp is 2 m in: a wide view sees them all, a narrow one the post it looks at, one that looks away none.
+    expect(seen(lamp(100, 8, 8))).toEqual(at);
+    expect(seen(lamp(10, 6, 8))).toEqual([6]);
+    expect(seen(lamp(10, 14, 8))).toEqual([14]);
+    expect(seen(lamp(90, 8, -8))).toEqual([]);
+    expect(seen(lamp(100, 8, 8))).toEqual(at);
+    batches.dispose();
+  });
+
   it("the view's pass draws its chunks' copies, nearest chunk first, and any other camera's every one", () => {
     const { v, table } = view();
     const d = derive(world(), table);
