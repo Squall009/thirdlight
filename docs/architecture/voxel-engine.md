@@ -1434,6 +1434,9 @@ what a frame asks holds until something it reads changed:
   texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
   copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
   them out, to compare.
+- *Joined submits* (`joined-submits.ts`, only with `?joinSubmits=on`): command buffers wait for those after them and go
+  to the queue in one call, at the latest when the task ends. What draws on the canvas goes at once. A buffer written
+  sends what waits first if a waiting command uses it, as do a texture written, a buffer read and anything destroyed.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
