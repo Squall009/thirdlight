@@ -52,6 +52,8 @@ describe('in a landscape that is loaded round the player', () => {
 
       await goes(g, 8, 26);
       await until(g, async () => (await waits(g, ids)).every((w) => !w));
+      // Ground that comes in beside what lies there wakes it.
+      await rests(g);
       await g.steps(120);
       const lay: Any[] = [];
       for (const id of ids) lay.push(await at(g, id));
