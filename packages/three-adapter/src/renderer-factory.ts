@@ -58,6 +58,7 @@ import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompi
 import { installPrecompileTurns } from './precompile-turns';
 import { installLightsCompare } from './observer-refresh';
 import { installInputRefresh } from './static-draws';
+import { installPlainMatrices } from './plain-matrices';
 import { installTexelReads } from './texel-reads';
 import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
@@ -403,6 +404,8 @@ const BROWSER_DEPS: RendererFactoryDeps = {
  * `state: 'failed'` with the reason.
  */
 export function createRenderer(o: CreateRendererOptions): RendererHandle {
+  // Before the first model is read: from then on no code that reads its lists may meet a matrix.
+  installPlainMatrices();
   const deps: RendererFactoryDeps = { ...BROWSER_DEPS, ...o.deps };
   const canvas = o.canvas as RendererCanvasLike | null;
   const antialias = o.antialias ?? true;
