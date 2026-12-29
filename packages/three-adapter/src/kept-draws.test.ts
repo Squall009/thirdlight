@@ -487,14 +487,14 @@ describe('kept draws', () => {
     };
     frame(mesh);
     const kept = Array.from({ length: 4 }, () => [listed(render), listed(frame)]).flat();
-    expect(kept.slice(0, 2)).toEqual([0, 0]);
-    expect(kept.slice(2)).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(kept[0]).toBe(0);
+    expect(kept.slice(1)).toEqual([1, 1, 1, 1, 1, 1, 1]);
     // It goes somewhere else, and is the same draw there.
     mesh.matrixWorld.makeTranslation(1, 0, 0);
     expect(listed(frame)).toBe(1);
   });
 
-  it('are tried ever more seldom while something about them changes every time, and as before once they lasted', () => {
+  it('are tried more seldom while something about them changes every time, and as before once they lasted', () => {
     let tries = 0;
     addRefreshRule('light-volume', (needs) =>
       watched((draw, f) => needs(draw, f), {
@@ -514,8 +514,8 @@ describe('kept draws', () => {
         }
         return tries;
       };
-      expect(moves(200)).toBe(6);
-      expect(moves(96)).toBe(1);
+      expect(moves(200)).toBe(50);
+      expect(moves(96)).toBe(24);
       // At rest, it settles and lasts.
       for (let i = 0; i < 100; i += 1) frame(mesh);
       expect(moves(3)).toBe(1);

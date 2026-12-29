@@ -20,7 +20,7 @@
  * A draw three refreshes every time is tried after a few such times: it may do so because the object moves all the
  * time, or for what was written into its buffers alone. A batch in the maps of the lamps, whose copies are listed anew for each,
  * never settles, and is the same draw each time but for that list. One that something else changes about every time
- * is tried ever more seldom.
+ * is tried more seldom.
  *
  * Its buffers have to be the same ones, those its program reads as storage too; what is written into them is sent
  * before the draw, by whichever draw comes first. The draws of a program that three compares without asking what it
@@ -248,9 +248,13 @@ interface Refreshed {
   wait: number;
 }
 
-/** The full refreshes after which keeping a draw is tried, and the most it takes once that was in vain. */
-const REFRESHES_BEFORE_TRY = 3;
-const REFRESHES_BEFORE_TRY_MOST = 96;
+/**
+ * The full refreshes after which keeping a draw is tried, and the most it takes once that was in vain. A try costs less
+ * than one draw through three, and while a level comes in nearly all draws change again and again: with a long wait they
+ * went through three for minutes after they had settled.
+ */
+const REFRESHES_BEFORE_TRY = 2;
+const REFRESHES_BEFORE_TRY_MOST = 4;
 
 const { FULL } = RenderObjectRefreshType;
 
