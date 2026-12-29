@@ -20,6 +20,20 @@ import * as THREE from 'three';
 /** The page flag that packs vertices (`?vertexPacks=on`; `split`: all but the position, which depth passes read alone. Off until it is measured). */
 export const VERTEX_PACKS_URL_PARAM = 'vertexPacks';
 
+/** `globalThis[PACK_COUNTS_KEY]`, there with {@link VERTEX_PACKS_URL_PARAM}: the {@link PackCounts} of the renderer made last. */
+export const PACK_COUNTS_KEY = '__tlPacks';
+
+export interface PackCounts {
+  /** Packs held, and their bytes. */
+  packs: number;
+  bytes: number;
+  /** Vertices sent again since the start. */
+  written: number;
+  /** The page's ms putting packs together since the start, and the longest one of them: a large one shows as a long picture. */
+  ms: number;
+  longestMs: number;
+}
+
 type Typed = Float32Array | Uint32Array | Int32Array | Uint16Array | Int16Array | Uint8Array | Int8Array;
 interface TypedClass {
   readonly BYTES_PER_ELEMENT: number;
@@ -61,7 +75,7 @@ export class VertexPack {
   readonly users = new Set<THREE.BufferGeometry>();
   private built: Uint8Array | null = null;
 
-  constructor(sources: readonly Source[]) {
+  constructor(sources: readonly Source[], private readonly counts?: PackCounts) {
     this.count = sources[0]!.count;
     let at = 0;
     this.columns = sources.map((source) => {
@@ -85,7 +99,13 @@ export class VertexPack {
   /** All of it, put together when three makes the buffer: the page does not keep a second copy. */
   get array(): Uint8Array {
     if (this.built === null) {
+      const t0 = performance.now();
       this.built = this.bytes(0, this.count);
+      const ms = performance.now() - t0;
+      if (this.counts !== undefined) {
+        this.counts.ms += ms;
+        this.counts.longestMs = Math.max(this.counts.longestMs, ms);
+      }
       this.takenOver();
       queueMicrotask(() => (this.built = null));
     }
@@ -176,8 +196,7 @@ export class VertexPacks {
   private readonly alone = new WeakSet<object>();
   /** Those some geometry is drawn from. */
   private readonly held = new Set<VertexPack>();
-  /** Packs held and their bytes, and the vertices sent again since the start (diagnostics, tests). */
-  readonly counts = { packs: 0, bytes: 0, written: 0 };
+  readonly counts: PackCounts = { packs: 0, bytes: 0, written: 0, ms: 0, longestMs: 0 };
 
   private readonly release: (a: object) => unknown;
 
@@ -205,7 +224,7 @@ export class VertexPacks {
       return there;
     }
     if (sources.length < 2 || sources.some((s) => this.alone.has(s))) return null;
-    const pack = new VertexPack(sources);
+    const pack = new VertexPack(sources, this.counts);
     for (const s of sources) this.packs.set(s, pack);
     this.join(pack, geometry);
     return pack;
@@ -275,6 +294,7 @@ export function installVertexPacks(renderer: object, search: string): VertexPack
   if ((flag !== 'on' && flag !== 'split') || backend?.isWebGPUBackend !== true || backend.device === undefined || objects == null || attributes == null) return null;
   const packs = new VertexPacks(attributes, flag === 'split');
   packing.set(renderer, packs);
+  Object.assign(globalThis, { [PACK_COUNTS_KEY]: packs.counts });
   const make = objects.createRenderObject;
   objects.createRenderObject = function (this: unknown, ...a: unknown[]): RenderObject {
     const record = make.apply(this, a);

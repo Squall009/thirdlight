@@ -34,6 +34,7 @@ function page() {
     setIndexBuffer(..._: unknown[]) {}
     drawIndirect(..._: unknown[]) {}
     drawIndexedIndirect(..._: unknown[]) {}
+    multiDrawIndexedIndirect(..._: unknown[]) {}
     executeBundles(..._: unknown[]) {}
   }
   class GPUComputePassEncoder {
@@ -186,6 +187,8 @@ describe('joined submits', () => {
       ['vertices', (e, b) => e.beginRenderPass({ colorAttachments: [] }).setVertexBuffer(0, b)],
       ['indices', (e, b) => e.beginRenderPass({ colorAttachments: [] }).setIndexBuffer(b, 'uint32')],
       ['indirect', (e, b) => e.beginRenderPass({ colorAttachments: [] }).drawIndexedIndirect(b, 0)],
+      ['many indirect', (e, b) => e.beginRenderPass({ colorAttachments: [] }).multiDrawIndexedIndirect(b, 0, 8)],
+      ['how many indirect', (e, b) => e.beginRenderPass({ colorAttachments: [] }).multiDrawIndexedIndirect(p.buffer('draws'), 0, 8, b, 0)],
       ['copied from', (e, b) => e.copyBufferToBuffer(b, 0, p.buffer('other'), 0, 4)],
       ['copied to', (e, b) => e.copyBufferToBuffer(p.buffer('other'), 0, b, 0, 4)],
       ['copied to a texture', (e, b) => e.copyBufferToTexture({ buffer: b }, {}, [1, 1])],

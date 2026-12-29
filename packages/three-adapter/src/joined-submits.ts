@@ -226,6 +226,11 @@ function prepare(c: Classes): void {
     note(this, b);
   });
   for (const name of ['setIndexBuffer', 'drawIndirect', 'drawIndexedIndirect']) firstOften(pass, name, noteFirst);
+  // (Many draws in one call: where the browser has it, with a second buffer that may say how many.)
+  for (const name of ['multiDrawIndirect', 'multiDrawIndexedIndirect'])
+    first(pass, name, function (...a) {
+      for (const x of a) if (isBuffer(x)) note(this, x);
+    });
   first(pass, 'executeBundles', function (bundles) {
     for (const b of bundles as Iterable<Names>) noteGroup.call(this, 0, b);
   });
@@ -240,7 +245,7 @@ function prepare(c: Classes): void {
     recorded(this).push(...(group.tlParts ?? [ANY_PART]));
     moved(recorded(this), group, offsets, start);
   });
-  for (const name of ['setIndexBuffer', 'setVertexBuffer', 'drawIndirect', 'drawIndexedIndirect'])
+  for (const name of ['setIndexBuffer', 'setVertexBuffer', 'drawIndirect', 'drawIndexedIndirect', 'multiDrawIndirect', 'multiDrawIndexedIndirect'])
     first(bundle, name, function (...a) {
       for (const x of a) if (isBuffer(x)) recorded(this).push({ buffer: x, first: 0, end: Infinity });
     });
