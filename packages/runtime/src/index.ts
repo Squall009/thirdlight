@@ -473,6 +473,9 @@ export { MATERIAL_EXTRA_LAYERS_MAX } from '@thirdlight/project-model';
 // World places over a scene's hierarchy (the editor snaps props with the backend's geometry).
 export { placeInWorld, pointInParent } from '@thirdlight/project-model';
 export { SEE_THROUGH_DEFAULTS, seeThroughSettingsOfProject, type SeeThroughSettings } from '@thirdlight/project-model';
+// What walls and rooms do to sound.
+export { ECHO_SECONDS, echoOf, ROOM_RAYS, SoundPaths, type RoomEcho, type SoundHit, type SoundPoint, type SoundWorld } from './sound-paths';
+export type { HearAnswer, HearAsk, SoundEar } from './runtime-sound';
 // The audio intent log (script sound handles, music, duck) and the positional maths the host shares.
 export { AUDIO_BUS_NAMES, AUDIO_MIX_BUS_NAMES, AUDIO_MAX_HANDLES, AUDIO_MAX_QUEUED_COMMANDS, AUDIO_MAX_PLAYS_PER_STEP, AUDIO_PITCH_MAX, AUDIO_PITCH_MIN, AUDIO_SPATIAL_DEFAULTS, AudioMixer, STINGER_DEFAULTS, distanceGain, lateBoundOf, listenerPlace, listenerRelative, ownerModeOf, spatialOf, type AudioOwner, type AudioOwnerMode, type AudioBusName, type AudioMixBusName, type AudioCommand, type AudioDistanceModel, type AudioSpatial } from './audio-mixer';
 // Graph-material parameters per object — ctx.materials, the catalogue and the renderer's changes.

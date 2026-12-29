@@ -18,12 +18,16 @@
  *   crosses, each started at a per-pixel offset that changes every frame
  *   where the stack resolves frames over time (the temporal upscale), so the
  *   steps' banding averages away; a still offset elsewhere. A ray stops once
- *   almost nothing behind shows through ({@link FOG_MARCH_CLEAR}).
+ *   almost nothing behind shows through ({@link FOG_MARCH_CLEAR}). A ray
+ *   whose steps would lie closer than what there is to see between them (a
+ *   window's texel; less in a gas so dense or a noise so fine that it shows:
+ *   {@link fogFinestStep}) takes fewer: a wall 8 m away needs no 64.
  * - **Light**: fog-light.ts's one term. The sun's shade by the sun field at
  *   each step and, at `sunSamples` above 0 (medium and high), the gas
  *   toward the sun from each step (a few reads, each twice as far as the
  *   last), so fog in a building's shadow and behind thicker fog is dark and
- *   the sun falls through gaps in shafts. At low the shade is read once a
+ *   the sun falls through gaps in shafts. A gas too thin to darken itself
+ *   ({@link FOG_THIN_SUN}) takes one read for them all. At low the shade is read once a
  *   ray, at the middle of the fog it crossed (no shafts). The ambient is read
  *   once a ray there. The local lights (fog-lamps.ts) are read once for every
  *   run of `lampStride` steps, where the pixel's offset falls in the fog the
@@ -82,6 +86,7 @@ import { gpuPassHides } from './gpu-pass-hides';
 import type { InteractionField } from './interaction-field';
 import { PerGroup } from './picture-groups';
 import { drawInPart, partTexture, type PictureRooms } from './picture-part';
+import { pageSearch } from './renderer-factory';
 
 const TSL: N = TSLTyped;
 const { Break, Fn, If, Loop, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec2, ivec3, length, max, min, mix, mod, mx_noise_float, outputStruct, round, screenCoordinate, select, texture, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
@@ -224,6 +229,50 @@ export function fogLampRunEnds(i: number, stride: number, steps: number): boolea
   return stride > 0 && ((i + 1) % stride === 0 || i + 1 === steps);
 }
 
+/** The page flag that has every ray of fog take all of the tier's steps and reads toward the sun (`?fogSpares=off`: what sparing them saves, by comparison). */
+export const FOG_SPARES_URL_PARAM = 'fogSpares';
+
+/** Whether a page's query string lets rays spare steps and reads (anything but `off`). */
+export function fogSparesFromUrl(search: string): boolean {
+  return new URLSearchParams(search).get(FOG_SPARES_URL_PARAM) !== 'off';
+}
+
+/** The optical depth one step may hold of the densest gas near before a short ray's steps are set closer than the window's texels. */
+const FOG_STEP_DEPTH = 0.1;
+/** A step's share of a gas's detail noise's size, at the most. */
+const FOG_STEP_NOISE = 0.25;
+/** The optical depth a gas can hold toward the sun (all its reads' length, full density) below which one read stands for them all. */
+export const FOG_THIN_SUN = 0.15;
+
+/**
+ * The step (metres) no ray needs to go below, for a window of `texelM` a texel holding gases of `looks`: a texel,
+ * and less where a gas is so dense or its noise so fine that a texel's step would show.
+ */
+export function fogFinestStep(texelM: number, looks: Iterable<Pick<FogSlotLook, 'perMetre' | 'noiseMetres'>>): number {
+  let step = texelM;
+  for (const g of looks) {
+    if (g.perMetre > 0) step = Math.min(step, FOG_STEP_DEPTH / g.perMetre);
+    if (g.noiseMetres > 0) step = Math.min(step, g.noiseMetres * FOG_STEP_NOISE);
+  }
+  return step;
+}
+
+/**
+ * How many steps a ray takes over `span` metres: the tier's `most` where that sets them `finest` metres apart or
+ * farther, fewer over a shorter span (0: always `most`). Whole runs of lamp reads, so pixels beside each other read the
+ * lamps at the same steps.
+ */
+export function fogRaySteps<F, B>(o: FogOps<F, B>, span: F, finest: F, most: number): F {
+  const runs = o.add(o.floor(o.div(span, o.mul(o.max(finest, o.n(1e-6)), o.n(FOG_LAMP_RUN)))), o.n(1));
+  return o.select(o.lt(o.n(0), finest), o.min(o.mul(runs, o.n(FOG_LAMP_RUN)), o.n(most)), o.n(most));
+}
+
+/** The one read toward the sun that stands for the first `n` of {@link fogSunRead}: their whole length, read at its middle. */
+export function fogSunWhole(n: number): { readonly at: number; readonly len: number } {
+  const len = 2 ** (n + 1) - 2;
+  return { at: len / 2, len };
+}
+
 /** Toward the sun, read `k` (0 …): its middle and its length in window texels (lengths 2, 4, 8, 16: each twice the last). */
 export function fogSunRead(k: number): { readonly at: number; readonly len: number } {
   return { at: 3 * 2 ** k - 2, len: 2 ** (k + 1) };
@@ -298,6 +347,9 @@ export interface FogMarchCase {
   readonly jitter: number;
   /** Reads toward the sun a step (0: the shade once a ray), toward the sun (unit). */
   readonly sunSamples: number;
+  /** The finest step ({@link fogFinestStep}; absent: every ray takes all `steps`) and the thin gases' bound ({@link FOG_THIN_SUN}; absent: every read toward the sun is taken). */
+  readonly finestM?: number;
+  readonly thinSun?: number;
   readonly sunDir?: readonly [number, number, number];
   /** Where gas may be (metres; absent: the window's box). */
   readonly bounds?: { readonly lo: readonly number[]; readonly hi: readonly number[] };
@@ -333,7 +385,8 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
     tFar = o.min(tFar, t1);
   }
   if (!(tFar > tNear)) return { colour: [0, 0, 0], through: 1, span: null };
-  const dt = o.div(o.sub(tFar, tNear), o.n(c.steps));
+  const steps = fogRaySteps(o, o.sub(tFar, tNear), c.finestM ?? 0, c.steps);
+  const dt = o.div(o.sub(tFar, tNear), steps);
   const density = (p: readonly number[]): { d: number; w: number[] } => {
     const w = p.map((v, a) => (v - win.boxMin[a]!) / win.texelM);
     const fade = o.min(o.min(fogEdgeFade(o, w[0]!, win.size[0]), fogEdgeFade(o, w[1]!, win.size[1])), fogEdgeFade(o, w[2]!, win.size[2]));
@@ -350,7 +403,7 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
   const sl = [0, 0, 0];
   const stride = c.lamps === undefined ? 0 : Math.min(c.lampStride ?? 1, FOG_LAMP_RUN);
   const held = Array.from({ length: stride }, () => 0);
-  for (let i = 0; i < c.steps; i++) {
+  for (let i = 0; i < steps; i++) {
     const t = o.add(tNear, o.mul(o.add(o.n(i), o.n(c.jitter)), dt));
     const p = [0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * t);
     const { d, w } = density(p);
@@ -363,8 +416,9 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
         let shade = 1;
         if (c.sunSamples > 0) {
           let tau = 0;
-          for (let k = 0; k < c.sunSamples; k++) {
-            const r = fogSunRead(k);
+          const whole = fogSunWhole(c.sunSamples);
+          const thin = look.perMetre * whole.len * win.texelM < (c.thinSun ?? 0);
+          for (const r of thin ? [whole] : Array.from({ length: c.sunSamples }, (_, k) => fogSunRead(k))) {
             const q = p.map((v, a) => v + c.sunDir![a]! * r.at * win.texelM);
             tau = o.add(tau, o.mul(o.mul(density(q).d, look.perMetre), o.n(r.len * win.texelM)));
           }
@@ -383,7 +437,7 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
         if (stride > 0) held[i % stride] = s.w;
       }
     }
-    const ends = fogLampRunEnds(i, stride, c.steps);
+    const ends = fogLampRunEnds(i, stride, steps);
     if (ends) {
       const fog = held.reduce((x, w) => o.add(x, w));
       if (fog > 0) {
@@ -475,6 +529,9 @@ class FogMarchUniforms {
   readonly toRoot = uniform(new THREE.Matrix4());
   readonly originM = uniform(new THREE.Vector3());
   readonly sunDir = uniform(new THREE.Vector3(0, 1, 0));
+  /** The finest step a ray takes (metres; 0: every ray takes the tier's steps), and the thin gases' bound toward the sun (0: none is thin). */
+  readonly finestM = uniform(0);
+  readonly thinSun = uniform(0);
   /** A frame count for the start offset. */
   readonly frame = uniform(0);
   /** Each slot's colour and extinction a metre, and its lit share, glow and noise size. */
@@ -535,6 +592,8 @@ export class FogMarch {
   private readonly windowTex: N = texture3D(this.blank);
   /** Held at rest for a GPU measurement (the `fog` category's hide): the stage stays in the stack, its body skipped. */
   hidden = false;
+  /** Short rays take fewer steps and thin gases one read toward the sun; false (`?fogSpares=off`): all of the tier's everywhere, to compare. */
+  spares = fogSparesFromUrl(pageSearch());
   /** Where movers cleared interactive fog, round each group of pictures near each other: the march reads them through the first (null: no interaction field on this page, WebGL 2's). */
   private readonly presences: PerGroup<FogPresence> | null;
   private readonly sun = new THREE.Vector3();
@@ -720,13 +779,17 @@ export class FogMarch {
     (u.toRoot.value as THREE.Matrix4).copy(this.m.copy(s.root.matrixWorld).invert());
     const looks = u.looks.array as THREE.Vector4[];
     const lights = u.lights.array as THREE.Vector4[];
+    const held: FogSlotLook[] = [];
     for (let slot = 1; slot <= GAS_WINDOW_SLOTS; slot++) {
       const material = w.slotMaterials[slot]!;
       if (material === 0) continue; // A freed slot is a hole: the window frees the slots of gases it no longer holds.
       const g = s.gasLook(material);
+      held.push(g);
       looks[slot]!.set(g.colour[0], g.colour[1], g.colour[2], g.perMetre);
       lights[slot]!.set(g.lit, g.glow, g.noiseMetres, g.regrowSeconds);
     }
+    u.finestM.value = this.spares ? fogFinestStep(phase.w, held) : 0;
+    u.thinSun.value = this.spares ? FOG_THIN_SUN : 0;
     return s;
   }
 
@@ -818,7 +881,8 @@ export class FogMarch {
           tFar.assign(min(tFar, t1));
         }
         If(tFar.greaterThan(tNear), () => {
-          const dt = tFar.sub(tNear).div(t.marchSteps).toVar();
+          const steps = int(fogRaySteps(o, tFar.sub(tNear), u.finestM, t.marchSteps)).toVar();
+          const dt = tFar.sub(tNear).div(float(steps)).toVar();
           const jitter = fogPixelJitter(input.temporal, u.frame).toVar();
           const texelM = u.phase.w;
           const winAt = (pL: N): N => pL.sub(u.boxMin).div(texelM);
@@ -838,7 +902,7 @@ export class FogMarch {
           const stride = terms.lamps ? Math.min(t.lampStride, FOG_LAMP_RUN) : 0;
           const sl = vec3(0).toVar();
           const held = vec4(0).toVar();
-          Loop(t.marchSteps, ({ i }: { i: N }) => {
+          Loop({ start: int(0), end: steps, type: 'int', condition: '<' }, ({ i }: { i: N }) => {
             const tt = tNear.add(float(i).add(jitter).mul(dt));
             const pL = eyeL.add(dirL.mul(tt)).toVar();
             const w = winAt(pL).toVar();
@@ -863,10 +927,13 @@ export class FogMarch {
               let shade: N = float(1);
               if (t.sunSamples > 0) {
                 const tau = float(0).toVar();
-                for (let k = 0; k < t.sunSamples; k++) {
-                  const r = fogSunRead(k);
+                const read = (r: { readonly at: number; readonly len: number }): void => {
                   tau.addAssign(density(winAt(pL.add(u.sunDir.mul(texelM.mul(r.at))))).mul(look.w).mul(texelM.mul(r.len)));
-                }
+                };
+                const whole = fogSunWhole(t.sunSamples);
+                If(look.w.mul(texelM.mul(whole.len)).lessThan(u.thinSun), () => read(whole)).Else(() => {
+                  for (let k = 0; k < t.sunSamples; k++) read(fogSunRead(k));
+                });
                 shade = terms.shadeAt(p).mul(o.exp(tau.negate()));
               }
               const s = fogStep(o, T, sigma, dt);
@@ -898,9 +965,9 @@ export class FogMarch {
             };
             if (stride <= 1) runEnds();
             else {
-              const steps = int(i).add(1);
-              const whole = steps.mod(stride).equal(0);
-              If(t.marchSteps % stride === 0 ? whole : whole.or(steps.equal(t.marchSteps)), runEnds);
+              const done = int(i).add(1);
+              const whole = done.mod(stride).equal(0);
+              If(t.marchSteps % stride === 0 && FOG_LAMP_RUN % stride === 0 ? whole : whole.or(done.equal(steps)), runEnds);
             }
           });
           const mid = sp.div(max(W, 1e-6)).toVar();

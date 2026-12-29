@@ -635,7 +635,7 @@ Fields:
 - Step index (`api.stepIndex`): The fixed step counter of the run.
 - Phase (`api.phase`): The phase being stepped: `'intent'`, then `'transform'` (only with owned transforms).
 - Properties (`api.properties`): The instance's property values (declaration defaults with the object's overrides).
-- Spawn prefab (`api.spawn`): Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
+- Spawn prefab (`api.spawn`): Copy a project prefab into the running game; returns the new root id (or null when it is refused; the Console says why).
 - Destroy spawned (`api.destroy`): Remove a spawned entity at the next step boundary. An empty entity means this object.
 
 <a id="node-behavior--api-behavior-id"></a>
@@ -686,7 +686,7 @@ Outputs:
 <a id="node-behavior--api-spawn"></a>
 ### Spawn prefab (`api.spawn`)
 
-Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
+Copy a project prefab into the running game; returns the new root id (or null when it is refused; the Console says why).
 
 Inputs:
 

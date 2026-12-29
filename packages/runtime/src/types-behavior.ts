@@ -200,15 +200,17 @@ export interface BehaviorSpawnControl {
    * (keys its declaration has, each as the Inspector would take it; an object
    * property names a live object id), over the prefab's values; a save's
    * `spawned` section keeps them.
-   * Returns the new root id (`spawn-<n>`), or `null` when an
-   * engine limit refuses it (`MAX_SPAWNS_PER_STEP` a step, `MAX_LIVE_SPAWNED` alive).
-   * An unknown prefab or bad options throw.
+   * A prefab with a collider takes any rotation and scale too; a round one
+   * (sphere, capsule, cylinder) one scale for all three axes.
+   * Returns the new root id (`spawn-<n>`), or `null` when it is refused: an
+   * engine limit (`MAX_SPAWNS_PER_STEP` a step, `MAX_LIVE_SPAWNED` alive), an
+   * unknown prefab or bad options. The Console says why; the script runs on.
    */
   spawn(prefabId: string, options: { position: readonly number[]; rotation?: readonly number[]; scale?: number | readonly number[]; keepLoaded?: boolean; properties?: Readonly<Record<string, unknown>> }): string | null;
   /**
    * Remove a spawned entity and its children at the next step boundary.
-   * `false` when it is already gone (or queued). An authored entity throws:
-   * hide it with `ctx.game.setVisible` instead.
+   * `false` when it is already gone (or queued), and for an authored entity
+   * (the Console says so): hide that with `ctx.game.setVisible` instead.
    */
   destroy(entityId: string): boolean;
 }
@@ -334,6 +336,19 @@ export interface AudioPlayOptions {
   maxDistance?: number;
   /** Positional: how fast it fades (1). */
   rolloff?: number;
+  /**
+   * Positional: how muffled it is, 0 (never: a sound that is to be heard
+   * through walls) to 1, whatever lies in between. Absent: walls, closed
+   * doors and what else has a collider between it and the listener muffle it,
+   * and it opens up as they do.
+   */
+  muffle?: number;
+  /**
+   * How much of it the place the listener is in echoes, 0–1. Absent: 1 for a
+   * sound with `position` or `entityId`, 0 for one without (a menu, a radio
+   * in the player's ear); 1 gives the player's own shot the room's echo.
+   */
+  echo?: number;
   /**
    * How late it may still start, in ms (500): a sound whose file is not
    * ready when it is played starts when it is, unless that is later than

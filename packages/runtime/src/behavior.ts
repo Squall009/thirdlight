@@ -114,6 +114,7 @@ import type {
   BehaviorSceneControl,
   BehaviorShell,
   BehaviorSignals,
+  BehaviorSpawnControl,
   BehaviorTagQuery,
   BehaviorTimers,
   BehaviorWorldView,
@@ -138,7 +139,7 @@ import { isPlainObject, SYSTEM_UNKNOWN, type SystemFamilies } from '@thirdlight/
  * declared otherwise, the game's command limit) answers no calls and goes to
  * `refused` (a log line), instead of failing the run.
  */
-function debugViewOf(control: NonNullable<StepContext['debug']>, refused: (call: string, e: unknown) => void): BehaviorDebug {
+function debugViewOf(control: NonNullable<StepContext['debug']>, refused: RefusalLog): BehaviorDebug {
   return Object.freeze({
     command(name: string, options?: DebugCommandOptions, handler?: (args: DebugCommandArgs) => void): readonly DebugCommandArgs[] {
       let calls: readonly DebugCommandArgs[];
@@ -156,6 +157,54 @@ function debugViewOf(control: NonNullable<StepContext['debug']>, refused: (call:
   });
 }
 const NO_DEBUG_CALLS: readonly DebugCommandArgs[] = Object.freeze([]);
+
+/** Takes a call the runtime refused, and what it threw. */
+type RefusalLog = (call: string, e: unknown) => void;
+
+/**
+ * The log of a behavior's refused calls: one line per distinct refusal (a
+ * script that repeats it every step logs it once), and the run goes on.
+ */
+function refusalLogOf(behaviorId: string, cfg: Pick<ModuleConfig, 'behaviorLog'>): RefusalLog {
+  const seen = new Set<string>();
+  return (call, e) => {
+    const why = [(e as { reason?: unknown }).reason, (e as { detail?: unknown }).detail].filter((x) => typeof x === 'string').join(', ');
+    const text = `behavior "${behaviorId}": ${call} refused${why !== '' ? ` (${why})` : ''}: ${messageOf(e)}`;
+    if (seen.has(text)) return;
+    seen.add(text);
+    cfg.behaviorLog?.('warn', text, compiledFramesOf(new Error(), 1)[0]);
+  };
+}
+
+/**
+ * `ctx.spawn` / `ctx.destroy` as scripts get them, made once per control: a
+ * request the runtime refuses (an unknown prefab, bad options, an authored
+ * object to destroy) answers `null` or `false` and goes to `refused`; the
+ * script runs on.
+ */
+function spawnViewsOf(refused: RefusalLog): (control: BehaviorSpawnControl) => BehaviorSpawnControl {
+  const views = new WeakMap<BehaviorSpawnControl, BehaviorSpawnControl>();
+  const answer = <T>(call: string, make: () => T, otherwise: T): T => {
+    try {
+      return make();
+    } catch (e) {
+      if (!(e instanceof BehaviorHostError)) throw e;
+      refused(call, e);
+      return otherwise;
+    }
+  };
+  return (control) => {
+    let view = views.get(control);
+    if (view === undefined) {
+      view = Object.freeze({
+        spawn: (prefabId: string, options: Parameters<BehaviorSpawnControl['spawn']>[1]) => answer<string | null>('ctx.spawn', () => control.spawn(prefabId, options), null),
+        destroy: (entityId: string) => answer('ctx.destroy', () => control.destroy(entityId), false),
+      });
+      views.set(control, view);
+    }
+    return view;
+  };
+}
 
 /** The declared-property value map fed to one behavior instance. */
 export type BehaviorProperties = Readonly<Record<string, PropertyValue>>;
@@ -272,7 +321,7 @@ export interface BehaviorContext {
    */
   readonly water?: BehaviorWater;
   /**
-   * Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
+   * Copy a project prefab into the running game; returns the new root id (or null when it is refused; the Console says why).
    * @graphNode Spawn prefab
    * @graphLabel prefabId prefab
    */
@@ -906,18 +955,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
 
       /** A listed entity, or (with "@self") the instance's own entity. */
       const owns = (instance: BehaviorInstance, entityId: string): boolean => ownedTransforms.includes(entityId) || (selfOwned && entityId === instance.entityId);
-      /**
-       * A script call the runtime refused: one log line per distinct refusal
-       * (a script that repeats it every step logs it once), and the run goes on.
-       */
-      const refusedSeen = new Set<string>();
-      const refused = (call: string, e: unknown): void => {
-        const why = [(e as { reason?: unknown }).reason, (e as { detail?: unknown }).detail].filter((x) => typeof x === 'string').join(', ');
-        const text = `behavior "${behaviorId}": ${call} refused${why !== '' ? ` (${why})` : ''}: ${messageOf(e)}`;
-        if (refusedSeen.has(text)) return;
-        refusedSeen.add(text);
-        cfg.behaviorLog?.('warn', text, compiledFramesOf(new Error(), 1)[0]);
-      };
+      const refused = refusalLogOf(behaviorId, cfg);
+      const spawnViewFor = spawnViewsOf(refused);
       // ctx works only during a hook: a call from code that outlived it (after an await, in a timer) is refused.
       let lateLogged = false;
       const ctxGuard = createCtxGuard((path) => {
@@ -1117,7 +1156,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         if (src.shell !== undefined) fields['shell'] = { value: src.shell, enumerable: true };
         // Prefab copies in the running game.
         if (src.spawner !== undefined) {
-          const spawner = src.spawnerOwned?.(instance.entityId) ?? src.spawner;
+          const spawner = spawnViewFor(src.spawnerOwned?.(instance.entityId) ?? src.spawner);
           fields['spawn'] = { value: spawner.spawn, enumerable: true };
           fields['destroy'] = { value: spawner.destroy, enumerable: true };
         }

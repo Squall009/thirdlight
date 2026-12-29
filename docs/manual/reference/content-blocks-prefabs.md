@@ -86,4 +86,4 @@ Each scene's saved lighting (written by the lighting bake).
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `lighting` | map scene id → JSON: `LightingBake` ([LightingBake](types-f-p.md#type-lighting-bake)) |  |  | **Baked lighting.** Scene → its bake. (written by a tool) |
+| `lighting` | map scene id → JSON: `LightingBake` ([LightingBake](types-f-o.md#type-lighting-bake)) |  |  | **Baked lighting.** Scene → its bake. (written by a tool) |

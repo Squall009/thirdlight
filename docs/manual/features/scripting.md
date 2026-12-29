@@ -261,25 +261,33 @@ goes into a prefab ([Prefabs](../concepts/prefabs.md#what-can-be-in-a-prefab)).
 
 - `ctx.spawn(prefabId, { position, rotation?, scale? })` — `position` is
   `[x, y]` (the root keeps the prefab's own z) or `[x, y, z]`; `rotation` a
-  quaternion `[x, y, z, w]`, `scale` a number or `[x, y, z]` (a prefab with
-  a collider turns about Z only and keeps scale 1). It returns the new root
+  quaternion `[x, y, z, w]`, `scale` a number or `[x, y, z]`. A prefab with
+  a collider or a physics body takes both too: the copy collides at that
+  angle and size from its first step, so one box prefab can be every size of
+  debris (a loose body without a `mass` of its own weighs what its size
+  makes it). Only a round collider (sphere, capsule, cylinder, or a compound
+  with one) needs the same scale on all three axes. It returns the new root
   id (`spawn-1`, `spawn-2`, …; never reused while the game runs) at once; the copy appears at
   the next step. Children keep their places under the root, and a script
   property that names an object of the prefab points at the copy's object.
   `properties: {key: value}` gives this copy its own values for the script
   on the prefab's root (keys its declaration has, values it accepts; an
   object property names a live object id); the rest keep the prefab's. A
-  key the script does not declare, a private one or a value it refuses is
-  a script error, like bad options. A save's `spawned` section keeps them.
+  key the script does not declare, a private one or a value it refuses
+  refuses the spawn, like bad options. A save's `spawned` section keeps them.
 - `ctx.destroy(id)` removes a spawned object and its children at the next
   step (`false` if it is already gone). Objects placed in the editor cannot
-  be destroyed; hide them with `ctx.game.setVisible`.
+  be destroyed (`false`, and a line in the Console); hide them with
+  `ctx.game.setVisible`.
 - Engine limits: 64 spawns per step and 16,384 spawned objects alive (one
   scene's entity capacity); past
   them `ctx.spawn` returns `null` and the runtime diagnostics record one
-  `spawn_refused` line. An unknown prefab or bad options throw a script
-  error, like a bad `ctx.scenes` call: that script on that object is
-  switched off, the game goes on.
+  `spawn_refused` line.
+- A refused spawn does not stop the script: an unknown prefab, bad options or
+  a size the physics cannot build also return `null`. The Console and
+  `tl_diagnostics` say why, with the line of the script that asked (once for
+  each different reason, however often it is asked). Check for `null` before
+  using the id.
 - A new run (start, replay, the next level) removes every spawned object.
   Scripts keep running before the run starts, so spawn once the game is
   playing (or spawn again when your object is gone). A save keeps spawned

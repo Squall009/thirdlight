@@ -76,7 +76,7 @@ What `step(state, ctx)` and the other callbacks receive. A member's own page sec
 | `ctx.walker?` | property | `BehaviorWalker \| undefined` | [`BehaviorWalker`](script-types-behavior-nav.md#script-type-behavior-walker) | Objects that walk to places by themselves (the `walker` component): sending them, and what they do. |
 | `ctx.senses?` | property | `BehaviorSenses \| undefined` | [`BehaviorSenses`](script-types-behavior-nav.md#script-type-behavior-senses) | Objects that notice others by themselves (the `senses` component): whom they see, hear and remember. |
 | `ctx.water?` | property | `BehaviorWater \| undefined` | [`BehaviorWater`](script-types-behavior-nav.md#script-type-behavior-water) | The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first surface a ray crosses, and the objects that went in or came out. |
-| `ctx.spawn?` | method | `(prefabId: string, options: { position: readonly number[]; rotation?: readonly number[] \| undefined; scale?: number \| readonly number[] \| undefined; properties?: Readonly<Record<string, unknown>> \| undefined; }): string \| null` |  | Copy a project prefab into the running game; returns the new root id (or null at an engine limit). |
+| `ctx.spawn?` | method | `(prefabId: string, options: { position: readonly number[]; rotation?: readonly number[] \| undefined; scale?: number \| readonly number[] \| undefined; properties?: Readonly<Record<string, unknown>> \| undefined; }): string \| null` |  | Copy a project prefab into the running game; returns the new root id (or null when it is refused; the Console says why). |
 | `ctx.destroy?` | method | `(entityId: string): boolean` |  | Remove a spawned entity at the next step boundary. |
 | `ctx.emit` | method | `(intent: BehaviorIntent): boolean` |  | Commit one intent (a transform/pose of an owned entity, or a gameplay intent). |
 | `ctx.log` | method | `(level: BehaviorLogLevel, message: string): void` |  | Write to the play log (`'info' \| 'warn' \| 'error'`). |
@@ -192,7 +192,7 @@ place to stand, whether one can walk straight. Optional like `voxels`.
 <a id="ctx-water"></a>**`ctx.water`** — The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
 surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.
 
-<a id="ctx-spawn"></a>**`ctx.spawn`** — Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
+<a id="ctx-spawn"></a>**`ctx.spawn`** — Copy a project prefab into the running game; returns the new root id (or null when it is refused; the Console says why).
 
 <a id="ctx-destroy"></a>**`ctx.destroy`** — Remove a spawned entity at the next step boundary.
 

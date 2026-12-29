@@ -15,6 +15,9 @@
  * somebody all the same (a curtain), and what holds a body may be seen
  * through (a pane of glass, a fence). Absent, nobody sees through it.
  *
+ * And sound (`muffle`, acoustics.ts): a curtain hides somebody and muffles
+ * little, a pane of glass the other way round.
+ *
  * Pure data.
  */
 import type { ModelErrorV2 } from './errors';
@@ -22,7 +25,7 @@ import type { ColliderCameraMode, ColliderSightMode } from './types-v2';
 import { fieldValue, isPlainObject } from './validate';
 
 /** A collider's fields beside its shape, in canonical order (each can be edited alone, and `null` removes it). */
-export const COLLIDER_OPTIONAL_FIELDS = Object.freeze(['oneWay', 'layers', 'plane', 'depth', 'camera', 'sight'] as const);
+export const COLLIDER_OPTIONAL_FIELDS = Object.freeze(['oneWay', 'layers', 'plane', 'depth', 'camera', 'sight', 'muffle'] as const);
 const OPTIONAL: readonly string[] = COLLIDER_OPTIONAL_FIELDS;
 
 export const isColliderOptionalField = (name: string): boolean => OPTIONAL.includes(name);

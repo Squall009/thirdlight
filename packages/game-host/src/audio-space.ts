@@ -9,7 +9,7 @@
  * first view looks from; what another view hears is put round it the way it
  * lies round that view.
  */
-import { distanceGain, listenerPlace, listenerRelative } from '@thirdlight/runtime';
+import { distanceGain, listenerPlace, listenerRelative, type SoundEar } from '@thirdlight/runtime';
 
 import type { AudioContextLike, AudioObservation, AudioParamLike, AudioSpatialLike, AudioVoiceInfo, PannerNodeLike } from './audio';
 
@@ -97,6 +97,17 @@ export class AudioSpace {
     if (p === null) return;
     const [x, y, z] = this.round(at, s.by);
     if (!(set(p.positionX, x) && set(p.positionY, y) && set(p.positionZ, z))) p.setPosition?.(x, y, z);
+  }
+
+  /** The views the game is heard from, as the simulation is asked about them. */
+  ears(): SoundEar[] {
+    return this.views.map((v) => ({ view: v.view, at: [v.position[0] ?? 0, v.position[1] ?? 0, v.position[2] ?? 0] }));
+  }
+
+  /** How loud a sound at `at` is where it is heard best, by its distance (1 before there is a view). */
+  gainAt(spatial: AudioSpatialLike, at: readonly number[]): number {
+    if (this.views.length === 0) return 1;
+    return distanceGain(spatial, Math.min(...this.views.map(({ position: p }) => Math.hypot(at[0]! - p[0]!, at[1]! - p[1]!, at[2]! - p[2]!))));
   }
 
   /** What an observation says of a sound's place: the pan and the distance gain its panner gives it (computed from the graph's parameters). */

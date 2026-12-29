@@ -308,6 +308,9 @@ describe('saved light where no light is made', () => {
   it('is left out, and said to be, where the device has no room for its pages, until there is', async () => {
     const p = page();
     Object.assign((p.renderer as unknown as { backend: { device: object } }).backend.device, { limits: { maxTextureArrayLayers: 5 } });
+    // The first one has its layers before the second is read (read together, whichever is ready first takes them).
+    p.show(['a']);
+    await p.drawOn();
     p.show(['a', 'b']);
     await p.drawOn();
     expect(p.found('a')).toEqual(lightOf(ZONES['a']!));
