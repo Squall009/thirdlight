@@ -39,6 +39,9 @@ function qualityOnly(env: EnvironmentLike | null): EnvironmentLike | null {
   return quality !== undefined || qualityLevels !== undefined ? { ...(quality !== undefined ? { quality } : {}), ...(qualityLevels !== undefined ? { qualityLevels } : {}) } : null;
 }
 
+/** An environment blend previewed in the view (null: the authored look). */
+export type EnvironmentPreview = { readonly weights: readonly (readonly [string, number])[]; readonly overrides?: EnvironmentBlendView['overrides'] } | null;
+
 export class ViewportLook {
   /** The project's LOD bias and hysteresis (null: the defaults). */
   private lodTuning: { bias: number; hysteresis: number } | null = null;
@@ -129,10 +132,12 @@ export class ViewportLook {
     this.host.requestRender();
   }
 
-  previewEnvironmentBlend(view: { weights: readonly (readonly [string, number])[]; overrides?: EnvironmentBlendView['overrides'] } | null, tagBits?: ReadonlyMap<string, number>): void {
+  previewEnvironmentBlend(view: { weights: readonly (readonly [string, number])[]; overrides?: EnvironmentBlendView['overrides'] } | null, tagBits?: ReadonlyMap<string, number>): EnvironmentPreview {
+    const before = this.envPreview;
     this.envPreview = view === null ? null : { weights: view.weights, overrides: view.overrides ?? {}, target: null, progress: 1 };
     if (tagBits !== undefined) this.envPreviewTags = tagBits;
     this.host.adapter().previewEnvironmentBlend?.(this.lighting.mode === 'game' ? this.envPreview : null, this.envPreviewTags);
     this.host.requestRender();
+    return before;
   }
 }

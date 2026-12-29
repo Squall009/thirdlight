@@ -21,6 +21,7 @@ import type { MaterialLibrary } from './material-library';
 import type { NextPictureLike } from './environment-post';
 import type { ScenePasses } from './occlusion-passes';
 import type { AnyRenderer } from './renderer-factory';
+import { setShownLook } from './voxel-far-baked-light';
 import { textureHolds, type TextureHolds } from './texture-holds';
 
 /** What else asks for the environment renderer and is set on it each frame. */
@@ -72,6 +73,7 @@ export class AdapterEnvironment {
         lightmaps: parts.lightmaps,
         materials: parts.materials,
         defaultWind: opts.materials?.wind ?? null,
+        shown: (look) => setShownLook(scene, look),
       },
       opts.environment?.value ?? null,
       (opts.snapshot as { tags?: readonly { bit: number; name: string }[] }).tags ?? [],

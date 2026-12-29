@@ -313,7 +313,7 @@ describe('voxel programs and the texture-unit budget', () => {
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
   }, 120_000);
 
-  it('binds the material pool\'s two albedo classes where they are read: the near surface the three full maps and the quarter albedo (15, with decals 16), the far shade the quarter albedo alone (14), no normal or ORM array', async () => {
+  it('binds the material pool\'s two albedo classes where they are read: the near surface the three full maps and the quarter albedo (15, with decals 16), the far shade the quarter albedo alone (16, two of them the page and samples of the baked light), no normal or ORM array', async () => {
     const counts = await worstCounts();
     // The material pool's arrays a program binds (the surface's neutral arrays stand for them here, named by array).
     const arrays = (name: string): string[] => counts[name]!.names.map((n) => /voxel (\w+) array \(neutral\)/.exec(n)?.[1]).filter((a): a is string => a !== undefined).sort();
@@ -321,7 +321,7 @@ describe('voxel programs and the texture-unit budget', () => {
     expect(arrays('near surface + decals')).toEqual(['albedo', 'normal', 'orm', 'quarter']);
     expect(arrays('far shade')).toEqual(['quarter']);
     expect([arrays('kit pieces + decals').length, arrays('far direct march').length]).toEqual([0, 0]);
-    expect([counts['near surface']!.fragment, counts['near surface + decals']!.fragment, counts['far shade']!.fragment]).toEqual([15, 16, 14]);
+    expect([counts['near surface']!.fragment, counts['near surface + decals']!.fragment, counts['far shade']!.fragment]).toEqual([15, 16, 16]);
   }, 120_000);
 
   it('the fog march at low (no light volume: the flat term under the stand-in) binds no volume texture: the window, the depth, the shade lines and the lamps\' atlas', async () => {

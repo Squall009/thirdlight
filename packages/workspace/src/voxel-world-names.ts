@@ -41,6 +41,7 @@ import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
 import { VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
 import type { WorkspaceService } from './types';
 import { farCacheDir } from './voxel-far-cache';
+import { farLightDir } from './voxel-far-light';
 import { dropPlantLists } from './voxel-plants';
 import { ANSWERS_KEPT, NO_CELLS, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
 import { worldFolder } from './voxel-world-create';
@@ -241,6 +242,8 @@ export class WorldNames {
       rmSync(farCacheDir(projectDir, put.world), { recursive: true, force: true });
       this.dropCaches(projectDir, put.world);
       moveIfThere(join(put.aside, 'far'), farCacheDir(projectDir, put.world));
+      rmSync(farLightDir(projectDir, put.world), { recursive: true, force: true });
+      moveIfThere(join(put.aside, 'light'), farLightDir(projectDir, put.world));
       renameSync(join(put.aside, 'world'), dir);
       rmSync(put.aside, { recursive: true, force: true });
       return answer('undo', requestId, put.world, { from: null, to: put.world }, [], performance.now() - t0);
@@ -304,6 +307,7 @@ export class WorldNames {
       mkdirSync(put.aside, { recursive: true });
       renameSync(worldFolder(projectDir, put.world), join(put.aside, 'world'));
       moveIfThere(farCacheDir(projectDir, put.world), join(put.aside, 'far'));
+      moveIfThere(farLightDir(projectDir, put.world), join(put.aside, 'light'));
     } catch (e) {
       // The far cache is the one that may have failed: the folder goes back, the cache is made again from it.
       if (existsSync(join(put.aside, 'world')) && !existsSync(worldFolder(projectDir, put.world))) renameSync(join(put.aside, 'world'), worldFolder(projectDir, put.world));
@@ -327,6 +331,13 @@ export class WorldNames {
       moveIfThere(farCacheDir(projectDir, from), farCacheDir(projectDir, to));
     } catch {
       rmSync(farCacheDir(projectDir, from), { recursive: true, force: true });
+    }
+    rmSync(farLightDir(projectDir, to), { recursive: true, force: true });
+    try {
+      moveIfThere(farLightDir(projectDir, from), farLightDir(projectDir, to));
+    } catch {
+      // The bakes stay behind under the old name: the world is drawn without them until it is baked again.
+      rmSync(farLightDir(projectDir, from), { recursive: true, force: true });
     }
     this.dropCaches(projectDir, from);
     return { ok: true };

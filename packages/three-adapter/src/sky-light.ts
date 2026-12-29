@@ -26,7 +26,7 @@ import { LightAbilities, NO_TURNS, type TurnsLike } from './light-abilities';
 import type { PmremLike } from './own-target-draw';
 import { physicalSkyParams, setSkyInputs, skyInputs, skyInputsDiffer, skyStruct } from './sky-numbers';
 import { skyRotationRadians, turnEnvironment } from './sky-rotation';
-import { countEnvironmentBake, lightByColour } from './surface-probe-sky';
+import { countEnvironmentBake, lightByColour, skyLightDue } from './surface-probe-sky';
 
 /** The width of a light map's faces where its sky is no picture (a picture's: a quarter of its width). */
 const PLAIN_SIZE = 256;
@@ -211,6 +211,7 @@ export class SkyLight {
     scene.environmentIntensity = 1;
     turnEnvironment(scene, 0);
     lightByColour(scene, null);
+    skyLightDue(scene, false);
   }
 
   /** The lit sky's numbers moved, and its light waits its turn. */
@@ -386,6 +387,7 @@ export class SkyLight {
     scene.environmentIntensity = !on ? how.intensity : lights ? shown.intensity : 0;
     turnEnvironment(scene, lights ? shown.turn : how.turn);
     lightByColour(scene, this.wanted === null ? how.intensity : null);
+    skyLightDue(scene, this.wanted !== null && !(lights && sameSky(this.held, this.wanted) && this.turning === null));
   }
 
   private drop(): void {

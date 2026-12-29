@@ -11,7 +11,10 @@ files, whole (about 4–10 MB per km² for the test worlds), and its far cache's
 files (about half of that again with the baked bricks; 355 MB for the 8 km test world). An export waits up to two minutes for a far
 cache still being built; past that it ships the world without one (the game
 draws nothing past the load ring) and its warnings say so: export again once
-the cache is built. Each file is checked
+the cache is built. Its [baked far
+light](../lighting.md#the-far-light-of-voxel-worlds) ships with the far cache
+(about 4 MB a look for a city of 700 m); a world with none is lit as without.
+Each file is checked
 against its digest when the game reads it. The exported game needs no
 backend and makes no range requests. An export is refused when a world it
 names is missing or has a missing or damaged region file. The project's

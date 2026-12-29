@@ -49,7 +49,7 @@ export interface EditorMountDeps {
   enterEditModeRef: MutableRefObject<(entityId: string, kind?: string, activated?: boolean) => boolean>;
   play: Pick<PlaySession, 'setPlaying' | 'setPlayInfo' | 'bridgeRef' | 'forwardRelayRef'>;
   /** Answers the backend's "Bake lighting" requests (the Lighting window's run, made after the mount). */
-  lightingBakeRef: MutableRefObject<(relayId: string, sceneId: string) => void>;
+  lightingBakeRef: MutableRefObject<(relayId: string, sceneId: string, far: boolean) => void>;
   content: ReturnType<typeof useProjectContent>;
   /** The copies' edits (the scene editing hook is made after the mount). */
   editCopies: () => ReturnType<typeof useSceneEditing>['editCopiesRef']['current'];
@@ -109,7 +109,7 @@ export function useEditorMount(deps: EditorMountDeps): void {
       },
       onPlayLost: (_id, why) => setNotice(`The backend no longer has this Play (${why}). It runs on here, but what the game has not loaded yet will be missing: stop it and press Play again.`),
       onRelayRequest: (req) => forwardRelayRef.current(req),
-      onLightingBakeRequest: (relayId, sceneId) => deps.lightingBakeRef.current(relayId, sceneId),
+      onLightingBakeRequest: (relayId, sceneId, far) => deps.lightingBakeRef.current(relayId, sceneId, far),
       onVoxelsChanged: (change) => {
         viewportRef.current?.voxelWorlds.changed(change);
         // A running play streaming that world hears it too (the bridge sends only the worlds it streams).

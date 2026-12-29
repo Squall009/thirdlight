@@ -60,11 +60,12 @@ import type { FarFineShade } from './voxel-far-fine-shade';
 import { viewNumberOf } from './view-hidden';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
-import { SUN_FIELD_NORMAL_KEY } from './voxel-sun-field';
+import type { FarLightUniforms } from './voxel-far-baked-light';
+import { SUN_BAKED_KEY, SUN_FIELD_NORMAL_KEY } from './voxel-sun-field';
 import { sceneOf } from './voxel-warm';
 
 const TSL: N = TSLTyped;
-const { Discard, Fn, If, cameraProjectionMatrixInverse, cameraViewMatrix, cameraWorldMatrix, clamp, context, float, floor, int, ivec2, mod, normalize, positionGeometry, positionView, property, round, screenCoordinate, uniform, vec3, vec4 } = TSL;
+const { Discard, Fn, If, cameraProjectionMatrixInverse, cameraViewMatrix, cameraWorldMatrix, clamp, context, dot, float, floor, int, ivec2, max, mod, normalize, positionGeometry, positionView, property, round, screenCoordinate, uniform, vec3, vec4 } = TSL;
 
 /** The page flag for comparisons: `?farPass=direct` shades each brick fragment in the frame (the march's own shading) instead of the visibility pass. */
 export const FAR_PASS_URL_PARAM = 'farPass';
@@ -222,6 +223,8 @@ export class FarVisibility {
     private readonly origin: FloatingOrigin,
     /** How fine bricks' hits are shaded (their samples hold look words). */
     private readonly fine: FarFineShade,
+    /** The baked light over the bricks that have it. */
+    baked: FarLightUniforms,
   ) {
     this.target.texture.colorSpace = THREE.NoColorSpace;
     drawInPart(this.target, this.room);
@@ -246,6 +249,8 @@ export class FarVisibility {
     const hitViewZ = property('float', 'farShadeViewZ');
     const roughOut = property('float', 'farShadeRoughness');
     const aoOut = property('float', 'farShadeAo');
+    const bakedOut = property('float', 'farShadeBaked');
+    const sunOut = property('float', 'farShadeSun');
     const hitWorld = property('vec3', 'farShadeWorld');
     const hitView = property('vec3', 'farShadeView');
     const hitNormalWorld = property('vec3', 'farShadeNormalWorld');
@@ -271,6 +276,9 @@ export class FarVisibility {
       glowOut.assign(shaded.glow);
       roughOut.assign(1);
       aoOut.assign(1);
+      bakedOut.assign(0);
+      sunOut.assign(1);
+      const open = vec3(shaded.open).toVar();
       // A fine brick's samples hold look words: its hit is textured (only these pixels read the texture sets).
       If(hit.fine, () => {
         const look = fineShade.shade({ region, p, n: normal, view, inside: hit.inside });
@@ -279,8 +287,22 @@ export class FarVisibility {
         normal.assign(look.normal);
         roughOut.assign(look.roughness);
         aoOut.assign(look.ao);
+        // The light over a fine hit was baked at coarser samples: its own creases darken it as they do the live light.
+        open.assign(vec3(look.colour).mul(look.ao));
       });
       hitNormalWorld.assign(normalize(rootWorld.mul(vec4(normal, 0)).xyz));
+      // The baked light in place of the flat one (its corners are in it: the coarse colour's own darkening is left
+      // out), added as what the surface sends back; the sun's share goes to its shadow, or, where the sun casts none,
+      // takes away the part of its light that is shut out.
+      If(baked.strength.greaterThan(0), () => {
+        const l = textures.bakedLight(hit.page, hit.cell, p);
+        const k = l.held.mul(baked.strength).toVar();
+        bakedOut.assign(k);
+        sunOut.assign(l.light.a);
+        aoOut.mulAssign(k.oneMinus());
+        const shut = baked.openSun.mul(max(dot(hitNormalWorld, baked.sunDir), 0)).mul(sunOut.oneMinus());
+        glowOut.addAssign(open.mul(l.light.rgb.mul(baked.max)).sub(vec3(colourOut).mul(shut)).mul(k.div(Math.PI)));
+      });
       normalOut.assign(normalize(cameraViewMatrix.mul(vec4(hitNormalWorld, 0)).xyz));
       return farFragmentDepth(cover.behindNear(hitWorld, hitViewZ));
     })();
@@ -299,6 +321,7 @@ export class FarVisibility {
     // from the hit's own normal.
     m.receivedShadowPositionNode = hitWorld;
     m.userData[SUN_FIELD_NORMAL_KEY] = hitNormalWorld;
+    m.userData[SUN_BAKED_KEY] = { share: sunOut, weight: bakedOut };
     // Not the voxel light volume's read: it finds cells by the geometry's position (a quad's here), and past the
     // volume's windows it would keep the flat term anyway.
     m.userData[VOLUME_READ_KEY] = false;
