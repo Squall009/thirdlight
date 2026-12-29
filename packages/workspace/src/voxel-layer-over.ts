@@ -82,7 +82,7 @@ export function layersOver(worldDir: string, m: VoxelWorldManifest, layerId: num
         return b !== null && boxes.some((x) => meets(b, x));
       });
     } else if (l.kind === 'sculpt') hit = sculptMeets(worldDir, m, l, boxes);
-    else if (LAYER_KIND_FORMS[l.kind].files === 'columns') hit = columnsMeet(worldDir, m, l, boxes);
+    else if (LAYER_KIND_FORMS[l.kind].grid !== null) hit = columnsMeet(worldDir, m, l, boxes);
     if (hit) out.push(l.id);
   }
   return out;

@@ -263,7 +263,7 @@ page in the same commit.
   region tile column at a time from a window of rows (the region writer, the fill rule `fillShapeAt`, the far cache's
   build after); an import closes the world, keeps the files it replaces aside and swaps them for its undo
   (`heightmap-import.ts`). The image work is a job of plain data (`landscape-jobs.ts`: a new world's folder, a
-  heightmap or a biome map over a world's files, a look at an image) and runs on a thread of its own
+  heightmap, a biome map or a city's maps over a world's files, a look at an image) and runs on a thread of its own
   (`backend/landscape-worker.ts`), which spreads the tiles over more threads of the same script
   (`landscapeTileThreads`: by the cores and by the memory a tile holds) and writes them in the tiles' order, so the
   files are the same however many there are. The command holds the world closed meanwhile (`VoxelWorlds.release`,
@@ -285,7 +285,11 @@ page in the same commit.
   objects' overlay, composed at read, always the top row), `heightmap` (an imported image's surface), `biome` (a
   biome id per 1 m column, blended across its border with noise, each biome's first rule that holds on the composite
   below giving the material of the top surface to its depth; a biome's rule change recompiles the regions whose grid
-  headers list it); `stamp` has a row the compile does not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
+  headers list it), `city` (a city's maps, `importCity`: a height and a material a column for the ground, and region
+  files of its buildings' cells on it. The buildings are laid out whole when the maps are read, `voxel`
+  `structures/city-building.ts`, since a facade's windows run its whole length; the maps are checked against their table
+  first, workspace `city-source.ts`, and written a region column at a time, `city-write.ts`, so the fold reads each column
+  alone); `stamp` has a row the compile does not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
   column's top surface only (an overhang's top, never the ground under it), every dither by one column hash. **Hand
   edits land only on manual layers** (`sculpt`, `height`, `paint`, `stamp`): `editVoxels` v8 names a sculpt `layer`
   (absent: the world's edit layer, the Hand edits sculpt layer made with the stack), `editLayer` v1 is a column stroke

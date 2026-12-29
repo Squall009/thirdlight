@@ -41,6 +41,7 @@ import { HeldVoxelIdsContext } from '../material/MaterialVoxelSection';
 import { freeItemId } from '../../session/project-items';
 import { VoxelBakeStatus, type FineBakeState } from '../VoxelBakeStatus';
 import { NewVoxelWorld } from '../NewVoxelWorld';
+import { CityImport } from '../CityImport';
 import { HeightmapImport } from '../HeightmapImport';
 import type { HeightmapHost } from '../../session/heightmap-import';
 import { VoxelWorldNames } from '../VoxelWorldNames';
@@ -357,7 +358,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
       const c = clientRef.current;
       if (c === null) return { ok: false, message: 'not connected' };
       const r = await c.command(op, args, c.projection.revision);
-      if (r.ok) return { ok: true, ...(r.biomeMap !== undefined ? { biomeMap: r.biomeMap } : {}) };
+      if (r.ok) return { ok: true, ...(r.biomeMap !== undefined ? { biomeMap: r.biomeMap } : {}), ...(r.city !== undefined ? { city: r.city } : {}) };
       const res = r.response as { code?: string; message?: string };
       return { ok: false, ...(res.code !== undefined ? { code: res.code } : {}), ...(res.message !== undefined ? { message: res.message } : {}) };
     },
@@ -511,6 +512,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
                       <>
                         <NewVoxelWorld entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} terrain={terrainMaterials} host={newWorldHost} />
                         <HeightmapImport entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} world={(selected.components['voxelWorld'] as { world: string }).world} terrain={terrainMaterials} biomes={props.content.biomes} host={heightmapHost} files={listProjectFiles} />
+                        <CityImport entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} world={(selected.components['voxelWorld'] as { world: string }).world} host={newWorldHost} files={listProjectFiles} />
                         <VoxelWorldNames world={(selected.components['voxelWorld'] as { world: string }).world} host={worldNamesHost} />
                         <WorldWaterFields entityId={selected.id} component={selected.components['voxelWorld'] as Record<string, unknown>} heightM={Number((selected.components['transform'] as { position?: number[] } | undefined)?.position?.[1] ?? 0)} liquids={props.structure.water.liquids} host={newWorldHost} />
                         <VoxelBakeStatus

@@ -46,6 +46,7 @@ export const OWNERS = [
   { file: 'packages/voxel/src/kit-case-catalogue.ts', roles: ['roof'], why: 'the case catalogue: the roof\'s edge cases are listed apart from the shared ones' },
   { file: 'packages/voxel/src/edge-cases.ts', roles: ['wall', 'floor', 'roof', 'foundation', 'stair', 'pillar'], why: 'which construction role dresses a shared edge first (the role spec\'s piece order)' },
   { file: 'packages/voxel/src/structures/building.ts', roles: ['wall', 'floor', 'roof', 'foundation', 'stair', 'opening'], why: 'the building generator: each part of a building is written in its role' },
+  { file: 'packages/voxel/src/structures/city-building.ts', roles: ['wall', 'floor', 'roof', 'foundation', 'stair', 'opening'], why: 'a city\'s buildings from its maps: each part of a building is written in its role' },
   { file: 'packages/voxel/src/water/level-fill.ts', roles: ['liquid'], why: 'the liquid part: the fill writes liquid and reads its own cells back' },
   { file: 'packages/voxel/src/water/body.ts', roles: ['liquid'], why: 'the liquid part: a water body owns the liquid cells it wrote' },
 ];

@@ -22,6 +22,7 @@ terrain and generated architecture: [the migration note](../migration.md#retired
 5. [Create a world](creating.md): a large world from a heightmap (the
    first step for one), `createVoxelWorld` and the `voxelWorld` component
    that puts a world in a scene.
+   [Cities](cities.md): streets and buildings from four maps and a table.
 6. [The world editor](world-editor.md): sculpt, paint, fill, splines, the
    rules, plants and copy and paste in the Scene view.
    [Layers](layers.md): a world built as a stack of sculpt, height and paint

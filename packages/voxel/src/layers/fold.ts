@@ -27,6 +27,9 @@
  * - `biome`: per column the biome after the border blend, its first rule
  *   that holds on the composite below giving the top surface's fill cells
  *   their material to its depth (biome-fold.ts);
+ * - `city`: in each column its maps cover, the ground from the layer's bottom
+ *   row up to its surface in the column's own material, air above, then the
+ *   cells of its buildings;
  * - `props`: composed at read over the compiled cells, never folded in.
  */
 import { CellDelta } from '../cell-delta';
@@ -104,6 +107,15 @@ export type FoldLayer = { readonly id: number; readonly on?: boolean } & (
       readonly blend: BiomeBlend;
       /** The biome each grid id names (an id left out passes). */
       readonly biomes: ReadonlyMap<number, BiomeFoldEntry>;
+    }
+  | {
+      readonly kind: 'city';
+      /** Its ground (CITY_GRID) by world column. */
+      readonly ground: ColumnReader;
+      /** The world row its ground starts at. */
+      readonly bottom: number;
+      /** Its buildings' cells over the box (0: none), indexed as the box. */
+      readonly cells: Uint32Array;
     }
   | { readonly kind: 'props' }
 );
@@ -216,6 +228,27 @@ function foldHeightmap(box: FoldBox, levels: ColumnReader, mask: ColumnReader | 
   return changed;
 }
 
+function foldCity(box: FoldBox, ground: ColumnReader, bottom: number, cells: Uint32Array): number {
+  if (cells.length !== box.values.length) throw new RangeError('a city layer read over another box');
+  let changed = 0;
+  for (let ix = 0; ix < box.sx; ix++) {
+    for (let iz = 0; iz < box.sz; iz++) {
+      const x = box.ox + ix;
+      const z = box.oz + iz;
+      const level = heightmapLevelCells(ground.value(0, x, z));
+      if (Number.isNaN(level)) continue;
+      const c = ix * box.sz + iz;
+      changed += groundColumn(box, c, level, bottom, ground.value(1, x, z));
+      for (let i = c * box.sy; i < (c + 1) * box.sy; i++) {
+        if (cells[i] === 0 || cells[i] === box.values[i]) continue;
+        box.values[i] = cells[i]!;
+        changed++;
+      }
+    }
+  }
+  return changed;
+}
+
 /**
  * Each spline written over the box as its writer writes it into a world: what it writes is worked out over the
  * composite as it is before that spline (the ground it reads, cells outside the box read as air), then written. The
@@ -311,6 +344,9 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
         break;
       case 'biome':
         n = foldBiome(box, l.id, l.grid, l.mask, l.blend, l.biomes, ctx.worldSeed);
+        break;
+      case 'city':
+        n = foldCity(box, l.ground, l.bottom, l.cells);
         break;
     }
     counts.set(l.id, n);

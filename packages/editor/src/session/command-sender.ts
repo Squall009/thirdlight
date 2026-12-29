@@ -11,6 +11,7 @@
 import type { CommandError, ObjectCopy } from '@thirdlight/commands';
 import { isFileWorkOp, RESOURCE_CREATING_OPS } from '@thirdlight/protocol';
 import { fileReportsOf, makeEnvelope, makeRequestId, refusalResponse, type CommandOutcome, type FileReports, type MutationResponse, type Origin } from './envelope';
+import type { CityView } from './city-import';
 import type { BiomeMapView } from './heightmap-import';
 import { CHANGE_FEED_CATCH_UP_MS, CHANGE_FEED_POLL_MS, OwnCommands, WHOLE_DOCUMENT_OPS, WORLD_REVISION_OPS } from './own-commands';
 import type { Projection } from './projection';
@@ -31,6 +32,8 @@ export interface CommandResultOk extends FileReports {
   layers?: { queued?: number; layer?: number; over?: number[] };
   /** A biome map's import: its colour report. */
   biomeMap?: BiomeMapView;
+  /** A city's import: what it made. */
+  city?: CityView;
 }
 export type CommandResult = CommandResultOk | { ok: false; response: MutationResponse };
 
@@ -206,7 +209,8 @@ export class CommandSender {
         const terrain = (r as { terrain?: CommandResultOk['terrain'] }).terrain;
         const layers = (r as { layers?: CommandResultOk['layers'] }).layers;
         const biomeMap = (r as { biomeMap?: BiomeMapView }).biomeMap;
-        return { ok: true, revision: r.revision, change: r.change, ...(layers !== undefined ? { layers } : {}), ...(biomeMap !== undefined ? { biomeMap } : {}), ...(typeof createdId === 'string' ? { createdId } : {}), ...(copies !== undefined ? { copies } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...fileReportsOf(r), ...(terrain !== undefined ? { terrain } : {}) };
+        const city = (r as { city?: CityView }).city;
+        return { ok: true, revision: r.revision, change: r.change, ...(layers !== undefined ? { layers } : {}), ...(biomeMap !== undefined ? { biomeMap } : {}), ...(city !== undefined ? { city } : {}), ...(typeof createdId === 'string' ? { createdId } : {}), ...(copies !== undefined ? { copies } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...fileReportsOf(r), ...(terrain !== undefined ? { terrain } : {}) };
       }
       if (r.code === 'revision_conflict') {
         const current = r.currentRevision ?? -1;

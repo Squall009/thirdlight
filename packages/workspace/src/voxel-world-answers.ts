@@ -107,6 +107,18 @@ export type VoxelWorldOpArgs =
       args: { world: string; layer?: number } & BiomeMapArgs;
     }
   | {
+      op: 'importCity';
+      /**
+       * A city's folder (`folder`, in the game folder: `ground.png`, `buildings.png`, `roofs.png`, `surface.png` and
+       * `city.json`, city-source.ts) made into the world's city layer: the one `layer` names, else its lowest, else a
+       * new one above its highest heightmap or biome layer (a world that is no stack becomes one first). Its ground
+       * replaces the layers' below over the maps' extent, and its buildings stand on it. Everything is checked before
+       * any write. Sent again after the maps changed, it writes the same layer again. One undo step on the project's
+       * line; the answer's `city` counts what it made.
+       */
+      args: { world: string; layer?: number; folder: string };
+    }
+  | {
       op: 'importHeightmap';
       /**
        * A heightmap written into the world `voxels/<world>/` over the image's extent (the fields as a heightmap start's:
@@ -261,6 +273,23 @@ export type VoxelWorldOpArgs =
     };
 
 /** Why a world, a file or a command was refused. */
+/** What a city import made. */
+export interface CityReport {
+  /** The maps' pixels (0.5 m columns). */
+  readonly width: number;
+  readonly height: number;
+  readonly buildings: number;
+  /** Buildings one can walk into, those given a door and those given stairs. */
+  readonly open: number;
+  readonly doors: number;
+  readonly stairs: number;
+  /** Open buildings with no straight wall a door fits in, and those of several storeys no part of which holds the stairs, by number. */
+  readonly withoutDoor: readonly number[];
+  readonly withoutStairs: readonly number[];
+  /** Cells of the buildings. */
+  readonly cells: number;
+}
+
 export interface VoxelWorldError {
   readonly code: string;
   readonly cls: 'validation' | 'conflict' | 'not_found' | 'internal';
@@ -535,6 +564,8 @@ export interface VoxelCommandApplied {
   readonly materials?: Readonly<Record<string, number>>;
   /** `importBiomeMap` (and a layers start with a biome map): the map's colour report (biome-map.ts). */
   readonly biomeMap?: BiomeMapReport;
+  /** `importCity`: what the city's maps made. */
+  readonly city?: CityReport;
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
   /** The prop overlays' writes that followed the step (each its own answer, on the editor's feed too). */

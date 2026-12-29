@@ -62,6 +62,8 @@ export const LAYER_KIND_TABLE: Readonly<Record<LayerKind, LayerKindRow>> = Objec
   heightmap: { ...LAYER_KIND_FORMS.heightmap, compositeReach: none, sourceReach: none, brush: opsOf('heightmap'), dirties: 'image', folded: true },
   // Its rules read the surface fields' distances (8 m) round a column; its border blend reads its own grid over the blend's width.
   biome: { ...LAYER_KIND_FORMS.biome, compositeReach: () => SURFACE_PAD_CELLS, sourceReach: blendColumns, brush: opsOf('biome'), dirties: 'tiles', folded: true },
+  // Laid out whole when its maps are read (its facades run across columns): the fold reads each column's own ground and cells.
+  city: { ...LAYER_KIND_FORMS.city, compositeReach: none, sourceReach: none, brush: null, dirties: 'image', folded: true },
 });
 
 // Every kind is a row, and a manual kind is one hands can edit.

@@ -1,8 +1,19 @@
-# Command op arguments (revertPrefabOverrides to writeKitTestScene)
+# Command op arguments (renameVoxelWorld to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-renameVoxelWorld"></a>
+## renameVoxelWorld
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A new name a folder already holds, or that objects of the scenes name, is refused with `world_exists`; a bad name or the same name with `invalid_request`; a name that holds no world with `world_not_found`. It takes no `expectedRevision`. The folder and its far cache move to the new name and every object naming the world is pointed at it by `setComponent` commands run with it (answered in `scenes`, each on the change feed): one undo step that takes both back, names and files; its redo renames again. The answer's `world` is the new name and `moved` `{from, to}`. A world's strokes made before still on the undo line are skipped (named) at the next step. The editor sends it from a voxel world object's **Rename world…** in the Inspector.
+
+Arguments (`args`):
+
+```ts
+{ world: string; to: string }
+```
 
 <a id="op-revertPrefabOverrides"></a>
 ## revertPrefabOverrides

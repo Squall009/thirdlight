@@ -27,8 +27,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to renameVoxelWorld)](ops-detail-a-r.md) | 68 sections |
-| [Command op arguments (revertPrefabOverrides to writeKitTestScene)](ops-detail-r-w.md) | 53 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to renameScene)](ops-detail-a-r.md) | 68 sections |
+| [Command op arguments (renameVoxelWorld to writeKitTestScene)](ops-detail-r-w.md) | 54 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodEdit)](types-a-f.md) | 100 sections |
 | [Types (FloodValue to OwnedComponent)](types-f-o.md) | 95 sections |
 | [Types (PackedChannel to SpriteDirectionFrames)](types-p-s.md) | 97 sections |

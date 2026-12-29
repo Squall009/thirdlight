@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to renameVoxelWorld)
+# Command op arguments (acknowledgeBehaviorTrust to renameScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -640,6 +640,17 @@ Arguments (`args`):
 
 Types: [`BiomeMapArgs`](types-a-f.md#type-biome-map-args).
 
+<a id="op-importCity"></a>
+## importCity
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A city's folder of the game folder (`folder`: `ground.png`, `buildings.png` and `roofs.png` of 16 bits, `surface.png` of 8 bits, all of one size, a pixel a 0.5 m column, and `city.json`, format 1) made into a world's city layer: the one `layer` names (refused `layer_wrong_kind` unless a city layer), else the stack's lowest, else a new one above its highest heightmap or biome layer (a world that is no stack yet becomes one first). Its ground replaces what lies below over the maps' extent; its buildings get foundations, walls, windows, flat roofs, and the open ones floors, a door and stairs. The table's materials are the project's, by id or name (`surfaces` of use terrain; `wall`, `glass`, `roof` of use construction). Everything is checked before anything is written: `city_invalid` says what does not agree, where first and how often; a missing or unreadable file is `city_unreadable`; a world no folder holds `world_not_found`; while a Play reads the world `world_in_play`. Sent again after the maps changed it writes the same layer again. The answer's `city` counts the buildings, the open ones, their doors and stairs, and lists those without (`withoutDoor`, `withoutStairs`). One undo step: undo puts the layer's files and the stack back, redo the import's. The format: `features/voxel/cities`. The editor sends it from a voxel world object's **Import city…** in the Inspector.
+
+Arguments (`args`):
+
+```ts
+{ world: string; layer?: number; folder: string }
+```
+
 <a id="op-importHeightmap"></a>
 ## importHeightmap
 
@@ -972,15 +983,4 @@ type SceneIndexArgs =
   | { op: 'renameScene'; sceneId: string; name: string }
   | { op: 'deleteScene'; sceneId: string }
   | { op: 'setStartScenes'; sceneIds: string[] };
-```
-
-<a id="op-renameVoxelWorld"></a>
-## renameVoxelWorld
-
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A new name a folder already holds, or that objects of the scenes name, is refused with `world_exists`; a bad name or the same name with `invalid_request`; a name that holds no world with `world_not_found`. It takes no `expectedRevision`. The folder and its far cache move to the new name and every object naming the world is pointed at it by `setComponent` commands run with it (answered in `scenes`, each on the change feed): one undo step that takes both back, names and files; its redo renames again. The answer's `world` is the new name and `moved` `{from, to}`. A world's strokes made before still on the undo line are skipped (named) at the next step. The editor sends it from a voxel world object's **Rename world…** in the Inspector.
-
-Arguments (`args`):
-
-```ts
-{ world: string; to: string }
 ```

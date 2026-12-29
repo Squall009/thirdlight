@@ -14,18 +14,23 @@
  *   (`c.<x>.<z>.vxc`) for a 2D layer with a grid, `stamps.json` for a stamp
  *   layer, none for the rest. A listed file missing is damage, never empty;
  *   a region column with no file is one where the layer passes.
+ *   A city layer lists both: its ground's column grids and its buildings'
+ *   region files.
  * - `mask` (2D layers only): `{ on, files }`, its `m.<x>.<z>.vxc` grids.
  * - `settings`, by kind: `paint` `{ depthM }`; `heightmap` the import's
  *   spec (`image`, `metresPerPixel`, `origin`, `heights`, `noData?`,
  *   `material`, `size?`) with the image's `digest` and the ground's `bottom`
  *   (metres); `biome` `{ blend: { widthM, jitterM, seed }, biomes: [{ id,
  *   biome }], nextBiome }` (its grid's u16 ids mapped to biome resources, 0
- *   none and never listed, never reused); `{}` for the others.
+ *   none and never listed, never reused); `city` `{ folder, digest, origin,
+ *   size, bottom }` (the maps' folder in the game folder, the digest of its
+ *   five files, where its first pixel lies in metres, its pixels, and the
+ *   ground's bottom in metres); `{}` for the others.
  */
 import { ID_RE, type BiomeDef } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
 import { BASE_LAYER_ID, BIOME_BLEND_DEFAULTS, BIOME_ID_MAX, editLayerOf, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, parseColumnGridFileName, parseRegionFileName, type LayerKind, type RegionLayout, type VoxelEditCommand } from '@thirdlight/voxel';
-import { parseHeightmapSpec, type HeightmapSpec } from './heightmap-source';
+import { parseHeightmapSpec, projectPath, type HeightmapSpec } from './heightmap-source';
 import { refuse, type VoxelWorldError } from './voxel-world-answers';
 import type { LayerBiomes } from './voxel-layer-column';
 
@@ -65,6 +70,19 @@ export interface BiomeLayerSettings {
   readonly nextBiome: number;
 }
 
+export interface CityLayerSettings {
+  /** The folder of the city's maps, in the game folder. */
+  readonly folder: string;
+  /** The digest of its files (64 hex digits) when the layer was set. */
+  readonly digest: string;
+  /** Metres: where the maps' first pixel's outer corner lies on x and z. */
+  readonly origin: readonly [number, number];
+  /** The maps' width and height in pixels (a pixel is a 0.5 m column). */
+  readonly size: readonly [number, number];
+  /** Where the ground starts, metres. */
+  readonly bottom: number;
+}
+
 type NoSettings = Readonly<Record<string, never>>;
 
 interface LayerCommon {
@@ -77,10 +95,11 @@ interface LayerCommon {
 
 export type VoxelLayer = LayerCommon &
   (
-    | { readonly kind: Exclude<LayerKind, 'paint' | 'heightmap' | 'biome'>; readonly settings: NoSettings }
+    | { readonly kind: Exclude<LayerKind, 'paint' | 'heightmap' | 'biome' | 'city'>; readonly settings: NoSettings }
     | { readonly kind: 'paint'; readonly settings: PaintLayerSettings }
     | { readonly kind: 'heightmap'; readonly settings: HeightmapLayerSettings }
     | { readonly kind: 'biome'; readonly settings: BiomeLayerSettings }
+    | { readonly kind: 'city'; readonly settings: CityLayerSettings }
   );
 
 type Json = Record<string, unknown>;
@@ -136,6 +155,16 @@ function parseSettings(kind: LayerKind, v: unknown, at: string): VoxelLayer['set
       });
       return { blend: { widthM: b.widthM, jitterM: b.jitterM, seed: b.seed }, biomes, nextBiome: next };
     }
+    case 'city': {
+      exactly(v, at, ['folder', 'digest', 'origin', 'size', 'bottom']);
+      if (!projectPath(v.folder)) throw new Error(`${at}.folder is a folder of the game folder`);
+      if (typeof v.digest !== 'string' || !/^[0-9a-f]{64}$/.test(v.digest)) throw new Error(`${at}.digest is the files' digest (64 hex digits)`);
+      const [origin, size] = [v.origin, v.size];
+      if (!Array.isArray(origin) || origin.length !== 2 || !origin.every(finite)) throw new Error(`${at}.origin is [x, z] metres`);
+      if (!Array.isArray(size) || size.length !== 2 || !size.every((n) => Number.isInteger(n) && n > 0)) throw new Error(`${at}.size is [width, height] pixels`);
+      if (!finite(v.bottom)) throw new Error(`${at}.bottom is the metres the ground starts at`);
+      return { folder: v.folder, digest: v.digest, origin: [origin[0]!, origin[1]!], size: [size[0] as number, size[1] as number], bottom: v.bottom };
+    }
     default:
       exactly(v, at, []);
       return {};
@@ -149,6 +178,8 @@ function fileTest(kind: LayerKind, layout: RegionLayout): { ok: (n: string) => b
       return kind === 'sculpt' ? { ok: (n) => parseRegionFileName(layout, n) !== null || parseRegionFileName(layout, n, 'd') !== null, what: `${layout} region files (r. and d.)` } : { ok: (n) => parseRegionFileName(layout, n) !== null, what: `${layout} region files` };
     case 'columns':
       return { ok: (n) => parseColumnGridFileName(n)?.file === 'c', what: 'column grids (c.<x>.<z>.vxc)' };
+    case 'columns+regions':
+      return { ok: (n) => parseColumnGridFileName(n)?.file === 'c' || parseRegionFileName(layout, n) !== null, what: `column grids (c.<x>.<z>.vxc) and ${layout} region files` };
     case 'stamps':
       return { ok: (n) => n === LAYER_STAMPS_FILE, what: LAYER_STAMPS_FILE };
     case 'none':
@@ -211,6 +242,9 @@ export function layerJson(l: VoxelLayer): Json {
   } else if (l.kind === 'biome') {
     const s = l.settings;
     settings = { blend: { widthM: s.blend.widthM, jitterM: s.blend.jitterM, seed: s.blend.seed }, biomes: s.biomes.map((b) => ({ id: b.id, biome: b.biome })), nextBiome: s.nextBiome };
+  } else if (l.kind === 'city') {
+    const s = l.settings;
+    settings = { folder: s.folder, digest: s.digest, origin: [s.origin[0], s.origin[1]], size: [s.size[0], s.size[1]], bottom: s.bottom };
   }
   return { id: l.id, kind: l.kind, name: l.name, on: l.on, files: [...l.files], ...(l.mask !== undefined ? { mask: { on: l.mask.on, files: [...l.mask.files] } } : {}), settings };
 }
@@ -260,6 +294,21 @@ export function biomeLayerPlace(layers: readonly VoxelLayer[]): number {
   let at = 1;
   layers.forEach((l, i) => {
     if (l.kind === 'heightmap') at = i + 1;
+  });
+  return at;
+}
+
+/** A city layer's name when an import makes it. */
+export const CITY_LAYER_NAME = 'City';
+
+/**
+ * Where a new city layer goes in a stack: above the highest heightmap or biome layer, else just above the base, so its
+ * ground replaces theirs and every manual layer and spline stays over it.
+ */
+export function cityLayerPlace(layers: readonly VoxelLayer[]): number {
+  let at = 1;
+  layers.forEach((l, i) => {
+    if (l.kind === 'heightmap' || l.kind === 'biome') at = i + 1;
   });
   return at;
 }

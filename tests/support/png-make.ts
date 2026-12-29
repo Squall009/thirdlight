@@ -16,3 +16,15 @@ export function makePng(w: number, h: number, color: (x: number, y: number) => [
   return Buffer.concat([PNG_SIGNATURE, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]);
 }
 
+
+/** A w×h grey PNG of 8 or 16 bits a pixel, its samples given row by row. */
+export function makeGreyPng(w: number, h: number, depth: 8 | 16, samples: ArrayLike<number>): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = depth;
+  const bytes = depth / 8;
+  const raw = Buffer.alloc(h * (w * bytes + 1));
+  for (let k = 0; k < w * h; k += 1) raw.writeUIntBE(samples[k]!, Math.floor(k / w) * (w * bytes + 1) + 1 + (k % w) * bytes, bytes);
+  return Buffer.concat([PNG_SIGNATURE, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]);
+}
