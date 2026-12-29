@@ -17,7 +17,7 @@ import { ShadowAtlasPlan } from './shadow-atlas';
 import { AdapterShadowAtlas, viewsHolding, type AtlasLight } from './shadow-atlas-draw';
 import { CUBE_DIRECTIONS, CUBE_FACES, placeCubeFace } from './shadow-cube';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY } from './shadow-casters';
-import { recordingRenderer } from './shadow-renderer-fixture';
+import { recordingRenderer, type RecordedRender } from './shadow-renderer-fixture';
 
 const SIDE = 2048;
 const FACES = [0, 1, 2, 3, 4, 5];
@@ -77,6 +77,8 @@ function lamps(scene: THREE.Scene, heard: SceneMovers | null = null) {
     renderer,
     changes,
     cameras,
+    /** Every render of the last frame: those of the scene, and of a tile's quad alone. */
+    renders,
     /** How large a lamp's tiles are (a share of the atlas). */
     sizeOf: (lamp: Lamp): number => atlas.shadows.data[input.shadow[lamp.slot]! * 4 + 19]!,
     point(x: number, z: number, reach = 10, range = reach): Lamp {
@@ -556,6 +558,8 @@ if (r.target !== [...shown.keys()][0]) layers = tiles;
         renderObject(o);
       };
       let atlas: THREE.RenderTarget | null = null;
+      /** The renders of the last frame, and the names of what each drew. */
+      const last: { of: RecordedRender; names: string[] }[] = [];
       /** What a frame draws apart, and over the copy or at once: names, each once. */
       const frame = (): { apart: string[]; atlas: string[]; views: number } => {
         copies.clear();
@@ -563,9 +567,13 @@ if (r.target !== [...shown.keys()][0]) layers = tiles;
         movers.update();
         const renders = s.frame();
         const out = { apart: new Set<string>(), atlas: new Set<string>() };
-        for (const r of renders) {
-          atlas ??= r.target;
-          for (const o of r.drawn) for (const n of (copies.get(o) === undefined ? [o.name] : copies.get(o)!.shift()!)) (r.target === atlas ? out.atlas : out.apart).add(n);
+        last.length = 0;
+        for (const of of s.renders) {
+          const names = of.drawn.flatMap((o) => (copies.get(o) === undefined ? [o.name] : copies.get(o)!.shift()!));
+          last.push({ of, names });
+          if (of.scene !== scene) continue;
+          atlas ??= of.target;
+          for (const n of names) (of.target === atlas ? out.atlas : out.apart).add(n);
         }
         return { apart: [...out.apart].filter((n) => !n.startsWith('shadow')).sort(), atlas: [...out.atlas].filter((n) => !n.startsWith('shadow')).sort(), views: renders.length };
       };
@@ -575,7 +583,7 @@ if (r.target !== [...shown.keys()][0]) layers = tiles;
         move(walker, 3 + (step % 7) * 0.2, 3);
         return frame();
       };
-      return { scene, crates, walk, move, walker, frame, made, show, hide };
+      return { scene, crates, walk, move, walker, frame, last, made, show, hide };
     }
     const CRATES = Array.from({ length: 6 }, (_, i) => `crate ${i}`);
 
@@ -605,8 +613,89 @@ if (r.target !== [...shown.keys()][0]) layers = tiles;
       const pause = Array.from({ length: 30 }, () => walk());
       expect(pause.flatMap((f) => f.apart)).toEqual([]);
       const rest = Array.from({ length: 70 }, () => walk());
-      expect(rest.flatMap((f) => f.apart)).toContain('crate 2');
+      // Then it alone is drawn, over those that are there.
+      expect(new Set(rest.flatMap((f) => f.apart))).toEqual(new Set(['crate 2']));
       expect(walk()).toMatchObject({ apart: [], atlas: ['walker'] });
+    });
+
+    it('shows each where it is and nowhere else in the end, however they are pushed, come to rest, go and come back', () => {
+      const { scene, crates, walk, walker, move, frame, last, show, hide } = placed();
+      let s0 = 5;
+      const next = (): number => ((s0 = (Math.imul(s0, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32;
+      // (Eighths of a metre: a batch holds them exactly, so its copies are told apart by where they stand.)
+      const somewhere = (): number => 3 + Math.round((next() - 0.5) * 64) / 8;
+      const things = [...crates, scene.getObjectByName('barrel') as THREE.Mesh];
+      const cast = [...things, walker];
+      const away = new Set<THREE.Mesh>();
+      const placeOf = (o: THREE.Object3D): string => `${o.name} at ${o.matrixWorld.elements[12]!.toFixed(3)} ${o.matrixWorld.elements[14]!.toFixed(3)}`;
+      /** What a texture shows where: the middle of what, and the texel it is on. */
+      interface Mark {
+        readonly what: string;
+        readonly u: number;
+        readonly v: number;
+      }
+      /** The middle of `o` as `of` draws it (null: beside its tile). */
+      const markOf = (of: RecordedRender, o: THREE.Object3D): Mark | null => {
+        const at = new THREE.Vector4(o.matrixWorld.elements[12], o.matrixWorld.elements[13], o.matrixWorld.elements[14], 1).applyMatrix4(of.projects);
+        const [x, y, w, h] = of.tile as [number, number, number, number];
+        const [ax, ay] = [at.x / at.w, at.y / at.w];
+        return at.w > 0 && Math.abs(ax) < 1 && Math.abs(ay) < 1 ? { what: placeOf(o), u: x + ((ax + 1) / 2) * w, v: y + ((1 - ay) / 2) * h } : null;
+      };
+      const within = (of: RecordedRender) => ({ u, v }: Mark): boolean => u >= of.tile[0]! && u < of.tile[0]! + of.tile[2]! && v >= of.tile[1]! && v < of.tile[1]! + of.tile[3]!;
+      const shown = new Map<THREE.RenderTarget | null, Mark[]>();
+      /** The views as they were last drawn whole into the atlas, by tile. */
+      const views = new Map<string, RecordedRender>();
+      let atlas: THREE.RenderTarget | null = null;
+      let [patches, over] = [0, 0];
+      const note = (): void => {
+        for (const { of, names } of last) {
+          if (of.tile[2] === 1) continue;
+          atlas ??= of.target;
+          const quad = names.find((n) => n.startsWith('shadow atlas'));
+          let marks = shown.get(of.target) ?? [];
+          if (quad === undefined) over += 1;
+          else marks = marks.filter((m) => !within(of)(m));
+          if (quad === 'shadow atlas standing') marks.push(...[...shown].filter(([t]) => t !== atlas).flatMap(([, held]) => held.filter(within(of))));
+          if (of.tile[2] !== of.tile[3]) patches += 1;
+          else if (of.target === atlas && quad !== undefined && of.tile[2] !== SIDE) views.set(of.tile.join(), of);
+          for (const n of names) {
+            const o = cast.find((t) => t.name === n);
+            const mark = o === undefined ? null : markOf(of, o);
+            if (mark !== null) marks.push(mark);
+          }
+          shown.set(of.target, marks);
+        }
+      };
+      for (let f = 0; f < 6000; f += 1) {
+        const o = things[Math.floor(next() * things.length)]!;
+        if (next() < 0.01) {
+          if (away.delete(o)) show(o);
+          else if (next() < 0.3) {
+            away.add(o);
+            hide(o);
+          } else move(o, somewhere(), somewhere());
+        }
+        walk();
+        note();
+      }
+      for (const o of away) show(o);
+      // The walker goes on round the lamp until all of them stand again, so that every view is drawn once more.
+      for (let f = 0; f < 2400; f += 1) {
+        move(walker, 3 + 3 * Math.cos(f / 40), 3 + 3 * Math.sin(f / 40));
+        frame();
+        note();
+      }
+      expect(patches).toBeGreaterThan(10);
+      expect(over).toBeGreaterThan(10);
+      expect(views.size).toBe(6);
+      const list = (marks: readonly Mark[]): string[] => [...new Set(marks.map((m) => `${m.what}: ${m.u.toFixed(1)} ${m.v.toFixed(1)}`))].sort();
+      let seen = 0;
+      for (const of of views.values()) {
+        const there = cast.flatMap((o) => markOf(of, o) ?? []);
+        seen += there.length;
+        expect(list(shown.get(atlas)!.filter(within(of)))).toEqual(list(there));
+      }
+      expect(seen).toBe(cast.length);
     });
 
     /** A lantern of two levels of detail under the lamp, and how to have it drawn in the other. */

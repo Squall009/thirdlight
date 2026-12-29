@@ -56,9 +56,11 @@
  *   their depth from there (one quad, in place of the wipe) and draws only
  *   what moves over it. What stands is what is marked static
  *   (`isStaticCaster`) and any placed model that has not moved for a while
- *   (`scene-movers.ts`). They are drawn there again when a static change is
- *   reported in the view, when one of those not marked static is gone, stands
- *   elsewhere or wears something else, or when the light moved. A light that
+ *   (`scene-movers.ts`). One of those not marked static that comes to stand
+ *   is drawn over them, by itself; where one is gone, stands no more or wears
+ *   something else, its place alone is drawn again (`stood-in-view.ts`): the
+ *   pieces of what broke come to rest one after another. All of them are drawn
+ *   there again when the light moved, or something changed nobody knows where. A light that
  *   moves all the time, or stands in a place still being built, never comes
  *   to the second time: its casters are drawn at once, as in a view nothing
  *   moves in. The texture, as large as the atlas, is made at the first need.
@@ -101,7 +103,7 @@ import { buildingAhead } from './node-builds';
 import type { InstanceOcclusion } from './occlusion-instances';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { passCastersOf } from './pass-casters';
-import { PassDrawList, type CasterPart, type StandsSince } from './pass-draw-list';
+import { PassDrawList, thingOf, type CasterPart, type StandsSince } from './pass-draw-list';
 import type { FrameMovers } from './scene-movers';
 import { ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { AREA_BACK_FACE, CUBE_FACES, cubeDepthTerms, placeCubeFace } from './shadow-cube';
@@ -109,6 +111,7 @@ import { BOX_NUMBERS, castsNear, isPreCompiling, isStaticCaster, type LocalShado
 import { lampPatchesOn, seesPart, ViewPatch } from './shadow-patch';
 import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
 import { CastersAlone } from './shadow-warm';
+import { CameToStand, StoodInView } from './stood-in-view';
 
 const TSL: N = TSLTyped;
 const { ivec2, screenCoordinate, textureLoad } = TSL;
@@ -197,6 +200,9 @@ class AtlasTarget {
   private readonly rect = { x: 0, y: 0, width: 0, height: 0 };
   private readonly partCamera = new THREE.PerspectiveCamera();
   private readonly patchLeftOut = new LeftOutDraws();
+  /** What came to stand in the view looked at now, and whether the pass at hand is for that alone. */
+  private readonly came = new CameToStand();
+  private onlyCame = false;
 
   constructor(
     readonly side: number,
@@ -331,6 +337,7 @@ class AtlasTarget {
 
   /** Whether the part drawn now takes `object`. */
   private takes(object: THREE.Object3D): boolean {
+    if (this.onlyCame) return this.came.things.has(thingOf(object));
     return this.part === 'all' || this.list.stands(object) === (this.part === 'standing');
   }
 
@@ -362,14 +369,38 @@ class AtlasTarget {
 
   /**
    * Whether `layer` holds the casters of `d`'s view that stand but for what was reported to have changed, with its
-   * place: they are drawn again there alone.
+   * place, and for what came to stand there or stands no more: the places of those that changed or are gone are drawn
+   * again alone, and what is new is drawn over it.
    */
   private patched(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, layer: StandingLayer, target: THREE.RenderTarget): boolean {
-    if (layer.changed.empty || layer.tile !== d.tile || layer.seen !== view.layers.mask || layer.unmarked !== this.list.unmarkedNear(d.reach)) return false;
+    if (layer.tile !== d.tile || layer.seen !== view.layers.mask || !lampPatchesOn()) return false;
+    const { came } = this;
+    const unmarked = this.list.unmarkedNear(d.reach);
+    const others = layer.unmarked !== unmarked;
+    if (!others && layer.changed.empty) return false;
+    came.clear();
+    if (others) {
+      layer.unmarked = unmarked;
+      layer.stood.compare(this.list, d.reach, d.camera, came, layer.changed);
+    }
     this.patch(renderer, scene, view, d, target, 'standing', layer.leftOut);
+    if (came.seen) this.over(renderer, scene, view, d, target, layer.leftOut);
+    came.clear();
     // (Where levels changed too, the rest of the tile shows the old ones: they still wait to be drawn.)
     if (!layer.relevelled) layer.casters = this.steady(layer, d);
     return true;
+  }
+
+  /** What came to stand in `d`'s view, over what its place in `target` holds. */
+  private over(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, target: THREE.RenderTarget, leftOut: LeftOutDraws): void {
+    this.onlyCame = true;
+    try {
+      this.tile(renderer, scene, view, d, target, 'standing', null, this.patchLeftOut);
+    } finally {
+      this.onlyCame = false;
+    }
+    leftOut.take(this.patchLeftOut);
+    this.patchesDrawn += 1;
   }
 
   /** `part` of the casters of `d`'s view into the part of its tile of `target` in which something changed. */
@@ -389,6 +420,7 @@ class AtlasTarget {
     layer.tile = d.tile;
     layer.casters = this.steady(layer, d);
     layer.unmarked = this.list.unmarkedNear(d.reach);
+    if (lampPatchesOn()) layer.stood.take(this.list, d.reach);
     layer.seen = view.layers.mask;
     layer.relevelled = false;
     layer.settled = layer.waited = 0;
@@ -397,8 +429,12 @@ class AtlasTarget {
     this.layersDrawn += 1;
   }
 
-  /** One view into its tile of `target`: `quad`, then `part` of its casters over it (null: three walks the scene for all of them). What is left out for want of a pipeline goes into `leftOut`. `rect`: only that part of the tile. */
-  private tile(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, target: THREE.RenderTarget, part: CasterPart | null, quad: DepthQuad, leftOut: LeftOutDraws, rect: TexelRect | null = null): void {
+  /**
+   * One view into its tile of `target`: `quad` (null: over what is there), then `part` of its casters over it (null:
+   * three walks the scene for all of them). What is left out for want of a pipeline goes into `leftOut`. `rect`: only
+   * that part of the tile.
+   */
+  private tile(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, target: THREE.RenderTarget, part: CasterPart | null, quad: DepthQuad | null, leftOut: LeftOutDraws, rect: TexelRect | null = null): void {
     const { tile, mask, reach } = d;
     let { camera } = d;
     if (rect === null) {
@@ -417,8 +453,8 @@ class AtlasTarget {
     this.standIn.shadow.camera = camera;
     this.mask = mask;
     this.part = part ?? 'all';
-    this.quad = quad;
-    this.laid = false;
+    this.laid = quad === null;
+    if (quad !== null) this.quad = quad;
     const host = scene.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
     const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
     if (merged !== null) {
@@ -426,12 +462,13 @@ class AtlasTarget {
       this.mergedDraws = merged;
     }
     leftOut.clear();
-    if (part !== null) this.list.beginCastersNear(reach, part);
+    if (this.onlyCame) this.list.beginThese(this.came.draws);
+    else if (part !== null) this.list.beginCastersNear(reach, part);
     try {
       notingLeftOut(renderer, leftOut, () => {
         renderer.render(scene, camera);
         // Nothing in the tile's view to draw: the quad alone.
-        if (!this.laid) renderer.render(quad.scene, camera);
+        if (quad !== null && !this.laid) renderer.render(quad.scene, camera);
       });
     } finally {
       this.list.end();
@@ -609,6 +646,8 @@ interface StandingLayer {
   stillSeen: number;
   /** Whether something in the view is drawn in another level of detail since `tile` was drawn whole. */
   relevelled: boolean;
+  /** Those of them that are not marked static, one by one. */
+  readonly stood: StoodInView;
   /** Where static casters changed since the view was drawn: what its next drawing takes in, and what is gathered for a later one. */
   readonly changed: ViewPatch;
   readonly coming: ViewPatch;
@@ -617,6 +656,7 @@ interface StandingLayer {
 /** A view's camera moved, or it is not told of what changes in it. */
 function forgetLayer(l: StandingLayer): void {
   l.tile = l.whole = l.still = null;
+  l.stood.clear();
   l.changed.clear();
   l.coming.clear();
 }
@@ -966,7 +1006,7 @@ export class AdapterShadowAtlas {
         frusta: cameras.map(() => new THREE.Frustum()),
         reach: new THREE.Sphere(),
         leftOut: cameras.map(() => new LeftOutDraws()),
-        layers: cameras.map(() => ({ tile: null, casters: 0, unmarked: 0, seen: 0, levels: 0, next: 0, settled: 0, waited: 0, leftOut: new LeftOutDraws(), whole: null, still: null, stillSeen: 0, relevelled: false, changed: new ViewPatch(), coming: new ViewPatch() })),
+        layers: cameras.map(() => ({ tile: null, casters: 0, unmarked: 0, seen: 0, levels: 0, next: 0, settled: 0, waited: 0, leftOut: new LeftOutDraws(), whole: null, still: null, stillSeen: 0, relevelled: false, stood: new StoodInView(), changed: new ViewPatch(), coming: new ViewPatch() })),
         stirred: 0,
         relevelled: 0,
         relevelledAt: 0,

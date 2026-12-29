@@ -1069,7 +1069,10 @@ page in the same commit.
   (`cached-shadow-patch.ts`) and the lamp faces it reaches are drawn again (the cached map once the followed square takes texels there: a change under the static map's rim waits for the square or the next drawing; one place at a time, the nearest to the eye first, and not in a frame that has no time left; the whole map where a place is a good part of it or many wait), once a frame whatever the count (a part that casts no shadow reports
   nothing); a lamp's view keeps the depth of the casters that stand in a second layer at its place in the atlas and
   draws only those that move over it (`shadow-atlas-draw.ts`, `scene-movers.ts`; a plant past its wind's reach and
-  the interaction field's, `INTERACTION_REACH_M`, stands like any mesh, in the cached map as well); a moving sun draws the cached map again each time it has turned past the lighting tier's
+  the interaction field's, `INTERACTION_REACH_M`, stands like any mesh, in the cached map as well), and of that layer
+  only the rectangle in which something changed or stands no more is wiped and drawn again (`shadow-patch.ts`), while
+  what comes to stand goes over it by itself (`stood-in-view.ts`; `?lampPatches=off` draws the layer whole each time,
+  to compare); a moving sun draws the cached map again each time it has turned past the lighting tier's
   `staticShadowTurnDeg` (0.25° at low, where a fast day's far shadows move in small steps; 0.05° at medium and high);
   on a step across the light with no turn past `staticShadowTurnDeg`, the same depth window (across-the-light steps
   keep the current window while the followed point stays inside its pad so shifting never moves the near/far planes

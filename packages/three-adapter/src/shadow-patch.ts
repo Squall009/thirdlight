@@ -55,6 +55,12 @@ export class ViewPatch {
     other.clear();
   }
 
+  /** Something changed, nobody knows where. */
+  addAll(): void {
+    this.minX = this.minY = -1;
+    this.maxX = this.maxY = 1;
+  }
+
   /** Something changed within the box from `min` to `max` (world), as `camera` sees it. */
   add(camera: THREE.PerspectiveCamera, min: THREE.Vector3, max: THREE.Vector3): void {
     const e = _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;

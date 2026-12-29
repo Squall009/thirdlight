@@ -72,6 +72,9 @@ export type StandsSince = (o: THREE.Object3D) => number;
 /** Nobody knows of any: only what is marked static stands. */
 const NONE_STANDS: StandsSince = () => 0;
 
+/** What a caster is told apart by: the thing it is a level of detail of, else itself. */
+export const thingOf = (o: THREE.Object3D): THREE.Object3D => (o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined) ?? o;
+
 /** Of a caster: it does not stand. */
 const MOVES = -1;
 
@@ -230,6 +233,16 @@ export class PassDrawList {
     this.hand();
   }
 
+  /** The next render of the scene looks through `draws` alone, until {@link end} (after {@link collectCasters}). */
+  beginThese(draws: readonly THREE.Object3D[]): void {
+    if (!this.free()) return;
+    const { handed, whole } = this;
+    handed.length = 0;
+    for (let i = 0; i < whole.length; i += 1) handed.push(whole[i]!);
+    for (let i = 0; i < draws.length; i += 1) if (!whole.includes(draws[i]!)) handed.push(draws[i]!);
+    this.hand();
+  }
+
   /** Whether `o` stands: it is marked static, or was not moved for a while (after {@link collectCasters}). */
   stands(o: THREE.Object3D): boolean {
     return isStaticCaster(o) || this.standsSince(o) !== 0;
@@ -253,33 +266,48 @@ export class PassDrawList {
     const near = this.nearTo(region);
     if (near.unmarked !== null) return near.unmarked;
     let sum = 0;
-    this.eachStanding(near, (o) => {
-      const since = isStaticCaster(o) ? 0 : this.standsSince(o);
-      if (since === 0) return;
-      const lod = o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined;
-      if (lod === undefined) sum = (sum + lookOf(o, since)) | 0;
-      else if (!_lods.has(lod)) {
-        _lods.add(lod);
-        sum = (sum + spread(lod.id, Math.imul(since, 31) + objectLightLayers(o))) | 0;
+    this.eachUnmarked(region, (thing, as, o) => {
+      if (thing !== o) {
+        if (_lods.has(thing)) return;
+        _lods.add(thing);
       }
+      sum = (sum + as) | 0;
     });
     _lods.clear();
     near.unmarked = sum;
     return sum;
   }
 
+  /**
+   * Those same casters one by one: the thing each is of (itself, but for a level of detail of one), since when that
+   * stands and what it wears, as one number (of a level of detail: the thing's, whichever level it is), and what three
+   * is handed for it (a batch, for its members).
+   */
+  eachUnmarked(region: THREE.Sphere, see: (thing: THREE.Object3D, as: number, o: THREE.Object3D, draw: THREE.Object3D) => void): void {
+    this.eachStanding(this.nearTo(region), (o, draw) => {
+      const since = isStaticCaster(o) ? 0 : this.standsSince(o);
+      if (since === 0) return;
+      const thing = thingOf(o);
+      see(thing, thing === o ? lookOf(o, since) : spread(thing.id, Math.imul(since, 31) + objectLightLayers(o)), o, draw);
+    });
+  }
+
   /** The casters of `near` that can stand though they are not marked static, the members of its batches one by one. */
-  private eachStanding({ region, standing, mixed }: NearCasters, see: (o: THREE.Object3D) => void): void {
+  private eachStanding({ region, standing, mixed }: NearCasters, see: (o: THREE.Object3D, draw: THREE.Object3D) => void): void {
+    let of: THREE.Object3D;
+    const member = (m: THREE.Object3D): void => see(m, of);
     for (const list of [standing, mixed]) {
       for (let i = 0; i < list.length; i += 1) {
         const o = list[i]!;
         if (isStaticCaster(o)) continue;
         const batch = passCastersOf(o);
-        if (batch?.eachMember !== undefined) batch.eachMember(region, see);
-        else see(o);
+        if (batch?.eachMember !== undefined) {
+          of = o;
+          batch.eachMember(region, member);
+        } else see(o, o);
       }
     }
-    for (const w of this.whole) this.eachBelow(w, see);
+    for (const w of this.whole) this.eachBelow(w, (o) => see(o, w));
   }
 
   /** The casters below what is handed on whole. */
