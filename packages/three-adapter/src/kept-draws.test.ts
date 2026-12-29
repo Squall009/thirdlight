@@ -153,6 +153,19 @@ describe('kept draws', () => {
     map.value = pixel();
     expect(frame(a, b)).toBe(0);
     settle();
+    // New contents are sent into the same texture, once, and the draws stand; read in another way it is bound anew.
+    const bound = card.bound;
+    let sends = 0;
+    map.value.onUpdate = () => void (sends += 1);
+    map.value.needsUpdate = true;
+    expect(frame(a, b)).toBe(2);
+    expect(sends).toBe(1);
+    expect(card.bound).toBe(bound);
+    map.value.wrapS = THREE.RepeatWrapping;
+    map.value.needsUpdate = true;
+    expect(frame(a, b)).toBe(0);
+    settle();
+    map.value.dispose();
     map.value.needsUpdate = true;
     expect(frame(a, b)).toBe(0);
     settle();
@@ -164,6 +177,18 @@ describe('kept draws', () => {
     (rows.value as THREE.BufferAttribute).needsUpdate = true;
     expect(frame(a, b)).toBe(2);
     expect(card.written).toEqual([rows.value]);
+  });
+
+  it('stand when two targets of one kind take turns, and go through three in one of another kind', () => {
+    const [a, b, other] = [{}, {}, { type: THREE.HalfFloatType }].map((o) => new THREE.RenderTarget(64, 64, o)) as [THREE.RenderTarget, THREE.RenderTarget, THREE.RenderTarget];
+    card.r.setRenderTarget(a);
+    const mesh = settled(new THREE.MeshStandardMaterial());
+    for (const target of [b, a, b]) {
+      card.r.setRenderTarget(target);
+      expect(frame(mesh)).toBe(1);
+    }
+    card.r.setRenderTarget(other);
+    expect(frame(mesh)).toBe(0);
   });
 
   it('stand when something is written into their buffers or another part of them is drawn: that is sent before the draw', () => {

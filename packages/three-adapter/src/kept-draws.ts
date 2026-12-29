@@ -314,6 +314,26 @@ export const indirectOf = (g: THREE.BufferGeometry): Written | null => (g as { i
 
 const targetOf = (r: RendererParts): object | null => r.getRenderTarget() ?? r.getOutputRenderTarget() ?? r.getCanvasTarget();
 
+interface TargetLike {
+  readonly isRenderTarget?: boolean;
+  readonly textures: readonly THREE.Texture[];
+  readonly depthTexture: THREE.Texture | null;
+}
+
+const sameKind = (a: THREE.Texture | null, b: THREE.Texture | null): boolean => a === b || (a !== null && b !== null && a.format === b.format && a.type === b.type && a.colorSpace === b.colorSpace);
+
+/**
+ * Whether what is drawn in `b` is drawn as in `a`, in one context of three's at one size: two of one kind take turns
+ * (the lamps' two shadow atlases, the halves of a blur), and three has one record of a draw for both.
+ */
+function takesTurns(a: object | null, b: object | null): boolean {
+  const [s, t] = [a as TargetLike | null, b as TargetLike | null];
+  if (s?.isRenderTarget !== true || t?.isRenderTarget !== true || s.textures.length !== t.textures.length || !sameKind(s.depthTexture, t.depthTexture)) return false;
+  // (Several are written by name.)
+  for (let i = 0; i < s.textures.length; i += 1) if (!sameKind(s.textures[i]!, t.textures[i]!) || (i > 0 && s.textures[i]!.name !== t.textures[i]!.name)) return false;
+  return s.textures.length < 2 || s.textures[0]!.name === t.textures[0]!.name;
+}
+
 /** Bring what `s` was seen with up to `value` at `at`. */
 function see(s: Shared, at: number, value: unknown): void {
   if (s.seen[at] === value) return;
@@ -467,7 +487,12 @@ export class KeptDraws {
     const { object } = k;
     if (k.receives !== object.receiveShadow || k.side !== k.material.side || object.onBeforeRender !== k.before || object.onAfterRender !== k.after || k.caster !== casterDrawn()) return false;
     if (k.clipping !== clipping || (clipping !== null && clipping.cacheKey !== k.clippingKey)) return false;
-    if (k.width !== context.width || k.height !== context.height || k.target !== targetOf(r)) return false;
+    if (k.width !== context.width || k.height !== context.height) return false;
+    const target = targetOf(r);
+    if (k.target !== target) {
+      if (!takesTurns(k.target, target)) return false;
+      k.target = target;
+    }
     const moved = isElsewhere(object, k.world);
     // (Its faces turn round: another pipeline.)
     if (moved && isMirrored(k.world) !== isMirrored(object.matrixWorld.elements)) return false;
