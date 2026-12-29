@@ -63,6 +63,12 @@ const ARGS = 5;
  */
 export const GROUND_RENDER_ORDER = PIECE_RENDER_ORDER / 2;
 
+/**
+ * How far past its own distance (metres) a shared draw's place lies ahead of the eye: it stays ahead while the eye moves
+ * on, until the lists are made again.
+ */
+const PLACE_AHEAD = 16;
+
 /** Which draws must be drawn as objects of their own this frame. */
 export interface OwnDraws {
   /** Whether any may (false: none is asked). */
@@ -598,6 +604,28 @@ export class VoxelGroundPool implements NearSurfaces {
     return { mesh, views, all };
   }
 
+  /**
+   * Where a shared draw sorts among the draws beside it (by its sphere's centre, as every draw does): as far ahead of
+   * the eye as its surfaces in view are, each counting by how much of the picture it may fill. Each draw holds near and
+   * far surfaces; drawn in the order they were made, the far ones of one would be coloured before the near ones of the
+   * next cover them.
+   */
+  private place({ mesh }: SharedDraw, inView: readonly Member[], camera: THREE.Camera): void {
+    let share = 0;
+    let sum = 0;
+    for (let i = 0; i < inView.length; i += 1) {
+      const { distance, sphere } = inView[i]!;
+      const away = Math.max(1, distance + sphere.radius);
+      const fills = (sphere.radius / away) ** 2;
+      share += fills;
+      sum += fills * away;
+    }
+    if (share === 0) return;
+    const { center } = mesh.geometry.boundingSphere!;
+    center.set(0, 0, -(PLACE_AHEAD + sum / share)).applyMatrix4(camera.matrixWorld);
+    mesh.worldToLocal(center);
+  }
+
   /** What each picture draws of a group; the surfaces of it that are drawn carved go into `carved`, by picture. */
   private list(g: Group, view: CullView, carved: readonly ReliefSurface[][]): void {
     const { plain, marked } = g;
@@ -634,6 +662,8 @@ export class VoxelGroundPool implements NearSurfaces {
           if (rest !== null) offsets.push(rest);
           seen.push(m);
         }
+        // (One place for all the pictures: the first one's.)
+        if (i === 0) this.place(d, inView, view.cameraOf(0)!);
       }
       for (const m of seen.sort(nearFirst)) if (m.relief?.carved === true) carved[i]!.push(m.relief);
     }

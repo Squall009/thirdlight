@@ -1112,6 +1112,36 @@ describe('ground that decals lie on, once its shared draw can wear them', () => 
     expect([s.draws().length, s.marks().length]).toEqual([0, 0]);
   });
 
+  it('takes its place among the draws beside it by how near its surfaces are, so none is coloured under one that comes after', () => {
+    const s = marked();
+    s.add(0, -10, 1);
+    s.add(0, -50, 2);
+    s.add(0, -60, 3);
+    s.mark(0, -10);
+    s.frame();
+    s.build();
+    /** The draws as three puts those of one render order: the nearest centre of a sphere first. All lie ahead of the eye. */
+    const inOrder = (): string[] => {
+      s.frame();
+      const placed = [...s.draws(), ...s.marks()].map((d) => ({ name: d.name, ahead: -d.geometry.boundingSphere!.center.clone().applyMatrix4(d.matrixWorld).applyMatrix4(s.camera.matrixWorldInverse).z }));
+      for (const { ahead } of placed) expect(ahead).toBeGreaterThan(0);
+      return placed.sort((a, b) => a.ahead - b.ahead).map((d) => d.name);
+    };
+    expect(inOrder()).toEqual(['voxel ground marked', 'voxel ground']);
+    // Seen from the street's other end.
+    s.camera.position.set(0, 0, -72);
+    s.camera.rotation.y = Math.PI;
+    expect(inOrder()).toEqual(['voxel ground', 'voxel ground marked']);
+    // In a world that stands turned about and elsewhere, all the same.
+    s.root.position.set(0, 0, 4);
+    s.root.rotation.y = Math.PI;
+    s.root.updateMatrixWorld(true);
+    s.camera.position.set(0, 0, 4);
+    s.mark(0, 14);
+    s.pool.touch();
+    expect(inOrder()).toEqual(['voxel ground marked', 'voxel ground']);
+  });
+
   it('takes the decals of the surfaces\' layers, the plain draw none; what stands in for either is its own surfaces', () => {
     const s = marked();
     const [wall, beside] = [s.add(0, -10, 1), s.add(0, -20, 2)];

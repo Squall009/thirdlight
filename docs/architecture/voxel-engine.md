@@ -1030,9 +1030,12 @@ page in the same commit.
   draw a program and buffer: a list of indirect draws, nearest first, each surface's own values in a storage row its
   first instance names (read in the vertex stage, so the fragment stage binds no more). A city's ground is about ten
   draws in place of over a hundred: the buffers grow with the world, each later one as large as all before it, up to
-  four times the first. The shared draw comes after every other opaque draw but the kit pieces: it has no
-  place of its own by distance, and drawn first or among the props it shades what they hide (a quarter more GPU time
-  in the first pass). Surfaces that decals reach have a shared draw beside it, a program and buffer too, which wears the
+  four times the first. The shared draws come after every other opaque draw but the kit pieces: each holds near and far
+  surfaces, and drawn first or among the props they shade what the props hide (a quarter more GPU time
+  in the first pass). Among themselves they go by how far off their surfaces in view are (the centre of the sphere a
+  draw is sorted by lies there): in the order they were made, the far surfaces of one were shaded before the near ones
+  of the next covered them, up a street 1.3 to 2.2 times a pixel, now 1.1 to 1.6 (each surface by itself in order: 1.1
+  to 1.4). Surfaces that decals reach have a shared draw beside it, a program and buffer too, which wears the
   decals: only their pixels look for any. A surface draws alone where a see-through subject fades it, and until
   the shared programs are built in the background (the one with the decals is asked for with the first surface that
   one reaches). A live frame
