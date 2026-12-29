@@ -20,6 +20,24 @@
 /** The page flag that joins the submits (`?joinSubmits=on`). Without it every command buffer is submitted by itself: joining is not measured faster yet. */
 export const JOIN_SUBMITS_URL_PARAM = 'joinSubmits';
 
+/**
+ * `globalThis[JOIN_COUNTS_KEY]`, there with {@link JOIN_SUBMITS_URL_PARAM}: how often the page asked for a submit and
+ * how many were made since the start, and what sent them. What joins well on one computer may not on another.
+ */
+export const JOIN_COUNTS_KEY = '__tlJoin';
+
+export interface JoinCounts {
+  /** Submits asked for, and submits made. */
+  asked: number;
+  sent: number;
+  /** The first error the device reported (null: none): since then nothing is joined. */
+  failed: string | null;
+  /** Submits by what sent them: the name of the call, `task` (it ended), `canvas`, `failed`. */
+  readonly why: Record<string, number>;
+  /** The writes among them by the buffer's label; `any `: some waiting command uses buffers nobody knows. */
+  readonly writes: Record<string, number>;
+}
+
 type Fn = (this: object, ...a: never[]) => unknown;
 type Methods = Record<string, Fn | undefined>;
 
@@ -28,6 +46,7 @@ interface Used {
   tlRun?: number;
 }
 interface GpuBuffer extends Used {
+  readonly label?: string;
   readonly size: number;
   /** The same for each {@link UNIT} of it, where bind groups name parts of it. */
   tlUnits?: Uint32Array;
@@ -80,7 +99,7 @@ export interface JoinableDevice {
   createBindGroup(d: { layout?: Layout; entries: Iterable<{ binding?: number; resource: unknown }> }): Names;
   pushErrorScope?(filter: string): void;
   popErrorScope?(): Promise<unknown>;
-  addEventListener?(type: string, listener: () => void): void;
+  addEventListener?(type: string, listener: (e?: unknown) => void): void;
 }
 
 /** The page's WebGPU classes, whose methods tell what commands use. */
@@ -96,16 +115,17 @@ let run = 1;
 const waiting = new Set<JoinedSubmits>();
 let taskEnd = false;
 
-const sendAll = (): void => {
-  for (const j of waiting) j.send();
+const sendAll = (why: string): void => {
+  for (const j of waiting) j.send(why);
 };
+const count = (of: Record<string, number>, name: string): void => void (of[name] = (of[name] ?? 0) + 1);
 
 function atTaskEnd(): void {
   if (taskEnd) return;
   taskEnd = true;
   queueMicrotask(() => {
     taskEnd = false;
-    sendAll();
+    sendAll('task');
   });
 }
 
@@ -243,8 +263,8 @@ function prepare(c: Classes): void {
     if (from.tlCanvas === true) to.tlCanvas = true;
   });
 
-  first(c.GPUBuffer.prototype, 'mapAsync', sendAll);
-  for (const k of ['GPUBuffer', 'GPUTexture', 'GPUQuerySet'] as const) first(c[k].prototype, 'destroy', sendAll);
+  first(c.GPUBuffer.prototype, 'mapAsync', () => sendAll('mapAsync'));
+  for (const k of ['GPUBuffer', 'GPUTexture', 'GPUQuerySet'] as const) first(c[k].prototype, 'destroy', () => sendAll(`destroy ${k}`));
   keepOn(c.GPUCanvasContext.prototype, 'getCurrentTexture', (_, texture: OnCanvas) => void (texture.tlCanvas = true));
   keepOn(c.GPUTexture.prototype, 'createView', (texture: OnCanvas, view: OnCanvas) => {
     if (texture.tlCanvas === true) view.tlCanvas = true;
@@ -264,7 +284,7 @@ function keepOn<T extends object>(of: object, name: string, hand: (from: T, to: 
 
 class JoinedSubmits {
   private readonly held: Recorded[] = [];
-  private failed = false;
+  readonly counts: JoinCounts = { asked: 0, sent: 0, failed: null, why: {}, writes: {} };
   private readonly submit: Queue['submit'];
 
   constructor(device: JoinableDevice, isBuffer: (x: unknown) => x is GpuBuffer) {
@@ -272,17 +292,19 @@ class JoinedSubmits {
     this.submit = queue.submit.bind(queue);
     queue.submit = (list) => this.take(list);
     const write = queue.writeBuffer.bind(queue);
-    queue.writeBuffer = (buffer, at, data, from = 0, count) => {
+    queue.writeBuffer = (buffer, at, data, from = 0, length) => {
       if (this.held.length > 0) {
         const each = (data as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT ?? 1;
-        if (inUse(buffer, at, count === undefined ? data.byteLength - from * each : count * each)) this.send();
+        if (inUse(buffer, at, length === undefined ? data.byteLength - from * each : length * each)) {
+          count(this.counts.writes, (ANY.tlRun === run ? 'any ' : '') + (buffer.label ?? ''));
+          this.send('writeBuffer');
+        }
       }
-      if (count === undefined) write(buffer, at, data, from);
-      else write(buffer, at, data, from, count);
+      if (length === undefined) write(buffer, at, data, from);
+      else write(buffer, at, data, from, length);
     };
-    const send = (): void => this.send();
-    for (const name of ['writeTexture', 'copyExternalImageToTexture', 'onSubmittedWorkDone']) first(queue, name, send);
-    for (const name of ['pushErrorScope', 'popErrorScope', 'destroy']) first(device, name, send);
+    for (const name of ['writeTexture', 'copyExternalImageToTexture', 'onSubmittedWorkDone']) first(queue, name, () => this.send(name));
+    for (const name of ['pushErrorScope', 'popErrorScope', 'destroy']) first(device, name, () => this.send(name));
     const begin = device.createCommandEncoder.bind(device);
     device.createCommandEncoder = (d) => {
       const e = begin(d);
@@ -311,29 +333,32 @@ class JoinedSubmits {
       }
       return g;
     };
-    device.addEventListener?.('uncapturederror', () => {
-      this.failed = true;
-      this.send();
+    device.addEventListener?.('uncapturederror', (e) => {
+      this.counts.failed ??= (e as { error?: { message?: string } } | undefined)?.error?.message ?? 'unknown';
+      this.send('failed');
     });
   }
 
   /** Submitted: wait, or go with all that waits when the canvas is drawn on. */
   private take(list: Iterable<Recorded>): void {
-    let now = this.failed;
+    this.counts.asked += 1;
+    let now = this.counts.failed === null ? null : 'failed';
     for (const c of list) {
       this.held.push(c);
-      if (c.tlCanvas === true) now = true;
+      if (c.tlCanvas === true) now ??= 'canvas';
       if (c.tlUses === undefined) use({ tlParts: [ANY_PART] });
       else for (const it of c.tlUses) use(it);
     }
     waiting.add(this);
-    if (now) this.send();
+    if (now !== null) this.send(now);
     else atTaskEnd();
   }
 
-  /** Hand over what waits. */
-  send(): void {
+  /** Hand over what waits; `why`: what asks for it. */
+  send(why: string): void {
     if (this.held.length === 0) return;
+    this.counts.sent += 1;
+    count(this.counts.why, why);
     const list = this.held.splice(0);
     run += 1;
     waiting.delete(this);
@@ -350,6 +375,6 @@ export function joinSubmits(renderer: { backend?: { isWebGPUBackend?: boolean; d
   if (prepared.has(device)) return true;
   prepared.add(device);
   prepare(classes as Classes);
-  new JoinedSubmits(device, buffersOf(classes as Classes));
+  Object.assign(on, { [JOIN_COUNTS_KEY]: new JoinedSubmits(device, buffersOf(classes as Classes)).counts });
   return true;
 }
