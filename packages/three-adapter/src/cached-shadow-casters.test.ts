@@ -6,6 +6,7 @@ import { createAttributeInstancedMesh } from './attribute-instancing';
 import { MapCasters } from './cached-shadow-casters';
 import { castByPass } from './pass-casters';
 import type { ViewFootprint } from './shadow-view-footprint';
+import { markStatic } from './static-merge';
 
 const box = (): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
 
