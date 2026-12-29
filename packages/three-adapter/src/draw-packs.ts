@@ -602,7 +602,7 @@ class PassPacks {
     const first = part.monitor.renderId !== renderId;
     if (first) {
       nodes.updateBefore(record as never);
-      nodes.updateForRender(record as never);
+      kept.updateShared(nodes as never, part);
     }
     // (The variant is given its material's values.)
     if (k.material !== pack.worn && (decals === null || decalVariant(pack.worn, decals, renderCallOf(r)) !== k.material)) return false;

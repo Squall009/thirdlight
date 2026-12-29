@@ -530,7 +530,7 @@ export class KeptDraws {
     if (p.monitor.renderId !== renderId) {
       // The program's first draw of the render: what is worked out once for all its draws comes before they are asked.
       nodes.updateBefore(record);
-      nodes.updateForRender(record);
+      this.updateShared(nodes, p);
       p.first = true;
     }
     if (p.rules !== null && rulesStamp(p.rules, renderId) !== p.rulesStamp) return false;
@@ -545,6 +545,19 @@ export class KeptDraws {
     }
     for (let i = 0; i < p.own.length; i += 1) if (!p.own[i]!()) return false;
     return true;
+  }
+
+  /**
+   * What all draws of a program share is worked out for this render. (three works out what the drawn object alone hangs
+   * on with it, which is some twenty nodes of a lit program: a draw that stays as it is has that, or is asked for it.)
+   */
+  updateShared(nodes: Nodes, { record, inputs }: Part): void {
+    if (inputs === null) {
+      nodes.updateForRender(record);
+      return;
+    }
+    const frame = nodes.getNodeFrameForRender(record);
+    for (let i = 0; i < inputs.shared.length; i += 1) frame.updateNode(inputs.shared[i]!);
   }
 
   /** three's frame aimed at a draw, with the material the object wears (a shadow pass's own material is lent its values draw by draw). */

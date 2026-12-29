@@ -135,6 +135,8 @@ type InputUniform = { readonly node: InputNode; readonly kind: Kind };
 export interface Inputs {
   /** The nodes that do something once before the first draw of a render or a frame. */
   readonly before: readonly InputNode[];
+  /** The nodes that work out what draws share (the camera, the lights, where the camera was for motion), once a render or a frame for all of them. */
+  readonly shared: readonly InputNode[];
   /** The nodes that work out a value for the object drawn. */
   readonly runs: readonly InputNode[];
   readonly uniforms: readonly InputUniform[];
@@ -243,6 +245,7 @@ export function programInputs(state: ProgramState): Inputs | null {
     const writes = givesTo(n);
     return writes === undefined || own.has(writes) || !shared.has(writes);
   });
+  const forObjects = new Set(runs);
   const uniforms = [...own].map(([node, kind]) => ({ node, kind }));
   const ofTextures = new Set([...textures].flatMap((t) => [(t as TextureUniforms)._matrixUniform, (t as TextureUniforms)._flipYUniform]));
   const reading = (what: ReturnType<typeof readsOf>): InputNode[] => runs.filter((n) => readsOf(n, ofTextures) === what);
@@ -256,7 +259,7 @@ export function programInputs(state: ProgramState): Inputs | null {
   const commonUniforms = uniforms.filter((u) => !byObject.has(u.node) && !byNumber.has(u.node) && !byPlace.has(u.node));
   const common = reading('common');
   return {
-    before: state.updateBeforeNodes, runs, uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
+    before: state.updateBeforeNodes, shared: state.updateNodes.filter((n) => !forObjects.has(n)), runs, uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
     own: ownRuns, ownUniforms, ownFloats: floatsOf(ownUniforms) + ownNumbers.length, ownNumbers,
     common, commonUniforms, commonFloats: floatsOf(commonUniforms),
     commonTextures: common.filter((n) => n.isTextureNode === true || givesTo(n)?.isTextureNode === true),
