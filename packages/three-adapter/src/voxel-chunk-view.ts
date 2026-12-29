@@ -346,6 +346,14 @@ function drawnMaterials(edge: number, cell: readonly [number, number, number], l
   return { x: cell[0] * VOXEL_SIZE_M + half, y: cell[1] * VOXEL_SIZE_M + half, z: cell[2] * VOXEL_SIZE_M + half, radius: half * Math.sqrt(3), materials };
 }
 
+/** Whether `view` draws the surface of a chunk in full detail within `metres` of world point `at`, along both axes of the ground. */
+export function drawsRound(view: Pick<VoxelChunkView, 'grid' | 'materialUses'>, at: readonly number[], metres: number): boolean {
+  const half = view.grid.edge * VOXEL_SIZE_M * 0.5;
+  // (A coarser level's surfaces are twice as large at least.)
+  const whole = half * Math.sqrt(3) * 1.5;
+  return view.materialUses().some((u) => u.radius < whole && Math.abs(u.x - at[0]!) <= half + metres && Math.abs(u.z - at[2]!) <= half + metres);
+}
+
 export interface ChunkDraw extends KitDraw {
   readonly group: THREE.Group;
   /** What the object's surface passes the shader. */
@@ -510,7 +518,7 @@ export class VoxelChunkView {
   private readonly kitPieces: ChunkKits;
   /** Told when kit meshes arrived (or the kits changed) and the pieces that waited were built: the draws' bytes changed, for the stream budget. */
   rebuilt: (() => void) | null = null;
-  private readonly grid: ChunkGrid;
+  readonly grid: ChunkGrid;
   private readonly origin: FloatingOrigin;
   private readonly shading: VoxelSurface;
   private readonly renderer: VoxelGridRenderer;

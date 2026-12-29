@@ -192,4 +192,10 @@ describe('the light volume update beside the drawing', () => {
     expect(turns.due(5, VOLUME_UNDRAWN_MS + 1)).toBe(false);
     expect(turns.due(6, VOLUME_UNDRAWN_MS + 2)).toBe(true);
   });
+
+  it('has a turn whenever it is asked while what it lights comes in unseen', () => {
+    const turns = new VolumeTurns();
+    expect([0, 1, 2].map((now) => turns.due(5, now, true))).toEqual([true, true, true]);
+    expect(turns.due(5, 3)).toBe(false);
+  });
 });

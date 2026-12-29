@@ -4,12 +4,14 @@
  */
 import * as THREE from 'three/webgpu';
 import { DEFAULT_QUALITY_LEVELS } from '@thirdlight/project-model';
+import { frameArbiter } from '@thirdlight/shared';
 import { packWalkBlock } from '@thirdlight/voxel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ClusterLights } from './cluster-build';
 import { computeTestDevice, type ComputeTestDevice } from './compute-device-fixture';
 import { VoxelLightVolume } from './voxel-light-volume';
+import { VOLUME_UNSEEN_ROUNDS } from './voxel-light-volume-pacing';
 import { volumePredicateSource } from './voxel-light-volume-reference';
 import { benchRoomSolid } from './voxel-light-volume-room-fixture';
 import { VoxelWalkGpu } from './voxel-walk-gpu';
@@ -108,5 +110,33 @@ describe('the light volume while its programs are compiled', () => {
     expect(d.asked).toEqual([]);
     expect(d.atOnce).toEqual([]);
     volume.dispose();
+  });
+});
+
+describe('the light volume of a scene that comes in unseen', () => {
+  afterEach(() => frameArbiter.cover(false));
+
+  it('settles round the eye in a few turns: the bricks still short of it are updated several times in each', async () => {
+    const turnsTo = async (unseen: boolean): Promise<readonly [turns: number, updates: number]> => {
+      frameArbiter.cover(unseen);
+      const { d, volume, frames } = room();
+      frames(1);
+      await d.give();
+      let turns = 0;
+      while (!volume.progress().nearSettled && turns < 2000) {
+        frames(1);
+        turns++;
+      }
+      const out = [turns, volume.stats.updates] as const;
+      volume.dispose();
+      return out;
+    };
+    const [seen, updates] = await turnsTo(false);
+    const [turns, rounds] = await turnsTo(true);
+    expect(seen).toBeLessThan(2000);
+    // (Seen, a turn is one update.)
+    expect(turns).toBeLessThanOrEqual(Math.ceil(updates / 3));
+    // No more work for it: the same updates, closer together.
+    expect(rounds).toBeLessThanOrEqual(updates + VOLUME_UNSEEN_ROUNDS);
   });
 });

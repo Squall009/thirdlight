@@ -273,6 +273,11 @@ export class VolumeWindowSets<B extends PlacedBrick> {
     return Math.min(this.o.across, Math.max(LEAST_ACROSS, 2 * Math.floor(room / 2)));
   }
 
+  /** What each set of windows covers (metres). */
+  boxes(): ReturnType<VolumeWindows<B>['box']>[] {
+    return this.used.map((set) => set.box());
+  }
+
   /** Whether a brick lies in its level's window of any set. */
   hold(level: number, bx: number, by: number, bz: number): boolean {
     for (const set of this.used) if (set.holds(level, bx, by, bz)) return true;

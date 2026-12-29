@@ -54,7 +54,7 @@ import {
   type StreamEvent,
 } from '@thirdlight/voxel';
 
-import { VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry } from './voxel-chunk-view';
+import { drawsRound, VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry } from './voxel-chunk-view';
 import { applyChunkDrawBatch, VoxelBatchStage } from './voxel-batch-stage';
 import { evalCameraRelativeModelView32 } from './camera-relative';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
@@ -914,5 +914,16 @@ describe('the voxel chunk view', () => {
     expect([m.castShadow, m.receiveShadow, isStaticCaster(m)]).toEqual([false, false, false]);
     expect(revision.takeLocal().spheres.length).toBe(0);
     view.dispose();
+  });
+});
+
+describe('where a view draws in full detail', () => {
+  it('counts the surfaces of whole chunks near a point, on the ground and at any height, and no coarser ones', () => {
+    const half = 8;
+    const at = (x: number, z: number, level = 0) => ({ x, y: 200, z, radius: half * 2 ** level * Math.sqrt(3), materials: new Uint16Array(1) });
+    const near = (uses: ReturnType<typeof at>[]): boolean => drawsRound({ grid: chunkGrid(32), materialUses: () => uses }, [100, 2, -50], 32);
+    // Its side, not its middle, within the distance.
+    expect([near([at(140, -50)]), near([at(141, -50)]), near([at(100, -90)]), near([at(100, -91)])]).toEqual([true, false, true, false]);
+    expect([near([at(100, -50, 1)]), near([at(100, -50, 1), at(100, -50)]), near([])]).toEqual([false, true, false]);
   });
 });

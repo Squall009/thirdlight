@@ -1122,6 +1122,10 @@ page in the same commit.
   `voxel-world-lights.ts`): they join as soon as an object names a voxel world, before the scene's programs are built,
   and stay between worlds with their windows set where nothing reads, since every light that joins or leaves rebuilds
   every lit program,
+  the volume itself is one world's: the first one named or drawn, until it closes, or until another shows its first
+  chunk in full detail within 32 m of the eye where the volume's own draws none (`VoxelWorldLights.comes`: a world kept
+  open behind the one that is played in is not what is lit), and what a brick costs on the card is known from one
+  volume to the next,
   `__tlVoxelPlay.light.setStore` changes it at run time, `?surfaceRead=0` lights it without reading it. WebGPU only
   (WebGL 2 never runs it): it
   keeps light in the open cells beside surfaces (a solid across a face or an edge: by a turned wall's staircase the notch cells hold light too, so a surface's read reaches four to six of its eight cells; `voxel-light-volume.ts`): six values a cell (an ambient cube), 2 m
@@ -1141,7 +1145,9 @@ page in the same commit.
   face: the cells holding light listed, a face's rays dealt round four lanes of each and summed in the workgroup,
   `voxel-light-volume-lanes.ts` and its CPU twin) and paced to the live light's share of the GPU frame
   (`gpuPassBudgetMs`) by a fixed time a dispatch plus a cost a brick fitted to its own timestamps, never shrunk below
-  the floor's worth, one dispatch a drawn frame however many refreshes the picture is held for (`VolumeTurns`), its time
+  the floor's worth, one dispatch a drawn frame however many refreshes the picture is held for (`VolumeTurns`;
+  while a scene comes in unseen a turn at every refresh, with up to `VOLUME_UNSEEN_ROUNDS` updates of the same bricks:
+  the scene is shown once the light round the eye has settled), its time
   counted into dynamic resolution's load (`gpu-pass-times.ts`: its encoder is outside the renderer's timed passes),
   batches' work in its frame slice, stale bricks nearest the eye first but those stale for half the
   tier's history count take up to half of each dispatch first, the longest waiting first (never starved while a moving

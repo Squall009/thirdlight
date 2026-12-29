@@ -98,7 +98,12 @@ export class VolumePacing {
   private probeUp = false;
 
   /** `start`: bricks a frame before the model is known. */
-  constructor(private readonly start: number) {}
+  constructor(private readonly start = START_BRICKS) {}
+
+  /** Bricks a frame while the model is not known (null: it is; diagnostics). */
+  get startBricks(): number | null {
+    return this.model === null ? this.start : null;
+  }
 
   /** The model's cost a brick (null before it is known; diagnostics). */
   get msPerBrick(): number | null {
@@ -148,6 +153,16 @@ export class VolumePacing {
   }
 }
 
+/** Bricks a frame before the cost of one is known. */
+const START_BRICKS = 32;
+
+/**
+ * Updates a turn takes while what the light is for comes in unseen. No picture is there to be in time for, and a scene
+ * is shown once the light round the eye has settled, which takes several updates of each brick: one a turn, and it waits
+ * for as many turns of a page that has a level to build.
+ */
+export const VOLUME_UNSEEN_ROUNDS = 4;
+
 /** Without a drawn frame for this long the update runs all the same (a view drawn only when something changes). */
 export const VOLUME_UNDRAWN_MS = 100;
 
@@ -160,9 +175,12 @@ export class VolumeTurns {
   private frame = -1;
   private at = -Infinity;
 
-  /** `frames`: the frames drawn so far (`FrameArbiter.frames`); a turn answered with true is taken. */
-  due(frames: number, now: number): boolean {
-    if (frames === this.frame && now - this.at < VOLUME_UNDRAWN_MS) return false;
+  /**
+   * `frames`: the frames drawn so far (`FrameArbiter.frames`); `unseen`: what the light is for comes in unseen, and waits
+   * for it (each call has its turn). A turn answered with true is taken.
+   */
+  due(frames: number, now: number, unseen = false): boolean {
+    if (!unseen && frames === this.frame && now - this.at < VOLUME_UNDRAWN_MS) return false;
     this.frame = frames;
     this.at = now;
     return true;

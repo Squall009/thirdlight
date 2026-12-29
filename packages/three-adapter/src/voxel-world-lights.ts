@@ -9,7 +9,7 @@
 import type * as THREE from 'three';
 import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { levelLighting } from '@thirdlight/project-model';
-import { SUN_TILE_TEXELS, VOXEL_SIZE_M, type SkyColumns } from '@thirdlight/voxel';
+import { SUN_TILE_TEXELS, VOXEL_SIZE_M, type ChunkDrawBatch, type SkyColumns } from '@thirdlight/voxel';
 import { SURFACE_READ_URL_PARAM } from './adapter-surface-light';
 import { gpuPassHides } from './gpu-pass-hides';
 import { sceneLightingWarmDraw } from './program-warmer';
@@ -19,6 +19,7 @@ import { sceneShadowsOf, type SceneShadowLink } from './shadow-casters';
 import { fineDeviceOf } from './voxel-fine-bricks';
 import { VoxelIndoorTerm } from './voxel-indoor-light';
 import { VoxelLightVolume, type VolumeDevice, type VoxelLightVolumeDeps } from './voxel-light-volume';
+import { VolumePacing } from './voxel-light-volume-pacing';
 import { volumeReadFlag } from './voxel-light-volume-layout';
 import { VolumeLightSeat } from './voxel-light-volume-seat';
 import { SunFieldHost, type SunFieldRenderer } from './voxel-sun-field';
@@ -27,12 +28,18 @@ import type { VoxelWalkGpu } from './voxel-walk-gpu';
 import { voxelWorldDecalsOf, type VoxelWorldDecals } from './voxel-world-decals';
 import type { VoxelWorldDrawsOptions } from './voxel-world-draws';
 
+/** Metres round the eye, along the ground: a world that draws a chunk in full detail within them is one the eye is in. */
+const ROUND_EYE_M = 32;
+
 const VOXEL_SUN_SPAN = threadProfiler.span('voxel sun heights', 'lighting');
 
 export interface VoxelWorldLightsDeps {
   readonly opts: Pick<VoxelWorldDrawsOptions, 'scene' | 'renderer' | 'lighting' | 'shadows' | 'residency' | 'lamps' | 'warm'>;
   /** Whether world `name` is drawn; without a name, whether any is. */
   drawn(name?: string): boolean;
+  /** Where the first picture is seen from (null: no camera yet), and whether world `name` draws a chunk in full detail within `metres` of there. */
+  eye(): readonly number[] | null;
+  drawsRound(name: string, eye: readonly number[], metres: number): boolean;
   readonly walks: ReadonlyMap<string, VoxelWalkGpu>;
   skies(): Iterable<SkyColumns>;
   readonly look: VoxelLightVolumeDeps['look'];
@@ -54,6 +61,8 @@ export class VoxelWorldLights {
   volume: VoxelLightVolume | null = null;
   volumeWorld: string | null = null;
   private seat: VolumeLightSeat | null = null;
+  /** What an update of the volume costs on the device: the next volume starts from what this one learnt. */
+  private pacing = new VolumePacing();
   /** Without the volume as the store: the flat term's stand-in under a roof (voxel-indoor-light.ts). */
   private readonly indoor = new VoxelIndoorTerm();
   private unlink: (() => void) | null = null;
@@ -109,13 +118,31 @@ export class VoxelWorldLights {
       this.volumeWorld = world;
       const before = this.seat?.light ?? null;
       this.seat ??= new VolumeLightSeat(scene, volumeReadFlag(new URLSearchParams(pageSearch()).get(SURFACE_READ_URL_PARAM)));
-      this.volume = new VoxelLightVolume({ seat: this.seat, scene, renderer: r as unknown as RegionTextureRenderer, device: device as VolumeDevice, walk: () => this.deps.walks.get(this.volumeWorld ?? '') ?? null, level: () => opts.residency?.level() ?? null, look: this.deps.look, ground: this.deps.ground, lamps: () => opts.lamps?.() ?? null, further: () => this.deps.further() });
+      this.volume = new VoxelLightVolume({ seat: this.seat, pacing: this.pacing, scene, renderer: r as unknown as RegionTextureRenderer, device: device as VolumeDevice, walk: () => this.deps.walks.get(this.volumeWorld ?? '') ?? null, level: () => opts.residency?.level() ?? null, look: this.deps.look, ground: this.deps.ground, lamps: () => opts.lamps?.() ?? null, further: () => this.deps.further() });
       // The grids of chunks drawn before it came are not at hand: their bricks bounce the default grey until drawn again.
       this.deps.volumeMade();
       seated = this.seat.light !== before;
     }
     if (step) this.volume.frame();
     return indoorChanged || seated;
+  }
+
+  /**
+   * A world is about to show `b`. With the first chunk it draws in full detail round the eye the volume lights that
+   * world, unless its own has some there too. One world may stay open while another is played in (what is in it is
+   * needed again soon, or was until just now): the volume would light it to the end though nobody sees it, and the
+   * other from nothing when it closes, with the colours of its chunks long gone by.
+   */
+  comes(b: Pick<ChunkDrawBatch, 'world' | 'edge' | 'chunks' | 'place'>): void {
+    if (this.volume === null || b.world === this.volumeWorld || b.place !== undefined) return;
+    const eye = this.deps.eye();
+    if (eye === null) return;
+    const side = b.edge * VOXEL_SIZE_M;
+    const round = (chunk: number, at: number): boolean => Math.abs((chunk + 0.5) * side - at) <= ROUND_EYE_M + side / 2;
+    if (!b.chunks.some((c) => (c.level ?? 0) === 0 && c.kind === 'draw' && round(c.cx, eye[0]!) && round(c.cz, eye[2]!))) return;
+    if (this.volumeWorld !== null && this.deps.drawsRound(this.volumeWorld, eye, ROUND_EYE_M)) return;
+    this.dropVolume();
+    this.light(b.world, false);
   }
 
   /** The volume's world is drawn (false also while it is only named by the scene, its first chunks still to come). */
@@ -194,6 +221,7 @@ export class VoxelWorldLights {
     this.sun?.dispose();
     this.sun = null;
     this.dropVolume();
+    this.pacing = new VolumePacing();
   }
 
   /** The volume is no longer the store: it goes, and its light with it. */

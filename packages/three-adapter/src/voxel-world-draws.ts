@@ -84,7 +84,7 @@ import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, SHADER_B
 import { farGlowPalette } from './voxel-far-glow';
 import type { WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
-import { landTopsBox, VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import { drawsRound, landTopsBox, VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { VoxelGroundPool } from './voxel-ground-pool';
 import type { VoxelReliefStats } from './voxel-relief-draw';
 import type { FluidEyeAnswer } from './fluid-underwater';
@@ -524,6 +524,11 @@ export class VoxelWorldDraws {
     this.lights = new VoxelWorldLights({
       opts,
       drawn: (name) => (name === undefined ? worlds.size > 0 : worlds.has(name)),
+      eye: () => this.opts.eye?.() ?? null,
+      drawsRound: (name, eye, metres) => {
+        const w = worlds.get(name);
+        return w !== undefined && drawsRound(w.view, eye, metres);
+      },
       walks: this.walks,
       skies: () => this.skies.values(),
       look: (m) => this.looks.look(m),
@@ -1166,6 +1171,7 @@ export class VoxelWorldDraws {
     }
     if (b.relief !== undefined) this.relief.told(w, b.relief);
     if (b.shut !== undefined) w.casters?.set(b.shut);
+    this.lights.comes(b);
     if (b.world === this.lights.volumeWorld && this.lights.volume !== null) {
       for (const c of b.chunks) if ((c.level ?? 0) === 0) this.lights.volume.chunkGrid(c.cx, c.cy, c.cz, ...volumeChunkArgs(c));
     }
