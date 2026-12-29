@@ -153,12 +153,16 @@ export class MapCasters implements CastersOver {
     return true;
   }
 
-  /** Whether `o`, which is not marked static, is the static map's for now: it stands, and its place is known (the map is drawn again there once it does not). */
+  /**
+   * Whether `o`, which its own draw or a batch that is not static casts for, is the static map's for now: it stands, and
+   * its place is known (the map is drawn again there once it does not). A static member of such a batch always is: what
+   * changes of it is reported as of any static caster.
+   */
   private isStanding(o: THREE.Object3D): boolean {
-    return this.stands!(o) && castsWithin(o, this.sphere) !== null;
+    return isStaticCaster(o) || (this.stands!(o) && castsWithin(o, this.sphere) !== null);
   }
 
-  /** The static map takes `o`, which is not marked static. */
+  /** The static map takes `o`, whose draw is not marked static. */
   private readonly takesStanding = (o: THREE.Object3D): boolean => {
     if (!this.isStanding(o) || (this.adding !== null && !isAdded(this.adding, o))) return false;
     this.standing.push(o);

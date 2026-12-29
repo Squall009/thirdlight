@@ -4,7 +4,7 @@
  */
 import { MeshStandardNodeMaterial, StorageBufferAttribute } from 'three/webgpu';
 import * as THREE from 'three';
-import { uniform, vec3 } from 'three/tsl';
+import { positionLocal, uniform, vec3 } from 'three/tsl';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh, CULLED_COPIES_KEY, type CulledCopies } from './attribute-instancing';
@@ -15,6 +15,7 @@ import { flatSceneOf } from './flat-scene';
 import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
 import { stirred, TELLS_KEY } from './object-news';
+import { objectNumber } from './place-nodes';
 import { LOOK_FRAMES } from './resting-draws';
 import { installInputRefresh, staticDrawsFrame } from './static-draws';
 
@@ -194,6 +195,25 @@ describe('draw packs', () => {
     a.updateMatrixWorld(true);
     expect(frame(a, b)).toEqual([]);
     expect(recorded()).toHaveLength(2);
+  });
+
+  it('keep a draw when a number of its own is another, which is sent before the recording is executed', () => {
+    const lift = objectNumber(0, 'float', (o) => (o.userData['lift'] as number | undefined) ?? 0);
+    const material = new MeshStandardNodeMaterial();
+    material.positionNode = positionLocal.add(vec3(0, lift, 0));
+    const [a, b] = [still(material), still(material)];
+    settle(a, b);
+    packs.takeCounts();
+    for (const value of [37.5, 38.5]) {
+      a.userData['lift'] = value;
+      card.sent.length = 0;
+      expect(frame(a, b)).toEqual([]);
+      expect(recorded()).toHaveLength(2);
+      const own = card.sent.filter((g) => !(g as { groupNode: { shared: boolean } }).groupNode.shared) as { buffer: Float32Array }[];
+      expect(own).toHaveLength(1);
+      expect([...own[0]!.buffer]).toContain(value);
+    }
+    expect(packs.takeCounts()).toMatchObject({ recordings: 0, left: 0, dissolved: 0 });
   });
 
   it('let what is mirrored go its own way from that frame on, and take it back', () => {

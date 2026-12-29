@@ -1500,6 +1500,9 @@ what a frame asks holds until something it reads changed:
   (nearly all of small groups are: too few triangles in view to be worth the test); the culler says so when it lists it.
   The sun's moving map asks once whether the kept one holds a caster: that stands until something left the kept map
   (`pass-draw-list.ts` `KnownHeld`).
+  The kept map takes the static members of a batch that is not static as a whole as well (`cached-shadow-casters.ts`):
+  what changes of them is reported as of any static caster. A number of a draw's own that changed (`place-nodes.ts`
+  `objectNumber`) is written as its new place is; the draw stays kept, and recorded.
 - *A sharper texture* (`texture-exchange.ts`): a streamed texture that comes in another size is another texture to the
   card, but not to its draws. The bind groups that name it are few, as draws of one material share them
   (`shared-bind-groups.ts`): those are made again for all who hold them, and the recordings that name it are recorded
