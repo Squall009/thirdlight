@@ -6,14 +6,15 @@
  */
 import type { OpenRegionStitch } from './open-region-stitch';
 import type { PropLightChannel } from './prop-channel';
+import { DERIVED_PART } from './record';
 import type { StreamEvent } from './voxel-streamer';
 import type { WalkGraph } from './walk-graph';
 
 /**
  * A stream event passed to the stamp channel, the open regions and the walk
  * graph (each may be absent). True when it touched them: a chunk loaded or
- * left, its mesh changed (not its shader data or relief alone), or an edit
- * swapped in.
+ * left, what one walks in or is enclosed by there changed (not how it is
+ * drawn alone), or an edit swapped in.
  */
 export function followStream(e: StreamEvent, channel: PropLightChannel | null, regions: OpenRegionStitch | null, walk: WalkGraph | null): boolean {
   if (e.type === 'loaded') channel?.loaded(e.cx, e.cy, e.cz);
@@ -22,7 +23,7 @@ export function followStream(e: StreamEvent, channel: PropLightChannel | null, r
     walk?.touch(e.cx, e.cy, e.cz);
     channel?.unloaded(e.cx, e.cy, e.cz);
   } else if (e.type === 'chunk') {
-    if (e.shaderOnly || e.reliefOnly) return false;
+    if ((e.changed & DERIVED_PART.nav) === 0) return false;
     regions?.touch(e.cx, e.cy, e.cz);
     walk?.touch(e.cx, e.cy, e.cz);
   } else if (e.type === 'swap') walk?.editSwapped(e.report.groups);

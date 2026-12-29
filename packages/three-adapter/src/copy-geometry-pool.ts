@@ -41,6 +41,7 @@ type TypedArrayView = ArrayBufferView &
     readonly BYTES_PER_ELEMENT: number;
     readonly length: number;
     set(array: ArrayLike<number>, offset?: number): void;
+    subarray(from: number, to: number): TypedArrayView;
   };
 type TypedArrayCtor = new (length: number) => TypedArrayView;
 
@@ -210,8 +211,18 @@ export function geometryLayoutKey(geometry: THREE.BufferGeometry): string {
   return describeGeometryLayout(geometry).key;
 }
 
+/** A part of a geometry: so many vertices from one on, and so many indices. */
+export interface GeometryPart {
+  readonly vertex: number;
+  readonly vertices: number;
+  readonly index: number;
+  readonly indices: number;
+}
+
+/** Copies vertices `from` to `from + vertexCount` of `src` to `vertexOffset` and on of `dst`. */
 function copyAttributeSlice(
   src: AnyBufferAttribute,
+  from: number,
   dst: THREE.BufferAttribute,
   vertexOffset: number,
   vertexCount: number,
@@ -226,7 +237,7 @@ function copyAttributeSlice(
     const stride = inter.data.stride;
     const offset = inter.offset;
     for (let v = 0; v < vertexCount; v += 1) {
-      const s = v * stride + offset;
+      const s = (from + v) * stride + offset;
       const d = dstStart + v * itemSize;
       for (let c = 0; c < itemSize; c += 1) dstArr[d + c] = srcArr[s + c]!;
     }
@@ -234,11 +245,7 @@ function copyAttributeSlice(
   }
 
   const srcArr = (src as THREE.BufferAttribute).array as unknown as TypedArrayView;
-  const needed = vertexCount * itemSize;
-  if (srcArr.length === needed) dstArr.set(srcArr, dstStart);
-  else {
-    for (let i = 0; i < needed; i += 1) dstArr[dstStart + i] = srcArr[i]!;
-  }
+  dstArr.set(srcArr.subarray(from * itemSize, (from + vertexCount) * itemSize), dstStart);
 }
 
 function sliceOfGeometry(geometry: THREE.BufferGeometry): {
@@ -378,10 +385,18 @@ export class CopyGeometryChunk {
     indexOffset: number,
     indexCount: number,
   ): CopyGeometryUploadRange[] {
+    return this.writePart(geometry, { vertex: 0, vertices: vertexCount, index: 0, indices: indexCount }, vertexOffset, indexOffset);
+  }
+
+  /** Copy `part` of a mesh whose vertices and indices lie from `meshVertex` and `meshIndex` on, and queue its upload ranges. */
+  writePart(geometry: THREE.BufferGeometry, part: GeometryPart, meshVertex: number, meshIndex: number): CopyGeometryUploadRange[] {
+    const { vertices: vertexCount, indices: indexCount } = part;
+    const vertexOffset = meshVertex + part.vertex;
+    const indexOffset = meshIndex + part.index;
     const written: CopyGeometryUploadRange[] = [];
-    for (const [name, dst] of this.ownedAttributes) {
+    if (vertexCount > 0) for (const [name, dst] of this.ownedAttributes) {
       const src = geometry.attributes[name] as AnyBufferAttribute;
-      copyAttributeSlice(src, dst, vertexOffset, vertexCount);
+      copyAttributeSlice(src, part.vertex, dst, vertexOffset, vertexCount);
       const offset = vertexOffset * dst.itemSize;
       const count = vertexCount * dst.itemSize;
       const elemBytes = (dst.array as unknown as TypedArrayView).BYTES_PER_ELEMENT;
@@ -405,10 +420,7 @@ export class CopyGeometryChunk {
     if (this.indexAttribute !== null && geometry.index !== null && indexCount > 0) {
       const srcIdx = geometry.index.array as unknown as TypedArrayView;
       const dstIdx = this.indexAttribute.array as unknown as TypedArrayView;
-      if (srcIdx.length === indexCount) dstIdx.set(srcIdx, indexOffset);
-      else {
-        for (let i = 0; i < indexCount; i += 1) dstIdx[indexOffset + i] = srcIdx[i]!;
-      }
+      dstIdx.set(srcIdx.subarray(part.index, part.index + indexCount), indexOffset);
       const elemBytes = dstIdx.BYTES_PER_ELEMENT;
       this.indexAttribute.addUpdateRange(indexOffset, indexCount);
       this.indexAttribute.needsUpdate = true;
@@ -717,6 +729,12 @@ export class CopyGeometryPools {
       throw new Error('Copy geometry pool requires a single-material mesh');
     }
     return this.acquire(mesh.geometry);
+  }
+
+  /** Copy `parts` of `lease`'s geometry, written since it was placed, to where it lies. */
+  rewrite({ chunk, placement, vertexOffset, indexOffset }: CopyGeometryPoolLease, parts: readonly GeometryPart[]): void {
+    for (const part of parts) chunk.writePart(placement.geometry, part, vertexOffset, indexOffset);
+    this.pendingUploadFlag = true;
   }
 
   /**

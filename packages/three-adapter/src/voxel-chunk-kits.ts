@@ -53,7 +53,7 @@ export interface KitDraw {
   bytes: number;
   /** Its detail instances (a copy), each one's material (0 for a default piece) and wetness (0 … 1), kept to build its kit pieces again. */
   readonly instances: InstanceList;
-  readonly materials: Uint16Array;
+  materials: Uint16Array;
   wet: Float32Array;
   /** GPU bytes of its pieces in the view's piece draws. */
   pieceBytes: number;
@@ -214,6 +214,14 @@ export class ChunkKits {
     const b = SHADER_BORDER_CELLS;
     const cells = this.host.cells;
     return (x, y, z) => cells[((x + b) * side + (z + b)) * side + (y + b)]!;
+  }
+
+  /** A draw's pieces are of the kits `materials` name from now on, as wet as `wet` says. */
+  wear(m: KitDraw, materials: Uint16Array, wet: Float32Array): void {
+    m.materials = materials;
+    m.wet = wet;
+    this.give(m, this.runs(m));
+    this.flush();
   }
 
   /** A draw's runs in the view's piece draws (none: its pieces leave them) and its bytes from them; `runs(m)` builds them again from its instances and the kits now. */

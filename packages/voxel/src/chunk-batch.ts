@@ -13,9 +13,17 @@
  * buffers are made by the join for the batch, so a worker hands them over
  * without a copy (the transfer list).
  *
- * A chunk whose draw was sent and whose shader data alone changed gets its
- * grid only; one whose liquid part alone changed, its liquid faces only. The page answers with each drawn chunk's GPU bytes, counted as
- * the chunk's `mesh` part of the stream budget where the world runs.
+ * An edit derives every section within the rules' reach again, and much of
+ * what comes out is what the page has: nothing is sent of a chunk none of
+ * whose results are others, its grid only where that alone is, its liquid
+ * faces or its gas only where they are, and of its surfaces those of the
+ * sections that came out otherwise: rubble that settles at the foot of a
+ * house moves a few dozen vertices of a chunk that has tens of thousands,
+ * several times a second. What is sent says where the draw differs
+ * ({@link ChunkDrawWire.within}), so what the page keeps of a place (the
+ * shadows cast there) stands everywhere else. The page answers
+ * with each drawn chunk's GPU bytes, counted as the chunk's `mesh` part of
+ * the stream budget where the world runs.
  *
  * With mip levels (the streamer's `mips`), only what the level choice draws
  * goes out: a chunk drawn at level 0, a node of a coarser level (one draw
@@ -42,7 +50,8 @@ import type { FarEvent, FarNodeDraw } from './far-field';
 import type { FarSeenWire } from './far-seen';
 import { farSeaWire, type FarSeaSource, type FarSeaWire } from './far-sea';
 import type { MipNode } from './voxel-mips';
-import type { JoinedDraw, JoinTimes } from './chunk-join';
+import { joinChangedSurfaces, type JoinedDraw, type JoinTimes, type SectionSurface } from './chunk-join';
+import { MESH_CHANGED } from './derived-changes';
 import type { DerivedData } from './derived-data';
 import type { InstanceList, SurfaceBuffer } from './derived-mesh';
 import type { ReliefPart } from './relief-patches';
@@ -52,7 +61,8 @@ import type { GasPart } from './derived-gas';
 import { liquidBuffers, ownLiquid, type LiquidPart } from './derived-liquid';
 import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
 import type { FaceSeam, NodeFace } from './lod-seam';
-import type { SwapReport } from './stream-sections';
+import { geometryParts, type SwapReport } from './stream-sections';
+import type { CellBox } from './stroke';
 import type { StreamEvent } from './voxel-streamer';
 import type { WalkSource } from './occupancy-walk';
 import { WalkBlockFeed, type WalkBlockWire } from './walk-pages';
@@ -62,6 +72,21 @@ import type { GridPlaceWire } from './grid-place';
 import { nearCoverOf, type NearCoverWire, type NearNode } from './near-cover';
 import { inViewPart, type ViewPart } from './view-parts';
 import type { ChunkCoverWire } from './cover-stream';
+
+/** What a chunk's sections changed since its draw last went (the streamer's `chunk` event). */
+type ChunkNews = Pick<Extract<StreamEvent, { type: 'chunk' }>, 'shaderOnly' | 'reliefOnly' | 'changed' | 'within' | 'surfaces'>;
+
+/** The derived parts a chunk's draw on the page is made of. */
+const DRAWN_PARTS = DERIVED_PART.mesh | DERIVED_PART.shader | DERIVED_PART.liquid | DERIVED_PART.gas;
+
+/**
+ * What of a chunk's draw that was sent matters to what may be sent next. `bare`: it held nothing (no surface, instance,
+ * liquid or gas: air); the page keeps no draw for such a chunk, so a part arriving there later (a fog body's top over
+ * flat ground) goes as a whole draw, never as a part's change it has no draw to give to. `sectioned`: it holds triangles
+ * and came with its sections told apart, so one of those can be sent alone. `repainted`: its shader data was sent alone
+ * since it was last derived, so its pieces are still of the kits its materials named before.
+ */
+const SENT = Object.freeze({ bare: 1, sectioned: 2, repainted: 4 });
 
 /** Packing the walk's blocks a batch carries, as a span of the thread the world runs on. */
 const WALK_PACK_SPAN = threadProfiler.span('walk blocks packed', 'voxelStream');
@@ -74,20 +99,27 @@ export interface ChunkDrawWire {
   readonly cy: number;
   readonly cz: number;
   /**
-   * `draw`: its draw is replaced (nothing to draw removes it); `shader`: only its shader data; `liquid`: only its
-   * liquid part (`liquid`, absent: no liquid face any more); `gas`: only its gas part (`gas`, absent: no gas any
-   * more); `remove`: no longer drawn.
+   * `draw`: its draw is replaced (nothing to draw removes it); `surface`: it was derived again, and of its draw the
+   * surfaces of some sections are others (`surfaces`, maybe none; of a draw that came with its `sections`), or its
+   * shader data (where there is a `solid`; its pieces are of the kits that names now); `shader`: only its shader data,
+   * which leaves the pieces' kits; `liquid`: only its liquid part (`liquid`, absent: no liquid face any more); `gas`:
+   * only its gas part (`gas`, absent: no gas any more); `remove`: no longer drawn.
    */
-  readonly kind: 'draw' | 'shader' | 'liquid' | 'gas' | 'remove';
+  readonly kind: 'draw' | 'surface' | 'shader' | 'liquid' | 'gas' | 'remove';
+  /** A `surface`, or a `draw` in place of one the page shows: the world's cells everything lies in that it draws otherwise (absent: anywhere in the chunk). */
+  readonly within?: CellBox;
   readonly ground?: SurfaceBuffer;
   readonly base?: SurfaceBuffer;
+  /** How much of `ground` and `base` each section brought ({@link JoinedDraw.sections}; absent: no section's come alone later). */
+  readonly sections?: Uint32Array;
+  readonly surfaces?: readonly SectionSurface[];
   /** The bodies of `base` (its last `bodyIndices` indices) as relief patches (absent: the world draws no relief, or not all of the chunk's have come). */
   readonly relief?: ReliefPart;
   readonly instances?: InstanceList;
   /** The grid's one solid entry (0: all air), or −1: its side³ entries are in `cells`. */
   readonly solid?: number;
   readonly cells?: Uint16Array;
-  /** The material ids its grid holds (a `draw` or `shader` entry; ascending): what the page's material pool asks for. */
+  /** The material ids its grid holds (with a grid; ascending): what the page's material pool asks for. */
   readonly materials?: Uint16Array;
   /** Its liquid faces (a `draw` or a `liquid` entry of a level-0 chunk; absent: none). */
   readonly liquid?: LiquidPart;
@@ -245,7 +277,10 @@ export interface ChunkDrawFeed {
   /** The mip levels (null or absent: none, every derived chunk is drawn). */
   readonly mips?: ChunkDrawLevels | null;
   on(listener: (e: StreamEvent) => void): void;
-  joinedChunk(cx: number, cy: number, cz: number, times: JoinTimes | undefined, cells: Uint16Array): JoinedDraw | null;
+  /** `parts`: only these of it are used (absent: all). */
+  joinedChunk(cx: number, cy: number, cz: number, times: JoinTimes | undefined, cells: Uint16Array, parts?: number): JoinedDraw | null;
+  /** What that joins, by section id: a changed section's surfaces are taken from it (absent, or null: the chunk's draw is sent whole). */
+  sectionResults?(cx: number, cy: number, cz: number): ReadonlyArray<DerivedData | null> | null;
   setPart(cx: number, cy: number, cz: number, part: string, bytes: number): boolean;
   /** The kit pieces (`VoxelStreamer.pieces`): the page's GPU bytes of the kit meshes and textures they draw from, counted in the budget. */
   readonly pieces?: { gpuBytes: number };
@@ -303,6 +338,10 @@ export function chunkDrawBatchTransfer(b: ChunkDrawBatch): ArrayBuffer[] {
     add(c.ground?.indices);
     add(c.base?.vertices);
     add(c.base?.indices);
+    for (const s of c.surfaces ?? []) for (const b of [s.ground, s.base]) {
+      add(b?.vertices);
+      add(b?.indices);
+    }
     add(c.relief?.patches);
     add(c.instances?.data);
     add(c.cells);
@@ -352,20 +391,13 @@ export class ChunkDrawBatcher {
   private readonly grid: ChunkGrid;
   private readonly scratch: Uint16Array;
   private readonly copy: boolean;
-  /** Chunks whose draw was sent and not removed since. */
-  private readonly sent = new Set<number>();
+  /** Chunks whose draw was sent and not removed since, and what matters of it to what may be sent next ({@link SENT}). */
+  private readonly sent = new Map<number, number>();
   /**
    * Chunks drawn anew (sent with no draw of theirs on the page before) that the page has not yet said it drew: what a
    * scene's readiness waits for, since a draw sent is still to be made and shown there.
    */
   private readonly unseen = new Set<number>();
-  /**
-   * Chunks of {@link sent} whose draw held nothing (no surface, instance, liquid or gas: air): the page keeps no draw
-   * for such a chunk, so a part arriving there later (a fog body's top over flat ground) goes as a whole draw, never
-   * as a part's change it has no draw to give to.
-   */
-  private readonly bare = new Set<number>();
-
   /** Mip nodes and seams whose draw was sent and not removed since ("level,nx,ny,nz", "…,face"). */
   private readonly nodesSent = new Set<string>();
   private readonly seamsSent = new Set<string>();
@@ -487,7 +519,7 @@ export class ChunkDrawBatcher {
     const walk = this.walkOn > 0 ? this.walkFeed : null;
     if (walk !== null) {
       // What the walk knows changes with each chunk's derived occupancy and light (not its shader data or relief) and each node's.
-      if ((e.type === 'chunk' && !e.shaderOnly && !e.reliefOnly) || e.type === 'unloaded') walk.touch(0, e.cx, e.cy, e.cz);
+      if ((e.type === 'chunk' && (e.changed & DERIVED_PART.light) !== 0) || e.type === 'unloaded') walk.touch(0, e.cx, e.cy, e.cz);
       else if (e.type === 'node') walk.touch(e.level, e.nx, e.ny, e.nz);
       if (walk.pending) this.queue();
     }
@@ -506,12 +538,11 @@ export class ChunkDrawBatcher {
       this.queue();
     } else if (e.type === 'unloaded') {
       const key = chunkKey(this.grid, e.cx, e.cy, e.cz);
-      this.bare.delete(key);
       if (this.sent.delete(key)) {
         this.push({ cx: e.cx, cy: e.cy, cz: e.cz, kind: 'remove' });
         this.opts.cover?.removed(e.cx, e.cy, e.cz);
       }
-    } else if (e.type === 'chunk') this.chunk(e.cx, e.cy, e.cz, e.shaderOnly, e.reliefOnly, e.parts);
+    } else if (e.type === 'chunk') this.chunk(e.cx, e.cy, e.cz, e);
     else if (e.type === 'swap') this.swap(e.report);
     else if (e.type === 'relief') {
       this.relief = this.reliefNow = { n: e.n, radius: e.radius };
@@ -523,7 +554,7 @@ export class ChunkDrawBatcher {
         else if (this.nodesSent.delete(`${n.level},${n.nx},${n.ny},${n.nz}`)) this.push({ level: n.level, cx: n.nx, cy: n.ny, cz: n.nz, kind: 'remove' });
       }
       for (const n of e.added) {
-        if (n.level === 0) this.chunk(n.nx, n.ny, n.nz, false, false, ALL_DERIVED_PARTS);
+        if (n.level === 0) this.chunk(n.nx, n.ny, n.nz);
         else this.node(n.level, n.nx, n.ny, n.nz);
       }
     } else if (e.type === 'node') {
@@ -541,28 +572,39 @@ export class ChunkDrawBatcher {
   private undraw(cx: number, cy: number, cz: number): void {
     const key = chunkKey(this.grid, cx, cy, cz);
     this.unseen.delete(key);
-    this.bare.delete(key);
     if (!this.sent.delete(key)) return;
     this.push({ cx, cy, cz, kind: 'remove' });
     this.feed.setPart(cx, cy, cz, MESH_PART, 0);
     this.opts.cover?.removed(cx, cy, cz);
   }
 
-  /** A chunk's draw from its sections' results now: `shaderOnly` when its surfaces stand and only `parts` (the shader data, the liquid part) changed. */
-  private chunk(cx: number, cy: number, cz: number, shaderOnly: boolean, reliefOnly: boolean, parts: number): void {
+  /** A chunk's draw from its sections' results now: what `news` says is another than the page has (absent: it is to be drawn anew, whole). */
+  private chunk(cx: number, cy: number, cz: number, news?: ChunkNews): void {
     const key = chunkKey(this.grid, cx, cy, cz);
     const levels = this.feed.mips;
     const drawn = levels == null || levels.lod.drawn.drawn(0, cx, cy, cz);
     const onJoined = this.opts.onJoined;
     if (!drawn && onJoined === undefined) return this.undraw(cx, cy, cz);
+    const changed = news?.changed ?? ALL_DERIVED_PARTS;
+    // The page has a draw of it to give a part to, or to leave as it is.
+    const has = this.sent.get(key) ?? SENT.bare;
+    const shown = news !== undefined && drawn && (has & SENT.bare) === 0;
+    const derived = news?.shaderOnly !== true;
+    // Pieces are of the kits the materials name when their chunk is derived: a repaint before that did not reach them.
+    const shader = (changed & DERIVED_PART.shader) !== 0 || (derived && (has & SENT.repainted) !== 0);
+    if (shown && onJoined === undefined && !shader && (changed & DRAWN_PARTS) === 0) return this.tellCover(cx, cy, cz, key, news);
     const t0 = performance.now();
-    const d = this.feed.joinedChunk(cx, cy, cz, undefined, this.scratch);
+    const mesh = (changed & DERIVED_PART.mesh) !== 0;
+    const results = shown && mesh && (changed & MESH_CHANGED.pieces) === 0 && (has & SENT.sectioned) !== 0 ? (this.feed.sectionResults?.(cx, cy, cz) ?? null) : null;
+    const surfaces = results === null ? null : joinChangedSurfaces(results, news!.surfaces);
+    const whole = !shown || (mesh && surfaces === null);
+    const parts = (changed & DRAWN_PARTS & ~DERIVED_PART.mesh) | (shader ? DERIVED_PART.shader : 0);
+    const d = this.feed.joinedChunk(cx, cy, cz, undefined, this.scratch, onJoined !== undefined ? ALL_DERIVED_PARTS : whole ? DRAWN_PARTS : parts);
     this.joinMs += performance.now() - t0;
-    onJoined?.(cx, cy, cz, d, shaderOnly || reliefOnly, drawn);
+    onJoined?.(cx, cy, cz, d, (changed & DERIVED_PART.collision) === 0, drawn);
     if (!drawn) return this.undraw(cx, cy, cz);
     if (d === null) {
       this.unseen.delete(key);
-      this.bare.delete(key);
       if (this.sent.delete(key)) {
         this.push({ cx, cy, cz, kind: 'remove' });
         // The chunk stays resident with no draw: the page reports no bytes for a removed draw, so its parts go here.
@@ -576,23 +618,34 @@ export class ChunkDrawBatcher {
     const own = <T extends Uint8Array | Uint16Array | Uint32Array>(a: T): T => (this.copy ? (a.slice() as T) : a);
     const liquid = d.liquid === null ? {} : { liquid: ownLiquid(d.liquid, own) };
     const gas = d.gas === null ? {} : { gas: { runCount: d.gas.runCount, runs: own(d.gas.runs), densities: own(d.gas.densities) } };
-    if (shaderOnly && this.sent.has(key) && !this.bare.has(key)) {
-      if ((parts & DERIVED_PART.shader) !== 0) this.push({ cx, cy, cz, kind: 'shader', ...grid });
-      if ((parts & DERIVED_PART.liquid) !== 0) this.push({ cx, cy, cz, kind: 'liquid', ...liquid });
-      if ((parts & DERIVED_PART.gas) !== 0) this.push({ cx, cy, cz, kind: 'gas', ...gas });
-      this.opts.cover?.drawn(cx, cy, cz, parts);
-      return;
+    if (!whole) {
+      if (surfaces !== null || (shader && derived)) this.push({ cx, cy, cz, kind: 'surface', within: news!.within, surfaces: surfaces ?? [], ...(shader ? grid : {}) });
+      else if (shader) this.push({ cx, cy, cz, kind: 'shader', ...grid });
+      if (shader) this.sent.set(key, derived ? has & ~SENT.repainted : has | SENT.repainted);
+      if ((changed & DERIVED_PART.liquid) !== 0) this.push({ cx, cy, cz, kind: 'liquid', ...liquid });
+      if ((changed & DERIVED_PART.gas) !== 0) this.push({ cx, cy, cz, kind: 'gas', ...gas });
+      return this.tellCover(cx, cy, cz, key, news);
     }
-    // A draw sent again with the same cells (its relief patches came) changes nothing that grows on it.
-    this.opts.cover?.drawn(cx, cy, cz, reliefOnly && this.sent.has(key) ? 0 : parts);
+    this.tellCover(cx, cy, cz, key, news);
+    const within = shown ? { within: news.within } : {};
     // A draw sent again over one the page shows (an edit, its patches) leaves the chunk drawn meanwhile.
     if (!this.sent.has(key)) this.unseen.add(key);
-    this.sent.add(key);
-    if (d.ground.indices.length === 0 && d.base.indices.length === 0 && d.instances.count === 0 && d.liquid === null && d.gas === null) this.bare.add(key);
-    else this.bare.delete(key);
+    const triangles = d.ground.indices.length + d.base.indices.length > 0;
+    this.sent.set(key, (triangles || d.instances.count > 0 || d.liquid !== null || d.gas !== null ? 0 : SENT.bare) | (triangles && d.sections !== undefined ? SENT.sectioned : 0));
     const surface = (s: SurfaceBuffer): SurfaceBuffer => ({ vertexCount: s.vertexCount, vertices: own(s.vertices), indices: own(s.indices) });
     const relief = d.relief === undefined ? {} : { relief: { patches: own(d.relief.patches), bodyIndices: d.relief.bodyIndices } };
-    this.push({ cx, cy, cz, kind: 'draw', ground: surface(d.ground), base: surface(d.base), ...relief, instances: { count: d.instances.count, data: own(d.instances.data) }, ...grid, ...liquid, ...gas });
+    this.push({ cx, cy, cz, kind: 'draw', ...within, ground: surface(d.ground), base: surface(d.base), ...(d.sections !== undefined ? { sections: d.sections } : {}), ...relief, instances: { count: d.instances.count, data: own(d.instances.data) }, ...grid, ...liquid, ...gas });
+  }
+
+  /**
+   * What grows on a chunk drawn hears what changed there: a cell's shape by whichever output of it differs, and nothing
+   * where only relief patches came, which stand on the same cells.
+   */
+  private tellCover(cx: number, cy: number, cz: number, key: number, news: ChunkNews | undefined): void {
+    const { cover } = this.opts;
+    if (cover === undefined) return;
+    const changed = news?.changed ?? ALL_DERIVED_PARTS;
+    cover.drawn(cx, cy, cz, news?.reliefOnly === true && this.sent.has(key) ? 0 : geometryParts(changed) ? changed | DERIVED_PART.mesh : changed);
   }
 
   /** A drawn mip node's draw from its current result (nothing to draw: removed). */
@@ -855,7 +908,7 @@ export class ChunkDrawBatcher {
     if (drawn !== undefined) for (const n of drawn) add(n.nx, n.ny, n.nz, n.level);
     else {
       const c = { cx: 0, cy: 0, cz: 0 };
-      for (const key of this.sent) {
+      for (const key of this.sent.keys()) {
         chunkOfKey(this.grid, key, c);
         add(c.cx, c.cy, c.cz, 0);
       }
@@ -910,7 +963,6 @@ export class ChunkDrawBatcher {
     this.farAdded = [];
     this.farRemoved = [];
     this.sent.clear();
-    this.bare.clear();
     this.unseen.clear();
     this.nodesSent.clear();
     this.seamsSent.clear();
@@ -924,7 +976,7 @@ export class ChunkDrawBatcher {
   again(): void {
     if (this.closed) return;
     const { chunks, nodes, seams } = this.owed;
-    for (const key of this.sent) chunks.add(key);
+    for (const key of this.sent.keys()) chunks.add(key);
     for (const id of this.nodesSent) nodes.add(id);
     for (const id of this.seamsSent) seams.add(id);
     this.forget();
@@ -971,7 +1023,7 @@ export class ChunkDrawBatcher {
       chunks.delete(key);
       if (this.sent.has(key)) continue;
       chunkOfKey(this.grid, key, c);
-      this.chunk(c.cx, c.cy, c.cz, false, false, ALL_DERIVED_PARTS);
+      this.chunk(c.cx, c.cy, c.cz);
       // No longer drawn: the page holds nothing of it.
       if (!this.sent.has(key)) this.feed.setPart(c.cx, c.cy, c.cz, MESH_PART, 0);
       if (over()) return;

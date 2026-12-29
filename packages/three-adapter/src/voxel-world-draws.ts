@@ -220,7 +220,7 @@ export interface VoxelWorldDrawsOptions {
  */
 export function volumeChunkArgs(c: Pick<ChunkDrawWire, 'kind' | 'cells' | 'solid' | 'liquid'>): [Uint16Array | null | undefined, number, LiquidPart | null | undefined] {
   if (c.kind === 'remove') return [null, -1, null];
-  const gridless = c.kind === 'liquid' || c.kind === 'gas';
+  const gridless = c.kind === 'liquid' || c.kind === 'gas' || (c.kind === 'surface' && c.solid === undefined);
   const liquid = c.kind === 'draw' || c.kind === 'liquid' ? (c.liquid ?? null) : undefined;
   return [gridless ? undefined : (c.cells ?? null), c.solid ?? (c.cells !== undefined ? -1 : 0), liquid];
 }

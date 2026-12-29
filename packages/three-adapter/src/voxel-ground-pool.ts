@@ -29,7 +29,7 @@
 import * as THREE from 'three';
 import { IndirectStorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
-import { CopyGeometryPools, type CopyGeometryPoolLease } from './copy-geometry-pool';
+import { CopyGeometryPools, type CopyGeometryPoolLease, type GeometryPart } from './copy-geometry-pool';
 import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorage } from './dispose';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
@@ -318,6 +318,14 @@ export class VoxelGroundPool implements NearSurfaces {
     this.changed = true;
   }
 
+  /** What was written goes to where the surface lies in the shared buffers; who draws it there, and by what, stays. (One without a place is copied as it is when it takes one.) */
+  wrote(mesh: THREE.Mesh, parts: readonly GeometryPart[]): void {
+    const lease = this.members.get(mesh)?.lease;
+    if (lease == null || lease.placement.geometry !== mesh.geometry) return;
+    this.pools.rewrite(lease, parts);
+    this.pools.flushUploads(() => undefined);
+  }
+
   /** Surfaces were shown or hidden, or left out of a picture: they are looked at and listed again. */
   listAgain(): void {
     this.relook = this.relist = true;
@@ -454,7 +462,7 @@ export class VoxelGroundPool implements NearSurfaces {
     const { mesh } = m;
     const material = mesh.material as THREE.Material;
     m.fresh = true;
-    if (m.group !== null && m.material !== material) this.leave(m);
+    if (m.group !== null && (m.material !== material || m.lease!.placement.geometry !== mesh.geometry)) this.leave(m);
     if (m.group === null) {
       const pooled = this.surface.pooledFor(material);
       const g = mesh.geometry;

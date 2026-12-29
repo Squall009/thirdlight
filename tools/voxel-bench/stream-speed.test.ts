@@ -284,7 +284,7 @@ describe('streaming at racing speed', () => {
     s.on((e) => {
       if (e.type === 'chunk' && s.collision!.fullCurrent(e.cx, e.cy, e.cz) && s.collision!.fresh(e.cx, e.cy, e.cz)) {
         handovers++;
-        if (bodiesOf(s.collision!.source(e.cx, e.cy, e.cz)) !== bodiesOf(s.collisionSections(e.cx, e.cy, e.cz))) differ++;
+        if (bodiesOf(s.collision!.source(e.cx, e.cy, e.cz)) !== bodiesOf(s.sectionResults(e.cx, e.cy, e.cz))) differ++;
       }
       if (e.type !== 'levels' || e.reason !== 'swap') return;
       const held = s.detail.held && heldSwaps++ > 0;

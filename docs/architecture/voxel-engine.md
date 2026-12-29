@@ -1044,7 +1044,9 @@ page in the same commit.
   from the same buffers (`voxel-ground-casters.ts`): one static caster a buffer, of which each pass picks the surfaces
   its map takes, in place of over a thousand casters every lamp and every place of the key light's map asks about; one
   program does for all, since a shadow asks of a surface only where it stands. A frame follows the surfaces that came or
-  changed, not the others: a player who walks toward a city gets a few of them in every other frame. And no pass walks
+  changed, not the others: a player who walks toward a city gets a few of them in every other frame. What changed of a
+  chunk's surface alone (a section's ground after an edit: `voxel-surface-geometry.ts`) is written into its place in the
+  shared buffers and sent as those bytes (`CopyGeometryPools.rewrite`). And no pass walks
   them: a surface the shared draws draw and cast stands aside (`standAside`, `flat-scene.ts`: in no render's list)
   until it draws alone again.
 - **Near walls, floors and ceilings carved** to their materials' heights (on trial since 2026-12-27, WebGPU, off on every

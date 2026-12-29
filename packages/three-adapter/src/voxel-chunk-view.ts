@@ -64,16 +64,14 @@ import {
   mipCellMetres,
   POSITION_STEPS_PER_CELL,
   SampleRing,
-  surfaceCrackOf,
-  surfaceOwnerOf,
-  SURFACE_VERTEX_BYTES,
   VOXEL_SIZE_M,
+  type CellBox,
   type ChunkGrid,
   type FarSeenWire,
   type FloatingOrigin,
   type JoinedDraw,
   type SeamPieceWire,
-  type SurfaceBuffer,
+  type SectionSurface,
   type GasPart,
   type LiquidPart,
   type FarGlowPalette,
@@ -109,8 +107,8 @@ import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 import { markStaticDraw } from './static-draws';
 import type { VoxelGridRenderer } from './voxel-grid-store';
-import { VOXEL_CRACK_ATTRIBUTE } from './voxel-surface-damage';
-import { FULL_PATH, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
+import { placedGeometry, SectionedSurface, voxelSurfaceGeometry } from './voxel-surface-geometry';
+import { FULL_PATH, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 import type { FarLooks } from './voxel-far-palette';
 import { heldDraw } from './quality-programs';
 
@@ -122,116 +120,14 @@ export function voxelStandInLook(material: number): VoxelMaterialLook {
   return { colour: SWATCHES[material % SWATCHES.length]!, pattern: material % VOXEL_PATTERNS };
 }
 
-/** A surface buffer to place: metres a position step, and the metres added to every position. */
-interface PlacedSurface {
-  readonly buf: SurfaceBuffer;
-  readonly stepMetres: number;
-  readonly offset: readonly [number, number, number];
-}
-
 function tellDecalSurfaceAdded(surfaces: VoxelDecalSurfaces | null, m: THREE.Mesh): void {
   if (surfaces === null) return;
   m.updateWorldMatrix(true, false, true);
   surfaces.added(m);
 }
 
-/**
- * Surface buffers as one float geometry (null when they hold no triangle):
- * the buffers' vertices one after another, indices offset to match. A
- * vertex's owner offset ({@link VOXEL_OWNER_ATTRIBUTE}) stays in its
- * buffer's cells: an owned face is drawn by an object of its own level
- * (a seam's finer pieces carry none).
- * `cellMetres`: the buffers' cells (a coarser level's for a mip node);
- * positions count from one cell below the object's corner.
- */
-export function voxelSurfaceGeometry(bufs: readonly SurfaceBuffer[], cellMetres = VOXEL_SIZE_M): THREE.BufferGeometry | null {
-  const offset: [number, number, number] = [-cellMetres, -cellMetres, -cellMetres];
-  return placedGeometry(bufs.map((buf) => ({ buf, stepMetres: cellMetres / POSITION_STEPS_PER_CELL, offset })));
-}
-
-/** The buffers' vertices placed. */
-function placedGeometry(parts: readonly PlacedSurface[]): THREE.BufferGeometry | null {
-  let n = 0;
-  let indexCount = 0;
-  for (const { buf } of parts) {
-    if (buf.indices.length === 0) continue;
-    n += buf.vertexCount;
-    indexCount += buf.indices.length;
-  }
-  if (n === 0 || indexCount === 0) return null;
-  const pos = new Float32Array(n * 3);
-  const nor = new Float32Array(n * 3);
-  const crack = new Float32Array(n);
-  const owner = new Int8Array(n * 4);
-  const index = n < 65536 ? new Uint16Array(indexCount) : new Uint32Array(indexCount);
-  const box = new THREE.Box3();
-  const { min, max } = box;
-  let v0 = 0;
-  let i0 = 0;
-  for (const { buf: b, stepMetres, offset } of parts) {
-    if (b.indices.length === 0) continue;
-    const view = new DataView(b.vertices.buffer, b.vertices.byteOffset, b.vertices.byteLength);
-    const [ox, oy, oz] = offset;
-    for (let i = 0; i < b.vertexCount; i++) {
-      const o = i * SURFACE_VERTEX_BYTES;
-      const at = (v0 + i) * 3;
-      pos[at] = view.getUint16(o, true) * stepMetres + ox;
-      pos[at + 1] = view.getUint16(o + 2, true) * stepMetres + oy;
-      pos[at + 2] = view.getUint16(o + 4, true) * stepMetres + oz;
-      nor[at] = Math.max(-1, view.getInt8(o + 8) / 127);
-      nor[at + 1] = Math.max(-1, view.getInt8(o + 9) / 127);
-      nor[at + 2] = Math.max(-1, view.getInt8(o + 10) / 127);
-      const x = pos[at]!;
-      const y = pos[at + 1]!;
-      const z = pos[at + 2]!;
-      if (x < min.x) min.x = x;
-      if (x > max.x) max.x = x;
-      if (y < min.y) min.y = y;
-      if (y > max.y) max.y = y;
-      if (z < min.z) min.z = z;
-      if (z > max.z) max.z = z;
-      crack[v0 + i] = surfaceCrackOf(view, o) / 255;
-      const own = surfaceOwnerOf(view, o);
-      if (own === null) continue;
-      const w = (v0 + i) * 4;
-      owner[w] = own[0];
-      owner[w + 1] = own[1];
-      owner[w + 2] = own[2];
-      owner[w + 3] = 1;
-    }
-    const src = b.indices;
-    if (v0 === 0) index.set(src, i0);
-    else for (let k = 0; k < src.length; k++) index[i0 + k] = src[k]! + v0;
-    v0 += b.vertexCount;
-    i0 += src.length;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  geo.setAttribute(VOXEL_CRACK_ATTRIBUTE, new THREE.BufferAttribute(crack, 1));
-  // snorm8x4 (four bytes a vertex): quarter cells and the owned flag, read back whole by the shader.
-  geo.setAttribute(VOXEL_OWNER_ATTRIBUTE, new THREE.BufferAttribute(owner, 4, true));
-  geo.setIndex(new THREE.BufferAttribute(index, 1));
-  geo.boundingBox = box;
-  geo.boundingSphere = sphereRound(box, pos);
-  return geo;
-}
-
-/** The sphere round the points `pos` about the middle of their box, as three has a geometry's. */
-function sphereRound(box: THREE.Box3, pos: Float32Array): THREE.Sphere {
-  const { x, y, z } = box.getCenter(new THREE.Vector3());
-  let most = 0;
-  for (let i = 0; i < pos.length; i += 3) {
-    const dx = pos[i]! - x;
-    const dy = pos[i + 1]! - y;
-    const dz = pos[i + 2]! - z;
-    most = Math.max(most, dx * dx + dy * dy + dz * dz);
-  }
-  return new THREE.Sphere(new THREE.Vector3(x, y, z), Math.sqrt(most));
-}
-
-/** What a chunk's (or node's) draw is made of: its joined sections' surfaces, pieces and shader grid (a join, or a batch's copy of one). */
-export type VoxelChunkDraw = Pick<JoinedDraw, 'ground' | 'base' | 'relief' | 'instances' | 'solid' | 'materials'> & { readonly liquid?: LiquidPart | null; readonly gas?: GasPart | null };
+/** What a chunk's (or node's) draw is made of: its joined sections' surfaces (with what each brought: one's can be put anew), pieces and shader grid (a join, or a batch's copy of one). */
+export type VoxelChunkDraw = Pick<JoinedDraw, 'ground' | 'base' | 'relief' | 'instances' | 'solid' | 'materials' | 'sections'> & { readonly liquid?: LiquidPart | null; readonly gas?: GasPart | null };
 
 /** `mesh.userData[VOXEL_CHUNK_KEY]`: a voxel chunk's surface draw (its chunk's key). */
 export const VOXEL_CHUNK_KEY = 'voxelChunk';
@@ -291,6 +187,7 @@ function meshBounds(o: THREE.Object3D, out: THREE.Box3): boolean {
 class DrawShadowReports {
   private readonly at = new THREE.Vector3();
   private readonly at2 = new THREE.Vector3();
+  private readonly sphere = new THREE.Sphere();
   private readonly box = new THREE.Box3();
   private readonly meshes = new THREE.Box3();
   constructor(
@@ -318,6 +215,17 @@ class DrawShadowReports {
     if (drawn != null && meshBounds(drawn, this.meshes)) b.copy(this.meshes).translate(corner);
     b.expandByScalar(DRAW_REACH_M).applyMatrix4(this.root.matrixWorld);
     this.to.changedWithin(c.x, c.y, c.z, half * Math.sqrt(3) + DRAW_REACH_M, source, b);
+  }
+
+  /** A chunk's draw took the place of one that shows the same outside the world's cells `c`: the static shadows round those alone are drawn again. */
+  changedCells(c: CellBox): void {
+    const o = this.origin.origin;
+    const b = this.box;
+    b.min.set(c.minX - o.x, c.minY - o.y, c.minZ - o.z).multiplyScalar(VOXEL_SIZE_M);
+    b.max.set(c.maxX + 1 - o.x, c.maxY + 1 - o.y, c.maxZ + 1 - o.z).multiplyScalar(VOXEL_SIZE_M);
+    b.expandByScalar(DRAW_REACH_M).applyMatrix4(this.root.matrixWorld);
+    const { center, radius } = b.getBoundingSphere(this.sphere);
+    this.to.changedWithin(center.x, center.y, center.z, radius, 'voxel chunk', b);
   }
 }
 
@@ -364,6 +272,9 @@ export interface ChunkDraw extends KitDraw {
   readonly decalSurface: THREE.Mesh | null;
   /** Its surface mesh (null: none), whose program follows its grid ({@link voxelDrawPath}). */
   readonly mesh: THREE.Mesh | null;
+  /** What each of its sections brought to {@link mesh} (null: they cannot be told apart), and the places those have in it once one of them was put anew. */
+  readonly sections: Uint32Array | null;
+  places: SectionedSurface | null;
   /** A level-0 chunk's bodies in {@link mesh} (null: it has none): the chunk, and their faces as patches where they have come. */
   readonly bodies: SurfaceBodies | null;
   /** The pictures (bits by their numbers) that do not show it: another view's part of the near field alone holds it (voxel-near-parts.ts). */
@@ -375,6 +286,8 @@ export interface ChunkDraw extends KitDraw {
   liquidPart: LiquidPart | null;
   /** Its gas part (a level-0 chunk's; null: none): what fog's density window reads, replaced alone when only the gas part changes. */
   gasPart: GasPart | null;
+  /** The kits its pieces are drawn from (undefined: a cell's material changed since, and a piece keeps its kit until its chunk is derived again). */
+  kits: VoxelKitSet | null | undefined;
 }
 
 /** A chunk's (or node's) draw made and not shown yet ({@link VoxelChunkView.prepare}); `draw` null: nothing to draw, its commit removes the chunk. */
@@ -484,6 +397,30 @@ function surfacePrograms(s: VoxelSurface, fastPaths: boolean): THREE.Material[] 
   return fastPaths ? [1, 2].flatMap((n) => (['axis', 'blend'] as const).map((projection) => s.materialFor({ materials: n as 1 | 2, projection }))) : [s.material];
 }
 
+/** A draw's shader data: the grid's one solid entry, or -1 with the entries in the view's {@link VoxelChunkView.cells}; and the materials it holds (absent: as before). */
+interface ShaderDataNow {
+  readonly solid: number;
+  readonly materials?: Uint16Array | undefined;
+}
+
+/** What of the near field shows: all of it, unless it is hidden, or some of its draw rings are (a GPU measurement read by pass, or by ring). */
+class ShownRings {
+  near = true;
+  readonly hidden = { level0: false, meshRings: false, pieces: false };
+
+  /** Whether the chunks (`level` 0), a coarser level's nodes with their seams, or the kit pieces show. */
+  shows(level: number | 'pieces'): boolean {
+    return this.near && !this.hidden[level === 'pieces' ? level : level === 0 ? 'level0' : 'meshRings'];
+  }
+}
+
+/** Stands a still object at the world's cell `cell`. */
+function placeAt(o3: THREE.Object3D, cell: readonly number[], { origin: o }: FloatingOrigin): void {
+  o3.position.set((cell[0]! - o.x) * VOXEL_SIZE_M, (cell[1]! - o.y) * VOXEL_SIZE_M, (cell[2]! - o.z) * VOXEL_SIZE_M);
+  // Still objects keep their matrices (no per-frame matrix work): made here, when set and after a re-base.
+  o3.updateMatrix();
+}
+
 /** Every drawn chunk, mip node and seam of a voxel world, in one scene group. */
 export class VoxelChunkView {
   /** Held for a quality change's programs (quality-programs.ts): every draw below is built before the present. */
@@ -510,10 +447,8 @@ export class VoxelChunkView {
   readonly handover: FluidHandover | null;
   /** The near draws in the pictures that show the world. A seam goes with its coarser node. */
   readonly shown: NearShown;
-  /** Whether the near field (everything under {@link root} but the far field) is drawn; draws added while hidden come hidden. */
-  private nearShown = true;
-  /** Near draw rings hidden on their own (a GPU measurement read by ring): level 0, the mesh rings, the kit pieces. */
-  private readonly ringsHidden = { level0: false, meshRings: false, pieces: false };
+  /** Which draws of the near field (everything under {@link root} but the far field) show; one added while its ring is hidden comes hidden. */
+  private readonly rings = new ShownRings();
   /** The kit set and each draw's kit pieces in the piece draws (voxel-chunk-kits.ts). */
   private readonly kitPieces: ChunkKits;
   /** Told when kit meshes arrived (or the kits changed) and the pieces that waited were built: the draws' bytes changed, for the stream budget. */
@@ -803,14 +738,6 @@ export class VoxelChunkView {
     return this.levels[level]?.has(chunkKey(this.grid, cx, cy, cz)) ?? false;
   }
 
-  private place(o3: THREE.Object3D, cell: readonly number[]): void {
-    const o = this.origin.origin;
-    o3.position.set((cell[0]! - o.x) * VOXEL_SIZE_M, (cell[1]! - o.y) * VOXEL_SIZE_M, (cell[2]! - o.z) * VOXEL_SIZE_M);
-    // Still objects keep their matrices (no per-frame matrix work): made here, when set and after a re-base.
-    o3.updateMatrix();
-  }
-
-  /** After a floating-origin re-base: every object's 32-bit position again, from its integer cell. */
   /**
    * The liquid at a world point (the eye) from the drawn chunks' runs: whether it is in it (else within a few cells
    * over it), its voxel id and its surface's world height; null: no liquid holds it or lies just under it.
@@ -824,9 +751,10 @@ export class VoxelChunkView {
     return { inside: a.inside, material: a.material, surfaceY: s.y };
   }
 
+  /** After a floating-origin re-base: every object's 32-bit position again, from its integer cell. */
   rebase(): void {
-    for (const m of this.levels) if (m !== undefined) for (const d of m.values()) this.place(d.group, d.cell);
-    for (const s of this.seams.values()) this.place(s.mesh, s.cell);
+    for (const m of this.levels) if (m !== undefined) for (const d of m.values()) placeAt(d.group, d.cell, this.origin);
+    for (const s of this.seams.values()) placeAt(s.mesh, s.cell, this.origin);
     this.near?.touch();
     this.pieces.rebase();
     this.far.rebase();
@@ -902,7 +830,7 @@ export class VoxelChunkView {
     const gasPart = level === 0 ? this.gases.kept(d.gas) : null;
     const liquidPart = level === 0 ? this.liquids.kept(d.liquid) : null;
     const kept = keptInstances(d.instances, this.kitPieces.entriesOf(d.solid));
-    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, bodies: level === 0 && d.base.indices.length > 0 ? { at: [cx, cy, cz], part: d.relief ?? null } : null, leftOut: 0, use: drawnMaterials(this.grid.edge, cell, level, d.materials ?? NO_MATERIALS), liquid, liquidPart, gasPart };
+    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, sections: surfaceMesh === null ? null : (d.sections ?? null), places: null, bodies: level === 0 && d.base.indices.length > 0 ? { at: [cx, cy, cz], part: d.relief ?? null } : null, leftOut: 0, use: drawnMaterials(this.grid.edge, cell, level, d.materials ?? NO_MATERIALS), liquid, liquidPart, gasPart, kits: undefined };
     const runs = this.kitPieces.runs(m);
     // Gas (drawn by the march, from the parts) or liquid with no face to draw still keeps its chunk's draw.
     const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null && liquidPart === null;
@@ -915,12 +843,19 @@ export class VoxelChunkView {
    * Shows a prepared draw in place of what the chunk (or node) draws now
    * (an empty one removes it); returns the bytes it holds. A draw prepared
    * before the view's kits changed has its pieces built again from the kits
-   * now, as do pieces that were waiting for meshes.
+   * now, as do pieces that were waiting for meshes. `within`: the world's
+   * cells outside which it shows what the one it replaces did, so the
+   * static shadows elsewhere stand (pieces of other kits may stand anywhere
+   * in the chunk: then they do not).
    */
-  commit(p: VoxelPreparedDraw): number {
-    this.remove(p.cx, p.cy, p.cz, p.level);
-    this.meshBuilds++;
+  commit(p: VoxelPreparedDraw, within?: CellBox): number {
     const m = p.draw;
+    const was = this.levels[p.level]?.get(p.key);
+    const { set } = this.kitPieces;
+    const runs = m === null || (p.kits === set && !p.runs.waiting) ? p.runs : this.kitPieces.runs(m);
+    const there = m !== null && was !== undefined && was.kits === set && !was.waiting && !runs.waiting ? within : undefined;
+    this.remove(p.cx, p.cy, p.cz, p.level, there === undefined);
+    this.meshBuilds++;
     if (m === null) return 0;
     if (m.mesh !== null) {
       const geo = m.mesh.geometry;
@@ -932,13 +867,15 @@ export class VoxelChunkView {
     if (m.mesh !== null) hideInViews(m.mesh, m.leftOut);
     this.liquids.shown(m.liquid, m.leftOut);
     if (m.gasPart !== null) this.gases.changed(p.cx, p.cy, p.cz);
-    this.kitPieces.give(m, p.kits === this.kitPieces.set && !p.runs.waiting ? p.runs : this.kitPieces.runs(m));
-    this.place(m.group, m.cell);
-    m.group.visible = this.levelShown(m.level);
+    this.kitPieces.give(m, runs);
+    m.kits = set;
+    placeAt(m.group, m.cell, this.origin);
+    m.group.visible = this.rings.shows(m.level);
     this.root.add(m.group);
     m.group.updateMatrixWorld(true);
-    // A draw it replaced was reported as it went (the same box); a new one is reported here.
-    this.statics?.changed(m.cell, m.level, undefined, m.group);
+    // A draw it replaced was reported as it went, unless the two differ in one place: then that is.
+    if (there !== undefined) this.statics?.changedCells(there);
+    else this.statics?.changed(m.cell, m.level, undefined, m.group);
     if (m.mesh !== null) this.near?.add(m.mesh, m.bodies);
     if (m.decalSurface !== null) tellDecalSurfaceAdded(this.decals.surfaces, m.decalSurface);
     let map = this.levels[p.level];
@@ -971,23 +908,79 @@ export class VoxelChunkView {
   setShader(cx: number, cy: number, cz: number, solid: number, level = 0, materials?: Uint16Array): number {
     const m = this.levels[level]?.get(chunkKey(this.grid, cx, cy, cz));
     if (m === undefined) return 0;
-    if (materials !== undefined) {
-      m.use.materials = materials;
+    this.repaint(m, cx, cy, cz, { solid, materials }, false);
+    return m.bytes;
+  }
+
+  /**
+   * A drawn chunk was derived again, and all that came out another of its draw is this: some of its sections' surfaces
+   * (the draw came with its `sections`), which take the place of what it draws of those, and its shader data (`shader`:
+   * the solid entry, or -1 with the entries in {@link cells}, and the materials it holds). Its pieces stand where they
+   * did, of the kits the materials name now. `within`: the world's cells its surfaces are drawn otherwise in. Returns
+   * the bytes it holds (0: it is not drawn).
+   */
+  setSurfaces(cx: number, cy: number, cz: number, surfaces: readonly SectionSurface[], shader?: ShaderDataNow, within?: CellBox): number {
+    const m = this.levels[0]?.get(chunkKey(this.grid, cx, cy, cz));
+    if (m === undefined) return 0;
+    if (surfaces.length > 0) this.putSurfaces(m, surfaces);
+    // (Pieces of other kits may stand anywhere in the chunk.)
+    const elsewhere = shader !== undefined && this.repaint(m, cx, cy, cz, shader, true);
+    if (within === undefined || elsewhere) this.statics?.changed(m.cell, m.level, undefined, m.group);
+    else if (surfaces.length > 0) this.statics?.changedCells(within);
+    return m.bytes;
+  }
+
+  /** Draws `surfaces` in place of what a chunk's mesh draws of their sections; nothing else of it, or of what draws it, is another. */
+  private putSurfaces(m: ChunkDraw, surfaces: readonly SectionSurface[]): void {
+    const { mesh } = m;
+    if (mesh === null || m.sections === null) return;
+    const was = mesh.geometry;
+    const { boundingBox: box, boundingSphere: sphere } = was;
+    const places = (m.places ??= new SectionedSurface(was, m.sections, m.cellMetres));
+    const parts = places.put(surfaces);
+    this.meshBuilds++;
+    const now = places.geometry;
+    if (now !== was) {
+      this.triangles += (now.index!.count - was.index!.count) / 3;
+      this.vertices += now.getAttribute('position').count - was.getAttribute('position').count;
+      m.bytes += geometryBytes(now) - geometryBytes(was);
+      mesh.geometry = now;
+    }
+    if (parts !== null) this.near?.wrote(mesh, parts);
+    if (now !== was || now.boundingBox !== box || now.boundingSphere !== sphere) this.near?.touch(mesh);
+    if (now !== was) was.dispose();
+    if (m.decalSurface !== null && this.decals.surfaces !== null) {
+      this.decals.surfaces.removed(mesh);
+      tellDecalSurfaceAdded(this.decals.surfaces, mesh);
+    }
+  }
+
+  /**
+   * A draw, and the seams that lie on it, are shaded by `shader` from now on, and its pieces are as wet as that says.
+   * Their kits stay, for a piece is of the kit its cell's material names when its chunk is derived: `derived`, they are
+   * those the materials name now, and the answer is whether some are others.
+   */
+  private repaint(m: ChunkDraw, cx: number, cy: number, cz: number, { solid, materials: held }: ShaderDataNow, derived: boolean): boolean {
+    if (held !== undefined) {
+      m.use.materials = held;
       this.usesCache.dirty = true;
     }
+    const { slot } = m.surface;
+    const [x, y, z, w] = slot;
+    const program = m.mesh?.material;
     this.applyShader(m, solid);
-    if (m.mesh !== null) this.near?.touch(m.mesh);
-    touchSeams(this.near, this.seams, level, cx, cy, cz);
-    // Its pieces' wetness from the new data (their kits stay: a kit follows a derive).
-    if (m.instances.count > 0) {
-      const wet = keptInstances(m.instances, this.kitPieces.entriesOf(solid)).wet;
-      if (wet.some((w, k) => w !== m.wet[k])) {
-        m.wet = wet;
-        this.kitPieces.give(m, this.kitPieces.runs(m));
-        this.kitPieces.flush();
-      }
+    // New entries in the place they had are read as they are: only another place, or another program, is told.
+    if (slot.x !== x || slot.y !== y || slot.z !== z || slot.w !== w || m.mesh?.material !== program) {
+      if (m.mesh !== null) this.near?.touch(m.mesh);
+      touchSeams(this.near, this.seams, m.level, cx, cy, cz);
     }
-    return m.bytes;
+    if (m.instances.count === 0) return false;
+    const { kitPieces } = this;
+    const { wet, materials } = keptInstances(m.instances, kitPieces.entriesOf(solid));
+    const others = m.kits !== kitPieces.set || materials.some((v, k) => v !== m.materials[k]);
+    if ((derived && others) || wet.some((v, k) => v !== m.wet[k])) kitPieces.wear(m, derived ? materials : m.materials, wet);
+    m.kits = derived ? kitPieces.set : others ? undefined : m.kits;
+    return derived && others;
   }
 
   /**
@@ -1044,23 +1037,22 @@ export class VoxelChunkView {
     this.uploadMs.add(performance.now() - t0);
   }
 
-  /** Stops drawing a chunk (unloaded, or nothing left to draw), or a node of `level`. */
-  remove(cx: number, cy: number, cz: number, level = 0): void {
+  /** Stops drawing a chunk (unloaded, or nothing left to draw), or a node of `level`; `told`: its static shadows are reported to go with it. */
+  remove(cx: number, cy: number, cz: number, level = 0, told = true): void {
     const map = this.levels[level];
-    if (map === undefined) return;
     const key = chunkKey(this.grid, cx, cy, cz);
-    const m = map.get(key);
+    const m = map?.get(key);
     if (m === undefined) return;
-    map.delete(key);
+    map!.delete(key);
     touchSeams(this.near, this.seams, level, cx, cy, cz);
     this.usesCache.dirty = true;
-    this.removeDraw(m);
+    this.removeDraw(m, told);
   }
 
-  private removeDraw(m: ChunkDraw): void {
+  private removeDraw(m: ChunkDraw, told = true): void {
     if (m.mesh !== null) this.near?.remove(m.mesh);
     this.root.remove(m.group);
-    this.statics?.changed(m.cell, m.level, undefined, m.group);
+    if (told) this.statics?.changed(m.cell, m.level, undefined, m.group);
     this.pieces.remove(m);
     this.kitPieces.flush();
     if (m.decalSurface !== null) this.decals.surfaces?.removed(m.decalSurface);
@@ -1116,8 +1108,8 @@ export class VoxelChunkView {
     const map = (): Map<number, ChunkDraw> | undefined => this.levels[level];
     // The node's draw is replaced on its own (a new result, a shader change): the seam reads whichever is drawn.
     Object.defineProperty(mesh.userData, VOXEL_SURFACE_KEY, { get: () => map()?.get(key)?.surface ?? NO_SURFACE, enumerable: false });
-    this.place(mesh, cell);
-    mesh.visible = this.levelShown(level);
+    placeAt(mesh, cell, this.origin);
+    mesh.visible = this.rings.shows(level);
     hideInViews(mesh, this.shown.leftOut(cell, level));
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);
@@ -1137,16 +1129,16 @@ export class VoxelChunkView {
 
   /** Shows or hides the near field (a measuring run's pass hidden; nothing is rebuilt). */
   showNear(on: boolean): void {
-    if (on !== this.nearShown) this.statics?.to.bump();
-    this.nearShown = on;
+    if (on !== this.rings.near) this.statics?.to.bump();
+    this.rings.near = on;
     this.applyNearShown();
   }
 
   /** Hides or shows one near draw ring (level 0, levels 1 and up with their seams, or the kit pieces); nothing is rebuilt. */
   hideNearRing(ring: 'level0' | 'meshRings' | 'pieces', hidden: boolean): void {
-    if (this.ringsHidden[ring] === hidden) return;
+    if (this.rings.hidden[ring] === hidden) return;
     this.statics?.to.bump();
-    this.ringsHidden[ring] = hidden;
+    this.rings.hidden[ring] = hidden;
     this.applyNearShown();
   }
 
@@ -1157,17 +1149,13 @@ export class VoxelChunkView {
     return this.levels.some((m, l) => l > 0 && m.size > 0);
   }
 
-  /** Whether a near draw of `level` is drawn as the near field and its rings are shown or hidden now. */
-  private levelShown(level: number): boolean {
-    return this.nearShown && !this.ringsHidden[level === 0 ? 'level0' : 'meshRings'];
-  }
-
   private applyNearShown(): void {
-    for (const c of this.nearObjects()) c.visible = this.nearShown;
-    for (const [l, map] of this.levels.entries()) for (const m of map.values()) m.group.visible = this.levelShown(l);
-    for (const sd of this.seams.values()) sd.mesh.visible = this.levelShown(sd.level);
+    const { rings } = this;
+    for (const c of this.nearObjects()) c.visible = rings.near;
+    for (const [l, map] of this.levels.entries()) for (const m of map.values()) m.group.visible = rings.shows(l);
+    for (const sd of this.seams.values()) sd.mesh.visible = rings.shows(sd.level);
     this.near?.listAgain();
-    if (this.pieces.root.parent === this.root) this.pieces.root.visible = this.nearShown && !this.ringsHidden.pieces;
+    if (this.pieces.root.parent === this.root) this.pieces.root.visible = rings.shows('pieces');
   }
 
   removeSeam(level: number, nx: number, ny: number, nz: number, face: number): void {
