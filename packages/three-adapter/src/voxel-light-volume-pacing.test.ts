@@ -193,6 +193,34 @@ describe('the light volume update beside the drawing', () => {
     expect(turns.due(6, VOLUME_UNDRAWN_MS + 2)).toBe(true);
   });
 
+  it.each([
+    [30, 1],
+    [60, 1],
+    [100, 0.6],
+    [240, 0.25],
+  ])('at %i pictures a second a picture holds %f of a share planned for sixty', (rate, share) => {
+    const turns = new VolumeTurns();
+    expect(turns.share(1000 / 60)).toBe(1);
+    for (let k = 0; k < 200; k++) turns.due(k, k * (1000 / rate));
+    expect(turns.share(1000 / 60)).toBeCloseTo(share, 6);
+  });
+
+  it('takes the pictures it had nothing to do in for what they were, not for one long one', () => {
+    const turns = new VolumeTurns();
+    for (let k = 0; k < 50; k++) turns.due(k, k * 10);
+    // Nothing was asked for over three hundred pictures of ten milliseconds each.
+    turns.due(350, 3500);
+    expect(turns.share(1000 / 60)).toBeCloseTo(0.6, 6);
+  });
+
+  it('follows a scene that grows heavier within a few pictures of its length', () => {
+    const turns = new VolumeTurns();
+    let now = 0;
+    for (let k = 0; k < 50; k++) turns.due(k, (now += 8));
+    for (let k = 50; k < 100; k++) turns.due(k, (now += 16));
+    expect(turns.share(1000 / 60)).toBeGreaterThan(0.9);
+  });
+
   it('has a turn whenever it is asked while what it lights comes in unseen', () => {
     const turns = new VolumeTurns();
     expect([0, 1, 2].map((now) => turns.due(5, now, true))).toEqual([true, true, true]);

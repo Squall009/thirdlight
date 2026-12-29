@@ -166,14 +166,24 @@ export const VOLUME_UNSEEN_ROUNDS = 4;
 /** Without a drawn frame for this long the update runs all the same (a view drawn only when something changes). */
 export const VOLUME_UNDRAWN_MS = 100;
 
+/** Drawn frames over which {@link VolumeTurns.share} takes how long one lasts: even from frame to frame, and right again soon after a scene grows lighter or heavier. */
+const PACE_FRAMES = 16;
+
 /**
  * Whether the light volume's update has its turn: once a drawn frame. The worlds tick at every refresh of the display,
  * and a level held at every second one drew half as often as it updated: each picture paid for two updates, a share meant
  * for one. Where nothing is drawn the light still has to arrive, so after {@link VOLUME_UNDRAWN_MS} it has a turn anyway.
+ *
+ * What a turn may take is planned for a frame of the budget's length. Pictures that come faster than planned hold less
+ * of it each ({@link share}), so the light works as much a second, and is as far behind a change, at any rate above the
+ * planned one. With the whole share a picture it took a fifth of a graphics card's time at sixty pictures a second and a
+ * third at a hundred: the faster a scene could be drawn, the more the light held it back.
  */
 export class VolumeTurns {
   private frame = -1;
   private at = -Infinity;
+  /** What a drawn frame lasts (ms; 0: not known yet). */
+  private pace = 0;
 
   /**
    * `frames`: the frames drawn so far (`FrameArbiter.frames`); `unseen`: what the light is for comes in unseen, and waits
@@ -181,8 +191,19 @@ export class VolumeTurns {
    */
   due(frames: number, now: number, unseen = false): boolean {
     if (!unseen && frames === this.frame && now - this.at < VOLUME_UNDRAWN_MS) return false;
+    const drawn = this.frame < 0 ? 0 : frames - this.frame;
+    // (By the frame: with nothing to do for a while there were none of its turns, but there were frames.)
+    if (!unseen && drawn > 0) {
+      const lasted = (now - this.at) / drawn;
+      this.pace = this.pace === 0 ? lasted : this.pace + (lasted - this.pace) * Math.min(1, drawn / PACE_FRAMES);
+    }
     this.frame = frames;
     this.at = now;
     return true;
+  }
+
+  /** How much of what is planned for a frame of `plannedMs` a drawn frame holds now: all of it, or less where they come faster. */
+  share(plannedMs: number): number {
+    return this.pace > 0 ? Math.min(1, this.pace / plannedMs) : 1;
   }
 }

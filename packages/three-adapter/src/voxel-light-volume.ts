@@ -974,14 +974,14 @@ export class VoxelLightVolume {
     const fb = level === null ? null : levelFrameBudget(level);
     const budget = fb === null ? 0 : this.tuning.share('liveMs', gpuPassBudgetMs(fb, 'lighting'));
     if (fb === null || budget <= 0) return;
+    // Unseen, a turn is for the stale bricks alone, and what is left of it for what the scene still lacks: nobody sees noise or a light a little behind.
+    const { unseen } = frameArbiter;
     const { used, eyes, forwards } = this.windows;
-    const n = this.pacing.bricks(budget, used.length);
+    const n = this.pacing.bricks(unseen ? budget : budget * this.turns.share(fb.intervalMs), used.length);
     const settings = this.tuning.at(this.deps.level());
     // Nearest first, those waiting half the settle round a moving eye's bound or more before them (never starved).
     const list: Brick[] = this.stale.size > 0 ? volumeStaleOrder(this.stale, eyes, this.stats.updates, settings.historyUpdates / 2, n, this.tuning.overdueShare) : [];
     const stale = list.length;
-    // Unseen, a turn is for the stale bricks alone, and what is left of it for what the scene still lacks: nobody sees noise or a light a little behind.
-    const { unseen } = frameArbiter;
     // A moving light: the live share's room after the stale bricks refreshes kept ones in turn (the light follows).
     if (!unseen && this.lightFollow.following && list.length < n) this.lightFollow.take(() => this.bricks.values(), (b) => b.slot >= 0 && !this.stale.has(b), eyes, forwards, this.frames, n - list.length, list);
     const followed = list.length - stale;

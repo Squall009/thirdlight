@@ -1145,7 +1145,8 @@ page in the same commit.
   face: the cells holding light listed, a face's rays dealt round four lanes of each and summed in the workgroup,
   `voxel-light-volume-lanes.ts` and its CPU twin) and paced to the live light's share of the GPU frame
   (`gpuPassBudgetMs`) by a fixed time a dispatch plus a cost a brick fitted to its own timestamps, never shrunk below
-  the floor's worth, one dispatch a drawn frame however many refreshes the picture is held for (`VolumeTurns`;
+  the floor's worth, one dispatch a drawn frame however many refreshes the picture is held for, and less of the share a
+  frame where they come faster than the budget plans for, so that it works as much a second (`VolumeTurns`;
   while a scene comes in unseen a turn at every refresh, with up to `VOLUME_UNSEEN_ROUNDS` updates of the same bricks:
   the scene is shown once the light round the eye has settled), its time
   counted into dynamic resolution's load (`gpu-pass-times.ts`: its encoder is outside the renderer's timed passes),
