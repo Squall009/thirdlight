@@ -7,13 +7,14 @@ import * as THREE from 'three';
 import { uniform, vec3 } from 'three/tsl';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { createAttributeInstancedMesh } from './attribute-instancing';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
-import { DrawPacks } from './draw-packs';
+import { DrawPacks, exchangeNamed } from './draw-packs';
 import { flatSceneOf } from './flat-scene';
 import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
-import { stirred } from './object-news';
+import { stirred, TELLS_KEY } from './object-news';
 import { LOOK_FRAMES } from './resting-draws';
 import { installInputRefresh, staticDrawsFrame } from './static-draws';
 
@@ -260,6 +261,33 @@ describe('draw packs', () => {
     expect(frame(a, b)).toEqual([b]);
   });
 
+  it.each([false, true])('are made again with the draws they have where one thing takes the place of another they name (resting: %s)', (resting) => {
+    walks = resting;
+    const material = new THREE.MeshStandardMaterial();
+    const [a, b, waits] = [still(material), still(material), still(material)];
+    for (let i = 0; i < (resting ? 3 : 1); i += 1) settle(a, b);
+    const [old] = executed;
+    const drew = recorded();
+    const place = backend().get(b.geometry.getAttribute('position'));
+    const was = place['buffer'] as { destroy(): void };
+    const now = { destroy: () => undefined };
+    packs.takeCounts();
+    place['buffer'] = now;
+    exchangeNamed(was, now);
+    was.destroy();
+    // At once, and with nothing gone to three.
+    expect(frame(a, b)).toEqual([]);
+    expect(executed).not.toContain(old);
+    expect(recorded()).toEqual(drew);
+    expect(packs.takeCounts()).toMatchObject({ recordings: 1, left: 0, dissolved: 0 });
+    for (let i = 0; i < 5; i += 1) expect(frame(a, b)).toEqual([]);
+    expect(packs.takeCounts()).toMatchObject({ recordings: 0, left: 0 });
+    // One more joins them, and what is there now goes for good.
+    settle(a, b, waits);
+    now.destroy();
+    expect(frame(a, b, waits)).toEqual([b]);
+  });
+
   it('record a draw anew with what it was watched with, whatever three has for it by then', () => {
     const material = new THREE.MeshStandardMaterial();
     const [a, b, c] = [still(material), still(material), still(material)];
@@ -340,6 +368,55 @@ describe('draw packs', () => {
       expect(casters).toHaveLength(3);
       expect(frame(d, b, c, a)).toEqual([]);
       expect(recorded()).toHaveLength(4);
+    });
+
+    it.each([true, false])('may be a batch of copies that says when it draws others (it says so: %s)', (tells) => {
+      const batch = createAttributeInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 16);
+      const mesh = batch.mesh as THREE.Mesh;
+      const hold = (count: number, x = 0): void => {
+        for (let i = 0; i < count; i += 1) new THREE.Matrix4().makeTranslation(x + i / 10, 0, 0).toArray(batch.array, i * 16);
+        batch.count = count;
+        batch.markChanged();
+      };
+      mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+      mesh.castShadow = true;
+      mesh.userData[TELLS_KEY] = tells;
+      hold(3);
+      settle(mesh);
+      expect(looked.includes(mesh)).toBe(!tells);
+      expect(recorded()).toEqual([[36, 3, 0]]);
+      expect(casters).toEqual(tells ? [mesh] : []);
+      // Another pass asks for another count: this one's is what it was.
+      (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 0;
+      expect(frame(mesh)).toEqual([]);
+      expect(recorded()).toEqual([[36, 3, 0]]);
+      // Fewer of them, and more, are drawn at once, and out of the recording.
+      for (const count of [2, 5]) {
+        hold(count);
+        expect(frame(mesh)).toEqual([]);
+        expect(looked).toContain(mesh);
+        expect(recorded()).toEqual([[36, count, 0]]);
+      }
+      settle(mesh);
+      expect(looked.includes(mesh)).toBe(!tells);
+      // None of them is in view, though what holds them all is.
+      const hook = mesh.onBeforeRender;
+      mesh.onBeforeRender = choosesWhatIsDrawn(() => void ((mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 0));
+      stirred(mesh);
+      settle(mesh);
+      expect(looked.includes(mesh)).toBe(!tells);
+      expect(recorded()).toEqual([]);
+      mesh.onBeforeRender = hook;
+      stirred(mesh);
+      settle(mesh);
+      expect(recorded()).toEqual([[36, 5, 0]]);
+      // They go where the view does not reach, all of them, and come back.
+      hold(5, 1e5);
+      expect(frame(mesh)).toEqual([]);
+      expect(recorded()).toEqual([]);
+      hold(1);
+      expect(frame(mesh)).toEqual([]);
+      expect(recorded()).toEqual([[36, 1, 0]]);
     });
 
     it('have one of them listed where nothing else is', () => {

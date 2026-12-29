@@ -81,12 +81,34 @@ describe('bind groups that hold the same', () => {
     expect(told(textures.group(x, y))).toEqual([1, { made: 1 }]);
     const camera = groups('cameraIndex', [uniform]);
     expect(camera.entries[0]!.buffer).toEqual({});
-    expect(camera.group(at(256))).toEqual({ made: 1 });
+    expect(told(camera.group(at(256)))).toEqual([1, { made: 1 }]);
     // A group of a layout three did not make is made as it is asked for, each time.
     const own = { mine: true };
     const d = { layout: {}, entries: [{ binding: 0, resource: x }] };
     expect(camera.shared.groupOf(d, () => own)).toBe(own);
     expect(camera.shared.counts()).toEqual({ asked: 1, made: 1 });
     expect(told(own, Uint32Array.of(4))).toEqual([1, own, Uint32Array.of(4)]);
+  });
+
+  it('bind another texture in the place of one for all who hold them, and are found by it from then on', () => {
+    const [texture, other, sharper] = [{}, {}, {}];
+    const g = groups('object', [uniform, {}]);
+    const [a, b, c] = [g.group(at(0), texture), g.group(at(512), texture), g.group(at(768), other)];
+    const plain = groups('object', [{}, {}]);
+    const p = plain.group(texture, other);
+    const made: unknown[] = [];
+    const make = (d: { layout?: object; entries: Iterable<BindEntry> }): object => (made.push([d.layout, [...d.entries].map((e) => e.resource)]), { again: made.length });
+    g.shared.exchange(new Set([texture]), sharper, make);
+    plain.shared.exchange(new Set([texture]), sharper, make);
+    expect(made).toEqual([[g.layout, [at(0), sharper]], [plain.layout, [sharper, other]]]);
+    expect([a, b, c].map((x) => told(x))).toEqual([
+      [1, { again: 1 }, Uint32Array.of(0), 0, 1],
+      [1, { again: 1 }, Uint32Array.of(512), 0, 1],
+      [1, { made: 2 }, Uint32Array.of(768), 0, 1],
+    ]);
+    expect(told(p)).toEqual([1, { again: 2 }]);
+    expect(told(g.group(at(256), sharper))[1]).toEqual({ again: 1 });
+    expect(told(g.group(at(256), texture))[1]).toEqual({ made: 3 });
+    expect(plain.group(sharper, other)).toBe(p);
   });
 });

@@ -45,6 +45,8 @@ import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type 
 import { renderCallOf } from './material-variant';
 import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
 import { collectsDraws } from './node-builds';
+import { TELLS_KEY } from './object-news';
+import { isCopiesNode } from './place-nodes';
 import { decalVariant, projectedDecalsOf, receivesDecals, type ProjectedDecals } from './projected-decals';
 import { pageSearch } from './renderer-factory';
 import { sendSharedUniforms } from './draw-uniforms';
@@ -142,7 +144,7 @@ interface Member {
   readonly testable: boolean;
   /** What its draw is recorded with, and the buffers and textures it read then. (Asked later, three's records may name others already, which nobody watches and its bind groups do not hold.) */
   readonly set: DrawnWith;
-  readonly names: readonly Named[];
+  names: readonly Named[];
   /** The frame it is to be drawn in (another: it is not in the picture). */
   wanted: number;
   /** Which of the decals' changes ({@link DecalNews}) its answer (`k.material`) is of. */
@@ -232,6 +234,8 @@ interface Pack {
   /** The buffers and textures its bundle names, and those of them that were destroyed. */
   readonly names: Set<Named>;
   readonly ended: Set<Named>;
+  /** What its bundle names was exchanged for something else. */
+  renewed: boolean;
 }
 
 /** Something of the card's that recordings name, watched for its end. */
@@ -276,6 +280,17 @@ export interface PackCounts {
   dissolved: number;
 }
 
+/** `now` takes the place of `was` in all that names it, its bind groups among them: those recordings are made again with the draws they have. */
+export function exchangeNamed(was: object, now: object): void {
+  for (const pack of [...(users.get(was as Named) ?? [])]) {
+    for (const m of [...pack.members, ...pack.waiting]) if (m !== null) m.names = m.names.map((n) => (n === was ? (now as Named) : n));
+    pack.names.delete(was as Named);
+    watchEnd(now as Named, pack);
+    pack.renewed = true;
+  }
+  users.delete(was as Named);
+}
+
 const newCounts = (): PackCounts => ({ drawn: 0, packs: 0, recorded: 0, recordings: 0, left: 0, dissolved: 0 });
 
 /** Whether `m` is where it was when it was drawn last. */
@@ -285,10 +300,16 @@ function placed(m: Member): boolean {
   return true;
 }
 
-/** Whether a draw's program asks nothing of it that may change without a word: only its place, and its geometry. */
+/**
+ * Whether nothing of the draw `k` changes without a word but its place, its geometry and its few own values. A draw of
+ * copies that tells of them ({@link TELLS_KEY}) may ask for its own numbers too: all its members have those in common, or
+ * they change with its copies.
+ */
 function mayRest(k: Kept, part: Part): boolean {
   const { inputs } = part;
-  return k.before === NO_BEFORE_RENDER && k.after === NO_AFTER_RENDER && k.columns === null && !k.skinned && part.own.length === 0 && (inputs === null || (inputs.own.length === 0 && (part.common === null || inputs.ownFloats === 0)));
+  if (k.after !== NO_AFTER_RENDER || k.skinned || part.own.length > 0) return false;
+  if (k.object.userData[TELLS_KEY] === true) return inputs === null || inputs.own.every(isCopiesNode);
+  return k.before === NO_BEFORE_RENDER && k.columns === null && !castsForMany(k.object) && (inputs === null || (inputs.own.length === 0 && (part.common === null || inputs.ownFloats === 0)));
 }
 
 /** Whether one of `decals` lies on `m`. */
@@ -416,6 +437,12 @@ class PassPacks {
 
   begin(frame: number): void {
     this.frame = frame;
+    for (const p of this.packs) {
+      if (!p.renewed) continue;
+      if (p.ended.size > 0) this.repair(p);
+      else if (p.recorded > 0) this.encode(p);
+      else p.renewed = false;
+    }
     this.rests.begin((m) => this.restsOn(m));
   }
 
@@ -448,7 +475,7 @@ class PassPacks {
   private restsOn(m: Member): boolean {
     const { object, geometry, local } = m;
     const { center, radius } = geometry.boundingSphere!;
-    return object.visible && object.children.length === 0 && !object.matrixAutoUpdate && !object.matrixWorldAutoUpdate && object.frustumCulled && object.layers.mask === m.layers && this.same(m) && placed(m) && groupsHold(m.groups) && !m.k.stale && local[3] === radius && local[0] === center.x && local[1] === center.y && local[2] === center.z;
+    return object.visible && object.children.length === 0 && !object.matrixAutoUpdate && !object.matrixWorldAutoUpdate && object.frustumCulled && object.layers.mask === m.layers && this.same(m) && placed(m) && groupsHold(m.groups) && !m.k.stale && (m.k.columns === null || m.k.columnsVersion === m.k.columns.version) && local[3] === radius && local[0] === center.x && local[1] === center.y && local[2] === center.z;
   }
 
   /** Whether `m`, which the pass would draw, is as it was recorded: it is not to be listed (`seen`: it is in view, and drawn). */
@@ -466,7 +493,7 @@ class PassPacks {
     if (!seen) return true;
     m.wanted = frame;
     this.wantOf(pack).push(m);
-    if (m.quiet >= RESTS_AFTER && !castsForMany(m.object)) this.rests.offer(m);
+    if (m.quiet >= RESTS_AFTER) this.rests.offer(m);
     return true;
   }
 
@@ -777,6 +804,8 @@ class PassPacks {
       const copies = p === null ? 0 : p.instanceCount;
       const count = p?.vertexCount ?? 0;
       const start = p?.firstVertex ?? 0;
+      // (None of them, where all it has are out of view: it may rest with that.)
+      m.copies = copies;
       const at = (m.pack!.at + m.slot) * ARGS;
       const { numbers } = m.pack!.page;
       if (numbers[at] !== count || numbers[at + 2] !== start || numbers[at + 1] !== copies) {
@@ -870,7 +899,7 @@ class PassPacks {
       page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
-    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set() };
+    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
     alike.push(pack);
     this.packs.add(pack);
     return pack;
@@ -915,6 +944,8 @@ class PassPacks {
   /** Record `pack` with those that wait for it. */
   private encode(pack: Pack): void {
     const { backend } = this;
+    const { renewed } = pack;
+    pack.renewed = false;
     const now = [...pack.members.filter((m) => m !== null), ...pack.waiting].filter((m) => !m.k.stale && !m.part.life.gone && groupsHold(m.bound));
     for (const m of [...pack.members, ...pack.waiting]) {
       if (m === null) continue;
@@ -938,7 +969,7 @@ class PassPacks {
       m.slot = pack.members.length;
       m.pack = pack;
       for (const n of m.names) watchEnd(n, pack);
-      if (e === null) m.bundle ??= this.alone(m, pack);
+      if (e === null) m.bundle = (renewed ? null : m.bundle) ?? this.alone(m, pack);
       else this.encodeDraw(e, sets, m, pack);
       m.shown = false;
       pack.members.push(m);

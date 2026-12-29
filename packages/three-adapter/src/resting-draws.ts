@@ -18,6 +18,7 @@
  */
 import * as THREE from 'three';
 
+import { SIDE_BY_SIDE_KEY } from './batch-members';
 import { hearObject, type ObjectReader } from './object-news';
 
 /** The frames in which every resting draw is looked at once. */
@@ -59,9 +60,13 @@ export interface PassedBy {
   elsewhere(i: number, o: THREE.Object3D): boolean;
   /** All `count` children were gone through. */
   looked(count: number): void;
-  /** Those passed by that cast a shadow go to `casters`, and where each is to `places` (x, y, z, r). */
-  castersTo(casters: THREE.Object3D[], places?: number[]): void;
+  /** Those passed by that cast a shadow go to `casters`, and where each is to `places` (x, y, z, r); `membersApart`: but for the batches whose members are asked elsewhere. */
+  castersTo(casters: THREE.Object3D[], places?: number[], membersApart?: boolean): void;
 }
+
+/** Whether a draw casts a shadow: not, as a whole, or as a batch whose members are in a list of their own ({@link SIDE_BY_SIDE_KEY}) as well. */
+const CASTS = { not: 0, whole: 1, members: 2 } as const;
+const castsAs = (o: THREE.Object3D): number => (!o.castShadow ? CASTS.not : o.userData[SIDE_BY_SIDE_KEY] === true ? CASTS.members : CASTS.whole);
 
 /** Whether `o` is shown, casts and receives shadows, and its order, as one number. */
 function valuesOf(o: THREE.Object3D): number {
@@ -82,7 +87,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   private readonly draws: M[] = [];
   private readonly objects: THREE.Object3D[] = [];
   private readonly indices: number[] = [];
-  private readonly casts: boolean[] = [];
+  private readonly casts: number[] = [];
   /** What each of them wears and draws, and its other values as one number ({@link valuesOf}). */
   private readonly worn: unknown[] = [];
   private readonly geometries: unknown[] = [];
@@ -234,7 +239,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.places.push(place);
     this.objects.push(m.object);
     this.indices.push(m.count);
-    this.casts.push(m.object.castShadow);
+    this.casts.push(castsAs(m.object));
     this.worn.push((m.object as THREE.Mesh).material);
     this.geometries.push((m.object as THREE.Mesh).geometry);
     this.values.push(valuesOf(m.object));
@@ -339,10 +344,10 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     return m;
   }
 
-  castersTo(casters: THREE.Object3D[], places: number[] | null = null): void {
+  castersTo(casters: THREE.Object3D[], places: number[] | null = null, membersApart = false): void {
     const { objects, casts, spheres } = this;
     for (let i = 0; i < objects.length; i += 1) {
-      if (!casts[i]!) continue;
+      if (casts[i] === CASTS.not || (membersApart && casts[i] === CASTS.members)) continue;
       casters.push(objects[i]!);
       if (places !== null) places.push(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!);
     }

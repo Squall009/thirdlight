@@ -1495,6 +1495,14 @@ what a frame asks holds until something it reads changed:
   view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are
   written, a decal that comes to it, and the end of its recording. Only an object with no children whose matrices its
   owner writes can rest, and only with a program that reads nothing else of it.
+  A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`), and until then
+  its hook and its columns are not asked. The sun's moving map asks once whether the kept one holds all of a batch
+  (`pass-casters.ts` `heldWhole`), and again when the batch changed or something left the kept map.
+- *A sharper texture* (`texture-exchange.ts`): a streamed texture that comes in another size is another texture to the
+  card, but not to its draws. The bind groups that name it are few, as draws of one material share them
+  (`shared-bind-groups.ts`): those are made again for all who hold them, and the recordings that name it are recorded
+  again with the draws they have. None of its draws goes to three for it (a town's atlas: 2,000 of them, for each of
+  three pictures in five sizes). With `?sharedGroups=off` every one does, as before.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part

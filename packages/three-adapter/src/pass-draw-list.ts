@@ -169,7 +169,7 @@ export class PassDrawList {
     // (Where one that rests is, is known, and where the members of the batches are.)
     const flat = flatSceneOf(scene);
     flat.look(scene, this.visit, this.handWhole, flat.rests, true);
-    flat.rests?.castersTo(this.casters, this.places);
+    flat.rests?.castersTo(this.casters, this.places, true);
     this.batches = batchMembersOf(scene);
     this.batches.look(standsSince);
   }
