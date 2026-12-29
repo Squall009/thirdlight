@@ -12,6 +12,11 @@
  * - The fit needs dispatches of different sizes: the bricks a frame step a
  *   quarter above and below the target in turn (one more at least), a step
  *   each reading (the mean stays at the target).
+ * - Where fewer bricks are left than that, every dispatch takes all of them
+ *   and their sizes are nearly one: a line through those is the readings'
+ *   noise. What was known of the floor's part stays, the more the less the
+ *   sizes differ. (Taken as it came, the floor was read as the whole cost and
+ *   a brick as free: the next thousands of bricks went into one dispatch.)
  * - A dispatch costs the floor whatever it holds, so it is never shrunk
  *   below the floor's worth: its bricks take at least as long as the floor
  *   (up to the share), so at least half of what it costs is work. Under half
@@ -45,12 +50,16 @@ export interface VolumeDispatchModel {
   readonly msPerBrick: number;
 }
 
+/** How far the sizes read must lie round their mean (a share of it) for a line through them to count as much as what was known before. */
+const TOLD_SPREAD = 0.1;
+
 /**
  * The least-squares line through readings (bricks, ms), its slope kept above a small share of the mean cost a brick
  * (readings that cost the same whatever they held: the GPU not yet full) and its floor at 0 or more; null with fewer
- * than two sizes read.
+ * than two sizes read and nothing `known`. `known`: the model so far, taken to the readings' cost as it is (both its
+ * parts dearer or cheaper alike), which the line keeps to the more the less the sizes differ.
  */
-export function volumeDispatchFit(readings: readonly (readonly [number, number])[]): VolumeDispatchModel | null {
+export function volumeDispatchFit(readings: readonly (readonly [number, number])[], known: VolumeDispatchModel | null = null): VolumeDispatchModel | null {
   const n = readings.length;
   if (n < 2) return null;
   let sx = 0;
@@ -67,9 +76,11 @@ export function volumeDispatchFit(readings: readonly (readonly [number, number])
     sxx += (x - mx) * (x - mx);
     sxy += (x - mx) * (y - my);
   }
-  if (!(sxx > 1e-9 * mx * mx)) return null;
+  if (known === null && !(sxx > 1e-9 * mx * mx)) return null;
+  const holds = known === null ? 0 : n * (TOLD_SPREAD * mx) ** 2;
+  const was = known === null ? 0 : (known.msPerBrick * my) / (known.floorMs + known.msPerBrick * mx);
   // A line through the mean with a slope of at least a hundredth of the mean ms a brick: never free bricks.
-  const slope = Math.max(sxy / sxx, (0.01 * my) / Math.max(mx, 1));
+  const slope = Math.max((sxy + holds * was) / (sxx + holds), (0.01 * my) / Math.max(mx, 1));
   const floor = Math.max(0, my - slope * mx);
   return { floorMs: floor, msPerBrick: floor === 0 ? my / Math.max(mx, 1) : slope };
 }
@@ -96,6 +107,8 @@ export class VolumePacing {
   private high = false;
   /** Which side of the target the next dispatch takes (flipped each reading). */
   private probeUp = false;
+  /** What {@link worksEvenly} said last. */
+  private even = false;
 
   /** `start`: bricks a frame before the model is known. */
   constructor(private readonly start = START_BRICKS) {}
@@ -131,7 +144,7 @@ export class VolumePacing {
     if (skip) return;
     this.seen.push([bricks, ms]);
     if (this.seen.length > SEEN) this.seen.shift();
-    this.model = volumeDispatchFit(this.seen) ?? this.model;
+    this.model = volumeDispatchFit(this.seen, this.model) ?? this.model;
   }
 
   /**
@@ -146,11 +159,13 @@ export class VolumePacing {
   }
 
   /**
-   * Whether a dispatch of `ms` is nearly all work, its fixed time a small part of it: then as much is done by a small one
-   * every frame as by a large one every other, and one frame takes as long as the next. (Not before two sizes were read.)
+   * Whether a dispatch of `ms` is mostly work, its fixed time a small part of it: then nearly as much is done by a small
+   * one every frame as by a large one every other, and one frame takes as long as the next. It stays so until that time is
+   * most of it: read anew with every dispatch, it wanders. (Not before two sizes were read.)
    */
   worksEvenly(ms: number): boolean {
-    return this.model !== null && this.model.floorMs <= EVEN_FLOOR_SHARE * ms;
+    this.even = this.model !== null && this.model.floorMs <= (this.even ? EVEN_UNTIL_SHARE : EVEN_FROM_SHARE) * ms;
+    return this.even;
   }
 
   /** The least ms a brick read (the stall test before a model). */
@@ -161,8 +176,13 @@ export class VolumePacing {
   }
 }
 
-/** Of a dispatch, the most its fixed time may be for one every frame ({@link VolumePacing.worksEvenly}): one every other frame, twice as long, does a quarter more in the same time then. */
-const EVEN_FLOOR_SHARE = 1 / 3;
+/**
+ * Of a dispatch, the most its fixed time may be for one every frame to begin, and for it to go on
+ * ({@link VolumePacing.worksEvenly}): one every other frame, twice as long, does a quarter more in the same time at the
+ * first, twice as much at the second.
+ */
+const EVEN_FROM_SHARE = 1 / 3;
+const EVEN_UNTIL_SHARE = 2 / 3;
 
 /** Bricks a frame before the cost of one is known. */
 const START_BRICKS = 32;
