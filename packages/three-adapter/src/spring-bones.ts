@@ -239,13 +239,17 @@ interface Bound {
   readonly chain: SpringChain;
   readonly bones: readonly THREE.Object3D[];
   readonly parent: THREE.Object3D;
-  /** The bones' rotations at rest, and where each one's end lies in its own frame. */
-  readonly rest: readonly THREE.Quaternion[];
-  readonly ends: readonly THREE.Vector3[];
-  /** Which way each one lies in the model's own frame at rest. */
-  readonly hang: readonly THREE.Vector3[];
+  /** The bones' rotations at rest (four numbers each), and where each one's end lies in its own frame: which way (three each), and how far. */
+  readonly rest: Float64Array;
+  readonly ways: Float64Array;
+  readonly spans: Float64Array;
+  /** Which way each one lies in the model's own frame at rest (three each). */
+  readonly hang: Float64Array;
   /** The rotations the clips gave this frame (put back before the next pose). */
-  readonly clip: readonly THREE.Quaternion[];
+  readonly clip: Float64Array;
+  /** How fast each one goes back to its pose (rad/s), and how much of its way it takes from how it hangs (0-1). */
+  readonly pull: Float64Array;
+  readonly upright: Float64Array;
   /** The first point's index: point 0 is the first joint itself. */
   readonly at: number;
   /** The parent's rotation and the first joint's place: the last frame's, this frame's. */
@@ -267,21 +271,99 @@ interface Bound {
 
 const _v = new THREE.Vector3();
 const _d = new THREE.Vector3();
-const _g = new THREE.Vector3();
 const _q = new THREE.Quaternion();
-const _qp = new THREE.Quaternion();
-const _qw = new THREE.Quaternion();
-const _qt = new THREE.Quaternion();
-const _qs = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _u = new THREE.Vector3();
 const _qr = new THREE.Quaternion();
+const _qo = new THREE.Quaternion();
+/**
+ * What every joint of every step is worked out with, as plain numbers: three's rotations tell somebody of each change and
+ * its vectors are objects of their own, which costs several times what the sums do. How the joint at hand is turned in the
+ * world (and the one above it), which way the pose wants it to lie, which way it lies, and room for one more way and turn.
+ */
+const TURN = new Float64Array(4);
+const ABOVE = new Float64Array(4);
+const AIM = new Float64Array(3);
+const LIES = new Float64Array(3);
+const WAY = new Float64Array(3);
+const OWN = new Float64Array(4);
+
+/** The value of joint `k` of `n` between the first one's and the last one's. */
+function along([first, last]: readonly [number, number], k: number, n: number): number {
+  return first + ((last - first) * k) / Math.max(1, n - 1);
+}
+
+/** TURN goes on by the rotation at `at` in `by`. */
+function turnOn(by: Float64Array, at: number): void {
+  const x = TURN[0]!, y = TURN[1]!, z = TURN[2]!, w = TURN[3]!;
+  const bx = by[at]!, byY = by[at + 1]!, bz = by[at + 2]!, bw = by[at + 3]!;
+  TURN[0] = x * bw + w * bx + y * bz - z * byY;
+  TURN[1] = y * bw + w * byY + z * bx - x * bz;
+  TURN[2] = z * bw + w * bz + x * byY - y * bx;
+  TURN[3] = w * bw - x * bx - y * byY - z * bz;
+}
+
+/** The way at `at` in `ways` as TURN turns it, into AIM. */
+function aimAlong(ways: Float64Array, at: number): void {
+  const x = TURN[0]!, y = TURN[1]!, z = TURN[2]!, w = TURN[3]!;
+  const vx = ways[at]!, vy = ways[at + 1]!, vz = ways[at + 2]!;
+  const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
+  AIM[0] = vx + w * tx + y * tz - z * ty;
+  AIM[1] = vy + w * ty + z * tx - x * tz;
+  AIM[2] = vz + w * tz + x * ty - y * tx;
+}
+
+/** TURN is swung over the shortest way that takes the direction `from` to the direction `to`. */
+function swingOver(from: Float64Array, to: Float64Array): void {
+  const fx = from[0]!, fy = from[1]!, fz = from[2]!, tx = to[0]!, ty = to[1]!, tz = to[2]!;
+  let ax: number, ay: number, az: number, aw = fx * tx + fy * ty + fz * tz + 1;
+  if (aw < 1e-8) {
+    // Right back: about any way square to it.
+    aw = 0;
+    const level = Math.abs(fx) > Math.abs(fz);
+    ax = level ? -fy : 0; ay = level ? fx : -fz; az = level ? 0 : fy;
+  } else {
+    ax = fy * tz - fz * ty; ay = fz * tx - fx * tz; az = fx * ty - fy * tx;
+  }
+  const l = 1 / Math.sqrt(ax * ax + ay * ay + az * az + aw * aw);
+  ax *= l; ay *= l; az *= l; aw *= l;
+  const x = TURN[0]!, y = TURN[1]!, z = TURN[2]!, w = TURN[3]!;
+  TURN[0] = ax * w + aw * x + ay * z - az * y;
+  TURN[1] = ay * w + aw * y + az * x - ax * z;
+  TURN[2] = az * w + aw * z + ax * y - ay * x;
+  TURN[3] = aw * w - ax * x - ay * y - az * z;
+}
+
+/** The four numbers at `from` in `of` go to `at` in `list`. */
+function put(list: Float64Array, at: number, of: Float64Array, from: number): void {
+  for (let c = 0; c < 4; c += 1) list[at + c] = of[from + c]!;
+}
+
+/** The turn `of` something in the world as one within what is turned by `above`, into `out`. */
+function within(above: Float64Array, of: Float64Array, out: Float64Array): void {
+  const x = -above[0]!, y = -above[1]!, z = -above[2]!, w = above[3]!;
+  const bx = of[0]!, by = of[1]!, bz = of[2]!, bw = of[3]!;
+  out[0] = x * bw + w * bx + y * bz - z * by;
+  out[1] = y * bw + w * by + z * bx - x * bz;
+  out[2] = z * bw + w * bz + x * by - y * bx;
+  out[3] = w * bw - x * bx - y * by - z * bz;
+}
+
+/** The direction from the place `o` of `x` to the place `i`, into `out`. */
+function wayTo(x: Float64Array, o: number, i: number, out: Float64Array): void {
+  const dx = x[i]! - x[o]!, dy = x[i + 1]! - x[o + 1]!, dz = x[i + 2]! - x[o + 2]!;
+  const l = 1 / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1);
+  out[0] = dx * l;
+  out[1] = dy * l;
+  out[2] = dz * l;
+}
 const _out = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _m0 = new THREE.Vector3();
 const _box = new THREE.Box3();
 
+const NO_TURN = new THREE.Quaternion();
 /** Nobody near. */
 const NOBODY: readonly TouchBody[] = [];
 /** A joint is pushed aside no faster than this (m/s) and a body's own speed by the lever it has on it: one that is suddenly in the middle of the cloth moves it, it does not tear it. */
@@ -317,6 +399,8 @@ export class SpringBones {
   private shown = 0;
   private turned = false;
   /** The chains that can be touched (null: none can), and where their points were before they were. */
+  /** Where the joints' rotations go instead of to the joints themselves ({@link through}). */
+  private into: { readonly list: Float64Array; readonly at: Int32Array } | null = null;
   private readonly touched: { readonly by: SpringTouch; readonly chains: readonly Bound[]; readonly before: Float64Array } | null;
 
   private constructor(
@@ -336,14 +420,18 @@ export class SpringBones {
       const own = bones as THREE.Object3D[];
       index.set(i, this.bound.length);
       const limit = (chain.limit * Math.PI) / 180;
+      const ends = own.map((_, k) => (k + 1 < own.length ? own[k + 1]!.position : new THREE.Vector3(...chain.end)));
       this.bound.push({
         chain,
         bones: own,
         parent,
-        rest: own.map((b) => b.quaternion.clone()),
-        ends: own.map((_, k) => (k + 1 < own.length ? own[k + 1]!.position.clone() : new THREE.Vector3(...chain.end))),
-        hang: own.map(() => new THREE.Vector3()),
-        clip: own.map((b) => b.quaternion.clone()),
+        rest: Float64Array.from(own.flatMap((b) => b.quaternion.toArray())),
+        ways: Float64Array.from(ends.flatMap((e) => e.clone().normalize().toArray())),
+        spans: Float64Array.from(ends, (e) => e.length()),
+        hang: new Float64Array(own.length * 3),
+        clip: Float64Array.from(own.flatMap((b) => b.quaternion.toArray())),
+        pull: Float64Array.from(own, (_, k) => 2 * Math.PI * along(chain.stiffness, k, own.length)),
+        upright: Float64Array.from(own, (_, k) => along(chain.upright, k, own.length)),
         at,
         q0: new THREE.Quaternion(),
         q1: new THREE.Quaternion(),
@@ -398,9 +486,13 @@ export class SpringBones {
   /** How fast its fastest point went in the last step (m/s; null: none was made since it was put into its pose). */
   pace(): number | null {
     if (!this.stepped) return null;
+    const { x, was } = this;
     let far = 0;
-    for (let i = 0; i < this.x.length; i += 3) far = Math.max(far, Math.hypot(this.x[i]! - this.was[i]!, this.x[i + 1]! - this.was[i + 1]!, this.x[i + 2]! - this.was[i + 2]!));
-    return far / this.h;
+    for (let i = 0; i < x.length; i += 3) {
+      const dx = x[i]! - was[i]!, dy = x[i + 1]! - was[i + 1]!, dz = x[i + 2]! - was[i + 2]!;
+      far = Math.max(far, dx * dx + dy * dy + dz * dz);
+    }
+    return Math.sqrt(far) / this.h;
   }
 
   /** The box round its points where they are, and round the cloth beside them. */
@@ -424,6 +516,14 @@ export class SpringBones {
     return this.bound.flatMap((b) => b.bones);
   }
 
+  /**
+   * On a model nothing plays the rotations of the joints ({@link bones}, in their order) go into this list from now on, four
+   * numbers each from `at`; the joints themselves stay at rest.
+   */
+  through(turns: { readonly list: Float64Array; readonly at: Int32Array }): void {
+    this.into = turns;
+  }
+
   /** The bones whose world matrices are read here: those the joints hang on and keep off, and those above them. */
   reads(): readonly THREE.Object3D[] {
     return this.order;
@@ -434,7 +534,7 @@ export class SpringBones {
     if (this.set.rings.length === 0) return;
     this.root.updateMatrixWorld(true);
     const scale = this.root.matrixWorld.getMaxScaleOnAxis() || 1;
-    const place = (b: Bound, k: number, out: THREE.Vector3): THREE.Vector3 => out.copy(b.ends[k]!).applyMatrix4(b.bones[k]!.matrixWorld);
+    const place = (b: Bound, k: number, out: THREE.Vector3): THREE.Vector3 => out.fromArray(b.ways, k * 3).multiplyScalar(b.spans[k]!).applyMatrix4(b.bones[k]!.matrixWorld);
     for (const ring of this.set.rings) {
       const own = ring.chains.map((c) => index.get(c));
       for (let i = 0; i < own.length - (ring.closed && own.length > 2 ? 0 : 1); i += 1) {
@@ -469,9 +569,11 @@ export class SpringBones {
     this.tall /= this.root.matrixWorld.getMaxScaleOnAxis() || 1;
     const upright = _q.setFromRotationMatrix(_m.extractRotation(this.root.matrixWorld)).invert();
     for (const b of this.bound) {
-      _qw.copy(b.q1);
+      b.q1.toArray(TURN);
       for (let k = 0; k < b.bones.length; k += 1) {
-        b.hang[k]!.copy(b.ends[k]!).normalize().applyQuaternion(_qw.multiply(b.rest[k]!)).applyQuaternion(upright);
+        turnOn(b.rest, k * 4);
+        aimAlong(b.ways, k * 3);
+        _d.fromArray(AIM).applyQuaternion(upright).toArray(b.hang, k * 3);
         b.chain.colliders.forEach((j, c) => {
           let room = 1;
           for (const other of [b.at + k + 1, b.at + k]) {
@@ -530,7 +632,14 @@ export class SpringBones {
   /** The clips' own rotations back on the joints: before the animator's next pose (a joint no clip moves keeps what it has). */
   restore(): void {
     if (!this.turned) return;
-    for (const b of this.bound) for (let k = 0; k < b.bones.length; k += 1) b.bones[k]!.quaternion.copy(b.clip[k]!);
+    const { into } = this;
+    let n = 0;
+    for (const b of this.bound) {
+      for (let k = 0; k < b.bones.length; k += 1, n += 1) {
+        if (into === null) b.bones[k]!.quaternion.fromArray(b.clip, k * 4);
+        else put(into.list, into.at[n]!, b.clip, k * 4);
+      }
+    }
     this.turned = false;
   }
 
@@ -600,38 +709,41 @@ export class SpringBones {
       c[i * 8 + 6] = there ? k.ra * scale : 0;
       c[i * 8 + 7] = there ? k.rb * scale : 0;
     });
+    let above: Bound | null = null;
     for (const b of this.bound) {
-      b.parent.matrixWorld.decompose(_v, b.q1, _s);
+      // (The strips of a curtain all hang on one.)
+      if (above?.parent === b.parent) b.q1.copy(above.q1);
+      else b.parent.matrixWorld.decompose(_v, b.q1, _s);
+      above = b;
       b.p1.copy(b.bones[0]!.position).applyMatrix4(b.parent.matrixWorld);
       const scale = Math.max(_s.x, _s.y, _s.z);
       for (let k = 0; k < b.bones.length; k += 1) {
-        b.length[k] = b.ends[k]!.length() * scale;
-        b.clip[k]!.copy(b.bones[k]!.quaternion);
+        b.length[k] = b.spans[k]! * scale;
+        if (this.into === null) b.bones[k]!.quaternion.toArray(b.clip, k * 4);
       }
     }
   }
 
-  /** From the turn of the joint above in `_qw`: how the pose wants joint `k` turned (`_qw`) and which way it lies (`_g`), in the world. */
+  /** From the turn of the joint above in TURN: how the pose wants joint `k` turned (TURN) and which way it lies (AIM), in the world. */
   private want(b: Bound, k: number): void {
-    const c = b.chain;
-    _qw.multiply(c.from === 'clip' ? b.clip[k]! : b.rest[k]!);
-    _g.copy(b.ends[k]!).normalize().applyQuaternion(_qw);
-    const share = c.upright[0] + ((c.upright[1] - c.upright[0]) * k) / Math.max(1, b.bones.length - 1);
+    turnOn(b.chain.from === 'clip' ? b.clip : b.rest, k * 4);
+    aimAlong(b.ways, k * 3);
+    const share = b.upright[k]!;
     if (share <= 0) return;
-    _u.copy(_g);
-    _g.lerp(_s.copy(b.hang[k]!).applyQuaternion(_qr), share).normalize();
-    _qw.premultiply(_q.setFromUnitVectors(_u, _g));
+    WAY.set(AIM);
+    _u.fromArray(AIM).lerp(_s.fromArray(b.hang, k * 3).applyQuaternion(_qr), share).normalize().toArray(AIM);
+    swingOver(WAY, AIM);
   }
 
   /** Every point where the pose wants it, at rest. */
   private settle(): void {
     for (const b of this.bound) {
       b.p1.toArray(this.x, b.at * 3);
-      _qw.copy(b.q1);
+      b.q1.toArray(TURN);
       _v.copy(b.p1);
       for (let k = 0; k < b.bones.length; k += 1) {
         this.want(b, k);
-        _v.addScaledVector(_g, b.length[k]!);
+        _v.addScaledVector(_u.fromArray(AIM), b.length[k]!);
         _v.toArray(this.x, (b.at + k + 1) * 3);
       }
     }
@@ -666,20 +778,20 @@ export class SpringBones {
       x[o] = _v.x; x[o + 1] = _v.y; x[o + 2] = _v.z;
       // The body's own speed: what the material loses is what differs from it.
       const bx = (b.p1.x - b.p0.x) / frame, by = (b.p1.y - b.p0.y) / frame, bz = (b.p1.z - b.p0.z) / frame;
-      _qw.slerpQuaternions(b.q0, b.q1, t);
+      _q.slerpQuaternions(b.q0, b.q1, t).toArray(TURN);
       for (let k = 0; k < n; k += 1) {
         const i = o + 3;
         // Where the pose wants this point, from where the point before it really is.
         this.want(b, k);
         const len = b.length[k]!;
-        const gx = x[o]! + _g.x * len, gy = x[o + 1]! + _g.y * len, gz = x[o + 2]! + _g.z * len;
-        aim[i] = _g.x; aim[i + 1] = _g.y; aim[i + 2] = _g.z;
+        const gx = x[o]! + AIM[0]! * len, gy = x[o + 1]! + AIM[1]! * len, gz = x[o + 2]! + AIM[2]! * len;
+        aim[i] = AIM[0]!; aim[i + 1] = AIM[1]!; aim[i + 2] = AIM[2]!;
         const px = x[i]!, py = x[i + 1]!, pz = x[i + 2]!;
         let vx = (px - was[i]!) / before, vy = (py - was[i + 1]!) / before, vz = (pz - was[i + 2]!) / before;
         vx = bx + (vx - bx) * keep; vy = by + (vy - by) * keep; vz = bz + (vz - bz) * keep;
         if (c.air > 0) {
           let rx = wx - vx, ry = wy - vy, rz = wz - vz;
-          const r = Math.hypot(rx, ry, rz);
+          const r = Math.sqrt(rx * rx + ry * ry + rz * rz);
           const felt = Math.min(r, SPRING_AIR_MAX);
           const less = r > 1e-9 ? felt / r : 0;
           rx *= less; ry *= less; rz *= less;
@@ -688,22 +800,22 @@ export class SpringBones {
           vx += rx * take; vy += ry * take; vz += rz * take;
         }
         vy -= c.gravity * h;
-        const f = 2 * Math.PI * (c.stiffness[0] + ((c.stiffness[1] - c.stiffness[0]) * k) / Math.max(1, n - 1));
         // The exact step of a spring between three places in time (it swings alike whatever the step's length), pulled to
         // where the pose wanted the point before the body went on: else a steady walk would throw it forward.
-        const s = 2 - 2 * Math.cos(Math.min(Math.PI / 2, f * h));
+        const s = 2 - 2 * Math.cos(Math.min(Math.PI / 2, b.pull[k]! * h));
         let nx = px + vx * h + (gx - bx * h - px) * s, ny = py + vy * h + (gy - by * h - py) * s, nz = pz + vz * h + (gz - bz * h - pz) * s;
         was[i] = px; was[i + 1] = py; was[i + 2] = pz;
         // (What can be touched hangs together by pulls that go both ways: `giveWay`.)
         if (!c.touch) {
-          const l = len / (Math.hypot(nx - x[o]!, ny - x[o + 1]!, nz - x[o + 2]!) || 1);
-          nx = x[o]! + (nx - x[o]!) * l; ny = x[o + 1]! + (ny - x[o + 1]!) * l; nz = x[o + 2]! + (nz - x[o + 2]!) * l;
+          const dx = nx - x[o]!, dy = ny - x[o + 1]!, dz = nz - x[o + 2]!;
+          const l = len / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1);
+          nx = x[o]! + dx * l; ny = x[o + 1]! + dy * l; nz = x[o + 2]! + dz * l;
         }
         x[i] = nx; x[i + 1] = ny; x[i + 2] = nz;
         if (!c.touch) this.right(b, k, i, o);
         // The next joint's pose goes on from how this one really lies.
-        _d.set(x[i]! - x[o]!, x[i + 1]! - x[o + 1]!, x[i + 2]! - x[o + 2]!).normalize();
-        _qw.premultiply(_q.setFromUnitVectors(_g, _d));
+        wayTo(x, o, i, LIES);
+        swingOver(AIM, LIES);
         o = i;
       }
     }
@@ -740,7 +852,7 @@ export class SpringBones {
       }
     }
     let dx = x[i]! - x[o]!, dy = x[i + 1]! - x[o + 1]!, dz = x[i + 2]! - x[o + 2]!;
-    const l = Math.hypot(dx, dy, dz) || 1;
+    const l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
     dx /= l; dy /= l; dz /= l;
     const gx = aim[i]!, gy = aim[i + 1]!, gz = aim[i + 2]!;
     const cos = dx * gx + dy * gy + dz * gz;
@@ -770,26 +882,35 @@ export class SpringBones {
     const folds = bodies.length > 0;
     chains.forEach((b, s) => {
       if ((amounts[b.chain.kind] ?? 1) <= 0) return;
-      _qw.slerpQuaternions(b.q0, b.q1, to);
+      _q.slerpQuaternions(b.q0, b.q1, to).toArray(TURN);
       for (let k = 0; k < b.bones.length; k += 1) {
         const o = (b.at + k) * 3, i = o + 3;
         this.want(b, k);
-        aim[i] = _g.x; aim[i + 1] = _g.y; aim[i + 2] = _g.z;
+        aim[i] = AIM[0]!; aim[i + 1] = AIM[1]!; aim[i + 2] = AIM[2]!;
         this.right(b, k, i, o, folds);
         for (let n = 0; n < TOUCH_TRIES && by.clear(s, k); n += 1) this.right(b, k, i, o, folds);
-        _d.set(x[i]! - x[o]!, x[i + 1]! - x[o + 1]!, x[i + 2]! - x[o + 2]!).normalize();
-        _u.set(was[i]! - was[o]!, was[i + 1]! - was[o + 1]!, was[i + 2]! - was[o + 2]!).normalize();
-        const turns = _u.angleTo(_d);
-        const free = _s.set(before[i]! - before[o]!, before[i + 1]! - before[o + 1]!, before[i + 2]! - before[o + 2]!).normalize().angleTo(_u);
-        const may = Math.max(free, most / b.length[k]!);
-        if (turns > may) {
-          _q.setFromUnitVectors(_u, _d).slerp(_qs.identity(), 1 - may / turns);
-          _d.copy(_u).applyQuaternion(_q);
-          x[i] = x[o]! + _d.x * b.length[k]!; x[i + 1] = x[o + 1]! + _d.y * b.length[k]!; x[i + 2] = x[o + 2]! + _d.z * b.length[k]!;
-        }
-        _qw.premultiply(_q.setFromUnitVectors(_g, _d));
+        wayTo(x, o, i, LIES);
+        wayTo(was, o, i, WAY);
+        wayTo(before, o, i, OWN);
+        // The angles by their cosines: the larger the one, the smaller the other.
+        const turned = LIES[0]! * WAY[0]! + LIES[1]! * WAY[1]! + LIES[2]! * WAY[2]!;
+        if (turned < OWN[0]! * WAY[0]! + OWN[1]! * WAY[1]! + OWN[2]! * WAY[2]! && turned < Math.cos(Math.min(Math.PI, most / b.length[k]!))) this.turnBack(b, k, i, o, most);
+        swingOver(AIM, LIES);
       }
     });
+  }
+
+  /** A joint that turned further in this step than it may (see {@link giveWay}) is turned back to where it may be: from how it lay (WAY), as it goes by itself (OWN). */
+  private turnBack(b: Bound, k: number, i: number, o: number, most: number): void {
+    const { x } = this;
+    _u.fromArray(WAY);
+    _d.fromArray(LIES);
+    const turns = _u.angleTo(_d);
+    const may = Math.max(_s.fromArray(OWN).angleTo(_u), most / b.length[k]!);
+    if (turns <= may) return;
+    _q.setFromUnitVectors(_u, _d).slerp(NO_TURN, 1 - may / turns);
+    _d.copy(_u).applyQuaternion(_q).toArray(LIES);
+    for (let c = 0; c < 3; c += 1) x[i + c] = x[o + c]! + LIES[c]! * b.length[k]!;
   }
 
   /** A joint swung outwards, in the upright plane through its outward way, until none of its colliders lies outside it. */
@@ -850,7 +971,7 @@ export class SpringBones {
     for (const l of this.links) {
       const a = l.a * 3, b = l.b * 3;
       const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, dz = x[b + 2]! - x[a + 2]!;
-      const d = Math.hypot(dx, dy, dz);
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d < 1e-9) continue;
       const rest = l.rest * scale;
       const want = Math.min(rest * 1.2, Math.max(rest * 0.6, d));
@@ -863,20 +984,24 @@ export class SpringBones {
 
   /** The joints turned so that they lie along their points. */
   private turn(amounts: SpringAmounts): void {
-    const { x } = this;
+    const { x, into } = this;
+    let first = 0;
     for (const b of this.bound) {
+      const n = first;
+      first += b.bones.length;
       const amount = Math.min(1, Math.max(0, amounts[b.chain.kind] ?? 1)) * this.shown;
       if (amount <= 0) continue;
-      _qp.copy(b.q1);
+      b.q1.toArray(TURN);
       for (let k = 0; k < b.bones.length; k += 1) {
         const o = (b.at + k) * 3;
-        _qw.copy(_qp);
+        ABOVE.set(TURN);
         this.want(b, k);
-        _d.set(x[o + 3]! - x[o]!, x[o + 4]! - x[o + 1]!, x[o + 5]! - x[o + 2]!).normalize();
-        _qw.premultiply(_q.setFromUnitVectors(_g, _d));
-        _qt.copy(_qp).invert().multiply(_qw);
-        b.bones[k]!.quaternion.copy(amount < 1 ? _qs.slerpQuaternions(b.clip[k]!, _qt, amount) : _qt);
-        _qp.copy(_qw);
+        wayTo(x, o, o + 3, LIES);
+        swingOver(AIM, LIES);
+        within(ABOVE, TURN, OWN);
+        if (amount < 1) _q.fromArray(b.clip, k * 4).slerp(_qo.fromArray(OWN), amount).toArray(OWN);
+        if (into === null) b.bones[k]!.quaternion.fromArray(OWN);
+        else put(into.list, into.at[n + k]!, OWN, 0);
       }
     }
     this.turned = true;
