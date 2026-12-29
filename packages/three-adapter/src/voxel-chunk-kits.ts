@@ -95,6 +95,21 @@ function dressingAt(data: Uint8Array, o: number): number {
   return (data[at]! | (data[at + 1]! << 8) | (data[at + 2]! << 16) | (data[at + 3]! << 24)) >>> 0;
 }
 
+/** The piece ids there are (two bytes), and the ways a piece is cut flush (a bit a face). */
+const PIECE_IDS = 2 ** 16;
+const FLUSH_CASES = 2 ** 6;
+
+/** The instances of a draw that are drawn alike (one run): with a kit piece's resolved mesh, cut flush or not, and its material. */
+interface KindInstances extends PiecePlacement {
+  readonly key: string;
+  readonly geometry: THREE.BufferGeometry;
+  readonly material: THREE.Material;
+  /** Where each is in the draw's list (bytes). */
+  readonly offsets: number[];
+  readonly uPerMetre?: number;
+  readonly runAxis: 0 | 1 | 2;
+}
+
 /**
  * A draw's instances copied (a batch's buffers may be reused once applied)
  * with each kit piece's cell material and wetness (0 … 1) read now, while
@@ -221,34 +236,46 @@ export class ChunkKits {
     m.bytes += m.pieceBytes;
   }
 
+  /** What draws the pieces `piece` with `variant` on cells of `material`, cut flush at `caseFaces`, among `byMesh`, the kinds of one draw (null: nothing does; 'pending': its mesh loads). */
+  private kindOf(byMesh: Map<string, KindInstances>, material: number, piece: number, variant: number, caseFaces: number): KindInstances | 'pending' | null {
+    const kitSet = this.kitSet;
+    const r = kitSet?.resolve(material, piece, variant) ?? null;
+    if (r === 'pending' || r === null || kitSet === null) return r === 'pending' ? r : null;
+    const geometry = caseFaces === 0 ? r.geometry : kitSet.meshes.flushGeometry(r.geometry, r.rotation, caseFaces);
+    // Pieces wear their cell material's colour from this view's surface table (voxel-piece-tint.ts).
+    const worn = this.host.shading.pieceTint.of(r.material);
+    // The draw's key names what it draws with, so kinds of two kit sets (a changed table) never share a draw.
+    const key = `${geometry.uuid}|${worn.uuid}|${r.key}|f${caseFaces}`;
+    let kind = byMesh.get(key);
+    // A case's quarter turn takes its +x to +z (kit-cases.ts applyFold): a negative turn about +y in three.
+    if (kind === undefined) byMesh.set(key, (kind = { key, geometry, material: worn, turnSign: -1, rotation: r.rotation, stagger: r.stagger, halfRun: r.halfRun, caseId: r.caseId, mirror: r.mirror, runAxis: r.runAxis, offsets: [], ...(r.uPerMetre === undefined ? {} : { uPerMetre: r.uPerMetre }), ...(r.scatterCount === undefined ? {} : { scatterCount: r.scatterCount, seed: r.seed }) }));
+    return kind;
+  }
+
   /** A draw's kit pieces as runs (one a resolved piece kind) from its instances and the kits now; nothing of the view changes. */
   runs(m: KitDraw): PieceRuns {
     const list = m.instances;
     let waiting = false;
     if (list.count === 0) return { runs: [], instances: 0, waiting };
-    const kitSet = this.kitSet;
-    // One run a kit piece's resolved draw: its mesh (cut flush or not) and material.
-    const byMesh = new Map<string, PiecePlacement & { key: string; geometry: THREE.BufferGeometry; material: THREE.Material; offsets: number[]; uPerMetre?: number; runAxis: 0 | 1 | 2 }>();
+    const byMesh = new Map<string, KindInstances>();
+    // A draw's hundreds of instances are a few kinds: each is resolved once.
+    const known = new Map<number, Map<number, KindInstances | 'pending' | null>>();
     for (let k = 0; k < list.count; k++) {
       const o = k * INSTANCE_BYTES;
-      const piece = list.data[o + 4]! | (list.data[o + 5]! << 8);
-      const r = kitSet?.resolve(m.materials[k]!, piece, list.data[o + 6]! | (list.data[o + 7]! << 8)) ?? null;
-      if (r === 'pending') {
-        waiting = true;
-        continue;
-      }
-      if (r === null) continue;
+      const { data } = list;
+      const piece = data[o + 4]! | (data[o + 5]! << 8);
+      const variant = data[o + 6]! | (data[o + 7]! << 8);
       // A piece beside an opening draws its mesh cut at the faces its instance names, turned into its case's axes.
-      const flush = instanceFlushFaces(dressingAt(list.data, o));
-      const caseFaces = flush === 0 ? 0 : caseFlushFaces(flush, list.data[o + 3]! & 3);
-      const geometry = caseFaces === 0 || kitSet === null ? r.geometry : kitSet.meshes.flushGeometry(r.geometry, r.rotation, caseFaces);
-      // The draw's key names what it draws with, so kinds of two kit sets (a changed table) never share a draw.
-      // Pieces wear their cell material's colour from this view's surface table (voxel-piece-tint.ts).
-      const material = this.host.shading.pieceTint.of(r.material);
-      const key = `${geometry.uuid}|${material.uuid}|${r.key}|f${caseFaces}`;
-      // A case's quarter turn takes its +x to +z (kit-cases.ts applyFold): a negative turn about +y in three.
-      if (!byMesh.has(key)) byMesh.set(key, { key, geometry, material, turnSign: -1, rotation: r.rotation, stagger: r.stagger, halfRun: r.halfRun, caseId: r.caseId, mirror: r.mirror, runAxis: r.runAxis, offsets: [], ...(r.uPerMetre === undefined ? {} : { uPerMetre: r.uPerMetre }), ...(r.scatterCount === undefined ? {} : { scatterCount: r.scatterCount, seed: r.seed }) });
-      byMesh.get(key)!.offsets.push(o);
+      const flush = instanceFlushFaces(dressingAt(data, o));
+      const caseFaces = flush === 0 ? 0 : caseFlushFaces(flush, data[o + 3]! & 3);
+      const cell = m.materials[k]! * PIECE_IDS + piece;
+      let kinds = known.get(cell);
+      if (kinds === undefined) known.set(cell, (kinds = new Map()));
+      const looks = variant * FLUSH_CASES + caseFaces;
+      let kind = kinds.get(looks);
+      if (kind === undefined) kinds.set(looks, (kind = this.kindOf(byMesh, m.materials[k]!, piece, variant, caseFaces)));
+      if (kind === 'pending') waiting = true;
+      else kind?.offsets.push(o);
     }
     // A piece is drawn at its draw's cell size (a chunk's: 0.5 m).
     const cellM = m.cellMetres;

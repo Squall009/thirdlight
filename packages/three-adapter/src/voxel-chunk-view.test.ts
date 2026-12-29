@@ -60,6 +60,7 @@ import { evalCameraRelativeModelView32 } from './camera-relative';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { observerOf, wgslOf, wgslRenderer } from './test-wgsl';
 import type { VoxelGridRenderer } from './voxel-grid-store';
+import type { VoxelGroundPool } from './voxel-ground-pool';
 import { createVoxelSurface, VOXEL_SURFACE_KEY, type VoxelSurfaceObject } from './voxel-surface';
 import { isStaticCaster, StaticShadowRevision } from './shadow-casters';
 import { viewsHolding } from './shadow-atlas-draw';
@@ -128,11 +129,11 @@ function triangles(geo: THREE.BufferGeometry | null): string[] {
   return out.sort();
 }
 
-function setup(staticShadows: StaticShadowRevision | null = null): { view: VoxelChunkView; r: ReturnType<typeof recorder>; origin: FloatingOrigin } {
+function setup(staticShadows: StaticShadowRevision | null = null, sharedGround: VoxelGroundPool | null = null): { view: VoxelChunkView; r: ReturnType<typeof recorder>; origin: FloatingOrigin } {
   const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: voxelStandInLook, blendMetres: 0.25 });
   const origin = new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } });
   const r = recorder();
-  return { view: new VoxelChunkView({ grid, origin, surface, renderer: r, staticShadows }), r, origin };
+  return { view: new VoxelChunkView({ grid, origin, surface, renderer: r, staticShadows, sharedGround }), r, origin };
 }
 
 const surfaceOf = (g: THREE.Object3D): THREE.Mesh => g.children.find((c) => c.userData['voxelKitPiece'] !== true) as THREE.Mesh;
@@ -163,7 +164,15 @@ describe('the voxel chunk view', () => {
       // One surface mesh (ground and base in one draw); no kit, so no piece.
       const surfaces = g!.children.filter((c) => c.userData['voxelKitPiece'] !== true);
       expect(surfaces.length, at).toBe(wholeTris > 0 ? 1 : 0);
-      if (wholeTris > 0) expect(triangles((surfaces[0] as THREE.Mesh).geometry), at).toEqual(triangles(voxelSurfaceGeometry([whole.ground, whole.base])));
+      if (wholeTris > 0) {
+        const { geometry } = surfaces[0] as THREE.Mesh;
+        expect(triangles(geometry), at).toEqual(triangles(voxelSurfaceGeometry([whole.ground, whole.base])));
+        // Its bounds are found as it is made: they are three's.
+        const plain = geometry.clone();
+        plain.computeBoundingBox();
+        plain.computeBoundingSphere();
+        expect([geometry.boundingBox, geometry.boundingSphere], at).toEqual([plain.boundingBox, plain.boundingSphere]);
+      }
       const drawnPieces = view.piecesOf(cx, cy, cz);
       expect(drawnPieces, at).toBe(whole.instances.count);
       pieces += drawnPieces;
@@ -214,6 +223,32 @@ describe('the voxel chunk view', () => {
     expect(view.materialUses().length).toBeLessThan(firstChunk.length);
     view.dispose();
     expect(view.materialUses()).toEqual([]);
+  });
+
+  it('tells what draws its surfaces together which of them changed: a chunk or a node with other values, and with a node the seams shaded from it', () => {
+    const told: string[] = [];
+    const tell = (what: string) => (mesh?: THREE.Mesh) => void told.push(`${what} ${mesh === undefined ? 'every one' : mesh.name === '' ? mesh.parent?.name : mesh.name}`);
+    const near = { add: tell('add'), remove: tell('remove'), touch: tell('touch'), listAgain: () => undefined, dispose: () => undefined };
+    const { view } = setup(null, { grid: () => near } as never);
+    const heard = (): string[] => told.splice(0);
+    const s = world();
+    const draw = joined(s, 0, 0, 0, view.cells);
+    const seam = [{ origin: [0, 0, 0] as [number, number, number], ground: draw.ground!, base: draw.base! }];
+    view.set(0, 0, 0, draw);
+    view.set(0, 0, 0, draw, 1);
+    view.set(1, 0, 0, draw, 1);
+    view.setSeam(1, 0, 0, 0, 1, seam);
+    view.setSeam(1, 1, 0, 0, 0, seam);
+    heard();
+    view.setShader(0, 0, 0, -1);
+    expect(heard()).toEqual(['touch voxel-chunk 0,0,0']);
+    view.setShader(0, 0, 0, -1, 1);
+    expect(heard()).toEqual(['touch voxel-node 1:0,0,0', 'touch voxel-seam 1,0,0,0,1']);
+    view.set(0, 0, 0, draw, 1);
+    expect(heard().filter((t) => t.includes('seam'))).toEqual(['touch voxel-seam 1,0,0,0,1', 'touch voxel-seam 1,0,0,0,1']);
+    view.rebase();
+    expect(heard()).toContain('touch every one');
+    view.dispose();
   });
 
   it('uploads only the grid for a shader change, re-places every chunk after a re-base, and frees everything on remove', () => {

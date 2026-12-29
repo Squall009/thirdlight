@@ -62,7 +62,16 @@ export function voxelDrawPath(cells: Uint16Array | null, solid: number, level: n
     else if (mat !== first) two = true;
   };
   if (solid >= 0 || cells === null) take(Math.max(0, solid));
-  else for (let i = 0; i < cells.length && !(two && terrain); i++) take(cells[i]!);
+  else {
+    // Tens of thousands of cells, in runs of the same.
+    let last = -1;
+    for (let i = 0; i < cells.length && !(two && terrain); i++) {
+      const entry = cells[i]!;
+      if (entry === last) continue;
+      last = entry;
+      take(entry);
+    }
+  }
   return { materials: two ? 2 : 1, projection: level >= AXIS_PROJECTION_LEVEL || !terrain ? 'axis' : 'blend' };
 }
 

@@ -142,6 +142,32 @@ export function voxelGroundWarm(root: THREE.Object3D, materials: readonly THREE.
   };
 }
 
+/** The program surfaces drawn together cast with (`material`), built ahead; until `ready` is told, each casts by its own mesh. */
+export function voxelGroundCasterWarm(root: THREE.Object3D, material: THREE.Material, alive: () => boolean, ready: () => void): WarmDraw {
+  const geometry = new THREE.BufferGeometry();
+  const surface = surfaceWarmGeometry();
+  geometry.setAttribute('position', surface.getAttribute('position'));
+  geometry.setIndex(surface.index);
+  geometry.boundingSphere = surface.boundingSphere;
+  const m = new THREE.Mesh(geometry, material);
+  m.name = 'voxel warm ground caster';
+  m.userData[WARM_ONLY_KEY] = true;
+  m.visible = false;
+  m.matrixAutoUpdate = false;
+  m.frustumCulled = false;
+  m.castShadow = true;
+  m.layers.set(OFF_VIEW_LAYER);
+  root.add(m);
+  const warm = meshWarmDraw('voxel-shadow', () => [m], new Set(), { alive });
+  return {
+    ...warm,
+    release: (there) => {
+      warm.release(there);
+      if (there !== false) ready();
+    },
+  };
+}
+
 /** The scene `o` hangs in (null: none). */
 export function sceneOf(o: THREE.Object3D): THREE.Object3D | null {
   let at: THREE.Object3D | null = o;

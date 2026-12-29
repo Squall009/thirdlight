@@ -17,6 +17,7 @@ import { releaseMrtContexts } from './dispose';
 import type { N } from './effects-tsl';
 import { MOTION_TARGET, motionVectorOutput } from './motion-vectors';
 import { reflectionNormal } from './post-reflections-pass';
+import { blendKeptNormals, NORMAL_TARGET, sceneNormalOutput } from './scene-normal';
 
 /** What the scene pass writes beside its colour: a normal (the view's, or the reflections' with roughness, packed or not) and the motion. */
 export interface SceneOutputsLayout {
@@ -33,13 +34,14 @@ export interface SceneOutputs {
 
 const kept = new WeakMap<object, Map<string, { readonly mrt: N; users: number }>>();
 
-function outputsOf(layout: SceneOutputsLayout): N {
+function outputsOf(renderer: object, layout: SceneOutputsLayout): N {
   const outputs: Record<string, N> = { output };
-  if (layout.normal !== null) outputs['normal'] = layout.normal === 'view' ? normalView : reflectionNormal(layout.normal === 'reflections-packed');
+  if (layout.normal !== null) outputs[NORMAL_TARGET] = sceneNormalOutput(renderer, layout.normal === 'view' ? normalView : reflectionNormal(layout.normal === 'reflections-packed'));
   if (layout.motion) outputs[MOTION_TARGET] = motionVectorOutput();
   const node: N = mrt(outputs);
   // A blended draw keeps the motion behind it (its blend applied to the target: motion-vectors.ts).
   if (layout.motion) node.setBlendMode(MOTION_TARGET, new BlendMode(MaterialBlending));
+  if (layout.normal !== null) blendKeptNormals(node);
   return node;
 }
 
@@ -50,7 +52,7 @@ export function sceneOutputs(renderer: object, layout: SceneOutputsLayout): Scen
   let byLayout = kept.get(renderer);
   if (byLayout === undefined) kept.set(renderer, (byLayout = new Map()));
   let e = byLayout.get(key);
-  if (e === undefined) byLayout.set(key, (e = { mrt: outputsOf(layout), users: 0 }));
+  if (e === undefined) byLayout.set(key, (e = { mrt: outputsOf(renderer, layout), users: 0 }));
   const entry = e;
   entry.users += 1;
   let held = true;

@@ -88,7 +88,7 @@ import type { SurfaceListener } from './render-graph';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { VoxelPieceBatches } from './voxel-piece-batches';
 import type { WarmDraw } from './program-warmer';
-import { disposeWarmDraws, kitPieceWarm, pieceProgramKey, voxelGroundWarm, voxelSurfaceWarm } from './voxel-warm';
+import { disposeWarmDraws, kitPieceWarm, pieceProgramKey, voxelGroundCasterWarm, voxelGroundWarm, voxelSurfaceWarm } from './voxel-warm';
 import { ChunkKits, keptInstances, type KitDraw, type PieceRuns } from './voxel-chunk-kits';
 import type { FarFineTexture } from './voxel-far-fine-shade';
 import { VoxelFarView } from './voxel-far-mesh';
@@ -164,21 +164,40 @@ function placedGeometry(parts: readonly PlacedSurface[]): THREE.BufferGeometry |
   const crack = new Float32Array(n);
   const owner = new Int8Array(n * 4);
   const index = n < 65536 ? new Uint16Array(indexCount) : new Uint32Array(indexCount);
+  const box = new THREE.Box3();
+  const { min, max } = box;
   let v0 = 0;
   let i0 = 0;
   for (const { buf: b, stepMetres, offset } of parts) {
     if (b.indices.length === 0) continue;
     const view = new DataView(b.vertices.buffer, b.vertices.byteOffset, b.vertices.byteLength);
+    const [ox, oy, oz] = offset;
     for (let i = 0; i < b.vertexCount; i++) {
       const o = i * SURFACE_VERTEX_BYTES;
       const at = (v0 + i) * 3;
-      for (let a = 0; a < 3; a++) {
-        pos[at + a] = view.getUint16(o + a * 2, true) * stepMetres + offset[a]!;
-        nor[at + a] = Math.max(-1, view.getInt8(o + 8 + a) / 127);
-      }
+      pos[at] = view.getUint16(o, true) * stepMetres + ox;
+      pos[at + 1] = view.getUint16(o + 2, true) * stepMetres + oy;
+      pos[at + 2] = view.getUint16(o + 4, true) * stepMetres + oz;
+      nor[at] = Math.max(-1, view.getInt8(o + 8) / 127);
+      nor[at + 1] = Math.max(-1, view.getInt8(o + 9) / 127);
+      nor[at + 2] = Math.max(-1, view.getInt8(o + 10) / 127);
+      const x = pos[at]!;
+      const y = pos[at + 1]!;
+      const z = pos[at + 2]!;
+      if (x < min.x) min.x = x;
+      if (x > max.x) max.x = x;
+      if (y < min.y) min.y = y;
+      if (y > max.y) max.y = y;
+      if (z < min.z) min.z = z;
+      if (z > max.z) max.z = z;
       crack[v0 + i] = surfaceCrackOf(view, o) / 255;
       const own = surfaceOwnerOf(view, o);
-      if (own !== null) owner.set([own[0], own[1], own[2], 1], (v0 + i) * 4);
+      if (own === null) continue;
+      const w = (v0 + i) * 4;
+      owner[w] = own[0];
+      owner[w + 1] = own[1];
+      owner[w + 2] = own[2];
+      owner[w + 3] = 1;
     }
     const src = b.indices;
     if (v0 === 0) index.set(src, i0);
@@ -193,8 +212,22 @@ function placedGeometry(parts: readonly PlacedSurface[]): THREE.BufferGeometry |
   // snorm8x4 (four bytes a vertex): quarter cells and the owned flag, read back whole by the shader.
   geo.setAttribute(VOXEL_OWNER_ATTRIBUTE, new THREE.BufferAttribute(owner, 4, true));
   geo.setIndex(new THREE.BufferAttribute(index, 1));
-  geo.computeBoundingSphere();
+  geo.boundingBox = box;
+  geo.boundingSphere = sphereRound(box, pos);
   return geo;
+}
+
+/** The sphere round the points `pos` about the middle of their box, as three has a geometry's. */
+function sphereRound(box: THREE.Box3, pos: Float32Array): THREE.Sphere {
+  const { x, y, z } = box.getCenter(new THREE.Vector3());
+  let most = 0;
+  for (let i = 0; i < pos.length; i += 3) {
+    const dx = pos[i]! - x;
+    const dy = pos[i + 1]! - y;
+    const dz = pos[i + 2]! - z;
+    most = Math.max(most, dx * dx + dy * dy + dz * dz);
+  }
+  return new THREE.Sphere(new THREE.Vector3(x, y, z), Math.sqrt(most));
 }
 
 /** What a chunk's (or node's) draw is made of: its joined sections' surfaces, pieces and shader grid (a join, or a batch's copy of one). */
@@ -349,8 +382,20 @@ interface SeamDraw {
   readonly bytes: number;
 }
 
+/** The faces of a node: a seam lies on each at most. */
+const NODE_FACES = 6;
+
 /** A seam's key: the coarse node and its face. */
 const seamId = (level: number, nx: number, ny: number, nz: number, face: number): string => `${level},${nx},${ny},${nz},${face}`;
+
+/** The seams on a node's faces are shaded from what is drawn of it: that is another draw, or has other values, from now on. */
+function touchSeams(near: NearSurfaces | null, seams: ReadonlyMap<string, SeamDraw>, level: number, nx: number, ny: number, nz: number): void {
+  if (near === null || seams.size === 0) return;
+  for (let face = 0; face < NODE_FACES; face++) {
+    const s = seams.get(seamId(level, nx, ny, nz, face));
+    if (s !== undefined) near.touch(s.mesh);
+  }
+}
 
 /** Shader values for a seam whose coarse node is not drawn (it left first; its seam goes with the next batch): one entry, all air. */
 const NO_SURFACE: VoxelSurfaceObject = { slot: new THREE.Vector4(0, 0, 0, 0), phase: new THREE.Vector3(), slopePhase: new THREE.Vector3(), slope5Phase: new THREE.Vector3(), cellMetres: VOXEL_SIZE_M };
@@ -601,7 +646,10 @@ export class VoxelChunkView {
     const { near } = w;
     if (ground === null || near === null || (w.sink === null && relief === null)) return;
     const hand = (materials: readonly THREE.Material[], ready: () => void, geometry?: THREE.BufferGeometry): void => near(voxelGroundWarm(this.root, materials, this.shadows, () => !w.disposed, ready, geometry));
-    if (!w.shared) hand(surfacePrograms(this.shading, this.fastPaths).map((m) => this.shading.pooledFor(m)!), () => (ground.ready = true));
+    if (!w.shared) {
+      hand(surfacePrograms(this.shading, this.fastPaths).map((m) => this.shading.pooledFor(m)!), () => (ground.ready = true));
+      if (this.shadows) near(voxelGroundCasterWarm(this.root, this.shading.groundCaster, () => !w.disposed, () => ground.castTogether(this.statics !== null)));
+    }
     w.shared = true;
     if (relief !== null) hand([relief.material], () => (relief.built = true), relief.warmGeometry);
   }
@@ -877,6 +925,7 @@ export class VoxelChunkView {
       map = this.levels[p.level]!;
     }
     map.set(p.key, m);
+    touchSeams(this.near, this.seams, p.level, p.cx, p.cy, p.cz);
     this.usesCache.dirty = true;
     this.kitPieces.flush();
     return m.bytes;
@@ -905,6 +954,8 @@ export class VoxelChunkView {
       this.usesCache.dirty = true;
     }
     this.applyShader(m, solid);
+    if (m.mesh !== null) this.near?.touch(m.mesh);
+    touchSeams(this.near, this.seams, level, cx, cy, cz);
     // Its pieces' wetness from the new data (their kits stay: a kit follows a derive).
     if (m.instances.count > 0) {
       const wet = keptInstances(m.instances, this.kitPieces.entriesOf(solid)).wet;
@@ -957,7 +1008,6 @@ export class VoxelChunkView {
 
   private applyShader(m: ChunkDraw, solid: number): void {
     this.shaderSets++;
-    this.near?.touch();
     const grids = this.shading.grids;
     if (m.mesh !== null) {
       const path = this.fastPaths ? voxelDrawPath(solid >= 0 ? null : this.cells, solid, m.level) : FULL_PATH;
@@ -990,6 +1040,7 @@ export class VoxelChunkView {
     const m = map.get(key);
     if (m === undefined) return;
     map.delete(key);
+    touchSeams(this.near, this.seams, level, cx, cy, cz);
     this.usesCache.dirty = true;
     this.removeDraw(m);
   }

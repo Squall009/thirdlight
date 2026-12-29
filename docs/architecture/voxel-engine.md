@@ -1020,7 +1020,7 @@ page in the same commit.
   against 1,380; 44 collision boxes against 21; with torn sheets 18.5 ms, 5,000 triangles and 55 boxes. The coarser
   levels and the GPU's occupancy pages hold the cells whole.
 - **Near surfaces drawn as one** (`voxel-ground-pool.ts`, `voxel-ground-rows.ts`): every chunk, mip node and seam stays
-  a mesh of its own (picking, decals, shadows, occlusion), but the view draws them from shared geometry buffers, one
+  a mesh of its own (picking, decals, occlusion), but the view draws them from shared geometry buffers, one
   draw a program and buffer: a list of indirect draws, nearest first, each surface's own values in a storage row its
   first instance names (read in the vertex stage, so the fragment stage binds no more). A city's ground is about ten
   draws in place of over a hundred. The shared draw comes after every other opaque draw but the kit pieces: it has no
@@ -1028,7 +1028,11 @@ page in the same commit.
   in the first pass). A surface draws alone where a decal reaches it, where a see-through subject fades it, and until
   the shared programs are built in the background. A live frame
   leaves out a draw without its program (`first-draws.ts`), never the ground: the surfaces are drawn in place of their
-  shared draw until it has one, and that goes on drawing a surface that is to draw alone and has none yet.
+  shared draw until it has one, and that goes on drawing a surface that is to draw alone and has none yet. They cast
+  from the same buffers (`voxel-ground-casters.ts`): one static caster a buffer, of which each pass picks the surfaces
+  its map takes, in place of over a thousand casters every lamp and every place of the key light's map asks about; one
+  program does for all, since a shadow asks of a surface only where it stands. A frame follows the surfaces that came or
+  changed, not the others: a player who walks toward a city gets a few of them in every other frame.
 - **Near walls, floors and ceilings carved** to their materials' heights (on trial since 2026-12-27, WebGPU, off on every
   tier until the owner's verdict: a quality level's `voxelRelief`, a page's `?voxelRelief=`;
   [render spec §3](voxel-render-spec.md#3-relief-part)). A section's derive hands its bodies' faces out as patches
