@@ -1156,8 +1156,10 @@ page in the same commit.
   waits that long within a second); round a moving eye (its
   windows moved within that count) it counts as settled once only bricks in its windows' edge rows (an eighth of a
   window at each side across) are stale (`voxel-light-volume-following.ts`); while nothing is
-  stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`) until
-  each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
+  stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`: that
+  much of every drawn frame, beside stale work too, where a small dispatch is worth its fixed time, so that one frame
+  takes as long as the next; else in dispatches of the live share's size on a part of the frames,
+  `VolumeRefiner.room`) until each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
   the same face of the four cells beside it along the surface, at every level (`voxel-light-volume-filter.ts`): by a
   share of 1 / √(the rays its faces hold: the brick's rays an update over the variance of its blended mean, about 19 at
   the settle and 117 refined at low), so it keeps smoothing while the cells are noisy, and only from cells with a solid

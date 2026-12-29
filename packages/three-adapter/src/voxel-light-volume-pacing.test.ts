@@ -160,6 +160,17 @@ describe('the light volume update pacing', () => {
 });
 
 describe('the light volume update beside the drawing', () => {
+  it('knows when a small dispatch is worth its fixed time', () => {
+    const card = (floorMs: number): VolumePacing => {
+      const pacing = new VolumePacing(32);
+      expect(pacing.worksEvenly(1)).toBe(false);
+      for (const n of [400, 600, 500, 700]) pacing.read(n, floorMs + n * 0.0015);
+      return pacing;
+    };
+    expect(card(0.05).worksEvenly(0.9)).toBe(true);
+    expect(card(4).worksEvenly(1.5)).toBe(false);
+  });
+
   it('says what a dispatch costs once two sizes were read, and nothing before', () => {
     const pacing = new VolumePacing(32);
     expect(pacing.ms(32)).toBe(0);

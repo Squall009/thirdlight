@@ -93,14 +93,23 @@ export class VolumeRefiner<B extends RefineBrick> {
   }
 
   /**
-   * Whether this frame's update, with nothing stale, refines (call once a frame): a dispatch of the live light's size on
-   * a share of the frames (`idleShare` of the live light's), so the update's own ms a brick are read from dispatches of
-   * one size (a small one a frame would hold the pass's fixed cost a dispatch over few bricks, and the pacing would cut
-   * the stale work that follows).
+   * How many bricks refining adds to a frame's update of `listed` others (call once a frame), of which `live` is the
+   * most it takes. `own`: what refining's own share of a frame holds; it is filled every frame, beside the others or
+   * without any, so one frame takes as long as the next. Null: a dispatch's fixed time is a good part of that share,
+   * and refining goes with the live light instead: it fills the dispatch the others need anyway, and without any it
+   * takes one of that size on a share of the frames (`idleShare` of the live light's).
    */
-  idleFrame(idleShare: number): boolean {
+  room(listed: number, live: number, own: number | null, idleShare: number): number {
+    if (this.refined) return 0;
+    if (own !== null) return Math.max(0, Math.min(live, own) - listed);
+    if (listed > 0) return live - listed;
+    return this.idleFrame(idleShare) ? live : 0;
+  }
+
+  /** Whether a frame with nothing else to update has a dispatch of its own (see {@link room}). */
+  private idleFrame(idleShare: number): boolean {
     this.saved = Math.min(1, this.saved + idleShare);
-    if (this.refined || this.saved < 1) return false;
+    if (this.saved < 1) return false;
     this.saved -= 1;
     return true;
   }

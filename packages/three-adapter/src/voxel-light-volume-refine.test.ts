@@ -66,4 +66,32 @@ describe('the refining', () => {
     new VolumeRefiner<B>().take(() => bricks, (b) => !taken.includes(b), [0.5, 0.5, 21, 0.5, 0.5, 181], [0, 0, -1, 0, 0, 1], 2, next, VOLUME_HISTORY_UPDATES);
     expect(next.map((b) => b.bz).sort((a, b) => a - b)).toEqual([8, 92]);
   });
+
+  /** The bricks of refining in each of some frames that have `listed` others and take at most 100. */
+  const rooms = (listed: readonly number[], own: number | null): number[] => {
+    const r = new VolumeRefiner<B>();
+    return listed.map((n) => r.room(n, 100, own, 0.5));
+  };
+
+  it('fills a share of its own in every frame, whatever else the frame updates', () => {
+    expect(rooms([0, 0, 0, 0], 40)).toEqual([40, 40, 40, 40]);
+    expect(rooms([10, 40, 70, 100], 40)).toEqual([30, 0, 0, 0]);
+    // Never more than a frame takes at all.
+    expect(rooms([0], 140)).toEqual([100]);
+  });
+
+  it('goes with what a dispatch is made for anyway where a small one is hardly worth its fixed time', () => {
+    expect(rooms([10, 70, 100], null)).toEqual([90, 30, 0]);
+    // Alone: a full one on the half of the frames its share comes to.
+    expect(rooms([0, 0, 0, 0, 0, 0], null)).toEqual([0, 100, 0, 100, 0, 100]);
+  });
+
+  it('adds nothing once every brick has had its history', () => {
+    const r = new VolumeRefiner<B>();
+    r.take(() => [], () => true, [0.5, 0.5, 0.5], [0, 0, -1], 4, [], VOLUME_HISTORY_UPDATES);
+    expect(r.refined).toBe(true);
+    expect([r.room(0, 100, 40, 0.5), r.room(10, 100, null, 0.5)]).toEqual([0, 0]);
+    r.changed();
+    expect(r.room(0, 100, 40, 0.5)).toBe(40);
+  });
 });

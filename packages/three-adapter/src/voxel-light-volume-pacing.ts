@@ -145,6 +145,14 @@ export class VolumePacing {
     return probed(target, this.probeUp);
   }
 
+  /**
+   * Whether a dispatch of `ms` is nearly all work, its fixed time a small part of it: then as much is done by a small one
+   * every frame as by a large one every other, and one frame takes as long as the next. (Not before two sizes were read.)
+   */
+  worksEvenly(ms: number): boolean {
+    return this.model !== null && this.model.floorMs <= EVEN_FLOOR_SHARE * ms;
+  }
+
   /** The least ms a brick read (the stall test before a model). */
   private leastPerBrick(): number {
     let least = 0;
@@ -152,6 +160,9 @@ export class VolumePacing {
     return least;
   }
 }
+
+/** Of a dispatch, the most its fixed time may be for one every frame ({@link VolumePacing.worksEvenly}): twice as many of them then cost a fifth more at most. */
+const EVEN_FLOOR_SHARE = 0.2;
 
 /** Bricks a frame before the cost of one is known. */
 const START_BRICKS = 32;
