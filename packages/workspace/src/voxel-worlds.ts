@@ -911,7 +911,7 @@ export class VoxelWorlds {
     const op = envelope.op;
     if (!isVoxelWorldOp(op)) return refuse('invalid_request', 'validation', 'not a voxel world op', '/op');
     // A new, deleted or renamed world, or a heightmap imported, is a step of the project's undo line (voxel-world-create.ts, voxel-world-names.ts, heightmap-import.ts), not an edit of an open world.
-    if (op === 'createVoxelWorld' || op === 'deleteVoxelWorld' || op === 'renameVoxelWorld' || op === 'importHeightmap' || op === 'importBiomeMap') return refuse('invalid_request', 'validation', `${op} runs on the project undo line`, '/op');
+    if (op === 'createVoxelWorld' || op === 'deleteVoxelWorld' || op === 'renameVoxelWorld' || op === 'importHeightmap' || op === 'importBiomeMap' || op === 'importCity') return refuse('invalid_request', 'validation', `${op} runs on the project undo line`, '/op');
     if (envelope.projectId !== projectId) return refuse('invalid_request', 'validation', 'projectId must name the project of the route', '/projectId');
     const rid = envelope.requestId;
     if (rid !== undefined && (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid))) return refuse('invalid_request', 'validation', 'requestId must be req- + 32 hex', '/requestId');

@@ -118,6 +118,7 @@ interface MutationFailure {
 | [`graphEdit`](ops-detail-a-r.md#op-graphEdit) | { owner: { kind: string; id: string }; ops: GraphOp[] } | `effects`, `dialogues`, `graphs` |
 | [`importAssets`](ops-detail-a-r.md#op-importAssets) | ImportAssetsArgs | `assets` |
 | [`importBiomeMap`](ops-detail-a-r.md#op-importBiomeMap) | { world: string; layer?: number } & BiomeMapArgs |  |
+| [`importCity`](ops-detail-a-r.md#op-importCity) | { world: string; folder: string; layer?: number; origin?: [number, number]; materials?: Record<string, number>; under?: |  |
 | [`importHeightmap`](ops-detail-a-r.md#op-importHeightmap) | { world: string; layer?: number } & HeightmapArgs |  |
 | [`importResources`](ops-detail-a-r.md#op-importResources) | ImportResourcesArgs |  |
 | [`instantiatePrefab`](ops-detail-a-r.md#op-instantiatePrefab) | InstantiatePrefabArgs | `prefabs` |
@@ -137,8 +138,8 @@ interface MutationFailure {
 | [`regenerateStructures`](ops-detail-a-r.md#op-regenerateStructures) | Record<string, never> |  |
 | [`renameEffect`](ops-detail-a-r.md#op-renameEffect) | { effectId: string; name: string } | `effects` |
 | [`renameFolder`](ops-detail-a-r.md#op-renameFolder) | RenameFolderArgs |  |
-| [`renameScene`](ops-detail-a-r.md#op-renameScene) | SceneIndexArgs | `scenes` |
-| [`renameVoxelWorld`](ops-detail-a-r.md#op-renameVoxelWorld) | { world: string; to: string } |  |
+| [`renameScene`](ops-detail-r-w.md#op-renameScene) | SceneIndexArgs | `scenes` |
+| [`renameVoxelWorld`](ops-detail-r-w.md#op-renameVoxelWorld) | { world: string; to: string } |  |
 | [`revertPrefabOverrides`](ops-detail-r-w.md#op-revertPrefabOverrides) | PrefabOverrideTargetArgs |  |
 | [`revokeBehaviorTrust`](ops-detail-r-w.md#op-revokeBehaviorTrust) | { sourceDigest: string } | `behaviorTrust` |
 | [`rewriteSplines`](ops-detail-r-w.md#op-rewriteSplines) | { world: string } |  |

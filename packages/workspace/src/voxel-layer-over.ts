@@ -3,8 +3,8 @@
  * the editor says so on its status line, since a layer higher in the stack
  * wins where it writes, and a stroke under it may not show.
  *
- * Read from the layers' own files at the grain they are stored in: a sculpt
- * layer's chunks (its region files' tables, never their cells), a height or
+ * Read from the layers' own files at the grain they are stored in: a sculpt or
+ * city layer's chunks (its region files' tables, never their cells), a height or
  * paint layer's tiles (one a chunk column), the spline layer's splines' boxes.
  * A mask only thins what its layer does, so it is not read. The props row is
  * composed at read over everything and is never named.
@@ -23,8 +23,8 @@ function meets(a: CellBox, b: CellBox, flat = false): boolean {
   return a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ && (flat || (a.minY <= b.maxY && b.minY <= a.maxY));
 }
 
-/** Whether a sculpt layer stores a chunk (written or dug) that meets one of the boxes. */
-function sculptMeets(worldDir: string, m: VoxelWorldManifest, l: VoxelLayer, boxes: readonly CellBox[]): boolean {
+/** Whether a sculpt or city layer stores a chunk (written or dug) that meets one of the boxes. */
+function storeMeets(worldDir: string, m: VoxelWorldManifest, l: VoxelLayer, boxes: readonly CellBox[]): boolean {
   const grid = chunkGrid(m.edge);
   const e = m.edge;
   const f = m.footprint;
@@ -81,7 +81,7 @@ export function layersOver(worldDir: string, m: VoxelWorldManifest, layerId: num
         const b = SPLINE_WRITER.box(s.definition);
         return b !== null && boxes.some((x) => meets(b, x));
       });
-    } else if (l.kind === 'sculpt') hit = sculptMeets(worldDir, m, l, boxes);
+    } else if (l.kind === 'sculpt' || l.kind === 'city') hit = storeMeets(worldDir, m, l, boxes);
     else if (LAYER_KIND_FORMS[l.kind].files === 'columns') hit = columnsMeet(worldDir, m, l, boxes);
     if (hit) out.push(l.id);
   }

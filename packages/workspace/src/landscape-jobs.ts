@@ -1,7 +1,7 @@
 /**
  * The long work of making ground from images, as jobs of plain data: a new
- * landscape's folder written, an image or a biome map written over a world's
- * files, an image read for what an import would make of it. A job reads its
+ * landscape's folder written, an image, a biome map or a city written over a
+ * world's files, an image read for what an import would make of it. A job reads its
  * image, works, and writes its files by itself, so the backend runs each on a
  * thread of its own ({@link LandscapeJobs}) and goes on answering every
  * other request; run from source, a job runs where it is asked.
@@ -15,6 +15,8 @@ import { join } from 'node:path';
 import type { MaterialDef } from '@thirdlight/project-model';
 import { sha256HexNative } from './digest';
 import { writeBiomeMapGrids, type BiomeMapReport, type BiomeMapSpec } from './biome-map';
+import type { CityPlan } from './city-maps';
+import { writeCity, type CityWritten } from './city-write';
 import { writeHeightmapGround, type HeightmapWritten, type LandscapeMeans } from './heightmap-ground';
 import { fileSha256, imagePath } from './heightmap-layer';
 import { heightRange, HeightmapUnreadable, RowCount, type HeightmapOpen, type HeightmapSpec, type HeightSource } from './heightmap-source';
@@ -123,6 +125,22 @@ async function importBiomeMapFiles(job: BiomeMapImportJob, means: LandscapeMeans
   }
 }
 
+/** A city's maps imported into a world's city layer (its folder is `target`'s). */
+export interface CityImportJob {
+  readonly gameDir: string;
+  readonly plan: CityPlan;
+  readonly target: ImportTarget;
+}
+
+/** The layer's region files written; those the city no longer reaches go. */
+async function importCityFiles(job: CityImportJob, means: LandscapeMeans): Promise<{ readonly ok: true; readonly written: CityWritten; readonly files: readonly ImportedFile[] } | Refused> {
+  const to = targetWriter(job.target);
+  const r = await writeCity({ gameDir: job.gameDir, plan: job.plan, grid: job.target.grid, at: '/args/folder' }, means.open, to.over);
+  if (!r.ok) return r;
+  for (const name of job.target.listed) if (!r.written.names.includes(name)) to.over(name, null);
+  return { ok: true, written: r.written, files: to.files };
+}
+
 /** An image read as an import reads it (`at`: where it sits in the arguments; `heights`: its height range is asked too). */
 export interface HeightmapReadJob {
   readonly gameDir: string;
@@ -148,7 +166,7 @@ async function readHeightmap(job: HeightmapReadJob, means: LandscapeMeans): Prom
   }
 }
 
-const JOBS = { create: writeHeightmapWorld, heightmap: importHeightmapFiles, biomes: importBiomeMapFiles, read: readHeightmap } as const;
+const JOBS = { create: writeHeightmapWorld, heightmap: importHeightmapFiles, biomes: importBiomeMapFiles, city: importCityFiles, read: readHeightmap } as const;
 
 export type LandscapeJobName = keyof typeof JOBS;
 export type LandscapeJobInput<K extends LandscapeJobName> = Parameters<(typeof JOBS)[K]>[0];
