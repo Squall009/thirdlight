@@ -57,6 +57,32 @@ describe('the casters three looks at for the dynamic map', () => {
     expect(all.some(casters.holdsWhole)).toBe(false);
   });
 
+  it('are none of the static members of a batch that is not static, once the static map has taken them', () => {
+    const [fixed, moves] = [box(), box()];
+    markStatic(fixed, 'level');
+    const source = new THREE.BoxGeometry();
+    const copies = createAttributeInstancedMesh(source, new THREE.MeshStandardMaterial(), 2);
+    copies.count = 2;
+    copies.markChanged();
+    const cast = castByPass(copies, source, (i) => [fixed, moves][i]);
+    // (Who follows what moves knows nothing of a static one.)
+    const nobody = (): boolean => false;
+    const still = new MapCasters(true);
+    still.stands = nobody;
+    const takes = still.of(copies.mesh, false, cast) as (o: THREE.Object3D, i: number) => boolean;
+    expect([takes(fixed, 0), takes(moves, 1)]).toEqual([true, false]);
+    expect(still.standing).toEqual([fixed]);
+    const held = new Set<THREE.Object3D>();
+    const { casters } = dynamic(held, true);
+    casters.stands = nobody;
+    casters.reach = () => true;
+    const moving = casters.of(copies.mesh, false, cast) as (o: THREE.Object3D, i: number) => boolean;
+    expect([moving(fixed, 0), moving(moves, 1)]).toEqual([true, true]);
+    expect(casters.lacking).toEqual([fixed]);
+    held.add(fixed);
+    expect([moving(fixed, 0), moving(moves, 1)]).toEqual([false, true]);
+  });
+
   it('are all that may move where the static map holds none of those', () => {
     const moves = box();
     const { casters } = dynamic(new Set([moves]), false);

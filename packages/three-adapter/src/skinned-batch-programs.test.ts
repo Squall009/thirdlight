@@ -135,4 +135,28 @@ describe('characters with morph targets', () => {
     // three's setup is left as it was: the geometry still has its targets.
     expect(alone.geometry.morphAttributes.position).toHaveLength(5);
   });
+
+  it('are asked for themselves by whoever goes along the scene\'s list of batches; things of one shape are found in it', () => {
+    const scene = new THREE.Scene();
+    const parked = new Map<THREE.Object3D, [on: boolean, sideBySide: boolean | undefined]>();
+    const batcher = createAutoBatcher(scene, { park: (o, on, sideBySide) => parked.set(o, [on, sideBySide]) });
+    const box = new THREE.BoxGeometry();
+    const wood = new THREE.MeshStandardMaterial();
+    const things = [0, 1, 2, 3].map((x) => {
+      const m = new THREE.Mesh(box, wood);
+      m.position.x = 3 * x;
+      m.userData[BATCH_KEY] = true;
+      return m;
+    });
+    const figure = part(3, new MeshStandardNodeMaterial(), new SkinPalettes());
+    for (const o of [...things, figure]) {
+      scene.add(o);
+      o.updateMatrixWorld();
+      batcher.listed(o);
+    }
+    batcher.update(new THREE.PerspectiveCamera());
+    expect([...parked.entries()].filter(([, [on]]) => on).map(([o]) => o)).toEqual(expect.arrayContaining([...things, figure]));
+    for (const o of things) expect(parked.get(o)).toEqual([true, true]);
+    expect(parked.get(figure)).toEqual([true, false]);
+  });
 });

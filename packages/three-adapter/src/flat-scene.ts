@@ -49,6 +49,8 @@ function kindOf(o: Node): number {
   return o.isMesh === true || o.isSprite === true || o.isLine === true || o.isPoints === true ? FLAT.draw : FLAT.plain;
 }
 
+type See = (o: THREE.Object3D, sideBySide: boolean) => void;
+
 /** How often what stands aside below a child of a scene changed, by that child. */
 interface Asides {
   changes: number;
@@ -152,11 +154,12 @@ export class FlatScene {
   listings = 0;
 
   /**
-   * Go through what is visible of `scene`: `see` hears of each node that draws, `whole` of each that is handed on with
-   * all below it. The scene must be its own (no list is handed to three for it). `rests`: children that are passed by
-   * where they still are, without a look at them. `membersApart`: so are the batches whose members are asked elsewhere.
+   * Go through what is visible of `scene`: `see` hears of each node that draws (`sideBySide`: it is a batch whose members
+   * are asked elsewhere), `whole` of each that is handed on with all below it. The scene must be its own (no list is
+   * handed to three for it). `rests`: children that are passed by where they still are, without a look at them.
+   * `membersApart`: so are those batches.
    */
-  look(scene: THREE.Object3D, see: (o: THREE.Object3D) => void, whole: (o: THREE.Object3D) => void, rests: PassedBy | null = null, membersApart = false): void {
+  look(scene: THREE.Object3D, see: See, whole: (o: THREE.Object3D) => void, rests: PassedBy | null = null, membersApart = false): void {
     const { children } = scene;
     const { roots, kinds, branches } = this;
     for (let i = 0; i < children.length; i += 1) {
@@ -174,7 +177,7 @@ export class FlatScene {
           b = this.branch(i, o);
         } else {
           const kind = kinds[i]!;
-          if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o);
+          if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
           else if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) whole(o);
           continue;
         }
@@ -205,7 +208,7 @@ export class FlatScene {
   }
 }
 
-function through(b: Branch, see: (o: THREE.Object3D) => void, whole: (o: THREE.Object3D) => void): void {
+function through(b: Branch, see: See, whole: (o: THREE.Object3D) => void): void {
   const { nodes, kinds, ends } = b;
   for (let k = 0; k < nodes.length; ) {
     const o = nodes[k]!;
@@ -219,12 +222,20 @@ function through(b: Branch, see: (o: THREE.Object3D) => void, whole: (o: THREE.O
       k = ends[k]!;
       continue;
     }
-    if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o);
+    if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
     k += 1;
   }
 }
 
 const flats = new WeakMap<THREE.Object3D, FlatScene>();
+
+/**
+ * Those of the children of `scene` that rest, by their places (null: none do). Such a one has nothing below it, and its
+ * owner writes its matrices: whoever goes through the children for either passes by it where it still is.
+ */
+export function restingIn(scene: THREE.Object3D): readonly (THREE.Object3D | undefined)[] | null {
+  return flats.get(scene)?.rests?.passed ?? null;
+}
 
 /** The lists of `scene`, one set for whoever looks. */
 export function flatSceneOf(scene: THREE.Object3D): FlatScene {

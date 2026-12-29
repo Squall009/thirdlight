@@ -163,6 +163,7 @@ interface Member {
   readonly mayRest: boolean;
   quiet: number;
   rest: number;
+  others: boolean;
 }
 
 /** The card's own objects a draw is made with, but its bind groups. */
@@ -228,6 +229,8 @@ interface Pack {
   /** Its draws in view that rest, and the indices they draw. */
   resting: number;
   restingIndices: number;
+  /** Those of them that said others of their copies are drawn, until how many is written. */
+  readonly others: Member[];
   dissolved: boolean;
   /** Where the eye was when its draws were last put in order, near ones first. */
   readonly orderedFrom: THREE.Vector3;
@@ -404,7 +407,13 @@ const RESTS_AFTER = 16;
 /** The packs of one pass of one render target. */
 class PassPacks {
   /** Those nothing happens to. */
-  readonly rests = new RestingDraws<Pack, Kept['buffers'], Member>((m, seen) => this.woken(m, seen));
+  readonly rests = new RestingDraws<Pack, Kept['buffers'], Member>(
+    (m, seen) => this.woken(m, seen),
+    (m) => {
+      boundAgain(m);
+      if (!m.others) m.pack!.others.push(m);
+    },
+  );
   private frame = 0;
   private drawnIn = -1;
   readonly members = new Map<THREE.Object3D, Member>();
@@ -437,10 +446,12 @@ class PassPacks {
 
   begin(frame: number): void {
     this.frame = frame;
-    for (const p of this.packs) {
-      if (!p.renewed) continue;
+    // (What is woken from here on was not seen yet in this frame.)
+    this.rests.nextFrame();
+    // What ended since the last frame takes those that read it out of their recordings: the others stay, and rest.
+    for (const p of [...this.packs]) {
       if (p.ended.size > 0) this.repair(p);
-      else if (p.recorded > 0) this.encode(p);
+      else if (p.renewed && p.recorded > 0) this.encode(p);
       else p.renewed = false;
     }
     this.rests.begin((m) => this.restsOn(m));
@@ -475,7 +486,7 @@ class PassPacks {
   private restsOn(m: Member): boolean {
     const { object, geometry, local } = m;
     const { center, radius } = geometry.boundingSphere!;
-    return object.visible && object.children.length === 0 && !object.matrixAutoUpdate && !object.matrixWorldAutoUpdate && object.frustumCulled && object.layers.mask === m.layers && this.same(m) && placed(m) && groupsHold(m.groups) && !m.k.stale && (m.k.columns === null || m.k.columnsVersion === m.k.columns.version) && local[3] === radius && local[0] === center.x && local[1] === center.y && local[2] === center.z;
+    return object.visible && object.children.length === 0 && !object.matrixAutoUpdate && !object.matrixWorldAutoUpdate && object.frustumCulled && object.layers.mask === m.layers && this.same(m) && placed(m) && groupsHold(m.groups) && !m.k.stale && (m.others || m.k.columns === null || m.k.columnsVersion === m.k.columns.version) && local[3] === radius && local[0] === center.x && local[1] === center.y && local[2] === center.z;
   }
 
   /** Whether `m`, which the pass would draw, is as it was recorded: it is not to be listed (`seen`: it is in view, and drawn). */
@@ -645,6 +656,7 @@ class PassPacks {
         this.dissolve(pack);
         continue;
       }
+      if (pack.others.length > 0) this.recount(pack, scene, camera, renderId, mark);
       let any = pack.resting > 0;
       drawn += pack.resting;
       indices += pack.restingIndices;
@@ -712,6 +724,20 @@ class PassPacks {
     for (const m of late) one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, clipping, m.k.passId ?? undefined);
   }
 
+  /** How many copies the view draws of those of `pack` that rest and said so is asked and written, of each once it is in view. (One that is not as it was besides is woken, and looked at with those that do not rest.) */
+  private recount(pack: Pack, scene: THREE.Scene, camera: THREE.Camera, renderId: number, mark: number): void {
+    const { others } = pack;
+    let left = 0;
+    for (let i = 0; i < others.length; i += 1) {
+      const m = others[i]!;
+      if (!m.others || m.pack !== pack) continue;
+      if (!this.rests.sees(m)) others[left++] = m;
+      else if (this.ready(m, scene, camera, renderId, mark)) m.others = false;
+      else this.rests.wake(m);
+    }
+    others.length = left;
+  }
+
   /** The bundles of the draws in {@link apart} go to `bundles`, near ones first. */
   private nearApart(bundles: GpuObject[]): void {
     const { apart, eye } = this;
@@ -774,7 +800,7 @@ class PassPacks {
     const { inputs } = part;
     const written = k.writes !== k.buffers.writes || (indirect !== null && k.indirectVersion !== indirect.version) || (k.columns !== null && k.columnsVersion !== k.columns.version);
     if (written) kept.send(k);
-    if (inputs !== null && (part.common !== null || written) && ownNumbersChanged(inputs, part.values, object)) return false;
+    if (inputs !== null && (part.common !== null || written) && ownNumbersChanged(inputs, part.values, object)) k.moved = true;
     if (inputs !== null && inputs.own.length > 0 && (part.common !== null || written)) {
       const frame = kept.aim(r._nodes!, part.record, k.material);
       frame.object = object;
@@ -857,7 +883,7 @@ class PassPacks {
       local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
       geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
       k, part, object, worn, pack: null, slot: -1, bound: this.boundOf(part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: drawRange.count, copies: 1, shown: false,
-      layers: object.layers.mask, mayRest: mayRest(k, part) && args === null && sphere !== null && vertices / 3 < OCCLUSION_MIN_TRIANGLES, quiet: 0, rest: -1,
+      layers: object.layers.mask, mayRest: mayRest(k, part) && args === null && sphere !== null && vertices / 3 < OCCLUSION_MIN_TRIANGLES, quiet: 0, rest: -1, others: false,
     };
     this.members.set(object, m);
     this.known.add(object);
@@ -899,7 +925,7 @@ class PassPacks {
       page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
-    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
+    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, others: [], dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
     alike.push(pack);
     this.packs.add(pack);
     return pack;
@@ -1127,10 +1153,10 @@ export class DrawPacks {
   }
 
   /** The walk is done: what rests and casts goes to `casters`, and what of it is in view is drawn. Returns one of those to be listed, if no other was (the recordings are drawn at a draw of the pass). */
-  walked(casters: THREE.Object3D[], ranks: number[] | null = null): THREE.Object3D | null {
+  walked(casters: THREE.Object3D[]): THREE.Object3D | null {
     if (!this.due || this.now === null) return null;
     const { rests } = this.now;
-    rests.castersTo(casters, null, false, ranks);
+    rests.castersTo(casters);
     this.taken += this.now.gather(this.planes);
     if (this.listed !== null) return null;
     const one = rests.wakeOne();

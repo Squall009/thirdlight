@@ -39,6 +39,20 @@ export interface CastersOfPass {
 /** Whether a pass is for a batch's member, the copy `slot` of it. */
 export type MemberTest = (member: THREE.Object3D, slot: number) => boolean;
 
+/** What a map that goes over one that is kept asks of the scene's casters: what the kept one holds casts nothing in it. */
+export interface CastersOver {
+  /** The kept map: what it was found to hold it holds until it lost something. */
+  readonly holding: HeldState | null;
+  /** Whether it holds all of a caster. */
+  readonly holdsWhole: (o: THREE.Object3D) => boolean;
+  /** Whether it holds some members of a batch and others not; and whether it holds one of them. */
+  readonly byMember: boolean;
+  readonly holdsMember: (member: THREE.Object3D) => boolean;
+  /** Whether this map is read within a sphere, and whether it takes a caster that the kept one does not hold. */
+  readonly meetsView: CasterRegionTest;
+  readonly walked: (o: THREE.Object3D) => boolean;
+}
+
 const PLANES = 6;
 const _projection = new THREE.Matrix4();
 const _frustum = new THREE.Frustum();

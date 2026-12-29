@@ -463,7 +463,7 @@ export interface AutoBatcherOptions {
    * per-pass walks skip it) or puts it back. Members keep their layer change
    * too.
    */
-  readonly park?: (o: THREE.Object3D, on: boolean) => void;
+  readonly park?: (o: THREE.Object3D, on: boolean, sideBySide?: boolean) => void;
   /** The entity a mesh draws for (null: none): merged cells of one entity's meshes carry it (`mergedOwnerOf`). */
   readonly drawOwner?: (mesh: THREE.Mesh) => string | null;
   /**
@@ -694,6 +694,9 @@ function markKindDraw(scene: THREE.Scene, g: Group, inst: AttributeInstancedMesh
   made.skinnedMade?.(mesh);
 }
 
+/** Whether who goes along the scene's list of batches finds `m` in it: figures are asked for themselves (each is as large as it is posed), sprites and what is merged are in none. */
+const isSideBySide = (m: Member): boolean => m.batched && m.group?.sphere === null && m.group.parts.sprite === null;
+
 /** Fewest members group `g` needs to be drawn instanced (`minGroup`: the batcher's for groups of neither kind, `merging`: whether still ones merge into cells). */
 function leastOf(g: Group, minGroup: number, merging: boolean): number {
   if (g.parts.sprite !== null) return BATCH_MIN_SPRITE_GROUP;
@@ -866,9 +869,9 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   /** Drawn through a batch or a merged cell: its own draw moves to the batched layer. */
   const relayer = (m: Member): void => {
     const want = m.batched || m.merged;
+    if (m.mesh === m.root) options.park?.(m.mesh, want, isSideBySide(m));
     if (want === m.layered) return;
     m.layered = want;
-    if (m.mesh === m.root) options.park?.(m.mesh, want);
     if (want) {
       m.mesh.userData[LAYERS_KEY] = m.mesh.layers.mask;
       m.mesh.layers.set(BATCHED_LAYER);

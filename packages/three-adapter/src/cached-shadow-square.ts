@@ -239,6 +239,7 @@ export class ShadowSquare {
     if (this.staticNode === null) {
       const s = new PassShadowNode(this.staticLight, this.staticLight.shadow, true);
       this.staticNode = s;
+      s.awaited = this.patcher.lacking;
       this.revision.setDrawnCheck((o) => s.drawnWith.has(o), this.reaches, { stands: (o) => s.drawnWith.stands(o), leaves: (o, out) => s.leaves(o, out) });
       s.casters.reach = this.reaches;
       // What stands for now goes into the map where a place of it can be drawn again alone once it does not.

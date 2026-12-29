@@ -1494,13 +1494,18 @@ what a frame asks holds until something it reads changed:
   Its few own values (shown, material, geometry, order, shadows) are read once a frame; its sphere is tested against the
   view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are
   written, a decal that comes to it, and the end of its recording. Only an object with no children whose matrices its
-  owner writes can rest, and only with a program that reads nothing else of it.
-  A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`), and until then
-  its hook and its columns are not asked. One whose copies the GPU may cull rests for as long as it is drawn whole
+  owner writes can rest, and only with a program that reads nothing else of it. The walk that brings the scene's world
+  matrices up to date passes it by as well (`flat-scene.ts` `restingIn`).
+  A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`, `recounted`),
+  and until then its hook and its columns are not asked. It rests on when it says so: how many there are is asked and
+  written once it is in view. What a recording reads and ends takes the draws that read it out as the next frame begins;
+  the others of that recording rest on. One whose copies the GPU may cull rests for as long as it is drawn whole
   (nearly all of small groups are: too few triangles in view to be worth the test); the culler says so when it lists it.
-  The sun's moving map asks once whether the kept one holds all of a batch
-  (`pass-casters.ts` `heldWhole`), and again when the batch changed or something left the kept map. Of what rests it
-  asks not even that a second time: beside each lies what the kept map had lost when it was found there (`notHeld`).
+  The sun's moving map asks once whether the kept one holds a caster: that stands until something left the kept map
+  (`pass-draw-list.ts` `KnownHeld`).
+  The kept map takes the static members of a batch that is not static as a whole as well (`cached-shadow-casters.ts`):
+  what changes of them is reported as of any static caster. A number of a draw's own that changed (`place-nodes.ts`
+  `objectNumber`) is written as its new place is; the draw stays kept, and recorded.
 - *A sharper texture* (`texture-exchange.ts`): a streamed texture that comes in another size is another texture to the
   card, but not to its draws. The bind groups that name it are few, as draws of one material share them
   (`shared-bind-groups.ts`): those are made again for all who hold them, and the recordings that name it are recorded
@@ -1522,7 +1527,11 @@ what a frame asks holds until something it reads changed:
   (nearest first) and sent to the GPU, once a frame. A batch in which nothing changed is not touched: that the list was
   gone through for this view (`CullView.settled`) says for all of them that their order holds. Which batches are worth
   testing copy by copy for what hides them is asked when the scene's draws change, and a material changed in place is
-  found by the materials worn, not by the groups that wear them (`batching.ts` `Groups`). The lamps read the same list.
+  found by the materials worn, not by the groups that wear them (`batching.ts` `Groups`). The lamps read the same list,
+  and so do the sun's maps: the one of what moves takes the batches with a copy that is read there and that the kept one
+  has not got (`eachOver`), a strip of the kept one those with a copy in it (`eachCasting`).
+  How sharp a batch's textures have to be is asked of it as well: the copy that is largest on screen asks for all of
+  them (`texture-needs.ts`).
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
   (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of
   travel; between, only those that come due before the next time.

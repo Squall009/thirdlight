@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
+import { flatSceneOf } from './flat-scene';
+import type { PassedBy } from './resting-draws';
 import { markOwnMatrices, updateSceneMatrices } from './scene-matrices';
 
 describe('updateSceneMatrices', () => {
@@ -205,5 +207,36 @@ describe('updateSceneMatrices', () => {
     });
     expect(b.leaf.children[0]!.matrixWorld.elements).toEqual(a.leaf.children[0]!.matrixWorld.elements);
     expect(b.leaf.children[0]!.matrixWorld.elements[12]).toBe(7);
+  });
+
+  it('looks at none of the scene\'s children that rest where they are known to, and at every other', () => {
+    const scene = new THREE.Scene();
+    let looks = 0;
+    const rests = Array.from({ length: 4 }, (_, x) => {
+      const o = new THREE.Object3D();
+      o.position.x = x + 1;
+      o.updateMatrixWorld();
+      o.matrixAutoUpdate = false;
+      Object.defineProperty(o, 'matrixWorldAutoUpdate', { get: () => ((looks += 1), false) });
+      return o;
+    });
+    const moves = new THREE.Object3D();
+    moves.position.x = 7;
+    const holder = new THREE.Group();
+    const below = new THREE.Object3D();
+    below.position.y = 2;
+    holder.add(below);
+    scene.add(rests[0]!, moves, rests[1]!, holder, rests[2]!);
+    const passed: (THREE.Object3D | undefined)[] = [rests[0], undefined, rests[1], undefined, rests[2]];
+    flatSceneOf(scene).rests = { passed } as unknown as PassedBy;
+    updateSceneMatrices(scene);
+    expect(looks).toBe(0);
+    expect(moves.matrixWorld.elements[12]).toBe(7);
+    expect(below.matrixWorld.elements[13]).toBe(2);
+    // One comes before them all: none is where it is known to rest, and each is looked at.
+    scene.children.unshift(rests[3]!);
+    updateSceneMatrices(scene);
+    expect(looks).toBeGreaterThanOrEqual(4);
+    expect(rests[1]!.matrixWorld.elements[12]).toBe(2);
   });
 });

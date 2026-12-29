@@ -120,7 +120,7 @@ describe('a group of copies the culler holds', () => {
       seen.updateMatrixWorld();
       for (const m of draws) views.listed(m);
       views.update(seen);
-      hearObject(mesh, { stirred: () => void (said += 1) });
+      hearObject(mesh, { stirred: () => void (said += 1), recounted: () => undefined });
       culler.update(draws, seen);
       hearObject(mesh, null);
       return said;
