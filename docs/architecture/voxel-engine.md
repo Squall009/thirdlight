@@ -1234,7 +1234,9 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   `farGpu` bytes beside the quality id (`farGpuBudgetBytes`, absent: the floor), which `resolveVoxelWorld` gives the
   far field.
 - **At speed:** no level 0 is built, stale queued work is dropped, the far field carries the view; level 0
-  returns from the camera outward when the focus stops.
+  returns from the camera outward when the focus stops. A view put somewhere else (a player back at a start, another
+  camera) has no speed: a step far longer than the way before it explains counts for nothing (`FocusMotion`), so what is
+  drawn round both places stays.
 - **Several views** (a split screen has one a player: `VoxelStreamer.setViews`, `stream-reads.ts`): each view has the
   load ring, the levels, the lead point and the narrowing at speed it would have alone. A chunk is read, a level drawn
   and a far node chosen for the nearest of them; the budget is one, and drops what is farthest from all. A page holds
