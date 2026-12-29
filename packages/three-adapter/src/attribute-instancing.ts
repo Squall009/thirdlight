@@ -26,7 +26,7 @@ import { add, attribute, Fn, instanceIndex, mat3, mat4, normalLocal, positionLoc
 import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
 import { morphed } from './batch-morphs';
 import { disposeSharingGeometry } from './dispose';
-import { choosesWhatIsDrawn } from './draw-hooks';
+import { BEFORE_PROGRAM_KEY, choosesWhatIsDrawn, type BeforeProgram } from './draw-hooks';
 import type { N } from './effects-tsl';
 import { instanceSphereBounds } from './instance-prepare';
 import { lastMatrixOf } from './last-places';
@@ -938,7 +938,8 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     spheresStale = false;
   };
   /** Drawn at least once (its render objects exist: a new program needs the material's version bumped). */
-  let drawnOnce = false;
+  /** A program of it was looked for: three may keep one from here on. */
+  let asked = false;
   /**
    * Where three sorts the draw among the opaque ones: by its bounding sphere's centre. The group's own centre is
    * somewhere amid members spread over the scene, so the draw came before or after the objects round it at
@@ -1012,13 +1013,16 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     writeOrder();
     showIfDrawn();
   };
+  // A culler on the GPU takes the draw before a program is first looked for (its build reads the copies by list).
+  const meetCuller: BeforeProgram = (scene) => {
+    if (asked) return;
+    (scene?.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(handle);
+    asked = true;
+  };
+  mesh.userData[BEFORE_PROGRAM_KEY] = meetCuller;
   // Per pass: the view draws those in view, any other camera (a shadow map) all that are drawn.
   mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => {
-    // A culler on the GPU takes the draw before its first render object is made (its build reads the copies by list).
-    if (!drawnOnce) {
-      (scene?.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(handle);
-      drawnOnce = true;
-    }
+    meetCuller(scene);
     const view = culledFor !== null && culledStamp === culledFor.stamp && culledFor.is(camera);
     if (view) geometry.instanceCount = inView;
     else if (filter !== undefined && camera.userData[STATIC_SHADOW_CAMERA_KEY] === true) geometry.instanceCount = filter.full && wroteAll ? drawnCount : 0;
@@ -1207,7 +1211,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
         geometry.indirect = null;
       }
       // three keeps a render object's program until its material's version changes.
-      if (drawnOnce) (mesh.material as THREE.Material).needsUpdate = true;
+      if (asked) (mesh.material as THREE.Material).needsUpdate = true;
     },
     dispose() {
       if (disposed) return;

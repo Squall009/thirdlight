@@ -831,11 +831,14 @@ page in the same commit.
   the workers, and is not asked while a load or a derive waits for a worker. **Carried by the chunk draw batch**
   (`ChunkDrawBatch.cover`, applied after the batch's chunks): a column's cover comes after its chunks' draws and
   goes in the batch that removes the last of them. **Made again** when a drawn chunk of the column or of the eight
-  round it changes in shape, material, wetness or liquid (`COVER_FED_BY`; never for a gas-only change), when a
+  round it changes in shape, material, wetness or liquid (`COVER_FED_BY`; never for a gas-only change), the column
+  that changed at once and the eight round it when the changes have rested a second (`COVER_REST_MS`; five at most
+  while they don't, `COVER_LONGEST_REST_MS`), one after another: what is broken or dug changes many times in a row,
+  each job reads the ground of nine columns, and beside the change plants only shift a little. Also when a
   chunk beside it loads that holds something (one of air changes nothing), when one of its chunks is drawn or no longer drawn, when a structure's stamp lands or
   leaves, when the table changes (a dressing, a material's dressing: every column, no chunk derived) and when a
   keep-clear box comes, goes or moves (the columns within 8 m); an answer equal to the one sent last is not sent.
-  An edit inside one chunk is nine jobs of about 13–24 ms of a worker each. **Drawn** by `three-adapter`
+  An edit inside one chunk is a job of about 13–24 ms of a worker, and eight more once it rests. **Drawn** by `three-adapter`
   `voxel-cover.ts` (`VoxelCover`, the scene's `CoverView`): each species of a world is a point source of
   `CoverGpu`, its columns' sets stored in the rule's point atlas and written as rows by `CoverRows`
   (`cover-row-writer.ts`: as many blocks of 256 points a frame as its slice has time for, the rest in the next ones,
@@ -1570,7 +1573,9 @@ merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program buil
 leave (`build-pacer.ts`). What the picture lacks is built before what the warmer keeps from it until it is built, and that
 before what may be drawn later (`BackgroundNeed`), a few draws a run, first come first; a draw shows as soon as its own
 program is there, whatever is built with it, and a batch of characters is left to the frames as well as soon as any is
-seen (`WarmDraw.leftOut`: its program is mostly there already). What has been missing for a quarter of a second
+seen (`WarmDraw.leftOut`: its program is mostly there already). A draw whose copies the culler on the GPU takes is
+taken before its program is first asked for (`BeforeProgram`, `draw-hooks.ts`), not only at its first draw: three keeps
+the program a draw was asked for with, and only one made after that reads the copies the culler lists. What has been missing for a quarter of a second
 (`MISSED_MS`) has builds given time after every frame, whether it left any or not: a few milliseconds, or a quarter of a
 frame where the frames are long. Past `FIRST_DRAW_WAIT_MS` the draw builds its program itself, one at a time. It waits for its textures the
 same way (`first-textures.ts`): three sends all a draw wears in the frame that first draws it, so while a game's frames

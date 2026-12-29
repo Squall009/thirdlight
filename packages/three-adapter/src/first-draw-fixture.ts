@@ -13,7 +13,7 @@ import { collectingDraws, drawWithAsyncPipelines, installBuildMarks } from './no
 
 interface Inner {
   _objects: { get(...a: unknown[]): object };
-  _nodes: { getForRender(ro: object): object; nodeBuilderCache: Map<unknown, unknown> };
+  _nodes: { getForRender(ro: object): { readonly vertexShader: string }; nodeBuilderCache: Map<unknown, unknown> };
   _pipelines: { updateForRender(ro: object): void; isReady(ro: object): boolean };
   _renderContexts: { get(t: null): object };
   _currentRenderContext: object | null;
@@ -51,6 +51,7 @@ export async function firstDrawStage(scene: THREE.Scene = new THREE.Scene(), cam
   inner._currentRenderContext = Object.assign(inner._renderContexts.get(null), { width: 1, height: 1, camera });
   let drawn: THREE.Object3D[] = [];
   let worn: THREE.Material[] = [];
+  let vertex: string[] = [];
   let builds = 0;
   /** The textures sent, each as often as it was. */
   const sent: THREE.Texture[] = [];
@@ -58,7 +59,7 @@ export async function firstDrawStage(scene: THREE.Scene = new THREE.Scene(), cam
   inner._handleObjectFunction = ((object: THREE.Object3D, material: THREE.Material, s: THREE.Scene, c: THREE.Camera, l: object, _g: unknown, clip: unknown, pass: unknown) => {
     const before = inner._nodes.nodeBuilderCache.size;
     const ro = inner._objects.get(object, material, s, c, l, inner._currentRenderContext, clip, pass);
-    inner._nodes.getForRender(ro);
+    const program = inner._nodes.getForRender(ro);
     builds += inner._nodes.nodeBuilderCache.size - before;
     // The draw's own bindings send what is not there.
     for (const t of texturesOf(material)) inner._textures.updateTexture(t);
@@ -66,12 +67,14 @@ export async function firstDrawStage(scene: THREE.Scene = new THREE.Scene(), cam
     if (!inner._pipelines.isReady(ro)) return;
     drawn.push(object);
     worn.push(material);
+    vertex.push(program.vertexShader);
   }) as never;
   /** What a frame that draws `m` drew, and the programs it built. */
   const draw = (m: THREE.Mesh, live = true): { drawn: THREE.Object3D[]; builds: number } => drawAs(m, m.material as THREE.Material, live);
   const drawAs = (m: THREE.Mesh, material: THREE.Material, live: boolean): { drawn: THREE.Object3D[]; builds: number } => {
     drawn = [];
     worn = [];
+    vertex = [];
     builds = 0;
     const pass = (): void => inner.renderObject(m, scene, camera, m.geometry, material, null, lights);
     if (live) drawWithAsyncPipelines(r, scene, camera, [], pass);
@@ -94,5 +97,7 @@ export async function firstDrawStage(scene: THREE.Scene = new THREE.Scene(), cam
     renderer: r, scene, draw, drawAs, precompile, mesh, sent, slowDevice,
     /** The materials the last frame drew with. */
     worn: (): readonly THREE.Material[] => worn,
+    /** The vertex programs the last frame drew with. */
+    vertexPrograms: (): readonly string[] => vertex,
   };
 }

@@ -30,6 +30,7 @@
 import type * as THREE from 'three';
 
 import { buildPacerOf } from './build-pacer';
+import { beforeProgram } from './draw-hooks';
 import { noteLeftOut, type PipelineRecord } from './left-out-draws';
 import { perfMark } from './perf-marks';
 import { resumePreCompile } from './precompile-turns';
@@ -369,12 +370,14 @@ interface DrawingLike {
 
 /**
  * The program `draw` would use with `material` in the pass `renderer` is drawing: three's key for it, and whether it
- * is built. Null where the internals are not there. Makes the draw's render object, as the draw itself would.
+ * is built. Null where the internals are not there. Makes the draw's render object, as the draw itself would: after the
+ * object did what its program hangs on ({@link beforeProgram}).
  */
 export function drawProgram(renderer: object, draw: DrawArgs, material: THREE.Material): { readonly key: unknown; readonly built: boolean } | null {
   const r = renderer as DrawingLike;
   const cache = r._nodes?.nodeBuilderCache;
   if (typeof r._objects?.get !== 'function' || !(cache instanceof Map) || r._currentRenderContext == null) return null;
+  beforeProgram(draw.object, draw.scene);
   const ro = r._objects.get(draw.object, material, draw.scene, draw.camera, draw.lightsNode, r._currentRenderContext, draw.clippingContext ?? null, draw.passId ?? null);
   const key = programKey(r._nodes!, ro);
   return { key, built: r._nodes!.get(ro).nodeBuilderState !== undefined || cache.has(key) };

@@ -31,6 +31,7 @@
  */
 import * as THREE from 'three';
 import { columnsGeometry, CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, INSTANCE_MATRIX_ATTRIBUTE, INSTANCE_MATRIX_FLOATS, installAttributeInstancing, type ColumnsGeometry, type CullableCopies, type InstanceCullerHost, type InstanceIndirect, type InstanceViewDraw, type Riders } from './attribute-instancing';
+import { BEFORE_PROGRAM_KEY } from './draw-hooks';
 import { RangeAllocator } from './range-allocator';
 import { markStaticDraw } from './static-draws';
 import { PIECE_DATA_FLOATS, PIECE_RIDER_FLOATS } from './voxel-trim-u';
@@ -147,7 +148,8 @@ export class PieceDraw implements CullableCopies {
   private readonly placedAt = new Float64Array(12);
   /** The host's placings when that was looked at. */
   private placing: number | undefined = undefined;
-  private drawnOnce = false;
+  /** A program of it was looked for: three may keep one from here on. */
+  private asked = false;
 
   /** `bySlot`: a culler will draw the view's draw (the draws made before it have one); its first draw finds out. */
   constructor(
@@ -171,6 +173,7 @@ export class PieceDraw implements CullableCopies {
     this.mesh.matrixAutoUpdate = false;
     markStaticDraw(this.mesh, true);
     this.mesh.userData[CULLABLE_COPIES_KEY] = this;
+    this.mesh.userData[BEFORE_PROGRAM_KEY] = (scene: THREE.Object3D) => this.meetCuller(scene);
     // A plain mesh would test its geometry once at the group's place: each copy is tested as an instanced mesh's is.
     this.mesh.raycast = (raycaster, hits) => this.raycast(raycaster, hits);
   }
@@ -315,15 +318,21 @@ export class PieceDraw implements CullableCopies {
    * go of it), and its order is to be written again before it is drawn.
    */
   meet(scene: THREE.Object3D): boolean {
-    // A culler on the GPU takes the draw, before its first render object is made where it is there already (its
-    // build reads copies by list); one that comes later takes it at its next draw (its program built once again).
-    // It lies below the scene's drawables, so the culler never finds it there.
-    if (this.indirect === null) (scene.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(this);
-    this.drawnOnce = true;
+    this.meetCuller(scene);
     const bySlot = this.indirect !== null;
     if (bySlot === this.bySlot) return false;
     this.columnsAs(bySlot);
     return true;
+  }
+
+  /**
+   * A culler on the GPU takes the draw before a program is looked for, where it is there already (its build reads
+   * copies by list); one that comes later takes it at its next draw (its program built once again). It lies below the
+   * scene's drawables, so the culler never finds it there.
+   */
+  private meetCuller(scene: THREE.Object3D): void {
+    if (this.indirect === null) (scene.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(this);
+    this.asked = true;
   }
 
   /** Right before a pass draws it: the first `n` copies of the order (`view`: the view's pass, the culler's to draw) or, `n` null, all of them. */
@@ -429,7 +438,7 @@ export class PieceDraw implements CullableCopies {
       (g as THREE.InstancedBufferGeometry & { indirect: unknown }).indirect = null;
     }
     // three keeps a render object's program until its material's version changes.
-    if (this.drawnOnce) for (const m of Array.isArray(this.mesh.material) ? this.mesh.material : [this.mesh.material]) m.needsUpdate = true;
+    if (this.asked) for (const m of Array.isArray(this.mesh.material) ? this.mesh.material : [this.mesh.material]) m.needsUpdate = true;
   }
 
   /** The draw is gone: the culler lets go, its own buffers are freed (the piece's shared attributes are not). */
@@ -437,6 +446,7 @@ export class PieceDraw implements CullableCopies {
     this.indirect?.release();
     this.indirect = null;
     if (this.mesh.userData[CULLABLE_COPIES_KEY] === this) delete this.mesh.userData[CULLABLE_COPIES_KEY];
+    delete this.mesh.userData[BEFORE_PROGRAM_KEY];
     const g = this.geometry;
     for (const name of Object.keys(g.attributes)) if (!name.startsWith(INSTANCE_MATRIX_ATTRIBUTE) && name !== CULLED_COPIES_ATTRIBUTE) g.deleteAttribute(name);
     g.setIndex(null);

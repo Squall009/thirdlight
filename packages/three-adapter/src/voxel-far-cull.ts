@@ -27,6 +27,7 @@
 import * as THREE from 'three';
 
 import { CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, type CullableCopies, type InstanceCullerHost, type InstanceIndirect, type InstanceViewDraw } from './attribute-instancing';
+import { BEFORE_PROGRAM_KEY } from './draw-hooks';
 import { COPY_BOX_FLOAT, COPY_FLOATS, COPY_LEFT_OUT_FLOAT } from './occlusion-instances-rule';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
 import { EVERY_VIEW } from './view-hidden';
@@ -75,7 +76,8 @@ export class FarNodeCopies implements CullableCopies {
   readonly nested = true;
   readonly fragmentBound = true;
   readonly farDepth = true;
-  private drawnOnce = false;
+  /** A program of it was looked for: three may keep one from here on. */
+  private asked = false;
   private version = 0;
   private packedFor = -1;
   private readonly world = new Float64Array(16);
@@ -104,16 +106,21 @@ export class FarNodeCopies implements CullableCopies {
     this.view = { version: 0, count: capacity, drawn: this.drawn, order: this.order, spheres: this.spheres };
     mesh.userData[CULLABLE_COPIES_KEY] = this;
     mesh.userData[AFTER_PYRAMID_KEY] = true;
+    mesh.userData[BEFORE_PROGRAM_KEY] = (scene: THREE.Object3D) => this.meetCuller(scene);
   }
 
   /** Right before a draw (the group mesh's `onBeforeRender`): `view` is the view's draw. */
   beforeDraw(scene: THREE.Object3D, view: boolean): void {
     // The view's march is what the pyramid path saves: occlusion `auto` turns it on for the scene.
     if (view) wantPyramidPath(scene);
-    // A culler on the GPU takes the draw before its first render object is made (its build reads nodes by list).
-    if (this.indirect === null) (scene.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(this);
-    this.drawnOnce = true;
+    this.meetCuller(scene);
     this.indirect?.draw(this.mesh.geometry as THREE.InstancedBufferGeometry, view);
+  }
+
+  /** A culler on the GPU takes the draw before a program is looked for (its build reads nodes by list). */
+  private meetCuller(scene: THREE.Object3D): void {
+    if (this.indirect === null) (scene.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(this);
+    this.asked = true;
   }
 
   viewDraw(): InstanceViewDraw | null {
@@ -139,7 +146,7 @@ export class FarNodeCopies implements CullableCopies {
       (g as THREE.InstancedBufferGeometry & { indirect: unknown }).indirect = null;
     }
     // three keeps a render object's program until its material's version changes.
-    if (this.drawnOnce) for (const mat of Array.isArray(this.mesh.material) ? this.mesh.material : [this.mesh.material]) mat.needsUpdate = true;
+    if (this.asked) for (const mat of Array.isArray(this.mesh.material) ? this.mesh.material : [this.mesh.material]) mat.needsUpdate = true;
   }
 
   /** The group's draw is gone: the culler lets go. */
@@ -147,6 +154,7 @@ export class FarNodeCopies implements CullableCopies {
     this.indirect?.release();
     this.indirect = null;
     if (this.mesh.userData[CULLABLE_COPIES_KEY] === this) delete this.mesh.userData[CULLABLE_COPIES_KEY];
+    delete this.mesh.userData[BEFORE_PROGRAM_KEY];
   }
 
   /**
