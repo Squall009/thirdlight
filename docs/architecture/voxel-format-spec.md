@@ -2344,18 +2344,17 @@ file. All add-only: no region file, chunk codec or record value form version mov
   `{ id, kind, name, on, files, mask?, settings }` in that field order, and `nextLayer` (the next id given; ids are u32,
   never reused in a world). Written after `props`, before `grids`; both absent or both present; absent, the world is a
   base-only stack and its manifest is written byte for byte as before. Kinds: `base`, `sculpt`, `height`, `paint`,
-  `stamp`, `spline`, `props`, `heightmap`, `biome`, `city` (unknown kinds refused). The base is id 0, first and only first;
+  `stamp`, `spline`, `props`, `heightmap`, `biome` (unknown kinds refused). The base is id 0, first and only first;
   the props row at most once and last; at most one spline layer; ids each once and below `nextLayer`. `name` 1–64
   characters, not blank. `files`: the layer's files in `layers/<id>/`, sorted, each once, by kind: region file names
   (`r.*`) for `base`, `r.*` and `d.*` for `sculpt`, `c.<x>.<z>.vxc` for `height`, `paint`, `heightmap` and
-  `biome`, `c.<x>.<z>.vxc` and `r.*` both for `city`, `stamps.json` for `stamp`, none for `spline` and `props`. `mask` (2D kinds only: `height`, `paint`,
+  `biome`, `stamps.json` for `stamp`, none for `spline` and `props`. `mask` (2D kinds only: `height`, `paint`,
   `heightmap`, `biome`): `{ on, files }`, its `m.<x>.<z>.vxc` grids. `settings` by kind, exactly these fields:
   `paint` `{ depthM }` (> 0); `heightmap` the import's spec (`image`, `metresPerPixel`, `origin`, `heights`,
   `noData?`, `material`, `size?`, as `importHeightmap` reads it) with `digest` (the image's, 64 hex) and `bottom`
   (metres); `biome` `{ blend: { widthM ≥ 0, jitterM > 0, seed u32 }, biomes: [{ id, biome }], nextBiome }` (ids u16,
   1 … `nextBiome` − 1, sorted, each once, 0 = none and never listed; `biome` a resource id; `nextBiome` keeps an id
-  from being given twice, as `nextLayer` does); `city` `{ folder, digest, origin, size, bottom }` (the maps' folder in
-  the game folder, the digest of its five files, metres, pixels, metres); `{}` for the rest. Hand edits land only on manual kinds (`sculpt`,
+  from being given twice, as `nextLayer` does); `{}` for the rest. Hand edits land only on manual kinds (`sculpt`,
   `height`, `paint`, `stamp`; the kind table's `manual` column, `isManualLayerKind`).
 - **L2, a layer's folder** `layers/<id>/` beside `grid-0/`: the files its entry lists. A listed file missing or
   unreadable is damage, never empty; a region column with no file is one where the layer passes.
@@ -2381,14 +2380,13 @@ file. All add-only: no region file, chunk codec or record value form version mov
   a non-canonical table, naming the field; a stored tile whose CRC fails throws, never reads as the defaults. The
   tile is the evaluator's unit, the undo's column tile and the dirty box's unit. A uniform region is a file with a
   table and no data, listed like any other.
-- **L5, channels by kind** (`HEIGHT_GRID`, `PAINT_GRID`, `HEIGHTMAP_GRID`, `BIOME_GRID`, `CITY_GRID`, `MASK_GRID`): `height`
+- **L5, channels by kind** (`HEIGHT_GRID`, `PAINT_GRID`, `HEIGHTMAP_GRID`, `BIOME_GRID`, `MASK_GRID`): `height`
   delta i16, target i32 (both in height steps: the surface fields' unit, `LAYER_HEIGHT_STEPS` = `SHAPE_FULL` steps a
   cell), weight u8, at 0.5 m; `paint` material u16, weight u8, at 0.5 m; `heightmap` level i32 at 0.5 m: the image's
   surface sampled under the column as an import samples it (bilinear over the samples with data, snapped), in
   `HEIGHTMAP_STEP_M` (1/4096 m) from 0 m, default −2³¹ (no data, or outside the image: the layer passes there): the
   image read once at the world's columns, written when the layer is set, so a fold reads files only; `biome` u16 (an
-  id of L1's table) at 1 m; `city` level i32 (as `heightmap`'s) and material u16 at 0.5 m, its ground, on which the
-  cells of its `r.*` files stand; mask weight u8 at 0.5 m whose default is 255 (an absent mask tile is the whole weight, so
+  id of L1's table) at 1 m; mask weight u8 at 0.5 m whose default is 255 (an absent mask tile is the whole weight, so
   a mask switched on changes nothing until painted); every other default 0.
 - **L6, `compiled.json`** beside `world.json` (committed): `{ "format": 1, "regions": { name: key } }`, names
   sorted, two-space JSON; each compiled region file's content key. Absent: the compiled result equals the base.

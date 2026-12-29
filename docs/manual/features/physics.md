@@ -584,7 +584,9 @@ Autostep is the arcade profile's, below), each with a default that fits any
 genre:
 
 - **Movement:** Walk speed (2 m/s), Run speed (absent: the project's run
-  speed setting — used while the `run` input action is held), Acceleration /
+  speed setting — used while the `run` input action is held; with **Run
+  switches** a press switches it on and off, and letting go of the move input
+  ends it), Acceleration /
   Deceleration, Air control (0.5: the share
   of acceleration in the air), Gravity scale (× the project's gravity), Turn
   speed (720°/s; 0 turns at once) and Face movement (on: the object turns

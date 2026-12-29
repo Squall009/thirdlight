@@ -428,6 +428,49 @@ describe('bound lists keep their items; offset, opacity and rotation; scale mode
   });
 });
 
+describe('a menu that opens under the mouse', () => {
+  it('keeps the focus where it starts until the mouse itself moves or presses', () => {
+    const page = new El('html');
+    const container = new El('div');
+    const l = createUiLayer({
+      dom: Object.assign(page, fakeDom) as never, container: container as never, readArtifact: async () => new ArrayBuffer(0), queueEvent: () => undefined, engineAction: () => undefined, viewport: () => ({ width: 800, height: 400 }),
+      documents: [{ uiDocumentId: 'menu', name: 'Menu', modal: true, initialFocus: 'a', root: { type: 'stack', children: ['a', 'b', 'c'].map((id) => ({ id, type: 'button' as const, text: id })) } }],
+    });
+    const focus = (): string | undefined => l.observe().focus?.widget;
+    const at = (x: number) => ({ clientX: x, clientY: 10 });
+    const moves = (id: string, x: number): void => {
+      page.fire('pointermove', at(x));
+      widget(container, id).fire('pointermove', at(x));
+    };
+    const shows = (): void => {
+      l.showScreen(null);
+      l.showScreen('menu');
+      l.frame();
+    };
+    // Never seen before: it is there because the menu came.
+    shows();
+    widget(container, 'b').fire('pointerenter', at(50));
+    expect(focus()).toBe('a');
+    moves('b', 50);
+    expect(focus(), 'a move to where it is').toBe('a');
+    moves('b', 51);
+    expect(focus()).toBe('b');
+    // From one button to the next.
+    widget(container, 'b').fire('pointerleave', at(90));
+    widget(container, 'c').fire('pointerenter', at(90));
+    expect(focus()).toBe('c');
+    moves('c', 90);
+    // The next menu opens under it.
+    shows();
+    widget(container, 'c').fire('pointerenter', at(90));
+    expect(focus()).toBe('a');
+    widget(container, 'c').fire('pointerdown', at(90));
+    expect(focus()).toBe('c');
+    l.dispose();
+    expect(page.listeners.get('pointermove')).toEqual([]);
+  });
+});
+
 describe('UI sounds', () => {
   it('a click (an event or an engine action), the pointer coming over and a keyboard or script focus move play the widget\'s, its style\'s or the document\'s sound', () => {
     const container = new El('div');

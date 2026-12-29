@@ -1,32 +1,62 @@
-# A city from maps: `importCity`
+# Cities from maps
 
-A city is made from four flat images and one small table: the ground, which
-building stands where, how high its roofs are, the surface of every spot, and
-a list that gives each building its style. The engine builds the walls,
-storeys, windows and roofs from them. Thirdlight Studio makes such a folder; a
-script or a paint program can too. Part of the [voxel chapter](index.md).
+A city can be built from flat images, as a landscape is from a heightmap:
+four maps say where the ground, the buildings and the streets are, and a
+small table says what the numbers in them mean and how each building looks.
+The engine makes the walls, storeys, windows and roofs. Part of the
+[voxel chapter](index.md); the stack it sits in is [Layers](layers.md).
 
-Put the folder into the game folder, make the materials its table names, then
-use a voxel world object's **Import city…** in the Inspector (into a new
-world, or into the world the object shows), or over MCP:
+## Import one
 
-`{"op": "importCity", "args": {"world": "town", "folder": "maps/town"}}`
-([all of it](../../reference/ops-detail-a-r.md#op-importCity)). The world is
-there first (`createVoxelWorld {world: "town"}` makes an empty one).
+In the Inspector, a voxel world object's **Import city…**:
 
-## The folder
+1. **Into**: a new world, or this one (its ground is replaced where the maps
+   reach, and whole outside them).
+2. **Maps**: the folder in the game folder that holds them (**Pick…** takes
+   the folder of any of its pictures).
+3. A material for each name the table uses. A project material of that name
+   is chosen already (`office_wall`, `Office wall` and `office-wall` are one
+   name).
+4. **Under the ground**: what lies a metre below the streets.
+5. **Windows from far**: on, the world's distance is stored at half a metre
+   and distant towers keep their windows. It sets the object's *Brick bake*.
 
-All four images have the same size and cover the same ground. A pixel is one
-0.5 m column, the first row is north (−z), the first column west (−x). At most
-8192 pixels a side (4 km).
+What was built is shown after, with anything in the maps that looked
+unintended. The import is one undo step.
+
+**A changed city is imported again** from the same folder: its layer is
+built anew, with the materials, the place and the ground it had, and what you
+sculpted, painted or placed by hand stays on top. Another folder adds a second
+city.
+
+## Over MCP: `importCity`
+
+`{"op": "importCity", "args": {"world": "town", "folder":
+"maps/town"}}`, with `materials {name: voxel id}`, `under`, `origin [x, z]`
+and `layer` where needed
+([`importCity`](../../reference/ops-detail-a-r.md#op-importCity)).
+`queryVoxels {city: {folder}}` reads the table first and names the material
+each name would take. Set the `voxelWorld`'s `bakeLevel` to `0.5` for distant
+windows.
+
+## The maps
+
+One folder a city. All four images have one size and cover the same ground:
+a pixel is 0.5 m, the first row is north (−z), the first column west (−x).
 
 | File | Format | A pixel says |
 |---|---|---|
-| `ground.png` | 16-bit grey | the height of the ground |
-| `buildings.png` | 16-bit grey | the number of the building that stands here, 0 for none |
-| `roofs.png` | 16-bit grey | the height of the roof here over the building's ground floor; 0 where there is no building |
-| `surface.png` | 8-bit grey | the number of the surface |
+| `ground.png` | 16-bit grey | the ground's height |
+| `buildings.png` | 16-bit grey | the number of the building standing there (0: none) |
+| `roofs.png` | 16-bit grey | the roof's height there over its building's ground floor (0: no building) |
+| `surface.png` | 8-bit grey | the number of the ground's surface |
 | `city.json` | text | what the numbers mean |
+
+At most 8192 pixels (4 km) a side. The numbers are names, so the images are
+exact: no smoothing, no resizing, no JPEG. A tower on a wider base is one
+number with two roof heights; a courtyard is a patch of 0 inside a building.
+
+## The table
 
 ```json
 {
@@ -50,70 +80,46 @@ All four images have the same size and cover the same ground. A pixel is one
 }
 ```
 
-| Field | Meaning |
+| Field | What it is |
 |---|---|
-| `origin` | metres: where the north-west corner lies in the world |
+| `origin` | where the north-west corner lies in the world (metres) |
 | `ground.offset` | metres added to every ground height |
-| `surfaces` | the ground's material for each number: a material whose voxel use is terrain |
-| `groundFloor`, `storey` | metres, the floor slab included; at least 2.5 |
-| `bay` | a window repeats every so many metres along a wall |
-| `window` | its width and height, and `sill`, the height of its foot over the start of the storey |
-| `wall`, `glass`, `roof` | materials whose voxel use is construction |
-| `interior` | `closed`: solid behind its walls; `open`: rooms one can walk into |
-| `door` | open buildings: the pixel of the outside wall where the main door stands; left out, the middle of the side with a road nearest in front of it (a surface whose material has "road" or "street" in its name) |
+| `surfaces` | the ground material of each number; it reaches a metre down |
+| `groundFloor`, `storey` | heights in metres, the floor's half metre included (2.5 m or more) |
+| `bay` | a window repeats every so many metres along a straight wall, the row of them centred on it |
+| `window` | its width, height and the height of its foot over the floor |
+| `wall`, `glass`, `roof` | material names |
+| `interior` | `closed` (the default): solid behind its walls. `open`: floors, stairs and air, and a door |
+| `door` | the pixel of the outside wall the door of an open building stands at; left out, the middle of the wall nearest a surface named a road or a street |
 
-A material is named by its id, or by its name. Every measure of a style, and
-the origin, is a multiple of 0.5 m.
-
-**The maps have to agree with the table.** Everything is checked before
-anything is written, and a refusal (`city_invalid`) names what is wrong, the
-first place and how often: a number the table lacks or a building the map
-lacks, a roof without a building or a building without a roof, a roof that is
-not `groundFloor` plus whole storeys, ground that is not level under a
-building, a material that is not there or has another use, images of another
-size or depth. A file that is missing is `city_unreadable`.
+Metres are multiples of 0.5.
 
 ## What is built
 
-- **Ground**: each column up to its height in its surface's material, over
-  whatever ground the world had there.
-- **Foundation**: under each building down past the lowest ground beside it,
-  so no gap opens where a street falls away.
-- **Walls**: half a metre thick. A tower on a wide base is one building with
-  two roof heights, a courtyard a patch of 0 inside a building: their walls
-  come from the heights alone.
-- **Windows**: whole bays in the middle of every straight stretch of outside
-  wall, in each storey. None where another building touches, or where the main
-  door would cut into one.
-- **Roofs**: flat, the top half metre.
-- **In an open building**: a floor in each storey, one door of 1 × 2 m, and
-  stairs from floor to floor in its tallest part. The stairs take 2 m by the
-  height of the highest storey and 2 m more. The answer's `city.withoutStairs`
-  lists the buildings no part of which has that room, `withoutDoor` those with
-  no straight wall a door fits in.
+- **The ground**, its top cell filled to its share, so a slope is soft.
+- **A building** on one level: the highest ground under it, a foundation
+  filling what lies lower.
+- **Walls** half a metre thick round every part, corners whole. A ground
+  floor's windows are shop windows, from half a metre up to a metre under the
+  next floor. No window where another building stands against the wall.
+- **Roofs** with a parapet of a metre.
+- **An open building's** floors at each storey and a door 2 m wide and 2.5 m
+  high; a ground floor window the door would cut is left out. **Stairs** lead
+  from floor to floor in its tallest part, two lanes side by side. They take
+  2 m by the height of the highest storey and 2 m more, inside the walls; a
+  building without that room keeps its floors, and the import names it. Rooms
+  are not made: build walls by hand, or place a [structure](structures.md).
 
-Pitched roofs, balconies, inside walls and anything round or turned are not
-in the maps: build them by hand, or place them as models.
+The cells are a layer of the world itself, not structures, so a city of
+hundreds of buildings streams as ground does, and a building breaks where its
+wall's material does ([Breaking](breaking.md)).
 
-## Afterwards
+## Maps that build well
 
-The city is one [layer](layers.md) of the world, under the hand edits, roads
-and props: what you sculpt, paint or place on it stays when the city is
-imported again. A world that was no stack becomes one.
-
-- **Changed maps**: import the folder again. The same layer is written again
-  (`layer` names one, for a world with several).
-- **Undo** takes one import back as a whole; redo puts it back.
-- **Off** in the Layers panel shows the world without the city.
-- Walls made of a material that breaks can be shot to pieces
-  ([Breaking](breaking.md)) like any wall.
-
-## Far away
-
-Past about 150 m the world is drawn from coarser cells than a window, so
-towers lose their windows. The voxel world's **Brick bake** at 0.5 m keeps
-them farther out ([Streaming](streaming.md#the-far-field)), for more disk.
-Open buildings cost several times the triangles of closed ones: keep `open`
-for those a player should enter.
-
-Next: [The world editor](world-editor.md).
+Streets run north–south and east–west (a slanted wall is steps of half a
+metre); corners lie on whole metres; the ground is level under each building;
+a roof is the ground floor and whole storeys high; most buildings are closed
+(an open one costs about four times the triangles). A map that breaks one of
+these is built all the same and the import says which buildings it is about. It
+is refused, with nothing changed, when the images differ in size, a number has
+no row in the table, or a name has no material.

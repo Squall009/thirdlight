@@ -27,9 +27,9 @@
  * - `biome`: per column the biome after the border blend, its first rule
  *   that holds on the composite below giving the top surface's fill cells
  *   their material to its depth (biome-fold.ts);
- * - `city`: in each column its maps cover, the ground from the layer's bottom
- *   row up to its surface in the column's own material, air above, then the
- *   cells of its buildings;
+ * - `city`: a column its store holds a cell in is the store's from its lowest
+ *   cell up (its ground, its buildings and the air between and over them);
+ *   other columns, and the cells under that, pass;
  * - `props`: composed at read over the compiled cells, never folded in.
  */
 import { CellDelta } from '../cell-delta';
@@ -110,11 +110,7 @@ export type FoldLayer = { readonly id: number; readonly on?: boolean } & (
     }
   | {
       readonly kind: 'city';
-      /** Its ground (CITY_GRID) by world column. */
-      readonly ground: ColumnReader;
-      /** The world row its ground starts at. */
-      readonly bottom: number;
-      /** Its buildings' cells over the box (0: none), indexed as the box. */
+      /** Its cells over the box (0: air), indexed as the box. */
       readonly cells: Uint32Array;
     }
   | { readonly kind: 'props' }
@@ -154,6 +150,23 @@ function foldSculpt(box: FoldBox, cells: Uint32Array, dug: Uint32Array): number 
     const now = d !== 0 ? 0 : cells[i] !== 0 ? cells[i]! : was;
     if (now !== was) {
       box.values[i] = now;
+      changed++;
+    }
+  }
+  return changed;
+}
+
+/** A city's columns: from the lowest cell the store holds in a column up, the store's cells replace the composite's. */
+function foldCity(box: FoldBox, cells: Uint32Array): number {
+  if (cells.length !== box.values.length) throw new RangeError('a city layer read over another box');
+  let changed = 0;
+  for (let at = 0; at < cells.length; at += box.sy) {
+    let y = 0;
+    while (y < box.sy && cells[at + y] === 0) y++;
+    for (; y < box.sy; y++) {
+      const now = cells[at + y]!;
+      if (box.values[at + y] === now) continue;
+      box.values[at + y] = now;
       changed++;
     }
   }
@@ -223,27 +236,6 @@ function foldHeightmap(box: FoldBox, levels: ColumnReader, mask: ColumnReader | 
         level = from + ((level - from) * m) / 255;
       }
       changed += groundColumn(box, c, level, bottom, material);
-    }
-  }
-  return changed;
-}
-
-function foldCity(box: FoldBox, ground: ColumnReader, bottom: number, cells: Uint32Array): number {
-  if (cells.length !== box.values.length) throw new RangeError('a city layer read over another box');
-  let changed = 0;
-  for (let ix = 0; ix < box.sx; ix++) {
-    for (let iz = 0; iz < box.sz; iz++) {
-      const x = box.ox + ix;
-      const z = box.oz + iz;
-      const level = heightmapLevelCells(ground.value(0, x, z));
-      if (Number.isNaN(level)) continue;
-      const c = ix * box.sz + iz;
-      changed += groundColumn(box, c, level, bottom, ground.value(1, x, z));
-      for (let i = c * box.sy; i < (c + 1) * box.sy; i++) {
-        if (cells[i] === 0 || cells[i] === box.values[i]) continue;
-        box.values[i] = cells[i]!;
-        changed++;
-      }
     }
   }
   return changed;
@@ -330,6 +322,9 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
       case 'sculpt':
         n = foldSculpt(box, l.cells, l.dug);
         break;
+      case 'city':
+        n = foldCity(box, l.cells);
+        break;
       case 'height':
         n = foldHeight(box, l.grid, l.mask);
         break;
@@ -344,9 +339,6 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
         break;
       case 'biome':
         n = foldBiome(box, l.id, l.grid, l.mask, l.blend, l.biomes, ctx.worldSeed);
-        break;
-      case 'city':
-        n = foldCity(box, l.ground, l.bottom, l.cells);
         break;
     }
     counts.set(l.id, n);

@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to renameScene)
+# Command op arguments (acknowledgeBehaviorTrust to renameFolder)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -643,12 +643,12 @@ Types: [`BiomeMapArgs`](types-a-f.md#type-biome-map-args).
 <a id="op-importCity"></a>
 ## importCity
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A city's folder of the game folder (`folder`: `ground.png`, `buildings.png` and `roofs.png` of 16 bits, `surface.png` of 8 bits, all of one size, a pixel a 0.5 m column, and `city.json`, format 1) made into a world's city layer: the one `layer` names (refused `layer_wrong_kind` unless a city layer), else the stack's lowest, else a new one above its highest heightmap or biome layer (a world that is no stack yet becomes one first). Its ground replaces what lies below over the maps' extent; its buildings get foundations, walls, windows, flat roofs, and the open ones floors, a door and stairs. The table's materials are the project's, by id or name (`surfaces` of use terrain; `wall`, `glass`, `roof` of use construction). Everything is checked before anything is written: `city_invalid` says what does not agree, where first and how often; a missing or unreadable file is `city_unreadable`; a world no folder holds `world_not_found`; while a Play reads the world `world_in_play`. Sent again after the maps changed it writes the same layer again. The answer's `city` counts the buildings, the open ones, their doors and stairs, and lists those without (`withoutDoor`, `withoutStairs`). One undo step: undo puts the layer's files and the stack back, redo the import's. The format: `features/voxel/cities`. The editor sends it from a voxel world object's **Import city…** in the Inspector.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A city built from its maps ([Cities](../features/voxel/cities.md)): `folder` holds `ground.png`, `buildings.png`, `roofs.png`, `surface.png` (lossless grey integer images of one size, 0.5 m a pixel, at most 8192 a side) and `city.json`. The cells go into a city layer: the one `layer` names (refused `layer_wrong_kind` unless a city layer), else the one made from the same folder, else a new one over the generated ground and under the splines and hand edits (a world that is no stack yet becomes one first). The table's names (surfaces, walls, glass, roofs) take the voxel ids `materials` gives, else the project's material of that name; one that takes none is refused with `material_not_found`, all of them named, a surface's that is not terrain with `material_not_terrain`. A table or an image that cannot be read, or that names a building or surface the other lacks, is refused with `city_unreadable`, images of different or too large sizes with `city_size`, a city past the world's cells with `city_out_of_bounds`, while a Play reads the world with `world_in_play`; the world's cells stay as they were. The answer's `city` counts the buildings and lists `warnings` (roofs between storeys, uneven ground, buildings in pieces, …: built all the same). `queryVoxels {city: {folder}}` reads the table first, with the material each name would take. One undo step on the project's line. The editor sends it from a voxel world object's **Import city…** in the Inspector.
 
 Arguments (`args`):
 
 ```ts
-{ world: string; layer?: number; folder: string }
+{ world: string; folder: string; layer?: number; origin?: [number, number]; materials?: Record<string, number>; under?: number | null }
 ```
 
 <a id="op-importHeightmap"></a>
@@ -966,21 +966,4 @@ interface RenameFolderArgs {
   folder: string;
   name: string;
 }
-```
-
-<a id="op-renameScene"></a>
-## renameScene
-
-Writes: [`content.scenes`](content-blocks-behavior-groups.md#content-scenes).
-
-Arguments (`args`):
-
-```ts
-/** The args of the four scene-index ops, tagged with the op. */
-type SceneIndexArgs =
-  /** `environmentFrom`: a scene whose look the new scene copies (absent: the engine defaults). */
-  | { op: 'createScene'; sceneId?: string; name: string; environmentFrom?: string }
-  | { op: 'renameScene'; sceneId: string; name: string }
-  | { op: 'deleteScene'; sceneId: string }
-  | { op: 'setStartScenes'; sceneIds: string[] };
 ```

@@ -23,7 +23,8 @@ and nothing pressed in the menu reaches it.
   first. Automatic is the project's starting level, or the highest one the
   player's graphics card can hold. The line under them says what is picked,
   how many changes the player made to it and which preset is recommended.
-- **The settings**, in up to four groups: *Display* (resolution scale,
+- **The settings**, in up to four groups: *Display* (full screen,
+  brightness, resolution scale,
   dynamic resolution, frame rate limit, pixel density, anti-aliasing, texture
   memory), *Light and shadows* (shadow resolution, lamp shadows, contact
   shadows, ambient occlusion, bounced light, reflections), *Effects* (bloom,
@@ -51,7 +52,16 @@ The rules a player's choice follows:
   on Medium who turns bloom off has Medium without bloom.
 - **Picking a preset gives that preset as it is.** Changes made before go,
   except the ones that belong to the machine and the eyes and not to a preset:
-  the frame rate limit, the texture memory and sharp pixels.
+  the brightness, the frame rate limit, the texture memory and sharp pixels.
+- **Full screen is what the window is.** The player's keys change it too (F11,
+  and Alt+Enter in a desktop build), and the menu shows it. A browser gives a
+  page the whole screen only after a click, a key or a pad button, and starts
+  the next visit in its window. A desktop build starts as it was left. Where
+  the page may not take the whole screen the setting is left out.
+- **Brightness bends the dark parts** of the finished 3D picture: black stays
+  black, white stays white, and the interface is left as it is. At 100% it
+  costs nothing. A picture taken of the game (a screenshot tool of the page, a
+  save's picture) is without it.
 - **The game remembers.** The choices are kept in the player's browser (a
   desktop build: with its data), per project, and are drawn from the first
   frame of the next start. They are no part of a save.
@@ -155,6 +165,8 @@ schema and no script.
 - **Change one**: the engine action `setSetting` with a setting's key (or
   `quality`) and a `value`, or a `step` of 1 or -1 through its choices, which
   goes round at the end.
+  Full screen is `fullscreen` (`value` `on` or `off`, or a `step` for the
+  other), so any button can have it, and brightness `brightness`.
 - **Show it**: bindings under `$flow.graphics`:
 
 | Binding | What it is |

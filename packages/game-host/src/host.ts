@@ -631,7 +631,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     } else if (a.action === 'mute' || a.action === 'unmute') void control(a.action);
     else if (a.action === 'connectPad') config.input.connectPad?.();
     else if (a.action === 'online' || a.action === 'graphics') menus.open(a.action);
-    else if (a.action === 'setSetting' && graphics.act(a)) return;
+    else if (a.action === 'setSetting' && (graphics.act(a) || projectSaves?.act(a) === true)) return;
     // A game without a shell has the engine pause (with modes) and the restart.
     else if (shellCtl !== null) shellCtl.engine(a);
     else sceneEngineAction(a);
@@ -954,7 +954,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         return {
           ...(shellCtl !== null ? { shell: shellCtl.values() } : {}),
           // The preset, and every graphics setting as a player reads it.
-          graphics: graphics.values(),
+          graphics: graphics.values(), settings: projectSaves?.settings() ?? {},
           counters: rtNow?.gameCounters?.().counters ?? {},
           // Scene loading for a loading screen (`$flow.scenes.loading`, `.transition`).
           ...(rtNow?.sceneLoadingView !== undefined ? { scenes: sceneFlowValues(rtNow) } : {}),

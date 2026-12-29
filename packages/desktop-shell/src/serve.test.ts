@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DESKTOP_ONLINE_PATH, desktopOnlineQuery } from '@thirdlight/shared';
+import { DESKTOP_ONLINE_PATH, DESKTOP_WINDOW_PATH, desktopOnlineQuery, desktopWindowQuery, readDesktopWindowQuery } from '@thirdlight/shared';
 import { nodeServeFs, serveRequest, shellCsp, shellHeaders, type PageRules, type ServeFs } from './serve';
 
 const PLAIN: PageRules = { allowEval: false, online: false };
@@ -132,5 +132,11 @@ describe('serve: the desktop shell answers one request for the game folder', () 
     expect((await ask('/js/main.js')).headers.get('content-security-policy')).toBe(res.headers.get('content-security-policy'));
     expect((await get(`/${DESKTOP_ONLINE_PATH}`)).status).toBe(404);
     expect(asked.length).toBe(1);
+  });
+
+  it('answers what the page asks about its window', async () => {
+    const asked: string[] = [];
+    const res = await serveRequest({ method: 'GET', url: `tlgame://game/${DESKTOP_WINDOW_PATH}?${desktopWindowQuery(true)}` }, { root, fs, host: 'game', allowEval: false, window: (q) => (asked.push(q), { full: true }) });
+    expect([res.status, await res.json(), asked.map(readDesktopWindowQuery)]).toEqual([200, { full: true }, [true]]);
   });
 });

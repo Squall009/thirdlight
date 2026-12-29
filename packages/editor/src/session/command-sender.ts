@@ -32,7 +32,7 @@ export interface CommandResultOk extends FileReports {
   layers?: { queued?: number; layer?: number; over?: number[] };
   /** A biome map's import: its colour report. */
   biomeMap?: BiomeMapView;
-  /** A city's import: what it made. */
+  /** A city's import: what it built and warns of. */
   city?: CityView;
 }
 export type CommandResult = CommandResultOk | { ok: false; response: MutationResponse };

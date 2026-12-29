@@ -62,4 +62,5 @@ export { CPU_PROFILE_FILE_PATTERN, PROFILE_CAPTURE_FILE_PATTERN, PROFILE_CAPTURE
 export { classifySystem, isSystemFamilies, SYSTEM_BROWSERS, SYSTEM_OSES, SYSTEM_UNKNOWN, type SystemBrowser, type SystemFamilies, type SystemOs } from './system-families';
 export { DIRECT_GAMEPADS, DUALSENSE_EDGE, isDirectGamepad, sameGamepadModel, type GamepadModel } from './direct-gamepads';
 export { canQuitFromOrigin, GAME_HOST, GAME_ORIGIN, GAME_SCHEME, GAME_URL } from './game-origin';
+export { DESKTOP_WINDOW_PATH, desktopWindowQuery, readDesktopWindowQuery, type DesktopWindowState } from './desktop-window';
 export { DESKTOP_ONLINE_PATH, desktopOnlineQuery, readDesktopOnlineQuery, type DesktopOnlineAsk, type DesktopOnlineGame, type DesktopOnlineState } from './desktop-online';

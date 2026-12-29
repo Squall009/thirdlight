@@ -23,13 +23,13 @@
  */
 import { canonicalJsonValue, isPlainObject } from '@thirdlight/shared';
 import { ID_RE } from './validate';
-import { SHELL_SCREENS } from './shell';
+import { isOwnScreenName, SHELL_SCREENS } from './shell';
 import type { PlayersConfig } from './players';
 import type { ModelErrorV2 } from './errors';
 import { DEFAULT_INPUT, DEFAULT_INPUT_3D, PAD_STYLES, padStyleOf, projectInputMaps } from './input';
 import { richTextGlyphAction } from './rich-text';
 import { graphicsSetting, graphicsValueName, graphicsValueOf, isGraphicsSetting } from './graphics-settings';
-import { isPadBinding, SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, type SettingsEngineBinding } from './save-schema';
+import { isLookBinding, isLookSwitch, isPadBinding, LOOK_SPEED_RANGE, SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, type SettingsEngineBinding } from './save-schema';
 import { QUALITY_LEVEL_ID_RE } from './quality-levels';
 
 // ---------------------------------------------------------------------------
@@ -156,7 +156,7 @@ export type UiAction =
   /** Raise a UI event to scripts (on the next input frame). */
   | { do: 'event'; name: string; value?: UiScalar | UiBinding }
   /** An engine action of the game shell (resume, quit to title, save, load, set a setting, …). */
-  | { do: 'engine'; action: UiEngineAction; screen?: 'title' | 'pause' | 'settings' | 'controls' | 'save' | 'load'; scene?: string; slot?: string; setting?: SettingsEngineBinding; value?: number | string; step?: number; input?: string; device?: 'keyboardMouse' | 'gamepad'; index?: number; part?: 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right'; policy?: 'swap' | 'refuse' | 'allow' }
+  | { do: 'engine'; action: UiEngineAction; screen?: string; scene?: string; slot?: string; setting?: SettingsEngineBinding; value?: number | string; step?: number; input?: string; device?: 'keyboardMouse' | 'gamepad'; index?: number; part?: 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right'; policy?: 'swap' | 'refuse' | 'allow' }
   /** Show / hide / toggle a UI document (through the input frame, so replays hold). */
   | { do: 'show' | 'hide' | 'toggle'; doc: string }
   /** Play a tween of this document (presentation only). */
@@ -639,8 +639,8 @@ function validateActions(errors: ModelErrorV2[], v: unknown, path: string, refs:
         if (a['scene'] !== undefined && !(typeof a['scene'] === 'string' && ID_RE.test(a['scene']))) err(errors, 'field_value', `${p}/scene`, 'scene names a scene', a['scene'], 'a sceneId');
         if ((a['action'] === 'loadScene' || a['action'] === 'unloadScene') && a['scene'] === undefined) err(errors, 'field_missing', `${p}/scene`, `${String(a['action'])} names the scene it ${a['action'] === 'loadScene' ? 'loads' : 'unloads'}`, undefined, 'a sceneId');
         // Open names the shell screen it opens.
-        oneOf(errors, a['screen'], `${p}/screen`, SHELL_SCREENS, 'screen');
-        if (a['action'] === 'open' && a['screen'] === undefined) err(errors, 'field_missing', `${p}/screen`, 'open names the shell screen it opens', undefined, SHELL_SCREENS.join(' | '));
+        if (!isOwnScreenName(a['screen'])) oneOf(errors, a['screen'], `${p}/screen`, SHELL_SCREENS, 'screen');
+        if (a['action'] === 'open' && a['screen'] === undefined) err(errors, 'field_missing', `${p}/screen`, 'open names the shell screen it opens', undefined, `${SHELL_SCREENS.join(' | ')} | one of the shell's ownScreens`);
         // Rebind names the input action (and optionally the device, binding index, composite part and conflict policy).
         if (a['input'] !== undefined && !(typeof a['input'] === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(a['input']))) err(errors, 'field_value', `${p}/input`, 'input names an input action', a['input'], 'an action name');
         if (a['action'] === 'rebind' && a['input'] === undefined) err(errors, 'field_missing', `${p}/input`, 'rebind names its input action', undefined, 'an action name');
@@ -661,6 +661,12 @@ function validateActions(errors: ModelErrorV2[], v: unknown, path: string, refs:
             if (graphicsValueOf(key, a['value']) === undefined) err(errors, 'field_value', `${p}/value`, `"${label}" is one of ${values.join(', ')}`, a['value'], values.join(' | '));
           } else if (isPadBinding(a['setting'])) {
             if (!isNum(a['value'], 0, 1)) err(errors, 'field_value', `${p}/value`, `${String(a['setting'])} is a strength 0–1 (0: off)`, a['value'], '0..1');
+          } else if (isLookBinding(a['setting'])) {
+            const { min, max } = LOOK_SPEED_RANGE;
+            if (isLookSwitch(a['setting']) ? a['value'] !== 'on' && a['value'] !== 'off' : !isNum(a['value'], min, max)) {
+              const wanted = isLookSwitch(a['setting']) ? 'on | off' : `${min}..${max}`;
+              err(errors, 'field_value', `${p}/value`, `${a['setting']} is ${wanted}`, a['value'], wanted);
+            }
           } else if (a['setting'] === 'padStyle') {
             if (padStyleOf(a['value']) === undefined) err(errors, 'field_value', `${p}/value`, `a pad button style is one of ${PAD_STYLES.join(', ')}`, a['value'], PAD_STYLES.join(' | '));
           } else if (!isNum(a['value'], 0, 1) && !(typeof a['value'] === 'string' && QUALITY_LEVEL_ID_RE.test(a['value']))) err(errors, 'field_value', `${p}/value`, 'a setting value is 0–1 (a volume) or a quality level id (low, medium, high or the project\'s own)', a['value'], '0..1 | a level id');

@@ -417,6 +417,7 @@ export const DEFAULT_CHARACTER_3D: Readonly<{
   turnSpeed: number;
   faceMovement: boolean;
   faceView: boolean;
+  runToggle: boolean;
   moveFrame: CharacterMoveFrame;
 }> = Object.freeze({
   walkSpeed: 2,
@@ -430,6 +431,7 @@ export const DEFAULT_CHARACTER_3D: Readonly<{
   turnSpeed: 720,
   faceMovement: true,
   faceView: false,
+  runToggle: false,
   moveFrame: 'view',
 });
 
@@ -656,7 +658,9 @@ export const CONTROLLER_STANCE_LIMITS: Readonly<Record<'crouchHeight' | 'crouchS
 export const CONTROLLER_STANCE_FIELDS = ['crouch', 'crouchHeight', 'crouchSpeed', 'crouchToggle', 'crouchAction', 'prone', 'proneHeight', 'proneSpeed', 'proneToggle', 'proneAction', 'stanceTime'] as const;
 /** How it faces, in canonical order (after the stance fields). */
 export const CONTROLLER_FACING_FIELDS = ['faceView'] as const;
-/** Who drives it, in canonical order (after how it faces): the slot of a player of the game (players.ts; absent: the first). */
+/** How it runs, in canonical order (after how it faces): the character profile's run input switches the run on and off. */
+export const CONTROLLER_RUN_FIELDS = ['runToggle'] as const;
+/** Who drives it, in canonical order (after how it runs): the slot of a player of the game (players.ts; absent: the first). */
 export const CONTROLLER_PLAYER_FIELDS = ['player'] as const;
 const CONTROLLER_STANCE_BOOLEANS: readonly string[] = ['crouch', 'crouchToggle', 'prone', 'proneToggle'];
 const CONTROLLER_STANCE_ACTIONS: readonly string[] = ['crouchAction', 'proneAction'];
@@ -705,7 +709,7 @@ export function controllerStancesOf(controller: unknown): ControllerStanceSettin
 }
 
 /** Every v4 controller field, in canonical order. */
-export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_PARKOUR_FIELDS, ...CONTROLLER_PUSH_FIELDS, ...CONTROLLER_FACING_FIELDS, ...CONTROLLER_PLAYER_FIELDS, 'plane'];
+export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_PARKOUR_FIELDS, ...CONTROLLER_PUSH_FIELDS, ...CONTROLLER_FACING_FIELDS, ...CONTROLLER_RUN_FIELDS, ...CONTROLLER_PLAYER_FIELDS, 'plane'];
 
 /** The resolved 3D character settings (the controller's data, else the defaults and the project settings). */
 export interface Character3DSettings {
@@ -738,6 +742,8 @@ export interface Character3DSettings {
   faceMovement: boolean;
   /** It faces where the live camera looks while that camera follows it. */
   faceView: boolean;
+  /** A press of the run input switches the run on and off; letting go of the move input ends it. */
+  runToggle: boolean;
   moveFrame: CharacterMoveFrame;
   profile: ControllerProfile;
 }
@@ -789,6 +795,7 @@ export function character3DSettingsOf(controller: unknown, settings: { run_speed
     turnSpeed: num('turnSpeed', d.turnSpeed),
     faceMovement: bool('faceMovement', profile === 'arcade' ? false : d.faceMovement),
     faceView: bool('faceView', d.faceView),
+    runToggle: bool('runToggle', d.runToggle),
     moveFrame: (CHARACTER_MOVE_FRAMES as readonly unknown[]).includes(c['moveFrame']) ? (c['moveFrame'] as CharacterMoveFrame) : d.moveFrame,
     profile,
   };
@@ -845,6 +852,8 @@ export function canonicalController(controller: unknown): ControllerComponent {
   for (const k of CONTROLLER_PUSH_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // How it faces (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_FACING_FIELDS) if (src[k] !== undefined) out[k] = src[k];
+  // How it runs (absent keeps the old canonical bytes).
+  for (const k of CONTROLLER_RUN_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // Who drives it (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_PLAYER_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // The plane lock (absent: the scene's default, and the old canonical bytes; null: free).
@@ -916,7 +925,7 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
       errors.push(fieldValue(`${path}/${key}`, v, `a number ${lim.min}-${lim.max}`, `controller ${key} must be ${lim.min}-${lim.max}`));
     }
   }
-  for (const key of [...CONTROLLER_STANCE_BOOLEANS, ...CONTROLLER_FACING_FIELDS]) if (c[key] !== undefined && typeof c[key] !== 'boolean') errors.push(fieldType(`${path}/${key}`, c[key], 'boolean'));
+  for (const key of [...CONTROLLER_STANCE_BOOLEANS, ...CONTROLLER_FACING_FIELDS, ...CONTROLLER_RUN_FIELDS]) if (c[key] !== undefined && typeof c[key] !== 'boolean') errors.push(fieldType(`${path}/${key}`, c[key], 'boolean'));
   validatePlaneLock(c['plane'], `${path}/plane`, errors);
   // The player who drives it.
   if (c['player'] !== undefined && !isPlayerSlot(c['player'])) errors.push(fieldValue(`${path}/player`, c['player'], `an integer 1-${MAX_PLAYERS}`, 'controller player is the slot of a player of the game'));

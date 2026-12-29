@@ -27,7 +27,6 @@ import {
   chunksPerRegionSide,
   ColumnGrid,
   columnGridFileName,
-  CITY_GRID,
   columnReader,
   createDenseChunk,
   foldChunkColumn,
@@ -485,9 +484,9 @@ class StackSources {
     });
   }
 
-  /** The rows an image's ground takes in a chunk column (the layer's bottom up to its highest surface there), or null where its image does not reach. */
-  groundRows(l: GroundLayer, cx: number, cz: number): { lo: number; hi: number } | null {
-    const r = this.reader(l, 'c', l.kind === 'city' ? CITY_GRID : HEIGHTMAP_GRID);
+  /** The rows a heightmap layer writes in a chunk column (its bottom up to its highest surface there), or null where its image does not reach. */
+  heightmapRows(l: VoxelLayer & { kind: 'heightmap' }, cx: number, cz: number): { lo: number; hi: number } | null {
+    const r = this.reader(l, 'c', HEIGHTMAP_GRID);
     const e = this.world.edge;
     let top = -Infinity;
     for (let x = cx * e; x < cx * e + e; x++) {
@@ -497,7 +496,7 @@ class StackSources {
       }
     }
     if (top === -Infinity) return null;
-    const bottom = groundBottomRow(l);
+    const bottom = heightmapBottomRow(l);
     return { lo: bottom, hi: Math.max(bottom, Math.ceil(top) - 1) };
   }
 
@@ -517,11 +516,8 @@ class StackSources {
   }
 }
 
-/** A layer whose ground comes from an image: a heightmap or a city. */
-export type GroundLayer = VoxelLayer & { kind: 'heightmap' | 'city' };
-
-/** The world row such a layer's ground starts at. */
-export function groundBottomRow(l: GroundLayer): number {
+/** The world row a heightmap layer's ground starts at. */
+export function heightmapBottomRow(l: VoxelLayer & { kind: 'heightmap' }): number {
   return Math.round(l.settings.bottom / VOXEL_SIZE_M);
 }
 
@@ -562,25 +558,32 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
   const g = src.grid;
   const e = g.edge;
   const cells = new Uint32Array(g.cellsPerChunk);
-  /** A layer's region store over the box. */
-  const stored = (l: VoxelLayer, prefix: RegionFilePrefix): Uint32Array => {
-    const into = new Uint32Array(box.values.length);
-    const s = src.store(l, prefix);
+  /** A store's cells over the box. */
+  const intoBoxFrom = (s: RangeStore, into: Uint32Array): void => {
     for (let cx = Math.floor(box.ox / e); cx <= Math.floor((box.ox + box.sx - 1) / e); cx++) {
       for (let cz = Math.floor(box.oz / e); cz <= Math.floor((box.oz + box.sz - 1) / e); cz++) {
         for (const cy of s.chunksAt(cx, cz)) if (codec.values(s.read(cx, cy, cz), cells)) intoBox(box, g, cx, cy, cz, cells, into);
       }
     }
-    return into;
   };
   for (const l of layers) {
     if (!l.on) continue;
     switch (l.kind) {
       case 'base':
         break;
-      case 'sculpt':
-        out.push({ id: l.id, kind: 'sculpt', cells: stored(l, 'r'), dug: stored(l, 'd') });
+      case 'sculpt': {
+        const own = { cells: new Uint32Array(box.values.length), dug: new Uint32Array(box.values.length) };
+        intoBoxFrom(src.store(l, 'r'), own.cells);
+        intoBoxFrom(src.store(l, 'd'), own.dug);
+        out.push({ id: l.id, kind: 'sculpt', ...own });
         break;
+      }
+      case 'city': {
+        const own = new Uint32Array(box.values.length);
+        intoBoxFrom(src.store(l), own);
+        out.push({ id: l.id, kind: 'city', cells: own });
+        break;
+      }
       case 'height':
         out.push({ id: l.id, kind: 'height', grid: src.reader(l, 'c', HEIGHT_GRID), mask: l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null });
         break;
@@ -596,7 +599,7 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
         break;
       }
       case 'heightmap':
-        out.push({ id: l.id, kind: 'heightmap', levels: src.reader(l, 'c', HEIGHTMAP_GRID), mask: l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, bottom: groundBottomRow(l), material: l.settings.material });
+        out.push({ id: l.id, kind: 'heightmap', levels: src.reader(l, 'c', HEIGHTMAP_GRID), mask: l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, bottom: heightmapBottomRow(l), material: l.settings.material });
         break;
       case 'biome': {
         const biomes = new Map<number, BiomeFoldEntry>();
@@ -607,9 +610,6 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
         out.push({ id: l.id, kind: 'biome', grid: src.reader(l, 'c', BIOME_GRID), mask: l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, blend: l.settings.blend, biomes });
         break;
       }
-      case 'city':
-        out.push({ id: l.id, kind: 'city', ground: src.reader(l, 'c', CITY_GRID), bottom: groundBottomRow(l), cells: stored(l, 'r') });
-        break;
       case 'props':
         out.push({ id: l.id, kind: 'props' });
         break;
@@ -631,8 +631,8 @@ function columnRows(src: StackSources, layers: readonly VoxelLayer[], start: Ran
     if (!l.on) continue;
     if (l.kind === 'sculpt') rows.push(...src.store(l, 'r').chunksAt(cx, cz), ...src.store(l, 'd').chunksAt(cx, cz));
     if (l.kind === 'city') rows.push(...src.store(l).chunksAt(cx, cz));
-    if (l.kind === 'heightmap' || l.kind === 'city') {
-      const h = src.groundRows(l, cx, cz);
+    if (l.kind === 'heightmap') {
+      const h = src.heightmapRows(l, cx, cz);
       if (h !== null) rows.push(Math.floor(h.lo / e), Math.floor(h.hi / e));
     }
     if (l.kind !== 'spline') continue;

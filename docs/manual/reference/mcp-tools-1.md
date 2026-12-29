@@ -60,7 +60,7 @@ In full, by area:
 - [Dialogue](mcp-tools-3.md#tool-tl_command-dialogue) (`tool.tl_command.dialogue`)
 - [Game modes and behavior groups](mcp-tools-3.md#tool-tl_command-game-modes) (`tool.tl_command.game-modes`)
 - [Timelines](mcp-tools-3.md#tool-tl_command-timelines) (`tool.tl_command.timelines`)
-- [Voxel worlds: createVoxelWorld, importHeightmap, renameVoxelWorld, deleteVoxelWorld, editVoxels, writeKitTestScene, one undo](mcp-tools-4.md#tool-tl_command-voxel-worlds) (`tool.tl_command.voxel-worlds`)
+- [Voxel worlds: createVoxelWorld, importHeightmap, importCity, renameVoxelWorld, deleteVoxelWorld, editVoxels, writeKitTestScene, one undo](mcp-tools-4.md#tool-tl_command-voxel-worlds) (`tool.tl_command.voxel-worlds`)
 - [Structures: voxelStructure, regenerateStructures](mcp-tools-4.md#tool-tl_command-voxel-structures) (`tool.tl_command.voxel-structures`)
 - [What it returns](mcp-tools-4.md#tool-tl_command-result) (`tool.tl_command.result`)
 

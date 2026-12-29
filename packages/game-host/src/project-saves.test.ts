@@ -208,6 +208,34 @@ describe('project saves: engine-bound settings fields', () => {
   });
 });
 
+describe('project saves: how the player looks around', () => {
+  const FIELDS: NonNullable<SaveSchema['settings']> = [
+    { key: 'pad', type: 'number', default: 1, max: 1.2, engine: 'stickLookSpeed' },
+    { key: 'flip', type: 'bool', default: false, engine: 'stickLookInvert' },
+  ];
+
+  it('a button changes the field: the simulation hears of it, and it is kept', () => {
+    const kept = new Map<string, string>();
+    const { svc, heard, document, applied } = visit(FIELDS, kept);
+    expect(svc.act({ setting: 'music', step: 1 })).toBe(false);
+    expect(svc.act({ setting: 'stickLookSpeed', step: 1 })).toBe(true);
+    svc.act({ setting: 'stickLookInvert' });
+    expect(heard()).toEqual([{ pad: 1.1 }, { flip: true }]);
+    expect(document()).toEqual({ pad: 1.1, flip: true });
+    // As far as the field goes, and no further.
+    svc.act({ setting: 'stickLookSpeed', step: 1 });
+    svc.act({ setting: 'stickLookSpeed', step: 1 });
+    svc.act({ setting: 'stickLookInvert', value: 'off' });
+    expect(heard()).toEqual([{ pad: 1.2 }, { flip: false }]);
+    // A script that wrote its document before it heard of them undoes nothing.
+    svc.handle([{ op: 'settings', values: { pad: 1.1, flip: true }, heard: 2 }]);
+    expect(svc.settings()).toEqual({ pad: 1.2, flip: false });
+    // (The page has nothing to apply: the simulation reads them.)
+    expect(applied).toEqual([]);
+    expect(visit(FIELDS, kept).svc.settings()).toEqual({ pad: 1.2, flip: false });
+  });
+});
+
 describe('project saves: settings fields that drive graphics settings', () => {
   const FIELDS: NonNullable<SaveSchema['settings']> = [
     { key: 'look', type: 'enum', default: 'high', values: ['low', 'medium', 'high'], engine: 'quality' },

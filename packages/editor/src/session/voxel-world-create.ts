@@ -44,7 +44,7 @@ export function newWorldArgs(f: NewWorldForm): { ok: true; args: { world: string
 
 /** What sending takes: one command at a time (the editor's client), its refusal's code and message when refused. */
 export interface NewWorldHost {
-  /** A command sent; a biome map's import answers its colour report, a city's what it made. */
+  /** A command sent; a biome map's import answers its colour report. */
   command(op: string, args: Record<string, unknown>): Promise<{ ok: true; biomeMap?: BiomeMapView; city?: CityView } | { ok: false; code?: string; message?: string }>;
 }
 

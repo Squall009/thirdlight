@@ -153,9 +153,11 @@ declare module 'electron' {
   interface BrowserWindowConstructorOptions {
     backgroundColor?: string;
     fullscreen?: boolean;
+    height?: number;
     show?: boolean;
     title?: string;
     webPreferences?: WebPreferences;
+    width?: number;
   }
 
   class BrowserWindow {
@@ -170,6 +172,8 @@ declare module 'electron' {
     on(event: 'blur', listener: () => void): this;
     on(event: 'hide', listener: () => void): this;
     on(event: 'closed', listener: () => void): this;
+    on(event: 'enter-full-screen', listener: () => void): this;
+    on(event: 'leave-full-screen', listener: () => void): this;
   }
 
   interface Dialog {

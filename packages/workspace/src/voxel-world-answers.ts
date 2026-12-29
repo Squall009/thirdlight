@@ -34,6 +34,7 @@ import { type HeldRecord, type SplineChangeReport } from './voxel-spline-writes'
 import { type VoxelWorldManifest } from './voxel-world-manifest';
 import type { VoxelLayer } from './voxel-world-layers';
 import type { BiomeMapReport } from './biome-map';
+import type { CityReport } from './city-write';
 
 /** Answers kept (per world, per project's line) for request ids sent again: enough for a client's retries in flight, small enough to hold for the process's life. */
 export const ANSWERS_KEPT = 256;
@@ -109,14 +110,17 @@ export type VoxelWorldOpArgs =
   | {
       op: 'importCity';
       /**
-       * A city's folder (`folder`, in the game folder: `ground.png`, `buildings.png`, `roofs.png`, `surface.png` and
-       * `city.json`, city-source.ts) made into the world's city layer: the one `layer` names, else its lowest, else a
-       * new one above its highest heightmap or biome layer (a world that is no stack becomes one first). Its ground
-       * replaces the layers' below over the maps' extent, and its buildings stand on it. Everything is checked before
-       * any write. Sent again after the maps changed, it writes the same layer again. One undo step on the project's
-       * line; the answer's `city` counts what it made.
+       * A city's maps (a folder of the game: `ground.png`, `buildings.png`, `roofs.png`, `surface.png` and the table
+       * `city.json`) written into a city layer of the world: its ground, its surfaces and every building's walls,
+       * windows, floors and roof. The layer is `layer`, else the one made from the same folder, else a new one over the
+       * generated ground, under the splines and the hand edits; a world that is no stack becomes one first. In the
+       * columns the maps cover the ground below is replaced. `origin` (metres, whole 0.5 m) places the north-west
+       * corner (default: the table's). `materials` binds the table's names to voxel material ids; a name left out takes
+       * the project's material of that name. `under` is the terrain material below the ground's top metre (null or left
+       * out: each column's own surface). Left out, `origin`, `materials` and `under` stay as the layer had them. One
+       * undo step; the answer's `city` counts what was built and warns of what the maps hold that was likely not meant.
        */
-      args: { world: string; layer?: number; folder: string };
+      args: { world: string; folder: string; layer?: number; origin?: [number, number]; materials?: Record<string, number>; under?: number | null };
     }
   | {
       op: 'importHeightmap';
@@ -273,23 +277,6 @@ export type VoxelWorldOpArgs =
     };
 
 /** Why a world, a file or a command was refused. */
-/** What a city import made. */
-export interface CityReport {
-  /** The maps' pixels (0.5 m columns). */
-  readonly width: number;
-  readonly height: number;
-  readonly buildings: number;
-  /** Buildings one can walk into, those given a door and those given stairs. */
-  readonly open: number;
-  readonly doors: number;
-  readonly stairs: number;
-  /** Open buildings with no straight wall a door fits in, and those of several storeys no part of which holds the stairs, by number. */
-  readonly withoutDoor: readonly number[];
-  readonly withoutStairs: readonly number[];
-  /** Cells of the buildings. */
-  readonly cells: number;
-}
-
 export interface VoxelWorldError {
   readonly code: string;
   readonly cls: 'validation' | 'conflict' | 'not_found' | 'internal';
@@ -564,7 +551,7 @@ export interface VoxelCommandApplied {
   readonly materials?: Readonly<Record<string, number>>;
   /** `importBiomeMap` (and a layers start with a biome map): the map's colour report (biome-map.ts). */
   readonly biomeMap?: BiomeMapReport;
-  /** `importCity`: what the city's maps made. */
+  /** `importCity`: what the maps held and what was built (city-write.ts). */
   readonly city?: CityReport;
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };

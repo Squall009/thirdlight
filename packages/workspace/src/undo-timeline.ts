@@ -217,7 +217,8 @@ export class UndoTimeline {
         return result;
       }
       if (envelope.op === IMPORT_HEIGHTMAP_OP || envelope.op === IMPORT_BIOME_MAP_OP || envelope.op === IMPORT_CITY_OP) {
-        const { result, made } = await this.landscape(projectId, envelope.op === IMPORT_HEIGHTMAP_OP ? this.imports.import(projectId, envelope) : envelope.op === IMPORT_CITY_OP ? this.imports.importCity(projectId, envelope) : this.imports.importBiomes(projectId, envelope));
+        const run = envelope.op === IMPORT_HEIGHTMAP_OP ? this.imports.import(projectId, envelope) : envelope.op === IMPORT_BIOME_MAP_OP ? this.imports.importBiomes(projectId, envelope) : this.imports.importCity(projectId, envelope);
+        const { result, made } = await this.landscape(projectId, run);
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'import', world: made.world, made });
         return result;
       }

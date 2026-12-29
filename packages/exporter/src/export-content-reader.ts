@@ -6,7 +6,7 @@
  * view worker read with the same rules; what comes back is checked by its
  * reader against the row that names it.
  */
-import { DESKTOP_ONLINE_PATH, reach, readAgain, type DesktopOnlineState } from '@thirdlight/shared';
+import { DESKTOP_ONLINE_PATH, DESKTOP_WINDOW_PATH, desktopWindowQuery, reach, readAgain, type DesktopOnlineState, type DesktopWindowState } from '@thirdlight/shared';
 
 const RELATIVE_PATH = /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.@-]+)*$/;
 
@@ -20,6 +20,14 @@ export function exportContentReader(base: string): (path: string) => Promise<Arr
       return Promise.reject(new Error(`not a relative artifact path: ${path.slice(0, 80)}`));
     }
     return readAgain(async () => (await beside(base, path)).bytes);
+  };
+}
+
+/** Tells the desktop program the page runs in whether its window is to be the whole screen (null: only asks); it answers how it is. */
+export function desktopWindow(base: string): (full: boolean | null) => Promise<DesktopWindowState> {
+  return async (full) => {
+    const { bytes } = await beside(base, `${DESKTOP_WINDOW_PATH}?${desktopWindowQuery(full)}`, { cache: 'no-store' });
+    return JSON.parse(new TextDecoder().decode(bytes)) as DesktopWindowState;
   };
 }
 

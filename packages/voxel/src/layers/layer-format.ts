@@ -127,18 +127,6 @@ export const BIOME_GRID: ColumnGridForm = Object.freeze({
 });
 
 /**
- * A city layer's ground: per 0.5 m column its surface (as a heightmap's, {@link HEIGHTMAP_STEP_M}) and the voxel
- * material of the ground there, all the way down. What stands on it is in the layer's region files.
- */
-export const CITY_GRID: ColumnGridForm = Object.freeze({
-  channels: Object.freeze([
-    { name: 'level', type: 'i32', fallback: HEIGHTMAP_NO_LEVEL },
-    { name: 'material', type: 'u16', fallback: 0 },
-  ] as const),
-  sampleCells: 1,
-});
-
-/**
  * A 2D layer's mask: per 0.5 m column a weight (0 … 255). An absent tile is
  * the whole weight, so a mask switched on changes nothing until it is
  * painted.
@@ -148,8 +136,8 @@ export const MASK_GRID: ColumnGridForm = Object.freeze({
   sampleCells: 1,
 });
 
-/** What a kind keeps in its folder: region files (`r.`, and `d.` for a sculpt layer), column grids (`c.`), both (a city layer's ground and buildings), a placement list, or nothing. */
-export type LayerFiles = 'regions' | 'columns' | 'columns+regions' | 'stamps' | 'none';
+/** What a kind keeps in its folder: region files (`r.`, and `d.` for a sculpt layer), column grids (`c.`), a placement list, or nothing. */
+export type LayerFiles = 'regions' | 'columns' | 'stamps' | 'none';
 
 /** What a kind of layer is in the stored form (the evaluator's columns are the kind table's, kinds.ts). */
 export interface LayerKindForm {
@@ -157,7 +145,7 @@ export interface LayerKindForm {
   /** Hand edits land on it (a brush, a stroke); a generated kind changes only through its own sources and settings. */
   readonly manual: boolean;
   readonly files: LayerFiles;
-  /** Its column grid (kinds that keep `columns`). */
+  /** Its column grid (files `columns` only). */
   readonly grid: ColumnGridForm | null;
 }
 
@@ -171,7 +159,7 @@ export const LAYER_KIND_FORMS: Readonly<Record<LayerKind, LayerKindForm>> = Obje
   props: { shape: '3d', manual: false, files: 'none', grid: null },
   heightmap: { shape: '2d', manual: false, files: 'columns', grid: HEIGHTMAP_GRID },
   biome: { shape: '2d', manual: false, files: 'columns', grid: BIOME_GRID },
-  city: { shape: '3d', manual: false, files: 'columns+regions', grid: CITY_GRID },
+  city: { shape: '3d', manual: false, files: 'regions', grid: null },
 });
 
 /** Whether hand edits may land on a kind of layer. */

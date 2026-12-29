@@ -41,11 +41,11 @@ import { join } from 'node:path';
 import { parseOrigin } from '@thirdlight/commands';
 import type { MaterialDef } from '@thirdlight/project-model';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { ALL_DERIVED_PARTS, BIOME_GRID, BIOME_ID_MAX, chunkGrid, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox } from '@thirdlight/voxel';
+import { ALL_DERIVED_PARTS, BIOME_GRID, BIOME_ID_MAX, chunkGrid, VOXEL_WORLD_NAME_RE, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
 import { terrainMaterialRefusal } from './heightmap-ground';
-import { parseHeightmapSpec, projectPath } from './heightmap-source';
+import { parseHeightmapSpec } from './heightmap-source';
 import { HEIGHTMAP_LAYER_NAME, heightmapLayerEntry, heightmapSettings } from './heightmap-layer';
 import { ASIDE_BEFORE, type ImportedFile, type ImportTarget, type LandscapeJobs } from './landscape-jobs';
 import { ANSWERS_KEPT, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
@@ -54,11 +54,13 @@ import { gridFolder, manifestBytes, readVoxelWorldManifest, VOXEL_WORLD_MANIFEST
 import type { VoxelWorlds } from './voxel-worlds';
 import { BIOME_LAYER_NAME, biomeLayerPlace, biomeTableId, CITY_LAYER_NAME, cityLayerPlace, emptyBiomeSettings, layerFolder, layerJson, withBiomes, type CityLayerSettings, type VoxelLayer } from './voxel-world-layers';
 import { biomeMapBox, parseBiomeMapSpec } from './biome-map';
+import { cityMaterialNames, cityPlan, parseCityMaterials, parseCityOrigin, readCityTable } from './city-maps';
 
 export const IMPORT_HEIGHTMAP_OP = 'importHeightmap';
 /** A biome map imported into a world's biome layer (biome-map.ts): a step of the project's line as a heightmap import is. */
 export const IMPORT_BIOME_MAP_OP = 'importBiomeMap';
-/** A city's maps imported into a world's city layer (city-write.ts): a step of the project's line as they are. */
+
+/** A city's maps imported into a world's city layer (city-maps.ts). */
 export const IMPORT_CITY_OP = 'importCity';
 
 /** Where an import's replaced region files wait for its undo, in its project (a folder per process under it). */
@@ -113,66 +115,19 @@ export class HeightmapImports {
     return join(root, this.token, String(this.next++));
   }
 
-  /** An import's envelope read: its request id, args and world, or the answer it has already (refused, or sent before). */
-  private asked(projectId: string, envelope: Record<string, unknown>, kind: string): { rid: string | undefined; args: Record<string, unknown>; world: string } | { result: VoxelCommandResult } {
-    if (envelope.projectId !== projectId) return { result: refuse('invalid_request', 'validation', 'projectId must name the project of the route', '/projectId') };
-    const rid = envelope.requestId;
-    if (rid !== undefined && (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid))) return { result: refuse('invalid_request', 'validation', 'requestId must be req- + 32 hex', '/requestId') };
-    if (envelope.origin !== undefined) {
-      const origin = parseOrigin(envelope.origin);
-      if (!origin.ok) return { result: refuse('invalid_request', 'validation', origin.error.message, origin.error.path ?? '/origin') };
-    }
-    const seen = typeof rid === 'string' ? this.answers.get(rid) : undefined;
-    if (seen !== undefined) return { result: { ...seen, duplicated: true } };
-    const a = envelope.args;
-    if (typeof a !== 'object' || a === null || Array.isArray(a)) return { result: refuse('invalid_request', 'validation', 'args must be an object', '/args') };
-    const args = a as Record<string, unknown>;
-    if (typeof args.world !== 'string' || !VOXEL_WORLD_NAME_RE.test(args.world)) return { result: refuse('invalid_request', 'validation', `args.world names a world's folder (${VOXEL_WORLD_NAME_RE.source})`, '/args/world') };
-    if (args.layer !== undefined && (typeof args.layer !== 'number' || !Number.isInteger(args.layer) || args.layer < 0)) return { result: refuse('invalid_request', 'validation', `args.layer is ${kind}'s id in the world's stack`, '/args/layer') };
-    return { rid, args, world: args.world };
-  }
-
-  /** The world an import writes into, at the revision the command expects. */
-  private found(projectId: string, world: string, expected: unknown): { projectDir: string; m: VoxelWorldManifest } | { result: VoxelCommandResult } {
-    const projectDir = this.deps.projectDir(projectId);
-    if (projectDir === null) return { result: refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`) };
-    const dir = join(projectDir, VOXEL_WORLDS_FOLDER, world);
-    if (!existsSync(join(dir, VOXEL_WORLD_MANIFEST))) return { result: refuse('world_not_found', 'not_found', `the project has no voxel world ${world}`, '/args/world') };
-    const m = readVoxelWorldManifest(dir);
-    if (expected !== undefined && expected !== m.revision) return { result: { ok: false, error: { code: 'revision_conflict', cls: 'conflict', message: `voxel world ${world} is at revision ${m.revision}, not ${String(expected)}: read the world again, then send the import again`, expectedRevision: typeof expected === 'number' ? expected : -1, currentRevision: m.revision } } };
-    return { projectDir, m };
-  }
-
-  /** The world as a layer stack: made one first when it is none (its manifest then). */
-  private async stacked(projectId: string, world: string, m: VoxelWorldManifest): Promise<{ m: VoxelWorldManifest } | { result: VoxelCommandResult }> {
-    if (m.layers !== undefined) return { m };
-    if (this.deps.worlds.layers === undefined) return { result: refuse('layer_not_found', 'conflict', `voxel world ${world} is no layer stack`, '/args/world') };
-    const adopted = await this.deps.worlds.layers.adopt(projectId, world);
-    if (!adopted.ok) return { result: adopted };
-    return { m: readVoxelWorldManifest(join(this.deps.projectDir(projectId)!, VOXEL_WORLDS_FOLDER, world)) };
-  }
-
   /** `importHeightmap`: the heightmap written into the world, or why not (nothing changed then). */
   async import(projectId: string, envelope: Record<string, unknown>): Promise<{ result: VoxelCommandResult; made?: ImportedHeightmap }> {
-    const asked = this.asked(projectId, envelope, 'a heightmap layer');
-    if ('result' in asked) return asked;
-    const { rid, args, world } = asked;
+    const opened = this.opened(projectId, envelope, 'the ground');
+    if (!opened.ok) return { result: opened.result };
+    const { args, rid, world, projectDir, gameDir, jobs, m } = opened;
     const parsed = parseHeightmapSpec(Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'world' && k !== 'layer')), '/args', []);
     if (!parsed.ok) return { result: parsed };
     const spec = parsed.spec;
-    const found = this.found(projectId, world, envelope.expectedRevision);
-    if ('result' in found) return found;
-    const { projectDir, m } = found;
     const material = terrainMaterialRefusal(this.deps.materials(projectId), spec.material, '/args/material');
     if (material !== null) return { result: material };
-    const play = this.deps.playing?.(projectId, world) ?? null;
-    if (play !== null) return { result: refuse('world_in_play', 'conflict', `voxel world ${world} is read by the running Play (${play}): stop the Play, then import into it`, '/args/world') };
-    const { jobs } = this.deps;
-    const gameDir = this.deps.gameDir(projectId);
-    if (jobs === undefined || gameDir === null) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps') };
     if (spec.materials !== undefined && m.layers !== undefined) return { result: refuse('materials_layered', 'conflict', `voxel world ${world} is a layer stack: its heightmap layer compiles one material; a materials image is imported into a world that is no stack`, '/args/materials') };
     // A layered world takes the image as a heightmap layer: the one named, else its lowest, else a new one on the base.
-    const target = m.layers === undefined ? null : importTarget(m, 'heightmap', args.layer as number | undefined, 'an image is');
+    const target = m.layers === undefined ? null : heightmapTarget(m, args.layer as number | undefined);
     if (target !== null && !target.ok) return { result: target };
     const t0 = performance.now();
     const layerId = target === null ? null : target.id;
@@ -190,7 +145,7 @@ export class HeightmapImports {
     this.deps.written?.(projectId, world);
     const { heightmap, box, cells, materials: columns } = written.out.written;
     const made: ImportedHeightmap = { ...written.step, box, cells };
-    const result: VoxelCommandApplied = { ...answer(IMPORT_HEIGHTMAP_OP, rid ?? null, made, [made.before.revision, made.after.revision], 'after', performance.now() - t0), heightmap, ...(columns !== undefined ? { materials: columns } : {}) };
+    const result: VoxelCommandApplied = { ...answer(IMPORT_HEIGHTMAP_OP, rid, made, [made.before.revision, made.after.revision], 'after', performance.now() - t0), heightmap, ...(columns !== undefined ? { materials: columns } : {}) };
     this.keep(rid, result);
     return { result, made };
   }
@@ -247,13 +202,10 @@ export class HeightmapImports {
    * longer reaches go. The world opened again compiles what the map changed, as after a heightmap import.
    */
   async importBiomes(projectId: string, envelope: Record<string, unknown>): Promise<{ result: VoxelCommandResult; made?: ImportedHeightmap }> {
-    const asked = this.asked(projectId, envelope, 'a biome layer');
-    if ('result' in asked) return asked;
-    const { rid, args, world } = asked;
-    const found = this.found(projectId, world, envelope.expectedRevision);
-    if ('result' in found) return found;
-    const { projectDir } = found;
-    let { m } = found;
+    const opened = this.opened(projectId, envelope, 'a biome map');
+    if (!opened.ok) return { result: opened.result };
+    const { args, rid, world, projectDir, dir, gameDir, jobs } = opened;
+    let { m } = opened;
     // A world made a stack below moves on twice: the answer's change begins here.
     const first = m.revision;
     const hm = m.layers?.find((l) => l.kind === 'heightmap');
@@ -263,15 +215,13 @@ export class HeightmapImports {
     const known = new Set(this.deps.biomes?.(projectId) ?? []);
     const missing = spec.colours.findIndex((c) => !known.has(c.biome));
     if (missing >= 0) return { result: refuse('biome_not_found', 'not_found', `the project has no biome ${spec.colours[missing]!.biome}`, `/args/colours/${missing}/biome`) };
-    const play = this.deps.playing?.(projectId, world) ?? null;
-    if (play !== null) return { result: refuse('world_in_play', 'conflict', `voxel world ${world} is read by the running Play (${play}): stop the Play, then import into it`, '/args/world') };
-    const { jobs } = this.deps;
-    const gameDir = this.deps.gameDir(projectId);
-    if (jobs === undefined || gameDir === null) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no images') };
-    const stack = await this.stacked(projectId, world, m);
-    if ('result' in stack) return stack;
-    m = stack.m;
-    const target = importTarget(m, 'biome', args.layer as number | undefined, 'a biome map is');
+    if (m.layers === undefined) {
+      if (this.deps.worlds.layers === undefined) return { result: refuse('layer_not_found', 'conflict', `voxel world ${world} is no layer stack`, '/args/world') };
+      const adopted = await this.deps.worlds.layers.adopt(projectId, world);
+      if (!adopted.ok) return { result: adopted };
+      m = readVoxelWorldManifest(dir);
+    }
+    const target = biomeTarget(m, args.layer as number | undefined);
     if (!target.ok) return { result: target };
     const was = target.layer?.kind === 'biome' ? target.layer.settings : emptyBiomeSettings();
     const settings = withBiomes(was, spec.colours.map((c) => c.biome));
@@ -281,9 +231,8 @@ export class HeightmapImports {
     const written = await this.write(projectId, projectDir, world, layerFolder(target.id), async (now, to) => {
       const out = await jobs.run('biomes', { gameDir, spec, target: { ...to, listed: target.layer?.files ?? [] }, layerId: target.id, ids });
       if (!out.ok) return out;
-      const at = biomeLayerPlace(now.layers!);
       const entry = { id: target.id, kind: 'biome', name: target.layer?.name ?? BIOME_LAYER_NAME, on: target.layer?.on ?? true, files: out.names, ...(target.layer?.mask !== undefined ? { mask: target.layer.mask } : {}), settings } as VoxelLayer;
-      const layers = target.layer === null ? [...now.layers!.slice(0, at), entry, ...now.layers!.slice(at)] : now.layers!.map((l) => (l.id === target.id ? entry : l));
+      const layers = target.layer === null ? [...now.layers!.slice(0, target.at), entry, ...now.layers!.slice(target.at)] : now.layers!.map((l) => (l.id === target.id ? entry : l));
       return { ok: true, out, files: out.files, next: { ...now, layers, nextLayer: target.layer === null ? target.id + 1 : now.nextLayer } };
     });
     if (!written.ok) return { result: written };
@@ -291,55 +240,103 @@ export class HeightmapImports {
     const { report } = written.out;
     const box = biomeMapBox(spec, report.width, report.height, { minY: WORLD_CELL_MIN_Y, maxY: WORLD_CELL_MAX_Y });
     const made: ImportedHeightmap = { ...written.step, box, cells: report.samples * BIOME_GRID.sampleCells ** 2 };
-    const result: VoxelCommandApplied = { ...answer(IMPORT_BIOME_MAP_OP, rid ?? null, made, [first, made.after.revision], 'after', performance.now() - t0), biomeMap: report, layers: { queued: 0, layer: target.id } };
+    const result: VoxelCommandApplied = { ...answer(IMPORT_BIOME_MAP_OP, rid, made, [first, made.after.revision], 'after', performance.now() - t0), biomeMap: report, layers: { queued: 0, layer: target.id } };
     this.keep(rid, result);
     return { result, made };
   }
 
   /**
-   * `importCity {world, layer?, folder}`: a city's maps made into a city layer (city-source.ts, city-write.ts): the layer
-   * `layer` names, else the stack's lowest city layer, else a new one above its highest heightmap or biome layer. A world
-   * that is no stack yet is made one first. The files the new maps no longer reach go; the world opened again compiles
-   * what changed, as after a heightmap import.
+   * `importCity {world, folder, layer?, origin?, materials?, under?}`: a city's maps written into a city layer
+   * (city-write.ts): the layer `layer` names, else the one made from the same folder, else a new one over the
+   * generated ground (`cityLayerPlace`). A world that is no stack yet is made one first. A layer imported again keeps
+   * the materials, the material under the ground and the origin it had where the command gives none, so a changed
+   * city is one command; what hands changed since lies in the layers above and stays.
    */
   async importCity(projectId: string, envelope: Record<string, unknown>): Promise<{ result: VoxelCommandResult; made?: ImportedHeightmap }> {
-    const asked = this.asked(projectId, envelope, 'a city layer');
-    if ('result' in asked) return asked;
-    const { rid, args, world } = asked;
-    const more = Object.keys(args).find((k) => k !== 'world' && k !== 'layer' && k !== 'folder');
-    if (more !== undefined) return { result: refuse('invalid_request', 'validation', `unknown field ${more}`, `/args/${more}`) };
-    const { folder } = args;
-    if (!projectPath(folder)) return { result: refuse('invalid_request', 'validation', "folder is the path of a city's folder in the game folder (relative, `/` between names, no `..` or hidden name)", '/args/folder') };
-    const found = this.found(projectId, world, envelope.expectedRevision);
-    if ('result' in found) return found;
-    const { projectDir } = found;
-    const first = found.m.revision;
-    const play = this.deps.playing?.(projectId, world) ?? null;
-    if (play !== null) return { result: refuse('world_in_play', 'conflict', `voxel world ${world} is read by the running Play (${play}): stop the Play, then import into it`, '/args/world') };
-    const { jobs } = this.deps;
-    const gameDir = this.deps.gameDir(projectId);
-    if (jobs === undefined || gameDir === null) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no images') };
-    const stack = await this.stacked(projectId, world, found.m);
-    if ('result' in stack) return stack;
-    const target = importTarget(stack.m, 'city', args.layer as number | undefined, "a city's maps are");
+    const opened = this.opened(projectId, envelope, 'a city');
+    if (!opened.ok) return { result: opened.result };
+    const { args, world, projectDir, dir, gameDir, jobs, rid } = opened;
+    const extra = Object.keys(args).find((k) => !['world', 'folder', 'layer', 'origin', 'materials', 'under'].includes(k));
+    if (extra !== undefined) return { result: refuse('invalid_request', 'validation', `unknown field ${extra} (importCity takes world, folder, layer, origin, materials, under)`, `/args/${extra}`) };
+    const read = readCityTable(gameDir, args.folder, '/args/folder');
+    if (!read.ok) return { result: read };
+    const given = parseCityMaterials(args, '/args');
+    if (!given.ok) return { result: given };
+    const origin = parseCityOrigin(args.origin, '/args');
+    if (!origin.ok) return { result: origin };
+    let { m } = opened;
+    const first = m.revision;
+    const known = cityTarget(m, args.layer as number | undefined, read.folder);
+    if (!known.ok) return { result: known };
+    const was = known.layer?.kind === 'city' ? known.layer.settings : null;
+    // Names the new table no longer has are dropped with their materials.
+    const names = cityMaterialNames(read.table);
+    const kept = Object.fromEntries(Object.entries(was?.materials ?? {}).filter(([n]) => names.has(n)));
+    // A layer made from this folder stays where it was put; another folder's city lies where its own table says.
+    const at = origin.origin ?? (was !== null && was.folder === read.folder ? was.origin : read.table.origin);
+    const planned = cityPlan(read.folder, read.table, at, { materials: { ...kept, ...given.args.materials }, under: given.args.under !== undefined ? given.args.under : (was?.under ?? null) }, this.deps.materials(projectId), '/args');
+    if (!planned.ok) return { result: planned };
+    if (m.layers === undefined) {
+      if (this.deps.worlds.layers === undefined) return { result: refuse('layer_not_found', 'conflict', `voxel world ${world} is no layer stack`, '/args/world') };
+      const adopted = await this.deps.worlds.layers.adopt(projectId, world);
+      if (!adopted.ok) return { result: adopted };
+      m = readVoxelWorldManifest(dir);
+    }
+    const target = cityTarget(m, args.layer as number | undefined, read.folder);
     if (!target.ok) return { result: target };
-    const materials = this.deps.materials(projectId);
     const t0 = performance.now();
     const written = await this.write(projectId, projectDir, world, layerFolder(target.id), async (now, to) => {
-      const out = await jobs.run('city', { gameDir, folder, target: { ...to, listed: target.layer?.files ?? [] }, layerId: target.id, materials });
+      const out = await jobs.run('city', { gameDir, plan: planned.plan, target: { ...to, listed: target.layer?.files ?? [] } });
       if (!out.ok) return out;
-      const entry = { id: target.id, kind: 'city', name: target.layer?.name ?? CITY_LAYER_NAME, on: target.layer?.on ?? true, files: out.written.names, settings: out.settings } as VoxelLayer;
-      const at = cityLayerPlace(now.layers!);
-      const layers = target.layer === null ? [...now.layers!.slice(0, at), entry, ...now.layers!.slice(at)] : now.layers!.map((l) => (l.id === target.id ? entry : l));
+      const settings: CityLayerSettings = { folder: read.folder, digest: out.written.digest, origin: at, materials: planned.materials, ...(planned.plan.under !== null ? { under: planned.plan.under } : {}) };
+      const entry = { id: target.id, kind: 'city', name: target.layer?.name ?? CITY_LAYER_NAME, on: target.layer?.on ?? true, files: out.written.names, settings } as VoxelLayer;
+      const place = cityLayerPlace(now.layers!);
+      const layers = target.layer === null ? [...now.layers!.slice(0, place), entry, ...now.layers!.slice(place)] : now.layers!.map((l) => (l.id === target.id ? entry : l));
       return { ok: true, out, files: out.files, next: { ...now, layers, nextLayer: target.layer === null ? target.id + 1 : now.nextLayer } };
     });
     if (!written.ok) return { result: written };
     this.deps.written?.(projectId, world);
-    const { box, report } = written.out.written;
-    const made: ImportedHeightmap = { ...written.step, box: target.layer?.kind === 'city' ? withCity(box, target.layer.settings) : box, cells: report.width * report.height + report.cells };
-    const result: VoxelCommandApplied = { ...answer(IMPORT_CITY_OP, rid ?? null, made, [first, made.after.revision], 'after', performance.now() - t0), city: report, layers: { queued: 0, layer: target.id } };
+    const { box, cells, report } = written.out.written;
+    const made: ImportedHeightmap = { ...written.step, box, cells };
+    const result: VoxelCommandApplied = { ...answer(IMPORT_CITY_OP, rid, made, [first, made.after.revision], 'after', performance.now() - t0), city: report, layers: { queued: 0, layer: target.id } };
     this.keep(rid, result);
     return { result, made };
+  }
+
+  /**
+   * What every import checks before its own fields: the envelope, its world on disk and at the revision expected, no
+   * Play reading it, and somewhere to run its job. `result`: the refusal, or the answer already given to this request.
+   */
+  private opened(projectId: string, envelope: Record<string, unknown>, what: string): { ok: true; args: Record<string, unknown>; rid: string | null; world: string; projectDir: string; dir: string; gameDir: string; jobs: LandscapeJobs; m: VoxelWorldManifest } | { ok: false; result: VoxelCommandResult } {
+    const no = (result: VoxelCommandResult): { ok: false; result: VoxelCommandResult } => ({ ok: false, result });
+    if (envelope.projectId !== projectId) return no(refuse('invalid_request', 'validation', 'projectId must name the project of the route', '/projectId'));
+    const rid = envelope.requestId;
+    if (rid !== undefined && (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid))) return no(refuse('invalid_request', 'validation', 'requestId must be req- + 32 hex', '/requestId'));
+    if (envelope.origin !== undefined) {
+      const origin = parseOrigin(envelope.origin);
+      if (!origin.ok) return no(refuse('invalid_request', 'validation', origin.error.message, origin.error.path ?? '/origin'));
+    }
+    const seen = rid !== undefined ? this.answers.get(rid) : undefined;
+    if (seen !== undefined) return no({ ...seen, duplicated: true });
+    const a = envelope.args;
+    if (typeof a !== 'object' || a === null || Array.isArray(a)) return no(refuse('invalid_request', 'validation', 'args must be an object', '/args'));
+    const args = a as Record<string, unknown>;
+    if (typeof args.world !== 'string' || !VOXEL_WORLD_NAME_RE.test(args.world)) return no(refuse('invalid_request', 'validation', `args.world names a world's folder (${VOXEL_WORLD_NAME_RE.source})`, '/args/world'));
+    const world = args.world;
+    if (args.layer !== undefined && (typeof args.layer !== 'number' || !Number.isInteger(args.layer) || args.layer < 0)) return no(refuse('invalid_request', 'validation', "args.layer is a layer's id in the world's stack", '/args/layer'));
+    const projectDir = this.deps.projectDir(projectId);
+    if (projectDir === null) return no(refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`));
+    const dir = join(projectDir, VOXEL_WORLDS_FOLDER, world);
+    if (!existsSync(join(dir, VOXEL_WORLD_MANIFEST))) return no(refuse('world_not_found', 'not_found', `the project has no voxel world ${world}`, '/args/world'));
+    const expected = envelope.expectedRevision;
+    const m = readVoxelWorldManifest(dir);
+    if (expected !== undefined && expected !== m.revision) return no({ ok: false, error: { code: 'revision_conflict', cls: 'conflict', message: `voxel world ${world} is at revision ${m.revision}, not ${String(expected)}: read the world again, then send the import again`, expectedRevision: typeof expected === 'number' ? expected : -1, currentRevision: m.revision } });
+    const play = this.deps.playing?.(projectId, world) ?? null;
+    if (play !== null) return no(refuse('world_in_play', 'conflict', `voxel world ${world} is read by the running Play (${play}): stop the Play, then import into it`, '/args/world'));
+    const { jobs } = this.deps;
+    const gameDir = this.deps.gameDir(projectId);
+    if (jobs === undefined || gameDir === null) return no(refuse('heightmap_unreadable', 'internal', `this backend reads no images: ${what} is made from them`));
+    return { ok: true, args, rid: rid ?? null, world, projectDir, dir, gameDir, jobs, m };
   }
 
   /** An import taken back (its files aside, the old ones back) or applied again (the other way). `history_gone`: the world is not as the other step left it. */
@@ -351,8 +348,8 @@ export class HeightmapImports {
     // A layered world's compile moves its manifest on after the step (its grid's listing, its revision): what the step
     // left is its stack.
     const found = !existsSync(path) ? null : made.before.layers === undefined ? sha256HexNative(readFileSync(path)) : stackDigest(readVoxelWorldManifest(dir));
-    if (found === null || found !== made.left) return refuse('history_gone', 'conflict', `voxel world ${made.world} changed since its import was ${op === 'undo' ? 'made' : 'undone'}`);
-    if (!existsSync(made.aside)) return refuse('history_gone', 'conflict', `voxel world ${made.world}'s import's files are no longer kept`);
+    if (found === null || found !== made.left) return refuse('history_gone', 'conflict', `voxel world ${made.world} changed since its heightmap import was ${op === 'undo' ? 'made' : 'undone'}`);
+    if (!existsSync(made.aside)) return refuse('history_gone', 'conflict', `voxel world ${made.world}'s heightmap import's files are no longer kept`);
     const play = this.deps.playing?.(projectId, made.world) ?? null;
     if (play !== null) return refuse('world_in_play', 'conflict', `voxel world ${made.world} is read by the running Play (${play}): stop the Play, then ${op} the import`);
     const t0 = performance.now();
@@ -404,25 +401,51 @@ function putBack(dir: string, aside: string, had: ReadonlySet<string>): void {
 }
 
 /**
- * The layer an import into a layered world sets: the one `layer` names (refused unless of the import's kind), else the
- * stack's lowest of that kind, else a new one (`layer` null) with the stack's next id. `what` is imported into it.
+ * The heightmap layer an import into a layered world sets: the one `layer` names (refused unless a heightmap layer),
+ * else the stack's lowest heightmap layer, else a new one (`layer` null) with the stack's next id.
  */
-function importTarget(m: VoxelWorldManifest, kind: 'heightmap' | 'biome' | 'city', layer: number | undefined, what: string): { ok: true; id: number; layer: VoxelLayer | null } | { ok: false; error: VoxelWorldError } {
+function heightmapTarget(m: VoxelWorldManifest, layer: number | undefined): { ok: true; id: number; layer: VoxelLayer | null } | { ok: false; error: VoxelWorldError } {
   const layers = m.layers ?? [];
   if (layer !== undefined) {
     const named = layers.find((l) => l.id === layer);
     if (named === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${layer}`, '/args/layer');
-    if (named.kind !== kind) return refuse('layer_wrong_kind', 'validation', `layer ${layer} (${named.name}) is a ${named.kind} layer: ${what} imported into a ${kind} layer`, '/args/layer');
+    if (named.kind !== 'heightmap') return refuse('layer_wrong_kind', 'validation', `layer ${layer} (${named.name}) is a ${named.kind} layer: an image is imported into a heightmap layer`, '/args/layer');
     return { ok: true, id: named.id, layer: named };
   }
-  const lowest = layers.find((l) => l.kind === kind);
-  return lowest !== undefined ? { ok: true, id: lowest.id, layer: lowest } : { ok: true, id: m.nextLayer ?? layers.length, layer: null };
+  const lowest = layers.find((l) => l.kind === 'heightmap');
+  return lowest !== undefined ? { ok: true, id: lowest.id, layer: lowest } : { ok: true, id: m.nextLayer ?? 1, layer: null };
 }
 
-/** A city's box with the columns its layer covered before (maps that shrank or moved leave those behind). */
-function withCity(b: CellBox, was: CityLayerSettings): CellBox {
-  const [x, z] = was.origin.map((v) => v / VOXEL_SIZE_M) as [number, number];
-  return { minX: Math.min(b.minX, x), minZ: Math.min(b.minZ, z), minY: Math.min(b.minY, was.bottom / VOXEL_SIZE_M), maxX: Math.max(b.maxX, x + was.size[0] - 1), maxZ: Math.max(b.maxZ, z + was.size[1] - 1), maxY: WORLD_CELL_MAX_Y };
+/**
+ * The biome layer a map is imported into: the one `layer` names (refused unless a biome layer), else the stack's
+ * lowest, else a new one (`layer` null) with the stack's next id, inserted at `at`.
+ */
+function biomeTarget(m: VoxelWorldManifest, layer: number | undefined): { ok: true; id: number; layer: VoxelLayer | null; at: number } | { ok: false; error: VoxelWorldError } {
+  const layers = m.layers ?? [];
+  if (layer !== undefined) {
+    const named = layers.find((l) => l.id === layer);
+    if (named === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${layer}`, '/args/layer');
+    if (named.kind !== 'biome') return refuse('layer_wrong_kind', 'validation', `layer ${layer} (${named.name}) is a ${named.kind} layer: a biome map is imported into a biome layer`, '/args/layer');
+    return { ok: true, id: named.id, layer: named, at: -1 };
+  }
+  const lowest = layers.find((l) => l.kind === 'biome');
+  return lowest !== undefined ? { ok: true, id: lowest.id, layer: lowest, at: -1 } : { ok: true, id: m.nextLayer ?? layers.length, layer: null, at: biomeLayerPlace(layers) };
+}
+
+/**
+ * The city layer maps are imported into: the one `layer` names (refused unless a city layer), else the one made from
+ * the same folder, else a new one (`layer` null) with the stack's next id.
+ */
+function cityTarget(m: VoxelWorldManifest, layer: number | undefined, folder: string): { ok: true; id: number; layer: VoxelLayer | null } | { ok: false; error: VoxelWorldError } {
+  const layers = m.layers ?? [];
+  if (layer !== undefined) {
+    const named = layers.find((l) => l.id === layer);
+    if (named === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${layer}`, '/args/layer');
+    if (named.kind !== 'city') return refuse('layer_wrong_kind', 'validation', `layer ${layer} (${named.name}) is a ${named.kind} layer: a city is imported into a city layer`, '/args/layer');
+    return { ok: true, id: named.id, layer: named };
+  }
+  const same = layers.find((l) => l.kind === 'city' && l.settings.folder === folder);
+  return same !== undefined ? { ok: true, id: same.id, layer: same } : { ok: true, id: m.nextLayer ?? layers.length, layer: null };
 }
 
 /** A layered world's stack as a digest: what an import's step finds it left, whatever the compile wrote since. */

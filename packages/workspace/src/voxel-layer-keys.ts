@@ -52,7 +52,7 @@ export function layerFileRegion(layout: RegionLayout, l: VoxelLayer, name: strin
     const at = parseRegionFileName(layout, name) ?? (l.kind === 'sculpt' ? parseRegionFileName(layout, name, 'd') : null);
     return at === null ? null : [at.rx, at.rz];
   }
-  const at = parseColumnGridFileName(name) ?? (LAYER_KIND_FORMS[l.kind].files === 'columns+regions' ? parseRegionFileName(layout, name) : null);
+  const at = parseColumnGridFileName(name);
   return at === null ? null : [at.rx, at.rz];
 }
 

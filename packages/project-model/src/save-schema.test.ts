@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ModelErrorV2 } from './errors';
-import { SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, canonicalSaveSchema, drivingField, saveSlotMetaProblem, settingsDocumentOf, validateSaveSchema, type SaveSchema } from './save-schema';
+import { SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, canonicalSaveSchema, drivingField, lookSettingsOf, saveSlotMetaProblem, settingsDocumentOf, validateSaveSchema, type SaveSchema } from './save-schema';
 
 const problems = (v: unknown): string[] => {
   const errors: ModelErrorV2[] = [];
@@ -91,6 +91,16 @@ describe('the project save schema', () => {
     expect(drivingField('quality', [{ id: 'potato' }, { id: 'ultra' }])).toEqual({ type: 'enum', values: ['auto', 'potato', 'ultra'], default: 'auto' });
     expect(drivingField('frameRateCap')).toEqual({ type: 'enum', values: ['30', '60', '120', 'none'], default: 'none' });
     expect(drivingField('renderScale')).toMatchObject({ type: 'number', min: 0.5, max: 1 });
+  });
+
+  it('a field may drive how the player looks around: a number of times as fast, or a switch', () => {
+    const f = (field: object): string[] => problems({ version: 1, slots: 1, settings: [{ key: 'k', ...field }] });
+    expect(f({ type: 'number', default: 1, min: 0.5, max: 2, engine: 'stickLookSpeed' })).toEqual([]);
+    expect(f({ type: 'number', default: 1, max: 9, engine: 'mouseLookSpeed' })).toEqual(['/saveSchema/settings/0/engine']);
+    expect(f({ type: 'number', default: 9, engine: 'mouseLookSpeed' })).toEqual(['/saveSchema/settings/0/default']);
+    expect(f({ type: 'number', default: 0, engine: 'stickLookInvert' })).toEqual(['/saveSchema/settings/0/engine']);
+    const fields: SaveSchema['settings'] = [{ key: 'pad', type: 'number', default: 1, engine: 'stickLookSpeed' }, { key: 'flip', type: 'bool', default: false, engine: 'mouseLookInvert' }];
+    expect(lookSettingsOf(fields, settingsDocumentOf(fields, { pad: 1.5, flip: true }))).toEqual({ stick: { speed: 1.5, invert: false }, mouse: { speed: 1, invert: true } });
   });
 
   it('a settings document keeps stored values that still fit, defaults for the rest', () => {

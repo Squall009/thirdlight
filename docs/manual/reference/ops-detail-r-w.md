@@ -1,8 +1,25 @@
-# Command op arguments (renameVoxelWorld to writeKitTestScene)
+# Command op arguments (renameScene to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-renameScene"></a>
+## renameScene
+
+Writes: [`content.scenes`](content-blocks-behavior-groups.md#content-scenes).
+
+Arguments (`args`):
+
+```ts
+/** The args of the four scene-index ops, tagged with the op. */
+type SceneIndexArgs =
+  /** `environmentFrom`: a scene whose look the new scene copies (absent: the engine defaults). */
+  | { op: 'createScene'; sceneId?: string; name: string; environmentFrom?: string }
+  | { op: 'renameScene'; sceneId: string; name: string }
+  | { op: 'deleteScene'; sceneId: string }
+  | { op: 'setStartScenes'; sceneIds: string[] };
+```
 
 <a id="op-renameVoxelWorld"></a>
 ## renameVoxelWorld

@@ -22,7 +22,7 @@
  * other settings. Play and an export use different namespaces. No backend is
  * involved: an exported game keeps its saves in the player's browser.
  */
-import { settingsValueFits, type GraphicsSettingKey, type SettingsField } from '@thirdlight/project-model';
+import { effectiveField, isLookBinding, isLookSwitch, LOOK_SPEED_RANGE, settingsValueFits, type GraphicsSettingKey, type SettingsField, type SettingsLookBinding } from '@thirdlight/project-model';
 import { isPlainObject, utf8LengthPairingHigh } from '@thirdlight/shared';
 import { SAVE_LIMITS, SAVE_THUMBNAIL_DEFAULT, saveSlotMetaProblem, settingsDocumentOf, type SaveSchema, type SettingsEngineBinding, type SettingsFieldValue, projectSaveFileProblem, type ProjectSaveFile, type SaveEvent, type SaveRequest, type SaveSlotInfo, type SaveStorageCode, type SaveStorageInfo } from '@thirdlight/runtime';
 
@@ -89,8 +89,8 @@ export type ThumbnailCapture = (width: number, height: number, type: 'image/jpeg
  * change of that record.
  */
 export type BoundGraphics = Pick<Graphics, 'revision' | 'field' | 'set'>;
-/** An engine setting that is kept in the settings document. */
-export type OwnBinding = Exclude<SettingsEngineBinding, 'quality' | GraphicsSettingKey>;
+/** An engine setting the page applies from the settings document (how the player looks around the simulation reads from it itself). */
+export type OwnBinding = Exclude<SettingsEngineBinding, 'quality' | GraphicsSettingKey | SettingsLookBinding>;
 
 export interface ProjectSaveServiceConfig {
   readonly schema: SaveSchema;
@@ -134,6 +134,11 @@ export interface ProjectSaveService {
   thumbnail(slot: number): Promise<string | null>;
   /** The project settings document as stored (with defaults for the rest). */
   settings(): Readonly<Record<string, SettingsFieldValue>>;
+  /**
+   * The `setSetting` action for how the player looks around: a value, or a step. It changes the settings field that
+   * drives it, and the simulation reads it from its next step. False: the setting is none of these.
+   */
+  act(a: { readonly setting?: string | undefined; readonly value?: unknown; readonly step?: number | undefined }): boolean;
   /** Settled when every request so far is done (tests, a reload). `withoutPicture`: flush held saves without waiting for a picture. */
   idle(options?: { readonly withoutPicture?: boolean }): Promise<void>;
   /**
@@ -290,7 +295,7 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
   };
 
   const applyEngine = (f: SettingsField): void => {
-    if (f.engine !== undefined && !isGraphicsBinding(f.engine)) cfg.applyEngine?.(f.engine, settingsDoc[f.key]!);
+    if (f.engine !== undefined && !isGraphicsBinding(f.engine) && !isLookBinding(f.engine)) cfg.applyEngine?.(f.engine, settingsDoc[f.key]!);
   };
   fields.forEach(applyEngine);
 
@@ -313,6 +318,16 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
     cfg.queue({ kind: 'settings', ok: true, values });
   };
 
+  /** Keep what the player set of the document. Refused (full, or no storage): it still applies for this session; the game is told. */
+  const keepSettings = (): void => {
+    if (cfg.settingsStorage === undefined) return;
+    const kept = Object.fromEntries([...playerSet].map((k) => [k, settingsDoc[k]]));
+    const refused = writeStored(cfg.settingsStorage, settingsKey(ns), JSON.stringify(kept));
+    if (refused === null) return;
+    log(`the settings document was not kept (${refused.code}): ${refused.reason}`);
+    cfg.queue({ kind: 'settings', ok: false, ...refused });
+  };
+
   /** The game wrote its settings document: what it changed of it is applied and kept. */
   const takeSettings = (r: Extract<SaveRequest, { op: 'settings' }>): void => {
     // It was written over what the simulation had: what it told last, with the page's changes it heard since.
@@ -333,13 +348,33 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
     }
     // Whatever became of it, the document reads what is in effect.
     graphicsRead = '';
-    if (cfg.settingsStorage === undefined) return;
-    // Refused (full, or no storage): the settings still apply for this session; the game is told.
-    const kept = Object.fromEntries([...playerSet].map((k) => [k, settingsDoc[k]]));
-    const refused = writeStored(cfg.settingsStorage, settingsKey(ns), JSON.stringify(kept));
-    if (refused === null) return;
-    log(`the settings document was not kept (${refused.code}): ${refused.reason}`);
-    cfg.queue({ kind: 'settings', ok: false, ...refused });
+    keepSettings();
+  };
+
+  const act: ProjectSaveService['act'] = ({ setting, value, step }) => {
+    if (!isLookBinding(setting)) return false;
+    const field = fields.find((f) => f.engine === setting);
+    if (field === undefined) {
+      log(`setSetting: no field of the project's settings document drives "${setting}", so there is nothing to keep it in`);
+      return true;
+    }
+    const now = settingsDoc[field.key]!;
+    let next: SettingsFieldValue;
+    if (isLookSwitch(setting)) next = value === undefined ? now !== true : value === 'on';
+    else {
+      const { min = LOOK_SPEED_RANGE.min, max = LOOK_SPEED_RANGE.max } = effectiveField(field);
+      const to = value !== undefined ? Number(value) : Number(now) + (step ?? 1) * LOOK_SPEED_RANGE.step;
+      // (Whole hundredths: a tenth added ten times is one.)
+      next = Math.min(max, Math.max(min, Math.round(to * 100) / 100));
+    }
+    if (next === now || !settingsValueFits(effectiveField(field), next)) return true;
+    playerSet.add(field.key);
+    settingsDoc = { ...settingsDoc, [field.key]: next };
+    const values = { [field.key]: next };
+    onTheWay.push({ number: ++pageChanges, values });
+    cfg.queue({ kind: 'settings', ok: true, values });
+    keepSettings();
+    return true;
   };
 
   const save = (r: Extract<SaveRequest, { op: 'save' }>, skipPicture = false): void => {
@@ -525,6 +560,7 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
       return url ?? null;
     },
     settings: () => settingsDoc,
+    act,
     clear: async () => {
       for (let slot = 1; slot <= schema.slots; slot += 1) remove(slot);
       await chain;

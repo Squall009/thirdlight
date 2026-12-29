@@ -10,7 +10,7 @@
 import { useEffect, useState, type JSX } from 'react';
 
 import type { SaveSchema, SaveSection, SettingsField } from '@thirdlight/project-model';
-import { drivingField, isPadBinding, SETTINGS_ENGINE_BINDINGS } from '@thirdlight/project-model/limits';
+import { drivingField, isLookBinding, isLookSwitch, isPadBinding, SETTINGS_ENGINE_BINDINGS } from '@thirdlight/project-model/limits';
 import { engineSettingLabel, type LevelName } from '../session/engine-settings';
 
 interface Props {
@@ -180,7 +180,7 @@ export function SavesPanel({ schema, levels, error, onSave, onClearPlaySave, not
                 const type = e.target.value as SettingsField['type'];
                 const values = type === 'enum' ? (f.values ?? ['a']) : undefined;
                 const { values: _v, min: _mi, max: _ma, ...rest } = f;
-                const next: SettingsField = { ...rest, type, default: defaultFor(type, values, isPadBinding(f.engine)), ...(values !== undefined ? { values } : {}) };
+                const next: SettingsField = { ...rest, type, default: defaultFor(type, values, isPadBinding(f.engine) || (isLookBinding(f.engine) && !isLookSwitch(f.engine))), ...(values !== undefined ? { values } : {}) };
                 set({ settings: fields.map((x, k) => (k === i ? next : x)) });
               }}
             >

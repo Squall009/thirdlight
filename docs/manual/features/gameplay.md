@@ -240,6 +240,12 @@ project window: create ▾ → UI document):
   `loadScene` / `unloadScene` (a scene), `graphics` (the engine's [graphics menu](graphics-settings.md)), `online` (the engine's screens for [playing online](playing-online.md#joining-hosting-leaving)), `quit` (closes a desktop build outside Play after saving; refused and logged in a browser export or Play), and the deprecated `quitToTitle`
   (see [Migration notes](migration.md#the-run-restart-and-the-engines-new-game-deprecated))
   and `nextScene` (see [the scene list move](migration.md#moving-along-the-shells-scene-list-deprecated)).
+- **Own screens**: more screens by names of your own (`ownScreens: [{screen:
+  "extras", document: "extras-doc", simulate?}]`). The `open` action opens one
+  like the built-in ones: it takes the place of the screen it was opened from,
+  so nothing lies over it, and `back` (Escape, pad B) returns there. Use one
+  for a page behind the pause menu; a document shown with `show` lies under
+  the pause menu whatever its `layer`.
 - **HUD**: documents shown while the game plays. Bindings read
   `$flow.counters.<name>` (named counters: collectibles, scripts),
   `$flow.health.<objectId>.current|max`, `$flow.prompts` (made from the

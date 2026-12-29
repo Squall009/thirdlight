@@ -30,7 +30,7 @@
  *
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
-import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/shared';
+import { pageFlagOn, sha256HexAsync, type DesktopWindowState, type SystemFamilies } from '@thirdlight/shared';
 import { audioSpatialOf, resolvePlayerScreen, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, graphicsBaseOf, type MaterialDef, type PadStyle, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, type VoxelCoverTable, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
@@ -113,6 +113,8 @@ import { mipPartsOf, modelBricksOf, type StartAssetSources } from './asset-reade
 import { composeOverlay } from './overlay-capture';
 import { createRunNotice, type RunNotice } from './run-notice';
 import { graphicsNeeds } from './graphics-needs';
+import { pageWindow } from './page-window';
+import { pageBrightness } from './page-brightness';
 import { pageProfile } from './page-profile';
 import { PageSplineBlobs } from './spline-blobs';
 import { defaultInputOf, loadableNamesOf, moduleIdsOf, physicsConfigOf, runtimeSnapshotOf, sceneWindOf, startPlaneOf, voxelCoverOf, voxelKitsOf, voxelMaterialsOf, voxelStampedModelsOf, type GamePageManifest } from './game-content';
@@ -197,6 +199,8 @@ export interface GamePageOptions {
   readonly system?: SystemFamilies;
   /** Whether this build can quit itself (`ctx.app.canQuit`, the `quit` UI action). True only on the desktop shell's origin outside Play. */
   readonly canQuit?: boolean;
+  /** Asks the desktop program the page runs in for its window (absent: the browser's own full screen). */
+  readonly desktopWindow?: (full: boolean | null) => Promise<DesktopWindowState>;
   /** Playing a game with others over a network (absent: this page plays it on its own machine only). */
   readonly online?: PageOnlineOptions;
   /** A test or debug start: host options, script variables, the thread mode. */
@@ -778,9 +782,11 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // The bindings in effect (a player's rebinding changes them): the project's actions, else the defaults.
   let inputConfigNow: InputConfigLike = manifest.input ?? defaultInputOf(startPlaneOf(manifest.scenes));
   const browserInput = attachBrowserInput(o.canvas, { inputConfig: inputConfigNow });
+  const gameWindow = pageWindow(o.canvas.ownerDocument, o.desktopWindow);
+  const brightness = pageBrightness(o.canvas.ownerDocument);
   // What this composition attaches to the page is released with it and on every failure path
   // (a new start composes again on the same canvas).
-  const releases: (() => void)[] = [() => resources.dispose(), () => modelFiles.dispose(), () => textureStreamer.dispose(), () => browserInput.dispose(), focusGameSurface(o.canvas), ...(scenes !== null ? [() => scenes.dispose()] : [])];
+  const releases: (() => void)[] = [() => resources.dispose(), () => modelFiles.dispose(), () => textureStreamer.dispose(), () => browserInput.dispose(), () => gameWindow.dispose(), () => brightness.dispose(), focusGameSurface(o.canvas), ...(scenes !== null ? [() => scenes.dispose()] : [])];
   const releaseAll = (): void => {
     for (const r of releases.splice(0).reverse()) {
       try {
@@ -1007,7 +1013,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(manifest.shell !== undefined ? { shell: manifest.shell } : {}),
       inputConfig: structuredClone(manifest.input ?? defaultInputOf(startPlaneOf(manifest.scenes))) as unknown as NonNullable<GameHostConfig['inputConfig']>,
       // The player's graphics settings: the project's levels as presets, and the engine's menu of them.
-      graphics: { levels: qualityLevels, base: graphicsBase, pinned: pinnedQuality !== null, ...(manifest.environment?.graphicsMenu !== undefined ? { menu: manifest.environment.graphicsMenu } : {}), needs: graphicsNeeds({ manifest, start: snapshot.scene.entities, looks: sceneLooks, runtime: () => hostRef.current?.runtime ?? null, webgpu: () => api !== 'webgl2', sharp: graphicsBase.render.sharpPixels, sharpNow: () => (adapterRef.current?.graphicsChoices?.().sharpPixels ?? graphicsBase.render.sharpPixels) === true }) },
+      graphics: { levels: qualityLevels, base: graphicsBase, pinned: pinnedQuality !== null, ...(manifest.environment?.graphicsMenu !== undefined ? { menu: manifest.environment.graphicsMenu } : {}), window: gameWindow, brighten: brightness.set, needs: graphicsNeeds({ window: () => gameWindow.can, manifest, start: snapshot.scene.entities, looks: sceneLooks, runtime: () => hostRef.current?.runtime ?? null, webgpu: () => api !== 'webgl2', sharp: graphicsBase.render.sharpPixels, sharpNow: () => (adapterRef.current?.graphicsChoices?.().sharpPixels ?? graphicsBase.render.sharpPixels) === true }) },
       // The player's settings in this browser's localStorage, and project save slots in its IndexedDB.
       ...(browserSaveStorage() !== null ? { saveStorage: browserSaveStorage()!, saveNamespace: o.saveNamespace } : {}),
       // Without IndexedDB every save is refused as storage_unavailable (the game can say so) rather than kept for the page's life.

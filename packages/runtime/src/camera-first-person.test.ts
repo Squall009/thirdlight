@@ -190,6 +190,62 @@ describe('looking with a mouse and a stick', () => {
     expect(brain.get('eyes')!.pitch).toBe(85);
   });
 
+  const stick = (x: number, y = 0): Record<string, ActionValue> => ({ look: { v: x, x, y } as ActionValue });
+
+  it('a stick’s curve bends how far it is out, keeping its direction; the mouse has none', () => {
+    const { brain, step } = scene({ yaw: 0, yawAction: 'look', rotateSpeed: 100, tiltSpeed: 50, lookCurve: 2 });
+    step(HZ, stick(0.3, 0.4));
+    // Half out: half as fast as an even stick would turn it.
+    expect(brain.get('eyes')!.yaw).toBeCloseTo(-15, 6);
+    expect(brain.get('eyes')!.pitch).toBeCloseTo(-10, 6);
+    brain.set('eyes', { yaw: 0, pitch: 0 });
+    step(HZ, stick(1));
+    expect(brain.get('eyes')!.yaw).toBeCloseTo(-100, 6);
+    brain.set('eyes', { yaw: 0 });
+    step(1, pixels(100));
+    expect(brain.get('eyes')!.yaw).toBeCloseTo(-6, 9);
+  });
+
+  it('held at its rim a stick turns faster after a moment, and no longer once it leaves the rim', () => {
+    const { brain, step } = scene({ yaw: 0, yawAction: 'look', rotateSpeed: 100, rimBoost: 3, rimTime: 0.5 });
+    const turned = (n: number, x: number): number => {
+      brain.set('eyes', { yaw: 0 });
+      step(n, stick(x));
+      return -brain.get('eyes')!.yaw * (HZ / n);
+    };
+    expect(turned(1, 1)).toBeLessThan(105);
+    turned(HZ / 2, 1);
+    expect(turned(HZ / 4, 1)).toBeCloseTo(300, 4);
+    expect(turned(HZ / 4, 0.8)).toBeCloseTo(80, 4);
+    expect(turned(1, 1)).toBeLessThan(105);
+  });
+
+  it('a script that slows the turn (to aim) slows the tilt with it, unless it says otherwise', () => {
+    const { brain, step } = scene({ yaw: 0, yawAction: 'look', rotateSpeed: 100, tiltSpeed: 50 });
+    const pitched = (): number => {
+      brain.set('eyes', { pitch: 0 });
+      step(HZ, stick(0, 1));
+      return -brain.get('eyes')!.pitch;
+    };
+    brain.set('eyes', { rotateSpeed: 40 });
+    expect(pitched()).toBeCloseTo(20, 6);
+    brain.set('eyes', { rotateSpeed: 100 });
+    expect(pitched()).toBeCloseTo(50, 6);
+    brain.set('eyes', { rotateSpeed: 40, tiltSpeed: 30 });
+    expect(pitched()).toBeCloseTo(30, 6);
+  });
+
+  it('the player’s own speeds and inversion lie over the camera’s, a stick’s apart from the mouse’s', () => {
+    const { body, brain, step } = scene({ yaw: 0, yawAction: 'look', rotateSpeed: 40 });
+    const look = { stick: { speed: 0.5, invert: true }, mouse: { speed: 2, invert: false } };
+    Object.assign(body.world, { look: () => look });
+    step(HZ, stick(1, 1));
+    expect([brain.get('eyes')!.yaw, brain.get('eyes')!.pitch].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([-20, 20]);
+    brain.set('eyes', { yaw: 0, pitch: 0 });
+    step(1, pixels(100, 100));
+    expect([brain.get('eyes')!.yaw, brain.get('eyes')!.pitch].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([-12, -12]);
+  });
+
   it('zoomed in, it turns less by as much as the picture is enlarged', () => {
     const { brain, step } = scene({ yaw: 0, yawAction: 'look', fovY: 60 });
     brain.set('eyes', { fovY: 20 });
