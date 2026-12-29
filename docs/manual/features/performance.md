@@ -213,6 +213,9 @@ on an export's URL they apply directly):
 - `?effectRuns=on` — the pictures of effects (flames, smoke, sparks) that
   follow one another from far to near are one draw (off unless asked for;
   needs `transparentRuns`);
+- `?vertexPacks=on` — a model's points, normals and texture places lie in one
+  buffer on the graphics card (off unless asked for; `split`: the points in one
+  of their own);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
 - `?sunReach=near` — the sun's maps take what stands up to 20 m toward the sun
   (100 m without it), so houses farther up a street do not shade it, and what
