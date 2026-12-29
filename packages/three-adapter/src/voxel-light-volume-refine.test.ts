@@ -95,14 +95,32 @@ describe('the refining', () => {
       near.updates = a;
       far.updates = b;
       r.changed();
-      // (Two calls: what the last order left is taken first.)
-      for (let k = 0; k < 2; k++) r.take(() => [near, far], (x) => x.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 1, [], 128);
+      // (So many calls: an order of all there are, one a call here, is gone through four times.)
+      for (let k = 0; k < 9; k++) r.take(() => [near, far], (x) => x.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 1, [], 128);
       return r.worth;
     };
     expect(r.worth).toBe(1);
     expect([worth(8, 8), worth(32, 32), worth(64, 64), worth(127, 127)]).toEqual([1, 1, 0.5, 32 / 127]);
     // By the order: a brick 24 m off that has had none to speak of hurries nobody; one beside the eye does.
     expect([worth(128, 40), worth(64, 8), worth(8, 64)]).toEqual([0.5, 1, 1]);
+  });
+
+  it('looks through all the bricks once in four frames while the frame has room for more than there are', () => {
+    const bricks = Array.from({ length: 40 }, (_, i) => brick(0, i));
+    const r = new VolumeRefiner<B>();
+    let looked = 0;
+    const all = (): B[] => {
+      looked++;
+      return bricks;
+    };
+    for (let frame = 0; frame < 40; frame++) {
+      const list: B[] = [];
+      r.take(all, (b) => b.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 100, list, 128);
+      expect(new Set(list).size).toBe(40);
+      expect(list.length).toBe(40);
+      for (const b of list) b.updates++;
+    }
+    expect(looked).toBe(10);
   });
 
   it('adds nothing once every brick has had its history', () => {

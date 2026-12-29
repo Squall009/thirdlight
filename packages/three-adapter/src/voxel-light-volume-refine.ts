@@ -83,6 +83,8 @@ export class VolumeRefiner<B extends RefineBrick> {
   private refinedAt = -1;
   private queue: B[] = [];
   private at = 0;
+  /** How many times more the bricks ordered last are gone through before they are ordered anew. */
+  private again = 0;
   /** Where the first of the bricks ordered last stood in the order (its updates and what it waits for). */
   private first = 0;
   /** Frames' worth of the idle share saved toward a dispatch of its own. */
@@ -139,30 +141,34 @@ export class VolumeRefiner<B extends RefineBrick> {
    */
   take(bricks: () => Iterable<B>, idle: (b: B) => boolean, eyes: readonly number[], forwards: readonly number[], count: number, list: B[], history: number): void {
     if (this.refined) return;
-    let left = count;
-    // A brick once a call: the order made again partway may hold one the last order gave this call.
-    const taken = this.taken;
+    // A brick once a call: the order gone through again, or made again, may hold one that this call has already.
+    const { taken } = this;
     taken.clear();
-    try {
-      for (let pass = 0; pass < 2 && left > 0; pass++) {
-        while (this.at < this.queue.length && left > 0) {
-          const b = this.queue[this.at++]!;
-          if (!idle(b) || taken.has(b)) continue;
-          taken.add(b);
-          list.push(b);
-          left--;
-        }
-        if (left === 0) return;
-        this.queue = this.order(bricks(), idle, eyes, forwards, REFINE_LOOKAHEAD * count, history);
-        this.at = 0;
-        if (this.queue.length === 0) {
-          this.refinedAt = this.changes;
-          return;
-        }
+    let left = count;
+    const next = (): void => {
+      while (this.at < this.queue.length && left > 0) {
+        const b = this.queue[this.at++]!;
+        if (!idle(b) || taken.has(b)) continue;
+        taken.add(b);
+        list.push(b);
+        left--;
       }
-    } finally {
-      taken.clear();
+    };
+    next();
+    if (left > 0) {
+      if (this.again > 0) this.again--;
+      else {
+        const want = REFINE_LOOKAHEAD * count;
+        this.queue = this.order(bricks(), idle, eyes, forwards, want, history);
+        const found = this.queue.length;
+        if (found === 0) this.refinedAt = this.changes;
+        // They were all there are: the same ones again, for the frames an order is made for. (Finding them looks at every brick.)
+        this.again = found > 0 && found < want ? REFINE_LOOKAHEAD - 1 : 0;
+      }
+      this.at = 0;
+      next();
     }
+    taken.clear();
   }
 
   /** Up to `want` bricks in order: by their updates, plus {@link REFINE_UPDATES_A_BRICK} for every level-0 brick from the eye, plus {@link REFINE_BEHIND_UPDATES} behind the camera. */

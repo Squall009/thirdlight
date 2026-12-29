@@ -49,6 +49,10 @@ const MARKER_FLOAT = COPY_BOX_FLOAT + 7;
 export const FAR_BOX_STEPS = 4;
 export const FAR_BOX_FROM = -1;
 
+/** The box at hand (metres), for what a pack asks of each node. */
+const boxLo = [0, 0, 0];
+const boxHi = [0, 0, 0];
+
 /** A marched box corner (node cells, three axes) as one float: a byte an axis, quarter cells from −1. */
 export function packFarBoxCorner(c: readonly number[]): number {
   let v = 0;
@@ -194,11 +198,15 @@ export class FarNodeCopies implements CullableCopies {
     let last = this.capacity;
     for (let p = 0; p < this.capacity; p++) {
       const o = p * FAR_NODE_FLOATS + COPY_BOX_FLOAT;
-      const leftOut = this.cover?.hides(d.subarray(o, o + 3), d.subarray(o + 4, o + 7)) ?? 0;
+      for (let a = 0; a < 3; a++) {
+        boxLo[a] = d[o + a]!;
+        boxHi[a] = d[o + 4 + a]!;
+      }
+      const leftOut = this.cover?.hides(boxLo, boxHi) ?? 0;
       d[p * FAR_NODE_FLOATS + COPY_LEFT_OUT_FLOAT] = leftOut;
       const place = leftOut === EVERY_VIEW ? --last : n++;
       this.order[place] = p;
-      this.drawn.set(d.subarray(p * FAR_NODE_FLOATS, (p + 1) * FAR_NODE_FLOATS), place * FAR_NODE_FLOATS);
+      for (let f = 0; f < FAR_NODE_FLOATS; f++) this.drawn[place * FAR_NODE_FLOATS + f] = d[p * FAR_NODE_FLOATS + f]!;
     }
     this.covered = this.capacity - n;
     this.view.count = n;

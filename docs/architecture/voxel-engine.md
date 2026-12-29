@@ -1170,7 +1170,7 @@ page in the same commit.
   stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`: that
   much of every drawn frame, beside stale work too, where a small dispatch is worth its fixed time, so that one frame
   takes as long as the next; else in dispatches of the live share's size on a part of the frames,
-  `VolumeRefiner.room`), all of that share for bricks short of 32 updates and less of it the more they have had
+  `VolumeRefiner.room`; an order looks at every brick, so one made serves four dispatches, also where it holds all that are left), all of that share for bricks short of 32 updates and less of it the more they have had
   (`VolumeRefiner.worth`), until each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
   the same face of the four cells beside it along the surface, at every level (`voxel-light-volume-filter.ts`): by a
   share of 1 / √(the rays its faces hold: the brick's rays an update over the variance of its blended mean, about 19 at
