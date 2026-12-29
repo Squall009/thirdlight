@@ -64,7 +64,6 @@ import { installTexelReads } from './texel-reads';
 import { installVertexPacks } from './vertex-packs';
 import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
-import { joinSubmits } from './joined-submits';
 import { installValuesOnKeys } from './values-on-keys';
 import { drawsWithWebGl2, pageGpu, requestPageAdapter, WEBGPU_PROBE_TIMEOUT_MS, withTimeout, type GpuDeviceLike, type GpuLike } from './page-gpu';
 import { PROFILE_CAPTURE_QUERY } from '@thirdlight/shared';
@@ -585,8 +584,6 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         setPaintStreamDevice(r.backend as Parameters<typeof setPaintStreamDevice>[0]);
         // A page that writes captures measures the frame's parts (submit, the canvas acquire, readbacks).
         if (new URLSearchParams(pageSearch()).has(PROFILE_CAPTURE_QUERY)) installFrameParts(r as never);
-        // After the measure, which then counts the submits that are made.
-        joinSubmits(r as never, pageSearch());
         installVertexPacks(r, pageSearch());
         const onGpu = r.backend.isWebGPUBackend === true;
         if (onGpu) drewAt = deps.now();
