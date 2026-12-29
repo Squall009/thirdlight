@@ -830,6 +830,8 @@ export class ShadowUnderlay {
   readonly offset = uniform(new THREE.Vector2());
   readonly scale = uniform(1);
   readonly shift = uniform(0);
+  /** A depth is written no nearer than this (0: held at the near end; −1: what lies before that is left out). A uniform: the first step of a static map builds no program beside the one each frame draws with. */
+  readonly nearest = uniform(-1);
   /** The polygons' corners in the map's clip space, and whether they are the whole map's. */
   private readonly corners: THREE.BufferAttribute;
   private whole = false;
@@ -839,6 +841,7 @@ export class ShadowUnderlay {
   private readonly last = uniform(0);
   constructor(staticDepth: THREE.DepthTexture, staticSize: number, reversed: boolean, pressed = false) {
     this.setSize(staticSize);
+    if (pressed) this.nearest.value = 0;
     const m = new THREE.MeshBasicNodeMaterial();
     m.name = 'static shadow underlay';
     // Drawn with this material in the shadow pass, not the pass's depth material.
@@ -855,8 +858,7 @@ export class ShadowUnderlay {
     const stored = textureLoad(staticDepth, texel);
     this.source = stored;
     const forward = reversed ? float(1).sub(stored) : stored;
-    const along = forward.mul(this.scale).add(this.shift);
-    const moved = pressed ? along.max(0) : along;
+    const moved = forward.mul(this.scale).add(this.shift).max(this.nearest);
     m.depthNode = Fn(() => {
       const outside = raw.x.lessThan(0).or(raw.y.lessThan(0)).or(raw.x.greaterThan(last)).or(raw.y.greaterThan(last));
       If(outside.or(forward.greaterThanEqual(1)).or(moved.lessThan(0)).or(moved.greaterThanEqual(1)), () => {

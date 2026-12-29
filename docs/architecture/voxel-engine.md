@@ -1154,7 +1154,8 @@ page in the same commit.
   shimmer, and once it stops the refining converges from there; the update dispatched wide (a workgroup a brick's
   face: the cells holding light listed, a face's rays dealt round four lanes of each and summed in the workgroup,
   `voxel-light-volume-lanes.ts` and its CPU twin) and paced to the live light's share of the GPU frame
-  (`gpuPassBudgetMs`) by a fixed time a dispatch plus a cost a brick fitted to its own timestamps, never shrunk below
+  (`gpuPassBudgetMs`) by a fixed time a dispatch plus a cost a brick fitted to its own timestamps (which hold a wait
+  where the card has more to do than a frame holds: a brick is then taken to cost what it usually does), never shrunk below
   the floor's worth, one dispatch a drawn frame however many refreshes the picture is held for, and less of the share a
   frame where they come faster than the budget plans for, so that it works as much a second (`VolumeTurns`;
   while a scene comes in unseen a turn at every refresh, with up to `VOLUME_UNSEEN_ROUNDS` updates of the same bricks:
