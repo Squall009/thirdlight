@@ -1439,6 +1439,9 @@ what a frame asks holds until something it reads changed:
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
   answer (`transparent-runs.ts`). A run is a part of one index buffer, so all of them read the same things. Lighting is
   worked out only for pixels whose row asks for it. Mesh particles, strips and project materials draw themselves.
+- *Particles sorted together* (`effects-sort.ts`, only with `?sharedSort=on`): the systems of all playing effects whose
+  particles blend are sorted by the same passes (`sort-together.ts`): a table names the list and the block each workgroup
+  sorts, so lists of any length are one pass, and only rounds past 128 entries are more, over the longer lists alone.
 - *Packed vertices* (`vertex-packs.ts`, only with `?vertexPacks=on`; `__tlPacks` counts them and the time they take): the card has a geometry's attributes side by side
   in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
   into them is sent for the vertices written, whichever of its buffers three sent an attribute to before. Copies' columns, storage and dynamic
