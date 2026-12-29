@@ -64,7 +64,8 @@ the tab:
     ([below](#the-steering-blocks)).
   - *Output*: Billboard (facing the camera, along the velocity or around a
     fixed axis; texture (a texture asset, found in Play and an export as any
-    asset is, the build's catalog included; one that cannot be found, read or
+    asset is, the build's catalog included; until it is loaded nothing is
+    drawn of its particles; one that cannot be found, read or
     decoded draws its particles untextured, white, and is one Problems line,
     `effect_asset_missing`; a Mesh particles model the same), flipbook over the life or at a frame rate,
     blending alpha/additive/premultiplied/multiply/opaque, soft particles,

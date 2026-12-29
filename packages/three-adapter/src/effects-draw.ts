@@ -408,8 +408,7 @@ class BillboardRenderer implements OutputRenderer {
       particleRead(material, nodes.centre);
       dressEffect(material, nodes, t);
     };
-    dress(WHITE);
-    loadInto(ctx, String(f['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
+    dressIn(ctx, String(f['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
     applyBlend(material, shape.blend);
     this.geometry = particleGeometry(new THREE.PlaneGeometry(1, 1), src.attributes());
     this.object = new THREE.Mesh(this.geometry, material);
@@ -439,25 +438,33 @@ class BillboardRenderer implements OutputRenderer {
   }
 }
 
-/**
- * A 1×1 white texture: an untextured particle reads white. Filtered as images are, so what it is read by is what the
- * image that takes its place is (`textureShape`): one program before and after it loads.
- */
-const WHITE = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+/** A 1×1 texture of one colour, filtered as images are: what it is read by is what an image in its place is (`textureShape`). */
+function onePixel(name: string, ...rgba: [number, number, number, number]): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array(rgba), 1, 1);
+  t.name = name;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return t;
-})();
+}
 
-/** Read a block's texture asset, then dress its material in it (nothing when it has none, or its draw ended first). */
-function loadInto(ctx: DrawContext, assetId: string, ended: () => boolean, draw: () => THREE.Object3D, material: THREE.Material, dress: (t: THREE.Texture) => void): void {
+/** What an untextured particle reads. */
+const WHITE = onePixel('effect untextured', 255, 255, 255, 255);
+
+/**
+ * What a particle reads until its picture is there: nothing is drawn of it under any blend. A picture's alpha is its
+ * particle's shape, so white in its place would show whole squares.
+ */
+const UNSEEN = onePixel('effect unseen', 0, 0, 0, 0);
+
+/** Dress a block's material in its texture asset once that is read: in white when the block has none, or it cannot be had. */
+function dressIn(ctx: DrawContext, assetId: string, ended: () => boolean, draw: () => THREE.Object3D, material: THREE.Material, dress: (t: THREE.Texture) => void): void {
+  dress(assetId === '' ? WHITE : UNSEEN);
   if (assetId === '') return;
   void ctx.loadTexture(assetId).then((t) => {
-    if (t === null || ended()) return;
-    t.colorSpace = THREE.SRGBColorSpace;
-    dress(t);
+    if (ended()) return;
+    if (t !== null) t.colorSpace = THREE.SRGBColorSpace;
+    dress(t ?? WHITE);
     material.needsUpdate = true;
     drawnAnew(draw());
   });
@@ -707,8 +714,7 @@ class RibbonRenderer implements OutputRenderer {
       const nodes = this.shape === null ? make() : ctx.shapes.get(this.shape, make);
       dressEffect(material, nodes, t);
     };
-    dress(WHITE);
-    loadInto(ctx, String(block.fields['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
+    dressIn(ctx, String(block.fields['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
     particleRead(material);
     applyBlend(material, blend);
     this.object = new THREE.Mesh(this.geometry, material);
