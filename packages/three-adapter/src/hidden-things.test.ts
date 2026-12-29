@@ -218,6 +218,17 @@ describe('hidden things on the page', () => {
     expect(p.things.diagnostics()).toEqual({ asked: 1, leftOut: 1 });
   });
 
+  it('are measured a few a frame when many come at once', () => {
+    const p = page();
+    for (let i = 0; i < 6; i += 1) {
+      const m = box(-10 - i);
+      m.geometry = new THREE.PlaneGeometry(1, 1, 70, 70);
+      p.scene.add(m);
+    }
+    const asked = [0, 1, 2, 3].map(() => (p.frame(), p.things.diagnostics().asked));
+    expect(asked).toEqual([2, 4, 6, 6]);
+  });
+
   it('one that moves is asked for where it is going', () => {
     const p = page();
     const a = box(-10);

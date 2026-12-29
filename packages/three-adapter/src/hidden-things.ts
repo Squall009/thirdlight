@@ -47,6 +47,8 @@ const OLDEST = 8;
 const READS = 3;
 /** Things at rest that are looked at for the first time in a frame, at most. */
 const NEW_AT_REST = 64;
+/** Geometries are measured in a frame until so many of their points were read; the things of the others are asked for in a later one. */
+const MEASURED_A_FRAME = 8192;
 /** How often (frames) things not seen for long give their places back, and what is long. */
 const SWEEP_FRAMES = 256;
 const FORGET_FRAMES = 1200;
@@ -128,6 +130,8 @@ export class HiddenThings {
   /** Things left out of the frame being drawn, and of the last whole one. */
   private left = 0;
   leftOut = 0;
+  /** Points of geometries read in this frame. */
+  private measured = 0;
   private frame = 0;
   /** Slots given so far, and those given back. */
   private used = 0;
@@ -173,7 +177,7 @@ export class HiddenThings {
   begin(scene: THREE.Object3D, camera: THREE.Camera): void {
     asking.set(scene, this);
     this.frame += 1;
-    this.left = 0;
+    this.left = this.measured = 0;
     const e = camera.matrixWorld.elements;
     const [x, y, z] = [e[12]!, e[13]!, e[14]!];
     const was = this.eye?.camera === camera ? this.eye : null;
@@ -401,8 +405,10 @@ export class HiddenThings {
       if (t.slot >= 0) this.giveBack(t.slot);
       return;
     }
+    const later = this.measured >= MEASURED_A_FRAME && !this.ownBoxes.has(m.geometry);
+    if (later && t.slot >= 0) this.giveBack(t.slot);
     if (t.slot < 0) {
-      const slot = this.newSlot(t);
+      const slot = later ? -1 : this.newSlot(t);
       if (slot < 0) {
         // (No place now: asked for again.)
         t.material = null;
@@ -488,6 +494,7 @@ export class HiddenThings {
     if (p === undefined) return null;
     const version = p.data?.version ?? p.version;
     let b = this.ownBoxes.get(g);
+    if (b === undefined) this.measured += p.count;
     if (b === undefined) this.ownBoxes.set(g, (b = { positions: p, version, box: new THREE.Box3().setFromBufferAttribute(p as THREE.BufferAttribute), own: true }));
     else if (b.positions !== p || b.version !== version) b.own = false;
     return b.own && !b.box.isEmpty() ? b.box : null;
