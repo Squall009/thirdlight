@@ -49,18 +49,16 @@ describe('compute passes about which nothing changes', () => {
     expect(other.log).toEqual(['three a']);
   });
 
-  it('keep their order among each other: what is run for the first time after what was, unless that reads it', () => {
+  it('go through three once more after what they bind became another', () => {
     const { log, renderer } = told();
     const kept = new KeptDispatches();
-    const [fill, step, swap, gather, late] = ['fill', 'step', 'swap', 'gather', 'late'].map(pass) as [N, N, N, N, N];
-    // Nothing kept yet: one call.
-    kept.run(renderer, { passes: [fill], fixed: [step, swap], last: new Set([gather]) });
-    expect(log.splice(0)).toEqual(['three fill step swap gather']);
-    kept.run(renderer, { passes: [fill], fixed: [step, swap], last: new Set([gather, late]) });
-    const recorded = (p: string): string => `${p} binds-${p} pipeline of binds-${p}`;
-    expect(log.splice(0)).toEqual(['three fill', 'timed', 'begin', ...['step', 'swap', 'gather'].map(recorded), 'end', 'three late']);
-    kept.run(renderer, { passes: [fill], fixed: [step, swap], last: new Set([gather, late]) });
-    expect(log.splice(0)).toEqual(['three fill', 'timed', 'begin', ...['step', 'swap', 'gather', 'late'].map(recorded), 'end']);
+    const step = pass('step');
+    kept.run(renderer, { fixed: [step] });
+    kept.forget();
+    log.length = 0;
+    kept.run(renderer, { fixed: [step] });
+    kept.run(renderer, { fixed: [step] });
+    expect(log).toEqual(['three step', 'timed', 'begin', 'step binds-step pipeline of binds-step', 'end']);
   });
 
   it('go through three again once they have another number of threads, which their program is told', () => {

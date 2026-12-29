@@ -369,7 +369,7 @@ describe('WebGPU executor plumbing', () => {
     gpu.dispose();
   });
 
-  it('a play in a slot an earlier play left mid-life clears it before its first gather, on a paused frame too', () => {
+  it('a play in a slot an earlier play left mid-life clears it before it is first drawn, on a paused frame too', () => {
     const { r, computes } = stubRenderer();
     const batches = new GpuEffectBatches();
     const eye = new THREE.Vector3();
@@ -384,19 +384,19 @@ describe('WebGPU executor plumbing', () => {
     expect(batches.batchCount).toBe(1);
     const next = new GpuEffectExecutor(FOUNTAIN, { capacityLimit: 1000, sortedSystems: new Set(), batches });
     computes.length = 0;
-    // A paused frame (no step): the reset is dispatched, then the gathers.
-    next.gather(r);
-    next.sort(r, eye);
-    batches.flushDraw(r, eye);
-    expect(computes).toHaveLength(2);
-    // (Nothing is born in it.)
-    expect(Array.isArray(computes[0]!.node) && (computes[0]!.node as unknown[]).length).toBe(1);
-    // Once cleared, a paused frame only gathers.
-    computes.length = 0;
-    next.gather(r);
+    // A paused frame (no step): the reset is dispatched.
+    next.settle(r);
     next.sort(r, eye);
     batches.flushDraw(r, eye);
     expect(computes).toHaveLength(1);
+    // (Nothing is born in it.)
+    expect(Array.isArray(computes[0]!.node) && (computes[0]!.node as unknown[]).length).toBe(1);
+    // Once cleared, a paused frame has nothing to do.
+    computes.length = 0;
+    next.settle(r);
+    next.sort(r, eye);
+    batches.flushDraw(r, eye);
+    expect(computes).toHaveLength(0);
     next.dispose(r);
     keep.dispose(r);
   });
@@ -409,25 +409,25 @@ describe('WebGPU executor plumbing', () => {
     const plays = [1, 2, 3].map(() => new GpuEffectExecutor(FOUNTAIN, options));
     const C = plays[0]!.systems[0]!.capacity;
     const sorted = 2 ** Math.ceil(Math.log2(C));
-    /** How many threads each pass of a frame runs: the step's, then the sort's and the gathers. */
+    /** How many threads each pass of a frame runs: the step's, then the sort's. */
     const frame = (playing: readonly GpuEffectExecutor[]): number[][] => {
       computes.length = 0;
       for (const p of playing) p.step(r, 1 / 60, {});
       batches.flushStep(r);
       for (const p of playing) {
-        p.gather(r);
+        p.settle(r);
         p.sort(r, eye);
       }
       batches.flushDraw(r, eye);
       const threads = (pass: { count: number | null; dispatchSize: number[] | null; workgroupSize: number[] }): number => pass.count ?? pass.dispatchSize![0]! * pass.workgroupSize[0]!;
       return computes.map((c) => [...new Set((c.node as Parameters<typeof threads>[0][]).map(threads))]);
     };
-    expect(frame(plays)).toEqual([[3 * C], [3 * sorted, C]]);
+    expect(frame(plays)).toEqual([[3 * C], [3 * sorted]]);
     // The one in the middle left: the last one still stands in the third slot.
     plays[1]!.dispose(r);
-    expect(frame([plays[0]!, plays[2]!])).toEqual([[3 * C], [3 * sorted, C]]);
+    expect(frame([plays[0]!, plays[2]!])).toEqual([[3 * C], [3 * sorted]]);
     plays[2]!.dispose(r);
-    expect(frame([plays[0]!])).toEqual([[C], [sorted, C]]);
+    expect(frame([plays[0]!])).toEqual([[C], [sorted]]);
     plays[0]!.dispose(r);
   });
 
@@ -470,7 +470,7 @@ describe('WebGPU executor plumbing', () => {
     b.dispose();
   });
 
-  it('plays of one GPU effect share their passes: a frame\'s compute calls do not grow with the plays', () => {
+  it('plays of one GPU effect share their passes: a frame\'s passes do not grow with the plays', () => {
     const SMOKE = fx('smoke', { spawn: [{ type: 'spawn.rate', data: { rate: 30 } }], output: [{ type: 'output.billboard', data: { blend: 'alpha' } }] }, { loop: true, maxParticles: 48 });
     const callsFor = (plays: number): { calls: number; passes: number } => {
       const { r, computes } = stubRenderer();
@@ -488,12 +488,12 @@ describe('WebGPU executor plumbing', () => {
     };
     const one = callsFor(1);
     const many = callsFor(16);
-    // One call for the step (update + spawn over every slot), one for the sort and every play's gather.
+    // One call for the step (update + spawn over every slot), one for the sort.
     expect(one.calls).toBe(2);
     expect(many.calls).toBe(2);
-    // The sort is the batch's (64 slots of 48: a 64-slot segment each, all in one pass); one gather per play.
-    expect(one.passes).toBe(2 + 1 + 1);
-    expect(many.passes).toBe(2 + 1 + 16);
+    // The sort is the batch's (64 slots of 48: a 64-slot segment each, all in one pass).
+    expect(one.passes).toBe(2 + 1);
+    expect(many.passes).toBe(2 + 1);
   });
 
   it('a step in which no play has anything born leaves that pass out', () => {
@@ -582,7 +582,7 @@ describe('new plays built within a budget a frame', () => {
     expect(p.prepared()).toEqual({ done: 0, total: 4 });
     expect(p.prepareNext()).toBe(true);
     expect(p.prepared().done).toBe(1);
-    await vi.waitFor(() => expect(built.length).toBeGreaterThan(3));
+    await vi.waitFor(() => expect(built.length).toBe(3));
     expect(computes.length, 'none is made at once by being run').toBe(0);
     // One that would fill a batch by itself is passed over; one simulated on the CPU has its draws built.
     expect(p.prepareNext()).toBe(true);
@@ -625,8 +625,8 @@ describe('new plays built within a budget a frame', () => {
       expect(built.length).toBe(n);
     }
     while (turns.length > 0) await turn();
-    // A step's two passes, the sort's, and the gather, each once.
-    expect(built.length).toBeGreaterThan(3);
+    // A step's two passes and the sort's, each once.
+    expect(built.length).toBe(3);
     expect(new Set(built).size).toBe(built.length);
     const before = built.length;
     pacer.frameDrawn(performance.now(), 1000);
@@ -665,14 +665,14 @@ describe('new plays built within a budget a frame', () => {
     expect(built).toBeGreaterThan(2);
     frame();
     expect(computes.length).toBeGreaterThan(0);
-    // The next one shares the batch: only its own gather is left to build.
+    // The next one shares the batch: nothing is left to build.
     const first = built;
     p.request(play('burst', 2), () => undefined);
     while (turns.length > 0) {
       turns.shift()!();
       await new Promise((go) => setTimeout(go, 0));
     }
-    expect(built).toBe(first + 1);
+    expect(built).toBe(first);
     p.dispose();
   });
 });

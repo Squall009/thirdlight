@@ -244,7 +244,8 @@ One graph, two executors:
   alpha and premultiplied outputs are sorted back to front each frame on
   the GPU (all plays of a system in one pass, which up to 128 particles
   each do in the memory of one workgroup; up to 65 536 slots per system,
-  beyond that they draw unsorted). Caps: 262 144 particles per system, 1 048 576 over all
+  beyond that they draw unsorted). The draws read the particles where the
+  passes left them: more plays of an effect add draws, no passes. Caps: 262 144 particles per system, 1 048 576 over all
   playing effects, 64 playing effects.
 - **CPU** (the WebGL 2 backend; on WebGPU also the effects with *From
   event* spawns, which tie systems together): the reference evaluator of

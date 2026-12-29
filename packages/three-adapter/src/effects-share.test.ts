@@ -7,7 +7,9 @@ import { describe, expect, it } from 'vitest';
 
 import { compileEffect, EffectInstance, type CompiledNode } from '@thirdlight/effects';
 
-import { CpuParticleSource, createOutputRenderer, LightPool, type DrawContext, type OutputRenderer } from './effects-draw';
+import { CpuParticleSource, createOutputRenderer, GpuParticleSource, LightPool, type DrawContext, type OutputRenderer } from './effects-draw';
+import { fx } from './effects-fixture';
+import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
 import { EffectShapes } from './effects-share';
 import { programRenderer } from './test-programs';
 
@@ -111,6 +113,27 @@ describe('effect draws that share a program', () => {
     const programOf = await programRenderer();
     const looks = [{}, { orient: 'velocity' }, { blend: 'multiply' }, { soft: true }, { shading: 'lit' }, { flipbook: 'fps', columns: 2 }].map((f) => programOf(draw(ctx, f).object).state);
     expect(new Set(looks).size).toBe(looks.length);
+  });
+
+  it('of plays on the graphics card, of whatever effects, read their particles where its passes left them, each from its own first on', async () => {
+    const ctx = context(new EffectShapes());
+    const programOf = await programRenderer();
+    const batches = new GpuEffectBatches();
+    const [small, large] = [8, 100].map((maxParticles) => fx(`of ${maxParticles}`, {}, { maxParticles }));
+    const plays = [small!, large!, small!].map((def) => new GpuEffectExecutor(def, { capacityLimit: 1000, sortedSystems: new Set(['s']), batches }));
+    const drawn = plays.map((p) => createOutputRenderer(block('output.billboard', { shading: 'lit', orient: 'velocity' }), new GpuParticleSource(p.systems[0]!), null, ctx) as OutputRenderer & { object: THREE.Mesh });
+    const states = drawn.map((d) => programOf(d.object).state as { vertexShader: string; fragmentShader: string });
+    expect(new Set(states).size).toBe(1);
+    const storage = (wgsl: string): number => (wgsl.match(/var<storage/g) ?? []).length;
+    // The particles and their order, read once a corner and never by a pixel.
+    expect([storage(states[0]!.vertexShader), storage(states[0]!.fragmentShader)]).toEqual([2, 0]);
+    expect(Object.keys(drawn[0]!.object.geometry.attributes).filter((n) => n.startsWith('fx'))).toEqual([]);
+    // No two of them have a particle, or a place in the order, in common.
+    for (const at of ['state', 'order'] as const) {
+      const runs = plays.map((p) => p.systems[0]!).map((s) => [s[at]!.first, s[at]!.first + s.capacity] as const).sort((a, b) => a[0] - b[0]);
+      runs.slice(1).forEach((r, i) => expect(r[0]).toBeGreaterThanOrEqual(runs[i]![1]));
+    }
+    for (const p of plays) p.dispose();
   });
 
   it('ribbons share theirs too', async () => {

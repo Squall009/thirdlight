@@ -496,9 +496,8 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       return false;
     }
     if (rec.gpu !== null && !rec.building) {
-      // Every pass once (the step's, then the sort and gather), another play's builds being all there.
+      // Every pass once (the step's, then the sort), another play's builds being all there.
       rec.gpu.resetNow(renderer);
-      rec.gpu.gather(renderer);
       rec.gpu.sort(renderer, NOWHERE);
       batches.flushDraw(renderer, NOWHERE);
     }
@@ -605,7 +604,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       pool.clear();
       batches.dispose(renderer);
       shapes.release();
-      batches = new GpuEffectBatches();
+      batches = new GpuEffectBatches(r);
       waiting.drop((w) => w.component); // components start again below; scripts' waiting starts are kept
       renderer = r;
       api = backend;
@@ -868,7 +867,7 @@ const filled = (source: CpuParticleSource, sorted: boolean, eye: THREE.Vector3, 
  */
 export function prepareEffectPlay(parts: EffectPlayParts, renderer: THREE.WebGPURenderer, originMatrix: THREE.Matrix4, sight: Pick<FrameInfo, 'visible' | 'leftOut'>, seconds: number): void {
   if (sight.visible) {
-    parts.gpu?.gather(renderer);
+    parts.gpu?.settle(renderer);
     for (const { source, sorted } of parts.fills) if (!sorted) filled(source, false, NOWHERE, originMatrix);
   }
   const inputOf = (system: number) => (block: CompiledNode, key: string): number[] => (parts.cpu ?? parts.gpu!.planner).outputInput(system, block, key);
