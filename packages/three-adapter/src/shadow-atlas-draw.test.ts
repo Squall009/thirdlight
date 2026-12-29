@@ -618,14 +618,35 @@ if (r.target !== [...shown.keys()][0]) layers = tiles;
       expect(walk()).toMatchObject({ apart: [], atlas: ['walker'] });
     });
 
-    it('shows each where it is and nowhere else in the end, however they are pushed, come to rest, go and come back', () => {
+    it('draws those marked static with what stands, also where the others of their batch are far from the lamp', () => {
+      const { crates, walk, move, show, hide } = placed();
+      const near = crates.slice(0, 3);
+      for (const c of near) {
+        hide(c);
+        c.userData[STATIC_CASTER_KEY] = true;
+        show(c);
+      }
+      crates.slice(3).forEach((c, i) => move(c, 60 + 2 * i, 60));
+      const first = Array.from({ length: 60 }, () => walk());
+      expect(new Set(first.flatMap((f) => f.apart))).toEqual(new Set([...near.map((c) => c.name), 'barrel']));
+      // From then on the walker alone is drawn over them.
+      for (let f = 0; f < 5; f += 1) expect(walk()).toMatchObject({ apart: [], atlas: ['walker'] });
+    });
+
+    it.each([0, 2])('shows each where it is and nowhere else in the end, however they are pushed, come to rest, go and come back (%i of a batch marked static)', (still) => {
       const { scene, crates, walk, walker, move, frame, last, show, hide } = placed();
+      crates.slice(0, still).forEach((c, i) => {
+        hide(c);
+        c.userData[STATIC_CASTER_KEY] = true;
+        c.matrixWorld.makeTranslation(0.5 + 3.5 * i, 1, 2);
+        show(c);
+      });
       let s0 = 5;
       const next = (): number => ((s0 = (Math.imul(s0, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32;
       // (Eighths of a metre: a batch holds them exactly, so its copies are told apart by where they stand.)
       const somewhere = (): number => 3 + Math.round((next() - 0.5) * 64) / 8;
-      const things = [...crates, scene.getObjectByName('barrel') as THREE.Mesh];
-      const cast = [...things, walker];
+      const things = [...crates.slice(still), scene.getObjectByName('barrel') as THREE.Mesh];
+      const cast = [...things, ...crates.slice(0, still), walker];
       const away = new Set<THREE.Mesh>();
       const placeOf = (o: THREE.Object3D): string => `${o.name} at ${o.matrixWorld.elements[12]!.toFixed(3)} ${o.matrixWorld.elements[14]!.toFixed(3)}`;
       /** What a texture shows where: the middle of what, and the texel it is on. */

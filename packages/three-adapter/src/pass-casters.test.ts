@@ -114,22 +114,20 @@ describe('the members a shadow map takes of a skinned batch', () => {
     expect([meets(0), meets(50), meets(90)]).toEqual([true, false, true]);
   });
 
-  it('are named by where they stand, asked by a sphere or by a test of one', () => {
+  it('are named by where they stand', () => {
     const { batch } = crowd(ROW);
     const members = ROW.map(() => new THREE.Object3D());
     const casters = castByPass(batch, skinnedBox(), (slot) => members[slot]);
-    const near = (x: number, r: number): number[][] => {
+    const near = (x: number, r: number): number[] => {
       const region = new THREE.Sphere(new THREE.Vector3(x, 1, 0), r);
-      return [region, (part: THREE.Sphere) => part.intersectsSphere(region)].map((meets) => {
-        const seen: number[] = [];
-        casters.eachMember(meets, (m) => seen.push(members.indexOf(m)));
-        return seen;
-      });
+      const seen: number[] = [];
+      casters.eachMember((part) => part.intersectsSphere(region), (m) => seen.push(members.indexOf(m)));
+      return seen;
     };
     // A member reaches a metre round itself: one it only touches is met too.
-    expect(near(12, 5)).toEqual([[1, 2, 3], [1, 2, 3]]);
-    expect(near(12, 4.9)).toEqual([[2], [2]]);
-    expect(near(3, 1)).toEqual([[], []]);
+    expect(near(12, 5)).toEqual([1, 2, 3]);
+    expect(near(12, 4.9)).toEqual([2]);
+    expect(near(3, 1)).toEqual([]);
   });
 
   it('take the batch\'s place in every pass that goes through the shadow sources, drawn or warm, and go with the batch', () => {

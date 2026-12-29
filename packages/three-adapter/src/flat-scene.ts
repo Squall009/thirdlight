@@ -13,6 +13,7 @@
  */
 import type * as THREE from 'three';
 
+import { SIDE_BY_SIDE_KEY } from './batch-members';
 import type { PassedBy } from './resting-draws';
 
 type Node = THREE.Object3D & {
@@ -37,11 +38,14 @@ export const FLAT = {
   draw: 2,
   /** Gives what is below it more than a place (a light, a level of detail, a group of its own rules): not looked into. */
   whole: 3,
+  /** A batch whose members lie side by side with those of all others (`batch-members.ts`): draws. */
+  sideBySide: 4,
 } as const;
 
 function kindOf(o: Node): number {
   if (o.isLight === true || o.isLOD === true || o.isBundleGroup === true || o.isClippingGroup === true) return FLAT.whole;
   if (o.isGroup === true) return FLAT.group;
+  if (o.userData?.[SIDE_BY_SIDE_KEY] === true) return FLAT.sideBySide;
   return o.isMesh === true || o.isSprite === true || o.isLine === true || o.isPoints === true ? FLAT.draw : FLAT.plain;
 }
 
@@ -150,9 +154,9 @@ export class FlatScene {
   /**
    * Go through what is visible of `scene`: `see` hears of each node that draws, `whole` of each that is handed on with
    * all below it. The scene must be its own (no list is handed to three for it). `rests`: children that are passed by
-   * where they still are, without a look at them.
+   * where they still are, without a look at them. `membersApart`: so are the batches whose members are asked elsewhere.
    */
-  look(scene: THREE.Object3D, see: (o: THREE.Object3D) => void, whole: (o: THREE.Object3D) => void, rests: PassedBy | null = null): void {
+  look(scene: THREE.Object3D, see: (o: THREE.Object3D) => void, whole: (o: THREE.Object3D) => void, rests: PassedBy | null = null, membersApart = false): void {
     const { children } = scene;
     const { roots, kinds, branches } = this;
     for (let i = 0; i < children.length; i += 1) {
@@ -162,6 +166,7 @@ export class FlatScene {
         rests.at = i;
       }
       if (roots[i] !== o) this.take(i, o);
+      if (membersApart && kinds[i] === FLAT.sideBySide) continue;
       if (!o.visible) continue;
       let b = branches[i]!;
       if (b === null) {
@@ -169,7 +174,7 @@ export class FlatScene {
           b = this.branch(i, o);
         } else {
           const kind = kinds[i]!;
-          if (kind === FLAT.draw) see(o);
+          if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o);
           else if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) whole(o);
           continue;
         }
@@ -214,7 +219,7 @@ function through(b: Branch, see: (o: THREE.Object3D) => void, whole: (o: THREE.O
       k = ends[k]!;
       continue;
     }
-    if (kind === FLAT.draw) see(o);
+    if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o);
     k += 1;
   }
 }

@@ -98,6 +98,7 @@ import { OCCLUDER_EARLY_RENDER_ORDER, occluderMarksOf, setOccluderMarks } from '
 import { DECAL_LAYERS_KEY, objectDecalLayers } from './projected-decals';
 import { OWN_DRAW_KEY, OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
 import { OWN_MATERIAL_KEY } from './node-materials';
+import { batchMembersOf, membersAreOthers } from './batch-members';
 import { castByPass } from './pass-casters';
 import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
 import { groupBindOf, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
@@ -188,6 +189,7 @@ const drawnForItself = (mesh: THREE.Mesh): boolean => mesh.userData[SUBJECT_DRAW
 function markMembersDraw(inst: AttributeInstancedMesh, staticCaster: boolean, members: readonly { readonly mesh: THREE.Mesh; readonly slot: number }[]): void {
   if (staticCaster) inst.mesh.userData[STATIC_CASTER_KEY] = true;
   else delete inst.mesh.userData[STATIC_CASTER_KEY];
+  membersAreOthers(inst.mesh);
   const slots = inst.surfaceSlots;
   if (slots !== null) for (const m of members) if (m.slot < slots.length) slots[m.slot] = surfaceSlotOf(m.mesh);
   const { paletteBases: bases, morphBases } = inst;
@@ -635,13 +637,15 @@ function kindDrawOptions(g: Group): Pick<AttributeInstancingOptions, 'paletteBas
  * their bind and what their morph targets do (they share all three: a member bound otherwise is not one). Each shadow
  * map draws the members it takes, of any but sprites (they say themselves what of their shadows changes).
  */
-function markKindDraw(g: Group, inst: AttributeInstancedMesh, made: Pick<AutoBatcherOptions, 'skinnedMade' | 'spritesMade'>): void {
+function markKindDraw(scene: THREE.Scene, g: Group, inst: AttributeInstancedMesh, made: Pick<AutoBatcherOptions, 'skinnedMade' | 'spritesMade'>): void {
   const { mesh } = inst;
   if (g.parts.sprite !== null) {
     made.spritesMade?.(mesh);
     return;
   }
-  if (mesh.castShadow) castByPass(inst, g.parts.geometry, (slot) => g.members[slot]?.mesh);
+  const memberIn = (slot: number): THREE.Mesh | undefined => g.members[slot]?.mesh;
+  if (mesh.castShadow) castByPass(inst, g.parts.geometry, memberIn);
+  batchMembersOf(scene).add(inst, memberIn);
   if (g.sphere === null) return;
   const first = g.members[0]!.mesh;
   const draw: SkinDraw = { pool: first.userData[SKIN_POOL_KEY] as SkinPalettes, bind: groupBindOf(first.geometry)!, morphs: morphTableOf(g.parts.geometry) };
@@ -1029,7 +1033,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       mesh.receiveShadow = g.parts.receiveShadow;
       markGroupDraw(mesh, g.parts);
       markBatch(g, mesh);
-      markKindDraw(g, inst, options);
+      markKindDraw(scene, g, inst, options);
       // A decal group draws in its decal order (its material's and its members' own; mesh-decals.ts).
       mesh.renderOrder = g.parts.decalOrder ?? 0;
       // Picking goes to the members (they keep their entity ids); the batch is drawn only.

@@ -93,6 +93,7 @@ import type { N } from './effects-tsl';
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
+import { thingOf, type StandsSince } from './caster-looks';
 import type { CopyMergedDraws } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { depthOnlyTarget } from './depth-only-target';
@@ -103,7 +104,7 @@ import { buildingAhead } from './node-builds';
 import type { InstanceOcclusion } from './occlusion-instances';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { passCastersOf } from './pass-casters';
-import { PassDrawList, thingOf, type CasterPart, type StandsSince } from './pass-draw-list';
+import { PassDrawList, type CasterPart } from './pass-draw-list';
 import type { FrameMovers } from './scene-movers';
 import { ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { AREA_BACK_FACE, CUBE_FACES, cubeDepthTerms, placeCubeFace } from './shadow-cube';
@@ -179,7 +180,9 @@ class AtlasTarget {
   /** The layers casting into the tile drawn now and which of its casters are drawn; its quad, and whether that was drawn yet. */
   private mask = LIGHT_LAYERS_ALL;
   private part: CasterPart = 'all';
-  private readonly takesMember = (member: THREE.Object3D): boolean => this.takes(member);
+  /** The batch whose members are picked now. */
+  private batch: THREE.Object3D | null = null;
+  private readonly takesMember = (member: THREE.Object3D, slot: number): boolean => this.takes(member, this.batch, slot);
   private quad: DepthQuad;
   private laid = false;
   /** Active merged copy-row draws while rendering a tile (null when unmerged). */
@@ -261,6 +264,7 @@ class AtlasTarget {
         const batch = passCastersOf(object);
         const some = this.part !== 'all' && batch?.eachMember !== undefined && !isStaticCaster(object);
         if (!some && !this.takes(object)) return;
+        this.batch = object;
         if (batch?.pick(camera, null, some ? this.takesMember : null) === 0) return;
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance') {
@@ -292,7 +296,8 @@ class AtlasTarget {
           for (let i = 0; i < count; i += 1) {
             const d = tiles[i]!;
             const { layer } = d;
-            if (layer === null || this.patched(renderer, scene, view, d, layer, layers.target) || this.holds(layer, d, view)) continue;
+            // (Where nothing was reported, and what stands is what it was, nothing more is asked.)
+            if (layer === null || (layer.changed.empty && this.holds(layer, d, view)) || this.patched(renderer, scene, view, d, layer, layers.target) || this.holds(layer, d, view)) continue;
             if (!this.holdsAtOtherLevels(layer, d, view)) this.standing(renderer, scene, view, d, layer, layers.target);
             else if (levelsSettled(layer) && (turn === null || layer.waited > turn.layer!.waited)) turn = d;
           }
@@ -335,10 +340,10 @@ class AtlasTarget {
     }
   }
 
-  /** Whether the part drawn now takes `object`. */
-  private takes(object: THREE.Object3D): boolean {
+  /** Whether the part drawn now takes `object` (the copy `slot` of `batch`, if one draws it). */
+  private takes(object: THREE.Object3D, batch: THREE.Object3D | null = null, slot = 0): boolean {
     if (this.onlyCame) return this.came.things.has(thingOf(object));
-    return this.part === 'all' || this.list.stands(object) === (this.part === 'standing');
+    return this.part === 'all' || this.list.stands(object, batch, slot) === (this.part === 'standing');
   }
 
   /** Which casters of `d`'s view stand and in which levels of detail, as one number. */

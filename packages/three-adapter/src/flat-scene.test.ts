@@ -5,10 +5,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
+import { SIDE_BY_SIDE_KEY } from './batch-members';
 import { FlatScene, standAside } from './flat-scene';
 
-/** What a walk hands on that leaves out what stands `aside`: the draws, and what goes with all below it. */
-function walked(scene: THREE.Object3D, aside: ReadonlySet<THREE.Object3D>): { draws: string[]; wholes: string[] } {
+/** What a walk hands on that leaves out what stands `aside`: the draws, and what goes with all below it (`apart`: without the batches whose members are asked elsewhere). */
+function walked(scene: THREE.Object3D, aside: ReadonlySet<THREE.Object3D>, apart = false): { draws: string[]; wholes: string[] } {
   const draws: string[] = [];
   const wholes: string[] = [];
   const visit = (o: THREE.Object3D): void => {
@@ -20,14 +21,14 @@ function walked(scene: THREE.Object3D, aside: ReadonlySet<THREE.Object3D>): { dr
     if ((o as THREE.Mesh).isMesh || (o as THREE.Sprite).isSprite) draws.push(o.name);
     for (const c of o.children) visit(c);
   };
-  for (const c of scene.children) visit(c);
+  for (const c of scene.children) if (!apart || c.userData[SIDE_BY_SIDE_KEY] !== true) visit(c);
   return { draws: draws.sort(), wholes: wholes.sort() };
 }
 
-function looked(flat: FlatScene, scene: THREE.Object3D): { draws: string[]; wholes: string[] } {
+function looked(flat: FlatScene, scene: THREE.Object3D, apart = false): { draws: string[]; wholes: string[] } {
   const draws: string[] = [];
   const wholes: string[] = [];
-  flat.look(scene, (o) => void draws.push(o.name), (o) => void wholes.push(o.name));
+  flat.look(scene, (o) => void draws.push(o.name), (o) => void wholes.push(o.name), null, apart);
   return { draws: draws.sort(), wholes: wholes.sort() };
 }
 
@@ -51,6 +52,7 @@ describe('a scene\'s flat lists', () => {
       const n = random();
       const o = n < 0.5 ? new THREE.Mesh(geometry, material) : n < 0.65 ? new THREE.Group() : n < 0.8 ? new THREE.Object3D() : n < 0.87 ? new THREE.PointLight() : n < 0.93 ? new THREE.LOD() : new THREE.Sprite();
       o.name = `n${(made += 1)}`;
+      if (n < 0.15) o.userData[SIDE_BY_SIDE_KEY] = true;
       return o;
     };
     const all: THREE.Object3D[] = [];
@@ -97,8 +99,10 @@ describe('a scene\'s flat lists', () => {
         }
       }
       expect(looked(flat, scene), `step ${step}`).toEqual(walked(scene, aside));
+      expect(looked(flat, scene, true), `step ${step}`).toEqual(walked(scene, aside, true));
     }
     expect(walked(scene, aside).draws.length).toBeGreaterThan(20);
+    expect(walked(scene, aside, true).draws.length).toBeLessThan(walked(scene, aside).draws.length);
     expect(aside.size).toBeGreaterThan(5);
   });
 

@@ -1,0 +1,332 @@
+/**
+ * The members of a scene's batches side by side: where each is, and whether it stands.
+ *
+ * A batch keeps its members in arrays of its own, which suits whoever draws it. A lamp asks all batches of the scene
+ * which of their members it reaches and which of those stand (`pass-draw-list.ts`), for each light a frame draws. In a
+ * level whose things are drawn in thousands of groups of three it went from one such array to the next, and from each
+ * member to all that tells whether it stands: nearly all of that time went into finding them in memory. Here it goes
+ * along one list of numbers, and touches only what is another than it was.
+ *
+ * A batch tells when copies of it were written, and when what its members wear or who they are is another. That a member
+ * stands is asked once and holds while its copy stays where it is. What nobody tells is found in turns: each batch is
+ * looked at anew once in {@link LOOK_FRAMES} frames.
+ */
+import * as THREE from 'three';
+
+import { INSTANCE_MATRIX_FLOATS, type AttributeInstancedMesh } from './attribute-instancing';
+import { lookOf, NONE_STANDS, thingLook, thingOf, type StandsSince } from './caster-looks';
+import { isStaticCaster, shadowMovesWithin } from './shadow-casters';
+
+/** The frames in which every batch is looked at anew once. */
+export const LOOK_FRAMES = 32;
+
+/** `object.userData[SIDE_BY_SIDE_KEY]`: a batch whose members are in its scene's {@link BatchMembers}: who asks those need not come by it in the scene. */
+export const SIDE_BY_SIDE_KEY = '__tlSideBySide';
+
+/** The numbers of a member's sphere (centre, radius). */
+const SPHERE = 4;
+/** Rows there are at first, and rows a batch is given at least. */
+const FIRST_ROWS = 256;
+const LEAST_ROOM = 4;
+
+/** What a batch has near a lamp: members that stand, members that do not. */
+const STANDING = 1;
+const MOVING = 2;
+
+/** A batch in the list: its place among them, and its members' rows. */
+interface Entry {
+  readonly batch: AttributeInstancedMesh;
+  readonly memberIn: (slot: number) => THREE.Object3D | undefined;
+  at: number;
+  room: number;
+  /** Its copies were written since the last look, and whether who they are, or what they wear, may be another. */
+  written: boolean;
+  others: boolean;
+}
+
+/** Whether the `i`-th `n` numbers of `a` are the `k`-th of `b`. */
+function sameNumbers(a: Float32Array, i: number, b: Float32Array, k: number, n: number): boolean {
+  for (let c = 0; c < n; c += 1) if (a[i * n + c] !== b[k * n + c]) return false;
+  return true;
+}
+
+export class BatchMembers {
+  /** By the place of a batch among them: what is drawn of it, whether it casts now and is static, its first row and how many it has. */
+  private readonly entries: Entry[] = [];
+  private readonly meshes: THREE.Mesh[] = [];
+  private readonly casts: boolean[] = [];
+  private readonly statics: boolean[] = [];
+  private readonly from: number[] = [];
+  private readonly counts: number[] = [];
+  private readonly byMesh = new Map<THREE.Object3D, Entry>();
+  private readonly written: Entry[] = [];
+  /** By row: the member, the thing it is of, its sphere, its copy as it was written last (what turns where it is keeps its sphere). */
+  private readonly members: (THREE.Object3D | undefined)[] = [];
+  private readonly things: (THREE.Object3D | undefined)[] = [];
+  private spheres = new Float32Array(FIRST_ROWS * SPHERE);
+  private copies = new Float32Array(FIRST_ROWS * INSTANCE_MATRIX_FLOATS);
+  /** Whether it is known to stand, until something is told of it; else the frame it was asked in last, and the answer. */
+  private known = new Uint8Array(FIRST_ROWS);
+  private asked = new Int32Array(FIRST_ROWS);
+  private stood = new Uint8Array(FIRST_ROWS);
+  /** What it looks like where it stands ({@link lookOf}), and as a thing ({@link thingLook}; 0 of one marked static). */
+  private looks = new Int32Array(FIRST_ROWS);
+  private thingLooks = new Int32Array(FIRST_ROWS);
+  private end = 0;
+  private frame = 0;
+  private standsSince: StandsSince = NONE_STANDS;
+
+  /** The batches in the list. */
+  get size(): number {
+    return this.entries.length;
+  }
+
+  /** `batch` (in the scene from now on, for as long as it is there) draws in each slot the object `memberIn` says. */
+  add(batch: AttributeInstancedMesh, memberIn: Entry['memberIn']): void {
+    const entry: Entry = { batch, memberIn, at: this.entries.length, room: 0, written: true, others: true };
+    this.entries.push(entry);
+    this.meshes.push(batch.mesh);
+    this.casts.push(false);
+    this.statics.push(false);
+    this.from.push(0);
+    this.counts.push(0);
+    this.byMesh.set(batch.mesh, entry);
+    this.written.push(entry);
+    batch.mesh.userData[SIDE_BY_SIDE_KEY] = true;
+    const mark = batch.markChanged.bind(batch);
+    batch.markChanged = (bounds) => {
+      mark(bounds);
+      this.tell(entry);
+    };
+    const dispose = batch.dispose.bind(batch);
+    batch.dispose = () => {
+      this.remove(batch.mesh);
+      dispose();
+    };
+    inList.set(batch.mesh, this);
+  }
+
+  private remove(mesh: THREE.Object3D): void {
+    const entry = this.byMesh.get(mesh);
+    if (entry === undefined) return;
+    this.byMesh.delete(mesh);
+    inList.delete(mesh);
+    delete mesh.userData[SIDE_BY_SIDE_KEY];
+    const { at } = entry;
+    for (let i = this.from[at]!, to = i + this.counts[at]!; i < to; i += 1) this.members[i] = this.things[i] = undefined;
+    const last = this.entries.length - 1;
+    if (at !== last) {
+      this.entries[at] = this.entries[last]!;
+      this.entries[at]!.at = at;
+      for (const list of [this.meshes, this.casts, this.statics, this.from, this.counts] as unknown[][]) list[at] = list[last];
+    }
+    for (const list of [this.entries, this.meshes, this.casts, this.statics, this.from, this.counts]) list.pop();
+    entry.at = -1;
+  }
+
+  /** The members of the batch drawn by `mesh` are others, or wear something else, or it casts otherwise. */
+  others(mesh: THREE.Object3D): void {
+    const entry = this.byMesh.get(mesh);
+    if (entry === undefined) return;
+    entry.others = true;
+    this.tell(entry);
+  }
+
+  /** A frame's lamps are about to ask: what was told since the last one is taken over. `standsSince`: which members stand though they are not marked static. */
+  look(standsSince: StandsSince): void {
+    this.frame += 1;
+    this.standsSince = standsSince;
+    for (const e of this.written) if (e.at >= 0) this.take(e);
+    this.written.length = 0;
+    const { meshes, casts, entries } = this;
+    for (let b = 0; b < meshes.length; b += 1) casts[b] = meshes[b]!.visible && meshes[b]!.castShadow;
+    for (let b = this.frame % LOOK_FRAMES; b < entries.length; b += LOOK_FRAMES) this.lookAnew(b);
+  }
+
+  /**
+   * The batches that can cast into `region`: those all of whose members in it stand go to `standing`, those of which
+   * none does to `moving`, the others to `mixed`. Returns the sum of what stands there ({@link lookOf}).
+   */
+  near(region: THREE.Sphere, standing: THREE.Object3D[], moving: THREE.Object3D[], mixed: THREE.Object3D[]): number {
+    const { meshes, casts, statics, from, counts, looks } = this;
+    let sum = 0;
+    for (let b = 0; b < meshes.length; b += 1) {
+      if (!casts[b]!) continue;
+      const to = from[b]! + counts[b]!;
+      let has = 0;
+      for (let i = this.nextIn(region, from[b]!, to); i < to; i = this.nextIn(region, i + 1, to)) {
+        // (All of it is in the static map: it is one caster, and what changes of it is reported.)
+        if (statics[b]!) {
+          has = STANDING;
+          sum = (sum + lookOf(meshes[b]!, 0)) | 0;
+          break;
+        }
+        if (this.stands(i)) {
+          has |= STANDING;
+          sum = (sum + looks[i]!) | 0;
+        } else has |= MOVING;
+      }
+      if (has !== 0) (has === STANDING ? standing : has === MOVING ? moving : mixed).push(meshes[b]!);
+    }
+    return sum;
+  }
+
+  /** Each member in `region` that stands though it is not marked static: the thing it is of, that as one number ({@link thingLook}), the member and what draws it. */
+  eachUnmarked(region: THREE.Sphere, see: (thing: THREE.Object3D, as: number, o: THREE.Object3D, draw: THREE.Object3D) => void): void {
+    const { meshes, casts, statics, from, counts, thingLooks, things, members } = this;
+    for (let b = 0; b < meshes.length; b += 1) {
+      if (!casts[b]! || statics[b]!) continue;
+      const to = from[b]! + counts[b]!;
+      for (let i = this.nextIn(region, from[b]!, to); i < to; i = this.nextIn(region, i + 1, to)) if (this.stands(i) && things[i] !== undefined) see(things[i]!, thingLooks[i]!, members[i]!, meshes[b]!);
+    }
+  }
+
+  /** Whether the member in `slot` of the batch `mesh` draws stands, as {@link near} has it (null: that batch is not here). */
+  standsIn(mesh: THREE.Object3D, slot: number): boolean | null {
+    const entry = this.byMesh.get(mesh);
+    if (entry === undefined || slot >= this.counts[entry.at]!) return null;
+    return this.stands(this.from[entry.at]! + slot);
+  }
+
+  /** The next row from `i` on, before `to`, whose sphere meets `region` (`to`: none does). */
+  private nextIn({ center: { x, y, z }, radius }: THREE.Sphere, i: number, to: number): number {
+    const { spheres } = this;
+    for (; i < to; i += 1) {
+      const p = i * SPHERE;
+      const dx = spheres[p]! - x;
+      const dy = spheres[p + 1]! - y;
+      const dz = spheres[p + 2]! - z;
+      const r = spheres[p + 3]! + radius;
+      if (dx * dx + dy * dy + dz * dz <= r * r) return i;
+    }
+    return to;
+  }
+
+  private stands(i: number): boolean {
+    if (this.known[i] === 1) return true;
+    if (this.asked[i] === this.frame) return this.stood[i] === 1;
+    this.asked[i] = this.frame;
+    const does = this.ask(i);
+    this.stood[i] = does ? 1 : 0;
+    return does;
+  }
+
+  /** Whether the member of row `i` stands, and as what. It is known from now on, unless that hangs on where it is seen from. */
+  private ask(i: number): boolean {
+    const o = this.members[i]!;
+    const isStatic = isStaticCaster(o);
+    const since = isStatic ? 0 : this.standsSince(o);
+    if (!isStatic && since === 0) return false;
+    this.looks[i] = lookOf(o, since);
+    this.things[i] = isStatic ? undefined : thingOf(o);
+    this.thingLooks[i] = isStatic ? 0 : thingLook(o, this.things[i]!, since);
+    this.known[i] = isStatic || shadowMovesWithin(o) === 0 ? 1 : 0;
+    return true;
+  }
+
+  private tell(e: Entry): void {
+    if (e.written || e.at < 0) return;
+    e.written = true;
+    this.written.push(e);
+  }
+
+  /** Where the members of `e` are now, and who they are. */
+  private take(e: Entry): void {
+    const { batch, memberIn, at, others } = e;
+    const n = batch.count;
+    e.written = e.others = false;
+    if (n > e.room) this.moveTo(e, n);
+    const { spheres, copies, members, known, asked } = this;
+    const { array } = batch;
+    const now = batch.slotSpheres();
+    const first = this.from[at]!;
+    for (let k = 0; k < n; k += 1) {
+      const i = first + k;
+      const o = memberIn(k);
+      if (!others && members[i] === o && sameNumbers(copies, i, array, k, INSTANCE_MATRIX_FLOATS) && sameNumbers(spheres, i, now, k, SPHERE)) continue;
+      for (let c = 0; c < INSTANCE_MATRIX_FLOATS; c += 1) copies[i * INSTANCE_MATRIX_FLOATS + c] = array[k * INSTANCE_MATRIX_FLOATS + c]!;
+      for (let c = 0; c < SPHERE; c += 1) spheres[i * SPHERE + c] = now[k * SPHERE + c]!;
+      members[i] = o;
+      known[i] = 0;
+      asked[i] = -1;
+    }
+    for (let i = first + n, to = first + this.counts[at]!; i < to; i += 1) members[i] = this.things[i] = undefined;
+    this.counts[at] = n;
+    if (others) this.statics[at] = isStaticCaster(batch.mesh);
+  }
+
+  /** What nobody may have told of the batch at `b`. */
+  private lookAnew(b: number): void {
+    this.statics[b] = isStaticCaster(this.meshes[b]!);
+    for (let i = this.from[b]!, to = i + this.counts[b]!; i < to; i += 1) this.known[i] = 0;
+  }
+
+  /** `e` gets room for `n` members, after all others. */
+  private moveTo(e: Entry, n: number): void {
+    const room = Math.max(LEAST_ROOM, e.room === 0 ? n : 2 * n);
+    if (this.end + room > this.known.length) this.makeRoom(room);
+    const { at } = e;
+    const first = this.from[at]!;
+    for (let k = 0; k < this.counts[at]!; k += 1) this.copyRow(first + k, this.end + k);
+    this.from[at] = this.end;
+    e.room = room;
+    this.end += room;
+  }
+
+  /** The rows of all batches come one after another again, and there is room for `more`. */
+  private makeRoom(more: number): void {
+    let used = more;
+    for (const e of this.entries) used += e.room;
+    if (2 * used > this.known.length) this.grow(2 * used);
+    const order = [...this.entries].sort((a, b) => this.from[a.at]! - this.from[b.at]!);
+    let end = 0;
+    for (const e of order) {
+      const first = this.from[e.at]!;
+      if (first !== end) for (let k = 0; k < this.counts[e.at]!; k += 1) this.copyRow(first + k, end + k);
+      this.from[e.at] = end;
+      end += e.room;
+    }
+    this.end = end;
+  }
+
+  private copyRow(from: number, to: number): void {
+    const { spheres, copies, members, things, known, asked, stood, looks, thingLooks } = this;
+    spheres.copyWithin(to * SPHERE, from * SPHERE, (from + 1) * SPHERE);
+    copies.copyWithin(to * INSTANCE_MATRIX_FLOATS, from * INSTANCE_MATRIX_FLOATS, (from + 1) * INSTANCE_MATRIX_FLOATS);
+    members[to] = members[from];
+    things[to] = things[from];
+    members[from] = things[from] = undefined;
+    known[to] = known[from]!;
+    asked[to] = asked[from]!;
+    stood[to] = stood[from]!;
+    looks[to] = looks[from]!;
+    thingLooks[to] = thingLooks[from]!;
+  }
+
+  private grow(rows: number): void {
+    const { spheres, copies, known, asked, stood, looks, thingLooks } = this;
+    (this.spheres = new Float32Array(rows * SPHERE)).set(spheres);
+    (this.copies = new Float32Array(rows * INSTANCE_MATRIX_FLOATS)).set(copies);
+    (this.known = new Uint8Array(rows)).set(known);
+    (this.asked = new Int32Array(rows)).set(asked);
+    (this.stood = new Uint8Array(rows)).set(stood);
+    (this.looks = new Int32Array(rows)).set(looks);
+    (this.thingLooks = new Int32Array(rows)).set(thingLooks);
+  }
+}
+
+const lists = new WeakMap<THREE.Object3D, BatchMembers>();
+/** The list a batch is in, by its mesh. */
+const inList = new WeakMap<THREE.Object3D, BatchMembers>();
+
+/** The members of the batches of `scene`. */
+export function batchMembersOf(scene: THREE.Object3D): BatchMembers {
+  let list = lists.get(scene);
+  if (list === undefined) lists.set(scene, (list = new BatchMembers()));
+  return list;
+}
+
+/** The members of the batch drawn by `mesh` are others, or wear something else, or it casts otherwise. */
+export function membersAreOthers(mesh: THREE.Object3D): void {
+  inList.get(mesh)?.others(mesh);
+}

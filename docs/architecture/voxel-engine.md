@@ -1072,7 +1072,9 @@ page in the same commit.
   the interaction field's, `INTERACTION_REACH_M`, stands like any mesh, in the cached map as well), and of that layer
   only the rectangle in which something changed or stands no more is wiped and drawn again (`shadow-patch.ts`), while
   what comes to stand goes over it by itself (`stood-in-view.ts`; `?lampPatches=off` draws the layer whole each time,
-  to compare); a moving sun draws the cached map again each time it has turned past the lighting tier's
+  to compare); which copies of the batches a lamp reaches, and which of those stand, it reads from one list of all of
+  them (`batch-members.ts`: a batch says which were written, and a copy that stands is not asked again until then); a
+  moving sun draws the cached map again each time it has turned past the lighting tier's
   `staticShadowTurnDeg` (0.25° at low, where a fast day's far shadows move in small steps; 0.05° at medium and high);
   on a step across the light with no turn past `staticShadowTurnDeg`, the same depth window (across-the-light steps
   keep the current window while the followed point stays inside its pad so shifting never moves the near/far planes
