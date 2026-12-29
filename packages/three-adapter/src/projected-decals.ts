@@ -157,7 +157,7 @@ const HIT_CELL = 8;
 const HIT_CELLS_MAX = 512;
 /** The decal changes an object's kept test is brought up to date through (more: it is tested again). */
 const HIT_CHANGES_MAX = 128;
-/** The changes kept for bringing objects' tests up to date (older ones: tested again). */
+/** The changes kept for bringing objects' tests up to date (older ones: tested again); when there are more, the older half goes. */
 const HIT_LOG_MAX = 256;
 
 /** What an object is tested against: a decal's world box and the layers it marks. */
@@ -208,7 +208,7 @@ export class ProjectedDecals {
   private coarse = new Map<number, number[]>();
   private big = new Set<number>();
   private layerUnion = 0;
-  /** Counts every change of the boxes; `base` is the revision of the last whole set, `log` the single changes since. */
+  /** Counts every change of the boxes; `log` holds the single changes since revision `base` (the last whole set's, or a later one's). */
   revision = 0;
   private base = 0;
   private log: { readonly revision: number; readonly row: number; readonly old: DecalHitBox | undefined; readonly now: DecalHitBox | undefined }[] = [];
@@ -273,17 +273,19 @@ export class ProjectedDecals {
     this.log = [];
   }
 
-  /** One decal's box now (undefined: gone): objects' kept tests are brought up to date by it, not redone. */
+  /**
+   * One decal's box now (undefined: gone): objects' kept tests are brought up to date by it, not redone. The box it has
+   * already is no change: a mark that fades out is written again every frame, where it is.
+   */
   setBox(i: number, box: DecalHitBox | undefined): void {
     const old = this.boxes[i];
+    if (sameBox(old, box)) return;
     if (old !== undefined) this.unplace(i, old);
     this.place(i, box);
     this.revision += 1;
     this.log.push({ revision: this.revision, row: i, old, now: box });
-    if (this.log.length > HIT_LOG_MAX) {
-      this.base = this.revision;
-      this.log = [];
-    }
+    // The newer changes stay: who asked in the last frame must not test everything again for them.
+    if (this.log.length > HIT_LOG_MAX) this.base = this.log.splice(0, this.log.length - HIT_LOG_MAX / 2).at(-1)!.revision;
   }
 
   /** Every box a decal left or came to after `revision` (null: the changes since are not kept, or too many to go through). */
@@ -474,6 +476,12 @@ function coarseCells(min: readonly number[], max: readonly number[]): number[] |
   const out: number[] = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) out.push((x * HIT_KEY_SPAN + y) * HIT_KEY_SPAN + z);
   return out;
+}
+
+/** Whether two boxes mark the same things. */
+function sameBox(a: DecalHitBox | undefined, b: DecalHitBox | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.layerMask === b.layerMask && a.min.every((v, k) => v === b.min[k]) && a.max.every((v, k) => v === b.max[k]);
 }
 
 /** Whether decal box `b` can mark an object (its bounds `lo`–`hi`, its layers). */

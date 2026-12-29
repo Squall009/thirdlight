@@ -7,6 +7,9 @@
  * node must still be the same child of the same parent, with as many children as it had. A branch (one of the scene's
  * children with all below it) that is not what it was is listed anew then and there. What is hidden is not looked
  * into, as in a walk; it is made sure of once it is shown.
+ *
+ * What takes part in no render though it is shown can be said to {@link standAside}: it is in no list then, and a look
+ * takes no longer for it.
  */
 import type * as THREE from 'three';
 
@@ -40,8 +43,47 @@ function kindOf(o: Node): number {
   return o.isMesh === true || o.isSprite === true || o.isLine === true || o.isPoints === true ? FLAT.draw : FLAT.plain;
 }
 
-/** A child of the scene with children of its own, and all below it. */
+/** How often what stands aside below a child of a scene changed, by that child. */
+interface Asides {
+  changes: number;
+}
+
+const aside = new WeakSet<THREE.Object3D>();
+const asidesBelow = new WeakMap<THREE.Object3D, Asides>();
+
+function asidesOf(root: THREE.Object3D): Asides {
+  let a = asidesBelow.get(root);
+  if (a === undefined) asidesBelow.set(root, (a = { changes: 0 }));
+  return a;
+}
+
+/** What comes below one that stands aside may well be drawn. */
+const joined = (e: { readonly target: THREE.Object3D }): void => standAside(e.target, false);
+
+/**
+ * Whether `o`, somewhere below a child of the scene, takes part in no render with all below it, though it is shown: no
+ * view sees it, and it casts nothing. Whoever says so answers for it, and says so again when it does; `o` does of itself
+ * when something is added to it.
+ */
+export function standAside(o: THREE.Object3D, on: boolean): void {
+  if (aside.has(o) === on) return;
+  if (on) {
+    aside.add(o);
+    o.addEventListener('childadded', joined);
+  } else {
+    aside.delete(o);
+    o.removeEventListener('childadded', joined);
+  }
+  let root = o;
+  while (root.parent !== null && root.parent.parent !== null) root = root.parent;
+  asidesOf(root).changes += 1;
+}
+
+/** A child of the scene with children of its own, and all below it but what stands aside. */
 interface Branch {
+  /** What stands aside below it, and how often that had changed when it was listed. */
+  readonly asides: Asides;
+  readonly changes: number;
   readonly nodes: THREE.Object3D[];
   readonly kinds: number[];
   /** The place of the first node that is not below this one. */
@@ -63,12 +105,13 @@ function list(b: Branch, o: Node, parent: number, place: number): void {
   b.counts.push(kind === FLAT.whole ? -1 : o.children.length);
   if (kind === FLAT.whole) return;
   const { children } = o;
-  for (let i = 0; i < children.length; i += 1) list(b, children[i]!, at, i);
+  for (let i = 0; i < children.length; i += 1) if (!aside.has(children[i]!)) list(b, children[i]!, at, i);
   b.ends[at] = b.nodes.length;
 }
 
 function branchOf(root: THREE.Object3D): Branch {
-  const b: Branch = { nodes: [], kinds: [], ends: [], parents: [], places: [], counts: [] };
+  const asides = asidesOf(root);
+  const b: Branch = { asides, changes: asides.changes, nodes: [], kinds: [], ends: [], parents: [], places: [], counts: [] };
   list(b, root, -1, 0);
   return b;
 }
@@ -76,6 +119,7 @@ function branchOf(root: THREE.Object3D): Branch {
 /** Whether the branch is what it was when it was listed, as far as it is visible. */
 function holds(b: Branch): boolean {
   const { nodes, ends, parents, places, counts } = b;
+  if (b.changes !== b.asides.changes) return false;
   for (let k = 0; k < nodes.length; ) {
     const o = nodes[k]!;
     if (k > 0 && nodes[parents[k]!]!.children[places[k]!] !== o) return false;

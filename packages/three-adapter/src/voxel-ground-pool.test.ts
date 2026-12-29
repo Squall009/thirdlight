@@ -12,6 +12,7 @@ import { ClusterLights } from './cluster-build';
 import { attachDecalPrograms, type DecalPrograms } from './decal-programs';
 import { firstDrawStage } from './first-draw-fixture';
 import { attachFirstDraws, FirstDraws, STAND_INS_KEY } from './first-draws';
+import { FlatScene } from './flat-scene';
 import { markOccludee, markOccludeeGroup, occludeeCandidates } from './occludees';
 import { drawWithAsyncPipelines, markRefused } from './node-builds';
 import { passCastersOf } from './pass-casters';
@@ -400,6 +401,38 @@ describe('what pooled ground casts', () => {
     expect([s.cast(everywhere), s.cast(above(100)), s.cast(above(-10))]).toEqual([[1, 2, 3, 5], [1], []]);
     s.pool.dispose();
     expect([s.shared(), s.meshes.map((m) => m.castShadow)]).toEqual([[], [true, true, true, true]]);
+  });
+
+  it('is in the lists of a frame\'s renders surface by surface only while one of them draws or casts itself', () => {
+    const s = casting([-10, 1], [-20, 2], [-30, 3]);
+    const [a, b, c] = s.meshes as [THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    const flat = new FlatScene();
+    const listed = (): boolean[] => {
+      const seen = new Set<THREE.Object3D>();
+      flat.look(s.scene, (o) => void seen.add(o), () => undefined);
+      expect(s.root.children.filter((o) => o.name.startsWith('voxel ground')).every((o) => seen.has(o)), 'what draws and casts for them').toBe(true);
+      return s.meshes.map((m) => seen.has(m));
+    };
+    s.frame();
+    expect(listed(), 'each casts itself').toEqual([true, true, true]);
+    s.pool.castTogether(true);
+    s.frame();
+    expect(listed()).toEqual([false, false, false]);
+    s.own.add(a);
+    hideFromView(b, HIDDEN_BY_ROOM, true);
+    c.parent!.add(new THREE.Mesh());
+    s.pool.listAgain();
+    s.frame();
+    expect(listed(), 'one draws itself, one is in a room out of sight, one has something beside it').toEqual([true, false, false]);
+    s.own.clear();
+    s.pool.listAgain();
+    s.frame();
+    expect(listed()).toEqual([false, false, false]);
+    let more = 0;
+    flat.look(s.scene, (o) => void (more += o.parent === c.parent ? 1 : 0), () => undefined);
+    expect(more, 'what came beside it is drawn').toBe(1);
+    s.pool.remove(b);
+    expect(listed(), 'one let go').toEqual([false, true, false]);
   });
 
   it('is drawn into the faces of a lamp by those in its reach, as one draw a face', () => {

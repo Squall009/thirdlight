@@ -34,6 +34,7 @@ import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorag
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { decalProgramsOf } from './decal-programs';
+import { standAside } from './flat-scene';
 import { drawnLive, programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY, DECALS_REACH_KEY, DRAWS_SURFACES_KEY } from './projected-decals';
 import { EYE, SphereSide, type CullView } from './view-cull';
@@ -365,6 +366,7 @@ export class VoxelGroundPool implements NearSurfaces {
       const { why } = m;
       const shared = why === null || (why === 'marks' && this.marksOf(m.group, mesh));
       hideFromView(mesh, HIDDEN_BY_POOL, shared);
+      this.setAside(m, shared);
       const now = mayBeShown(mesh) ? why : 'hidden';
       if (now === m.now && shared === m.shared) continue;
       m.now = now;
@@ -489,11 +491,22 @@ export class VoxelGroundPool implements NearSurfaces {
     else if (m.fresh || !casters.has(m)) casters.cast(m, m.lease!.chunk, this.surface.groundCaster, offsetOf(m));
   }
 
+  /**
+   * One that shared draws draw and cast is in no render itself, nor is the group it alone hangs in: a city's thousand
+   * and more are not gone through for every render's list ({@link standAside}).
+   */
+  private setAside({ mesh }: Member, shared: boolean): void {
+    const group = mesh.parent === null || mesh.parent === this.root ? mesh : mesh.parent;
+    if (shared && !mesh.castShadow) standAside(group.children.length === 1 ? group : mesh, true);
+    else for (const o of [mesh, group]) standAside(o, false);
+  }
+
   private leave(m: Member): void {
     const g = m.group;
     if (g === null) return;
     this.casters?.leave(m);
     hideFromView(m.mesh, HIDDEN_BY_POOL, false);
+    this.setAside(m, false);
     g.members.delete(m);
     m.lease?.release();
     this.surface.groundRows.give(m.row);
