@@ -61,6 +61,7 @@ import { installLightsCompare } from './observer-refresh';
 import { installInputRefresh } from './static-draws';
 import { installPlainMatrices } from './plain-matrices';
 import { installTexelReads } from './texel-reads';
+import { installVertexPacks } from './vertex-packs';
 import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
 import { joinSubmits } from './joined-submits';
@@ -586,6 +587,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         if (new URLSearchParams(pageSearch()).has(PROFILE_CAPTURE_QUERY)) installFrameParts(r as never);
         // After the measure, which then counts the submits that are made.
         joinSubmits(r as never, pageSearch());
+        installVertexPacks(r, pageSearch());
         const onGpu = r.backend.isWebGPUBackend === true;
         if (onGpu) drewAt = deps.now();
         publish({

@@ -1442,6 +1442,10 @@ what a frame asks holds until something it reads changed:
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
   answer (`transparent-runs.ts`). A run is a part of one index buffer, so all of them read the same things. Lighting is
   worked out only for pixels whose row asks for it. Mesh particles, strips and project materials draw themselves.
+- *Packed vertices* (`vertex-packs.ts`, only with `?vertexPacks=on`): the card has a geometry's attributes side by side
+  in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
+  into them is sent for the vertices between the first and the last one written. Copies' columns, storage and dynamic
+  attributes stay apart. The vertex layout is part of a pipeline, so a program can need one more of them for each layout.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
