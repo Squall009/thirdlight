@@ -31,6 +31,7 @@ export interface BiquadFilterLike extends AudioNodeLike {
   type: string;
   readonly frequency: { value: number; setTargetAtTime?(v: number, t: number, c: number): void };
   readonly Q: { value: number };
+  disconnect?(): void;
 }
 
 /** The filter's settings for the listener: `muffle` its fluid's (0 … 1), null out of every fluid. */

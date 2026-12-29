@@ -337,9 +337,13 @@ export interface AudioSourceComponent {
   refDistance?: number;
   /** Panner model: how fast it fades (absent: 1). */
   rolloff?: number;
+  /** Panner model: how muffled it is, 0–1, whatever lies in between (absent: what does). */
+  muffle?: number;
+  /** Panner model: how much of it the listener's room echoes, 0–1 (absent: 1). */
+  echo?: number;
 }
 
-export const AUDIO_SOURCE_FIELDS = ['assetId', 'volume', 'range', 'distanceModel', 'refDistance', 'rolloff'] as const;
+export const AUDIO_SOURCE_FIELDS = ['assetId', 'volume', 'range', 'distanceModel', 'refDistance', 'rolloff', 'muffle', 'echo'] as const;
 
 export function validateAudioSourceComponent(value: unknown, path: string, errors: ModelErrorV2[]): void {
   if (!isPlainObject(value)) return err(errors, 'field_type', path, 'audioSource is an object', value);
@@ -350,6 +354,7 @@ export function validateAudioSourceComponent(value: unknown, path: string, error
   if (value['distanceModel'] !== undefined && value['distanceModel'] !== 'linear' && value['distanceModel'] !== 'inverse' && value['distanceModel'] !== 'exponential') err(errors, 'field_value', `${path}/distanceModel`, 'distanceModel is linear, inverse or exponential', value['distanceModel']);
   if (value['refDistance'] !== undefined && !num(value['refDistance'], 0.01, 500)) err(errors, 'field_value', `${path}/refDistance`, 'refDistance is 0.01–500 m', value['refDistance']);
   if (value['rolloff'] !== undefined && !num(value['rolloff'], 0, 10)) err(errors, 'field_value', `${path}/rolloff`, 'rolloff is 0–10', value['rolloff']);
+  for (const k of ['muffle', 'echo'] as const) if (value[k] !== undefined && !num(value[k], 0, 1)) err(errors, 'field_value', `${path}/${k}`, `${k} is 0–1`, value[k]);
 }
 
 export const canonicalAudioSource = (c: AudioSourceComponent): AudioSourceComponent => ({
@@ -359,6 +364,8 @@ export const canonicalAudioSource = (c: AudioSourceComponent): AudioSourceCompon
   ...(c.distanceModel !== undefined ? { distanceModel: c.distanceModel } : {}),
   ...(c.refDistance !== undefined ? { refDistance: c.refDistance } : {}),
   ...(c.rolloff !== undefined ? { rolloff: c.rolloff } : {}),
+  ...(c.muffle !== undefined ? { muffle: c.muffle } : {}),
+  ...(c.echo !== undefined ? { echo: c.echo } : {}),
 });
 
 /**

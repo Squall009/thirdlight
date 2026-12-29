@@ -90,6 +90,10 @@ one-shots from scripts, event sounds or timeline keys.
   audio sources): the loudest where the game is heard from play. The first
   sound left out for it writes one Problems line, later ones are counted
   ([More sounds than voices](../features/audio.md#more-sounds-than-voices)).
+- **A sound is dull or quiet**: something stands between it and the camera
+  (`muffled` in the audio observation says how much). A collider nobody
+  sees counts as well: give it **Muffles sound** 0
+  ([Walls and rooms](../features/audio.md#walls-and-rooms)).
 - **A script's sounds stop with its object** (scene unload, a destroyed
   copy) unless played with `owner: 'scene'` or `'none'`.
 - **Files are bounded only by size** (32 MiB each). Some browsers do not

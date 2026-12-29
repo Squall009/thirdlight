@@ -401,6 +401,10 @@ const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and ove
     ], { when: when('use', 'gas') }),
     str('dressing', 'Scatter', 'The scatter whose species grow on its surfaces (a dressingId: the stored name keeps "dressing"; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants.', ID),
     obj('climb', 'Climbing', 'What a character may do with its cells, in the ground and in structures (absent: they are not marked; never with liquid or gas).', climbMarkFields('its cells')),
+    obj('acoustics', 'Acoustics', 'What a wall of it does to sound (absent: by its density; never with liquid or gas).', [
+      num('muffle', 'Muffles sound', 'How much of a sound half a metre of it takes (absent: wood 0.4, brick 0.7, stone 0.85).', { min: 0, max: 1, step: 0.05 }),
+      num('echo', 'Echo', 'How well it throws sound back into a room: 0 curtains, 1 tiles (absent: wood 0.4, stone 0.75, ground 0.2).', { min: 0, max: 1, step: 0.05 }),
+    ]),
     voxelDamage,
   ]),
 ]);
