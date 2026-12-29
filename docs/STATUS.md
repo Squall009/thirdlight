@@ -135,6 +135,7 @@ The owner reviews by building in the game folders; a problem comes back as a gam
 | — | At least 5,000 draws a frame at a solid 60 (owner 2026-12-28), step 1: draws that stay as they are, recorded once — `docs/architecture/voxel-engine.md` "What a frame looks at again" | In review 2026-12-28 (pull request 125): in a town of 7,200 draws an RTX 5090 stands at 18 fps instead of 14, walking gains nothing yet. Next: one look at all objects a frame, shadow maps |
 | — | Cities and tall buildings from maps (owner 2026-12-29) — `docs/manual/features/voxel/cities.md` | In review 2026-12-29: four images and a table become streets, walls, windows and roofs in a layer of the world; imported again it keeps hand edits; one undo; far towers keep their windows. Not built: stairs and rooms in open buildings, pitched roofs. No frame rate measured. |
 | — | Engine verdict (owner request) — `docs/verdict-2026-10-04.md` | 2026-10-04: keep; the owner resumed feature phases with 28b; open D153, D156 |
+| — | Shade baked into plants is drawn (owner 2026-12-29, for Thirdlight Studio) — `docs/requests/thirdlight-studio-2026-12-29.md` | Built 2026-12-29: the foliage material reads occlusion from trim data. Seen on oak and cherry in Play, drawn by the processor; frame time on a graphics card unmeasured |
 
 Phases 0–43 are owner look pending where visual or audible (see above). A row's open D-rows are the ones it named;
 the defect list holds the rest.
