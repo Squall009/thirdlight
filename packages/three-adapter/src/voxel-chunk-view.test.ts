@@ -218,6 +218,8 @@ describe('the voxel chunk view', () => {
     view.setShader(0, 0, 0, -1, 0, new Uint16Array([7, 8]));
     const list2 = view.materialUses();
     expect(list2.some((u) => u.materials.length === 2 && u.materials[0] === 7 && u.materials[1] === 8)).toBe(true);
+    // One record for as long as a surface is drawn: a change of one chunk makes nothing anew for the others.
+    expect(list2.every((u) => firstChunk.includes(u))).toBe(true);
     expect(list2.length).toBe(firstChunk.length);
     view.remove(0, 0, 0, 0);
     expect(view.materialUses().length).toBeLessThan(firstChunk.length);

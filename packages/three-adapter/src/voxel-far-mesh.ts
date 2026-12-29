@@ -533,7 +533,8 @@ export class VoxelFarView {
     this.maskUnderFine(far);
     if (this.nodesChanged !== null) {
       const added = far.added.filter((a) => a.bricks !== undefined && a.level > FAR_FINE_TOP_LEVEL).map((a) => ({ key: mipNodeKey(a), node: a as MipNode, bricks: a.bricks! }));
-      this.nodesChanged(added, far.removed.map((n) => mipNodeKey(n)));
+      // (Most updates of a town that changes are of its fine nodes, or of none.)
+      if (added.length > 0 || far.removed.length > 0) this.nodesChanged(added, far.removed.map((n) => mipNodeKey(n)));
     }
     for (const g of [...this.groups.values()]) if (g.dirty) this.rebuild(g);
     this.trimmer.changed();

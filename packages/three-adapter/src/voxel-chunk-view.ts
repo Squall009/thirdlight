@@ -332,6 +332,20 @@ export type VoxelSeamPiece = SeamPieceWire;
 /** Scratch for the eye's place in a view's frame. */
 const EYE_AT = new THREE.Vector3();
 
+/** A drawn surface's place (world metres: the middle and the reach of its box) and materials, one record for as long as it is drawn. */
+interface DrawnMaterials {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly radius: number;
+  materials: Uint16Array;
+}
+
+function drawnMaterials(edge: number, cell: readonly [number, number, number], level: number, materials: Uint16Array): DrawnMaterials {
+  const half = (edge << level) * VOXEL_SIZE_M * 0.5;
+  return { x: cell[0] * VOXEL_SIZE_M + half, y: cell[1] * VOXEL_SIZE_M + half, z: cell[2] * VOXEL_SIZE_M + half, radius: half * Math.sqrt(3), materials };
+}
+
 export interface ChunkDraw extends KitDraw {
   readonly group: THREE.Group;
   /** What the object's surface passes the shader. */
@@ -346,8 +360,8 @@ export interface ChunkDraw extends KitDraw {
   readonly bodies: SurfaceBodies | null;
   /** The pictures (bits by their numbers) that do not show it: another view's part of the near field alone holds it (voxel-near-parts.ts). */
   leftOut: number;
-  /** The material ids its grid holds (what the material pool asks texture sets for; empty: unknown or none). */
-  gridMaterials: Uint16Array;
+  /** Where its surface is and the material ids its grid holds (what the material pool asks texture sets for; none: unknown or none). */
+  readonly use: DrawnMaterials;
   /** Its liquid faces' mesh (a level-0 chunk's; null: none) and its liquid part (the runs the eye is looked up in), replaced alone when only the liquid part changes. */
   liquid: THREE.Mesh | null;
   liquidPart: LiquidPart | null;
@@ -472,7 +486,7 @@ export class VoxelChunkView {
   readonly cells: Uint16Array;
   /** Drawn objects by level, by key within the level. */
   private readonly levels: Array<Map<number, ChunkDraw>> = [];
-  private readonly usesCache: { readonly list: { readonly x: number; readonly y: number; readonly z: number; readonly radius: number; readonly materials: Uint16Array }[]; dirty: boolean } = { list: [], dirty: true };
+  private readonly usesCache: { readonly list: DrawnMaterials[]; dirty: boolean } = { list: [], dirty: true };
   private readonly seams = new Map<string, SeamDraw>();
   /** The kit pieces of every chunk, drawn per kind across them (a structure grid's: its world's, not under its root). */
   readonly pieces: VoxelPieceBatches;
@@ -880,7 +894,7 @@ export class VoxelChunkView {
     const gasPart = level === 0 ? this.gases.kept(d.gas) : null;
     const liquidPart = level === 0 ? this.liquids.kept(d.liquid) : null;
     const kept = keptInstances(d.instances, this.kitPieces.entriesOf(d.solid));
-    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, bodies: level === 0 && d.base.indices.length > 0 ? { at: [cx, cy, cz], part: d.relief ?? null } : null, leftOut: 0, gridMaterials: d.materials ?? NO_MATERIALS, liquid, liquidPart, gasPart };
+    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, bodies: level === 0 && d.base.indices.length > 0 ? { at: [cx, cy, cz], part: d.relief ?? null } : null, leftOut: 0, use: drawnMaterials(this.grid.edge, cell, level, d.materials ?? NO_MATERIALS), liquid, liquidPart, gasPart };
     const runs = this.kitPieces.runs(m);
     // Gas (drawn by the march, from the parts) or liquid with no face to draw still keeps its chunk's draw.
     const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null && liquidPart === null;
@@ -950,7 +964,7 @@ export class VoxelChunkView {
     const m = this.levels[level]?.get(chunkKey(this.grid, cx, cy, cz));
     if (m === undefined) return 0;
     if (materials !== undefined) {
-      m.gridMaterials = materials;
+      m.use.materials = materials;
       this.usesCache.dirty = true;
     }
     this.applyShader(m, solid);
@@ -972,22 +986,12 @@ export class VoxelChunkView {
    * Cached list of each drawn surface's place and materials (chunks and nodes with a surface mesh), rebuilt only when
    * chunks commit, remove, or change material lists. What the material pool ranks by distance.
    */
-  materialUses(): readonly { readonly x: number; readonly y: number; readonly z: number; readonly radius: number; readonly materials: Uint16Array }[] {
+  materialUses(): readonly Readonly<DrawnMaterials>[] {
     if (!this.usesCache.dirty) return this.usesCache.list;
     this.usesCache.dirty = false;
     const out = this.usesCache.list;
     out.length = 0;
-    const root3 = Math.sqrt(3);
-    for (let l = 0; l < this.levels.length; l++) {
-      const level = this.levels[l];
-      if (level === undefined) continue;
-      const half = (this.grid.edge << l) * VOXEL_SIZE_M * 0.5;
-      const radius = half * root3;
-      for (const m of level.values()) {
-        if (m.mesh === null || m.gridMaterials.length === 0) continue;
-        out.push({ x: m.cell[0] * VOXEL_SIZE_M + half, y: m.cell[1] * VOXEL_SIZE_M + half, z: m.cell[2] * VOXEL_SIZE_M + half, radius, materials: m.gridMaterials });
-      }
-    }
+    for (const level of this.levels) for (const m of level.values()) if (m.mesh !== null && m.use.materials.length > 0) out.push(m.use);
     return out;
   }
 
