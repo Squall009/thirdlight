@@ -7,21 +7,24 @@
  *
  * So a draw that was what it was for a while rests. The walk of the scene passes it by without touching it, what the
  * view asks of it (where it is, whether it was drawn) lies side by side in lists, and it has no other cost. It is
- * woken, and goes the way it went before, by whatever may change it: its values and its place tell (`object-news.ts`),
- * its geometry's buffers are looked at once for all who share them, and the recording it is in wakes it when that ends.
- * What tells nothing (the layers it is in, a hook put on it) is looked at in turns, all of them within
- * {@link LOOK_FRAMES} frames.
+ * woken, and goes the way it went before, by whatever may change it. Who places it tells (`object-news.ts`). Whether it
+ * is shown, what it draws and wears, its order and its shadows are its own values, read once a frame before the walk: it
+ * is touched once where it was touched ten times. Its geometry's buffers are looked at once for all who share them, and
+ * the recording it is in wakes it when that ends. What nobody changes as a rule (the layers it is in, a hook put on it)
+ * is looked at in turns, all of them within {@link LOOK_FRAMES} frames.
  *
  * Only what is drawn as it stands rests: an object of the scene's own children with none itself, its matrices written
  * by its owner alone, whose program reads nothing of it but its place.
  */
 import * as THREE from 'three';
 
-import { hearObject, isHeardBy, tells, type ObjectReader } from './object-news';
+import { hearObject, type ObjectReader } from './object-news';
 
 /** The frames in which every resting draw is looked at once. */
 export const LOOK_FRAMES = 32;
 const PLANES = 6;
+/** So many places on one is looked for that is not where it was. */
+const NEAR_PLACES = 4;
 
 /** What a recording says of the draws in it that rest. */
 export interface RestingPack {
@@ -60,6 +63,11 @@ export interface PassedBy {
   castersTo(casters: THREE.Object3D[], places?: number[]): void;
 }
 
+/** Whether `o` is shown, casts and receives shadows, and its order, as one number. */
+function valuesOf(o: THREE.Object3D): number {
+  return o.renderOrder * 8 + (o.visible ? 4 : 0) + (o.castShadow ? 2 : 0) + (o.receiveShadow ? 1 : 0);
+}
+
 /** The geometry some of those resting share. */
 interface Shared<M> {
   readonly stamp: number;
@@ -75,6 +83,10 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   private readonly objects: THREE.Object3D[] = [];
   private readonly indices: number[] = [];
   private readonly casts: boolean[] = [];
+  /** What each of them wears and draws, and its other values as one number ({@link valuesOf}). */
+  private readonly worn: unknown[] = [];
+  private readonly geometries: unknown[] = [];
+  private readonly values: number[] = [];
   private readonly packs: P[] = [];
   private readonly places: number[] = [];
   private spheres = new Float64Array(4 * 256);
@@ -90,6 +102,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   private turn = 0;
   /** Those that are not where they were among the children, while those are gone through. */
   private readonly astray: M[] = [];
+  private forward = 1;
   /** What is in view is that of the frame at hand. */
   private gathered = false;
 
@@ -102,20 +115,35 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   /** `m` was what it was for a while: it rests from the next walk on, if it can (asked in the walk, at its object). */
   offer(m: M): void {
     const o = m.object as THREE.Mesh;
-    if (this.at < 0 || m.rest >= 0 || m.sphere === null || o.children.length > 0 || o.matrixAutoUpdate || o.matrixWorldAutoUpdate || !tells(o)) return;
+    if (this.at < 0 || m.rest >= 0 || m.sphere === null || o.children.length > 0 || o.matrixAutoUpdate || o.matrixWorldAutoUpdate) return;
     this.next.push(m);
     this.nextAt.push(this.at);
   }
 
   elsewhere(i: number, o: THREE.Object3D): boolean {
     this.leftPlace(i);
-    if (!isHeardBy(o, this)) return false;
-    const { rest } = this.byObject.get(o)!;
+    // Those after one that was taken out come forward. (One that came where none was from anywhere else is woken once it is looked at.)
+    if (this.astray.length === 0 && !this.cameForward(i, o)) return false;
+    const m = this.byObject.get(o);
+    if (m === undefined) return false;
+    const { rest } = m;
     const was = this.places[rest]!;
     if (was >= 0) this.passed[was] = undefined;
     this.places[rest] = i;
     this.passed[i] = o;
     return true;
+  }
+
+  /** Whether `o`, the child at `i` now, was a little after that, or as far after it as the last one found so. */
+  private cameForward(i: number, o: THREE.Object3D): boolean {
+    const { passed } = this;
+    if (passed[i + this.forward] === o) return true;
+    for (let k = 1; k <= NEAR_PLACES; k += 1) {
+      if (passed[i + k] !== o) continue;
+      this.forward = k;
+      return true;
+    }
+    return false;
   }
 
   /** The one passed by at `i` is not there: it is looked for among the children after that. */
@@ -141,13 +169,20 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     if (m !== undefined) this.wake(m);
   }
 
-  /** A frame begins: nothing is known of its view yet. */
-  begin(): void {
+  /** A frame begins, and is about to be walked: those that are not what they were are woken (`holds` looks closer at some). */
+  begin(holds: (m: M) => boolean): void {
     this.gathered = false;
+    const { draws, objects, worn, geometries, values } = this;
+    this.turn = (this.turn + 1) % LOOK_FRAMES;
+    // (One that is woken has the last one put in its place: from the last on, none is passed over.)
+    for (let i = draws.length - 1; i >= 0; i -= 1) {
+      const o = objects[i] as THREE.Mesh;
+      if (o.material !== worn[i] || o.geometry !== geometries[i] || valuesOf(o) !== values[i] || (i % LOOK_FRAMES === this.turn && !holds(draws[i]!))) this.wake(draws[i]!);
+    }
   }
 
-  /** The walk is done: what is in view of `planes` (inward, four numbers each) is counted, `write` hears of each that came into view or left it (and says so: {@link wrote}), `holds` looks at some. Returns how many are in view. */
-  gather(planes: Float64Array, write: (m: M, shown: boolean) => void, holds: (m: M) => boolean): number {
+  /** The walk is done: what is in view of `planes` (inward, four numbers each) is counted, `write` hears of each that came into view or left it (and says so: {@link wrote}). Returns how many are in view. */
+  gather(planes: Float64Array, write: (m: M, shown: boolean) => void): number {
     const { draws, packs, touched, indices } = this;
     for (const p of touched) p.resting = p.restingIndices = 0;
     touched.length = 0;
@@ -175,9 +210,6 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
       p.restingIndices += indices[i]!;
     }
     this.gathered = true;
-    this.turn = (this.turn + 1) % LOOK_FRAMES;
-    // (One that is woken has the last one put in its place: from the last on, none is passed over.)
-    for (let i = draws.length - 1 - ((draws.length - 1 - this.turn + LOOK_FRAMES) % LOOK_FRAMES); i >= 0; i -= LOOK_FRAMES) if (i < draws.length && !holds(draws[i]!)) this.wake(draws[i]!);
     return n;
   }
 
@@ -203,6 +235,9 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.objects.push(m.object);
     this.indices.push(m.count);
     this.casts.push(m.object.castShadow);
+    this.worn.push((m.object as THREE.Mesh).material);
+    this.geometries.push((m.object as THREE.Mesh).geometry);
+    this.values.push(valuesOf(m.object));
     this.spheres.set(m.sphere!, i * 4);
     this.inView[i] = 0;
     this.drawn[i] = m.shown ? 1 : 0;
@@ -248,6 +283,9 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
       this.objects[i] = this.objects[last]!;
       this.indices[i] = this.indices[last]!;
       this.casts[i] = this.casts[last]!;
+      this.worn[i] = this.worn[last];
+      this.geometries[i] = this.geometries[last];
+      this.values[i] = this.values[last]!;
       this.spheres.copyWithin(i * 4, last * 4, last * 4 + 4);
       this.inView[i] = this.inView[last]!;
       this.drawn[i] = this.drawn[last]!;
@@ -258,6 +296,9 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.objects.pop();
     this.indices.pop();
     this.casts.pop();
+    this.worn.pop();
+    this.geometries.pop();
+    this.values.pop();
     this.woken(m, seen);
   }
 

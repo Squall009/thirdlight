@@ -416,7 +416,7 @@ class PassPacks {
 
   begin(frame: number): void {
     this.frame = frame;
-    this.rests.begin();
+    this.rests.begin((m) => this.restsOn(m));
   }
 
   /** `m` rests no more (`seen`: it is in the picture at hand, and was passed by): it is looked at as those that do not. */
@@ -438,7 +438,7 @@ class PassPacks {
   /** The walk is done: what rests is drawn as far as it is in view of `planes`. Returns how many. */
   gather(planes: Float64Array): number {
     const { rests } = this;
-    const n = rests.gather(planes, (m, shown) => this.write(m.pack!, m, shown, m.copies), (m) => this.restsOn(m));
+    const n = rests.gather(planes, (m, shown) => this.write(m.pack!, m, shown, m.copies));
     for (const p of rests.touched) this.wantOf(p);
     rests.settle();
     return n;
