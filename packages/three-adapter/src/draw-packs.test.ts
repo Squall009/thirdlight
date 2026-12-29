@@ -55,7 +55,7 @@ describe('draw packs', () => {
     const listed = [sky, near, ...meshes].filter((m) => m.visible && !packs.take(m));
     const alone = (...a: unknown[]): void => i.renderObject(...a);
     for (const m of listed) {
-      packs.first(scene, camera, m.material as THREE.Material, lights as never, alone as never);
+      packs.first(m, scene, camera, m.material as THREE.Material, lights as never, alone as never);
       packs.drawing();
       i.renderObject(m, scene, camera, m.geometry, m.material, null, lights, null, undefined);
       packs.drew(m, m.material as THREE.Material);
@@ -294,6 +294,24 @@ describe('draw packs', () => {
       expect(from(args)).toEqual([40]);
     });
 
+    it('draw near ones first, of whatever material, within one render order', () => {
+      const three = [[-20, 0], [-10, 0], [-5, 1]].map(([z, order], i) => {
+        const c = counted(i);
+        // (Copies stand anywhere: the middle of the geometry's bounds tells where.)
+        c.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, z), 2);
+        c.mesh.renderOrder = order!;
+        return c;
+      });
+      const order = (): number[] => executed.flatMap((b) => three.flatMap(({ args }, i) => (b.calls.some((c) => (c.buffer as object) === args) ? [i] : [])));
+      settle(...three.map((c) => c.mesh));
+      expect(order()).toEqual([1, 0, 2]);
+      packs.takeCounts();
+      three[1]!.geometry.boundingSphere!.center.z = -30;
+      frame(...three.map((c) => c.mesh));
+      expect(order()).toEqual([0, 1, 2]);
+      expect(packs.takeCounts().recordings).toBe(0);
+    });
+
     it('draw it as before once the page counts it, or its numbers are in another buffer', () => {
       const { mesh, geometry, args } = counted(40);
       settle(mesh);
@@ -377,6 +395,69 @@ describe('draw packs', () => {
     settle(mesh);
     expect(recorded()).toHaveLength(1);
     expect(before).toEqual([sky]);
+  });
+
+  it('come after what three draws before the recorded draw that is listed, a player’s hands', () => {
+    const wall = still(new THREE.MeshStandardMaterial());
+    const [hand, far] = [still(new THREE.MeshPhysicalMaterial()), still(new THREE.MeshPhysicalMaterial())];
+    settle(wall);
+    // (Listed in the order three sorts them in.)
+    const listed = near;
+    near = hand;
+    frame(wall, listed, far);
+    expect(executed).toHaveLength(1);
+    expect(before).toEqual([sky, hand]);
+    // Not after one that is farther: what they hide of it would be coloured first.
+    hand.position.z = -3;
+    hand.updateMatrixWorld(true);
+    frame(wall, listed, far);
+    expect(before).toEqual([sky]);
+    hand.position.z = 0;
+    hand.updateMatrixWorld(true);
+    // One of a later order does not come before them, whatever became of the listed one.
+    hand.renderOrder = 1;
+    frame(wall, listed, far);
+    expect(before).toEqual([sky]);
+  });
+
+  it('list one of the usual order beside one that is drawn before all others', () => {
+    const early = still(new THREE.MeshStandardMaterial());
+    const usual = still(new THREE.MeshStandardMaterial());
+    const other = still(usual.material as THREE.Material);
+    early.renderOrder = -1;
+    settle(early, usual, other);
+    const listed = near;
+    near = early;
+    expect(frame(usual, other, listed)).toEqual([usual]);
+    expect(before).toEqual([sky, early]);
+    near = listed;
+  });
+
+  it('are recorded near first, and again once the eye went to where near things come late', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const row = [20, 10, 30].map((d, i) => {
+      const m = still(material, new THREE.BoxGeometry(8, 8, 1 + i));
+      m.position.z = -d;
+      m.updateMatrixWorld(true);
+      return m;
+    });
+    const order = (): number[] => executed.flatMap((b) => b.named).map((v) => row.findIndex((m) => backend().get(m.geometry.getAttribute('position'))['buffer'] === v)).filter((i) => i >= 0);
+    settle(...row);
+    expect(order()).toEqual([1, 0, 2]);
+    packs.takeCounts();
+    // A step: the order is as good as it was.
+    camera.position.z = -1;
+    camera.updateMatrixWorld(true);
+    for (let i = 0; i < 20; i += 1) frame(...row);
+    expect(packs.takeCounts().recordings).toBe(0);
+    // From behind.
+    camera.position.z = -40;
+    camera.rotation.y = Math.PI;
+    camera.updateMatrixWorld(true);
+    for (let i = 0; i < 20; i += 1) expect(frame(...row)).toEqual([]);
+    expect(order()).toEqual([2, 0, 1]);
+    expect(recorded()).toHaveLength(3);
+    expect(packs.takeCounts()).toMatchObject({ recordings: 1, left: 0, dissolved: 0 });
   });
 
   it('start each pass with a recorded draw that is in view', () => {
