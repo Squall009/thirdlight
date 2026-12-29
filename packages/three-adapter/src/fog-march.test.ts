@@ -17,7 +17,7 @@ import { fogBodySpec, fogDensityAt } from '@thirdlight/voxel';
 
 import { buildPostPipeline, type PostPlan } from './environment-nodes';
 import { FOG_LAMBERT, fogLight, gasLitColour } from './fog-light';
-import { CPU_FOG_OPS, FogMarch, fogMarchReference, fogNoiseFactor, fogTexelDepth, fogTexelWeight, fogWindowDensity, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
+import { CPU_FOG_OPS, FOG_THIN_SUN, fogFinestStep, FogMarch, fogMarchReference, fogNoiseFactor, fogRaySteps, fogSunRead, fogSunWhole, fogTexelDepth, fogTexelWeight, fogWindowDensity, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
 import { wgslRenderer } from './test-wgsl';
 import type { FogDensityWindow } from './fog-density-window';
 
@@ -240,6 +240,59 @@ describe('a march at half size laid over the picture', () => {
     for (const at of [-1, 1, 3]) expect(Math.min(branch(at), branch(at + 1))).toBeLessThan(0.02);
     // A floor running away from the eye.
     expect(worst((_, y) => 5 + y / 4)).toBeLessThan(0.01);
+  });
+});
+
+describe('the steps and reads a ray is spared', () => {
+  it('a ray takes the tier\'s steps where they lie apart, fewer over a short span, in whole runs, and all of them with sparing off', () => {
+    const steps = (span: number, finest: number): number => fogRaySteps(CPU_FOG_OPS, span, finest, 64);
+    expect([200, 32, 31.9, 8, 7.9, 0.1].map((m) => steps(m, 0.5))).toEqual([64, 64, 64, 20, 16, 4]);
+    expect([200, 8, 0.1].map((m) => steps(m, 0))).toEqual([64, 64, 64]);
+    for (let m = 0.05; m < 40; m += 0.37) expect(m / steps(m, 0.5)).toBeLessThanOrEqual(Math.max(0.5, m / 64));
+  });
+
+  it('dense gas and fine noise keep the steps closer', () => {
+    expect(fogFinestStep(0.5, [{ perMetre: 0.0092, noiseMetres: 9 }, { perMetre: 0.08, noiseMetres: 2.5 }])).toBe(0.5);
+    expect(fogFinestStep(0.5, [{ perMetre: 1, noiseMetres: 0 }])).toBeCloseTo(0.1);
+    expect(fogFinestStep(0.5, [{ perMetre: 0, noiseMetres: 0.8 }])).toBeCloseTo(0.2);
+    expect(fogFinestStep(1, [])).toBe(1);
+  });
+
+  it('one read toward the sun covers the length of those it stands for', () => {
+    for (const n of [1, 2, 4]) {
+      const all = Array.from({ length: n }, (_, k) => fogSunRead(k));
+      expect(fogSunWhole(n).len).toBe(all.reduce((sum, r) => sum + r.len, 0));
+      expect(fogSunWhole(n).at).toBe(all.at(-1)!.at + all.at(-1)!.len / 2 - fogSunWhole(n).len / 2);
+    }
+  });
+
+  it('the picture stays: over the pixels\' offsets a spared ray\'s fog is what all the steps give, thin haze and thick banks alike', () => {
+    const gases: readonly (readonly [string, FogSlotLook])[] = [
+      ['haze', { ...MIST, perMetre: 0.0092, noiseMetres: 9 }],
+      ['a bank', { ...MIST, perMetre: 0.08, noiseMetres: 2.5 }],
+      ['mist', { ...MIST, noiseMetres: 0 }],
+    ];
+    // Patches, thinner toward the top, and a wall's shadow lying across them.
+    const win = windowOf((x, y, z) => Math.max(0, Math.round((9 + 5 * Math.sin(x / 3) * Math.cos(z / 4)) * (1 - y / 16))));
+    const shadeAt = (p: readonly number[]): number => (p[0]! + p[1]! > 9 ? 1 : 0);
+    const noise = (p: readonly number[]): number => 0.5 + 0.5 * Math.sin(p[0]! * 2.1 + p[1]!) * Math.sin(p[2]! * 1.7);
+    for (const [name, look] of gases) {
+      const slots = new Map([[1, look]]);
+      const spare = { finestM: fogFinestStep(TEXEL_M, [look]), thinSun: FOG_THIN_SUN };
+      for (const dir of [[1, 0.1, 0.4], [1, -0.05, 1], [0.3, 0.2, 1]] as const)
+        for (const sceneM of [2, 5, 11]) {
+          const mean = (extra: Partial<FogMarchCase>): number[] => {
+            const sum = [0, 0, 0, 0];
+            for (let k = 0; k < 16; k++) {
+              const r = fogMarchReference(win, slots, ray([2, 2, 2], dir, sceneM, { jitter: (k + 0.5) / 16, sunSamples: 4, sunDir: [0.48, 0.8, 0.36], shadeAt, noise, ...extra }));
+              [...r.colour, r.through].forEach((v, a) => (sum[a] = sum[a]! + v / 16));
+            }
+            return sum;
+          };
+          const all = mean({});
+          mean(spare).forEach((v, a) => expect(Math.abs(v - all[a]!), `${name} ${dir.join()} ${sceneM} m`).toBeLessThan(1 / 255));
+        }
+    }
   });
 });
 

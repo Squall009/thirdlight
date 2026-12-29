@@ -709,7 +709,10 @@ page in the same commit.
   to the chunks holding gas (`FogDensityWindow.gasBounds`), the tier's `marchSteps` (32 / 48 / 64) spread evenly over
   that span, each started at a per-pixel offset (interleaved gradient noise) that changes every frame where the stack
   resolves frames over time (TAAU: every level in Play), a still one elsewhere (the Scene view); a ray stops once
-  under 1 % shows through. **Density**: the window's filtered (trilinear) read, so a bank thins over its last texel
+  under 1 % shows through. A ray whose steps would lie closer than the window's texels (closer than 0.1 of optical depth
+  of the densest gas near, or a quarter of the finest noise, where that is less: `fogFinestStep`) takes fewer, in whole
+  runs of 4 (`fogRaySteps`); a gas whose full density holds under 0.15 of optical depth over all the reads toward the sun
+  takes one read for them all (`fogSunWhole`). `?fogSpares=off` takes every step and read, to compare. **Density**: the window's filtered (trilinear) read, so a bank thins over its last texel
   toward every edge and ends in the air, never at a cell's face; faded to none over the window's outer texel (the
   texture repeats); the slot (its gas) read nearest, or in a rim's outer half texel the highest of the eight texels
   the read blends; a gas's `noiseMetres` breaks the density up with procedural noise of that size on the world's grid
