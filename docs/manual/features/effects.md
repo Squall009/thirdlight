@@ -307,7 +307,9 @@ mask builds the lit programs with the test once, before its first frame. A frame
 1/30 s is split into up to four steps.
 *Collide with scene (depth)* is honoured on WebGPU only (the depth of the
 last frame the player drew); *Soft particles* fade against the scene depth
-on WebGPU only. Output block inputs (a billboard's axis, soft distance, a
+on WebGPU only. A billboard's pixels where its texture is empty end before
+they are lit (*Alpha* and *Additive* blends), so what is left empty round a
+puff costs little; `?effectHoles=off` lights them too, to compare. Output block inputs (a billboard's axis, soft distance, a
 ribbon's width, a light's intensity and range) are read once per frame
 (their field, or their wire in the spawn context), not per particle.
 Effects outside their bounds box (around their origin) are not drawn (they

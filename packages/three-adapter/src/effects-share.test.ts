@@ -92,6 +92,19 @@ describe('effect draws that share a program', () => {
     }
   });
 
+  it('ends a pixel that shows nothing before it is lit, where the blend leaves what is behind it alone', async () => {
+    const programOf = await programRenderer();
+    const wgsl = (fields: Record<string, unknown>): string => (programOf(draw(context(new EffectShapes()), { shading: 'lit', ...fields }).object).state as { fragmentShader: string }).fragmentShader;
+    for (const blend of ['alpha', 'additive']) {
+      const f = wgsl({ blend });
+      expect(f, blend).toMatch(/DiffuseColor\.w <= 0\.0[\s\S]*discard/);
+      // (Before the first thing its light is worked out from.)
+      expect(f.indexOf('discard'), blend).toBeLessThan(f.indexOf('Roughness = '));
+    }
+    // These add colour whatever their opacity is.
+    for (const blend of ['premultiplied', 'multiply']) expect(wgsl({ blend }), blend).not.toMatch(/discard/);
+  });
+
   it('draws any number of particles through it', async () => {
     const ctx = context(new EffectShapes());
     const programOf = await programRenderer();

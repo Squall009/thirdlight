@@ -32,6 +32,7 @@ import * as TSLTyped from 'three/tsl';
 
 import { billboardAxes, flipbookFrame, flipbookRect, lightParticles, ribbonOrder, type CompiledNode, type SystemState } from '@thirdlight/effects';
 import { LIGHT_LAYERS_ALL, lightLayerMaskOf } from '@thirdlight/project-model';
+import { pageFlagOn } from '@thirdlight/shared';
 
 import { billboardNodes, withParticleMotion, type BillboardShape, type ShadingBase } from './effect-billboard-nodes';
 import { EffectLights, EffectLightSlot } from './effect-lights';
@@ -47,6 +48,7 @@ import { GraphBank, textureShape } from './graph-share';
 import { motionFrameSeconds, needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import { isDrawnPart } from './pieces';
 import { DECAL_LAYERS_KEY } from './projected-decals';
+import { pageSearch } from './renderer-factory';
 import { addLight } from './sprite-mark';
 import { DRAWN_WITHIN_KEY } from './vertex-reach';
 import { hideInViews } from './view-hidden';
@@ -249,6 +251,23 @@ export function applyBlend(m: THREE.Material, blend: string): void {
   }
 }
 
+/** The page's switch: `?effectHoles=off` works out what a particle's empty pixels look like too. */
+export const EFFECT_HOLES_URL_PARAM = 'effectHoles';
+
+/** No opacity: one node, as a program is known by its nodes. */
+const NOTHING: N = float(0);
+
+/** Blends by which a pixel without opacity leaves what is behind it as it is (`multiply` does not: a lit one still shines there). */
+const BLEND_LEAVES = new Set(['alpha', 'additive']);
+
+/**
+ * A pixel of a particle's picture where nothing is ends before it is lit. More than half of a puff of smoke's square
+ * is empty, and two thirds of a flame's: they were shaded as the rest is, and then blended in as nothing.
+ */
+function endEmptyPixels(m: THREE.NodeMaterial, blend: string): void {
+  if (BLEND_LEAVES.has(blend) && pageFlagOn(pageSearch(), EFFECT_HOLES_URL_PARAM)) m.alphaTestNode = NOTHING;
+}
+
 /**
  * A particle material reads the light volume as a particle (when it is lit at all): once a vertex at `centre` (the
  * particle's centre in world space; absent: each vertex where it is), not once a pixel.
@@ -333,6 +352,7 @@ class BillboardRenderer implements OutputRenderer {
       together(t);
     });
     applyBlend(material, shape.blend);
+    endEmptyPixels(material, shape.blend);
     this.geometry = particleGeometry(new THREE.PlaneGeometry(1, 1), src.attributes());
     this.object = new THREE.Mesh(this.geometry, material);
     this.object.frustumCulled = false;
