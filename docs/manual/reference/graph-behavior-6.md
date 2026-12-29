@@ -1,8 +1,31 @@
-# Graph: Visual script (part 6, from Look at a point (`api.senses.look`))
+# Graph: Visual script (part 6, from Forget somebody (`api.senses.forget`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-senses-forget"></a>
+### Forget somebody (`api.senses.forget`)
+
+Somebody forgets somebody, or everybody. No event tells of it. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `other` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `other` | other | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-senses-look"></a>
 ### Look at a point (`api.senses.look`)
@@ -200,6 +223,7 @@ Inputs:
 - `point` (vector)
 - `targetOffset` "target offset" (vector)
 - `rotateSpeed` "rotate speed" (number)
+- `tiltSpeed` "tilt speed" (number)
 - `pointerSpeed` "pointer speed" (number)
 - `lean` (number)
 
@@ -1388,31 +1412,3 @@ This game can host others (a desktop build; a page in a browser cannot).
 Outputs:
 
 - `value` (boolean)
-
-<a id="node-behavior--api-online-host"></a>
-### Host game (`api.online.host`)
-
-Host this game on the network and join it. False: this machine cannot.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `name` (string)
-- `password` (string)
-- `maxPlayers` "max players" (number)
-- `port` (number)
-- `continue` (boolean)
-- `options` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | name | string | `""` | ≤ 256 chars |
-| `password` | password | string | `""` | ≤ 256 chars |
-| `continue` | continue | boolean | `false` |  |

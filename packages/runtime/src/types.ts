@@ -86,6 +86,8 @@ export interface Runtime {
   entityFieldsState?(): string | null;
   /** The sounds scripts played since the last call. The audio intent log's commands. */
   takeAudioRequests?(): import('./audio-mixer').AudioCommand[];
+  /** What the world does to the sounds that play: how muffled each is and how the place round each ear echoes (null: the project wants neither; in the worker it is asked there). Presentation only. */
+  readonly sound?: { hear(ask: import('./runtime-sound').HearAsk): import('./runtime-sound').HearAnswer | null | Promise<import('./runtime-sound').HearAnswer | null> };
   /** The audio intent log's deterministic state (digests; null while scripts never used audio). */
   audioState?(): Record<string, unknown> | null;
   /** The effect requests (scripts, effect-component signals, gameplay hooks) since the last call; the adapter plays them. */

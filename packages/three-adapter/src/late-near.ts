@@ -22,6 +22,9 @@ export interface Ordered {
   /** Its sphere in the world (x, y, z, r; null: not known). */
   readonly sphere: Float64Array | null;
   readonly wanted: number;
+  /** Whether it is left alone while nothing changes (0 and up: `shown` says whether it is in the picture). */
+  readonly rest?: number;
+  readonly shown?: boolean;
 }
 
 /** How far the front of `s` is, about: a long wall's sphere reaches far before its face, so half its radius counts. */
@@ -53,7 +56,7 @@ export function comesLate(draws: readonly (Ordered | null)[], eye: THREE.Vector3
   let farthest = 0;
   for (let i = 0; i < draws.length; i += 1) {
     const d = draws[i];
-    if (d === null || d === undefined || d.wanted !== frame || d.sphere === null) continue;
+    if (d === null || d === undefined || ((d.rest ?? -1) >= 0 ? d.shown !== true : d.wanted !== frame) || d.sphere === null) continue;
     const f = frontOf(d.sphere, eye);
     if (d.sphere[3]! < LARGE * f) continue;
     if (f < farthest - Math.max(LATE_M, LATE_PART * farthest)) return true;

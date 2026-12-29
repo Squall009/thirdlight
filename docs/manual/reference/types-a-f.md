@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to FloodValue)
+# Types (AcknowledgeBehaviorTrustArgs to FloodEdit)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -13,6 +13,20 @@ Declared in `packages/commands/src/types.ts`.
 /** `acknowledgeBehaviorTrust` args. */
 interface AcknowledgeBehaviorTrustArgs {
   sourceDigest: string;
+}
+```
+
+<a id="type-acoustics"></a>
+### Acoustics
+
+Declared in `packages/project-model/src/acoustics.ts`.
+
+```ts
+interface Acoustics {
+  /** The share of a sound half a metre of it takes, 0–1 (absent: by its density). */
+  muffle?: number;
+  /** How well it throws sound back, 0–1 (absent: by its density; ground 0.2). */
+  echo?: number;
 }
 ```
 
@@ -1645,18 +1659,5 @@ interface FloodEdit extends EditBase {
   readonly reach: number;
   /** A gas only: the metres under the level over which its density falls from full to none at the level. */
   readonly fade?: number;
-}
-```
-
-<a id="type-flood-value"></a>
-### FloodValue
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/** What a flood writes: a medium's material and role, or air (both 0), which drains. */
-interface FloodValue {
-  readonly material: number;
-  readonly role: number;
 }
 ```

@@ -401,6 +401,10 @@ const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and ove
     ], { when: when('use', 'gas') }),
     str('dressing', 'Scatter', 'The scatter whose species grow on its surfaces (a dressingId: the stored name keeps "dressing"; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants.', ID),
     obj('climb', 'Climbing', 'What a character may do with its cells, in the ground and in structures (absent: they are not marked; never with liquid or gas).', climbMarkFields('its cells')),
+    obj('acoustics', 'Acoustics', 'What a wall of it does to sound (absent: by its density; never with liquid or gas).', [
+      num('muffle', 'Muffles sound', 'How much of a sound half a metre of it takes (absent: wood 0.4, brick 0.7, stone 0.85).', { min: 0, max: 1, step: 0.05 }),
+      num('echo', 'Echo', 'How well it throws sound back into a room: 0 curtains, 1 tiles (absent: wood 0.4, stone 0.75, ground 0.2).', { min: 0, max: 1, step: 0.05 }),
+    ]),
     voxelDamage,
   ]),
 ]);
@@ -689,6 +693,11 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
         ref('load', 'Load', 'Load slots (project saves).', 'uiDocument'),
       ]),
       obj('simulate', 'While shown', 'What runs under each screen: the engine pause (no steps), or the scripts outside behavior groups (physics and grouped scripts held) — a title or menu its scripts animate.', SHELL_SCREENS.map((k) => enm(k, k.charAt(0).toUpperCase() + k.slice(1), `What runs while the ${k} screen shows.`, SHELL_SIMULATE, { default: 'pause', labels: { pause: 'Pause', scripts: 'Scripts run' } }))),
+      list('ownScreens', 'Own screens', 'Screens of the game\'s own beside those above (difficulty, credits, a mission list): the open action opens one by its name over the screen it is pressed in, and back or cancel leads back there. Drawn above every other document.', obj('*', 'Own screen', 'A named screen and its UI document.', [
+        str('screen', 'Name', 'What the open action names (lower-case letters, digits and -; not a name of the screens above).', { required: true, default: 'screen', ...ID }),
+        ref('document', 'Document', 'The UI document drawn for it.', 'uiDocument', { required: true }),
+        enm('simulate', 'While shown', 'What runs while it shows.', SHELL_SIMULATE, { default: 'pause', labels: { pause: 'Pause', scripts: 'Scripts run' } }),
+      ])),
       list('hud', 'HUD', `UI documents shown while the game plays (hidden behind the menus); bind to $flow.counters, $flow.health, $flow.prompts or script values. As many as the game needs, drawn in list order (later ones on top).`, ref('*', 'Document', 'A UI document.', 'uiDocument'), { unique: true }),
       list('scenes', 'Scene list', `The game's scenes in order, each with the spawn a kept player arrives at when it loads. Next scene (deprecated) moves along it.`, obj('*', 'Listed scene', 'A scene and where the character starts in it.', [
         scene('scene', 'Scene', 'A scene of the project.', { required: true }),

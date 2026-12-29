@@ -9,15 +9,22 @@
  * would be by now, so a tune is not begun again each time somebody comes
  * near.
  */
-import type { AudioContextLike, AudioNodeLike, AudioSpatialLike, GainNodeLike, PlaySource } from './audio';
+import type { AudioContextLike, AudioNodeLike, AudioSpatialLike, AudioVoiceInfo, GainNodeLike, PlaySource } from './audio';
 import { clearlyLouder, fadeAway, ramp, VOICE_SWAP_SECONDS } from './audio-voices';
-import { UNHEARD, type AudioSpace, type PlacedSound } from './audio-space';
+import type { Acoustics, AskedSound, HeardSound } from './audio-acoustics';
+import { r4, UNHEARD, type AudioSpace } from './audio-space';
 
 /** Audio sources that play at once: more wait, the quietest where the game is heard from first. */
 export const AUDIO_LOOP_VOICES = 16;
 
+/** How an audio source fades with distance, and what it says of walls and rooms. */
+export interface AudioSourceSpatial extends AudioSpatialLike {
+  readonly muffle?: number;
+  readonly echo?: number;
+}
+
 /** A looping emitter's place and how it fades (a panned one). */
-export interface LoopPlace extends PlacedSound {
+export interface LoopPlace extends HeardSound {
   position: [number, number, number];
   spatial: AudioSpatialLike;
 }
@@ -43,6 +50,7 @@ interface WantedLoop {
 
 export interface LoopVoicesConfig {
   readonly space: AudioSpace;
+  readonly acoustics: Acoustics;
   /** The context sounds play in now (null: none yet, or not unlocked). */
   readonly context: () => AudioContextLike | null;
   /** A new source for a loop's file, held for `holder` (null: not ready, or it cannot be read). */
@@ -69,7 +77,7 @@ export class LoopVoices {
   constructor(private readonly config: LoopVoicesConfig) {}
 
   /** A loop at a gain (null: it stops); `at` where it is, for one that is panned. */
-  set(key: string, assetId: string | null, gain: number, at?: { readonly position: readonly number[]; readonly spatial: AudioSpatialLike }): void {
+  set(key: string, assetId: string | null, gain: number, at?: { readonly position: readonly number[]; readonly spatial: AudioSourceSpatial }): void {
     const before = this.wanted.get(key);
     if (assetId === null) {
       if (before === undefined) return;
@@ -117,6 +125,18 @@ export class LoopVoices {
     return [...this.wanted].flatMap(([key, w]) => (w.live === null ? [] : [{ key, assetId: w.assetId, source: w.live.source, gain: w.live.gain, place: w.place }]));
   }
 
+  /** The playing ones that are panned, as the audio observation lists them. */
+  observed(): AudioVoiceInfo[] {
+    return this.playing().flatMap(({ key, assetId, source, gain, place }) =>
+      place === null ? [] : [{ handle: 0, key, assetId, bus: 'sfx' as const, state: 'playing' as const, loop: true, gain: r4(gain.gain.value), rate: r4(source.rate), ...this.config.space.infoOf(place, place.spatial, place.position), muffled: r4(place.muffled ?? 0) }],
+    );
+  }
+
+  /** The panned ones, as the world is asked about them. */
+  asked(): AskedSound[] {
+    return this.playing().flatMap(({ key, gain, place }) => (place === null ? [] : [{ sound: place, at: place.position, gain: gain.gain.value, of: key }]));
+  }
+
   get playingCount(): number {
     return this.live;
   }
@@ -140,10 +160,10 @@ export class LoopVoices {
     return w.gain * (w.place === null ? 1 : this.config.space.gainAt(w.place.spatial, w.place.position));
   }
 
-  private place(w: WantedLoop, position: readonly number[], spatial: AudioSpatialLike): void {
+  private place(w: WantedLoop, position: readonly number[], spatial: AudioSourceSpatial): void {
     const at: [number, number, number] = [position[0] ?? 0, position[1] ?? 0, position[2] ?? 0];
     if (w.place === null) {
-      w.place = { panner: null, by: UNHEARD, position: at, spatial };
+      w.place = { panner: null, by: UNHEARD, way: null, muffled: null, position: at, spatial, muffle: spatial.muffle, echo: spatial.echo };
       return;
     }
     w.place.position = at;
@@ -164,9 +184,8 @@ export class LoopVoices {
       gain.gain.value = 0;
       ramp(gain, w.gain, fade, ctx);
     } else gain.gain.value = w.gain;
-    const panner = w.place === null ? null : this.config.space.pannerFor(w.place, ctx, w.place.spatial, w.place.position);
-    if (panner !== null) gain.connect(panner);
-    (panner ?? gain).connect(this.config.out(ctx));
+    if (w.place === null) gain.connect(this.config.out(ctx));
+    else this.config.acoustics.wire(ctx, w.place, gain, 'sfx', this.config.out(ctx), w.place.position);
     const now = ctx.currentTime ?? 0;
     source.start(w.since === null ? 0 : now - w.since);
     w.since ??= now;
@@ -178,7 +197,6 @@ export class LoopVoices {
 
   private silence(key: string, w: WantedLoop, swapped: boolean): void {
     const { live, place } = w;
-    const panner = place?.panner ?? null;
     const holder = `loop:${key}/${w.turn}`;
     if (live === null) {
       this.config.letGo(holder);
@@ -186,11 +204,12 @@ export class LoopVoices {
     }
     w.turn += 1;
     w.live = null;
-    if (place !== null) place.panner = null;
+    const unwire = place === null ? () => undefined : this.config.acoustics.unwire(place);
+    if (place !== null) place.muffled = null;
     this.live -= 1;
     const letGo = (): void => this.config.letGo(holder);
     if (swapped) {
-      fadeAway(this.config.context(), live.source, live.gain, panner, letGo);
+      fadeAway(this.config.context(), live.source, live.gain, unwire, letGo);
       return;
     }
     try {
@@ -199,7 +218,7 @@ export class LoopVoices {
       // already stopped
     }
     live.gain.disconnect?.();
-    panner?.disconnect?.();
+    unwire();
     letGo();
   }
 }

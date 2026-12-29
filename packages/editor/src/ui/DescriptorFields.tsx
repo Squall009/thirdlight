@@ -81,6 +81,8 @@ export interface FieldContext extends PickerData {
   readonly lightLayerNames?: readonly string[];
   /** The project's quality levels (a button may set one). */
   readonly qualityLevels: readonly LevelName[];
+  /** The game shell's own screens (a button may open one). */
+  readonly ownScreens?: readonly string[];
 }
 
 export type Edit = (path: FieldPath, next: unknown) => void;

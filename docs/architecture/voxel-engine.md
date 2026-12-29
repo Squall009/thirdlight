@@ -285,7 +285,10 @@ page in the same commit.
   objects' overlay, composed at read, always the top row), `heightmap` (an imported image's surface), `biome` (a
   biome id per 1 m column, blended across its border with noise, each biome's first rule that holds on the composite
   below giving the material of the top surface to its depth; a biome's rule change recompiles the regions whose grid
-  headers list it); `stamp` has a row the compile does not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
+  headers list it), `city` (the region files its import wrote from a city's maps, workspace `city-maps.ts` and
+  `city-write.ts`: a column it holds a cell in is its own from its lowest cell up; it goes over the generated ground
+  and under the splines, and its world is baked to 0.5 m so distant walls keep their windows); `stamp` has a row the
+  compile does not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
   column's top surface only (an overhang's top, never the ground under it), every dither by one column hash. **Hand
   edits land only on manual layers** (`sculpt`, `height`, `paint`, `stamp`): `editVoxels` v8 names a sculpt `layer`
   (absent: the world's edit layer, the Hand edits sculpt layer made with the stack), `editLayer` v1 is a column stroke
@@ -1481,6 +1484,12 @@ what a frame asks holds until something it reads changed:
   in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
   into them is sent for the vertices written, whichever of its buffers three sent an attribute to before. Copies' columns, storage and dynamic
   attributes stay apart. The vertex layout is part of a pipeline, so a program can need one more of them for each layout.
+- *Resting draws* (`resting-draws.ts`): a recorded draw of the first pass that was what it was for 16 frames is not looked
+  for in the scene any more, nor by the lamps' list of casters: both walks pass its place among the scene's children by.
+  Its few own values (shown, material, geometry, order, shadows) are read once a frame; its sphere is tested against the
+  view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are
+  written, a decal that comes to it, and the end of its recording. Only an object with no children whose matrices its
+  owner writes can rest, and only with a program that reads nothing else of it.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part

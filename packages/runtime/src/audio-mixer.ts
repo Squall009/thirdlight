@@ -99,6 +99,12 @@ export type AudioCommand =
       /** ... or plays at this world position. */
       readonly position?: readonly [number, number, number];
       readonly spatial?: AudioSpatial;
+      /** Positional: how muffled it always is, 0–1 (absent: by what lies between it and the listener) ... */
+      readonly muffle?: number;
+      /** ... which is this much as it starts (absent: nothing). Told when the command is taken; not simulation state. */
+      readonly muffled?: number;
+      /** How much of it the listener's room echoes, 0–1 (absent: 1 with a place, else 0). */
+      readonly echo?: number;
       /** How late it may still start (ms; absent: the host's default): the caller's bound, not simulation state. */
       readonly maxLateMs?: number;
     }
@@ -226,6 +232,9 @@ export function lateBoundOf(v: unknown): number | undefined {
   return Math.round(clamp(v, 0, AUDIO_MAX_LATE_MS_LIMIT));
 }
 
+/** A share a caller gave, 0–1 (undefined: none). */
+const shareOf = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : undefined);
+
 /** Resolve a positional play's spatial options (null: not positional). */
 export function spatialOf(options: AudioPlayOptions | undefined): AudioSpatial | null {
   if (options === undefined || (options.entityId === undefined && options.position === undefined)) return null;
@@ -309,6 +318,8 @@ export class AudioMixer {
     if (spatial !== null && Array.isArray(o.position)) position = [num(o.position[0], 0), num(o.position[1], 0), num(o.position[2], 0)];
     else if (spatial !== null) position = [0, 0, 0];
     const entityId = spatial !== null && typeof o.entityId === 'string' && o.entityId.length > 0 && o.entityId.length <= 128 ? o.entityId : undefined;
+    const muffle = spatial !== null ? shareOf(o.muffle) : undefined;
+    const echo = stinger === undefined ? shareOf(o.echo) : undefined;
     const maxLateMs = lateBoundOf(stinger !== undefined ? stinger.maxLateMs : o.maxLateMs);
     this.push({
       op: 'play',
@@ -324,6 +335,8 @@ export class AudioMixer {
       ...(entityId !== undefined ? { entityId } : {}),
       ...(position !== undefined ? { position: Object.freeze(position) as readonly [number, number, number] } : {}),
       ...(spatial !== null ? { spatial } : {}),
+      ...(muffle !== undefined ? { muffle } : {}),
+      ...(echo !== undefined ? { echo } : {}),
       ...(maxLateMs !== undefined ? { maxLateMs } : {}),
     });
     if (stinger !== undefined) this.setDuck(`stinger:${handle}`, stinger.duck, stinger.fade);

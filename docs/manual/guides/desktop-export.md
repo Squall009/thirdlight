@@ -111,8 +111,10 @@ read, and it rumbles on Windows too, when the game
 
 ## Playing a build
 
-- **Window**: the game starts fullscreen. **F11** or **Alt+Enter**
-  switches between fullscreen and a window. **Esc** belongs to the game.
+- **Window**: the game starts fullscreen the first time, and later as it was
+  left. **F11** or **Alt+Enter** switches between fullscreen and a window, and
+  so does *Full screen* in the [graphics menu](../features/graphics-settings.md)
+  or a button of your own, with a gamepad too. **Esc** belongs to the game.
   Closing the window (or Alt+F4) quits. Starting the game a second time
   brings the running one to the front.
 - **Quitting**: a desktop build outside Play exposes `ctx.app.canQuit ===

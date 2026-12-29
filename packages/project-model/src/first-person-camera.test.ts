@@ -30,6 +30,15 @@ describe('the first person camera', () => {
     );
   });
 
+  it('a stick has a tilt speed, a curve and a rim of its own, on the rigs it turns', () => {
+    const stick = { tiltSpeed: 60, lookCurve: 2, rimBoost: 2, rimTime: 0.2 };
+    for (const rig of ['firstPerson', 'follow']) expect(camera({ rig, ...stick })).toEqual([]);
+    expect(camera({ rig: 'orbitPoint', ...stick })).toEqual(['field_unexpected /rimBoost', 'field_unexpected /rimTime']);
+    expect(camera({ rig: 'fixed', ...stick })).toEqual(Object.keys(stick).map((k) => `field_unexpected /${k}`));
+    expect(camera({ rig: 'follow', lookCurve: 0, rimBoost: 0.5 })).toEqual(['field_value /lookCurve', 'field_value /rimBoost']);
+    expect(Object.keys(canonicalVirtualCamera({ rimTime: 0, lookCurve: 2, showTarget: true, rig: 'firstPerson' } as VirtualCameraComponent))).toEqual(['rig', 'showTarget', 'lookCurve', 'rimTime']);
+  });
+
   it('is stored after every older field, so an older camera keeps its bytes', () => {
     const c = canonicalVirtualCamera({ showTarget: true, eyeDrop: 0.1, pixelsPerMetre: 16, pointerSpeed: 5, rig: 'firstPerson', target: 'hero' } as VirtualCameraComponent);
     expect(Object.keys(c)).toEqual(['rig', 'target', 'pixelsPerMetre', 'eyeDrop', 'pointerSpeed', 'showTarget']);

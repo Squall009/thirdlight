@@ -26,6 +26,8 @@ export interface GraphicsNeedsSources {
   /** The looks of the scenes read so far. */
   readonly looks: ReadonlyMap<string, LookLike | null>;
   readonly runtime: () => Pick<Runtime, 'sceneSet' | 'readEnvironmentBlend'> | null;
+  /** The page can take the whole screen and give it back. */
+  readonly window?: () => boolean;
   /** The picture is drawn with WebGPU. */
   readonly webgpu: () => boolean;
   /** The project draws its pixels sharp (the player may turn it off). */
@@ -86,9 +88,9 @@ export function graphicsNeeds(o: GraphicsNeedsSources): () => ReadonlySet<Graphi
       addEntities(seen, scenes?.spawned ?? []);
     }
     // What changes both ways: the machine's, and the player's own.
-    const [webgpu, dense, sharp] = [o.webgpu(), (globalThis.devicePixelRatio ?? 1) > 1, o.sharpNow()];
-    const key = `${seen.size}|${webgpu}|${dense}|${sharp}`;
-    if (given?.key !== key) given = { key, needs: new Set([...seen, ...(webgpu ? (['webgpu'] as const) : []), ...(dense ? (['dense'] as const) : []), ...(sharp ? [] : (['smooth'] as const))]) };
+    const [window, webgpu, dense, sharp] = [o.window?.() === true, o.webgpu(), (globalThis.devicePixelRatio ?? 1) > 1, o.sharpNow()];
+    const key = `${seen.size}|${window}|${webgpu}|${dense}|${sharp}`;
+    if (given?.key !== key) given = { key, needs: new Set([...seen, ...(window ? (['window'] as const) : []), ...(webgpu ? (['webgpu'] as const) : []), ...(dense ? (['dense'] as const) : []), ...(sharp ? [] : (['smooth'] as const))]) };
     return given.needs;
   };
 }

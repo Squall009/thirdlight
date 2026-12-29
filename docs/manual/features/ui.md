@@ -62,7 +62,8 @@ exported games.
   frames (a press, moves, a release). The ghost's look in browsers is unverified (no picture taken).
 - Keyboard and gamepad move the focus (spatial or explicit `nav`), Enter / pad
   A presses, Backspace / pad B runs the document's cancel action; the mouse
-  hovers and clicks. A menu press belongs to the document focused when it went down: one made while no document had
+  hovers and clicks. The mouse takes the focus only when it has moved: a menu that opens under a resting mouse
+  leaves the focus with the pad. A menu press belongs to the document focused when it went down: one made while no document had
   the focus (a walk's stick, an A held as a dialogue opens) never acts in the document that opens after it.
 - A text field typing holds the game's keys; when it lets the focus go (Enter, Escape, a script or the pad moving
   the focus, the field hidden or removed) the keyboard goes back to the game with no click.

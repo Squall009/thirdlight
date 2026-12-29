@@ -744,6 +744,7 @@ export { brushPlantsOf, canonicalPlantOverrides, changedLargeAreaBoxes, changedL
 export { canonicalVoxelKit, canonicalVoxelKits, validateVoxelKit, validateVoxelKits, voxelKitFormatOf, voxelKitImages, voxelKitMeshes, KIT_LIMITS, KIT_MATERIAL_TEXTURE_SLOTS, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS, type VoxelKit, type VoxelKitDamage, type VoxelKitImage, type VoxelKitJson, type VoxelKitMesh, type VoxelKitSlot, type VoxelKitSlotMesh } from './voxel-kit';
 export { GAME_DATA_DEPTH_MAX, isGameData, validateGameData, type GameDataJson } from './game-data';
 export { canonicalMaterialPhysical, canonicalMaterialProfile, canonicalMaterialProfiles, ENGINE_MATERIAL_PROFILES, materialProfilesOf, mergeGameData, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS, resolveMaterialPhysical, validateMaterialPhysical, validateMaterialProfile, validateMaterialProfiles, withProfileGameData, withResolvedPhysics, type MaterialGameData, type MaterialPhysical, type MaterialProfile, type PhysicalValues, type ResolvedPhysical } from './material-profiles';
+export { ACOUSTICS_FIELDS, acousticsOf, colliderMuffleOf, OBJECT_ACOUSTICS, soundStrengthOf, type Acoustics } from './acoustics';
 export { boundVoxelKits, canonicalMaterialVoxel, freeVoxelId, newMaterialId, resolvedVoxelParts, isVoxelBlendMetres, isVoxelMaterial, MATERIAL_BADGES, materialBadges, MATERIAL_FAMILIES, materialFamilyOf, voxelMaterialInfos, type MaterialBadge, type VoxelMaterialInfo, mergeMaterialVoxel, namedVoxelIds, validateMaterialVoxel, validateVoxelMaterialRules, VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, voxelGasLook, type VoxelGasLookResolved, voxelSurfaceSet, voxelSoundRefs, voxelTextureRefs, voxelTileMetresDefault, voxelUseTakesKit, voxelDamageInfos, voxelDamageLooks, voxelDressingIds, type VoxelGasLook, type BindableKit, type BindableMaterial, type MaterialFamily, type MaterialVoxel, type VoxelMaterialUse, type VoxelSurface, type VoxelTextureMap, type VoxelTextureSet } from './voxel-materials';
 export { canonicalVoxelDamage, DAMAGE_EDGES, damageLooksOf, validateVoxelDamage, VOXEL_DAMAGE_FIELDS, VOXEL_DAMAGE_LIMITS, voxelBreakInsides, voxelDamageInfo, voxelDamageProblems, voxelDamageRefs, type DamageEdge, type VoxelDamage, type VoxelDamageInfo, type VoxelDamageLook, type VoxelRubble } from './voxel-damage';
 export { canonicalVoxelFluid, FLUID_DEFAULTS, FLUID_FIELDS, FLUID_GROUPS, FLUID_PRESET_MAX_LENGTH, mergeVoxelFluid, resolveVoxelFluid, validateVoxelFluid, voxelFluidRefs, waterParamsAsFluid, type FluidGroup, type ResolvedVoxelFluid, type VoxelFluid } from './voxel-fluid';
@@ -936,7 +937,7 @@ export { aimShare, dynamicParts, type DynamicPart, type OutlinePoint, type Scree
 export { SERVER_SETTINGS_FILE, defaultServerSettings, hostedServerSettings, readServerSettings, serverGameOf, serverSettingsText, type HostedSettings, type ServerGame, type ServerManifest, type ServerSettings, type ServerSettingsResult } from './server-settings';
 export { GAME_OPTION_FIELDS, GAME_OPTION_TYPES, ONLINE_DEFAULTS, ONLINE_FIELDS, ONLINE_LIMITS, canonicalOnline, gameOptionProblem, gameOptionValues, resolveOnline, validateOnline, validateOnlineReferences, type GameOption, type GameOptionType, type GameOptionValue, type OnlineConfig, type ResolvedOnline } from './online';
 export { SHARED_KINDS, SHARING_FIELDS, SHARING_WAYS, canonicalSharing, sharedObjects, sharingOf, validateSharingComponent, type SharedObject, type SharingComponent, type SharingObject, type SharingWay } from './sharing';
-export { SHELL_FIELDS, SHELL_SCREENS, SHELL_SIMULATE, canonicalShell, validateShell, validateShellReferences, type GameShell, type ShellScene, type ShellScreen, type ShellSimulate } from './shell';
+export { SHELL_FIELDS, SHELL_SCREENS, SHELL_SIMULATE, canonicalShell, validateShell, validateShellReferences, type GameShell, type ShellOwnScreen, type ShellScene, type ShellScreen, type ShellSimulate } from './shell';
 export { CHARACTER_FEEDS, type AnimatorFed, type AnimatorFeed } from './animator-feeds';
 // The old modelAnimation profile becomes an animator controller on open.
 export { glbClipDurations, LEGACY_CROSSFADE_SECONDS, LEGACY_RUN_SPEED_EPS, migrateModelAnimations, type ClipDurationOf, type ModelAnimationMigration } from './animator-migrate';
@@ -1257,9 +1258,14 @@ export {
   saveWorldMode,
   SAVE_THUMBNAIL_DEFAULT,
   SETTINGS_ENGINE_BINDINGS,
+  SETTINGS_LOOK_BINDINGS,
   SETTINGS_PAD_BINDINGS,
   SETTINGS_VOLUME_BINDINGS,
+  isLookBinding,
+  isLookSwitch,
   isPadBinding,
+  LOOK_SPEED_RANGE,
+  lookSettingsOf,
   isVolumeBinding,
   padStrengthOf,
   PROJECT_SAVE_FORMAT,
@@ -1269,7 +1275,9 @@ export {
   settingsDocumentOf,
   settingsValueFits,
   validateSaveSchema,
+  type LookSettings,
   type SaveMigration,
+  type SettingsLookBinding,
   type SaveSchema,
   type SaveSection,
   type SaveThumbnail,

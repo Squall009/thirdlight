@@ -34,6 +34,7 @@ import { type HeldRecord, type SplineChangeReport } from './voxel-spline-writes'
 import { type VoxelWorldManifest } from './voxel-world-manifest';
 import type { VoxelLayer } from './voxel-world-layers';
 import type { BiomeMapReport } from './biome-map';
+import type { CityReport } from './city-write';
 
 /** Answers kept (per world, per project's line) for request ids sent again: enough for a client's retries in flight, small enough to hold for the process's life. */
 export const ANSWERS_KEPT = 256;
@@ -105,6 +106,21 @@ export type VoxelWorldOpArgs =
        * the project's line; the answer's `biomeMap` is the colour report.
        */
       args: { world: string; layer?: number } & BiomeMapArgs;
+    }
+  | {
+      op: 'importCity';
+      /**
+       * A city's maps (a folder of the game: `ground.png`, `buildings.png`, `roofs.png`, `surface.png` and the table
+       * `city.json`) written into a city layer of the world: its ground, its surfaces and every building's walls,
+       * windows, floors and roof. The layer is `layer`, else the one made from the same folder, else a new one over the
+       * generated ground, under the splines and the hand edits; a world that is no stack becomes one first. In the
+       * columns the maps cover the ground below is replaced. `origin` (metres, whole 0.5 m) places the north-west
+       * corner (default: the table's). `materials` binds the table's names to voxel material ids; a name left out takes
+       * the project's material of that name. `under` is the terrain material below the ground's top metre (null or left
+       * out: each column's own surface). Left out, `origin`, `materials` and `under` stay as the layer had them. One
+       * undo step; the answer's `city` counts what was built and warns of what the maps hold that was likely not meant.
+       */
+      args: { world: string; folder: string; layer?: number; origin?: [number, number]; materials?: Record<string, number>; under?: number | null };
     }
   | {
       op: 'importHeightmap';
@@ -535,6 +551,8 @@ export interface VoxelCommandApplied {
   readonly materials?: Readonly<Record<string, number>>;
   /** `importBiomeMap` (and a layers start with a biome map): the map's colour report (biome-map.ts). */
   readonly biomeMap?: BiomeMapReport;
+  /** `importCity`: what the maps held and what was built (city-write.ts). */
+  readonly city?: CityReport;
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
   /** The prop overlays' writes that followed the step (each its own answer, on the editor's feed too). */

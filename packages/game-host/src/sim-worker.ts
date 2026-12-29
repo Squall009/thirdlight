@@ -307,6 +307,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         return q.rays.map((ray) => physics?.raycast?.(ray.origin, ray.dir, ray.maxDistance) ?? null);
       case 'overlap':
         return physics?.overlap?.(q.shape, q.at) ?? [];
+      case 'hear':
+        return rt.sound?.hear(q.ask) ?? null;
       case 'behaviorProperties':
         return (rt as { behaviorProperties?: (id: string) => unknown }).behaviorProperties?.(q.entityId) ?? [];
       case 'diagnostics':

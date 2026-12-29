@@ -1,8 +1,36 @@
-# Script API types (from `VoxelEditResult`)
+# Script API types (from `VoxelRegion`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-voxel-region"></a>
+## `VoxelRegion`
+
+```ts
+/**
+ * Where a read or change applies, in world metres: the cell holding a
+ * point, every cell a box touches, or every cell whose centre lies within a
+ * ball.
+ */
+export type VoxelRegion =
+  | { readonly at: readonly [number, number, number] }
+  | { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }
+  | { readonly center: readonly [number, number, number]; readonly radius: number };
+```
+
+<a id="script-type-voxel-write"></a>
+## `VoxelWrite`
+
+```ts
+/** The voxel `set` writes: shape absent is full, wetness absent is dry. */
+export interface VoxelWrite {
+  readonly material: number;
+  readonly role: number;
+  readonly shape?: number;
+  readonly wetness?: number;
+}
+```
 
 <a id="script-type-voxel-edit-result"></a>
 ## `VoxelEditResult`
@@ -564,6 +592,18 @@ export interface ClimbMark {
   walls?: boolean;
   /** A character jumps over it where it is low enough (absent: true). */
   vault?: boolean;
+}
+```
+
+<a id="script-type-acoustics"></a>
+## `Acoustics`
+
+```ts
+export interface Acoustics {
+  /** The share of a sound half a metre of it takes, 0–1 (absent: by its density). */
+  muffle?: number;
+  /** How well it throws sound back, 0–1 (absent: by its density; ground 0.2). */
+  echo?: number;
 }
 ```
 

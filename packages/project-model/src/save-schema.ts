@@ -98,8 +98,8 @@ export function saveSlotMetaProblem(v: unknown): string | null {
 export const SAVE_SECTIONS = ['grid', 'materials', 'spawned', 'storage', 'environment', 'dialogue', 'components', 'world'] as const;
 export type SaveSection = (typeof SAVE_SECTIONS)[number];
 
-/** Engine settings a settings field may drive (the host applies them): the volumes, the quality level and every graphics setting over it, the gamepad's. */
-export const SETTINGS_ENGINE_BINDINGS = ['master', 'music', 'sfx', 'ui', 'voice', 'quality', ...GRAPHICS_SETTING_KEYS, 'padStyle', 'rumble', 'triggerEffects'] as const;
+/** Engine settings a settings field may drive (the host applies them): the volumes, the quality level and every graphics setting over it, the gamepad's, and how the player looks around. */
+export const SETTINGS_ENGINE_BINDINGS = ['master', 'music', 'sfx', 'ui', 'voice', 'quality', ...GRAPHICS_SETTING_KEYS, 'padStyle', 'rumble', 'triggerEffects', 'stickLookSpeed', 'stickLookInvert', 'mouseLookSpeed', 'mouseLookInvert'] as const;
 export type SettingsEngineBinding = (typeof SETTINGS_ENGINE_BINDINGS)[number];
 /** The bindings that are a volume (a number 0–1): the master over every bus, and each bus. */
 export const SETTINGS_VOLUME_BINDINGS = ['master', 'music', 'sfx', 'ui', 'voice'] as const satisfies readonly SettingsEngineBinding[];
@@ -109,6 +109,28 @@ export const isVolumeBinding = (b: unknown): b is SettingsVolumeBinding => (SETT
 export const SETTINGS_PAD_BINDINGS = ['rumble', 'triggerEffects'] as const satisfies readonly SettingsEngineBinding[];
 export type SettingsPadBinding = (typeof SETTINGS_PAD_BINDINGS)[number];
 export const isPadBinding = (b: unknown): b is SettingsPadBinding => (SETTINGS_PAD_BINDINGS as readonly unknown[]).includes(b);
+/** How the player looks around, over what each camera has: how many times as fast a stick and the mouse turn it (numbers), and whether up looks down (bools). */
+export const SETTINGS_LOOK_BINDINGS = ['stickLookSpeed', 'stickLookInvert', 'mouseLookSpeed', 'mouseLookInvert'] as const satisfies readonly SettingsEngineBinding[];
+export type SettingsLookBinding = (typeof SETTINGS_LOOK_BINDINGS)[number];
+export const isLookBinding = (b: unknown): b is SettingsLookBinding => (SETTINGS_LOOK_BINDINGS as readonly unknown[]).includes(b);
+/** The look bindings that are a switch. */
+export const isLookSwitch = (b: SettingsLookBinding): boolean => b === 'stickLookInvert' || b === 'mouseLookInvert';
+/** How many times as fast a player may have the look turn, and what a step of the `setSetting` action changes. */
+export const LOOK_SPEED_RANGE = Object.freeze({ min: 0.1, max: 5, step: 0.1 });
+
+/** How the player looks around, as their settings document has it (what no field drives: as the camera has it). */
+export interface LookSettings {
+  readonly stick: { readonly speed: number; readonly invert: boolean };
+  readonly mouse: { readonly speed: number; readonly invert: boolean };
+}
+export function lookSettingsOf(fields: readonly SettingsField[], values: Readonly<Record<string, SettingsFieldValue>>): LookSettings {
+  const read = (binding: SettingsLookBinding): SettingsFieldValue | undefined => {
+    const field = fields.find((f) => f.engine === binding);
+    return field === undefined ? undefined : values[field.key];
+  };
+  const of = (speed: SettingsFieldValue | undefined, invert: SettingsFieldValue | undefined): LookSettings['stick'] => ({ speed: typeof speed === 'number' ? speed : 1, invert: invert === true });
+  return { stick: of(read('stickLookSpeed'), read('stickLookInvert')), mouse: of(read('mouseLookSpeed'), read('mouseLookInvert')) };
+}
 /** How strong a stored or sent value of a pad binding makes it: a switch (on: 1, as the game asks for it), or a number 0–1 (undefined: neither). */
 export const padStrengthOf = (v: unknown): number | undefined => (typeof v === 'boolean' ? Number(v) : typeof v === 'number' && v >= 0 && v <= 1 ? v : undefined);
 
@@ -143,7 +165,9 @@ export interface SettingsField {
    * a graphics setting (`GRAPHICS_SETTINGS`), laid over the quality level: a switch is a bool, a setting with a range a number inside it, any
    * setting an enum of its values (frameRateCap: 30/60/120/none; ambientOcclusion: off/ssao/gtao);
    * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown;
-   * rumble, triggerEffects: a bool, or a number 0–1, how strongly the gamepad answers).
+   * rumble, triggerEffects: a bool, or a number 0–1, how strongly the gamepad answers;
+   * stickLookSpeed, mouseLookSpeed: a number 0.1–5, how many times as fast as the camera has it a stick or the mouse
+   * turns the view; stickLookInvert, mouseLookInvert: a bool, up looks down).
    *
    * textureMemory scales the cache-like GPU budgets: it lowers the machine's, and raises it only where the figure the
    * GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none), a shared GPU's
@@ -207,6 +231,7 @@ function graphicsFieldProblem(key: GraphicsSettingKey, f: Record<string, unknown
 export function drivingField(engine: SettingsEngineBinding, levels: readonly { readonly id: string }[] = DEFAULT_QUALITY_LEVELS): Pick<SettingsField, 'type' | 'default' | 'min' | 'max' | 'values'> {
   if (engine === 'quality') return { type: 'enum', values: [QUALITY_AUTOMATIC, ...levels.map((l) => l.id)], default: QUALITY_AUTOMATIC };
   if (engine === 'padStyle') return { type: 'enum', values: [...PAD_STYLES], default: 'auto' };
+  if (isLookBinding(engine)) return isLookSwitch(engine) ? { type: 'bool', default: false } : { type: 'number', min: LOOK_SPEED_RANGE.min, max: LOOK_SPEED_RANGE.max, default: 1 };
   if (!isGraphicsSetting(engine)) return { type: 'number', min: 0, max: 1, default: 1 };
   const { choices, range } = graphicsSetting(engine);
   const value = graphicsValue(engine, qualityLevelOf(DEFAULT_QUALITY_LEVELS, null), graphicsBaseOf(null));
@@ -248,6 +273,11 @@ function validateField(f: unknown, path: string, errors: ModelErrorV2[]): void {
       if (wanted !== null) errors.push(bad(`${path}/engine`, engine, `a field driving "${graphicsSetting(engine).label}" is ${wanted}`, wanted));
     } else if (engine === 'padStyle') {
       if (type !== 'enum' || !Array.isArray(f['values']) || !f['values'].every((v) => (PAD_STYLES as readonly unknown[]).includes(v))) errors.push(bad(`${path}/engine`, engine, `a field driving the pad button style is an enum of ${PAD_STYLES.join(', ')}`, `an enum of ${PAD_STYLES.join(' | ')}`));
+    } else if (isLookBinding(engine)) {
+      const { min, max } = LOOK_SPEED_RANGE;
+      const wanted = isLookSwitch(engine) ? 'a bool' : `a number with min ≥ ${min} and max ≤ ${max}`;
+      const fits = isLookSwitch(engine) ? type === 'bool' : type === 'number' && (f['min'] === undefined || (f['min'] as number) >= min) && (f['max'] === undefined || (f['max'] as number) <= max);
+      if (!fits) errors.push(bad(`${path}/engine`, engine, `a field driving ${engine} is ${wanted}`, wanted));
     } else if (engine === 'quality') {
       // Which levels the project has is the environment's (content.ts checks the two together).
       if (type !== 'enum' || !Array.isArray(f['values']) || !f['values'].every((v) => typeof v === 'string' && QUALITY_LEVEL_ID_RE.test(v))) errors.push(bad(`${path}/engine`, engine, 'a field driving the quality is an enum of quality level ids (the project\'s levels: low, medium and high unless it lists its own)', 'an enum of level ids'));
@@ -371,8 +401,9 @@ export function settingsDocumentOf(fields: readonly SettingsField[], stored: unk
   return out;
 }
 
-/** A field with the implied 0–1 range of a volume, or of how strongly a gamepad answers. */
+/** A field with the implied range of what it drives: 0–1 for a volume or how strongly a gamepad answers, how many times as fast for the look. */
 export function effectiveField(f: SettingsField): SettingsField {
+  if (f.type === 'number' && isLookBinding(f.engine)) return { ...f, min: f.min ?? LOOK_SPEED_RANGE.min, max: f.max ?? LOOK_SPEED_RANGE.max };
   return f.type === 'number' && (isVolumeBinding(f.engine) || isPadBinding(f.engine)) ? { ...f, min: f.min ?? 0, max: f.max ?? 1 } : f;
 }
 

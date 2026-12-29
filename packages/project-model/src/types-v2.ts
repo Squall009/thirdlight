@@ -206,6 +206,8 @@ export interface ColliderComponent {
   camera?: ColliderCameraMode;
   /** Whether those who notice others (`senses`) see through it (absent: they do not). */
   sight?: ColliderSightMode;
+  /** How much of a sound is gone behind it, 0 (a fence) to 1 (absent: a closed door, 0.5; acoustics.ts). */
+  muffle?: number;
 }
 
 /**
@@ -356,6 +358,8 @@ export interface ControllerComponent {
   pushStrength?: number;
   /** It faces where the live camera looks while that camera follows it, moving or not (absent: false; over `faceMovement`). */
   faceView?: boolean;
+  /** 3D: a press of the run input switches the run on and off, and letting go of the move input ends it (absent: false, it lasts while held). */
+  runToggle?: boolean;
   /** The slot of the player who drives it (players.ts; absent: 1, the first). */
   player?: number;
   /** The plane the character is locked to (absent: its scene's default plane, else free; null: free). */
@@ -599,7 +603,7 @@ export interface PrefabComponentsV4Extra {
   netTransform?: EntityComponentsV3['netTransform'];
   climbable?: EntityComponentsV3['climbable'];
   ledge?: EntityComponentsV3['ledge'];
-  audioSource?: { assetId: string; volume: number; range: number; distanceModel?: 'linear' | 'inverse' | 'exponential'; refDistance?: number; rolloff?: number };
+  audioSource?: { assetId: string; volume: number; range: number; distanceModel?: 'linear' | 'inverse' | 'exponential'; refDistance?: number; rolloff?: number; muffle?: number; echo?: number };
   faceMovement?: import('./blocks').FaceMovementComponent;
   /** A player character, its spawn, lights and cameras: a prefab holds what a scene object can (`PREFAB_V4_COMPONENTS`). */
   controller?: EntityComponentsV3['controller'];

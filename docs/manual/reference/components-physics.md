@@ -60,6 +60,7 @@ A solid shape the player stands on and bumps into (a box, a sphere, a capsule, a
 | `layers` | list of string, identifier, 1–32 chars, 1–16 items, distinct |  |  | **Collision layers.** The collision layers it is in (3D; absent: "default"). Script queries filter by layer; name layers in the project's collision layers. (scripts read) |
 | `camera` | enum: `stop`, `pass` |  |  | **Follow camera.** What a follow camera does when this comes between it and its target: stops in front of it, or looks past it and stays where it is. Absent: it looks past people, animals and loose objects (a physics body) and stops at everything else. (scripts read; choices: `stop` = Stops in front, `pass` = Looks past) |
 | `sight` | enum: `stop`, `pass` |  |  | **Eyes.** Whether those who notice others (Senses) see through it: a pane of glass, a fence, a net. Absent: it hides who is behind it. (scripts read; choices: `stop` = Stop at it, `pass` = See through it) |
+| `muffle` | number |  | 0 – 1, step 0.05 | **Muffles sound.** How much of a sound is gone behind it: 0 a fence, 1 nothing comes through. Absent: 0.5, a closed door. (scripts read) |
 
 Scene-view handles:
 
@@ -192,6 +193,7 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 | `moveAction` | string, identifier, 1–32 chars | `"move"` |  | **Move action.** The input action (an axis) that moves it. (scripts read; format identifier) |
 | `jumpAction` | string, identifier, 1–32 chars | `"jump"` |  | **Jump action.** The input action (a button) that makes it jump. (scripts read; format identifier) |
 | `runAction` | string, identifier, 1–32 chars | `"run"` |  | **Run action.** The input action (a button) that makes it run while held. (scripts read; format identifier) |
+| `runToggle` | bool | `false` |  | **Run switches.** A press of the run input switches the run on and off, and letting go of the move input ends it (off: it lasts while the input is held). (scripts read) |
 | `player` | int | `1` | 1 – 64, step 1 | **Player.** The number of the player who drives it (1: the first). In a game of several players it waits outside the game until that player joins, and reads that player's devices. (scripts read) |
 | `climbSpeed` | number | `2` | 0.1 – 50, step 0.1, m/s | **Climb speed.** How fast it moves inside a climb volume (up/down along it, sideways across it; jump leaves) and over a wall it climbs. (scripts read) |
 | `climbAction` | string, identifier, 1–32 chars |  |  | **Climb action.** The input action (an axis) that climbs: its value, or a 2D axis' up/down (absent: the move action's up/down — a 2D project whose move is left/right only names another action here). (scripts read; format identifier) |

@@ -15,7 +15,7 @@
  *   stick turns them at a speed. Both turn less while the view is zoomed in,
  *   by as much as the picture is enlarged.
  */
-import { FIRST_PERSON_PITCH_DEFAULTS, VIRTUAL_CAMERA_DEFAULTS } from '@thirdlight/project-model';
+import { FIRST_PERSON_PITCH_DEFAULTS, VIRTUAL_CAMERA_DEFAULTS, type LookSettings } from '@thirdlight/project-model';
 
 import type { ActionFrame, ActionValue } from './actions';
 import type { CameraWorld, VirtualCameraData } from './camera-brain';
@@ -48,16 +48,22 @@ export interface FirstPersonState {
 /** How fast a camera turns: degrees a second at full input, and degrees for 100 pixels of mouse movement (null: the pointer turns it as an input at that speed). */
 export interface LookSpeeds {
   readonly rotate: number;
+  readonly tilt: number;
   readonly pointer: number | null;
 }
 
+/** What a camera's look keeps between steps: how far it is on the way to the faster turn at a stick's rim (0–1). */
+export interface LookState {
+  readonly speeds: LookSpeeds;
+  rim: number;
+}
+
 /** The camera's own values the rig turns and reads (the brain's state of it). */
-export interface FirstPersonCamera {
+export interface FirstPersonCamera extends LookState {
   readonly data: VirtualCameraData;
   /** Whose eyes it looks through (null: nobody's). */
   readonly follows: string | null;
   readonly targetOffset: V3;
-  readonly speeds: LookSpeeds;
   yaw: number;
   pitch: number;
   /** Its field of view now, and as authored (degrees). */
@@ -77,6 +83,8 @@ const TRAIL_MAX = 0.5;
  * what is held in their view, once it has left them.
  */
 const INSIDE_TARGET = 0.5;
+/** How far out a stick counts as at its rim: worn ones stop short of all the way, most of all to the corners. */
+const RIM = 0.92;
 /** The eased lean's fastest, in full leans per lean time: the slope of the ease at its middle. */
 const LEAN_PEAK_SPEED = 1.5;
 /** The view a pointer movement counted in shares of it is turned into pixels with before the host has said how large it is. */
@@ -100,37 +108,71 @@ export function firstPersonPitch(d: VirtualCameraData): { readonly start: number
 
 /** A camera's look speeds as its data has them. */
 export function lookSpeedsOf(d: VirtualCameraData): LookSpeeds {
+  const rotate = num(d.rotateSpeed, VIRTUAL_CAMERA_DEFAULTS.rotateSpeed);
   return {
-    rotate: num(d.rotateSpeed, VIRTUAL_CAMERA_DEFAULTS.rotateSpeed),
+    rotate,
+    tilt: num(d.tiltSpeed, rotate),
     pointer: typeof d.pointerSpeed === 'number' ? d.pointerSpeed : d.rig === 'firstPerson' ? VIRTUAL_CAMERA_DEFAULTS.pointerSpeed : null,
   };
 }
 
+/** The speeds with what a script set of them: a turn speed takes the tilt along as the camera has the two, a tilt speed is that. */
+export function withLookSpeeds(d: VirtualCameraData, speeds: LookSpeeds, set: { readonly rotate?: number; readonly tilt?: number; readonly pointer?: number }): LookSpeeds {
+  const own = lookSpeedsOf(d);
+  const rotate = set.rotate ?? speeds.rotate;
+  const along = set.rotate === undefined ? speeds.tilt : own.rotate > 0 ? (rotate * own.tilt) / own.rotate : own.tilt;
+  return { rotate, tilt: set.tilt ?? along, pointer: set.pointer ?? speeds.pointer };
+}
+
+/** Whether an action's value is an amount (the pointer's movement), not a level held (a stick, keys). */
+const isAmount = (a: ActionValue): boolean => a.i !== undefined;
+
 /**
- * What a turning action's value asks for in one step, in degrees. A level (a
- * stick, keys) turns at the rotate speed. An amount (the pointer's movement)
- * turns by the pointer speed for 100 pixels, whatever the step rate; without
- * one it turns as a level does (a follow camera's older rule).
+ * What the pointer's movement asks for in one step, in degrees: the pointer
+ * speed for 100 pixels, whatever the step rate; without one it turns at the
+ * rotate speed (a follow camera's older rule).
  */
-function turnOf(a: ActionValue, value: number, speeds: LookSpeeds, dt: number, extent: number): number {
-  if (a.i === undefined || speeds.pointer === null) return value * speeds.rotate * dt;
+function pointerTurn(a: ActionValue, value: number, speeds: LookSpeeds, dt: number, extent: number): number {
+  if (speeds.pointer === null) return value * speeds.rotate * dt;
   // Hundreds of pixels as they are; a share of the view (percent) through the view's size.
   return (a.i === 2 ? value : (value * extent) / 10_000) * speeds.pointer;
 }
 
+/** What a push of a stick becomes, by how far it is out: the camera's curve (along both axes at once, so it keeps its direction). */
+function curved(d: VirtualCameraData, out: number): number {
+  const curve = num(d.lookCurve, VIRTUAL_CAMERA_DEFAULTS.lookCurve);
+  return curve === 1 || out <= 0 || out >= 1 ? 1 : out ** (curve - 1);
+}
+
 /**
  * What the turn and tilt actions ask for in one step, in degrees (right and up
- * positive). A 2D axis on the turn action turns with its x and tilts with its
- * y, unless a tilt action is named.
+ * positive), as the player's settings (`by`) have them. A 2D axis on the turn
+ * action turns with its x and tilts with its y, unless a tilt action is named.
  */
-export function lookOf(d: VirtualCameraData, action: ActionFrame | null, dt: number, view: { readonly width: number; readonly height: number }, speeds: LookSpeeds): { turn: number; tilt: number } {
+export function lookOf(d: VirtualCameraData, action: ActionFrame | null, dt: number, view: { readonly width: number; readonly height: number }, s: LookState, by: LookSettings | null): { turn: number; tilt: number } {
   const acts = action?.actions;
-  const a = d.yawAction !== undefined ? acts?.[d.yawAction] : undefined;
+  const a = d.yawAction !== undefined && d.rig !== 'orbitPoint' ? acts?.[d.yawAction] : undefined;
   const t = d.pitchAction !== undefined ? acts?.[d.pitchAction] : a?.x !== undefined ? a : undefined;
-  return {
-    turn: a === undefined ? 0 : turnOf(a, num(a.x, a.v), speeds, dt, view.width > 0 ? view.width : REFERENCE_VIEW.width),
-    tilt: t === undefined ? 0 : turnOf(t, d.pitchAction !== undefined ? t.v : num(t.y, t.v), speeds, dt, view.height > 0 ? view.height : REFERENCE_VIEW.height),
-  };
+  const { speeds } = s;
+  const x = a === undefined ? 0 : num(a.x, a.v);
+  const y = t === undefined ? 0 : d.pitchAction !== undefined ? t.v : num(t.y, t.v);
+  // How far the stick is out: both axes of one, each by itself of two actions.
+  const outX = a === undefined || isAmount(a) ? 0 : t === a ? Math.hypot(x, y) : Math.abs(x);
+  const outY = t === undefined || isAmount(t) ? 0 : t === a ? outX : Math.abs(y);
+  const time = num(d.rimTime, VIRTUAL_CAMERA_DEFAULTS.rimTime);
+  s.rim = outX < RIM ? 0 : time > 0 ? Math.min(1, s.rim + dt / time) : 1;
+  const boost = 1 + (num(d.rimBoost, VIRTUAL_CAMERA_DEFAULTS.rimBoost) - 1) * s.rim;
+  let turn = 0;
+  if (a !== undefined) turn = isAmount(a) ? pointerTurn(a, x, speeds, dt, view.width > 0 ? view.width : REFERENCE_VIEW.width) : x * curved(d, outX) * speeds.rotate * boost * dt;
+  let tilt = 0;
+  if (t !== undefined) tilt = isAmount(t) ? pointerTurn(t, y, speeds, dt, view.height > 0 ? view.height : REFERENCE_VIEW.height) : y * curved(d, outY) * speeds.tilt * dt;
+  if (by !== null) {
+    const forTurn = a !== undefined && isAmount(a) ? by.mouse : by.stick;
+    const forTilt = t !== undefined && isAmount(t) ? by.mouse : by.stick;
+    turn *= forTurn.speed;
+    tilt *= forTilt.invert ? -forTilt.speed : forTilt.speed;
+  }
+  return { turn, tilt };
 }
 
 /**
@@ -157,9 +199,9 @@ export function headFirstPerson(s: FirstPersonCamera, f: FirstPersonState, world
 }
 
 /** One step's input: the look and the lean. `lens`: the field of view of a camera without its own. */
-export function turnFirstPerson(s: FirstPersonCamera, f: FirstPersonState, action: ActionFrame | null, dt: number, view: { readonly width: number; readonly height: number }, lens: number): void {
+export function turnFirstPerson(s: FirstPersonCamera, f: FirstPersonState, action: ActionFrame | null, dt: number, view: { readonly width: number; readonly height: number }, lens: number, by: LookSettings | null): void {
   const d = s.data;
-  const look = lookOf(d, action, dt, view, s.speeds);
+  const look = lookOf(d, action, dt, view, s, by);
   // Zoomed in, the picture is enlarged: the same movement of the hand moves it as far on the screen.
   const authored = num(d.fovY, lens);
   const now = s.fovY ?? lens;

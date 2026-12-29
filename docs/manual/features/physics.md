@@ -213,6 +213,9 @@ Colliders, free or on a plane:
 - those who [notice others](senses.md) do not see through a collider, and one
   hides behind it. Its **Eyes** (`sight`) set to **See through it** (`pass`)
   say otherwise: a pane of glass, a fence, a net;
+- a collider between a sound and the listener muffles it, as a closed door
+  does. **Muffles sound** (`muffle`, 0–1, 0.5 when absent) says how much: 0
+  for a fence or a grate ([Walls and rooms](audio.md#walls-and-rooms));
 - `colliderFromModel {entityId, kind: box | convex | mesh | polygon |
   compound}` (MCP/HTTP) is what the Inspector's model collider buttons do
   (**Compound of _COL parts** included): one `setComponent`, one undo;
@@ -581,7 +584,9 @@ Autostep is the arcade profile's, below), each with a default that fits any
 genre:
 
 - **Movement:** Walk speed (2 m/s), Run speed (absent: the project's run
-  speed setting — used while the `run` input action is held), Acceleration /
+  speed setting — used while the `run` input action is held; with **Run
+  switches** a press switches it on and off, and letting go of the move input
+  ends it), Acceleration /
   Deceleration, Air control (0.5: the share
   of acceleration in the air), Gravity scale (× the project's gravity), Turn
   speed (720°/s; 0 turns at once) and Face movement (on: the object turns

@@ -29,13 +29,15 @@ import type { PadStyleHolder } from './rebind';
 import { writeStored, type SaveStorage } from './storage';
 
 export type ShellScreenKey = 'title' | 'pause' | 'settings' | 'controls' | 'save' | 'load';
-export type ShellState = ShellScreenKey | 'playing';
+/** A screen of the engine's names, one of the project's own (`ownScreens`), or `playing`: none. */
+export type ShellState = string;
 
 /** The shell block as the host reads it (structurally; validated by the model). */
 export interface ShellConfigLike {
   readonly screens?: Readonly<Partial<Record<ShellScreenKey, string>>>;
   /** What runs under a screen: the engine pause (absent) or the scripts outside behavior groups. */
   readonly simulate?: Readonly<Partial<Record<ShellScreenKey, 'pause' | 'scripts'>>>;
+  readonly ownScreens?: readonly { readonly screen: string; readonly document: string; readonly simulate?: 'pause' | 'scripts' }[];
   readonly hud?: readonly string[];
   readonly scenes?: readonly { readonly scene: string; readonly spawn?: string }[];
   readonly pause?: boolean;
@@ -134,7 +136,9 @@ export interface ShellController {
 
 export function createShellController(deps: ShellDeps): ShellController {
   const shell = deps.shell;
-  const screens = shell.screens ?? {};
+  const own = shell.ownScreens ?? [];
+  const screens: Readonly<Record<string, string | undefined>> = { ...Object.fromEntries(own.map((o) => [o.screen, o.document])), ...shell.screens };
+  const simulate: Readonly<Record<string, 'pause' | 'scripts' | undefined>> = { ...Object.fromEntries(own.map((o) => [o.screen, o.simulate])), ...shell.simulate };
   const hud = shell.hud ?? [];
   const list = shell.scenes ?? [];
   let screen: ShellState = 'playing';
@@ -205,10 +209,10 @@ export function createShellController(deps: ShellDeps): ShellController {
   };
 
   let panel: ReturnType<ShellDeps['pausePanel']> = null;
-  const docFor = (s: ShellState): string | undefined => (s === 'playing' ? undefined : s === 'pause' ? (deps.modePauseScreen() ?? screens.pause) : screens[s]);
+  const docFor = (s: ShellState): string | undefined => (s === 'playing' ? undefined : s === 'pause' ? (deps.modePauseScreen() ?? screens['pause']) : screens[s]);
   const go = (s: ShellState): void => {
     screen = s;
-    const scripts = s !== 'playing' && shell.simulate?.[s] === 'scripts';
+    const scripts = s !== 'playing' && simulate[s] === 'scripts';
     deps.setPaused(s !== 'playing' && !scripts);
     deps.setHold?.(scripts);
     const doc = docFor(s);
@@ -224,7 +228,7 @@ export function createShellController(deps: ShellDeps): ShellController {
     stack = [];
     go('playing');
   };
-  const open = (s: ShellScreenKey): void => {
+  const open = (s: string): void => {
     if (s === 'title') return toTitle();
     if (s === 'pause') return pause();
     if (screens[s] === undefined) {
@@ -232,7 +236,10 @@ export function createShellController(deps: ShellDeps): ShellController {
       return;
     }
     if (screen === s) return;
-    stack.push(screen);
+    // One that is open below is gone back to: two screens that open each other are not a longer way out each time.
+    const below = stack.indexOf(s);
+    if (below >= 0) stack.length = below;
+    else stack.push(screen);
     go(s);
   };
   const back = (): void => {
@@ -248,7 +255,7 @@ export function createShellController(deps: ShellDeps): ShellController {
   const toTitle = (): void => {
     deps.restart('quitToTitle');
     stack = [];
-    go(screens.title !== undefined ? 'title' : 'playing');
+    go(screens['title'] !== undefined ? 'title' : 'playing');
   };
   const newGame = (): void => {
     deps.restart('newGame');
@@ -265,7 +272,7 @@ export function createShellController(deps: ShellDeps): ShellController {
    * starts at its first entry.
    */
   const startFromTitle = (): void => {
-    if (shell.simulate?.title === 'scripts') for (const id of deps.startScenes ?? []) deps.sceneOp('reload', id);
+    if (simulate['title'] === 'scripts') for (const id of deps.startScenes ?? []) deps.sceneOp('reload', id);
     if (list.length > 0 && deps.listedScene() !== 0) deps.goToScene(0, 'nextScene');
     note = '';
     play();
@@ -309,7 +316,7 @@ export function createShellController(deps: ShellDeps): ShellController {
 
   return {
     start(inPlay = false): void {
-      if (screens.title !== undefined && !inPlay) go('title');
+      if (screens['title'] !== undefined && !inPlay) go('title');
       else play();
     },
     get screen(): ShellState {

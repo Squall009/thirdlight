@@ -491,7 +491,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "set",
       "kind": "method",
-      "detail": "(cameraId: string, params: { distance?: number | undefined; yaw?: number | undefined; pitch?: number | undefined; progress?: number | undefined; railSpeed?: number | undefined; fovY?: number | undefined; letterbox?: number | undefined; point?: readonly number[] | undefined; targetOffset?: readonly number[] | undefined; rotateSpeed?: number | undefined; pointerSpeed?: number | undefined; lean?: number | null | undefined; }): boolean",
+      "detail": "(cameraId: string, params: { distance?: number | undefined; yaw?: number | undefined; pitch?: number | undefined; progress?: number | undefined; railSpeed?: number | undefined; fovY?: number | undefined; letterbox?: number | undefined; point?: readonly number[] | undefined; targetOffset?: readonly number[] | undefined; rotateSpeed?: number | undefined; tiltSpeed?: number | undefined; pointerSpeed?: number | undefined; lean?: number | null | undefined; }): boolean",
       "doc": "Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a"
     },
     {
@@ -5561,6 +5561,20 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Metres the volume from the camera to a subject's body is widened by when its occluders are found (absent: `SEE_THROUGH_DEFAULTS.padding`)."
     }
   ],
+  "Readonly<Required<Acoustics>>": [
+    {
+      "name": "muffle",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The share of a sound half a metre of it takes, 0–1 (absent: by its density)."
+    },
+    {
+      "name": "echo",
+      "kind": "property",
+      "detail": "number",
+      "doc": "How well it throws sound back, 0–1 (absent: by its density; ground 0.2)."
+    }
+  ],
   "Readonly<Required<ClimbMark>>": [
     {
       "name": "ledges",
@@ -6054,6 +6068,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "Readonly<Required<ClimbMark>> | null",
       "type": "Readonly<Required<ClimbMark>>",
       "doc": "What a character may hold of its cells (null: not marked)."
+    },
+    {
+      "name": "acoustics",
+      "kind": "property",
+      "detail": "Readonly<Required<Acoustics>>",
+      "type": "Readonly<Required<Acoustics>>",
+      "doc": "What half a metre of it takes of a sound and how well it throws sound back, 0–1 each."
     },
     {
       "name": "damage",

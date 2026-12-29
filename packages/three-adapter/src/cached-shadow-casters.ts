@@ -88,12 +88,13 @@ export class MapCasters {
   /**
    * The casters three looks at for the dynamic map. A city's static ones are left out before it does, a few of its
    * hundreds a frame aside: each is in the static map or lies beyond it. One that is not is for {@link of} to judge (the
-   * map it is missing from is told).
+   * map it is missing from is told). What may move and is in the static map for now is left out as well.
    */
   readonly walked = (o: THREE.Object3D): boolean => {
     if (isStaticCaster(o)) return !this.isElsewhere(o);
     const cast = this.stands === null ? null : passCastersOf(o);
-    if (cast?.eachMember === undefined) return this.shadesView(o);
+    // (What stands is most of what may move, and in the static map: that is asked first, it costs less than where it is.)
+    if (cast?.eachMember === undefined) return (this.stands === null || this.held?.(o) !== true) && this.shadesView(o);
     // A batch whose members in view are all in the static map draws nothing here.
     this.moves = false;
     cast.eachMember(this.meetsView, this.seeMoving);

@@ -67,6 +67,7 @@ import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, 
 import { maxScaleOf, MOST_VIEWS } from './view-cull';
 import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
 import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
+import { stirred } from './object-news';
 
 /** Whether three draws an object itself (a mesh, line, points, sprite or a light). */
 export function isDrawable(o: THREE.Object3D): boolean {
@@ -696,6 +697,7 @@ export class RenderGraph {
     for (const p of parts) if (p.posed) setAuto(p.object, false, false);
     for (const sw of h.switches) this.movedSwitches.add(sw);
     if (this.membership !== null) for (const p of parts) if (p.listed) this.membership.moved(p.object);
+    for (const p of parts) stirred(p.object);
     return parts.length;
   }
 
@@ -1163,6 +1165,7 @@ export class RenderGraph {
     for (const p of h.parts) {
       if (p.offset === null) continue;
       p.object.matrixWorld.multiplyMatrices(node.matrixWorld, p.offset);
+      stirred(p.object);
       this.placedNow += 1;
       if (p.fading) this.fader?.show(p.object, p.fade);
       this.surfaces?.moved(p.object);

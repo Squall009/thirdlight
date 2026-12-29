@@ -22,6 +22,8 @@ A looping sound here, louder as the player comes near (along X), or panned aroun
 | `distanceModel` | enum: `linear`, `inverse`, `exponential` | `"linear"` |  | **Distance model.** Panned: how the volume falls with distance — linear (silent at the range), inverse or exponential (natural falloff, quieter but never silent within the range). (scripts read) |
 | `refDistance` | number | `3` | 0.01 – 500, step 0.25, m | **Full volume within.** Panned: full volume within this distance (absent: a quarter of the range). (scripts read) |
 | `rolloff` | number | `1` | 0 – 10, step 0.1 | **Rolloff.** Panned: how fast the volume falls (1: the model's natural rate). (scripts read) |
+| `muffle` | number |  | 0 – 1, step 0.05 | **Muffle.** Panned: always this muffled, 0 never. Absent: by the walls between it and the listener. (scripts read) |
+| `echo` | number | `1` | 0 – 1, step 0.05 | **Echo.** Panned: how much of it the listener's room echoes (0: none). (scripts read) |
 
 Scene-view handles:
 

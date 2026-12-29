@@ -34,6 +34,7 @@ can no longer be undone (they described the world before the stack).
 | Paint | per 0.5 m column: a material and a weight | gives the top surface's ground cells (to the layer's depth, 1 m by default) the material | the Paint tool with a paint layer selected |
 | Heightmap | an image of the project, its placement, heights, material and bottom; the image's surface per 0.5 m column | in each column the image covers with data: ground of its material from its bottom up to the surface (the surface cell filled to its share, a soft slope), air above, as an import writes it | `importHeightmap` (a new image, placement, heights or material sets it again) |
 | Biome | per 1 m column a biome of the project (a [biome](biomes.md) map) | gives the top surface's ground the material of its biome's first rule that holds, blended in patches at borders | `importBiomeMap`, the biome brush (`editLayer` `biome`), the biomes' own rules |
+| City | the cells of a [city](cities.md)'s ground and buildings, made from its maps | in each column the maps cover, replaces the ground below from the city's lowest cell up, air included | `importCity` (the same folder imported again builds it anew) |
 | Splines | nothing of its own | writes the scenes' roads, paths and rivers over the layers under it | the splines themselves (their points and Inspector) |
 | Props | the stamped objects' overlay | composed over everything, always on top | the objects; off hides them in the editor only |
 

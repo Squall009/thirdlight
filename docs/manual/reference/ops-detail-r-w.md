@@ -1,8 +1,36 @@
-# Command op arguments (revertPrefabOverrides to writeKitTestScene)
+# Command op arguments (renameScene to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-renameScene"></a>
+## renameScene
+
+Writes: [`content.scenes`](content-blocks-behavior-groups.md#content-scenes).
+
+Arguments (`args`):
+
+```ts
+/** The args of the four scene-index ops, tagged with the op. */
+type SceneIndexArgs =
+  /** `environmentFrom`: a scene whose look the new scene copies (absent: the engine defaults). */
+  | { op: 'createScene'; sceneId?: string; name: string; environmentFrom?: string }
+  | { op: 'renameScene'; sceneId: string; name: string }
+  | { op: 'deleteScene'; sceneId: string }
+  | { op: 'setStartScenes'; sceneIds: string[] };
+```
+
+<a id="op-renameVoxelWorld"></a>
+## renameVoxelWorld
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A new name a folder already holds, or that objects of the scenes name, is refused with `world_exists`; a bad name or the same name with `invalid_request`; a name that holds no world with `world_not_found`. It takes no `expectedRevision`. The folder and its far cache move to the new name and every object naming the world is pointed at it by `setComponent` commands run with it (answered in `scenes`, each on the change feed): one undo step that takes both back, names and files; its redo renames again. The answer's `world` is the new name and `moved` `{from, to}`. A world's strokes made before still on the undo line are skipped (named) at the next step. The editor sends it from a voxel world object's **Rename world…** in the Inspector.
+
+Arguments (`args`):
+
+```ts
+{ world: string; to: string }
+```
 
 <a id="op-revertPrefabOverrides"></a>
 ## revertPrefabOverrides
@@ -251,7 +279,7 @@ Arguments (`args`):
 { dialogue: { dialogueId: string; name: string; graph?: GraphData } }
 ```
 
-Types: [`GraphData`](types-f-p.md#type-graph-data).
+Types: [`GraphData`](types-f-o.md#type-graph-data).
 
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
@@ -329,7 +357,7 @@ Arguments (`args`):
 { graph: GraphDocument }
 ```
 
-Types: [`GraphDocument`](types-f-p.md#type-graph-document).
+Types: [`GraphDocument`](types-f-o.md#type-graph-document).
 
 <a id="op-setInput"></a>
 ## setInput
@@ -342,7 +370,7 @@ Arguments (`args`):
 { input: InputConfig | null }
 ```
 
-Types: [`InputConfig`](types-f-p.md#type-input-config).
+Types: [`InputConfig`](types-f-o.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
@@ -384,7 +412,7 @@ Arguments (`args`):
 { sceneId: string; lighting: LightingBake | null }
 ```
 
-Types: [`LightingBake`](types-f-p.md#type-lighting-bake).
+Types: [`LightingBake`](types-f-o.md#type-lighting-bake).
 
 <a id="op-setLightLayers"></a>
 ## setLightLayers
@@ -408,7 +436,7 @@ Arguments (`args`):
 { material: MaterialDef }
 ```
 
-Types: [`MaterialDef`](types-f-p.md#type-material-def).
+Types: [`MaterialDef`](types-f-o.md#type-material-def).
 
 <a id="op-setMaterialProfile"></a>
 ## setMaterialProfile
@@ -421,7 +449,7 @@ Arguments (`args`):
 { profile: MaterialProfile }
 ```
 
-Types: [`MaterialProfile`](types-f-p.md#type-material-profile).
+Types: [`MaterialProfile`](types-f-o.md#type-material-profile).
 
 <a id="op-setModes"></a>
 ## setModes
@@ -434,7 +462,7 @@ Arguments (`args`):
 { modes: GameMode[] }
 ```
 
-Types: [`GameMode`](types-f-p.md#type-game-mode).
+Types: [`GameMode`](types-f-o.md#type-game-mode).
 
 <a id="op-setNetEndpoints"></a>
 ## setNetEndpoints
@@ -447,7 +475,7 @@ Arguments (`args`):
 { endpoints: NetEndpoint[] }
 ```
 
-Types: [`NetEndpoint`](types-f-p.md#type-net-endpoint).
+Types: [`NetEndpoint`](types-f-o.md#type-net-endpoint).
 
 <a id="op-setOnline"></a>
 ## setOnline
@@ -538,7 +566,7 @@ Arguments (`args`):
 { shell: GameShell | null }
 ```
 
-Types: [`GameShell`](types-f-p.md#type-game-shell).
+Types: [`GameShell`](types-f-o.md#type-game-shell).
 
 <a id="op-setSpeaker"></a>
 ## setSpeaker

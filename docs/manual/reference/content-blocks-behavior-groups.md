@@ -40,6 +40,10 @@ The menus around the game and its HUD, drawn with the project's UI documents: a 
 | `simulate.controls` | enum: `pause`, `scripts` | `"pause"` |  | **Controls.** What runs while the controls screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
 | `simulate.save` | enum: `pause`, `scripts` | `"pause"` |  | **Save.** What runs while the save screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
 | `simulate.load` | enum: `pause`, `scripts` | `"pause"` |  | **Load.** What runs while the load screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `ownScreens` | list of objects |  |  | **Own screens.** Screens of the game's own beside those above (difficulty, credits, a mission list): the open action opens one by its name over the screen it is pressed in, and back or cancel leads back there. Drawn above every other document. |
+| `ownScreens[].screen` | string, id, 1–64 chars | `"screen"` |  | **Name.** What the open action names (lower-case letters, digits and -; not a name of the screens above). (required; format id) |
+| `ownScreens[].document` | uiDocument id |  |  | **Document.** The UI document drawn for it. (required) |
+| `ownScreens[].simulate` | enum: `pause`, `scripts` | `"pause"` |  | **While shown.** What runs while it shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
 | `hud` | list of uiDocument id, distinct |  |  | **HUD.** UI documents shown while the game plays (hidden behind the menus); bind to $flow.counters, $flow.health, $flow.prompts or script values. As many as the game needs, drawn in list order (later ones on top). |
 | `scenes` | list of objects |  |  | **Scene list.** The game's scenes in order, each with the spawn a kept player arrives at when it loads. Next scene (deprecated) moves along it. |
 | `scenes[].scene` | scene id |  |  | **Scene.** A scene of the project. (required) |
@@ -138,7 +142,7 @@ Standalone node graphs, edited in the graph editor.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-f-p.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
+| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-f-o.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
 
 <a id="content-tags"></a>
 ## tags — Tags
@@ -313,6 +317,8 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 | `fixed_step_hz` | int (one of 60, 120, 240) | `120` | step 1, Hz | **Fixed step.** Simulation steps per second (60, 120 or 240). Timings in seconds keep their length; replays are recorded at one rate. |
 | `bump_range_m` | number | `60` | 10 – 10000, step 5, m | **Bumping range.** How far from a player or a camera (metres along the ground) people, animals and loose objects still push each other. Farther away people walk through each other, an object that rolls on and on comes to a stop after a while, and neither costs anything, so a level can hold thousands of them. Raise it for a game that looks closely at what is far away (a telescope, a map from above). |
 | `audio_voices` | int | `8` | 1 – 32, step 1, voices | **Sound voices.** How many sound effects play at once (the loudest, when there are more; at most 32). |
+| `audio_muffling` | number | `1` | 0 – 1, step 0.05 | **Muffling by walls.** How much walls and closed doors between a sound and the listener muffle it (0: not at all, as in a game seen from above). |
+| `audio_echo` | number | `1` | 0 – 1, step 0.05 | **Room echo.** How strongly the place the listener is in echoes (0: not at all). |
 | `music_fade_s` | number | `1` | 0 – 10, step 0.1, s | **Music fade.** Seconds a music change crossfades (0: cut). |
 | `animation_crossfade_s` | number | `0.2` | 0 – 2, step 0.1, s | **Animation blend.** Seconds a model blends between its idle, run and airborne animations (animator transitions set their own). |
 | `animation_range_m` | number | `60` | 10 – 10000, step 5, m | **Animation range.** How far from a player or a camera (metres along the ground) animators run in every step. Farther away they run a few times a second and their clips play on smoothly in between: what somebody there does next begins up to a quarter of a second later, and they cost next to nothing, so a level can hold thousands of them. It is meant for somebody the size of a person; what is larger has a longer range in proportion. Raise it for a game that looks closely at what is far away (a scope, a telescope). |
@@ -354,7 +360,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 The project's scenes.
 
 - In every project: yes
-- Written by: [`createScene`](ops-detail-a-r.md#op-createScene), [`renameScene`](ops-detail-a-r.md#op-renameScene), [`deleteScene`](ops-detail-a-r.md#op-deleteScene)
+- Written by: [`createScene`](ops-detail-a-r.md#op-createScene), [`renameScene`](ops-detail-r-w.md#op-renameScene), [`deleteScene`](ops-detail-a-r.md#op-deleteScene)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
