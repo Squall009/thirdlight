@@ -30,6 +30,8 @@ export interface SpawnRequestHost {
   entityRefKeysOf(behaviorId: string): readonly string[] | undefined;
   /** Why values cannot be a copy's own for this behavior (null: they can). */
   valuesProblem(behaviorId: string, values: Readonly<Record<string, unknown>>): string | null;
+  /** Why the colliders of a copy cannot be built at this placement's scale (null: they can). */
+  shapesProblem(def: PrefabDefinition, placement: SpawnPlacement): string | null;
   /** One `spawn_refused` line in the runtime's diagnostics. */
   refused(message: string): void;
 }
@@ -77,7 +79,7 @@ export class SpawnRequests {
     return this.reserved.has(entityId);
   }
 
-  /** A copy a script asks for, checked: a wrong one throws, one too many is refused (null). */
+  /** A copy a script asks for, checked: a wrong one throws (its script gets null and a log line), one too many is refused (null). */
   private checked(prefabId: string, options: SpawnAsk): { readonly def: PrefabDefinition; readonly placement: SpawnPlacement } | null {
     const def = typeof prefabId === 'string' ? this.host.prefabs.get(prefabId) : undefined;
     if (def === undefined) {
@@ -91,6 +93,8 @@ export class SpawnRequests {
       const problem = this.host.valuesProblem(def.entities[0]!.components.behavior!.behaviorId, properties);
       if (problem !== null) return refuse('behavior_spawn_invalid', `ctx.spawn("${def.prefabId}"): properties: ${problem}`);
     }
+    const shapes = this.host.shapesProblem(def, parsed.placement);
+    if (shapes !== null) return refuse('behavior_spawn_invalid', `ctx.spawn("${def.prefabId}"): ${shapes}`);
     const live = this.host.spawned().size + this.reserved.size;
     if (this.spawnsThisStep >= MAX_SPAWNS_PER_STEP || live + def.entities.length > MAX_LIVE_SPAWNED) {
       this.logRefusal(this.spawnsThisStep >= MAX_SPAWNS_PER_STEP
@@ -278,6 +282,8 @@ export class SpawnRequests {
         const problem = this.host.valuesProblem(def.entities[0]!.components.behavior!.behaviorId, parsed.placement.properties);
         if (problem !== null) return `the copy of "${c.prefabId}": properties: ${problem}`;
       }
+      const shapes = this.host.shapesProblem(def, parsed.placement);
+      if (shapes !== null) return `the copy of "${c.prefabId}": ${shapes}`;
     }
     if (total > MAX_LIVE_SPAWNED) return `at most ${MAX_LIVE_SPAWNED} spawned objects`;
     return null;

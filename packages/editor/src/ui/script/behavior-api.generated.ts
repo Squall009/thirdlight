@@ -1033,7 +1033,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(prefabId: string, options: { position: readonly number[]; rotation?: readonly number[] | undefined; scale?: number | readonly number[] | undefined; properties?: Readonly<Record<string, unknown>> | undefined; }): string | null",
       "optional": true,
-      "doc": "Copy a project prefab into the running game; returns the new root id (or null at an engine limit)."
+      "doc": "Copy a project prefab into the running game; returns the new root id (or null when it is refused; the Console says why)."
     },
     {
       "name": "destroy",

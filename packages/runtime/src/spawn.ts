@@ -4,7 +4,8 @@
  * prefab definition into fresh runtime entities. A spawned copy is in the
  * running game only (never in the project, never in a save). No I/O.
  */
-import { PLANE_ROTATION_TOLERANCE, mapComponentRefs, type EntityV3, type PrefabDefinition } from '@thirdlight/project-model';
+import { mapComponentRefs, type EntityV3, type PrefabDefinition } from '@thirdlight/project-model';
+import { transformFreedom } from '@thirdlight/project-model/transform-freedom';
 
 /** What one spawned object costs the step (ms), measured with 16,384 alive: the unit spawn budgets are counted in. */
 export const SPAWN_COST_MS = 0.1;
@@ -29,7 +30,7 @@ export interface SpawnOptions {
   position: readonly number[];
   /** Root rotation as a quaternion `[x, y, z, w]` (normalized); default: the prefab root's. */
   rotation?: readonly number[];
-  /** Root scale, uniform or `[x, y, z]`; default: the prefab root's. */
+  /** Root scale, uniform or `[x, y, z]` (a root with a round collider takes a uniform one); default: the prefab root's. */
   scale?: number | readonly number[];
   /** Property values of this copy's root script, over the prefab's own (keys its declaration has). */
   properties?: Readonly<Record<string, unknown>>;
@@ -86,10 +87,9 @@ export function parseSpawnOptions(def: PrefabDefinition, options: unknown): { ok
     else if (Array.isArray(s) && s.length === 3 && s.every(ok)) scale = [s[0] as number, s[1] as number, s[2] as number];
     else return { ok: false, message: 'scale must be a positive number or [x, y, z] (<= 1e4)' };
   }
-  // A collider needs what the scene rules ask of a physics entity.
-  if (def.entities[0]!.components.collider !== undefined) {
-    if (Math.abs(rotation[0]) > PLANE_ROTATION_TOLERANCE || Math.abs(rotation[1]) > PLANE_ROTATION_TOLERANCE) return { ok: false, message: `prefab "${def.prefabId}" has a collider: rotate it about Z only` };
-    if (scale[0] !== 1 || scale[1] !== 1 || scale[2] !== 1) return { ok: false, message: `prefab "${def.prefabId}" has a collider: its scale stays [1, 1, 1]` };
+  // The scene's rule for a collider: any rotation, and the scale its shape can take.
+  if ((scale[0] !== scale[1] || scale[1] !== scale[2]) && transformFreedom(def.entities[0]!.components as unknown as Record<string, unknown>).scale === 'uniform') {
+    return { ok: false, message: `prefab "${def.prefabId}" has a round collider (a sphere, capsule or cylinder): it takes one scale for all three axes` };
   }
   return { ok: true, placement: { position, rotation, scale, ...(o['keepLoaded'] === true ? { keepLoaded: true as const } : {}), ...(properties !== undefined ? { properties } : {}) } };
 }

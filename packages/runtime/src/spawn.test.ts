@@ -200,10 +200,15 @@ describe('spawn: expandPrefab and parseSpawnOptions (pure)', () => {
     for (const bad of [undefined, {}, { position: [1] }, { position: [1, Number.NaN] }, { position: [0, 0], scale: 0 }, { position: [0, 0], rotation: [0, 0, 0, 0] }, { position: [0, 0], speed: 3 }]) {
       expect(parseSpawnOptions(pair, bad).ok).toBe(false);
     }
-    // A collider stays at unit scale and turns about Z only.
-    expect(parseSpawnOptions(crate, { position: [0, 0], rotation: [0, 0, 0.7071068, 0.7071068] }).ok).toBe(true);
-    expect(parseSpawnOptions(crate, { position: [0, 0], rotation: [0.7071068, 0, 0, 0.7071068] }).ok).toBe(false);
-    expect(parseSpawnOptions(crate, { position: [0, 0], scale: 2 }).ok).toBe(false);
+    // A collider takes any rotation and a scale per axis; a round one the same scale on every axis.
+    const turned = parseSpawnOptions(crate, { position: [0, 0], rotation: [0.5, 0.5, 0.5, 0.5], scale: [2, 0.5, 3] });
+    expect(turned.ok && turned.placement).toEqual({ position: [0, 0, -1], rotation: [0.5, 0.5, 0.5, 0.5], scale: [2, 0.5, 3] });
+    for (const shape of [{ type: 'sphere', radius: 0.5 }, { type: 'compound', shapes: [{ type: 'box', hx: 1, hy: 1, hz: 1 }, { type: 'capsule', radius: 0.2, height: 1 }] }]) {
+      const ball = { ...PREFABS[0]!, entities: [{ localId: 'box-0001', components: { transform: at(0, 0), collider: { shape } } }] } as never;
+      expect(parseSpawnOptions(ball, { position: [0, 0], scale: 3 }).ok).toBe(true);
+      const uneven = parseSpawnOptions(ball, { position: [0, 0], scale: [1, 2, 1] });
+      expect(uneven.ok ? '' : uneven.message).toContain('one scale for all three axes');
+    }
   });
 });
 
@@ -270,18 +275,26 @@ describe('spawn: the runtime (ctx.spawn / ctx.destroy)', () => {
     expect(h.transforms().get('spawn-3')![0]).toBeCloseTo(10, 6); // `once`: it stops at its last point
   });
 
-  it('refuses authored entities and unknown prefabs (a script error that switches the calling script off)', () => {
-    const a = harness((ctx) => {
-      if (ctx.stepIndex === 20) ctx.destroy('box-spawner');
+  it('a refused spawn answers null and a refused destroy false: one log line each says why, and the script runs on', () => {
+    const got: unknown[] = [];
+    let steps = 0;
+    const h = harness((ctx) => {
+      if (ctx.stepIndex < 20) return;
+      steps += 1;
+      got.push(ctx.spawn('nope', { position: [0, 0] }), ctx.spawn('crate', { position: [0, 0], scale: 0 }), ctx.destroy('box-spawner'));
+      if (ctx.stepIndex === 25) got.push(ctx.spawn('crate', { position: [1, 1] }));
     });
-    a.tick(25);
-    expect(a.diag().state).toBe('running');
-    expect(a.diag().errors.some((e) => e.reason === 'behavior_destroy_refused' && e.message.includes('setVisible'))).toBe(true);
-    const b = harness((ctx) => {
-      if (ctx.stepIndex === 20) ctx.spawn('nope', { position: [0, 0] });
-    });
-    b.tick(25);
-    expect(b.diag().errors.some((e) => e.reason === 'behavior_spawn_invalid' && e.message.includes('crate'))).toBe(true);
+    h.tick(30);
+    expect(steps).toBeGreaterThan(5);
+    expect(got.filter((g) => g !== null && g !== false)).toEqual(['spawn-1']);
+    expect(h.spawned()).toEqual(['spawn-1']);
+    const lines = h.diag().errors.filter((e) => e.message.includes('refused'));
+    expect(lines.map((e) => [e.code, e.reason])).toEqual([['behavior_log', 'warn'], ['behavior_log', 'warn'], ['behavior_log', 'warn']]);
+    expect(lines[0]!.message).toContain('unknown prefab "nope" (known: crate');
+    expect(lines[1]!.message).toContain('scale must be a positive number');
+    expect(lines[2]!.message).toContain('setVisible');
+    expect(h.diag().errors).toHaveLength(3);
+    expect(h.rt.takeProblems?.() ?? []).toEqual([]);
   });
 
   it(`limits: ${MAX_SPAWNS_PER_STEP} spawns per step, ${MAX_LIVE_SPAWNED} live; a refusal returns null with one diagnostic`, () => {
@@ -371,32 +384,32 @@ describe('spawn: the runtime (ctx.spawn / ctx.destroy)', () => {
 });
 
 describe('spawn: per-copy property values', () => {
-  it('a copy\'s root script takes its own values over the prefab\'s; undeclared keys, bad values and a root without a script are script errors', () => {
+  it('a copy\'s root script takes its own values over the prefab\'s; undeclared keys, bad values and a root without a script are refused', () => {
     const got: Record<string, unknown> = {};
     const h = harness((ctx) => {
       if (ctx.stepIndex !== 20) return;
       got['own'] = ctx.spawn('pair', { position: [1, 1], properties: { target: 'box-spawner' } } as never);
       got['plain'] = ctx.spawn('pair', { position: [2, 1] });
       for (const [key, options] of [['undeclared', { position: [0, 0], properties: { speed: 3 } }], ['badValue', { position: [0, 0], properties: { target: 7 } }], ['notObject', { position: [0, 0], properties: [1] }], ['noScript', { position: [0, 0], properties: {} }]] as const) {
-        try {
-          ctx.spawn(key === 'noScript' ? 'crate' : 'pair', options as never);
-          got[key] = 'accepted';
-        } catch (e) {
-          got[key] = (e as Error).message;
-        }
+        got[key] = ctx.spawn(key === 'noScript' ? 'crate' : 'pair', options as never);
       }
     });
     h.tick(25);
     expect(h.diag().state).toBe('running');
+    const said = h.diag().errors.map((e) => e.message).join('\n');
     expect(got['own']).toBe('spawn-1');
     expect(got['plain']).toBe('spawn-3');
     // The copy with its own value names the spawner; the other keeps the prefab's (remapped) reference.
     expect(h.calls).toContain('instantiate part spawn-1 -> box-spawner');
     expect(h.calls).toContain('instantiate part spawn-3 -> spawn-4');
-    expect(String(got['undeclared'])).toContain('"speed" is not a property of "part"');
-    expect(String(got['badValue'])).toContain('"target" does not satisfy');
-    expect(String(got['notObject'])).toContain('properties must be an object');
-    expect(String(got['noScript'])).toContain('has no script on its root');
+    expect(got['undeclared']).toBeNull();
+    expect(said).toContain('"speed" is not a property of "part"');
+    expect(got['badValue']).toBeNull();
+    expect(said).toContain('"target" does not satisfy');
+    expect(got['notObject']).toBeNull();
+    expect(said).toContain('properties must be an object');
+    expect(got['noScript']).toBeNull();
+    expect(said).toContain('has no script on its root');
   });
 
   it('a save keeps a copy\'s own values and a load spawns it with them (older saves without them still load)', () => {
@@ -412,6 +425,7 @@ describe('spawn: per-copy property values', () => {
       transformOf: (id: string) => transforms.get(id) as never,
       entityRefKeysOf: () => ['target'],
       valuesProblem: (_b: string, v: Readonly<Record<string, unknown>>) => (Object.keys(v).every((k) => k === 'target') ? null : 'undeclared'),
+      shapesProblem: () => null,
       refused: () => undefined,
     };
     const requests = new SpawnRequests(host);
@@ -431,6 +445,8 @@ describe('spawn: per-copy property values', () => {
     expect(saved).toEqual([{ prefabId: 'pair', ids: ['spawn-1', 'spawn-2'], position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [1, 1, 1], properties: { target: 'box-spawner' } }]);
     expect(requests.savedCopiesProblem(saved)).toBeNull();
     expect(requests.savedCopiesProblem([{ ...saved[0]!, properties: { speed: 1 } }])).toContain('properties: undeclared');
+    // A crate that tumbled and was stretched is one a load takes.
+    expect(requests.savedCopiesProblem([{ prefabId: 'crate', ids: ['spawn-9'], position: [0, 1, 0], rotation: [0.5, 0.5, 0.5, 0.5], scale: [1, 2, 0.5] }])).toBeNull();
     // A load: the copy comes back with its values; an older save's copy keeps the prefab's.
     requests.restore([saved[0]!, { prefabId: 'pair', ids: ['spawn-7', 'spawn-8'], position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }]);
     const ops = requests.take().filter((o) => o.op === 'spawn');
