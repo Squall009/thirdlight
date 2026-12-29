@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
-import { DrawPacks } from './draw-packs';
+import { DrawPacks, exchangeNamed } from './draw-packs';
 import { flatSceneOf } from './flat-scene';
 import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
@@ -258,6 +258,33 @@ describe('draw packs', () => {
     settle(a);
     expect(packs.takeCounts().recordings).toBeGreaterThan(0);
     expect(frame(a, b)).toEqual([b]);
+  });
+
+  it.each([false, true])('are made again with the draws they have where one thing takes the place of another they name (resting: %s)', (resting) => {
+    walks = resting;
+    const material = new THREE.MeshStandardMaterial();
+    const [a, b, waits] = [still(material), still(material), still(material)];
+    for (let i = 0; i < (resting ? 3 : 1); i += 1) settle(a, b);
+    const [old] = executed;
+    const drew = recorded();
+    const place = backend().get(b.geometry.getAttribute('position'));
+    const was = place['buffer'] as { destroy(): void };
+    const now = { destroy: () => undefined };
+    packs.takeCounts();
+    place['buffer'] = now;
+    exchangeNamed(was, now);
+    was.destroy();
+    // At once, and with nothing gone to three.
+    expect(frame(a, b)).toEqual([]);
+    expect(executed).not.toContain(old);
+    expect(recorded()).toEqual(drew);
+    expect(packs.takeCounts()).toMatchObject({ recordings: 1, left: 0, dissolved: 0 });
+    for (let i = 0; i < 5; i += 1) expect(frame(a, b)).toEqual([]);
+    expect(packs.takeCounts()).toMatchObject({ recordings: 0, left: 0 });
+    // One more joins them, and what is there now goes for good.
+    settle(a, b, waits);
+    now.destroy();
+    expect(frame(a, b, waits)).toEqual([b]);
   });
 
   it('record a draw anew with what it was watched with, whatever three has for it by then', () => {

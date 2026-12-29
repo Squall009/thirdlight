@@ -27,7 +27,7 @@ import { NODE_INPUTS_URL_PARAM, refreshOnInputChange, setInputRefresh } from './
 import { hearGeometry, hearWrites, type GeometryReader } from './geometry-news';
 import { addRefreshRule, asksInputs, FIXED_NODES_KEY, watched, type FixedNodesTracker, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
 import { pageSearch } from './renderer-factory';
-import { textureDisposals, type DisposalCounter } from './texture-disposals';
+import { boundVersion, textureDisposals, type DisposalCounter } from './texture-disposals';
 
 export { FIXED_NODES_KEY, type FixedNodesTracker };
 
@@ -166,7 +166,7 @@ function makeTextureSlot(t: THREE.Texture): TextureSlot {
     tex: t,
     dispCounter,
     disp: dispCounter.count,
-    ver: t.version,
+    ver: boundVersion(t),
     ox: t.offset.x,
     oy: t.offset.y,
     rx: t.repeat.x,
@@ -195,7 +195,7 @@ function pollTextureSlot(slot: TextureSlot, t: THREE.Texture): boolean {
     slot.dispCounter = counter;
   }
   const disp = counter.count;
-  const ver = t.version;
+  const ver = boundVersion(t);
   const ox = t.offset.x;
   const oy = t.offset.y;
   const rx = t.repeat.x;

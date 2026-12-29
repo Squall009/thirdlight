@@ -142,7 +142,7 @@ interface Member {
   readonly testable: boolean;
   /** What its draw is recorded with, and the buffers and textures it read then. (Asked later, three's records may name others already, which nobody watches and its bind groups do not hold.) */
   readonly set: DrawnWith;
-  readonly names: readonly Named[];
+  names: readonly Named[];
   /** The frame it is to be drawn in (another: it is not in the picture). */
   wanted: number;
   /** Which of the decals' changes ({@link DecalNews}) its answer (`k.material`) is of. */
@@ -232,6 +232,8 @@ interface Pack {
   /** The buffers and textures its bundle names, and those of them that were destroyed. */
   readonly names: Set<Named>;
   readonly ended: Set<Named>;
+  /** What its bundle names was exchanged for something else. */
+  renewed: boolean;
 }
 
 /** Something of the card's that recordings name, watched for its end. */
@@ -274,6 +276,17 @@ export interface PackCounts {
   recordings: number;
   left: number;
   dissolved: number;
+}
+
+/** `now` takes the place of `was` in all that names it, its bind groups among them: those recordings are made again with the draws they have. */
+export function exchangeNamed(was: object, now: object): void {
+  for (const pack of [...(users.get(was as Named) ?? [])]) {
+    for (const m of [...pack.members, ...pack.waiting]) if (m !== null) m.names = m.names.map((n) => (n === was ? (now as Named) : n));
+    pack.names.delete(was as Named);
+    watchEnd(now as Named, pack);
+    pack.renewed = true;
+  }
+  users.delete(was as Named);
 }
 
 const newCounts = (): PackCounts => ({ drawn: 0, packs: 0, recorded: 0, recordings: 0, left: 0, dissolved: 0 });
@@ -416,6 +429,12 @@ class PassPacks {
 
   begin(frame: number): void {
     this.frame = frame;
+    for (const p of this.packs) {
+      if (!p.renewed) continue;
+      if (p.ended.size > 0) this.repair(p);
+      else if (p.recorded > 0) this.encode(p);
+      else p.renewed = false;
+    }
     this.rests.begin((m) => this.restsOn(m));
   }
 
@@ -870,7 +889,7 @@ class PassPacks {
       page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
-    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set() };
+    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
     alike.push(pack);
     this.packs.add(pack);
     return pack;
@@ -915,6 +934,8 @@ class PassPacks {
   /** Record `pack` with those that wait for it. */
   private encode(pack: Pack): void {
     const { backend } = this;
+    const { renewed } = pack;
+    pack.renewed = false;
     const now = [...pack.members.filter((m) => m !== null), ...pack.waiting].filter((m) => !m.k.stale && !m.part.life.gone && groupsHold(m.bound));
     for (const m of [...pack.members, ...pack.waiting]) {
       if (m === null) continue;
@@ -938,7 +959,7 @@ class PassPacks {
       m.slot = pack.members.length;
       m.pack = pack;
       for (const n of m.names) watchEnd(n, pack);
-      if (e === null) m.bundle ??= this.alone(m, pack);
+      if (e === null) m.bundle = (renewed ? null : m.bundle) ?? this.alone(m, pack);
       else this.encodeDraw(e, sets, m, pack);
       m.shown = false;
       pack.members.push(m);
