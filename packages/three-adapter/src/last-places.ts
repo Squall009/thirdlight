@@ -18,6 +18,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { readsCopiesOnly } from './place-nodes';
 import { freshTexture, uploadTextureRegion, type RegionUploadRenderer } from './region-texture';
 import { texelTexture } from './texel-texture-node';
 
@@ -109,11 +110,11 @@ export const LAST_PLACES_KEY = '__tlLastPlaces';
 const NOWHERE = tableOf(new Float32Array(4), 1, 1);
 const rows: N = texelTexture(NOWHERE);
 /** Rows the drawn object's copies may name (0: they all stand), and on the way the texture its build binds. */
-const listed: N = TSL.uniform(0, 'int').onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
+const listed: N = readsCopiesOnly((TSL.uniform(0, 'int') as N).onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
   const places = object.userData[LAST_PLACES_KEY] as LastPlaces | undefined;
   rows.value = places?.texture ?? NOWHERE;
   return places?.size ?? 0;
-});
+}));
 
 /** The matrix a copy was drawn at last (vertex stage, in a `Fn`): what its row (`number`, 0: none, it stands) holds, else `now`. */
 export function lastMatrixOf(now: N, number: N): N {

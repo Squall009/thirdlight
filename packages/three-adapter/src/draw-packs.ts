@@ -45,6 +45,8 @@ import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type 
 import { renderCallOf } from './material-variant';
 import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
 import { collectsDraws } from './node-builds';
+import { TELLS_KEY } from './object-news';
+import { isCopiesNode } from './place-nodes';
 import { decalVariant, projectedDecalsOf, receivesDecals, type ProjectedDecals } from './projected-decals';
 import { pageSearch } from './renderer-factory';
 import { sendSharedUniforms } from './draw-uniforms';
@@ -298,10 +300,16 @@ function placed(m: Member): boolean {
   return true;
 }
 
-/** Whether a draw's program asks nothing of it that may change without a word: only its place, and its geometry. */
+/**
+ * Whether nothing of the draw `k` changes without a word but its place, its geometry and its few own values. A draw of
+ * copies that tells of them ({@link TELLS_KEY}) may ask for its own numbers too: all its members have those in common, or
+ * they change with its copies.
+ */
 function mayRest(k: Kept, part: Part): boolean {
   const { inputs } = part;
-  return k.before === NO_BEFORE_RENDER && k.after === NO_AFTER_RENDER && k.columns === null && !k.skinned && part.own.length === 0 && (inputs === null || (inputs.own.length === 0 && (part.common === null || inputs.ownFloats === 0)));
+  if (k.after !== NO_AFTER_RENDER || k.skinned || part.own.length > 0) return false;
+  if (k.object.userData[TELLS_KEY] === true) return inputs === null || inputs.own.every(isCopiesNode);
+  return k.before === NO_BEFORE_RENDER && k.columns === null && !castsForMany(k.object) && (inputs === null || (inputs.own.length === 0 && (part.common === null || inputs.ownFloats === 0)));
 }
 
 /** Whether one of `decals` lies on `m`. */
@@ -467,7 +475,7 @@ class PassPacks {
   private restsOn(m: Member): boolean {
     const { object, geometry, local } = m;
     const { center, radius } = geometry.boundingSphere!;
-    return object.visible && object.children.length === 0 && !object.matrixAutoUpdate && !object.matrixWorldAutoUpdate && object.frustumCulled && object.layers.mask === m.layers && this.same(m) && placed(m) && groupsHold(m.groups) && !m.k.stale && local[3] === radius && local[0] === center.x && local[1] === center.y && local[2] === center.z;
+    return object.visible && object.children.length === 0 && !object.matrixAutoUpdate && !object.matrixWorldAutoUpdate && object.frustumCulled && object.layers.mask === m.layers && this.same(m) && placed(m) && groupsHold(m.groups) && !m.k.stale && (m.k.columns === null || m.k.columnsVersion === m.k.columns.version) && local[3] === radius && local[0] === center.x && local[1] === center.y && local[2] === center.z;
   }
 
   /** Whether `m`, which the pass would draw, is as it was recorded: it is not to be listed (`seen`: it is in view, and drawn). */
@@ -485,7 +493,7 @@ class PassPacks {
     if (!seen) return true;
     m.wanted = frame;
     this.wantOf(pack).push(m);
-    if (m.quiet >= RESTS_AFTER && !castsForMany(m.object)) this.rests.offer(m);
+    if (m.quiet >= RESTS_AFTER) this.rests.offer(m);
     return true;
   }
 

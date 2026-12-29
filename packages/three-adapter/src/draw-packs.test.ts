@@ -7,13 +7,14 @@ import * as THREE from 'three';
 import { uniform, vec3 } from 'three/tsl';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { createAttributeInstancedMesh } from './attribute-instancing';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { DrawPacks, exchangeNamed } from './draw-packs';
 import { flatSceneOf } from './flat-scene';
 import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
-import { stirred } from './object-news';
+import { stirred, TELLS_KEY } from './object-news';
 import { LOOK_FRAMES } from './resting-draws';
 import { installInputRefresh, staticDrawsFrame } from './static-draws';
 
@@ -367,6 +368,44 @@ describe('draw packs', () => {
       expect(casters).toHaveLength(3);
       expect(frame(d, b, c, a)).toEqual([]);
       expect(recorded()).toHaveLength(4);
+    });
+
+    it.each([true, false])('may be a batch of copies that says when it draws others (it says so: %s)', (tells) => {
+      const batch = createAttributeInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 16);
+      const mesh = batch.mesh as THREE.Mesh;
+      const hold = (count: number, x = 0): void => {
+        for (let i = 0; i < count; i += 1) new THREE.Matrix4().makeTranslation(x + i / 10, 0, 0).toArray(batch.array, i * 16);
+        batch.count = count;
+        batch.markChanged();
+      };
+      mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+      mesh.castShadow = true;
+      mesh.userData[TELLS_KEY] = tells;
+      hold(3);
+      settle(mesh);
+      expect(looked.includes(mesh)).toBe(!tells);
+      expect(recorded()).toEqual([[36, 3, 0]]);
+      expect(casters).toEqual(tells ? [mesh] : []);
+      // Another pass asks for another count: this one's is what it was.
+      (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 0;
+      expect(frame(mesh)).toEqual([]);
+      expect(recorded()).toEqual([[36, 3, 0]]);
+      // Fewer of them, and more, are drawn at once, and out of the recording.
+      for (const count of [2, 5]) {
+        hold(count);
+        expect(frame(mesh)).toEqual([]);
+        expect(looked).toContain(mesh);
+        expect(recorded()).toEqual([[36, count, 0]]);
+      }
+      settle(mesh);
+      expect(looked.includes(mesh)).toBe(!tells);
+      // They go where the view does not reach, all of them, and come back.
+      hold(5, 1e5);
+      expect(frame(mesh)).toEqual([]);
+      expect(recorded()).toEqual([]);
+      hold(1);
+      expect(frame(mesh)).toEqual([]);
+      expect(recorded()).toEqual([[36, 1, 0]]);
     });
 
     it('have one of them listed where nothing else is', () => {
