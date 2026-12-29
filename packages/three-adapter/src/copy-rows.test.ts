@@ -284,6 +284,31 @@ describe('a set of copies as the table rows', () => {
     expect([list(3).still, list(3).rows.length]).toEqual([false, first.rows.length - 4]);
   });
 
+  it('asks the rows\' pass in turns while the passes stand, and every one again when they moved', () => {
+    const table = new CopyRowsTable({ compute: () => undefined } as never, host(), LAYOUT);
+    table.adopt(source(100, 4, false));
+    let asked = 0;
+    let late: THREE.Object3D | null = null;
+    const list = (passes?: number): { rows: CopyRow[]; asked: number; still: boolean } => {
+      const rows: unknown[] = [];
+      asked = 0;
+      table.list(rows, (o) => ((asked += 1), o !== late), [], passes);
+      return { rows: rows as CopyRow[], asked, still: table.held.still };
+    };
+    const all = list(1).rows.length;
+    expect(all).toBe(8);
+    expect(list().asked).toBe(all);
+    expect(list(1).asked).toBe(all);
+    expect([list(1).asked, list(1).asked, list(1).asked, list(1).asked]).toEqual([2, 2, 2, 2]);
+    // One that changed without a word is met in its turn; with one, at once.
+    late = list(1).rows[5]!.mesh;
+    let frames = 1;
+    while (list(1).still && frames < 9) frames += 1;
+    expect(frames).toBeLessThanOrEqual(4);
+    late = null;
+    expect([list(2).still, list(2).still]).toEqual([false, true]);
+  });
+
   it('keeps each set\'s selection data at places of its own for its life: a still frame writes none, a set leaving rewrites only its own, a moved holder only its parameters, a freed place is used again', () => {
     const table = new CopyRowsTable({ compute: () => undefined, getArrayBufferAsync: () => new Promise(() => undefined) } as never, host(), LAYOUT);
     const srcs = [source(100, 3, true), source(70, 2, false), source(130, 2, false)];

@@ -48,8 +48,9 @@ export function culledWhole(kind: OccludeeKind): boolean {
 /** What the view's draw of a mesh draws: its index (or vertex) range, as three's renderer would take it (null: not one range). */
 export function viewRangeOf(mesh: THREE.Mesh, camera: THREE.Camera): { count: number; first: number } | null {
   const g = mesh.geometry;
-  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  if (g.groups.length > 1 || materials.length > 1 || materials.some((m) => (m as THREE.MeshBasicMaterial).wireframe === true)) return null;
+  if (g.groups.length > 1) return null;
+  const { material } = mesh;
+  if (Array.isArray(material) ? material.length > 1 || (material[0] as THREE.MeshBasicMaterial | undefined)?.wireframe === true : (material as THREE.MeshBasicMaterial).wireframe === true) return null;
   const total = g.index !== null ? g.index.count : (g.getAttribute('position')?.count ?? 0);
   const merged = mergedViewDrawOf(mesh, camera);
   const start = Math.max(0, g.drawRange.start);

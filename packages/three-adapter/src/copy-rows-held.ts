@@ -6,6 +6,7 @@
 import type * as THREE from 'three';
 
 import type { CopyRow, CopyRowsSource } from './copy-rows';
+import { VIEW_REST_TURNS } from './view-cull';
 
 /** Whether a set is in the scene, and which passes want it: none, a cached static shadow map alone, or the frame's own. */
 export const Asked = { Gone: 0, Idle: 1, Static: 2, Drawn: 3 } as const;
@@ -34,14 +35,21 @@ export class HeldListing<S extends AskedSet> {
   listings = 0;
   private at = -1;
   private stale = true;
+  /** What the rows' passes were last asked under, and whose turn it is to be asked all the same. */
+  private passes = Number.NaN;
+  private turn = 0;
 
   /** What the listing was made from changed: a set came or went, places were given back, a row's draw is another. */
   drop(): void {
     this.stale = true;
   }
 
-  /** Ask every set what it wants this frame; {@link still}: the rows from table row `at` on would be the last ones. */
-  look(sets: Iterable<S>, at: number, firstPass: (o: THREE.Object3D) => boolean, moved: (r: CopyRow) => boolean): boolean {
+  /**
+   * Ask every set what it wants this frame; {@link still}: the rows from table row `at` on would be the last ones.
+   * `passes` moves whenever `firstPass` may answer otherwise (absent: every row is asked every frame): while it stands
+   * the rows are asked in turns (their owners {@link drop} the listing when `moved` would say so).
+   */
+  look(sets: Iterable<S>, at: number, firstPass: (o: THREE.Object3D) => boolean, moved: (r: CopyRow) => boolean, passes = Number.NaN): boolean {
     let still = !this.stale && at === this.at;
     // Every set is asked, whatever the others said: asking is what hears that it left the scene.
     for (const set of sets) {
@@ -49,9 +57,12 @@ export class HeldListing<S extends AskedSet> {
       if (asked !== set.asked) still = false;
       set.asked = asked;
     }
+    const every = passes === this.passes ? VIEW_REST_TURNS : 1;
+    this.passes = passes;
+    this.turn = (this.turn + 1) % VIEW_REST_TURNS;
     for (let k = 0; k < 2 && still; k += 1) {
       const list = k === 0 ? this.rows : this.statics;
-      for (let i = 0; i < list.length && still; i += 1) still = firstPass(list[i]!.mesh) === list[i]!.firstPass && !moved(list[i]!);
+      for (let i = this.turn % every; i < list.length && still; i += every) still = firstPass(list[i]!.mesh) === list[i]!.firstPass && !moved(list[i]!);
     }
     return (this.still = still);
   }

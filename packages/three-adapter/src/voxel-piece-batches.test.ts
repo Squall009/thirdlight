@@ -28,7 +28,7 @@ import {
   type PaletteStore,
   type PieceTable,
 } from '@thirdlight/voxel';
-import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, INSTANCE_MATRIX_FLOATS, type CulledCopies } from './attribute-instancing';
+import { CULLABLE_COPIES_KEY, type CullableCopies, CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, INSTANCE_MATRIX_FLOATS, type CulledCopies } from './attribute-instancing';
 import { InstanceOcclusion } from './occlusion-instances';
 import { passCastersOf } from './pass-casters';
 import { castsNear, type CasterRegionTest } from './shadow-casters';
@@ -537,6 +537,29 @@ describe('kit pieces drawn across chunks', () => {
     expect(culled).toMatch(/instanceIndex|instance_index/);
     expect(culled.length).toBeGreaterThan(whole.length);
     expect((culled.match(/var<storage/g) ?? []).length).toBeGreaterThan((whole.match(/var<storage/g) ?? []).length);
+    v.dispose();
+  });
+
+  it('in one asking of the culler the view is looked at once for all the kinds, and spheres follow the group when what it hangs in moves', () => {
+    const { v, scene, holder, occ } = culledView(10);
+    const cam = viewAt(48);
+    const meshes = draws(v);
+    for (const m of meshes) pass(scene, m, cam);
+    occ.update([], cam);
+    const cull = vi.spyOn(v.pieces as unknown as { cull(): void }, 'cull');
+    occ.update([], cam);
+    expect(cull).toHaveBeenCalledTimes(1);
+    const at = (): number[] => meshes.map((m) => (poolsOf(occ).spheres.array as Float32Array)[(handleOf(m).base + handed(occ, m)[0]!) * 4 + 1]!);
+    const was = at();
+    holder.position.y += 0.25;
+    scene.updateMatrixWorld(true);
+    occ.update([], cam);
+    at().forEach((y, i) => expect(y).toBeCloseTo(was[i]! + 0.25, 4));
+    // Asked outside of a frame's asking it is looked at anew each time.
+    cull.mockClear();
+    for (const m of meshes) (m.userData[CULLABLE_COPIES_KEY] as CullableCopies).viewDraw();
+    expect(cull).toHaveBeenCalledTimes(meshes.length);
+    occ.clear();
     v.dispose();
   });
 

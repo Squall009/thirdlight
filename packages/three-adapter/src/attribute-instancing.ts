@@ -594,8 +594,12 @@ export interface CullableCopies {
   readonly mesh: THREE.Mesh;
   /** The most copies it holds (a draw that outgrows it is a new one). */
   readonly capacity: number;
-  /** What the view's draw holds, as culled for the current view (null: not culled for it; every pass draws all). */
-  viewDraw(): InstanceViewDraw | null;
+  /**
+   * What the view's draw holds, as culled for the current view (null: not culled for it; every pass draws all).
+   * `asked`: another number for each frame's asking, in which neither the view nor the scene changes: draws with one
+   * owner may have it look at them once (absent: it looks anew).
+   */
+  viewDraw(asked?: number): InstanceViewDraw | null;
   /** The culler drawing the view's draw on the GPU (null: none). */
   indirect: InstanceIndirect | null;
   /** Mark the geometry as culled on the GPU (or not): its builds read copies through a list ({@link CULLED_COPIES_ATTRIBUTE}). */
@@ -662,7 +666,7 @@ export interface AttributeInstancedMesh extends ViewCullable, CullableCopies {
   /** Bumped whenever a slot's matrix, rider or sphere changes. */
   readonly slotsVersion: number;
   /** What the view's draw holds, as culled for the current view (null: not culled for it; every pass draws all). */
-  viewDraw(): InstanceViewDraw | null;
+  viewDraw(asked?: number): InstanceViewDraw | null;
   /** The culler drawing this group's view draw on the GPU (null: none). */
   indirect: InstanceIndirect | null;
   /** Mark the geometry as culled on the GPU (or not): its builds read copies through a list ({@link CULLED_COPIES_ATTRIBUTE}). */

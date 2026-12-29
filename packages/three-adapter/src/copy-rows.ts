@@ -787,13 +787,13 @@ export class CopyRowsTable {
   /**
    * The frame's rows (appended to `rows`, list by list, the list's first row first): every set shown in the
    * scene is placed (its copies written when they changed) and its lists listed. Returns whether a set's places
-   * moved the pools (the table then copies them again).
+   * moved the pools (the table then copies them again). `passes`: moves whenever `firstPass` may answer otherwise.
    */
-  list(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean, extraStaticRows?: CopyRow[]): void {
+  list(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean, extraStaticRows?: CopyRow[], passes?: number): void {
     if (extraStaticRows !== undefined) extraStaticRows.length = 0;
     this.growShares();
     const { held } = this;
-    if (held.look(this.sets.values(), rows.length, firstPass, this.mergedPath === 'first-instance' ? windLayoutChanged : NEVER)) held.repeat(rows, extraStaticRows);
+    if (held.look(this.sets.values(), rows.length, firstPass, this.mergedPath === 'first-instance' ? windLayoutChanged : NEVER, passes)) held.repeat(rows, extraStaticRows);
     else this.listAnew(rows, firstPass, extraStaticRows);
     this.drawTable.flush();
     // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
@@ -984,12 +984,14 @@ export class CopyRowsTable {
   /** Write the listed sets' copies where they changed (after any growth of the pools this frame). */
   writeCopies(): void {
     const m = this.host.matrices.array as Float32Array;
-    for (let i = 0; i < this.frameSets.length; i += 1) followWorld(this.frameSets[i]!);
-    for (let i = 0; i < this.held.staticSets.length; i += 1) followWorld(this.held.staticSets[i]!);
-    for (let i = 0; i < this.frameSets.length; i += 1) if (writeSetCopies(this.host, this.frameSets[i]!, m)) this.changed = true;
-    for (let i = 0; i < this.held.staticSets.length; i += 1) if (writeSetCopies(this.host, this.held.staticSets[i]!, m)) this.changed = true;
-    for (let i = 0; i < this.frameSets.length; i += 1) this.writeComposed(this.frameSets[i]!);
-    for (let i = 0; i < this.held.staticSets.length; i += 1) this.writeComposed(this.held.staticSets[i]!);
+    for (let i = 0; i < this.frameSets.length; i += 1) this.writeSet(this.frameSets[i]!, m);
+    for (let i = 0; i < this.held.staticSets.length; i += 1) this.writeSet(this.held.staticSets[i]!, m);
+  }
+
+  private writeSet(set: CopySet, m: Float32Array): void {
+    followWorld(set);
+    if (writeSetCopies(this.host, set, m)) this.changed = true;
+    this.writeComposed(set);
   }
 
   /** Whether `src`'s copies are in the pools, written (into its share's places too, when it shares): a pass drawing every copy draws them. */
