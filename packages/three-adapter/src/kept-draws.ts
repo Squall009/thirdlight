@@ -42,7 +42,7 @@ import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { casterDrawn } from './graph-share';
 import { MOTION_TARGET, motionFrame } from './motion-vectors';
 import { collectsDraws } from './node-builds';
-import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
+import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, ownNumbersChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
 import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from './observer-refresh';
 import { pageSearch } from './renderer-factory';
 import { environmentStamp, geometryLookOf, geometryStamp, lightsStamp, materialLookOf, materialStamp, pollMark, type GeometryLook, type MaterialLook } from './static-draws';
@@ -220,6 +220,18 @@ export interface Kept {
   disposed: number;
   /** The object's draw in the same target with another material, or its back faces' pass. */
   next: Kept | null;
+}
+
+/** A draw to be kept, with a place for everything asked of it in every frame (fields added later lie apart from it, a look into memory each). */
+function newKept(d: Pick<Kept, 'object' | 'material' | 'over' | 'passId'>): Kept {
+  const { object, material, over, passId } = d;
+  const later = null as never;
+  return {
+    object, material, over, passId, caster: null, geometry: later, scene: later, lightsNode: null, before: later, after: later, stale: false, redrawn: 0, unpacked: null, parts: [],
+    world: new Float64Array(16), moved: false, movedIn: null, receives: false, side: material.side, look: later, lookStamp: 0, buffers: later, buffersStamp: 0, writes: Number.NaN,
+    columns: null, columnsVersion: 0, indirect: null, indirectVersion: 0, start: 0, count: 0, around: later, aroundStamp: 0, clipping: null, clippingKey: '', width: 0, height: 0,
+    target: null, drawnFrom: [], disposed: 0, next: null,
+  };
 }
 
 /** What a draw going through three was told: the records it was drawn by and whether each was refreshed fully. */
@@ -525,6 +537,7 @@ export class KeptDraws {
     const { common } = p;
     if (common !== null || other) {
       if (inputs === null) return false;
+      if (ownNumbersChanged(inputs, p.values, k.object)) return false;
       const own = inputs.own.length > 0;
       const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
       if (common !== null && common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
@@ -618,7 +631,7 @@ export class KeptDraws {
     const look = materialLookOf(d.material);
     const buffers = geometryLookOf(d.geometry);
     const around = this.surroundingsOf(d.scene, d.over === null ? d.lightsNode : null);
-    const kept: Kept = k ?? ({ object: d.object, material: d.material, over: d.over, passId: d.passId, world: new Float64Array(16), next: null } as unknown as Kept);
+    const kept: Kept = k ?? newKept(d);
     kept.world.set(d.object.matrixWorld.elements);
     geometryStamp(buffers, r, renderId);
     Object.assign(kept, {
@@ -668,7 +681,10 @@ export class KeptDraws {
     const values = new Float64Array(inputs?.ownFloats ?? 0);
     const frame = this.aim(r._nodes!, record, material);
     const binds = inputs === null ? [] : ownBindsOf(inputs, frame);
-    if (inputs !== null) ownInputsChanged(inputs, values, frame);
+    if (inputs !== null) {
+      ownInputsChanged(inputs, values, frame);
+      ownNumbersChanged(inputs, values, record.object);
+    }
     common?.leave(binds);
     // (What is bound, not what the program's nodes hold: those another draw may have set since.)
     const bound = record.getBindings().flatMap(({ bindings }) => bindings.flatMap((b) => (b.isStorageBuffer === true ? [r.backend.get(b)] : [])));

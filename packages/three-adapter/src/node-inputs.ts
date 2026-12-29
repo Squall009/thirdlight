@@ -23,7 +23,7 @@ import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 
 import { MOTION_TARGET, motionNodeOf } from './motion-vectors';
 import type { NeedsRefresh, RefreshDraw } from './observer-refresh';
-import { isPlaceNode } from './place-nodes';
+import { isMaterialNode, isPlaceNode, readerOf } from './place-nodes';
 import { textureDisposals } from './texture-disposals';
 
 type Value = number | boolean | { x: number; y: number; z: number; w: number; r: number; g: number; b: number; elements: ArrayLike<number> };
@@ -145,6 +145,8 @@ export interface Inputs {
   readonly own: readonly InputNode[];
   readonly ownUniforms: readonly InputUniform[];
   readonly ownFloats: number;
+  /** The numbers of the object's own that are found without running a node ({@link objectNumber}): they come after the values of `ownUniforms`. */
+  readonly ownNumbers: readonly ((object: THREE.Object3D) => number)[];
   /** The nodes whose value every object in the same material has, and the uniforms that are no object's own. */
   readonly common: readonly InputNode[];
   readonly commonUniforms: readonly InputUniform[];
@@ -195,10 +197,10 @@ interface TextureUniforms {
 /** What a node that works out a value for each object reads: the object's `place`, what all objects in the material have in `common`, or (as far as one can tell) more of the object, its `own`. */
 function readsOf(n: InputNode, ofTextures: ReadonlySet<unknown>): 'place' | 'common' | 'own' {
   if (isPlaceNode(n)) return 'place';
-  if (ofTextures.has(n)) return 'common';
+  if (ofTextures.has(n) || isMaterialNode(n)) return 'common';
   // One given a function of its own to work it out may read anything.
   if (Object.hasOwn(n, 'update')) return 'own';
-  if (n.type === 'MaterialReferenceNode' || n.isTextureNode === true) return 'common';
+  if (n.type === 'MaterialReferenceNode') return 'common';
   return n.type === 'ReferenceNode' && n.object !== null && n.object !== undefined ? 'common' : 'own';
 }
 
@@ -245,14 +247,17 @@ export function programInputs(state: ProgramState): Inputs | null {
   const ofTextures = new Set([...textures].flatMap((t) => [(t as TextureUniforms)._matrixUniform, (t as TextureUniforms)._flipYUniform]));
   const reading = (what: ReturnType<typeof readsOf>): InputNode[] => runs.filter((n) => readsOf(n, ofTextures) === what);
   const byPlace = new Set(reading('place').map(givesTo));
-  const ownRuns = reading('own');
+  const allOwn = reading('own');
+  const ownRuns = allOwn.filter((n) => readerOf(n) === undefined);
+  const ownNumbers = allOwn.flatMap((n) => readerOf(n) ?? []);
   const byObject = new Set(ownRuns.map(givesTo));
+  const byNumber = new Set(allOwn.filter((n) => readerOf(n) !== undefined).map(givesTo));
   const ownUniforms = uniforms.filter((u) => byObject.has(u.node));
-  const commonUniforms = uniforms.filter((u) => !byObject.has(u.node) && !byPlace.has(u.node));
+  const commonUniforms = uniforms.filter((u) => !byObject.has(u.node) && !byNumber.has(u.node) && !byPlace.has(u.node));
   const common = reading('common');
   return {
     before: state.updateBeforeNodes, runs, uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
-    own: ownRuns, ownUniforms, ownFloats: floatsOf(ownUniforms),
+    own: ownRuns, ownUniforms, ownFloats: floatsOf(ownUniforms) + ownNumbers.length, ownNumbers,
     common, commonUniforms, commonFloats: floatsOf(commonUniforms),
     commonTextures: common.filter((n) => n.isTextureNode === true || givesTo(n)?.isTextureNode === true),
   };
@@ -498,10 +503,23 @@ export function inputsOfProgram(state: ProgramState): Inputs | null {
   return inputs;
 }
 
-/** Bring `values` up to what a program works out from the object `frame` is aimed at, its place aside: whether any differed. */
+/** Bring `values` up to what a program works out from the object `frame` is aimed at, its place and its numbers aside: whether any differed. */
 export function ownInputsChanged(p: Inputs, values: Float64Array, frame: AimedFrame): boolean {
   run(p.own, frame);
   return takeAll(p.ownUniforms, values);
+}
+
+/** Bring `values` up to the numbers a program reads of `object` ({@link Inputs.ownNumbers}): whether any differed. */
+export function ownNumbersChanged({ ownNumbers, ownFloats }: Inputs, values: Float64Array, object: THREE.Object3D): boolean {
+  let changed = false;
+  const at = ownFloats - ownNumbers.length;
+  for (let i = 0; i < ownNumbers.length; i += 1) {
+    const n = ownNumbers[i]!(object);
+    if (values[at + i] === n) continue;
+    values[at + i] = n;
+    changed = true;
+  }
+  return changed;
 }
 
 /** The page flag that leaves every draw with nodes to three's full refresh (`?nodeInputs=off`: a diagnostic comparison). */

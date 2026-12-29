@@ -48,6 +48,7 @@ import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { setCopyBend, setCopyRoot } from './node-materials';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
+import { objectNumber } from './place-nodes';
 import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
 import { installProjectedDecalSteps, setCopyTintProvider } from './projected-decals';
@@ -134,7 +135,7 @@ const uMode: N = TSL.uniform(0, 'uint').onObjectUpdate(({ object }: { object: TH
   return d?.binding.mode ?? 0;
 });
 /** Pass-level flag: whether the pass reads its compacted list (1) or the list order directly (0). */
-const uUseList: N = TSL.uniform(0, 'uint').onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
+const uUseList: N = objectNumber(0, 'uint', (object) => {
   const d = rowOf(object);
   return d !== undefined && d.binding.list > 0 ? 1 : 0;
 });

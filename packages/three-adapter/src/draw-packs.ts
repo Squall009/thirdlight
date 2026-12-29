@@ -37,7 +37,7 @@ import { NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { heldSightOf } from './held-sight';
 import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type Kept, type KeptDraws, type LightsNode, type Part, type RenderContext, type RendererParts, type Storage } from './kept-draws';
 import { renderCallOf } from './material-variant';
-import { ownBindsChanged, ownInputsChanged } from './node-inputs';
+import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
 import { collectsDraws } from './node-builds';
 import { decalVariant, projectedDecalsOf, receivesDecals, type ProjectedDecals } from './projected-decals';
 import { pageSearch } from './renderer-factory';
@@ -634,6 +634,7 @@ class PassPacks {
     const { inputs } = part;
     const written = k.writes !== k.buffers.writes || (indirect !== null && k.indirectVersion !== indirect.version) || (k.columns !== null && k.columnsVersion !== k.columns.version);
     if (written) kept.send(k);
+    if (inputs !== null && (part.common !== null || written) && ownNumbersChanged(inputs, part.values, object)) return false;
     if (inputs !== null && inputs.own.length > 0 && (part.common !== null || written)) {
       const frame = kept.aim(r._nodes!, part.record, k.material);
       frame.object = object;

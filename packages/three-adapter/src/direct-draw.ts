@@ -61,7 +61,6 @@ export interface DirectDraw {
   readonly record: DirectRecord;
   readonly pipelineOf: object;
   readonly pipeline: Data;
-  readonly bindings: readonly object[];
   readonly groups: readonly Data[];
   readonly index: object | null;
   readonly indexData: Data | null;
@@ -77,13 +76,11 @@ export function directDrawOf(record: DirectRecord, backend: Backend): DirectDraw
   const index = record.getIndex() as { readonly array: unknown } | null;
   const data = (o: object): Data => backend.get(o) as Data;
   const vertices = record.getVertexBuffers();
-  const bindings = record.getBindings();
   return {
     record,
     pipelineOf: record.pipeline,
     pipeline: data(record.pipeline),
-    bindings,
-    groups: bindings.map(data),
+    groups: record.getBindings().map(data),
     index,
     indexData: index === null ? null : data(index),
     indexFormat: index?.array instanceof Uint16Array ? 'uint16' : 'uint32',
@@ -97,7 +94,7 @@ export function drawDirect(d: DirectDraw, to: PassData, backend: Backend, info: 
   const { record, pipeline, groups, index, vertices } = d;
   const pass = to.currentPass;
   const sets = to.currentSets;
-  if (pass === undefined || pass === null || sets === undefined || pipeline.error === true || pipeline.pipeline === undefined || record.pipeline !== d.pipelineOf || record.getVertexBuffers() !== vertices || record.getBindings() !== d.bindings || record.getIndex() !== index) return false;
+  if (pass === undefined || pass === null || sets === undefined || pipeline.error === true || pipeline.pipeline === undefined || record.pipeline !== d.pipelineOf) return false;
   for (let i = 0; i < groups.length; i += 1) if (groups[i]!.group === undefined) return false;
   const params = record.getDrawParameters();
   if (params === null) return true;

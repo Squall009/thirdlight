@@ -4,8 +4,8 @@
  */
 import * as THREE from 'three';
 import { attribute, attributeArray, instanceIndex, mrt, output, positionLocal, texture, uniform, vec3 } from 'three/tsl';
-import { MeshStandardNodeMaterial, NodeMaterial } from 'three/webgpu';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { MeshStandardNodeMaterial, NodeMaterial, NodeUpdateType, TextureNode } from 'three/webgpu';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
@@ -15,6 +15,7 @@ import { LAST_PLACES_KEY, LastPlaces } from './last-places';
 import { installMotionVectors, MOTION_TARGET, motionFrameBegins, motionVectorOutput } from './motion-vectors';
 import { setInputRefresh } from './node-inputs';
 import { addRefreshRule, watched } from './observer-refresh';
+import { objectNumber } from './place-nodes';
 import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
 import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
 import { SkinPalettes } from './skin-palettes';
@@ -211,6 +212,78 @@ describe('kept draws', () => {
       expect(card.bound).toBeGreaterThan(bound);
       expect(frame(a, b)).toBe(2);
     }
+  });
+
+  it('go through three when how their texture lies or how the scene lights their material changes: that is asked once for all that wear it', () => {
+    const map = pixel();
+    const m = new THREE.MeshStandardMaterial({ map });
+    scene.environment = pixel();
+    const [a, b] = [still(m), still(m)];
+    const settle = (): void => {
+      for (let i = 0; i < 5; i += 1) frame(a, b);
+      expect(frame(a, b)).toBe(2);
+    };
+    settle();
+    const asked = vi.spyOn(map, 'updateMatrix');
+    frame(a, b);
+    const once = asked.mock.calls.length;
+    frame(a, b, still(m), still(m));
+    asked.mockClear();
+    frame(a, b);
+    expect(asked.mock.calls.length).toBe(once);
+    map.offset.x = 0.25;
+    expect(frame(a, b)).toBe(0);
+    settle();
+    scene.environmentIntensity = 0.5;
+    expect(frame(a, b)).toBe(0);
+    settle();
+    scene.environmentRotation.y = 1;
+    expect(frame(a, b)).toBe(0);
+    settle();
+  });
+
+  it('go through three when a number of their own object is another, one draw at a time', () => {
+    const lift = objectNumber(0, 'float', (o) => (o.userData['lift'] as number | undefined) ?? 0);
+    const other = uniform(0).onObjectUpdate(({ object }) => ((object as THREE.Object3D).userData['other'] as number | undefined) ?? 0);
+    const m = new MeshStandardNodeMaterial();
+    m.positionNode = positionLocal.add(vec3(0, lift.add(other), 0));
+    const [a, b] = [still(m), still(m)];
+    b.userData['lift'] = 2;
+    const settle = (): void => {
+      for (let i = 0; i < 5; i += 1) frame(a, b);
+      expect(frame(a, b)).toBe(2);
+      expect(frame(b, a)).toBe(2);
+    };
+    settle();
+    b.userData['lift'] = 3;
+    expect(frame(a, b)).toBe(1);
+    settle();
+    a.userData['other'] = 1;
+    expect(frame(a, b)).toBe(1);
+    settle();
+  });
+
+  it('are told by the texture their own object chooses, whichever the last draw of their program was given', () => {
+    /** Reads the texture of the object drawn. */
+    class OfObject extends TextureNode {
+      override update(at: Parameters<TextureNode['update']>[0]): ReturnType<TextureNode['update']> {
+        this.value = (at as unknown as { object: THREE.Object3D }).object.userData['picture'] as THREE.Texture;
+        return undefined;
+      }
+    }
+    Object.defineProperty(OfObject.prototype, 'updateType', { get: () => NodeUpdateType.OBJECT, set: () => undefined, configurable: true });
+    const m = new MeshStandardNodeMaterial();
+    m.colorNode = new OfObject(pixel()) as never;
+    const [a, b] = [still(m), still(m)];
+    a.userData['picture'] = pixel();
+    b.userData['picture'] = pixel();
+    for (let i = 0; i < 6; i += 1) frame(a, b);
+    expect(frame(a, b)).toBe(2);
+    expect(frame(b, a)).toBe(2);
+    b.userData['picture'] = pixel();
+    expect(frame(a, b)).toBe(1);
+    for (let i = 0; i < 4; i += 1) frame(a, b);
+    expect(frame(a, b)).toBe(2);
   });
 
   it('are told by the buffer their own object binds, whichever the last draw of their program was given', () => {
