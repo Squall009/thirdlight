@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { markBatchable } from './batching';
 import { DECALS_REACH_KEY, objectDecalLayers } from './projected-decals';
 import { REST_PICTURES, TransparentRuns } from './transparent-runs';
-import { DRAWN_WITHIN_KEY } from './vertex-reach';
+import { declareVertexReach, DRAWN_WITHIN_KEY } from './vertex-reach';
 
 /** The same numbers each time (a linear congruential generator). */
 function numbers(seed: number): () => number {
@@ -65,18 +65,29 @@ function drawnTriangles(m: THREE.Mesh): number[] {
   return out;
 }
 
+/** The way round of the triangles of `all` (as {@link drawnTriangles} gives them) as `camera` sees them: the index of each whose back it sees, then of the others. */
+function backsFirst(all: readonly number[], camera: THREE.Camera): number[] {
+  const at = (i: number): THREE.Vector3 => new THREE.Vector3().fromArray(all, i * 3);
+  const fronts = Array.from({ length: all.length / 9 }, (_, t) => new THREE.Triangle(at(t * 3), at(t * 3 + 1), at(t * 3 + 2)).isFrontFacing(at(t * 3).sub(camera.position)));
+  return [false, true].flatMap((front) => fronts.flatMap((f, t) => (f === front ? [t] : [])));
+}
+
 /** What `list` draws in three's order: each mesh of `things` by its triangles, once for each side drawn by itself. */
 function drawn(list: readonly THREE.Object3D[], things: readonly THREE.Mesh[], camera: THREE.PerspectiveCamera): THREE.Mesh[] {
-  const where = things.map((m) => [m, drawnTriangles(m)] as const);
+  const as = things.map((m) => [m, drawnTriangles(m)] as const);
+  // (One draw of both sides: each of its panes' backs, then its fronts.)
+  const once = as.map(([m, all]) => [m, backsFirst(all, camera).flatMap((t) => all.slice(t * 9, t * 9 + 9))] as const);
   return threesOrder(list, camera).flatMap((m) => {
     const all = drawnTriangles(m);
+    const { side, forceSinglePass } = m.material as THREE.Material;
+    const where = side === THREE.DoubleSide && forceSinglePass ? once : as;
     const parts: THREE.Mesh[] = [];
     for (let at = 0; at < all.length; ) {
       const [part, own] = where.find(([, own]) => at + own.length <= all.length && own.every((n, i) => Math.abs(n - all[at + i]!) < 1e-3))!;
       parts.push(part);
       at += own.length;
     }
-    const { side, forceSinglePass } = m.material as THREE.Material;
+    if (where === once) return parts.flatMap((p) => [p, p]);
     return side === THREE.DoubleSide && !forceSinglePass ? [...parts, ...parts] : parts;
   });
 }
@@ -172,6 +183,62 @@ describe('see-through things drawn in runs', () => {
     // One across all of the screen lies behind the nearer ones, and over the farther ones.
     const across = row('AAWAA', of);
     expect(names(drawn(arranged(runs, across, camera), across, camera))).toBe('A0 A1 W2 A3 A4');
+  });
+
+  it('show both their sides in one draw, the triangles that turn their back to the eye first, whichever way they cover one another', () => {
+    const material = glass(THREE.DoubleSide);
+    // Behind one another: drawn twice each, no two of them could be drawn together.
+    const things = row('AAA', { a: () => pane([0, 1, 0], material) });
+    for (const m of things) m.position.x = 0.3;
+    things[1]!.scale.x = -1;
+    for (const m of things) m.updateMatrixWorld();
+    const camera = eye();
+    const runs = new TransparentRuns();
+    const list = arranged(runs, things, camera);
+    expect(list).toHaveLength(1);
+    const run = list[0] as THREE.Mesh;
+    expect(run.material).toMatchObject({ side: THREE.DoubleSide, forceSinglePass: true });
+    expect(material.forceSinglePass).toBe(false);
+    expect(names(drawn(list, things, camera))).toBe('A0 A0 A1 A1 A2 A2');
+    // Nothing is written while every triangle faces as it did.
+    const index = run.geometry.index!;
+    index.clearUpdateRanges();
+    camera.position.x = 0.05;
+    camera.updateMatrixWorld();
+    expect(arranged(runs, things, camera, [], 1)).toEqual([run]);
+    expect(index.updateRanges).toEqual([]);
+    // Past the side of the last: its ends turn round, and it alone is written.
+    things[2]!.position.x = -3;
+    things[2]!.updateMatrixWorld();
+    arranged(runs, things, camera);
+    index.clearUpdateRanges();
+    camera.position.x = -6;
+    camera.updateMatrixWorld();
+    expect(names(drawn(arranged(runs, things, camera, [], 1), things, camera))).toBe('A0 A0 A1 A1 A2 A2');
+    expect(index.updateRanges.length).toBeGreaterThan(0);
+    // One by itself is one draw too, in the values its material has now.
+    material.opacity = 0.25;
+    const alone = arranged(runs, things.slice(0, 1).concat(row('B', { b: () => pane([9, 1, 0], glass()) })), camera, [], REST_PICTURES + 1).filter((o) => o.name === 'tl-transparent-run') as THREE.Mesh[];
+    expect(alone).toHaveLength(1);
+    expect(alone[0]!.material).toMatchObject({ forceSinglePass: true, opacity: 0.25 });
+    let gone = 0;
+    (alone[0]!.material as THREE.Material).addEventListener('dispose', () => void (gone += 1));
+    for (const m of things) runs.dropped(m);
+    expect(gone).toBe(1);
+  });
+
+  it('are drawn twice where the material moves their vertices, and share a draw only beside one another', () => {
+    const material = glass(THREE.DoubleSide);
+    (material as unknown as { positionNode: unknown }).positionNode = {};
+    declareVertexReach(material, () => 0);
+    const things = row('AA', { a: () => pane([0, 1, 0], material) });
+    const camera = eye();
+    const [run, ...none] = arranged(new TransparentRuns(), things, camera) as THREE.Mesh[];
+    expect(none).toEqual([]);
+    expect(run!.material).toBe(material);
+    for (const m of things) m.position.x = 0;
+    for (const m of things) m.updateMatrixWorld();
+    expect(arranged(new TransparentRuns(), things, camera)).toHaveLength(2);
   });
 
   it('keep the turns of what may cover any of the screen: copies the graphics card culls, vertices a material moves, things in what is drawn whole', () => {

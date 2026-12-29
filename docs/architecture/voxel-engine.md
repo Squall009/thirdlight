@@ -1485,6 +1485,10 @@ what a frame asks holds until something it reads changed:
   writes and a few recordings in the place of a draw and a buffer for each. Batches the map took nothing of for 240 frames leave,
   and thin recordings are put together. Only those whose shadow program reads nothing but vertices, copies and the
   map's camera: cut-outs, skinned ones and single meshes go one by one. `?casterPacks=off` leaves them out, to compare.
+- *Panes that show both sides* (`transparent-runs.ts`): three draws a see-through object twice where its material shows
+  both sides, first the triangles turned away and then the others. Here each pane's triangles are sorted that way as seen
+  from the eye, on the page and only when one turned, so a run, and a pane by itself, is one draw. Materials that move
+  their vertices on the card, and copy sets, are still drawn twice.
 - *Effects drawn together* (`effect-runs.ts`, only with `?effectRuns=on`): one program (`effect-run-nodes.ts`) draws the
   pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
