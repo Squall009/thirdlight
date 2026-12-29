@@ -156,6 +156,7 @@ export class GroundPrograms<P> {
   readonly rows = new GroundRows();
   private readonly paths: Map<THREE.Material, P>;
   private readonly made = new Map<THREE.Material, THREE.MeshStandardNodeMaterial>();
+  private casts: THREE.MeshBasicNodeMaterial | null = null;
 
   constructor(
     private readonly first: THREE.Material,
@@ -186,7 +187,20 @@ export class GroundPrograms<P> {
     return m;
   }
 
+  /** What any of them casts with, together: standing where its row says, and nothing else of it. */
+  get caster(): THREE.Material {
+    if (this.casts !== null) return this.casts;
+    const m = new THREE.MeshBasicNodeMaterial();
+    m.name = 'voxel surface pooled caster';
+    m.side = this.first.side;
+    m.shadowSide = this.first.shadowSide;
+    m.userData = this.first.userData;
+    m.positionNode = TSL.positionGeometry.add(this.rows.nodes.place);
+    return (this.casts = m);
+  }
+
   dispose(): void {
+    this.casts?.dispose();
     for (const m of this.made.values()) m.dispose();
     this.rows.dispose();
   }

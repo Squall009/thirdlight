@@ -6,15 +6,22 @@ import * as THREE from 'three';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { MATERIAL_BITS, NO_RELIEF, RELIEF_PATCH_WORDS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 import type { WebGPURenderer } from 'three/webgpu';
+import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
+import { ClusterLights } from './cluster-build';
 import { firstDrawStage } from './first-draw-fixture';
 import { attachFirstDraws, FirstDraws, STAND_INS_KEY } from './first-draws';
 import { markOccludee, markOccludeeGroup, occludeeCandidates } from './occludees';
 import { drawWithAsyncPipelines, markRefused } from './node-builds';
+import { passCastersOf } from './pass-casters';
 import { applyObjectDecalLayers, attachProjectedDecals, decalBoxesSince, decalReaches, decalReachStamp, drawsDecals, objectDecalLayers, ProjectedDecals, type DecalHitBox } from './projected-decals';
+import { AdapterShadowAtlas, type AtlasLight } from './shadow-atlas-draw';
+import { casterMeetsRegion, isStaticCaster, type CasterRegionTest } from './shadow-casters';
+import { recordingRenderer } from './shadow-renderer-fixture';
+import { shadowSourceOf } from './shadow-source';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
-import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView, hideInViews, keptFromOcclusion, seesAsView } from './view-hidden';
+import { HIDDEN_BY_ISOLATION, HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView, hideInViews, keptFromOcclusion, OFF_VIEW_LAYER, seesAsView } from './view-hidden';
 import { GROUND_RENDER_ORDER, groundPoolsOf, VoxelGroundPool, type OwnDraws } from './voxel-ground-pool';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { VoxelReliefDraw } from './voxel-relief-draw';
@@ -240,6 +247,46 @@ describe('the voxel ground pool', () => {
     expect([frame(), frame()]).toEqual([2, 2]);
   });
 
+  it('follows only a surface that came or changed, and all of them when it is not said which', () => {
+    const s = setup();
+    const a = s.add(0, -10, 1);
+    s.add(0, -20, 2);
+    s.frame();
+    const write = vi.spyOn(s.surface.groundRows, 'write');
+    const written = (): number => {
+      write.mockClear();
+      s.frame();
+      return write.mock.calls.length;
+    };
+    s.add(0, -30, 3);
+    expect(written()).toBe(1);
+    expect(s.slots(s.camera)).toEqual([1, 2, 3]);
+    a.parent!.position.z = -40;
+    a.parent!.updateMatrixWorld(true);
+    s.pool.touch(a);
+    expect(written()).toBe(1);
+    expect(s.slots(s.camera)).toEqual([2, 3, 1]);
+    s.pool.touch();
+    expect(written()).toBe(3);
+    expect(written()).toBe(0);
+  });
+
+  it('a surface that finds every row taken draws alone, and with the others once one of them has gone', () => {
+    const s = setup();
+    const a = s.add(0, -10, 1);
+    s.frame();
+    const take = vi.spyOn(s.surface.groundRows, 'take').mockReturnValue(-1);
+    const b = s.add(0, -20, 2);
+    s.frame();
+    expect([s.slots(s.camera), b.layers.isEnabled(0)]).toEqual([[1], true]);
+    take.mockRestore();
+    s.frame();
+    expect(s.slots(s.camera), 'nothing went that could have left one').toEqual([1]);
+    s.pool.remove(a);
+    s.frame();
+    expect([s.slots(s.camera), b.layers.isEnabled(0)]).toEqual([[2], false]);
+  });
+
   it('hands three values more to a pixel than a surface drawn alone does: a vertex may hand on sixteen, and a lit one takes thirteen', () => {
     const s = setup();
     const r = wgslRenderer();
@@ -267,6 +314,149 @@ describe('the voxel ground pool', () => {
     const b = s.add(0, -20, 2);
     s.frame();
     expect([s.draws().length, b.layers.isEnabled(0)]).toEqual([0, true]);
+  });
+});
+
+describe('what pooled ground casts', () => {
+  /** A map's camera straight above (0, `z`), `half` metres to each side. */
+  function above(z: number, half = 8): THREE.OrthographicCamera {
+    const c = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, 100);
+    c.position.set(0, 50, z);
+    c.lookAt(0, 0, z);
+    c.updateMatrixWorld();
+    return c;
+  }
+
+  /** Surfaces that cast, each on its own so far. */
+  function casting(...places: readonly (readonly [z: number, slot: number])[]) {
+    const s = setup();
+    const add = (z: number, slot: number): THREE.Mesh => {
+      const m = s.add(0, z, slot);
+      m.castShadow = true;
+      return m;
+    };
+    const meshes = places.map(([z, slot]) => add(z, slot));
+    const shared = (): Drawn[] => s.root.children.filter((o) => o.name === 'voxel ground casters') as Drawn[];
+    const slotsFor = (d: Drawn, c: THREE.Camera): number[] => {
+      d.onBeforeRender(null as never, s.scene, c, d.geometry, d.material as THREE.Material, null as never);
+      return d.geometry.indirectOffset.map((bytes) => s.surface.groundRows.table.array[d.geometry.indirect.array[bytes / 4 + 4]! * ROW_WORDS + 8]!).sort();
+    };
+    /** The slots a pass through `c` draws of what they cast together. */
+    const cast = (c: THREE.Camera, meets: CasterRegionTest | null = null): number[] => shared().flatMap((d) => (passCastersOf(d)!.pick(c, meets) === 0 ? [] : slotsFor(d, c)));
+    return { ...s, add, meshes, shared, slotsFor, cast };
+  }
+
+  it('is cast by the surfaces themselves until its program is built, then by one draw: into each map those the map takes', () => {
+    const s = casting([-10, 1], [-40, 2], [60, 3]);
+    s.frame();
+    expect([s.meshes.map((m) => m.castShadow), s.shared()]).toEqual([[true, true, true], []]);
+    s.pool.castTogether(true);
+    s.frame();
+    expect(s.meshes.map((m) => m.castShadow)).toEqual([false, false, false]);
+    const [shared, ...more] = s.shared();
+    expect([more.length, shared!.castShadow, isStaticCaster(shared!)]).toEqual([0, true, true]);
+    expect([0, OFF_VIEW_LAYER].map((layer) => shared!.layers.isEnabled(layer)), 'for the shadow cameras alone').toEqual([false, true]);
+    expect(s.cast(above(-10))).toEqual([1]);
+    expect(s.cast(above(-25, 20))).toEqual([1, 2]);
+    expect(s.cast(above(-25, 20), (sphere) => sphere.center.z < -30)).toEqual([2]);
+    expect(s.cast(above(300))).toEqual([]);
+    // A map three draws alone picks nothing first: it takes them all.
+    expect(s.slotsFor(shared!, above(-10))).toEqual([1, 2, 3]);
+    const region = new THREE.Sphere(new THREE.Vector3(), 5);
+    const near = (z: number): boolean | null => {
+      region.center.z = z;
+      return casterMeetsRegion(shared!, (part) => part.intersectsSphere(region), new THREE.Sphere(), region);
+    };
+    expect([-40, -25, 60].map(near)).toEqual([true, false, true]);
+  });
+
+  it('is what is shown of it, wherever it stands now; what a room hides from the view casts all the same', () => {
+    const s = casting([-10, 1], [-20, 2], [-30, 3], [-40, 4]);
+    s.pool.castTogether(false);
+    s.frame();
+    const everywhere = above(-25, 200);
+    expect([s.cast(everywhere), isStaticCaster(s.shared()[0]!)]).toEqual([[1, 2, 3, 4], false]);
+    const [a, b, c, d] = s.meshes as [THREE.Mesh, THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    hideFromView(a, HIDDEN_BY_ROOM, true);
+    hideFromView(b, HIDDEN_BY_ISOLATION, true);
+    c.parent!.visible = false;
+    s.pool.listAgain();
+    s.pool.remove(d);
+    s.add(-60, 5);
+    s.frame();
+    expect(s.cast(everywhere)).toEqual([1, 5]);
+    expect(d.castShadow, 'one let go casts by itself').toBe(true);
+    hideFromView(b, HIDDEN_BY_ISOLATION, false);
+    c.parent!.visible = true;
+    a.parent!.position.z = 100;
+    a.parent!.updateMatrixWorld(true);
+    s.pool.touch(a);
+    s.pool.listAgain();
+    s.frame();
+    expect([s.cast(everywhere), s.cast(above(100)), s.cast(above(-10))]).toEqual([[1, 2, 3, 5], [1], []]);
+    s.pool.dispose();
+    expect([s.shared(), s.meshes.map((m) => m.castShadow)]).toEqual([[], [true, true, true, true]]);
+  });
+
+  it('is drawn into the faces of a lamp by those in its reach, as one draw a face', () => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000 / 60));
+    // A surface every 4 m over 80 m by 80 m.
+    const s = casting();
+    const places = Array.from({ length: 400 }, (_, i) => [(i % 20) * 4 - 38, Math.floor(i / 20) * 4 - 38] as const);
+    for (const [i, [x, z]] of places.entries()) {
+      const m = s.add(z, i + 1);
+      m.parent!.position.x = x;
+      s.meshes.push(m);
+    }
+    s.root.updateMatrixWorld(true);
+    s.pool.castTogether(true);
+    s.frame();
+    const { renderer } = recordingRenderer();
+    const faces = new Map<string, number[]>();
+    const renderObject = renderer.renderObject;
+    const [shared] = s.shared();
+    renderer.renderObject = (object: THREE.Object3D, ...rest: unknown[]) => {
+      expect(s.meshes.includes(object as THREE.Mesh), 'none is drawn beside it').toBe(false);
+      if (object === shared) {
+        s.slotsFor(shared!, rest[1] as THREE.Camera);
+        faces.set(renderer.getRenderTarget()!.viewport.toArray().join(), [...shared!.geometry.indirectOffset]);
+      }
+      renderObject(object);
+    };
+    const atlas = new AdapterShadowAtlas({ movers: () => ({ changed: [], changedBy: [], shown: [], moved: [], movedBy: [], still: [], relevelled: [] }), staticRevision: () => 0 }, 2048);
+    const input = new ClusterLights();
+    const position = new THREE.Vector3(0, 1, 0);
+    const slot = input.add({ kind: 'point', position: position.toArray(), color: [1, 1, 1], reach: 10 });
+    const lamp: AtlasLight = { slot, key: {}, kind: 'point', spot: null, position, turn: null, reach: 10, range: 10, seen: true, casterMask: LIGHT_LAYERS_ALL, shadowed: true, cookie: false, twoSided: false };
+    s.camera.position.set(0, 2, 20);
+    s.camera.updateMatrixWorld();
+    for (let f = 0; f < 8; f += 1) {
+      atlas.prepare(renderer as never, { setAtlas: () => undefined } as never, [s.camera], [lamp], input);
+      atlas.draw(renderer as never, s.scene, s.camera);
+    }
+    expect(faces.size).toBeGreaterThanOrEqual(4);
+    const rows = new Map(places.map(([x, z], i) => [i, Math.hypot(x, z)]));
+    const drawn = new Set<number>();
+    for (const offsets of faces.values()) {
+      expect(offsets.length).toBeLessThan(places.length / 4);
+      for (const bytes of offsets) drawn.add(shared!.geometry.indirect.array[bytes / 4 + 4]!);
+    }
+    for (const [row, far] of rows) if (far < 9) expect(drawn.has(row)).toBe(true);
+    atlas.dispose();
+  });
+
+  it('stands where the view draws it: by the row its instance says', () => {
+    const s = setup();
+    const r = wgslRenderer();
+    const scene = litScene();
+    const m = s.add(0, -10, 1);
+    m.material = shadowSourceOf(s.surface.groundCaster, r);
+    m.removeFromParent();
+    scene.add(m);
+    const vertex = wgslOf(r, scene, m).split('@fragment')[0]!;
+    expect(vertex).toMatch(/var<storage, read> \w+/);
+    expect(vertex).toMatch(/\w+\.value\[ \( \( instanceIndex \* 4u \) \+ 3u \) \]/);
   });
 });
 

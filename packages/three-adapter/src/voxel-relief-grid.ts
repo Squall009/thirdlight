@@ -22,8 +22,8 @@ export interface NearSurfaces {
   add(mesh: THREE.Mesh, bodies?: SurfaceBodies | null): void;
   /** A surface went (before its geometry is let go). */
   remove(mesh: THREE.Mesh): void;
-  /** A surface's place, program or values changed (a seam's follow its node's). */
-  touch(): void;
+  /** The place, program or values of a surface changed (a seam's follow its node's), or of every one (none named). */
+  touch(mesh?: THREE.Mesh): void;
   /** Surfaces are in other pictures than they were, or were shown or hidden (`visible`). */
   listAgain(): void;
   dispose(): void;
@@ -81,7 +81,7 @@ export class ReliefGrid implements NearSurfaces, ReliefFrame {
     this.host.listAgain();
   }
 
-  /** A surface's values changed, or the root was moved. */
+  /** A surface's values changed, or the root was moved: all are read again, a grid has few. */
   touch(): void {
     this.moved = true;
     this.host.listAgain();

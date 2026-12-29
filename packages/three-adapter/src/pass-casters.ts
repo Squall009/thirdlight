@@ -43,8 +43,8 @@ const _frustum = new THREE.Frustum();
 const _planes = new Float64Array(PLANES * 4);
 const _sphere = new THREE.Sphere();
 
-/** The planes `camera` sees between (inward), as three takes them for its own test of a draw. */
-function planesOf(camera: THREE.Camera): Float64Array {
+/** The planes `camera` sees between (inward), as three takes them for its own test of a draw (one array, used again). */
+export function planesOf(camera: THREE.Camera): Float64Array {
   _projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   _frustum.setFromProjectionMatrix(_projection, camera.coordinateSystem, camera.reversedDepth);
   for (let i = 0; i < PLANES; i += 1) {
@@ -58,14 +58,14 @@ function planesOf(camera: THREE.Camera): Float64Array {
 }
 
 /** The sphere as three's (one object, used again). */
-function sphereAt(x: number, y: number, z: number, r: number): THREE.Sphere {
+export function sphereAt(x: number, y: number, z: number, r: number): THREE.Sphere {
   _sphere.center.set(x, y, z);
   _sphere.radius = r;
   return _sphere;
 }
 
 /** Whether a sphere lies wholly outside one of `planes`. */
-function outside(planes: Float64Array, x: number, y: number, z: number, r: number): boolean {
+export function sphereOutside(planes: Float64Array, x: number, y: number, z: number, r: number): boolean {
   for (let k = 0; k < PLANES * 4; k += 4) if (planes[k]! * x + planes[k + 1]! * y + planes[k + 2]! * z + planes[k + 3]! < -r) return true;
   return false;
 }
@@ -111,7 +111,7 @@ export class PassCasters implements CastersOfPass {
     let same = batch.slotsVersion === this.heldVersion;
     for (let i = 0; i < batch.count; i += 1) {
       const x = spheres[i * 4]!, y = spheres[i * 4 + 1]!, z = spheres[i * 4 + 2]!, r = spheres[i * 4 + 3]!;
-      if (outside(planes, x, y, z, r)) continue;
+      if (sphereOutside(planes, x, y, z, r)) continue;
       if (meets !== null && !meets(sphereAt(x, y, z, r))) continue;
       if (takes !== null) {
         const member = this.memberIn(i);
