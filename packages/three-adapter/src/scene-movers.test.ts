@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { CharacterSkeleton, PLACE_FLOATS, placeOf } from './character-skeleton';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { SceneMovers } from './scene-movers';
-import { MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
+import { HANGING_CASTER_KEY, MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
 
 /** The lamps asked about: one at the origin reaching 10 m. */
 const LAMP = [0, 0, 0, 10];
@@ -295,6 +295,39 @@ describe('what moves near the lamps', () => {
     m.unlisted(crate);
     wait(30);
     expect(m.standsSince(crate)).toBe(0);
+  });
+
+  it('what hangs is posed as it swings alone: it stands once it has hung still for a while, and moved by as much as its joints did; played on, it is posed every frame', () => {
+    const strayed: THREE.Object3D[] = [];
+    const m = new SceneMovers({ strayed: (o) => void strayed.push(o), relevelled: () => undefined });
+    const { skin, pose } = figure(4);
+    skin.userData[HANGING_CASTER_KEY] = true;
+    const wait = (frames: number): void => {
+      for (let i = 0; i < frames; i += 1) m.update();
+    };
+    m.listed(skin);
+    expect(changes(m)).toEqual([4]);
+    wait(30);
+    const since = m.standsSince(skin);
+    expect([since > 0, m.stands(skin), frame(m)], 'nobody looks at its joints').toEqual([true, true, [[], []]]);
+    // Posed again, and as good as where it hung.
+    strayed.length = 0;
+    pose(4, 0.002);
+    m.moved(skin);
+    expect([m.standsSince(skin), strayed, changes(m)]).toEqual([since, [], []]);
+    pose(4, 0.02);
+    m.moved(skin);
+    expect([m.standsSince(skin), strayed]).toEqual([0, [skin]]);
+    expect(steps(m)).toEqual({ changed: [20], moved: [] });
+    wait(100);
+    expect(m.standsSince(skin)).toBeGreaterThan(since);
+    // Something plays on it from now on, whether it moves in this frame or not.
+    delete skin.userData[HANGING_CASTER_KEY];
+    strayed.length = 0;
+    m.moved(skin);
+    expect([m.standsSince(skin), strayed]).toEqual([0, [skin]]);
+    wait(100);
+    expect([m.standsSince(skin), frame(m)]).toEqual([0, [[], [4]]]);
   });
 
   it('another level of detail of what stands is neither new nor gone and stands for as long; with none in its place, or moved, it is', () => {

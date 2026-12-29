@@ -595,9 +595,9 @@ export function bothMemberships(a: BatchMembership | null, b: BatchMembership | 
       a.listed(o);
       b.listed(o);
     },
-    unlisted: (o) => {
-      a.unlisted(o);
-      b.unlisted(o);
+    unlisted: (o, byLevel) => {
+      a.unlisted(o, byLevel);
+      b.unlisted(o, byLevel);
     },
     moved: (o) => {
       a.moved(o);

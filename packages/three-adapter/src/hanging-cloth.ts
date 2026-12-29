@@ -9,6 +9,8 @@
  *   large enough. Only what somebody just went through swings out though everybody turned away from it.
  * - **What is small in the picture goes on in long steps**, thirty times a second at most, unless somebody is in its way:
  *   a street of flags costs the frames of a fast display little more than those of a slow one.
+ * - **Its shadow is kept while it hangs still.** Its meshes are marked for who looks after what moves (scene-movers.ts):
+ *   they are posed only as it swings.
  * - Its meshes' bounds reach as far as it can swing, so it is never culled while some of it is in view.
  */
 import * as THREE from 'three';
@@ -20,6 +22,7 @@ import { frameTimeMs } from './frame-time';
 import type { InteractorView } from './interactors';
 import { SeenBy, seenBy, type PoseViews } from './pose-seen';
 import type { RenderGraph } from './render-graph';
+import { HANGING_CASTER_KEY } from './shadow-casters';
 import { heightAt, springAir, SpringBones, WIND_MS, type SpringAir, type SpringAmounts, type SpringView } from './spring-bones';
 import type { TouchBody } from './spring-touch';
 import { maxScaleOf } from './view-cull';
@@ -63,6 +66,8 @@ export function springAmountsOf(components: unknown): SpringAmounts {
 /** The cloth of one object. */
 interface Cloth {
   readonly id: string;
+  /** Its model. */
+  readonly root: THREE.Object3D;
   readonly springs: SpringBones;
   /** Round everything it draws, however far it swings, in its object's frame. */
   readonly sphere: THREE.Sphere;
@@ -146,13 +151,14 @@ export class HangingCloth {
     const springs = SpringBones.of(root);
     if (springs === null) return;
     const cloth: Cloth = {
-      id, springs, sphere: boundsOf(springs, root), asleep: false, seconds: 0, behind: ((this.cloths.size * SPREAD) % 1) * SMALL_EVERY_S, shown: Number.NaN, frame: 0, calm: CALM_S, tried: false,
+      id, root, springs, sphere: boundsOf(springs, root), asleep: false, seconds: 0, behind: ((this.cloths.size * SPREAD) % 1) * SMALL_EVERY_S, shown: Number.NaN, frame: 0, calm: CALM_S, tried: false,
       seenAt: -Infinity, touchedAt: -Infinity, moved: false, pace: 0, box: springs.bounds(new THREE.Box3()),
     };
     this.cloths.set(id, cloth);
     this.awake.add(cloth);
     this.worn(springs, true);
     this.owed.add(cloth);
+    markHanging(root, true);
     // Pieces on its joints were taken in as parts that stand still.
     this.deps.graph.ensureAnimated(id);
   }
@@ -166,6 +172,7 @@ export class HangingCloth {
     this.awake.delete(cloth);
     this.asleep.remove(cloth);
     this.worn(cloth.springs, false);
+    markHanging(cloth.root, false);
   }
 
   /** Whether an object's cloth hangs here: it moves, however still the object stands. */
@@ -353,6 +360,15 @@ export class HangingCloth {
     }, this.found);
     return this.found;
   }
+}
+
+/** Whether what `root` draws is posed as it swings alone ({@link HANGING_CASTER_KEY}), or every frame. */
+function markHanging(root: THREE.Object3D, on: boolean): void {
+  root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh !== true) return;
+    if (on) o.userData[HANGING_CASTER_KEY] = true;
+    else delete o.userData[HANGING_CASTER_KEY];
+  });
 }
 
 /**
