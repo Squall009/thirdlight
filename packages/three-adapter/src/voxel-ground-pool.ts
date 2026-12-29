@@ -167,7 +167,7 @@ function reasonOf(own: OwnDraws, mesh: THREE.Mesh, view: CullView): OwnReason {
 export class VoxelGroundPool implements NearSurfaces {
   /** The pooled programs are built and the device draws them: surfaces are pooled from the next frame on. */
   ready = false;
-  private readonly pools = new CopyGeometryPools({ chunkVertices: CHUNK_VERTICES, chunkIndices: CHUNK_INDICES });
+  private readonly pools = new CopyGeometryPools({ chunkVertices: CHUNK_VERTICES, chunkIndices: CHUNK_INDICES, spare: true });
   private readonly args = new IndirectStorageBufferAttribute(new Uint32Array(2 * GROUND_ROWS * ARGS), 1);
   private readonly members = new Map<THREE.Mesh, Member>();
   /** The chunks' surfaces with bodies, by place, those of the world's structure grids, and what carves them (null: nothing does). */

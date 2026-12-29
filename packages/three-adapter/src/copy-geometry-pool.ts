@@ -14,7 +14,8 @@
  * pool are placed once and reference-counted across rows and sets. When the
  * last reference drops, its vertex and index ranges return to the chunk's
  * coalescing free lists. Empty chunks are disposed, with their buffers on the
- * GPU, and removed from their pool (no compaction).
+ * GPU, and removed from their pool (no compaction), but for one a pool where
+ * its owner asks for a spare.
  */
 import * as THREE from 'three';
 
@@ -129,6 +130,12 @@ export interface CopyGeometryPoolOptions {
   readonly chunkVertices?: number;
   /** Index capacity for standard chunks (default {@link COPY_POOL_CHUNK_INDICES}). */
   readonly chunkIndices?: number;
+  /**
+   * Each pool keeps one standard chunk that fell empty for the next mesh that finds no room in the others. Where large
+   * meshes are made again and again one after another, the new one comes before the old one goes: without a spare each
+   * would have the whole chunk made and sent.
+   */
+  readonly spare?: boolean;
 }
 
 interface InternalPlacement extends CopyGeometryPoolPlacement {
@@ -453,6 +460,7 @@ export class CopyGeometryPool {
   readonly key: string;
   readonly vertexCapacity: number;
   readonly indexCapacity: number;
+  private readonly spare: boolean;
   readonly chunks: CopyGeometryChunk[] = [];
   private readonly placements = new Map<THREE.BufferGeometry, InternalPlacement>();
   private readonly onEmpty?: (pool: CopyGeometryPool) => void;
@@ -469,6 +477,7 @@ export class CopyGeometryPool {
     this.key = layout.key;
     this.vertexCapacity = Math.max(1, Math.floor(options?.chunkVertices ?? COPY_POOL_CHUNK_VERTICES));
     this.indexCapacity = Math.max(1, Math.floor(options?.chunkIndices ?? COPY_POOL_CHUNK_INDICES));
+    this.spare = options?.spare === true;
     this.onEmpty = onEmpty;
   }
 
@@ -579,6 +588,7 @@ export class CopyGeometryPool {
     const chunk = placement.chunk;
     chunk.free(placement.vertexOffset, placement.vertexCount, placement.indexOffset, placement.indexAllocCount);
     if (chunk.liveAllocations === 0) {
+      if (this.spare && !chunk.dedicated && !this.chunks.some((c) => c !== chunk && c.liveAllocations === 0)) return;
       const idx = this.chunks.indexOf(chunk);
       if (idx >= 0) this.chunks.splice(idx, 1);
       chunk.dispose();

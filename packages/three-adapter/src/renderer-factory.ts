@@ -55,6 +55,7 @@ import { installAttributeRelease, installBindingRelease, installUnbuiltRelease, 
 import { listenGpuErrors, type GpuErrorSource } from './gpu-errors';
 import { installProgramText } from './program-text';
 import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, installProgramKeys, type BuildReuse } from './node-builds';
+import { installUniformPages } from './uniform-pages';
 import { installPrecompileTurns } from './precompile-turns';
 import { installLightsCompare } from './observer-refresh';
 import { installInputRefresh } from './static-draws';
@@ -372,6 +373,8 @@ const BROWSER_DEPS: RendererFactoryDeps = {
     registerClusterHeat();
     // First of the steps round a draw, so asked last: a draw about which nothing changed is given again as it was.
     installKeptDraws(r as never);
+    // What draws are given in numbers lies in a few buffers, sent together.
+    installUniformPages(r);
     // Then a draw never drawn, which waits for its program.
     registerFirstDraws(r as never);
     // And projected decals (each draw a decal can reach wears its material's decal variant).

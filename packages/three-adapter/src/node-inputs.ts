@@ -171,6 +171,8 @@ interface Given {
   readonly values: Float64Array;
   readonly textures: (THREE.Texture | null)[];
   readonly disposals: { readonly count: number }[];
+  /** How the textures of plain data are read ({@link readAs}; '': another kind). */
+  readonly readAs: string[];
   readonly versions: Float64Array;
   readonly buffers: (Buffered | null)[];
   disposed: number;
@@ -197,6 +199,33 @@ function settled(t: THREE.Texture): boolean {
   if (f.isVideoTexture === true || f.isExternalTexture === true) return false;
   // One a compute pass writes has its smaller levels made again by a refresh, where it has any.
   return f.isStorageTexture !== true || f.mipmapsAutoUpdate !== true || !(t.generateMipmaps || t.mipmaps.length > 0);
+}
+
+/** What is used of three's record of its textures. */
+interface HeldTextures {
+  has(t: THREE.Texture): boolean;
+  /** `generation`: another number for each time the texture was made. */
+  get(t: THREE.Texture): { readonly initialized?: boolean; readonly generation?: number };
+  /** Send what it holds where that is newer than what was sent; its generation. */
+  updateTexture(t: THREE.Texture): number | undefined;
+}
+
+/** How a texture of plain data is read, its contents aside: its sampler and which way up it is ('': one of another kind). */
+function readAs(t: THREE.Texture): string {
+  const f = t as { isDataTexture?: boolean; isDataArrayTexture?: boolean; isData3DTexture?: boolean; isRenderTargetTexture?: boolean; wrapR?: number };
+  if ((f.isDataTexture !== true && f.isDataArrayTexture !== true && f.isData3DTexture !== true) || f.isRenderTargetTexture === true) return '';
+  return `${t.minFilter} ${t.magFilter} ${t.wrapS} ${t.wrapT} ${f.wrapR ?? 0} ${t.anisotropy} ${t.flipY} ${t.colorSpace}`;
+}
+
+/**
+ * New contents of a texture of plain data (the wind's map, baked again as it changes) are sent into the one there is:
+ * whether that was all, and what binds it stands.
+ */
+function sentInPlace(t: THREE.Texture, was: string, renderer: object): boolean {
+  const textures = (renderer as { _textures?: HeldTextures | null })._textures;
+  if (was === '' || textures == null || readAs(t) !== was || !textures.has(t)) return false;
+  const { initialized, generation } = textures.get(t);
+  return initialized === true && generation !== undefined && textures.updateTexture(t) === generation;
 }
 
 /** three's uniforms of a texture as its node reads it (its matrix, whether it is upside down): they hang on the texture alone. */
@@ -321,6 +350,7 @@ function newGiven(floats: number, { textures, buffers }: Binds): Given {
     values: new Float64Array(floats).fill(Number.NaN),
     textures: textures.map(() => null),
     disposals: textures.map(() => ({ count: 0 })),
+    readAs: textures.map(() => ''),
     // The textures' versions, their disposals, then the buffers' versions.
     versions: new Float64Array(textures.length * 2 + buffers.length).fill(Number.NaN),
     buffers: buffers.map(() => null),
@@ -382,13 +412,20 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
     if (g.textures[i] !== t) {
       g.textures[i] = t;
       g.disposals[i] = textureDisposals(t);
+      g.readAs[i] = readAs(t);
       changed = true;
     }
     const { count } = g.disposals[i]!;
-    if (versions[i * 2] !== t.version || versions[i * 2 + 1] !== count) {
+    if (versions[i * 2 + 1] !== count) {
       versions[i * 2] = t.version;
       versions[i * 2 + 1] = count;
       changed = true;
+    } else if (versions[i * 2] !== t.version) {
+      versions[i * 2] = t.version;
+      if (!sentInPlace(t, g.readAs[i]!, d.renderer)) {
+        g.readAs[i] = readAs(t);
+        changed = true;
+      }
     }
     if (!settled(t)) changed = true;
   }
