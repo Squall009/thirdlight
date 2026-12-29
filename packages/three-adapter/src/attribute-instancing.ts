@@ -449,6 +449,7 @@ function refreshOnCulledChange(base: NeedsRefresh): NeedsRefresh {
       const was = takeCulled(object);
       return () => readsAsCulled(was, object);
     },
+    told: true,
   });
 }
 

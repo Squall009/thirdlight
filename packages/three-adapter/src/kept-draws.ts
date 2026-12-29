@@ -155,6 +155,8 @@ export interface Part {
   readonly rules: ProgramRules | null;
   readonly rulesStamp: number;
   readonly own: readonly (() => boolean)[];
+  /** Whether one of `own` looks at what a draw of copies does not tell of itself ({@link RefreshWatch.told}). */
+  readonly untold: boolean;
   /** What its program reads (null: it cannot be compared). */
   readonly inputs: Inputs | null;
   /** What its program's draws read alike, asked every time (null: three compares such draws without asking what they read). */
@@ -732,6 +734,7 @@ export class KeptDraws {
       rules,
       rulesStamp: rules === null ? 0 : rulesStamp(rules, renderId),
       own: build.rules.flatMap((rule) => (rule.own === undefined ? [] : [rule.own(record)])),
+      untold: build.rules.some((rule) => rule.own !== undefined && rule.told !== true),
       inputs,
       common,
       commonStamp: common?.stamp(record, frame, renderId, at) ?? 0,

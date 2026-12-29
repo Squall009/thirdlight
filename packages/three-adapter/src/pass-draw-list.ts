@@ -25,7 +25,7 @@ import { batchMembersOf, type BatchMembers } from './batch-members';
 import { lookOf, NONE_STANDS, thingLook, thingOf, type StandsSince } from './caster-looks';
 import { flatSceneOf } from './flat-scene';
 import type { PassedBy } from './resting-draws';
-import { casterMeetsRegion, castsWithin, isStaticCaster } from './shadow-casters';
+import { casterMeetsRegion, castsWithin, isStaticCaster, type HeldState } from './shadow-casters';
 
 type Drawable = THREE.Object3D & {
   isMesh?: boolean;
@@ -94,8 +94,8 @@ export interface DrawnOtherwise {
   take(o: THREE.Object3D): boolean;
   /** The children of the scene that need not be looked at (null: all are). */
   passedBy?(): PassedBy | null;
-  /** The walk is done: those passed by that cast go to `casters`. Returns one to be listed after all (null: none is). */
-  walked?(casters: THREE.Object3D[]): THREE.Object3D | null;
+  /** The walk is done: those passed by that cast go to `casters`, and their `ranks` with them ({@link PassedBy.castersTo}). Returns one to be listed after all (null: none is). */
+  walked?(casters: THREE.Object3D[], ranks: number[]): THREE.Object3D | null;
 }
 
 export class PassDrawList {
@@ -105,6 +105,10 @@ export class PassDrawList {
   readonly transparent: THREE.Object3D[] = [];
   /** What a shadow camera may draw. */
   readonly casters: THREE.Object3D[] = [];
+  /** Those of them the walk passed by: who knows them, from which of `casters` on they are, and the rank of each. */
+  private rests: PassedBy | null = null;
+  private restFrom = 0;
+  private readonly ranks: number[] = [];
   /** Handed on with all below them, to every render. */
   readonly whole: THREE.Object3D[] = [];
   /** Listed draws with children (listed on their own): handed on without them. */
@@ -153,7 +157,9 @@ export class PassDrawList {
     const rests = drawn?.passedBy?.() ?? null;
     if (rests !== null) flat.rests = rests;
     flat.look(scene, this.visit, this.handWhole, rests);
-    const also = drawn?.walked?.(this.casters) ?? null;
+    this.rests = rests;
+    this.restFrom = this.casters.length;
+    const also = drawn?.walked?.(this.casters, this.ranks) ?? null;
     if (also !== null) this.inView.push(also);
     drawing.set(scene, this);
   }
@@ -194,6 +200,25 @@ export class PassDrawList {
       this.fill(this.casters, (o) => !also.has(o) && (drawn === null || drawn(o)));
       for (const o of shown) if (visibleAbove(o)) this.handed.push(o);
     }
+    this.hand();
+  }
+
+  /**
+   * The next render of the scene (a shadow map's that goes over one that is kept, `map`) looks through the casters `drawn`
+   * takes, until {@link end}. What `map` holds whole (`holds` says it of one) is not for it: of what rests that is asked
+   * once, until the map lost something.
+   */
+  beginCastersOver(map: HeldState, holds: (o: THREE.Object3D) => boolean, drawn: (o: THREE.Object3D) => boolean): void {
+    if (!this.free()) return;
+    const { handed, whole, casters } = this;
+    handed.length = 0;
+    for (let i = 0; i < whole.length; i += 1) handed.push(whole[i]!);
+    const see = (o: THREE.Object3D): void => {
+      if (o.visible && drawn(o)) handed.push(o);
+    };
+    const { restFrom } = this;
+    for (let i = 0; i < restFrom; i += 1) see(casters[i]!);
+    this.rests?.notHeld(map, casters, restFrom, this.ranks, holds, see);
     this.hand();
   }
 
@@ -306,7 +331,8 @@ export class PassDrawList {
   }
 
   private empty(): void {
-    for (const list of [this.inView, this.transparent, this.casters, this.whole, this.parents, this.parentsChildren, this.handed, this.places, this.sinces, this.looks]) list.length = 0;
+    this.rests = null;
+    for (const list of [this.inView, this.transparent, this.casters, this.ranks, this.whole, this.parents, this.parentsChildren, this.handed, this.places, this.sinces, this.looks]) list.length = 0;
     for (let i = 0; i < this.regions; i += 1) this.near[i]!.standing.length = this.near[i]!.moving.length = this.near[i]!.mixed.length = 0;
     this.regions = 0;
   }

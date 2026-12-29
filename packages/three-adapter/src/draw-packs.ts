@@ -307,9 +307,9 @@ function placed(m: Member): boolean {
  */
 function mayRest(k: Kept, part: Part): boolean {
   const { inputs } = part;
-  if (k.after !== NO_AFTER_RENDER || k.skinned || part.own.length > 0) return false;
+  if (k.after !== NO_AFTER_RENDER || k.skinned || part.untold) return false;
   if (k.object.userData[TELLS_KEY] === true) return inputs === null || inputs.own.every(isCopiesNode);
-  return k.before === NO_BEFORE_RENDER && k.columns === null && !castsForMany(k.object) && (inputs === null || (inputs.own.length === 0 && (part.common === null || inputs.ownFloats === 0)));
+  return part.own.length === 0 && k.before === NO_BEFORE_RENDER && k.columns === null && !castsForMany(k.object) && (inputs === null || (inputs.own.length === 0 && (part.common === null || inputs.ownFloats === 0)));
 }
 
 /** Whether one of `decals` lies on `m`. */
@@ -1127,10 +1127,10 @@ export class DrawPacks {
   }
 
   /** The walk is done: what rests and casts goes to `casters`, and what of it is in view is drawn. Returns one of those to be listed, if no other was (the recordings are drawn at a draw of the pass). */
-  walked(casters: THREE.Object3D[]): THREE.Object3D | null {
+  walked(casters: THREE.Object3D[], ranks: number[] | null = null): THREE.Object3D | null {
     if (!this.due || this.now === null) return null;
     const { rests } = this.now;
-    rests.castersTo(casters);
+    rests.castersTo(casters, null, false, ranks);
     this.taken += this.now.gather(this.planes);
     if (this.listed !== null) return null;
     const one = rests.wakeOne();

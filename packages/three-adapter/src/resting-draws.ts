@@ -20,6 +20,7 @@ import * as THREE from 'three';
 
 import { SIDE_BY_SIDE_KEY } from './batch-members';
 import { hearObject, type ObjectReader } from './object-news';
+import type { HeldState } from './shadow-casters';
 
 /** The frames in which every resting draw is looked at once. */
 export const LOOK_FRAMES = 32;
@@ -61,7 +62,13 @@ export interface PassedBy {
   /** All `count` children were gone through. */
   looked(count: number): void;
   /** Those passed by that cast a shadow go to `casters`, and where each is to `places` (x, y, z, r); `membersApart`: but for the batches whose members are asked elsewhere. */
-  castersTo(casters: THREE.Object3D[], places?: number[], membersApart?: boolean): void;
+  castersTo(casters: THREE.Object3D[], places?: number[] | null, membersApart?: boolean, ranks?: number[] | null): void;
+  /**
+   * Of those {@link castersTo} gave in this frame (in `casters` from `from` on, with their `ranks`), `see` hears of each
+   * that `map` does not hold whole. `holds` says of one whether it does, once: nothing happens to what rests, so that
+   * stands until the map lost something.
+   */
+  notHeld(map: HeldState, casters: readonly THREE.Object3D[], from: number, ranks: readonly number[], holds: (o: THREE.Object3D) => boolean, see: (o: THREE.Object3D) => void): void;
 }
 
 /** Whether a draw casts a shadow: not, as a whole, or as a batch whose members are in a list of their own ({@link SIDE_BY_SIDE_KEY}) as well. */
@@ -88,6 +95,8 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   private readonly objects: THREE.Object3D[] = [];
   private readonly indices: number[] = [];
   private readonly casts: number[] = [];
+  /** What a map had lost when it was found to hold all of it ({@link HeldState.losses}; 0: none was). */
+  private readonly heldAt: number[] = [];
   /** What each of them wears and draws, and its other values as one number ({@link valuesOf}). */
   private readonly worn: unknown[] = [];
   private readonly geometries: unknown[] = [];
@@ -240,6 +249,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.objects.push(m.object);
     this.indices.push(m.count);
     this.casts.push(castsAs(m.object));
+    this.heldAt.push(0);
     this.worn.push((m.object as THREE.Mesh).material);
     this.geometries.push((m.object as THREE.Mesh).geometry);
     this.values.push(valuesOf(m.object));
@@ -288,6 +298,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
       this.objects[i] = this.objects[last]!;
       this.indices[i] = this.indices[last]!;
       this.casts[i] = this.casts[last]!;
+      this.heldAt[i] = this.heldAt[last]!;
       this.worn[i] = this.worn[last];
       this.geometries[i] = this.geometries[last];
       this.values[i] = this.values[last]!;
@@ -301,6 +312,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.objects.pop();
     this.indices.pop();
     this.casts.pop();
+    this.heldAt.pop();
     this.worn.pop();
     this.geometries.pop();
     this.values.pop();
@@ -344,12 +356,27 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     return m;
   }
 
-  castersTo(casters: THREE.Object3D[], places: number[] | null = null, membersApart = false): void {
+  castersTo(casters: THREE.Object3D[], places: number[] | null = null, membersApart = false, ranks: number[] | null = null): void {
     const { objects, casts, spheres } = this;
     for (let i = 0; i < objects.length; i += 1) {
       if (casts[i] === CASTS.not || (membersApart && casts[i] === CASTS.members)) continue;
       casters.push(objects[i]!);
+      ranks?.push(i);
       if (places !== null) places.push(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!);
+    }
+  }
+
+  notHeld(map: HeldState, casters: readonly THREE.Object3D[], from: number, ranks: readonly number[], holds: (o: THREE.Object3D) => boolean, see: (o: THREE.Object3D) => void): void {
+    const { objects, heldAt } = this;
+    const { losses } = map;
+    for (let k = 0; k < ranks.length; k += 1) {
+      const i = ranks[k]!;
+      const o = casters[from + k]!;
+      // (One that was woken since, and another in its place.)
+      const rests = objects[i] === o;
+      if (rests && heldAt[i] === losses) continue;
+      if (!holds(o)) see(o);
+      else if (rests) heldAt[i] = losses;
     }
   }
 }

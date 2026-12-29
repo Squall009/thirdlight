@@ -1499,7 +1499,8 @@ what a frame asks holds until something it reads changed:
   its hook and its columns are not asked. One whose copies the GPU may cull rests for as long as it is drawn whole
   (nearly all of small groups are: too few triangles in view to be worth the test); the culler says so when it lists it.
   The sun's moving map asks once whether the kept one holds all of a batch
-  (`pass-casters.ts` `heldWhole`), and again when the batch changed or something left the kept map.
+  (`pass-casters.ts` `heldWhole`), and again when the batch changed or something left the kept map. Of what rests it
+  asks not even that a second time: beside each lies what the kept map had lost when it was found there (`notHeld`).
 - *A sharper texture* (`texture-exchange.ts`): a streamed texture that comes in another size is another texture to the
   card, but not to its draws. The bind groups that name it are few, as draws of one material share them
   (`shared-bind-groups.ts`): those are made again for all who hold them, and the recordings that name it are recorded

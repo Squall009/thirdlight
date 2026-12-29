@@ -418,8 +418,8 @@ export class TwoPassFrame implements ScenePasses {
     return this.recorded?.passedBy() ?? null;
   }
 
-  walked(casters: THREE.Object3D[]): THREE.Object3D | null {
-    return this.recorded?.walked(casters) ?? null;
+  walked(casters: THREE.Object3D[], ranks: number[]): THREE.Object3D | null {
+    return this.recorded?.walked(casters, ranks) ?? null;
   }
 
   private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o);

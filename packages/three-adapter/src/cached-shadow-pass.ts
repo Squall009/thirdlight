@@ -265,8 +265,10 @@ export class PassShadowNode extends ShadowNodeBase {
       return;
     }
     const list = passDrawListOf((frame as { scene: THREE.Object3D }).scene);
+    const { holding, holdsWhole, walked } = this.casters;
     if (list === null) this.hideHeld(this.staticDrawnWith);
-    else list.beginCasters(this.casters.walked);
+    else if (holding === null) list.beginCasters(walked);
+    else list.beginCastersOver(holding, holdsWhole, walked);
     this.list = list;
     try {
       super.renderShadow(frame);

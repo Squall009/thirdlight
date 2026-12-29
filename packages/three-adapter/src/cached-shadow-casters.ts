@@ -104,6 +104,18 @@ export class MapCasters {
     return this.moves;
   };
 
+  /**
+   * Whether all of `o` is in the static map: nothing of it is drawn here then ({@link walked}), until that map loses
+   * something ({@link holding}) or `o` is not what it was.
+   */
+  readonly holdsWhole = (o: THREE.Object3D): boolean => {
+    if (this.held === null) return false;
+    if (isStaticCaster(o)) return this.held(o);
+    if (this.stands === null) return false;
+    const cast = passCastersOf(o);
+    return cast?.eachMember === undefined ? this.held(o) : this.holding !== null && cast.heldWhole?.(this.holding, this.held) === true;
+  };
+
   private readonly seeMoving = (o: THREE.Object3D): void => {
     if (!this.moves && this.held?.(o) !== true) this.moves = true;
   };
