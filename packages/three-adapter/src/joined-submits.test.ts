@@ -7,6 +7,7 @@ import { joinSubmits } from './joined-submits';
 function page() {
   const log: string[] = [];
   class GPUBuffer {
+    readonly size = 1024;
     constructor(readonly name: string) {}
     mapAsync() {
       log.push(`map:${this.name}`);
@@ -69,7 +70,7 @@ function page() {
   const device = {
     queue: {
       submit: (l: Iterable<{ label: string }>) => void log.push(`[${[...l].map((c) => c.label).join(' ')}]`),
-      writeBuffer: (b: GPUBuffer) => void log.push(`w:${b.name}`),
+      writeBuffer: (b: GPUBuffer, _at = 0, _data: ArrayBufferView = new Uint8Array(1024), _from = 0, _count?: number) => void log.push(`w:${b.name}`),
       writeTexture: () => void log.push('w:texture'),
       onSubmittedWorkDone: () => Promise.resolve(),
     },
@@ -111,25 +112,47 @@ describe('joined submits', () => {
   it('let a write pass that no waiting command uses, and go before one that they use', async () => {
     const [x, y] = [p.buffer('x'), p.buffer('y')];
     const [gx, gy] = [p.group(x), p.group(y)];
-    p.device.queue.writeBuffer(x);
+    p.device.queue.writeBuffer(x, 0, new Uint8Array(4));
     p.pass('a', gx);
-    p.device.queue.writeBuffer(y);
+    p.device.queue.writeBuffer(y, 0, new Uint8Array(4));
     p.pass('b', gy);
-    p.device.queue.writeBuffer(x);
+    p.device.queue.writeBuffer(x, 0, new Uint8Array(4));
     p.pass('c', gx);
     await Promise.resolve();
     expect(p.log).toEqual(['w:x', 'w:y', '[a b]', 'w:x', '[c]']);
   });
 
-  it('know a use from before others were sent, when the recording began before that', async () => {
+  it('know what a list uses though its recording began before others were sent, and pass by what is only being recorded', () => {
     const [x, y] = [p.buffer('x'), p.buffer('y')];
     const outer = p.device.createCommandEncoder({ label: 'outer' });
     outer.beginRenderPass({ colorAttachments: [] }).setBindGroup(0, p.group(x));
     p.pass('inner', p.group(y));
-    p.device.queue.writeBuffer(y);
+    p.device.queue.writeBuffer(x, 0, new Uint8Array(4));
+    expect(p.log).toEqual(['w:x']);
+    p.device.queue.writeBuffer(y, 0, new Uint8Array(4));
     p.device.queue.submit([outer.finish()]);
-    p.device.queue.writeBuffer(x);
-    expect(p.log).toEqual(['[inner]', 'w:y', '[outer]', 'w:x']);
+    p.device.queue.writeBuffer(x, 0, new Uint8Array(4));
+    expect(p.log).toEqual(['w:x', '[inner]', 'w:y', '[outer]', 'w:x']);
+  });
+
+  it('tell the parts of a buffer that bind groups share', () => {
+    const b = p.buffer('b');
+    const part = (offset: number, size: number) => p.device.createBindGroup({ entries: [{ resource: { buffer: b, offset, size } }] });
+    p.pass('second and third', part(256, 300));
+    p.device.queue.writeBuffer(b, 0, new Float32Array(64));
+    p.device.queue.writeBuffer(b, 768, new Float32Array(256), 192, 64);
+    expect(p.log.splice(0)).toEqual(['w:b', 'w:b']);
+    p.device.queue.writeBuffer(b, 512, new Float32Array(1));
+    expect(p.log.splice(0)).toEqual(['[second and third]', 'w:b']);
+    // Up to the end of the data when no count is given, and the whole buffer when the group names no part.
+    p.pass('third', part(512, 256));
+    p.device.queue.writeBuffer(b, 256, new Float32Array(80), 16);
+    expect(p.log.splice(0)).toEqual(['w:b']);
+    p.device.queue.writeBuffer(b, 256, new Float32Array(81), 16);
+    expect(p.log.splice(0)).toEqual(['[third]', 'w:b']);
+    p.pass('all', p.group(b));
+    p.device.queue.writeBuffer(b, 768, new Float32Array(1));
+    expect(p.log.splice(0)).toEqual(['[all]', 'w:b']);
   });
 
   it('see the buffers of vertices, indices, indirect draws, copies, compute steps and recorded bundles', () => {
@@ -158,7 +181,7 @@ describe('joined submits', () => {
       const e = p.device.createCommandEncoder({ label: name });
       record(e, b);
       p.device.queue.submit([e.finish()]);
-      p.device.queue.writeBuffer(b);
+      p.device.queue.writeBuffer(b, 0, new Uint8Array(4));
       expect(p.log.splice(0), name).toEqual([`[${name}]`, 'w:b']);
     }
   });
@@ -215,7 +238,7 @@ describe('without joining', () => {
     const old = p.group(p.buffer('x'));
     p.install();
     p.pass('a', old);
-    p.device.queue.writeBuffer(p.buffer('y'));
+    p.device.queue.writeBuffer(p.buffer('y'), 0, new Uint8Array(4));
     expect(p.log).toEqual(['[a]', 'w:y']);
   });
 });

@@ -6,8 +6,8 @@
  * submit here waits for those after it, and they go in one call, in the order they were asked for.
  *
  * What is sent at once must not overtake what waits. A buffer written through the queue would change under the waiting
- * commands that use it, so those go first; every buffer therefore carries the time commands last used it, and a write
- * to one that no waiting command uses passes by. A texture written, a buffer read, anything destroyed, an error scope
+ * commands that use it, so those go first; every buffer therefore knows whether waiting commands use it, and which part
+ * of it, and a write to what none of them uses passes by. A texture written, a buffer read, anything destroyed, an error scope
  * and the page's own question whether the card is done send all that waits first.
  *
  * What waits goes at the latest when the running task ends (a microtask), and commands that draw to the canvas go at
@@ -23,21 +23,32 @@ export const JOIN_SUBMITS_URL_PARAM = 'joinSubmits';
 type Fn = (this: object, ...a: never[]) => unknown;
 type Methods = Record<string, Fn | undefined>;
 
-interface GpuBuffer {
-  /** The time commands were last recorded that use it. */
-  tlUsed?: number;
+/** The run of waiting commands something is used by (runs are counted; one that was sent is never named again). */
+interface Used {
+  tlRun?: number;
 }
-/** What names buffers: a bind group, a render bundle, and the encoder that records one. */
-interface Names {
-  tlBuffers?: GpuBuffer[];
+interface GpuBuffer extends Used {
+  readonly size: number;
+  /** The same for each {@link UNIT} of it, where bind groups name parts of it. */
+  tlUnits?: Uint32Array;
+}
+/** What a bind group names of a buffer: all of it, or the units from `first` to before `end`. */
+interface Part {
+  readonly buffer: GpuBuffer;
+  readonly first: number;
+  readonly end: number;
+}
+/** A bind group or a render bundle, and the encoder that records one. */
+interface Names extends Used {
+  tlParts?: Part[];
 }
 /** The canvas's texture, a view of it, and commands that draw on it. */
 interface OnCanvas {
   tlCanvas?: boolean;
 }
-/** A command encoder and what it finishes: the time its recording began. */
+/** A command encoder, the passes it begins and what it finishes: all that is used by what they record. */
 interface Recorded extends OnCanvas {
-  tlFrom?: number;
+  tlUses?: (GpuBuffer | Names)[];
 }
 interface Attachment {
   readonly view?: OnCanvas;
@@ -45,7 +56,7 @@ interface Attachment {
 }
 interface Queue {
   submit(list: Iterable<Recorded>): void;
-  writeBuffer(buffer: GpuBuffer, ...rest: unknown[]): void;
+  writeBuffer(buffer: GpuBuffer, at: number, data: ArrayBuffer | ArrayBufferView, from?: number, count?: number): void;
   writeTexture(...a: unknown[]): void;
   copyExternalImageToTexture?(...a: unknown[]): void;
   onSubmittedWorkDone(): Promise<unknown>;
@@ -63,8 +74,11 @@ export interface JoinableDevice {
 const CLASSES = ['GPUBuffer', 'GPUTexture', 'GPUQuerySet', 'GPUCommandEncoder', 'GPURenderPassEncoder', 'GPUComputePassEncoder', 'GPURenderBundleEncoder', 'GPUCanvasContext'] as const;
 type Classes = Record<(typeof CLASSES)[number], { readonly prototype: object }>;
 
-/** Goes up whenever waiting commands are sent: what was recorded before is told from what comes after. */
-let time = 1;
+/** Bytes: where a bind group's part of a buffer may begin. */
+const UNIT = 256;
+
+/** The run commands join now. */
+let run = 1;
 /** The devices of this page with commands waiting. */
 const waiting = new Set<JoinedSubmits>();
 let taskEnd = false;
@@ -83,12 +97,29 @@ function atTaskEnd(): void {
 }
 
 /** Stands for the buffers of a bind group or bundle made before the page was prepared: any buffer may be one of them. */
-const ANY: GpuBuffer = { tlUsed: 0 };
+const ANY: GpuBuffer = { size: 0 };
+const ANY_PART: Part = { buffer: ANY, first: 0, end: Infinity };
 
-function use(names: Names | null | undefined): void {
-  if (names === null || names === undefined) return;
-  if (names.tlBuffers === undefined) ANY.tlUsed = time;
-  else for (const b of names.tlBuffers) b.tlUsed = time;
+/** Commands of this run use `it`. */
+function use(it: GpuBuffer | Names): void {
+  if (it.tlRun === run) return;
+  it.tlRun = run;
+  const parts = (it as Names).tlParts;
+  if (parts === undefined) return;
+  for (const { buffer, first, end } of parts) {
+    if (end === Infinity) buffer.tlRun = run;
+    else (buffer.tlUnits ??= new Uint32Array(Math.ceil(buffer.size / UNIT))).fill(run, first, end);
+  }
+}
+
+/** Whether commands of this run use one of `bytes` bytes of `buffer` from `at` on. */
+function inUse(buffer: GpuBuffer, at: number, bytes: number): boolean {
+  if (buffer.tlRun === run || ANY.tlRun === run) return true;
+  const units = buffer.tlUnits;
+  if (units === undefined) return false;
+  const end = Math.ceil((at + bytes) / UNIT);
+  for (let i = Math.floor(at / UNIT); i < end; i += 1) if (units[i] === run) return true;
+  return false;
 }
 
 /** Replace a method; `before` sees its arguments first. */
@@ -124,45 +155,55 @@ function prepare(c: Classes): void {
   if (prepared.has(c.GPUCommandEncoder.prototype)) return;
   prepared.add(c.GPUCommandEncoder.prototype);
   const isBuffer = buffersOf(c);
-  const usesBuffer = (x: unknown): void => {
-    if (isBuffer(x)) x.tlUsed = time;
+  /** What `by` (a pass, a command encoder) records uses `it`. */
+  const note = (by: object, it: GpuBuffer | Names | null | undefined): void => {
+    if (it !== null && it !== undefined) (by as Recorded).tlUses?.push(it);
   };
-  const used = (b: GpuBuffer | null | undefined): void => {
-    if (b !== null && b !== undefined) b.tlUsed = time;
+  const noteGroup = function (this: object, _: unknown, group: Names | null): void {
+    if (group !== null && group !== undefined) group.tlParts ??= [ANY_PART];
+    note(this, group);
   };
-  for (const pass of [c.GPURenderPassEncoder.prototype, c.GPUComputePassEncoder.prototype]) firstOften(pass, 'setBindGroup', (_, group: Names | null) => use(group));
-  for (const name of ['setIndexBuffer', 'drawIndirect', 'drawIndexedIndirect']) firstOften(c.GPURenderPassEncoder.prototype, name, used);
-  firstOften(c.GPURenderPassEncoder.prototype, 'setVertexBuffer', (_, b: GpuBuffer | null) => used(b));
-  first(c.GPURenderPassEncoder.prototype, 'executeBundles', (bundles) => {
-    for (const b of bundles as Iterable<Names>) use(b);
+  const noteFirst = function (this: object, b: GpuBuffer): void {
+    note(this, b);
+  };
+  const pass = c.GPURenderPassEncoder.prototype;
+  firstOften(pass, 'setBindGroup', noteGroup);
+  firstOften(pass, 'setVertexBuffer', function (_, b: GpuBuffer | null) {
+    note(this, b);
   });
-  first(c.GPUComputePassEncoder.prototype, 'dispatchWorkgroupsIndirect', usesBuffer);
+  for (const name of ['setIndexBuffer', 'drawIndirect', 'drawIndexedIndirect']) firstOften(pass, name, noteFirst);
+  first(pass, 'executeBundles', function (bundles) {
+    for (const b of bundles as Iterable<Names>) noteGroup.call(this, 0, b);
+  });
+  const compute = c.GPUComputePassEncoder.prototype;
+  firstOften(compute, 'setBindGroup', noteGroup);
+  firstOften(compute, 'dispatchWorkgroupsIndirect', noteFirst);
 
   const bundle = c.GPURenderBundleEncoder.prototype;
-  const recorded = (e: object): GpuBuffer[] => ((e as Names).tlBuffers ??= []);
+  const recorded = (e: object): Part[] => ((e as Names).tlParts ??= []);
   firstOften(bundle, 'setBindGroup', function (_, group: Names | null) {
-    // A group from before the page was prepared leaves the bundle as unknown as it is.
-    if (group !== null) recorded(this).push(...(group.tlBuffers ?? [ANY]));
+    if (group !== null) recorded(this).push(...(group.tlParts ?? [ANY_PART]));
   });
   for (const name of ['setIndexBuffer', 'setVertexBuffer', 'drawIndirect', 'drawIndexedIndirect'])
     first(bundle, name, function (...a) {
-      for (const x of a) if (isBuffer(x)) recorded(this).push(x);
+      for (const x of a) if (isBuffer(x)) recorded(this).push({ buffer: x, first: 0, end: Infinity });
     });
-  keepOn(bundle, 'finish', (from: Names, to: Names) => void (to.tlBuffers = [...new Set(recorded(from))]));
+  keepOn(bundle, 'finish', (from: Names, to: Names) => void (to.tlParts = [...new Set(recorded(from))]));
 
   const encoder = c.GPUCommandEncoder.prototype;
   for (const name of ['copyBufferToBuffer', 'copyBufferToTexture', 'copyTextureToBuffer', 'clearBuffer', 'resolveQuerySet'])
-    first(encoder, name, (...a) => {
+    first(encoder, name, function (...a) {
       for (const x of a) {
-        usesBuffer(x);
-        usesBuffer((x as { buffer?: unknown } | null | undefined)?.buffer);
+        const b = isBuffer(x) ? x : (x as { buffer?: unknown } | null | undefined)?.buffer;
+        if (isBuffer(b)) note(this, b);
       }
     });
   first(encoder, 'beginRenderPass', function (d) {
     for (const a of (d as { colorAttachments: Iterable<Attachment | null> }).colorAttachments) if (a?.view?.tlCanvas === true || a?.resolveTarget?.tlCanvas === true) (this as OnCanvas).tlCanvas = true;
   });
+  for (const name of ['beginRenderPass', 'beginComputePass']) keepOn(encoder, name, (from: Recorded, to: Recorded) => void (to.tlUses = from.tlUses));
   keepOn(encoder, 'finish', (from: Recorded, to: Recorded) => {
-    to.tlFrom = from.tlFrom;
+    to.tlUses = from.tlUses;
     if (from.tlCanvas === true) to.tlCanvas = true;
   });
 
@@ -187,8 +228,6 @@ function keepOn<T extends object>(of: object, name: string, hand: (from: T, to: 
 
 class JoinedSubmits {
   private readonly held: Recorded[] = [];
-  /** The earliest time a waiting command was recorded. */
-  private from = Infinity;
   private failed = false;
   private readonly submit: Queue['submit'];
 
@@ -197,9 +236,13 @@ class JoinedSubmits {
     this.submit = queue.submit.bind(queue);
     queue.submit = (list) => this.take(list);
     const write = queue.writeBuffer.bind(queue);
-    queue.writeBuffer = (buffer, ...rest) => {
-      if (this.held.length > 0 && ((buffer.tlUsed ?? 0) >= this.from || ANY.tlUsed! >= this.from)) this.send();
-      write(buffer, ...rest);
+    queue.writeBuffer = (buffer, at, data, from = 0, count) => {
+      if (this.held.length > 0) {
+        const each = (data as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT ?? 1;
+        if (inUse(buffer, at, count === undefined ? data.byteLength - from * each : count * each)) this.send();
+      }
+      if (count === undefined) write(buffer, at, data, from);
+      else write(buffer, at, data, from, count);
     };
     const send = (): void => this.send();
     for (const name of ['writeTexture', 'copyExternalImageToTexture', 'onSubmittedWorkDone']) first(queue, name, send);
@@ -207,16 +250,18 @@ class JoinedSubmits {
     const begin = device.createCommandEncoder.bind(device);
     device.createCommandEncoder = (d) => {
       const e = begin(d);
-      e.tlFrom = time;
+      e.tlUses = [];
       return e;
     };
     const bind = device.createBindGroup.bind(device);
     device.createBindGroup = (d) => {
       const g = bind(d);
-      g.tlBuffers = [];
+      g.tlParts = [];
       for (const { resource } of d.entries) {
-        const b = (resource as { buffer?: unknown } | null)?.buffer ?? resource;
-        if (isBuffer(b)) g.tlBuffers.push(b);
+        const { buffer = resource, offset = 0, size } = (resource ?? {}) as { buffer?: unknown; offset?: number; size?: number };
+        if (!isBuffer(buffer)) continue;
+        const whole = offset === 0 && (size === undefined || size >= buffer.size);
+        g.tlParts.push(whole ? { buffer, first: 0, end: Infinity } : { buffer, first: Math.floor(offset / UNIT), end: Math.ceil((offset + (size ?? buffer.size - offset)) / UNIT) });
       }
       return g;
     };
@@ -232,7 +277,8 @@ class JoinedSubmits {
     for (const c of list) {
       this.held.push(c);
       if (c.tlCanvas === true) now = true;
-      this.from = Math.min(this.from, c.tlFrom ?? 0);
+      if (c.tlUses === undefined) use({ tlParts: [ANY_PART] });
+      else for (const it of c.tlUses) use(it);
     }
     waiting.add(this);
     if (now) this.send();
@@ -243,8 +289,7 @@ class JoinedSubmits {
   send(): void {
     if (this.held.length === 0) return;
     const list = this.held.splice(0);
-    this.from = Infinity;
-    time += 1;
+    run += 1;
     waiting.delete(this);
     this.submit(list);
   }
