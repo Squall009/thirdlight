@@ -12,8 +12,8 @@
  * whole run's before its front: the panes of such a run do not cover one another either.
  *
  * The panes of a kind (its material, and what else one draw is lit and shaded by) are copied into one geometry in world
- * space, a **sheet**, as the merged cells' are (`static-merge.ts`); a run is a list of indirect draws from it, one a
- * pane. A pane that moves or that a see-through subject may stand behind draws itself, and so does one that stands alone
+ * space, a **sheet**, as the merged cells' are (`static-merge.ts`); a run is a list of the triangles of its panes there,
+ * one pane's after another's, written anew when its panes or their order change. A pane that moves or that a see-through subject may stand behind draws itself, and so does one that stands alone
  * in its run. A run one of whose panes a decal marks is drawn with the decals. The panes stay what they were to
  * everything else: they are in the scene, cast their shadows, are picked and seen by every other camera.
  *
@@ -25,10 +25,9 @@
 import * as THREE from 'three';
 import { OCCLUSION_MIN_TRIANGLES } from '@thirdlight/runtime';
 import { pageFlagOn } from '@thirdlight/shared';
-import { IndirectStorageBufferAttribute } from 'three/webgpu';
 
 import { batchKeyParts, markGroupDraw, triangleCount, type BatchFollower, type BatchKeyParts } from './batching';
-import { disposeSharingGeometry, liveRenderers, releaseStorage } from './dispose';
+import { disposeSharingGeometry } from './dispose';
 import { EFFECT_RUNS_URL_PARAM, EffectRuns } from './effect-runs';
 import { STAND_INS_KEY } from './first-draws';
 import { drawnAsTransparent } from './pass-draw-list';
@@ -51,9 +50,8 @@ export const REST_PICTURES = 20;
 const COPIED_A_PICTURE = 4096;
 /** A sheet's least room. */
 const MIN_VERTICES = 2048;
-const MIN_PANES = 32;
-/** An indexed indirect draw's arguments (index count, instances, first index, base vertex, first instance). */
-const ARGS = 5;
+/** A run's least room, in indices. */
+const MIN_RUN = 384;
 /** What is drawn stays off the pixels just outside its box, seen as wide as this (clip space: a pixel of a wide screen, and what rounding adds). */
 const EDGE = 1e-3;
 
@@ -110,8 +108,10 @@ interface Pane {
   since: number;
   readonly matrix: Float64Array;
   flipped: boolean;
-  /** Its place in the sheet (`row` < 0: none). */
-  row: number;
+  /** It has a place in the sheet. */
+  seated: boolean;
+  /** Which copy of it this is: no two copies, of whichever pane, have the same number. */
+  stamp: number;
   vStart: number;
   vCount: number;
   iStart: number;
@@ -119,13 +119,15 @@ interface Pane {
   readonly sphere: Float64Array;
 }
 
-type RunGeometry = THREE.BufferGeometry & { indirect: IndirectStorageBufferAttribute | null; indirectOffset: number | number[] };
+type Indirect = THREE.BufferGeometry & { indirect?: unknown };
 
-/** One draw of panes: a list of indirect draws, in the panes' order. */
+/** One draw of panes: their triangles, in the panes' order. */
 interface Run {
   readonly mesh: THREE.Mesh;
-  readonly geometry: RunGeometry;
-  readonly offsets: number[];
+  readonly geometry: THREE.BufferGeometry;
+  readonly index: THREE.BufferAttribute;
+  /** The copies its list has, in their order. */
+  readonly stamps: number[];
   readonly drawn: THREE.Mesh[];
 }
 
@@ -160,10 +162,10 @@ class Sheet implements Kin {
   private readonly plain: Runs = { made: [], used: 0 };
   private readonly marked: Runs = { made: [], used: 0 };
   private attributes: Map<string, THREE.BufferAttribute> = new Map();
-  private index = new THREE.BufferAttribute(new Uint32Array(0), 1);
-  private args = new IndirectStorageBufferAttribute(new Uint32Array(ARGS), 1);
-  private room = { vertices: 0, indices: 0, rows: 0 };
-  private taken = { vertices: 0, indices: 0, rows: 0 };
+  /** The triangles of each copy: what the runs' lists are put together from. */
+  private triangles = new Uint32Array(0);
+  private room = { vertices: 0, indices: 0 };
+  private taken = { vertices: 0, indices: 0 };
 
   constructor(
     readonly key: string,
@@ -184,11 +186,11 @@ class Sheet implements Kin {
   copy(p: Pane): void {
     p.flipped = p.mesh.matrixWorld.determinant() < 0;
     p.copied = true;
-    if (p.row < 0) {
+    if (!p.seated) {
       p.vCount = p.geometry.getAttribute('position').count;
       p.iCount = sourceIndices(p.geometry).count;
       const { room, taken } = this;
-      if (taken.vertices + p.vCount > room.vertices || taken.indices + p.iCount > room.indices || taken.rows >= room.rows) {
+      if (taken.vertices + p.vCount > room.vertices || taken.indices + p.iCount > room.indices) {
         this.make(p);
         return;
       }
@@ -196,15 +198,12 @@ class Sheet implements Kin {
     }
     this.write(p);
     for (const a of this.attributes.values()) mark(a, p.vStart * a.itemSize, p.vCount * a.itemSize);
-    mark(this.index, p.iStart, p.iCount);
-    mark(this.args, p.row * ARGS, ARGS);
   }
 
   leave(p: Pane): void {
     this.panes.delete(p);
     p.sheet = null;
-    p.row = -1;
-    p.copied = false;
+    p.seated = p.copied = false;
     if (this.panes.size > 0) return;
     this.gone(this);
     this.dispose();
@@ -217,14 +216,10 @@ class Sheet implements Kin {
 
   draw({ turns, marked }: Together, eye: THREE.Vector3, ties: number): THREE.Mesh {
     const runs = marked ? this.marked : this.plain;
-    const r = (runs.made[runs.used] ??= this.makeRun(marked));
+    const r = this.list(runs, turns, marked);
     runs.used += 1;
-    r.offsets.length = r.drawn.length = 0;
-    for (let i = 0; i < turns.length; i += 1) {
-      const p = turns[i]!.pane!;
-      r.offsets.push(p.row * ARGS * Uint32Array.BYTES_PER_ELEMENT);
-      r.drawn.push(p.mesh);
-    }
+    r.drawn.length = 0;
+    for (let i = 0; i < turns.length; i += 1) r.drawn.push(turns[i]!.object as THREE.Mesh);
     // three sorts it by its sphere's centre: where its first pane's is. (At the same distance the older object goes
     // first, and a run is newer than its panes: it stands a hair farther than what comes after it there.)
     const first = r.drawn[0]!;
@@ -239,39 +234,67 @@ class Sheet implements Kin {
     this.letGo();
   }
 
+  /** The next run, with the triangles of `turns`: they are written where it has others, or another order. */
+  private list(runs: Runs, turns: readonly Turn[], marked: boolean): Run {
+    let count = 0;
+    for (let i = 0; i < turns.length; i += 1) count += turns[i]!.pane!.iCount;
+    let r = runs.made[runs.used];
+    if (r === undefined || r.index.count < count) {
+      const old = r;
+      r = runs.made[runs.used] = this.makeRun(marked, Math.max(MIN_RUN, 2 * count));
+      if (old !== undefined) this.letRunGo(old, true);
+    }
+    const { stamps, index } = r;
+    let same = 0;
+    let at = 0;
+    while (same < turns.length && stamps[same] === turns[same]!.pane!.stamp) at += turns[same++]!.pane!.iCount;
+    r.geometry.setDrawRange(0, count);
+    stamps.length = turns.length;
+    if (same === turns.length) return r;
+    const from = at;
+    const to = index.array as Uint32Array;
+    for (let i = same; i < turns.length; i += 1) {
+      const { stamp, iStart, iCount } = turns[i]!.pane!;
+      stamps[i] = stamp;
+      for (let k = 0; k < iCount; k += 1) to[at + k] = this.triangles[iStart + k]!;
+      at += iCount;
+    }
+    mark(index, from, at - from);
+    return r;
+  }
+
   private seat(p: Pane): void {
     const { taken } = this;
     p.vStart = taken.vertices;
     p.iStart = taken.indices;
-    p.row = taken.rows;
+    p.seated = true;
     taken.vertices += p.vCount;
     taken.indices += p.iCount;
-    taken.rows += 1;
   }
 
   private write(p: Pane): void {
     writeVertices(this.attributes, p);
-    writeTriangles(this.index.array as Uint32Array, p);
-    (this.args.array as Uint32Array).set([p.iCount, 1, p.iStart, 0, 0], p.row * ARGS);
+    writeTriangles(this.triangles, p);
+    p.stamp = nextStamp;
+    nextStamp += 1;
   }
 
   /** Make the geometry anew with room for `more` too: every copy is written into it, and what those gone left empty is not. */
   private make(more: Pane): void {
     this.letGo();
-    const all = [...this.panes].filter((p) => p.row >= 0 || p === more);
+    const all = [...this.panes].filter((p) => p.seated || p === more);
     let vertices = 0;
     let indices = 0;
     for (const p of all) {
       vertices += p.vCount;
       indices += p.iCount;
     }
-    this.room = { vertices: Math.max(MIN_VERTICES, 2 * vertices), indices: Math.max(3 * MIN_VERTICES, 2 * indices), rows: Math.max(MIN_PANES, 2 * all.length) };
-    this.taken = { vertices: 0, indices: 0, rows: 0 };
+    this.room = { vertices: Math.max(MIN_VERTICES, 2 * vertices), indices: Math.max(3 * MIN_VERTICES, 2 * indices) };
+    this.taken = { vertices: 0, indices: 0 };
     this.attributes = layoutAttributes(more.geometry, this.room.vertices, more.geometry.getAttribute(PAINT_ATTRIBUTE) !== undefined);
     // Static models read the surface cache by their objects' slots.
     if (this.parts.surfaceRead === SURFACE_READ.model) this.attributes.set(SURFACE_SLOT_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(this.room.vertices), 1));
-    this.index = new THREE.BufferAttribute(new Uint32Array(this.room.indices), 1);
-    this.args = new IndirectStorageBufferAttribute(new Uint32Array(this.room.rows * ARGS), 1);
+    this.triangles = new Uint32Array(this.room.indices);
     for (const p of all) {
       this.seat(p);
       // (One that moved since stays where its copy was until it rests; it is not drawn from it.)
@@ -279,14 +302,12 @@ class Sheet implements Kin {
     }
   }
 
-  private makeRun(marked: boolean): Run {
-    const geometry = new THREE.BufferGeometry() as RunGeometry;
+  private makeRun(marked: boolean, room: number): Run {
+    const geometry = new THREE.BufferGeometry();
+    const index = new THREE.BufferAttribute(new Uint32Array(room), 1).setUsage(THREE.DynamicDrawUsage);
     for (const [name, a] of this.attributes) geometry.setAttribute(name, a);
-    geometry.setIndex(this.index);
+    geometry.setIndex(index);
     geometry.boundingSphere = new THREE.Sphere();
-    geometry.indirect = this.args;
-    const offsets: number[] = [];
-    geometry.indirectOffset = offsets;
     const mesh = new THREE.Mesh(geometry, this.parts.material);
     mesh.name = 'tl-transparent-run';
     mesh.receiveShadow = this.parts.receiveShadow;
@@ -300,22 +321,25 @@ class Sheet implements Kin {
     mesh.userData[SEE_THROUGH_KEY] = false;
     const drawn: THREE.Mesh[] = [];
     mesh.userData[STAND_INS_KEY] = () => drawn;
-    return { mesh, geometry, offsets, drawn };
+    return { mesh, geometry, index, stamps: [], drawn };
   }
 
   /** The runs go, and the buffers they shared. */
   private letGo(): void {
     const runs = [...this.plain.made, ...this.marked.made];
-    runs.forEach((r, i) => {
-      r.mesh.dispose();
-      disposeSharingGeometry(r.geometry, i < runs.length - 1 ? [] : [...this.attributes.values(), this.index]);
-    });
-    // three frees a geometry's own buffers with it, never the arguments it draws by.
-    if (runs.length > 0) for (const r of liveRenderers()) releaseStorage(r, [this.args]);
+    runs.forEach((r, i) => this.letRunGo(r, i < runs.length - 1));
     this.plain.made.length = this.marked.made.length = 0;
     this.begin();
   }
+
+  /** `r` goes; `others`: runs are left that share its vertices. */
+  private letRunGo(r: Run, others: boolean): void {
+    r.mesh.dispose();
+    disposeSharingGeometry(r.geometry, others ? [r.index] : [...this.attributes.values(), r.index]);
+  }
 }
+
+let nextStamp = 1;
 
 function mark(a: THREE.BufferAttribute, start: number, count: number): void {
   a.addUpdateRange(start, count);
@@ -390,7 +414,7 @@ function look(t: Turn, reversed: boolean): void {
   t.z = reversed ? -z : z;
   const within = o.userData[DRAWN_WITHIN_KEY] as THREE.Box3 | undefined;
   if (within !== undefined) return coverBox(t, within, _seen, 0, 0, 0);
-  if (o.isMesh !== true || o.isInstancedMesh === true || !o.frustumCulled || (geometry as THREE.InstancedBufferGeometry).isInstancedBufferGeometry === true || (geometry as RunGeometry).indirect !== null && (geometry as RunGeometry).indirect !== undefined) return everywhere(t);
+  if (o.isMesh !== true || o.isInstancedMesh === true || !o.frustumCulled || (geometry as THREE.InstancedBufferGeometry).isInstancedBufferGeometry === true || ((geometry as Indirect).indirect ?? null) !== null) return everywhere(t);
   const reach = vertexReachOf(o);
   if (reach === null || t.pane === null && readsBehind(o)) return everywhere(t);
   if (geometry.boundingBox === null) geometry.computeBoundingBox();
@@ -582,7 +606,7 @@ export class TransparentRuns implements BatchFollower {
     let p = this.panes.get(o);
     if (p === undefined) {
       const mesh = o as THREE.Mesh;
-      p = { mesh, material: null, version: 0, geometry: mesh.geometry, sheet: null, copied: false, marked: false, since: this.picture, matrix: new Float64Array(16), flipped: false, row: -1, vStart: 0, vCount: 0, iStart: 0, iCount: 0, sphere: new Float64Array(4) };
+      p = { mesh, material: null, version: 0, geometry: mesh.geometry, sheet: null, copied: false, marked: false, since: this.picture, matrix: new Float64Array(16), flipped: false, seated: false, stamp: 0, vStart: 0, vCount: 0, iStart: 0, iCount: 0, sphere: new Float64Array(4) };
       this.panes.set(o, p);
     }
     const { mesh } = p;
@@ -627,8 +651,7 @@ export class TransparentRuns implements BatchFollower {
     for (const p of s.panes) {
       p.sheet = null;
       p.material = null;
-      p.row = -1;
-      p.copied = false;
+      p.seated = p.copied = false;
     }
     s.panes.clear();
   }
