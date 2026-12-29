@@ -7,7 +7,7 @@ import { DEFAULT_QUALITY_LEVELS, levelLighting } from '@thirdlight/project-model
 import { encodeNearLightTile, nearLightBricks, nearLightFileName, nearLightGridKey, nearLightKey, packNearLight, packWalkBlock, type FarLightBake, type FarLightSource, type NearLightChunk } from '@thirdlight/voxel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ClusterLights } from './cluster-build';
+import { CLUSTER_SPOT, ClusterLights } from './cluster-build';
 import { computeTestDevice } from './compute-device-fixture';
 import { VoxelLightVolume } from './voxel-light-volume';
 import { lampsUnlike, VolumeBaked } from './voxel-light-volume-baked';
@@ -242,6 +242,12 @@ describe('lamps unlike the baked', () => {
     expect(lampsUnlike(LAMP_KEPT.map((v, i) => (i === 0 ? 200 : v)), now(), meets)).toEqual([]);
     expect(lampsUnlike(LAMP_KEPT, now(LAMP_KEPT.map((v, i) => (i === 4 ? v / 2 : v))), meets)).toHaveLength(2);
     expect(lampsUnlike([], now(LAMP_KEPT), meets)).toHaveLength(1);
+
+    // A narrow spot sends out a small part of what one shining all round does.
+    const spot = now(LAMP_KEPT);
+    spot.data[11] = CLUSTER_SPOT;
+    spot.data[15] = 0.9;
+    expect(lampsUnlike([], spot, meets)[0]![4]).toBeCloseTo(0.5, 5);
 
     expect(nearLightGridKey(null)).toBe(nearLightKey(() => false));
   });

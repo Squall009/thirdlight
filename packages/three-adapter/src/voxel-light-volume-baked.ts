@@ -11,6 +11,7 @@
  */
 import { NEAR_LAMP_WORDS, type NearLightChunkReader } from '@thirdlight/voxel';
 
+import { CLUSTER_SPOT } from './cluster-build';
 import type { VolumeLampSet } from './voxel-light-volume-lamps';
 import { VOLUME_BRICK_M, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_GLOW_EMITTER, VOLUME_LAMP_FLOATS, volumeEncode } from './voxel-light-volume-layout';
 import type { NearBakedLight } from './voxel-near-baked-light';
@@ -21,8 +22,8 @@ const TAKE_MS = 1.5;
  * The share of a brick's baked light from which a lamp's bounce there is told from none, and what surfaces send back of
  * a lamp's light (a lamp of the night still on by day changes next to nothing round it).
  */
-const LAMP_TELLS_SHARE = 0.08;
-const LAMP_SENT_BACK = 0.15;
+const LAMP_TELLS_SHARE = 0.1;
+const LAMP_SENT_BACK = 0.08;
 /** A lamp whose strength stays between this share of what it was reckoned at and the whole is reckoned as before (one that flickers), and one that moved less than this (metres). */
 const LAMP_HOLD_SHARE = 0.4;
 const LAMP_HOLD_M = 0.25;
@@ -66,6 +67,11 @@ export interface VolumeBakedHost<B> {
   again(b: B): void;
 }
 
+/** How much of the light all round a lamp is taken to send out: a spot's cone, twice over as it falls on one place. */
+function lampShare(d: ArrayLike<number>, o: number): number {
+  return (d[o + 11]! & 3) === CLUSTER_SPOT ? Math.min(1, 1 - d[o + 15]!) : 1;
+}
+
 /** The lamps by which the light now is not the baked: x, y, z, reach (metres) and strength (its brightest colour × intensity) of each on now and not in the bake as it is, and of each in it that is not on. */
 export function lampsUnlike(baked: ArrayLike<number>, now: Pick<VolumeLampSet, 'data' | 'count'>, meets: (x: number, y: number, z: number, r: number) => boolean): number[][] {
   const W = NEAR_LAMP_WORDS;
@@ -95,7 +101,7 @@ export function lampsUnlike(baked: ArrayLike<number>, now: Pick<VolumeLampSet, '
       found = at.get(cell(d[o]! + dx * LAMP_NEAR_M, d[o + 1]! + dy * LAMP_NEAR_M, d[o + 2]! + dz * LAMP_NEAR_M))?.find((i) => !lit.has(i) && near(i)) ?? -1;
     }
     if (found >= 0) lit.add(found);
-    else out.push([d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!, Math.max(d[o + 4]!, d[o + 5]!, d[o + 6]!)]);
+    else out.push([d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!, Math.max(d[o + 4]!, d[o + 5]!, d[o + 6]!) * lampShare(d, o)]);
   }
   for (let i = 0; i * W < baked.length; i++) {
     const [x, y, z, r] = [0, 1, 2, 3].map((k) => baked[i * W + k]!) as [number, number, number, number];
