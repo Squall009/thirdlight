@@ -54,7 +54,7 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   animator: ['controller', 'parameters', 'startTime', 'randomStart', 'lookAt'],
   // Gameplay building blocks.
   mover: ['waypoints', 'speed', 'mode', 'wait', 'easing', 'startOn', 'maxPush', 'active', 'stopOn', 'toggleOn', 'reverseOn', 'returnOn'],
-  audioSource: ['assetId', 'volume', 'range', 'distanceModel', 'refDistance', 'rolloff'],
+  audioSource: ['assetId', 'volume', 'range', 'distanceModel', 'refDistance', 'rolloff', 'muffle', 'echo'],
   faceMovement: ['yawRight', 'yawLeft', 'turnSeconds', 'mode', 'yawOffset'],
   trigger: ['size', 'signal', 'once', 'exitSignal', 'shape', 'radius', 'mode', 'height', 'sceneTransition'],
   switch: ['mode', 'signal', 'size', 'once', 'action'],
