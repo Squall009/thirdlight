@@ -23,7 +23,8 @@
  * - **Built when:** at load in Play and the export (all at once, before the
  *   frame is drawn); after that, and in the editor, in the background, a cell
  *   per frame within a time budget, the members drawn alone until it is
- *   ready. While members keep coming to a cell it is copied ever more rarely.
+ *   ready. While members keep coming to a cell it is copied ever more rarely,
+ *   and what it holds of those that stayed as they were is taken along.
  * - **Scenes:** the scope a host marks (its scene) is part of the key, so a
  *   scene unload or reload drops or rebuilds only its own cells; a host marks
  *   no object kept loaded across scenes.
@@ -240,6 +241,8 @@ interface Slot {
   readonly mesh: THREE.Mesh;
   readonly cell: Cell;
   readonly geometry: THREE.BufferGeometry;
+  /** What its geometry held when its vertices were written ({@link contentStamp}). */
+  stamp: number;
   /** Its vertices in the built geometry (-1: not built yet) and its range in the cell's full index. */
   vStart: number;
   vCount: number;
@@ -338,7 +341,75 @@ export function sourceIndices(g: THREE.BufferGeometry): { read: (i: number) => n
 const tmpM = new THREE.Matrix4();
 const tmpN = new THREE.Matrix3();
 const tmpR = new THREE.Matrix3();
-const tmpV = new THREE.Vector3();
+
+/** An attribute's numbers as they lie in its array: `stride` apart from `offset` on (those stored in another form, as they read). */
+function numbersOf(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): { readonly array: ArrayLike<number>; readonly stride: number; readonly offset: number } {
+  const size = a.itemSize;
+  if (a.normalized || (a as { isFloat16BufferAttribute?: boolean }).isFloat16BufferAttribute === true) {
+    const array = new Float32Array(a.count * size);
+    for (let i = 0; i < a.count; i += 1) for (let k = 0; k < size; k += 1) array[i * size + k] = a.getComponent(i, k);
+    return { array, stride: size, offset: 0 };
+  }
+  const woven = a as THREE.InterleavedBufferAttribute;
+  return woven.isInterleavedBufferAttribute === true ? { array: woven.data.array, stride: woven.data.stride, offset: woven.offset } : { array: (a as THREE.BufferAttribute).array, stride: size, offset: 0 };
+}
+
+/** `n` positions brought into the world by `m` and written to `dst` from `at` on; `sphere`: that round their box. */
+function placePositions(src: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, n: number, m: THREE.Matrix4, dst: { [i: number]: number }, at: number, sphere: Float64Array): void {
+  const { array, stride, offset } = numbersOf(src);
+  const [a, b, c, d, e, f, g, h, i, j, k, l, tx, ty, tz, tw] = m.elements;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let z1 = -Infinity;
+  for (let v = 0, o = offset, to = at; v < n; v += 1, o += stride, to += 3) {
+    const px = array[o]!;
+    const py = array[o + 1]!;
+    const pz = array[o + 2]!;
+    const w = 1 / (d * px + h * py + l * pz + tw);
+    const x = (a * px + e * py + i * pz + tx) * w;
+    const y = (b * px + f * py + j * pz + ty) * w;
+    const z = (c * px + g * py + k * pz + tz) * w;
+    dst[to] = x;
+    dst[to + 1] = y;
+    dst[to + 2] = z;
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (z < z0) z0 = z;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+    if (z > z1) z1 = z;
+  }
+  if (n === 0) sphere.fill(0);
+  else {
+    sphere[0] = (x0 + x1) / 2;
+    sphere[1] = (y0 + y1) / 2;
+    sphere[2] = (z0 + z1) / 2;
+    sphere[3] = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2;
+  }
+}
+
+/** `n` directions turned by `m`, each of length 1, written to `dst` from `at` on (`size` 4: with their fourth number, turned round for a mirroring matrix). */
+function placeDirections(src: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, n: number, m: THREE.Matrix3, dst: { [i: number]: number }, at: number, size: number, mirrored: boolean): void {
+  const { array, stride, offset } = numbersOf(src);
+  const [a, b, c, d, e, f, g, h, i] = m.elements;
+  for (let v = 0, o = offset, to = at; v < n; v += 1, o += stride, to += size) {
+    const px = array[o]!;
+    const py = array[o + 1]!;
+    const pz = array[o + 2]!;
+    const x = a * px + d * py + g * pz;
+    const y = b * px + e * py + h * pz;
+    const z = c * px + f * py + i * pz;
+    const l = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    dst[to] = x * l;
+    dst[to + 1] = y * l;
+    dst[to + 2] = z * l;
+    // A mirroring matrix turns the bitangent's handedness (bitangent = w × cross(normal, tangent)).
+    if (size === 4) dst[to + 3] = array[o + 3]! * (mirrored ? -1 : 1);
+  }
+}
 
 /** Write a slot's vertices into the built attributes at its place, in world space. */
 export function writeVertices(attrs: ReadonlyMap<string, THREE.BufferAttribute>, slot: Pick<Slot, 'geometry' | 'matrix' | 'vStart' | 'vCount' | 'sphere'> & { readonly mesh?: THREE.Object3D }): void {
@@ -363,45 +434,9 @@ export function writeVertices(attrs: ReadonlyMap<string, THREE.BufferAttribute>,
       dst.fill(0, base, base + n * size);
       continue;
     }
-    if (name === 'position') {
-      let x0 = Infinity;
-      let y0 = Infinity;
-      let z0 = Infinity;
-      let x1 = -Infinity;
-      let y1 = -Infinity;
-      let z1 = -Infinity;
-      for (let i = 0; i < n; i += 1) {
-        tmpV.fromBufferAttribute(src, i).applyMatrix4(tmpM);
-        dst[base + i * 3] = tmpV.x;
-        dst[base + i * 3 + 1] = tmpV.y;
-        dst[base + i * 3 + 2] = tmpV.z;
-        if (tmpV.x < x0) x0 = tmpV.x;
-        if (tmpV.y < y0) y0 = tmpV.y;
-        if (tmpV.z < z0) z0 = tmpV.z;
-        if (tmpV.x > x1) x1 = tmpV.x;
-        if (tmpV.y > y1) y1 = tmpV.y;
-        if (tmpV.z > z1) z1 = tmpV.z;
-      }
-      // The sphere round its box (the view culls the slot by it).
-      const sp = slot.sphere;
-      if (n === 0) sp.fill(0);
-      else {
-        sp[0] = (x0 + x1) / 2;
-        sp[1] = (y0 + y1) / 2;
-        sp[2] = (z0 + z1) / 2;
-        sp[3] = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2;
-      }
-    } else if (name === 'normal' || name === 'tangent') {
-      const m = name === 'normal' ? tmpN : tmpR;
-      for (let i = 0; i < n; i += 1) {
-        tmpV.fromBufferAttribute(src, i).applyMatrix3(m).normalize();
-        dst[base + i * size] = tmpV.x;
-        dst[base + i * size + 1] = tmpV.y;
-        dst[base + i * size + 2] = tmpV.z;
-        // A mirroring matrix turns the bitangent's handedness (bitangent = w × cross(normal, tangent)).
-        if (size === 4) dst[base + i * 4 + 3] = src.getW(i) * (mirrored ? -1 : 1);
-      }
-    } else if ((src as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute === true) {
+    if (name === 'position') placePositions(src, n, tmpM, dst, base, slot.sphere);
+    else if (name === 'normal' || name === 'tangent') placeDirections(src, n, name === 'normal' ? tmpN : tmpR, dst, base, size, mirrored);
+    else if ((src as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute === true) {
       const ia = src as THREE.InterleavedBufferAttribute;
       const data = ia.data.array;
       const stride = ia.data.stride;
@@ -412,19 +447,73 @@ export function writeVertices(attrs: ReadonlyMap<string, THREE.BufferAttribute>,
   }
 }
 
+/** What a geometry's attributes hold, as a number that changes when one of them is written again. */
+function contentStamp(g: THREE.BufferGeometry): number {
+  let sum = 0;
+  for (const name in g.attributes) {
+    const a = g.attributes[name] as THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+    sum += 1 + ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute === true ? (a as THREE.InterleavedBufferAttribute).data.version : (a as THREE.BufferAttribute).version);
+  }
+  return sum;
+}
+
+/** Take a slot's vertices from where they lie in an earlier build (`before`, from vertex `from` on), written there as they still are; its sphere holds. */
+function takeVertices(attrs: ReadonlyMap<string, THREE.BufferAttribute>, slot: Slot, before: THREE.NormalBufferAttributes, from: number): void {
+  const anew = new Map<string, THREE.BufferAttribute>();
+  for (const [name, out] of attrs) {
+    const was = before[name] as THREE.BufferAttribute | undefined;
+    // (A slot of the surface cache may be another by now, and paint may have come to the cell with a new member.)
+    if (was === undefined || name === SURFACE_SLOT_ATTRIBUTE || was.itemSize !== out.itemSize || was.array.constructor !== out.array.constructor) {
+      anew.set(name, out);
+      continue;
+    }
+    const size = out.itemSize;
+    (out.array as Float32Array).set((was.array as Float32Array).subarray(from * size, (from + slot.vCount) * size), slot.vStart * size);
+  }
+  if (anew.size > 0) writeVertices(anew, slot);
+}
+
 /** A slot's triangles into the template at its place (turned for a mirroring matrix, so the front faces stay front). */
 export function writeTriangles(template: Uint32Array, slot: Pick<Slot, 'geometry' | 'vStart' | 'iStart' | 'flipped'>): void {
-  const src = sourceIndices(slot.geometry);
+  const { start, count } = sourceIndices(slot.geometry);
+  const index = slot.geometry.getIndex()?.array ?? null;
   const o = slot.vStart;
-  for (let t = 0; t < src.count; t += 3) {
-    const a = src.read(src.start + t) + o;
-    const b = src.read(src.start + t + 1) + o;
-    const c = src.read(src.start + t + 2) + o;
-    const at = slot.iStart + t;
-    template[at] = a;
-    template[at + 1] = slot.flipped ? c : b;
-    template[at + 2] = slot.flipped ? b : c;
+  const [second, third] = slot.flipped ? [2, 1] : [1, 2];
+  for (let t = 0, at = slot.iStart; t < count; t += 3, at += 3) {
+    const from = start + t;
+    template[at] = (index === null ? from : index[from]!) + o;
+    template[at + second] = (index === null ? from + 1 : index[from + 1]!) + o;
+    template[at + third] = (index === null ? from + 2 : index[from + 2]!) + o;
   }
+}
+
+/** The box and the sphere round what a merged geometry holds, as three works them out (its own way reads each vertex through a vector, three times over). */
+function boundMerged(g: THREE.BufferGeometry): void {
+  const p = g.getAttribute('position').array;
+  const box = (g.boundingBox ??= new THREE.Box3()).makeEmpty();
+  const { min, max } = box;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i]!;
+    const y = p[i + 1]!;
+    const z = p[i + 2]!;
+    if (x < min.x) min.x = x;
+    if (y < min.y) min.y = y;
+    if (z < min.z) min.z = z;
+    if (x > max.x) max.x = x;
+    if (y > max.y) max.y = y;
+    if (z > max.z) max.z = z;
+  }
+  const sphere = (g.boundingSphere ??= new THREE.Sphere());
+  const { x: cx, y: cy, z: cz } = box.getCenter(sphere.center);
+  let far = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i]! - cx;
+    const y = p[i + 1]! - cy;
+    const z = p[i + 2]! - cz;
+    const d = x * x + y * y + z * z;
+    if (d > far) far = d;
+  }
+  sphere.radius = Math.sqrt(far);
 }
 
 /** New attributes for `vertices` vertices of `first`'s layout (the transformed ones as floats), with paint when `painted`. */
@@ -468,8 +557,7 @@ export function mergeWorldGeometry(parts: readonly { readonly geometry: THREE.Bu
     writeTriangles(template, s);
   }
   geometry.setIndex(new THREE.BufferAttribute(template, 1));
-  geometry.computeBoundingBox();
-  geometry.computeBoundingSphere();
+  boundMerged(geometry);
   return geometry;
 }
 
@@ -707,7 +795,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
   };
 
   const addSlot = (mesh: THREE.Mesh, cell: Cell): Slot => {
-    const s: Slot = { mesh, cell, geometry: mesh.geometry, vStart: -1, vCount: 0, iStart: 0, iCount: 0, matrix: new Float64Array(16), flipped: false, sphere: new Float64Array(4), wanted: false, active: false };
+    const s: Slot = { mesh, cell, geometry: mesh.geometry, stamp: Number.NaN, vStart: -1, vCount: 0, iStart: 0, iCount: 0, matrix: new Float64Array(16), flipped: false, sphere: new Float64Array(4), wanted: false, active: false };
     slots.set(mesh, s);
     cell.slots.add(s);
     cell.needsBuild = true;
@@ -767,6 +855,13 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
     const first = list[0]!.geometry;
     let vertices = 0;
     let indices = 0;
+    // Where the build before holds the vertices of a member as it still is: they are taken along (-1: written anew).
+    const written = list.map((s): number => {
+      const stamp = contentStamp(s.geometry);
+      const at = s.stamp === stamp && s.vCount === s.geometry.getAttribute('position').count && sameMatrix(s.matrix, s.mesh.matrixWorld.elements) ? s.vStart : -1;
+      s.stamp = stamp;
+      return at;
+    });
     for (const s of list) {
       s.vStart = vertices;
       s.vCount = s.geometry.getAttribute('position').count;
@@ -787,14 +882,15 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
       vertexBytes += attr.array.byteLength;
     }
     const template = new Uint32Array(indices);
-    for (const s of list) {
-      writeVertices(attrs, s);
+    const before = cell.built?.geometry.attributes ?? null;
+    list.forEach((s, i) => {
+      if (before === null || written[i]! < 0) writeVertices(attrs, s);
+      else takeVertices(attrs, s, before, written[i]!);
       writeTriangles(template, s);
-    }
+    });
     const index = new THREE.BufferAttribute(vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices), 1);
     geometry.setIndex(index);
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+    boundMerged(geometry);
     const bounds = geometry.boundingSphere!.clone();
     const mesh = new THREE.Mesh(geometry, cell.material);
     mesh.name = `tl-merged:${cell.key}`;
@@ -972,8 +1068,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
         const b = cell.built;
         if (b === null) continue;
         for (const a of Object.values(b.geometry.attributes)) (a as THREE.BufferAttribute).needsUpdate = true;
-        b.geometry.computeBoundingBox();
-        b.geometry.computeBoundingSphere();
+        boundMerged(b.geometry);
         b.bounds.copy(b.geometry.boundingSphere!);
         // Its slots' spheres moved with them: culled again from a fresh index.
         indexDirty.add(cell);

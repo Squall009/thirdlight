@@ -12,7 +12,7 @@ import { BATCH_KEY, BATCHED_LAYER, createAutoBatcher, type AutoBatcherOptions } 
 import { LOD_OWNER_KEY } from './lod-switch';
 import { drawOwner } from './isolation-view';
 import { castsNear } from './shadow-casters';
-import { MERGED_RENDER_ORDER, mergedOwnerOf, mergeLayout, OBJECT_FRAME_KEY, STATIC_KEY } from './static-merge';
+import { MERGED_RENDER_ORDER, mergedOwnerOf, mergeLayout, mergeWorldGeometry, OBJECT_FRAME_KEY, STATIC_KEY } from './static-merge';
 
 const camera = (): THREE.PerspectiveCamera => new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
 
@@ -220,6 +220,82 @@ describe('static batching', () => {
       const face = v(j).sub(v(i)).cross(v(k).sub(v(i)));
       expect(face.dot(new THREE.Vector3().fromBufferAttribute(normal, i))).toBeGreaterThan(0);
     }
+  });
+
+  it('writes what each member holds as three brings it into the world, however its numbers are stored', () => {
+    const at = new THREE.Matrix4().compose(new THREE.Vector3(4, -2, 9), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 1.1, -0.4)), new THREE.Vector3(2, 0.5, -1.5));
+    const plain = new THREE.TorusKnotGeometry(1, 0.3, 24, 6);
+    plain.computeTangents();
+    // The same with its positions and directions as whole numbers, and with its places and directions woven into one array.
+    const whole = plain.clone();
+    const unit = plain.clone().scale(0.5, 0.5, 0.5);
+    for (const name of ['position', 'normal', 'tangent']) {
+      const a = (name === 'position' ? unit : plain).getAttribute(name);
+      whole.setAttribute(name, new THREE.BufferAttribute(new Int16Array(a.count * a.itemSize).map((_, i) => Math.round(a.array[i]! * 32767)), a.itemSize, true));
+    }
+    const woven = plain.clone();
+    const data = new THREE.InterleavedBuffer(new Float32Array(plain.getAttribute('position').count * 10), 10);
+    let from = 0;
+    for (const name of ['position', 'normal', 'tangent']) {
+      const a = plain.getAttribute(name);
+      const own = new THREE.InterleavedBufferAttribute(data, a.itemSize, from);
+      for (let i = 0; i < a.count; i += 1) for (let k = 0; k < a.itemSize; k += 1) own.setComponent(i, k, a.getComponent(i, k));
+      woven.setAttribute(name, own);
+      from += a.itemSize;
+    }
+    for (const g of [plain, whole, woven]) {
+      const got = mergeWorldGeometry([{ geometry: g, matrixWorld: at }]);
+      const want = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'tangent']) {
+        const a = g.getAttribute(name);
+        want.setAttribute(name, new THREE.BufferAttribute(new Float32Array(a.count * a.itemSize).map((_, i) => a.getComponent(Math.floor(i / a.itemSize), i % a.itemSize)), a.itemSize));
+      }
+      want.applyMatrix4(at);
+      want.computeBoundingBox();
+      want.computeBoundingSphere();
+      for (const name of ['position', 'normal', 'tangent']) {
+        // (A mirroring matrix turns the bitangent's side: three leaves that to the shader.)
+        const side = name === 'tangent' ? -1 : 1;
+        const w = want.getAttribute(name);
+        const far = Math.max(...Array.from(got.getAttribute(name).array, (v, i) => Math.abs(v - (i % w.itemSize === 3 ? side : 1) * w.array[i]!)));
+        expect([name, far < 1e-6]).toEqual([name, true]);
+      }
+      expect(got.boundingBox!.min.distanceTo(want.boundingBox!.min) + got.boundingBox!.max.distanceTo(want.boundingBox!.max)).toBeLessThan(1e-5);
+      expect(got.boundingSphere!.center.distanceTo(want.boundingSphere!.center) + Math.abs(got.boundingSphere!.radius - want.boundingSphere!.radius)).toBeLessThan(1e-5);
+    }
+  });
+
+  it('a cell built again takes along what it holds of members that stayed as they were, and writes the others', () => {
+    const mat = new THREE.MeshLambertMaterial();
+    const [stays, changed, moved] = [0, 2, 4].map((x) => prop(mat, x)) as [THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    const { scene, b, clock } = setup([stays, changed, moved]);
+    b.update(camera());
+    const count = stays.geometry.getAttribute('position').count;
+    /** Where the cell draws a member: the middle of its vertices, by its place among them. */
+    const middles = (): number[] => {
+      const p = merged(scene)[0]!.geometry.getAttribute('position');
+      return Array.from({ length: p.count / count }, (_, k) => {
+        let sum = 0;
+        for (let i = 0; i < count; i += 1) sum += p.getX(k * count + i);
+        return Math.round((sum / count) * 100) / 100;
+      });
+    };
+    expect(middles()).toEqual([0, 2, 4]);
+    // One member's own positions are gone (nobody asks for them again), another's are other ones and say so, the third stands elsewhere.
+    stays.geometry.getAttribute('position').array.fill(77);
+    const other = changed.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < count; i += 1) other.setX(i, other.getX(i) + 0.5);
+    other.needsUpdate = true;
+    moved.position.x = 5;
+    moved.updateMatrixWorld(true);
+    b.update(camera());
+    clock.t += 1000;
+    const joins = prop(mat, 8);
+    scene.add(joins);
+    b.listed(joins);
+    for (let i = 0; i < 3; i += 1) b.update(camera());
+    expect(middles()).toEqual([0, 2.5, 5, 8]);
+    expect([stays, changed, moved, joins].some(alone)).toBe(false);
   });
 
   it('in a run merges the level before its first frame, and spreads later rebuilds (a dig, a streamed chunk) over frames within the budget', () => {

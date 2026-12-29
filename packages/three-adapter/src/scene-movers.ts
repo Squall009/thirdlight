@@ -33,7 +33,7 @@
  * it stands for as long as the level before it did, and is told apart from
  * what changed (`relevelled`), for its shadow is nearly the same.
  *
- * The key light's kept map may take in what stands as well ({@link StandingCasters}),
+ * The key light's kept map takes in what stands as well ({@link StandingCasters}),
  * and is told at once when one of those moves, goes or is changed.
  */
 import * as THREE from 'three';

@@ -181,8 +181,9 @@ only ever recesses. It needs WebGPU.
   cast (the shadow atlas: a lamp's tiles are drawn again when a change
   reaches them). The sun's shadow covers its light's **Shadow extent** round
   the camera, centred on the world's ground under the camera (the top solid
-  cell there), so hills and caves are shadowed too. Past it, and in the far
-  field, the sun is hidden by what stands toward it in the world's **sun
+  cell there), so hills and caves are shadowed too, and what stands up to
+  100 m from there toward the sun shades it. Past it, and in the far field,
+  the sun is hidden by what stands toward it in the world's **sun
   heights**: the top of what is solid in each column round the camera
   (half-metre columns over 512 m from the near field, 4 m columns over 4 km
   from the far field), marched toward the sun into a shade line a column, so

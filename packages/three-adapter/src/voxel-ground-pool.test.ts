@@ -356,6 +356,7 @@ describe('what pooled ground casts', () => {
     const [shared, ...more] = s.shared();
     expect([more.length, shared!.castShadow, isStaticCaster(shared!)]).toEqual([0, true, true]);
     expect([0, OFF_VIEW_LAYER].map((layer) => shared!.layers.isEnabled(layer)), 'for the shadow cameras alone').toEqual([false, true]);
+    expect(shared!.geometry.boundingSphere, 'three has none to work out over the whole shared buffer').not.toBeNull();
     expect(s.cast(above(-10))).toEqual([1]);
     expect(s.cast(above(-25, 20))).toEqual([1, 2]);
     expect(s.cast(above(-25, 20), (sphere) => sphere.center.z < -30)).toEqual([2]);

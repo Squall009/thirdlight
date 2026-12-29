@@ -1064,10 +1064,9 @@ page in the same commit.
   `?staticShift=off` draws whole maps, `?staticShift=check` (bench-only) compares shifted against whole depths
   (`shadowMaps.staticBy.shift`, `shiftStrips`, `shiftCasters`, `shiftTexelsOff`, `shiftRunOff`); the sun's square is
   centred on the voxel ground under the camera
-  (sky heights), and its maps take what stands up to 20 m from there toward the sun (`SHADOW_PROFILE.distance`); with
-  `?sunReach=far` (a comparison) up to 100 m (`SUN_FAR_REACH_M`): houses farther up the street shade it then, what
-  stands still for now is in the static map as well, and what that map holds from before the dynamic one's near end is
-  pressed onto that end. Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
+  (sky heights), and its maps take what stands up to 100 m from there toward the sun (`SUN_CASTER_REACH_M`: the houses
+  farther up the street; `?sunReach=near`, a comparison: 20 m). What stands still for now is in the static map as well,
+  and what that map holds from before the dynamic one's near end is pressed onto that end. Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
   column round the camera (the sky heights, 0.5 m columns over 512 m; the far field's drawn bricks, 4 m columns over
   4 km), marched toward the sun in compute into two shade lines a column (every caster's; those past the map's reach),
   read by the key light's shadow node (near draws at their vertices, the far field's one shade at its pixels), the map
